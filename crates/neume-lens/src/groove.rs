@@ -2,13 +2,14 @@
 
 use neume_core::ticks::{BAR, SIXTEENTH, Ticks};
 use neume_core::{Event, Pattern};
+use serde::{Deserialize, Serialize};
 
 use crate::common::clamp_velocity;
 
 /// A groove template: paired per-grid-position timing and velocity
 /// offsets. The two slices must be the same length; that length
 /// defines the cycle.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GrooveTemplate {
     /// Per-position timing offsets, in ticks (signed).
     pub timing: Vec<i32>,

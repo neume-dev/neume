@@ -19,6 +19,7 @@ path = "src/main.rs"
 
 [dependencies]
 neume-core    = { path = "../neume-core" }
+neume-genres  = { path = "../neume-genres" }
 neume-grammar = { path = "../neume-grammar" }
 neume-output  = { path = "../neume-output" }
 clap          = { workspace = true }

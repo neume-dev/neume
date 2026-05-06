@@ -390,6 +390,7 @@ dependencies = [
  "assert_cmd",
  "clap",
  "neume-core",
+ "neume-genres",
  "neume-grammar",
  "neume-output",
  "predicates",

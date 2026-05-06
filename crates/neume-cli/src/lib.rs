@@ -7,7 +7,9 @@
 #![doc(html_root_url = "https://docs.rs/neume-cli/0.0.0")]
 
 pub mod export;
+pub mod genres;
 pub mod parse;
+pub mod recipes;
 
 use clap::{Parser, Subcommand};
 
@@ -31,6 +33,10 @@ pub enum Command {
     Parse(parse::ParseArgs),
     /// Render a JSON-shaped pattern to a target file format.
     Export(export::ExportArgs),
+    /// List or print named genres.
+    Genres(genres::GenresArgs),
+    /// List or print per-axis named recipes.
+    Recipes(recipes::RecipesArgs),
 }
 
 /// Errors surfaced by the CLI library.
@@ -51,6 +57,18 @@ pub enum CliError {
     /// The supplied source did not parse as valid neume DSL.
     #[error("source contains parse errors")]
     ParseFailure,
+    /// `genres show` could not resolve the requested name.
+    #[error("unknown genre `{name}`")]
+    UnknownGenre {
+        /// The name the user asked for.
+        name: String,
+    },
+    /// `recipes show` could not resolve the requested recipe name.
+    #[error("unknown recipe `{name}`")]
+    UnknownRecipe {
+        /// The name the user asked for.
+        name: String,
+    },
 }
 
 /// Dispatch a parsed [`Cli`] to the appropriate subcommand handler.
@@ -58,5 +76,7 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
     match &cli.command {
         Command::Parse(args) => parse::run(args),
         Command::Export(args) => export::run(args),
+        Command::Genres(args) => genres::run(args),
+        Command::Recipes(args) => recipes::run(args),
     }
 }

@@ -94,6 +94,62 @@ fn export_invalid_json_exits_non_zero() {
 }
 
 #[test]
+fn genres_list_prints_known_genre_names() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["genres", "list"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("western_12tet"))
+        .stdout(predicate::str::contains("balinese_kebyar"))
+        .stdout(predicate::str::contains("ambient"));
+}
+
+#[test]
+fn genres_show_prints_axis_features_as_json() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["genres", "show", "spectral"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"name\": \"spectral\""))
+        .stdout(predicate::str::contains("\"is_spectral\": true"));
+}
+
+#[test]
+fn genres_show_unknown_name_exits_non_zero() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["genres", "show", "does-not-exist"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("unknown genre"));
+}
+
+#[test]
+fn recipes_list_groove_axis_includes_swing_and_shuffle() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["recipes", "-a", "groove", "list"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("swing"))
+        .stdout(predicate::str::contains("shuffle"))
+        .stdout(predicate::str::contains("vinyl_drift"));
+}
+
+#[test]
+fn recipes_show_groove_template_emits_offsets() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["recipes", "-a", "groove-templates", "show", "deep_tech"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"timing\""))
+        .stdout(predicate::str::contains("\"velocity\""));
+}
+
+#[test]
 fn parse_subcommand_reports_root_kind_for_empty_source() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("a.neu");
