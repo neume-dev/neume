@@ -4,8 +4,8 @@ use thiserror::Error;
 use tree_sitter::{Node, Parser, Tree};
 
 use crate::ast::{
-    AttrEntry, AttrValue, BarRange, BusTarget, BusTargetKind, Expr, KwArg, Program, Stmt,
-    ZoomSelector,
+    AttrEntry, AttrValue, BarRange, BusTarget, BusTargetKind, DoStmt, Expr, KwArg, MatchCase,
+    MatchPattern, Program, Stmt, ZoomSelector,
 };
 
 /// Errors raised during the walk.
@@ -292,12 +292,168 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
         "identifier" => Ok(Expr::Identifier {
             name: text(node, source)?.to_owned(),
         }),
+        "qualified_ident" => {
+            let parts: Vec<String> = named_children(node)
+                .into_iter()
+                .filter(|c| c.kind() == "identifier")
+                .map(|c| text(c, source).map(str::to_owned))
+                .collect::<Result<_, _>>()?;
+            Ok(Expr::QualifiedIdent { parts })
+        }
+        "if_expr" => Ok(Expr::If {
+            cond: Box::new(walk_expr(child_field(node, "cond")?, source)?),
+            then: Box::new(walk_expr(child_field(node, "then")?, source)?),
+            otherwise: Box::new(walk_expr(child_field(node, "else")?, source)?),
+        }),
+        "let_expr" => Ok(Expr::Let {
+            name: text(child_field(node, "name")?, source)?.to_owned(),
+            value: Box::new(walk_expr(child_field(node, "value")?, source)?),
+            body: Box::new(walk_expr(child_field(node, "body")?, source)?),
+        }),
+        "match_expr" => {
+            let scrutinee = Box::new(walk_expr(child_field(node, "scrutinee")?, source)?);
+            let cases = named_children(node)
+                .into_iter()
+                .filter(|c| c.kind() == "match_case")
+                .map(|c| walk_match_case(c, source))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Expr::Match { scrutinee, cases })
+        }
+        "do_expr" => {
+            let body = named_children(node)
+                .into_iter()
+                .map(|c| walk_do_stmt(c, source))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Expr::Do { body })
+        }
+        "quote_expr" => {
+            let ref_node = child_field(node, "ref")?;
+            let path = qualified_path(ref_node, source)?;
+            Ok(Expr::Quote {
+                path,
+                lens: Box::new(walk_expr(child_field(node, "lens")?, source)?),
+            })
+        }
+        "at_expr" => {
+            let inner = Box::new(walk_expr(child_field(node, "expr")?, source)?);
+            // The `range` field is a hidden zoom-selector; the
+            // selector head + named subfields appear directly on the
+            // at_expr node, so reuse walk_zoom_selector against the
+            // parent.
+            let range = walk_zoom_selector(node, source)?;
+            Ok(Expr::At { inner, range })
+        }
+        "perform_expr" => {
+            let op = text(child_field(node, "op")?, source)?.to_owned();
+            let args = children_field(node, "args")
+                .into_iter()
+                .filter(Node::is_named)
+                .map(|c| walk_expr(c, source))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Expr::Perform { op, args })
+        }
+        "branch_expr" => {
+            let tag_raw = text(child_field(node, "tag")?, source)?;
+            let tag = tag_raw.trim_start_matches(':').to_owned();
+            Ok(Expr::Branch {
+                tag,
+                body: Box::new(walk_expr(child_field(node, "body")?, source)?),
+            })
+        }
+        "commit_expr" => {
+            let tag_raw = text(child_field(node, "tag")?, source)?;
+            Ok(Expr::Commit {
+                tag: tag_raw.trim_start_matches(':').to_owned(),
+            })
+        }
         other => Err(WalkError::UnknownNode {
             position: "expression",
             kind: other.to_owned(),
             byte: node.start_byte(),
         }),
     }
+}
+
+fn qualified_path(node: Node<'_>, source: &[u8]) -> Result<Vec<String>, WalkError> {
+    if node.kind() == "identifier" {
+        Ok(vec![text(node, source)?.to_owned()])
+    } else {
+        Ok(named_children(node)
+            .into_iter()
+            .filter(|c| c.kind() == "identifier")
+            .map(|c| text(c, source).map(str::to_owned))
+            .collect::<Result<_, _>>()?)
+    }
+}
+
+fn walk_match_case(node: Node<'_>, source: &[u8]) -> Result<MatchCase, WalkError> {
+    let pat_node = child_field(node, "pat")?;
+    let pat = walk_pattern(pat_node, source)?;
+    let body = walk_expr(child_field(node, "body")?, source)?;
+    Ok(MatchCase { pat, body })
+}
+
+fn walk_pattern(node: Node<'_>, source: &[u8]) -> Result<MatchPattern, WalkError> {
+    match node.kind() {
+        "identifier" => Ok(MatchPattern::Identifier {
+            name: text(node, source)?.to_owned(),
+        }),
+        "symbol" => Ok(MatchPattern::Symbol {
+            name: text(node, source)?.trim_start_matches(':').to_owned(),
+        }),
+        "integer" => Ok(MatchPattern::Integer {
+            value: text(node, source)?
+                .parse()
+                .map_err(|_| WalkError::UnknownNode {
+                    position: "match pattern",
+                    kind: node.kind().to_owned(),
+                    byte: node.start_byte(),
+                })?,
+        }),
+        "string" => {
+            let raw = text(node, source)?;
+            Ok(MatchPattern::StringLit {
+                value: raw
+                    .strip_prefix('\'')
+                    .and_then(|r| r.strip_suffix('\''))
+                    .unwrap_or(raw)
+                    .to_owned(),
+            })
+        }
+        "_" => Ok(MatchPattern::Wildcard),
+        other => Err(WalkError::UnknownNode {
+            position: "match pattern",
+            kind: other.to_owned(),
+            byte: node.start_byte(),
+        }),
+    }
+}
+
+fn walk_do_stmt(node: Node<'_>, source: &[u8]) -> Result<DoStmt, WalkError> {
+    // `_do_stmt` is a hidden choice; named-children on the parent
+    // are the actual values. We disambiguate by looking for the
+    // grammar's identifying keyword field name.
+    if let Some(name_node) = node.child_by_field_name("name") {
+        if let Some(value_node) = node.child_by_field_name("value") {
+            // Could be either `let name = value` or `yield value`;
+            // the `let` form is the only one with a name field.
+            let _ = value_node;
+            return Ok(DoStmt::Let {
+                name: text(name_node, source)?.to_owned(),
+                value: walk_expr(node.child_by_field_name("value").unwrap(), source)?,
+            });
+        }
+    }
+    if let Some(value_node) = node.child_by_field_name("value") {
+        // `yield value`.
+        return Ok(DoStmt::Yield {
+            value: walk_expr(value_node, source)?,
+        });
+    }
+    // Bare expression executed for its effect.
+    Ok(DoStmt::Expr {
+        value: walk_expr(node, source)?,
+    })
 }
 
 fn walk_directive(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {

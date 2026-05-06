@@ -6,7 +6,8 @@
 //! single-quoted strings.
 
 use crate::ast::{
-    AttrEntry, AttrValue, BusTarget, BusTargetKind, Expr, KwArg, Program, Stmt, ZoomSelector,
+    AttrEntry, AttrValue, BusTarget, BusTargetKind, DoStmt, Expr, KwArg, MatchPattern, Program,
+    Stmt, ZoomSelector,
 };
 
 const PITCH_NAMES: [&str; 12] = [
@@ -84,7 +85,85 @@ pub fn unparse_expr(e: &Expr) -> String {
             let parts: Vec<String> = items.iter().map(unparse_expr).collect();
             format!("[{}]", parts.join(", "))
         }
+        Expr::QualifiedIdent { parts } => parts.join("."),
+        Expr::If {
+            cond,
+            then,
+            otherwise,
+        } => format!(
+            "if {} then {} else {}",
+            unparse_expr(cond),
+            unparse_expr(then),
+            unparse_expr(otherwise)
+        ),
+        Expr::Let { name, value, body } => format!(
+            "let {name} = {} in {}",
+            unparse_expr(value),
+            unparse_expr(body)
+        ),
+        Expr::Match { scrutinee, cases } => {
+            let mut out = format!("match {} with", unparse_expr(scrutinee));
+            for case in cases {
+                out.push('\n');
+                out.push_str(&format!(
+                    "{} -> {}",
+                    unparse_match_pattern(&case.pat),
+                    unparse_expr(&case.body)
+                ));
+            }
+            out.push_str("\nend");
+            out
+        }
+        Expr::Do { body } => {
+            let mut out = String::from("do");
+            for stmt in body {
+                out.push('\n');
+                out.push_str(&unparse_do_stmt(stmt));
+            }
+            out.push_str("\nend");
+            out
+        }
+        Expr::Quote { path, lens } => {
+            format!("quote {} into {}", path.join("."), unparse_expr(lens))
+        }
+        Expr::At { inner, range } => {
+            format!(
+                "{} at {}",
+                unparse_expr(inner),
+                crate::unparse::unparse_zoom_selector_pub(range)
+            )
+        }
+        Expr::Perform { op, args } => {
+            let parts: Vec<String> = args.iter().map(unparse_expr).collect();
+            format!("perform {op}({})", parts.join(", "))
+        }
+        Expr::Branch { tag, body } => format!("branch :{tag} {}", unparse_expr(body)),
+        Expr::Commit { tag } => format!("commit :{tag}"),
     }
+}
+
+fn unparse_match_pattern(p: &MatchPattern) -> String {
+    match p {
+        MatchPattern::Identifier { name } => name.clone(),
+        MatchPattern::Symbol { name } => format!(":{name}"),
+        MatchPattern::Integer { value } => value.to_string(),
+        MatchPattern::StringLit { value } => format!("'{value}'"),
+        MatchPattern::Wildcard => "_".into(),
+    }
+}
+
+fn unparse_do_stmt(s: &DoStmt) -> String {
+    match s {
+        DoStmt::Let { name, value } => format!("let {name} = {}", unparse_expr(value)),
+        DoStmt::Yield { value } => format!("yield {}", unparse_expr(value)),
+        DoStmt::Expr { value } => unparse_expr(value),
+    }
+}
+
+/// Public alias used by the `at` expression unparser to invoke the
+/// zoom-selector unparser without exposing it twice.
+pub(crate) fn unparse_zoom_selector_pub(s: &ZoomSelector) -> String {
+    unparse_zoom_selector(s)
 }
 
 fn attr_value(v: &AttrValue) -> String {

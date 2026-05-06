@@ -104,6 +104,29 @@ fn module_decl_round_trips_with_extends_and_exports() {
 }
 
 #[test]
+fn qualified_ident_round_trips() {
+    let printed = round_trip("let x = a.b.c\n");
+    assert_eq!(printed.trim(), "let x = a.b.c");
+}
+
+#[test]
+fn if_expr_round_trips() {
+    let printed = round_trip("let x = if cond then a else b\n");
+    assert!(printed.contains("if cond then a else b"));
+}
+
+#[test]
+fn perform_branch_commit_round_trip() {
+    let source = "let x = perform op(arg1, arg2)\n\
+                  let y = branch :tag body\n\
+                  let z = commit :tag\n";
+    let printed = round_trip(source);
+    assert!(printed.contains("perform op(arg1, arg2)"));
+    assert!(printed.contains("branch :tag body"));
+    assert!(printed.contains("commit :tag"));
+}
+
+#[test]
 fn ast_serializes_with_form_and_stmt_tags() {
     let prog = parse("voice kick on drums = mid\n").unwrap();
     let json = serde_json::to_string(&prog).unwrap();

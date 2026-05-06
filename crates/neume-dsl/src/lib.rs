@@ -18,8 +18,8 @@ pub mod unparse;
 pub mod walk;
 
 pub use crate::ast::{
-    AttrEntry, AttrValue, BarRange, BusTarget, BusTargetKind, Expr, KwArg, Program, Stmt,
-    ZoomSelector,
+    AttrEntry, AttrValue, BarRange, BusTarget, BusTargetKind, DoStmt, Expr, KwArg, MatchCase,
+    MatchPattern, Program, Stmt, ZoomSelector,
 };
 pub use crate::mini::{
     MiniError, MiniNode, MiniOptions, drum_pitch, parse_mini, parse_mini_ast, resolve_token,

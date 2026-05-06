@@ -248,6 +248,153 @@ pub enum Expr {
         #[serde(default)]
         items: Vec<Expr>,
     },
+    /// `a.b.c` qualified identifier path.
+    #[serde(rename = "qualified")]
+    QualifiedIdent {
+        /// Path components in source order; always at least two.
+        parts: Vec<String>,
+    },
+    /// `if cond then a else b`.
+    #[serde(rename = "if")]
+    If {
+        /// Condition expression.
+        cond: Box<Expr>,
+        /// Then-branch expression.
+        then: Box<Expr>,
+        /// Else-branch expression.
+        otherwise: Box<Expr>,
+    },
+    /// `let name = value in body`.
+    #[serde(rename = "let_in")]
+    Let {
+        /// Bound name.
+        name: String,
+        /// Right-hand value.
+        value: Box<Expr>,
+        /// Body the binding is in scope for.
+        body: Box<Expr>,
+    },
+    /// `match scrutinee with cases end`.
+    #[serde(rename = "match")]
+    Match {
+        /// Scrutinee.
+        scrutinee: Box<Expr>,
+        /// One arm per source case.
+        cases: Vec<MatchCase>,
+    },
+    /// `do { stmts } end`.
+    #[serde(rename = "do")]
+    Do {
+        /// Body statements in source order.
+        body: Vec<DoStmt>,
+    },
+    /// `quote ref into lens`.
+    #[serde(rename = "quote")]
+    Quote {
+        /// Qualified-ident path being quoted.
+        path: Vec<String>,
+        /// Lens applied to the quote.
+        lens: Box<Expr>,
+    },
+    /// `expr at <selector>`.
+    #[serde(rename = "at")]
+    At {
+        /// Inner expression being focused.
+        inner: Box<Expr>,
+        /// Zoom selector controlling the focus.
+        range: ZoomSelector,
+    },
+    /// `perform op(arg1, arg2, ...)`.
+    #[serde(rename = "perform")]
+    Perform {
+        /// Operation identifier.
+        op: String,
+        /// Arguments in source order.
+        #[serde(default)]
+        args: Vec<Expr>,
+    },
+    /// `branch :tag body`.
+    #[serde(rename = "branch")]
+    Branch {
+        /// Branch tag (the `:tag` symbol body).
+        tag: String,
+        /// Body expression.
+        body: Box<Expr>,
+    },
+    /// `commit :tag`.
+    #[serde(rename = "commit")]
+    Commit {
+        /// Commit tag.
+        tag: String,
+    },
+}
+
+/// One arm of a `match ... with ... end` expression.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MatchCase {
+    /// The pattern that drives the arm.
+    pub pat: MatchPattern,
+    /// The arm body that runs when `pat` matches.
+    pub body: Expr,
+}
+
+/// A match pattern shape.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "pat")]
+pub enum MatchPattern {
+    /// Bare identifier binding.
+    #[serde(rename = "ident")]
+    Identifier {
+        /// Bound name.
+        name: String,
+    },
+    /// `:tag` symbol.
+    #[serde(rename = "symbol")]
+    Symbol {
+        /// Symbol body (no leading colon).
+        name: String,
+    },
+    /// Integer literal pattern.
+    #[serde(rename = "integer")]
+    Integer {
+        /// Literal value.
+        value: i64,
+    },
+    /// String literal pattern (quotes stripped).
+    #[serde(rename = "string")]
+    StringLit {
+        /// Literal value.
+        value: String,
+    },
+    /// `_` wildcard.
+    #[serde(rename = "wildcard")]
+    Wildcard,
+}
+
+/// One step inside a `do { ... } end` block.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "do")]
+pub enum DoStmt {
+    /// `let name = value`.
+    #[serde(rename = "let")]
+    Let {
+        /// Bound name.
+        name: String,
+        /// Right-hand value.
+        value: Expr,
+    },
+    /// `yield value`.
+    #[serde(rename = "yield")]
+    Yield {
+        /// Value yielded into the do-block's stream.
+        value: Expr,
+    },
+    /// Bare expression executed for its effect.
+    #[serde(rename = "expr")]
+    Expr {
+        /// The bare expression.
+        value: Expr,
+    },
 }
 
 /// The top-level statement union.
