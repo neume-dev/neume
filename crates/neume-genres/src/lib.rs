@@ -19,10 +19,14 @@
 
 pub mod bass_cells;
 pub mod control_recipes;
+pub mod form_recipes;
 pub mod groove_recipes;
 pub mod groove_templates;
 pub mod interaction_recipes;
+pub mod motif_recipes;
+pub mod pitch_recipes;
 pub mod positions;
+pub mod rhythm_recipes;
 pub mod space_recipes;
 pub mod timbre_recipes;
 
@@ -30,12 +34,16 @@ pub use crate::bass_cells::{
     BassCell, DEEPTECH_CELLS, DEEPTECH_SPARSE_CELLS, VelTier, deeptech_cell, deeptech_sparse_cell,
 };
 pub use crate::control_recipes::{CONTROL_RECIPES, control_recipe};
+pub use crate::form_recipes::{FORM_RECIPES, form_recipe};
 pub use crate::groove_recipes::{GROOVE_RECIPES, groove_recipe};
 pub use crate::groove_templates::{GROOVE_TEMPLATES, groove_template};
 pub use crate::interaction_recipes::{INTERACTION_RECIPES, interaction_recipe};
+pub use crate::motif_recipes::{MOTIF_RECIPES, motif_recipe};
+pub use crate::pitch_recipes::{PITCH_RECIPES, pitch_recipe};
 pub use crate::positions::{
     BASS_VOICING_PATTERNS, BassVoicingPattern, BassVoicingTriple, POSITION_PATTERNS,
     PositionPattern, bass_voicing, position_pattern,
 };
+pub use crate::rhythm_recipes::{RHYTHM_RECIPES, rhythm_recipe};
 pub use crate::space_recipes::{SPACE_RECIPES, space_recipe};
 pub use crate::timbre_recipes::{TIMBRE_RECIPES, timbre_recipe};
