@@ -69,6 +69,12 @@ pub enum CliError {
         /// The name the user asked for.
         name: String,
     },
+    /// `genres compose` was called with no genre names.
+    #[error("genres compose requires at least one genre name")]
+    ComposeRequiresNames,
+    /// `compose_genres` failed during composition.
+    #[error(transparent)]
+    Compose(#[from] neume_genres::ComposeError),
 }
 
 /// Dispatch a parsed [`Cli`] to the appropriate subcommand handler.

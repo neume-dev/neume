@@ -150,6 +150,27 @@ fn recipes_show_groove_template_emits_offsets() {
 }
 
 #[test]
+fn genres_compose_pushout_includes_both_parents() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["genres", "compose", "ambient", "techno"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"name\": \"ambient + techno\""))
+        .stdout(predicate::str::contains("\"sectional_ambient\""))
+        .stdout(predicate::str::contains("\"western_44\""));
+}
+
+#[test]
+fn genres_compose_with_no_names_exits_non_zero() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["genres", "compose"])
+        .assert()
+        .failure();
+}
+
+#[test]
 fn parse_subcommand_reports_root_kind_for_empty_source() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("a.neu");

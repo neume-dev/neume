@@ -25,6 +25,21 @@ pub enum GenresAction {
         /// Genre identifier.
         name: String,
     },
+    /// Compose a chain of named genres by colimit pushout and print
+    /// the resulting JSON.
+    Compose {
+        /// Genre identifiers to compose; order matters under the
+        /// `take_right` default conflict policy.
+        names: Vec<String>,
+        /// Optional name for the composed result; default is
+        /// `"<a> + <b> + <c>"`.
+        #[arg(short = 'n', long = "name")]
+        result_name: Option<String>,
+        /// Optional conflict-policy name (`take_left`, `take_right`,
+        /// `mean_numeric`, `min_numeric`, `max_numeric`, `error`).
+        #[arg(short = 'p', long = "policy")]
+        policy: Option<String>,
+    },
 }
 
 /// Run the `genres` subcommand.
@@ -39,6 +54,20 @@ pub fn run(args: &GenresArgs) -> Result<(), CliError> {
             let genre = neume_genres::genre(name)
                 .ok_or_else(|| CliError::UnknownGenre { name: name.clone() })?;
             let json = serde_json::to_string_pretty(&genre)?;
+            println!("{json}");
+        }
+        GenresAction::Compose {
+            names,
+            result_name,
+            policy,
+        } => {
+            if names.is_empty() {
+                return Err(CliError::ComposeRequiresNames);
+            }
+            let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+            let composed =
+                neume_genres::compose_genres(&refs, result_name.as_deref(), policy.as_deref())?;
+            let json = serde_json::to_string_pretty(&composed)?;
             println!("{json}");
         }
     }

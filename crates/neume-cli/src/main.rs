@@ -22,5 +22,6 @@ fn exit_code_for(err: &CliError) -> i32 {
         CliError::Midi(_) | CliError::MusicXml(_) => 4,
         CliError::ParseFailure => 5,
         CliError::UnknownGenre { .. } | CliError::UnknownRecipe { .. } => 6,
+        CliError::ComposeRequiresNames | CliError::Compose(_) => 7,
     }
 }
