@@ -20,6 +20,7 @@
 
 pub mod profile;
 pub mod resolve;
+pub mod udi;
 
 pub use crate::profile::{
     CCMapping, CapabilitySet, ChannelAssignment, ChannelLayout, CvPairing, DeviceProfile,
@@ -27,3 +28,7 @@ pub use crate::profile::{
     profile_from_toml,
 };
 pub use crate::resolve::{Firmware, resolve_capabilities};
+pub use crate::udi::{
+    ManufacturerId, UDIInfo, UdiError, parse_universal_device_inquiry,
+    universal_device_inquiry_request,
+};

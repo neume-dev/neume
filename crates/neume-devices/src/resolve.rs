@@ -10,10 +10,7 @@ pub type Firmware = FirmwareTuple;
 /// window contains `version`. When several windows match, the
 /// narrowest (highest `firmware_min`) wins; when nothing matches,
 /// returns `None`.
-pub fn resolve_capabilities(
-    sets: &[CapabilitySet],
-    version: Firmware,
-) -> Option<&CapabilitySet> {
+pub fn resolve_capabilities(sets: &[CapabilitySet], version: Firmware) -> Option<&CapabilitySet> {
     let mut best: Option<&CapabilitySet> = None;
     for set in sets {
         if version < set.firmware_min {
