@@ -412,6 +412,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-dsl"
+version = "0.0.0"
+dependencies = [
+ "neume-grammar",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tree-sitter",
+]
+
+[[package]]
 name = "neume-features"
 version = "0.0.0"
 dependencies = [

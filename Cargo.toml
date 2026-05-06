@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/neume-cli",
     "crates/neume-core",
+    "crates/neume-dsl",
     "crates/neume-features",
     "crates/neume-genres",
     "crates/neume-grammar",
@@ -46,6 +47,7 @@ return_self_not_must_use = "allow"
 struct_excessive_bools  = "allow"
 fn_params_excessive_bools = "allow"
 too_many_lines           = "allow"
+format_push_string       = "allow"
 
 [workspace.dependencies]
 # panproto stack (pinned to a single minor; bump in lockstep)

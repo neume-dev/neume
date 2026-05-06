@@ -1,0 +1,76 @@
+//! Round-trip tests: parse a real `.neu` source, walk it into the
+//! AST, unparse, and confirm we get back to a structurally-equal AST.
+
+use neume_dsl::{Stmt, parse, unparse};
+
+fn round_trip(source: &str) -> String {
+    let prog = parse(source).expect("first parse");
+    let printed = unparse(&prog);
+    let reparsed = parse(&printed).expect("reparse");
+    assert_eq!(
+        prog, reparsed,
+        "ASTs differ after round-trip:\noriginal:\n{source}\nprinted:\n{printed}",
+    );
+    printed
+}
+
+#[test]
+fn directive_round_trips() {
+    let printed = round_trip("@bpm 128\n");
+    assert_eq!(printed, "@bpm 128\n");
+}
+
+#[test]
+fn theory_decl_round_trips() {
+    let printed = round_trip("theory pitch : recipe\n");
+    assert_eq!(printed.trim(), "theory pitch : recipe");
+}
+
+#[test]
+fn voice_decl_with_pipe_round_trips() {
+    let printed = round_trip("voice kick on drums = \"bd ~\" |> humanize\n");
+    assert_eq!(printed.trim(), "voice kick on drums = \"bd ~\" |> humanize");
+}
+
+#[test]
+fn import_with_alias_round_trips() {
+    let printed = round_trip("import 'tradition/carnatic' as carnatic\n");
+    assert_eq!(printed.trim(), "import 'tradition/carnatic' as carnatic");
+}
+
+#[test]
+fn export_decl_round_trips() {
+    let printed = round_trip("export a, b, c\n");
+    assert_eq!(printed.trim(), "export a, b, c");
+}
+
+#[test]
+fn let_decl_with_call_round_trips() {
+    let printed = round_trip("let x = mk(arg1, key=42)\n");
+    assert_eq!(printed.trim(), "let x = mk(arg1, key=42)");
+}
+
+#[test]
+fn three_statement_program_round_trips() {
+    let source = concat!(
+        "@bpm 124\n",
+        "import 'genres/techno'\n",
+        "voice kick on drums = \"bd ~\" |> humanize\n",
+    );
+    let prog = parse(source).unwrap();
+    assert_eq!(prog.statements.len(), 3);
+    matches!(&prog.statements[0], Stmt::Directive { .. });
+    matches!(&prog.statements[1], Stmt::ImportDecl { .. });
+    matches!(&prog.statements[2], Stmt::VoiceDecl { .. });
+    let printed = unparse(&prog);
+    let reparsed = parse(&printed).unwrap();
+    assert_eq!(prog, reparsed);
+}
+
+#[test]
+fn ast_serializes_with_form_and_stmt_tags() {
+    let prog = parse("voice kick on drums = mid\n").unwrap();
+    let json = serde_json::to_string(&prog).unwrap();
+    assert!(json.contains("\"stmt\":\"voice\""));
+    assert!(json.contains("\"form\":\"ident\""));
+}

@@ -1,0 +1,576 @@
+//! Walk a tree-sitter parse tree into the neume DSL AST.
+
+use thiserror::Error;
+use tree_sitter::{Node, Parser, Tree};
+
+use crate::ast::{
+    AttrEntry, AttrValue, BarRange, BusTarget, BusTargetKind, Expr, KwArg, Program, Stmt,
+};
+
+/// Errors raised during the walk.
+#[derive(Debug, Error)]
+pub enum WalkError {
+    /// The walker encountered an unknown node kind.
+    #[error("unknown {position}: {kind} at byte {byte}")]
+    UnknownNode {
+        /// Where in the grammar the unknown node appeared.
+        position: &'static str,
+        /// The tree-sitter node `kind` string.
+        kind: String,
+        /// Source byte offset for diagnostics.
+        byte: usize,
+    },
+    /// A required field was missing.
+    #[error("{kind} missing required field `{field}`")]
+    MissingField {
+        /// Tree-sitter node kind.
+        kind: String,
+        /// Field name expected by the walker.
+        field: &'static str,
+    },
+    /// A pitch atom didn't parse.
+    #[error("invalid pitch atom `{token}`")]
+    InvalidPitch {
+        /// The pitch token text.
+        token: String,
+    },
+    /// Tree-sitter language installation failed.
+    #[error("could not install neume tree-sitter language")]
+    LanguageInstall,
+    /// Tree-sitter parse failed (returned `None`).
+    #[error("tree-sitter parser returned no tree")]
+    ParseFailed,
+}
+
+/// UTF-8 slice of `source` covered by `node`.
+fn text<'a>(node: Node<'_>, source: &'a [u8]) -> Result<&'a str, WalkError> {
+    std::str::from_utf8(&source[node.start_byte()..node.end_byte()]).map_err(|_| {
+        WalkError::UnknownNode {
+            position: "non-utf8",
+            kind: node.kind().to_owned(),
+            byte: node.start_byte(),
+        }
+    })
+}
+
+#[allow(clippy::elidable_lifetime_names)]
+fn named_children<'tree>(node: Node<'tree>) -> Vec<Node<'tree>> {
+    let mut out = Vec::with_capacity(node.named_child_count());
+    let mut walker = node.walk();
+    for child in node.named_children(&mut walker) {
+        out.push(child);
+    }
+    out
+}
+
+#[allow(clippy::elidable_lifetime_names)]
+fn child_field<'tree>(node: Node<'tree>, field: &'static str) -> Result<Node<'tree>, WalkError> {
+    node.child_by_field_name(field)
+        .ok_or_else(|| WalkError::MissingField {
+            kind: node.kind().to_owned(),
+            field,
+        })
+}
+
+#[allow(clippy::elidable_lifetime_names)]
+fn child_field_optional<'tree>(node: Node<'tree>, field: &str) -> Option<Node<'tree>> {
+    node.child_by_field_name(field)
+}
+
+#[allow(clippy::elidable_lifetime_names)]
+fn children_field<'tree>(node: Node<'tree>, field: &str) -> Vec<Node<'tree>> {
+    let mut walker = node.walk();
+    node.children_by_field_name(field, &mut walker).collect()
+}
+
+const PITCH_OFFSETS: [(char, i32); 7] = [
+    ('C', 0),
+    ('D', 2),
+    ('E', 4),
+    ('F', 5),
+    ('G', 7),
+    ('A', 9),
+    ('B', 11),
+];
+
+fn pitch_to_midi(token: &str) -> Result<i32, WalkError> {
+    let mut chars = token.chars();
+    let head = chars
+        .next()
+        .ok_or_else(|| WalkError::InvalidPitch {
+            token: token.to_owned(),
+        })?
+        .to_ascii_uppercase();
+    let pitch_class = PITCH_OFFSETS
+        .iter()
+        .find(|(c, _)| *c == head)
+        .map(|(_, v)| *v)
+        .ok_or_else(|| WalkError::InvalidPitch {
+            token: token.to_owned(),
+        })?;
+    let mut rest = &token[head.len_utf8()..];
+    let mut accidental = 0;
+    if let Some(stripped) = rest.strip_prefix('#') {
+        accidental = 1;
+        rest = stripped;
+    } else if let Some(stripped) = rest.strip_prefix('b') {
+        if stripped
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_digit() || c == '-')
+        {
+            accidental = -1;
+            rest = stripped;
+        }
+    }
+    let octave: i32 = if rest.is_empty() {
+        4
+    } else {
+        rest.parse().map_err(|_| WalkError::InvalidPitch {
+            token: token.to_owned(),
+        })?
+    };
+    Ok((octave + 1) * 12 + pitch_class + accidental)
+}
+
+fn walk_kwarg(node: Node<'_>, source: &[u8]) -> Result<KwArg, WalkError> {
+    let key = text(child_field(node, "key")?, source)?.to_owned();
+    let value = walk_expr(child_field(node, "value")?, source)?;
+    Ok(KwArg { key, value })
+}
+
+#[allow(clippy::too_many_lines)]
+fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
+    let kind = node.kind();
+    match kind {
+        "pipe_expr" => Ok(Expr::Pipe {
+            left: Box::new(walk_expr(child_field(node, "left")?, source)?),
+            right: Box::new(walk_expr(child_field(node, "right")?, source)?),
+        }),
+        "compose_expr" => Ok(Expr::Compose {
+            left: Box::new(walk_expr(child_field(node, "left")?, source)?),
+            right: Box::new(walk_expr(child_field(node, "right")?, source)?),
+        }),
+        "stack_expr" => Ok(Expr::Stack {
+            left: Box::new(walk_expr(child_field(node, "left")?, source)?),
+            right: Box::new(walk_expr(child_field(node, "right")?, source)?),
+        }),
+        "binop_expr" => {
+            let op = text(child_field(node, "op")?, source)?.to_owned();
+            Ok(Expr::BinOp {
+                op,
+                left: Box::new(walk_expr(child_field(node, "left")?, source)?),
+                right: Box::new(walk_expr(child_field(node, "right")?, source)?),
+            })
+        }
+        "unary_expr" => {
+            let op = text(child_field(node, "op")?, source)?.to_owned();
+            Ok(Expr::Unary {
+                op,
+                operand: Box::new(walk_expr(child_field(node, "operand")?, source)?),
+            })
+        }
+        "call_expr" => {
+            let func = text(child_field(node, "func")?, source)?.to_owned();
+            let mut args = Vec::new();
+            let mut kwargs = Vec::new();
+            for arg in children_field(node, "args") {
+                if !arg.is_named() {
+                    continue;
+                }
+                if arg.kind() == "kwarg" {
+                    kwargs.push(walk_kwarg(arg, source)?);
+                } else {
+                    args.push(walk_expr(arg, source)?);
+                }
+            }
+            Ok(Expr::Call { func, args, kwargs })
+        }
+        "field_expr" => Ok(Expr::FieldAccess {
+            obj: Box::new(walk_expr(child_field(node, "object")?, source)?),
+            field_name: text(child_field(node, "field")?, source)?.to_owned(),
+        }),
+        "index_expr" => Ok(Expr::Index {
+            obj: Box::new(walk_expr(child_field(node, "object")?, source)?),
+            index: Box::new(walk_expr(child_field(node, "index")?, source)?),
+        }),
+        "paren_expr" => {
+            let inner =
+                named_children(node)
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| WalkError::MissingField {
+                        kind: kind.to_owned(),
+                        field: "<inner>",
+                    })?;
+            walk_expr(inner, source)
+        }
+        "list_expr" => {
+            let items = named_children(node)
+                .into_iter()
+                .map(|c| walk_expr(c, source))
+                .collect::<Result<_, _>>()?;
+            Ok(Expr::ListExpr { items })
+        }
+        "mini_string" => {
+            let raw = text(node, source)?;
+            let inner = raw
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .unwrap_or(raw)
+                .to_owned();
+            Ok(Expr::MiniString { source: inner })
+        }
+        "string" => {
+            let raw = text(node, source)?;
+            let inner = raw
+                .strip_prefix('\'')
+                .and_then(|s| s.strip_suffix('\''))
+                .unwrap_or(raw)
+                .to_owned();
+            Ok(Expr::StringLit { value: inner })
+        }
+        "number_atom" => {
+            let inner =
+                named_children(node)
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| WalkError::MissingField {
+                        kind: kind.to_owned(),
+                        field: "<inner>",
+                    })?;
+            let raw = text(inner, source)?;
+            let value: f64 = raw.parse().map_err(|_| WalkError::UnknownNode {
+                position: "number_atom",
+                kind: inner.kind().to_owned(),
+                byte: inner.start_byte(),
+            })?;
+            Ok(Expr::Number {
+                value,
+                is_float: inner.kind() == "float",
+            })
+        }
+        "fraction" => {
+            let nums: Vec<i64> = named_children(node)
+                .iter()
+                .map(|c| {
+                    text(*c, source).and_then(|t| {
+                        t.parse().map_err(|_| WalkError::UnknownNode {
+                            position: "fraction",
+                            kind: c.kind().to_owned(),
+                            byte: c.start_byte(),
+                        })
+                    })
+                })
+                .collect::<Result<_, _>>()?;
+            if nums.len() < 2 {
+                return Err(WalkError::MissingField {
+                    kind: "fraction".to_owned(),
+                    field: "denominator",
+                });
+            }
+            Ok(Expr::Fraction {
+                numerator: nums[0],
+                denominator: nums[1],
+            })
+        }
+        "pitch_atom" => {
+            let raw = text(node, source)?.to_owned();
+            let midi = pitch_to_midi(&raw)?;
+            Ok(Expr::PitchAtom {
+                midi,
+                original: raw,
+            })
+        }
+        "symbol" => {
+            let raw = text(node, source)?;
+            Ok(Expr::Symbol {
+                name: raw.trim_start_matches(':').to_owned(),
+            })
+        }
+        "identifier" => Ok(Expr::Identifier {
+            name: text(node, source)?.to_owned(),
+        }),
+        other => Err(WalkError::UnknownNode {
+            position: "expression",
+            kind: other.to_owned(),
+            byte: node.start_byte(),
+        }),
+    }
+}
+
+fn walk_directive(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    Ok(Stmt::Directive {
+        name: text(child_field(node, "name")?, source)?.to_owned(),
+        value: walk_expr(child_field(node, "value")?, source)?,
+    })
+}
+
+fn walk_theory(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    Ok(Stmt::TheoryDecl {
+        axis: text(child_field(node, "axis")?, source)?.to_owned(),
+        value: walk_expr(child_field(node, "value")?, source)?,
+    })
+}
+
+fn walk_attr(node: Node<'_>, source: &[u8]) -> Result<AttrEntry, WalkError> {
+    let key = text(child_field(node, "key")?, source)?.to_owned();
+    let val_node = child_field(node, "value")?;
+    let raw = text(val_node, source)?;
+    let value = match val_node.kind() {
+        "integer" => AttrValue::Integer(raw.parse().map_err(|_| WalkError::UnknownNode {
+            position: "attr_entry",
+            kind: val_node.kind().to_owned(),
+            byte: val_node.start_byte(),
+        })?),
+        "float" => AttrValue::Float(raw.parse().map_err(|_| WalkError::UnknownNode {
+            position: "attr_entry",
+            kind: val_node.kind().to_owned(),
+            byte: val_node.start_byte(),
+        })?),
+        "string" => AttrValue::String(
+            raw.strip_prefix('\'')
+                .and_then(|s| s.strip_suffix('\''))
+                .unwrap_or(raw)
+                .to_owned(),
+        ),
+        _ => AttrValue::Bare(raw.to_owned()),
+    };
+    Ok(AttrEntry { key, value })
+}
+
+fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let attrs = if let Some(block) = child_field_optional(node, "attrs") {
+        named_children(block)
+            .into_iter()
+            .filter(|c| c.kind() == "attr_entry")
+            .map(|c| walk_attr(c, source))
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
+    };
+    let target_node = child_field(node, "target")?;
+    let target = match target_node.kind() {
+        "device_target" => {
+            let raw = text(child_field(target_node, "profile")?, source)?;
+            BusTarget {
+                kind: BusTargetKind::Device,
+                value: raw
+                    .strip_prefix('\'')
+                    .and_then(|s| s.strip_suffix('\''))
+                    .unwrap_or(raw)
+                    .to_owned(),
+            }
+        }
+        "osc_target" => {
+            let raw = text(child_field(target_node, "addr")?, source)?;
+            BusTarget {
+                kind: BusTargetKind::Osc,
+                value: raw
+                    .strip_prefix('\'')
+                    .and_then(|s| s.strip_suffix('\''))
+                    .unwrap_or(raw)
+                    .to_owned(),
+            }
+        }
+        "cv_target" => BusTarget {
+            kind: BusTargetKind::Cv,
+            value: text(child_field(target_node, "pin")?, source)?.to_owned(),
+        },
+        other => {
+            return Err(WalkError::UnknownNode {
+                position: "bus_target",
+                kind: other.to_owned(),
+                byte: target_node.start_byte(),
+            });
+        }
+    };
+    Ok(Stmt::BusDecl {
+        name,
+        target,
+        attrs,
+    })
+}
+
+fn walk_voice(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    Ok(Stmt::VoiceDecl {
+        name: text(child_field(node, "name")?, source)?.to_owned(),
+        bus: text(child_field(node, "bus")?, source)?.to_owned(),
+        body: walk_expr(child_field(node, "body")?, source)?,
+    })
+}
+
+fn walk_section(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let range_node = child_field(node, "range")?;
+    let bars = BarRange {
+        start: text(child_field(range_node, "start")?, source)?
+            .parse()
+            .map_err(|_| WalkError::UnknownNode {
+                position: "bar_range.start",
+                kind: range_node.kind().to_owned(),
+                byte: range_node.start_byte(),
+            })?,
+        end: text(child_field(range_node, "end")?, source)?
+            .parse()
+            .map_err(|_| WalkError::UnknownNode {
+                position: "bar_range.end",
+                kind: range_node.kind().to_owned(),
+                byte: range_node.start_byte(),
+            })?,
+    };
+    let voices = if let Some(vn) = child_field_optional(node, "voices") {
+        named_children(vn)
+            .into_iter()
+            .filter(|c| c.kind() == "identifier")
+            .map(|c| text(c, source).map(str::to_owned))
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
+    };
+    let strategy = child_field_optional(node, "strategy")
+        .map(|n| text(n, source).map(str::to_owned))
+        .transpose()?
+        .unwrap_or_default();
+    let name_raw = text(child_field(node, "name")?, source)?;
+    let name = name_raw
+        .strip_prefix('\'')
+        .and_then(|s| s.strip_suffix('\''))
+        .unwrap_or(name_raw)
+        .to_owned();
+    Ok(Stmt::SectionDecl {
+        name,
+        bars,
+        voices,
+        strategy,
+    })
+}
+
+fn walk_improv(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let kind = text(child_field(node, "kind")?, source)?.to_owned();
+    let voice_nodes = children_field(node, "voices");
+    let voice = voice_nodes
+        .first()
+        .map(|n| text(*n, source).map(str::to_owned))
+        .transpose()?
+        .unwrap_or_default();
+    let options = child_field_optional(node, "options").map_or_else(Vec::new, |on| {
+        named_children(on)
+            .into_iter()
+            .filter(|c| c.kind() == "kwarg")
+            .map(|c| walk_kwarg(c, source))
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap_or_default()
+    });
+    let seed = child_field_optional(node, "seed")
+        .map(|n| walk_expr(n, source))
+        .transpose()?;
+    Ok(Stmt::ImprovDecl {
+        kind,
+        voice,
+        options,
+        seed,
+    })
+}
+
+fn walk_lens(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    Ok(Stmt::LensDecl {
+        name: text(child_field(node, "name")?, source)?.to_owned(),
+        body: walk_expr(child_field(node, "body")?, source)?,
+    })
+}
+
+fn walk_let(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    Ok(Stmt::LetDecl {
+        name: text(child_field(node, "name")?, source)?.to_owned(),
+        value: walk_expr(child_field(node, "value")?, source)?,
+    })
+}
+
+fn walk_import(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let src_node = child_field(node, "source")?;
+    let raw = text(src_node, source)?;
+    let src_text = if src_node.kind() == "string" {
+        raw.strip_prefix('\'')
+            .and_then(|s| s.strip_suffix('\''))
+            .unwrap_or(raw)
+            .to_owned()
+    } else {
+        raw.to_owned()
+    };
+    let alias = child_field_optional(node, "alias")
+        .map(|n| text(n, source).map(str::to_owned))
+        .transpose()?
+        .unwrap_or_default();
+    Ok(Stmt::ImportDecl {
+        source: src_text,
+        alias,
+    })
+}
+
+fn walk_export(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let names = children_field(node, "what")
+        .into_iter()
+        .filter(|c| c.kind() == "identifier")
+        .map(|c| text(c, source).map(str::to_owned))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Stmt::ExportDecl { names })
+}
+
+fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    match node.kind() {
+        "directive" => walk_directive(node, source),
+        "theory_decl" => walk_theory(node, source),
+        "bus_decl" => walk_bus(node, source),
+        "voice_decl" => walk_voice(node, source),
+        "section_decl" => walk_section(node, source),
+        "improv_decl" => walk_improv(node, source),
+        "lens_decl" => walk_lens(node, source),
+        "let_decl" => walk_let(node, source),
+        "import_decl" => walk_import(node, source),
+        "export_decl" => walk_export(node, source),
+        other => Err(WalkError::UnknownNode {
+            position: "top-level statement",
+            kind: other.to_owned(),
+            byte: node.start_byte(),
+        }),
+    }
+}
+
+/// Walk a tree-sitter `Tree` over the given UTF-8 `source` into a typed
+/// [`Program`].
+pub fn walk(tree: &Tree, source: &[u8]) -> Result<Program, WalkError> {
+    let root = tree.root_node();
+    let mut statements = Vec::with_capacity(root.named_child_count());
+    for child in named_children(root) {
+        statements.push(walk_stmt(child, source)?);
+    }
+    Ok(Program { statements })
+}
+
+/// Convenience: parse `source` with the bundled neume grammar and walk
+/// the resulting tree.
+pub fn parse(source: &str) -> Result<Program, WalkError> {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&neume_grammar::LANGUAGE.into())
+        .map_err(|_| WalkError::LanguageInstall)?;
+    let tree = parser.parse(source, None).ok_or(WalkError::ParseFailed)?;
+    walk(&tree, source.as_bytes())
+}
+
+/// Yield every ERROR node in `tree`, in source order.
+pub fn errors(tree: &Tree) -> Vec<Node<'_>> {
+    fn scan<'tree>(node: Node<'tree>, out: &mut Vec<Node<'tree>>) {
+        if node.is_error() || node.kind() == "ERROR" {
+            out.push(node);
+        }
+        let mut walker = node.walk();
+        for child in node.children(&mut walker) {
+            scan(child, out);
+        }
+    }
+    let mut out = Vec::new();
+    scan(tree.root_node(), &mut out);
+    out
+}

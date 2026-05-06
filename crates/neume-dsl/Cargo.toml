@@ -1,0 +1,21 @@
+[package]
+name         = "neume-dsl"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+repository.workspace   = true
+homepage.workspace     = true
+description = "neume DSL: abstract syntax tree, tree-sitter walker, and canonical unparser."
+publish     = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-grammar = { path = "../neume-grammar" }
+serde         = { workspace = true }
+serde_json    = { workspace = true }
+thiserror     = { workspace = true }
+tree-sitter   = { workspace = true }
