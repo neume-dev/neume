@@ -4,6 +4,7 @@ members = [
     "crates/neume-core",
     "crates/neume-grammar",
     "crates/neume-lens",
+    "crates/neume-output",
 ]
 
 [workspace.dependencies.rand]
