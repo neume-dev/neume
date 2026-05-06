@@ -425,6 +425,7 @@ dependencies = [
  "neume-core",
  "neume-features",
  "neume-lens",
+ "serde",
  "serde_json",
 ]
 

@@ -20,6 +20,7 @@
 pub mod bass_cells;
 pub mod control_recipes;
 pub mod form_recipes;
+pub mod genre;
 pub mod groove_recipes;
 pub mod groove_templates;
 pub mod interaction_recipes;
@@ -35,6 +36,7 @@ pub use crate::bass_cells::{
 };
 pub use crate::control_recipes::{CONTROL_RECIPES, control_recipe};
 pub use crate::form_recipes::{FORM_RECIPES, form_recipe};
+pub use crate::genre::{DEFAULT_GENRE, GENRES, Genre, genre, list_genres};
 pub use crate::groove_recipes::{GROOVE_RECIPES, groove_recipe};
 pub use crate::groove_templates::{GROOVE_TEMPLATES, groove_template};
 pub use crate::interaction_recipes::{INTERACTION_RECIPES, interaction_recipe};

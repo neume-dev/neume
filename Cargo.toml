@@ -45,6 +45,7 @@ unnested_or_patterns    = "allow"
 return_self_not_must_use = "allow"
 struct_excessive_bools  = "allow"
 fn_params_excessive_bools = "allow"
+too_many_lines           = "allow"
 
 [workspace.dependencies]
 # panproto stack (pinned to a single minor; bump in lockstep)
