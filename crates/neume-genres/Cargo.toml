@@ -1,0 +1,18 @@
+[package]
+name         = "neume-genres"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+repository.workspace   = true
+homepage.workspace     = true
+description = "Genre and tradition recipe data for neume: groove templates, bass cells, position patterns."
+publish     = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-core = { path = "../neume-core" }
+neume-lens = { path = "../neume-lens" }

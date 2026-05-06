@@ -411,6 +411,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-genres"
+version = "0.0.0"
+dependencies = [
+ "neume-core",
+ "neume-lens",
+]
+
+[[package]]
 name = "neume-grammar"
 version = "0.0.0"
 dependencies = [
