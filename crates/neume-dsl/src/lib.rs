@@ -13,11 +13,15 @@
 #![doc(html_root_url = "https://docs.rs/neume-dsl/0.0.0")]
 
 pub mod ast;
+pub mod mini;
 pub mod unparse;
 pub mod walk;
 
 pub use crate::ast::{
     AttrEntry, AttrValue, BarRange, BusTarget, BusTargetKind, Expr, KwArg, Program, Stmt,
+};
+pub use crate::mini::{
+    MiniError, MiniNode, MiniOptions, drum_pitch, parse_mini, parse_mini_ast, resolve_token,
 };
 pub use crate::unparse::unparse;
 pub use crate::walk::{WalkError, errors, parse, walk};

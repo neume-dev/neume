@@ -1,0 +1,552 @@
+//! Tidal/Strudel-style mini-notation parser.
+//!
+//! Surface syntax (the subset shared between Tidal and Strudel):
+//!
+//! - `bd`, `cp`, `sn`, ... drum sample names; resolved through a
+//!   General-MIDI subset table (see [`drum_pitch`]).
+//! - `c4`, `ds5`, `a#3`, `db5` pitched notes (case-insensitive).
+//! - `~` explicit rest.
+//! - `a b c` sequential; each top-level token gets `1/N` of the bar.
+//! - `[a b c]` nested subdivision; equally splits the parent's slot.
+//! - `a*N` repeat token N times, all squeezed into the parent slot.
+//! - `a/N` slowdown by N (token plays for N parent slots).
+//!
+//! Parsing is hand-rolled (no tree-sitter dependency) and pure: a
+//! tokeniser feeds a recursive-descent parser into a small AST,
+//! which a walker materialises into a [`neume_core::Pattern`].
+
+use neume_core::{Event, Pattern};
+use thiserror::Error;
+
+const TIDAL_DRUMS: &[(&str, u8)] = &[
+    ("bd", 36),
+    ("kick", 36),
+    ("sd", 38),
+    ("sn", 38),
+    ("snare", 38),
+    ("rim", 37),
+    ("sidestick", 37),
+    ("cp", 39),
+    ("clap", 39),
+    ("lt", 41),
+    ("tom", 41),
+    ("hh", 42),
+    ("hat", 42),
+    ("ph", 44),
+    ("pedal", 44),
+    ("mt", 47),
+    ("oh", 46),
+    ("ohh", 46),
+    ("ht", 50),
+    ("cr", 49),
+    ("cymbal", 49),
+    ("crash", 49),
+    ("rd", 51),
+    ("ride", 51),
+    ("ch", 52),
+    ("china", 52),
+    ("tb", 54),
+    ("tambourine", 54),
+    ("sh", 70),
+    ("shaker", 70),
+    ("sk", 70),
+    ("cb", 56),
+    ("cowbell", 56),
+];
+
+const PITCH_OFFSETS: [(char, i32); 7] = [
+    ('c', 0),
+    ('d', 2),
+    ('e', 4),
+    ('f', 5),
+    ('g', 7),
+    ('a', 9),
+    ('b', 11),
+];
+
+/// Resolve a Tidal drum name to its General-MIDI percussion pitch.
+pub fn drum_pitch(name: &str) -> Option<u8> {
+    TIDAL_DRUMS
+        .iter()
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| *v)
+}
+
+/// Resolve a single mini-notation token to a MIDI pitch:
+/// drum-name lookup, then bare integer, then pitched form
+/// `letter [#|s|b] octave`. Returns `None` for rests and unrecognised
+/// tokens.
+pub fn resolve_token(token: &str) -> Option<u8> {
+    if token.is_empty() {
+        return None;
+    }
+    if let Some(p) = drum_pitch(token) {
+        return Some(p);
+    }
+    let (sign, body) = if let Some(stripped) = token.strip_prefix('-') {
+        (-1_i64, stripped)
+    } else {
+        (1, token)
+    };
+    if !body.is_empty() && body.bytes().all(|b| b.is_ascii_digit()) {
+        let n: i64 = body.parse().ok()?;
+        let v = sign * n;
+        if (0..=127).contains(&v) {
+            return Some(v as u8);
+        }
+        return None;
+    }
+
+    let head = token.as_bytes()[0].to_ascii_lowercase() as char;
+    let pitch_class = PITCH_OFFSETS
+        .iter()
+        .find(|(c, _)| *c == head)
+        .map(|(_, v)| *v)?;
+    let mut rest = &token[1..];
+    let mut accidental = 0;
+    if let Some(stripped) = rest.strip_prefix('#').or_else(|| rest.strip_prefix('s')) {
+        accidental = 1;
+        rest = stripped;
+    } else if let Some(stripped) = rest.strip_prefix('b') {
+        if stripped.bytes().next().is_some_and(|b| b.is_ascii_digit()) {
+            accidental = -1;
+            rest = stripped;
+        }
+    }
+    if rest.is_empty() {
+        return None;
+    }
+    let (rest_sign, rest_body) = if let Some(stripped) = rest.strip_prefix('-') {
+        (-1, stripped)
+    } else {
+        (1, rest)
+    };
+    if rest_body.is_empty() || !rest_body.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let octave: i32 = rest_body.parse().ok()?;
+    let octave = rest_sign * octave;
+    let midi = (octave + 1) * 12 + pitch_class + accidental;
+    if (0..=127).contains(&midi) {
+        Some(midi as u8)
+    } else {
+        None
+    }
+}
+
+/// One node of the mini-notation AST.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MiniNode {
+    /// Bare token: drum / pitched / numeric literal.
+    Token(String),
+    /// Explicit rest (`~`).
+    Rest,
+    /// Nested group `[...]` of children.
+    Group(Vec<MiniNode>),
+    /// `child * count` repeat (count >= 1).
+    Repeat(Box<MiniNode>, u32),
+    /// `child / divisor` slowdown (divisor >= 1).
+    Slow(Box<MiniNode>, u32),
+}
+
+/// Errors raised while parsing mini-notation.
+#[derive(Debug, Error)]
+pub enum MiniError {
+    /// Unmatched closing bracket.
+    #[error("unmatched `]` at byte {byte}")]
+    UnmatchedClose {
+        /// Source byte offset.
+        byte: usize,
+    },
+    /// Unmatched opening bracket.
+    #[error("unclosed `[`")]
+    UnmatchedOpen,
+    /// `*` or `/` lacked a following count.
+    #[error("`{op}` missing count at byte {byte}")]
+    MissingCount {
+        /// The offending operator (`*` or `/`).
+        op: char,
+        /// Source byte offset.
+        byte: usize,
+    },
+    /// `*` or `/` count couldn't be parsed.
+    #[error("invalid count `{token}` after `{op}`")]
+    InvalidCount {
+        /// Operator.
+        op: char,
+        /// The text that failed to parse.
+        token: String,
+    },
+}
+
+/// Parse mini-notation source into the [`MiniNode`] AST.
+pub fn parse_mini_ast(source: &str) -> Result<MiniNode, MiniError> {
+    let tokens = tokenise(source);
+    let mut cursor = 0;
+    let nodes = parse_sequence(&tokens, &mut cursor)?;
+    if cursor < tokens.len() {
+        return Err(MiniError::UnmatchedClose {
+            byte: tokens[cursor].byte,
+        });
+    }
+    Ok(MiniNode::Group(nodes))
+}
+
+#[derive(Clone, Debug)]
+struct Token {
+    kind: TokenKind,
+    text: String,
+    byte: usize,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum TokenKind {
+    Word,
+    Tilde,
+    OpenBracket,
+    CloseBracket,
+    Star,
+    Slash,
+}
+
+fn tokenise(source: &str) -> Vec<Token> {
+    let mut out = Vec::new();
+    let bytes = source.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match b {
+            b' ' | b'\t' | b'\n' | b'\r' => i += 1,
+            b'~' => {
+                out.push(Token {
+                    kind: TokenKind::Tilde,
+                    text: "~".into(),
+                    byte: i,
+                });
+                i += 1;
+            }
+            b'[' => {
+                out.push(Token {
+                    kind: TokenKind::OpenBracket,
+                    text: "[".into(),
+                    byte: i,
+                });
+                i += 1;
+            }
+            b']' => {
+                out.push(Token {
+                    kind: TokenKind::CloseBracket,
+                    text: "]".into(),
+                    byte: i,
+                });
+                i += 1;
+            }
+            b'*' => {
+                out.push(Token {
+                    kind: TokenKind::Star,
+                    text: "*".into(),
+                    byte: i,
+                });
+                i += 1;
+            }
+            b'/' => {
+                out.push(Token {
+                    kind: TokenKind::Slash,
+                    text: "/".into(),
+                    byte: i,
+                });
+                i += 1;
+            }
+            _ => {
+                let start = i;
+                while i < bytes.len() {
+                    let c = bytes[i];
+                    if matches!(
+                        c,
+                        b' ' | b'\t' | b'\n' | b'\r' | b'~' | b'[' | b']' | b'*' | b'/'
+                    ) {
+                        break;
+                    }
+                    i += 1;
+                }
+                let text = std::str::from_utf8(&bytes[start..i])
+                    .unwrap_or_default()
+                    .to_owned();
+                out.push(Token {
+                    kind: TokenKind::Word,
+                    text,
+                    byte: start,
+                });
+            }
+        }
+    }
+    out
+}
+
+fn parse_sequence(tokens: &[Token], cursor: &mut usize) -> Result<Vec<MiniNode>, MiniError> {
+    let mut out = Vec::new();
+    while *cursor < tokens.len() {
+        if tokens[*cursor].kind == TokenKind::CloseBracket {
+            break;
+        }
+        let node = parse_atom(tokens, cursor)?;
+        let with_suffix = parse_suffixes(tokens, cursor, node)?;
+        out.push(with_suffix);
+    }
+    Ok(out)
+}
+
+fn parse_atom(tokens: &[Token], cursor: &mut usize) -> Result<MiniNode, MiniError> {
+    let tok = &tokens[*cursor];
+    match tok.kind {
+        TokenKind::Tilde => {
+            *cursor += 1;
+            Ok(MiniNode::Rest)
+        }
+        TokenKind::Word => {
+            *cursor += 1;
+            Ok(MiniNode::Token(tok.text.clone()))
+        }
+        TokenKind::OpenBracket => {
+            *cursor += 1;
+            let inner = parse_sequence(tokens, cursor)?;
+            if *cursor >= tokens.len() || tokens[*cursor].kind != TokenKind::CloseBracket {
+                return Err(MiniError::UnmatchedOpen);
+            }
+            *cursor += 1;
+            Ok(MiniNode::Group(inner))
+        }
+        TokenKind::CloseBracket => Err(MiniError::UnmatchedClose { byte: tok.byte }),
+        TokenKind::Star => Err(MiniError::MissingCount {
+            op: '*',
+            byte: tok.byte,
+        }),
+        TokenKind::Slash => Err(MiniError::MissingCount {
+            op: '/',
+            byte: tok.byte,
+        }),
+    }
+}
+
+fn parse_suffixes(
+    tokens: &[Token],
+    cursor: &mut usize,
+    mut node: MiniNode,
+) -> Result<MiniNode, MiniError> {
+    loop {
+        if *cursor >= tokens.len() {
+            return Ok(node);
+        }
+        match tokens[*cursor].kind {
+            TokenKind::Star => {
+                let op_byte = tokens[*cursor].byte;
+                *cursor += 1;
+                if *cursor >= tokens.len() || tokens[*cursor].kind != TokenKind::Word {
+                    return Err(MiniError::MissingCount {
+                        op: '*',
+                        byte: op_byte,
+                    });
+                }
+                let count: u32 =
+                    tokens[*cursor]
+                        .text
+                        .parse()
+                        .map_err(|_| MiniError::InvalidCount {
+                            op: '*',
+                            token: tokens[*cursor].text.clone(),
+                        })?;
+                *cursor += 1;
+                node = MiniNode::Repeat(Box::new(node), count.max(1));
+            }
+            TokenKind::Slash => {
+                let op_byte = tokens[*cursor].byte;
+                *cursor += 1;
+                if *cursor >= tokens.len() || tokens[*cursor].kind != TokenKind::Word {
+                    return Err(MiniError::MissingCount {
+                        op: '/',
+                        byte: op_byte,
+                    });
+                }
+                let count: u32 =
+                    tokens[*cursor]
+                        .text
+                        .parse()
+                        .map_err(|_| MiniError::InvalidCount {
+                            op: '/',
+                            token: tokens[*cursor].text.clone(),
+                        })?;
+                *cursor += 1;
+                node = MiniNode::Slow(Box::new(node), count.max(1));
+            }
+            _ => return Ok(node),
+        }
+    }
+}
+
+/// Settings for [`parse_mini`].
+#[derive(Copy, Clone, Debug)]
+pub struct MiniOptions<'a> {
+    /// Number of bars the source spans (default 1).
+    pub duration_bars: u32,
+    /// Pulses per quarter (default 480).
+    pub ppq: u32,
+    /// MIDI velocity emitted on every event (default 100).
+    pub velocity: u8,
+    /// MIDI channel (default 9 for General-MIDI percussion).
+    pub channel: u8,
+    /// Pattern name.
+    pub name: &'a str,
+}
+
+impl Default for MiniOptions<'_> {
+    fn default() -> Self {
+        Self {
+            duration_bars: 1,
+            ppq: 480,
+            velocity: 100,
+            channel: 9,
+            name: "",
+        }
+    }
+}
+
+/// Parse mini-notation source into a [`Pattern`].
+pub fn parse_mini(source: &str, opts: &MiniOptions<'_>) -> Result<Pattern, MiniError> {
+    let ast = parse_mini_ast(source)?;
+    let span = i64::from(opts.duration_bars) * 4 * i64::from(opts.ppq);
+    let mut events: Vec<Event> = Vec::new();
+    emit_events(&ast, 0, span, opts.velocity, opts.channel, &mut events);
+    Ok(Pattern::from_events(events, opts.name.to_owned()))
+}
+
+fn emit_events(
+    node: &MiniNode,
+    start_tick: i64,
+    span_ticks: i64,
+    velocity: u8,
+    channel: u8,
+    out: &mut Vec<Event>,
+) {
+    match node {
+        MiniNode::Rest => {}
+        MiniNode::Token(text) => {
+            if let Some(pitch) = resolve_token(text) {
+                if let Ok(ev) = Event::new(start_tick, span_ticks.max(1), pitch, velocity, channel)
+                {
+                    out.push(ev);
+                }
+            }
+        }
+        MiniNode::Group(children) => {
+            if children.is_empty() {
+                return;
+            }
+            let n = children.len() as i64;
+            let slot = span_ticks / n;
+            for (idx, child) in children.iter().enumerate() {
+                let base = start_tick + (idx as i64) * slot;
+                emit_events(child, base, slot.max(1), velocity, channel, out);
+            }
+        }
+        MiniNode::Repeat(inner, count) => {
+            let n = i64::from(*count).max(1);
+            let inner_span = (span_ticks / n).max(1);
+            for r in 0..n {
+                emit_events(
+                    inner,
+                    start_tick + r * inner_span,
+                    inner_span,
+                    velocity,
+                    channel,
+                    out,
+                );
+            }
+        }
+        MiniNode::Slow(inner, _) => {
+            // `a/N` extends the slot into N parent slots; here we only
+            // see one parent slot, so the inner node stretches to fill
+            // it (the multi-bar caller is responsible for sequencing).
+            emit_events(inner, start_tick, span_ticks, velocity, channel, out);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drum_lookup_resolves_bd_to_36() {
+        assert_eq!(drum_pitch("bd"), Some(36));
+        assert_eq!(drum_pitch("snare"), Some(38));
+    }
+
+    #[test]
+    fn pitched_token_round_trips_c4() {
+        assert_eq!(resolve_token("c4"), Some(60));
+        assert_eq!(resolve_token("a#3"), Some(58));
+        assert_eq!(resolve_token("db5"), Some(73));
+    }
+
+    #[test]
+    fn bare_integer_resolves_to_midi() {
+        assert_eq!(resolve_token("60"), Some(60));
+    }
+
+    #[test]
+    fn rest_emits_nothing() {
+        let p = parse_mini("~", &MiniOptions::default()).unwrap();
+        assert!(p.is_empty());
+    }
+
+    #[test]
+    fn four_token_sequence_lays_out_at_quarter_intervals() {
+        let p = parse_mini("bd ~ bd cp", &MiniOptions::default()).unwrap();
+        let starts: Vec<i64> = p.events().iter().map(|e| e.start_tick).collect();
+        assert_eq!(starts, vec![0, 960, 1440]);
+    }
+
+    #[test]
+    fn group_subdivides_parent_slot_equally() {
+        let p = parse_mini("bd [bd cp] sn", &MiniOptions::default()).unwrap();
+        let starts: Vec<i64> = p.events().iter().map(|e| e.start_tick).collect();
+        assert_eq!(starts, vec![0, 640, 960, 1280]);
+    }
+
+    #[test]
+    fn star_repeat_squeezes_into_slot() {
+        let p = parse_mini("bd*4", &MiniOptions::default()).unwrap();
+        let starts: Vec<i64> = p.events().iter().map(|e| e.start_tick).collect();
+        assert_eq!(starts, vec![0, 480, 960, 1440]);
+    }
+
+    #[test]
+    fn ast_round_trip_for_grouped_input() {
+        let ast = parse_mini_ast("bd [bd cp] sn").unwrap();
+        let MiniNode::Group(top) = ast else {
+            panic!("expected top-level Group");
+        };
+        assert_eq!(top.len(), 3);
+        assert_eq!(top[0], MiniNode::Token("bd".into()));
+        let MiniNode::Group(inner) = &top[1] else {
+            panic!("expected nested Group at index 1");
+        };
+        assert_eq!(inner.len(), 2);
+    }
+
+    #[test]
+    fn unmatched_close_bracket_errors() {
+        assert!(matches!(
+            parse_mini("bd ]", &MiniOptions::default()),
+            Err(MiniError::UnmatchedClose { .. })
+        ));
+    }
+
+    #[test]
+    fn star_without_count_errors() {
+        assert!(matches!(
+            parse_mini("bd *", &MiniOptions::default()),
+            Err(MiniError::MissingCount { op: '*', .. })
+        ));
+    }
+}

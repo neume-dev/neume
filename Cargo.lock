@@ -416,6 +416,7 @@ dependencies = [
 name = "neume-dsl"
 version = "0.0.0"
 dependencies = [
+ "neume-core",
  "neume-grammar",
  "serde",
  "serde_json",
