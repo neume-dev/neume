@@ -1,6 +1,73 @@
-//! neume-grammar: stub crate, populated as the rewrite reaches its phase.
+//! Tree-sitter grammar for the neume DSL.
 //!
-//! See `notes/rust-rewrite-plan.md` for the per-crate responsibilities
-//! and the workspace timeline.
+//! The crate ships a generated `parser.c`, a `build.rs` that compiles
+//! it via the `cc` crate, and a single Rust entry point: [`LANGUAGE`],
+//! which exposes the C parser as a `tree_sitter_language::LanguageFn`.
+//! Consumers convert it to `tree_sitter::Language` via the standard
+//! `From` impls in the `tree-sitter` crate.
+//!
+//! The grammar source lives at the workspace root in `grammar.js` and
+//! is regenerated with `tree-sitter generate`. The generated `parser.c`
+//! is checked in so this crate builds without the `tree-sitter` CLI.
 
 #![doc(html_root_url = "https://docs.rs/neume-grammar/0.0.0")]
+// The FFI binding to the tree-sitter C parser is the one place in the
+// neume Rust workspace that legitimately needs unsafe code. The
+// surface is a single function pointer hand-off; we contain the
+// allowance here rather than relaxing it workspace-wide.
+#![allow(unsafe_code)]
+
+use tree_sitter_language::LanguageFn;
+
+unsafe extern "C" {
+    fn tree_sitter_neume() -> *const ();
+}
+
+/// The neume DSL tree-sitter language, ready to be installed on a
+/// `tree_sitter::Parser`.
+///
+/// # Example
+///
+/// ```no_run
+/// use tree_sitter::Parser;
+///
+/// let mut parser = Parser::new();
+/// parser
+///     .set_language(&neume_grammar::LANGUAGE.into())
+///     .expect("install neume language");
+/// let tree = parser.parse("composition main { }", None).unwrap();
+/// assert!(!tree.root_node().has_error());
+/// ```
+pub const LANGUAGE: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_neume) };
+
+/// Tree-sitter highlight queries shipped alongside the grammar.
+///
+/// Loaded eagerly at compile time so consumers do not need a working
+/// directory to consult the file system.
+pub const HIGHLIGHTS_QUERY: &str = include_str!("../queries/highlights.scm");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parser() -> tree_sitter::Parser {
+        let mut p = tree_sitter::Parser::new();
+        p.set_language(&LANGUAGE.into()).unwrap();
+        p
+    }
+
+    #[test]
+    fn empty_source_parses_without_error() {
+        let mut p = parser();
+        let tree = p.parse("", None).unwrap();
+        assert!(
+            !tree.root_node().has_error(),
+            "empty source must be a valid program"
+        );
+    }
+
+    #[test]
+    fn highlights_query_is_present() {
+        assert!(HIGHLIGHTS_QUERY.contains('@') || !HIGHLIGHTS_QUERY.is_empty());
+    }
+}

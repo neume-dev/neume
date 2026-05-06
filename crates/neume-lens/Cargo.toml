@@ -7,10 +7,17 @@ license.workspace      = true
 authors.workspace      = true
 repository.workspace   = true
 homepage.workspace     = true
-description = "Stub crate for the neume-lens component of the neume Rust workspace."
+description = "Pattern transforms (humanize, swing, fade, ghost, approach, accent, grace, phrase, groove, vinyl drift, dynamic shapes) over neume-core."
 publish     = false
 
 [lints]
 workspace = true
 
 [dependencies]
+neume-core = { path = "../neume-core" }
+serde      = { workspace = true }
+rand       = "0.9"
+rand_chacha = "0.9"
+
+[dev-dependencies]
+proptest = { workspace = true }

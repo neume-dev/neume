@@ -1,0 +1,618 @@
+/**
+ * @file neume DSL grammar
+ * @author Aaron Steven White <aaronstevenwhite@gmail.com>
+ * @license MIT
+ *
+ * The neume DSL (.neu) is the canonical surface syntax of UPT
+ * (Universal Pattern Theory).  This grammar implements the spec at
+ * `docs/dsl/semantics/01-syntax.md` exactly; both files are
+ * machine-checked to agree.
+ *
+ * Tradition-specific vocabulary (tāl, gongan, voice-leading, …) lives
+ * in importable modules; this grammar is *tradition-agnostic*.  The
+ * advanced PL features the design relies on (algebraic effects with
+ * branch/commit, profunctor optics, parametric modules, capability
+ * projection on devices, zoom focus) all have surface forms here.
+ */
+
+/// <reference types="tree-sitter-cli/dsl" />
+// @ts-check
+
+const PREC = {
+  pipe:    1,    // |>   (lens application)
+  compose: 2,    // >>   (sequential composition)
+  stack:   3,    // ||   (parallel composition)
+  range:   4,    // ..   (bar / cycle / tick ranges)
+  add:     5,
+  mul:     6,
+  unary:   7,
+  postfix: 8,    // .field, [index]
+  call:    9,
+  bind:    10,
+};
+
+module.exports = grammar({
+  name: 'neume',
+
+  extras: $ => [/\s/, $.line_comment, $.block_comment],
+
+  word: $ => $.identifier,
+
+  conflicts: $ => [
+    [$.section_decl],
+  ],
+
+  rules: {
+    // ─────────────────────────────────────────────────────────────────
+    // top level
+    // ─────────────────────────────────────────────────────────────────
+    source_file: $ => repeat($._statement),
+
+    _statement: $ => choice(
+      $.directive,
+      $.theory_decl,
+      $.bus_decl,
+      $.voice_decl,
+      $.section_decl,
+      $.improv_decl,
+      $.lens_decl,
+      $.let_decl,
+      $.import_decl,
+      $.export_decl,
+      $.module_decl,
+      $.macro_decl,
+      $.mod_decl,
+      $.send_decl,
+      $.scene_decl,
+      $.mapping_decl,
+      $.device_decl,
+      $.surface_decl,
+      $.cue_decl,
+      $.on_cue_decl,
+      $.constraint_decl,
+      $.zoom_block,
+      $.hook_decl,
+      $.album_decl,
+    ),
+
+    // ─────────────────────────────────────────────────────────────────
+    // directives  (composition-level metadata)
+    // ─────────────────────────────────────────────────────────────────
+    directive: $ => seq(
+      field('name', $.directive_name),
+      field('value', $._expr),
+    ),
+
+    directive_name: _ => choice(
+      '@bpm', '@key', '@scale', '@meter', '@swing', '@root',
+      '@title', '@composer', '@album', '@ppq',
+    ),
+
+    // ─────────────────────────────────────────────────────────────────
+    // theory inhabitations
+    // ─────────────────────────────────────────────────────────────────
+    theory_decl: $ => seq(
+      'theory',
+      field('axis', $.identifier),
+      ':',
+      field('value', $._expr),
+    ),
+
+    // ─────────────────────────────────────────────────────────────────
+    // buses, voices, sections, improv, lens, let
+    // ─────────────────────────────────────────────────────────────────
+    bus_decl: $ => seq(
+      'bus',
+      field('name', $.identifier),
+      optional(field('attrs', $.attr_block)),
+      choice(
+        seq(':', field('target', $._bus_target)),
+        seq('=', field('projection', $._expr)),
+      ),
+    ),
+
+    attr_block: $ => seq('@', commaSep1($.attr_entry)),
+    attr_entry: $ => seq(
+      field('key', $.identifier), '=',
+      field('value', choice($.integer, $.float, $.string, $.identifier)),
+    ),
+
+    _bus_target: $ => choice(
+      $.device_target, $.osc_target, $.cv_target, $.midi_target,
+    ),
+    device_target: $ => seq('device', field('profile', $.string)),
+    osc_target:    $ => seq('osc',    field('addr', $.string)),
+    cv_target:     $ => seq('cv',     field('pin',  $.identifier)),
+    midi_target:   $ => seq('midi',   field('port', $.string)),
+
+    voice_decl: $ => seq(
+      'voice',
+      field('name', $.identifier),
+      'on', field('bus', $.identifier),
+      '=', field('body', $._expr),
+    ),
+
+    section_decl: $ => seq(
+      'section',
+      field('name', $.string),
+      choice(
+        seq('bars',    field('range', $.bar_range)),
+        seq('cycles',  field('range', $.bar_range)),
+        seq('gongans', field('range', $.bar_range)),
+        'free',
+      ),
+      optional(seq('voices',   field('voices',   $.ident_list))),
+      optional(seq('strategy', field('strategy', $.identifier))),
+      optional(seq('scene',    field('scene',    $.identifier))),
+      optional(seq('intensity', field('intensity', $._expr))),
+      optional(seq('theory',   field('theory_overrides', $.identifier),
+                    ':',       field('theory_value',     $._expr))),
+    ),
+
+    bar_range: $ => prec.left(PREC.range, seq(
+      field('start', $.integer), '..', field('end', $.integer),
+    )),
+
+    improv_decl: $ => seq(
+      'improv', 'kernel',
+      field('kind', $.identifier),
+      'on', field('voices', commaSep1($.identifier)),
+      optional(field('options', $.option_block)),
+      optional(seq('seed', field('seed', $._expr))),
+      optional(field('state', repeat1($.improv_state))),
+      optional(field('handler', $.handler_block)),
+    ),
+
+    improv_state: $ => seq(
+      'state', field('name', $.identifier), '=', field('value', $._expr),
+    ),
+
+    handler_block: $ => seq(
+      'handler', 'do',
+      repeat($.handler_clause),
+      'end',
+    ),
+
+    handler_clause: $ => seq(
+      field('op', $.identifier),
+      '(', optional(field('params', commaSep1($.identifier))), ')',
+      '->',
+      field('body', $._expr),
+    ),
+
+    // Two forms: a short `lens N = E` for inline lens composition,
+    // and a long `lens N : T1 -> T2 where ... complement ... end`
+    // for cross-tradition bridges with explicit complement carriage.
+    lens_decl: $ => choice($._lens_decl_short, $._lens_decl_long),
+
+    _lens_decl_short: $ => seq(
+      'lens', field('name', $.identifier),
+      '=', field('body', $._expr),
+    ),
+
+    _lens_decl_long: $ => seq(
+      'lens', field('name', $.identifier),
+      ':', field('signature', $._lens_signature),
+      optional(seq('where', field('rules', repeat1($.lens_rule)))),
+      optional(seq('complement', field('complement', commaSep1($.identifier)))),
+      'end',
+    ),
+
+    _lens_signature: $ => seq(
+      field('source', $.identifier), '->', field('target', $.identifier),
+    ),
+
+    lens_rule: $ => seq(
+      field('lhs', $._expr), '↦', field('rhs', $._expr),
+    ),
+
+    let_decl: $ => seq(
+      'let', field('name', $.identifier),
+      '=', field('value', $._expr),
+    ),
+
+    // ─────────────────────────────────────────────────────────────────
+    // modules
+    // ─────────────────────────────────────────────────────────────────
+    module_decl: $ => seq(
+      'module',
+      field('name', $.identifier),
+      optional(seq('extends', field('extends', commaSep1($.qualified_or_ident)))),
+      optional(seq('exports', field('exports', commaSep1($.identifier)))),
+      field('body', repeat($._statement)),
+      'end',
+    ),
+
+    qualified_or_ident: $ => choice($.qualified_ident, $.identifier),
+
+    import_decl: $ => seq(
+      'import',
+      field('source', choice($.qualified_or_ident, $.string)),
+      optional(seq('as', field('alias', $.identifier))),
+    ),
+
+    export_decl: $ => seq(
+      'export', field('what', commaSep1($.identifier)),
+    ),
+
+    // ─────────────────────────────────────────────────────────────────
+    // macros, mod sources, sends, scenes
+    // ─────────────────────────────────────────────────────────────────
+    macro_decl: $ => seq(
+      'macro',
+      field('name', $.identifier),
+      optional(field('range', $.macro_range)),
+      optional(seq('(', field('params', commaSep1($.macro_param)), ')')),
+      choice(
+        seq('=', field('body', $._expr)),
+        seq('controls', field('controls', repeat1($.macro_control))),
+      ),
+    ),
+
+    macro_range: $ => seq($._numeric_literal, '..', $._numeric_literal),
+
+    macro_param: $ => seq(
+      field('name', $.identifier),
+      optional(seq(':', field('sort', $.identifier))),
+      optional(seq('=', field('default', $._expr))),
+    ),
+
+    macro_control: $ => prec.right(seq(
+      field('target', $.qualified_ident),
+      field('range_low',  $._expr),
+      '..',
+      field('range_high', $._expr),
+      optional(field('unit', $.identifier)),
+    )),
+
+    mod_decl: $ => seq(
+      'mod',
+      field('name', $.identifier),
+      '=',
+      field('source', $._mod_source),
+    ),
+
+    _mod_source: $ => choice(
+      $.lfo_source, $.env_source, $.follow_source, $.cc_source, $._expr,
+    ),
+
+    lfo_source: $ => seq(
+      'lfo', repeat1($.kwarg),
+    ),
+    env_source: $ => seq(
+      'env', repeat1(choice($.kwarg, seq('trigger', $._expr))),
+    ),
+    follow_source: $ => seq(
+      'env', '.', 'follow', field('source', $._expr), repeat($.kwarg),
+    ),
+    cc_source: $ => seq('cc', field('number', $.integer)),
+
+    send_decl: $ => seq(
+      'send',
+      field('name', $.identifier),
+      ':',
+      field('chain', $._effect_chain),
+    ),
+
+    _effect_chain: $ => seq(
+      field('kind', $.identifier),
+      repeat($.kwarg),
+    ),
+
+    scene_decl: $ => seq(
+      'scene',
+      field('name', $.string),
+      '=',
+      field('body', commaSep1($._scene_action)),
+    ),
+
+    _scene_action: $ => choice(
+      $.scene_mute, $.scene_unmute, $.scene_set,
+    ),
+    scene_mute:   $ => seq('mute',   field('voices', $.ident_list)),
+    scene_unmute: $ => seq('unmute', choice('all', field('voices', $.ident_list))),
+    scene_set:    $ => seq(field('target', $.qualified_ident), '=', field('value', $._expr)),
+
+    // ─────────────────────────────────────────────────────────────────
+    // mappings, devices, surfaces
+    // ─────────────────────────────────────────────────────────────────
+    device_decl: $ => seq(
+      'device',
+      field('name', $.identifier),
+      '=',
+      field('profile', $.qualified_ident),
+      '{',
+      optional(commaSep1($.attr_entry)),
+      '}',
+    ),
+
+    surface_decl: $ => seq(
+      'surface',
+      field('name', $.identifier),
+      field('body', repeat($._surface_clause)),
+    ),
+
+    _surface_clause: $ => choice(
+      seq('layout',           field('layout',   $._expr)),
+      seq('control_protocol', field('protocol', $.string)),
+      seq('caps',             field('caps',     $._expr)),
+    ),
+
+    mapping_decl: $ => seq(
+      'mapping',
+      field('surface', $.identifier),
+      field('kind', choice('=', ':=')),
+      field('rules', repeat1($._mapping_rule)),
+      'end',
+    ),
+
+    _mapping_rule: $ => choice(
+      $.binding_rule, $.event_rule,
+    ),
+
+    binding_rule: $ => seq(
+      field('sensor', $._sensor_pat),
+      '->',
+      field('target', $._expr),
+      optional(field('modifiers', $.binding_modifiers)),
+    ),
+
+    binding_modifiers: $ => seq(
+      '(', commaSep1($.binding_modifier), ')',
+    ),
+
+    binding_modifier: $ => seq(
+      field('key', $.identifier),
+      optional(seq('=', field('value', $._expr))),
+    ),
+
+    _sensor_pat: $ => prec.right(seq(
+      field('kind', $.identifier),
+      optional(field('index', $._sensor_index)),
+    )),
+
+    _sensor_index: $ => choice(
+      $.integer,
+      seq($.integer, ',', $.integer),                   // 2D index (grid)
+      $.bar_range,                                      // range
+      seq($.bar_range, ',', $.bar_range),               // 2D range
+      seq('[', commaSep1($.integer), ']'),              // explicit list
+      $.symbol,
+    ),
+
+    event_rule: $ => seq(
+      'on',
+      field('event', choice('press', 'release', 'hold')),
+      field('sensor', $._sensor_pat),
+      optional(seq(field('duration', $._expr), 'ms')),
+      ':',
+      field('action', $._expr),
+    ),
+
+    // ─────────────────────────────────────────────────────────────────
+    // cues + hooks + constraints + zoom + album
+    // ─────────────────────────────────────────────────────────────────
+    cue_decl: $ => seq(
+      'cue', field('name', $.string),
+      '=', field('trigger', $._expr),
+    ),
+
+    on_cue_decl: $ => seq(
+      'on', 'cue', field('name', $.string),
+      ':', field('body', $._expr),
+    ),
+
+    constraint_decl: $ => seq(
+      'constraint',
+      field('name', $.identifier),
+      '(', optional(field('params', commaSep1($.identifier))), ')',
+      '=',
+      field('body', $._expr),
+    ),
+
+    zoom_block: $ => seq(
+      'zoom',
+      field('selector', $._zoom_selector),
+      ':',
+      field('body', repeat($._statement)),
+      'end',
+    ),
+
+    _zoom_selector: $ => prec.right(choice(
+      seq('section', field('name', $.string)),
+      seq('voice',   field('name', choice($.string, $.identifier)),
+                     optional(seq('at', field('inner', $._zoom_selector)))),
+      seq('phrase',  field('name', $.string)),
+      seq('tick',    field('range', $.bar_range)),
+      seq('cycle',   field('range', $.bar_range)),
+    )),
+
+    hook_decl: $ => seq(
+      field('event', choice('@on_load', '@on_save', '@on_export', '@on_compile')),
+      field('body', repeat($._statement)),
+      'end',
+    ),
+
+    album_decl: $ => seq(
+      'album',
+      field('name', $.identifier),
+      '=',
+      field('value', $._expr),
+    ),
+
+    // ─────────────────────────────────────────────────────────────────
+    // expressions
+    // ─────────────────────────────────────────────────────────────────
+    _expr: $ => choice(
+      $.pipe_expr, $.compose_expr, $.stack_expr,
+      $.binop_expr, $.unary_expr,
+      $.call_expr, $.field_expr, $.index_expr,
+      $.if_expr, $.let_expr, $.match_expr, $.do_expr,
+      $.quote_expr, $.at_expr,
+      $.perform_expr, $.branch_expr, $.commit_expr,
+      $._atom_expr,
+    ),
+
+    pipe_expr:    $ => prec.left(PREC.pipe,    seq(field('left', $._expr), '|>', field('right', $._expr))),
+    compose_expr: $ => prec.left(PREC.compose, seq(field('left', $._expr), '>>', field('right', $._expr))),
+    stack_expr:   $ => prec.left(PREC.stack,   seq(field('left', $._expr), '||', field('right', $._expr))),
+
+    binop_expr: $ => choice(
+      prec.left(PREC.add, seq(field('left', $._expr),
+                              field('op', choice('+', '-')),
+                              field('right', $._expr))),
+      prec.left(PREC.mul, seq(field('left', $._expr),
+                              field('op', choice('*', '/')),
+                              field('right', $._expr))),
+    ),
+
+    unary_expr: $ => prec(PREC.unary, seq(
+      field('op', choice('-', '!')),
+      field('operand', $._expr),
+    )),
+
+    call_expr: $ => prec(PREC.call, seq(
+      field('func', choice($.identifier, $.qualified_ident)),
+      '(', optional(field('args', commaSep1($._call_arg))), ')',
+    )),
+
+    _call_arg: $ => choice($.kwarg, $._expr),
+
+    kwarg: $ => prec(PREC.bind, seq(
+      field('key', $.identifier),
+      '=',
+      field('value', $._expr),
+    )),
+
+    field_expr: $ => prec.left(PREC.postfix, seq(
+      field('object', $._expr), '.', field('field', $.identifier),
+    )),
+
+    index_expr: $ => prec.left(PREC.postfix, seq(
+      field('object', $._expr),
+      '[', field('index', $._expr), ']',
+    )),
+
+    if_expr: $ => prec.right(seq(
+      'if', field('cond', $._expr),
+      'then', field('then', $._expr),
+      'else', field('else', $._expr),
+    )),
+
+    let_expr: $ => prec.right(seq(
+      'let', field('name', $.identifier),
+      '=', field('value', $._expr),
+      'in', field('body', $._expr),
+    )),
+
+    match_expr: $ => prec.right(seq(
+      'match', field('scrutinee', $._expr),
+      'with', repeat1($.match_case),
+      'end',
+    )),
+
+    match_case: $ => seq(
+      field('pat', $._pattern),
+      '->',
+      field('body', $._expr),
+    ),
+
+    _pattern: $ => choice($.identifier, $.symbol, $.integer, $.string, '_'),
+
+    do_expr: $ => seq(
+      'do',
+      repeat($._do_stmt),
+      'end',
+    ),
+
+    _do_stmt: $ => choice(
+      seq('let', field('name', $.identifier), '=', field('value', $._expr)),
+      seq('yield', field('value', $._expr)),
+      $._expr,
+    ),
+
+    quote_expr: $ => prec.right(seq(
+      'quote',
+      field('ref', $.qualified_ident),
+      'into',
+      field('lens', $._expr),
+    )),
+
+    at_expr: $ => prec.left(seq(
+      field('expr', $._expr),
+      'at',
+      field('range', $._zoom_selector),
+    )),
+
+    perform_expr: $ => seq(
+      'perform',
+      field('op', $.identifier),
+      '(', optional(field('args', commaSep1($._expr))), ')',
+    ),
+
+    branch_expr: $ => prec.right(seq(
+      'branch', field('tag', $.symbol),
+      field('body', $._expr),
+    )),
+
+    commit_expr: $ => prec.right(seq(
+      'commit', field('tag', $.symbol),
+    )),
+
+    // ─────────────────────────────────────────────────────────────────
+    // atomic expressions
+    // ─────────────────────────────────────────────────────────────────
+    _atom_expr: $ => choice(
+      $.paren_expr, $.list_expr,
+      $.mini_string, $.string,
+      $.number_atom, $.pitch_atom, $.fraction,
+      $.symbol, $.qualified_ident, $.identifier,
+    ),
+
+    paren_expr: $ => seq('(', $._expr, ')'),
+    list_expr:  $ => seq('[', optional(commaSep1($._expr)), ']'),
+    ident_list: $ => seq('[', optional(commaSep1($.identifier)), ']'),
+
+    option_block: $ => seq('[', commaSep1($.kwarg), ']'),
+
+    qualified_ident: $ => prec.left(PREC.postfix, seq(
+      $.identifier, repeat1(seq('.', $.identifier)),
+    )),
+
+    mini_string: $ => seq(
+      '"', field('content', /[^"\n]*/), '"',
+    ),
+
+    string: $ => seq(
+      "'", field('content', /[^'\n]*/), "'",
+    ),
+
+    number_atom: $ => choice($.float, $.integer),
+
+    fraction: $ => prec(1, seq($.integer, '/', $.integer)),
+
+    pitch_atom: _ => /[A-G][#b]?-?[0-9]+/,
+
+    symbol: _ => /:[A-Za-z_][A-Za-z0-9_]*/,
+
+    identifier: _ => /[A-Za-z_][A-Za-z0-9_]*/,
+
+    integer: _ => /[0-9]+/,
+
+    float:   _ => /[0-9]+\.[0-9]+([eE][+-]?[0-9]+)?/,
+
+    _numeric_literal: $ => choice($.integer, $.float),
+
+    line_comment:  _ => token(seq('#', /[^\n]*/)),
+    block_comment: _ => token(seq('/*', /[^*]*\*+([^/*][^*]*\*+)*/, '/')),
+  },
+});
+
+/**
+ * Comma-separated list with at least one element.
+ * @param {RuleOrLiteral} rule
+ * @returns {SeqRule}
+ */
+function commaSep1(rule) {
+  return seq(rule, repeat(seq(',', rule)));
+}

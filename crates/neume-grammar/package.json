@@ -1,0 +1,45 @@
+{
+  "name": "tree-sitter-neume",
+  "version": "0.1.0",
+  "description": "Tree-sitter grammar for the neume DSL (.neu)",
+  "license": "MIT",
+  "author": {
+    "name": "Aaron Steven White",
+    "email": "aaronstevenwhite@gmail.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aaronstevenwhite/neume.git",
+    "directory": "grammars/neu"
+  },
+  "main": "bindings/node",
+  "types": "bindings/node",
+  "keywords": [
+    "tree-sitter",
+    "parser",
+    "neume",
+    "music",
+    "dsl",
+    "live-coding"
+  ],
+  "files": [
+    "grammar.js",
+    "binding.gyp",
+    "prebuilds/**",
+    "bindings/node/*",
+    "queries/*",
+    "src/**"
+  ],
+  "tree-sitter": [
+    {
+      "scope": "source.neu",
+      "file-types": [
+        "neu"
+      ],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "devDependencies": {
+    "tree-sitter-cli": "^0.26.0"
+  }
+}

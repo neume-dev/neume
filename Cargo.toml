@@ -2,23 +2,15 @@
 resolver = "2"
 members = [
     "crates/neume-core",
-    "crates/neume-theory",
-    "crates/neume-genres",
     "crates/neume-grammar",
-    "crates/neume-dsl",
-    "crates/neume-bridges",
-    "crates/neume-improv",
     "crates/neume-lens",
-    "crates/neume-vcs",
-    "crates/neume-rt",
-    "crates/neume-live",
-    "crates/neume-devices",
-    "crates/neume-output",
-    "crates/neume-ableton",
-    "crates/neume-max",
-    "crates/neume-cli",
-    "crates/neume-py",
 ]
+
+[workspace.dependencies.rand]
+version = "0.9"
+
+[workspace.dependencies.rand_chacha]
+version = "0.9"
 
 [workspace.package]
 version      = "0.0.0"
@@ -31,7 +23,7 @@ homepage     = "https://aaronstevenwhite.github.io/neume/"
 
 [workspace.lints.rust]
 missing_docs    = "warn"
-unsafe_code     = "forbid"
+unsafe_code     = "deny"
 unreachable_pub = "warn"
 
 [workspace.lints.clippy]

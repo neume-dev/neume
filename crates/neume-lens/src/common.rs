@@ -1,0 +1,40 @@
+//! Shared helpers used across the lens module.
+
+/// Axis selector for axis-targeted lenses.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum LensTarget {
+    /// Per-event start tick (timing axis).
+    Onset,
+    /// Per-event velocity (intensity axis).
+    Velocity,
+    /// Per-event MIDI pitch.
+    Pitch,
+    /// Per-event tick duration.
+    Duration,
+}
+
+/// Clamp `v` into the MIDI velocity range `1..=127`.
+///
+/// Velocity 0 is reserved for NoteOff in MIDI semantics, so the lower
+/// bound here is 1, not 0. Mirrors `neume._helpers.clamp_velocity`.
+pub fn clamp_velocity(v: f64) -> u8 {
+    let i = v.round() as i64;
+    i.clamp(1, 127) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clamp_velocity_floors_at_one_not_zero() {
+        assert_eq!(clamp_velocity(0.0), 1);
+        assert_eq!(clamp_velocity(-50.0), 1);
+    }
+
+    #[test]
+    fn clamp_velocity_ceilings_at_127() {
+        assert_eq!(clamp_velocity(200.0), 127);
+        assert_eq!(clamp_velocity(64.0), 64);
+    }
+}

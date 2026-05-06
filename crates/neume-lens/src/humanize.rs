@@ -1,0 +1,55 @@
+//! Humanization: random timing and velocity jitter.
+
+use neume_core::Pattern;
+
+use crate::common::LensTarget;
+use crate::noise::uniform_noise;
+
+/// Apply random timing and velocity jitter to a pattern.
+///
+/// Equivalent to two consecutive [`uniform_noise`] applications, one
+/// on the [`LensTarget::Onset`] axis and one on the
+/// [`LensTarget::Velocity`] axis. When a `seed` is supplied, the two
+/// passes are driven by derived sub-seeds so the combined gesture is
+/// deterministic under the single seed argument.
+#[must_use]
+pub fn humanize(pattern: &Pattern, timing_ticks: u32, velocity: u32, seed: Option<u64>) -> Pattern {
+    if timing_ticks == 0 && velocity == 0 {
+        return pattern.clone();
+    }
+    let seed_t = seed.map(|s| s.wrapping_mul(2).wrapping_add(1));
+    let seed_v = seed.map(|s| s.wrapping_mul(2).wrapping_add(2));
+
+    let mut out = pattern.clone();
+    if timing_ticks > 0 {
+        out = uniform_noise(&out, LensTarget::Onset, f64::from(timing_ticks), seed_t);
+    }
+    if velocity > 0 {
+        out = uniform_noise(&out, LensTarget::Velocity, f64::from(velocity), seed_v);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use neume_core::{Event, Pattern};
+
+    #[test]
+    fn zero_amplitude_is_identity() {
+        let p = Pattern::from_events([Event::new(0, 240, 60, 100, 0).unwrap()], "p");
+        let q = humanize(&p, 0, 0, Some(99));
+        assert_eq!(p.events(), q.events());
+    }
+
+    #[test]
+    fn seeded_humanize_is_reproducible() {
+        let p = Pattern::from_events(
+            (0..8).map(|i| Event::new(i * 240, 240, 60, 80, 0).unwrap()),
+            "p",
+        );
+        let a = humanize(&p, 10, 10, Some(7));
+        let b = humanize(&p, 10, 10, Some(7));
+        assert_eq!(a.events(), b.events());
+    }
+}

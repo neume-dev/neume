@@ -1,0 +1,110 @@
+//! Uniform-noise lens: deterministic per-event jitter on one axis.
+
+use neume_core::{Event, Pattern};
+use rand::{Rng, SeedableRng};
+use rand_chacha::ChaCha8Rng;
+
+use crate::common::{LensTarget, clamp_velocity};
+
+/// Apply uniform jitter of `+/- amplitude` units along `target`.
+///
+/// `seed = None` means the generator is keyed by `rand::rng()`'s
+/// non-deterministic source; otherwise `ChaCha8Rng` is seeded from
+/// the supplied integer, yielding reproducible jitter.
+///
+/// The transformation preserves event count and per-event identity;
+/// only the targeted axis changes.
+#[must_use]
+pub fn uniform_noise(
+    pattern: &Pattern,
+    target: LensTarget,
+    amplitude: f64,
+    seed: Option<u64>,
+) -> Pattern {
+    if amplitude <= 0.0 || pattern.is_empty() {
+        return pattern.clone();
+    }
+
+    let mut rng: Box<dyn RngLike> = match seed {
+        Some(s) => Box::new(ChaChaRng(ChaCha8Rng::seed_from_u64(s))),
+        None => Box::new(ThreadRng(rand::rng())),
+    };
+
+    let mut out: Vec<Event> = Vec::with_capacity(pattern.len());
+    for ev in pattern.events() {
+        let jitter = rng.uniform(-amplitude, amplitude);
+        let new_event = match target {
+            LensTarget::Onset => Event {
+                start_tick: (ev.start_tick + jitter.round() as i64).max(0),
+                ..*ev
+            },
+            LensTarget::Velocity => Event {
+                velocity: clamp_velocity(f64::from(ev.velocity) + jitter),
+                ..*ev
+            },
+            LensTarget::Pitch => Event {
+                pitch: (i32::from(ev.pitch) + jitter.round() as i32).clamp(0, 127) as u8,
+                ..*ev
+            },
+            LensTarget::Duration => Event {
+                duration_ticks: ((ev.duration_ticks as f64) + jitter).max(0.0).round() as i64,
+                ..*ev
+            },
+        };
+        out.push(new_event);
+    }
+
+    Pattern::from_events(out, pattern.name.clone())
+}
+
+trait RngLike {
+    fn uniform(&mut self, lo: f64, hi: f64) -> f64;
+}
+
+struct ChaChaRng(ChaCha8Rng);
+impl RngLike for ChaChaRng {
+    fn uniform(&mut self, lo: f64, hi: f64) -> f64 {
+        self.0.random_range(lo..=hi)
+    }
+}
+
+struct ThreadRng(rand::rngs::ThreadRng);
+impl RngLike for ThreadRng {
+    fn uniform(&mut self, lo: f64, hi: f64) -> f64 {
+        self.0.random_range(lo..=hi)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use neume_core::{Event, Pattern};
+
+    fn ev(t: i64, p: u8) -> Event {
+        Event::new(t, 240, p, 64, 0).unwrap()
+    }
+
+    #[test]
+    fn zero_amplitude_returns_clone() {
+        let p = Pattern::from_events([ev(0, 60), ev(240, 62)], "p");
+        let q = uniform_noise(&p, LensTarget::Onset, 0.0, Some(7));
+        assert_eq!(p.events(), q.events());
+    }
+
+    #[test]
+    fn seeded_runs_are_deterministic() {
+        let p = Pattern::from_events([ev(0, 60), ev(240, 62), ev(480, 64)], "p");
+        let a = uniform_noise(&p, LensTarget::Onset, 30.0, Some(42));
+        let b = uniform_noise(&p, LensTarget::Onset, 30.0, Some(42));
+        assert_eq!(a.events(), b.events());
+    }
+
+    #[test]
+    fn velocity_jitter_stays_in_midi_range() {
+        let p = Pattern::from_events([ev(0, 60), ev(240, 62), ev(480, 64), ev(720, 66)], "p");
+        let q = uniform_noise(&p, LensTarget::Velocity, 200.0, Some(1));
+        for e in q.events() {
+            assert!((1..=127).contains(&e.velocity));
+        }
+    }
+}

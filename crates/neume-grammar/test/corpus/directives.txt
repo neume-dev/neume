@@ -1,0 +1,32 @@
+==================
+bpm and key
+==================
+
+@bpm 128
+@key C
+
+---
+
+(source_file
+  (directive name: (directive_name)
+    value: (number_atom (integer)))
+  (directive name: (directive_name)
+    value: (identifier)))
+
+==================
+multiple directives
+==================
+
+@bpm 90
+@meter 7/8
+@swing 0.58
+
+---
+
+(source_file
+  (directive name: (directive_name)
+    value: (number_atom (integer)))
+  (directive name: (directive_name)
+    value: (fraction (integer) (integer)))
+  (directive name: (directive_name)
+    value: (number_atom (float))))
