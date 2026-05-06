@@ -78,6 +78,45 @@ pub struct BarRange {
     pub end: i64,
 }
 
+/// Selector for a `zoom` or `at` block.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "selector")]
+pub enum ZoomSelector {
+    /// `section 'name'`.
+    #[serde(rename = "section")]
+    Section {
+        /// Quoted section name.
+        name: String,
+    },
+    /// `voice <name> [at <inner>]`.
+    #[serde(rename = "voice")]
+    Voice {
+        /// Voice name (string-quoted or bare identifier).
+        name: String,
+        /// Optional inner selector for nested zoom.
+        #[serde(default)]
+        inner: Option<Box<ZoomSelector>>,
+    },
+    /// `phrase 'name'`.
+    #[serde(rename = "phrase")]
+    Phrase {
+        /// Quoted phrase name.
+        name: String,
+    },
+    /// `tick start..end`.
+    #[serde(rename = "tick")]
+    Tick {
+        /// Tick range.
+        range: BarRange,
+    },
+    /// `cycle start..end`.
+    #[serde(rename = "cycle")]
+    Cycle {
+        /// Cycle range.
+        range: BarRange,
+    },
+}
+
 /// The expression union.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "form")]
@@ -310,5 +349,70 @@ pub enum Stmt {
     ExportDecl {
         /// Exported names in source order.
         names: Vec<String>,
+    },
+    /// `module name [extends a, b] [exports x, y] body end`.
+    #[serde(rename = "module")]
+    ModuleDecl {
+        /// Module name.
+        name: String,
+        /// Names of modules this one extends.
+        #[serde(default)]
+        extends: Vec<String>,
+        /// Names this module re-exports.
+        #[serde(default)]
+        exports: Vec<String>,
+        /// Body statements.
+        body: Vec<Stmt>,
+    },
+    /// `cue 'name' = trigger`.
+    #[serde(rename = "cue")]
+    CueDecl {
+        /// Cue name (quotes stripped).
+        name: String,
+        /// Trigger expression.
+        trigger: Expr,
+    },
+    /// `on cue 'name' : body`.
+    #[serde(rename = "on_cue")]
+    OnCueDecl {
+        /// Cue name being responded to.
+        name: String,
+        /// Body expression that runs when the cue fires.
+        body: Expr,
+    },
+    /// `constraint name(params) = body`.
+    #[serde(rename = "constraint")]
+    ConstraintDecl {
+        /// Constraint name.
+        name: String,
+        /// Parameter names in source order.
+        #[serde(default)]
+        params: Vec<String>,
+        /// Constraint body expression.
+        body: Expr,
+    },
+    /// `zoom <selector> : body end`.
+    #[serde(rename = "zoom")]
+    ZoomBlock {
+        /// Zoom selector.
+        selector: ZoomSelector,
+        /// Body statements.
+        body: Vec<Stmt>,
+    },
+    /// `@on_load body end` (and the on_save / on_export / on_compile siblings).
+    #[serde(rename = "hook")]
+    HookDecl {
+        /// Hook event tag including the leading `@`.
+        event: String,
+        /// Body statements.
+        body: Vec<Stmt>,
+    },
+    /// `album name = expr`.
+    #[serde(rename = "album")]
+    AlbumDecl {
+        /// Album name.
+        name: String,
+        /// Album body expression.
+        value: Expr,
     },
 }

@@ -5,6 +5,7 @@ use tree_sitter::{Node, Parser, Tree};
 
 use crate::ast::{
     AttrEntry, AttrValue, BarRange, BusTarget, BusTargetKind, Expr, KwArg, Program, Stmt,
+    ZoomSelector,
 };
 
 /// Errors raised during the walk.
@@ -517,6 +518,152 @@ fn walk_export(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     Ok(Stmt::ExportDecl { names })
 }
 
+/// Walk a zoom-selector. The grammar's `_zoom_selector` is hidden,
+/// so its head literal (`section` / `voice` / `phrase` / `tick` /
+/// `cycle`) and named fields appear directly under `parent`. We
+/// scan `parent`'s children to find the head literal token, then
+/// pull the matching fields.
+fn walk_zoom_selector(parent: Node<'_>, source: &[u8]) -> Result<ZoomSelector, WalkError> {
+    let mut head: Option<&str> = None;
+    let mut walker = parent.walk();
+    for child in parent.children(&mut walker) {
+        match child.kind() {
+            "section" | "voice" | "phrase" | "tick" | "cycle" => {
+                head = Some(child.kind());
+                break;
+            }
+            _ => {}
+        }
+    }
+    match head {
+        Some("section") => Ok(ZoomSelector::Section {
+            name: strip_quotes(text(child_field(parent, "name")?, source)?).to_owned(),
+        }),
+        Some("voice") => {
+            let name_raw = text(child_field(parent, "name")?, source)?;
+            let name = strip_quotes(name_raw).to_owned();
+            let inner = child_field_optional(parent, "inner")
+                .map(|n| walk_zoom_selector(n, source))
+                .transpose()?
+                .map(Box::new);
+            Ok(ZoomSelector::Voice { name, inner })
+        }
+        Some("phrase") => Ok(ZoomSelector::Phrase {
+            name: strip_quotes(text(child_field(parent, "name")?, source)?).to_owned(),
+        }),
+        Some("tick") => Ok(ZoomSelector::Tick {
+            range: walk_bar_range(child_field(parent, "range")?, source)?,
+        }),
+        Some("cycle") => Ok(ZoomSelector::Cycle {
+            range: walk_bar_range(child_field(parent, "range")?, source)?,
+        }),
+        _ => Err(WalkError::MissingField {
+            kind: parent.kind().to_owned(),
+            field: "<zoom selector head>",
+        }),
+    }
+}
+
+fn walk_bar_range(node: Node<'_>, source: &[u8]) -> Result<BarRange, WalkError> {
+    Ok(BarRange {
+        start: text(child_field(node, "start")?, source)?
+            .parse()
+            .map_err(|_| WalkError::UnknownNode {
+                position: "bar_range.start",
+                kind: node.kind().to_owned(),
+                byte: node.start_byte(),
+            })?,
+        end: text(child_field(node, "end")?, source)?
+            .parse()
+            .map_err(|_| WalkError::UnknownNode {
+                position: "bar_range.end",
+                kind: node.kind().to_owned(),
+                byte: node.start_byte(),
+            })?,
+    })
+}
+
+fn strip_quotes(s: &str) -> &str {
+    s.strip_prefix('\'')
+        .and_then(|r| r.strip_suffix('\''))
+        .unwrap_or(s)
+}
+
+fn walk_album(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    Ok(Stmt::AlbumDecl {
+        name: text(child_field(node, "name")?, source)?.to_owned(),
+        value: walk_expr(child_field(node, "value")?, source)?,
+    })
+}
+
+fn walk_cue(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let raw = text(child_field(node, "name")?, source)?;
+    Ok(Stmt::CueDecl {
+        name: strip_quotes(raw).to_owned(),
+        trigger: walk_expr(child_field(node, "trigger")?, source)?,
+    })
+}
+
+fn walk_on_cue(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let raw = text(child_field(node, "name")?, source)?;
+    Ok(Stmt::OnCueDecl {
+        name: strip_quotes(raw).to_owned(),
+        body: walk_expr(child_field(node, "body")?, source)?,
+    })
+}
+
+fn walk_constraint(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let params = children_field(node, "params")
+        .into_iter()
+        .filter(|c| c.kind() == "identifier")
+        .map(|c| text(c, source).map(str::to_owned))
+        .collect::<Result<Vec<_>, _>>()?;
+    let body = walk_expr(child_field(node, "body")?, source)?;
+    Ok(Stmt::ConstraintDecl { name, params, body })
+}
+
+fn walk_zoom(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let selector = walk_zoom_selector(node, source)?;
+    let body = children_field(node, "body")
+        .into_iter()
+        .map(|c| walk_stmt(c, source))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Stmt::ZoomBlock { selector, body })
+}
+
+fn walk_hook(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let event = text(child_field(node, "event")?, source)?.to_owned();
+    let body = children_field(node, "body")
+        .into_iter()
+        .map(|c| walk_stmt(c, source))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Stmt::HookDecl { event, body })
+}
+
+fn walk_module(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let extends = children_field(node, "extends")
+        .into_iter()
+        .map(|c| text(c, source).map(str::to_owned))
+        .collect::<Result<Vec<_>, _>>()?;
+    let exports = children_field(node, "exports")
+        .into_iter()
+        .filter(|c| c.kind() == "identifier")
+        .map(|c| text(c, source).map(str::to_owned))
+        .collect::<Result<Vec<_>, _>>()?;
+    let body = children_field(node, "body")
+        .into_iter()
+        .map(|c| walk_stmt(c, source))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Stmt::ModuleDecl {
+        name,
+        extends,
+        exports,
+        body,
+    })
+}
+
 fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     match node.kind() {
         "directive" => walk_directive(node, source),
@@ -529,6 +676,13 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "let_decl" => walk_let(node, source),
         "import_decl" => walk_import(node, source),
         "export_decl" => walk_export(node, source),
+        "module_decl" => walk_module(node, source),
+        "cue_decl" => walk_cue(node, source),
+        "on_cue_decl" => walk_on_cue(node, source),
+        "constraint_decl" => walk_constraint(node, source),
+        "zoom_block" => walk_zoom(node, source),
+        "hook_decl" => walk_hook(node, source),
+        "album_decl" => walk_album(node, source),
         other => Err(WalkError::UnknownNode {
             position: "top-level statement",
             kind: other.to_owned(),

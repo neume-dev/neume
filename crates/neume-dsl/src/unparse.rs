@@ -5,7 +5,9 @@
 //! preserved; canonical output uses a four-space indent style and
 //! single-quoted strings.
 
-use crate::ast::{AttrEntry, AttrValue, BusTarget, BusTargetKind, Expr, KwArg, Program, Stmt};
+use crate::ast::{
+    AttrEntry, AttrValue, BusTarget, BusTargetKind, Expr, KwArg, Program, Stmt, ZoomSelector,
+};
 
 const PITCH_NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
@@ -178,6 +180,77 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             }
         }
         Stmt::ExportDecl { names } => format!("export {}", names.join(", ")),
+        Stmt::ModuleDecl {
+            name,
+            extends,
+            exports,
+            body,
+        } => {
+            let mut head = format!("module {name}");
+            if !extends.is_empty() {
+                head.push_str(&format!(" extends {}", extends.join(", ")));
+            }
+            if !exports.is_empty() {
+                head.push_str(&format!(" exports {}", exports.join(", ")));
+            }
+            let mut out = head;
+            for stmt in body {
+                out.push('\n');
+                out.push_str(&unparse_stmt(stmt));
+            }
+            out.push_str("\nend");
+            out
+        }
+        Stmt::CueDecl { name, trigger } => {
+            format!("cue '{name}' = {}", unparse_expr(trigger))
+        }
+        Stmt::OnCueDecl { name, body } => {
+            format!("on cue '{name}' : {}", unparse_expr(body))
+        }
+        Stmt::ConstraintDecl { name, params, body } => {
+            format!(
+                "constraint {name}({}) = {}",
+                params.join(", "),
+                unparse_expr(body)
+            )
+        }
+        Stmt::ZoomBlock { selector, body } => {
+            let mut out = format!("zoom {} :", unparse_zoom_selector(selector));
+            for stmt in body {
+                out.push('\n');
+                out.push_str(&unparse_stmt(stmt));
+            }
+            out.push_str("\nend");
+            out
+        }
+        Stmt::HookDecl { event, body } => {
+            let mut out = event.clone();
+            for stmt in body {
+                out.push('\n');
+                out.push_str(&unparse_stmt(stmt));
+            }
+            out.push_str("\nend");
+            out
+        }
+        Stmt::AlbumDecl { name, value } => {
+            format!("album {name} = {}", unparse_expr(value))
+        }
+    }
+}
+
+fn unparse_zoom_selector(s: &ZoomSelector) -> String {
+    match s {
+        ZoomSelector::Section { name } => format!("section '{name}'"),
+        ZoomSelector::Voice { name, inner } => {
+            let mut out = format!("voice {name}");
+            if let Some(inner) = inner {
+                out.push_str(&format!(" at {}", unparse_zoom_selector(inner)));
+            }
+            out
+        }
+        ZoomSelector::Phrase { name } => format!("phrase '{name}'"),
+        ZoomSelector::Tick { range } => format!("tick {}..{}", range.start, range.end),
+        ZoomSelector::Cycle { range } => format!("cycle {}..{}", range.start, range.end),
     }
 }
 

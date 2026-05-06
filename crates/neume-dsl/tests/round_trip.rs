@@ -68,6 +68,42 @@ fn three_statement_program_round_trips() {
 }
 
 #[test]
+fn album_decl_round_trips() {
+    let printed = round_trip("album finalcut = expr\n");
+    assert_eq!(printed.trim(), "album finalcut = expr");
+}
+
+#[test]
+fn cue_and_on_cue_round_trip() {
+    let printed = round_trip("cue 'drop' = trigger\non cue 'drop' : action\n");
+    assert!(printed.contains("cue 'drop' = trigger"));
+    assert!(printed.contains("on cue 'drop' : action"));
+}
+
+#[test]
+fn constraint_decl_round_trips() {
+    let printed = round_trip("constraint myc(a, b) = body\n");
+    assert_eq!(printed.trim(), "constraint myc(a, b) = body");
+}
+
+#[test]
+fn zoom_block_round_trips() {
+    let printed = round_trip("zoom section 'A' :\n@bpm 128\nend\n");
+    assert!(printed.contains("zoom section 'A' :"));
+    assert!(printed.contains("@bpm 128"));
+    assert!(printed.trim().ends_with("end"));
+}
+
+#[test]
+fn module_decl_round_trips_with_extends_and_exports() {
+    let source = "module M extends parent exports a, b\n@bpm 124\nend\n";
+    let printed = round_trip(source);
+    assert!(printed.contains("module M"));
+    assert!(printed.contains("extends parent"));
+    assert!(printed.contains("exports a, b"));
+}
+
+#[test]
 fn ast_serializes_with_form_and_stmt_tags() {
     let prog = parse("voice kick on drums = mid\n").unwrap();
     let json = serde_json::to_string(&prog).unwrap();
