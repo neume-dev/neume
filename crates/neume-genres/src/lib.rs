@@ -18,6 +18,7 @@
 #![doc(html_root_url = "https://docs.rs/neume-genres/0.0.0")]
 
 pub mod bass_cells;
+pub mod compose;
 pub mod conflict_policies;
 pub mod control_recipes;
 pub mod form_recipes;
@@ -35,6 +36,7 @@ pub mod timbre_recipes;
 pub use crate::bass_cells::{
     BassCell, DEEPTECH_CELLS, DEEPTECH_SPARSE_CELLS, VelTier, deeptech_cell, deeptech_sparse_cell,
 };
+pub use crate::compose::{ComposeError, compose_genres, pushout, pushout_genres, pushout_value};
 pub use crate::conflict_policies::{
     ConflictPolicy, PolicyError, apply_policy, list_policies, policy, register_policy,
 };

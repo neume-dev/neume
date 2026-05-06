@@ -1,0 +1,376 @@
+//! Genre composition by colimit-pushout.
+//!
+//! [`compose_genres`] takes a list of genre names and returns their
+//! pushout in the genre schema category. The transitive
+//! `refines`-closure of every input is flattened, deduplicated in
+//! encounter order, and pushed-out left to right; the result's
+//! per-axis features are the colimit of every contributor's, its
+//! parameter bindings merge field-by-field with conflicts routed
+//! through the registered conflict policies, and its preferences
+//! and references concatenate (deduplicated, preserving order).
+//!
+//! Per-axis Features values are pushed out by serialising both
+//! sides plus the type's `Default::default()` to `serde_json::Value`
+//! and recursing through the JSON tree: equal values keep, default
+//! values yield to non-default ones, nested objects merge
+//! recursively against their nested defaults, arrays dedup-concat,
+//! and scalar conflicts go through `apply_policy` (default
+//! `take_right`).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Map, Value};
+
+use crate::conflict_policies::{PolicyError, apply_policy};
+use crate::genre::{Genre, genre};
+
+/// Errors raised during genre composition.
+#[derive(Debug, thiserror::Error)]
+pub enum ComposeError {
+    /// `compose_genres` was called with no genre names.
+    #[error("compose_genres requires at least one genre name")]
+    Empty,
+    /// A genre name (or one in a `refines` chain) is not registered.
+    #[error("unknown genre `{0}`")]
+    Unknown(String),
+    /// A `refines` cycle was detected.
+    #[error("genre refines-cycle including `{0}`")]
+    RefinesCycle(String),
+    /// A conflict policy refused to resolve, was unknown, or saw
+    /// non-numeric inputs.
+    #[error(transparent)]
+    Policy(#[from] PolicyError),
+    /// JSON serialisation around the pushout machinery failed.
+    #[error("genre pushout serde error: {0}")]
+    Serde(#[from] serde_json::Error),
+}
+
+/// Pushout three-way over `(left, right, default)` JSON values.
+///
+/// - Equal sides keep that value.
+/// - If `left` matches `default`, the result is `right` (and vice versa).
+/// - Object-vs-object recurses key-by-key against the nested default.
+/// - Array-vs-array concatenates with order-preserving dedup.
+/// - Anything else is a scalar conflict; routed through `apply_policy`
+///   (default `take_right`).
+pub fn pushout_value(
+    left: &Value,
+    right: &Value,
+    default: &Value,
+    policy: Option<&str>,
+) -> Result<Value, ComposeError> {
+    if left == right {
+        return Ok(left.clone());
+    }
+    if left == default {
+        return Ok(right.clone());
+    }
+    if right == default {
+        return Ok(left.clone());
+    }
+    match (left, right) {
+        (Value::Null, _) => Ok(right.clone()),
+        (_, Value::Null) => Ok(left.clone()),
+        (Value::Object(l), Value::Object(r)) => {
+            let empty = Map::new();
+            let d = if let Value::Object(dm) = default {
+                dm
+            } else {
+                &empty
+            };
+            let mut merged = Map::new();
+            let keys: BTreeSet<&String> = l.keys().chain(r.keys()).collect();
+            for k in keys {
+                let lv = l.get(k).cloned().unwrap_or(Value::Null);
+                let rv = r.get(k).cloned().unwrap_or(Value::Null);
+                let dv = d.get(k).cloned().unwrap_or(Value::Null);
+                merged.insert(k.clone(), pushout_value(&lv, &rv, &dv, policy)?);
+            }
+            Ok(Value::Object(merged))
+        }
+        (Value::Array(l), Value::Array(r)) => {
+            let mut seen: Vec<Value> = Vec::with_capacity(l.len() + r.len());
+            for v in l.iter().chain(r.iter()) {
+                if !seen.contains(v) {
+                    seen.push(v.clone());
+                }
+            }
+            Ok(Value::Array(seen))
+        }
+        _ => match policy {
+            None => Ok(right.clone()),
+            Some(name) => Ok(apply_policy(name, left, right)?),
+        },
+    }
+}
+
+/// Pushout two values of any `Default + serde`-derived type.
+pub fn pushout<T>(left: &T, right: &T, policy: Option<&str>) -> Result<T, ComposeError>
+where
+    T: Default + Serialize + DeserializeOwned,
+{
+    let l = serde_json::to_value(left)?;
+    let r = serde_json::to_value(right)?;
+    let d = serde_json::to_value(T::default())?;
+    let merged = pushout_value(&l, &r, &d, policy)?;
+    Ok(serde_json::from_value(merged)?)
+}
+
+fn pushout_optional<T>(
+    left: Option<&T>,
+    right: Option<&T>,
+    policy: Option<&str>,
+) -> Result<Option<T>, ComposeError>
+where
+    T: Clone + Default + Serialize + DeserializeOwned,
+{
+    match (left, right) {
+        (None, None) => Ok(None),
+        (Some(l), None) => Ok(Some(l.clone())),
+        (None, Some(r)) => Ok(Some(r.clone())),
+        (Some(l), Some(r)) => Ok(Some(pushout(l, r, policy)?)),
+    }
+}
+
+fn dedup_concat(left: &[String], right: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(left.len() + right.len());
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    for v in left.iter().chain(right.iter()) {
+        if seen.insert(v.as_str()) {
+            out.push(v.clone());
+        }
+    }
+    out
+}
+
+fn merge_bindings(
+    left: &BTreeMap<String, Value>,
+    right: &BTreeMap<String, Value>,
+    policy: Option<&str>,
+) -> Result<BTreeMap<String, Value>, ComposeError> {
+    let mut out = left.clone();
+    for (k, v) in right {
+        match out.get(k) {
+            Some(existing) if existing != v => {
+                let resolved = match policy {
+                    None => v.clone(),
+                    Some(name) => apply_policy(name, existing, v)?,
+                };
+                out.insert(k.clone(), resolved);
+            }
+            _ => {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn merge_generator_prefs(
+    left: &HashMap<String, Vec<String>>,
+    right: &HashMap<String, Vec<String>>,
+) -> HashMap<String, Vec<String>> {
+    let mut out = left.clone();
+    for (role, gens) in right {
+        let entry = out.entry(role.clone()).or_default();
+        *entry = dedup_concat(entry, gens);
+    }
+    out
+}
+
+/// Pushout of two genres into one named result.
+pub fn pushout_genres(
+    left: &Genre,
+    right: &Genre,
+    name: &str,
+    policy: Option<&str>,
+) -> Result<Genre, ComposeError> {
+    let description = if right.description.is_empty() {
+        left.description.clone()
+    } else {
+        right.description.clone()
+    };
+
+    Ok(Genre {
+        name: name.to_owned(),
+        description,
+        pitch: pushout_optional(left.pitch.as_ref(), right.pitch.as_ref(), policy)?,
+        rhythm: pushout_optional(left.rhythm.as_ref(), right.rhythm.as_ref(), policy)?,
+        form: pushout_optional(left.form.as_ref(), right.form.as_ref(), policy)?,
+        motif: pushout_optional(left.motif.as_ref(), right.motif.as_ref(), policy)?,
+        interaction: pushout_optional(
+            left.interaction.as_ref(),
+            right.interaction.as_ref(),
+            policy,
+        )?,
+        timbre: pushout_optional(left.timbre.as_ref(), right.timbre.as_ref(), policy)?,
+        space: pushout_optional(left.space.as_ref(), right.space.as_ref(), policy)?,
+        control: pushout_optional(left.control.as_ref(), right.control.as_ref(), policy)?,
+        groove: pushout_optional(left.groove.as_ref(), right.groove.as_ref(), policy)?,
+        parameter_bindings: merge_bindings(
+            &left.parameter_bindings,
+            &right.parameter_bindings,
+            policy,
+        )?,
+        pattern_preferences: dedup_concat(&left.pattern_preferences, &right.pattern_preferences),
+        interaction_recipes: dedup_concat(&left.interaction_recipes, &right.interaction_recipes),
+        generator_preferences: merge_generator_prefs(
+            &left.generator_preferences,
+            &right.generator_preferences,
+        ),
+        refines: Vec::new(),
+        references: dedup_concat(&left.references, &right.references),
+    })
+}
+
+fn flatten_refines(
+    name: &str,
+    out: &mut Vec<String>,
+    seen: &mut HashSet<String>,
+) -> Result<(), ComposeError> {
+    if seen.contains(name) {
+        return Err(ComposeError::RefinesCycle(name.to_owned()));
+    }
+    seen.insert(name.to_owned());
+    let g = genre(name).ok_or_else(|| ComposeError::Unknown(name.to_owned()))?;
+    let parents = g.refines.clone();
+    for parent in &parents {
+        flatten_refines(parent, out, seen)?;
+    }
+    seen.remove(name);
+    if !out.iter().any(|n| n == name) {
+        out.push(name.to_owned());
+    }
+    Ok(())
+}
+
+/// Compose a chain of registered genres by colimit pushout.
+///
+/// `result_name = None` defaults the resulting genre's name to
+/// `names.join(" + ")`. `policy = None` resolves scalar conflicts
+/// by `take_right` (refinement-order semantics).
+pub fn compose_genres(
+    names: &[&str],
+    result_name: Option<&str>,
+    policy: Option<&str>,
+) -> Result<Genre, ComposeError> {
+    if names.is_empty() {
+        return Err(ComposeError::Empty);
+    }
+    let mut chain: Vec<String> = Vec::new();
+    for n in names {
+        flatten_refines(n, &mut chain, &mut HashSet::new())?;
+    }
+
+    let composed_name = result_name.map_or_else(|| names.join(" + "), str::to_owned);
+
+    let first = genre(&chain[0]).ok_or_else(|| ComposeError::Unknown(chain[0].clone()))?;
+    let mut composed = first.clone();
+
+    for n in chain.iter().skip(1) {
+        let g = genre(n).ok_or_else(|| ComposeError::Unknown(n.clone()))?;
+        composed = pushout_genres(&composed, g, &composed_name, policy)?;
+    }
+
+    composed.name = composed_name;
+    composed.refines = Vec::new();
+    Ok(composed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::genre::genre;
+
+    #[test]
+    fn pushout_value_takes_non_default_side() {
+        let l = serde_json::json!(0);
+        let r = serde_json::json!(7);
+        let d = serde_json::json!(0);
+        assert_eq!(pushout_value(&l, &r, &d, None).unwrap(), r);
+    }
+
+    #[test]
+    fn pushout_value_dedup_concats_arrays() {
+        let l = serde_json::json!(["a", "b"]);
+        let r = serde_json::json!(["b", "c"]);
+        let d = serde_json::json!([]);
+        assert_eq!(
+            pushout_value(&l, &r, &d, None).unwrap(),
+            serde_json::json!(["a", "b", "c"])
+        );
+    }
+
+    #[test]
+    fn pushout_value_take_right_on_scalar_conflict() {
+        let l = serde_json::json!(1);
+        let r = serde_json::json!(2);
+        let d = serde_json::json!(0);
+        assert_eq!(pushout_value(&l, &r, &d, None).unwrap(), r);
+    }
+
+    #[test]
+    fn compose_single_genre_returns_clone_renamed() {
+        let g = compose_genres(&["western_12tet"], None, None).unwrap();
+        assert_eq!(g.name, "western_12tet");
+        assert_eq!(g.pitch.as_ref().unwrap().name, "12tet");
+    }
+
+    #[test]
+    fn compose_unknown_genre_errors() {
+        let err = compose_genres(&["does-not-exist"], None, None).unwrap_err();
+        assert!(matches!(err, ComposeError::Unknown(_)));
+    }
+
+    #[test]
+    fn ambient_techno_pushout_inherits_both_parents() {
+        let g = compose_genres(&["ambient_techno"], None, None).unwrap();
+        // From `ambient`:
+        assert_eq!(g.form.as_ref().unwrap().name, "sectional_ambient");
+        assert!(g.groove.is_some());
+        // From `techno`:
+        assert_eq!(g.rhythm.as_ref().unwrap().name, "western_44");
+        assert!(
+            g.interaction_recipes
+                .iter()
+                .any(|s| s == "kick_bass_pocket")
+        );
+        // The synthetic refines list is flattened.
+        assert!(g.refines.is_empty());
+    }
+
+    #[test]
+    fn compose_with_explicit_name_uses_it() {
+        let g = compose_genres(
+            &["western_12tet", "ambient"],
+            Some("western_12tet_ambient"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(g.name, "western_12tet_ambient");
+        assert_eq!(g.pitch.as_ref().unwrap().name, "12tet");
+        assert_eq!(g.form.as_ref().unwrap().name, "sectional_ambient");
+    }
+
+    #[test]
+    fn refines_cycle_detection_does_not_trip_on_normal_chain() {
+        // Built-in registry has no cycles; ambient_techno is the
+        // canonical multi-parent case.
+        let g = genre("ambient_techno").unwrap();
+        assert_eq!(g.refines, vec!["ambient".to_string(), "techno".to_string()]);
+    }
+
+    #[test]
+    fn parameter_bindings_merge_with_take_right_default() {
+        let g = compose_genres(&["coleman_axis", "techno"], None, None).unwrap();
+        // coleman_axis sets project.coleman_axis_enabled: true; techno
+        // doesn't touch it.
+        assert_eq!(
+            g.parameter_bindings
+                .get("project.coleman_axis_enabled")
+                .and_then(serde_json::Value::as_bool),
+            Some(true)
+        );
+    }
+}
