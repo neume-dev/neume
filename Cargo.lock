@@ -276,6 +276,7 @@ version = "0.0.0"
 dependencies = [
  "midly",
  "neume-core",
+ "quick-xml",
  "serde",
  "tempfile",
  "thiserror",
@@ -348,6 +349,15 @@ name = "quick-error"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a1d01941d82fa2ab50be1e79e6714289dd7cde78eba4c074bc5a4374f650dfe0"
+
+[[package]]
+name = "quick-xml"
+version = "0.39.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "721da970c312655cde9b4ffe0547f20a8494866a4af5ff51f18b7c633d0c870b"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "quote"

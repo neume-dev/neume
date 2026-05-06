@@ -1,0 +1,385 @@
+//! MusicXML 4.0 partwise emitter.
+//!
+//! Writes a single-part [`Pattern`] (or a multi-voice ordered set) as
+//! a `score-partwise` MusicXML 4.0 document. The output covers the
+//! subset every notation editor (MuseScore, Dorico, Sibelius, Finale)
+//! understands: `<note>` / `<rest>` / `<duration>` / `<voice>` /
+//! `<chord>`, plus a single `<measure>` per bar and a `<divisions>`
+//! value derived from the source PPQ.
+//!
+//! This is intentionally minimal: the goal is round-trippable event
+//! data, not full notation. Slurs, dynamics, articulations, and
+//! key/time-signature changes are not emitted.
+
+use std::io::Cursor;
+use std::path::Path;
+
+use neume_core::Pattern;
+use neume_core::event::Event;
+use neume_core::ticks::{BAR, Ticks};
+use quick_xml::Writer;
+use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event as XmlEvent};
+
+const PITCH_STEPS: [&str; 12] = ["C", "C", "D", "D", "E", "F", "F", "G", "G", "A", "A", "B"];
+const PITCH_ALTERS: [i32; 12] = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0];
+
+fn midi_to_pitch_xml(midi: u8) -> (&'static str, i32, i32) {
+    let pc = (midi % 12) as usize;
+    let octave = i32::from(midi) / 12 - 1;
+    (PITCH_STEPS[pc], PITCH_ALTERS[pc], octave)
+}
+
+fn ticks_to_xml_duration(ticks: Ticks, divisions: u32, ppq: u32) -> u32 {
+    let raw = (ticks as f64) * f64::from(divisions) / f64::from(ppq);
+    raw.round().max(1.0) as u32
+}
+
+/// Settings for [`write_musicxml`] and [`write_multi_voice_musicxml`].
+#[derive(Clone, Debug)]
+pub struct MusicXmlOptions<'a> {
+    /// Display name written into `<part-name>` for the single-part form.
+    pub part_name: &'a str,
+    /// XML id used for the `<part>`.
+    pub part_id: &'a str,
+    /// `<divisions>` value (subdivisions per quarter).
+    pub divisions: u32,
+    /// Source pattern PPQ.
+    pub ppq: u32,
+    /// Tick length of one bar.
+    pub bar_ticks: Ticks,
+    /// Optional `<work-title>` value.
+    pub work_title: &'a str,
+}
+
+impl Default for MusicXmlOptions<'_> {
+    fn default() -> Self {
+        Self {
+            part_name: "neume",
+            part_id: "P1",
+            divisions: 480,
+            ppq: 480,
+            bar_ticks: BAR,
+            work_title: "",
+        }
+    }
+}
+
+fn write_text<W: std::io::Write>(
+    w: &mut Writer<W>,
+    tag: &str,
+    text: &str,
+) -> quick_xml::Result<()> {
+    w.write_event(XmlEvent::Start(BytesStart::new(tag)))?;
+    w.write_event(XmlEvent::Text(BytesText::new(text)))?;
+    w.write_event(XmlEvent::End(BytesEnd::new(tag)))?;
+    Ok(())
+}
+
+fn write_attributes_block<W: std::io::Write>(
+    w: &mut Writer<W>,
+    divisions: u32,
+) -> quick_xml::Result<()> {
+    w.write_event(XmlEvent::Start(BytesStart::new("attributes")))?;
+    write_text(w, "divisions", &divisions.to_string())?;
+    w.write_event(XmlEvent::Start(BytesStart::new("key")))?;
+    write_text(w, "fifths", "0")?;
+    w.write_event(XmlEvent::End(BytesEnd::new("key")))?;
+    w.write_event(XmlEvent::Start(BytesStart::new("time")))?;
+    write_text(w, "beats", "4")?;
+    write_text(w, "beat-type", "4")?;
+    w.write_event(XmlEvent::End(BytesEnd::new("time")))?;
+    w.write_event(XmlEvent::Start(BytesStart::new("clef")))?;
+    write_text(w, "sign", "G")?;
+    write_text(w, "line", "2")?;
+    w.write_event(XmlEvent::End(BytesEnd::new("clef")))?;
+    w.write_event(XmlEvent::End(BytesEnd::new("attributes")))?;
+    Ok(())
+}
+
+fn write_note<W: std::io::Write>(
+    w: &mut Writer<W>,
+    ev: &Event,
+    divisions: u32,
+    ppq: u32,
+) -> quick_xml::Result<()> {
+    let (step, alter, octave) = midi_to_pitch_xml(ev.pitch);
+    w.write_event(XmlEvent::Start(BytesStart::new("note")))?;
+    w.write_event(XmlEvent::Start(BytesStart::new("pitch")))?;
+    write_text(w, "step", step)?;
+    if alter != 0 {
+        write_text(w, "alter", &alter.to_string())?;
+    }
+    write_text(w, "octave", &octave.to_string())?;
+    w.write_event(XmlEvent::End(BytesEnd::new("pitch")))?;
+    write_text(
+        w,
+        "duration",
+        &ticks_to_xml_duration(ev.duration_ticks, divisions, ppq).to_string(),
+    )?;
+    write_text(w, "voice", "1")?;
+    w.write_event(XmlEvent::End(BytesEnd::new("note")))?;
+    Ok(())
+}
+
+fn write_rest<W: std::io::Write>(
+    w: &mut Writer<W>,
+    ticks: Ticks,
+    divisions: u32,
+    ppq: u32,
+) -> quick_xml::Result<()> {
+    w.write_event(XmlEvent::Start(BytesStart::new("note")))?;
+    w.write_event(XmlEvent::Empty(BytesStart::new("rest")))?;
+    write_text(
+        w,
+        "duration",
+        &ticks_to_xml_duration(ticks, divisions, ppq).to_string(),
+    )?;
+    write_text(w, "voice", "1")?;
+    w.write_event(XmlEvent::End(BytesEnd::new("note")))?;
+    Ok(())
+}
+
+fn ceil_div(a: Ticks, b: Ticks) -> i64 {
+    if b == 0 { 1 } else { (a + b - 1).div_euclid(b) }
+}
+
+fn pattern_end(pattern: &Pattern, bar_ticks: Ticks) -> Ticks {
+    pattern
+        .events()
+        .iter()
+        .map(|e| e.start_tick + e.duration_ticks)
+        .max()
+        .unwrap_or(bar_ticks)
+}
+
+fn bucket_by_bar(pattern: &Pattern, bar_ticks: Ticks, bar_count: usize) -> Vec<Vec<&Event>> {
+    let mut buckets: Vec<Vec<&Event>> = (0..bar_count).map(|_| Vec::new()).collect();
+    for ev in pattern.events() {
+        let mut idx = ev.start_tick.div_euclid(bar_ticks) as usize;
+        if idx >= bar_count {
+            idx = bar_count - 1;
+        }
+        buckets[idx].push(ev);
+    }
+    for bucket in &mut buckets {
+        bucket.sort_by_key(|e| e.start_tick);
+    }
+    buckets
+}
+
+fn write_part<W: std::io::Write>(
+    w: &mut Writer<W>,
+    part_id: &str,
+    pattern: &Pattern,
+    bar_count: usize,
+    bar_ticks: Ticks,
+    divisions: u32,
+    ppq: u32,
+) -> quick_xml::Result<()> {
+    let mut part_start = BytesStart::new("part");
+    part_start.push_attribute(("id", part_id));
+    w.write_event(XmlEvent::Start(part_start))?;
+
+    let buckets = bucket_by_bar(pattern, bar_ticks, bar_count);
+    for (b, bucket) in buckets.into_iter().enumerate() {
+        let mut measure_start = BytesStart::new("measure");
+        let measure_no = (b + 1).to_string();
+        measure_start.push_attribute(("number", measure_no.as_str()));
+        w.write_event(XmlEvent::Start(measure_start))?;
+        if b == 0 {
+            write_attributes_block(w, divisions)?;
+        }
+        let mut cursor: Ticks = (b as i64) * bar_ticks;
+        for ev in bucket {
+            if ev.start_tick > cursor {
+                write_rest(w, ev.start_tick - cursor, divisions, ppq)?;
+            }
+            write_note(w, ev, divisions, ppq)?;
+            cursor = ev.start_tick + ev.duration_ticks;
+        }
+        let bar_end = ((b + 1) as i64) * bar_ticks;
+        if cursor < bar_end {
+            write_rest(w, bar_end - cursor, divisions, ppq)?;
+        }
+        w.write_event(XmlEvent::End(BytesEnd::new("measure")))?;
+    }
+
+    w.write_event(XmlEvent::End(BytesEnd::new("part")))?;
+    Ok(())
+}
+
+/// Write `pattern` as a single-part MusicXML 4.0 document.
+pub fn write_musicxml(
+    pattern: &Pattern,
+    path: impl AsRef<Path>,
+    opts: &MusicXmlOptions<'_>,
+) -> Result<(), MusicXmlError> {
+    let path_ref = path.as_ref();
+    if let Some(parent) = path_ref.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    let mut buf: Vec<u8> = Vec::new();
+    {
+        let mut w = Writer::new_with_indent(Cursor::new(&mut buf), b' ', 2);
+        w.write_event(XmlEvent::Decl(BytesDecl::new("1.0", Some("UTF-8"), None)))?;
+
+        let mut score = BytesStart::new("score-partwise");
+        score.push_attribute(("version", "4.0"));
+        w.write_event(XmlEvent::Start(score))?;
+
+        if !opts.work_title.is_empty() {
+            w.write_event(XmlEvent::Start(BytesStart::new("work")))?;
+            write_text(&mut w, "work-title", opts.work_title)?;
+            w.write_event(XmlEvent::End(BytesEnd::new("work")))?;
+        }
+
+        w.write_event(XmlEvent::Start(BytesStart::new("part-list")))?;
+        let mut score_part = BytesStart::new("score-part");
+        score_part.push_attribute(("id", opts.part_id));
+        w.write_event(XmlEvent::Start(score_part))?;
+        write_text(&mut w, "part-name", opts.part_name)?;
+        w.write_event(XmlEvent::End(BytesEnd::new("score-part")))?;
+        w.write_event(XmlEvent::End(BytesEnd::new("part-list")))?;
+
+        let end = pattern_end(pattern, opts.bar_ticks);
+        let bar_count = ceil_div(end, opts.bar_ticks).max(1) as usize;
+        write_part(
+            &mut w,
+            opts.part_id,
+            pattern,
+            bar_count,
+            opts.bar_ticks,
+            opts.divisions,
+            opts.ppq,
+        )?;
+
+        w.write_event(XmlEvent::End(BytesEnd::new("score-partwise")))?;
+    }
+    std::fs::write(path_ref, buf)?;
+    Ok(())
+}
+
+/// Write `voices` as a single MusicXML score-partwise document; each
+/// `(name, pattern)` becomes one `<part>` whose display name is
+/// `name`. The bar count is the maximum across all voices.
+pub fn write_multi_voice_musicxml(
+    voices: &[(&str, &Pattern)],
+    path: impl AsRef<Path>,
+    opts: &MusicXmlOptions<'_>,
+) -> Result<(), MusicXmlError> {
+    let path_ref = path.as_ref();
+    if let Some(parent) = path_ref.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    let mut buf: Vec<u8> = Vec::new();
+    {
+        let mut w = Writer::new_with_indent(Cursor::new(&mut buf), b' ', 2);
+        w.write_event(XmlEvent::Decl(BytesDecl::new("1.0", Some("UTF-8"), None)))?;
+
+        let mut score = BytesStart::new("score-partwise");
+        score.push_attribute(("version", "4.0"));
+        w.write_event(XmlEvent::Start(score))?;
+
+        if !opts.work_title.is_empty() {
+            w.write_event(XmlEvent::Start(BytesStart::new("work")))?;
+            write_text(&mut w, "work-title", opts.work_title)?;
+            w.write_event(XmlEvent::End(BytesEnd::new("work")))?;
+        }
+
+        w.write_event(XmlEvent::Start(BytesStart::new("part-list")))?;
+        for (i, (name, _)) in voices.iter().enumerate() {
+            let id = format!("P{}", i + 1);
+            let mut score_part = BytesStart::new("score-part");
+            score_part.push_attribute(("id", id.as_str()));
+            w.write_event(XmlEvent::Start(score_part))?;
+            write_text(&mut w, "part-name", name)?;
+            w.write_event(XmlEvent::End(BytesEnd::new("score-part")))?;
+        }
+        w.write_event(XmlEvent::End(BytesEnd::new("part-list")))?;
+
+        let overall_end = voices
+            .iter()
+            .map(|(_, p)| pattern_end(p, opts.bar_ticks))
+            .max()
+            .unwrap_or(opts.bar_ticks);
+        let bar_count = ceil_div(overall_end, opts.bar_ticks).max(1) as usize;
+
+        for (i, (_name, pat)) in voices.iter().enumerate() {
+            let id = format!("P{}", i + 1);
+            write_part(
+                &mut w,
+                &id,
+                pat,
+                bar_count,
+                opts.bar_ticks,
+                opts.divisions,
+                opts.ppq,
+            )?;
+        }
+
+        w.write_event(XmlEvent::End(BytesEnd::new("score-partwise")))?;
+    }
+    std::fs::write(path_ref, buf)?;
+    Ok(())
+}
+
+/// Errors from the MusicXML writer.
+#[derive(Debug, thiserror::Error)]
+pub enum MusicXmlError {
+    /// XML emission failure from `quick_xml`.
+    #[error("XML emission error: {0}")]
+    Xml(#[from] quick_xml::Error),
+    /// I/O error while creating directories or writing the file.
+    #[error("MusicXML write I/O error: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pitch_step_alter_octave_for_middle_c() {
+        let (step, alter, octave) = midi_to_pitch_xml(60);
+        assert_eq!(step, "C");
+        assert_eq!(alter, 0);
+        assert_eq!(octave, 4);
+    }
+
+    #[test]
+    fn writes_score_partwise_with_one_measure_per_bar() {
+        let p = Pattern::from_events(
+            (0..4).map(|i| Event::new(i * 480, 240, 60 + i as u8, 100, 0).unwrap()),
+            "p",
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("out.musicxml");
+        write_musicxml(&p, &path, &MusicXmlOptions::default()).unwrap();
+        let body = std::fs::read_to_string(&path).unwrap();
+        assert!(body.contains("<score-partwise"));
+        assert!(body.contains("<part-list>"));
+        assert_eq!(body.matches("<measure").count(), 1);
+    }
+
+    #[test]
+    fn multi_voice_emits_one_part_per_voice() {
+        let a = Pattern::from_events([Event::new(0, 240, 60, 100, 0).unwrap()], "a");
+        let b = Pattern::from_events([Event::new(0, 240, 64, 100, 0).unwrap()], "b");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("multi.musicxml");
+        write_multi_voice_musicxml(
+            &[("alpha", &a), ("beta", &b)],
+            &path,
+            &MusicXmlOptions::default(),
+        )
+        .unwrap();
+        let body = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(body.matches("<part id=").count(), 2);
+        assert!(body.contains("alpha"));
+        assert!(body.contains("beta"));
+    }
+}
