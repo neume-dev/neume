@@ -427,6 +427,7 @@ dependencies = [
  "neume-lens",
  "serde",
  "serde_json",
+ "thiserror",
 ]
 
 [[package]]
