@@ -1,0 +1,29 @@
+//! Device profiles: identity, port roles, channel layout, CC tables,
+//! capability projection.
+//!
+//! A [`DeviceProfile`] is the data record for one piece of external
+//! hardware (Digitakt II, ES-9, Launchpad Pro MK3, ...). It carries
+//! enough information for neume to resolve a runtime-detected MIDI
+//! port + USB descriptor + UDI reply into a fully-typed binding
+//! without the user writing a single port string or channel map.
+//!
+//! Profiles compose by **refines** via [`compose_profiles`], the
+//! exact same colimit-pushout mechanism `neume_genres::compose_genres`
+//! uses. A leaf profile's overrides take precedence under the
+//! right-takes-precedence pushout rule.
+//!
+//! Profiles can be loaded from TOML strings via [`profile_from_toml`].
+//! The TOML format mirrors the legacy `python/neume/devices/*.toml`
+//! files one-to-one.
+
+#![doc(html_root_url = "https://docs.rs/neume-devices/0.0.0")]
+
+pub mod profile;
+pub mod resolve;
+
+pub use crate::profile::{
+    CCMapping, CapabilitySet, ChannelAssignment, ChannelLayout, CvPairing, DeviceProfile,
+    LedPalette, PortRole, PortRoles, ProfileError, USBIdentity, compose_profiles,
+    profile_from_toml,
+};
+pub use crate::resolve::{Firmware, resolve_capabilities};

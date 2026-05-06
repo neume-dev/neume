@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/neume-cli",
     "crates/neume-core",
+    "crates/neume-devices",
     "crates/neume-dsl",
     "crates/neume-features",
     "crates/neume-genres",

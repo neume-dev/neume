@@ -1,0 +1,58 @@
+# Launchpad Pro MK3.
+#
+# Sources
+# - Programmer's Reference Manual (Novation, v1.0):
+#   https://fael-downloads-prod.focusrite.com/customer/prod/s3fs-public/downloads/LPP3_prog_ref_guide_200415.pdf
+# - SysEx vendor header: F0 00 20 29 02 0E ...
+# - Device family: 0x02 0x0E
+# - Three USB ports per device: "DAW", "MIDI", "DIN"
+# - Programmer Mode is entered by F0 00 20 29 02 0E 0E 01 F7
+#   (must go to the DAW port, not MIDI).
+
+description = "Novation Launchpad Pro MK3 — pad grid + RGB LED palette"
+refines = ["novation/_base"]
+
+[identity]
+vendor_name       = "Novation"
+model_name        = "Launchpad Pro MK3"
+vendor_id         = 0x1235
+product_ids       = [0x0123]
+udi_family        = 0x000E   # 0x02 << 7 | 0x0E ? → see Programmer's Ref
+udi_family_member = 0x010E
+
+[ports]
+[[ports.role]]
+kind      = "daw"
+name_glob = "Launchpad Pro MK3 LPProMK3 DAW"
+direction = "duplex"
+
+[[ports.role]]
+kind      = "midi"
+name_glob = "Launchpad Pro MK3 LPProMK3 MIDI"
+direction = "duplex"
+
+[[ports.role]]
+kind      = "din"
+name_glob = "Launchpad Pro MK3 LPProMK3 DIN"
+direction = "out"
+
+[led_palette]
+grid_width    = 8
+grid_height   = 8
+# Programmer Mode SysEx prefix: vendor (3) + family (2) + product
+# (1) + command space — every RGB-set message is
+# F0 00 20 29 02 0E 03 <colour-spec...> F7.
+sysex_header  = [0xF0, 0x00, 0x20, 0x29, 0x02, 0x0E, 0x03]
+# Velocity-style palette: 128 indexed colours plus a true-RGB mode.
+# The Programmer's Reference exposes both; neume defaults to
+# indexed (palette_size = 128) and exposes the true-RGB path
+# through the typed sysex_header above.
+palette_size  = 128
+
+[parameters]
+programmer_mode_enter = "F0 00 20 29 02 0E 0E 01 F7"
+programmer_mode_exit  = "F0 00 20 29 02 0E 0E 00 F7"
+
+references = [
+  "Novation Launchpad Pro MK3 Programmer's Reference Guide v1.0 (Focusrite, 2020-04-15)",
+]
