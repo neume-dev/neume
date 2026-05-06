@@ -171,7 +171,7 @@ fn genres_compose_with_no_names_exits_non_zero() {
 }
 
 #[test]
-fn parse_subcommand_reports_root_kind_for_empty_source() {
+fn parse_subcommand_reports_statement_count_for_empty_source() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("a.neu");
     std::fs::write(&input, "").unwrap();
@@ -181,5 +181,33 @@ fn parse_subcommand_reports_root_kind_for_empty_source() {
         .args(["parse", input.to_str().unwrap()])
         .assert()
         .success()
-        .stdout(predicate::str::contains("root kind"));
+        .stdout(predicate::str::contains("0 statement(s)"));
+}
+
+#[test]
+fn parse_json_dumps_walked_ast() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("a.neu");
+    std::fs::write(&input, "voice kick on drums = mid\n").unwrap();
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["parse", input.to_str().unwrap(), "--json"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"stmt\": \"voice\""))
+        .stdout(predicate::str::contains("\"name\": \"kick\""));
+}
+
+#[test]
+fn unparse_emits_canonical_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("a.neu");
+    std::fs::write(&input, "@bpm 128\nvoice kick on drums = mid\n").unwrap();
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["unparse", input.to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("@bpm 128"))
+        .stdout(predicate::str::contains("voice kick on drums = mid"));
 }

@@ -1,9 +1,8 @@
-//! `neume parse FILE.neu` subcommand.
+//! `neume parse FILE.neu` and `neume unparse FILE.neu` subcommands.
 
 use std::path::PathBuf;
 
 use clap::Args;
-use tree_sitter::Parser;
 
 use crate::CliError;
 
@@ -12,31 +11,46 @@ use crate::CliError;
 pub struct ParseArgs {
     /// Path to a `.neu` source file.
     pub file: PathBuf,
+    /// Print the walked AST as JSON instead of a one-line summary.
+    #[arg(long = "json")]
+    pub json: bool,
 }
 
-/// Parse `args.file` with the bundled tree-sitter grammar and report
-/// whether the source is well-formed.
+/// Parse `args.file` and either summarise it or dump the walked AST.
 pub fn run(args: &ParseArgs) -> Result<(), CliError> {
     let source = std::fs::read_to_string(&args.file)?;
-    let mut parser = Parser::new();
-    parser
-        .set_language(&neume_grammar::LANGUAGE.into())
-        .expect("install neume tree-sitter language");
-    let tree = parser.parse(&source, None).ok_or(CliError::ParseFailure)?;
-    let root = tree.root_node();
-    if root.has_error() {
-        eprintln!(
-            "parse error in {}: {} byte(s) of source produced an error node",
+    let prog = neume_dsl::parse(&source).map_err(|e| {
+        eprintln!("parse error in {}: {e}", args.file.display());
+        CliError::ParseFailure
+    })?;
+    if args.json {
+        let json = serde_json::to_string_pretty(&prog)?;
+        println!("{json}");
+    } else {
+        println!(
+            "{}: parsed {} byte(s); {} statement(s)",
             args.file.display(),
-            source.len()
+            source.len(),
+            prog.statements.len()
         );
-        return Err(CliError::ParseFailure);
     }
-    println!(
-        "{}: parsed {} byte(s); root kind = {}",
-        args.file.display(),
-        source.len(),
-        root.kind()
-    );
+    Ok(())
+}
+
+/// `neume unparse FILE.neu` arguments.
+#[derive(Args, Debug)]
+pub struct UnparseArgs {
+    /// Path to a `.neu` source file.
+    pub file: PathBuf,
+}
+
+/// Parse a `.neu` file then emit canonical source.
+pub fn run_unparse(args: &UnparseArgs) -> Result<(), CliError> {
+    let source = std::fs::read_to_string(&args.file)?;
+    let prog = neume_dsl::parse(&source).map_err(|e| {
+        eprintln!("parse error in {}: {e}", args.file.display());
+        CliError::ParseFailure
+    })?;
+    print!("{}", neume_dsl::unparse(&prog));
     Ok(())
 }

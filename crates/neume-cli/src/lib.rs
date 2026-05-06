@@ -31,6 +31,8 @@ pub struct Cli {
 pub enum Command {
     /// Parse a `.neu` file and report whether the source is well-formed.
     Parse(parse::ParseArgs),
+    /// Parse a `.neu` file and emit canonical source.
+    Unparse(parse::UnparseArgs),
     /// Render a JSON-shaped pattern to a target file format.
     Export(export::ExportArgs),
     /// List or print named genres.
@@ -81,6 +83,7 @@ pub enum CliError {
 pub fn run(cli: &Cli) -> Result<(), CliError> {
     match &cli.command {
         Command::Parse(args) => parse::run(args),
+        Command::Unparse(args) => parse::run_unparse(args),
         Command::Export(args) => export::run(args),
         Command::Genres(args) => genres::run(args),
         Command::Recipes(args) => recipes::run(args),
