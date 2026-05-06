@@ -4,8 +4,10 @@ use thiserror::Error;
 use tree_sitter::{Node, Parser, Tree};
 
 use crate::ast::{
-    AttrEntry, AttrValue, BarRange, BusTarget, BusTargetKind, DoStmt, Expr, KwArg, MatchCase,
-    MatchPattern, Program, Stmt, ZoomSelector,
+    AttrEntry, AttrValue, BarRange, BindingModifier, BusTarget, BusTargetKind, DoStmt, EffectChain,
+    EventKind, Expr, KwArg, MacroBody, MacroControl, MacroParam, MacroRange, MappingRule,
+    MatchCase, MatchPattern, ModSource, Program, SceneAction, SensorIndex, SensorPat, Stmt,
+    SurfaceClause, ZoomSelector,
 };
 
 /// Errors raised during the walk.
@@ -820,6 +822,382 @@ fn walk_module(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     })
 }
 
+fn walk_macro(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let range = child_field_optional(node, "range")
+        .map(|n| {
+            let nums: Vec<f64> = named_children(n)
+                .into_iter()
+                .map(|c| {
+                    text(c, source)?
+                        .parse()
+                        .map_err(|_| WalkError::UnknownNode {
+                            position: "macro_range",
+                            kind: c.kind().to_owned(),
+                            byte: c.start_byte(),
+                        })
+                })
+                .collect::<Result<_, _>>()?;
+            if nums.len() < 2 {
+                return Err(WalkError::MissingField {
+                    kind: "macro_range".into(),
+                    field: "<lo,hi>",
+                });
+            }
+            Ok(MacroRange {
+                lo: nums[0],
+                hi: nums[1],
+            })
+        })
+        .transpose()?;
+    let params = children_field(node, "params")
+        .into_iter()
+        .filter(|c| c.kind() == "macro_param")
+        .map(|c| walk_macro_param(c, source))
+        .collect::<Result<Vec<_>, _>>()?;
+    let body = if let Some(body_node) = child_field_optional(node, "body") {
+        MacroBody::Expr {
+            body: walk_expr(body_node, source)?,
+        }
+    } else {
+        let rows = children_field(node, "controls")
+            .into_iter()
+            .filter(|c| c.kind() == "macro_control")
+            .map(|c| walk_macro_control(c, source))
+            .collect::<Result<Vec<_>, _>>()?;
+        MacroBody::Controls { rows }
+    };
+    Ok(Stmt::MacroDecl {
+        name,
+        range,
+        params,
+        body,
+    })
+}
+
+fn walk_macro_param(node: Node<'_>, source: &[u8]) -> Result<MacroParam, WalkError> {
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let sort = child_field_optional(node, "sort")
+        .map(|n| text(n, source).map(str::to_owned))
+        .transpose()?;
+    let default = child_field_optional(node, "default")
+        .map(|n| walk_expr(n, source))
+        .transpose()?;
+    Ok(MacroParam {
+        name,
+        sort,
+        default,
+    })
+}
+
+fn walk_macro_control(node: Node<'_>, source: &[u8]) -> Result<MacroControl, WalkError> {
+    let target = qualified_path(child_field(node, "target")?, source)?;
+    let range_low = walk_expr(child_field(node, "range_low")?, source)?;
+    let range_high = walk_expr(child_field(node, "range_high")?, source)?;
+    let unit = child_field_optional(node, "unit")
+        .map(|n| text(n, source).map(str::to_owned))
+        .transpose()?;
+    Ok(MacroControl {
+        target,
+        range_low,
+        range_high,
+        unit,
+    })
+}
+
+fn walk_mod(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let source_node = child_field(node, "source")?;
+    let source_v = match source_node.kind() {
+        "lfo_source" => {
+            let kwargs = named_children(source_node)
+                .into_iter()
+                .filter(|c| c.kind() == "kwarg")
+                .map(|c| walk_kwarg(c, source))
+                .collect::<Result<Vec<_>, _>>()?;
+            ModSource::Lfo { kwargs }
+        }
+        "env_source" => {
+            let mut kwargs = Vec::new();
+            let mut trigger: Option<Expr> = None;
+            for child in named_children(source_node) {
+                if child.kind() == "kwarg" {
+                    kwargs.push(walk_kwarg(child, source)?);
+                } else {
+                    trigger = Some(walk_expr(child, source)?);
+                }
+            }
+            ModSource::Env { kwargs, trigger }
+        }
+        "follow_source" => {
+            let src = walk_expr(child_field(source_node, "source")?, source)?;
+            let kwargs = named_children(source_node)
+                .into_iter()
+                .filter(|c| c.kind() == "kwarg")
+                .map(|c| walk_kwarg(c, source))
+                .collect::<Result<Vec<_>, _>>()?;
+            ModSource::Follow {
+                source: src,
+                kwargs,
+            }
+        }
+        "cc_source" => {
+            let n = text(child_field(source_node, "number")?, source)?
+                .parse()
+                .map_err(|_| WalkError::UnknownNode {
+                    position: "cc_source",
+                    kind: source_node.kind().to_owned(),
+                    byte: source_node.start_byte(),
+                })?;
+            ModSource::Cc { number: n }
+        }
+        _ => ModSource::Expr {
+            body: walk_expr(source_node, source)?,
+        },
+    };
+    Ok(Stmt::ModDecl {
+        name,
+        source: source_v,
+    })
+}
+
+fn walk_send(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let kind = text(child_field(node, "kind")?, source)?.to_owned();
+    let kwargs = named_children(node)
+        .into_iter()
+        .filter(|c| c.kind() == "kwarg")
+        .map(|c| walk_kwarg(c, source))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Stmt::SendDecl {
+        name,
+        chain: EffectChain { kind, kwargs },
+    })
+}
+
+fn walk_scene(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let raw = text(child_field(node, "name")?, source)?;
+    let name = strip_quotes(raw).to_owned();
+    let body = named_children(node)
+        .into_iter()
+        .filter(|c| matches!(c.kind(), "scene_mute" | "scene_unmute" | "scene_set"))
+        .map(|c| walk_scene_action(c, source))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Stmt::SceneDecl { name, body })
+}
+
+fn walk_scene_action(node: Node<'_>, source: &[u8]) -> Result<SceneAction, WalkError> {
+    match node.kind() {
+        "scene_mute" => {
+            let voices = ident_list_voices(child_field(node, "voices")?, source)?;
+            Ok(SceneAction::Mute { voices })
+        }
+        "scene_unmute" => {
+            let voices = match child_field_optional(node, "voices") {
+                Some(n) => Some(ident_list_voices(n, source)?),
+                None => None,
+            };
+            Ok(SceneAction::Unmute { voices })
+        }
+        "scene_set" => {
+            let target = qualified_path(child_field(node, "target")?, source)?;
+            let value = walk_expr(child_field(node, "value")?, source)?;
+            Ok(SceneAction::Set { target, value })
+        }
+        other => Err(WalkError::UnknownNode {
+            position: "scene action",
+            kind: other.to_owned(),
+            byte: node.start_byte(),
+        }),
+    }
+}
+
+fn ident_list_voices(node: Node<'_>, source: &[u8]) -> Result<Vec<String>, WalkError> {
+    named_children(node)
+        .into_iter()
+        .filter(|c| c.kind() == "identifier")
+        .map(|c| text(c, source).map(str::to_owned))
+        .collect::<Result<_, _>>()
+}
+
+fn walk_device(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let profile = qualified_path(child_field(node, "profile")?, source)?;
+    let attrs = named_children(node)
+        .into_iter()
+        .filter(|c| c.kind() == "attr_entry")
+        .map(|c| walk_attr(c, source))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Stmt::DeviceDecl {
+        name,
+        profile,
+        attrs,
+    })
+}
+
+fn walk_surface(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let mut body = Vec::new();
+    if let Some(layout) = child_field_optional(node, "layout") {
+        body.push(SurfaceClause::Layout {
+            body: walk_expr(layout, source)?,
+        });
+    }
+    if let Some(protocol) = child_field_optional(node, "protocol") {
+        let raw = text(protocol, source)?;
+        body.push(SurfaceClause::ControlProtocol {
+            protocol: strip_quotes(raw).to_owned(),
+        });
+    }
+    if let Some(caps) = child_field_optional(node, "caps") {
+        body.push(SurfaceClause::Caps {
+            body: walk_expr(caps, source)?,
+        });
+    }
+    Ok(Stmt::SurfaceDecl { name, body })
+}
+
+fn walk_mapping(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let surface = text(child_field(node, "surface")?, source)?.to_owned();
+    let kind_text = text(child_field(node, "kind")?, source)?;
+    let is_bind = kind_text == ":=";
+    let rules = named_children(node)
+        .into_iter()
+        .filter(|c| matches!(c.kind(), "binding_rule" | "event_rule"))
+        .map(|c| walk_mapping_rule(c, source))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Stmt::MappingDecl {
+        surface,
+        is_bind,
+        rules,
+    })
+}
+
+fn walk_mapping_rule(node: Node<'_>, source: &[u8]) -> Result<MappingRule, WalkError> {
+    match node.kind() {
+        "binding_rule" => {
+            let sensor = walk_sensor_pat(node, source)?;
+            let target = walk_expr(child_field(node, "target")?, source)?;
+            let modifiers = match child_field_optional(node, "modifiers") {
+                Some(m) => named_children(m)
+                    .into_iter()
+                    .filter(|c| c.kind() == "binding_modifier")
+                    .map(|c| walk_binding_modifier(c, source))
+                    .collect::<Result<Vec<_>, _>>()?,
+                None => Vec::new(),
+            };
+            Ok(MappingRule::Binding {
+                sensor,
+                target,
+                modifiers,
+            })
+        }
+        "event_rule" => {
+            let event_text = text(child_field(node, "event")?, source)?;
+            let event = match event_text {
+                "press" => EventKind::Press,
+                "release" => EventKind::Release,
+                "hold" => EventKind::Hold,
+                _ => {
+                    return Err(WalkError::UnknownNode {
+                        position: "event_rule.event",
+                        kind: event_text.to_owned(),
+                        byte: node.start_byte(),
+                    });
+                }
+            };
+            let sensor = walk_sensor_pat(node, source)?;
+            let duration_ms = child_field_optional(node, "duration")
+                .map(|n| walk_expr(n, source))
+                .transpose()?;
+            let body = walk_stmt(child_field(node, "body")?, source)?;
+            Ok(MappingRule::Event {
+                event,
+                sensor,
+                duration_ms,
+                body: Box::new(body),
+            })
+        }
+        other => Err(WalkError::UnknownNode {
+            position: "mapping rule",
+            kind: other.to_owned(),
+            byte: node.start_byte(),
+        }),
+    }
+}
+
+fn walk_sensor_pat(parent: Node<'_>, source: &[u8]) -> Result<SensorPat, WalkError> {
+    let kind_node = child_field(parent, "kind")?;
+    let kind = text(kind_node, source)?.to_owned();
+    let index = match child_field_optional(parent, "index") {
+        Some(n) => Some(walk_sensor_index(n, source)?),
+        None => None,
+    };
+    Ok(SensorPat { kind, index })
+}
+
+fn walk_sensor_index(node: Node<'_>, source: &[u8]) -> Result<SensorIndex, WalkError> {
+    match node.kind() {
+        "integer" => Ok(SensorIndex::Integer {
+            value: text(node, source)?
+                .parse()
+                .map_err(|_| WalkError::UnknownNode {
+                    position: "sensor_index integer",
+                    kind: node.kind().to_owned(),
+                    byte: node.start_byte(),
+                })?,
+        }),
+        "symbol" => Ok(SensorIndex::Symbol {
+            name: text(node, source)?.trim_start_matches(':').to_owned(),
+        }),
+        "bar_range" => Ok(SensorIndex::Range {
+            range: walk_bar_range(node, source)?,
+        }),
+        _ => {
+            let kids = named_children(node);
+            if !kids.is_empty() && kids.iter().all(|c| c.kind() == "integer") {
+                let values: Vec<i64> = kids
+                    .iter()
+                    .map(|c| {
+                        text(*c, source)?
+                            .parse()
+                            .map_err(|_| WalkError::UnknownNode {
+                                position: "sensor_index list/pair",
+                                kind: c.kind().to_owned(),
+                                byte: c.start_byte(),
+                            })
+                    })
+                    .collect::<Result<_, _>>()?;
+                if kids.len() == 2 {
+                    return Ok(SensorIndex::Pair {
+                        row: values[0],
+                        col: values[1],
+                    });
+                }
+                return Ok(SensorIndex::List { values });
+            }
+            if kids.len() == 2 && kids.iter().all(|c| c.kind() == "bar_range") {
+                let rows = walk_bar_range(kids[0], source)?;
+                let cols = walk_bar_range(kids[1], source)?;
+                return Ok(SensorIndex::RangePair { rows, cols });
+            }
+            Err(WalkError::UnknownNode {
+                position: "sensor_index",
+                kind: node.kind().to_owned(),
+                byte: node.start_byte(),
+            })
+        }
+    }
+}
+
+fn walk_binding_modifier(node: Node<'_>, source: &[u8]) -> Result<BindingModifier, WalkError> {
+    let key = text(child_field(node, "key")?, source)?.to_owned();
+    let value = child_field_optional(node, "value")
+        .map(|n| walk_expr(n, source))
+        .transpose()?;
+    Ok(BindingModifier { key, value })
+}
+
 fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     match node.kind() {
         "directive" => walk_directive(node, source),
@@ -839,6 +1217,13 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "zoom_block" => walk_zoom(node, source),
         "hook_decl" => walk_hook(node, source),
         "album_decl" => walk_album(node, source),
+        "macro_decl" => walk_macro(node, source),
+        "mod_decl" => walk_mod(node, source),
+        "send_decl" => walk_send(node, source),
+        "scene_decl" => walk_scene(node, source),
+        "device_decl" => walk_device(node, source),
+        "surface_decl" => walk_surface(node, source),
+        "mapping_decl" => walk_mapping(node, source),
         other => Err(WalkError::UnknownNode {
             position: "top-level statement",
             kind: other.to_owned(),

@@ -562,4 +562,336 @@ pub enum Stmt {
         /// Album body expression.
         value: Expr,
     },
+    /// `macro name [range] [(params)] = body | controls ...`.
+    #[serde(rename = "macro")]
+    MacroDecl {
+        /// Macro name.
+        name: String,
+        /// Optional `lo..hi` numeric range.
+        #[serde(default)]
+        range: Option<MacroRange>,
+        /// Parameter list (empty when no parens).
+        #[serde(default)]
+        params: Vec<MacroParam>,
+        /// Macro body: a single expression, or a list of controls.
+        body: MacroBody,
+    },
+    /// `mod name = <mod-source>`.
+    #[serde(rename = "mod")]
+    ModDecl {
+        /// Modulation name.
+        name: String,
+        /// Source kind.
+        source: ModSource,
+    },
+    /// `send name : <effect-chain>`.
+    #[serde(rename = "send")]
+    SendDecl {
+        /// Send name.
+        name: String,
+        /// Effect chain.
+        chain: EffectChain,
+    },
+    /// `scene 'name' = <actions>`.
+    #[serde(rename = "scene")]
+    SceneDecl {
+        /// Scene name (quotes stripped).
+        name: String,
+        /// Scene actions in source order.
+        body: Vec<SceneAction>,
+    },
+    /// `device name = profile { attrs }`.
+    #[serde(rename = "device")]
+    DeviceDecl {
+        /// Local device name.
+        name: String,
+        /// Profile path (qualified ident parts).
+        profile: Vec<String>,
+        /// Attribute entries.
+        #[serde(default)]
+        attrs: Vec<AttrEntry>,
+    },
+    /// `surface name <clauses>`.
+    #[serde(rename = "surface")]
+    SurfaceDecl {
+        /// Surface name.
+        name: String,
+        /// Surface clauses in source order.
+        body: Vec<SurfaceClause>,
+    },
+    /// `mapping surface = | := <rules> end`.
+    #[serde(rename = "mapping")]
+    MappingDecl {
+        /// Surface identifier.
+        surface: String,
+        /// `:=` if the mapping is bind, `=` if it is declare.
+        is_bind: bool,
+        /// Mapping rules in source order.
+        rules: Vec<MappingRule>,
+    },
+}
+
+/// Numeric range carried by a macro decl.
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MacroRange {
+    /// Lower bound.
+    pub lo: f64,
+    /// Upper bound.
+    pub hi: f64,
+}
+
+/// One macro parameter `name [: sort] [= default]`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MacroParam {
+    /// Parameter name.
+    pub name: String,
+    /// Optional sort identifier.
+    #[serde(default)]
+    pub sort: Option<String>,
+    /// Optional default expression.
+    #[serde(default)]
+    pub default: Option<Expr>,
+}
+
+/// One macro control row `target lo..hi [unit]`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MacroControl {
+    /// Target qualified-ident path.
+    pub target: Vec<String>,
+    /// Lower bound expression.
+    pub range_low: Expr,
+    /// Upper bound expression.
+    pub range_high: Expr,
+    /// Optional unit identifier.
+    #[serde(default)]
+    pub unit: Option<String>,
+}
+
+/// `MacroDecl` body: an expression, or a list of control rows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "macro_body")]
+pub enum MacroBody {
+    /// `= expr`.
+    #[serde(rename = "expr")]
+    Expr {
+        /// Macro body expression.
+        body: Expr,
+    },
+    /// `controls c1 c2 ...`.
+    #[serde(rename = "controls")]
+    Controls {
+        /// Control rows in source order.
+        rows: Vec<MacroControl>,
+    },
+}
+
+/// One `mod ... = <source>` source kind.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "mod_source")]
+pub enum ModSource {
+    /// `lfo k1=v1 k2=v2 ...`.
+    #[serde(rename = "lfo")]
+    Lfo {
+        /// Keyword arguments.
+        kwargs: Vec<KwArg>,
+    },
+    /// `env k1=v1 ... [trigger expr]`.
+    #[serde(rename = "env")]
+    Env {
+        /// Keyword arguments.
+        kwargs: Vec<KwArg>,
+        /// Optional `trigger` expression.
+        #[serde(default)]
+        trigger: Option<Expr>,
+    },
+    /// `env.follow source [k=v ...]`.
+    #[serde(rename = "follow")]
+    Follow {
+        /// Source expression to follow.
+        source: Expr,
+        /// Keyword arguments.
+        #[serde(default)]
+        kwargs: Vec<KwArg>,
+    },
+    /// `cc N`.
+    #[serde(rename = "cc")]
+    Cc {
+        /// CC number.
+        number: i64,
+    },
+    /// Bare expression.
+    #[serde(rename = "expr")]
+    Expr {
+        /// Source expression.
+        body: Expr,
+    },
+}
+
+/// Effect chain carried by a `send` declaration.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EffectChain {
+    /// Effect kind identifier.
+    pub kind: String,
+    /// Keyword arguments.
+    #[serde(default)]
+    pub kwargs: Vec<KwArg>,
+}
+
+/// One scene action.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "scene_action")]
+pub enum SceneAction {
+    /// `mute [v1, v2, ...]`.
+    #[serde(rename = "mute")]
+    Mute {
+        /// Voices to mute.
+        voices: Vec<String>,
+    },
+    /// `unmute all` or `unmute [v1, v2, ...]`.
+    #[serde(rename = "unmute")]
+    Unmute {
+        /// Voices to unmute, or `None` for `all`.
+        #[serde(default)]
+        voices: Option<Vec<String>>,
+    },
+    /// `target.path = value`.
+    #[serde(rename = "set")]
+    Set {
+        /// Target qualified path.
+        target: Vec<String>,
+        /// Value expression.
+        value: Expr,
+    },
+}
+
+/// One surface-decl clause.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "surface_clause")]
+pub enum SurfaceClause {
+    /// `layout expr`.
+    #[serde(rename = "layout")]
+    Layout {
+        /// Layout expression.
+        body: Expr,
+    },
+    /// `control_protocol 'name'`.
+    #[serde(rename = "control_protocol")]
+    ControlProtocol {
+        /// Protocol name (quotes stripped).
+        protocol: String,
+    },
+    /// `caps expr`.
+    #[serde(rename = "caps")]
+    Caps {
+        /// Capability expression.
+        body: Expr,
+    },
+}
+
+/// One `mapping ...` rule.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "mapping_rule")]
+pub enum MappingRule {
+    /// `<sensor> -> target [(modifiers)]`.
+    #[serde(rename = "binding")]
+    Binding {
+        /// Sensor pattern.
+        sensor: SensorPat,
+        /// Target expression.
+        target: Expr,
+        /// Optional binding modifiers.
+        #[serde(default)]
+        modifiers: Vec<BindingModifier>,
+    },
+    /// `on press|release|hold <sensor> [N ms]: <body>`.
+    #[serde(rename = "event")]
+    Event {
+        /// Event kind.
+        event: EventKind,
+        /// Sensor pattern.
+        sensor: SensorPat,
+        /// Optional duration expression.
+        #[serde(default)]
+        duration_ms: Option<Expr>,
+        /// Body statement.
+        body: Box<Stmt>,
+    },
+}
+
+/// Event-rule kind.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EventKind {
+    /// `press`.
+    Press,
+    /// `release`.
+    Release,
+    /// `hold`.
+    Hold,
+}
+
+/// One sensor pattern `kind [index]`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SensorPat {
+    /// Sensor kind identifier (`pad`, `knob`, `fader`, `grid`, ...).
+    pub kind: String,
+    /// Optional sensor index.
+    #[serde(default)]
+    pub index: Option<SensorIndex>,
+}
+
+/// Sensor index shape.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "sensor_index")]
+pub enum SensorIndex {
+    /// Single integer index.
+    #[serde(rename = "integer")]
+    Integer {
+        /// The integer value.
+        value: i64,
+    },
+    /// `(row, col)` pair.
+    #[serde(rename = "pair")]
+    Pair {
+        /// Row index.
+        row: i64,
+        /// Column index.
+        col: i64,
+    },
+    /// `[a, b, c]` explicit list.
+    #[serde(rename = "list")]
+    List {
+        /// Integer values in order.
+        values: Vec<i64>,
+    },
+    /// `start..end` range.
+    #[serde(rename = "range")]
+    Range {
+        /// Range value.
+        range: BarRange,
+    },
+    /// `(rows, cols)` 2-D range.
+    #[serde(rename = "range_pair")]
+    RangePair {
+        /// Row range.
+        rows: BarRange,
+        /// Column range.
+        cols: BarRange,
+    },
+    /// `:tag` symbol.
+    #[serde(rename = "symbol")]
+    Symbol {
+        /// Symbol body.
+        name: String,
+    },
+}
+
+/// One binding modifier `key [= value]`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BindingModifier {
+    /// Modifier key.
+    pub key: String,
+    /// Optional value expression.
+    #[serde(default)]
+    pub value: Option<Expr>,
 }

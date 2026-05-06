@@ -6,8 +6,9 @@
 //! single-quoted strings.
 
 use crate::ast::{
-    AttrEntry, AttrValue, BusTarget, BusTargetKind, DoStmt, Expr, KwArg, MatchPattern, Program,
-    Stmt, ZoomSelector,
+    AttrEntry, AttrValue, BindingModifier, BusTarget, BusTargetKind, DoStmt, EffectChain,
+    EventKind, Expr, KwArg, MacroBody, MacroControl, MacroParam, MappingRule, MatchPattern,
+    ModSource, Program, SceneAction, SensorIndex, SensorPat, Stmt, SurfaceClause, ZoomSelector,
 };
 
 const PITCH_NAMES: [&str; 12] = [
@@ -314,7 +315,236 @@ pub fn unparse_stmt(s: &Stmt) -> String {
         Stmt::AlbumDecl { name, value } => {
             format!("album {name} = {}", unparse_expr(value))
         }
+        Stmt::MacroDecl {
+            name,
+            range,
+            params,
+            body,
+        } => {
+            let mut head = format!("macro {name}");
+            if let Some(r) = range {
+                head.push_str(&format!(" {}..{}", r.lo, r.hi));
+            }
+            if !params.is_empty() {
+                let parts: Vec<String> = params.iter().map(unparse_macro_param).collect();
+                head.push_str(&format!("({})", parts.join(", ")));
+            }
+            match body {
+                MacroBody::Expr { body } => {
+                    head.push_str(&format!(" = {}", unparse_expr(body)));
+                    head
+                }
+                MacroBody::Controls { rows } => {
+                    head.push_str(" controls");
+                    for r in rows {
+                        head.push('\n');
+                        head.push_str(&unparse_macro_control(r));
+                    }
+                    head
+                }
+            }
+        }
+        Stmt::ModDecl { name, source } => {
+            format!("mod {name} = {}", unparse_mod_source(source))
+        }
+        Stmt::SendDecl { name, chain } => {
+            format!("send {name} : {}", unparse_effect_chain(chain))
+        }
+        Stmt::SceneDecl { name, body } => {
+            let actions: Vec<String> = body.iter().map(unparse_scene_action).collect();
+            format!("scene '{name}' = {}", actions.join(", "))
+        }
+        Stmt::DeviceDecl {
+            name,
+            profile,
+            attrs,
+        } => {
+            let attr_parts: Vec<String> = attrs
+                .iter()
+                .map(|a| format!("{}={}", a.key, attr_value(&a.value)))
+                .collect();
+            format!(
+                "device {name} = {} {{ {} }}",
+                profile.join("."),
+                attr_parts.join(", ")
+            )
+        }
+        Stmt::SurfaceDecl { name, body } => {
+            let mut out = format!("surface {name}");
+            for clause in body {
+                out.push('\n');
+                out.push_str(&unparse_surface_clause(clause));
+            }
+            out
+        }
+        Stmt::MappingDecl {
+            surface,
+            is_bind,
+            rules,
+        } => {
+            let op = if *is_bind { ":=" } else { "=" };
+            let mut out = format!("mapping {surface} {op}");
+            for rule in rules {
+                out.push('\n');
+                out.push_str(&unparse_mapping_rule(rule));
+            }
+            out.push_str("\nend");
+            out
+        }
     }
+}
+
+fn unparse_macro_param(p: &MacroParam) -> String {
+    let mut out = p.name.clone();
+    if let Some(s) = &p.sort {
+        out.push_str(&format!(": {s}"));
+    }
+    if let Some(d) = &p.default {
+        out.push_str(&format!(" = {}", unparse_expr(d)));
+    }
+    out
+}
+
+fn unparse_macro_control(c: &MacroControl) -> String {
+    let mut out = format!(
+        "{} {}..{}",
+        c.target.join("."),
+        unparse_expr(&c.range_low),
+        unparse_expr(&c.range_high)
+    );
+    if let Some(u) = &c.unit {
+        out.push_str(&format!(" {u}"));
+    }
+    out
+}
+
+fn unparse_mod_source(s: &ModSource) -> String {
+    fn join_kwargs(kwargs: &[KwArg]) -> String {
+        kwargs
+            .iter()
+            .map(|k| format!("{}={}", k.key, unparse_expr(&k.value)))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+    match s {
+        ModSource::Lfo { kwargs } => format!("lfo {}", join_kwargs(kwargs)),
+        ModSource::Env { kwargs, trigger } => {
+            let mut out = format!("env {}", join_kwargs(kwargs));
+            if let Some(t) = trigger {
+                out.push_str(&format!(" trigger {}", unparse_expr(t)));
+            }
+            out
+        }
+        ModSource::Follow { source, kwargs } => {
+            let mut out = format!("env.follow {}", unparse_expr(source));
+            if !kwargs.is_empty() {
+                out.push(' ');
+                out.push_str(&join_kwargs(kwargs));
+            }
+            out
+        }
+        ModSource::Cc { number } => format!("cc {number}"),
+        ModSource::Expr { body } => unparse_expr(body),
+    }
+}
+
+fn unparse_effect_chain(e: &EffectChain) -> String {
+    let mut out = e.kind.clone();
+    for kw in &e.kwargs {
+        out.push_str(&format!(" {}={}", kw.key, unparse_expr(&kw.value)));
+    }
+    out
+}
+
+fn unparse_scene_action(a: &SceneAction) -> String {
+    match a {
+        SceneAction::Mute { voices } => format!("mute [{}]", voices.join(", ")),
+        SceneAction::Unmute { voices } => match voices {
+            Some(vs) => format!("unmute [{}]", vs.join(", ")),
+            None => "unmute all".into(),
+        },
+        SceneAction::Set { target, value } => {
+            format!("{} = {}", target.join("."), unparse_expr(value))
+        }
+    }
+}
+
+fn unparse_surface_clause(c: &SurfaceClause) -> String {
+    match c {
+        SurfaceClause::Layout { body } => format!("layout {}", unparse_expr(body)),
+        SurfaceClause::ControlProtocol { protocol } => {
+            format!("control_protocol '{protocol}'")
+        }
+        SurfaceClause::Caps { body } => format!("caps {}", unparse_expr(body)),
+    }
+}
+
+fn unparse_mapping_rule(r: &MappingRule) -> String {
+    match r {
+        MappingRule::Binding {
+            sensor,
+            target,
+            modifiers,
+        } => {
+            let mut out = format!("{} -> {}", unparse_sensor_pat(sensor), unparse_expr(target));
+            if !modifiers.is_empty() {
+                let parts: Vec<String> = modifiers.iter().map(unparse_binding_modifier).collect();
+                out.push_str(&format!(" ({})", parts.join(", ")));
+            }
+            out
+        }
+        MappingRule::Event {
+            event,
+            sensor,
+            duration_ms,
+            body,
+        } => {
+            let kw = match event {
+                EventKind::Press => "press",
+                EventKind::Release => "release",
+                EventKind::Hold => "hold",
+            };
+            let mut out = format!("on {kw} {}", unparse_sensor_pat(sensor));
+            if let Some(d) = duration_ms {
+                out.push_str(&format!(" {} ms", unparse_expr(d)));
+            }
+            out.push_str(&format!(" : {}", unparse_stmt(body)));
+            out
+        }
+    }
+}
+
+fn unparse_sensor_pat(s: &SensorPat) -> String {
+    let mut out = s.kind.clone();
+    if let Some(idx) = &s.index {
+        out.push_str(&unparse_sensor_index(idx));
+    }
+    out
+}
+
+fn unparse_sensor_index(s: &SensorIndex) -> String {
+    match s {
+        SensorIndex::Integer { value } => format!(" {value}"),
+        SensorIndex::Pair { row, col } => format!(" {row}, {col}"),
+        SensorIndex::List { values } => {
+            let parts: Vec<String> = values.iter().map(i64::to_string).collect();
+            format!(" [{}]", parts.join(", "))
+        }
+        SensorIndex::Range { range } => format!(" {}..{}", range.start, range.end),
+        SensorIndex::RangePair { rows, cols } => format!(
+            " {}..{}, {}..{}",
+            rows.start, rows.end, cols.start, cols.end
+        ),
+        SensorIndex::Symbol { name } => format!(" :{name}"),
+    }
+}
+
+fn unparse_binding_modifier(m: &BindingModifier) -> String {
+    let mut out = m.key.clone();
+    if let Some(v) = &m.value {
+        out.push_str(&format!("={}", unparse_expr(v)));
+    }
+    out
 }
 
 fn unparse_zoom_selector(s: &ZoomSelector) -> String {

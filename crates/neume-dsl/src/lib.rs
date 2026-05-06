@@ -18,8 +18,10 @@ pub mod unparse;
 pub mod walk;
 
 pub use crate::ast::{
-    AttrEntry, AttrValue, BarRange, BusTarget, BusTargetKind, DoStmt, Expr, KwArg, MatchCase,
-    MatchPattern, Program, Stmt, ZoomSelector,
+    AttrEntry, AttrValue, BarRange, BindingModifier, BusTarget, BusTargetKind, DoStmt, EffectChain,
+    EventKind, Expr, KwArg, MacroBody, MacroControl, MacroParam, MacroRange, MappingRule,
+    MatchCase, MatchPattern, ModSource, Program, SceneAction, SensorIndex, SensorPat, Stmt,
+    SurfaceClause, ZoomSelector,
 };
 pub use crate::mini::{
     MiniError, MiniNode, MiniOptions, drum_pitch, parse_mini, parse_mini_ast, resolve_token,

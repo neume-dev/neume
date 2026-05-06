@@ -127,6 +127,64 @@ fn perform_branch_commit_round_trip() {
 }
 
 #[test]
+fn macro_decl_with_params_and_body_round_trips() {
+    let printed = round_trip("macro fade(speed, depth) = body\n");
+    assert!(printed.contains("macro fade(speed, depth)"));
+}
+
+#[test]
+fn mod_decl_with_lfo_source_round_trips() {
+    let printed = round_trip("mod wob = lfo rate=2\n");
+    assert!(printed.contains("mod wob = lfo"));
+    assert!(printed.contains("rate=2"));
+}
+
+#[test]
+fn mod_decl_with_cc_round_trips() {
+    let printed = round_trip("mod modwheel = cc 1\n");
+    assert!(printed.contains("mod modwheel = cc 1"));
+}
+
+#[test]
+fn send_decl_round_trips() {
+    let printed = round_trip("send rev : reverb mix=0\n");
+    assert!(printed.contains("send rev : reverb"));
+    assert!(printed.contains("mix=0"));
+}
+
+#[test]
+fn scene_decl_with_actions_round_trips() {
+    let printed = round_trip("scene 'drop' = mute [kick], unmute all\n");
+    assert!(printed.contains("scene 'drop'"));
+    assert!(printed.contains("mute"));
+    assert!(printed.contains("unmute all"));
+}
+
+#[test]
+fn device_decl_round_trips() {
+    let printed = round_trip("device dt = elektron.digitakt { ch=10 }\n");
+    assert!(printed.contains("device dt = elektron.digitakt"));
+    assert!(printed.contains("ch=10"));
+}
+
+#[test]
+fn surface_decl_with_clauses_round_trips() {
+    let printed =
+        round_trip("surface launchpad\nlayout grid_8x8\ncontrol_protocol 'launchpad_pro'\n");
+    assert!(printed.contains("surface launchpad"));
+    assert!(printed.contains("layout grid_8x8"));
+    assert!(printed.contains("control_protocol 'launchpad_pro'"));
+}
+
+#[test]
+fn mapping_decl_with_binding_round_trips() {
+    let source = "mapping launchpad =\npad 5 -> kick\nend\n";
+    let printed = round_trip(source);
+    assert!(printed.contains("mapping launchpad ="));
+    assert!(printed.contains("pad 5 -> kick"));
+}
+
+#[test]
 fn ast_serializes_with_form_and_stmt_tags() {
     let prog = parse("voice kick on drums = mid\n").unwrap();
     let json = serde_json::to_string(&prog).unwrap();
