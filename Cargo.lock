@@ -411,6 +411,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-features"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "neume-genres"
 version = "0.0.0"
 dependencies = [
