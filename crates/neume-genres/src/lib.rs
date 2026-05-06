@@ -6,21 +6,36 @@
 //! one-line lookup-table addition; there is no class hierarchy and
 //! no logic above the data.
 //!
-//! Today the crate ships the three lightest modules: groove
-//! templates (used by [`neume_lens::apply_groove_template`]), bass
-//! velocity-tier cells, and named per-bar step-position patterns.
+//! Today the crate ships:
+//!
+//! - groove templates (used by [`neume_lens::apply_groove_template`]),
+//!   bass velocity-tier cells, and named per-bar step-position
+//!   patterns: pure overlay data the lens layer consumes directly.
+//! - Five axis-Features recipe registries (groove, timbre, space,
+//!   control, interaction) that mirror the legacy
+//!   `neume.genres.recipes.*` named inhabitations.
 
 #![doc(html_root_url = "https://docs.rs/neume-genres/0.0.0")]
 
 pub mod bass_cells;
+pub mod control_recipes;
+pub mod groove_recipes;
 pub mod groove_templates;
+pub mod interaction_recipes;
 pub mod positions;
+pub mod space_recipes;
+pub mod timbre_recipes;
 
 pub use crate::bass_cells::{
     BassCell, DEEPTECH_CELLS, DEEPTECH_SPARSE_CELLS, VelTier, deeptech_cell, deeptech_sparse_cell,
 };
+pub use crate::control_recipes::{CONTROL_RECIPES, control_recipe};
+pub use crate::groove_recipes::{GROOVE_RECIPES, groove_recipe};
 pub use crate::groove_templates::{GROOVE_TEMPLATES, groove_template};
+pub use crate::interaction_recipes::{INTERACTION_RECIPES, interaction_recipe};
 pub use crate::positions::{
     BASS_VOICING_PATTERNS, BassVoicingPattern, BassVoicingTriple, POSITION_PATTERNS,
     PositionPattern, bass_voicing, position_pattern,
 };
+pub use crate::space_recipes::{SPACE_RECIPES, space_recipe};
+pub use crate::timbre_recipes::{TIMBRE_RECIPES, timbre_recipe};

@@ -423,7 +423,9 @@ name = "neume-genres"
 version = "0.0.0"
 dependencies = [
  "neume-core",
+ "neume-features",
  "neume-lens",
+ "serde_json",
 ]
 
 [[package]]
