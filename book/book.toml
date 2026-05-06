@@ -1,0 +1,28 @@
+[book]
+title    = "neume"
+authors  = ["Aaron Steven White <aaronstevenwhite@gmail.com>"]
+language = "en"
+src      = "src"
+
+[build]
+build-dir = "book"
+create-missing = false
+
+[output.html]
+default-theme        = "ayu"
+preferred-dark-theme = "ayu"
+git-repository-url   = "https://github.com/aaronstevenwhite/neume"
+edit-url-template    = "https://github.com/aaronstevenwhite/neume/edit/main/book/src/{path}"
+mathjax-support      = false
+fold = { enable = true, level = 1 }
+
+[preprocessor.katex]
+after = ["links"]
+
+[preprocessor.toc]
+command = "mdbook-toc"
+renderer = ["html"]
+
+[output.linkcheck]
+follow-web-links = false
+warning-policy   = "warn"

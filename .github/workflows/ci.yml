@@ -44,3 +44,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --all-features
+
+  docs:
+    name: mdbook
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: install mdbook + preprocessors
+        run: |
+          cargo install --locked mdbook
+          cargo install --locked mdbook-katex
+          cargo install --locked mdbook-toc
+          cargo install --locked mdbook-linkcheck
+      - run: mdbook build book/
+      - run: mdbook test book/
