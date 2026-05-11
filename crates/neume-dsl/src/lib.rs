@@ -12,6 +12,7 @@
 #![doc(html_root_url = "https://docs.rs/neume-dsl/0.1.0")]
 
 pub mod ast;
+pub mod bridge;
 pub mod denote;
 pub mod eval;
 pub mod mini;
