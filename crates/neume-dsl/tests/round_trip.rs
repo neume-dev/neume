@@ -191,6 +191,20 @@ fn full_surface_example_round_trips() {
 }
 
 #[test]
+fn parametric_module_round_trips() {
+    let source = "module Pelog(root : Pitch, transpose : Number = 0)\nlet scale = 1\nend\n";
+    let printed = round_trip(source);
+    assert!(printed.contains("module Pelog(root : Pitch, transpose : Number = 0)"));
+}
+
+#[test]
+fn unparametric_module_still_round_trips() {
+    let source = "module Mode extends Base exports a, b\nlet x = 1\nend\n";
+    let printed = round_trip(source);
+    assert!(printed.contains("module Mode extends Base exports a, b"));
+}
+
+#[test]
 fn numeric_units_round_trip() {
     for source in [
         "let a = 200ms\n",

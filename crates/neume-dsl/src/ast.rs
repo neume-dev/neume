@@ -441,6 +441,19 @@ pub struct LensRule {
     pub rhs: Expr,
 }
 
+/// One parameter on a parametric module: `name [: sort] [= default]`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ModuleParam {
+    /// Parameter name.
+    pub name: String,
+    /// Sort identifier (e.g. `Pitch`, `Tempo`), empty when omitted.
+    #[serde(default)]
+    pub sort: String,
+    /// Default-value expression, `None` when omitted.
+    #[serde(default)]
+    pub default: Option<Expr>,
+}
+
 /// `state name = expr` clause inside an `improv` declaration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ImprovState {
@@ -648,6 +661,10 @@ pub enum Stmt {
     ModuleDecl {
         /// Module name.
         name: String,
+        /// Module parameters, in source order. Empty when the module
+        /// header carries no parameter list.
+        #[serde(default)]
+        params: Vec<ModuleParam>,
         /// Names of modules this one extends.
         #[serde(default)]
         extends: Vec<String>,

@@ -224,10 +224,17 @@ module.exports = grammar({
     module_decl: $ => seq(
       'module',
       field('name', $.identifier),
+      optional(seq('(', field('params', commaSep1($.module_param)), ')')),
       optional(seq('extends', field('extends', commaSep1($.qualified_or_ident)))),
       optional(seq('exports', field('exports', commaSep1($.identifier)))),
       field('body', repeat($._statement)),
       'end',
+    ),
+
+    module_param: $ => seq(
+      field('name', $.identifier),
+      optional(seq(':', field('sort', $.identifier))),
+      optional(seq('=', field('default', $._expr))),
     ),
 
     qualified_or_ident: $ => choice($.qualified_ident, $.identifier),

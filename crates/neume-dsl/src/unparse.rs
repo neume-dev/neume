@@ -362,11 +362,28 @@ pub fn unparse_stmt(s: &Stmt) -> String {
         Stmt::ExportDecl { names } => format!("export {}", names.join(", ")),
         Stmt::ModuleDecl {
             name,
+            params,
             extends,
             exports,
             body,
         } => {
             let mut head = format!("module {name}");
+            if !params.is_empty() {
+                let parts: Vec<String> = params
+                    .iter()
+                    .map(|p| {
+                        let mut s = p.name.clone();
+                        if !p.sort.is_empty() {
+                            s.push_str(&format!(" : {}", p.sort));
+                        }
+                        if let Some(d) = &p.default {
+                            s.push_str(&format!(" = {}", unparse_expr(d)));
+                        }
+                        s
+                    })
+                    .collect();
+                head.push_str(&format!("({})", parts.join(", ")));
+            }
             if !extends.is_empty() {
                 head.push_str(&format!(" extends {}", extends.join(", ")));
             }

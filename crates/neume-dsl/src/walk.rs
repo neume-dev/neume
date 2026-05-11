@@ -7,8 +7,8 @@ use crate::ast::{
     AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt,
     EffectChain, EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody,
     MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program,
-    SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices, SensorIndex, SensorPat, Stmt,
-    SurfaceClause, ZoomSelector,
+    ModuleParam, SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices, SensorIndex,
+    SensorPat, Stmt, SurfaceClause, ZoomSelector,
 };
 
 /// Errors raised during the walk.
@@ -919,6 +919,11 @@ fn walk_hook(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
 
 fn walk_module(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let name = text(child_field(node, "name")?, source)?.to_owned();
+    let params = children_field(node, "params")
+        .into_iter()
+        .filter(|c| c.kind() == "module_param")
+        .map(|c| walk_module_param(c, source))
+        .collect::<Result<Vec<_>, _>>()?;
     let extends = children_field(node, "extends")
         .into_iter()
         .map(|c| text(c, source).map(str::to_owned))
@@ -934,9 +939,26 @@ fn walk_module(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Stmt::ModuleDecl {
         name,
+        params,
         extends,
         exports,
         body,
+    })
+}
+
+fn walk_module_param(node: Node<'_>, source: &[u8]) -> Result<ModuleParam, WalkError> {
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let sort = child_field_optional(node, "sort")
+        .map(|n| text(n, source).map(str::to_owned))
+        .transpose()?
+        .unwrap_or_default();
+    let default = child_field_optional(node, "default")
+        .map(|n| walk_expr(n, source))
+        .transpose()?;
+    Ok(ModuleParam {
+        name,
+        sort,
+        default,
     })
 }
 
