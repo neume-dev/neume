@@ -91,8 +91,19 @@ pub struct App {
     pub command_text: String,
     /// Help overlay visibility.
     pub show_help: bool,
+    /// Currently selected help-overlay tab index.
+    pub help_tab: usize,
+    /// Body scroll offset for the help overlay.
+    pub help_scroll: u16,
     /// Log pane visibility.
     pub show_log: bool,
+    /// Tutorial step index when running with `--tutorial`. `None`
+    /// when the tutorial is dismissed or not active.
+    pub tutorial_step: Option<usize>,
+    /// `true` to show the diagnostic pane on top of the workspace.
+    /// Auto-set when a load surfaces a diagnostic; user toggles via
+    /// F3 or `:errors`.
+    pub show_diagnostic: bool,
     /// `true` once the run-loop has been asked to quit.
     pub should_quit: bool,
     /// Command channel into the audio thread.
@@ -144,7 +155,11 @@ impl App {
             improv: ImprovMode::new(),
             command_text: String::new(),
             show_help: false,
+            help_tab: 0,
+            help_scroll: 0,
             show_log: false,
+            tutorial_step: None,
+            show_diagnostic: false,
             should_quit: false,
             commands: tx,
             command_rx: rx,
@@ -152,6 +167,56 @@ impl App {
             registry: CommandRegistry::with_defaults(),
             modified: false,
         }
+    }
+
+    /// Start the interactive tutorial overlay at step 0.
+    pub fn start_tutorial(&mut self) {
+        self.tutorial_step = Some(0);
+    }
+
+    /// Advance the tutorial; closes the overlay if past the last
+    /// step. No-op when the tutorial is not active.
+    pub fn tutorial_next(&mut self) {
+        let steps_len = crate::widgets::tutorial_overlay::steps().len();
+        if let Some(i) = self.tutorial_step {
+            if i + 1 >= steps_len {
+                self.tutorial_step = None;
+            } else {
+                self.tutorial_step = Some(i + 1);
+            }
+        }
+    }
+
+    /// Step back in the tutorial.
+    pub fn tutorial_prev(&mut self) {
+        if let Some(i) = self.tutorial_step {
+            self.tutorial_step = Some(i.saturating_sub(1));
+        }
+    }
+
+    /// Dismiss the tutorial overlay.
+    pub fn tutorial_dismiss(&mut self) {
+        self.tutorial_step = None;
+    }
+
+    /// Cycle to the next help tab.
+    pub fn help_next_tab(&mut self) {
+        let n = crate::widgets::help_overlay::TAB_TITLES.len();
+        self.help_tab = (self.help_tab + 1) % n;
+        self.help_scroll = 0;
+    }
+
+    /// Cycle to the previous help tab.
+    pub fn help_prev_tab(&mut self) {
+        let n = crate::widgets::help_overlay::TAB_TITLES.len();
+        self.help_tab = (self.help_tab + n - 1) % n;
+        self.help_scroll = 0;
+    }
+
+    /// Scroll the help body by `delta` lines (negative = up).
+    pub fn help_scroll_by(&mut self, delta: i32) {
+        let next = i32::from(self.help_scroll).saturating_add(delta).max(0);
+        self.help_scroll = u16::try_from(next).unwrap_or(u16::MAX);
     }
 
     /// Drain queued [`Command`]s from the UI thread, forwarding each
@@ -317,12 +382,18 @@ impl App {
         self.snapshot.schedule = loaded.schedule.as_ref().map(Arc::clone);
         self.snapshot.loaded = Some(loaded.clone());
         if let Some(err) = &loaded.schedule_error {
+            // Surface the bare error one-line on the status bar, and
+            // auto-open the rich diagnostic pane so the user sees
+            // the row/col, source snippet, and "did you mean …?"
+            // hints without needing to ask for it.
             self.snapshot.push_message(err.clone(), true);
+            self.show_diagnostic = loaded.diagnostic.is_some();
         } else {
             self.snapshot.push_message(
                 format!("loaded {}", self.label_for_status()),
                 false,
             );
+            self.show_diagnostic = false;
         }
         // Re-derive the live session view for improv mode.
         match session_from_program(loaded.program.as_ref(), &self.label_for_status()) {
@@ -480,14 +551,77 @@ impl App {
             self.handle_command_bar_key(key);
             return;
         }
-        // Esc dismisses any overlay popup (`:genres`, `:recipes`).
-        if matches!(key.code, KeyCode::Esc) && self.snapshot.popup.is_some() {
-            self.snapshot.popup = None;
-            return;
+        // Tutorial captures Enter / arrows / Esc when active.
+        if self.tutorial_step.is_some() {
+            match (key.code, key.modifiers) {
+                (KeyCode::Enter | KeyCode::Right, _) => {
+                    self.tutorial_next();
+                    return;
+                }
+                (KeyCode::Backspace | KeyCode::Left, _) => {
+                    self.tutorial_prev();
+                    return;
+                }
+                (KeyCode::Esc, _) => {
+                    self.tutorial_dismiss();
+                    return;
+                }
+                _ => {}
+            }
+        }
+        // Help overlay captures its own nav (tabs, scroll) before
+        // falling through to the rest of the keymap.
+        if self.show_help {
+            match (key.code, key.modifiers) {
+                (KeyCode::Left, _) => {
+                    self.help_prev_tab();
+                    return;
+                }
+                (KeyCode::Right, _) => {
+                    self.help_next_tab();
+                    return;
+                }
+                (KeyCode::Up | KeyCode::Char('k'), _) => {
+                    self.help_scroll_by(-1);
+                    return;
+                }
+                (KeyCode::Down | KeyCode::Char('j'), _) => {
+                    self.help_scroll_by(1);
+                    return;
+                }
+                (KeyCode::PageUp, _) => {
+                    self.help_scroll_by(-8);
+                    return;
+                }
+                (KeyCode::PageDown, _) => {
+                    self.help_scroll_by(8);
+                    return;
+                }
+                (KeyCode::Esc, _) => {
+                    self.show_help = false;
+                    return;
+                }
+                _ => {}
+            }
+        }
+        // Esc dismisses overlay popups + the diagnostic pane.
+        if matches!(key.code, KeyCode::Esc) {
+            if self.show_diagnostic {
+                self.show_diagnostic = false;
+                return;
+            }
+            if self.snapshot.popup.is_some() {
+                self.snapshot.popup = None;
+                return;
+            }
         }
         match (key.code, key.modifiers) {
             (KeyCode::F(1), _) => {
                 self.show_help = !self.show_help;
+                return;
+            }
+            (KeyCode::F(3), _) => {
+                self.show_diagnostic = !self.show_diagnostic;
                 return;
             }
             (KeyCode::F(2), _) => {

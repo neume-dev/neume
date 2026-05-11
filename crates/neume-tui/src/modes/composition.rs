@@ -58,7 +58,13 @@ pub fn render(frame: &mut Frame<'_>, app: &mut App) {
     widgets::command_bar::draw(frame, chunks[3], app);
     widgets::status_bar::draw(frame, chunks[4], app);
 
+    if app.show_diagnostic {
+        widgets::diagnostic_pane::draw(frame, area, app);
+    }
     if app.show_help {
         widgets::help_overlay::draw(frame, area, app);
+    }
+    if app.tutorial_step.is_some() {
+        widgets::tutorial_overlay::draw(frame, area, app);
     }
 }

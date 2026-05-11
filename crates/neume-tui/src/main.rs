@@ -27,6 +27,9 @@ use neume_tui::event::{InputEvent, event_thread};
 struct Cli {
     /// Optional `.neu` source file to open.
     file: Option<PathBuf>,
+    /// Start the interactive tutorial overlay at step 0.
+    #[arg(long)]
+    tutorial: bool,
 }
 
 fn main() -> Result<()> {
@@ -45,6 +48,9 @@ fn main() -> Result<()> {
         if let Err(err) = app.open(&path) {
             app.snapshot.push_message(err.to_string(), true);
         }
+    }
+    if cli.tutorial {
+        app.start_tutorial();
     }
 
     let result = run_loop(&mut app, &mut terminal, &rx);

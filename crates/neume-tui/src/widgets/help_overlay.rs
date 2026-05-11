@@ -1,32 +1,73 @@
-//! Help overlay listing the active keymap.
+//! Tabbed, scrollable help overlay.
+//!
+//! Switched to a multi-section reference that organises commands and
+//! key bindings by intent (Getting Started, Composition, Improv,
+//! Mixer, Sends, Inspection, Cheat sheet). Navigation:
+//!
+//! - **←/→** : previous / next tab
+//! - **↑/↓** or **j/k** : scroll the body
+//! - **F1 / Esc** : close
+//!
+//! The active tab and scroll offset live on the [`App`] so the user
+//! can dismiss + reopen and resume where they left off.
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph, Tabs};
 
 use crate::app::App;
-use crate::bridge::snapshot::Mode;
 use crate::theme::Role;
+
+/// Tab labels in left-to-right order. Index matches `App.help_tab`.
+pub const TAB_TITLES: &[&str] = &[
+    "Getting Started",
+    "Composition",
+    "Improv",
+    "Mixer",
+    "Sends & Returns",
+    "Inspection",
+    "Cheat Sheet",
+];
 
 /// Render the help overlay centred in `area`.
 pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let theme = &app.theme;
-    let lines: Vec<Line<'static>> = match app.snapshot.mode {
-        Mode::Composition => composition_lines(theme),
-        Mode::Improv => improv_lines(theme),
-    };
+    let centred = centre(area, 80, 22);
+    frame.render_widget(Clear, centred);
+
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(theme.style(Role::BorderActive))
-        .title(" help (F1 to close) ")
+        .title(" help — F1/Esc to close, ←/→ tabs, ↑/↓ scroll ")
         .title_style(theme.style(Role::Kernel));
-    let centred = centre(area, 60, lines.len() as u16 + 2);
-    frame.render_widget(Clear, centred);
-    frame.render_widget(
-        Paragraph::new(lines).block(block).style(theme.style(Role::Help)),
-        centred,
-    );
+    let inner = block.inner(centred);
+    frame.render_widget(block, centred);
+
+    let layout = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(2), Constraint::Min(0)])
+        .split(inner);
+
+    let tabs = Tabs::new(TAB_TITLES.iter().map(|t| Line::from(*t)).collect::<Vec<_>>())
+        .select(app.help_tab.min(TAB_TITLES.len() - 1))
+        .divider(Span::raw("│"))
+        .style(theme.style(Role::ForegroundDim))
+        .highlight_style(
+            theme
+                .style(Role::Voice)
+                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+        );
+    frame.render_widget(tabs, layout[0]);
+
+    let body = body_for(app.help_tab, theme);
+    let max_scroll = body.len().saturating_sub(layout[1].height as usize) as u16;
+    let scroll = app.help_scroll.min(max_scroll);
+    let para = Paragraph::new(body)
+        .style(theme.style(Role::Help))
+        .scroll((scroll, 0));
+    frame.render_widget(para, layout[1]);
 }
 
 fn centre(area: Rect, w: u16, h: u16) -> Rect {
@@ -37,48 +78,198 @@ fn centre(area: Rect, w: u16, h: u16) -> Rect {
     Rect::new(x, y, w, h)
 }
 
-fn composition_lines(theme: &crate::theme::Theme) -> Vec<Line<'static>> {
-    let key_style = theme.style(Role::Voice);
-    let body_style = theme.style(Role::Foreground);
-    vec![
-        kv(":", "command bar", key_style, body_style),
-        kv("Esc", "leave command bar", key_style, body_style),
-        kv("F2", "switch to improv", key_style, body_style),
-        kv("Ctrl-S", "save (:w)", key_style, body_style),
-        kv("Ctrl-R", "reparse + reschedule", key_style, body_style),
-        kv("Tab / Shift-Tab", "cycle pane focus", key_style, body_style),
-        kv("[ , ]", "bar back / forward", key_style, body_style),
-    ]
+fn body_for(tab: usize, theme: &crate::theme::Theme) -> Vec<Line<'static>> {
+    match tab {
+        0 => getting_started(theme),
+        1 => composition(theme),
+        2 => improv(theme),
+        3 => mixer(theme),
+        4 => sends(theme),
+        5 => inspection(theme),
+        _ => cheat_sheet(theme),
+    }
 }
 
-fn improv_lines(theme: &crate::theme::Theme) -> Vec<Line<'static>> {
-    let key_style = theme.style(Role::Voice);
-    let body_style = theme.style(Role::Foreground);
-    vec![
-        kv("Space", "play / stop", key_style, body_style),
-        kv("Backspace", "rewind", key_style, body_style),
-        kv("Enter", "launch clip", key_style, body_style),
-        kv("Shift-Enter", "launch scene", key_style, body_style),
-        kv("Ctrl-Enter", "stop track", key_style, body_style),
-        kv("Arrows", "move grid cursor", key_style, body_style),
-        kv("m / s / r", "mute / solo / arm", key_style, body_style),
-        kv("[ / ]", "tempo - / +", key_style, body_style),
-        kv("+ / -", "volume +/-", key_style, body_style),
-        kv(", / .", "pan L / R", key_style, body_style),
-        kv("1-9", "direct scene launch", key_style, body_style),
-        kv("q", "cycle quantize", key_style, body_style),
-        kv("F2", "switch to composition", key_style, body_style),
-    ]
+fn header(text: &'static str, theme: &crate::theme::Theme) -> Line<'static> {
+    Line::from(Span::styled(
+        format!(" {text} "),
+        theme
+            .style(Role::Section)
+            .add_modifier(Modifier::BOLD | Modifier::REVERSED),
+    ))
+}
+
+fn body(text: &'static str, theme: &crate::theme::Theme) -> Line<'static> {
+    Line::from(Span::styled(format!("   {text}"), theme.style(Role::Foreground)))
 }
 
 fn kv(
     key: &'static str,
-    body: &'static str,
-    key_style: ratatui::style::Style,
-    body_style: ratatui::style::Style,
+    val: &'static str,
+    theme: &crate::theme::Theme,
 ) -> Line<'static> {
     Line::from(vec![
-        Span::styled(format!(" {key:<18} "), key_style),
-        Span::styled(body, body_style),
+        Span::styled(
+            format!("   {key:<22}"),
+            theme.style(Role::Voice).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(val, theme.style(Role::Foreground)),
     ])
+}
+
+fn blank() -> Line<'static> {
+    Line::from("")
+}
+
+fn getting_started(t: &crate::theme::Theme) -> Vec<Line<'static>> {
+    vec![
+        header("Welcome to neume", t),
+        blank(),
+        body("neume edits a .neu source on the left and runs it through", t),
+        body("a live audio session on the right. The basic flow:", t),
+        blank(),
+        kv("1. Load", "Pass a file on the command line, or :open FILE.", t),
+        kv("2. Switch to Improv", "F2  — the right-side session grid appears.", t),
+        kv("3. Play", "Space — the transport starts, scenes auto-fire.", t),
+        kv("4. Stop / Rewind", "Space toggles play; Backspace rewinds.", t),
+        blank(),
+        body("The command bar (`:`) accepts dozens of commands.", t),
+        body("Type `:help` (or press F1) for this overlay.", t),
+        body("Press `Esc` to dismiss any overlay or popup.", t),
+        blank(),
+        header("Quick demo", t),
+        body("1. neume-tui examples/dsl/fugue_a_minor.neu", t),
+        body("2. F2 to enter Improv mode", t),
+        body("3. Space to play", t),
+        body("4. :meta to see the program's title & composer", t),
+        body("5. :sends to see the mixer routing", t),
+    ]
+}
+
+fn composition(t: &crate::theme::Theme) -> Vec<Line<'static>> {
+    vec![
+        header("Composition mode (F2 to switch out)", t),
+        blank(),
+        kv(":", "open the command bar", t),
+        kv("Esc", "leave command bar / dismiss overlay", t),
+        kv("F1", "toggle this help overlay", t),
+        kv("F2", "switch to Improv mode", t),
+        kv("Ctrl-S / :w", "save source to disk", t),
+        kv("Ctrl-R / :parse", "reparse & reschedule (with diagnostics)", t),
+        kv("Tab / Shift-Tab", "cycle pane focus", t),
+        kv("[ / ]", "previous / next bar", t),
+        blank(),
+        header("File commands", t),
+        kv(":open FILE / :e", "load a .neu source", t),
+        kv(":save / :w", "write to disk", t),
+        kv(":export -f FMT FILE", "render as midi / lilypond / musicxml / rpp", t),
+        blank(),
+        header("Inspection", t),
+        kv(":schedule", "summary: voices, sections, automations", t),
+        kv(":denote", "panproto Theory + Model summary", t),
+        kv(":theory AXIS", "current theory on AXIS (pitch, rhythm, ...)", t),
+        kv(":eval EXPR", "evaluate an expression in the current scope", t),
+    ]
+}
+
+fn improv(t: &crate::theme::Theme) -> Vec<Line<'static>> {
+    vec![
+        header("Improv mode (F2 to switch out)", t),
+        blank(),
+        kv("Space", "play / stop the transport", t),
+        kv("Backspace", "rewind to tick 0", t),
+        kv("Enter", "launch the clip at the grid cursor", t),
+        kv("Shift-Enter", "launch every clip in the current scene", t),
+        kv("Ctrl-Enter", "stop the current track", t),
+        kv("Arrows", "move the grid cursor", t),
+        kv("1-9", "launch scenes 1-9 directly", t),
+        kv("q", "cycle the launch quantize (none/16/4/2/1)", t),
+        kv("m / s / r", "toggle mute / solo / record-arm", t),
+        kv("[ / ]", "BPM -/+ (Shift = ×10, Ctrl = ÷10)", t),
+        kv("+ / -", "track volume +/- 1 dB", t),
+        kv(", / .", "pan L / R by 0.05", t),
+        blank(),
+        header("Commands", t),
+        kv(":play / :stop / :rewind", "transport", t),
+        kv(":bpm N / :meter N/M", "set tempo / time signature", t),
+        kv(":launch SCENE [TRACK]", "fire a scene or one clip", t),
+        kv(":stop-track TRACK", "stop a single track's loops", t),
+        kv(":tap", "tap-tempo (4 taps → BPM)", t),
+        kv(":cue NAME", "fire an `on cue 'NAME'` handler", t),
+    ]
+}
+
+fn mixer(t: &crate::theme::Theme) -> Vec<Line<'static>> {
+    vec![
+        header("Per-track mixer", t),
+        blank(),
+        kv(":mute TRACK", "toggle mute (Ableton-style)", t),
+        kv(":solo TRACK", "toggle solo; any solo silences non-solo tracks", t),
+        kv(":vol TRACK DB", "set track fader in dB (0 = unity, -inf = off)", t),
+        kv(":pan TRACK PAN", "set pan in [-1, 1]", t),
+        kv(":synth-program TRACK PRESET", "swap the built-in synth preset", t),
+        blank(),
+        body("Each track has its own effect chain + fader + pan; the", t),
+        body("master track (TrackKind::Master) applies its own chain", t),
+        body("before a final -1 dB lookahead limiter.", t),
+        blank(),
+        body("TRACK can be the track index (0-based) or a substring", t),
+        body("of the track name (\":vol kick -3\" is fine).", t),
+    ]
+}
+
+fn sends(t: &crate::theme::Theme) -> Vec<Line<'static>> {
+    vec![
+        header("Sends & return tracks", t),
+        blank(),
+        body("Sends route a copy of a track's signal to a Send-kind", t),
+        body("(return) track. Pre-fader sends tap after effects but", t),
+        body("before the fader; post-fader sends tap after the fader.", t),
+        body("Returns can themselves send to higher-indexed returns.", t),
+        blank(),
+        kv(":sends", "list every per-track send", t),
+        kv(":send TRACK IDX DB", "set send #IDX's amount in dB ('off' = -inf)", t),
+        kv(":send-add SRC DST DB [pre|post]", "add a new send slot", t),
+        kv(":send-remove TRACK IDX", "remove send slot #IDX", t),
+        kv(":send-mode TRACK IDX pre|post", "switch tap point", t),
+        kv(":send-enable TRACK IDX on|off", "engage / bypass", t),
+    ]
+}
+
+fn inspection(t: &crate::theme::Theme) -> Vec<Line<'static>> {
+    vec![
+        header("What's in this program?", t),
+        blank(),
+        kv(":meta", "title / composer / album / key / scale / meter / root", t),
+        kv(":cues", "declared cue names (auto-fire vs manual)", t),
+        kv(":mods", "every `mod = lfo` declaration", t),
+        kv(":automation", "every `automate` voice", t),
+        kv(":tracks", "per-track kind, fader, pan, M/S/R flags", t),
+        kv(":constraints", "declared `constraint` decls", t),
+        kv(":macros", "declared `macro` decls", t),
+        kv(":theory-overrides", "section-scope theory overrides", t),
+        kv(":genres / :recipes", "library browser overlay", t),
+        kv(":audio-device list", "available cpal output devices", t),
+        blank(),
+        header("Snapshots", t),
+        kv(":save-snapshot FILE", "freeze the current session to disk", t),
+        kv(":load-snapshot FILE", "restore a session snapshot", t),
+    ]
+}
+
+fn cheat_sheet(t: &crate::theme::Theme) -> Vec<Line<'static>> {
+    vec![
+        header("One-line cheat sheet", t),
+        blank(),
+        body("F1 help • F2 mode • : commands • Esc dismiss", t),
+        blank(),
+        body("composition: Ctrl-S save • Ctrl-R reparse • Tab focus", t),
+        body("improv:      Space play • Bkspc rewind • Enter launch", t),
+        body("             1-9 scene • m/s/r flags • [ / ] BPM", t),
+        body("mixer:       :vol / :pan / :mute / :solo", t),
+        body("sends:       :send / :send-add / :send-mode / :send-enable", t),
+        body("inspect:     :meta :cues :mods :automation :tracks :sends", t),
+        blank(),
+        body("Run with `--tutorial` for an interactive walkthrough.", t),
+    ]
 }

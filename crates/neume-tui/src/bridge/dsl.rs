@@ -9,6 +9,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use neume_dsl::diagnostic::Diagnostic;
 use neume_dsl::{Program, Schedule, parse, schedule};
 
 /// Parsed program plus its source buffer.
@@ -27,15 +28,34 @@ pub struct LoadedProgram {
     pub schedule: Option<Arc<Schedule>>,
     /// Error string from the schedule pass, if any.
     pub schedule_error: Option<String>,
+    /// Rust-style diagnostic for the schedule failure, if any. Holds
+    /// the offending byte / row / col, the offending source line, a
+    /// caret column, and any "did you mean …?" hints.
+    pub diagnostic: Option<Diagnostic>,
 }
 
-/// Parse a `.neu` source string and try to schedule it. Parser errors
-/// abort; schedule errors are surfaced via `schedule_error`.
+/// Parse a `.neu` source string and try to schedule it. Both parse
+/// and schedule failures surface as a structured [`Diagnostic`] so
+/// the host can render Rust-style errors with source spans.
 pub fn load_source(path: &str, source: &str) -> Result<LoadedProgram, anyhow::Error> {
-    let program = parse(source)?;
-    let (sched, sched_err) = match schedule(&program) {
-        Ok(s) => (Some(Arc::new(s)), None),
-        Err(e) => (None, Some(e.to_string())),
+    let program = match parse(source) {
+        Ok(p) => p,
+        Err(walk_err) => {
+            let diag = Diagnostic::from_walk_error(&walk_err, source, path);
+            // Wrap the diagnostic in an anyhow error whose Display is
+            // the rendered diagnostic. The TUI bridges from anyhow
+            // errors to status messages already; this keeps the
+            // pretty form available for hosts that introspect.
+            return Err(anyhow::anyhow!("{}", diag.render())
+                .context(LoadDiagnostic(diag)));
+        }
+    };
+    let (sched, sched_err, sched_diag) = match schedule(&program) {
+        Ok(s) => (Some(Arc::new(s)), None, None),
+        Err(e) => {
+            let diag = Diagnostic::from_schedule_error(&e, Some(&program), source, path);
+            (None, Some(e.to_string()), Some(diag))
+        }
     };
     Ok(LoadedProgram {
         path: path.to_owned(),
@@ -43,8 +63,24 @@ pub fn load_source(path: &str, source: &str) -> Result<LoadedProgram, anyhow::Er
         program: Arc::new(program),
         schedule: sched,
         schedule_error: sched_err,
+        diagnostic: sched_diag,
     })
 }
+
+/// Internal anyhow context wrapper that carries the diagnostic
+/// through `anyhow::Error::context` so a host that wants the
+/// structured form can downcast via
+/// `err.downcast_ref::<LoadDiagnostic>()`.
+#[derive(Debug)]
+pub struct LoadDiagnostic(pub Diagnostic);
+
+impl std::fmt::Display for LoadDiagnostic {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.render())
+    }
+}
+
+impl std::error::Error for LoadDiagnostic {}
 
 /// Read a `.neu` file from disk and run [`load_source`] on it.
 pub fn load_file(path: &Path) -> Result<LoadedProgram, anyhow::Error> {

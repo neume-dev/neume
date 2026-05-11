@@ -131,7 +131,7 @@ Symbols:
 
 | Subcommand                            | Status | Notes                                              |
 |---|---|---|
-| `neume parse`                         | Wired  | Walks and reports per-feature counts: declarations, metadata (title/composer/album), theory annotations, theory overrides per section, automation plans, LFO modulations, cue table. `--json` dumps the AST. |
+| `neume parse`                         | Wired  | Walks and reports per-feature counts: declarations, metadata (title/composer/album), theory annotations, theory overrides per section, automation plans, LFO modulations, cue table. Parse / schedule failures are rendered as Rust-style diagnostics with row, column, source snippet, and "help: did you mean …?" hints. `--json` dumps the AST. |
 | `neume unparse`                       | Wired  | Round-trips canonical source.                      |
 | `neume export -f midi/lilypond/musicxml/rpp` | Wired  | Renders a scheduled voice to a file format. |
 | `neume genres list / show / compose`  | Wired  |                                                    |
@@ -166,6 +166,9 @@ Symbols:
 | `:constraints`, `:macros`               | Wired   | Lists declared `constraint name(params)` / `macro name(params)` for navigation. |
 | `:theory-overrides`                     | Wired   | Lists every section's `theory axis : recipe` override.        |
 | `:tracks`                               | Wired   | Per-track kind / fader / pan / mute-solo-arm flags / send count. |
+| Help overlay (F1)                       | Wired   | Multi-tab reference (Getting Started / Composition / Improv / Mixer / Sends / Inspection / Cheat Sheet) with ←/→ tab nav and ↑/↓ / PgUp / PgDn scroll. |
+| Tutorial overlay (`--tutorial`)         | Wired   | 8-step interactive walkthrough. Activates from `neume-tui --tutorial` or `:tutorial`. Enter / → advance, ← / Backspace back, Esc dismiss. |
+| Diagnostic pane (F3 / `:errors`)        | Wired   | Rust-style compile-error overlay: `error[CODE]: msg`, `--> file:row:col`, source snippet with caret marker, and "help: did you mean …?" hints (Levenshtein-matched against known lens / function names). Auto-opens on load failures. |
 
 ## Theory layer (panproto integration)
 

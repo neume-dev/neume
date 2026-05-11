@@ -227,6 +227,38 @@ pub fn install(r: &mut CommandRegistry) {
         Arc::new(show_theory_overrides),
     );
     r.register("tracks", &[], Arc::new(show_tracks));
+    r.register("errors", &["diag"], Arc::new(toggle_diagnostic));
+    r.register("tutorial", &[], Arc::new(start_tutorial_cmd));
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn toggle_diagnostic(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    _args: &[String],
+) -> Result<(), anyhow::Error> {
+    let has_diag = ctx
+        .app
+        .loaded
+        .as_ref()
+        .and_then(|l| l.diagnostic.as_ref())
+        .is_some();
+    if !has_diag {
+        ctx.app
+            .snapshot
+            .push_message("no compile errors to show", false);
+        return Ok(());
+    }
+    ctx.app.show_diagnostic = !ctx.app.show_diagnostic;
+    Ok(())
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn start_tutorial_cmd(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    _args: &[String],
+) -> Result<(), anyhow::Error> {
+    ctx.app.start_tutorial();
+    Ok(())
 }
 
 // The CommandRegistry trait demands `Result<(), anyhow::Error>`; the

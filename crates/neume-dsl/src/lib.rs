@@ -15,6 +15,7 @@ pub mod ast;
 pub mod bridge;
 pub mod constraint_check;
 pub mod denote;
+pub mod diagnostic;
 pub mod eval;
 pub mod kernel;
 pub mod lens_laws;

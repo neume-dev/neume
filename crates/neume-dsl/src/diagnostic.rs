@@ -1,0 +1,582 @@
+//! Rust-style diagnostic carrier for parser and schedule errors.
+//!
+//! A [`Diagnostic`] bundles the bare error message with everything a
+//! pretty renderer needs:
+//!
+//! - the source `path` and byte offset (when known);
+//! - a derived `(row, col)` for the offset, 1-based;
+//! - a `snippet` of the offending line, plus a `caret_col`
+//!   highlighting the exact column inside it;
+//! - zero or more `hints` of the form `"did you mean `foo`?"`,
+//!   `"`humanize` is declared on line 7"`, etc.
+//!
+//! The renderer ([`Diagnostic::render`]) emits Rust-style multi-line
+//! output identical in spirit to `rustc`'s diagnostics: an
+//! `error[CODE]: message` header, a `--> file:row:col` arrow, the
+//! offending source line, a caret marker, and any number of `help:`
+//! lines. Hosts that want richer (coloured) rendering walk the
+//! struct directly and apply their own styling.
+
+use crate::schedule::ScheduleError;
+use crate::walk::WalkError;
+
+/// Stable, short diagnostic identifier (`E0001`, `E0007`, …) used by
+/// hosts that want compiler-style error codes. The mapping is
+/// best-effort and exists only so cross-referencing in docs / chat
+/// is stable.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct DiagnosticCode(pub &'static str);
+
+/// Severity of a diagnostic. The schedule layer never surfaces
+/// warnings today; this enum exists so callers (e.g. the TUI) can
+/// pick colours and icons uniformly.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Severity {
+    /// Fatal: prevents the program from being loaded or run.
+    Error,
+    /// Non-fatal: the program still runs but with reduced surface.
+    Warning,
+}
+
+/// One source-locatable diagnostic.
+#[derive(Clone, Debug)]
+pub struct Diagnostic {
+    /// `error` / `warning`.
+    pub severity: Severity,
+    /// Short stable code (e.g. `E_PARSE`, `E_UNKNOWN_LENS`).
+    pub code: DiagnosticCode,
+    /// Human-readable headline.
+    pub message: String,
+    /// Source file path (or pseudo-path like `"scratch"`).
+    pub path: String,
+    /// Source byte offset where the error was first noticed.
+    pub byte: Option<usize>,
+    /// 1-based row computed from `byte`. `None` when the byte offset
+    /// is unknown.
+    pub row: Option<usize>,
+    /// 1-based column (UTF-8 byte column within the row).
+    pub col: Option<usize>,
+    /// The offending line, with trailing newline stripped. Empty
+    /// when the byte offset is unknown.
+    pub snippet: String,
+    /// Column (1-based) of the caret marker inside `snippet`.
+    pub caret_col: Option<usize>,
+    /// Optional `^^^^` highlight length (defaults to 1 character).
+    pub caret_len: usize,
+    /// Rust-style `help:` hints, in display order.
+    pub hints: Vec<String>,
+}
+
+impl Diagnostic {
+    /// Construct a Diagnostic from a parser [`WalkError`]. The
+    /// `source` text is needed to derive the `(row, col)` from the
+    /// byte offset and to slice out the snippet.
+    #[must_use]
+    pub fn from_walk_error(err: &WalkError, source: &str, path: &str) -> Self {
+        let (code, byte, primary_message) = match err {
+            WalkError::SyntaxError { byte, snippet } => (
+                DiagnosticCode("E_PARSE"),
+                Some(*byte),
+                format!("syntax error near `{}`", trim_snippet(snippet)),
+            ),
+            WalkError::UnknownNode {
+                position,
+                kind,
+                byte,
+            } => (
+                DiagnosticCode("E_PARSE"),
+                Some(*byte),
+                format!("unexpected {position}: tree-sitter node `{kind}`"),
+            ),
+            WalkError::MissingField { kind, field } => (
+                DiagnosticCode("E_PARSE"),
+                None,
+                format!("`{kind}` is missing required field `{field}`"),
+            ),
+            WalkError::InvalidPitch { token } => (
+                DiagnosticCode("E_PARSE"),
+                None,
+                format!("`{token}` is not a valid pitch atom"),
+            ),
+            WalkError::LanguageInstall => (
+                DiagnosticCode("E_PARSE"),
+                None,
+                "could not install the neume tree-sitter language".to_string(),
+            ),
+            WalkError::ParseFailed => (
+                DiagnosticCode("E_PARSE"),
+                None,
+                "tree-sitter parser returned no tree".to_string(),
+            ),
+        };
+        let mut d = Self::scaffold(code, primary_message, path);
+        d.set_byte(byte, source);
+        // Parser-specific hints.
+        if let WalkError::SyntaxError { .. } = err {
+            d.hints.push(
+                "check for unbalanced quotes, brackets, or `end`s in the surrounding block"
+                    .to_string(),
+            );
+        }
+        if let WalkError::InvalidPitch { token } = err {
+            d.hints.push(format!(
+                "expected a MIDI note name like `C4`, `Eb5`, or an integer 0..=127 (got `{token}`)",
+            ));
+        }
+        d
+    }
+
+    /// Construct a Diagnostic from a [`ScheduleError`]. `program`,
+    /// when supplied, is consulted to build "did you mean …?" hints
+    /// from the surrounding declarations.
+    #[must_use]
+    pub fn from_schedule_error(
+        err: &ScheduleError,
+        program: Option<&crate::ast::Program>,
+        source: &str,
+        path: &str,
+    ) -> Self {
+        let mut d = match err {
+            ScheduleError::UnschedulableVoiceBody { voice, form } => {
+                let mut d = Self::scaffold(
+                    DiagnosticCode("E_VOICE_BODY"),
+                    format!("voice `{voice}` has an unschedulable body (form `{form}`)"),
+                    path,
+                );
+                d.set_byte(find_voice_byte(voice, source), source);
+                d.hints.push(format!(
+                    "the form `{form}` is not yet evaluated by the schedule layer; \
+                     try wrapping it in a `let` or replacing it with a mini-string \
+                     literal like \"60 62 64 65\"",
+                ));
+                d
+            }
+            ScheduleError::Mini { voice, source: mini_err } => {
+                let mut d = Self::scaffold(
+                    DiagnosticCode("E_MINI"),
+                    format!("voice `{voice}`: mini-notation parse failed: {mini_err}"),
+                    path,
+                );
+                d.set_byte(find_voice_byte(voice, source), source);
+                d.hints
+                    .push("mini-notation uses Tidal-style syntax: `bd ~ [bd cp] sn*2`".to_string());
+                d
+            }
+            ScheduleError::BadBpm { got } => Self::scaffold_with_hint(
+                DiagnosticCode("E_BAD_BPM"),
+                format!("`@bpm` requires a positive number, got `{got}`"),
+                path,
+                "e.g. `@bpm 120` or `@bpm 92.5`",
+            ),
+            ScheduleError::BadPpq { got } => Self::scaffold_with_hint(
+                DiagnosticCode("E_BAD_PPQ"),
+                format!("`@ppq` requires a positive integer, got `{got}`"),
+                path,
+                "the default is `@ppq 480`; common values are 96, 192, 480, 960",
+            ),
+            ScheduleError::UnknownBinding { name } => {
+                let mut d = Self::scaffold(
+                    DiagnosticCode("E_UNKNOWN_BINDING"),
+                    format!("unbound identifier `{name}`"),
+                    path,
+                );
+                d.set_byte(find_name_byte(name, source), source);
+                if let Some(prog) = program {
+                    let candidates = binding_names(prog);
+                    if let Some(close) = closest(name, &candidates) {
+                        d.hints.push(format!("did you mean `{close}`?"));
+                    } else if candidates.is_empty() {
+                        d.hints
+                            .push("no `let`-bindings are in scope yet".to_string());
+                    }
+                }
+                d
+            }
+            ScheduleError::UnknownLens { name } => {
+                let mut d = Self::scaffold(
+                    DiagnosticCode("E_UNKNOWN_LENS"),
+                    format!("unknown lens `{name}`"),
+                    path,
+                );
+                d.set_byte(find_name_byte(name, source), source);
+                let mut candidates: Vec<String> = KNOWN_LENSES
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect();
+                if let Some(prog) = program {
+                    candidates.extend(lens_names(prog));
+                }
+                if let Some(close) = closest(name, &candidates) {
+                    d.hints.push(format!("did you mean `{close}`?"));
+                } else {
+                    d.hints.push(format!(
+                        "known lenses: {}",
+                        KNOWN_LENSES.join(", ")
+                    ));
+                }
+                d
+            }
+            ScheduleError::UnknownFunction { name } => {
+                let mut d = Self::scaffold(
+                    DiagnosticCode("E_UNKNOWN_FUNCTION"),
+                    format!("unknown pattern function `{name}`"),
+                    path,
+                );
+                d.set_byte(find_name_byte(name, source), source);
+                let candidates: Vec<String> = KNOWN_FUNCTIONS
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect();
+                if let Some(close) = closest(name, &candidates) {
+                    d.hints.push(format!("did you mean `{close}`?"));
+                } else {
+                    d.hints.push(format!(
+                        "known functions: {}",
+                        KNOWN_FUNCTIONS.join(", ")
+                    ));
+                }
+                d
+            }
+            ScheduleError::BadArg { func, expected, got } => Self::scaffold_with_hint(
+                DiagnosticCode("E_BAD_ARG"),
+                format!("`{func}` expected {expected}, got `{got}`"),
+                path,
+                "check the argument's type and value range in `reference/composition-operators.md`",
+            ),
+            ScheduleError::UnknownRecipe { axis, recipe } => {
+                let mut d = Self::scaffold(
+                    DiagnosticCode("E_UNKNOWN_RECIPE"),
+                    format!("`theory {axis} : {recipe}` -- recipe not in the `{axis}` registry"),
+                    path,
+                );
+                d.set_byte(find_name_byte(recipe, source), source);
+                d.hints.push(format!(
+                    "run `neume recipes -a {axis} list` to see every recipe registered for this axis",
+                ));
+                d
+            }
+            ScheduleError::ModulePushoutFailed { module, message } => {
+                Self::scaffold_with_hint(
+                    DiagnosticCode("E_MODULE_PUSHOUT"),
+                    format!("module `{module}` pushout failed: {message}"),
+                    path,
+                    "two parent modules share a sort/op with conflicting equations; \
+                     remove one parent or reconcile the conflict by adding a `where` clause",
+                )
+            }
+            ScheduleError::TheoryCheckFailed { message } => Self::scaffold_with_hint(
+                DiagnosticCode("E_THEORY_CHECK"),
+                format!("theory check failed: {message}"),
+                path,
+                "the program's theory has an internal inconsistency; \
+                 inspect `theory ... : ...` declarations and `module ... extends ...` chains",
+            ),
+            ScheduleError::LensLawViolation { name, law, message } => {
+                Self::scaffold_with_hint(
+                    DiagnosticCode("E_LENS_LAW"),
+                    format!("lens `{name}` violates the {law} law: {message}"),
+                    path,
+                    "long-form lens rules must keep every lhs variable recoverable \
+                     (via the rhs or the `complement` list); see `explanation/semantics/07-lenses.md`",
+                )
+            }
+        };
+        // If a byte was set, derive the row/col + snippet now.
+        d.refresh_location(source);
+        d
+    }
+
+    fn scaffold(code: DiagnosticCode, message: String, path: &str) -> Self {
+        Self {
+            severity: Severity::Error,
+            code,
+            message,
+            path: path.to_owned(),
+            byte: None,
+            row: None,
+            col: None,
+            snippet: String::new(),
+            caret_col: None,
+            caret_len: 1,
+            hints: Vec::new(),
+        }
+    }
+
+    fn scaffold_with_hint(
+        code: DiagnosticCode,
+        message: String,
+        path: &str,
+        hint: &str,
+    ) -> Self {
+        let mut d = Self::scaffold(code, message, path);
+        d.hints.push(hint.to_owned());
+        d
+    }
+
+    fn set_byte(&mut self, byte: Option<usize>, source: &str) {
+        self.byte = byte;
+        self.refresh_location(source);
+    }
+
+    fn refresh_location(&mut self, source: &str) {
+        let Some(byte) = self.byte else {
+            return;
+        };
+        let (row, col, snippet, caret_col) = locate(byte, source);
+        self.row = Some(row);
+        self.col = Some(col);
+        self.snippet = snippet;
+        self.caret_col = Some(caret_col);
+    }
+
+    /// Render the diagnostic as a multi-line Rust-style string.
+    #[must_use]
+    pub fn render(&self) -> String {
+        let mut out = String::new();
+        let level = match self.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        };
+        out.push_str(&format!("{level}[{}]: {}\n", self.code.0, self.message));
+        if let (Some(row), Some(col)) = (self.row, self.col) {
+            out.push_str(&format!("  --> {}:{row}:{col}\n", self.path));
+        } else if !self.path.is_empty() {
+            out.push_str(&format!("  --> {}\n", self.path));
+        }
+        if let (Some(row), Some(caret)) = (self.row, self.caret_col) {
+            let gutter_w = digit_width(row);
+            out.push_str(&format!("{:>w$} |\n", "", w = gutter_w));
+            out.push_str(&format!("{row:>w$} | {}\n", self.snippet, w = gutter_w));
+            let pad = " ".repeat(caret.saturating_sub(1));
+            let caret_str = "^".repeat(self.caret_len.max(1));
+            out.push_str(&format!(
+                "{:>w$} | {pad}{caret_str}\n",
+                "",
+                w = gutter_w
+            ));
+        }
+        for hint in &self.hints {
+            out.push_str(&format!("  = help: {hint}\n"));
+        }
+        out
+    }
+}
+
+const KNOWN_LENSES: &[&str] = &[
+    "transpose",
+    "octave",
+    "delay",
+    "repeat",
+    "channel",
+    "humanize",
+    "swing",
+    "fade_in",
+    "fade_out",
+    "strip",
+    "vinyl_drift",
+    "accent",
+    "ghost",
+    "grace",
+    "approach",
+    "phrase",
+    "noise",
+    "push_pull",
+    "velocity_arc",
+];
+
+const KNOWN_FUNCTIONS: &[&str] = &["rest", "mini", "random", "probability"];
+
+fn binding_names(prog: &crate::ast::Program) -> Vec<String> {
+    prog.statements
+        .iter()
+        .filter_map(|s| match s {
+            crate::ast::Stmt::LetDecl { name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn lens_names(prog: &crate::ast::Program) -> Vec<String> {
+    prog.statements
+        .iter()
+        .filter_map(|s| match s {
+            crate::ast::Stmt::LensDecl { name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn closest<'a>(target: &str, candidates: &'a [String]) -> Option<&'a str> {
+    let mut best: Option<(usize, &str)> = None;
+    let limit = (target.len() / 3).max(2);
+    for c in candidates {
+        let d = levenshtein(target, c);
+        if d <= limit && best.is_none_or(|(b, _)| d < b) {
+            best = Some((d, c.as_str()));
+        }
+    }
+    best.map(|(_, s)| s)
+}
+
+#[allow(clippy::needless_range_loop, clippy::bool_to_int_with_if)]
+fn levenshtein(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let (n, m) = (a.len(), b.len());
+    if n == 0 {
+        return m;
+    }
+    if m == 0 {
+        return n;
+    }
+    let mut dp = vec![vec![0_usize; m + 1]; n + 1];
+    for i in 0..=n {
+        dp[i][0] = i;
+    }
+    for j in 0..=m {
+        dp[0][j] = j;
+    }
+    for i in 1..=n {
+        for j in 1..=m {
+            let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 };
+            dp[i][j] = (dp[i - 1][j] + 1)
+                .min(dp[i][j - 1] + 1)
+                .min(dp[i - 1][j - 1] + cost);
+        }
+    }
+    dp[n][m]
+}
+
+fn locate(byte: usize, source: &str) -> (usize, usize, String, usize) {
+    let mut row = 1_usize;
+    let mut row_start = 0_usize;
+    let bytes = source.as_bytes();
+    let clamped = byte.min(bytes.len());
+    for (i, b) in bytes.iter().enumerate().take(clamped) {
+        if *b == b'\n' {
+            row += 1;
+            row_start = i + 1;
+        }
+    }
+    let col = clamped - row_start + 1;
+    let row_end = bytes
+        .iter()
+        .enumerate()
+        .skip(row_start)
+        .find(|(_, b)| **b == b'\n')
+        .map_or(bytes.len(), |(i, _)| i);
+    let snippet =
+        String::from_utf8_lossy(&bytes[row_start..row_end]).trim_end_matches('\r').to_string();
+    (row, col, snippet, col)
+}
+
+fn digit_width(n: usize) -> usize {
+    let mut n = n;
+    let mut w = 1;
+    while n >= 10 {
+        n /= 10;
+        w += 1;
+    }
+    w
+}
+
+fn trim_snippet(s: &str) -> String {
+    let s = s.trim();
+    if s.chars().count() > 24 {
+        let truncated: String = s.chars().take(24).collect();
+        format!("{truncated}…")
+    } else {
+        s.to_string()
+    }
+}
+
+/// Best-effort search for the byte at which `name` first appears as a
+/// stand-alone identifier in `source`. Returns `None` when the name
+/// is not found verbatim (an inlined expression may obscure it).
+fn find_name_byte(name: &str, source: &str) -> Option<usize> {
+    if name.is_empty() {
+        return None;
+    }
+    let bytes = source.as_bytes();
+    let target = name.as_bytes();
+    let mut i = 0;
+    while i + target.len() <= bytes.len() {
+        if &bytes[i..i + target.len()] == target {
+            let before = if i == 0 { 0 } else { bytes[i - 1] };
+            let after = bytes.get(i + target.len()).copied().unwrap_or(0);
+            if !is_ident_char(before) && !is_ident_char(after) {
+                return Some(i);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Locate `voice NAME` declarations specifically. Falls back to
+/// [`find_name_byte`] if the `voice ... = ...` form isn't found.
+fn find_voice_byte(voice: &str, source: &str) -> Option<usize> {
+    let needle = format!("voice {voice}");
+    source.find(&needle).or_else(|| find_name_byte(voice, source))
+}
+
+fn is_ident_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_error_carries_row_col_and_snippet() {
+        // Synthesise a SyntaxError directly so the test is
+        // grammar-independent. Diagnostic must derive row/col +
+        // snippet from the byte offset.
+        let source = "voice v on drums = \"60\"\nbogus garbage here\n";
+        let err = crate::walk::WalkError::SyntaxError {
+            byte: source.find("bogus").unwrap(),
+            snippet: "bogus".to_string(),
+        };
+        let d = Diagnostic::from_walk_error(&err, source, "scratch");
+        assert_eq!(d.row, Some(2));
+        assert_eq!(d.col, Some(1));
+        let rendered = d.render();
+        assert!(rendered.starts_with("error["), "{rendered}");
+        assert!(rendered.contains("--> scratch:2:1"), "{rendered}");
+    }
+
+    #[test]
+    fn unknown_lens_offers_did_you_mean() {
+        let source = "voice v on drums = \"60 62\" |> humaize(5)\n";
+        let prog = crate::walk::parse(source).expect("parse");
+        let err = crate::schedule::schedule(&prog).expect_err("should fail");
+        let d = Diagnostic::from_schedule_error(&err, Some(&prog), source, "scratch");
+        let rendered = d.render();
+        assert!(rendered.contains("humaize"), "{rendered}");
+        assert!(rendered.contains("did you mean `humanize`"), "{rendered}");
+    }
+
+    #[test]
+    fn unknown_function_offers_known_set() {
+        let source = "voice v on drums = ramdom([\"60\"])\n";
+        let prog = crate::walk::parse(source).expect("parse");
+        let err = crate::schedule::schedule(&prog).expect_err("should fail");
+        let d = Diagnostic::from_schedule_error(&err, Some(&prog), source, "scratch");
+        let rendered = d.render();
+        assert!(rendered.contains("did you mean `random`"), "{rendered}");
+    }
+
+    #[test]
+    fn levenshtein_basic() {
+        // single deletion: humanize -> humaize
+        assert_eq!(levenshtein("humanize", "humaize"), 1);
+        // single substitution: random vs ramdom (n vs m)
+        assert_eq!(levenshtein("random", "ramdom"), 1);
+        // empty / non-empty
+        assert_eq!(levenshtein("", "abc"), 3);
+        assert_eq!(levenshtein("abc", ""), 3);
+        // independent transposition
+        assert_eq!(levenshtein("kitten", "sitting"), 3);
+    }
+}

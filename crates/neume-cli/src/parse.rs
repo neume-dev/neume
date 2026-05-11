@@ -17,12 +17,21 @@ pub struct ParseArgs {
 }
 
 /// Parse `args.file` and either summarise it or dump the walked AST.
+/// Parse / schedule failures are rendered as Rust-style diagnostics
+/// with row, column, source snippet, and "did you mean …?" hints.
 pub fn run(args: &ParseArgs) -> Result<(), CliError> {
     let source = std::fs::read_to_string(&args.file)?;
-    let prog = neume_dsl::parse(&source).map_err(|e| {
-        eprintln!("parse error in {}: {e}", args.file.display());
-        CliError::ParseFailure
-    })?;
+    let path_str = args.file.to_string_lossy().to_string();
+    let prog = match neume_dsl::parse(&source) {
+        Ok(p) => p,
+        Err(e) => {
+            let diag = neume_dsl::diagnostic::Diagnostic::from_walk_error(
+                &e, &source, &path_str,
+            );
+            eprintln!("{}", diag.render());
+            return Err(CliError::ParseFailure);
+        }
+    };
     if args.json {
         let json = serde_json::to_string_pretty(&prog)?;
         println!("{json}");
@@ -33,7 +42,7 @@ pub fn run(args: &ParseArgs) -> Result<(), CliError> {
             source.len(),
             prog.statements.len()
         );
-        print_summary(&prog);
+        print_summary_with_path(&prog, &source, &path_str);
     }
     Ok(())
 }
@@ -44,7 +53,11 @@ pub fn run(args: &ParseArgs) -> Result<(), CliError> {
 /// The summary is best-effort: forms that the parser accepts but the
 /// schedule rejects (e.g. an unschedulable voice body) surface as an
 /// error and we degrade to the structural counts from the AST.
-fn print_summary(prog: &neume_dsl::Program) {
+fn print_summary_with_path(prog: &neume_dsl::Program, source: &str, path: &str) {
+    print_summary_inner(prog, Some((source, path)));
+}
+
+fn print_summary_inner(prog: &neume_dsl::Program, src: Option<(&str, &str)>) {
     use neume_dsl::Stmt;
 
     // Structural counts from the raw AST (always available, even when
@@ -189,7 +202,20 @@ fn print_summary(prog: &neume_dsl::Program) {
             }
         }
         Err(e) => {
-            println!("  schedule: failed ({e})");
+            if let Some((source, path)) = src {
+                let diag = neume_dsl::diagnostic::Diagnostic::from_schedule_error(
+                    &e,
+                    Some(prog),
+                    source,
+                    path,
+                );
+                println!();
+                for line in diag.render().lines() {
+                    println!("  {line}");
+                }
+            } else {
+                println!("  schedule: failed ({e})");
+            }
         }
     }
 }
