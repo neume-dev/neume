@@ -607,6 +607,19 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                     value: strip_quotes(raw).to_owned(),
                 }
             }
+            "synth_target" => {
+                // The grammar makes the preset string optional, so the
+                // `preset` field may be absent. Empty value means "use
+                // the built-in default patch".
+                let value = match child_field_optional(target_node, "preset") {
+                    Some(p) => strip_quotes(text(p, source)?).to_owned(),
+                    None => String::new(),
+                };
+                BusTarget {
+                    kind: BusTargetKind::Synth,
+                    value,
+                }
+            }
             other => {
                 return Err(WalkError::UnknownNode {
                     position: "bus_target",

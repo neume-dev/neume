@@ -59,6 +59,8 @@ pub enum BusTargetKind {
     Cv,
     /// `midi 'port'`.
     Midi,
+    /// `synth 'preset'` — the built-in default sound source.
+    Synth,
 }
 
 /// A bus target: where a bus's events land.

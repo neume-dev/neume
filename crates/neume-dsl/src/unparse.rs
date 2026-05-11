@@ -251,6 +251,13 @@ fn target(t: &BusTarget) -> String {
         BusTargetKind::Osc => format!("osc '{}'", t.value),
         BusTargetKind::Cv => format!("cv {}", t.value),
         BusTargetKind::Midi => format!("midi '{}'", t.value),
+        BusTargetKind::Synth => {
+            if t.value.is_empty() {
+                "synth".to_owned()
+            } else {
+                format!("synth '{}'", t.value)
+            }
+        }
     }
 }
 

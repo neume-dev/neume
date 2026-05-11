@@ -219,6 +219,7 @@ fn denote_stmt(
                         BusTargetKind::Osc => "osc",
                         BusTargetKind::Cv => "cv",
                         BusTargetKind::Midi => "midi",
+                        BusTargetKind::Synth => "synth",
                     };
                     let tid = format!("{bid}.target.{tag}");
                     b = b.vertex(&tid, "primitive", None)?;
