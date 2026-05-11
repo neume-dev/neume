@@ -4,7 +4,7 @@
 
 Parse and report.
 
-- `--json` — emit walked AST as JSON.
+- `--json`: emit walked AST as JSON.
 
 Default output: `PATH: parsed N byte(s); M statement(s)`.
 
@@ -14,11 +14,11 @@ Parse, then print canonical source.
 
 ## `neume export -i IN -o OUT -f FORMAT`
 
-| Flag | Default | |
+| Flag | Default | Notes |
 |---|---|---|
-| `-i`, `--input` | — | path or `-` for stdin |
-| `-o`, `--output` | — | path |
-| `-f`, `--format` | — | `midi`, `lilypond`, `musicxml`, `rpp` |
+| `-i`, `--input` | required | path or `-` for stdin |
+| `-o`, `--output` | required | path |
+| `-f`, `--format` | required | `midi`, `lilypond`, `musicxml`, `rpp` |
 | `--bpm` | `120.0` | used by `midi`, `rpp` |
 | `--ppq` | `480` | used by `midi`, `musicxml`, `rpp` |
 | `--track-name` | empty | overrides `pattern.name` |
@@ -35,8 +35,8 @@ Print one genre as JSON.
 
 Pushout-compose, left-to-right.
 
-- `-n`, `--name NAME` — result name. Default `"<a> + <b> + ..."`.
-- `-p`, `--policy POLICY` — `take_left`, `take_right` (default), `mean_numeric`, `min_numeric`, `max_numeric`, `error`.
+- `-n`, `--name NAME`: result name. Default `"<a> + <b> + ..."`.
+- `-p`, `--policy POLICY`: `take_left`, `take_right` (default), `mean_numeric`, `min_numeric`, `max_numeric`, `error`.
 
 ## `neume recipes -a AXIS list`
 

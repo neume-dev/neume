@@ -8,7 +8,7 @@
 | `ambient_techno` | rhythm, form, interaction, groove |
 | `balinese_kebyar` | pitch, rhythm, form, motif, interaction |
 | `carnatic` | pitch, rhythm, form, motif |
-| `coleman_axis` | — |
+| `coleman_axis` | (parameter bindings only) |
 | `concrete_schaeffer` | pitch, rhythm, form, motif, timbre |
 | `drone` | interaction, timbre, control |
 | `free_atonal` | pitch, rhythm, form, motif |
