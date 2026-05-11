@@ -13,6 +13,7 @@
 - [Add a device profile](how-to/add-a-device-profile.md)
 - [Render a JSON pattern to MIDI](how-to/render-to-midi.md)
 - [Compose two named genres](how-to/compose-genres.md)
+- [Apply lenses to a pattern](how-to/apply-lenses.md)
 
 # Explanation
 
