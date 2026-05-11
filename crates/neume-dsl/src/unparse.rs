@@ -9,7 +9,7 @@ use crate::ast::{
     AttrEntry, AttrValue, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt, EffectChain,
     EventKind, Expr, KwArg, LensBody, MacroBody, MacroControl, MacroParam, MappingRule,
     MatchPattern, ModSource, Program, SceneAction, SectionUnit, SectionVoices, SensorIndex,
-    SensorPat, Stmt, SurfaceClause, ZoomSelector,
+    SensorPat, SortExpr, Stmt, SurfaceClause, ZoomSelector,
 };
 
 const PITCH_NAMES: [&str; 12] = [
@@ -194,6 +194,17 @@ pub fn unparse_expr(e: &Expr) -> String {
         Expr::WeightedChoice { items } => {
             let parts: Vec<String> = items.iter().map(unparse_expr).collect();
             format!("weighted_choice [{}]", parts.join(", "))
+        }
+        Expr::RecordExpr { name, fields } => {
+            let parts: Vec<String> = fields
+                .iter()
+                .map(|kw| format!("{}={}", kw.key, unparse_expr(&kw.value)))
+                .collect();
+            if parts.is_empty() {
+                format!("{} {{}}", name.join("."))
+            } else {
+                format!("{} {{ {} }}", name.join("."), parts.join(", "))
+            }
         }
     }
 }
@@ -540,6 +551,27 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             let lines: Vec<String> = rules.iter().map(unparse_mapping_rule).collect();
             out.push_str(&indent_block(lines));
             out
+        }
+        Stmt::RecordDecl { name, fields } => {
+            let mut out = format!("record {name} where");
+            let lines: Vec<String> = fields
+                .iter()
+                .map(|f| format!("{} : {}", f.name, unparse_sort_expr(&f.sort)))
+                .collect();
+            out.push_str(&indent_block(lines));
+            out
+        }
+    }
+}
+
+/// Render a sort expression back to canonical source.
+pub fn unparse_sort_expr(s: &SortExpr) -> String {
+    match s {
+        SortExpr::Identifier { name } => name.clone(),
+        SortExpr::Qualified { parts } => parts.join("."),
+        SortExpr::Index { base, params } => {
+            let parts: Vec<String> = params.iter().map(unparse_sort_expr).collect();
+            format!("{}[{}]", base.join("."), parts.join(", "))
         }
     }
 }

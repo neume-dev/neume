@@ -7,8 +7,8 @@ use crate::ast::{
     AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt,
     EffectChain, EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody,
     MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program,
-    ModuleParam, SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices, SensorIndex,
-    SensorPat, Stmt, SurfaceClause, ZoomSelector,
+    ModuleParam, RecordField, SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices,
+    SensorIndex, SensorPat, SortExpr, Stmt, SurfaceClause, ZoomSelector,
 };
 
 /// Errors raised during the walk.
@@ -424,6 +424,20 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
                 .map(|c| walk_expr(c, source))
                 .collect::<Result<_, _>>()?;
             Ok(Expr::WeightedChoice { items })
+        }
+        "record_expr" => {
+            let name_node = child_field(node, "name")?;
+            let name = if name_node.kind() == "qualified_ident" {
+                qualified_path(name_node, source)?
+            } else {
+                vec![text(name_node, source)?.to_owned()]
+            };
+            let fields = children_field(node, "fields")
+                .into_iter()
+                .filter(|c| c.kind() == "kwarg")
+                .map(|c| walk_kwarg(c, source))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Expr::RecordExpr { name, fields })
         }
         other => Err(WalkError::UnknownNode {
             position: "expression",
@@ -1466,8 +1480,54 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "device_decl" => walk_device(node, source),
         "surface_decl" => walk_surface(node, source),
         "mapping_decl" => walk_mapping(node, source),
+        "record_decl" => walk_record(node, source),
         other => Err(WalkError::UnknownNode {
             position: "top-level statement",
+            kind: other.to_owned(),
+            byte: node.start_byte(),
+        }),
+    }
+}
+
+fn walk_record(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let fields = children_field(node, "fields")
+        .into_iter()
+        .filter(|c| c.kind() == "record_field")
+        .map(|c| {
+            let fname = text(child_field(c, "name")?, source)?.to_owned();
+            let sort = walk_sort_expr(child_field(c, "sort")?, source)?;
+            Ok(RecordField { name: fname, sort })
+        })
+        .collect::<Result<Vec<_>, WalkError>>()?;
+    Ok(Stmt::RecordDecl { name, fields })
+}
+
+fn walk_sort_expr(node: Node<'_>, source: &[u8]) -> Result<SortExpr, WalkError> {
+    match node.kind() {
+        "identifier" => Ok(SortExpr::Identifier {
+            name: text(node, source)?.to_owned(),
+        }),
+        "qualified_ident" => {
+            let parts = qualified_path(node, source)?;
+            Ok(SortExpr::Qualified { parts })
+        }
+        "sort_index" => {
+            let base_node = child_field(node, "base")?;
+            let base = if base_node.kind() == "qualified_ident" {
+                qualified_path(base_node, source)?
+            } else {
+                vec![text(base_node, source)?.to_owned()]
+            };
+            let params = children_field(node, "params")
+                .into_iter()
+                .filter(Node::is_named)
+                .map(|c| walk_sort_expr(c, source))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(SortExpr::Index { base, params })
+        }
+        other => Err(WalkError::UnknownNode {
+            position: "sort_expr",
             kind: other.to_owned(),
             byte: node.start_byte(),
         }),

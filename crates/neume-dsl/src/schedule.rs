@@ -251,6 +251,7 @@ fn expr_form_tag(e: &Expr) -> &'static str {
         Expr::LoopForever { .. } => "loop",
         Expr::Cycle { .. } => "cycle",
         Expr::WeightedChoice { .. } => "weighted_choice",
+        Expr::RecordExpr { .. } => "record",
     }
 }
 

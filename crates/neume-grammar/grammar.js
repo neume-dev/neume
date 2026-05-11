@@ -85,7 +85,34 @@ module.exports = grammar({
       $.surface_decl,
       $.zoom_block,
       $.hook_decl,
+      $.record_decl,
     ),
+
+    record_decl: $ => seq(
+      'record', field('name', $.identifier),
+      'where', $._indent,
+      repeat(seq(field('fields', $.record_field), $._newline)),
+      $._dedent,
+    ),
+
+    record_field: $ => seq(
+      field('name', $.identifier),
+      ':',
+      field('sort', $._sort_expr),
+    ),
+
+    _sort_expr: $ => choice(
+      $.sort_index,
+      $.qualified_ident,
+      $.identifier,
+    ),
+
+    sort_index: $ => prec(1, seq(
+      field('base', choice($.identifier, $.qualified_ident)),
+      '[',
+      field('params', commaSep1($._sort_expr)),
+      ']',
+    )),
 
     // ─────────────────────────────────────────────────────────────────
     // directives  (composition-level metadata)
@@ -488,8 +515,16 @@ module.exports = grammar({
       $.perform_expr, $.branch_expr, $.commit_expr,
       $.arc_expr, $.automate_expr, $.loop_expr, $.cycle_expr,
       $.weighted_choice_expr,
+      $.record_expr,
       $._atom_expr,
     ),
+
+    record_expr: $ => prec(PREC.call, seq(
+      field('name', choice($.identifier, $.qualified_ident)),
+      '{',
+      optional(field('fields', commaSep1($.kwarg))),
+      '}',
+    )),
 
     arc_expr: $ => prec.right(seq(
       'arc',

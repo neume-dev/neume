@@ -437,6 +437,14 @@ pub enum Expr {
         /// Items, expected to be `(weight, value)` tuples.
         items: Vec<Expr>,
     },
+    /// `Name { field = value, ... }` record constructor.
+    #[serde(rename = "record")]
+    RecordExpr {
+        /// Record type name (dotted path joined with `.`).
+        name: Vec<String>,
+        /// Field assignments, in source order.
+        fields: Vec<KwArg>,
+    },
 }
 
 /// One arm of a `match ... with ... end` expression.
@@ -834,6 +842,52 @@ pub enum Stmt {
         is_bind: bool,
         /// Mapping rules in source order.
         rules: Vec<MappingRule>,
+    },
+    /// `record Name where ...field-list... DEDENT`. Declares a
+    /// product-type sort: ADTs / records in the denotational table.
+    #[serde(rename = "record")]
+    RecordDecl {
+        /// Record name.
+        name: String,
+        /// Field declarations in source order.
+        fields: Vec<RecordField>,
+    },
+}
+
+/// One field on a record declaration: `name : sort`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RecordField {
+    /// Field name.
+    pub name: String,
+    /// Field sort.
+    pub sort: SortExpr,
+}
+
+/// A sort (type) expression. Bare identifiers, qualified paths, and
+/// parametric indexing (`Pattern[T]`) cover the surface today.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "sort")]
+pub enum SortExpr {
+    /// `Identifier`.
+    #[serde(rename = "ident")]
+    Identifier {
+        /// Sort name.
+        name: String,
+    },
+    /// `a.b.c` qualified sort.
+    #[serde(rename = "qualified")]
+    Qualified {
+        /// Path segments.
+        parts: Vec<String>,
+    },
+    /// `Base[T1, T2, ...]` indexed sort (parametric types, GADT-style
+    /// indexed families, higher-kinded shapes).
+    #[serde(rename = "index")]
+    Index {
+        /// Base sort name (path joined with `.`).
+        base: Vec<String>,
+        /// Index parameters.
+        params: Vec<SortExpr>,
     },
 }
 
