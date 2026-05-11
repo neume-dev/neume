@@ -1,32 +1,25 @@
-## First piece
+# First piece
 
-This tutorial walks through the end-to-end loop neume gives you today: write a tiny `.neu` source, parse it with the CLI, then export an event-shaped JSON pattern to a Standard MIDI File you can drop into any DAW.
+End-to-end: write a `.neu` source, parse it, then export a JSON pattern to a Standard MIDI File.
 
-### What you need
+## Prerequisites
 
-- A working Rust toolchain (`cargo --version` ≥ 1.85).
-- This repo cloned locally.
-- A DAW or MIDI file viewer for the final step (any will do; the file is plain SMF).
+- Rust toolchain, `cargo --version` >= 1.85.
+- This repo, cloned.
+- A DAW or MIDI viewer for the final step.
 
-### 1. Build the CLI
-
-From the workspace root:
+## 1. Install the CLI
 
 ```bash
 cargo install --path crates/neume-cli
-```
-
-This builds the `neume` binary and places it on your `$PATH`. Verify with:
-
-```bash
 neume --help
 ```
 
-You should see the subcommand list: `parse`, `unparse`, `export`, `genres`, `recipes`.
+Subcommands: `parse`, `unparse`, `export`, `genres`, `recipes`.
 
-### 2. Read a sample piece
+## 2. The example
 
-A small example ships in `examples/dsl/hello.neu`:
+`examples/dsl/hello.neu`:
 
 ```text
 @bpm 120
@@ -37,39 +30,39 @@ voice hat  on drums = "hh*8" |> humanize
 section 'A' bars 0..16 voices [kick, hat]
 ```
 
-Five statements: a tempo directive, a key directive, a module import, two voice declarations carrying mini-notation literals, and one section binding.
+Five statement kinds: tempo, key, import, two voice declarations, one section binding.
 
-### 3. Parse it
+## 3. Parse
 
 ```bash
 neume parse examples/dsl/hello.neu
 ```
 
-If the source is well-formed the CLI prints a one-line summary:
+Output:
 
 ```text
 examples/dsl/hello.neu: parsed 145 byte(s); 6 statement(s)
 ```
 
-For the full walked AST as JSON, pass `--json`:
+Full AST:
 
 ```bash
 neume parse examples/dsl/hello.neu --json | head -30
 ```
 
-You'll see each statement as a tagged JSON object (`"stmt": "voice"`, `"stmt": "section"`, `"stmt": "import"`, ...) with every expression form carrying its own `"form"` tag (`"form": "pipe"`, `"form": "mini"`, `"form": "ident"`).
+Each statement is tagged (`"stmt": "voice"`, `"stmt": "section"`, ...); expressions carry their own `"form"` tag.
 
-### 4. Unparse it (round-trip check)
+## 4. Round-trip
 
 ```bash
 neume unparse examples/dsl/hello.neu
 ```
 
-This walks the source through the AST and emits canonical `.neu` text. Compare against the original to confirm round-trip fidelity.
+Walks the source through the AST and emits canonical `.neu` text.
 
-### 5. Export an event stream to MIDI
+## 5. Export to MIDI
 
-The DSL parser produces an AST today; the schedule-and-emit pipeline that materialises voices into MIDI events is still landing. You can already exercise the file-format writer half of the loop on a hand-rolled JSON pattern. Save the following as `kick.json`:
+The DSL parser produces an AST; the schedule-and-emit pipeline that materialises voices to MIDI is still landing. The file-format writer half works today on a hand-rolled JSON pattern. Save as `kick.json`:
 
 ```json
 {
@@ -83,19 +76,13 @@ The DSL parser produces an AST today; the schedule-and-emit pipeline that materi
 }
 ```
 
-Then:
-
 ```bash
-neume export --input kick.json --output kick.mid --format midi --bpm 120 --ppq 480
+neume export -i kick.json -o kick.mid -f midi --bpm 120 --ppq 480
 ```
 
-Open `kick.mid` in your DAW. You should hear four kicks on beats one through four of the first bar.
+Open `kick.mid`. Four kicks on beats one through four. `-f lilypond`, `-f musicxml`, or `-f rpp` switch the writer.
 
-The same `neume export` subcommand can emit LilyPond, MusicXML 4.0, or Reaper project files; pass `--format lilypond`, `--format musicxml`, or `--format rpp`.
-
-### 6. Explore the recipe registries
-
-The CLI also surfaces the data registries that drive composition:
+## 6. Explore the registries
 
 ```bash
 neume genres list
@@ -105,10 +92,8 @@ neume recipes -a groove show vinyl_drift
 neume genres compose ambient techno
 ```
 
-`neume genres list` prints every named genre; `show <name>` pretty-prints one as JSON; `compose g1 g2 ...` runs the colimit-pushout operator and emits the resulting genre.
+## See also
 
-### Where to next
-
-- The [denotational semantics](../explanation/semantics/00-overview.md) chapter explains *what every `.neu` construct means*. Read it once before writing non-trivial pieces; the meaning of `voice`, `lens`, `improv`, `zoom`, and `at` all live there.
-- The [module system](../explanation/module-system.md) page explains how tradition vocabulary is brought in via `import`.
-- The [device taxonomy](../explanation/devices.md) page explains how `bus`, `device`, `surface`, and `mapping` cohere.
+- [Denotational semantics](../explanation/semantics/00-overview.md): what every `.neu` construct means.
+- [Module system](../explanation/module-system.md): how `import` brings in tradition vocabulary.
+- [Device taxonomy](../explanation/devices.md): how `bus`, `device`, `surface`, and `mapping` cohere.
