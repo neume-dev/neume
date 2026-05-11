@@ -214,8 +214,8 @@ bidirectional bindings.
 > #### Implementation
 >
 > Device sorts and capability projections live in
-> `python/neume/devices/`; the mapping interpreter is in
-> `python/neume/live/`.  The natural-transformation algebra is
+> the `neume-devices` crate; the mapping interpreter is in
+> the live runtime.  The natural-transformation algebra is
 > realised by panproto's `Schema` + `auto_generate_lens` (a
 > mapping is a degenerate lens between sensor and parameter
 > schemas).

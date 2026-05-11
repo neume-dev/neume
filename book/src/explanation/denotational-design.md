@@ -157,7 +157,7 @@ Three properties:
 
 ### Take recording, undo, derive engine
 
-Existing improv machinery in `python/neume/improv/` becomes a single
+Existing improv machinery in the `neume-improv` crate becomes a single
 prelude module the DSL imports automatically:
 
 | improv op | DSL surface |
@@ -426,9 +426,9 @@ hardware controller, audio plug-in; is exposed to the DSL through
 a *module*, with a `Theory` describing its sensors / actuators and
 a default mapping into UPT's I/O sub-theory.
 
-The runtime's `python/neume/devices/` directory becomes the
-auto-loaded `Devices.<Name>` module; `python/neume/output/`
-becomes `Outputs.<Name>`; `python/neume/live/`'s controllers become
+The runtime's the `neume-devices` crate directory becomes the
+auto-loaded `Devices.<Name>` module; the `neume-output` crate
+becomes `Outputs.<Name>`; the live runtime's controllers become
 `Surfaces.<Name>`.
 
 | External thing | Module | Sorts it adds | Typical use |

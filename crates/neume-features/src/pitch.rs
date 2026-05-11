@@ -63,7 +63,7 @@ pub struct PitchFeatures {
 }
 
 impl PitchFeatures {
-    /// Construct features with the legacy default `has_pitch_content = true`.
+    /// Construct features with the default `has_pitch_content = true`.
     pub fn new() -> Self {
         Self {
             has_pitch_content: true,

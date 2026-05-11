@@ -77,7 +77,7 @@ device es9 = Devices.ExpertSleepers.Es9 {
 ```
 
 The `Devices.<Vendor>.<Model>` namespace lives in the
-`python/neume/devices/` directory; each device profile is a small
+the `neume-devices` crate directory; each device profile is a small
 file declaring which device sorts the model implements and how its
 control surface maps onto each one.  Adding a new device is one new
 file, no DSL change.
@@ -188,7 +188,7 @@ sort signatures:
 | MIDI 2.0 host | `MidiPort` (with per-note articulation extensions) |
 
 Anything not on this list is a single new file in
-`python/neume/devices/`; the DSL absorbs it without change.
+the `neume-devices` crate; the DSL absorbs it without change.
 
 ## 7. Bidirectional bindings and feedback
 

@@ -2,7 +2,7 @@
 //!
 //! Every duration in neume is an integer count of ticks at a fixed
 //! pulses-per-quarter resolution. `PPQ = 480` matches the Ableton Live
-//! convention and the legacy Python implementation; other resolutions
+//! convention and this crate; other resolutions
 //! are supported by scaling at the I/O boundary.
 //!
 //! A [`Meter`] is `(beats_per_bar, beat_unit)` where `beat_unit` is

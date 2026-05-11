@@ -81,7 +81,7 @@ pub struct SpaceFeatures {
 }
 
 impl SpaceFeatures {
-    /// Construct space features with the legacy default
+    /// Construct space features with the default
     /// `is_listener_centric = true`.
     pub fn new() -> Self {
         Self {

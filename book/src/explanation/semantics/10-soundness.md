@@ -148,7 +148,7 @@ matches the positive-on-off-beats).  The DSL rejects any user-
 supplied microtiming form whose expected mean is not zero (a runtime
 warning, then a hard error in strict mode).
 
-**Mechanical check.** `python/neume/lenses/timing.py` includes a
+**Mechanical check.** `neume_lens::timing` includes a
 mean-zero assertion; the test suite verifies for every built-in.
 
 ## 10. Schedule continuity under tempo automation

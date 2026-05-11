@@ -1,6 +1,6 @@
 //! Named [`GrooveFeatures`] inhabitations.
 //!
-//! Mirrors `python/neume/genres/recipes/groove.py`: 15 named groove
+//! Fifteen named groove
 //! recipes covering free, strict-grid, swing/shuffle, push/laid-back,
 //! vinyl drift, voice-specific pockets, rubato, and recorded
 //! playback. Resolve by name via [`groove_recipe`] or iterate the

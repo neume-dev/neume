@@ -72,7 +72,7 @@ pub struct FormFeatures {
 }
 
 impl FormFeatures {
-    /// Construct form features with the legacy default
+    /// Construct form features with the default
     /// `is_deterministic = true`.
     pub fn new() -> Self {
         Self {

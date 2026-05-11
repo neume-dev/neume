@@ -2,8 +2,7 @@
 //!
 //! Each public function in this crate is a transformation of a
 //! [`neume_core::Pattern`] that returns a new pattern with the
-//! receiver unchanged. They mirror the legacy Python
-//! `neume.lenses.*` surface: humanize, swing, strip, fade, ghost,
+//! receiver unchanged. The full set: humanize, swing, strip, fade, ghost,
 //! chromatic approach, accent, grace notes, phrase contour, groove
 //! template, push/pull beats, vinyl drift, and the velocity-curve
 //! dynamic-shape helpers.

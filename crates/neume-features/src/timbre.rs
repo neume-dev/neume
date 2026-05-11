@@ -90,7 +90,7 @@ pub struct TimbreFeatures {
 }
 
 impl TimbreFeatures {
-    /// Construct timbre features with the legacy defaults
+    /// Construct timbre features with the canonical defaults
     /// `has_envelope_attack = true`, `has_envelope_release = true`,
     /// and `is_pitched = true`.
     pub fn new() -> Self {

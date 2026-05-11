@@ -138,7 +138,7 @@ relevant function and reported with $\sigma$.
 > #### Implementation
 >
 > This BNF tracks
-> `python/neume/notation/dsl_ast.py` exactly; both are derived
+> `neume_dsl::ast` exactly; both are derived
 > from `grammars/neu/grammar.js` via the walker
-> `python/neume/notation/walker.py`.  Any change to one must
+> `neume_dsl::walk`.  Any change to one must
 > propagate to the others.

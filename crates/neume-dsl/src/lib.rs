@@ -5,10 +5,9 @@
 //! resulting tree-sitter tree into a typed [`ast::Program`], and
 //! optionally unparse a program back to canonical source.
 //!
-//! The AST tracks `python/neume/notation/dsl_ast.py` exactly. Every
-//! recursive form lives in the [`ast::Expr`] or [`ast::Stmt`] enum,
-//! tagged through serde's `#[serde(tag = ...)]` so JSON round-trips
-//! match the legacy didactic `TaggedUnion` representation.
+//! Every recursive form lives in the [`ast::Expr`] or [`ast::Stmt`]
+//! enum, tagged through serde's `#[serde(tag = ...)]` so JSON
+//! round-trips carry the discriminator tag inline.
 
 #![doc(html_root_url = "https://docs.rs/neume-dsl/0.0.0")]
 

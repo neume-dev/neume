@@ -23,11 +23,8 @@ const ROMANIAN_VELOCITY: [i32; 16] = [10, -6, 2, -10, 5, -6, 0, -8, 8, -6, 2, -1
 
 /// Lookup table from template name to [`GrooveTemplate`].
 ///
-/// The legacy Python implementation exposed `GROOVE_AMBIENT`,
-/// `GROOVE_DEEP_TECH`, and `GROOVE_ROMANIAN` as separate
-/// constants plus a `GROOVE_TEMPLATES` dict; here the registry is
-/// the single canonical surface and the legacy individual names
-/// are key strings.
+/// The registry is the single canonical surface; the individual
+/// names are key strings under the `GROOVE_TEMPLATES` map.
 pub static GROOVE_TEMPLATES: LazyLock<HashMap<&'static str, GrooveTemplate>> =
     LazyLock::new(|| {
         let mut m = HashMap::new();

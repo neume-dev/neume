@@ -7,7 +7,7 @@ Theory). Every UPT sort is reachable from a `.neu` file; every other
 music-DSL target (Tidal, Strudel, FoxDot, Sonic Pi, SuperCollider,
 Csound, LilyPond, ABC, ChucK, Glicol, Faust, Overtone, Mercury, Alda,
 Orca, MusicXML, ALS, RPP) lenses to/from neume DSL through the bridges
-in `python/neume/proto/bridges.py`.
+in the `neume-bridges` crate.
 
 ## Layout
 

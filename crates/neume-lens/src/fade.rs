@@ -63,7 +63,7 @@ pub fn fade_out(pattern: &Pattern, start_bar: i64, end_bar: i64, min_velocity: u
 
 /// Crescendo to a peak then decrescendo across `[start_bar, end_bar)`.
 ///
-/// `peak_bar = None` peaks at 60% of the span (the legacy default).
+/// `peak_bar = None` peaks at 60% of the span (the default).
 /// `min_scale` is the velocity scale at the edges; `1.0` is the peak
 /// and `min_scale` <= 1.0 is the floor.
 #[must_use]

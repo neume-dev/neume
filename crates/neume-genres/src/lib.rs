@@ -1,7 +1,7 @@
 //! Genre and tradition recipe data.
 //!
-//! Each module here is a *pure-data* port of a legacy
-//! `neume.genres.recipes.*` Python file. Adding a new tradition
+//! Each module here is a *pure-data* surface for one axis of the
+//! recipe space. Adding a new tradition
 //! recipe in any module is a single new constant entry plus a
 //! one-line lookup-table addition; there is no class hierarchy and
 //! no logic above the data.
@@ -12,8 +12,8 @@
 //!   bass velocity-tier cells, and named per-bar step-position
 //!   patterns: pure overlay data the lens layer consumes directly.
 //! - Five axis-Features recipe registries (groove, timbre, space,
-//!   control, interaction) that mirror the legacy
-//!   `neume.genres.recipes.*` named inhabitations.
+//!   control, interaction) populating the named axis inhabitations
+//!   the recipe layer exposes.
 
 #![doc(html_root_url = "https://docs.rs/neume-genres/0.0.0")]
 

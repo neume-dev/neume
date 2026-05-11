@@ -44,5 +44,5 @@ pub use crate::space::{SpaceFeatures, SpatialDimensionality, SpatialEncoding};
 pub use crate::timbre::{SpectralStructure, SynthesisMethod, TimbreFeatures};
 
 /// Free-form parameter map carried by every Features struct's
-/// `parameters` field. Mirrors the legacy `dict[str, JsonValue]`.
+/// `parameters` field. Carries free-form JSON-shaped scalars at sites the typed fields leave free.
 pub type Parameters = std::collections::BTreeMap<String, serde_json::Value>;

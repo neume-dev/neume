@@ -203,7 +203,7 @@ macro's $\omega$ is in $T_{\mathrm{curr}}$.
 > #### Implementation
 >
 > Module elaboration happens at parse time in
-> `python/neume/notation/walker.py` (the discover + theory-build
+> `neume_dsl::walk` (the discover + theory-build
 > passes) and at body-evaluation time in the compiler module
 > (TBD; blocked on panproto/panproto#79).  Pushout computation
 > is direct calls to `panproto.colimit_theories`.

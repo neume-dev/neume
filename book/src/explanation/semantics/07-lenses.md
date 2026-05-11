@@ -90,7 +90,7 @@ This is the *hub* property the design centres on.  $M \to N$ is
 when an autogen lens between $T_M$ and $T_N$ does not exist (most
 cases).
 
-The bridge layer in `python/neume/proto/bridges.py` registers each
+The bridge layer in the bridge registry in `neume-bridges` registers each
 bridge under its name.  The DSL surface `lens_between M N { ... }`
 (when the user wants to write one) declares a bespoke bridge; the
 parser registers it.
@@ -207,5 +207,5 @@ behaved.  panproto's `Lens.compose` enforces this.
 >
 > The lens algebra is `panproto.Lens` directly; composition is
 > `panproto.Lens.compose`; law-checking is `Lens.check_laws`.
-> The bridge registry lives in `python/neume/proto/bridges.py`;
-> bespoke bridges in `python/neume/proto/bridges_impl.py`.
+> The bridge registry lives in the bridge registry in `neume-bridges`;
+> bespoke bridges in the bridge implementations in `neume-bridges`.

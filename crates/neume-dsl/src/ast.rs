@@ -1,8 +1,7 @@
 //! Abstract syntax tree for the neume DSL.
 //!
-//! Tracks `python/neume/notation/dsl_ast.py` one-for-one. Every
-//! discriminator value matches the legacy `form` / `stmt` tags so
-//! programs round-trip identically through JSON.
+//! Every discriminator value is a stable string tag so programs
+//! round-trip identically through JSON.
 
 use serde::{Deserialize, Serialize};
 
@@ -24,7 +23,7 @@ pub struct KwArg {
 
 /// A scalar attribute value carried by `BusDecl` attribute entries.
 ///
-/// Mirrors the legacy `JsonValue` carrier with the four scalar
+/// Mirrors the JSON-value carrier with the four scalar
 /// shapes the walker actually emits.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]

@@ -250,7 +250,7 @@ $\mathrm{Tm}(T, A) / E_T$.
 > #### Implementation
 >
 > The expression walker
-> `python/neume/notation/walker.py:_walk_expr` is the runtime
+> `neume_dsl::walk::walk_expr` is the runtime
 > equivalent.  Sort inference is performed by
 > `panproto.check_model`; macro rewriting by
 > `panproto.compile_migration` over the macro's directed equation.

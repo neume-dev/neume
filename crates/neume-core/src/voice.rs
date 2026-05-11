@@ -8,7 +8,7 @@ use crate::pattern::Pattern;
 /// A named voice carrying a [`Pattern`].
 ///
 /// Voices are the smallest unit identified in arrangement and
-/// constraint evaluation. The legacy Python implementation also carried
+/// constraint evaluation. An earlier sketch carried
 /// per-voice MIDI channel and program defaults; in the Rust port both
 /// live as direct fields so a voice fully describes its rendering
 /// surface without an external lookup.

@@ -180,7 +180,7 @@ mod tests {
 
     #[test]
     fn parses_extended_manufacturer_reply() {
-        // Same fixture used by the legacy doctest:
+        // Same fixture used by the canonical fixture:
         // f07e000602001920000c001a0001000ff7
         let reply = [
             0xF0, 0x7E, 0x00, 0x06, 0x02, 0x00, 0x19, 0x20, 0x00, 0x0C, 0x00, 0x1A, 0x00, 0x01,

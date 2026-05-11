@@ -85,7 +85,7 @@ pub struct RhythmFeatures {
 }
 
 impl RhythmFeatures {
-    /// Construct rhythm features with the legacy default `pulse_unit = "beat"`.
+    /// Construct rhythm features with the default `pulse_unit = "beat"`.
     pub fn new() -> Self {
         Self {
             pulse_unit: "beat".into(),

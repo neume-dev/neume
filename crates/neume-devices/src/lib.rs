@@ -13,8 +13,7 @@
 //! right-takes-precedence pushout rule.
 //!
 //! Profiles can be loaded from TOML strings via [`profile_from_toml`].
-//! The TOML format mirrors the legacy `python/neume/devices/*.toml`
-//! files one-to-one.
+//! The TOML format encodes one device profile per file.
 
 #![doc(html_root_url = "https://docs.rs/neume-devices/0.0.0")]
 

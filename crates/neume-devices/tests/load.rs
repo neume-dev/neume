@@ -1,4 +1,4 @@
-//! Integration tests: load real legacy TOML profile fixtures.
+//! Integration tests: load real TOML profile fixtures.
 
 use neume_devices::{
     clear_registry, compose_profile, compose_profiles, list_devices, profile_from_toml,
@@ -69,7 +69,7 @@ fn novation_base_loads_cleanly() {
 }
 
 #[test]
-fn registry_compose_walks_real_legacy_refines_chain() {
+fn registry_compose_walks_three_level_refines_chain() {
     let _g = test_lock();
     clear_registry();
     register_device(profile_from_toml("elektron/_base", ELEKTRON_BASE).unwrap());

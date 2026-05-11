@@ -236,7 +236,7 @@ ill-formed.  The parser enforces this by tag-matching.
 > #### Implementation
 >
 > The free monad and handler-fold live in
-> `python/neume/improv/`.  Branch/commit reduce to
+> the `neume-improv` crate.  Branch/commit reduce to
 > `panproto.MigrationBuilder` operations.  Kernel state is
 > stored in a `dx.Model` with the kernel's parameter projection
 > declared as a `dx.Embed[ControlSignal]` field.

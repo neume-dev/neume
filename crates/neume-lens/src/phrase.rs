@@ -20,8 +20,8 @@ pub enum PhraseContour {
 
 /// Scale velocities according to a phrase-position envelope.
 ///
-/// `phrase_bars` must be positive; passing zero panics in the legacy
-/// implementation, here it returns the input unchanged.
+/// `phrase_bars` must be positive; passing zero panics in a strict
+/// interpretation; here passing 0 returns the input unchanged.
 #[must_use]
 pub fn apply_phrase_contour(
     pattern: &Pattern,

@@ -1,6 +1,6 @@
 //! Conflict-resolution policies for genre composition.
 //!
-//! In the legacy implementation a policy is a panproto-Expr lambda
+//! In this implementation a policy is a panproto-Expr lambda
 //! taking `(left, right)` to a resolved value, evaluated through the
 //! pure `panproto._native.Expr` runtime. The Rust port keeps each
 //! policy's identifying name and source string for documentation and
@@ -26,8 +26,7 @@ pub struct ConflictPolicy {
     pub name: String,
     /// Free-form description.
     pub description: String,
-    /// Haskell-style lambda source (informational; legacy
-    /// implementations evaluate it through panproto-expr).
+    /// Haskell-style lambda source (informational; future runtimes evaluate it through panproto-expr).
     pub source: String,
 }
 

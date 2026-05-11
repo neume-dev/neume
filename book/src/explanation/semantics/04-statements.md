@@ -235,7 +235,7 @@ well-typed at every step.
 > #### Implementation
 >
 > Each statement's interpretation lives in
-> `python/neume/notation/walker.py` (one `_walk_*` function per
+> `neume_dsl::walk` (one `_walk_*` function per
 > statement form).  Fragment accumulation lives in the runtime
-> compiler at `python/neume/notation/compile.py` (TBD;
+> compiler at the DSL compile pass (TBD;
 > blocked on panproto/panproto#79; see [index](../../introduction.md)).

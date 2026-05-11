@@ -59,7 +59,7 @@ pub struct MotifFeatures {
 }
 
 impl MotifFeatures {
-    /// Construct features with the legacy default
+    /// Construct features with the default
     /// `has_rhythmic_content = true`.
     pub fn new() -> Self {
         Self {
