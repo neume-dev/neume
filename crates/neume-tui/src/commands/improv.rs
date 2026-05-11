@@ -91,6 +91,102 @@ pub fn install(r: &mut CommandRegistry) {
         });
         Ok(())
     }));
+    r.register("send", &[], Arc::new(|ctx, args| {
+        // Three forms:
+        //   :send TRACK SEND_INDEX AMOUNT_DB           (adjust)
+        //   :send-add TRACK TARGET AMOUNT_DB [pre|post] (insert)
+        //   :send-mode TRACK SEND_INDEX pre|post
+        //   :send-enable TRACK SEND_INDEX on|off
+        //   :send-remove TRACK SEND_INDEX
+        // This single registration handles the "adjust" form.
+        if args.len() < 3 {
+            bail!("usage: :send TRACK SEND_INDEX AMOUNT_DB");
+        }
+        let track = parse_track(&args[..1], ctx)?;
+        let send_index: usize = args[1]
+            .parse()
+            .map_err(|e| anyhow!("send index parse: {e}"))?;
+        let amount_db: f32 = if args[2].eq_ignore_ascii_case("off")
+            || args[2].eq_ignore_ascii_case("-inf")
+        {
+            f32::NEG_INFINITY
+        } else {
+            args[2].parse().map_err(|e| anyhow!("dB parse: {e}"))?
+        };
+        ctx.app.push_command(Command::SetSendAmount {
+            track,
+            send_index,
+            amount_db,
+        });
+        Ok(())
+    }));
+    r.register("send-add", &[], Arc::new(|ctx, args| {
+        if args.len() < 3 {
+            bail!("usage: :send-add TRACK TARGET AMOUNT_DB [pre|post]");
+        }
+        let track = parse_track(&args[..1], ctx)?;
+        let target = parse_track(&args[1..2], ctx)?;
+        let amount_db: f32 = args[2].parse().map_err(|e| anyhow!("dB parse: {e}"))?;
+        let mode = if args.len() >= 4 {
+            parse_send_mode(&args[3])?
+        } else {
+            neume_live::SendMode::Post
+        };
+        ctx.app.push_command(Command::AddSend {
+            track,
+            target,
+            amount_db,
+            mode,
+        });
+        Ok(())
+    }));
+    r.register("send-remove", &[], Arc::new(|ctx, args| {
+        if args.len() < 2 {
+            bail!("usage: :send-remove TRACK SEND_INDEX");
+        }
+        let track = parse_track(&args[..1], ctx)?;
+        let send_index: usize = args[1]
+            .parse()
+            .map_err(|e| anyhow!("send index parse: {e}"))?;
+        ctx.app.push_command(Command::RemoveSend { track, send_index });
+        Ok(())
+    }));
+    r.register("send-mode", &[], Arc::new(|ctx, args| {
+        if args.len() < 3 {
+            bail!("usage: :send-mode TRACK SEND_INDEX pre|post");
+        }
+        let track = parse_track(&args[..1], ctx)?;
+        let send_index: usize = args[1]
+            .parse()
+            .map_err(|e| anyhow!("send index parse: {e}"))?;
+        let mode = parse_send_mode(&args[2])?;
+        ctx.app.push_command(Command::SetSendMode {
+            track,
+            send_index,
+            mode,
+        });
+        Ok(())
+    }));
+    r.register("send-enable", &[], Arc::new(|ctx, args| {
+        if args.len() < 3 {
+            bail!("usage: :send-enable TRACK SEND_INDEX on|off");
+        }
+        let track = parse_track(&args[..1], ctx)?;
+        let send_index: usize = args[1]
+            .parse()
+            .map_err(|e| anyhow!("send index parse: {e}"))?;
+        let enabled = match args[2].to_ascii_lowercase().as_str() {
+            "on" | "true" | "1" => true,
+            "off" | "false" | "0" => false,
+            other => bail!("expected on|off, got `{other}`"),
+        };
+        ctx.app.push_command(Command::SetSendEnabled {
+            track,
+            send_index,
+            enabled,
+        });
+        Ok(())
+    }));
     r.register("stop-track", &[], Arc::new(|ctx, args| {
         let track = parse_track(args, ctx)?;
         ctx.app.push_command(Command::StopTrack { track });
@@ -206,6 +302,14 @@ fn synth_program(
         .snapshot
         .push_message(format!("synth program: track {track} -> '{preset}'"), false);
     Ok(())
+}
+
+fn parse_send_mode(raw: &str) -> Result<neume_live::SendMode, anyhow::Error> {
+    match raw.to_ascii_lowercase().as_str() {
+        "pre" => Ok(neume_live::SendMode::Pre),
+        "post" => Ok(neume_live::SendMode::Post),
+        other => bail!("expected pre|post, got `{other}`"),
+    }
 }
 
 fn parse_quantize(raw: &str) -> Result<LaunchQuantize, anyhow::Error> {

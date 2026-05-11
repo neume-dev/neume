@@ -314,6 +314,112 @@ impl DefaultSynth {
         self.peak_r = pr;
     }
 
+    /// Render one audio block as a *bank of per-MIDI-channel stereo
+    /// buffers*. `channel_outs` must be a 16-element slice of mutable
+    /// stereo-interleaved buffers, each at least `2 * frames` samples
+    /// long; on entry every buffer is zeroed by this method.
+    ///
+    /// Unlike [`render_block`], this entry point does **not** apply
+    /// the internal global reverb send or master limiter. The
+    /// expectation is that the caller mixes the per-channel buffers
+    /// through a per-track effect chain, fader, pan, and send-routing
+    /// pipeline of its own (the live runtime's job).
+    ///
+    /// The drum kit channel ([`DRUM_CHANNEL`]) renders into
+    /// `channel_outs[DRUM_CHANNEL]`, preserving its per-drum-voice
+    /// pan applied at trigger time. Per-channel CC#7 (volume) is
+    /// still honored inside the voice; per-channel CC#10 (pan) is
+    /// likewise applied per voice (the live runtime stacks its own
+    /// `Track.pan` on top, exactly as Ableton's channel strip stacks
+    /// on top of any built-in instrument panning).
+    pub fn render_block_per_channel(
+        &mut self,
+        channel_outs: &mut [&mut [f32]],
+        frames: u32,
+    ) {
+        let frames = frames as usize;
+        let stereo_len = frames * 2;
+        debug_assert!(channel_outs.len() >= 16);
+        for buf in channel_outs.iter_mut() {
+            debug_assert!(buf.len() >= stereo_len);
+            for s in buf.iter_mut().take(stereo_len) {
+                *s = 0.0;
+            }
+        }
+        // Scratch holds a single voice's stereo output.
+        if self.scratch.len() < stereo_len {
+            self.scratch.resize(stereo_len, 0.0);
+        }
+        let voice_buf = &mut self.scratch[..stereo_len];
+
+        // Sort events by frame_offset (insertion sort; bounded N).
+        let count = self.events.len();
+        for i in 1..count {
+            let mut j = i;
+            while j > 0 && self.events[j - 1].frame_offset > self.events[j].frame_offset {
+                self.events.swap(j - 1, j);
+                j -= 1;
+            }
+        }
+        for ev in self.events.drain(..) {
+            apply_event(
+                &mut self.voices,
+                &mut self.drums,
+                &mut self.channels,
+                &mut self.voice_clock,
+                ev,
+            );
+        }
+
+        // Tonal voices: each one's output goes into its channel's bin.
+        let mut pl = 0.0_f32;
+        let mut pr = 0.0_f32;
+        for v in &mut self.voices {
+            if !v.is_active() {
+                continue;
+            }
+            let ch_idx = v.channel as usize & 0x0F;
+            let ch = &self.channels[ch_idx];
+            for s in voice_buf.iter_mut() {
+                *s = 0.0;
+            }
+            v.process_block(voice_buf, frames, ch.pitch_bend_semi, ch.mod_wheel, ch.volume);
+            let dst = &mut channel_outs[ch_idx][..stereo_len];
+            for (d, s) in dst.iter_mut().zip(voice_buf.iter()) {
+                *d += *s;
+            }
+        }
+
+        // Drum voices: into the drum channel bin.
+        let drum_idx = DRUM_CHANNEL as usize;
+        let drum_vol = self.channels[drum_idx].volume;
+        for d in &mut self.drums {
+            if !d.is_active() {
+                continue;
+            }
+            for s in voice_buf.iter_mut() {
+                *s = 0.0;
+            }
+            d.process_block(voice_buf, frames, drum_vol);
+            let dst = &mut channel_outs[drum_idx][..stereo_len];
+            for (out_s, in_s) in dst.iter_mut().zip(voice_buf.iter()) {
+                *out_s += *in_s;
+            }
+        }
+
+        // Peak meters across all channel bins.
+        for buf in channel_outs.iter() {
+            let mut i = 0;
+            while i + 1 < stereo_len {
+                pl = pl.max(buf[i].abs());
+                pr = pr.max(buf[i + 1].abs());
+                i += 2;
+            }
+        }
+        self.peak_l = pl;
+        self.peak_r = pr;
+    }
+
     /// Number of voices currently active (tonal + drum).
     #[must_use]
     pub fn voice_count(&self) -> usize {

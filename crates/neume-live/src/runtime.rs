@@ -34,7 +34,9 @@ use neume_rt::{
 use neume_synth::DefaultSynth;
 
 use crate::launcher::Launcher;
+use crate::routing::MixDown;
 use crate::session::Session;
+use crate::track::SendMode;
 
 /// Errors raised when constructing or driving the live runtime.
 #[derive(Debug, thiserror::Error)]
@@ -177,6 +179,54 @@ pub enum Command {
         track: usize,
         /// Pan value in `[-1.0, 1.0]`.
         pan: f32,
+    },
+    /// Append a new send slot to a track, routing to `target`. The
+    /// new slot is enabled with the given amount and mode.
+    AddSend {
+        /// Source track index.
+        track: usize,
+        /// Destination track index (must be `TrackKind::Send`).
+        target: usize,
+        /// Initial send level in dB.
+        amount_db: f32,
+        /// Tap point in the source-track signal chain.
+        mode: SendMode,
+    },
+    /// Remove the send slot at `send_index` on `track`. Higher-indexed
+    /// sends shift down by one.
+    RemoveSend {
+        /// Source track index.
+        track: usize,
+        /// Index into `Track.sends`.
+        send_index: usize,
+    },
+    /// Set the amount of one send slot.
+    SetSendAmount {
+        /// Source track index.
+        track: usize,
+        /// Index into `Track.sends`.
+        send_index: usize,
+        /// New level in dB. `f32::NEG_INFINITY` mutes the slot.
+        amount_db: f32,
+    },
+    /// Toggle Pre/Post tap mode on one send slot.
+    SetSendMode {
+        /// Source track index.
+        track: usize,
+        /// Index into `Track.sends`.
+        send_index: usize,
+        /// New tap-point mode.
+        mode: SendMode,
+    },
+    /// Enable or disable a send slot without losing its stored
+    /// amount or mode.
+    SetSendEnabled {
+        /// Source track index.
+        track: usize,
+        /// Index into `Track.sends`.
+        send_index: usize,
+        /// `true` to engage the send; `false` to bypass it.
+        enabled: bool,
     },
     /// Re-assign the synth preset on a MIDI channel.
     SetSynthProgram {
@@ -419,6 +469,13 @@ impl LiveRuntime {
         let enable_synth = options.enable_builtin_synth;
         let mut synth_opt: Option<DefaultSynth> = None;
         let mut out_buf: Vec<f32> = Vec::new();
+        // The mix-down engine is lazily sized to the device sample
+        // rate once the cpal callback fires. Pick a conservative
+        // upper bound for block size so the per-block path never
+        // allocates.
+        let mut mixdown = MixDown::new(48_000.0, 4096);
+        mixdown.rebuild(&session_for_audio);
+        let mut mixdown_sample_rate: f32 = 0.0;
 
         let block_fn: Box<dyn FnMut(u32) -> Vec<f32> + Send> = Box::new(move |frames: u32| {
             // Lazy-init the synth: the transport's sample rate is set
@@ -430,11 +487,29 @@ impl LiveRuntime {
                     synth_opt = Some(DefaultSynth::new(sr as f32));
                 }
             }
+            // Sync the mix-down's sample rate to the device's once
+            // cpal reports it. Cheap no-op on every block after the
+            // first.
+            let dev_sr = transport_for_audio.sample_rate();
+            if dev_sr > 0 && (dev_sr as f32 - mixdown_sample_rate).abs() > f32::EPSILON {
+                mixdown.set_sample_rate(dev_sr as f32);
+                mixdown.rebuild(&session_for_audio);
+                mixdown_sample_rate = dev_sr as f32;
+            }
 
             // Drain control-thread commands. The recorder + active
             // track id are threaded through `apply_command` so the
             // ToggleArm branch can start / stop recording in lock
             // step with the flag flip.
+            //
+            // A topology change (load_session, add_send, remove_send,
+            // load_session-equivalent) requires rebuilding the
+            // mixdown's per-track buffers and effect chains. We do
+            // the rebuild eagerly after every command batch: it
+            // copies the effect param slots and allocates per-track
+            // stereo buffers, which is fine on the audio thread for
+            // a session-sized number of tracks (tens, not thousands).
+            let track_count_before = session_for_audio.tracks.len();
             while let Ok(cmd) = cmd_rx.try_recv() {
                 apply_command_with_recording(
                     cmd,
@@ -449,6 +524,14 @@ impl LiveRuntime {
                     &mut take_counter,
                     &rec_tx,
                 );
+            }
+            // Topology rebuild: only the track count or session
+            // identity can change underneath the mixdown. Per-track
+            // mixer state (volume_db, pan, sends list) is read live
+            // on every block from `session_for_audio` so no rebuild
+            // is needed for those.
+            if session_for_audio.tracks.len() != track_count_before {
+                mixdown.rebuild(&session_for_audio);
             }
 
             // Per-block: drain the input ring into the active
@@ -512,16 +595,28 @@ impl LiveRuntime {
                         SchedEvent::Osc { .. } => {}
                     }
                 }
-                synth.render_block(&mut out_buf[..stereo_len], frames);
+                // Mix-down with per-track gain/pan, pre/post-fader
+                // sends, return-track chains, and master fader-pan-
+                // effects-limiter pipeline.
+                mixdown.render(
+                    &session_for_audio,
+                    Some(synth),
+                    frames,
+                    &mut out_buf[..stereo_len],
+                );
                 metrics_for_audio
                     .voice_count
                     .store(synth.voice_count(), Ordering::Relaxed);
+                // Master peak is read from the pre-limiter master so
+                // the meter shows the engineer's signal level rather
+                // than the post-limiter ceiling.
+                let (mpl, mpr) = master_peak(mixdown.master_buffer(), stereo_len);
                 metrics_for_audio
                     .peak_l_bits
-                    .store(synth.peak_left().to_bits(), Ordering::Relaxed);
+                    .store(mpl.to_bits(), Ordering::Relaxed);
                 metrics_for_audio
                     .peak_r_bits
-                    .store(synth.peak_right().to_bits(), Ordering::Relaxed);
+                    .store(mpr.to_bits(), Ordering::Relaxed);
             }
 
             // Publish transport state.
@@ -637,6 +732,52 @@ impl LiveRuntime {
     /// Set a track's pan.
     pub fn set_pan(&self, track: usize, pan: f32) {
         let _ = self.cmd_tx.try_send(Command::SetPan { track, pan });
+    }
+
+    /// Append a send slot routing `track` to `target` at `amount_db`.
+    /// The destination must be a `TrackKind::Send` track; self-routes
+    /// and routes to other kinds are rejected on the audio thread.
+    pub fn add_send(&self, track: usize, target: usize, amount_db: f32, mode: SendMode) {
+        let _ = self.cmd_tx.try_send(Command::AddSend {
+            track,
+            target,
+            amount_db,
+            mode,
+        });
+    }
+
+    /// Remove the send slot at `send_index` on `track`.
+    pub fn remove_send(&self, track: usize, send_index: usize) {
+        let _ = self
+            .cmd_tx
+            .try_send(Command::RemoveSend { track, send_index });
+    }
+
+    /// Set the dB amount of one send slot.
+    pub fn set_send_amount(&self, track: usize, send_index: usize, amount_db: f32) {
+        let _ = self.cmd_tx.try_send(Command::SetSendAmount {
+            track,
+            send_index,
+            amount_db,
+        });
+    }
+
+    /// Switch one send slot between Pre- and Post-fader tap.
+    pub fn set_send_mode(&self, track: usize, send_index: usize, mode: SendMode) {
+        let _ = self.cmd_tx.try_send(Command::SetSendMode {
+            track,
+            send_index,
+            mode,
+        });
+    }
+
+    /// Enable or disable a send slot without losing its amount.
+    pub fn set_send_enabled(&self, track: usize, send_index: usize, enabled: bool) {
+        let _ = self.cmd_tx.try_send(Command::SetSendEnabled {
+            track,
+            send_index,
+            enabled,
+        });
     }
 
     /// Adopt a new session on the audio thread.
@@ -908,6 +1049,67 @@ fn apply_command(
                 }
             }
         }
+        Command::AddSend {
+            track,
+            target,
+            amount_db,
+            mode,
+        } => {
+            // Reject self-routing and out-of-range targets. The
+            // routing engine also drops sends to non-`Send` tracks at
+            // audio time; this early check keeps the session state
+            // tidy and lets the UI show the slot immediately.
+            if track == target {
+                return;
+            }
+            let target_kind = session.tracks.get(target).map(|t| t.kind);
+            if target_kind != Some(crate::track::TrackKind::Send) {
+                return;
+            }
+            if let Some(t) = session.tracks.get_mut(track) {
+                t.sends.push(crate::track::SendSlot::new(target, amount_db, mode));
+            }
+        }
+        Command::RemoveSend { track, send_index } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                if send_index < t.sends.len() {
+                    t.sends.remove(send_index);
+                }
+            }
+        }
+        Command::SetSendAmount {
+            track,
+            send_index,
+            amount_db,
+        } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                if let Some(slot) = t.sends.get_mut(send_index) {
+                    slot.amount_db = amount_db;
+                }
+            }
+        }
+        Command::SetSendMode {
+            track,
+            send_index,
+            mode,
+        } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                if let Some(slot) = t.sends.get_mut(send_index) {
+                    slot.mode = mode;
+                }
+            }
+        }
+        Command::SetSendEnabled {
+            track,
+            send_index,
+            enabled,
+        } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                if let Some(slot) = t.sends.get_mut(send_index) {
+                    slot.enabled = enabled;
+                }
+            }
+        }
         Command::SetSynthProgram { channel, preset } => {
             if let Some(s) = synth {
                 s.set_program(channel.min(15), &preset);
@@ -936,6 +1138,18 @@ fn apply_command(
                 .store(session.tracks.len(), Ordering::Relaxed);
         }
     }
+}
+
+fn master_peak(master: &[f32], stereo_len: usize) -> (f32, f32) {
+    let mut pl = 0.0_f32;
+    let mut pr = 0.0_f32;
+    let mut i = 0;
+    while i + 1 < stereo_len && i + 1 < master.len() {
+        pl = pl.max(master[i].abs());
+        pr = pr.max(master[i + 1].abs());
+        i += 2;
+    }
+    (pl, pr)
 }
 
 fn volume_db_to_cc(db: f32) -> u8 {

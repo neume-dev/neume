@@ -834,6 +834,28 @@ fn forward_command(runtime: &LiveRuntime, cmd: Command) {
         Command::ToggleArm { track } => runtime.toggle_arm(track),
         Command::SetVolume { track, db } => runtime.set_volume(track, db),
         Command::SetPan { track, pan } => runtime.set_pan(track, pan),
+        Command::AddSend {
+            track,
+            target,
+            amount_db,
+            mode,
+        } => runtime.add_send(track, target, amount_db, mode),
+        Command::RemoveSend { track, send_index } => runtime.remove_send(track, send_index),
+        Command::SetSendAmount {
+            track,
+            send_index,
+            amount_db,
+        } => runtime.set_send_amount(track, send_index, amount_db),
+        Command::SetSendMode {
+            track,
+            send_index,
+            mode,
+        } => runtime.set_send_mode(track, send_index, mode),
+        Command::SetSendEnabled {
+            track,
+            send_index,
+            enabled,
+        } => runtime.set_send_enabled(track, send_index, enabled),
         Command::LoadProgram { program, name } => {
             // Build a session on the UI thread, then ship it to the
             // audio thread as a LoadSession command. Failures are

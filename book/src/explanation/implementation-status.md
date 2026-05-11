@@ -94,14 +94,14 @@ Symbols:
 | `Session`, `Track`, `Scene`, `ArrangementSection` data model       | Wired    | `crates/neume-live/src/{session,track,clip}.rs`                           |
 | `Launcher` with bar-quantised launches; per-clip looping policy    | Wired    | `crates/neume-live/src/launcher.rs`. `loop_ticks: Option<Ticks>` per clip; `launch_scene_at` for exact-tick arrangement firing. |
 | Mixer math (`db_to_gain`, `pan_law`, `mix_block`)                  | Wired    | `crates/neume-live/src/mixer.rs`                                          |
-| Per-track audio gain / pan in the rendered signal                  | Partial  | The synth applies channel-7 / channel-10 CC for vol/pan, but there is no per-track audio bus. |
+| Per-track audio gain / pan in the rendered signal                  | Wired    | `neume_live::routing::MixDown` splits the synth into a per-MIDI-channel bank via `DefaultSynth::render_block_per_channel`, then runs every track through its own effect chain, fader (`volume_db`), and equal-power pan into the master mix. `mute`, `solo`, and a Master-kind track's own effect chain / fader / pan all apply on the rendered signal. |
 | Track mute / solo (suppresses launches)                            | Wired    | `apply_command` in `runtime.rs`                                           |
 | Track record-arm                                                   | Wired    | `LiveRuntime` opens an `AudioInput` lazily, drains it into a `LoopRecorder` for the armed track, and on disarm finalises a `Clip::Audio` back into the track's first empty slot via a SPSC `FinishedRecording` channel that the UI drains each frame. |
 | `from_program` lifting Program -> Session                          | Wired    | `crates/neume-live/src/from_program.rs`                                   |
 | `LiveRuntime` (engine + synth + cpal + optional MidiSink)          | Wired    | `crates/neume-live/src/runtime.rs`                                        |
 | Lock-free `RuntimeSnapshot` via atomic metrics                     | Wired    | `Metrics` in `runtime.rs`                                                 |
 | `LoadSession` mid-stream rebind                                    | Wired    | `apply_command`                                                           |
-| Send / return tracks                                               | Spec     | The `Send` `TrackKind` variant exists; the audio path has no send bus.    |
+| Send / return tracks                                               | Wired    | `Track.sends` is a `Vec<SendSlot>` carrying target index, dB amount, `Pre`/`Post` tap mode, and an enabled flag. The audio thread accumulates a per-return send bus, runs each return through its own effect chain + fader + pan, and supports return-to-return chains (forward only, like Ableton). TUI commands `:send`, `:send-add`, `:send-remove`, `:send-mode`, `:send-enable`. |
 
 ## Synth
 

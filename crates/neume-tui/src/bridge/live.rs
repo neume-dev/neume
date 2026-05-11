@@ -72,6 +72,51 @@ pub enum Command {
         /// Pan value.
         pan: f32,
     },
+    /// Append a send slot routing `track` to `target` at `amount_db`.
+    AddSend {
+        /// Source track index.
+        track: usize,
+        /// Destination return-track index.
+        target: usize,
+        /// Initial level in dB.
+        amount_db: f32,
+        /// Tap point in the source-track signal chain.
+        mode: neume_live::SendMode,
+    },
+    /// Remove the send slot at `send_index` on `track`.
+    RemoveSend {
+        /// Source track index.
+        track: usize,
+        /// Index into `Track.sends`.
+        send_index: usize,
+    },
+    /// Set the dB level of one send slot.
+    SetSendAmount {
+        /// Source track index.
+        track: usize,
+        /// Index into `Track.sends`.
+        send_index: usize,
+        /// New level in dB.
+        amount_db: f32,
+    },
+    /// Switch a send slot's tap point.
+    SetSendMode {
+        /// Source track index.
+        track: usize,
+        /// Index into `Track.sends`.
+        send_index: usize,
+        /// New tap-point mode.
+        mode: neume_live::SendMode,
+    },
+    /// Enable / disable a send slot without losing its amount.
+    SetSendEnabled {
+        /// Source track index.
+        track: usize,
+        /// Index into `Track.sends`.
+        send_index: usize,
+        /// `true` to engage; `false` to bypass.
+        enabled: bool,
+    },
     /// Replace the loaded program; the audio thread rebuilds its
     /// session view from this on its next safe boundary.
     LoadProgram {

@@ -36,6 +36,7 @@ pub mod effect;
 pub mod from_program;
 pub mod launcher;
 pub mod mixer;
+pub mod routing;
 pub mod runtime;
 pub mod session;
 pub mod track;
@@ -45,8 +46,9 @@ pub use effect::{EffectChain, EffectKind, EffectSlot};
 pub use from_program::{FromProgramError, from_program};
 pub use launcher::{LaunchError, Launcher};
 pub use mixer::{any_solo, db_to_gain, mix_block, pan_law};
+pub use routing::MixDown;
 pub use runtime::{
     Command, FinishedRecording, LiveRuntime, RuntimeError, RuntimeOptions, RuntimeSnapshot,
 };
 pub use session::{ArrangementSection, LaunchQuantize, Scene, Session};
-pub use track::{Track, TrackKind};
+pub use track::{SendMode, SendSlot, Track, TrackKind};

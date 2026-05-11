@@ -20,6 +20,64 @@ pub enum TrackKind {
     Master,
 }
 
+/// Where in the per-track signal chain a send taps the signal.
+///
+/// - `Pre` sends tap *after* the per-track effect chain but *before*
+///   the track fader (gain) and pan; muting the source track silences
+///   the send because the channel is fully bypassed at mute time.
+/// - `Post` sends tap after the fader and pan; a fade on the source
+///   track also fades the send level.
+///
+/// This is the same semantics Ableton applies on its `Pre` / `Post`
+/// send mode switch.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SendMode {
+    /// Tap post-effects, pre-fader.
+    Pre,
+    /// Tap post-effects, post-fader. The default in most DAWs.
+    #[default]
+    Post,
+}
+
+/// One send slot on a source track: routes a copy of the track's
+/// signal at `amount_db` to the return track at index `target` in
+/// `Session.tracks`. The send is silenced when `enabled = false`
+/// without losing the stored amount.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SendSlot {
+    /// Absolute index of the destination track in `Session.tracks`.
+    /// The destination must have `TrackKind::Send`; sends to other
+    /// kinds are ignored at audio time.
+    pub target: usize,
+    /// Send level in dB. `f32::NEG_INFINITY` (or any value below
+    /// roughly `-90 dB`) is treated as muted at audio time.
+    pub amount_db: f32,
+    /// Tap point in the source-track signal chain.
+    pub mode: SendMode,
+    /// `true` to engage the send; `false` bypasses without losing the
+    /// stored `amount_db`.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl SendSlot {
+    /// Convenience constructor for a fully-on send.
+    #[must_use]
+    pub fn new(target: usize, amount_db: f32, mode: SendMode) -> Self {
+        Self {
+            target,
+            amount_db,
+            mode,
+            enabled: true,
+        }
+    }
+}
+
 /// One row in the session matrix. Holds `clip_slots` clip slots
 /// (each independently empty or filled), plus mixer state.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -45,8 +103,12 @@ pub struct Track {
     pub solo: bool,
     /// `true` if armed for recording.
     pub armed: bool,
-    /// Per-send levels, indexed by send-track index.
-    pub sends: Vec<f32>,
+    /// Send slots in declaration order. Each slot routes a copy of
+    /// the track's signal to one return track (`TrackKind::Send`).
+    /// A track may have zero, one, or many sends; sends to other
+    /// kinds are silently ignored at audio time.
+    #[serde(default)]
+    pub sends: Vec<SendSlot>,
     /// Pre-fader effect chain. Effects process in slot order; each
     /// reads / writes the same stereo pair.
     #[serde(default)]
@@ -81,6 +143,49 @@ impl Track {
             name: name.to_owned(),
             kind: TrackKind::Audio,
             clip_slots: vec![None; slots],
+            output: String::new(),
+            midi_channel: 0,
+            volume_db: 0.0,
+            pan: 0.0,
+            mute: false,
+            solo: false,
+            armed: false,
+            sends: Vec::new(),
+            effects: Vec::new(),
+        }
+    }
+
+    /// Construct an empty Send (return) track. The track has no clip
+    /// slots since it is fed by other tracks' sends rather than by
+    /// clips of its own. Its `effects` chain runs over the summed
+    /// send-bus before its own fader and pan.
+    #[must_use]
+    pub fn send_return(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            kind: TrackKind::Send,
+            clip_slots: Vec::new(),
+            output: String::new(),
+            midi_channel: 0,
+            volume_db: 0.0,
+            pan: 0.0,
+            mute: false,
+            solo: false,
+            armed: false,
+            sends: Vec::new(),
+            effects: Vec::new(),
+        }
+    }
+
+    /// Construct the master bus track. Its `effects` chain runs on the
+    /// summed master before the final limiter; its `volume_db` and
+    /// `pan` apply at the end of the signal chain.
+    #[must_use]
+    pub fn master(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            kind: TrackKind::Master,
+            clip_slots: Vec::new(),
             output: String::new(),
             midi_channel: 0,
             volume_db: 0.0,
