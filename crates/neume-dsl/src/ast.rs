@@ -59,7 +59,7 @@ pub enum BusTargetKind {
     Cv,
     /// `midi 'port'`.
     Midi,
-    /// `synth 'preset'` — the built-in default sound source.
+    /// `synth 'preset'` - the built-in default sound source.
     Synth,
 }
 

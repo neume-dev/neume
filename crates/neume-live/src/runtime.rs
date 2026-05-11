@@ -250,7 +250,7 @@ pub enum Command {
 
 /// Read-only snapshot of runtime telemetry. Fields are sampled
 /// independently from the audio thread's atomics so values may be
-/// momentarily inconsistent — fine for meters and dashboards.
+/// momentarily inconsistent - fine for meters and dashboards.
 #[derive(Clone, Debug, Default)]
 pub struct RuntimeSnapshot {
     /// `true` while the transport is playing.
@@ -335,7 +335,7 @@ impl LiveRuntime {
     /// Build and start a runtime. Opens the default audio output and
     /// any external MIDI ports referenced by the session (or
     /// requested via [`RuntimeOptions::external_midi_ports`]); the
-    /// transport starts stopped — call [`play`](Self::play) once the
+    /// transport starts stopped - call [`play`](Self::play) once the
     /// caller is ready.
     pub fn start(session: Session, options: &RuntimeOptions) -> Result<Self, RuntimeError> {
         let transport = Transport::new();

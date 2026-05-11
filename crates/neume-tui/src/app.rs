@@ -169,6 +169,49 @@ impl App {
         }
     }
 
+    /// "Smart" play / stop toggle. When starting playback, if the
+    /// program is a session-view file (no arrangement) and no track
+    /// is currently playing anything, also launch scene 0 so the
+    /// user hears something immediately. Matches the behaviour of
+    /// `neume play` which auto-launches the first scene for
+    /// session-view files.
+    pub fn toggle_play_smart(&mut self) {
+        let was_playing = self.snapshot.transport.playing;
+        let cmd = if was_playing { Command::Stop } else { Command::Play };
+        self.snapshot.transport.playing = !was_playing;
+        self.push_command(cmd);
+        if was_playing {
+            return;
+        }
+        // Just started: see if anything is queued or arranged. The
+        // arrangement auto-starts via RuntimeOptions; session-view
+        // files need an explicit scene launch.
+        let session = match self.snapshot.session.as_ref() {
+            Some(s) => Arc::clone(s),
+            None => return,
+        };
+        if !session.arrangement.is_empty() {
+            return;
+        }
+        let anything_active = self
+            .snapshot
+            .track_states
+            .iter()
+            .any(|s| s.playing.is_some() || s.pending.is_some());
+        if anything_active {
+            return;
+        }
+        if session.scene_count() == 0 {
+            return;
+        }
+        self.push_command(Command::LaunchScene { scene: 0 });
+        for state in &mut self.snapshot.track_states {
+            state.pending = Some(0);
+        }
+        self.snapshot
+            .push_message("auto-launched scene 0", false);
+    }
+
     /// Start the interactive tutorial overlay at step 0.
     pub fn start_tutorial(&mut self) {
         self.tutorial_step = Some(0);
@@ -298,7 +341,7 @@ impl App {
     }
 
     /// Start (or restart) the live runtime against the current
-    /// session. Idempotent — drops any prior runtime first so a fresh
+    /// session. Idempotent - drops any prior runtime first so a fresh
     /// audio thread spins up.
     pub fn start_runtime(&mut self) {
         let Some(loaded) = self.loaded.as_ref() else {
@@ -339,6 +382,10 @@ impl App {
                 } else {
                     "session view".to_owned()
                 };
+                // Match `neume play`: drop launch quantize so a
+                // Space-press fires a clip at tick 0 rather than
+                // sitting silent until the next bar boundary.
+                rt.set_launch_quantize(neume_live::LaunchQuantize::None);
                 self.snapshot.push_message(
                     format!("runtime: audio at {} Hz, synth on, {mode}", rt.sample_rate()),
                     false,
@@ -662,28 +709,20 @@ impl App {
                 self.cycle_focus_back();
                 return;
             }
-            // Space is the canonical play / stop toggle in every
-            // mode *except* when the source editor has focus (where
-            // it has to insert a literal space character). The
-            // earlier improv-mode keymap only fired when focus was
-            // already on the session grid, which left users in
-            // composition mode (or just after a fresh load) without
-            // a way to start the transport without dropping into
-            // `:play`. Make Space a top-level toggle so it Just
-            // Works.
-            (KeyCode::Char(' '), _) if self.focus != Focus::Source => {
-                let cmd = if self.snapshot.transport.playing {
-                    Command::Stop
-                } else {
-                    Command::Play
-                };
-                self.snapshot.transport.playing = !self.snapshot.transport.playing;
-                self.push_command(cmd);
+            // Ctrl-Space is the *unconditional* play / stop toggle:
+            // it works even when the source editor has focus so the
+            // user never has to Tab away to start playback.
+            (KeyCode::Char(' '), KeyModifiers::CONTROL) => {
+                self.toggle_play_smart();
                 return;
             }
-            // Backspace, similarly, is the canonical rewind. Gate
-            // it on focus so a source edit's Backspace still
-            // deletes a character.
+            // Plain Space toggles play whenever the source editor is
+            // not focused (where it must insert a literal space).
+            (KeyCode::Char(' '), _) if self.focus != Focus::Source => {
+                self.toggle_play_smart();
+                return;
+            }
+            // Backspace rewinds, with the same focus guard.
             (KeyCode::Backspace, _) if self.focus != Focus::Source => {
                 self.snapshot.transport.tick = 0;
                 self.push_command(Command::Rewind);
@@ -758,19 +797,9 @@ impl App {
             .as_ref()
             .map_or(0, |s| s.scene_count());
         match (key.code, key.modifiers) {
-            (KeyCode::Char(' '), _) => {
-                let cmd = if self.snapshot.transport.playing {
-                    Command::Stop
-                } else {
-                    Command::Play
-                };
-                self.snapshot.transport.playing = !self.snapshot.transport.playing;
-                self.push_command(cmd);
-            }
-            (KeyCode::Backspace, _) => {
-                self.snapshot.transport.tick = 0;
-                self.push_command(Command::Rewind);
-            }
+            // Space / Backspace are handled globally in `handle_key`
+            // before delegation, so the improv-mode handler no
+            // longer needs its own bindings.
             (KeyCode::Enter, KeyModifiers::SHIFT) => {
                 let scene = self.improv.cursor_scene(scene_count);
                 self.push_command(Command::LaunchScene { scene });
@@ -1087,6 +1116,46 @@ mod tests {
         assert!(
             app.snapshot.transport.playing,
             "Space should toggle play even from composition mode when focus is not on the source editor"
+        );
+    }
+
+    #[test]
+    fn ctrl_space_toggles_play_even_on_source_editor() {
+        use crossterm::event::{KeyEvent, KeyModifiers};
+        let mut app = App::new();
+        assert_eq!(app.focus, Focus::Source);
+        let ev = InputEvent::Key(KeyEvent::new(
+            KeyCode::Char(' '),
+            KeyModifiers::CONTROL,
+        ));
+        app.handle_event(&ev);
+        assert!(
+            app.snapshot.transport.playing,
+            "Ctrl-Space should start playback from the source editor"
+        );
+    }
+
+    #[test]
+    fn space_auto_launches_scene_zero_on_session_view() {
+        let mut app = App::new();
+        // Load a session-view (looping) file with one scene.
+        app.load_buffer(
+            "scratch",
+            "voice kick on drums = \"60\"\nloop 'jam' voices [kick]\n",
+        )
+        .unwrap();
+        app.handle_event(&key(KeyCode::F(2)));
+        assert_eq!(app.snapshot.mode, Mode::Improv);
+        let pending_before: Vec<_> =
+            app.snapshot.track_states.iter().map(|s| s.pending).collect();
+        app.handle_event(&key(KeyCode::Char(' ')));
+        assert!(app.snapshot.transport.playing);
+        // Auto-launch should mark scene 0 as pending.
+        let pending_after: Vec<_> =
+            app.snapshot.track_states.iter().map(|s| s.pending).collect();
+        assert!(
+            pending_after.contains(&Some(0)),
+            "expected an auto-launch of scene 0; pending was {pending_before:?} -> {pending_after:?}"
         );
     }
 

@@ -4,11 +4,11 @@
 //! declaration denotes a program in the free monad over the effect
 //! signature induced by its handler clauses. Operations are
 //!
-//! - `perform op(arg1, arg2, ...)` — `Impure(op, args, k)` where the
+//! - `perform op(arg1, arg2, ...)` - `Impure(op, args, k)` where the
 //!   continuation `k` is the rest of the surrounding expression;
-//! - `branch :tag body` — a choice point tagged `:tag`;
-//! - `commit :tag` — select the branch tagged `:tag` and run its body;
-//! - `do { let x = e; yield e; bare_e; ... } end` — sequential
+//! - `branch :tag body` - a choice point tagged `:tag`;
+//! - `commit :tag` - select the branch tagged `:tag` and run its body;
+//! - `do { let x = e; yield e; bare_e; ... } end` - sequential
 //!   binding and yield;
 //! - everything else (numbers, idents, calls, arithmetic, …)
 //!   evaluates as a pure host-language term.

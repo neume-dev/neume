@@ -204,7 +204,7 @@ fn place_voice_clips(
         // If this voice has an associated automation plan, build a
         // Clip::Automation that fires the CC stream when launched.
         // The voice's MIDI pattern (currently empty in that case)
-        // is still placed in the slot — actually, we *replace* it
+        // is still placed in the slot - actually, we *replace* it
         // with the automation clip so the launcher fires only the
         // CC events. Voices that mix notes and automation should
         // use two separate voices in source.

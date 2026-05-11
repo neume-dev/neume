@@ -1204,7 +1204,7 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
 /// every event whose pitch matches the lhs to a new event with the
 /// rhs pitch. Rules whose lhs is an identifier (a "scale degree"
 /// name) without a runtime mapping table are no-ops at the value
-/// level — they were already validated structurally by the
+/// level - they were already validated structurally by the
 /// `lens_laws` checker.
 fn apply_long_lens_rules(pattern: &Pattern, rules: &[(Expr, Expr)]) -> Pattern {
     let mut map: std::collections::HashMap<u8, u8> = std::collections::HashMap::new();

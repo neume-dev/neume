@@ -44,7 +44,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(theme.style(Role::Alert))
-        .title(format!(" {severity_label}[{}] — F3/Esc to close ", diag.code.0))
+        .title(format!(" {severity_label}[{}] - F3/Esc to close ", diag.code.0))
         .title_style(theme.style(Role::Alert).add_modifier(Modifier::BOLD));
     let inner = block.inner(centred);
     frame.render_widget(block, centred);

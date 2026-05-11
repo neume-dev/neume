@@ -2,17 +2,17 @@
 //!
 //! Each effect lives in its own module:
 //!
-//! - [`eq`] — eight-band parametric EQ built on topology-preserving
+//! - [`eq`] - eight-band parametric EQ built on topology-preserving
 //!   transform state-variable filters.
-//! - [`compressor`] — feedforward compressor with peak / RMS detector
+//! - [`compressor`] - feedforward compressor with peak / RMS detector
 //!   and soft knee.
-//! - [`reverb`] — feedback delay network reverb with an 8x8 Hadamard
+//! - [`reverb`] - feedback delay network reverb with an 8x8 Hadamard
 //!   feedback matrix.
-//! - [`delay`] — stereo delay with cross-feed (ping-pong) and a
+//! - [`delay`] - stereo delay with cross-feed (ping-pong) and a
 //!   filtered feedback loop.
-//! - [`saturator`] — waveshaper with selectable curve and optional
+//! - [`saturator`] - waveshaper with selectable curve and optional
 //!   2x oversampling.
-//! - [`limiter`] — lookahead peak limiter with dual-pass envelope
+//! - [`limiter`] - lookahead peak limiter with dual-pass envelope
 //!   smoothing.
 //!
 //! Every effect operates on stereo interleaved `f32` buffers and is

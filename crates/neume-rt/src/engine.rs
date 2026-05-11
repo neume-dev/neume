@@ -88,7 +88,7 @@ impl Engine {
     /// messages when the sink's buffer is full.
     ///
     /// This convenience advances the transport itself, so do **not**
-    /// call it from inside an `AudioSink` callback — the audio
+    /// call it from inside an `AudioSink` callback - the audio
     /// driver already advances the transport once per block. Use
     /// [`pump_block_window`](Self::pump_block_window) there instead.
     pub fn pump_block(&self, block_size: u32) -> Vec<DispatchedEvent> {

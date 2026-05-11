@@ -4,13 +4,13 @@
 //! transfer curve. The curves implemented here are the canonical
 //! Ableton-style trio:
 //!
-//! - `Soft` — `tanh(drive * x) / tanh(drive)`. Pure-odd harmonics,
+//! - `Soft` - `tanh(drive * x) / tanh(drive)`. Pure-odd harmonics,
 //!   smooth knee, sounds like a tube or tape stage at moderate
 //!   drive.
-//! - `Hard` — symmetric hard clip at +/-1 after drive. All odd
+//! - `Hard` - symmetric hard clip at +/-1 after drive. All odd
 //!   harmonics with strong upper content; sounds like a clipping
 //!   transistor.
-//! - `Analog` — asymmetric polynomial `x - x^3/3 + x^5/5` clamped;
+//! - `Analog` - asymmetric polynomial `x - x^3/3 + x^5/5` clamped;
 //!   matches the response of a class-A tube biased toward second-
 //!   order harmonics.
 //!

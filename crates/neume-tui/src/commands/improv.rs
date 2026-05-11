@@ -448,7 +448,7 @@ fn show_sends(
     } else {
         ctx.app
             .snapshot
-            .push_message(format!("sends — {}", lines.join("  ;  ")), false);
+            .push_message(format!("sends - {}", lines.join("  ;  ")), false);
     }
     Ok(())
 }
@@ -594,7 +594,7 @@ fn show_tracks(
     } else {
         ctx.app
             .snapshot
-            .push_message(format!("tracks — {}", descs.join("  ;  ")), false);
+            .push_message(format!("tracks - {}", descs.join("  ;  ")), false);
     }
     Ok(())
 }

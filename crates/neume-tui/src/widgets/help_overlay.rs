@@ -40,7 +40,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(theme.style(Role::BorderActive))
-        .title(" help — F1/Esc to close, ←/→ tabs, ↑/↓ scroll ")
+        .title(" help - F1/Esc to close, ←/→ tabs, ↑/↓ scroll ")
         .title_style(theme.style(Role::Kernel));
     let inner = block.inner(centred);
     frame.render_widget(block, centred);
@@ -129,9 +129,10 @@ fn getting_started(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         body("a live audio session on the right. The basic flow:", t),
         blank(),
         kv("1. Load", "Pass a file on the command line, or :open FILE.", t),
-        kv("2. Switch to Improv", "F2  — the right-side session grid appears.", t),
-        kv("3. Play", "Space — the transport starts, scenes auto-fire.", t),
+        kv("2. Switch to Improv", "F2  - the right-side session grid appears.", t),
+        kv("3. Play", "Space (or Ctrl-Space from Source) - transport starts.", t),
         kv("4. Stop / Rewind", "Space toggles play; Backspace rewinds.", t),
+        kv("", "Session-view files auto-launch scene 0 on first play.", t),
         blank(),
         body("The command bar (`:`) accepts dozens of commands.", t),
         body("Type `:help` (or press F1) for this overlay.", t),
@@ -176,7 +177,7 @@ fn improv(t: &crate::theme::Theme) -> Vec<Line<'static>> {
     vec![
         header("Improv mode (F2 to switch out)", t),
         blank(),
-        kv("Space", "play / stop the transport", t),
+        kv("Space / Ctrl-Space", "play / stop (Ctrl works on Source too)", t),
         kv("Backspace", "rewind to tick 0", t),
         kv("Enter", "launch the clip at the grid cursor", t),
         kv("Shift-Enter", "launch every clip in the current scene", t),

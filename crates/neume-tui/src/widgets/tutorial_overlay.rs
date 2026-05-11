@@ -47,7 +47,7 @@ pub fn steps() -> Vec<TutorialStep> {
             action: Some("Press Enter to begin."),
         },
         TutorialStep {
-            title: "1 of 7 — Two modes",
+            title: "1 of 7 - Two modes",
             body:
                 "neume-tui has two modes: Composition (source editor) and Improv (session grid + \
                  transport). Press F2 to toggle between them. Try it now: you'll see the layout \
@@ -55,7 +55,7 @@ pub fn steps() -> Vec<TutorialStep> {
             action: Some("Press F2 to switch modes. Press Enter to continue."),
         },
         TutorialStep {
-            title: "2 of 7 — The command bar",
+            title: "2 of 7 - The command bar",
             body:
                 "Almost every action is reachable from a Vim-style command bar. Press `:` to open \
                  it, type a command, then Enter. Pressing Escape closes the bar without running \
@@ -63,7 +63,7 @@ pub fn steps() -> Vec<TutorialStep> {
             action: Some("Try `:help` then Enter. Press Enter here to continue."),
         },
         TutorialStep {
-            title: "3 of 7 — Playing a program",
+            title: "3 of 7 - Playing a program",
             body:
                 "Once a .neu file is loaded, switch to Improv (F2) and press Space to start the \
                  transport. Scenes auto-fire if your file declares them. Press Space again to \
@@ -71,7 +71,7 @@ pub fn steps() -> Vec<TutorialStep> {
             action: Some("Try Space in Improv mode. Press Enter to continue."),
         },
         TutorialStep {
-            title: "4 of 7 — The mixer",
+            title: "4 of 7 - The mixer",
             body:
                 "Each track has a fader, pan, mute, solo, and a per-track effect chain. From the \
                  command bar: `:vol kick -3`  lowers track `kick` by 3 dB; `:pan hat 0.5` pans \
@@ -79,7 +79,7 @@ pub fn steps() -> Vec<TutorialStep> {
             action: Some("Try `:tracks` to list every track. Enter to continue."),
         },
         TutorialStep {
-            title: "5 of 7 — Sends and returns",
+            title: "5 of 7 - Sends and returns",
             body:
                 "Add a return track to your source with `bus rev : synth 'reverb'`. Then route a \
                  send from the TUI: `:send-add kick rev -12`. Pre/post-fader is selectable with \
@@ -87,7 +87,7 @@ pub fn steps() -> Vec<TutorialStep> {
             action: Some("Run `:sends` to see the current matrix. Enter to continue."),
         },
         TutorialStep {
-            title: "6 of 7 — Inspecting the program",
+            title: "6 of 7 - Inspecting the program",
             body:
                 "neume tells you exactly what it sees: `:meta` shows title/composer/album, \
                  `:cues` lists auto-fire triggers, `:mods` lists LFOs, `:automation` lists \
@@ -96,7 +96,7 @@ pub fn steps() -> Vec<TutorialStep> {
             action: Some("Try one of those commands. Enter to continue."),
         },
         TutorialStep {
-            title: "7 of 7 — Errors are friendly",
+            title: "7 of 7 - Errors are friendly",
             body:
                 "When a .neu source has a parse or schedule error, neume shows a Rust-style \
                  diagnostic with the offending line, a caret marker, and (where it can) a \
@@ -122,7 +122,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(theme.style(Role::BorderActive))
-        .title(format!(" tutorial — {} ", step.title))
+        .title(format!(" tutorial - {} ", step.title))
         .title_style(
             theme
                 .style(Role::Kernel)

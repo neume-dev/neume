@@ -1,4 +1,4 @@
-//! [`DefaultSynth`] — the polyphonic multi-timbral instrument the live
+//! [`DefaultSynth`] - the polyphonic multi-timbral instrument the live
 //! runtime hands to the audio thread.
 //!
 //! Lifecycle on the audio thread:
