@@ -304,6 +304,12 @@ pub enum Expr {
         #[serde(default)]
         items: Vec<Expr>,
     },
+    /// `(a, b, c)` tuple, two or more elements.
+    #[serde(rename = "tuple")]
+    TupleExpr {
+        /// Tuple components in source order.
+        items: Vec<Expr>,
+    },
     /// `a.b.c` qualified identifier path.
     #[serde(rename = "qualified")]
     QualifiedIdent {

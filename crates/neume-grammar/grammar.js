@@ -579,13 +579,14 @@ module.exports = grammar({
     // atomic expressions
     // ─────────────────────────────────────────────────────────────────
     _atom_expr: $ => choice(
-      $.paren_expr, $.list_expr,
+      $.tuple_expr, $.paren_expr, $.list_expr,
       $.mini_string, $.string,
       $.number_atom, $.pitch_atom, $.fraction,
       $.symbol, $.qualified_ident, $.identifier,
     ),
 
     paren_expr: $ => seq('(', $._expr, ')'),
+    tuple_expr: $ => seq('(', $._expr, ',', commaSep1($._expr), ')'),
     list_expr:  $ => seq('[', optional(commaSep1($._expr)), ']'),
     ident_list: $ => seq('[', optional(commaSep1($.identifier)), ']'),
 

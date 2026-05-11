@@ -225,6 +225,13 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
                 .collect::<Result<_, _>>()?;
             Ok(Expr::ListExpr { items })
         }
+        "tuple_expr" => {
+            let items = named_children(node)
+                .into_iter()
+                .map(|c| walk_expr(c, source))
+                .collect::<Result<_, _>>()?;
+            Ok(Expr::TupleExpr { items })
+        }
         "mini_string" => {
             let raw = text(node, source)?;
             let inner = raw

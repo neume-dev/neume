@@ -191,6 +191,22 @@ fn full_surface_example_round_trips() {
 }
 
 #[test]
+fn tuple_expr_round_trips() {
+    let printed = round_trip("let t = (1, 2, 3)\n");
+    assert!(printed.contains("(1, 2, 3)"));
+}
+
+#[test]
+fn weighted_choice_tuple_list_round_trips() {
+    let printed = round_trip(
+        "let probs = [(0.7, \"a\"), (0.2, \"b\"), (0.1, \"c\")]\n",
+    );
+    assert!(printed.contains("(0.7, \"a\")"));
+    assert!(printed.contains("(0.2, \"b\")"));
+    assert!(printed.contains("(0.1, \"c\")"));
+}
+
+#[test]
 fn binop_comparison_operators_round_trip() {
     for op in ["==", "!=", "<", "<=", ">", ">="] {
         let source = format!("let r = a {op} b\n");

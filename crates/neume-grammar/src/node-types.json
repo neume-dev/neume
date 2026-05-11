@@ -122,6 +122,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -239,6 +243,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -549,6 +557,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -768,6 +780,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -885,6 +901,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -1052,6 +1072,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -1169,6 +1193,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -1322,6 +1350,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -1469,6 +1501,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -1638,6 +1674,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -1749,6 +1789,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -1869,6 +1913,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -2023,6 +2071,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -2224,6 +2276,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -2359,6 +2415,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -2471,6 +2531,10 @@
         },
         {
           "type": "symbol",
+          "named": true
+        },
+        {
+          "type": "tuple_expr",
           "named": true
         },
         {
@@ -2597,6 +2661,10 @@
           "named": true
         },
         {
+          "type": "tuple_expr",
+          "named": true
+        },
+        {
           "type": "unary_expr",
           "named": true
         }
@@ -2716,6 +2784,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -2827,6 +2899,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -3072,6 +3148,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -3189,6 +3269,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -3349,6 +3433,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -3641,6 +3729,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -3755,6 +3847,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -3866,6 +3962,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -4049,6 +4149,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -4203,6 +4307,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -4323,6 +4431,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -4434,6 +4546,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -4567,6 +4683,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -4684,6 +4804,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -4875,6 +4999,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -4986,6 +5114,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -5119,6 +5251,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -5236,6 +5372,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -5360,6 +5500,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -5498,6 +5642,10 @@
           "named": true
         },
         {
+          "type": "tuple_expr",
+          "named": true
+        },
+        {
           "type": "unary_expr",
           "named": true
         }
@@ -5617,6 +5765,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -5728,6 +5880,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -5868,6 +6024,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -6032,6 +6192,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -6238,6 +6402,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -6381,6 +6549,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -6558,6 +6730,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -6846,6 +7022,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -7007,6 +7187,10 @@
           "named": true
         },
         {
+          "type": "tuple_expr",
+          "named": true
+        },
+        {
           "type": "unary_expr",
           "named": true
         }
@@ -7127,6 +7311,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -7260,6 +7448,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -7371,6 +7563,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -7525,6 +7721,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -7722,6 +7922,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -7855,6 +8059,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -8019,6 +8227,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -8310,6 +8522,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -8421,6 +8637,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -8561,6 +8781,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -8675,6 +8899,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -8786,6 +9014,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {
@@ -8939,11 +9171,138 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
         ]
       }
+    }
+  },
+  {
+    "type": "tuple_expr",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "at_expr",
+          "named": true
+        },
+        {
+          "type": "binop_expr",
+          "named": true
+        },
+        {
+          "type": "branch_expr",
+          "named": true
+        },
+        {
+          "type": "call_expr",
+          "named": true
+        },
+        {
+          "type": "commit_expr",
+          "named": true
+        },
+        {
+          "type": "compose_expr",
+          "named": true
+        },
+        {
+          "type": "do_expr",
+          "named": true
+        },
+        {
+          "type": "field_expr",
+          "named": true
+        },
+        {
+          "type": "fraction",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "index_expr",
+          "named": true
+        },
+        {
+          "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "list_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
+          "named": true
+        },
+        {
+          "type": "mini_string",
+          "named": true
+        },
+        {
+          "type": "number_atom",
+          "named": true
+        },
+        {
+          "type": "paren_expr",
+          "named": true
+        },
+        {
+          "type": "perform_expr",
+          "named": true
+        },
+        {
+          "type": "pipe_expr",
+          "named": true
+        },
+        {
+          "type": "pitch_atom",
+          "named": true
+        },
+        {
+          "type": "qualified_ident",
+          "named": true
+        },
+        {
+          "type": "quote_expr",
+          "named": true
+        },
+        {
+          "type": "stack_expr",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "symbol",
+          "named": true
+        },
+        {
+          "type": "tuple_expr",
+          "named": true
+        },
+        {
+          "type": "unary_expr",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -9073,6 +9432,10 @@
             "named": true
           },
           {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
             "type": "unary_expr",
             "named": true
           }
@@ -9190,6 +9553,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
             "named": true
           },
           {

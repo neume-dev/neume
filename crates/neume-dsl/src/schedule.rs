@@ -235,6 +235,7 @@ fn expr_form_tag(e: &Expr) -> &'static str {
         Expr::FieldAccess { .. } => "field",
         Expr::Index { .. } => "index",
         Expr::ListExpr { .. } => "list",
+        Expr::TupleExpr { .. } => "tuple",
         Expr::QualifiedIdent { .. } => "qualified",
         Expr::If { .. } => "if",
         Expr::Let { .. } => "let_in",

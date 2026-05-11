@@ -87,6 +87,10 @@ pub fn unparse_expr(e: &Expr) -> String {
             let parts: Vec<String> = items.iter().map(unparse_expr).collect();
             format!("[{}]", parts.join(", "))
         }
+        Expr::TupleExpr { items } => {
+            let parts: Vec<String> = items.iter().map(unparse_expr).collect();
+            format!("({})", parts.join(", "))
+        }
         Expr::QualifiedIdent { parts } => parts.join("."),
         Expr::If {
             cond,
