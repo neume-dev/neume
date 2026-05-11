@@ -35,6 +35,11 @@ pub use engine::{Engine, EngineError};
 pub use link::{DEFAULT_QUANTUM, LinkSnapshot, LinkSync};
 pub use midi_out::{MidiError, MidiMessage, MidiSink, list_output_ports};
 pub use osc_out::{OscError, OscSink};
+pub use plugin::{
+    PluginDescriptor, PluginError, PluginFormat, clap_load_entry, default_clap_search_paths,
+    default_search_paths, default_vst3_search_paths, discover_plugins, scan_directory,
+    vst3_load_entry,
+};
 pub use scheduler::{DispatchedEvent, SchedEvent, Scheduler};
 pub use transport::{
     DEFAULT_BPM, DEFAULT_PPQ, DEFAULT_SAMPLE_RATE, Transport, frames_to_ticks, ticks_to_frames,

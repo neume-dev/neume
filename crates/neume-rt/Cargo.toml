@@ -18,6 +18,8 @@ neume-core        = { path = "../neume-core" }
 ableton-link      = { workspace = true }
 clack-host        = { workspace = true }
 cpal              = { workspace = true }
+libloading        = { workspace = true }
+vst3              = { workspace = true }
 midir             = { workspace = true }
 rosc              = { workspace = true }
 ringbuf           = { workspace = true }
