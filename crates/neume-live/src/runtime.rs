@@ -239,17 +239,36 @@ impl LiveRuntime {
         // Auto-derive MIDI ports from session.tracks if none requested.
         let ports = derive_midi_ports(&session, &options.external_midi_ports);
 
-        // Optionally open an external MidiSink. Missing ports are
-        // surfaced as a runtime error so callers can fall back.
+        // Try to open an external MidiSink for any ports the session
+        // requests. `MidiSink::open` returns Ok even when zero ports
+        // matched, so we additionally inspect `open_ports()` to know
+        // whether anything real is connected. When nothing is, the
+        // runtime routes `midi:*` destinations to the built-in synth
+        // so the program is still audible.
         let mut engine_builder = Engine::new(transport.clone());
+        let mut external_midi_open = false;
+        let mut opened_ports: Vec<String> = Vec::new();
         if !ports.is_empty() {
             let port_refs: Vec<&str> = ports.iter().map(String::as_str).collect();
             match MidiSink::open(&port_refs) {
-                Ok(sink) => engine_builder = engine_builder.with_midi(sink),
+                Ok(sink) => {
+                    opened_ports = sink.open_ports().to_vec();
+                    if opened_ports.is_empty() {
+                        eprintln!(
+                            "neume: no MIDI port matched {:?}; routing midi: \
+                             destinations to the built-in synth",
+                            ports
+                        );
+                    } else {
+                        engine_builder = engine_builder.with_midi(sink);
+                        external_midi_open = true;
+                    }
+                }
                 Err(err) => {
-                    // Soft-fail: print a hint but do not abort start so
-                    // the built-in synth still becomes audible.
-                    eprintln!("neume: external MIDI unavailable ({err}); using built-in synth only");
+                    eprintln!(
+                        "neume: external MIDI unavailable ({err}); routing midi: \
+                         destinations to the built-in synth"
+                    );
                 }
             }
         }
@@ -338,7 +357,7 @@ impl LiveRuntime {
 
             if let Some(synth) = synth_opt.as_mut() {
                 for ev in &batch {
-                    if !is_synth_destination(&ev.event) {
+                    if !event_goes_to_synth(&ev.event, external_midi_open) {
                         continue;
                     }
                     match &ev.event {
@@ -405,7 +424,7 @@ impl LiveRuntime {
             audio_sink,
             metrics,
             cmd_tx,
-            external_midi_ports: ports,
+            external_midi_ports: opened_ports,
         })
     }
 
@@ -690,12 +709,20 @@ fn pan_to_cc(pan: f32) -> u8 {
     (n * 127.0).round().clamp(0.0, 127.0) as u8
 }
 
-fn is_synth_destination(ev: &SchedEvent) -> bool {
+fn event_goes_to_synth(ev: &SchedEvent, external_midi_open: bool) -> bool {
     match ev {
         SchedEvent::NoteOn { destination, .. }
         | SchedEvent::NoteOff { destination, .. }
         | SchedEvent::Cc { destination, .. } => {
-            destination.is_empty() || destination.starts_with("synth:")
+            if destination.is_empty() || destination.starts_with("synth:") {
+                return true;
+            }
+            // `midi:`-tagged events normally go to the engine's
+            // external MidiSink. When that sink couldn't open
+            // (no IAC, no MIDI subsystem at all, no port matched
+            // the requested substring) the runtime auto-falls-back
+            // to the synth so the program is still audible.
+            !external_midi_open && destination.starts_with("midi:")
         }
         SchedEvent::Osc { .. } => false,
     }
@@ -755,7 +782,7 @@ mod tests {
     }
 
     #[test]
-    fn synth_destination_matches_empty_and_synth_prefix() {
+    fn synth_and_empty_always_route_to_synth() {
         let synth = SchedEvent::NoteOn {
             channel: 0,
             key: 60,
@@ -768,20 +795,36 @@ mod tests {
             velocity: 100,
             destination: String::new(),
         };
+        assert!(event_goes_to_synth(&synth, true));
+        assert!(event_goes_to_synth(&synth, false));
+        assert!(event_goes_to_synth(&empty, true));
+        assert!(event_goes_to_synth(&empty, false));
+    }
+
+    #[test]
+    fn midi_destination_goes_to_synth_only_when_no_external_sink() {
         let midi = SchedEvent::NoteOn {
-            channel: 0,
-            key: 60,
+            channel: 9,
+            key: 36,
             velocity: 100,
             destination: "midi:IAC".into(),
         };
+        // External MIDI is open: synth ignores the event (the engine
+        // forwards it to the real port).
+        assert!(!event_goes_to_synth(&midi, true));
+        // No external MIDI: the runtime falls back to the synth so
+        // the program is still audible.
+        assert!(event_goes_to_synth(&midi, false));
+    }
+
+    #[test]
+    fn osc_events_never_go_to_synth() {
         let osc = SchedEvent::Osc {
             address: "/x".into(),
             value: 1.0,
         };
-        assert!(is_synth_destination(&synth));
-        assert!(is_synth_destination(&empty));
-        assert!(!is_synth_destination(&midi));
-        assert!(!is_synth_destination(&osc));
+        assert!(!event_goes_to_synth(&osc, true));
+        assert!(!event_goes_to_synth(&osc, false));
     }
 
     #[test]
