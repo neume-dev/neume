@@ -1,9 +1,13 @@
 # neume DSL module system
 
-> **Status: Spec.** Modules, imports, and exports parse into the
-> AST but the schedule does not resolve them. This page documents
-> the intended denotation; the runtime today treats every module
-> declaration as a no-op. See
+> **Status: Wired.** `import 'path'` is resolved via
+> `neume_dsl::resolver` (relative paths, cycle detection,
+> `export name1, name2` visibility filter). `module name [extends ...]
+> [exports ...] where ... body` has its body declarations lifted
+> into the host scope by `neume_dsl::module_merge::merge_modules`;
+> the parent theories' pushout is computed via
+> `panproto_gat::colimit_by_name` in
+> `neume_dsl::theory_check::check_module_pushouts`. See
 > [Implementation status](implementation-status.md#dsl-surface).
 
 The neume DSL is the surface syntax of UPT (Universal Pattern Theory).

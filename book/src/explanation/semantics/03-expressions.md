@@ -1,17 +1,16 @@
 # Expression semantics
 
-> **Status: Mixed.** Atoms (`PitchAtom`, `Number`, `Fraction`,
-> `Symbol`, `StringLit`, `MiniString`), `Identifier`, `Compose`
-> (`>>`), `Stack` (`||`), `Pipe` (`|>` over the five built-in
-> lenses), and `Call` (over `rest` / `mini`) are evaluated by
-> `neume_dsl::schedule::eval_pattern_expr` in voice and `let`
-> bodies. Arithmetic / numeric `BinOp`s lower to `panproto_expr`
-> via `to_panproto.rs`. Higher-order forms (`If`, `Match`,
-> `Let in`, `Do`, `Quote`, `Perform`, `Branch`, `Commit`,
-> `Automate`, `LoopForever`, `Cycle`, `WeightedChoice`, `Arc`,
-> `At`, `Record`) are walked into the AST but produce
-> `UnschedulableVoiceBody` when they appear in a position the
-> evaluator does not cover. See
+> **Status: Wired (most forms).** `eval_pattern_expr` evaluates
+> atoms (`PitchAtom`, `Number`, `Fraction`, `Symbol`, `StringLit`,
+> `MiniString`), `Identifier`, `Compose` (`>>`), `Stack` (`||`),
+> `Pipe` (`|>`) over the full lens table, `Call` (`rest`, `mini`,
+> `random`, `probability`), `Do`, `Branch`, `Commit`, `Perform`
+> (silence outside an improv kernel), `LoopForever`, `Cycle`,
+> `WeightedChoice`, and `Automate` (lifted into a `Clip::Automation`
+> at the voice level). Arithmetic / numeric `BinOp`s lower to
+> `panproto_expr` via `to_panproto.rs` for the theory layer.
+> Higher-order forms still produce `UnschedulableVoiceBody`:
+> `If`, `Match`, `Let in`, `Quote`, `Arc`, `At`, `Record`. See
 > [Composition operators](../../reference/composition-operators.md)
 > and [Implementation status](../implementation-status.md#dsl-surface).
 

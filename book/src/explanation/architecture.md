@@ -26,7 +26,7 @@ neume-cli    neume-tui
 | `neume-core` | Pure-data primitives: `Pattern`, `Event`, `Ticks`, `BAR`. No I/O. |
 | `neume-grammar` | Tree-sitter grammar + generated `parser.c` / `scanner.c`. Surfaces a `Parser` constructor. |
 | `neume-dsl` | AST, parser walker, schedule evaluator, unparser. Lowers expressions to `panproto_expr` for arithmetic. |
-| `neume-lens` | Pure pattern transforms (humanize, swing, ghost, accent, fade, grace, ...). Function-level; not yet wired into the DSL evaluator beyond `transpose / octave / delay / repeat / channel`. |
+| `neume-lens` | Pure pattern transforms: `transpose`, `octave`, `delay`, `repeat`, `channel`, `humanize`, `swing`, `fade_in`, `fade_out`, `strip`, `vinyl_drift`, `accent`, `ghost`, `grace`, `approach`, `phrase`, `noise`, `push_pull`, `velocity_arc`. Every public function is registered with the DSL evaluator's `apply_lens` dispatch table. |
 | `neume-features` | Per-axis feature dimensions for genres. |
 | `neume-genres` | Genre registry and pushout composer. |
 | `neume-devices` | Device profile loader; TOML descriptors. |

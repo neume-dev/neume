@@ -55,22 +55,31 @@ This wraps the `ClipSource` samples into a `Clip::Audio` slot in
 the track. The recording is consumed; the resulting clip carries
 the same sample rate and channel count.
 
-## Where this is not yet wired
+## End-to-end through the live runtime
 
-`LiveRuntime` does not auto-attach a `LoopRecorder` to armed
-tracks today. The TUI's `:rec` command toggles the `Track.armed`
-flag, but no background recorder reads the input when armed. To
-record live through the runtime you would have to:
+`LiveRuntime` does auto-attach a recorder when audio input is
+enabled. Start the runtime with `RuntimeOptions { enable_audio_input:
+true, ..default() }`; on `:rec arm TRACK` the audio thread routes
+the input ring through a `LoopRecorder` for that track, and on
+`:rec disarm TRACK` it finalises a `Clip::Audio` and pushes it
+through a SPSC channel that the UI drains on its next tick. The
+finalised clip lands in the track's first empty slot.
 
-1. Open `AudioInput::open` in your control-thread code.
-2. Drive `LoopRecorder::pump` from a timer or thread.
-3. On `stop`, call `runtime.load_session(new_session)` with the
-   modified session.
+From a custom host:
 
-A future `runtime.start_recording(track_idx)` /
-`runtime.stop_recording(track_idx)` API would make this a single
-command. Track the gap in
-[Implementation status](../explanation/implementation-status.md#live-runtime).
+```rust
+let mut opts = neume_live::RuntimeOptions::default();
+opts.enable_audio_input = true;
+let runtime = neume_live::LiveRuntime::start(session, &opts)?;
+// later, from the UI thread:
+runtime.send(neume_live::Command::ToggleArm { track: 0 });
+// ... play / record ...
+runtime.send(neume_live::Command::ToggleArm { track: 0 });
+// drain finished takes:
+while let Some(take) = runtime.try_recv_recording() {
+    // `take.track` and `take.source` carry the captured audio.
+}
+```
 
 ## ClipPlayer playback
 

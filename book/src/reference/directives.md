@@ -23,23 +23,24 @@ directive_name: choice(
 `@bpm` and `@ppq` failures surface as `ScheduleError::BadBpm` and
 `ScheduleError::BadPpq` (the latter also covers `@bars`).
 
-## Parsed and walked but currently ignored
+## Schedule-bound directives
 
-The following are accepted by the parser and stored on
-`Stmt::Directive`, but the schedule and runtime ignore them today:
+The following are accepted by the parser and populate fields on
+`Schedule` for downstream consumers:
 
-| Directive | Intended effect (spec) | Status |
+| Directive | Schedule field | Notes |
 |---|---|---|
-| `@key C` | Bind the active key theory (interpretation of pitch atoms). | [Spec](../explanation/implementation-status.md#dsl-surface) |
-| `@scale name` | Override the active scale recipe. | Spec |
-| `@meter 4/4` | Update the active meter. The transport meter is set imperatively via `Transport::set_meter`; nothing reads the directive. | Spec |
-| `@swing amount` | Bind a swing recipe. | Spec |
-| `@root name` | Bind the root pitch / key center. | Spec |
-| `@title 'str'` | File metadata. | Spec |
-| `@composer 'str'` | File metadata. | Spec |
-| `@album 'str'` | File metadata. | Spec |
+| `@key C` | `Schedule.key: String` | Free-form key annotation; downstream renderers (LilyPond, MusicXML) consume it for notation key signatures. |
+| `@scale name` | `Schedule.scale: String` | Free-form scale annotation; theory-aware tooling consumes it. |
+| `@meter 4/4` | `Schedule.meter: Option<(u32, u32)>` | Parsed as `(beats_per_bar, beat_unit)`. The transport meter is also set imperatively via `Transport::set_meter`; this directive is the *source-declared* meter. |
+| `@swing amount` | `Schedule.swing: Option<f64>` | Stored verbatim. The launcher does not yet apply it; pipe through `|> swing(...)` to materialise. |
+| `@root name` | `Schedule.root: String` | Root-pitch / key-center annotation. |
+| `@title 'str'` | `Schedule.title: String` | File metadata (LilyPond / MusicXML title). |
+| `@composer 'str'` | `Schedule.composer: String` | File metadata. |
+| `@album 'str'` | `Schedule.album: String` | File metadata. |
 
-Callers that need this metadata can walk the AST directly and read
+Callers that need this metadata can read it from a scheduled
+`Schedule` value, or walk the AST directly via
 `Stmt::Directive { name, value }`.
 
 ## Examples

@@ -1,19 +1,20 @@
 # Lenses, bridges, and complements
 
-> **Status: Mixed.** Lenses registered with the DSL evaluator
-> (callable via `|>`): `transpose`, `octave`, `delay`, `repeat`,
-> `channel`, `humanize`, `swing`, `fade_in`, `fade_out`, `strip`,
-> `vinyl_drift`, `accent`, `ghost`. User-defined short-form
-> `lens name = body` aliases work via the reserved identifier
-> `__in__`. Long-form `lens name : src -> tgt where ... complement
-> ...` declarations are validated at schedule time by
-> `neume_dsl::lens_laws::check_lens_laws`, which enforces the
-> static preconditions of GetPut, PutGet, and PutPut on the rules
-> and complement list. Still **Spec**: sample-based execution of
-> the rules through neume-lens, and the neume-lens functions
-> whose argument types are richer than scalars / lists of scalars
-> (`grace`, `approach`, `phrase`, `noise`, `push_pull`,
-> `velocity_arc`). See
+> **Status: Wired.** Every public function in `neume-lens` is
+> registered in the DSL evaluator's `apply_lens` dispatch table:
+> `transpose`, `octave`, `delay`, `repeat`, `channel`, `humanize`,
+> `swing`, `fade_in`, `fade_out`, `strip`, `vinyl_drift`, `accent`,
+> `ghost`, `grace`, `approach`, `phrase`, `noise`, `push_pull`,
+> `velocity_arc`. Symbol-typed arguments (`:above`, `:breathe`,
+> `:velocity`, ...) parse into the matching `neume-lens` enum.
+> User-defined short-form `lens name = body` aliases evaluate the
+> stored body with `__in__` bound to the input pattern. Long-form
+> `lens NAME : src -> tgt where lhs |-> rhs ...` declarations are
+> validated by `neume_dsl::lens_laws::check_lens_laws` for the
+> GetPut/PutGet/PutPut static preconditions, and rewrite pitches at
+> runtime via the rule table (numeric pitch rules are concrete;
+> identifier-keyed scale-degree rules await a recipe registry
+> mapping). See
 > [Implementation status](../implementation-status.md#dsl-surface).
 
 Lenses are the DSL's *bidirectional accessor*: every transformation

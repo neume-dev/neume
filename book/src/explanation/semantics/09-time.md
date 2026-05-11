@@ -1,14 +1,19 @@
 # Temporal semantics
 
-> **Status: Mixed.** The tick / frame domain, `Pattern` events,
+> **Status: Wired.** The tick / frame domain, `Pattern` events,
 > `Transport`, and `Scheduler` are wired and described
 > operationally in
 > [Explanation > Scheduling](../scheduling.md). Microtiming
-> perturbations (swing, humanize) are implemented as Rust
-> functions in `neume-lens` but are not yet registered with the
-> DSL evaluator. Control signals (`mod x = lfo ...`) and
-> automation curves (`automate :exp ...`) are parsed but not
-> interpreted. See
+> perturbations (`humanize`, `swing`, `vinyl_drift`, `push_pull`,
+> `accent`, `ghost`, `grace`, `fade_in`, `fade_out`, `strip`,
+> `phrase`, `velocity_arc`, `noise`, `approach`) are all
+> registered with the DSL evaluator in `apply_lens`. Control
+> signals: `mod x = lfo freq=F shape=S depth=D cc=C channel=K`
+> parses into a `ModulationPlan` and the live-runtime audio thread
+> samples the LFO once per block, emitting `SchedEvent::Cc`.
+> Automation curves: `automate :curve from F to T over N UNIT` at
+> the top of a voice body lifts to a `Clip::Automation`, whose CC
+> stream the launcher fires at clip-launch time. See
 > [Implementation status](../implementation-status.md).
 
 This page formalises how the DSL talks about time: ticks, durations,

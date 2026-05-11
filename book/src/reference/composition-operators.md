@@ -103,17 +103,20 @@ neume-lens functions registered as lenses:
 | `vinyl_drift(jitter, seed?)` | u32, opt u64 | Random timing jitter (vinyl-warp simulation). |
 | `accent([offsets], grid?, strength?)` | list, opt i64, opt f64 | Per-grid-position velocity offsets. |
 | `ghost([positions], velocity, grid?, duration?)` | list, u8, opt i64, opt i64 | Add low-velocity grid hits at the given positions. |
+| `grace(probability, semitones, pre_ticks?, vel_drop?, direction?, seed?)` | f64, i32, opt i64, opt i32, opt symbol (`:above`/`:below`/`:either`), opt u64 | Insert grace notes before a fraction of events. |
+| `approach(target_pos, offset, vel, dur, every_n_bars, direction)` | i64, i64, u8, i64, i64, i32 | Chromatic approach tone before the targeted sixteenth of every Nth bar. |
+| `phrase(:contour, phrase_bars, strength)` | symbol (`:breathe`/`:swell`/`:accent_one`), u32, f64 | Phrase-contour velocity envelope. |
+| `noise(:target, amplitude, seed?)` | symbol (`:onset`/`:velocity`/`:pitch`/`:duration`), f64, opt u64 | Uniform jitter on the targeted axis. |
+| `push_pull([(beat_idx, offset), ...], grid?)` | list of `(i64, i64)` tuples, opt i64 | Per-beat tick offsets ("push/pull" feel). |
+| `velocity_arc(start_bar, end_bar, peak_bar?, min_scale?)` | i64, i64, opt i64, opt f64 | Velocity arc that peaks at `peak_bar` and decays to `min_scale` at the edges. |
 
 Numeric arguments are constant-folded through
 `eval_numeric_const`, so `transpose(5 + 2)`, `octave(-2)`, and
-`accent([5, -3, 2, -3], 120, 0.8)` all parse and evaluate.
+`accent([5, -3, 2, -3], 120, 0.8)` all parse and evaluate. Symbol
+arguments (`:above`, `:breathe`, ...) parse into the matching
+`neume-lens` enum variant.
 
 Unknown lens names error with `ScheduleError::UnknownLens { name }`.
-The neume-lens functions whose arguments require enums or
-hashmaps (`grace`, `approach`, `phrase`, `noise`, `push_pull`,
-`velocity_arc`) are not yet wired and currently surface as
-`UnknownLens`; see
-[Implementation status](../explanation/implementation-status.md#dsl-surface).
 
 ### User-defined lenses
 

@@ -43,12 +43,15 @@ For a step-by-step walkthrough see
 The runtime crates ship with what is described in
 [Reference > Runtime](reference/runtime.md) and
 [Reference > Live runtime](reference/live-runtime.md). The DSL
-exposes a larger surface (modules, improv kernels, theory
-declarations, macros, constraints) whose semantics is specified
-in the [denotational semantics chapter](explanation/semantics/00-overview.md)
-but not yet wired into the runtime. The
-[Implementation status](explanation/implementation-status.md) page
-is the truth table.
+exposes a full surface (modules, improv kernels, theory
+declarations, macros, constraints, automation, LFO modulation,
+cue triggers, long-form lenses) whose denotational semantics is
+documented in the
+[denotational semantics chapter](explanation/semantics/00-overview.md);
+every surface form is evaluated by the schedule layer or the live
+runtime today, with a handful of axes (e.g. CLAP/VST3 audio
+hosting, lazy stream semantics) tracked in the
+[Implementation status](explanation/implementation-status.md) page.
 
 ## Layout
 

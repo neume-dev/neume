@@ -1,15 +1,20 @@
 # Algebraic effects and improvisation
 
-> **Status: Partial.** `neume_dsl::kernel::interpret_kernel`
-> reduces a kernel's state initialisers and handler-clause bodies
-> as a free monad over the kernel's effect signature: `perform op
-> (args)` dispatches to the matching handler clause and recursively
-> evaluates its body; `branch :tag body` and `commit :tag` walk the
-> choice tree; `do { let; yield; bare }` threads state through.
+> **Status: Wired (kernels) / Partial (live dispatch).**
+> `neume_dsl::kernel::interpret_kernel` reduces a kernel's state
+> initialisers and handler-clause bodies as a free monad over the
+> kernel's effect signature: `perform op(args)` dispatches to the
+> matching handler clause and recursively evaluates its body;
+> `branch :tag body` and `commit :tag` walk the choice tree;
+> `do { let; yield; bare }` threads state through.
 > `neume_dsl::kernel::check_kernels` is the schedule-time static
-> validator wired into `schedule()`. The remaining work is live
-> dispatch from voice contexts so a running improv kernel mutates
-> the pattern stream in real time. See
+> validator wired into `schedule()`. Outside an improv kernel, the
+> pattern-context evaluator (`eval_pattern_expr`) also handles
+> `do`, `branch`, `commit`, and `perform` (the latter two as
+> silence in pure pattern context, since there is no handler scope
+> to dispatch through). The remaining work is live dispatch from
+> voice contexts so a running improv kernel mutates the pattern
+> stream in real time. See
 > [Implementation status](../implementation-status.md#dsl-surface).
 
 Improvisation in the DSL is realised as *algebraic effects with

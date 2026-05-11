@@ -34,19 +34,19 @@ move on that colimit**.
 | First-class modules | reified Theories | pass a `Theory` value as a parameter | `compose_genres(M1, M2, ...)` | Partial (`neume-genres::compose` at the registry level; not surfaced as DSL values) |
 | Higher-kinded types | functors between theories | Theory-morphism families | `Pattern[T]` for any theory T | Spec |
 | Dependent types | dependent sorts, indexed families | `Sort.params` in panproto | `Event(t: Tick, d: Duration, p: Pitch)` | Spec |
-| Refinement types | axiomatic predicates on a sort | `Theory.eqs` + `panproto.check_model` | `constraint <name>(args) = <body>` | Spec |
+| Refinement types | axiomatic predicates on a sort | `Theory.eqs` + `panproto.check_model` | `constraint <name>(args) = <body>` | Wired (`constraint_check::check_constraints` rejects bodies with free variables outside the param list). |
 | Linear types | substructural sorts | `Closure.Closed` sorts in panproto | `Bus`, `ControllerSlot` | Spec |
 | GADTs | indexed inductive families | dependent constructors | sort-indexed event / pattern types | Spec |
-| Algebraic effects + handlers | free monad on an effect signature | a sub-Theory as the effect signature, `panproto.free_model` for the free monad | `perform :ask`, `improv kernel handles :ask` | Spec |
-| Continuations | reified evaluation context | a Lens whose put-side carries the resumption | `branch / commit` in improv kernels | Spec |
-| Comonads | contextual evaluation | a Theory whose ops produce contextualised values | `mod` modulation sources | Spec |
-| Monads | sequencing with effects | a Theory-extension functor + multiplication | `do`-blocks for improv | Spec |
-| Profunctor optics | bidirectional data accessors | the family of `Lens`, `Iso`, `DependentLens` already in panproto | `lens <name> = ...` | Partial (13 lenses registered: `transpose`, `octave`, `delay`, `repeat`, `channel`, `humanize`, `swing`, `fade_in`, `fade_out`, `strip`, `vinyl_drift`, `accent`, `ghost`; user-defined short-form aliases work; long-form GetPut/PutGet/PutPut law-checking is still Spec). |
-| Multi-stage / macros | meta-programming | macros add ops + directed equations to T_curr at parse time | `macro <name>(args) = <body>` | Spec |
+| Algebraic effects + handlers | free monad on an effect signature | a sub-Theory as the effect signature, `panproto.free_model` for the free monad | `perform :ask`, `improv kernel handles :ask` | Wired (`kernel::interpret_kernel` reduces every kernel as a free monad; `kernel::check_kernels` validates `perform` / `commit` at schedule time). |
+| Continuations | reified evaluation context | a Lens whose put-side carries the resumption | `branch / commit` in improv kernels | Wired (deterministic first-branch selection in pattern context; choice-tree walk in kernel context). |
+| Comonads | contextual evaluation | a Theory whose ops produce contextualised values | `mod` modulation sources | Wired (`mod = lfo` parses into `ModulationPlan`; the audio thread samples per block and emits CC). |
+| Monads | sequencing with effects | a Theory-extension functor + multiplication | `do`-blocks for improv | Wired (`do { let; yield; bare }` blocks evaluate in both pattern and kernel contexts). |
+| Profunctor optics | bidirectional data accessors | the family of `Lens`, `Iso`, `DependentLens` already in panproto | `lens <name> = ...` | Wired (every public `neume-lens` function registered: `transpose`, `octave`, `delay`, `repeat`, `channel`, `humanize`, `swing`, `fade_in`, `fade_out`, `strip`, `vinyl_drift`, `accent`, `ghost`, `grace`, `approach`, `phrase`, `noise`, `push_pull`, `velocity_arc`; user-defined short-form aliases via `__in__`; long-form `lens : src -> tgt where lhs |-> rhs` validates GetPut/PutGet/PutPut and rewrites pitch atoms at runtime). |
+| Multi-stage / macros | meta-programming | macros add ops + directed equations to T_curr at parse time | `macro <name>(args) = <body>` | Wired (`macros::expand_macros` substitutes calls with hygienic `let`-shadowing and bounded recursion depth). |
 | Capabilities | linear handles | linear sorts + axioms | `bus`, `mapping`, `device` | Partial (`bus` declarations work; linear-typing checks are unchecked). |
-| Implicit / ambient parameters | reader monad / ambient context | active theory recipes | `theory pitch : śruti.22` | Spec |
-| Reactive/FRP behaviours | coalgebras over time | `ControlSignal` sub-theory | `mod x = lfo …` / `automate :exp …` | Spec |
-| Session types | linear logic + duality | linear protocols on `Bus` | `cue / on cue` | Spec |
+| Implicit / ambient parameters | reader monad / ambient context | active theory recipes | `theory pitch : śruti.22` | Wired (`theory_check::check_theory_decls` resolves the recipe against the matching `neume-genres` registry; `section ... theory axis : recipe` overrides land on `SectionPlan.theory_override`). |
+| Reactive/FRP behaviours | coalgebras over time | `ControlSignal` sub-theory | `mod x = lfo …` / `automate :exp …` | Wired (`automate` lifts to a `Clip::Automation` whose CC stream the launcher fires; `mod = lfo` runs on the audio thread). |
+| Session types | linear logic + duality | linear protocols on `Bus` | `cue / on cue` | Wired (`on cue 'name': body` pre-evaluates the handler; `cue 'name' = trigger_expr` auto-fires the handler from the audio thread when the trigger pattern emits an event). |
 | Lazy / infinite streams | coinductive types | unfolds over a comonad | `loop forever`, `cycle`, `pattern.iterate(...)` | Partial (bounded expansion in the schedule: `loop forever` repeats 16x, `cycle` repeats 4x; true coinductive streams are still Spec). |
 | Probabilistic semantics | distribution monad | a probability sub-Theory | `probability …`, `random …`, weighted-choice combinators | Partial (`weighted_choice` evaluates with a seeded ChaCha8 RNG; `random` and `probability` are still Spec). |
 

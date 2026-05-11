@@ -1,15 +1,22 @@
 # Statement semantics
 
-> **Status: Mixed.** Wired statement forms with executed
-> denotations: every directive listed in
-> [Directives](../../reference/directives.md), `bus` (target +
-> projection), `let`, `voice`, `section`, `loop`, `lens` (short
-> form), `on cue`, `import`. Still **Spec** (parsed, not yet
-> evaluated): `theory`, `improv kernel`, `constraint`, `macro`,
-> `module`, the `cue` trigger expression. The semantics on this
-> page is the design specification for all statement kinds; the
-> runtime implements the wired subset. See
-> [Implementation status](../implementation-status.md#dsl-surface).
+> **Status: Wired.** Every statement kind has an executed
+> denotation in the current schedule pipeline:
+> directives populate `Schedule` fields; `bus` (target + projection)
+> resolves to a `Track.output`; `let` binds patterns; `voice`
+> evaluates to a track + clip; `section` and `loop` populate
+> arrangement / scenes; `lens` (short and long form) is registered
+> with the lens dispatcher; `on cue` pre-evaluates a handler; `cue`
+> pre-evaluates a trigger pattern that auto-fires its handler;
+> `import` and `export` flow through the resolver with visibility
+> filtering; `theory` resolves the recipe against `neume-genres`;
+> `improv kernel` is interpreted by `kernel::interpret_kernel`;
+> `constraint` is validated by `constraint_check`; `macro`
+> expansions are substituted by `macros::expand_macros`; `module`
+> bodies are lifted into the host scope by
+> `module_merge::merge_modules`. The semantics on this page is the
+> formal design specification; the runtime implements every kind.
+> See [Implementation status](../implementation-status.md#dsl-surface).
 
 A statement transforms the running environment $\Gamma$ and
 contributes a *fragment* to the program's denotation.  Its

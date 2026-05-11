@@ -1,13 +1,16 @@
 # Module semantics
 
-> **Status: Partial.** `import` is wired end-to-end via
-> `neume_dsl::resolver`. `module name extends ...` declarations
-> have their parent pushouts computed at schedule time by
-> `neume_dsl::theory_check::check_module_pushouts`, using
+> **Status: Wired.** `import 'path' [as alias]` is resolved via
+> `neume_dsl::resolver`; the imported file's top-level `export
+> name1, name2` filters which decls reach the host program.
+> `module name [extends ...] [exports ...] where ... body` has its
+> body declarations lifted into the host scope by
+> `neume_dsl::module_merge::merge_modules`. Parent-module pushouts
+> are computed at schedule time by
+> `neume_dsl::theory_check::check_module_pushouts` using
 > `panproto_gat::colimit_by_name` with the empty theory as the
-> shared object (disjoint-sum semantics). The remaining work is
-> value-level body merging and `export` visibility filtering.
-> See [Implementation status](../implementation-status.md#dsl-surface).
+> shared object (disjoint-sum semantics). See
+> [Implementation status](../implementation-status.md#dsl-surface).
 
 A module is the unit of theory extension.  Its denotation is a
 triple
