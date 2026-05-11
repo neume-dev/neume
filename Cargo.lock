@@ -1639,6 +1639,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-synth"
+version = "0.1.0"
+dependencies = [
+ "neume-dsp",
+ "serde",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "neume-tui"
 version = "0.1.0"
 dependencies = [

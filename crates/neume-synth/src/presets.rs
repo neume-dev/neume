@@ -1,0 +1,537 @@
+//! Built-in patch library. Each preset is a fully-specified [`Patch`]
+//! constant that the synth resolves at program-change time.
+
+use crate::env::AdsrParams;
+use crate::filter::FilterMode;
+use crate::osc::Waveform;
+use crate::patch::Patch;
+
+/// Resolve a preset name to a [`Patch`]. Falls back to `default` on
+/// unknown names so a typo never goes silent.
+#[must_use]
+pub fn lookup(name: &str) -> Patch {
+    match name {
+        "piano" => piano(),
+        "epiano" | "e_piano" | "rhodes" => epiano(),
+        "organ" => organ(),
+        "strings" => strings(),
+        "brass" => brass(),
+        "pad" => pad(),
+        "lead" => lead(),
+        "bass" => bass(),
+        "pluck" => pluck(),
+        "bell" => bell(),
+        "choir" => choir(),
+        "synth" => synth_neutral(),
+        // "default" and any unknown name fall through to the
+        // baseline patch so a typo is still audible.
+        _ => default(),
+    }
+}
+
+/// List every preset name shipped in this build.
+#[must_use]
+pub fn names() -> &'static [&'static str] {
+    &[
+        "default", "piano", "epiano", "organ", "strings", "brass", "pad", "lead", "bass",
+        "pluck", "bell", "choir", "synth",
+    ]
+}
+
+fn default() -> Patch {
+    Patch::default()
+}
+
+fn piano() -> Patch {
+    Patch {
+        name: "piano".into(),
+        osc1_wave: Waveform::Triangle,
+        osc1_level: 0.7,
+        osc2_wave: Waveform::Sine,
+        osc2_level: 0.5,
+        osc2_detune_cents: 0.0,
+        osc2_octave: 1,
+        sub_wave: Waveform::Sine,
+        sub_level: 0.3,
+        noise_level: 0.0,
+        amp_env: AdsrParams {
+            attack: 0.003,
+            decay: 1.2,
+            sustain: 0.0,
+            release: 0.35,
+        },
+        filt_env: AdsrParams {
+            attack: 0.0,
+            decay: 0.6,
+            sustain: 0.0,
+            release: 0.3,
+        },
+        filt_env_amount: 2.5,
+        filter_mode: FilterMode::LowPass,
+        cutoff_hz: 1_500.0,
+        resonance: 0.05,
+        key_track: 0.7,
+        lfo_shape: Waveform::Sine,
+        lfo_freq_hz: 4.5,
+        lfo_to_pitch: 0.0,
+        lfo_to_cutoff: 0.0,
+        lfo_to_amp: 0.0,
+        mod_to_pitch: 0.5,
+        mod_to_cutoff: 0.5,
+        portamento: 0.0,
+        gain: 0.6,
+        pan: 0.0,
+        reverb_send: 0.25,
+    }
+}
+
+fn epiano() -> Patch {
+    Patch {
+        name: "epiano".into(),
+        osc1_wave: Waveform::Sine,
+        osc1_level: 0.55,
+        osc2_wave: Waveform::Triangle,
+        osc2_level: 0.45,
+        osc2_detune_cents: 0.0,
+        osc2_octave: 1,
+        sub_wave: Waveform::Sine,
+        sub_level: 0.35,
+        noise_level: 0.0,
+        amp_env: AdsrParams {
+            attack: 0.002,
+            decay: 0.9,
+            sustain: 0.15,
+            release: 0.45,
+        },
+        filt_env: AdsrParams {
+            attack: 0.0,
+            decay: 0.5,
+            sustain: 0.0,
+            release: 0.3,
+        },
+        filt_env_amount: 2.0,
+        filter_mode: FilterMode::LowPass,
+        cutoff_hz: 1_300.0,
+        resonance: 0.1,
+        key_track: 0.6,
+        lfo_shape: Waveform::Sine,
+        lfo_freq_hz: 5.5,
+        lfo_to_pitch: 0.05,
+        lfo_to_cutoff: 0.0,
+        lfo_to_amp: 0.0,
+        mod_to_pitch: 0.5,
+        mod_to_cutoff: 0.3,
+        portamento: 0.0,
+        gain: 0.55,
+        pan: 0.0,
+        reverb_send: 0.35,
+    }
+}
+
+fn organ() -> Patch {
+    Patch {
+        name: "organ".into(),
+        osc1_wave: Waveform::Sine,
+        osc1_level: 0.5,
+        osc2_wave: Waveform::Sine,
+        osc2_level: 0.5,
+        osc2_detune_cents: 0.0,
+        osc2_octave: 1,
+        sub_wave: Waveform::Sine,
+        sub_level: 0.4,
+        noise_level: 0.0,
+        amp_env: AdsrParams {
+            attack: 0.005,
+            decay: 0.0,
+            sustain: 1.0,
+            release: 0.05,
+        },
+        filt_env: AdsrParams::snappy(),
+        filt_env_amount: 0.0,
+        filter_mode: FilterMode::LowPass,
+        cutoff_hz: 5_000.0,
+        resonance: 0.0,
+        key_track: 0.0,
+        lfo_shape: Waveform::Sine,
+        lfo_freq_hz: 6.0,
+        lfo_to_pitch: 0.1,
+        lfo_to_cutoff: 0.0,
+        lfo_to_amp: 0.05,
+        mod_to_pitch: 0.5,
+        mod_to_cutoff: 0.5,
+        portamento: 0.0,
+        gain: 0.5,
+        pan: 0.0,
+        reverb_send: 0.2,
+    }
+}
+
+fn strings() -> Patch {
+    Patch {
+        name: "strings".into(),
+        osc1_wave: Waveform::Saw,
+        osc1_level: 0.55,
+        osc2_wave: Waveform::Saw,
+        osc2_level: 0.55,
+        osc2_detune_cents: 11.0,
+        osc2_octave: 0,
+        sub_wave: Waveform::Sine,
+        sub_level: 0.15,
+        noise_level: 0.0,
+        amp_env: AdsrParams {
+            attack: 0.25,
+            decay: 0.3,
+            sustain: 0.85,
+            release: 0.6,
+        },
+        filt_env: AdsrParams {
+            attack: 0.3,
+            decay: 0.4,
+            sustain: 0.7,
+            release: 0.4,
+        },
+        filt_env_amount: 1.5,
+        filter_mode: FilterMode::LowPass,
+        cutoff_hz: 900.0,
+        resonance: 0.1,
+        key_track: 0.5,
+        lfo_shape: Waveform::Sine,
+        lfo_freq_hz: 4.5,
+        lfo_to_pitch: 0.08,
+        lfo_to_cutoff: 0.0,
+        lfo_to_amp: 0.05,
+        mod_to_pitch: 0.5,
+        mod_to_cutoff: 0.5,
+        portamento: 0.0,
+        gain: 0.45,
+        pan: 0.0,
+        reverb_send: 0.45,
+    }
+}
+
+fn brass() -> Patch {
+    Patch {
+        name: "brass".into(),
+        osc1_wave: Waveform::Saw,
+        osc1_level: 0.55,
+        osc2_wave: Waveform::Saw,
+        osc2_level: 0.45,
+        osc2_detune_cents: 5.0,
+        osc2_octave: 0,
+        sub_wave: Waveform::Square,
+        sub_level: 0.15,
+        noise_level: 0.0,
+        amp_env: AdsrParams {
+            attack: 0.04,
+            decay: 0.25,
+            sustain: 0.75,
+            release: 0.25,
+        },
+        filt_env: AdsrParams {
+            attack: 0.03,
+            decay: 0.3,
+            sustain: 0.5,
+            release: 0.25,
+        },
+        filt_env_amount: 2.8,
+        filter_mode: FilterMode::LowPass,
+        cutoff_hz: 800.0,
+        resonance: 0.2,
+        key_track: 0.4,
+        lfo_shape: Waveform::Sine,
+        lfo_freq_hz: 5.0,
+        lfo_to_pitch: 0.05,
+        lfo_to_cutoff: 0.0,
+        lfo_to_amp: 0.0,
+        mod_to_pitch: 0.5,
+        mod_to_cutoff: 0.8,
+        portamento: 0.0,
+        gain: 0.5,
+        pan: 0.0,
+        reverb_send: 0.3,
+    }
+}
+
+fn pad() -> Patch {
+    Patch {
+        name: "pad".into(),
+        osc1_wave: Waveform::Saw,
+        osc1_level: 0.5,
+        osc2_wave: Waveform::Saw,
+        osc2_level: 0.5,
+        osc2_detune_cents: 15.0,
+        osc2_octave: 0,
+        sub_wave: Waveform::Triangle,
+        sub_level: 0.25,
+        noise_level: 0.02,
+        amp_env: AdsrParams {
+            attack: 0.7,
+            decay: 0.5,
+            sustain: 0.9,
+            release: 1.2,
+        },
+        filt_env: AdsrParams {
+            attack: 0.9,
+            decay: 0.6,
+            sustain: 0.8,
+            release: 1.0,
+        },
+        filt_env_amount: 1.2,
+        filter_mode: FilterMode::LowPass,
+        cutoff_hz: 700.0,
+        resonance: 0.15,
+        key_track: 0.3,
+        lfo_shape: Waveform::Sine,
+        lfo_freq_hz: 0.4,
+        lfo_to_pitch: 0.05,
+        lfo_to_cutoff: 0.2,
+        lfo_to_amp: 0.0,
+        mod_to_pitch: 0.0,
+        mod_to_cutoff: 1.0,
+        portamento: 0.0,
+        gain: 0.4,
+        pan: 0.0,
+        reverb_send: 0.6,
+    }
+}
+
+fn lead() -> Patch {
+    Patch {
+        name: "lead".into(),
+        osc1_wave: Waveform::Saw,
+        osc1_level: 0.6,
+        osc2_wave: Waveform::Square,
+        osc2_level: 0.4,
+        osc2_detune_cents: 7.0,
+        osc2_octave: 0,
+        sub_wave: Waveform::Square,
+        sub_level: 0.2,
+        noise_level: 0.0,
+        amp_env: AdsrParams {
+            attack: 0.005,
+            decay: 0.2,
+            sustain: 0.7,
+            release: 0.2,
+        },
+        filt_env: AdsrParams {
+            attack: 0.01,
+            decay: 0.4,
+            sustain: 0.4,
+            release: 0.2,
+        },
+        filt_env_amount: 3.0,
+        filter_mode: FilterMode::LowPass,
+        cutoff_hz: 1_000.0,
+        resonance: 0.35,
+        key_track: 0.5,
+        lfo_shape: Waveform::Sine,
+        lfo_freq_hz: 5.5,
+        lfo_to_pitch: 0.12,
+        lfo_to_cutoff: 0.0,
+        lfo_to_amp: 0.0,
+        mod_to_pitch: 0.0,
+        mod_to_cutoff: 1.0,
+        portamento: 0.06,
+        gain: 0.5,
+        pan: 0.0,
+        reverb_send: 0.25,
+    }
+}
+
+fn bass() -> Patch {
+    Patch {
+        name: "bass".into(),
+        osc1_wave: Waveform::Saw,
+        osc1_level: 0.7,
+        osc2_wave: Waveform::Square,
+        osc2_level: 0.0,
+        osc2_detune_cents: 0.0,
+        osc2_octave: 0,
+        sub_wave: Waveform::Sine,
+        sub_level: 0.55,
+        noise_level: 0.0,
+        amp_env: AdsrParams {
+            attack: 0.003,
+            decay: 0.3,
+            sustain: 0.5,
+            release: 0.2,
+        },
+        filt_env: AdsrParams {
+            attack: 0.003,
+            decay: 0.18,
+            sustain: 0.0,
+            release: 0.2,
+        },
+        filt_env_amount: 3.5,
+        filter_mode: FilterMode::LowPass,
+        cutoff_hz: 280.0,
+        resonance: 0.3,
+        key_track: 0.6,
+        lfo_shape: Waveform::Sine,
+        lfo_freq_hz: 5.0,
+        lfo_to_pitch: 0.0,
+        lfo_to_cutoff: 0.0,
+        lfo_to_amp: 0.0,
+        mod_to_pitch: 0.0,
+        mod_to_cutoff: 0.8,
+        portamento: 0.0,
+        gain: 0.6,
+        pan: 0.0,
+        reverb_send: 0.1,
+    }
+}
+
+fn pluck() -> Patch {
+    Patch {
+        name: "pluck".into(),
+        osc1_wave: Waveform::Triangle,
+        osc1_level: 0.5,
+        osc2_wave: Waveform::Triangle,
+        osc2_level: 0.45,
+        osc2_detune_cents: 9.0,
+        osc2_octave: 1,
+        sub_wave: Waveform::Sine,
+        sub_level: 0.25,
+        noise_level: 0.0,
+        amp_env: AdsrParams {
+            attack: 0.002,
+            decay: 0.35,
+            sustain: 0.0,
+            release: 0.2,
+        },
+        filt_env: AdsrParams {
+            attack: 0.0,
+            decay: 0.25,
+            sustain: 0.0,
+            release: 0.1,
+        },
+        filt_env_amount: 2.5,
+        filter_mode: FilterMode::LowPass,
+        cutoff_hz: 1_400.0,
+        resonance: 0.1,
+        key_track: 0.5,
+        lfo_shape: Waveform::Sine,
+        lfo_freq_hz: 5.0,
+        lfo_to_pitch: 0.0,
+        lfo_to_cutoff: 0.0,
+        lfo_to_amp: 0.0,
+        mod_to_pitch: 0.0,
+        mod_to_cutoff: 0.6,
+        portamento: 0.0,
+        gain: 0.55,
+        pan: 0.0,
+        reverb_send: 0.35,
+    }
+}
+
+fn bell() -> Patch {
+    Patch {
+        name: "bell".into(),
+        osc1_wave: Waveform::Sine,
+        osc1_level: 0.55,
+        osc2_wave: Waveform::Sine,
+        osc2_level: 0.4,
+        osc2_detune_cents: 0.0,
+        osc2_octave: 2,
+        sub_wave: Waveform::Sine,
+        sub_level: 0.15,
+        noise_level: 0.0,
+        amp_env: AdsrParams {
+            attack: 0.0,
+            decay: 1.8,
+            sustain: 0.0,
+            release: 1.0,
+        },
+        filt_env: AdsrParams {
+            attack: 0.0,
+            decay: 1.0,
+            sustain: 0.0,
+            release: 0.5,
+        },
+        filt_env_amount: 0.0,
+        filter_mode: FilterMode::HighPass,
+        cutoff_hz: 200.0,
+        resonance: 0.0,
+        key_track: 0.0,
+        lfo_shape: Waveform::Sine,
+        lfo_freq_hz: 4.0,
+        lfo_to_pitch: 0.0,
+        lfo_to_cutoff: 0.0,
+        lfo_to_amp: 0.05,
+        mod_to_pitch: 0.0,
+        mod_to_cutoff: 0.0,
+        portamento: 0.0,
+        gain: 0.5,
+        pan: 0.0,
+        reverb_send: 0.5,
+    }
+}
+
+fn choir() -> Patch {
+    Patch {
+        name: "choir".into(),
+        osc1_wave: Waveform::Saw,
+        osc1_level: 0.5,
+        osc2_wave: Waveform::Saw,
+        osc2_level: 0.5,
+        osc2_detune_cents: 18.0,
+        osc2_octave: 0,
+        sub_wave: Waveform::Triangle,
+        sub_level: 0.2,
+        noise_level: 0.03,
+        amp_env: AdsrParams {
+            attack: 0.5,
+            decay: 0.4,
+            sustain: 0.8,
+            release: 0.8,
+        },
+        filt_env: AdsrParams {
+            attack: 0.4,
+            decay: 0.5,
+            sustain: 0.7,
+            release: 0.6,
+        },
+        filt_env_amount: 1.0,
+        filter_mode: FilterMode::BandPass,
+        cutoff_hz: 1_200.0,
+        resonance: 0.4,
+        key_track: 0.4,
+        lfo_shape: Waveform::Sine,
+        lfo_freq_hz: 3.5,
+        lfo_to_pitch: 0.08,
+        lfo_to_cutoff: 0.1,
+        lfo_to_amp: 0.0,
+        mod_to_pitch: 0.0,
+        mod_to_cutoff: 0.5,
+        portamento: 0.0,
+        gain: 0.45,
+        pan: 0.0,
+        reverb_send: 0.55,
+    }
+}
+
+fn synth_neutral() -> Patch {
+    Patch {
+        name: "synth".into(),
+        ..Patch::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_named_presets_resolve() {
+        for name in names() {
+            let p = lookup(name);
+            assert_eq!(p.name, *name, "lookup({name}) returned {}", p.name);
+        }
+    }
+
+    #[test]
+    fn unknown_falls_back_to_default() {
+        let p = lookup("nonexistent_preset");
+        assert_eq!(p.name, "default");
+    }
+}

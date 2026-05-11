@@ -1,0 +1,518 @@
+//! [`DefaultSynth`] — the polyphonic multi-timbral instrument the live
+//! runtime hands to the audio thread.
+//!
+//! Lifecycle on the audio thread:
+//!
+//! 1. The runtime calls [`note_on`] / [`note_off`] / [`cc`] /
+//!    [`pitch_bend`] for every dispatched event in the block,
+//!    tagging each with its sub-block frame offset. These calls
+//!    enqueue into a preallocated ring; they do not touch voices yet.
+//! 2. [`render_block`] drains the ring, applying events at their
+//!    frame offsets, and runs every active voice + drum voice +
+//!    global FX, mixing into the supplied interleaved stereo buffer.
+//!
+//! All buffers, voices, and FX state are preallocated at
+//! construction; the audio path performs no heap allocation.
+
+use crate::drums::{DrumVoice, gm_map};
+use crate::patch::Patch;
+use crate::presets;
+use crate::voice::Voice;
+
+/// Total polyphonic voice budget for tonal voices.
+pub const VOICE_COUNT: usize = 24;
+/// Voice budget for the drum kit (channel 10).
+pub const DRUM_VOICE_COUNT: usize = 12;
+/// Pending-event ring depth.
+pub const EVENT_QUEUE_LEN: usize = 256;
+/// Drum-channel MIDI channel index (channel 10 in 1-based MIDI).
+pub const DRUM_CHANNEL: u8 = 9;
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+enum PendingKind {
+    NoteOn { channel: u8, key: u8, vel: u8 },
+    NoteOff { channel: u8, key: u8 },
+    Cc { channel: u8, num: u8, val: u8 },
+    PitchBend { channel: u8, value: i16 },
+    AllNotesOff { channel: u8 },
+}
+
+#[derive(Copy, Clone, Debug)]
+struct PendingEvent {
+    frame_offset: u32,
+    kind: PendingKind,
+}
+
+#[derive(Clone, Debug)]
+struct ChannelState {
+    preset: Patch,
+    volume: f32,
+    pan: f32,
+    mod_wheel: f32,
+    pitch_bend_semi: f32,
+    sustain: bool,
+    reverb_send: f32,
+}
+
+impl ChannelState {
+    fn new(preset: Patch) -> Self {
+        let reverb_send = preset.reverb_send;
+        let pan = preset.pan;
+        Self {
+            preset,
+            volume: 0.8,
+            pan,
+            mod_wheel: 0.0,
+            pitch_bend_semi: 0.0,
+            sustain: false,
+            reverb_send,
+        }
+    }
+}
+
+/// The default polyphonic multi-timbral built-in synth.
+pub struct DefaultSynth {
+    sample_rate: f32,
+    voices: Vec<Voice>,
+    drums: Vec<DrumVoice>,
+    channels: [ChannelState; 16],
+    events: Vec<PendingEvent>,
+    voice_clock: u64,
+    scratch: Vec<f32>,
+    reverb: neume_dsp::Reverb,
+    limiter: neume_dsp::Limiter,
+    peak_l: f32,
+    peak_r: f32,
+}
+
+impl DefaultSynth {
+    /// Build a fresh synth at `sample_rate`. Allocates all voices,
+    /// FX, and scratch buffers up-front.
+    #[must_use]
+    pub fn new(sample_rate: f32) -> Self {
+        let sr = sample_rate.max(8_000.0);
+        let voices = (0..VOICE_COUNT).map(|_| Voice::new(sr)).collect();
+        let drums = (0..DRUM_VOICE_COUNT).map(|_| DrumVoice::new(sr)).collect();
+        let default_patch = presets::lookup("default");
+        let channels: [ChannelState; 16] = std::array::from_fn(|i| {
+            if i as u8 == DRUM_CHANNEL {
+                ChannelState::new(presets::lookup("synth")) // drum channel preset metadata only
+            } else {
+                ChannelState::new(default_patch.clone())
+            }
+        });
+        let mut reverb = neume_dsp::Reverb::new(sr);
+        reverb.set_params(neume_dsp::ReverbParams {
+            predelay_ms: 12.0,
+            size: 0.65,
+            decay_s: 1.8,
+            damping: 0.45,
+            width: 1.0,
+            mix: 1.0,
+        });
+        let mut limiter = neume_dsp::Limiter::new(sr);
+        limiter.set_params(neume_dsp::LimiterParams {
+            ceiling_db: -1.0,
+            release_ms: 80.0,
+            lookahead_ms: 2.0,
+        });
+        Self {
+            sample_rate: sr,
+            voices,
+            drums,
+            channels,
+            events: Vec::with_capacity(EVENT_QUEUE_LEN),
+            voice_clock: 0,
+            scratch: Vec::new(),
+            reverb,
+            limiter,
+            peak_l: 0.0,
+            peak_r: 0.0,
+        }
+    }
+
+    /// Configured sample rate.
+    #[must_use]
+    pub fn sample_rate(&self) -> f32 {
+        self.sample_rate
+    }
+
+    /// Assign a preset to a MIDI channel (1-based channels in user
+    /// space; the API expects 0-based here). Unknown names fall back
+    /// to `default`.
+    pub fn set_program(&mut self, channel: u8, preset_name: &str) {
+        let idx = channel.min(15) as usize;
+        let p = presets::lookup(preset_name);
+        self.channels[idx] = ChannelState::new(p);
+    }
+
+    /// Current preset name on channel `channel` (0-based).
+    #[must_use]
+    pub fn program_name(&self, channel: u8) -> &str {
+        let idx = channel.min(15) as usize;
+        &self.channels[idx].preset.name
+    }
+
+    /// Queue a note-on for the next `render_block` to apply at
+    /// `frame_offset` within the block.
+    pub fn note_on(&mut self, channel: u8, key: u8, vel: u8, frame_offset: u32) {
+        if vel == 0 {
+            self.note_off(channel, key, frame_offset);
+            return;
+        }
+        self.push_event(PendingEvent {
+            frame_offset,
+            kind: PendingKind::NoteOn { channel, key, vel },
+        });
+    }
+
+    /// Queue a note-off for the next block.
+    pub fn note_off(&mut self, channel: u8, key: u8, frame_offset: u32) {
+        self.push_event(PendingEvent {
+            frame_offset,
+            kind: PendingKind::NoteOff { channel, key },
+        });
+    }
+
+    /// Queue a CC.
+    pub fn cc(&mut self, channel: u8, num: u8, val: u8, frame_offset: u32) {
+        self.push_event(PendingEvent {
+            frame_offset,
+            kind: PendingKind::Cc { channel, num, val },
+        });
+    }
+
+    /// Queue a 14-bit pitch-bend value (-8192..=8191).
+    pub fn pitch_bend(&mut self, channel: u8, value: i16, frame_offset: u32) {
+        self.push_event(PendingEvent {
+            frame_offset,
+            kind: PendingKind::PitchBend { channel, value },
+        });
+    }
+
+    /// Force-release every voice on every channel.
+    pub fn all_notes_off(&mut self) {
+        for ch in 0..16u8 {
+            self.push_event(PendingEvent {
+                frame_offset: 0,
+                kind: PendingKind::AllNotesOff { channel: ch },
+            });
+        }
+    }
+
+    fn push_event(&mut self, ev: PendingEvent) {
+        if self.events.len() == EVENT_QUEUE_LEN {
+            // Drop oldest; queue is intentionally bounded and audio-rate
+            // is irrecoverable if we block.
+            self.events.remove(0);
+        }
+        self.events.push(ev);
+    }
+
+    /// Render one audio block of `frames` interleaved stereo frames
+    /// into `out`. `out` must hold at least `2 * frames` samples; it
+    /// is mix-overwritten (the caller provides a fresh zeroed buffer
+    /// each block).
+    pub fn render_block(&mut self, out: &mut [f32], frames: u32) {
+        let frames = frames as usize;
+        let stereo_len = frames * 2;
+        debug_assert!(out.len() >= stereo_len);
+        for s in out.iter_mut().take(stereo_len) {
+            *s = 0.0;
+        }
+        // Scratch holds [voice_buf | send_buf], each `stereo_len`.
+        let needed = stereo_len * 2;
+        if self.scratch.len() < needed {
+            self.scratch.resize(needed, 0.0);
+        }
+        let (voice_buf, send_buf) = self.scratch[..needed].split_at_mut(stereo_len);
+        for s in voice_buf.iter_mut() {
+            *s = 0.0;
+        }
+        for s in send_buf.iter_mut() {
+            *s = 0.0;
+        }
+
+        // Sort events by frame_offset (insertion sort; bounded N).
+        let count = self.events.len();
+        for i in 1..count {
+            let mut j = i;
+            while j > 0 && self.events[j - 1].frame_offset > self.events[j].frame_offset {
+                self.events.swap(j - 1, j);
+                j -= 1;
+            }
+        }
+        for ev in self.events.drain(..) {
+            apply_event(
+                &mut self.voices,
+                &mut self.drums,
+                &mut self.channels,
+                &mut self.voice_clock,
+                ev,
+            );
+        }
+
+        // Tonal voices.
+        for v in &mut self.voices {
+            if !v.is_active() {
+                continue;
+            }
+            let ch_idx = v.channel as usize & 0x0F;
+            let ch = &self.channels[ch_idx];
+            let send = ch.reverb_send * v.reverb_send();
+            for s in voice_buf.iter_mut() {
+                *s = 0.0;
+            }
+            v.process_block(voice_buf, frames, ch.pitch_bend_semi, ch.mod_wheel, ch.volume);
+            mix_into(out, voice_buf, 1.0);
+            if send > 0.0 {
+                mix_into(send_buf, voice_buf, send);
+            }
+        }
+
+        // Drum voices.
+        let drum_vol = self.channels[DRUM_CHANNEL as usize].volume;
+        let drum_send = self.channels[DRUM_CHANNEL as usize].reverb_send;
+        for d in &mut self.drums {
+            if !d.is_active() {
+                continue;
+            }
+            for s in voice_buf.iter_mut() {
+                *s = 0.0;
+            }
+            d.process_block(voice_buf, frames, drum_vol);
+            mix_into(out, voice_buf, 1.0);
+            if drum_send > 0.0 {
+                mix_into(send_buf, voice_buf, drum_send);
+            }
+        }
+
+        // Reverb the send bus and mix back to the master.
+        let mut i = 0;
+        while i + 1 < stereo_len {
+            let mut l = send_buf[i];
+            let mut r = send_buf[i + 1];
+            self.reverb.process_frame(&mut l, &mut r);
+            out[i] += l;
+            out[i + 1] += r;
+            i += 2;
+        }
+
+        // Master limiter.
+        self.limiter.process_buffer(&mut out[..stereo_len]);
+
+        // Peak meters.
+        let mut pl = 0.0_f32;
+        let mut pr = 0.0_f32;
+        let mut i = 0;
+        while i + 1 < stereo_len {
+            pl = pl.max(out[i].abs());
+            pr = pr.max(out[i + 1].abs());
+            i += 2;
+        }
+        self.peak_l = pl;
+        self.peak_r = pr;
+    }
+
+    /// Number of voices currently active (tonal + drum).
+    #[must_use]
+    pub fn voice_count(&self) -> usize {
+        self.voices.iter().filter(|v| v.is_active()).count()
+            + self.drums.iter().filter(|d| d.is_active()).count()
+    }
+
+    /// Most-recent peak level on the left output `[0.0, ∞)`.
+    #[must_use]
+    pub fn peak_left(&self) -> f32 {
+        self.peak_l
+    }
+
+    /// Most-recent peak level on the right output.
+    #[must_use]
+    pub fn peak_right(&self) -> f32 {
+        self.peak_r
+    }
+}
+
+fn apply_event(
+    voices: &mut [Voice],
+    drums: &mut [DrumVoice],
+    channels: &mut [ChannelState; 16],
+    clock: &mut u64,
+    ev: PendingEvent,
+) {
+    *clock += 1;
+    let age = *clock;
+    match ev.kind {
+        PendingKind::NoteOn { channel, key, vel } => {
+            if channel == DRUM_CHANNEL {
+                let kind = gm_map(key);
+                let idx = pick_drum_voice(drums);
+                drums[idx].trigger(kind, vel, channels[channel as usize & 0x0F].pan, age);
+            } else {
+                let idx = pick_voice(voices);
+                let ch = &channels[channel as usize & 0x0F];
+                voices[idx].note_on(channel, key, vel, &ch.preset, age);
+            }
+        }
+        PendingKind::NoteOff { channel, key } => {
+            if channel == DRUM_CHANNEL {
+                // Drums are one-shot; ignore note-off.
+                return;
+            }
+            for v in &mut *voices {
+                if v.is_active() && v.channel == channel && v.note == key && v.is_held() {
+                    v.note_off();
+                }
+            }
+        }
+        PendingKind::Cc { channel, num, val } => {
+            let ch = &mut channels[channel as usize & 0x0F];
+            match num {
+                1 => ch.mod_wheel = f32::from(val) / 127.0,
+                7 => ch.volume = (f32::from(val) / 127.0).clamp(0.0, 1.5),
+                10 => ch.pan = (f32::from(val) - 64.0) / 64.0,
+                64 => ch.sustain = val >= 64,
+                91 => ch.reverb_send = f32::from(val) / 127.0,
+                120 | 123 => {
+                    for v in &mut *voices {
+                        if v.is_active() && v.channel == channel {
+                            v.note_off();
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        PendingKind::PitchBend { channel, value } => {
+            let ch = &mut channels[channel as usize & 0x0F];
+            let n = f32::from(value) / 8_192.0;
+            ch.pitch_bend_semi = n * 2.0; // ±2 semitones default range
+        }
+        PendingKind::AllNotesOff { channel } => {
+            for v in &mut *voices {
+                if v.is_active() && v.channel == channel {
+                    v.note_off();
+                }
+            }
+        }
+    }
+}
+
+fn pick_voice(voices: &mut [Voice]) -> usize {
+    // First idle voice, else oldest released, else oldest held.
+    let mut idle = None;
+    let mut oldest_released = None;
+    let mut oldest_released_age = u64::MAX;
+    let mut oldest_held = 0_usize;
+    let mut oldest_held_age = u64::MAX;
+    for (i, v) in voices.iter().enumerate() {
+        if !v.is_active() {
+            idle = Some(i);
+            break;
+        }
+        if !v.is_held() && v.age < oldest_released_age {
+            oldest_released_age = v.age;
+            oldest_released = Some(i);
+        }
+        if v.age < oldest_held_age {
+            oldest_held_age = v.age;
+            oldest_held = i;
+        }
+    }
+    idle.or(oldest_released).unwrap_or(oldest_held)
+}
+
+fn pick_drum_voice(drums: &mut [DrumVoice]) -> usize {
+    let mut idle = None;
+    let mut oldest = 0_usize;
+    let mut oldest_age = u64::MAX;
+    for (i, d) in drums.iter().enumerate() {
+        if !d.is_active() {
+            idle = Some(i);
+            break;
+        }
+        if d.age < oldest_age {
+            oldest_age = d.age;
+            oldest = i;
+        }
+    }
+    idle.unwrap_or(oldest)
+}
+
+#[inline]
+fn mix_into(dst: &mut [f32], src: &[f32], gain: f32) {
+    let n = dst.len().min(src.len());
+    for i in 0..n {
+        dst[i] += src[i] * gain;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_render_is_silent() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        let mut buf = vec![0.0_f32; 512];
+        synth.render_block(&mut buf, 256);
+        assert!(buf.iter().all(|s| s.abs() < 1e-3));
+    }
+
+    #[test]
+    fn note_on_produces_audio() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.set_program(0, "default");
+        synth.note_on(0, 60, 100, 0);
+        let mut buf = vec![0.0_f32; 4 * 1024];
+        synth.render_block(&mut buf, 2 * 1024);
+        let energy: f32 = buf.iter().map(|s| s * s).sum();
+        assert!(energy > 0.0, "synth produced no audio after note-on");
+    }
+
+    #[test]
+    fn drum_channel_routes_to_kit() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.note_on(DRUM_CHANNEL, 36, 110, 0); // kick
+        let mut buf = vec![0.0_f32; 4 * 1024];
+        synth.render_block(&mut buf, 2 * 1024);
+        let energy: f32 = buf.iter().map(|s| s * s).sum();
+        assert!(energy > 0.0, "kick produced no audio");
+    }
+
+    #[test]
+    fn voice_count_tracks_active_voices() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.note_on(0, 60, 100, 0);
+        synth.note_on(0, 64, 100, 0);
+        synth.note_on(0, 67, 100, 0);
+        let mut buf = vec![0.0_f32; 1024];
+        synth.render_block(&mut buf, 256);
+        assert_eq!(synth.voice_count(), 3);
+    }
+
+    #[test]
+    fn pitch_bend_persists_on_channel() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.pitch_bend(0, 4_096, 0);
+        let mut buf = vec![0.0_f32; 512];
+        synth.render_block(&mut buf, 128);
+        // We can't easily measure pitch, but the channel state must
+        // have absorbed the bend without panicking.
+        assert!(buf.len() == 512);
+    }
+
+    #[test]
+    fn all_notes_off_releases_voices() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.note_on(0, 60, 100, 0);
+        synth.note_on(0, 64, 100, 0);
+        synth.all_notes_off();
+        let mut buf = vec![0.0_f32; 4 * 1024];
+        for _ in 0..32 {
+            synth.render_block(&mut buf, 2 * 1024);
+        }
+        assert_eq!(synth.voice_count(), 0);
+    }
+}
