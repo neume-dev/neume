@@ -86,8 +86,26 @@ impl Engine {
     /// batch so callers can inspect (useful in tests and for
     /// telemetry). Sink-side I/O is best-effort and silently drops
     /// messages when the sink's buffer is full.
+    ///
+    /// This convenience advances the transport itself, so do **not**
+    /// call it from inside an `AudioSink` callback — the audio
+    /// driver already advances the transport once per block. Use
+    /// [`pump_block_window`](Self::pump_block_window) there instead.
     pub fn pump_block(&self, block_size: u32) -> Vec<DispatchedEvent> {
         let (start, end) = self.transport.advance(block_size);
+        self.pump_block_window(start, end, block_size)
+    }
+
+    /// Dispatch every scheduled event whose tick falls in
+    /// `[start, end)`, mapping each to a sub-block frame offset
+    /// against `block_size`. Used inside audio callbacks where the
+    /// surrounding driver advances the transport.
+    pub fn pump_block_window(
+        &self,
+        start: Ticks,
+        end: Ticks,
+        block_size: u32,
+    ) -> Vec<DispatchedEvent> {
         let batch = {
             let mut s = self.scheduler.lock().expect("scheduler mutex poisoned");
             s.dispatch(start, end, block_size, &self.transport)

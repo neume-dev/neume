@@ -14,10 +14,12 @@ publish     = false
 workspace = true
 
 [dependencies]
-neume-core = { path = "../neume-core" }
-neume-dsl  = { path = "../neume-dsl" }
-neume-dsp  = { path = "../neume-dsp" }
-neume-rt   = { path = "../neume-rt" }
-serde      = { workspace = true }
-serde_json = { workspace = true }
-thiserror  = { workspace = true }
+crossbeam-channel = { workspace = true }
+neume-core  = { path = "../neume-core" }
+neume-dsl   = { path = "../neume-dsl" }
+neume-dsp   = { path = "../neume-dsp" }
+neume-rt    = { path = "../neume-rt" }
+neume-synth = { path = "../neume-synth" }
+serde       = { workspace = true }
+serde_json  = { workspace = true }
+thiserror   = { workspace = true }
