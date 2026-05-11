@@ -7,9 +7,9 @@
 
 use crate::ast::{
     AttrEntry, AttrValue, BindingModifier, BusTarget, BusTargetKind, DoStmt, EffectChain,
-    EventKind, Expr, KwArg, MacroBody, MacroControl, MacroParam, MappingRule, MatchPattern,
-    ModSource, Program, SceneAction, SectionUnit, SensorIndex, SensorPat, Stmt, SurfaceClause,
-    ZoomSelector,
+    EventKind, Expr, KwArg, LensBody, MacroBody, MacroControl, MacroParam, MappingRule,
+    MatchPattern, ModSource, Program, SceneAction, SectionUnit, SensorIndex, SensorPat, Stmt,
+    SurfaceClause, ZoomSelector,
 };
 
 const PITCH_NAMES: [&str; 12] = [
@@ -303,7 +303,32 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             }
             head
         }
-        Stmt::LensDecl { name, body } => format!("lens {name} = {}", unparse_expr(body)),
+        Stmt::LensDecl { name, body } => match body {
+            LensBody::Short { expr } => format!("lens {name} = {}", unparse_expr(expr)),
+            LensBody::Long {
+                source,
+                target,
+                rules,
+                complement,
+            } => {
+                let mut out = format!("lens {name} : {source} -> {target}");
+                if !rules.is_empty() {
+                    out.push_str(" where");
+                    for r in rules {
+                        out.push_str(&format!(
+                            "\n{} \u{21A6} {}",
+                            unparse_expr(&r.lhs),
+                            unparse_expr(&r.rhs)
+                        ));
+                    }
+                }
+                if !complement.is_empty() {
+                    out.push_str(&format!("\ncomplement {}", complement.join(", ")));
+                }
+                out.push_str("\nend");
+                out
+            }
+        },
         Stmt::LetDecl { name, value } => format!("let {name} = {}", unparse_expr(value)),
         Stmt::ImportDecl { source, alias } => {
             if alias.is_empty() {

@@ -5,9 +5,9 @@ use tree_sitter::{Node, Parser, Tree};
 
 use crate::ast::{
     AttrEntry, AttrValue, BarRange, BindingModifier, BusTarget, BusTargetKind, DoStmt, EffectChain,
-    EventKind, Expr, HandlerClause, ImprovState, KwArg, MacroBody, MacroControl, MacroParam,
-    MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program, SceneAction, SectionTheoryOverride,
-    SectionUnit, SensorIndex, SensorPat, Stmt, SurfaceClause, ZoomSelector,
+    EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody, MacroControl,
+    MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program, SceneAction,
+    SectionTheoryOverride, SectionUnit, SensorIndex, SensorPat, Stmt, SurfaceClause, ZoomSelector,
 };
 
 /// Errors raised during the walk.
@@ -717,10 +717,37 @@ fn walk_handler_clause(node: Node<'_>, source: &[u8]) -> Result<HandlerClause, W
 }
 
 fn walk_lens(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
-    Ok(Stmt::LensDecl {
-        name: text(child_field(node, "name")?, source)?.to_owned(),
-        body: walk_expr(child_field(node, "body")?, source)?,
-    })
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let body = if let Some(body_node) = child_field_optional(node, "body") {
+        LensBody::Short {
+            expr: walk_expr(body_node, source)?,
+        }
+    } else {
+        let source_name = text(child_field(node, "source")?, source)?.to_owned();
+        let target_name = text(child_field(node, "target")?, source)?.to_owned();
+        let rules = children_field(node, "rules")
+            .into_iter()
+            .filter(|c| c.kind() == "lens_rule")
+            .map(|c| {
+                Ok(LensRule {
+                    lhs: walk_expr(child_field(c, "lhs")?, source)?,
+                    rhs: walk_expr(child_field(c, "rhs")?, source)?,
+                })
+            })
+            .collect::<Result<Vec<_>, WalkError>>()?;
+        let complement = children_field(node, "complement")
+            .into_iter()
+            .filter(|c| c.kind() == "identifier")
+            .map(|c| text(c, source).map(str::to_owned))
+            .collect::<Result<Vec<_>, _>>()?;
+        LensBody::Long {
+            source: source_name,
+            target: target_name,
+            rules,
+            complement,
+        }
+    };
+    Ok(Stmt::LensDecl { name, body })
 }
 
 fn walk_let(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {

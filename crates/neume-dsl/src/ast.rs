@@ -362,6 +362,42 @@ pub struct MatchCase {
     pub body: Expr,
 }
 
+/// Short or long form of a `lens` declaration body.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "form")]
+pub enum LensBody {
+    /// `lens name = expr`.
+    #[serde(rename = "short")]
+    Short {
+        /// Body expression.
+        expr: Expr,
+    },
+    /// `lens name : source -> target [where rules ...] [complement
+    /// names...] end`.
+    #[serde(rename = "long")]
+    Long {
+        /// Source sort identifier.
+        source: String,
+        /// Target sort identifier.
+        target: String,
+        /// `lhs |-> rhs` rewrite rules, in source order.
+        #[serde(default)]
+        rules: Vec<LensRule>,
+        /// Complement field identifiers, in source order.
+        #[serde(default)]
+        complement: Vec<String>,
+    },
+}
+
+/// One rewrite rule inside a long-form lens body: `lhs |-> rhs`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LensRule {
+    /// Pattern matched on the source side.
+    pub lhs: Expr,
+    /// Image expressed on the target side.
+    pub rhs: Expr,
+}
+
 /// `state name = expr` clause inside an `improv` declaration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ImprovState {
@@ -538,8 +574,8 @@ pub enum Stmt {
     LensDecl {
         /// Lens name.
         name: String,
-        /// Lens body expression.
-        body: Expr,
+        /// Short or long form.
+        body: LensBody,
     },
     /// `let name = expr`.
     #[serde(rename = "let")]

@@ -185,6 +185,22 @@ fn mapping_decl_with_binding_round_trips() {
 }
 
 #[test]
+fn lens_decl_long_form_round_trips() {
+    let source = "lens carnatic_to_western : raga -> diatonic\nend\n";
+    let printed = round_trip(source);
+    assert!(printed.contains("lens carnatic_to_western : raga -> diatonic"));
+    assert!(printed.contains("end"));
+}
+
+#[test]
+fn lens_decl_long_form_with_rules_and_complement_round_trips() {
+    let source = "lens carnatic_to_western : raga -> diatonic where\nra1 \u{21A6} C\ncomplement gamaka, alapana\nend\n";
+    let printed = round_trip(source);
+    assert!(printed.contains("ra1 \u{21A6} C"));
+    assert!(printed.contains("complement gamaka, alapana"));
+}
+
+#[test]
 fn section_decl_cycles_unit_round_trips() {
     let printed = round_trip("section 'B' cycles 0..4 voices [lead]\n");
     assert_eq!(printed.trim(), "section 'B' cycles 0..4 voices [lead]");
