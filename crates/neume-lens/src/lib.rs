@@ -7,7 +7,7 @@
 //! template, push/pull beats, vinyl drift, and the velocity-curve
 //! dynamic-shape helpers.
 
-#![doc(html_root_url = "https://docs.rs/neume-lens/0.0.0")]
+#![doc(html_root_url = "https://docs.rs/neume-lens/0.1.0")]
 
 pub mod accent;
 pub mod approach;

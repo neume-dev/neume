@@ -385,7 +385,7 @@ dependencies = [
 
 [[package]]
 name = "neume-cli"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -404,7 +404,7 @@ dependencies = [
 
 [[package]]
 name = "neume-core"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "proptest",
  "serde",
@@ -414,7 +414,7 @@ dependencies = [
 
 [[package]]
 name = "neume-devices"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "neume-genres",
  "serde",
@@ -425,7 +425,7 @@ dependencies = [
 
 [[package]]
 name = "neume-dsl"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "neume-core",
  "neume-grammar",
@@ -437,7 +437,7 @@ dependencies = [
 
 [[package]]
 name = "neume-features"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -445,7 +445,7 @@ dependencies = [
 
 [[package]]
 name = "neume-genres"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "neume-core",
  "neume-features",
@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "neume-grammar"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "cc",
  "tree-sitter",
@@ -466,7 +466,7 @@ dependencies = [
 
 [[package]]
 name = "neume-lens"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "neume-core",
  "proptest",
@@ -477,7 +477,7 @@ dependencies = [
 
 [[package]]
 name = "neume-output"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "midly",
  "neume-core",

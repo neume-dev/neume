@@ -5,7 +5,7 @@
 //! in its own module so consumers can import only the formats they
 //! need.
 
-#![doc(html_root_url = "https://docs.rs/neume-output/0.0.0")]
+#![doc(html_root_url = "https://docs.rs/neume-output/0.1.0")]
 
 pub mod control;
 pub mod lilypond;
