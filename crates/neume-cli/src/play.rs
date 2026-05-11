@@ -124,6 +124,8 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
             AuditionMode::Arrangement | AuditionMode::ArrangementLoop
         ),
         loop_arrangement: matches!(mode, AuditionMode::ArrangementLoop),
+        enable_audio_input: false,
+        audio_input_buffer_frames: 8192,
     };
     let runtime = LiveRuntime::start(session, &options).map_err(|e| map_runtime_err(&e))?;
 

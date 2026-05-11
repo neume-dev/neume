@@ -26,7 +26,9 @@ use crossbeam_channel::{Sender, bounded};
 use neume_core::ticks::Ticks;
 use neume_rt::transport::frames_to_ticks;
 use neume_rt::{
-    AudioError, AudioSink, Engine, MidiError, MidiSink, Transport,
+    AudioError, AudioInError, AudioInput, AudioSink, Engine, LoopRecorder, MidiError, MidiSink,
+    Transport,
+    clip_player::ClipSource,
     scheduler::SchedEvent,
 };
 use neume_synth::DefaultSynth;
@@ -40,6 +42,9 @@ pub enum RuntimeError {
     /// cpal failed to open the default output device.
     #[error(transparent)]
     Audio(#[from] AudioError),
+    /// cpal failed to open the default input device.
+    #[error(transparent)]
+    AudioInput(#[from] AudioInError),
     /// midir failed to open a requested port.
     #[error(transparent)]
     Midi(#[from] MidiError),
@@ -66,6 +71,15 @@ pub struct RuntimeOptions {
     /// `max(section.end_bar) * BAR`. Default `false`. Has no effect
     /// when the session has no arrangement.
     pub loop_arrangement: bool,
+    /// `true` to open the default audio input device on start so
+    /// `:rec arm TRACK` can capture into a `LoopRecorder`. Default
+    /// `false`; failure to open the input is non-fatal.
+    pub enable_audio_input: bool,
+    /// Capacity of the audio-input ring buffer in frames. Default
+    /// `8192`. The cpal input callback drops the oldest samples on
+    /// overflow, so larger buffers tolerate longer UI-thread stalls
+    /// between `pump`s.
+    pub audio_input_buffer_frames: usize,
 }
 
 impl Default for RuntimeOptions {
@@ -76,8 +90,25 @@ impl Default for RuntimeOptions {
             initial_bpm: 0.0,
             auto_start_arrangement: true,
             loop_arrangement: false,
+            enable_audio_input: false,
+            audio_input_buffer_frames: 8192,
         }
     }
+}
+
+/// One finalised recording emitted by the audio thread when a
+/// track is disarmed. The UI thread drains
+/// [`LiveRuntime::try_recv_recording`] to pick these up and place
+/// each one in the track's first empty clip slot.
+#[derive(Debug)]
+pub struct FinishedRecording {
+    /// Track that was armed when this take was finalised.
+    pub track: usize,
+    /// Display name (`take <n>`).
+    pub name: String,
+    /// Finalised audio source. Use
+    /// [`crate::Clip::from_audio_source`] to wrap it in a clip.
+    pub source: ClipSource,
 }
 
 /// Control-thread → audio-thread command.
@@ -237,8 +268,16 @@ impl Metrics {
 /// Live performance runtime.
 pub struct LiveRuntime {
     audio_sink: AudioSink,
+    /// `AudioInput` is kept alive here so its cpal callback keeps
+    /// pushing frames into the ring buffer drained by the audio
+    /// thread's recorder. Dropped at runtime shutdown.
+    audio_input: Option<AudioInput>,
     metrics: Arc<Metrics>,
     cmd_tx: Sender<Command>,
+    /// Finished recordings from the audio thread (track index +
+    /// `ClipSource`). The UI thread drains this via
+    /// [`Self::try_recv_recording`].
+    recordings_rx: crossbeam_channel::Receiver<FinishedRecording>,
     external_midi_ports: Vec<String>,
 }
 
@@ -311,6 +350,31 @@ impl LiveRuntime {
         let mut launcher = Launcher::new();
         let mut session_for_audio = session;
 
+        // Optionally open the default cpal input device and a
+        // LoopRecorder against it. The cpal callback runs on its
+        // own thread and pushes samples into a ring; the audio
+        // thread drains the ring through `LoopRecorder::pump` once
+        // per block while a track is armed.
+        let mut audio_input: Option<AudioInput> = None;
+        let mut audio_recorder: Option<LoopRecorder> = None;
+        if options.enable_audio_input {
+            match AudioInput::open(options.audio_input_buffer_frames) {
+                Ok((input, consumer)) => {
+                    let sr = input.sample_rate();
+                    audio_input = Some(input);
+                    audio_recorder = Some(LoopRecorder::new(consumer, sr));
+                }
+                Err(err) => {
+                    eprintln!("neume: audio input unavailable ({err}); `:rec` will be a no-op");
+                }
+            }
+        }
+        let (rec_tx, rec_rx) = crossbeam_channel::bounded::<FinishedRecording>(32);
+        // Track the currently-recording (track index, take counter)
+        // so disarm can finalise and send the result through rec_tx.
+        let mut active_recording: Option<usize> = None;
+        let mut take_counter: u32 = 0;
+
         // Pre-queue the arrangement so the audio thread fires every
         // section at its declared `start_bar` once the transport
         // crosses that tick. Looping arrangements wrap themselves at
@@ -367,9 +431,12 @@ impl LiveRuntime {
                 }
             }
 
-            // Drain control-thread commands.
+            // Drain control-thread commands. The recorder + active
+            // track id are threaded through `apply_command` so the
+            // ToggleArm branch can start / stop recording in lock
+            // step with the flag flip.
             while let Ok(cmd) = cmd_rx.try_recv() {
-                apply_command(
+                apply_command_with_recording(
                     cmd,
                     &transport_for_audio,
                     &engine_for_audio,
@@ -377,7 +444,19 @@ impl LiveRuntime {
                     &mut session_for_audio,
                     synth_opt.as_mut(),
                     &metrics_for_audio,
+                    audio_recorder.as_mut(),
+                    &mut active_recording,
+                    &mut take_counter,
+                    &rec_tx,
                 );
+            }
+
+            // Per-block: drain the input ring into the active
+            // recorder. This is a no-op when nothing is armed.
+            if let Some(rec) = audio_recorder.as_mut() {
+                if active_recording.is_some() {
+                    let _ = rec.pump();
+                }
             }
 
             let start = transport_for_audio.tick();
@@ -479,8 +558,10 @@ impl LiveRuntime {
 
         Ok(Self {
             audio_sink,
+            audio_input,
             metrics,
             cmd_tx,
+            recordings_rx: rec_rx,
             external_midi_ports: opened_ports,
         })
     }
@@ -578,6 +659,23 @@ impl LiveRuntime {
         let _ = self.cmd_tx.try_send(Command::FireCue { name: name.into() });
     }
 
+    /// Non-blocking receive of a finished take. Returns `None` when
+    /// no recording has been finalised since the last call. The UI
+    /// drains this each tick and places each take into the
+    /// corresponding track's first empty clip slot.
+    #[must_use]
+    pub fn try_recv_recording(&self) -> Option<FinishedRecording> {
+        self.recordings_rx.try_recv().ok()
+    }
+
+    /// `true` if the runtime opened an audio input device on start.
+    /// `false` when the option was disabled or the input could not
+    /// be opened.
+    #[must_use]
+    pub fn audio_input_open(&self) -> bool {
+        self.audio_input.is_some()
+    }
+
     /// Lock-free snapshot of the runtime state.
     #[must_use]
     pub fn snapshot(&self) -> RuntimeSnapshot {
@@ -628,6 +726,76 @@ fn derive_midi_ports(session: &Session, requested: &[String]) -> Vec<String> {
         }
     }
     auto
+}
+
+/// Wrap [`apply_command`] with the audio-thread's recording state.
+/// Intercepts `ToggleArm` to start/stop the [`LoopRecorder`] in
+/// lock step with the flag flip; everything else passes through.
+#[allow(clippy::too_many_arguments)]
+fn apply_command_with_recording(
+    cmd: Command,
+    transport: &Transport,
+    engine: &Engine,
+    launcher: &mut Launcher,
+    session: &mut Session,
+    synth: Option<&mut DefaultSynth>,
+    metrics: &Metrics,
+    recorder: Option<&mut LoopRecorder>,
+    active_recording: &mut Option<usize>,
+    take_counter: &mut u32,
+    rec_tx: &crossbeam_channel::Sender<FinishedRecording>,
+) {
+    if let Command::ToggleArm { track } = cmd {
+        if let Some(t) = session.tracks.get_mut(track) {
+            t.armed = !t.armed;
+            let now_armed = t.armed;
+            if let Some(rec) = recorder {
+                if now_armed {
+                    // Disarm any previously-armed track so only one
+                    // recorder is active at a time. This matches the
+                    // single-input cpal device's SPSC constraints.
+                    if let Some(prev) = active_recording.take() {
+                        if let Ok(source) = rec.stop() {
+                            *take_counter += 1;
+                            let _ = rec_tx.try_send(FinishedRecording {
+                                track: prev,
+                                name: format!("take {}", *take_counter),
+                                source,
+                            });
+                        }
+                        if let Some(prev_t) = session.tracks.get_mut(prev) {
+                            prev_t.armed = false;
+                        }
+                    }
+                    rec.start();
+                    *active_recording = Some(track);
+                } else if active_recording.as_ref() == Some(&track) {
+                    // Drain whatever was queued before finalising so
+                    // the take captures the most recent samples.
+                    let _ = rec.pump();
+                    if let Ok(source) = rec.stop() {
+                        *take_counter += 1;
+                        let _ = rec_tx.try_send(FinishedRecording {
+                            track,
+                            name: format!("take {}", *take_counter),
+                            source,
+                        });
+                    }
+                    *active_recording = None;
+                }
+            }
+        }
+        return;
+    }
+    apply_command(
+        cmd,
+        transport,
+        engine,
+        launcher,
+        session,
+        synth,
+        metrics,
+    );
 }
 
 fn apply_command(

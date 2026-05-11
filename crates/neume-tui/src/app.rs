@@ -168,6 +168,46 @@ impl App {
         }
     }
 
+    /// Drain finished `:rec` takes from the runtime. Each take is
+    /// wrapped in a `Clip::Audio` and placed in the corresponding
+    /// track's first empty slot, with a status message naming the
+    /// take. No-op when the runtime is detached.
+    pub fn collect_finished_recordings(&mut self) {
+        let Some(runtime) = self.runtime.as_ref() else {
+            return;
+        };
+        while let Some(take) = runtime.try_recv_recording() {
+            let clip = neume_live::Clip::from_audio_source(&take.name, &take.source);
+            // Place into the session via a Track::set_clip on the
+            // local snapshot's session. We rebuild the session from
+            // the snapshot's Arc so we own the modification, then
+            // ship it back to the runtime via LoadSession so the
+            // audio thread picks it up too.
+            let mut session = match self.snapshot.session.as_ref() {
+                Some(s) => (**s).clone(),
+                None => continue,
+            };
+            if let Some(t) = session.tracks.get_mut(take.track) {
+                let slot = t
+                    .clip_slots
+                    .iter()
+                    .position(Option::is_none)
+                    .unwrap_or_else(|| {
+                        t.clip_slots.push(None);
+                        t.clip_slots.len() - 1
+                    });
+                t.clip_slots[slot] = Some(clip);
+                self.snapshot.push_message(
+                    format!("recorded {} into track {} slot {slot}", take.name, take.track),
+                    false,
+                );
+            }
+            let arc = std::sync::Arc::new(session.clone());
+            self.snapshot.session = Some(arc);
+            runtime.load_session(session);
+        }
+    }
+
     /// Pull the latest telemetry from the runtime into [`Self::snapshot`].
     pub fn refresh_runtime_snapshot(&mut self) {
         let Some(runtime) = self.runtime.as_ref() else {
@@ -220,6 +260,11 @@ impl App {
         let options = RuntimeOptions {
             auto_start_arrangement: arrangement_len > 0,
             loop_arrangement: false,
+            // Open the audio input so `:rec arm TRACK` can capture.
+            // Failure to open the input is non-fatal at runtime
+            // start; LiveRuntime falls back to a silent no-op
+            // recorder.
+            enable_audio_input: true,
             ..RuntimeOptions::default()
         };
         match LiveRuntime::start(session, &options) {
@@ -749,6 +794,7 @@ impl App {
                 recv(ticker) -> _ => {
                     self.pump_runtime_commands();
                     self.refresh_runtime_snapshot();
+                    self.collect_finished_recordings();
                 }
             }
             if started.elapsed() > Duration::from_secs(60 * 60 * 24) {
