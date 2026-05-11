@@ -9,6 +9,7 @@
 pub mod export;
 pub mod genres;
 pub mod parse;
+pub mod play;
 pub mod recipes;
 
 use clap::{Parser, Subcommand};
@@ -39,6 +40,8 @@ pub enum Command {
     Genres(genres::GenresArgs),
     /// List or print per-axis named recipes.
     Recipes(recipes::RecipesArgs),
+    /// Play a `.neu` file live through the built-in synth + audio output.
+    Play(play::PlayArgs),
 }
 
 /// Errors surfaced by the CLI library.
@@ -107,5 +110,6 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::Export(args) => export::run(args),
         Command::Genres(args) => genres::run(args),
         Command::Recipes(args) => recipes::run(args),
+        Command::Play(args) => play::run(args),
     }
 }

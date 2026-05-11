@@ -22,8 +22,13 @@ neume-core    = { path = "../neume-core" }
 neume-dsl     = { path = "../neume-dsl" }
 neume-genres  = { path = "../neume-genres" }
 neume-grammar = { path = "../neume-grammar" }
+neume-live    = { path = "../neume-live" }
 neume-output  = { path = "../neume-output" }
+neume-rt      = { path = "../neume-rt" }
+neume-synth   = { path = "../neume-synth" }
 clap          = { workspace = true }
+ctrlc         = "3"
+cpal          = { workspace = true }
 serde         = { workspace = true }
 serde_json    = { workspace = true }
 thiserror     = { workspace = true }
