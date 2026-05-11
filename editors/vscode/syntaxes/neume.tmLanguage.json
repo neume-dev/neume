@@ -1,0 +1,235 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "neume",
+  "scopeName": "source.neu",
+  "fileTypes": ["neu"],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#directives" },
+    { "include": "#bus-decl" },
+    { "include": "#voice-decl" },
+    { "include": "#section-decl" },
+    { "include": "#loop-decl" },
+    { "include": "#let-decl" },
+    { "include": "#lens-decl" },
+    { "include": "#improv-decl" },
+    { "include": "#module-decl" },
+    { "include": "#import-export" },
+    { "include": "#cue-decl" },
+    { "include": "#statement-keywords" },
+    { "include": "#expression-keywords" },
+    { "include": "#device-keywords" },
+    { "include": "#composition-operators" },
+    { "include": "#arithmetic-operators" },
+    { "include": "#comparison-operators" },
+    { "include": "#structural-operators" },
+    { "include": "#pitch-atom" },
+    { "include": "#symbol" },
+    { "include": "#mini-string" },
+    { "include": "#string" },
+    { "include": "#numbers" },
+    { "include": "#identifier" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.number-sign.neu",
+          "match": "#[^\\n]*"
+        },
+        {
+          "name": "comment.block.neu",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "directives": {
+      "name": "storage.modifier.directive.neu",
+      "match": "@(bpm|ppq|bars|key|scale|meter|swing|root|title|composer|album|on_load|on_save|on_export|on_compile)\\b"
+    },
+    "bus-decl": {
+      "match": "\\b(bus)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.bus.neu" },
+        "2": { "name": "entity.name.type.bus.neu" }
+      }
+    },
+    "voice-decl": {
+      "match": "\\b(voice)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+(on)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.voice.neu" },
+        "2": { "name": "entity.name.voice.neu" },
+        "3": { "name": "keyword.operator.on.neu" },
+        "4": { "name": "entity.name.type.bus.neu" }
+      }
+    },
+    "section-decl": {
+      "match": "\\b(section)\\s+('[^']*')",
+      "captures": {
+        "1": { "name": "keyword.declaration.section.neu" },
+        "2": { "name": "entity.name.section.neu" }
+      }
+    },
+    "loop-decl": {
+      "match": "\\b(loop)\\s+('[^']*')",
+      "captures": {
+        "1": { "name": "keyword.declaration.loop.neu" },
+        "2": { "name": "entity.name.section.neu" }
+      }
+    },
+    "let-decl": {
+      "match": "\\b(let)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.let.neu" },
+        "2": { "name": "entity.name.function.neu" }
+      }
+    },
+    "lens-decl": {
+      "match": "\\b(lens)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.lens.neu" },
+        "2": { "name": "entity.name.lens.neu" }
+      }
+    },
+    "improv-decl": {
+      "match": "\\b(improv)\\s+(kernel)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.improv.neu" },
+        "2": { "name": "keyword.declaration.kernel.neu" },
+        "3": { "name": "entity.name.kernel.neu" }
+      }
+    },
+    "module-decl": {
+      "match": "\\b(module)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.module.neu" },
+        "2": { "name": "entity.name.module.neu" }
+      }
+    },
+    "import-export": {
+      "patterns": [
+        {
+          "match": "\\b(import)\\s+('[^']*')(?:\\s+(as)\\s+([A-Za-z_][A-Za-z0-9_]*))?",
+          "captures": {
+            "1": { "name": "keyword.control.import.neu" },
+            "2": { "name": "string.quoted.single.neu" },
+            "3": { "name": "keyword.control.as.neu" },
+            "4": { "name": "entity.name.module.neu" }
+          }
+        },
+        {
+          "match": "\\b(export)\\b",
+          "name": "keyword.control.export.neu"
+        }
+      ]
+    },
+    "cue-decl": {
+      "patterns": [
+        {
+          "match": "\\b(on)\\s+(cue)\\s+('[^']*')",
+          "captures": {
+            "1": { "name": "keyword.control.on.neu" },
+            "2": { "name": "keyword.declaration.cue.neu" },
+            "3": { "name": "entity.name.section.neu" }
+          }
+        },
+        {
+          "match": "\\b(cue)\\s+('[^']*')",
+          "captures": {
+            "1": { "name": "keyword.declaration.cue.neu" },
+            "2": { "name": "entity.name.section.neu" }
+          }
+        }
+      ]
+    },
+    "statement-keywords": {
+      "name": "keyword.declaration.neu",
+      "match": "\\b(theory|macro|mod|send|scene|device|surface|mapping|constraint|zoom|hook|album|record)\\b"
+    },
+    "expression-keywords": {
+      "name": "keyword.control.neu",
+      "match": "\\b(if|then|else|match|with|do|end|yield|perform|branch|commit|quote|arc|automate|cycle|forever|weighted_choice|where|as|at|free|all|mute|unmute|in|bars|cycles|gongans|voices|strategy|seed|intensity|on)\\b"
+    },
+    "device-keywords": {
+      "name": "support.type.neu",
+      "match": "\\b(lfo|env|follow|cc|trigger|osc|cv|midi|synth|preset|press|release|hold)\\b"
+    },
+    "composition-operators": {
+      "name": "keyword.operator.composition.neu",
+      "match": "(\\|>|>>|\\|\\|)"
+    },
+    "arithmetic-operators": {
+      "name": "keyword.operator.arithmetic.neu",
+      "match": "([+\\-*/])"
+    },
+    "comparison-operators": {
+      "name": "keyword.operator.comparison.neu",
+      "match": "(==|!=|<=|>=|<|>)"
+    },
+    "structural-operators": {
+      "name": "keyword.operator.structural.neu",
+      "match": "(\\.\\.|->|↦|:=|=|:|\\.|@|,)"
+    },
+    "pitch-atom": {
+      "name": "constant.other.pitch.neu",
+      "match": "\\b[A-Ga-g][#bs]?-?[0-9]+\\b"
+    },
+    "symbol": {
+      "name": "constant.other.symbol.neu",
+      "match": ":[A-Za-z_][A-Za-z0-9_]*"
+    },
+    "mini-string": {
+      "name": "string.quoted.double.mini.neu",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.other.pitch.neu",
+          "match": "\\b[A-Ga-g][#bs]?-?[0-9]+\\b"
+        },
+        {
+          "name": "constant.numeric.neu",
+          "match": "\\b[0-9]+\\b"
+        },
+        {
+          "name": "constant.other.rest.neu",
+          "match": "~"
+        },
+        {
+          "name": "keyword.operator.mini.neu",
+          "match": "[*/]"
+        },
+        {
+          "name": "punctuation.section.brackets.neu",
+          "match": "[\\[\\]]"
+        }
+      ]
+    },
+    "string": {
+      "name": "string.quoted.single.neu",
+      "begin": "'",
+      "end": "'"
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.fraction.neu",
+          "match": "\\b[0-9]+/[0-9]+\\b"
+        },
+        {
+          "name": "constant.numeric.float.neu",
+          "match": "\\b[0-9]+\\.[0-9]+([eE][+\\-]?[0-9]+)?\\b"
+        },
+        {
+          "name": "constant.numeric.integer.neu",
+          "match": "\\b[0-9]+\\b"
+        }
+      ]
+    },
+    "identifier": {
+      "name": "variable.other.neu",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b"
+    }
+  }
+}

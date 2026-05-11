@@ -1,0 +1,7 @@
+.vscode/**
+.vscode-test/**
+**/.gitignore
+**/.eslintrc.json
+**/node_modules/**
+**/*.map
+.git/**

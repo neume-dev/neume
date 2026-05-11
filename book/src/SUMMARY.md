@@ -21,6 +21,7 @@
 - [Apply lenses to a pattern](how-to/apply-lenses.md)
 - [Compose two named genres](how-to/compose-genres.md)
 - [Add a device profile](how-to/add-a-device-profile.md)
+- [Install the VSCode extension](how-to/install-vscode-extension.md)
 
 # Reference
 

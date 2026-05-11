@@ -1,0 +1,48 @@
+{
+  "name": "neume",
+  "displayName": "neume",
+  "description": "Language support and colour theme for the neume DSL (.neu).",
+  "version": "0.1.0",
+  "publisher": "aaronstevenwhite",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aaronstevenwhite/neume.git"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Themes"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "neume",
+        "aliases": [
+          "neume",
+          "neu"
+        ],
+        "extensions": [
+          ".neu"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "neume",
+        "scopeName": "source.neu",
+        "path": "./syntaxes/neume.tmLanguage.json"
+      }
+    ],
+    "themes": [
+      {
+        "label": "neume Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/neume-dark.json"
+      }
+    ]
+  }
+}

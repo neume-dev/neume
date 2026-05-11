@@ -1,0 +1,275 @@
+{
+  "$schema": "vscode://schemas/color-theme",
+  "name": "neume Dark",
+  "type": "dark",
+  "colors": {
+    "editor.background": "#0e1014",
+    "editor.foreground": "#cdd6e0",
+    "editorLineNumber.foreground": "#7a8290",
+    "editorLineNumber.activeForeground": "#cdd6e0",
+    "editorCursor.foreground": "#7aa2f7",
+    "editor.selectionBackground": "#243160",
+    "editor.lineHighlightBackground": "#14182188",
+    "editorIndentGuide.background1": "#1d2230",
+    "editorIndentGuide.activeBackground1": "#2a3144",
+    "editorWhitespace.foreground": "#1d2230",
+    "editorBracketMatch.background": "#243160",
+    "editorBracketMatch.border": "#7aa2f7",
+    "panel.background": "#14182188",
+    "panel.border": "#1d2230",
+    "sideBar.background": "#0e1014",
+    "sideBar.foreground": "#cdd6e0",
+    "sideBar.border": "#1d2230",
+    "activityBar.background": "#0e1014",
+    "activityBar.foreground": "#cdd6e0",
+    "statusBar.background": "#14182188",
+    "statusBar.foreground": "#cdd6e0",
+    "titleBar.activeBackground": "#0e1014",
+    "titleBar.activeForeground": "#cdd6e0"
+  },
+  "tokenColors": [
+    {
+      "name": "Comments",
+      "scope": [
+        "comment.line.number-sign.neu",
+        "comment.block.neu",
+        "comment"
+      ],
+      "settings": {
+        "foreground": "#7a8290",
+        "fontStyle": "italic"
+      }
+    },
+    {
+      "name": "Directives (@bpm, @key, ...)",
+      "scope": [
+        "storage.modifier.directive.neu"
+      ],
+      "settings": {
+        "foreground": "#e0d97a",
+        "fontStyle": "bold"
+      }
+    },
+    {
+      "name": "Declaration keywords (bus, voice, section, loop, ...)",
+      "scope": [
+        "keyword.declaration.bus.neu",
+        "keyword.declaration.voice.neu",
+        "keyword.declaration.section.neu",
+        "keyword.declaration.loop.neu",
+        "keyword.declaration.let.neu",
+        "keyword.declaration.lens.neu",
+        "keyword.declaration.improv.neu",
+        "keyword.declaration.kernel.neu",
+        "keyword.declaration.module.neu",
+        "keyword.declaration.cue.neu",
+        "keyword.declaration.neu",
+        "keyword.control.import.neu",
+        "keyword.control.export.neu",
+        "keyword.control.as.neu",
+        "keyword.control.on.neu",
+        "keyword.operator.on.neu"
+      ],
+      "settings": {
+        "foreground": "#f7768e",
+        "fontStyle": "bold"
+      }
+    },
+    {
+      "name": "Bus identifiers",
+      "scope": [
+        "entity.name.type.bus.neu"
+      ],
+      "settings": {
+        "foreground": "#7dcfff"
+      }
+    },
+    {
+      "name": "Voice identifiers",
+      "scope": [
+        "entity.name.voice.neu"
+      ],
+      "settings": {
+        "foreground": "#7aa2f7"
+      }
+    },
+    {
+      "name": "Section / loop / cue names",
+      "scope": [
+        "entity.name.section.neu"
+      ],
+      "settings": {
+        "foreground": "#9ece6a"
+      }
+    },
+    {
+      "name": "Lens names",
+      "scope": [
+        "entity.name.lens.neu"
+      ],
+      "settings": {
+        "foreground": "#e0af68"
+      }
+    },
+    {
+      "name": "Improv kernel names",
+      "scope": [
+        "entity.name.kernel.neu"
+      ],
+      "settings": {
+        "foreground": "#bb9af7"
+      }
+    },
+    {
+      "name": "Module names",
+      "scope": [
+        "entity.name.module.neu"
+      ],
+      "settings": {
+        "foreground": "#7dcfff"
+      }
+    },
+    {
+      "name": "Let-binding names",
+      "scope": [
+        "entity.name.function.neu"
+      ],
+      "settings": {
+        "foreground": "#7aa2f7"
+      }
+    },
+    {
+      "name": "Expression keywords (if, then, match, do, ...)",
+      "scope": [
+        "keyword.control.neu"
+      ],
+      "settings": {
+        "foreground": "#f7768e"
+      }
+    },
+    {
+      "name": "Device / audio keywords (lfo, env, cc, ...)",
+      "scope": [
+        "support.type.neu"
+      ],
+      "settings": {
+        "foreground": "#7dcfff"
+      }
+    },
+    {
+      "name": "Composition operators (|>, >>, ||)",
+      "scope": [
+        "keyword.operator.composition.neu"
+      ],
+      "settings": {
+        "foreground": "#e0af68",
+        "fontStyle": "bold"
+      }
+    },
+    {
+      "name": "Arithmetic operators",
+      "scope": [
+        "keyword.operator.arithmetic.neu"
+      ],
+      "settings": {
+        "foreground": "#cdd6e0"
+      }
+    },
+    {
+      "name": "Comparison operators",
+      "scope": [
+        "keyword.operator.comparison.neu"
+      ],
+      "settings": {
+        "foreground": "#cdd6e0"
+      }
+    },
+    {
+      "name": "Structural punctuation",
+      "scope": [
+        "keyword.operator.structural.neu",
+        "punctuation.section.brackets.neu"
+      ],
+      "settings": {
+        "foreground": "#7a8290"
+      }
+    },
+    {
+      "name": "Pitch atoms",
+      "scope": [
+        "constant.other.pitch.neu"
+      ],
+      "settings": {
+        "foreground": "#bb9af7"
+      }
+    },
+    {
+      "name": "Symbols (:keyword)",
+      "scope": [
+        "constant.other.symbol.neu"
+      ],
+      "settings": {
+        "foreground": "#e0d97a"
+      }
+    },
+    {
+      "name": "Rest token in mini-strings",
+      "scope": [
+        "constant.other.rest.neu"
+      ],
+      "settings": {
+        "foreground": "#7a8290",
+        "fontStyle": "bold"
+      }
+    },
+    {
+      "name": "Mini-string content",
+      "scope": [
+        "string.quoted.double.mini.neu"
+      ],
+      "settings": {
+        "foreground": "#9ece6a"
+      }
+    },
+    {
+      "name": "Single-quoted strings",
+      "scope": [
+        "string.quoted.single.neu",
+        "string"
+      ],
+      "settings": {
+        "foreground": "#9ece6a"
+      }
+    },
+    {
+      "name": "Mini-notation repeat / division",
+      "scope": [
+        "keyword.operator.mini.neu"
+      ],
+      "settings": {
+        "foreground": "#e0af68"
+      }
+    },
+    {
+      "name": "Numbers",
+      "scope": [
+        "constant.numeric.integer.neu",
+        "constant.numeric.float.neu",
+        "constant.numeric.fraction.neu",
+        "constant.numeric.neu"
+      ],
+      "settings": {
+        "foreground": "#e0d97a"
+      }
+    },
+    {
+      "name": "Variables / identifiers",
+      "scope": [
+        "variable.other.neu"
+      ],
+      "settings": {
+        "foreground": "#cdd6e0"
+      }
+    }
+  ]
+}
