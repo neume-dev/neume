@@ -1,5 +1,6 @@
 //! Tracks: rows in the session matrix.
 
+use neume_rt::clip_player::ClipSource;
 use serde::{Deserialize, Serialize};
 
 use crate::clip::Clip;
@@ -111,6 +112,18 @@ impl Track {
     pub fn has_clip(&self, index: usize) -> bool {
         self.clip_slots.get(index).is_some_and(Option::is_some)
     }
+
+    /// Place a recording (typically the result of
+    /// `neume_rt::LoopRecorder::stop`) into slot `index` as a fresh
+    /// audio clip and disarm the track. Slot kind must be audio for
+    /// the clip to be musically meaningful; the call still writes
+    /// the slot on a MIDI track but the caller is responsible for
+    /// the track-kind contract.
+    pub fn commit_recording(&mut self, index: usize, name: impl Into<String>, source: &ClipSource) {
+        let clip = Clip::from_audio_source(name, source);
+        self.set_clip(index, clip);
+        self.armed = false;
+    }
 }
 
 #[cfg(test)]
@@ -140,6 +153,25 @@ mod tests {
         );
         assert!(t.has_clip(2));
         assert!(!t.has_clip(0));
+    }
+
+    #[test]
+    fn commit_recording_fills_slot_and_disarms() {
+        let mut t = Track::audio("loop", 4);
+        t.armed = true;
+        let src = ClipSource::new(vec![0.1, 0.2, 0.3, 0.4], 1, 48_000).unwrap();
+        t.commit_recording(1, "take 1", &src);
+        assert!(t.has_clip(1));
+        assert!(!t.armed);
+        match &t.clip_slots[1] {
+            Some(Clip::Audio { name, samples, channels, sample_rate, .. }) => {
+                assert_eq!(name, "take 1");
+                assert_eq!(samples.len(), 4);
+                assert_eq!(*channels, 1);
+                assert_eq!(*sample_rate, 48_000);
+            }
+            other => panic!("expected audio clip, got {other:?}"),
+        }
     }
 
     #[test]

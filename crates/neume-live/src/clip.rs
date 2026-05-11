@@ -2,6 +2,7 @@
 
 use neume_core::Pattern;
 use neume_core::ticks::Ticks;
+use neume_rt::clip_player::ClipSource;
 use serde::{Deserialize, Serialize};
 
 /// One playable clip in the session view. Matches Ableton's
@@ -71,6 +72,20 @@ impl Clip {
     #[must_use]
     pub fn is_audio(&self) -> bool {
         matches!(self, Clip::Audio { .. })
+    }
+
+    /// Build an audio clip from a finalised `ClipSource` (e.g. the
+    /// output of `LoopRecorder::stop`). Warping defaults to off so
+    /// the recorded length plays back literally.
+    #[must_use]
+    pub fn from_audio_source(name: impl Into<String>, source: &ClipSource) -> Self {
+        Clip::Audio {
+            name: name.into(),
+            samples: source.samples().to_vec(),
+            channels: source.channels(),
+            sample_rate: source.sample_rate(),
+            warp: false,
+        }
     }
 }
 

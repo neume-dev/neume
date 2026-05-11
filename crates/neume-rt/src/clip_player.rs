@@ -87,6 +87,12 @@ impl ClipSource {
     pub fn sample_rate(&self) -> u32 {
         self.sample_rate
     }
+
+    /// Interleaved PCM samples.
+    #[must_use]
+    pub fn samples(&self) -> &[f32] {
+        &self.samples
+    }
 }
 
 /// One playing clip voice. Lock-free; safe to call `render` from
