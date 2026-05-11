@@ -185,6 +185,17 @@ fn mapping_decl_with_binding_round_trips() {
 }
 
 #[test]
+fn surface_decl_preserves_clause_order() {
+    let source = "surface ctrl\ncontrol_protocol 'launchpad_pro'\nlayout grid_8x8\ncaps rgb\n";
+    let printed = round_trip(source);
+    let cp = printed.find("control_protocol").unwrap();
+    let lo = printed.find("layout").unwrap();
+    let cp_pos = printed.find("caps").unwrap();
+    assert!(cp < lo, "control_protocol should precede layout");
+    assert!(lo < cp_pos, "layout should precede caps");
+}
+
+#[test]
 fn lens_decl_long_form_round_trips() {
     let source = "lens carnatic_to_western : raga -> diatonic\nend\n";
     let printed = round_trip(source);

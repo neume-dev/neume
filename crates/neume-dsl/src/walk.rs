@@ -1149,21 +1149,27 @@ fn walk_device(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
 fn walk_surface(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let name = text(child_field(node, "name")?, source)?.to_owned();
     let mut body = Vec::new();
-    if let Some(layout) = child_field_optional(node, "layout") {
-        body.push(SurfaceClause::Layout {
-            body: walk_expr(layout, source)?,
-        });
-    }
-    if let Some(protocol) = child_field_optional(node, "protocol") {
-        let raw = text(protocol, source)?;
-        body.push(SurfaceClause::ControlProtocol {
-            protocol: strip_quotes(raw).to_owned(),
-        });
-    }
-    if let Some(caps) = child_field_optional(node, "caps") {
-        body.push(SurfaceClause::Caps {
-            body: walk_expr(caps, source)?,
-        });
+    let total = u32::try_from(node.child_count()).unwrap_or(u32::MAX);
+    for i in 0..total {
+        let Some(child) = node.child(i) else { continue };
+        let Some(field_name) = node.field_name_for_child(i) else {
+            continue;
+        };
+        match field_name {
+            "layout" => body.push(SurfaceClause::Layout {
+                body: walk_expr(child, source)?,
+            }),
+            "protocol" => {
+                let raw = text(child, source)?;
+                body.push(SurfaceClause::ControlProtocol {
+                    protocol: strip_quotes(raw).to_owned(),
+                });
+            }
+            "caps" => body.push(SurfaceClause::Caps {
+                body: walk_expr(child, source)?,
+            }),
+            _ => {}
+        }
     }
     Ok(Stmt::SurfaceDecl { name, body })
 }
