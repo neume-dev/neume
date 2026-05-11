@@ -185,6 +185,12 @@ fn mapping_decl_with_binding_round_trips() {
 }
 
 #[test]
+fn full_surface_example_round_trips() {
+    let source = include_str!("../../../examples/dsl/full_surface.neu");
+    round_trip(source);
+}
+
+#[test]
 fn binop_comparison_operators_round_trip() {
     for op in ["==", "!=", "<", "<=", ">", ">="] {
         let source = format!("let r = a {op} b\n");

@@ -1,0 +1,59 @@
+@bpm 124
+@key 'D minor'
+
+import 'tradition/carnatic' as carnatic
+import 'genres/techno'
+
+theory pitch : carnatic_22sruti
+theory rhythm : adi_tala
+
+bus drums : midi 'Drum Bus'
+bus master = drums |> compressor(ratio=4) |> limiter
+
+device dt2 = elektron.digitakt_ii { channel = 1, mode = 'live' }
+surface launchpad
+  layout grid_8x8
+  control_protocol 'launchpad_pro'
+  caps rgb
+mapping launchpad :=
+  pad 5 -> kick
+  pad [1, 2, 3] -> snare
+  on press pad 7 : trigger(fill)
+  on hold pad 8 500 ms : record
+end
+
+let humanize_loose = humanize(timing=6, velocity=4, seed=42)
+
+voice kick on drums = "bd ~ bd ~"
+voice snare on drums = "~ sd ~ sd" |> humanize_loose
+
+lens deep_tech = compose(humanize_loose, humanize_loose)
+lens carnatic_to_western : raga -> diatonic where
+  ra1 ↦ C
+  ra2 ↦ D
+  complement gamaka
+end
+
+improv kernel walk on kick, snare seed 7
+state phase = 0
+handler do
+  tick() -> step
+  branch(p) -> :left
+end
+
+section 'A' bars 0..16 voices [kick, snare]
+section 'B' cycles 16..32 voices [kick] strategy basic scene main intensity 0.8
+section 'intro' free voices [kick]
+
+cue 'verse' = bar(0)
+on cue 'verse' : crossfade(target=snare, ms=500)
+
+constraint no_dup(a, b) = a != b
+
+zoom voice kick :
+  voice kick on drums = "bd"
+end
+
+@on_load
+  let warmed = true
+end
