@@ -1,6 +1,5 @@
 @bpm 120
-@key C
-import 'genres/techno'
+@key 'C'
 voice kick on drums = "bd ~ bd ~"
-voice hat  on drums = "hh*8" |> humanize
+voice hat  on drums = "hh*8" |> humanize(4, 3)
 section 'A' bars 0..16 voices [kick, hat]

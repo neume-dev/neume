@@ -1,14 +1,15 @@
 # Lenses, bridges, and complements
 
-> **Status: Partial.** The `neume-lens` crate provides several
-> Rust functions (`humanize`, `swing`, `apply_accent_pattern`,
-> `apply_groove`, `ghost`, `fade_in`, `fade_out`, `velocity_arc`,
-> `add_grace_notes`, `strip`, etc.) that satisfy GetPut and PutGet
-> for the slices they touch. The DSL evaluator currently
-> registers only the five built-in lenses listed in
-> [Composition operators](../../reference/composition-operators.md#built-in-lenses):
-> `transpose`, `octave`, `delay`, `repeat`, `channel`. User-defined
-> `lens name = ...` declarations are walked but unused. See
+> **Status: Mixed.** Lenses registered with the DSL evaluator
+> (callable via `|>`): `transpose`, `octave`, `delay`, `repeat`,
+> `channel`, `humanize`, `swing`, `fade_in`, `fade_out`, `strip`,
+> `vinyl_drift`, `accent`, `ghost`. User-defined short-form
+> `lens name = body` aliases work via the reserved identifier
+> `__in__`. Still **Spec**: long-form
+> `lens name : src -> tgt { get; put }` with GetPut/PutGet/PutPut
+> law checking, and the neume-lens functions whose argument types
+> are richer than scalars / lists of scalars (`grace`, `approach`,
+> `phrase`, `noise`, `push_pull`, `velocity_arc`). See
 > [Implementation status](../implementation-status.md#dsl-surface).
 
 Lenses are the DSL's *bidirectional accessor*: every transformation

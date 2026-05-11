@@ -50,3 +50,30 @@ let out = apply_groove_template(&pattern, tpl, SIXTEENTH)?;
 ## Composition order matters
 
 `humanize` after `swing` lets the jitter ride on top of the swing offsets. Reversing the order makes `swing` quantize away the jitter on every off-grid event. Pick the order that matches the musical intent.
+
+## From the DSL
+
+The same lenses (and the five core ones added by the schedule:
+`transpose`, `octave`, `delay`, `repeat`, `channel`) are callable
+from a `.neu` file via the `|>` operator:
+
+```text
+@bpm 120
+
+bus drums : synth
+
+voice kick on drums = "bd ~ bd ~" |> humanize(4, 3)
+voice hat  on drums = "hh*8" |> swing(20) |> accent([5, -3, 2, -3])
+voice fill on drums = "sd ~ sd cp" |> ghost([2, 4], 30) |> fade_in(0, 4, 20)
+```
+
+The currently registered DSL-callable lenses are:
+`transpose`, `octave`, `delay`, `repeat`, `channel`, `humanize`,
+`swing`, `fade_in`, `fade_out`, `strip`, `vinyl_drift`, `accent`,
+`ghost`. Arguments are constant-folded so
+`transpose(5 + 2)` and `octave(-2)` work as expected. See
+[Composition operators](../reference/composition-operators.md#built-in-lenses)
+for the full table; the lenses whose argument types are still
+richer than scalars / lists of scalars
+(`grace`, `approach`, `phrase`, `noise`, `push_pull`,
+`velocity_arc`) remain Rust-only for now.

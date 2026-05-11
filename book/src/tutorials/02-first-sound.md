@@ -110,11 +110,15 @@ Pass `--loop` to repeat it.
 See [Arrangement vs session](../explanation/arrangement-vs-session.md)
 for the full model and how to write each mode.
 
-The other files (`hello.neu`, `full_surface.neu`,
-`lens_pipeline.neu`) parse but reference DSL surface that the
-runtime does not yet evaluate (theory declarations, the wider
-lens registry, imports). They are useful for inspecting the AST
-(`neume parse FILE --json`) but will not play yet. See
+`hello.neu` is the same shape with a single humanized hat line
+and an `@key` directive; it plays end-to-end.
+
+`full_surface.neu` and `lens_pipeline.neu` parse but reference
+DSL surface that the runtime does not yet evaluate (theory
+declarations, kwarg-style `let` bodies, `device` instantiation,
+some lens compositions). They are useful for inspecting the AST
+(`neume parse FILE --json`) but currently fail at the schedule
+or runtime layer. See
 [Implementation status](../explanation/implementation-status.md).
 
 ## 6. Common failures

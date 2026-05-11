@@ -41,14 +41,14 @@ move on that colimit**.
 | Continuations | reified evaluation context | a Lens whose put-side carries the resumption | `branch / commit` in improv kernels | Spec |
 | Comonads | contextual evaluation | a Theory whose ops produce contextualised values | `mod` modulation sources | Spec |
 | Monads | sequencing with effects | a Theory-extension functor + multiplication | `do`-blocks for improv | Spec |
-| Profunctor optics | bidirectional data accessors | the family of `Lens`, `Iso`, `DependentLens` already in panproto | `lens <name> = ...` | Partial (Rust functions in `neume-lens`; only `transpose`/`octave`/`delay`/`repeat`/`channel` are registered with the DSL evaluator). |
+| Profunctor optics | bidirectional data accessors | the family of `Lens`, `Iso`, `DependentLens` already in panproto | `lens <name> = ...` | Partial (13 lenses registered: `transpose`, `octave`, `delay`, `repeat`, `channel`, `humanize`, `swing`, `fade_in`, `fade_out`, `strip`, `vinyl_drift`, `accent`, `ghost`; user-defined short-form aliases work; long-form GetPut/PutGet/PutPut law-checking is still Spec). |
 | Multi-stage / macros | meta-programming | macros add ops + directed equations to T_curr at parse time | `macro <name>(args) = <body>` | Spec |
 | Capabilities | linear handles | linear sorts + axioms | `bus`, `mapping`, `device` | Partial (`bus` declarations work; linear-typing checks are unchecked). |
 | Implicit / ambient parameters | reader monad / ambient context | active theory recipes | `theory pitch : śruti.22` | Spec |
 | Reactive/FRP behaviours | coalgebras over time | `ControlSignal` sub-theory | `mod x = lfo …` / `automate :exp …` | Spec |
 | Session types | linear logic + duality | linear protocols on `Bus` | `cue / on cue` | Spec |
-| Lazy / infinite streams | coinductive types | unfolds over a comonad | `loop forever`, `cycle`, `pattern.iterate(...)` | Spec |
-| Probabilistic semantics | distribution monad | a probability sub-Theory | `probability …`, `random …`, weighted-choice combinators | Spec |
+| Lazy / infinite streams | coinductive types | unfolds over a comonad | `loop forever`, `cycle`, `pattern.iterate(...)` | Partial (bounded expansion in the schedule: `loop forever` repeats 16x, `cycle` repeats 4x; true coinductive streams are still Spec). |
+| Probabilistic semantics | distribution monad | a probability sub-Theory | `probability …`, `random …`, weighted-choice combinators | Partial (`weighted_choice` evaluates with a seeded ChaCha8 RNG; `random` and `probability` are still Spec). |
 
 The right-hand columns are normative.  Every entry on the left has
 a single canonical reduction on the right; ambiguity here would
