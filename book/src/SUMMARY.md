@@ -32,3 +32,10 @@
 - [Module system](explanation/module-system.md)
 - [Device taxonomy](explanation/devices.md)
 - [Denotational design](explanation/denotational-design.md)
+
+# Reference
+
+- [Overview](reference/README.md)
+- [CLI](reference/cli.md)
+- [Genre registry](reference/genres.md)
+- [Recipe registries](reference/recipes.md)
