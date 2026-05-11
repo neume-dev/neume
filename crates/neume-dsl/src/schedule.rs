@@ -146,6 +146,11 @@ pub enum ScheduleError {
 /// the current bar / ppq / channel context.
 struct PatternEnv<'a> {
     bindings: &'a BTreeMap<String, (Pattern, Ticks)>,
+    /// User-defined lenses registered by `lens name = expr`. The
+    /// expression's body is evaluated when the user pipes a pattern
+    /// through the lens: `pat |> mylens` rebinds the pattern to a
+    /// reserved identifier `__in__` and evaluates the body.
+    lens_env: &'a BTreeMap<String, Expr>,
     bars: u32,
     ppq: u32,
     channel: u8,
@@ -236,9 +241,6 @@ fn apply_lens(
             Ok((p.transpose(n * 12), span))
         }
         "delay" => {
-            // delay(bars): shift the pattern forward by N bars; the
-            // declared span grows so subsequent `>>` accounts for the
-            // delay.
             let bars = expect_i32(args.first(), func)?;
             let offset = Ticks::from(bars) * env.bar_ticks();
             Ok((p.shift(offset), span + offset))
@@ -252,10 +254,123 @@ fn apply_lens(
             let n = expect_u32(args.first(), func)?;
             Ok((p.with_channel((n & 0x0F) as u8), span))
         }
-        other => Err(ScheduleError::UnknownLens {
-            name: other.to_owned(),
-        }),
+        "humanize" => {
+            let timing = expect_u32(args.first(), func)?;
+            let velocity = expect_u32(args.get(1), func)?;
+            let seed = args.get(2).and_then(eval_numeric_const).map(|v| v as u64);
+            Ok((neume_lens::humanize(p, timing, velocity, seed), span))
+        }
+        "swing" => {
+            let swing_ticks = i64::from(expect_i32(args.first(), func)?);
+            let grid = args
+                .get(1)
+                .and_then(eval_numeric_const)
+                .map_or_else(|| Ticks::from(env.ppq), |v| v as i64);
+            Ok((neume_lens::swing(p, swing_ticks, grid), span))
+        }
+        "fade_in" => {
+            let start_bar = i64::from(expect_i32(args.first(), func)?);
+            let end_bar = i64::from(expect_i32(args.get(1), func)?);
+            let min_velocity = expect_u32(args.get(2), func)? as u8;
+            Ok((
+                neume_lens::fade_in(p, start_bar, end_bar, min_velocity),
+                span,
+            ))
+        }
+        "fade_out" => {
+            let start_bar = i64::from(expect_i32(args.first(), func)?);
+            let end_bar = i64::from(expect_i32(args.get(1), func)?);
+            let min_velocity = expect_u32(args.get(2), func)? as u8;
+            Ok((
+                neume_lens::fade_out(p, start_bar, end_bar, min_velocity),
+                span,
+            ))
+        }
+        "strip" => {
+            let start_bar = i64::from(expect_i32(args.first(), func)?);
+            let end_bar = i64::from(expect_i32(args.get(1), func)?);
+            Ok((neume_lens::strip(p, start_bar, end_bar), span))
+        }
+        "vinyl_drift" => {
+            let jitter = expect_u32(args.first(), func)?;
+            let seed = args.get(1).and_then(eval_numeric_const).map(|v| v as u64);
+            Ok((neume_lens::apply_vinyl_drift(p, jitter, seed), span))
+        }
+        "accent" => {
+            let offsets: Vec<i32> = match args.first() {
+                Some(Expr::ListExpr { items }) => items
+                    .iter()
+                    .filter_map(eval_numeric_const)
+                    .map(|v| v as i32)
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let grid = args
+                .get(1)
+                .and_then(eval_numeric_const)
+                .map_or_else(|| Ticks::from(env.ppq) / 4, |v| v as i64);
+            let strength = args
+                .get(2)
+                .and_then(eval_numeric_const)
+                .unwrap_or(1.0);
+            Ok((
+                neume_lens::apply_accent_pattern(p, &offsets, grid, strength),
+                span,
+            ))
+        }
+        "ghost" => {
+            let positions: Vec<i64> = match args.first() {
+                Some(Expr::ListExpr { items }) => items
+                    .iter()
+                    .filter_map(eval_numeric_const)
+                    .map(|v| v as i64)
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let velocity = expect_u32(args.get(1), func)? as u8;
+            let grid = args
+                .get(2)
+                .and_then(eval_numeric_const)
+                .map_or_else(|| Ticks::from(env.ppq) / 4, |v| v as i64);
+            let duration = args.get(3).and_then(eval_numeric_const).map(|v| v as i64);
+            Ok((
+                neume_lens::ghost(p, &positions, velocity, grid, duration),
+                span,
+            ))
+        }
+        other => {
+            // Fall back to a user-defined lens binding. The lens body
+            // is re-evaluated with the input pattern bound to the
+            // reserved identifier `__in__`.
+            if let Some(body) = env.lens_env.get(other).cloned() {
+                eval_pattern_expr_with_extra_bindings(&body, env, "__in__", p, span)
+            } else {
+                Err(ScheduleError::UnknownLens {
+                    name: other.to_owned(),
+                })
+            }
+        }
     }
+}
+
+fn eval_pattern_expr_with_extra_bindings(
+    expr: &Expr,
+    base: &PatternEnv,
+    extra_name: &str,
+    pattern: &Pattern,
+    span: Ticks,
+) -> Result<(Pattern, Ticks), ScheduleError> {
+    let mut bindings = base.bindings.clone();
+    bindings.insert(extra_name.to_owned(), (pattern.clone(), span));
+    let env = PatternEnv {
+        bindings: &bindings,
+        lens_env: base.lens_env,
+        bars: base.bars,
+        ppq: base.ppq,
+        channel: base.channel,
+        voice_name: base.voice_name.clone(),
+    };
+    eval_pattern_expr(expr, &env)
 }
 
 fn apply_function(
@@ -362,6 +477,11 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     // fugue (or any other multi-voice form) from named subjects and
     // countersubjects via `>>`, `||`, and `|>`.
     let mut bindings: BTreeMap<String, (Pattern, Ticks)> = BTreeMap::new();
+    // User-defined lens bindings: every `lens name = body` registers
+    // its body here. When `apply_lens` sees an unknown lens name, it
+    // falls back to evaluating the stored body with `__in__` bound
+    // to the input pattern.
+    let mut lens_env: BTreeMap<String, Expr> = BTreeMap::new();
 
     for stmt in &prog.statements {
         match stmt {
@@ -403,6 +523,7 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
             Stmt::LetDecl { name, value } => {
                 let env = PatternEnv {
                     bindings: &bindings,
+                    lens_env: &lens_env,
                     bars: bars_per_voice.max(1),
                     ppq,
                     channel: 0,
@@ -411,10 +532,17 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
                 let (pattern, span) = eval_pattern_expr(value, &env)?;
                 bindings.insert(name.clone(), (pattern, span));
             }
+            Stmt::LensDecl {
+                name,
+                body: crate::ast::LensBody::Short { expr },
+            } => {
+                lens_env.insert(name.clone(), expr.clone());
+            }
             Stmt::VoiceDecl { name, bus, body } => {
                 let channel = channel_for_bus(bus);
                 let env = PatternEnv {
                     bindings: &bindings,
+                    lens_env: &lens_env,
                     bars: bars_per_voice.max(1),
                     ppq,
                     channel,
@@ -660,10 +788,10 @@ mod tests {
 
     #[test]
     fn pipe_voice_body_with_unknown_lens_reports_unknown_lens() {
-        let prog = parse("voice k on drums = \"bd\" |> humanize\n").unwrap();
+        let prog = parse("voice k on drums = \"bd\" |> nonexistent_lens\n").unwrap();
         let err = schedule(&prog).unwrap_err();
         match err {
-            ScheduleError::UnknownLens { name } => assert_eq!(name, "humanize"),
+            ScheduleError::UnknownLens { name } => assert_eq!(name, "nonexistent_lens"),
             other => panic!("expected UnknownLens, got {other:?}"),
         }
     }
@@ -744,6 +872,30 @@ mod tests {
     #[test]
     fn arithmetic_in_lens_args_constant_folds() {
         let prog = parse("voice v on drums = \"60 62 64 65\" |> transpose(5 + 2)\n").unwrap();
+        let s = schedule(&prog).unwrap();
+        let pat = s.voices.get("v").unwrap();
+        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
+        assert_eq!(pitches, vec![67, 69, 71, 72]);
+    }
+
+    #[test]
+    fn humanize_lens_runs_through_neume_lens() {
+        let prog = parse(
+            "voice v on drums = \"60 62 64 65\" |> humanize(10, 5)\n",
+        )
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        let pat = s.voices.get("v").unwrap();
+        assert_eq!(pat.events().len(), 4);
+    }
+
+    #[test]
+    fn user_defined_lens_short_form_aliases_a_chain() {
+        let prog = parse(concat!(
+            "lens up_a_fifth = __in__ |> transpose(7)\n",
+            "voice v on drums = \"60 62 64 65\" |> up_a_fifth\n",
+        ))
+        .unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
