@@ -258,6 +258,11 @@ struct PatternEnv<'a> {
     /// through the lens: `pat |> mylens` rebinds the pattern to a
     /// reserved identifier `__in__` and evaluates the body.
     lens_env: &'a BTreeMap<String, Expr>,
+    /// Long-form lens rule tables. Each entry maps a lens name to
+    /// its `(lhs, rhs)` rewrite rules. `apply_lens` rewrites pitch
+    /// atoms by source equivalence when a piped pattern matches one
+    /// of the rules.
+    long_lenses: &'a BTreeMap<String, Vec<(Expr, Expr)>>,
     bars: u32,
     ppq: u32,
     channel: u8,
@@ -350,6 +355,7 @@ fn eval_pattern_expr(
                         let inner_env = PatternEnv {
                             bindings: &local_bindings,
                             lens_env: env.lens_env,
+                            long_lenses: env.long_lenses,
                             bars: env.bars,
                             ppq: env.ppq,
                             channel: env.channel,
@@ -363,6 +369,7 @@ fn eval_pattern_expr(
                         let inner_env = PatternEnv {
                             bindings: &local_bindings,
                             lens_env: env.lens_env,
+                            long_lenses: env.long_lenses,
                             bars: env.bars,
                             ppq: env.ppq,
                             channel: env.channel,
@@ -690,11 +697,12 @@ fn apply_lens(
             ))
         }
         other => {
-            // Fall back to a user-defined lens binding. The lens body
-            // is re-evaluated with the input pattern bound to the
-            // reserved identifier `__in__`.
+            // Fall back to user-defined lens bindings, short or long
+            // form.
             if let Some(body) = env.lens_env.get(other).cloned() {
                 eval_pattern_expr_with_extra_bindings(&body, env, "__in__", p, span)
+            } else if let Some(rules) = env.long_lenses.get(other) {
+                Ok((apply_long_lens_rules(p, rules), span))
             } else {
                 Err(ScheduleError::UnknownLens {
                     name: other.to_owned(),
@@ -760,6 +768,7 @@ fn eval_pattern_expr_with_extra_bindings(
     let env = PatternEnv {
         bindings: &bindings,
         lens_env: base.lens_env,
+        long_lenses: base.long_lenses,
         bars: base.bars,
         ppq: base.ppq,
         channel: base.channel,
@@ -932,10 +941,15 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     crate::lens_laws::check_lens_laws(prog)?;
     crate::kernel::check_kernels(prog)?;
     crate::constraint_check::check_constraints(prog)?;
+    // Module body lifting precedes macro expansion so a module's
+    // exported `let`-binding becomes available to any caller in the
+    // host scope. The lifted decls participate in macro expansion
+    // and pattern eval just like top-level decls.
+    let merged = crate::module_merge::merge_modules(prog);
     // Macro expansion runs after structural checks but before pattern
     // evaluation so the rest of `schedule()` only ever sees
     // already-expanded expression trees.
-    let expanded = crate::macros::expand_macros(prog)?;
+    let expanded = crate::macros::expand_macros(&merged)?;
     let prog = &expanded;
     let mut bpm = DEFAULT_BPM;
     let mut ppq = DEFAULT_PPQ;
@@ -961,6 +975,11 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     // falls back to evaluating the stored body with `__in__` bound
     // to the input pattern.
     let mut lens_env: BTreeMap<String, Expr> = BTreeMap::new();
+    // Long-form lens rules: each entry is the list of `(lhs, rhs)`
+    // pairs declared in a `lens name : src -> tgt where ...` block.
+    // `apply_lens` rewrites pitch atoms by source-equivalence when a
+    // piped pattern resolves to a long-form lens.
+    let mut long_lenses: BTreeMap<String, Vec<(Expr, Expr)>> = BTreeMap::new();
     // `on cue 'name': body` handlers. Stored as merged patterns
     // keyed by cue name; firing a cue at runtime schedules the
     // pattern at the current transport tick.
@@ -1016,6 +1035,7 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
                 let env = PatternEnv {
                     bindings: &bindings,
                     lens_env: &lens_env,
+                    long_lenses: &long_lenses,
                     bars: bars_per_voice.max(1),
                     ppq,
                     channel: 0,
@@ -1030,10 +1050,23 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
             } => {
                 lens_env.insert(name.clone(), expr.clone());
             }
+            Stmt::LensDecl {
+                name,
+                body: crate::ast::LensBody::Long { rules, .. },
+            } => {
+                long_lenses.insert(
+                    name.clone(),
+                    rules
+                        .iter()
+                        .map(|r| (r.lhs.clone(), r.rhs.clone()))
+                        .collect(),
+                );
+            }
             Stmt::CueDecl { name, trigger } => {
                 let env = PatternEnv {
                     bindings: &bindings,
                     lens_env: &lens_env,
+                    long_lenses: &long_lenses,
                     bars: bars_per_voice.max(1),
                     ppq,
                     channel: 0,
@@ -1049,6 +1082,7 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
                 let env = PatternEnv {
                     bindings: &bindings,
                     lens_env: &lens_env,
+                    long_lenses: &long_lenses,
                     bars: bars_per_voice.max(1),
                     ppq,
                     channel: 0,
@@ -1086,6 +1120,7 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
                 let env = PatternEnv {
                     bindings: &bindings,
                     lens_env: &lens_env,
+                    long_lenses: &long_lenses,
                     bars: bars_per_voice.max(1),
                     ppq,
                     channel,
@@ -1163,7 +1198,47 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     })
 }
 
-#[allow(clippy::too_many_arguments, clippy::unnecessary_wraps)]
+/// Rewrite a pattern's pitches using a long-form lens's rules.
+///
+/// A rule with both sides as integer pitches (e.g. `60 |-> 67`) maps
+/// every event whose pitch matches the lhs to a new event with the
+/// rhs pitch. Rules whose lhs is an identifier (a "scale degree"
+/// name) without a runtime mapping table are no-ops at the value
+/// level — they were already validated structurally by the
+/// `lens_laws` checker.
+fn apply_long_lens_rules(pattern: &Pattern, rules: &[(Expr, Expr)]) -> Pattern {
+    let mut map: std::collections::HashMap<u8, u8> = std::collections::HashMap::new();
+    for (lhs, rhs) in rules {
+        let lhs_pitch = match lhs {
+            Expr::PitchAtom { midi, .. } => Some((*midi).clamp(0, 127) as u8),
+            Expr::Number { value, .. } if value.fract() == 0.0 => {
+                Some((*value as i64).clamp(0, 127) as u8)
+            }
+            _ => None,
+        };
+        let rhs_pitch = match rhs {
+            Expr::PitchAtom { midi, .. } => Some((*midi).clamp(0, 127) as u8),
+            Expr::Number { value, .. } if value.fract() == 0.0 => {
+                Some((*value as i64).clamp(0, 127) as u8)
+            }
+            _ => None,
+        };
+        if let (Some(l), Some(r)) = (lhs_pitch, rhs_pitch) {
+            map.insert(l, r);
+        }
+    }
+    if map.is_empty() {
+        return pattern.clone();
+    }
+    pattern.map(|ev| {
+        let mut e = ev;
+        if let Some(new_p) = map.get(&ev.pitch) {
+            e.pitch = *new_p;
+        }
+        e
+    })
+}
+
 #[allow(clippy::match_same_arms)]
 fn parse_grace_direction(e: &Expr) -> neume_lens::GraceDirection {
     match e {
@@ -1711,6 +1786,20 @@ mod tests {
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         assert_eq!(pat.events().len(), 4);
+    }
+
+    #[test]
+    fn long_form_lens_rewrites_pitches_by_numeric_rule() {
+        let src = concat!(
+            "lens drop_oct : raga -> diatonic where\n",
+            "    72 \u{21A6} 60\n",
+            "voice v on drums = \"72 72 72 72\" |> drop_oct\n",
+        );
+        let prog = parse(src).unwrap();
+        let s = schedule(&prog).unwrap();
+        let pat = s.voices.get("v").unwrap();
+        // Every event's pitch is rewritten from 72 to 60.
+        assert!(pat.events().iter().all(|ev| ev.pitch == 60));
     }
 
     #[test]

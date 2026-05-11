@@ -20,6 +20,7 @@ pub mod kernel;
 pub mod lens_laws;
 pub mod macros;
 pub mod mini;
+pub mod module_merge;
 pub mod resolver;
 pub mod schedule;
 pub mod theory;
