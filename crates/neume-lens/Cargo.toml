@@ -16,8 +16,8 @@ workspace = true
 [dependencies]
 neume-core = { path = "../neume-core" }
 serde      = { workspace = true }
-rand       = "0.9"
-rand_chacha = "0.9"
+rand       = { workspace = true }
+rand_chacha = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }

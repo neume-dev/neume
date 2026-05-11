@@ -2,7 +2,7 @@
 
 use neume_core::ticks::{PPQ, Ticks};
 use neume_core::{Event, Pattern};
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 const SIXTYFOURTH: Ticks = PPQ / 16;

@@ -1,7 +1,7 @@
 //! Uniform-noise lens: deterministic per-event jitter on one axis.
 
 use neume_core::{Event, Pattern};
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 use crate::common::{LensTarget, clamp_velocity};
