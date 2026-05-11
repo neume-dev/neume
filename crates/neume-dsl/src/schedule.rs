@@ -42,8 +42,8 @@ pub struct SectionPlan {
     pub unit: SectionUnit,
     /// `[start, end)` range in the chosen unit; `None` for `free`.
     pub range: Option<BarRange>,
-    /// Voice identifiers driving the section.
-    pub voices: Vec<String>,
+    /// Voice clause: explicit list, `all`, or absent.
+    pub voices: crate::ast::SectionVoices,
     /// Strategy identifier (empty when omitted).
     pub strategy: String,
     /// Scene identifier (empty when omitted).

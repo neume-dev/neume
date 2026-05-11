@@ -290,6 +290,12 @@ fn section_decl_gongans_unit_round_trips() {
 }
 
 #[test]
+fn section_decl_voices_all_round_trips() {
+    let printed = round_trip("section 'main' bars 0..32 voices all\n");
+    assert_eq!(printed.trim(), "section 'main' bars 0..32 voices all");
+}
+
+#[test]
 fn section_decl_free_round_trips() {
     let printed = round_trip("section 'intro' free voices [drone]\n");
     assert_eq!(printed.trim(), "section 'intro' free voices [drone]");

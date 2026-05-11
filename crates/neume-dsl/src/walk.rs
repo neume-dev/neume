@@ -7,8 +7,8 @@ use crate::ast::{
     AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt,
     EffectChain, EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody,
     MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program,
-    SceneAction, SectionTheoryOverride, SectionUnit, SensorIndex, SensorPat, Stmt, SurfaceClause,
-    ZoomSelector,
+    SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices, SensorIndex, SensorPat, Stmt,
+    SurfaceClause, ZoomSelector,
 };
 
 /// Errors raised during the walk.
@@ -607,14 +607,17 @@ fn walk_section(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     } else {
         (SectionUnit::Free, None)
     };
-    let voices = if let Some(vn) = child_field_optional(node, "voices") {
-        named_children(vn)
+    let voices = if child_field_optional(node, "voices_all").is_some() {
+        SectionVoices::All
+    } else if let Some(vn) = child_field_optional(node, "voices") {
+        let names = named_children(vn)
             .into_iter()
             .filter(|c| c.kind() == "identifier")
             .map(|c| text(c, source).map(str::to_owned))
-            .collect::<Result<Vec<_>, _>>()?
+            .collect::<Result<Vec<_>, _>>()?;
+        SectionVoices::Named { names }
     } else {
-        Vec::new()
+        SectionVoices::Unspecified
     };
     let strategy = child_field_optional(node, "strategy")
         .map(|n| text(n, source).map(str::to_owned))

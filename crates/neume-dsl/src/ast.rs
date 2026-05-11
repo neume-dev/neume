@@ -96,6 +96,26 @@ pub enum SectionUnit {
     Free,
 }
 
+/// Voice clause on a section: explicit list, every declared voice
+/// (`voices all`), or nothing said at all.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(tag = "kind")]
+pub enum SectionVoices {
+    /// `voices` clause absent.
+    #[serde(rename = "unspecified")]
+    #[default]
+    Unspecified,
+    /// `voices all`.
+    #[serde(rename = "all")]
+    All,
+    /// `voices [a, b, c]`.
+    #[serde(rename = "named")]
+    Named {
+        /// Voice identifiers in source order.
+        names: Vec<String>,
+    },
+}
+
 /// Theory-axis override on a section: `theory <axis> : <expr>`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SectionTheoryOverride {
@@ -533,7 +553,7 @@ pub enum Stmt {
         body: Expr,
     },
     /// `section 'A' (bars|cycles|gongans RANGE | free)
-    /// [voices [..]] [strategy id] [scene id] [intensity expr]
+    /// [voices (all | [..])] [strategy id] [scene id] [intensity expr]
     /// [theory id : expr]`.
     #[serde(rename = "section")]
     SectionDecl {
@@ -544,9 +564,9 @@ pub enum Stmt {
         /// Range in the chosen unit; `None` when `unit == Free`.
         #[serde(default)]
         range: Option<BarRange>,
-        /// Voice identifiers in source order.
+        /// Selected voices, or all of them, or none specified.
         #[serde(default)]
-        voices: Vec<String>,
+        voices: SectionVoices,
         /// Strategy identifier; empty when omitted.
         #[serde(default)]
         strategy: String,

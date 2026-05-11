@@ -8036,6 +8036,16 @@
             "named": true
           }
         ]
+      },
+      "voices_all": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "all",
+            "named": false
+          }
+        ]
       }
     }
   },

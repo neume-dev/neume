@@ -8,8 +8,8 @@
 use crate::ast::{
     AttrEntry, AttrValue, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt, EffectChain,
     EventKind, Expr, KwArg, LensBody, MacroBody, MacroControl, MacroParam, MappingRule,
-    MatchPattern, ModSource, Program, SceneAction, SectionUnit, SensorIndex, SensorPat, Stmt,
-    SurfaceClause, ZoomSelector,
+    MatchPattern, ModSource, Program, SceneAction, SectionUnit, SectionVoices, SensorIndex,
+    SensorPat, Stmt, SurfaceClause, ZoomSelector,
 };
 
 const PITCH_NAMES: [&str; 12] = [
@@ -256,8 +256,12 @@ pub fn unparse_stmt(s: &Stmt) -> String {
                 }
                 (_, None) => {}
             }
-            if !voices.is_empty() {
-                head.push_str(&format!(" voices [{}]", voices.join(", ")));
+            match voices {
+                SectionVoices::Unspecified => {}
+                SectionVoices::All => head.push_str(" voices all"),
+                SectionVoices::Named { names } => {
+                    head.push_str(&format!(" voices [{}]", names.join(", ")));
+                }
             }
             if !strategy.is_empty() {
                 head.push_str(&format!(" strategy {strategy}"));
@@ -699,7 +703,9 @@ mod tests {
             name: "A".into(),
             unit: SectionUnit::Bars,
             range: Some(BarRange { start: 0, end: 16 }),
-            voices: vec!["kick".into(), "snare".into()],
+            voices: SectionVoices::Named {
+                names: vec!["kick".into(), "snare".into()],
+            },
             strategy: "basic".into(),
             scene: String::new(),
             intensity: None,

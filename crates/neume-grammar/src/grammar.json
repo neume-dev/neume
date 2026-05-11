@@ -570,12 +570,25 @@
                   "value": "voices"
                 },
                 {
-                  "type": "FIELD",
-                  "name": "voices",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "ident_list"
-                  }
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "FIELD",
+                      "name": "voices",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "ident_list"
+                      }
+                    },
+                    {
+                      "type": "FIELD",
+                      "name": "voices_all",
+                      "content": {
+                        "type": "STRING",
+                        "value": "all"
+                      }
+                    }
+                  ]
                 }
               ]
             },

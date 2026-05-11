@@ -145,7 +145,10 @@ module.exports = grammar({
         seq('gongans', field('range', $.bar_range)),
         'free',
       ),
-      optional(seq('voices',   field('voices',   $.ident_list))),
+      optional(seq('voices', choice(
+        field('voices', $.ident_list),
+        field('voices_all', 'all'),
+      ))),
       optional(seq('strategy', field('strategy', $.identifier))),
       optional(seq('scene',    field('scene',    $.identifier))),
       optional(seq('intensity', field('intensity', $._expr))),
