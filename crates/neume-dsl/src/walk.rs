@@ -4,10 +4,11 @@ use thiserror::Error;
 use tree_sitter::{Node, Parser, Tree};
 
 use crate::ast::{
-    AttrEntry, AttrValue, BarRange, BindingModifier, BusTarget, BusTargetKind, DoStmt, EffectChain,
-    EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody, MacroControl,
-    MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program, SceneAction,
-    SectionTheoryOverride, SectionUnit, SensorIndex, SensorPat, Stmt, SurfaceClause, ZoomSelector,
+    AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt,
+    EffectChain, EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody,
+    MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program,
+    SceneAction, SectionTheoryOverride, SectionUnit, SensorIndex, SensorPat, Stmt, SurfaceClause,
+    ZoomSelector,
 };
 
 /// Errors raised during the walk.
@@ -509,58 +510,47 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     } else {
         Vec::new()
     };
-    let target_node = child_field(node, "target")?;
-    let target = match target_node.kind() {
-        "device_target" => {
-            let raw = text(child_field(target_node, "profile")?, source)?;
-            BusTarget {
-                kind: BusTargetKind::Device,
-                value: raw
-                    .strip_prefix('\'')
-                    .and_then(|s| s.strip_suffix('\''))
-                    .unwrap_or(raw)
-                    .to_owned(),
+    let body = if let Some(target_node) = child_field_optional(node, "target") {
+        let target = match target_node.kind() {
+            "device_target" => {
+                let raw = text(child_field(target_node, "profile")?, source)?;
+                BusTarget {
+                    kind: BusTargetKind::Device,
+                    value: strip_quotes(raw).to_owned(),
+                }
             }
-        }
-        "osc_target" => {
-            let raw = text(child_field(target_node, "addr")?, source)?;
-            BusTarget {
-                kind: BusTargetKind::Osc,
-                value: raw
-                    .strip_prefix('\'')
-                    .and_then(|s| s.strip_suffix('\''))
-                    .unwrap_or(raw)
-                    .to_owned(),
+            "osc_target" => {
+                let raw = text(child_field(target_node, "addr")?, source)?;
+                BusTarget {
+                    kind: BusTargetKind::Osc,
+                    value: strip_quotes(raw).to_owned(),
+                }
             }
-        }
-        "cv_target" => BusTarget {
-            kind: BusTargetKind::Cv,
-            value: text(child_field(target_node, "pin")?, source)?.to_owned(),
-        },
-        "midi_target" => {
-            let raw = text(child_field(target_node, "port")?, source)?;
-            BusTarget {
-                kind: BusTargetKind::Midi,
-                value: raw
-                    .strip_prefix('\'')
-                    .and_then(|s| s.strip_suffix('\''))
-                    .unwrap_or(raw)
-                    .to_owned(),
+            "cv_target" => BusTarget {
+                kind: BusTargetKind::Cv,
+                value: text(child_field(target_node, "pin")?, source)?.to_owned(),
+            },
+            "midi_target" => {
+                let raw = text(child_field(target_node, "port")?, source)?;
+                BusTarget {
+                    kind: BusTargetKind::Midi,
+                    value: strip_quotes(raw).to_owned(),
+                }
             }
-        }
-        other => {
-            return Err(WalkError::UnknownNode {
-                position: "bus_target",
-                kind: other.to_owned(),
-                byte: target_node.start_byte(),
-            });
-        }
+            other => {
+                return Err(WalkError::UnknownNode {
+                    position: "bus_target",
+                    kind: other.to_owned(),
+                    byte: target_node.start_byte(),
+                });
+            }
+        };
+        BusBody::Target(target)
+    } else {
+        let proj_node = child_field(node, "projection")?;
+        BusBody::Projection(walk_expr(proj_node, source)?)
     };
-    Ok(Stmt::BusDecl {
-        name,
-        target,
-        attrs,
-    })
+    Ok(Stmt::BusDecl { name, body, attrs })
 }
 
 fn walk_voice(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {

@@ -185,6 +185,20 @@ fn mapping_decl_with_binding_round_trips() {
 }
 
 #[test]
+fn bus_decl_projection_round_trips() {
+    let printed = round_trip("bus mixer = output |> reverb(decay=2.0)\n");
+    assert_eq!(printed.trim(), "bus mixer = output |> reverb(decay=2.0)");
+}
+
+#[test]
+fn bus_decl_projection_with_attrs_round_trips() {
+    let printed = round_trip("bus mixer @ gain=2 = output |> compressor\n");
+    assert!(printed.contains("bus mixer"));
+    assert!(printed.contains("gain=2"));
+    assert!(printed.contains("= output |> compressor"));
+}
+
+#[test]
 fn mapping_event_rule_press_round_trips() {
     let source = "mapping ctrl :=\non press pad 5 : trigger(kick)\nend\n";
     let printed = round_trip(source);

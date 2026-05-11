@@ -6,7 +6,7 @@
 //! single-quoted strings.
 
 use crate::ast::{
-    AttrEntry, AttrValue, BindingModifier, BusTarget, BusTargetKind, DoStmt, EffectChain,
+    AttrEntry, AttrValue, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt, EffectChain,
     EventKind, Expr, KwArg, LensBody, MacroBody, MacroControl, MacroParam, MappingRule,
     MatchPattern, ModSource, Program, SceneAction, SectionUnit, SensorIndex, SensorPat, Stmt,
     SurfaceClause, ZoomSelector,
@@ -215,13 +215,18 @@ pub fn unparse_stmt(s: &Stmt) -> String {
     match s {
         Stmt::Directive { name, value } => format!("{name} {}", unparse_expr(value)),
         Stmt::TheoryDecl { axis, value } => format!("theory {axis} : {}", unparse_expr(value)),
-        Stmt::BusDecl {
-            name,
-            target: t,
-            attrs,
-        } => {
-            format!("bus {name}{} : {}", attrs_block(attrs), target(t))
-        }
+        Stmt::BusDecl { name, body, attrs } => match body {
+            BusBody::Target(t) => {
+                format!("bus {name}{} : {}", attrs_block(attrs), target(t))
+            }
+            BusBody::Projection(expr) => {
+                format!(
+                    "bus {name}{} = {}",
+                    attrs_block(attrs),
+                    unparse_expr(expr)
+                )
+            }
+        },
         Stmt::VoiceDecl { name, bus, body } => {
             format!("voice {name} on {bus} = {}", unparse_expr(body))
         }
@@ -710,10 +715,10 @@ mod tests {
     fn bus_decl_with_attrs_and_device_target() {
         let s = Stmt::BusDecl {
             name: "drums".into(),
-            target: BusTarget {
+            body: BusBody::Target(BusTarget {
                 kind: BusTargetKind::Device,
                 value: "Elektron/Digitakt".into(),
-            },
+            }),
             attrs: vec![AttrEntry {
                 key: "ch".into(),
                 value: AttrValue::Integer(10),

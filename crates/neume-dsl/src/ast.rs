@@ -70,6 +70,18 @@ pub struct BusTarget {
     pub value: String,
 }
 
+/// Body of a `bus` declaration.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "form")]
+pub enum BusBody {
+    /// `bus name : <bus_target>`.
+    #[serde(rename = "target")]
+    Target(BusTarget),
+    /// `bus name = <expr>` (projection through another bus / chain).
+    #[serde(rename = "projection")]
+    Projection(Expr),
+}
+
 /// Time-unit of a `section` range.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -504,8 +516,8 @@ pub enum Stmt {
     BusDecl {
         /// Bus identifier.
         name: String,
-        /// Target.
-        target: BusTarget,
+        /// `:` target or `=` projection body.
+        body: BusBody,
         /// Attribute entries in source order.
         #[serde(default)]
         attrs: Vec<AttrEntry>,
