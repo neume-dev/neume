@@ -2,10 +2,11 @@
 
 Composable composition and live-performance environment, expressed as a panproto-native Rust workspace with Python bindings.
 
-This book is the project's reference and explanation. It will be organised on the [Diátaxis](https://diataxis.fr) plan when the tutorial, how-to, and reference sections are written. Today only the **Explanation** half is in place.
+This book follows the [Diátaxis](https://diataxis.fr) plan. The tutorial and explanation sections are populated; how-to and reference are still landing.
 
 ## What is here today
 
+- A [first-piece tutorial](tutorials/01-first-piece.md) that walks parse, unparse, export, and the recipe registries on a real `.neu` source.
 - The full [Denotational semantics](explanation/semantics/00-overview.md) series for the DSL: domains, expressions, statements, modules, effects, lenses, devices, time, and the soundness theorem set.
 - Four design essays on the DSL's shape: [core DSL](explanation/core-dsl.md), [module system](explanation/module-system.md), [device taxonomy](explanation/devices.md), and [denotational design](explanation/denotational-design.md).
 
