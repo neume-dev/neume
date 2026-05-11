@@ -49,6 +49,10 @@ pub struct SectionPlan {
     pub strategy: String,
     /// Scene identifier (empty when omitted).
     pub scene: String,
+    /// Intensity value (1.0 = default; multiplied into clip
+    /// velocities at launch time). `None` when the source did not
+    /// include an `intensity ...` clause.
+    pub intensity: Option<f64>,
 }
 
 /// A fully-resolved schedule for a parsed program.
@@ -62,6 +66,17 @@ pub struct Schedule {
     pub voices: BTreeMap<String, Pattern>,
     /// Section plans in source order.
     pub sections: Vec<SectionPlan>,
+    /// `@key 'C minor'` (free-form string). Empty when absent.
+    pub key: String,
+    /// `@scale 'dorian'`. Empty when absent.
+    pub scale: String,
+    /// `@meter 4/4` parsed as `(beats_per_bar, beat_unit)`. `None`
+    /// when absent.
+    pub meter: Option<(u32, u32)>,
+    /// `@swing 0.12`. `None` when absent.
+    pub swing: Option<f64>,
+    /// `@root 'A2'`. Empty when absent.
+    pub root: String,
 }
 
 /// Errors raised by [`schedule`].
@@ -286,25 +301,24 @@ fn apply_function(
 }
 
 fn expect_i32(arg: Option<&Expr>, func: &str) -> Result<i32, ScheduleError> {
-    match arg {
-        Some(Expr::Number { value, .. }) => Ok(*value as i32),
-        Some(Expr::Unary { op, operand }) if op == "-" => {
-            if let Expr::Number { value, .. } = operand.as_ref() {
-                Ok(-(*value as i32))
-            } else {
-                Err(ScheduleError::BadArg {
-                    func: func.to_owned(),
-                    expected: "integer",
-                    got: render_expr(operand),
-                })
-            }
-        }
-        other => Err(ScheduleError::BadArg {
+    let Some(expr) = arg else {
+        return Err(ScheduleError::BadArg {
             func: func.to_owned(),
             expected: "integer",
-            got: render_expr_opt(other),
-        }),
+            got: "<missing>".to_owned(),
+        });
+    };
+    // Constant-fold arithmetic so `transpose(7 + 5)`, `octave(-2)`,
+    // `repeat(2 * 4)` work as expected.
+    let empty = BTreeMap::new();
+    if let Some(v) = eval_numeric_top(expr, &empty) {
+        return Ok(v as i32);
     }
+    Err(ScheduleError::BadArg {
+        func: func.to_owned(),
+        expected: "integer",
+        got: render_expr(expr),
+    })
 }
 
 fn expect_u32(arg: Option<&Expr>, func: &str) -> Result<u32, ScheduleError> {
@@ -337,6 +351,11 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     let mut bars_per_voice: u32 = 1;
     let mut voices: BTreeMap<String, Pattern> = BTreeMap::new();
     let mut sections: Vec<SectionPlan> = Vec::new();
+    let mut key = String::new();
+    let mut scale = String::new();
+    let mut meter: Option<(u32, u32)> = None;
+    let mut swing: Option<f64> = None;
+    let mut root = String::new();
     // Pattern environment: every `let` that evaluates to a pattern is
     // stored here together with its declared span (ticks). Voice
     // bodies look up these bindings, allowing the user to compose a
@@ -365,6 +384,19 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
                             got: render_expr(value),
                         }
                     })?;
+                }
+                "@key" => key = expect_string(value).unwrap_or_default(),
+                "@scale" => scale = expect_string(value).unwrap_or_default(),
+                "@root" => root = expect_string(value).unwrap_or_default(),
+                "@meter" => {
+                    if let Some((n, d)) = expect_meter(value) {
+                        meter = Some((n, d));
+                    }
+                }
+                "@swing" => {
+                    if let Some(v) = expect_f64(value) {
+                        swing = Some(v);
+                    }
                 }
                 _ => {}
             },
@@ -403,15 +435,23 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
                 voices: vs,
                 strategy,
                 scene,
+                intensity,
                 ..
-            } => sections.push(SectionPlan {
-                name: name.clone(),
-                unit: *unit,
-                range: *range,
-                voices: vs.clone(),
-                strategy: strategy.clone(),
-                scene: scene.clone(),
-            }),
+            } => {
+                let intensity_value = match intensity.as_ref() {
+                    Some(e) => eval_numeric_top(e, &bindings),
+                    None => None,
+                };
+                sections.push(SectionPlan {
+                    name: name.clone(),
+                    unit: *unit,
+                    range: *range,
+                    voices: vs.clone(),
+                    strategy: strategy.clone(),
+                    scene: scene.clone(),
+                    intensity: intensity_value,
+                });
+            }
             _ => {}
         }
     }
@@ -421,7 +461,90 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
         ppq,
         voices,
         sections,
+        key,
+        scale,
+        meter,
+        swing,
+        root,
     })
+}
+
+fn expect_string(e: &Expr) -> Option<String> {
+    match e {
+        Expr::StringLit { value } => Some(value.clone()),
+        Expr::Identifier { name } | Expr::Symbol { name } => Some(name.clone()),
+        _ => None,
+    }
+}
+
+fn expect_f64(e: &Expr) -> Option<f64> {
+    match e {
+        Expr::Number { value, .. } => Some(*value),
+        Expr::Unary { op, operand } if op == "-" => {
+            if let Expr::Number { value, .. } = operand.as_ref() {
+                Some(-*value)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn expect_meter(e: &Expr) -> Option<(u32, u32)> {
+    match e {
+        Expr::Fraction {
+            numerator,
+            denominator,
+        } => {
+            if *numerator <= 0 || *denominator <= 0 {
+                return None;
+            }
+            Some((*numerator as u32, *denominator as u32))
+        }
+        _ => None,
+    }
+}
+
+/// Top-level numeric evaluation for directive / section arguments.
+/// Handles literal numbers, signed unary, and the four arithmetic
+/// binops. Returns `None` for anything richer than constant folding.
+fn eval_numeric_top(
+    e: &Expr,
+    bindings: &BTreeMap<String, (Pattern, Ticks)>,
+) -> Option<f64> {
+    let _ = bindings; // Reserved for a future numeric-binding lookup.
+    eval_numeric_const(e)
+}
+
+fn eval_numeric_const(e: &Expr) -> Option<f64> {
+    match e {
+        Expr::Number { value, .. } => Some(*value),
+        Expr::Fraction {
+            numerator,
+            denominator,
+        } if *denominator != 0 => Some(*numerator as f64 / *denominator as f64),
+        Expr::Unary { op, operand } => {
+            let v = eval_numeric_const(operand)?;
+            match op.as_str() {
+                "-" => Some(-v),
+                "+" => Some(v),
+                _ => None,
+            }
+        }
+        Expr::BinOp { op, left, right } => {
+            let l = eval_numeric_const(left)?;
+            let r = eval_numeric_const(right)?;
+            match op.as_str() {
+                "+" => Some(l + r),
+                "-" => Some(l - r),
+                "*" => Some(l * r),
+                "/" if r != 0.0 => Some(l / r),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 /// Channel-9 (zero-indexed) is the General MIDI percussion channel.
@@ -593,6 +716,50 @@ mod tests {
         let pat = sched.voices.get("v").unwrap();
         // First event starts at bar 2 (2 bars of rest = 3840 ticks).
         assert_eq!(pat.events()[0].start_tick, 3840);
+    }
+
+    #[test]
+    fn directives_populate_schedule_fields() {
+        let prog = parse(concat!(
+            "@bpm 92\n",
+            "@ppq 480\n",
+            "@bars 4\n",
+            "@key 'C minor'\n",
+            "@scale 'dorian'\n",
+            "@meter 7/8\n",
+            "@swing 0.18\n",
+            "@root 'A2'\n",
+        ))
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        assert!((s.bpm - 92.0).abs() < 1e-9);
+        assert_eq!(s.ppq, 480);
+        assert_eq!(s.key, "C minor");
+        assert_eq!(s.scale, "dorian");
+        assert_eq!(s.meter, Some((7, 8)));
+        assert!(s.swing.is_some_and(|x| (x - 0.18).abs() < 1e-9));
+        assert_eq!(s.root, "A2");
+    }
+
+    #[test]
+    fn arithmetic_in_lens_args_constant_folds() {
+        let prog = parse("voice v on drums = \"60 62 64 65\" |> transpose(5 + 2)\n").unwrap();
+        let s = schedule(&prog).unwrap();
+        let pat = s.voices.get("v").unwrap();
+        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
+        assert_eq!(pitches, vec![67, 69, 71, 72]);
+    }
+
+    #[test]
+    fn section_intensity_lands_on_section_plan() {
+        let prog = parse(concat!(
+            "voice kick on drums = \"bd ~ bd ~\"\n",
+            "section 'A' bars 0..16 voices [kick] intensity 0.5\n",
+        ))
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        let sect = s.sections.first().unwrap();
+        assert!(sect.intensity.is_some_and(|x| (x - 0.5).abs() < 1e-9));
     }
 
     #[test]

@@ -81,6 +81,8 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
                 unit,
                 range,
                 voices,
+                strategy,
+                scene: scene_tag,
                 ..
             } => {
                 let (start_bar, end_bar) = match (unit, range.as_ref()) {
@@ -96,11 +98,19 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
                     scene_for_section.insert(section_name.clone(), idx);
                     idx
                 };
+                let intensity = sched
+                    .sections
+                    .iter()
+                    .find(|p| p.name == *section_name)
+                    .and_then(|p| p.intensity);
                 session.arrangement.push(ArrangementSection {
                     name: section_name.clone(),
                     start_bar,
                     end_bar,
                     scene_index: scene_idx,
+                    strategy: strategy.clone(),
+                    scene_tag: scene_tag.clone(),
+                    intensity,
                 });
                 place_voice_clips(
                     &sched,
@@ -200,7 +210,7 @@ fn place_voice_clips(
 }
 
 fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
-    let mut map = HashMap::new();
+    let mut map: HashMap<String, BusRoute> = HashMap::new();
     for stmt in &prog.statements {
         if let Stmt::BusDecl { name, body, attrs } = stmt {
             let mut route = match body {
@@ -226,10 +236,27 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
                         midi_channel: 0,
                     },
                 },
-                BusBody::Projection(_) => BusRoute {
-                    output: synth_output("", name),
-                    midi_channel: synth_channel_for(name, ""),
-                },
+                BusBody::Projection(expr) => {
+                    // Projections walk to the first declared bus name
+                    // mentioned in the expression and inherit its
+                    // route. Anything richer (lens chains over the
+                    // projection's events) is left to a runtime pass.
+                    if let Some(target_name) = first_identifier(expr) {
+                        if let Some(existing) = map.get(&target_name) {
+                            existing.clone()
+                        } else {
+                            BusRoute {
+                                output: synth_output("", name),
+                                midi_channel: synth_channel_for(name, ""),
+                            }
+                        }
+                    } else {
+                        BusRoute {
+                            output: synth_output("", name),
+                            midi_channel: synth_channel_for(name, ""),
+                        }
+                    }
+                }
             };
             for entry in attrs {
                 if entry.key == "ch" {
@@ -244,6 +271,19 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
         }
     }
     map
+}
+
+fn first_identifier(expr: &neume_dsl::ast::Expr) -> Option<String> {
+    use neume_dsl::ast::Expr;
+    match expr {
+        Expr::Identifier { name } => Some(name.clone()),
+        Expr::Pipe { left, .. }
+        | Expr::Compose { left, .. }
+        | Expr::Stack { left, .. } => first_identifier(left),
+        Expr::Call { args, .. } => args.iter().find_map(first_identifier),
+        Expr::FieldAccess { obj, .. } => first_identifier(obj),
+        _ => None,
+    }
 }
 
 fn collect_voice_buses(prog: &Program) -> HashMap<String, String> {

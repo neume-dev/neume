@@ -219,9 +219,23 @@ fn schedule_clip(
         return;
     };
     let destination = route_destination(track);
+    // Apply arrangement intensity: if an arrangement section covers
+    // this scene and carries an `intensity` value, scale the
+    // pattern's events' velocities. Loop scenes (session-view) have
+    // no arrangement entry and so play at their nominal velocity.
+    let intensity = session
+        .arrangement
+        .iter()
+        .find(|sect| sect.scene_index == scene_idx)
+        .and_then(|sect| sect.intensity);
     match clip {
         Clip::Midi { pattern, .. } => {
-            engine.schedule_pattern(pattern, base_tick, &destination);
+            if let Some(factor) = intensity {
+                let scaled = scale_velocities(pattern, factor);
+                engine.schedule_pattern(&scaled, base_tick, &destination);
+            } else {
+                engine.schedule_pattern(pattern, base_tick, &destination);
+            }
         }
         Clip::Audio { .. } => {
             // The dispatch side for audio clips is the responsibility
@@ -236,6 +250,16 @@ fn schedule_clip(
             );
         }
     }
+}
+
+fn scale_velocities(pattern: &neume_core::Pattern, factor: f64) -> neume_core::Pattern {
+    let factor = factor.clamp(0.0, 2.0);
+    pattern.map(|ev| {
+        let mut e = ev;
+        let scaled = (f64::from(ev.velocity) * factor).round().clamp(0.0, 127.0);
+        e.velocity = scaled as u8;
+        e
+    })
 }
 
 fn clip_loop_ticks(

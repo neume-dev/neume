@@ -16,6 +16,7 @@ pub mod bridge;
 pub mod denote;
 pub mod eval;
 pub mod mini;
+pub mod resolver;
 pub mod schedule;
 pub mod theory;
 pub mod to_panproto;

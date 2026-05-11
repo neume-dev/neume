@@ -78,6 +78,23 @@ pub struct ArrangementSection {
     /// live in. The launcher fires every non-empty cell of that
     /// column at `start_bar * BAR`.
     pub scene_index: usize,
+    /// `section ... strategy <id>` value. Empty when omitted.
+    /// Strategy registries (e.g. drone, fill, ostinato) are honored
+    /// by the launcher when known; unknown strategies are passed
+    /// through verbatim so a future registry can pick them up.
+    #[serde(default)]
+    pub strategy: String,
+    /// `section ... scene <id>` value. Empty when omitted. Carries
+    /// the legacy scene tag from the source so downstream tooling
+    /// can match against it.
+    #[serde(default)]
+    pub scene_tag: String,
+    /// `section ... intensity <expr>` evaluated at schedule time.
+    /// The launcher multiplies fired events' velocities by this
+    /// value (clamped to `[0.0, 2.0]`) so a `intensity 0.6` section
+    /// plays softer. `None` leaves the velocities untouched.
+    #[serde(default)]
+    pub intensity: Option<f64>,
 }
 
 /// The full session model. One `Session` corresponds to one Ableton
