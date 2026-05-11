@@ -1,0 +1,10 @@
+@bpm 124
+
+bus drums : midi 'IAC'
+
+voice kick on drums = "bd ~ bd ~"
+voice snare on drums = "~ sd ~ sd"
+voice hat on drums = "hh*8"
+
+section 'A' bars 0..16 voices [kick, snare, hat]
+section 'B' bars 16..32 voices all

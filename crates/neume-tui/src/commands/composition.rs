@@ -1,0 +1,286 @@
+//! Composition-mode commands: parse, save, export, schedule.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::{anyhow, bail};
+use neume_core::Pattern;
+use neume_dsl::Schedule;
+use neume_output::{
+    LilyPondOptions, MusicXmlOptions, RppOptions, write_lilypond, write_midi,
+    write_multi_voice_musicxml, write_rpp,
+};
+
+use crate::commands::registry::{CommandContext, CommandRegistry};
+
+/// Install every composition command into `r`.
+pub fn install(r: &mut CommandRegistry) {
+    r.register("parse", &[], Arc::new(|ctx, _args| {
+        ctx.app.reparse()?;
+        Ok(())
+    }));
+    r.register("save", &["w"], Arc::new(|ctx, args| {
+        let path = args.first().map(PathBuf::from);
+        ctx.app.save(path.as_deref())?;
+        Ok(())
+    }));
+    r.register("open", &["e"], Arc::new(|ctx, args| {
+        let path = args
+            .first()
+            .ok_or_else(|| anyhow!("usage: :open <path>"))?;
+        ctx.app.open(path)?;
+        Ok(())
+    }));
+    r.register("export", &[], Arc::new(export));
+    r.register("schedule", &[], Arc::new(schedule_print));
+    r.register("denote", &[], Arc::new(denote_dump));
+    r.register("theory", &[], Arc::new(theory_print));
+    r.register("eval", &[], Arc::new(eval_expr));
+    r.register("goto", &[], Arc::new(goto));
+    r.register("help", &["h"], Arc::new(|ctx, _args| {
+        ctx.app.show_help = !ctx.app.show_help;
+        Ok(())
+    }));
+    r.register("quit", &["q"], Arc::new(|ctx, _args| {
+        ctx.app.should_quit = true;
+        Ok(())
+    }));
+    r.register("run", &[], Arc::new(|ctx, _args| {
+        ctx.app.toggle_mode();
+        Ok(())
+    }));
+}
+
+fn schedule_or_err<'a>(ctx: &'a CommandContext<'_>) -> Result<&'a Schedule, anyhow::Error> {
+    ctx.app
+        .snapshot
+        .schedule
+        .as_deref()
+        .ok_or_else(|| anyhow!("no schedule available; run :parse"))
+}
+
+fn pick_pattern<'a>(sched: &'a Schedule, voice: Option<&str>) -> Result<(&'a str, &'a Pattern), anyhow::Error> {
+    match voice {
+        Some(name) => sched
+            .voices
+            .iter()
+            .find(|(k, _)| k.as_str() == name)
+            .map(|(k, v)| (k.as_str(), v))
+            .ok_or_else(|| anyhow!("voice `{name}` not in schedule")),
+        None => sched
+            .voices
+            .iter()
+            .next()
+            .map(|(k, v)| (k.as_str(), v))
+            .ok_or_else(|| anyhow!("schedule has no voices")),
+    }
+}
+
+fn parse_kwargs(args: &[String]) -> KwArgs {
+    let mut kw = KwArgs::default();
+    let mut i = 0;
+    while i < args.len() {
+        let tok = &args[i];
+        if let Some(rest) = tok.strip_prefix("--") {
+            // `--key value` or `--key=value`.
+            let (key, value) = if let Some((k, v)) = rest.split_once('=') {
+                (k.to_owned(), v.to_owned())
+            } else if i + 1 < args.len() {
+                let value = args[i + 1].clone();
+                i += 1;
+                (rest.to_owned(), value)
+            } else {
+                (rest.to_owned(), String::new())
+            };
+            match key.as_str() {
+                "voice" => kw.voice = Some(value),
+                "bpm" => kw.bpm = value.parse().ok(),
+                "ppq" => kw.ppq = value.parse().ok(),
+                "title" => kw.title = Some(value),
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    kw
+}
+
+#[derive(Default)]
+struct KwArgs {
+    voice: Option<String>,
+    bpm: Option<f64>,
+    ppq: Option<u32>,
+    title: Option<String>,
+}
+
+fn export(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
+    if args.len() < 2 {
+        bail!("usage: :export <midi|lilypond|musicxml|rpp> <path> [--voice NAME] [--bpm N] [--ppq N]");
+    }
+    let fmt = args[0].as_str();
+    let path = PathBuf::from(&args[1]);
+    let kw = parse_kwargs(&args[2..]);
+    let sched = schedule_or_err(ctx)?;
+    let bpm = kw.bpm.unwrap_or(sched.bpm);
+    let ppq = kw.ppq.unwrap_or(sched.ppq);
+    let title = kw.title.unwrap_or_else(|| ctx.app.label_for_status());
+    match fmt {
+        "midi" => {
+            let (name, pat) = pick_pattern(sched, kw.voice.as_deref())?;
+            write_midi(pat, &path, bpm, ppq, name, &[])?;
+        }
+        "lilypond" => {
+            let (name, pat) = pick_pattern(sched, kw.voice.as_deref())?;
+            let opts = LilyPondOptions {
+                staff_name: name,
+                bpm,
+                ppq,
+                bar_ticks: neume_core::ticks::BAR,
+                title: title.as_str(),
+            };
+            write_lilypond(pat, &path, &opts)?;
+        }
+        "musicxml" => {
+            let voices: Vec<(&str, &Pattern)> = match kw.voice.as_deref() {
+                Some(v) => {
+                    let (n, p) = pick_pattern(sched, Some(v))?;
+                    vec![(n, p)]
+                }
+                None => sched
+                    .voices
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v))
+                    .collect(),
+            };
+            let opts = MusicXmlOptions {
+                part_name: title.as_str(),
+                part_id: "P1",
+                divisions: ppq,
+                ppq,
+                bar_ticks: neume_core::ticks::BAR,
+                work_title: title.as_str(),
+            };
+            write_multi_voice_musicxml(&voices, &path, &opts)?;
+        }
+        "rpp" => {
+            let voices: Vec<(&str, &Pattern)> = match kw.voice.as_deref() {
+                Some(v) => {
+                    let (n, p) = pick_pattern(sched, Some(v))?;
+                    vec![(n, p)]
+                }
+                None => sched
+                    .voices
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v))
+                    .collect(),
+            };
+            let opts = RppOptions {
+                bpm,
+                ppq,
+                bar_ticks: neume_core::ticks::BAR,
+                project_title: title.as_str(),
+            };
+            write_rpp(&voices, &path, &opts)?;
+        }
+        other => bail!("unknown export format `{other}`"),
+    }
+    ctx.app
+        .snapshot
+        .push_message(format!("exported {fmt} -> {}", path.display()), false);
+    Ok(())
+}
+
+fn schedule_print(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
+    let sched = schedule_or_err(ctx)?;
+    let kw = parse_kwargs(args);
+    let summary = if let Some(name) = kw.voice {
+        let (_, pat) = pick_pattern(sched, Some(&name))?;
+        format!("voice {name}: {} events", pat.events().len())
+    } else {
+        format!("{} voices, {} sections", sched.voices.len(), sched.sections.len())
+    };
+    ctx.app.snapshot.push_message(summary, false);
+    Ok(())
+}
+
+fn denote_dump(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
+    let prog = ctx
+        .app
+        .snapshot
+        .program
+        .as_deref()
+        .ok_or_else(|| anyhow!("no program loaded"))?;
+    let schema = neume_dsl::denote::denote(prog)?;
+    let json = serde_json::to_string_pretty(&schema)
+        .map_err(|e| anyhow!("denote JSON error: {e}"))?;
+    let mut out_path: Option<PathBuf> = None;
+    let mut iter = args.iter();
+    while let Some(tok) = iter.next() {
+        if tok == "--out" {
+            if let Some(next) = iter.next() {
+                out_path = Some(PathBuf::from(next));
+            }
+        }
+    }
+    if let Some(p) = out_path {
+        std::fs::write(&p, &json)?;
+        ctx.app
+            .snapshot
+            .push_message(format!("wrote denote schema -> {}", p.display()), false);
+    } else {
+        ctx.app.snapshot.push_message(
+            format!("denote schema: {} vertices", schema.vertex_count()),
+            false,
+        );
+    }
+    Ok(())
+}
+
+fn theory_print(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
+    let prog = ctx
+        .app
+        .snapshot
+        .program
+        .as_deref()
+        .ok_or_else(|| anyhow!("no program loaded"))?;
+    let axis = args.first().cloned().unwrap_or_else(|| "pitch".to_owned());
+    let theory = neume_dsl::theory::theory(prog, &axis);
+    ctx.app.snapshot.push_message(
+        format!(
+            "theory `{axis}`: {} sorts, {} ops, {} eqs",
+            theory.sorts.len(),
+            theory.ops.len(),
+            theory.eqs.len()
+        ),
+        false,
+    );
+    Ok(())
+}
+
+fn eval_expr(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
+    if args.is_empty() {
+        bail!("usage: :eval <expression>");
+    }
+    let src = format!("let __eval__ = {}\n", args.join(" "));
+    let prog = neume_dsl::parse(&src)?;
+    ctx.app.snapshot.push_message(
+        format!("eval ok: {} statements", prog.statements.len()),
+        false,
+    );
+    Ok(())
+}
+
+fn goto(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
+    let target = args.first().ok_or_else(|| anyhow!("usage: :goto BAR | VOICE"))?;
+    if let Ok(bar) = target.parse::<u32>() {
+        ctx.app.composition.current_bar = bar;
+        ctx.app
+            .snapshot
+            .push_message(format!("goto bar {bar}"), false);
+    } else {
+        ctx.app
+            .snapshot
+            .push_message(format!("goto voice {target}"), false);
+    }
+    Ok(())
+}

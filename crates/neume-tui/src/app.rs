@@ -1,0 +1,715 @@
+//! Long-lived application state and event loop.
+//!
+//! [`App`] owns:
+//!
+//! - the [`crate::theme::Theme`],
+//! - the source-editor backing [`tui_textarea::TextArea`],
+//! - the cross-thread [`crate::bridge::live::CommandTx`] handle,
+//! - the current [`crate::bridge::snapshot::Snapshot`],
+//! - the dispatch table for both modes' keymaps.
+//!
+//! `App::handle_event` is the single entry point for any input; tests
+//! drive the same dispatch path the runtime uses.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::anyhow;
+use crossbeam_channel::{Receiver, select, tick};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::Terminal;
+use ratatui::backend::Backend;
+use tui_textarea::{Input, TextArea};
+
+use crate::bridge::dsl::{LoadedProgram, load_file, load_source, reload};
+use crate::bridge::live::{Command, CommandTx, channel, session_from_program, try_send};
+use crate::bridge::snapshot::{Mode, Snapshot, TrackPlayState};
+use crate::commands::registry::{CommandContext, CommandRegistry};
+use crate::event::InputEvent;
+use crate::modes::composition::CompositionMode;
+use crate::modes::improv::ImprovMode;
+use crate::theme::Theme;
+
+/// Which pane currently owns focus.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Focus {
+    /// Source editor (composition).
+    Source,
+    /// AST inspector pane (composition).
+    Ast,
+    /// Timeline pane (composition).
+    Timeline,
+    /// Session grid (improv).
+    Grid,
+    /// Handler pane (improv).
+    Handler,
+    /// Lens chain pane (improv).
+    LensChain,
+    /// Mixer / meters pane (improv).
+    Mixer,
+    /// Ex-style command bar.
+    CommandBar,
+}
+
+/// Errors propagated out of the run-loop.
+#[derive(Debug, thiserror::Error)]
+pub enum AppError {
+    /// Terminal I/O failure.
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    /// Bridge failure (parse / schedule / session).
+    #[error(transparent)]
+    Bridge(#[from] anyhow::Error),
+}
+
+/// Mode discriminator re-exported as a convenience for callers; the
+/// canonical type lives on [`crate::bridge::snapshot::Mode`].
+pub use crate::bridge::snapshot::Mode as TuiMode;
+
+/// The application state.
+pub struct App {
+    /// Currently active palette + style table.
+    pub theme: Theme,
+    /// Which pane has focus right now.
+    pub focus: Focus,
+    /// Source-editor buffer.
+    pub source: TextArea<'static>,
+    /// On-disk path of the loaded program. `None` when authoring a
+    /// scratch buffer.
+    pub path: Option<PathBuf>,
+    /// Loaded program (parsed + scheduled) the snapshot mirrors.
+    pub loaded: Option<LoadedProgram>,
+    /// Snapshot rendered each frame.
+    pub snapshot: Snapshot,
+    /// Composition mode state.
+    pub composition: CompositionMode,
+    /// Improv mode state.
+    pub improv: ImprovMode,
+    /// Current command-bar text.
+    pub command_text: String,
+    /// Help overlay visibility.
+    pub show_help: bool,
+    /// Log pane visibility.
+    pub show_log: bool,
+    /// `true` once the run-loop has been asked to quit.
+    pub should_quit: bool,
+    /// Command channel into the audio thread.
+    pub commands: CommandTx,
+    /// Local registry of textual commands; bound to ex-style prompt.
+    pub registry: CommandRegistry,
+    /// `true` if the source buffer has unsaved changes since load.
+    pub modified: bool,
+}
+
+impl App {
+    /// Build an app with a fresh empty buffer.
+    #[must_use]
+    pub fn new() -> Self {
+        let (tx, _rx) = channel();
+        Self::with_command_tx(tx)
+    }
+
+    /// Build an app wired to a caller-owned command channel; the test
+    /// harness uses this to inspect produced commands without spinning
+    /// up a real audio thread.
+    #[must_use]
+    pub fn with_command_tx(tx: CommandTx) -> Self {
+        let theme = Theme::default();
+        let source = TextArea::default();
+        Self {
+            theme,
+            focus: Focus::Source,
+            source,
+            path: None,
+            loaded: None,
+            snapshot: Snapshot::default(),
+            composition: CompositionMode::new(),
+            improv: ImprovMode::new(),
+            command_text: String::new(),
+            show_help: false,
+            show_log: false,
+            should_quit: false,
+            commands: tx,
+            registry: CommandRegistry::with_defaults(),
+            modified: false,
+        }
+    }
+
+    /// Load a `.neu` file by path. Errors are surfaced through the
+    /// status line rather than panicking.
+    pub fn open(&mut self, path: impl AsRef<Path>) -> Result<(), AppError> {
+        let path = path.as_ref().to_path_buf();
+        let loaded = load_file(&path)?;
+        self.set_loaded(Some(path), loaded);
+        Ok(())
+    }
+
+    /// Replace the in-memory program with the one loaded from `source`.
+    pub fn load_buffer(&mut self, label: &str, source: &str) -> Result<(), AppError> {
+        let loaded = load_source(label, source)?;
+        self.set_loaded(None, loaded);
+        Ok(())
+    }
+
+    fn set_loaded(&mut self, path: Option<PathBuf>, loaded: LoadedProgram) {
+        self.source = TextArea::from(loaded.source.lines().map(str::to_owned).collect::<Vec<_>>());
+        self.path = path;
+        self.modified = false;
+        self.snapshot.program = Some(Arc::clone(&loaded.program));
+        self.snapshot.schedule = loaded.schedule.as_ref().map(Arc::clone);
+        self.snapshot.loaded = Some(loaded.clone());
+        if let Some(err) = &loaded.schedule_error {
+            self.snapshot.push_message(err.clone(), true);
+        } else {
+            self.snapshot.push_message(
+                format!("loaded {}", self.label_for_status()),
+                false,
+            );
+        }
+        // Re-derive the live session view for improv mode.
+        match session_from_program(loaded.program.as_ref(), &self.label_for_status()) {
+            Ok(session) => {
+                let session = Arc::new(session);
+                self.snapshot.session = Some(Arc::clone(&session));
+                self.snapshot.track_states =
+                    vec![TrackPlayState::default(); session.track_count()];
+                self.snapshot.mixer_peaks = vec![(0.0, 0.0); session.track_count()];
+            }
+            Err(err) => {
+                self.snapshot.push_message(err.to_string(), true);
+            }
+        }
+        self.loaded = Some(loaded);
+    }
+
+    /// Pull the buffer text out of the editor.
+    pub fn current_source(&self) -> String {
+        self.source.lines().join("\n")
+    }
+
+    /// Save the source buffer to `path` (defaults to the currently
+    /// loaded path).
+    pub fn save(&mut self, target: Option<&Path>) -> Result<(), AppError> {
+        let Some(path) = target.map(Path::to_path_buf).or_else(|| self.path.clone()) else {
+            return Err(AppError::Bridge(anyhow!(
+                "no path bound; use `:save <path>`"
+            )));
+        };
+        std::fs::write(&path, self.current_source())?;
+        self.path = Some(path.clone());
+        self.modified = false;
+        self.snapshot
+            .push_message(format!("saved {}", path.display()), false);
+        Ok(())
+    }
+
+    /// Re-parse + re-walk + re-schedule the in-buffer source.
+    pub fn reparse(&mut self) -> Result<(), AppError> {
+        let label = self.label_for_status();
+        let source = self.current_source();
+        let loaded = load_source(&label, &source)?;
+        self.loaded = Some(loaded.clone());
+        self.snapshot.program = Some(Arc::clone(&loaded.program));
+        self.snapshot.schedule = loaded.schedule.as_ref().map(Arc::clone);
+        self.snapshot.loaded = Some(loaded.clone());
+        match session_from_program(loaded.program.as_ref(), &label) {
+            Ok(session) => {
+                let session = Arc::new(session);
+                let count = session.track_count();
+                self.snapshot.session = Some(session);
+                if self.snapshot.track_states.len() != count {
+                    self.snapshot.track_states = vec![TrackPlayState::default(); count];
+                }
+                if self.snapshot.mixer_peaks.len() != count {
+                    self.snapshot.mixer_peaks = vec![(0.0, 0.0); count];
+                }
+            }
+            Err(err) => self.snapshot.push_message(err.to_string(), true),
+        }
+        if let Some(err) = &loaded.schedule_error {
+            self.snapshot.push_message(err.clone(), true);
+        } else {
+            self.snapshot.push_message("reparsed", false);
+        }
+        Ok(())
+    }
+
+    /// Reload from disk (discarding buffer changes); returns an error
+    /// when no file is bound.
+    pub fn reload(&mut self) -> Result<(), AppError> {
+        if let Some(loaded) = &self.loaded {
+            let next = reload(loaded)?;
+            let path = self.path.clone();
+            self.set_loaded(path, next);
+            Ok(())
+        } else {
+            Err(AppError::Bridge(anyhow!("no buffer loaded")))
+        }
+    }
+
+    /// Toggle composition / improv.
+    pub fn toggle_mode(&mut self) {
+        self.snapshot.mode = match self.snapshot.mode {
+            Mode::Composition => Mode::Improv,
+            Mode::Improv => Mode::Composition,
+        };
+        self.focus = match self.snapshot.mode {
+            Mode::Composition => Focus::Source,
+            Mode::Improv => Focus::Grid,
+        };
+    }
+
+    /// True when the command bar owns input.
+    #[must_use]
+    pub fn command_bar_open(&self) -> bool {
+        self.focus == Focus::CommandBar
+    }
+
+    /// Open the ex-style command bar.
+    pub fn open_command_bar(&mut self) {
+        self.focus = Focus::CommandBar;
+        self.command_text.clear();
+    }
+
+    /// Close the command bar; does not run anything.
+    pub fn close_command_bar(&mut self) {
+        if self.focus == Focus::CommandBar {
+            self.focus = match self.snapshot.mode {
+                Mode::Composition => Focus::Source,
+                Mode::Improv => Focus::Grid,
+            };
+        }
+        self.command_text.clear();
+    }
+
+    /// Execute the line currently in the command bar.
+    pub fn submit_command(&mut self) {
+        let line = std::mem::take(&mut self.command_text);
+        self.close_command_bar();
+        self.run_command_line(&line);
+    }
+
+    /// Parse and run a single command line (no leading `:`).
+    pub fn run_command_line(&mut self, raw: &str) {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let registry = self.registry.clone();
+        let mut ctx = CommandContext { app: self };
+        if let Err(err) = registry.dispatch(trimmed, &mut ctx) {
+            self.snapshot.push_message(err.to_string(), true);
+        }
+    }
+
+    /// Run any keymap-mapped input event.
+    pub fn handle_event(&mut self, event: &InputEvent) {
+        match event {
+            InputEvent::Key(k) => self.handle_key(*k),
+            InputEvent::Tick
+            | InputEvent::Resize(_, _)
+            | InputEvent::FocusGained
+            | InputEvent::FocusLost
+            | InputEvent::Paste(_)
+            | InputEvent::Mouse(_) => {}
+        }
+    }
+
+    fn handle_key(&mut self, key: KeyEvent) {
+        // Global keys (command bar must consume Esc first).
+        if self.command_bar_open() {
+            self.handle_command_bar_key(key);
+            return;
+        }
+        match (key.code, key.modifiers) {
+            (KeyCode::F(1), _) => {
+                self.show_help = !self.show_help;
+                return;
+            }
+            (KeyCode::F(2), _) => {
+                self.toggle_mode();
+                return;
+            }
+            (KeyCode::Char(':'), KeyModifiers::NONE | KeyModifiers::SHIFT) => {
+                self.open_command_bar();
+                return;
+            }
+            (KeyCode::Char('s'), KeyModifiers::CONTROL) => {
+                if let Err(err) = self.save(None) {
+                    self.snapshot.push_message(err.to_string(), true);
+                }
+                return;
+            }
+            (KeyCode::Char('r'), KeyModifiers::CONTROL) => {
+                if let Err(err) = self.reparse() {
+                    self.snapshot.push_message(err.to_string(), true);
+                }
+                return;
+            }
+            (KeyCode::Char('o'), KeyModifiers::CONTROL) => {
+                if let Err(err) = self.reload() {
+                    self.snapshot.push_message(err.to_string(), true);
+                }
+                return;
+            }
+            (KeyCode::Char('l'), KeyModifiers::CONTROL) => {
+                self.show_log = !self.show_log;
+                return;
+            }
+            (KeyCode::Tab, _) => {
+                self.cycle_focus_forward();
+                return;
+            }
+            (KeyCode::BackTab, _) => {
+                self.cycle_focus_back();
+                return;
+            }
+            _ => {}
+        }
+        match self.snapshot.mode {
+            Mode::Composition => self.handle_composition_key(key),
+            Mode::Improv => self.handle_improv_key(key),
+        }
+    }
+
+    fn handle_command_bar_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => self.close_command_bar(),
+            KeyCode::Enter => self.submit_command(),
+            KeyCode::Backspace => {
+                self.command_text.pop();
+            }
+            KeyCode::Tab => self.command_complete(),
+            KeyCode::Char(c) => self.command_text.push(c),
+            _ => {}
+        }
+    }
+
+    fn command_complete(&mut self) {
+        let prefix = self.command_text.clone();
+        let matches = self.registry.completions(&prefix);
+        if matches.len() == 1 {
+            self.command_text.clone_from(&matches[0]);
+            self.command_text.push(' ');
+        } else if !matches.is_empty() {
+            let summary = matches.join("  ");
+            self.snapshot.push_message(format!("matches: {summary}"), false);
+        }
+    }
+
+    fn handle_composition_key(&mut self, key: KeyEvent) {
+        if self.focus == Focus::Source {
+            let before = self.source.lines().join("\n");
+            let input: Input = key.into();
+            // tui-textarea returns false if it ignored the input.
+            let _ = self.source.input(input);
+            let after = self.source.lines().join("\n");
+            if before != after {
+                self.modified = true;
+            }
+            return;
+        }
+        if let KeyCode::Char(']') = key.code {
+            self.composition.bar_forward();
+            return;
+        }
+        if let KeyCode::Char('[') = key.code {
+            self.composition.bar_back();
+        }
+    }
+
+    fn handle_improv_key(&mut self, key: KeyEvent) {
+        if self.focus != Focus::Grid && self.focus != Focus::Handler && self.focus != Focus::LensChain && self.focus != Focus::Mixer {
+            return;
+        }
+        let track_count = self
+            .snapshot
+            .session
+            .as_ref()
+            .map_or(0, |s| s.track_count());
+        let scene_count = self
+            .snapshot
+            .session
+            .as_ref()
+            .map_or(0, |s| s.scene_count());
+        match (key.code, key.modifiers) {
+            (KeyCode::Char(' '), _) => {
+                let cmd = if self.snapshot.transport.playing {
+                    Command::Stop
+                } else {
+                    Command::Play
+                };
+                self.snapshot.transport.playing = !self.snapshot.transport.playing;
+                self.push_command(cmd);
+            }
+            (KeyCode::Backspace, _) => {
+                self.snapshot.transport.tick = 0;
+                self.push_command(Command::Rewind);
+            }
+            (KeyCode::Enter, KeyModifiers::SHIFT) => {
+                let scene = self.improv.cursor_scene(scene_count);
+                self.push_command(Command::LaunchScene { scene });
+                self.mark_pending_scene(scene);
+            }
+            (KeyCode::Enter, KeyModifiers::CONTROL) => {
+                let track = self.improv.cursor_track(track_count);
+                self.push_command(Command::StopTrack { track });
+                if let Some(state) = self.snapshot.track_states.get_mut(track) {
+                    state.playing = None;
+                    state.pending = None;
+                }
+            }
+            (KeyCode::Enter, _) => {
+                let track = self.improv.cursor_track(track_count);
+                let scene = self.improv.cursor_scene(scene_count);
+                self.push_command(Command::LaunchClip { track, scene });
+                if let Some(state) = self.snapshot.track_states.get_mut(track) {
+                    state.pending = Some(scene);
+                }
+            }
+            (KeyCode::Up, _) => self.improv.cursor_up(),
+            (KeyCode::Down, _) => self.improv.cursor_down(track_count),
+            (KeyCode::Left, _) => self.improv.cursor_left(),
+            (KeyCode::Right, _) => self.improv.cursor_right(scene_count),
+            (KeyCode::Char('m'), KeyModifiers::NONE) => {
+                let track = self.improv.cursor_track(track_count);
+                self.push_command(Command::ToggleMute { track });
+            }
+            (KeyCode::Char('s'), KeyModifiers::NONE) => {
+                let track = self.improv.cursor_track(track_count);
+                self.push_command(Command::ToggleSolo { track });
+            }
+            (KeyCode::Char('r'), KeyModifiers::NONE) => {
+                let track = self.improv.cursor_track(track_count);
+                self.push_command(Command::ToggleArm { track });
+            }
+            (KeyCode::Char('['), m) => self.nudge_bpm(-bpm_delta(m)),
+            (KeyCode::Char(']'), m) => self.nudge_bpm(bpm_delta(m)),
+            (KeyCode::Char('+'), _) => self.nudge_volume(1.0),
+            (KeyCode::Char('-'), _) => self.nudge_volume(-1.0),
+            (KeyCode::Char(','), _) => self.nudge_pan(-0.05),
+            (KeyCode::Char('.'), _) => self.nudge_pan(0.05),
+            (KeyCode::Char(c @ '1'..='9'), _) => {
+                let scene = (c as u8 - b'1') as usize;
+                if scene < scene_count {
+                    self.push_command(Command::LaunchScene { scene });
+                    self.mark_pending_scene(scene);
+                }
+            }
+            (KeyCode::Char('q'), KeyModifiers::NONE) => {
+                self.improv.cycle_quantize();
+                self.push_command(Command::SetLaunchQuantize(self.improv.quantize));
+            }
+            _ => {}
+        }
+    }
+
+    fn mark_pending_scene(&mut self, scene: usize) {
+        for state in &mut self.snapshot.track_states {
+            state.pending = Some(scene);
+        }
+    }
+
+    fn nudge_bpm(&mut self, delta: f64) {
+        let next = (self.snapshot.transport.bpm + delta).max(1.0);
+        self.snapshot.transport.bpm = next;
+        self.push_command(Command::SetBpm(next));
+    }
+
+    fn nudge_volume(&mut self, delta: f32) {
+        let track = self
+            .improv
+            .cursor_track(self.snapshot.session.as_ref().map_or(0, |s| s.track_count()));
+        let mut current = self
+            .snapshot
+            .session
+            .as_ref()
+            .and_then(|s| s.tracks.get(track))
+            .map_or(0.0, |t| t.volume_db);
+        current += delta;
+        self.push_command(Command::SetVolume { track, db: current });
+    }
+
+    fn nudge_pan(&mut self, delta: f32) {
+        let track = self
+            .improv
+            .cursor_track(self.snapshot.session.as_ref().map_or(0, |s| s.track_count()));
+        let mut current = self
+            .snapshot
+            .session
+            .as_ref()
+            .and_then(|s| s.tracks.get(track))
+            .map_or(0.0, |t| t.pan);
+        current = (current + delta).clamp(-1.0, 1.0);
+        self.push_command(Command::SetPan { track, pan: current });
+    }
+
+    fn cycle_focus_forward(&mut self) {
+        self.focus = match (self.snapshot.mode, self.focus) {
+            (Mode::Composition, Focus::Source) => Focus::Ast,
+            (Mode::Composition, Focus::Ast) => Focus::Timeline,
+            (Mode::Composition, Focus::Timeline) => Focus::Source,
+            (Mode::Improv, Focus::Grid) => Focus::Handler,
+            (Mode::Improv, Focus::Handler) => Focus::LensChain,
+            (Mode::Improv, Focus::LensChain) => Focus::Mixer,
+            (Mode::Improv, Focus::Mixer) => Focus::Grid,
+            (mode, _) => default_focus(mode),
+        };
+    }
+
+    fn cycle_focus_back(&mut self) {
+        self.focus = match (self.snapshot.mode, self.focus) {
+            (Mode::Composition, Focus::Source) => Focus::Timeline,
+            (Mode::Composition, Focus::Ast) => Focus::Source,
+            (Mode::Composition, Focus::Timeline) => Focus::Ast,
+            (Mode::Improv, Focus::Grid) => Focus::Mixer,
+            (Mode::Improv, Focus::Handler) => Focus::Grid,
+            (Mode::Improv, Focus::LensChain) => Focus::Handler,
+            (Mode::Improv, Focus::Mixer) => Focus::LensChain,
+            (mode, _) => default_focus(mode),
+        };
+    }
+
+    /// Convenience accessor for the panel-focus indicator used in the
+    /// title bar.
+    #[must_use]
+    pub fn focus_label(&self) -> &'static str {
+        match self.focus {
+            Focus::Source => "source",
+            Focus::Ast => "ast",
+            Focus::Timeline => "timeline",
+            Focus::Grid => "grid",
+            Focus::Handler => "handler",
+            Focus::LensChain => "lens",
+            Focus::Mixer => "mixer",
+            Focus::CommandBar => "command",
+        }
+    }
+
+    /// String used as the session / status name when no path is bound.
+    #[must_use]
+    pub fn label_for_status(&self) -> String {
+        self.path
+            .as_ref().map_or_else(|| "scratch".to_owned(), |p| p.display().to_string())
+    }
+
+    /// Enqueue a command non-blockingly.
+    pub fn push_command(&mut self, cmd: Command) {
+        if let Err(err) = try_send(&self.commands, cmd) {
+            self.snapshot.push_message(err.to_string(), true);
+        }
+    }
+
+    /// Render one frame.
+    pub fn render(&mut self, terminal: &mut Terminal<impl Backend>) -> Result<(), AppError> {
+        let mode = self.snapshot.mode;
+        terminal.draw(|f| {
+            crate::modes::draw(f, self, mode);
+        })?;
+        Ok(())
+    }
+
+    /// Drive the run-loop until [`should_quit`] is set.
+    pub fn run<B: Backend>(
+        &mut self,
+        terminal: &mut Terminal<B>,
+        input_rx: &Receiver<InputEvent>,
+    ) -> Result<(), AppError> {
+        let ticker = tick(Duration::from_millis(33));
+        let started = Instant::now();
+        while !self.should_quit {
+            self.render(terminal)?;
+            select! {
+                recv(input_rx) -> msg => {
+                    if let Ok(ev) = msg {
+                        self.handle_event(&ev);
+                    } else {
+                        self.should_quit = true;
+                    }
+                }
+                recv(ticker) -> _ => {
+                    // 30 Hz frame tick; future phases pull engine
+                    // state here.
+                }
+            }
+            if started.elapsed() > Duration::from_secs(60 * 60 * 24) {
+                // Pathological run-time guard for tests.
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Default for App {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn default_focus(mode: Mode) -> Focus {
+    match mode {
+        Mode::Composition => Focus::Source,
+        Mode::Improv => Focus::Grid,
+    }
+}
+
+fn bpm_delta(modifiers: KeyModifiers) -> f64 {
+    if modifiers.contains(KeyModifiers::SHIFT) {
+        1.0
+    } else if modifiers.contains(KeyModifiers::CONTROL) {
+        0.01
+    } else {
+        0.1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event::key;
+
+    #[test]
+    fn open_command_bar_changes_focus() {
+        let mut app = App::new();
+        app.handle_event(&key(KeyCode::Char(':')));
+        assert!(app.command_bar_open());
+        app.handle_event(&key(KeyCode::Esc));
+        assert!(!app.command_bar_open());
+    }
+
+    #[test]
+    fn f2_toggles_mode() {
+        let mut app = App::new();
+        assert_eq!(app.snapshot.mode, Mode::Composition);
+        app.handle_event(&key(KeyCode::F(2)));
+        assert_eq!(app.snapshot.mode, Mode::Improv);
+        app.handle_event(&key(KeyCode::F(2)));
+        assert_eq!(app.snapshot.mode, Mode::Composition);
+    }
+
+    #[test]
+    fn load_buffer_populates_snapshot() {
+        let mut app = App::new();
+        app.load_buffer("scratch", "voice kick on drums = \"bd ~ bd ~\"\n")
+            .unwrap();
+        assert!(app.snapshot.program.is_some());
+        assert!(app.snapshot.schedule.is_some());
+        assert!(app.snapshot.session.is_some());
+    }
+
+    #[test]
+    fn unknown_command_pushes_error_message() {
+        let mut app = App::new();
+        app.run_command_line("nope");
+        assert!(app.snapshot.last_message().unwrap().error);
+    }
+
+    #[test]
+    fn transport_snapshot_default_matches_runtime() {
+        let s = crate::bridge::snapshot::TransportSnapshot::default();
+        assert_eq!(s.beats_per_bar, 4);
+        assert_eq!(s.ppq, neume_rt::DEFAULT_PPQ);
+    }
+}

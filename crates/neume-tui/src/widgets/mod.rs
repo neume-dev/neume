@@ -1,0 +1,20 @@
+//! Renderable panels.
+//!
+//! Each submodule renders one rectangular region of the screen. The
+//! widgets read from [`crate::app::App`] (which itself reads from the
+//! [`crate::bridge::snapshot::Snapshot`]) and write through
+//! [`ratatui::Frame`]; none of them touch the engine directly.
+
+pub mod ast_inspector;
+pub mod command_bar;
+pub mod handler_pane;
+pub mod help_overlay;
+pub mod lens_chain;
+pub mod log_pane;
+pub mod meter_strip;
+pub mod session_grid;
+pub mod source_pane;
+pub mod status_bar;
+pub mod timeline;
+pub mod title;
+pub mod transport_bar;

@@ -25,6 +25,7 @@ pub mod engine;
 pub mod link;
 pub mod midi_out;
 pub mod osc_out;
+pub mod plugin;
 pub mod scheduler;
 pub mod transport;
 

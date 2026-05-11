@@ -1,0 +1,105 @@
+//! Lens-chain inline diagram for the selected voice.
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Paragraph};
+
+use neume_dsl::ast::{Expr, Stmt};
+
+use crate::app::{App, Focus};
+use crate::theme::Role;
+
+/// Render the lens chain.
+pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
+    let theme = &app.theme;
+    let focused = matches!(app.focus, Focus::LensChain);
+    let border_style = if focused {
+        theme.style(Role::BorderActive)
+    } else {
+        theme.style(Role::BorderInactive)
+    };
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(border_style)
+        .title(" lens chain ")
+        .title_style(theme.style(Role::Lens));
+
+    let voice_idx = app
+        .snapshot
+        .session
+        .as_ref()
+        .map_or(0, |s| app.improv.cursor_track(s.track_count()));
+    let voice = app
+        .snapshot
+        .session
+        .as_ref()
+        .and_then(|s| s.tracks.get(voice_idx))
+        .map(|t| t.name.clone());
+
+    let chain = voice
+        .as_deref()
+        .and_then(|n| lens_chain_for(app, n))
+        .unwrap_or_default();
+
+    let line: Line<'static> = if chain.is_empty() {
+        Line::from(Span::styled(
+            voice
+                .as_ref().map_or_else(|| " (no voice under cursor) ".to_owned(), |n| format!(" {n}: (no lens chain) ")),
+            theme.style(Role::ForegroundDim),
+        ))
+    } else {
+        let mut spans = vec![Span::styled(
+            format!(" {} ", voice.clone().unwrap_or_default()),
+            theme.style(Role::Voice),
+        )];
+        for (i, stage) in chain.iter().enumerate() {
+            if i > 0 {
+                spans.push(Span::styled(" |> ", theme.style(Role::ForegroundDim)));
+            }
+            spans.push(Span::styled(stage.clone(), theme.style(Role::Lens)));
+        }
+        Line::from(spans)
+    };
+    frame.render_widget(Paragraph::new(line).block(block), area);
+}
+
+fn lens_chain_for(app: &App, voice: &str) -> Option<Vec<String>> {
+    let prog = app.snapshot.program.as_ref()?;
+    for stmt in &prog.statements {
+        if let Stmt::VoiceDecl { name, body, .. } = stmt {
+            if name == voice {
+                return Some(unparse_pipe(body));
+            }
+        }
+    }
+    None
+}
+
+fn unparse_pipe(expr: &Expr) -> Vec<String> {
+    let mut out = Vec::new();
+    collect_pipe(expr, &mut out);
+    out
+}
+
+fn collect_pipe(expr: &Expr, out: &mut Vec<String>) {
+    if let Expr::Pipe { left, right } = expr {
+        collect_pipe(left, out);
+        collect_pipe(right, out);
+    } else {
+        out.push(short_unparse(expr));
+    }
+}
+
+fn short_unparse(expr: &Expr) -> String {
+    match expr {
+        Expr::StringLit { value } => format!("\"{value}\""),
+        Expr::MiniString { source } => format!("\"{source}\""),
+        Expr::Identifier { name } => name.clone(),
+        Expr::Call { func, args, .. } => {
+            let argv: Vec<String> = args.iter().map(short_unparse).collect();
+            format!("{}({})", func, argv.join(", "))
+        }
+        _ => "...".to_owned(),
+    }
+}
