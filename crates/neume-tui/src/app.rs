@@ -662,6 +662,33 @@ impl App {
                 self.cycle_focus_back();
                 return;
             }
+            // Space is the canonical play / stop toggle in every
+            // mode *except* when the source editor has focus (where
+            // it has to insert a literal space character). The
+            // earlier improv-mode keymap only fired when focus was
+            // already on the session grid, which left users in
+            // composition mode (or just after a fresh load) without
+            // a way to start the transport without dropping into
+            // `:play`. Make Space a top-level toggle so it Just
+            // Works.
+            (KeyCode::Char(' '), _) if self.focus != Focus::Source => {
+                let cmd = if self.snapshot.transport.playing {
+                    Command::Stop
+                } else {
+                    Command::Play
+                };
+                self.snapshot.transport.playing = !self.snapshot.transport.playing;
+                self.push_command(cmd);
+                return;
+            }
+            // Backspace, similarly, is the canonical rewind. Gate
+            // it on focus so a source edit's Backspace still
+            // deletes a character.
+            (KeyCode::Backspace, _) if self.focus != Focus::Source => {
+                self.snapshot.transport.tick = 0;
+                self.push_command(Command::Rewind);
+                return;
+            }
             _ => {}
         }
         match self.snapshot.mode {
@@ -1036,6 +1063,43 @@ mod tests {
         assert!(app.command_bar_open());
         app.handle_event(&key(KeyCode::Esc));
         assert!(!app.command_bar_open());
+    }
+
+    #[test]
+    fn space_toggles_play_from_improv_mode() {
+        let mut app = App::new();
+        app.handle_event(&key(KeyCode::F(2)));
+        assert_eq!(app.snapshot.mode, Mode::Improv);
+        assert!(!app.snapshot.transport.playing);
+        app.handle_event(&key(KeyCode::Char(' ')));
+        assert!(app.snapshot.transport.playing, "Space did not start playback");
+        app.handle_event(&key(KeyCode::Char(' ')));
+        assert!(!app.snapshot.transport.playing, "Space did not stop playback");
+    }
+
+    #[test]
+    fn space_toggles_play_in_composition_mode_when_not_on_source() {
+        let mut app = App::new();
+        // Tab away from Source so Space is not treated as text input.
+        app.handle_event(&key(KeyCode::Tab));
+        assert_ne!(app.focus, Focus::Source);
+        app.handle_event(&key(KeyCode::Char(' ')));
+        assert!(
+            app.snapshot.transport.playing,
+            "Space should toggle play even from composition mode when focus is not on the source editor"
+        );
+    }
+
+    #[test]
+    fn space_in_source_editor_inserts_a_space() {
+        let mut app = App::new();
+        // Default focus is Source.
+        assert_eq!(app.focus, Focus::Source);
+        app.handle_event(&key(KeyCode::Char(' ')));
+        assert!(
+            !app.snapshot.transport.playing,
+            "Space on the source editor must not start the transport"
+        );
     }
 
     #[test]
