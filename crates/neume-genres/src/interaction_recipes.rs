@@ -226,6 +226,89 @@ pub static INTERACTION_RECIPES: LazyLock<HashMap<&'static str, InteractionFeatur
                 |_| {},
             ),
         );
+        // Call-and-response / antiphony (gospel, West-African, jeli).
+        m.insert(
+            "call_response",
+            build(
+                "call_response",
+                C::None,
+                A::Complementary,
+                P::Delayed,
+                R::LeadFollow,
+                |i| {
+                    i.is_imitative = false;
+                    i.delay_beats = Some(2.0);
+                },
+            ),
+        );
+        // Dub mix: send-and-mute conversation between the riddim and FX channels.
+        m.insert(
+            "dub_send_mute",
+            build(
+                "dub_send_mute",
+                C::Minimal,
+                A::LowRegisterSeparation,
+                P::Syncopated,
+                R::LeadFollow,
+                |i| {
+                    i.has_register_separation = true;
+                },
+            ),
+        );
+        // Sidechain pump (house / techno bass under kick).
+        m.insert(
+            "sidechain_under_kick",
+            build(
+                "sidechain_under_kick",
+                C::Partial,
+                A::LowRegisterSeparation,
+                P::InPhase,
+                R::LeadFollow,
+                |i| {
+                    i.has_register_separation = true;
+                },
+            ),
+        );
+        // Bass / sub-conversation in dnb (Reese vs. sub).
+        m.insert(
+            "bass_dialog",
+            build(
+                "bass_dialog",
+                C::Partial,
+                A::ComplementaryAccents,
+                P::Syncopated,
+                R::Symmetric,
+                |_| {},
+            ),
+        );
+        // Drone-against-figure (Hindustani / minimalism / drone).
+        m.insert(
+            "drone_figure",
+            build(
+                "drone_figure",
+                C::Partial,
+                A::DroneUnderMelody,
+                P::DifferentPeriods,
+                R::LeadFollow,
+                |i| {
+                    i.has_register_separation = true;
+                },
+            ),
+        );
+        // Polos / sangsih kotekan empat variant for kebyar.
+        m.insert(
+            "kotekan_empat",
+            build(
+                "kotekan_empat",
+                C::None,
+                A::Interlocking,
+                P::PhaseShifted,
+                R::LeadFollow,
+                |i| {
+                    i.is_interlocked = true;
+                },
+            ),
+        );
         m
     });
 
@@ -239,8 +322,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sixteen_recipes_registered() {
-        assert_eq!(INTERACTION_RECIPES.len(), 16);
+    fn interaction_recipes_registered_count() {
+        // 16 original + 6 new (call-response, dub send-mute, sidechain
+        // under kick, bass dialog, drone-figure, kotekan empat).
+        assert_eq!(INTERACTION_RECIPES.len(), 22);
+    }
+
+    #[test]
+    fn call_response_is_lead_follow_complementary() {
+        let i = interaction_recipe("call_response").unwrap();
+        assert_eq!(i.role_asymmetry, RoleAsymmetry::LeadFollow);
+        assert_eq!(i.pitch_alignment, PitchAlignment::Complementary);
     }
 
     #[test]

@@ -210,6 +210,121 @@ pub static MOTIF_RECIPES: LazyLock<HashMap<&'static str, MotifFeatures>> = LazyL
     );
 
     m.insert(
+        "riff_phrase",
+        MotifFeatures {
+            name: "riff_phrase".into(),
+            content_domain: ContentDomain::DiscretePitched,
+            transformation_algebra: algebra(AlgebraKind::Monoid, false, &[]),
+            transformation_group: ops(&[
+                "transposition",
+                "rhythmic_displacement",
+                "fragmentation",
+                "ornamentation",
+            ]),
+            has_pitch_content: true,
+            has_rhythmic_content: true,
+            notes: "Riff-based motif: rock / blues / metal repeating cell.".into(),
+            ..MotifFeatures::default()
+        },
+    );
+
+    m.insert(
+        "breakbeat_chop",
+        MotifFeatures {
+            name: "breakbeat_chop".into(),
+            content_domain: ContentDomain::DiscreteRhythmOnly,
+            transformation_algebra: algebra(AlgebraKind::Monoid, false, &[]),
+            transformation_group: ops(&[
+                "chop",
+                "rearrange",
+                "stutter",
+                "reverse",
+                "time_stretch",
+            ]),
+            has_pitch_content: false,
+            has_rhythmic_content: true,
+            notes: "Breakbeat chopping (Amen, Funky Drummer, Think); jungle / dnb / IDM idiom.".into(),
+            ..MotifFeatures::default()
+        },
+    );
+
+    m.insert(
+        "vocal_chop",
+        MotifFeatures {
+            name: "vocal_chop".into(),
+            content_domain: ContentDomain::SoundObject,
+            transformation_algebra: algebra(AlgebraKind::Monoid, false, &[]),
+            transformation_group: ops(&[
+                "chop",
+                "pitch_shift",
+                "time_stretch",
+                "reverse",
+                "loop_resequence",
+            ]),
+            has_pitch_content: true,
+            has_rhythmic_content: true,
+            has_continuous_gesture: true,
+            notes: "Vocal-sample chop motif: garage / future bass / vaporwave.".into(),
+            ..MotifFeatures::default()
+        },
+    );
+
+    m.insert(
+        "solkattu_phrase",
+        MotifFeatures {
+            name: "solkattu_phrase".into(),
+            content_domain: ContentDomain::Formula,
+            transformation_algebra: algebra(AlgebraKind::Monoid, false, &[]),
+            transformation_group: ops(&[
+                "tihai_threefold",
+                "yati_shape",
+                "augmentation",
+                "diminution",
+                "displacement",
+            ]),
+            has_pitch_content: false,
+            has_rhythmic_content: true,
+            notes: "Carnatic solkattu syllabic rhythm phrase (ta-ka-di-mi).".into(),
+            ..MotifFeatures::default()
+        },
+    );
+
+    m.insert(
+        "maqam_seyir",
+        MotifFeatures {
+            name: "maqam_seyir".into(),
+            content_domain: ContentDomain::ModalPhrase,
+            transformation_algebra: algebra(AlgebraKind::Monoid, false, &[]),
+            transformation_group: ops(&[
+                "modulate_to_jins",
+                "qafla",
+                "ornament",
+                "rest",
+            ]),
+            has_pitch_content: true,
+            has_rhythmic_content: false,
+            is_modal_constrained: true,
+            has_ornamentation_algebra: true,
+            notes: "Arabic seyir: melodic-progression contour over jins units.".into(),
+            ..MotifFeatures::default()
+        },
+    );
+
+    m.insert(
+        "bell_timeline",
+        MotifFeatures {
+            name: "bell_timeline".into(),
+            content_domain: ContentDomain::DiscreteRhythmOnly,
+            transformation_algebra: algebra(AlgebraKind::Group, true, &[]),
+            transformation_group: ops(&["rotation", "augmentation", "diminution"]),
+            has_pitch_content: false,
+            has_rhythmic_content: true,
+            notes: "West African / Cuban bell timeline; non-isochronous orientation.".into(),
+            ..MotifFeatures::default()
+        },
+    );
+
+    m.insert(
         "grammar_nonterminal",
         MotifFeatures {
             name: "grammar_nonterminal".into(),
@@ -237,8 +352,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ten_recipes_registered() {
-        assert_eq!(MOTIF_RECIPES.len(), 10);
+    fn motif_recipes_registered_count() {
+        // 10 original + 6 added (riff, breakbeat chop, vocal chop,
+        // solkattu phrase, maqam seyir, bell timeline).
+        assert_eq!(MOTIF_RECIPES.len(), 16);
+    }
+
+    #[test]
+    fn breakbeat_chop_is_rhythm_only_with_chop_op() {
+        let m = motif_recipe("breakbeat_chop").unwrap();
+        assert!(!m.has_pitch_content);
+        assert!(m.transformation_group.iter().any(|s| s == "chop"));
     }
 
     #[test]

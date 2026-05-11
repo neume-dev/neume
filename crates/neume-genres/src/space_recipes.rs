@@ -128,6 +128,71 @@ pub static SPACE_RECIPES: LazyLock<HashMap<&'static str, SpaceFeatures>> = LazyL
         s.has_spatial_zones = true;
         m.insert("fixed_zones", s);
     }
+    {
+        // Long plate / spring reverb tail: dub.
+        let mut s = base("dub_plate_reverb");
+        s.dimensionality = SpatialDimensionality::One;
+        s.encoding = SpatialEncoding::DiscreteChannels;
+        s.channel_count = Some(2);
+        let mut params = Parameters::new();
+        params.insert("rt60_s".into(), serde_json::json!(2.5));
+        params.insert("style".into(), serde_json::Value::String("plate_spring".into()));
+        s.parameters = params;
+        s.notes = "King Tubby / Lee Perry plate-spring tail; ~2.5s decay.".into();
+        m.insert("dub_plate_reverb", s);
+    }
+    {
+        // Cavernous stadium tail: shoegaze, dreampop, post-rock.
+        let mut s = base("stadium_reverb");
+        s.dimensionality = SpatialDimensionality::One;
+        s.encoding = SpatialEncoding::DiscreteChannels;
+        s.channel_count = Some(2);
+        let mut params = Parameters::new();
+        params.insert("rt60_s".into(), serde_json::json!(6.0));
+        s.parameters = params;
+        m.insert("stadium_reverb", s);
+    }
+    {
+        // Gated reverb: 80s drum sound (Phil Collins / Hugh Padgham).
+        let mut s = base("gated_reverb");
+        s.dimensionality = SpatialDimensionality::One;
+        s.encoding = SpatialEncoding::DiscreteChannels;
+        s.channel_count = Some(2);
+        let mut params = Parameters::new();
+        params.insert("gate_ms".into(), serde_json::json!(200.0));
+        s.parameters = params;
+        m.insert("gated_reverb", s);
+    }
+    {
+        // Bedroom-close, narrow stereo.
+        let mut s = base("bedroom_close");
+        s.dimensionality = SpatialDimensionality::One;
+        s.encoding = SpatialEncoding::DiscreteChannels;
+        s.channel_count = Some(2);
+        let mut params = Parameters::new();
+        params.insert("rt60_s".into(), serde_json::json!(0.3));
+        s.parameters = params;
+        m.insert("bedroom_close", s);
+    }
+    {
+        // Vast ambient wash: long, diffuse.
+        let mut s = base("vast_wash");
+        s.dimensionality = SpatialDimensionality::Two;
+        s.encoding = SpatialEncoding::ContinuousXy;
+        s.has_motion = true;
+        let mut params = Parameters::new();
+        params.insert("rt60_s".into(), serde_json::json!(12.0));
+        s.parameters = params;
+        m.insert("vast_wash", s);
+    }
+    {
+        // Dry narrow mono: lo-fi, early electronic.
+        let mut s = base("narrow_dry_mono");
+        s.dimensionality = SpatialDimensionality::Zero;
+        s.encoding = SpatialEncoding::SingleChannel;
+        s.channel_count = Some(1);
+        m.insert("narrow_dry_mono", s);
+    }
 
     m
 });
@@ -142,8 +207,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fourteen_recipes_registered() {
-        assert_eq!(SPACE_RECIPES.len(), 14);
+    fn space_recipes_registered_count() {
+        // 14 original + 6 added genre-canonical reverbs / mono / wash.
+        assert_eq!(SPACE_RECIPES.len(), 20);
+    }
+
+    #[test]
+    fn dub_plate_reverb_carries_rt60_param() {
+        let s = space_recipe("dub_plate_reverb").unwrap();
+        assert!(s.parameters.contains_key("rt60_s"));
     }
 
     #[test]

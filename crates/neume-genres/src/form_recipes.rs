@@ -238,6 +238,164 @@ pub static FORM_RECIPES: LazyLock<HashMap<&'static str, FormFeatures>> = LazyLoc
     );
 
     m.insert(
+        "twelve_bar_blues",
+        FormFeatures {
+            name: "twelve_bar_blues".into(),
+            order: order(OrderKind::Cyclic, true),
+            discipline: FormDiscipline::Strophic,
+            section_kinds: sections(&["chorus_12"]),
+            has_repetition: true,
+            ..FormFeatures::new()
+        },
+    );
+
+    m.insert(
+        "aaba_song",
+        FormFeatures {
+            name: "aaba_song".into(),
+            order: order(OrderKind::Linear, false),
+            discipline: FormDiscipline::Sectional,
+            section_kinds: sections(&["a", "a_prime", "b", "a_return"]),
+            has_repetition: true,
+            ..FormFeatures::new()
+        },
+    );
+
+    m.insert(
+        "dj_mix_arc",
+        FormFeatures {
+            name: "dj_mix_arc".into(),
+            order: order(OrderKind::Linear, false),
+            discipline: FormDiscipline::Sectional,
+            section_kinds: sections(&[
+                "intro",
+                "build",
+                "drop",
+                "breakdown",
+                "build",
+                "drop",
+                "outro",
+            ]),
+            has_repetition: true,
+            has_explicit_climax: true,
+            has_explicit_introduction: true,
+            ..FormFeatures::new()
+        },
+    );
+
+    m.insert(
+        "dub_version",
+        FormFeatures {
+            name: "dub_version".into(),
+            order: order(OrderKind::Linear, false),
+            discipline: FormDiscipline::Sectional,
+            section_kinds: sections(&["riddim", "drop", "dropout", "version"]),
+            has_repetition: true,
+            has_processual_evolution: true,
+            notes: "King Tubby / Lee Perry dub mix architecture: \
+                    drop-out, throw-back, mute-and-return."
+                .into(),
+            ..FormFeatures::new()
+        },
+    );
+
+    m.insert(
+        "ambient_drift",
+        FormFeatures {
+            name: "ambient_drift".into(),
+            order: order(OrderKind::Linear, false),
+            discipline: FormDiscipline::Processual,
+            section_kinds: sections(&["fade_in", "drift", "fade_out"]),
+            has_processual_evolution: true,
+            ..FormFeatures::new()
+        },
+    );
+
+    m.insert(
+        "drone_long_form",
+        FormFeatures {
+            name: "drone_long_form".into(),
+            order: order(OrderKind::Linear, false),
+            discipline: FormDiscipline::ThroughComposed,
+            section_kinds: sections(&["sustain"]),
+            has_processual_evolution: true,
+            notes: "La Monte Young / Éliane Radigue extended-duration drone.".into(),
+            ..FormFeatures::new()
+        },
+    );
+
+    m.insert(
+        "kebyar_kawitan",
+        FormFeatures {
+            name: "kebyar_kawitan".into(),
+            order: order(OrderKind::Linear, false),
+            discipline: FormDiscipline::Colotomic,
+            section_kinds: sections(&["kawitan", "pengawak", "pengisep", "pengecet", "pekaad"]),
+            is_hierarchical: true,
+            has_processual_evolution: true,
+            ..FormFeatures::new()
+        },
+    );
+
+    m.insert(
+        "gagaku_jo_ha_kyu",
+        FormFeatures {
+            name: "gagaku_jo_ha_kyu".into(),
+            order: order(OrderKind::Linear, false),
+            discipline: FormDiscipline::Sectional,
+            section_kinds: sections(&["jo", "ha", "kyu"]),
+            is_hierarchical: true,
+            has_explicit_climax: true,
+            notes: "Japanese jo-ha-kyū: slow introduction, scattering, rapid finish.".into(),
+            ..FormFeatures::new()
+        },
+    );
+
+    m.insert(
+        "dastgah_form",
+        FormFeatures {
+            name: "dastgah_form".into(),
+            order: order(OrderKind::Linear, false),
+            discipline: FormDiscipline::CyclicExposition,
+            section_kinds: sections(&[
+                "daramad",
+                "gusheh",
+                "owj",
+                "forud",
+            ]),
+            is_hierarchical: true,
+            has_explicit_climax: true,
+            notes: "Persian dastgah radif: ordered gusheh suite climbing to owj and returning.".into(),
+            ..FormFeatures::new()
+        },
+    );
+
+    m.insert(
+        "maqam_form",
+        FormFeatures {
+            name: "maqam_form".into(),
+            order: order(OrderKind::Linear, false),
+            discipline: FormDiscipline::CyclicExposition,
+            section_kinds: sections(&["taqsim", "ajnas_modulations", "qafla"]),
+            is_hierarchical: true,
+            notes: "Arabic maqam: improvisatory taqsim modulating across ajnas.".into(),
+            ..FormFeatures::new()
+        },
+    );
+
+    m.insert(
+        "loop_with_breakdown",
+        FormFeatures {
+            name: "loop_with_breakdown".into(),
+            order: order(OrderKind::Cyclic, true),
+            discipline: FormDiscipline::Sectional,
+            section_kinds: sections(&["loop_a", "breakdown", "loop_a", "out"]),
+            has_repetition: true,
+            ..FormFeatures::new()
+        },
+    );
+
+    m.insert(
         "process_grammar",
         FormFeatures {
             name: "process_grammar".into(),
@@ -264,8 +422,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fifteen_recipes_registered() {
-        assert_eq!(FORM_RECIPES.len(), 15);
+    fn form_recipes_registered_count() {
+        // 15 original + 11 added popular / world-tradition forms.
+        assert_eq!(FORM_RECIPES.len(), 26);
+    }
+
+    #[test]
+    fn dub_version_carries_drop_out_section() {
+        let f = form_recipe("dub_version").unwrap();
+        assert!(f.section_kinds.iter().any(|s| s == "dropout"));
     }
 
     #[test]

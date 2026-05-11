@@ -234,6 +234,219 @@ pub static PITCH_RECIPES: LazyLock<HashMap<&'static str, PitchFeatures>> = LazyL
         },
     );
 
+    // 12-TET modal subsets used widely by Western popular forms.
+    m.insert(
+        "diatonic_major",
+        PitchFeatures {
+            name: "diatonic_major".into(),
+            cardinality: finite_quotient(7, Some(QuotientKind::Torus)),
+            interval_group: group_abelian(&["T1"]),
+            octave_equivalence: true,
+            pc_modulus: Some(12),
+            notes: "Diatonic major-mode subset of 12-TET.".into(),
+            ..PitchFeatures::new()
+        },
+    );
+    m.insert(
+        "diatonic_minor",
+        PitchFeatures {
+            name: "diatonic_minor".into(),
+            cardinality: finite_quotient(7, Some(QuotientKind::Torus)),
+            interval_group: group_abelian(&["T1"]),
+            octave_equivalence: true,
+            pc_modulus: Some(12),
+            notes: "Natural / aeolian minor diatonic.".into(),
+            ..PitchFeatures::new()
+        },
+    );
+    m.insert(
+        "pentatonic_minor",
+        PitchFeatures {
+            name: "pentatonic_minor".into(),
+            cardinality: finite_quotient(5, Some(QuotientKind::Torus)),
+            interval_group: group_abelian(&["T1"]),
+            octave_equivalence: true,
+            pc_modulus: Some(12),
+            notes: "5-tone minor scale; griot kora, blues, rock.".into(),
+            ..PitchFeatures::new()
+        },
+    );
+    m.insert(
+        "blues_scale",
+        PitchFeatures {
+            name: "blues_scale".into(),
+            cardinality: finite_quotient(6, Some(QuotientKind::Torus)),
+            interval_group: group_abelian(&["T1"]),
+            octave_equivalence: true,
+            pc_modulus: Some(12),
+            notes: "Blues scale: minor pentatonic plus flat-fifth blue note.".into(),
+            ..PitchFeatures::new()
+        },
+    );
+    m.insert(
+        "harmonic_minor",
+        PitchFeatures {
+            name: "harmonic_minor".into(),
+            cardinality: finite_quotient(7, Some(QuotientKind::Torus)),
+            interval_group: group_abelian(&["T1"]),
+            octave_equivalence: true,
+            pc_modulus: Some(12),
+            notes: "Harmonic minor: raised seventh degree.".into(),
+            ..PitchFeatures::new()
+        },
+    );
+    m.insert(
+        "dorian",
+        PitchFeatures {
+            name: "dorian".into(),
+            cardinality: finite_quotient(7, Some(QuotientKind::Torus)),
+            interval_group: group_abelian(&["T1"]),
+            octave_equivalence: true,
+            pc_modulus: Some(12),
+            notes: "Dorian mode (Miles modal jazz; UK folk).".into(),
+            ..PitchFeatures::new()
+        },
+    );
+    m.insert(
+        "phrygian",
+        PitchFeatures {
+            name: "phrygian".into(),
+            cardinality: finite_quotient(7, Some(QuotientKind::Torus)),
+            interval_group: group_abelian(&["T1"]),
+            octave_equivalence: true,
+            pc_modulus: Some(12),
+            notes: "Phrygian mode (flamenco, metal).".into(),
+            ..PitchFeatures::new()
+        },
+    );
+    m.insert(
+        "phrygian_dominant",
+        PitchFeatures {
+            name: "phrygian_dominant".into(),
+            cardinality: finite_quotient(7, Some(QuotientKind::Torus)),
+            interval_group: group_abelian(&["T1"]),
+            octave_equivalence: true,
+            pc_modulus: Some(12),
+            notes: "Phrygian dominant / Ahava Rabbah: klezmer freygish.".into(),
+            ..PitchFeatures::new()
+        },
+    );
+    m.insert(
+        "twelve_tone_row",
+        PitchFeatures {
+            name: "twelve_tone_row".into(),
+            cardinality: finite_quotient(12, Some(QuotientKind::Torus)),
+            interval_group: group_abelian(&["T1"]),
+            octave_equivalence: true,
+            pc_modulus: Some(12),
+            notes: "Schoenberg / Webern dodecaphonic row class; pc-set \
+                    operations T_n / I_n act on rows."
+                .into(),
+            ..PitchFeatures::new()
+        },
+    );
+
+    // 24-EDO maqam / makam quartertone family. Pitches share the
+    // 24-EDO grid; maqam vs. makam vs. dastgah differ at the motif /
+    // form layer (seyir, gusheh), not at the pitch grid.
+    m.insert(
+        "maqam_24edo",
+        PitchFeatures {
+            name: "maqam_24edo".into(),
+            cardinality: finite_quotient(24, Some(QuotientKind::Torus)),
+            interval_group: group_abelian(&[]),
+            octave_equivalence: true,
+            cents_per_step: Some(50.0),
+            pc_modulus: Some(24),
+            is_microtonal: true,
+            notes: "Arabic maqam jins-scale subset over 24-EDO grid.".into(),
+            ..PitchFeatures::new()
+        },
+    );
+    m.insert(
+        "makam_53edo",
+        PitchFeatures {
+            name: "makam_53edo".into(),
+            cardinality: finite_quotient(53, Some(QuotientKind::Torus)),
+            interval_group: group_abelian(&[]),
+            octave_equivalence: true,
+            cents_per_step: Some(1200.0 / 53.0),
+            pc_modulus: Some(53),
+            is_microtonal: true,
+            notes: "Turkish makam: 53-EDO Holdrian comma grid (Arel-Ezgi-Uzdilek).".into(),
+            ..PitchFeatures::new()
+        },
+    );
+    m.insert(
+        "dastgah_microtonal",
+        PitchFeatures {
+            name: "dastgah_microtonal".into(),
+            cardinality: finite_quotient(24, Some(QuotientKind::Torus)),
+            interval_group: group_abelian(&[]),
+            octave_equivalence: true,
+            cents_per_step: Some(50.0),
+            pc_modulus: Some(24),
+            is_microtonal: true,
+            notes: "Persian dastgah: koron / sori quartertones on a 24-EDO \
+                    approximation of the seven-dastgah system."
+                .into(),
+            ..PitchFeatures::new()
+        },
+    );
+    m.insert(
+        "gagaku_modes",
+        PitchFeatures {
+            name: "gagaku_modes".into(),
+            cardinality: finite_quotient(7, Some(QuotientKind::Torus)),
+            interval_group: group_abelian(&[]),
+            octave_equivalence: true,
+            pc_modulus: Some(12),
+            notes: "Japanese gagaku ryo / ritsu modes (court music).".into(),
+            ..PitchFeatures::new()
+        },
+    );
+    m.insert(
+        "korean_jeongak",
+        PitchFeatures {
+            name: "korean_jeongak".into(),
+            cardinality: finite_quotient(5, Some(QuotientKind::Torus)),
+            interval_group: group_abelian(&[]),
+            octave_equivalence: true,
+            pc_modulus: Some(12),
+            notes: "Korean jeongak / gugak pentatonic with ornamental \
+                    nonghyeon vibrato."
+                .into(),
+            ..PitchFeatures::new()
+        },
+    );
+    m.insert(
+        "chinese_gongdiao",
+        PitchFeatures {
+            name: "chinese_gongdiao".into(),
+            cardinality: finite_quotient(5, Some(QuotientKind::Torus)),
+            interval_group: group_abelian(&[]),
+            octave_equivalence: true,
+            pc_modulus: Some(12),
+            notes: "Chinese gong-shang-jue-zhi-yu pentatonic scale system.".into(),
+            ..PitchFeatures::new()
+        },
+    );
+    m.insert(
+        "khoomei_overtone",
+        PitchFeatures {
+            name: "khoomei_overtone".into(),
+            cardinality: Cardinality {
+                kind: CardinalityKind::Continuous,
+                ..Cardinality::default()
+            },
+            interval_group: group_abelian(&[]),
+            is_spectral: true,
+            is_continuous: true,
+            notes: "Mongolian / Tuvan khoomei: overtone-singing partial-emphasis pitch domain.".into(),
+            ..PitchFeatures::new()
+        },
+    );
+
     m
 });
 
@@ -253,8 +466,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fifteen_recipes_registered() {
-        assert_eq!(PITCH_RECIPES.len(), 15);
+    fn pitch_recipes_registered_count() {
+        // 15 original + 16 new modal / world / row entries.
+        assert_eq!(PITCH_RECIPES.len(), 31);
+    }
+
+    #[test]
+    fn blues_scale_carries_six_pitches() {
+        let p = pitch_recipe("blues_scale").unwrap();
+        assert_eq!(p.cardinality.n, Some(6));
+    }
+
+    #[test]
+    fn makam_53edo_uses_holdrian_step() {
+        let p = pitch_recipe("makam_53edo").unwrap();
+        assert_eq!(p.pc_modulus, Some(53));
+        assert!(p.is_microtonal);
     }
 
     #[test]

@@ -138,6 +138,79 @@ pub static GROOVE_RECIPES: LazyLock<HashMap<&'static str, GrooveFeatures>> = Laz
             g.is_captured_replay = true;
         }),
     );
+    // J Dilla / Slum Village wonky drunk-clock swing.
+    m.insert(
+        "dilla_swing",
+        build("dilla_swing", VoiceSpecificLag, Stochastic, |g| {
+            g.is_voice_specific = true;
+            g.has_lag = true;
+            g.has_swing = true;
+            g.swing_ratio = Some(0.58);
+        }),
+    );
+    // UK garage / 2-step swung sixteenth pocket.
+    m.insert(
+        "garage_swing",
+        build("garage_swing", UnevenSubdivision, Deterministic, |g| {
+            g.has_swing = true;
+            g.swing_ratio = Some(0.62);
+        }),
+    );
+    // Footwork: triplet-anchored shuffle.
+    m.insert(
+        "footwork_swing",
+        build("footwork_swing", IrregularSubdivision, Deterministic, |g| {
+            g.has_swing = true;
+            g.swing_ratio = Some(0.66);
+        }),
+    );
+    // Dub-techno tape-machine micro-drift behind the grid.
+    m.insert(
+        "dub_techno_drift",
+        build("dub_techno_drift", LowFreqTempoModulation, Stochastic, |g| {
+            g.has_low_freq_drift = true;
+            g.drift_period_seconds = Some(16.0);
+            g.drift_depth_pct = Some(0.15);
+            g.has_lag = true;
+            g.offset_ms = Some(4.0);
+        }),
+    );
+    // Samba bateria swing: backbeat-anticipated micro-push.
+    m.insert(
+        "samba_swing",
+        build("samba_swing", UnevenSubdivision, Stochastic, |g| {
+            g.has_swing = true;
+            g.swing_ratio = Some(0.6);
+            g.jitter_stddev_ms = Some(6.0);
+        }),
+    );
+    // Hip-hop boom-bap MPC swing.
+    m.insert(
+        "boom_bap_pocket",
+        build("boom_bap_pocket", VoiceSpecificJitter, Stochastic, |g| {
+            g.is_voice_specific = true;
+            g.has_swing = true;
+            g.swing_ratio = Some(0.58);
+            g.jitter_stddev_ms = Some(5.0);
+        }),
+    );
+    // Mbalax / sabar polyrhythmic micro-anticipation.
+    m.insert(
+        "mbalax_pocket",
+        build("mbalax_pocket", VoiceSpecificJitter, Stochastic, |g| {
+            g.is_voice_specific = true;
+            g.has_anticipation = true;
+            g.offset_ms = Some(-6.0);
+        }),
+    );
+    // Half-time dnb feel: snare-on-3 with humanised hat layer.
+    m.insert(
+        "halftime_pocket",
+        build("halftime_pocket", VoiceSpecificJitter, Stochastic, |g| {
+            g.is_voice_specific = true;
+            g.jitter_stddev_ms = Some(3.0);
+        }),
+    );
     m
 });
 
@@ -151,8 +224,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fifteen_named_recipes_are_registered() {
-        assert_eq!(GROOVE_RECIPES.len(), 15);
+    fn groove_recipes_registered_count() {
+        // 15 original + 8 new genre-specific pockets.
+        assert_eq!(GROOVE_RECIPES.len(), 23);
+    }
+
+    #[test]
+    fn dilla_swing_is_voice_specific_lagging() {
+        let g = groove_recipe("dilla_swing").unwrap();
+        assert!(g.is_voice_specific);
+        assert!(g.has_lag);
     }
 
     #[test]

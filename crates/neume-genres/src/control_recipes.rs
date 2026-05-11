@@ -170,6 +170,78 @@ pub static CONTROL_RECIPES: LazyLock<HashMap<&'static str, ControlFeatures>> =
             ),
         );
 
+        // Genre-canonical control trajectories.
+        m.insert(
+            "acid_filter_sweep",
+            build("acid_filter_sweep", S::PiecewiseLinear, Deterministic, C0, |c| {
+                let mut p = Parameters::new();
+                p.insert("target".into(), serde_json::Value::String("filter_cutoff".into()));
+                p.insert("range_pct".into(), serde_json::json!(0.8));
+                c.parameters = p;
+            }),
+        );
+        m.insert(
+            "sidechain_pump",
+            build("sidechain_pump", S::PiecewiseExponential, Deterministic, C0, |c| {
+                c.is_periodic = true;
+                c.period_seconds = Some(0.5);
+                let mut p = Parameters::new();
+                p.insert("attack_ms".into(), serde_json::json!(1.0));
+                p.insert("release_ms".into(), serde_json::json!(180.0));
+                p.insert("target".into(), serde_json::Value::String("volume".into()));
+                c.parameters = p;
+            }),
+        );
+        m.insert(
+            "dub_delay_feedback",
+            build("dub_delay_feedback", S::Step, Deterministic, Smoothness::Discontinuous, |c| {
+                let mut p = Parameters::new();
+                p.insert("target".into(), serde_json::Value::String("delay_feedback".into()));
+                p.insert("style".into(), serde_json::Value::String("throw_throwback".into()));
+                c.parameters = p;
+            }),
+        );
+        m.insert(
+            "lfo_tremolo",
+            build("lfo_tremolo", S::LfoSine, Deterministic, CInfinity, |c| {
+                c.is_periodic = true;
+                c.period_seconds = Some(0.25);
+                let mut p = Parameters::new();
+                p.insert("target".into(), serde_json::Value::String("amplitude".into()));
+                c.parameters = p;
+            }),
+        );
+        m.insert(
+            "stochastic_drift_slow",
+            build(
+                "stochastic_drift_slow",
+                S::Stochastic,
+                Stochastic,
+                NowhereDifferentiable,
+                |c| {
+                    c.is_stochastic_process = true;
+                    let mut p = Parameters::new();
+                    p.insert("step_stddev".into(), serde_json::json!(0.005));
+                    p.insert("rate_hz".into(), serde_json::json!(0.25));
+                    c.parameters = p;
+                },
+            ),
+        );
+        m.insert(
+            "automation_lane",
+            build(
+                "automation_lane",
+                S::PiecewiseLinear,
+                Deterministic,
+                C0,
+                |c| {
+                    let mut p = Parameters::new();
+                    p.insert("source".into(), serde_json::Value::String("daw_lane".into()));
+                    c.parameters = p;
+                },
+            ),
+        );
+
         m
     });
 
@@ -183,8 +255,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sixteen_recipes_registered() {
-        assert_eq!(CONTROL_RECIPES.len(), 16);
+    fn control_recipes_registered_count() {
+        // 16 original + 6 added (acid sweep, sidechain pump, dub feedback,
+        // tremolo, stochastic slow drift, automation-lane import).
+        assert_eq!(CONTROL_RECIPES.len(), 22);
+    }
+
+    #[test]
+    fn sidechain_pump_targets_volume() {
+        let c = control_recipe("sidechain_pump").unwrap();
+        let t = c.parameters.get("target").and_then(serde_json::Value::as_str);
+        assert_eq!(t, Some("volume"));
     }
 
     #[test]

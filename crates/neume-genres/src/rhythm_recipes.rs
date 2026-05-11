@@ -341,6 +341,429 @@ pub static RHYTHM_RECIPES: LazyLock<HashMap<&'static str, RhythmFeatures>> = Laz
         },
     );
 
+    // Afro-Caribbean / Latin clave family. The 16-pulse cell is the
+    // canonical analytic unit; accent indices mark the bell / clave
+    // strikes within one bar.
+    m.insert(
+        "son_clave_3_2",
+        RhythmFeatures {
+            name: "son_clave_3_2".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![3, 3, 4, 2, 4],
+            grouping_discipline: GroupingDiscipline::Additive,
+            accent_pattern: vec![0, 3, 6, 10, 12],
+            accent_discipline: AccentDiscipline::Irregular,
+            notes: "3-2 son clave: foundational Afro-Cuban time line.".into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "son_clave_2_3",
+        RhythmFeatures {
+            name: "son_clave_2_3".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![4, 2, 4, 3, 3],
+            grouping_discipline: GroupingDiscipline::Additive,
+            accent_pattern: vec![2, 6, 8, 11, 14],
+            accent_discipline: AccentDiscipline::Irregular,
+            notes: "2-3 son clave: reversed direction; common in salsa.".into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "rumba_clave_3_2",
+        RhythmFeatures {
+            name: "rumba_clave_3_2".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![3, 4, 3, 2, 4],
+            grouping_discipline: GroupingDiscipline::Additive,
+            accent_pattern: vec![0, 3, 7, 10, 12],
+            accent_discipline: AccentDiscipline::Irregular,
+            notes: "Rumba clave: third stroke delayed vs. son clave.".into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "tresillo",
+        RhythmFeatures {
+            name: "tresillo".into(),
+            cardinality: finite_quotient(8),
+            order: cyclic(8.0, Some("eighth")),
+            cycle_length: Some(8),
+            grouping: vec![3, 3, 2],
+            grouping_discipline: GroupingDiscipline::Additive,
+            accent_pattern: vec![0, 3, 6],
+            accent_discipline: AccentDiscipline::Irregular,
+            notes: "3-3-2 tresillo: ubiquitous Afro-Latin cell.".into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "dembow",
+        RhythmFeatures {
+            name: "dembow".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![3, 3, 2, 3, 3, 2],
+            grouping_discipline: GroupingDiscipline::Additive,
+            accent_pattern: vec![0, 3, 6, 8, 11, 14],
+            accent_discipline: AccentDiscipline::Irregular,
+            notes: "Dembow riddim: Jamaican dancehall via Shabba Ranks; \
+                    backbone of reggaeton."
+                .into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "one_drop",
+        RhythmFeatures {
+            name: "one_drop".into(),
+            cardinality: finite_quotient(8),
+            order: cyclic(8.0, Some("eighth")),
+            cycle_length: Some(8),
+            grouping: vec![4, 4],
+            grouping_discipline: GroupingDiscipline::Even,
+            accent_pattern: vec![4],
+            accent_discipline: AccentDiscipline::Syncopated,
+            notes: "Reggae one drop: kick + snare on beat 3 only (Carlton \
+                    Barrett / The Wailers)."
+                .into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "steppers",
+        RhythmFeatures {
+            name: "steppers".into(),
+            cardinality: finite_quotient(4),
+            order: cyclic(4.0, Some("beat")),
+            cycle_length: Some(4),
+            grouping: vec![4],
+            grouping_discipline: GroupingDiscipline::Even,
+            accent_pattern: vec![0, 1, 2, 3],
+            accent_discipline: AccentDiscipline::Downbeat,
+            notes: "Roots-reggae steppers: kick on every quarter.".into(),
+            ..RhythmFeatures::new()
+        },
+    );
+
+    // West African bell patterns (timelines).
+    m.insert(
+        "bell_122122",
+        RhythmFeatures {
+            name: "bell_122122".into(),
+            cardinality: finite_quotient(12),
+            order: cyclic(12.0, Some("twelfth")),
+            cycle_length: Some(12),
+            grouping: vec![2, 2, 1, 2, 2, 2, 1],
+            grouping_discipline: GroupingDiscipline::Additive,
+            accent_pattern: vec![0, 2, 4, 5, 7, 9, 11],
+            accent_discipline: AccentDiscipline::Irregular,
+            notes: "Standard 12-pulse West African bell pattern (Ewe \
+                    gankogui)."
+                .into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "bell_22332",
+        RhythmFeatures {
+            name: "bell_22332".into(),
+            cardinality: finite_quotient(12),
+            order: cyclic(12.0, Some("twelfth")),
+            cycle_length: Some(12),
+            grouping: vec![2, 2, 3, 3, 2],
+            grouping_discipline: GroupingDiscipline::Additive,
+            accent_pattern: vec![0, 2, 4, 7, 10],
+            accent_discipline: AccentDiscipline::Irregular,
+            notes: "Variant 12-pulse bell line; Yoruba / Cuban 6/8 feel.".into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "sabar",
+        RhythmFeatures {
+            name: "sabar".into(),
+            cardinality: finite_quotient(12),
+            order: cyclic(12.0, Some("twelfth")),
+            cycle_length: Some(12),
+            grouping: vec![3, 3, 3, 3],
+            grouping_discipline: GroupingDiscipline::Additive,
+            accent_pattern: vec![0, 3, 6, 9],
+            accent_discipline: AccentDiscipline::FirstOfGroup,
+            notes: "Wolof sabar / mbalax: hand+stick polyrhythm under a \
+                    12-pulse cycle (Doudou N'Diaye Rose, Youssou N'Dour)."
+                .into(),
+            ..RhythmFeatures::new()
+        },
+    );
+
+    // Brazilian.
+    m.insert(
+        "samba_partido_alto",
+        RhythmFeatures {
+            name: "samba_partido_alto".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![3, 3, 2, 3, 3, 2],
+            grouping_discipline: GroupingDiscipline::Additive,
+            accent_pattern: vec![0, 3, 6, 8, 11, 14],
+            accent_discipline: AccentDiscipline::Irregular,
+            notes: "Samba partido-alto cell: tresillo-derived; pandeiro / \
+                    tamborim line."
+                .into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "bossa_nova",
+        RhythmFeatures {
+            name: "bossa_nova".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![3, 3, 4, 3, 3],
+            grouping_discipline: GroupingDiscipline::Additive,
+            accent_pattern: vec![0, 3, 6, 10, 13],
+            accent_discipline: AccentDiscipline::Irregular,
+            notes: "Bossa nova clave (João Gilberto guitar pattern).".into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "baiao",
+        RhythmFeatures {
+            name: "baiao".into(),
+            cardinality: finite_quotient(8),
+            order: cyclic(8.0, Some("eighth")),
+            cycle_length: Some(8),
+            grouping: vec![3, 3, 2],
+            grouping_discipline: GroupingDiscipline::Additive,
+            accent_pattern: vec![0, 3, 6],
+            accent_discipline: AccentDiscipline::Irregular,
+            notes: "Nordeste baião zabumba pattern (Luiz Gonzaga).".into(),
+            ..RhythmFeatures::new()
+        },
+    );
+
+    // House / techno / dnb / dubstep grids.
+    m.insert(
+        "four_on_floor",
+        RhythmFeatures {
+            name: "four_on_floor".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![4, 4, 4, 4],
+            grouping_discipline: GroupingDiscipline::Even,
+            accent_pattern: vec![0, 4, 8, 12],
+            accent_discipline: AccentDiscipline::Downbeat,
+            notes: "Kick on every quarter; canonical disco / house / techno.".into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "breakbeat_amen",
+        RhythmFeatures {
+            name: "breakbeat_amen".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![4, 4, 4, 4],
+            grouping_discipline: GroupingDiscipline::Even,
+            accent_pattern: vec![0, 4, 7, 10, 12],
+            accent_discipline: AccentDiscipline::Syncopated,
+            notes: "Amen-break archetype: kick on 1 and a-of-2, snare on 2 \
+                    and 4 (Gregory C. Coleman, The Winstons, 1969)."
+                .into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "halftime",
+        RhythmFeatures {
+            name: "halftime".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![8, 8],
+            grouping_discipline: GroupingDiscipline::Even,
+            accent_pattern: vec![0, 8],
+            accent_discipline: AccentDiscipline::Syncopated,
+            notes: "Halftime feel: snare on 3 only over an otherwise dnb-rate \
+                    grid (Photek, Source Direct)."
+                .into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "dubstep_140",
+        RhythmFeatures {
+            name: "dubstep_140".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![4, 4, 4, 4],
+            grouping_discipline: GroupingDiscipline::Even,
+            accent_pattern: vec![0, 8],
+            accent_discipline: AccentDiscipline::Syncopated,
+            notes: "Dubstep grid: 140 BPM with kick on 1 and snare on 3 \
+                    (Croydon scene; Tempa, DMZ)."
+                .into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "two_step_garage",
+        RhythmFeatures {
+            name: "two_step_garage".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![4, 4, 4, 4],
+            grouping_discipline: GroupingDiscipline::Even,
+            accent_pattern: vec![0, 6, 10, 14],
+            accent_discipline: AccentDiscipline::Syncopated,
+            is_swung: true,
+            swing_ratio: Some(0.62),
+            notes: "UK 2-step garage: kick on 1, syncopated snare; swung \
+                    sixteenths."
+                .into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "footwork_160",
+        RhythmFeatures {
+            name: "footwork_160".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![3, 3, 3, 3, 4],
+            grouping_discipline: GroupingDiscipline::Additive,
+            accent_pattern: vec![0, 3, 6, 9, 12],
+            accent_discipline: AccentDiscipline::Irregular,
+            notes: "Chicago footwork: 160 BPM, triplet-derived kicks and \
+                    rolling claps (DJ Rashad, RP Boo)."
+                .into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "jersey_club",
+        RhythmFeatures {
+            name: "jersey_club".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![3, 3, 2, 3, 3, 2],
+            grouping_discipline: GroupingDiscipline::Additive,
+            accent_pattern: vec![0, 3, 6, 8, 11, 14],
+            accent_discipline: AccentDiscipline::Irregular,
+            notes: "Jersey-club 5-kick pattern; triplet bed-squeak (DJ \
+                    Tameil, Brick Bandits)."
+                .into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "gqom",
+        RhythmFeatures {
+            name: "gqom".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![3, 3, 3, 3, 4],
+            grouping_discipline: GroupingDiscipline::Additive,
+            accent_pattern: vec![0, 3, 6, 9],
+            accent_discipline: AccentDiscipline::Irregular,
+            notes: "Durban gqom: minimal, triplet-leaning, 120-130 BPM \
+                    (Citizen Boy, Rudeboyz)."
+                .into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "trap_atl",
+        RhythmFeatures {
+            name: "trap_atl".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![4, 4, 4, 4],
+            grouping_discipline: GroupingDiscipline::Even,
+            accent_pattern: vec![0, 4, 8, 12],
+            accent_discipline: AccentDiscipline::Syncopated,
+            notes: "Atlanta trap: 808 kick, hi-hat triplet rolls, snare on 3 \
+                    (Lex Luger, Shawty Redd lineage)."
+                .into(),
+            ..RhythmFeatures::new()
+        },
+    );
+    m.insert(
+        "boom_bap",
+        RhythmFeatures {
+            name: "boom_bap".into(),
+            cardinality: finite_quotient(16),
+            order: cyclic(16.0, Some("sixteenth")),
+            cycle_length: Some(16),
+            grouping: vec![4, 4, 4, 4],
+            grouping_discipline: GroupingDiscipline::Even,
+            accent_pattern: vec![0, 6, 8, 14],
+            accent_discipline: AccentDiscipline::Syncopated,
+            is_swung: true,
+            swing_ratio: Some(0.58),
+            notes: "Boom bap: SP-1200 / MPC kick-snare interlock with subtle \
+                    sixteenth-note swing (Premier, Pete Rock)."
+                .into(),
+            ..RhythmFeatures::new()
+        },
+    );
+
+    // Blues / Appalachian.
+    m.insert(
+        "twelve_eight_blues",
+        RhythmFeatures {
+            name: "twelve_eight_blues".into(),
+            cardinality: finite_quotient(12),
+            order: cyclic(12.0, Some("twelfth")),
+            cycle_length: Some(12),
+            grouping: vec![3, 3, 3, 3],
+            grouping_discipline: GroupingDiscipline::Even,
+            accent_pattern: vec![0, 3, 6, 9],
+            accent_discipline: AccentDiscipline::FirstOfGroup,
+            notes: "Slow blues / doo-wop 12/8.".into(),
+            ..RhythmFeatures::new()
+        },
+    );
+
+    // Free improv / EAI cousin.
+    m.insert(
+        "pulse_free",
+        RhythmFeatures {
+            name: "pulse_free".into(),
+            cardinality: Cardinality {
+                kind: CardinalityKind::Continuous,
+                ..Cardinality::default()
+            },
+            order: cyclic(0.0, None),
+            grouping_discipline: GroupingDiscipline::Free,
+            pulse_unit: "seconds".into(),
+            notes: "Pulse-less but not unmetered: events placed on real \
+                    time without a downbeat grid."
+                .into(),
+            ..RhythmFeatures::default()
+        },
+    );
+
     m
 });
 
@@ -354,8 +777,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn eighteen_recipes_registered() {
-        assert_eq!(RHYTHM_RECIPES.len(), 18);
+    fn rhythm_recipes_registered_count() {
+        // 18 original recipes plus 25 newly-added clave / bell / grid /
+        // halftime / footwork / trap / boom-bap / 12-8 / pulse-free.
+        assert_eq!(RHYTHM_RECIPES.len(), 43);
+    }
+
+    #[test]
+    fn son_clave_3_2_has_five_accents() {
+        let r = rhythm_recipe("son_clave_3_2").unwrap();
+        assert_eq!(r.accent_pattern.len(), 5);
+        assert_eq!(r.cycle_length, Some(16));
+    }
+
+    #[test]
+    fn dembow_is_irregular_with_three_three_two_grouping() {
+        let r = rhythm_recipe("dembow").unwrap();
+        assert_eq!(r.grouping, vec![3, 3, 2, 3, 3, 2]);
     }
 
     #[test]
