@@ -1530,6 +1530,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-dsp"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "serde",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "neume-features"
 version = "0.1.0"
 dependencies = [

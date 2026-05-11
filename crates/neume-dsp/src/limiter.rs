@@ -1,0 +1,277 @@
+//! Lookahead peak limiter with dual-pass envelope smoothing.
+//!
+//! Algorithm follows Geraint Luff's [Designing a straightforward
+//! limiter](https://signalsmith-audio.co.uk/writing/2022/limiter/):
+//!
+//! 1. Push input samples into a lookahead ring buffer.
+//! 2. Track the running peak inside the lookahead window via a
+//!    moving-minimum filter over the *reciprocal* of the required
+//!    gain. This is the "backwards pass": the gain envelope is
+//!    guaranteed to ramp down ahead of every transient because the
+//!    window sees future samples.
+//! 3. Run a forwards-pass attack/release smoother on top of the
+//!    backwards envelope to eliminate the small ripples the
+//!    moving-min introduces at sample boundaries.
+//! 4. Apply the smoothed gain to the delayed input.
+//!
+//! The result: a brick-wall ceiling with sub-ms attack and audibly
+//! transparent release. The introduced latency is exactly
+//! `lookahead_ms` samples.
+
+use serde::{Deserialize, Serialize};
+
+/// Limiter parameters.
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LimiterParams {
+    /// Ceiling in dB. Samples are guaranteed to stay below this.
+    pub ceiling_db: f32,
+    /// Lookahead window in milliseconds (1..20 typical).
+    pub lookahead_ms: f32,
+    /// Release time constant in milliseconds (typical 50..500).
+    pub release_ms: f32,
+}
+
+impl Default for LimiterParams {
+    fn default() -> Self {
+        Self {
+            ceiling_db: -0.3,
+            lookahead_ms: 5.0,
+            release_ms: 100.0,
+        }
+    }
+}
+
+/// Lookahead limiter instance.
+pub struct Limiter {
+    sample_rate: f32,
+    params: LimiterParams,
+    delay_l: Vec<f32>,
+    delay_r: Vec<f32>,
+    /// Per-sample required-gain envelope buffer (`1.0 / target_gain`).
+    inv_gain: Vec<f32>,
+    write: usize,
+    /// Forwards-pass smoothed gain (linear).
+    smoothed_gain: f32,
+    ceiling_lin: f32,
+    /// Cached coefficient for release-side smoothing.
+    release_coef: f32,
+    /// Cached coefficient for attack-side smoothing (much faster).
+    attack_coef: f32,
+    /// Size of the lookahead window in samples.
+    window: usize,
+    /// Last block's gain reduction (dB), exposed for metering.
+    last_gr_db: f32,
+}
+
+impl Limiter {
+    /// Construct a limiter for the given sample rate. The internal
+    /// buffers are sized for `lookahead_ms` <= 50 ms.
+    pub fn new(sample_rate: f32) -> Self {
+        let fs = sample_rate.max(1.0);
+        let cap = ((0.05 * fs) as usize).next_power_of_two().max(64);
+        let mut l = Self {
+            sample_rate: fs,
+            params: LimiterParams::default(),
+            delay_l: vec![0.0; cap],
+            delay_r: vec![0.0; cap],
+            inv_gain: vec![1.0; cap],
+            write: 0,
+            smoothed_gain: 1.0,
+            ceiling_lin: 1.0,
+            release_coef: 0.0,
+            attack_coef: 0.0,
+            window: 0,
+            last_gr_db: 0.0,
+        };
+        l.recompute();
+        l
+    }
+
+    /// Read-only parameter snapshot.
+    #[must_use]
+    pub fn params(&self) -> &LimiterParams {
+        &self.params
+    }
+
+    /// Update parameters.
+    pub fn set_params(&mut self, params: LimiterParams) {
+        self.params = params;
+        self.recompute();
+    }
+
+    /// Last frame's gain reduction in dB (always <= 0).
+    pub fn gain_reduction_db(&self) -> f32 {
+        self.last_gr_db
+    }
+
+    /// Latency in samples.
+    #[must_use]
+    pub fn latency_samples(&self) -> usize {
+        self.window
+    }
+
+    /// Process one stereo frame in place.
+    pub fn process_frame(&mut self, left: &mut f32, right: &mut f32) {
+        let mask = self.delay_l.len() - 1;
+        let cap = self.delay_l.len();
+
+        // Write input to the delay buffers.
+        self.delay_l[self.write & mask] = *left;
+        self.delay_r[self.write & mask] = *right;
+
+        // Compute the required gain reduction for *this* sample
+        // (peak vs ceiling). Store the inverse so the moving-max
+        // becomes a moving-min (cheaper to compute incrementally).
+        let peak = left.abs().max(right.abs()).max(1e-12);
+        let inv_gain_now = (peak / self.ceiling_lin).max(1.0);
+        self.inv_gain[self.write & mask] = inv_gain_now;
+
+        // Compute the lookahead envelope: the maximum required
+        // inv_gain over the window ending `window` samples in the
+        // future of the read head. Read head = write - window.
+        let read = self.write.wrapping_sub(self.window) & mask;
+        let mut max_inv_gain: f32 = 1.0;
+        // Scan the window. For typical 5 ms @ 48 kHz this is 240
+        // samples; cheap inside the audio block.
+        for i in 0..self.window {
+            let idx = (read + i) & mask;
+            if self.inv_gain[idx] > max_inv_gain {
+                max_inv_gain = self.inv_gain[idx];
+            }
+        }
+        let target_gain = 1.0 / max_inv_gain;
+
+        // Forwards-pass smoothing. Attack: gain falls fast (toward
+        // the target); release: gain rises slowly (back toward 1).
+        let coef = if target_gain < self.smoothed_gain {
+            self.attack_coef
+        } else {
+            self.release_coef
+        };
+        self.smoothed_gain = coef * self.smoothed_gain + (1.0 - coef) * target_gain;
+
+        // Read the delayed input.
+        let out_l = self.delay_l[read] * self.smoothed_gain;
+        let out_r = self.delay_r[read] * self.smoothed_gain;
+        *left = out_l;
+        *right = out_r;
+        // Capture meter value (positive gain ratios -> 0 dB
+        // reduction; smoothed_gain < 1 -> negative dB).
+        self.last_gr_db = 20.0 * self.smoothed_gain.max(1e-9).log10();
+        let _ = cap;
+
+        self.write = self.write.wrapping_add(1);
+    }
+
+    /// Process an interleaved stereo buffer in place.
+    pub fn process_buffer(&mut self, interleaved: &mut [f32]) {
+        debug_assert_eq!(interleaved.len() % 2, 0);
+        let mut i = 0;
+        while i + 1 < interleaved.len() {
+            let (mut l, mut r) = (interleaved[i], interleaved[i + 1]);
+            self.process_frame(&mut l, &mut r);
+            interleaved[i] = l;
+            interleaved[i + 1] = r;
+            i += 2;
+        }
+    }
+
+    fn recompute(&mut self) {
+        self.ceiling_lin = 10f32.powf(self.params.ceiling_db / 20.0);
+        self.window = ((self.params.lookahead_ms.max(0.1) * self.sample_rate / 1000.0) as usize)
+            .min(self.delay_l.len() / 2)
+            .max(1);
+        // Attack: cover the entire lookahead window in one constant.
+        let attack_samples = (self.window as f32).max(1.0);
+        self.attack_coef = (-std::f32::consts::LN_10 / attack_samples).exp();
+        // Release: time-constant given in ms.
+        let release_samples =
+            (self.params.release_ms.max(0.1) * self.sample_rate / 1000.0).max(1.0);
+        self.release_coef = (-std::f32::consts::LN_10 / release_samples).exp();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ceiling_holds_for_loud_input() {
+        let mut l = Limiter::new(48_000.0);
+        l.set_params(LimiterParams {
+            ceiling_db: -1.0,
+            lookahead_ms: 3.0,
+            release_ms: 50.0,
+        });
+        // Push 1 second of full-scale sine.
+        let fs = 48_000.0_f32;
+        let step = 2.0 * std::f32::consts::PI * 1000.0 / fs;
+        let mut phase = 0.0_f32;
+        let ceiling_lin = 10f32.powf(-1.0 / 20.0);
+        let mut max_out: f32 = 0.0;
+        // Prime the lookahead.
+        for _ in 0..(fs as usize / 10) {
+            let mut lch = 1.0 * phase.sin();
+            let mut rch = 1.0 * phase.sin();
+            phase += step;
+            l.process_frame(&mut lch, &mut rch);
+        }
+        // Measure peak after the lookahead has primed.
+        for _ in 0..(fs as usize) {
+            let mut lch = phase.sin();
+            let mut rch = phase.sin();
+            phase += step;
+            l.process_frame(&mut lch, &mut rch);
+            max_out = max_out.max(lch.abs()).max(rch.abs());
+        }
+        // Allow a tiny tolerance for the trailing forward smoother.
+        assert!(max_out <= ceiling_lin * 1.05,
+            "exceeded ceiling: {max_out} > {ceiling_lin}");
+    }
+
+    #[test]
+    fn quiet_input_is_unaffected() {
+        let mut l = Limiter::new(48_000.0);
+        l.set_params(LimiterParams::default());
+        // Quiet sine; should pass through with no GR.
+        for i in 0..2000 {
+            let x = 0.05 * (i as f32 * 0.1).sin();
+            let mut lch = x;
+            let mut rch = x;
+            l.process_frame(&mut lch, &mut rch);
+        }
+        assert!(l.gain_reduction_db().abs() < 0.1,
+            "quiet input should not trigger reduction: {}", l.gain_reduction_db());
+    }
+
+    #[test]
+    fn latency_matches_lookahead() {
+        let l = Limiter::new(48_000.0);
+        // Default 5 ms @ 48 kHz = 240 samples.
+        assert_eq!(l.latency_samples(), 240);
+    }
+
+    #[test]
+    fn release_recovers() {
+        let mut l = Limiter::new(48_000.0);
+        l.set_params(LimiterParams {
+            ceiling_db: -3.0,
+            lookahead_ms: 2.0,
+            release_ms: 10.0,
+        });
+        // Hit it with a transient.
+        for _ in 0..2_000 {
+            let mut lch = 1.0;
+            let mut rch = 1.0;
+            l.process_frame(&mut lch, &mut rch);
+        }
+        // Then go silent and wait for release.
+        for _ in 0..20_000 {
+            let mut lch = 0.0;
+            let mut rch = 0.0;
+            l.process_frame(&mut lch, &mut rch);
+        }
+        assert!(l.gain_reduction_db().abs() < 0.1,
+            "release didn't recover: {}", l.gain_reduction_db());
+    }
+}

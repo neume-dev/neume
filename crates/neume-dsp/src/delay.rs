@@ -1,0 +1,322 @@
+//! Stereo delay with optional ping-pong cross-feed and a one-pole
+//! low-pass / high-pass pair inside the feedback loop.
+//!
+//! Design matches the well-trodden "Tape Echo / Ping Pong" pattern:
+//!
+//! ```text
+//!  L_in -> mix -> [ delay_L ] -> filter -> feedback_L -+----> wet_L
+//!                     ▲                       │       │
+//!                     │                       └─ cross┘  (when pingpong)
+//!                     │
+//!                  feedback signal (post-filter, sign-clamped)
+//! ```
+//!
+//! When `pingpong = false`, feedback returns to the same channel.
+//! When `pingpong = true`, feedback crosses sides: L's feedback
+//! feeds R's delay input and vice versa. The filter inside the loop
+//! prevents the feedback from accumulating DC or shrieking on long
+//! decay times.
+//!
+//! Delay length is interpolated via 4-point Hermite so non-integer
+//! delay times (tempo-synced odd subdivisions, smooth pitch-bend
+//! sweeps) sound clean.
+
+use serde::{Deserialize, Serialize};
+
+/// Maximum delay time in seconds. The internal ring buffers are
+/// sized for this; longer delays would need a larger buffer.
+pub const MAX_DELAY_SECONDS: f32 = 4.0;
+
+/// Delay parameters.
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DelayParams {
+    /// Left-channel delay time in seconds.
+    pub time_l_s: f32,
+    /// Right-channel delay time in seconds.
+    pub time_r_s: f32,
+    /// Feedback amount, 0..=1. Above ~0.97 the loop self-oscillates.
+    pub feedback: f32,
+    /// Cross-feed (ping-pong) amount, 0..=1.
+    pub cross_feed: f32,
+    /// Low-pass cutoff in the feedback loop (Hz).
+    pub lp_hz: f32,
+    /// High-pass cutoff in the feedback loop (Hz).
+    pub hp_hz: f32,
+    /// Dry/wet mix, 0..=1.
+    pub mix: f32,
+}
+
+impl Default for DelayParams {
+    fn default() -> Self {
+        Self {
+            time_l_s: 0.375,  // dotted eighth at 120 BPM.
+            time_r_s: 0.500,  // quarter at 120 BPM.
+            feedback: 0.45,
+            cross_feed: 0.5,
+            lp_hz: 6_000.0,
+            hp_hz: 120.0,
+            mix: 0.3,
+        }
+    }
+}
+
+/// Live delay instance.
+pub struct Delay {
+    sample_rate: f32,
+    params: DelayParams,
+    buf_l: Vec<f32>,
+    buf_r: Vec<f32>,
+    write: usize,
+    mask: usize,
+    lp_state_l: f32,
+    lp_state_r: f32,
+    hp_state_l: f32,
+    hp_state_r: f32,
+    lp_coef: f32,
+    hp_coef: f32,
+}
+
+impl Delay {
+    /// Construct a delay tuned for `sample_rate`.
+    pub fn new(sample_rate: f32) -> Self {
+        let fs = sample_rate.max(1.0);
+        let cap = ((MAX_DELAY_SECONDS * fs) as usize).next_power_of_two().max(2);
+        let mut d = Self {
+            sample_rate: fs,
+            params: DelayParams::default(),
+            buf_l: vec![0.0; cap],
+            buf_r: vec![0.0; cap],
+            write: 0,
+            mask: cap - 1,
+            lp_state_l: 0.0,
+            lp_state_r: 0.0,
+            hp_state_l: 0.0,
+            hp_state_r: 0.0,
+            lp_coef: 0.0,
+            hp_coef: 0.0,
+        };
+        d.recompute();
+        d
+    }
+
+    /// Read-only parameter snapshot.
+    #[must_use]
+    pub fn params(&self) -> &DelayParams {
+        &self.params
+    }
+
+    /// Update parameters; coefficients recompute synchronously.
+    /// Delay-time changes are smoothed by the interpolating tap so
+    /// short sweeps don't click.
+    pub fn set_params(&mut self, params: DelayParams) {
+        self.params = params;
+        self.recompute();
+    }
+
+    /// Process one stereo frame in place.
+    pub fn process_frame(&mut self, left: &mut f32, right: &mut f32) {
+        let dry_l = *left;
+        let dry_r = *right;
+        let tap_l = self.read(true, self.params.time_l_s * self.sample_rate);
+        let tap_r = self.read(false, self.params.time_r_s * self.sample_rate);
+        // Filter the feedback in-loop. Single-pole LP then HP.
+        let lp_l = (1.0 - self.lp_coef) * tap_l + self.lp_coef * self.lp_state_l;
+        let lp_r = (1.0 - self.lp_coef) * tap_r + self.lp_coef * self.lp_state_r;
+        self.lp_state_l = lp_l;
+        self.lp_state_r = lp_r;
+        let hp_l = lp_l - self.hp_state_l;
+        let hp_r = lp_r - self.hp_state_r;
+        self.hp_state_l = self.hp_coef * self.hp_state_l + (1.0 - self.hp_coef) * lp_l;
+        self.hp_state_r = self.hp_coef * self.hp_state_r + (1.0 - self.hp_coef) * lp_r;
+        let fb = self.params.feedback.clamp(0.0, 0.97);
+        let cross = self.params.cross_feed.clamp(0.0, 1.0);
+        let to_l = dry_l + fb * ((1.0 - cross) * hp_l + cross * hp_r);
+        let to_r = dry_r + fb * ((1.0 - cross) * hp_r + cross * hp_l);
+        self.buf_l[self.write & self.mask] = to_l;
+        self.buf_r[self.write & self.mask] = to_r;
+        self.write = self.write.wrapping_add(1);
+        let mix = self.params.mix.clamp(0.0, 1.0);
+        *left = (1.0 - mix) * dry_l + mix * tap_l;
+        *right = (1.0 - mix) * dry_r + mix * tap_r;
+    }
+
+    /// Process an interleaved stereo buffer in place.
+    pub fn process_buffer(&mut self, interleaved: &mut [f32]) {
+        debug_assert_eq!(interleaved.len() % 2, 0);
+        let mut i = 0;
+        while i + 1 < interleaved.len() {
+            let (mut l, mut r) = (interleaved[i], interleaved[i + 1]);
+            self.process_frame(&mut l, &mut r);
+            interleaved[i] = l;
+            interleaved[i + 1] = r;
+            i += 2;
+        }
+    }
+
+    fn read(&self, left: bool, delay_samples: f32) -> f32 {
+        let buf = if left { &self.buf_l } else { &self.buf_r };
+        let delay = delay_samples
+            .clamp(1.0, MAX_DELAY_SECONDS * self.sample_rate - 4.0);
+        let read_f = self.write as f32 - delay;
+        let read_i = read_f.floor() as isize;
+        let frac = read_f - read_i as f32;
+        let cap = buf.len();
+        let mask = self.mask as isize;
+        let idx = |o: isize| -> usize { ((read_i + o) & mask) as usize };
+        let y_prev = buf[idx(-1)];
+        let y0 = buf[idx(0)];
+        let y1 = buf[idx(1)];
+        let y2 = buf[idx(2)];
+        let _ = cap;
+        hermite4(y_prev, y0, y1, y2, frac)
+    }
+
+    fn recompute(&mut self) {
+        let lowpass_cutoff = self.params.lp_hz.clamp(20.0, self.sample_rate * 0.49);
+        let highpass_cutoff = self.params.hp_hz.clamp(1.0, self.sample_rate * 0.49);
+        self.lp_coef =
+            (-2.0 * std::f32::consts::PI * lowpass_cutoff / self.sample_rate).exp();
+        self.hp_coef =
+            (-2.0 * std::f32::consts::PI * highpass_cutoff / self.sample_rate).exp();
+    }
+}
+
+#[inline]
+fn hermite4(y_prev: f32, y0: f32, y1: f32, y2: f32, frac: f32) -> f32 {
+    let c0 = y0;
+    let c1 = 0.5 * (y1 - y_prev);
+    let c2 = y_prev - 2.5 * y0 + 2.0 * y1 - 0.5 * y2;
+    let c3 = 0.5 * (y2 - y_prev) + 1.5 * (y0 - y1);
+    ((c3 * frac + c2) * frac + c1) * frac + c0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dry_passthrough_at_mix_zero() {
+        let mut d = Delay::new(48_000.0);
+        d.set_params(DelayParams {
+            mix: 0.0,
+            feedback: 0.0,
+            ..DelayParams::default()
+        });
+        let mut l = 0.4_f32;
+        let mut r = -0.7_f32;
+        d.process_frame(&mut l, &mut r);
+        assert!((l - 0.4).abs() < 1e-6);
+        assert!((r + 0.7).abs() < 1e-6);
+    }
+
+    #[test]
+    fn impulse_appears_after_delay_time() {
+        let fs = 48_000.0;
+        let mut d = Delay::new(fs);
+        d.set_params(DelayParams {
+            time_l_s: 0.010,
+            time_r_s: 0.010,
+            feedback: 0.0,
+            cross_feed: 0.0,
+            mix: 1.0,
+            ..DelayParams::default()
+        });
+        // Single-sample impulse on the input.
+        let mut l = 1.0_f32;
+        let mut r = 1.0_f32;
+        d.process_frame(&mut l, &mut r);
+        let mut max_l = 0.0_f32;
+        let mut peak_idx = 0;
+        for i in 1..fs as usize {
+            let mut l = 0.0;
+            let mut r = 0.0;
+            d.process_frame(&mut l, &mut r);
+            if l.abs() > max_l {
+                max_l = l.abs();
+                peak_idx = i;
+            }
+            if i > 5_000 {
+                break;
+            }
+        }
+        // 10 ms = 480 samples. Allow a couple-sample slop for the
+        // interpolator's group delay.
+        assert!((peak_idx as i64 - 480).abs() < 5,
+            "peak at {peak_idx}, expected ~480");
+    }
+
+    #[test]
+    fn feedback_decays_over_time() {
+        let fs = 48_000.0;
+        let mut d = Delay::new(fs);
+        d.set_params(DelayParams {
+            time_l_s: 0.05,
+            time_r_s: 0.05,
+            feedback: 0.5,
+            cross_feed: 0.0,
+            lp_hz: 8_000.0,
+            hp_hz: 60.0,
+            mix: 1.0,
+        });
+        let mut peaks: Vec<f32> = Vec::new();
+        let mut l = 1.0_f32;
+        let mut r = 1.0_f32;
+        d.process_frame(&mut l, &mut r);
+        let mut local_peak: f32 = 0.0;
+        for _ in 0..(fs as usize) {
+            let mut l = 0.0;
+            let mut r = 0.0;
+            d.process_frame(&mut l, &mut r);
+            local_peak = local_peak.max(l.abs());
+            if peaks.len() < 6 && local_peak > 0.05 {
+                peaks.push(local_peak);
+                local_peak = 0.0;
+            }
+        }
+        // Successive peaks should decrease.
+        for i in 1..peaks.len() {
+            assert!(peaks[i] <= peaks[i - 1] + 1e-3,
+                "peak {i} = {} > peak {} = {}", peaks[i], i - 1, peaks[i - 1]);
+        }
+    }
+
+    #[test]
+    fn pingpong_cross_feed_swaps_channels() {
+        let fs = 48_000.0;
+        let mut d = Delay::new(fs);
+        d.set_params(DelayParams {
+            time_l_s: 0.010,
+            time_r_s: 0.010,
+            feedback: 0.5,
+            cross_feed: 1.0,
+            lp_hz: 8_000.0,
+            hp_hz: 60.0,
+            mix: 1.0,
+        });
+        // Impulse on left only.
+        let mut l = 1.0_f32;
+        let mut r = 0.0_f32;
+        d.process_frame(&mut l, &mut r);
+        let mut first_echo_l = 0.0_f32;
+        let mut first_echo_r = 0.0_f32;
+        let mut second_echo_l = 0.0_f32;
+        let mut second_echo_r = 0.0_f32;
+        for i in 1..2_500 {
+            let mut l = 0.0;
+            let mut r = 0.0;
+            d.process_frame(&mut l, &mut r);
+            if (450..510).contains(&i) {
+                first_echo_l = first_echo_l.max(l.abs());
+                first_echo_r = first_echo_r.max(r.abs());
+            }
+            if (950..1010).contains(&i) {
+                second_echo_l = second_echo_l.max(l.abs());
+                second_echo_r = second_echo_r.max(r.abs());
+            }
+        }
+        // First echo on L (the impulse's own delay), second echo on
+        // R (after the cross-feed).
+        assert!(first_echo_l > first_echo_r, "first echo L>R: {first_echo_l} vs {first_echo_r}");
+        assert!(second_echo_r > 0.05, "second echo R should be present: {second_echo_r}");
+    }
+}

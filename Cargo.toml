@@ -5,6 +5,7 @@ members = [
     "crates/neume-core",
     "crates/neume-devices",
     "crates/neume-dsl",
+    "crates/neume-dsp",
     "crates/neume-features",
     "crates/neume-genres",
     "crates/neume-grammar",
