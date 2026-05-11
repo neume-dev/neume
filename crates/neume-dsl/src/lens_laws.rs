@@ -35,13 +35,15 @@ use crate::schedule::ScheduleError;
 /// short-circuits with a [`ScheduleError::LensLawViolation`].
 pub fn check_lens_laws(prog: &Program) -> Result<(), ScheduleError> {
     for stmt in &prog.statements {
-        if let Stmt::LensDecl { name, body } = stmt {
-            if let LensBody::Long {
-                rules, complement, ..
-            } = body
-            {
-                check_long_form(name, rules, complement)?;
-            }
+        if let Stmt::LensDecl {
+            name,
+            body:
+                LensBody::Long {
+                    rules, complement, ..
+                },
+        } = stmt
+        {
+            check_long_form(name, rules, complement)?;
         }
     }
     Ok(())
@@ -134,6 +136,7 @@ fn visit_idents(e: &Expr, f: &mut dyn FnMut(&str)) {
     }
 }
 
+#[allow(clippy::match_same_arms)]
 fn expr_children(e: &Expr) -> Vec<&Expr> {
     let mut out: Vec<&Expr> = Vec::new();
     match e {

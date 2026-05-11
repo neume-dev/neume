@@ -15,6 +15,7 @@ pub mod ast;
 pub mod bridge;
 pub mod denote;
 pub mod eval;
+pub mod kernel;
 pub mod lens_laws;
 pub mod mini;
 pub mod resolver;

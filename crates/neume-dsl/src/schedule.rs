@@ -570,6 +570,7 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     crate::theory_check::check_module_pushouts(prog)?;
     crate::theory_check::check_program_theory(prog, "schedule")?;
     crate::lens_laws::check_lens_laws(prog)?;
+    crate::kernel::check_kernels(prog)?;
     let mut bpm = DEFAULT_BPM;
     let mut ppq = DEFAULT_PPQ;
     let mut bars_per_voice: u32 = 1;
