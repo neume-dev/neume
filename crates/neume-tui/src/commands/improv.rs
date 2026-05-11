@@ -214,6 +214,357 @@ pub fn install(r: &mut CommandRegistry) {
     r.register("audio-device", &["dev"], Arc::new(audio_device));
     r.register("synth-program", &["prog"], Arc::new(synth_program));
     r.register("cue", &[], Arc::new(fire_cue));
+    r.register("meta", &[], Arc::new(show_metadata));
+    r.register("cues", &[], Arc::new(show_cues));
+    r.register("mods", &["modulations"], Arc::new(show_modulations));
+    r.register("automation", &["autos"], Arc::new(show_automations));
+    r.register("sends", &[], Arc::new(show_sends));
+    r.register("constraints", &[], Arc::new(show_constraints));
+    r.register("macros", &[], Arc::new(show_macros));
+    r.register(
+        "theory-overrides",
+        &["overrides"],
+        Arc::new(show_theory_overrides),
+    );
+    r.register("tracks", &[], Arc::new(show_tracks));
+}
+
+// The CommandRegistry trait demands `Result<(), anyhow::Error>`; the
+// `unnecessary_wraps` lint fires because every show_* helper happens
+// to return `Ok(())` today. Silencing the lint at the module level
+// keeps the trait signature symmetric across every command handler.
+#[allow(clippy::unnecessary_wraps)]
+fn show_metadata(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    _args: &[String],
+) -> Result<(), anyhow::Error> {
+    let Some(sched) = ctx.app.snapshot.schedule.clone() else {
+        ctx.app.snapshot.push_message("no schedule loaded", true);
+        return Ok(());
+    };
+    let mut parts: Vec<String> = Vec::new();
+    if !sched.title.is_empty() {
+        parts.push(format!("title: {}", sched.title));
+    }
+    if !sched.composer.is_empty() {
+        parts.push(format!("composer: {}", sched.composer));
+    }
+    if !sched.album.is_empty() {
+        parts.push(format!("album: {}", sched.album));
+    }
+    if !sched.key.is_empty() {
+        parts.push(format!("key: {}", sched.key));
+    }
+    if !sched.scale.is_empty() {
+        parts.push(format!("scale: {}", sched.scale));
+    }
+    if !sched.root.is_empty() {
+        parts.push(format!("root: {}", sched.root));
+    }
+    if let Some((n, d)) = sched.meter {
+        parts.push(format!("meter: {n}/{d}"));
+    }
+    if parts.is_empty() {
+        ctx.app
+            .snapshot
+            .push_message("no metadata directives in source", false);
+    } else {
+        ctx.app.snapshot.push_message(parts.join(" | "), false);
+    }
+    Ok(())
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn show_cues(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    _args: &[String],
+) -> Result<(), anyhow::Error> {
+    let Some(sched) = ctx.app.snapshot.schedule.clone() else {
+        ctx.app.snapshot.push_message("no schedule loaded", true);
+        return Ok(());
+    };
+    if sched.cues.is_empty() && sched.cue_triggers.is_empty() {
+        ctx.app
+            .snapshot
+            .push_message("no cues declared", false);
+        return Ok(());
+    }
+    let mut names: Vec<String> = Vec::new();
+    for n in sched.cues.keys() {
+        let auto = if sched.cue_triggers.contains_key(n) {
+            "auto"
+        } else {
+            "manual"
+        };
+        names.push(format!("'{n}' ({auto})"));
+    }
+    for n in sched.cue_triggers.keys() {
+        if !sched.cues.contains_key(n) {
+            names.push(format!("'{n}' (trigger only)"));
+        }
+    }
+    ctx.app
+        .snapshot
+        .push_message(format!("cues: {}", names.join(", ")), false);
+    Ok(())
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn show_modulations(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    _args: &[String],
+) -> Result<(), anyhow::Error> {
+    let Some(sched) = ctx.app.snapshot.schedule.clone() else {
+        ctx.app.snapshot.push_message("no schedule loaded", true);
+        return Ok(());
+    };
+    if sched.modulations.is_empty() {
+        ctx.app
+            .snapshot
+            .push_message("no `mod = lfo` declarations", false);
+        return Ok(());
+    }
+    let descs: Vec<String> = sched
+        .modulations
+        .iter()
+        .map(|(name, plan)| {
+            format!(
+                "{name}={}@{:.2}Hz d={:.2} cc{} ch{}",
+                plan.shape, plan.freq_hz, plan.depth, plan.cc, plan.channel
+            )
+        })
+        .collect();
+    ctx.app
+        .snapshot
+        .push_message(format!("LFOs: {}", descs.join(" | ")), false);
+    Ok(())
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn show_automations(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    _args: &[String],
+) -> Result<(), anyhow::Error> {
+    let Some(sched) = ctx.app.snapshot.schedule.clone() else {
+        ctx.app.snapshot.push_message("no schedule loaded", true);
+        return Ok(());
+    };
+    if sched.automations.is_empty() {
+        ctx.app
+            .snapshot
+            .push_message("no `automate` voices", false);
+        return Ok(());
+    }
+    let descs: Vec<String> = sched
+        .automations
+        .iter()
+        .map(|(name, plan)| {
+            format!(
+                "{name}: {} {}→{} over {}t (cc{})",
+                plan.curve, plan.from, plan.to, plan.span_ticks, plan.cc
+            )
+        })
+        .collect();
+    ctx.app
+        .snapshot
+        .push_message(format!("automations: {}", descs.join(" | ")), false);
+    Ok(())
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn show_sends(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    _args: &[String],
+) -> Result<(), anyhow::Error> {
+    let Some(session) = ctx.app.snapshot.session.clone() else {
+        ctx.app.snapshot.push_message("no session loaded", true);
+        return Ok(());
+    };
+    let mut lines: Vec<String> = Vec::new();
+    for (i, t) in session.tracks.iter().enumerate() {
+        if t.sends.is_empty() {
+            continue;
+        }
+        let send_strs: Vec<String> = t
+            .sends
+            .iter()
+            .enumerate()
+            .map(|(j, s)| {
+                let on = if s.enabled { "on" } else { "off" };
+                let mode = match s.mode {
+                    neume_live::SendMode::Pre => "pre",
+                    neume_live::SendMode::Post => "post",
+                };
+                let dest = session
+                    .tracks
+                    .get(s.target)
+                    .map_or("?", |t| t.name.as_str());
+                let amt = if s.amount_db.is_infinite() {
+                    "-inf".to_string()
+                } else {
+                    format!("{:.1}dB", s.amount_db)
+                };
+                format!("#{j}->{dest}[{amt}]({mode} {on})")
+            })
+            .collect();
+        lines.push(format!("[{i}] {}: {}", t.name, send_strs.join(", ")));
+    }
+    if lines.is_empty() {
+        ctx.app
+            .snapshot
+            .push_message("no per-track sends declared", false);
+    } else {
+        ctx.app
+            .snapshot
+            .push_message(format!("sends — {}", lines.join("  ;  ")), false);
+    }
+    Ok(())
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn show_constraints(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    _args: &[String],
+) -> Result<(), anyhow::Error> {
+    let Some(prog) = ctx.app.snapshot.program.clone() else {
+        ctx.app.snapshot.push_message("no program loaded", true);
+        return Ok(());
+    };
+    let names: Vec<String> = prog
+        .statements
+        .iter()
+        .filter_map(|s| match s {
+            neume_dsl::Stmt::ConstraintDecl { name, params, .. } => {
+                Some(format!("{name}({})", params.join(", ")))
+            }
+            _ => None,
+        })
+        .collect();
+    if names.is_empty() {
+        ctx.app
+            .snapshot
+            .push_message("no constraint declarations", false);
+    } else {
+        ctx.app
+            .snapshot
+            .push_message(format!("constraints: {}", names.join(", ")), false);
+    }
+    Ok(())
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn show_macros(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    _args: &[String],
+) -> Result<(), anyhow::Error> {
+    let Some(prog) = ctx.app.snapshot.program.clone() else {
+        ctx.app.snapshot.push_message("no program loaded", true);
+        return Ok(());
+    };
+    let names: Vec<String> = prog
+        .statements
+        .iter()
+        .filter_map(|s| match s {
+            neume_dsl::Stmt::MacroDecl { name, params, .. } => Some(format!(
+                "{name}({})",
+                params
+                    .iter()
+                    .map(|p| p.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+            _ => None,
+        })
+        .collect();
+    if names.is_empty() {
+        ctx.app
+            .snapshot
+            .push_message("no macro declarations", false);
+    } else {
+        ctx.app
+            .snapshot
+            .push_message(format!("macros: {}", names.join(", ")), false);
+    }
+    Ok(())
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn show_theory_overrides(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    _args: &[String],
+) -> Result<(), anyhow::Error> {
+    let Some(sched) = ctx.app.snapshot.schedule.clone() else {
+        ctx.app.snapshot.push_message("no schedule loaded", true);
+        return Ok(());
+    };
+    let descs: Vec<String> = sched
+        .sections
+        .iter()
+        .filter_map(|p| {
+            p.theory_override
+                .as_ref()
+                .map(|(axis, recipe)| format!("'{}': {axis} -> {recipe}", p.name))
+        })
+        .collect();
+    if descs.is_empty() {
+        ctx.app
+            .snapshot
+            .push_message("no section theory overrides", false);
+    } else {
+        ctx.app
+            .snapshot
+            .push_message(format!("theory overrides: {}", descs.join(" | ")), false);
+    }
+    Ok(())
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn show_tracks(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    _args: &[String],
+) -> Result<(), anyhow::Error> {
+    let Some(session) = ctx.app.snapshot.session.clone() else {
+        ctx.app.snapshot.push_message("no session loaded", true);
+        return Ok(());
+    };
+    let descs: Vec<String> = session
+        .tracks
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let kind = match t.kind {
+                neume_live::TrackKind::Midi => "midi",
+                neume_live::TrackKind::Audio => "audio",
+                neume_live::TrackKind::Send => "send",
+                neume_live::TrackKind::Master => "master",
+            };
+            let flags = format!(
+                "{}{}{}",
+                if t.mute { "M" } else { "-" },
+                if t.solo { "S" } else { "-" },
+                if t.armed { "R" } else { "-" }
+            );
+            format!(
+                "[{i}] {} ({}) v={:.1}dB p={:.2} {} sends={}",
+                t.name,
+                kind,
+                t.volume_db,
+                t.pan,
+                flags,
+                t.sends.len()
+            )
+        })
+        .collect();
+    if descs.is_empty() {
+        ctx.app
+            .snapshot
+            .push_message("no tracks", false);
+    } else {
+        ctx.app
+            .snapshot
+            .push_message(format!("tracks — {}", descs.join("  ;  ")), false);
+    }
+    Ok(())
 }
 
 fn fire_cue(

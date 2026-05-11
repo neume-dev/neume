@@ -33,6 +33,39 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             theme.style(Role::ForegroundDim),
         ),
     ];
+    // Feature-count badges: surface the deeper DSL surface so a
+    // glance at the status bar tells the operator what's live in the
+    // current program. Each badge is suppressed when zero.
+    if let Some(s) = app.snapshot.schedule.as_ref() {
+        if !s.title.is_empty() {
+            spans.push(Span::styled(
+                format!(" \u{201C}{}\u{201D} ", s.title),
+                theme.style(Role::Motif),
+            ));
+        }
+        if !s.cues.is_empty() || !s.cue_triggers.is_empty() {
+            spans.push(Span::styled(
+                format!(
+                    " {} cues ({} auto) ",
+                    s.cues.len(),
+                    s.cue_triggers.len()
+                ),
+                theme.style(Role::Section),
+            ));
+        }
+        if !s.modulations.is_empty() {
+            spans.push(Span::styled(
+                format!(" {} LFOs ", s.modulations.len()),
+                theme.style(Role::Lens),
+            ));
+        }
+        if !s.automations.is_empty() {
+            spans.push(Span::styled(
+                format!(" {} autos ", s.automations.len()),
+                theme.style(Role::Lens),
+            ));
+        }
+    }
     if let Some(runtime) = app.runtime.as_ref() {
         let sr = runtime.sample_rate();
         let active = app.snapshot.voice_count;

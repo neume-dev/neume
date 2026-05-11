@@ -131,12 +131,12 @@ Symbols:
 
 | Subcommand                            | Status | Notes                                              |
 |---|---|---|
-| `neume parse`                         | Wired  | Walks and reports counts; `--json` dumps the AST.  |
+| `neume parse`                         | Wired  | Walks and reports per-feature counts: declarations, metadata (title/composer/album), theory annotations, theory overrides per section, automation plans, LFO modulations, cue table. `--json` dumps the AST. |
 | `neume unparse`                       | Wired  | Round-trips canonical source.                      |
 | `neume export -f midi/lilypond/musicxml/rpp` | Wired  | Renders a scheduled voice to a file format. |
 | `neume genres list / show / compose`  | Wired  |                                                    |
 | `neume recipes -a AXIS list / show`   | Wired  |                                                    |
-| `neume play FILE [--midi PORT] [--bpm N] [--scene NAME] [--loop] [--no-loop] [--no-synth] [--list-devices]` | Wired | Auto-detects arrangement vs scene mode; `--loop` / `--no-loop` override; `--scene` accepts a name or index. |
+| `neume play FILE [--midi PORT] [--bpm N] [--scene NAME] [--loop] [--no-loop] [--no-synth] [--list-devices]` | Wired | Auto-detects arrangement vs scene mode; `--loop` / `--no-loop` override; `--scene` accepts a name or index. The startup banner surfaces title / composer / album, plus counts for cues (with auto-fire), LFO modulations, automations, and theory overrides. |
 
 ## TUI
 
@@ -156,6 +156,16 @@ Symbols:
 | `:audio-device <name>` (live switch)    | Spec    | Returns an error; switching requires runtime restart.          |
 | `:synth-program TRACK PRESET`           | Wired   |                                                                |
 | `:genres`, `:recipes`                   | Wired   | Library browser overlay.                                       |
+| `:send`, `:send-add`, `:send-remove`, `:send-mode`, `:send-enable` | Wired | Adjust per-track sends (see Send / return tracks row).         |
+| `:cue NAME`                             | Wired   | Manually fires the `on cue 'NAME'` handler.                    |
+| `:meta`                                 | Wired   | Status-message summary of `@title` / `@composer` / `@album` / `@key` / `@scale` / `@root` / `@meter`. |
+| `:cues`                                 | Wired   | Lists every declared cue, flagged `auto` if the source has a matching `cue 'name' = trigger_expr`. |
+| `:mods`                                 | Wired   | Lists every `mod name = lfo ...` with its shape, frequency, depth, CC, and channel. |
+| `:automation`                           | Wired   | Lists every `automate :curve ...` voice with from/to/span/CC. |
+| `:sends`                                | Wired   | Per-track send slots with target name, dB amount, pre/post mode, enabled state. |
+| `:constraints`, `:macros`               | Wired   | Lists declared `constraint name(params)` / `macro name(params)` for navigation. |
+| `:theory-overrides`                     | Wired   | Lists every section's `theory axis : recipe` override.        |
+| `:tracks`                               | Wired   | Per-track kind / fader / pan / mute-solo-arm flags / send count. |
 
 ## Theory layer (panproto integration)
 

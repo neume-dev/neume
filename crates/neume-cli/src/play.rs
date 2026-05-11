@@ -114,7 +114,11 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
     // (or does not) fire.
     apply_loop_override(&mut session, mode);
 
-    let file_bpm = neume_dsl::schedule(&program).map_or(0.0, |s| s.bpm);
+    // Schedule once before runtime start so we can surface metadata
+    // and feature counts in the banner. The runtime re-schedules
+    // internally; this is a cheap second pass over the same program.
+    let sched = neume_dsl::schedule(&program).ok();
+    let file_bpm = sched.as_ref().map_or(0.0, |s| s.bpm);
     let options = RuntimeOptions {
         external_midi_ports: args.midi_ports.clone(),
         enable_builtin_synth: !args.no_synth,
@@ -142,6 +146,37 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         println!("neume play: external MIDI ports: {}", ports.join(", "));
     }
     println!("neume play: mode {}", describe_mode(mode));
+    #[allow(clippy::similar_names)]
+    if let Some(plan) = &sched {
+        if !plan.title.is_empty() || !plan.composer.is_empty() || !plan.album.is_empty()
+        {
+            let mut meta_parts: Vec<String> = Vec::new();
+            if !plan.title.is_empty() {
+                meta_parts.push(format!("\u{201C}{}\u{201D}", plan.title));
+            }
+            if !plan.composer.is_empty() {
+                meta_parts.push(format!("by {}", plan.composer));
+            }
+            if !plan.album.is_empty() {
+                meta_parts.push(format!("({})", plan.album));
+            }
+            println!("neume play: {}", meta_parts.join(" "));
+        }
+        let auto_cues = plan.cue_triggers.len();
+        let manual_cues = plan.cues.len();
+        let lfo_count = plan.modulations.len();
+        let auto_count = plan.automations.len();
+        let overrides = plan
+            .sections
+            .iter()
+            .filter(|p| p.theory_override.is_some())
+            .count();
+        if auto_cues + manual_cues + lfo_count + auto_count + overrides > 0 {
+            println!(
+                "neume play: cues {manual_cues} ({auto_cues} auto-fire), modulations {lfo_count}, automations {auto_count}, theory overrides {overrides}",
+            );
+        }
+    }
     println!("neume play: press Ctrl-C to stop");
 
     // Drop quantize so a scene-launch fires at tick 0 rather than
