@@ -65,10 +65,11 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
     })?;
 
+    let file_bpm = neume_dsl::schedule(&program).map_or(0.0, |s| s.bpm);
     let options = RuntimeOptions {
         external_midi_ports: args.midi_ports.clone(),
         enable_builtin_synth: !args.no_synth,
-        initial_bpm: args.bpm.unwrap_or(0.0),
+        initial_bpm: args.bpm.unwrap_or(file_bpm),
     };
     let runtime = LiveRuntime::start(session, &options).map_err(|e| map_runtime_err(&e))?;
 

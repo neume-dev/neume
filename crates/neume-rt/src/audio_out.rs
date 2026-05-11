@@ -177,6 +177,12 @@ impl Drop for AudioSink {
     }
 }
 
+/// The synth (and any user `block_fn`) renders interleaved stereo.
+/// When the host device exposes more channels (5.1, 7.1, aggregate
+/// devices, etc.) we route stereo to the front pair and leave the
+/// rest silent. Mono devices receive an L/R mixdown.
+const SYNTH_CHANNELS: usize = 2;
+
 fn write_block(
     buf: &mut [f32],
     samples: &[f32],
@@ -189,12 +195,24 @@ fn write_block(
         }
         return;
     }
-    let n = buf.len().min(samples.len());
-    buf[..n].copy_from_slice(&samples[..n]);
-    for s in &mut buf[n..] {
-        *s = 0.0;
+    let frames = buf.len().checked_div(channels).unwrap_or(0);
+    for f in 0..frames {
+        let src_base = f * SYNTH_CHANNELS;
+        let dst_base = f * channels;
+        let l = samples.get(src_base).copied().unwrap_or(0.0);
+        let r = samples.get(src_base + 1).copied().unwrap_or(l);
+        match channels {
+            0 => {}
+            1 => buf[dst_base] = 0.5 * (l + r),
+            _ => {
+                buf[dst_base] = l;
+                buf[dst_base + 1] = r;
+                for c in 2..channels {
+                    buf[dst_base + c] = 0.0;
+                }
+            }
+        }
     }
-    let _ = channels;
 }
 
 fn write_block_into<T>(buf: &mut [T], samples: &[f32], channels: usize, muted: &Arc<AtomicBool>)
@@ -207,14 +225,24 @@ where
         }
         return;
     }
-    let n = buf.len().min(samples.len());
-    for (i, dst) in buf[..n].iter_mut().enumerate() {
-        *dst = T::from_sample(samples[i]);
+    let frames = buf.len().checked_div(channels).unwrap_or(0);
+    for f in 0..frames {
+        let src_base = f * SYNTH_CHANNELS;
+        let dst_base = f * channels;
+        let l = samples.get(src_base).copied().unwrap_or(0.0);
+        let r = samples.get(src_base + 1).copied().unwrap_or(l);
+        match channels {
+            0 => {}
+            1 => buf[dst_base] = T::from_sample(0.5 * (l + r)),
+            _ => {
+                buf[dst_base] = T::from_sample(l);
+                buf[dst_base + 1] = T::from_sample(r);
+                for c in 2..channels {
+                    buf[dst_base + c] = T::from_sample(0.0);
+                }
+            }
+        }
     }
-    for s in &mut buf[n..] {
-        *s = T::from_sample(0.0);
-    }
-    let _ = channels;
 }
 
 /// A `BlockFn` that always renders silence. Used by sessions that

@@ -1,0 +1,79 @@
+@bpm 92
+@bars 4
+@meter 4/4
+@title 'Fugue in A minor'
+
+# Three-voice fugue in A minor, in the idiom of Bach's WTC fugues
+# (BWV 847 C minor and BWV 578 G minor are the structural models).
+#
+# The piece is composed entirely from named theory primitives and
+# generic composition operators - the DSL stays culture-neutral while
+# this particular example happens to use western tonal voice-leading:
+#
+#   let X = ...        bind a 4-bar phrase
+#   X |> transpose(N)  derive a transposed variant (real answer)
+#   X |> octave(-1)    drop a phrase one octave (low-register subject)
+#   rest(N)            occupy N bars of silence
+#   A >> B             concatenate A then B in time
+#
+# The fugue form itself emerges from these: a SUBJECT, its real
+# ANSWER in the dominant, two COUNTERSUBJECTS, an EPISODE (BRIDGE),
+# and a CADENCE - assembled per-voice via `>>` and staggered with
+# `rest(N)` so each voice enters one exposition phrase after the
+# previous one.
+
+bus organ : synth 'organ'
+
+# ── Theory: subjects, countersubjects, episodes ──────────────────
+
+# Subject (4 bars, A minor): a4 leap to c5, scalewise ascent to e5,
+# turn around g, cadence back to a4.
+let subj = "a4 [c5 b4] c5 [d5 e5] e5 [d5 c5] b4 [a4 g4] a4 [b4 c5] d5 e5 [d5 c5] b4 a4 a4"
+
+# Real answer (4 bars): the subject transposed up a perfect fifth,
+# placing the entry in the dominant region.
+let answer = subj |> transpose(7)
+
+# Countersubject 1 (4 bars): running eighth-note line in contrary
+# motion against the subject.
+let csub = "[c5 d5] [e5 f5] [g5 f5] [e5 d5] [c5 b4] [a4 b4] c5 [d5 e5] [f5 e5] [d5 c5] b4 a4 [g4 a4] [b4 c5] [d5 e5] f5"
+
+# Countersubject 2 (4 bars): a calmer inner voice that emerges when
+# the bass enters; mostly stepwise around the tenor register.
+let csub2 = "[e4 f4] [g4 a4] [b4 c5] d5 [c5 b4] a4 [g4 f4] e4 [d4 e4] f4 [g4 a4] [b4 c5] a4 g4 [f4 e4] d4"
+
+# Episode / bridge (4 bars): sequential descending sixteenth-eighth
+# pairs that prepare the recapitulation.
+let bridge = "[a5 g5] [f5 e5] [d5 c5] [b4 a4] [g4 a4] [b4 c5] [d5 e5] [f5 g5] a5 g5 f5 e5 [d5 c5] [b4 a4] g4 ~"
+
+# Cadence (4 bars): a final ascent and descent landing on tonic A.
+let cadence = "a4 b4 c5 d5 e5 d5 c5 b4 [c5 b4] [a4 g4] [f4 e4] [d4 c4] ~ ~ a4 a4"
+
+# ── Voices: the fugue assembled ───────────────────────────────────
+#
+# All three voices share the same 24-bar timeline. Each voice plays
+# a sequence of phrases, with `rest(N)` deferring the second and
+# third voice entries by 4 and 8 bars respectively. The result is
+# the classic 3-voice exposition: subject -> answer -> subject in
+# bass, with countersubjects threaded through each entry, an episode
+# at bar 12, a final subject restatement starting at bar 16, and a
+# cadence to A minor in bars 20-23.
+
+# Soprano (top voice): announces the subject, takes both
+# countersubjects, plays through the episode, restates the subject,
+# and joins the cadence.
+voice soprano on organ = subj >> csub >> csub2 >> bridge >> subj >> cadence
+
+# Alto (middle voice): enters at bar 4 with the real answer,
+# alternates between countersubjects, restates the answer at bar 16,
+# and joins the cadence.
+voice alto on organ = rest(4) >> answer >> csub >> csub2 >> answer >> cadence
+
+# Bass (low voice): enters at bar 8 with the subject an octave below
+# the soprano, picks up a countersubject, plays the episode, and
+# joins the cadence. The bass entry completes the exposition.
+voice bass on organ = rest(8) >> (subj |> octave(-1)) >> csub >> bridge >> cadence
+
+# Single 24-bar section drives the whole piece; all three voices
+# loop together when the clip reaches its end.
+section 'fugue' bars 0..24 voices all
