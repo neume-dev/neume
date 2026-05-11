@@ -1,5 +1,12 @@
 # Module semantics
 
+> **Status: Spec.** Module declarations (`module name extends ...
+> exports ... body end`), `import`, and `export` parse into the
+> AST but the schedule does not resolve them. The semantics on
+> this page describes the intended denotation; the runtime
+> currently ignores module statements. See
+> [Implementation status](../implementation-status.md#dsl-surface).
+
 A module is the unit of theory extension.  Its denotation is a
 triple
 

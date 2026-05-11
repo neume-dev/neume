@@ -1,5 +1,16 @@
 # Temporal semantics
 
+> **Status: Mixed.** The tick / frame domain, `Pattern` events,
+> `Transport`, and `Scheduler` are wired and described
+> operationally in
+> [Explanation > Scheduling](../scheduling.md). Microtiming
+> perturbations (swing, humanize) are implemented as Rust
+> functions in `neume-lens` but are not yet registered with the
+> DSL evaluator. Control signals (`mod x = lfo ...`) and
+> automation curves (`automate :exp ...`) are parsed but not
+> interpreted. See
+> [Implementation status](../implementation-status.md).
+
 This page formalises how the DSL talks about time: ticks, durations,
 microtiming, control signals, automation curves, and the scheduler
 that turns a Model into an event stream.

@@ -1,5 +1,16 @@
 # Lenses, bridges, and complements
 
+> **Status: Partial.** The `neume-lens` crate provides several
+> Rust functions (`humanize`, `swing`, `apply_accent_pattern`,
+> `apply_groove`, `ghost`, `fade_in`, `fade_out`, `velocity_arc`,
+> `add_grace_notes`, `strip`, etc.) that satisfy GetPut and PutGet
+> for the slices they touch. The DSL evaluator currently
+> registers only the five built-in lenses listed in
+> [Composition operators](../../reference/composition-operators.md#built-in-lenses):
+> `transpose`, `octave`, `delay`, `repeat`, `channel`. User-defined
+> `lens name = ...` declarations are walked but unused. See
+> [Implementation status](../implementation-status.md#dsl-surface).
+
 Lenses are the DSL's *bidirectional accessor*: every transformation
 that may be reversed denotes a Lens, and every cross-target hop in
 the bridge layer goes through one.  This page formalises the lens

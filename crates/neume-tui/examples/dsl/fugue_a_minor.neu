@@ -62,7 +62,7 @@ let cadence = "a4 b4 c5 d5 e5 d5 c5 b4 [c5 b4] [a4 g4] [f4 e4] [d4 c4] ~ ~ a4 a4
 # Soprano (top voice): announces the subject, takes both
 # countersubjects, plays through the episode, restates the subject,
 # and joins the cadence.
-voice soprano on organ = subj >> csub >> csub2 >> bridge >> subj >> cadence
+voice soprano on epiano = subj >> csub >> csub2 >> bridge >> subj >> cadence
 
 # Alto (middle voice): enters at bar 4 with the real answer,
 # alternates between countersubjects, restates the answer at bar 16,
@@ -72,7 +72,7 @@ voice alto on organ = rest(4) >> answer >> csub >> csub2 >> answer >> cadence
 # Bass (low voice): enters at bar 8 with the subject an octave below
 # the soprano, picks up a countersubject, plays the episode, and
 # joins the cadence. The bass entry completes the exposition.
-voice bass on organ = rest(8) >> (subj |> octave(-1)) >> csub >> bridge >> cadence
+voice bass on bass = rest(8) >> (subj |> octave(-1)) >> csub >> bridge >> cadence
 
 # Single 24-bar section drives the whole piece; all three voices
 # loop together when the clip reaches its end.

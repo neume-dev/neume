@@ -1,5 +1,11 @@
 # neume DSL module system
 
+> **Status: Spec.** Modules, imports, and exports parse into the
+> AST but the schedule does not resolve them. This page documents
+> the intended denotation; the runtime today treats every module
+> declaration as a no-op. See
+> [Implementation status](implementation-status.md#dsl-surface).
+
 The neume DSL is the surface syntax of UPT (Universal Pattern Theory).
 Modules are the unit of *theory extension and inhabitation*: every
 module declares; explicitly; which UPT axes it touches, how it

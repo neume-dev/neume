@@ -1,5 +1,15 @@
 # Statement semantics
 
+> **Status: Mixed.** `@bpm`, `@ppq`, `@bars`, `bus`, `let`, `voice`,
+> and `section` denotations correspond to executed code in
+> `neume_dsl::schedule` and `neume_live::from_program`. Other
+> statement forms (`theory`, `improv kernel`, `lens`, `constraint`,
+> `macro`, `module`, `import`, `export`, `cue`, `on cue`) are
+> walked into the AST but the schedule does not evaluate them.
+> The semantics on this page is the design specification for all
+> statement kinds; the runtime implements the wired subset. See
+> [Implementation status](../implementation-status.md#dsl-surface).
+
 A statement transforms the running environment $\Gamma$ and
 contributes a *fragment* to the program's denotation.  Its
 interpretation function has type

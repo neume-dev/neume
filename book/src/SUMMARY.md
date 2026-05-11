@@ -5,19 +5,47 @@
 # Tutorials
 
 - [Overview](tutorials/README.md)
-- [First piece](tutorials/01-first-piece.md)
+- [First piece (parse + export to MIDI)](tutorials/01-first-piece.md)
+- [First sound (built-in synth)](tutorials/02-first-sound.md)
+- [Composing a fugue](tutorials/03-composing-a-fugue.md)
 
 # How-to
 
 - [Overview](how-to/README.md)
-- [Add a device profile](how-to/add-a-device-profile.md)
+- [Play a file through the built-in synth](how-to/play-with-builtin-synth.md)
+- [Route events to external MIDI](how-to/route-to-external-midi.md)
+- [Compose a multi-voice piece](how-to/compose-multivoice.md)
+- [Switch synth presets live](how-to/switch-synth-presets.md)
+- [Record audio input as a clip](how-to/record-input.md)
 - [Render a JSON pattern to MIDI](how-to/render-to-midi.md)
-- [Compose two named genres](how-to/compose-genres.md)
 - [Apply lenses to a pattern](how-to/apply-lenses.md)
+- [Compose two named genres](how-to/compose-genres.md)
+- [Add a device profile](how-to/add-a-device-profile.md)
+
+# Reference
+
+- [Overview](reference/README.md)
+- [CLI](reference/cli.md)
+- [TUI](reference/tui.md)
+- [Directives](reference/directives.md)
+- [Mini-notation](reference/mini-notation.md)
+- [Composition operators](reference/composition-operators.md)
+- [Bus targets](reference/bus-targets.md)
+- [Runtime](reference/runtime.md)
+- [Live runtime](reference/live-runtime.md)
+- [Built-in synth](reference/synth.md)
+- [DSP effects](reference/dsp.md)
+- [Genre registry](reference/genres.md)
+- [Recipe registries](reference/recipes.md)
 
 # Explanation
 
 - [Overview](explanation/README.md)
+- [Implementation status](explanation/implementation-status.md)
+- [Architecture](explanation/architecture.md)
+- [Scheduling](explanation/scheduling.md)
+- [Routing](explanation/routing.md)
+- [Real-time safety](explanation/real-time-safety.md)
 - [Denotational semantics](explanation/semantics/00-overview.md)
   - [Syntax](explanation/semantics/01-syntax.md)
   - [Domains](explanation/semantics/02-domains.md)
@@ -33,10 +61,3 @@
 - [Module system](explanation/module-system.md)
 - [Device taxonomy](explanation/devices.md)
 - [Denotational design](explanation/denotational-design.md)
-
-# Reference
-
-- [Overview](reference/README.md)
-- [CLI](reference/cli.md)
-- [Genre registry](reference/genres.md)
-- [Recipe registries](reference/recipes.md)

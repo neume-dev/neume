@@ -1,5 +1,14 @@
 # Denotational semantics; overview
 
+> **Status.** This chapter is normative: every $\llbracket \cdot
+> \rrbracket$ defined here is the **intended** meaning of the
+> corresponding surface form. The runtime implements a subset of
+> what is specified. The
+> [Implementation status](../implementation-status.md) page is the
+> authoritative truth table; surface forms tagged **Spec** there
+> parse but do not yet execute. Each subsequent section marks the
+> wired / partial / spec boundary inline.
+
 This series gives the **full denotational semantics** of the neume
 DSL.  The semantics is layered: each page defines an interpretation
 function $\llbracket \cdot \rrbracket$ from a slice of the abstract

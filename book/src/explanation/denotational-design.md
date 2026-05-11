@@ -1,5 +1,14 @@
 # Denotational design of the neume DSL
 
+> **Status.** This page is the **design specification**: it
+> describes the panproto reduction every surface feature is
+> intended to have. The runtime implements only a subset today.
+> Each row of §1's correspondence table below is annotated
+> **Wired / Partial / Spec** to match the
+> [Implementation status](implementation-status.md) page. Rows
+> tagged **Spec** parse but do not yet execute; rows tagged
+> **Partial** parse and execute a restricted form.
+
 This page is the connective tissue between the **advanced PL feature
 catalogue** and the **panproto framework** the DSL sits on (GATs,
 morphisms, lenses, colimits, models).  It exists because the DSL
@@ -15,31 +24,31 @@ move on that colimit**.
 
 ## 1. The core correspondence
 
-| PL feature | Mathematical structure | panproto realisation | DSL surface |
-|---|---|---|---|
-| ADTs / records | initial / terminal algebras | `Theory.sorts`, `Model` | `dx.Model`, leaf nodes |
-| Discriminated unions | coproduct / sum types | `dx.TaggedUnion`, sum sort | `Stmt`, `Expr` discriminators |
-| Pattern matching | case analysis on initial algebras | `match` over a `TaggedUnion` | `match e: <pat> -> <expr>` |
-| Type classes / traits | Σ-objects of theories | a Theory + the family of its models | `module M extends T_iface { … }` |
-| Module functors (ML) | parametric theories | `Theory.params` | `module Pelog(root: Pitch) { … }` |
-| First-class modules | reified Theories | pass a `Theory` value as a parameter | `compose_genres(M1, M2, ...)` |
-| Higher-kinded types | functors between theories | Theory-morphism families | `Pattern[T]` for any theory T |
-| Dependent types | dependent sorts, indexed families | `Sort.params` in panproto | `Event(t: Tick, d: Duration, p: Pitch)` |
-| Refinement types | axiomatic predicates on a sort | `Theory.eqs` + `panproto.check_model` | `constraint <name>(args) = <body>` |
-| Linear types | substructural sorts | `Closure.Closed` sorts in panproto | `Bus`, `ControllerSlot` |
-| GADTs | indexed inductive families | dependent constructors | sort-indexed event / pattern types |
-| Algebraic effects + handlers | free monad on an effect signature | a sub-Theory as the effect signature, `panproto.free_model` for the free monad | `perform :ask`, `improv kernel handles :ask` |
-| Continuations | reified evaluation context | a Lens whose put-side carries the resumption | `branch / commit` in improv kernels |
-| Comonads | contextual evaluation | a Theory whose ops produce contextualised values | `mod` modulation sources |
-| Monads | sequencing with effects | a Theory-extension functor + multiplication | `do`-blocks for improv |
-| Profunctor optics | bidirectional data accessors | the family of `Lens`, `Iso`, `DependentLens` already in panproto | `lens <name> = ...` |
-| Multi-stage / macros | meta-programming | macros add ops + directed equations to T_curr at parse time | `macro <name>(args) = <body>` |
-| Capabilities | linear handles | linear sorts + axioms | `bus`, `mapping`, `device` |
-| Implicit / ambient parameters | reader monad / ambient context | active theory recipes | `theory pitch : śruti.22` |
-| Reactive/FRP behaviours | coalgebras over time | `ControlSignal` sub-theory | `mod x = lfo …` / `automate :exp …` |
-| Session types | linear logic + duality | linear protocols on `Bus` | `cue / on cue` |
-| Lazy / infinite streams | coinductive types | unfolds over a comonad | `loop forever`, `cycle`, `pattern.iterate(...)` |
-| Probabilistic semantics | distribution monad | a probability sub-Theory | `probability …`, `random …`, weighted-choice combinators |
+| PL feature | Mathematical structure | panproto realisation | DSL surface | Status |
+|---|---|---|---|---|
+| ADTs / records | initial / terminal algebras | `Theory.sorts`, `Model` | `dx.Model`, leaf nodes | Spec |
+| Discriminated unions | coproduct / sum types | `dx.TaggedUnion`, sum sort | `Stmt`, `Expr` discriminators | Wired (AST only) |
+| Pattern matching | case analysis on initial algebras | `match` over a `TaggedUnion` | `match e: <pat> -> <expr>` | Spec |
+| Type classes / traits | Σ-objects of theories | a Theory + the family of its models | `module M extends T_iface { … }` | Spec |
+| Module functors (ML) | parametric theories | `Theory.params` | `module Pelog(root: Pitch) { … }` | Spec |
+| First-class modules | reified Theories | pass a `Theory` value as a parameter | `compose_genres(M1, M2, ...)` | Partial (`neume-genres::compose` at the registry level; not surfaced as DSL values) |
+| Higher-kinded types | functors between theories | Theory-morphism families | `Pattern[T]` for any theory T | Spec |
+| Dependent types | dependent sorts, indexed families | `Sort.params` in panproto | `Event(t: Tick, d: Duration, p: Pitch)` | Spec |
+| Refinement types | axiomatic predicates on a sort | `Theory.eqs` + `panproto.check_model` | `constraint <name>(args) = <body>` | Spec |
+| Linear types | substructural sorts | `Closure.Closed` sorts in panproto | `Bus`, `ControllerSlot` | Spec |
+| GADTs | indexed inductive families | dependent constructors | sort-indexed event / pattern types | Spec |
+| Algebraic effects + handlers | free monad on an effect signature | a sub-Theory as the effect signature, `panproto.free_model` for the free monad | `perform :ask`, `improv kernel handles :ask` | Spec |
+| Continuations | reified evaluation context | a Lens whose put-side carries the resumption | `branch / commit` in improv kernels | Spec |
+| Comonads | contextual evaluation | a Theory whose ops produce contextualised values | `mod` modulation sources | Spec |
+| Monads | sequencing with effects | a Theory-extension functor + multiplication | `do`-blocks for improv | Spec |
+| Profunctor optics | bidirectional data accessors | the family of `Lens`, `Iso`, `DependentLens` already in panproto | `lens <name> = ...` | Partial (Rust functions in `neume-lens`; only `transpose`/`octave`/`delay`/`repeat`/`channel` are registered with the DSL evaluator). |
+| Multi-stage / macros | meta-programming | macros add ops + directed equations to T_curr at parse time | `macro <name>(args) = <body>` | Spec |
+| Capabilities | linear handles | linear sorts + axioms | `bus`, `mapping`, `device` | Partial (`bus` declarations work; linear-typing checks are unchecked). |
+| Implicit / ambient parameters | reader monad / ambient context | active theory recipes | `theory pitch : śruti.22` | Spec |
+| Reactive/FRP behaviours | coalgebras over time | `ControlSignal` sub-theory | `mod x = lfo …` / `automate :exp …` | Spec |
+| Session types | linear logic + duality | linear protocols on `Bus` | `cue / on cue` | Spec |
+| Lazy / infinite streams | coinductive types | unfolds over a comonad | `loop forever`, `cycle`, `pattern.iterate(...)` | Spec |
+| Probabilistic semantics | distribution monad | a probability sub-Theory | `probability …`, `random …`, weighted-choice combinators | Spec |
 
 The right-hand columns are normative.  Every entry on the left has
 a single canonical reduction on the right; ambiguity here would

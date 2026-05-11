@@ -17,12 +17,15 @@ mathjax-support      = false
 fold = { enable = true, level = 1 }
 
 [preprocessor.katex]
-after = ["links"]
+after    = ["links"]
+optional = true
 
 [preprocessor.toc]
-command = "mdbook-toc"
+command  = "mdbook-toc"
 renderer = ["html"]
+optional = true
 
 [output.linkcheck]
 follow-web-links = false
 warning-policy   = "warn"
+optional         = true

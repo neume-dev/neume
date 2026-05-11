@@ -1,5 +1,12 @@
 # Algebraic effects and improvisation
 
+> **Status: Spec.** `improv kernel ...`, `perform`, `branch`,
+> `commit`, and `do ... end` blocks are walked into the AST but
+> not interpreted. The runtime has no effect-handler dispatcher.
+> The semantics on this page is the design specification; once
+> the dispatcher lands the runtime must conform to it. See
+> [Implementation status](../implementation-status.md#dsl-surface).
+
 Improvisation in the DSL is realised as *algebraic effects with
 handlers*, in the style of Plotkin & Pretnar (2009).  This page
 gives the formal denotation: what `perform`, `branch`, `commit`
