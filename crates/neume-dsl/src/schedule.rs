@@ -77,6 +77,10 @@ pub struct Schedule {
     pub swing: Option<f64>,
     /// `@root 'A2'`. Empty when absent.
     pub root: String,
+    /// `on cue 'name': body` handlers. Each entry is the cue name
+    /// mapped to the pre-evaluated handler pattern. Multiple
+    /// handlers for the same cue merge into one pattern.
+    pub cues: BTreeMap<String, Pattern>,
 }
 
 /// Errors raised by [`schedule`].
@@ -547,6 +551,10 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     // falls back to evaluating the stored body with `__in__` bound
     // to the input pattern.
     let mut lens_env: BTreeMap<String, Expr> = BTreeMap::new();
+    // `on cue 'name': body` handlers. Stored as merged patterns
+    // keyed by cue name; firing a cue at runtime schedules the
+    // pattern at the current transport tick.
+    let mut cues: BTreeMap<String, Pattern> = BTreeMap::new();
 
     for stmt in &prog.statements {
         match stmt {
@@ -602,6 +610,21 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
                 body: crate::ast::LensBody::Short { expr },
             } => {
                 lens_env.insert(name.clone(), expr.clone());
+            }
+            Stmt::OnCueDecl { name, body } => {
+                let env = PatternEnv {
+                    bindings: &bindings,
+                    lens_env: &lens_env,
+                    bars: bars_per_voice.max(1),
+                    ppq,
+                    channel: 0,
+                    voice_name: format!("cue:{name}"),
+                };
+                let (pattern, _span) = eval_pattern_expr(body, &env)?;
+                cues
+                    .entry(name.clone())
+                    .and_modify(|existing| *existing = existing.merge(&pattern))
+                    .or_insert(pattern);
             }
             Stmt::VoiceDecl { name, bus, body } => {
                 let channel = channel_for_bus(bus);
@@ -659,6 +682,7 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
         meter,
         swing,
         root,
+        cues,
     })
 }
 

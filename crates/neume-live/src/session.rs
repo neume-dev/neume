@@ -119,6 +119,10 @@ pub struct Session {
     /// stop. Arrangement sections always play once regardless.
     #[serde(default = "default_scene_loop")]
     pub scenes_loop: bool,
+    /// `on cue 'name': body` handlers, pre-evaluated. Firing a cue
+    /// schedules the bound pattern at the current transport tick.
+    #[serde(default)]
+    pub cues: std::collections::BTreeMap<String, neume_core::Pattern>,
     /// Global launch quantization.
     pub launch_quantize: LaunchQuantize,
     /// Default loop length (ticks) used when creating new MIDI clips.
@@ -139,6 +143,7 @@ impl Session {
             scenes: Vec::new(),
             arrangement: Vec::new(),
             scenes_loop: true,
+            cues: std::collections::BTreeMap::new(),
             launch_quantize: LaunchQuantize::Bar,
             default_loop_ticks: BAR,
         }

@@ -158,6 +158,13 @@ pub enum Command {
     /// thread silences in-flight notes, drops launches, and adopts the
     /// new session as the source of truth on its next block.
     LoadSession(Box<Session>),
+    /// Fire an `on cue 'name': body` handler. The runtime
+    /// schedules the cue's pre-evaluated pattern at the current
+    /// transport tick.
+    FireCue {
+        /// Cue name (matches the source's `cue 'NAME'`).
+        name: String,
+    },
 }
 
 /// Read-only snapshot of runtime telemetry. Fields are sampled
@@ -365,6 +372,7 @@ impl LiveRuntime {
                 apply_command(
                     cmd,
                     &transport_for_audio,
+                    &engine_for_audio,
                     &mut launcher,
                     &mut session_for_audio,
                     synth_opt.as_mut(),
@@ -565,6 +573,11 @@ impl LiveRuntime {
         });
     }
 
+    /// Fire an `on cue 'name'` handler.
+    pub fn fire_cue(&self, name: impl Into<String>) {
+        let _ = self.cmd_tx.try_send(Command::FireCue { name: name.into() });
+    }
+
     /// Lock-free snapshot of the runtime state.
     #[must_use]
     pub fn snapshot(&self) -> RuntimeSnapshot {
@@ -620,6 +633,7 @@ fn derive_midi_ports(session: &Session, requested: &[String]) -> Vec<String> {
 fn apply_command(
     cmd: Command,
     transport: &Transport,
+    engine: &Engine,
     launcher: &mut Launcher,
     session: &mut Session,
     synth: Option<&mut DefaultSynth>,
@@ -729,6 +743,16 @@ fn apply_command(
         Command::SetSynthProgram { channel, preset } => {
             if let Some(s) = synth {
                 s.set_program(channel.min(15), &preset);
+            }
+        }
+        Command::FireCue { name } => {
+            if let Some(pattern) = session.cues.get(&name).cloned() {
+                // Schedule the cue's pre-evaluated pattern at the
+                // current transport tick. Destination is `synth:default`
+                // so the built-in synth picks it up; users who want a
+                // specific bus can route via `on cue ...: ... |> channel(N)`
+                // in the source.
+                engine.schedule_pattern(&pattern, transport.tick(), "synth:default");
             }
         }
         Command::LoadSession(new_session) => {

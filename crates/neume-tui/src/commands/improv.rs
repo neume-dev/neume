@@ -117,6 +117,25 @@ pub fn install(r: &mut CommandRegistry) {
     }));
     r.register("audio-device", &["dev"], Arc::new(audio_device));
     r.register("synth-program", &["prog"], Arc::new(synth_program));
+    r.register("cue", &[], Arc::new(fire_cue));
+}
+
+fn fire_cue(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    args: &[String],
+) -> Result<(), anyhow::Error> {
+    let name = args
+        .first()
+        .ok_or_else(|| anyhow!("usage: :cue NAME"))?
+        .clone();
+    let Some(runtime) = ctx.app.runtime.as_ref() else {
+        bail!("runtime not started");
+    };
+    runtime.fire_cue(name.clone());
+    ctx.app
+        .snapshot
+        .push_message(format!("cue fired: {name}"), false);
+    Ok(())
 }
 
 fn audio_device(

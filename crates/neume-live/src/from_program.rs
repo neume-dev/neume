@@ -52,6 +52,7 @@ struct BusRoute {
 pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramError> {
     let sched: Schedule = schedule(prog)?;
     let mut session = Session::new(name);
+    session.cues = sched.cues.clone();
 
     let buses = collect_buses(prog);
 
