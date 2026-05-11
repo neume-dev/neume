@@ -540,7 +540,10 @@ version = "0.1.0"
 dependencies = [
  "neume-core",
  "neume-grammar",
+ "panproto-expr",
  "panproto-schema",
+ "rand 0.10.1",
+ "rand_chacha 0.10.0",
  "serde",
  "serde_json",
  "thiserror",

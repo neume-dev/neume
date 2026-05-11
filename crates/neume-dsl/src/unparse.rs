@@ -229,7 +229,10 @@ fn unparse_do_stmt(s: &DoStmt) -> String {
 
 /// Public alias used by the `at` expression unparser to invoke the
 /// zoom-selector unparser without exposing it twice.
-pub(crate) fn unparse_zoom_selector_pub(s: &ZoomSelector) -> String {
+/// Render a zoom selector back to source. Used by callers (e.g.
+/// `to_panproto::lower`) that need a stable string representation of
+/// the `at` range argument.
+pub fn unparse_zoom_selector_pub(s: &ZoomSelector) -> String {
     unparse_zoom_selector(s)
 }
 

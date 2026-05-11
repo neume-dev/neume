@@ -16,7 +16,10 @@ workspace = true
 [dependencies]
 neume-core      = { path = "../neume-core" }
 neume-grammar   = { path = "../neume-grammar" }
+panproto-expr   = { workspace = true }
 panproto-schema = { workspace = true }
+rand            = { workspace = true }
+rand_chacha     = { workspace = true }
 serde           = { workspace = true }
 serde_json      = { workspace = true }
 thiserror       = { workspace = true }

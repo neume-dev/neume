@@ -60,6 +60,7 @@ panproto-mig      = "0.46"
 panproto-lens     = "0.46"
 panproto-parse    = "0.46"
 panproto-grammars = "0.46"
+panproto-expr     = "0.46"
 
 # core ecosystem
 serde      = { version = "1", features = ["derive"] }
