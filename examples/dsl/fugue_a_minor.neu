@@ -6,48 +6,58 @@
 # Three-voice fugue in A minor, in the idiom of Bach's WTC fugues
 # (BWV 847 C minor and BWV 578 G minor are the structural models).
 #
-# The piece is composed entirely from named theory primitives and
-# generic composition operators - the DSL stays culture-neutral while
-# this particular example happens to use western tonal voice-leading:
+# Composed from named theory primitives and generic composition
+# operators - the DSL stays culture-neutral; this particular
+# example uses western tonal voice-leading:
 #
 #   let X = ...        bind a 4-bar phrase
 #   X |> transpose(N)  derive a transposed variant (real answer)
-#   X |> octave(-1)    drop a phrase one octave (low-register subject)
+#   X |> octave(-1)    drop a phrase one octave (low-register lines)
 #   rest(N)            occupy N bars of silence
 #   A >> B             concatenate A then B in time
 #
-# The fugue form itself emerges from these: a SUBJECT, its real
-# ANSWER in the dominant, two COUNTERSUBJECTS, an EPISODE (BRIDGE),
-# and a CADENCE - assembled per-voice via `>>` and staggered with
-# `rest(N)` so each voice enters one exposition phrase after the
-# previous one.
+# Harmonic discipline. The subject and every countersubject use
+# only the six notes common to A natural minor and E natural minor:
+# A, B, C, D, E, G. F is excluded entirely. Because the answer is
+# the subject transposed up a fifth (i.e. into E minor with F#),
+# this common-note discipline removes every cross-relation between
+# F natural in the subject material and F# in the answer.
 
-bus organ : synth 'organ'
+bus epiano : synth 'epiano'
+bus organ  : synth 'organ'
+bus bass   : synth 'bass'
 
 # ── Theory: subjects, countersubjects, episodes ──────────────────
 
 # Subject (4 bars, A minor): a4 leap to c5, scalewise ascent to e5,
-# turn around g, cadence back to a4.
+# turn around g, cadence back to a4. Notes used: {a4, b4, c5, d5,
+# e5, g4}; no F.
 let subj = "a4 [c5 b4] c5 [d5 e5] e5 [d5 c5] b4 [a4 g4] a4 [b4 c5] d5 e5 [d5 c5] b4 a4 a4"
 
 # Real answer (4 bars): the subject transposed up a perfect fifth,
-# placing the entry in the dominant region.
+# placing the entry in the dominant region. Notes used: {e5, g5,
+# a5, b5, c5, d5, f#5}; no F natural.
 let answer = subj |> transpose(7)
 
-# Countersubject 1 (4 bars): running eighth-note line in contrary
-# motion against the subject.
-let csub = "[c5 d5] [e5 f5] [g5 f5] [e5 d5] [c5 b4] [a4 b4] c5 [d5 e5] [f5 e5] [d5 c5] b4 a4 [g4 a4] [b4 c5] [d5 e5] f5"
+# Countersubject 1 (4 bars): running line in stepwise contrary
+# motion against the subject. Notes used: {g4, a4, b4, c5, d5, e5};
+# no F, so this line is consonant against both the subject (A min)
+# and the answer (E min with F#).
+let csub = "[c5 d5] [e5 d5] [c5 b4] [a4 g4] [a4 b4] c5 [d5 c5] [b4 a4] [c5 d5] [e5 d5] c5 b4 [a4 g4] [a4 b4] [c5 b4] a4"
 
-# Countersubject 2 (4 bars): a calmer inner voice that emerges when
-# the bass enters; mostly stepwise around the tenor register.
-let csub2 = "[e4 f4] [g4 a4] [b4 c5] d5 [c5 b4] a4 [g4 f4] e4 [d4 e4] f4 [g4 a4] [b4 c5] a4 g4 [f4 e4] d4"
+# Countersubject 2 (4 bars): a calmer inner-voice line; mostly
+# stepwise around the tenor register. Notes used: {e4, g4, a4, b4,
+# c5, d5}; no F.
+let csub2 = "[a4 b4] c5 [d5 c5] b4 [a4 g4] [a4 b4] c5 [d5 e5] [d5 c5] b4 a4 g4 [a4 b4] [c5 b4] a4 g4"
 
-# Episode / bridge (4 bars): sequential descending sixteenth-eighth
-# pairs that prepare the recapitulation.
-let bridge = "[a5 g5] [f5 e5] [d5 c5] [b4 a4] [g4 a4] [b4 c5] [d5 e5] [f5 g5] a5 g5 f5 e5 [d5 c5] [b4 a4] g4 ~"
+# Episode / bridge (4 bars): sequential descending pairs that
+# prepare the recapitulation. Notes used: {a4, b4, c5, d5, e5, g4,
+# g5, a5, b5}; no F.
+let bridge = "[a5 g5] [e5 d5] [c5 b4] [a4 g4] [a4 b4] [c5 d5] [e5 g5] [a5 b5] c5 b4 a4 g4 [e5 d5] [c5 b4] a4 g4"
 
 # Cadence (4 bars): a final ascent and descent landing on tonic A.
-let cadence = "a4 b4 c5 d5 e5 d5 c5 b4 [c5 b4] [a4 g4] [f4 e4] [d4 c4] ~ ~ a4 a4"
+# Notes used: {a4, b4, c5, d5, e5, g4, c4, d4, e4}; no F.
+let cadence = "a4 b4 c5 d5 e5 d5 c5 b4 [c5 b4] [a4 g4] [e4 d4] c4 ~ ~ a4 a4"
 
 # ── Voices: the fugue assembled ───────────────────────────────────
 #
@@ -56,23 +66,30 @@ let cadence = "a4 b4 c5 d5 e5 d5 c5 b4 [c5 b4] [a4 g4] [f4 e4] [d4 c4] ~ ~ a4 a4
 # third voice entries by 4 and 8 bars respectively. The result is
 # the classic 3-voice exposition: subject -> answer -> subject in
 # bass, with countersubjects threaded through each entry, an episode
-# at bar 12, a final subject restatement starting at bar 16, and a
-# cadence to A minor in bars 20-23.
+# at bar 12, a subject restatement in the bass at bar 16 (rather
+# than the soprano, which would force parallel fifths against the
+# answer in the alto), and a cadence to A minor in bars 20-23.
 
 # Soprano (top voice): announces the subject, takes both
-# countersubjects, plays through the episode, restates the subject,
-# and joins the cadence.
-voice soprano on epiano = subj >> csub >> csub2 >> bridge >> subj >> cadence
+# countersubjects, plays through the episode, supports the bass
+# subject return with csub, and joins the cadence.
+#
+# The fifth phrase is `csub` (not a subject restatement) so the
+# soprano does not move in parallel fifths with the alto's `answer`
+# at bars 16-19.
+voice soprano on epiano = subj >> csub >> csub2 >> bridge >> csub >> cadence
 
 # Alto (middle voice): enters at bar 4 with the real answer,
 # alternates between countersubjects, restates the answer at bar 16,
 # and joins the cadence.
 voice alto on organ = rest(4) >> answer >> csub >> csub2 >> answer >> cadence
 
-# Bass (low voice): enters at bar 8 with the subject an octave below
-# the soprano, picks up a countersubject, plays the episode, and
-# joins the cadence. The bass entry completes the exposition.
-voice bass on bass = rest(8) >> (subj |> octave(-1)) >> csub >> bridge >> cadence
+# Bass (low voice): enters at bar 8 with the subject one octave
+# below the soprano, then continues with `csub` and `bridge` both
+# dropped an octave so the line stays in bass register rather than
+# crossing back above the upper voices. The cadence is also dropped
+# an octave for the same reason.
+voice bass on bass = rest(8) >> (subj |> octave(-1)) >> (csub |> octave(-1)) >> (bridge |> octave(-1)) >> (cadence |> octave(-1))
 
 # Single 24-bar section drives the whole piece; all three voices
 # loop together when the clip reaches its end.
