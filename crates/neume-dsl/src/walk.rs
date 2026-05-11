@@ -1227,12 +1227,12 @@ fn walk_mapping_rule(node: Node<'_>, source: &[u8]) -> Result<MappingRule, WalkE
             let duration_ms = child_field_optional(node, "duration")
                 .map(|n| walk_expr(n, source))
                 .transpose()?;
-            let body = walk_stmt(child_field(node, "body")?, source)?;
+            let action = walk_expr(child_field(node, "action")?, source)?;
             Ok(MappingRule::Event {
                 event,
                 sensor,
                 duration_ms,
-                body: Box::new(body),
+                action: Box::new(action),
             })
         }
         other => Err(WalkError::UnknownNode {

@@ -185,6 +185,23 @@ fn mapping_decl_with_binding_round_trips() {
 }
 
 #[test]
+fn mapping_event_rule_press_round_trips() {
+    let source = "mapping ctrl :=\non press pad 5 : trigger(kick)\nend\n";
+    let printed = round_trip(source);
+    assert!(printed.contains("on press pad 5"));
+    assert!(printed.contains("trigger(kick)"));
+}
+
+#[test]
+fn mapping_event_rule_with_duration_round_trips() {
+    let source = "mapping ctrl :=\non hold pad 7 500 ms : record\nend\n";
+    let printed = round_trip(source);
+    assert!(printed.contains("on hold pad 7"));
+    assert!(printed.contains("500 ms"));
+    assert!(printed.contains(": record"));
+}
+
+#[test]
 fn surface_decl_preserves_clause_order() {
     let source = "surface ctrl\ncontrol_protocol 'launchpad_pro'\nlayout grid_8x8\ncaps rgb\n";
     let printed = round_trip(source);

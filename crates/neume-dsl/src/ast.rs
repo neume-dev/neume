@@ -916,8 +916,8 @@ pub enum MappingRule {
         /// Optional duration expression.
         #[serde(default)]
         duration_ms: Option<Expr>,
-        /// Body statement.
-        body: Box<Stmt>,
+        /// Action expression fired when the event triggers.
+        action: Box<Expr>,
     },
 }
 

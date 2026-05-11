@@ -575,7 +575,7 @@ fn unparse_mapping_rule(r: &MappingRule) -> String {
             event,
             sensor,
             duration_ms,
-            body,
+            action,
         } => {
             let kw = match event {
                 EventKind::Press => "press",
@@ -586,7 +586,7 @@ fn unparse_mapping_rule(r: &MappingRule) -> String {
             if let Some(d) = duration_ms {
                 out.push_str(&format!(" {} ms", unparse_expr(d)));
             }
-            out.push_str(&format!(" : {}", unparse_stmt(body)));
+            out.push_str(&format!(" : {}", unparse_expr(action)));
             out
         }
     }
