@@ -185,6 +185,20 @@ fn mapping_decl_with_binding_round_trips() {
 }
 
 #[test]
+fn mapping_explicit_list_sensor_index_round_trips() {
+    let source = "mapping ctrl :=\npad [1, 2, 3] -> snare\nend\n";
+    let printed = round_trip(source);
+    assert!(printed.contains("pad [1, 2, 3]"));
+}
+
+#[test]
+fn mapping_2d_pair_sensor_index_round_trips() {
+    let source = "mapping ctrl :=\npad 2, 3 -> snare\nend\n";
+    let printed = round_trip(source);
+    assert!(printed.contains("pad 2, 3"));
+}
+
+#[test]
 fn bus_decl_projection_round_trips() {
     let printed = round_trip("bus mixer = output |> reverb(decay=2.0)\n");
     assert_eq!(printed.trim(), "bus mixer = output |> reverb(decay=2.0)");

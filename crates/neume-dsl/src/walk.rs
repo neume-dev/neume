@@ -1236,11 +1236,65 @@ fn walk_mapping_rule(node: Node<'_>, source: &[u8]) -> Result<MappingRule, WalkE
 fn walk_sensor_pat(parent: Node<'_>, source: &[u8]) -> Result<SensorPat, WalkError> {
     let kind_node = child_field(parent, "kind")?;
     let kind = text(kind_node, source)?.to_owned();
-    let index = match child_field_optional(parent, "index") {
-        Some(n) => Some(walk_sensor_index(n, source)?),
-        None => None,
+    let index_children: Vec<Node<'_>> = children_field(parent, "index")
+        .into_iter()
+        .filter(Node::is_named)
+        .collect();
+    let index = if index_children.is_empty() {
+        None
+    } else {
+        Some(walk_sensor_index_from_children(parent, &index_children, source)?)
     };
     Ok(SensorPat { kind, index })
+}
+
+fn walk_sensor_index_from_children(
+    parent: Node<'_>,
+    children: &[Node<'_>],
+    source: &[u8],
+) -> Result<SensorIndex, WalkError> {
+    if children.len() == 1 {
+        return walk_sensor_index(children[0], source);
+    }
+    let all_ints = children.iter().all(|c| c.kind() == "integer");
+    if all_ints {
+        let values: Vec<i64> = children
+            .iter()
+            .map(|c| {
+                text(*c, source)?
+                    .parse()
+                    .map_err(|_| WalkError::UnknownNode {
+                        position: "sensor_index integer list",
+                        kind: c.kind().to_owned(),
+                        byte: c.start_byte(),
+                    })
+            })
+            .collect::<Result<_, _>>()?;
+        let saw_bracket = {
+            let mut walker = parent.walk();
+            parent
+                .children(&mut walker)
+                .any(|c| c.kind() == "[")
+        };
+        if children.len() == 2 && !saw_bracket {
+            return Ok(SensorIndex::Pair {
+                row: values[0],
+                col: values[1],
+            });
+        }
+        return Ok(SensorIndex::List { values });
+    }
+    let all_ranges = children.iter().all(|c| c.kind() == "bar_range");
+    if all_ranges && children.len() == 2 {
+        let rows = walk_bar_range(children[0], source)?;
+        let cols = walk_bar_range(children[1], source)?;
+        return Ok(SensorIndex::RangePair { rows, cols });
+    }
+    Err(WalkError::UnknownNode {
+        position: "sensor_index (multi)",
+        kind: children[0].kind().to_owned(),
+        byte: children[0].start_byte(),
+    })
 }
 
 fn walk_sensor_index(node: Node<'_>, source: &[u8]) -> Result<SensorIndex, WalkError> {
