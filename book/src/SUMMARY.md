@@ -7,6 +7,13 @@
 - [Overview](tutorials/README.md)
 - [First piece](tutorials/01-first-piece.md)
 
+# How-to
+
+- [Overview](how-to/README.md)
+- [Add a device profile](how-to/add-a-device-profile.md)
+- [Render a JSON pattern to MIDI](how-to/render-to-midi.md)
+- [Compose two named genres](how-to/compose-genres.md)
+
 # Explanation
 
 - [Overview](explanation/README.md)
