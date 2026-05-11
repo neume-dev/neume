@@ -1,0 +1,250 @@
+//! Static GetPut / PutGet / PutPut law checks for long-form lenses.
+//!
+//! A `lens NAME : SRC -> TGT { lhs |-> rhs ; complement c1 c2 ... }`
+//! denotes a Bohannon-style bidirectional lens with a complement type
+//! carrying the source-vs-view divergence. For the three classical
+//! laws to hold we need:
+//!
+//! 1. **GetPut** `put(get(a)) = a`. Every free variable on a rewrite
+//!    `lhs` must reappear on the `rhs` *or* in the complement list.
+//!    A `lhs` variable that never reappears is irreversible
+//!    information loss with no place to stash it.
+//! 2. **PutGet** `get(put(b, c)) = (b, c)`. The complement names must
+//!    be disjoint from every variable that appears on the `rhs` of
+//!    any rule. Otherwise put's reinjection would overwrite the
+//!    view's own coordinates.
+//! 3. **PutPut** `put(b', snd(get(put(b, snd(get(a)))))) =
+//!    put(b', snd(get(a)))`. Equivalent to requiring that for each
+//!    rule the same `lhs` variable cannot appear twice on the `rhs`,
+//!    because a duplicated occurrence is non-functional under
+//!    rebinding.
+//!
+//! These are *static* preconditions: a long-form lens that violates
+//! any one of them cannot satisfy the corresponding law. They are
+//! conservative (a lens that passes the static check may still fail
+//! a sample-based check) but they catch the structural mistakes that
+//! make law checking even tractable.
+
+use std::collections::{BTreeSet, HashSet};
+
+use crate::ast::{Expr, LensBody, LensRule, Program, Stmt};
+use crate::schedule::ScheduleError;
+
+/// Walk every `lens NAME : src -> tgt { ... }` long-form declaration
+/// and confirm the three static law preconditions. The first failure
+/// short-circuits with a [`ScheduleError::LensLawViolation`].
+pub fn check_lens_laws(prog: &Program) -> Result<(), ScheduleError> {
+    for stmt in &prog.statements {
+        if let Stmt::LensDecl { name, body } = stmt {
+            if let LensBody::Long {
+                rules, complement, ..
+            } = body
+            {
+                check_long_form(name, rules, complement)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_long_form(
+    name: &str,
+    rules: &[LensRule],
+    complement: &[String],
+) -> Result<(), ScheduleError> {
+    let comp_set: BTreeSet<&str> = complement.iter().map(String::as_str).collect();
+    for rule in rules {
+        let mut lhs_vars: BTreeSet<String> = BTreeSet::new();
+        collect_free_vars(&rule.lhs, &mut lhs_vars);
+        let mut rhs_vars: BTreeSet<String> = BTreeSet::new();
+        collect_free_vars(&rule.rhs, &mut rhs_vars);
+
+        // GetPut: every lhs variable must be recoverable from
+        // rhs or the complement; otherwise put cannot rebuild a.
+        for v in &lhs_vars {
+            if !rhs_vars.contains(v) && !comp_set.contains(v.as_str()) {
+                return Err(ScheduleError::LensLawViolation {
+                    name: name.to_string(),
+                    law: "GetPut",
+                    message: format!(
+                        "lhs variable `{v}` is dropped on the rhs and is not in the complement",
+                    ),
+                });
+            }
+        }
+
+        // PutGet: complement names must not also appear on the rhs;
+        // a put would otherwise overwrite the view coordinate.
+        for c in &comp_set {
+            if rhs_vars.contains(*c) {
+                return Err(ScheduleError::LensLawViolation {
+                    name: name.to_string(),
+                    law: "PutGet",
+                    message: format!(
+                        "complement field `{c}` also appears on the rhs; put would overwrite the view",
+                    ),
+                });
+            }
+        }
+
+        // PutPut: no rhs variable may occur more than once; a duplicated
+        // occurrence is non-functional under rebinding.
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut dup: Option<String> = None;
+        visit_idents(&rule.rhs, &mut |v| {
+            if !seen.insert(v.to_string()) && dup.is_none() {
+                dup = Some(v.to_string());
+            }
+        });
+        if let Some(v) = dup {
+            return Err(ScheduleError::LensLawViolation {
+                name: name.to_string(),
+                law: "PutPut",
+                message: format!(
+                    "rhs variable `{v}` occurs more than once; rebinding is non-functional",
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn collect_free_vars(e: &Expr, out: &mut BTreeSet<String>) {
+    visit_idents(e, &mut |s| {
+        out.insert(s.to_string());
+    });
+}
+
+fn visit_idents(e: &Expr, f: &mut dyn FnMut(&str)) {
+    match e {
+        Expr::Identifier { name } => f(name),
+        Expr::Symbol { .. }
+        | Expr::Number { .. }
+        | Expr::StringLit { .. }
+        | Expr::QualifiedIdent { .. }
+        | Expr::PitchAtom { .. }
+        | Expr::MiniString { .. }
+        | Expr::Fraction { .. }
+        | Expr::Commit { .. } => {}
+        _ => {
+            for child in expr_children(e) {
+                visit_idents(child, f);
+            }
+        }
+    }
+}
+
+fn expr_children(e: &Expr) -> Vec<&Expr> {
+    let mut out: Vec<&Expr> = Vec::new();
+    match e {
+        Expr::BinOp { left, right, .. } => {
+            out.push(left);
+            out.push(right);
+        }
+        Expr::Unary { operand, .. } => out.push(operand),
+        Expr::Call { args, kwargs, .. } => {
+            for a in args {
+                out.push(a);
+            }
+            for kw in kwargs {
+                out.push(&kw.value);
+            }
+        }
+        Expr::Pipe { left, right }
+        | Expr::Compose { left, right }
+        | Expr::Stack { left, right } => {
+            out.push(left);
+            out.push(right);
+        }
+        Expr::ListExpr { items }
+        | Expr::TupleExpr { items }
+        | Expr::WeightedChoice { items }
+        | Expr::Arc { items, .. } => {
+            for it in items {
+                out.push(it);
+            }
+        }
+        Expr::FieldAccess { obj, .. } => out.push(obj),
+        Expr::Index { obj, index } => {
+            out.push(obj);
+            out.push(index);
+        }
+        Expr::If {
+            cond,
+            then,
+            otherwise,
+        } => {
+            out.push(cond);
+            out.push(then);
+            out.push(otherwise);
+        }
+        Expr::Let { value, body, .. } => {
+            out.push(value);
+            out.push(body);
+        }
+        Expr::Match { scrutinee, cases } => {
+            out.push(scrutinee);
+            for c in cases {
+                out.push(&c.body);
+            }
+        }
+        Expr::Quote { lens, .. } => out.push(lens),
+        Expr::At { inner, .. } => out.push(inner),
+        Expr::Perform { args, .. } => {
+            for a in args {
+                out.push(a);
+            }
+        }
+        Expr::Branch { body, .. } => out.push(body),
+        Expr::Automate {
+            from, to, span, ..
+        } => {
+            out.push(from);
+            out.push(to);
+            out.push(span);
+        }
+        Expr::LoopForever { body } | Expr::Cycle { body } => out.push(body),
+        Expr::RecordExpr { fields, .. } => {
+            for kw in fields {
+                out.push(&kw.value);
+            }
+        }
+        Expr::Do { .. } => {}
+        _ => {}
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(src: &str) -> Program {
+        crate::walk::parse(src).expect("parse")
+    }
+
+    #[test]
+    fn dropped_lhs_var_violates_getput() {
+        let src = "lens drop : raga -> diatonic where\n    x \u{21A6} C\n";
+        let prog = parse(src);
+        let err = check_lens_laws(&prog).expect_err("should fail");
+        match err {
+            ScheduleError::LensLawViolation { law, .. } => assert_eq!(law, "GetPut"),
+            other => panic!("expected LensLawViolation, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn dropped_lhs_var_with_complement_passes() {
+        let src =
+            "lens proj : raga -> diatonic where\n    x \u{21A6} C\n    complement x\n";
+        let prog = parse(src);
+        check_lens_laws(&prog).expect("complement carries dropped var");
+    }
+
+    #[test]
+    fn short_form_lens_is_ignored() {
+        let prog = parse("lens twice = __in__\n");
+        check_lens_laws(&prog).expect("short-form has no laws to check");
+    }
+}
