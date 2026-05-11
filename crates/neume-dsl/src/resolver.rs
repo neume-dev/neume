@@ -10,8 +10,11 @@
 //! - Aliases (`import 'foo' as bar`) are accepted by the parser but
 //!   not currently used at the schedule layer; the imported
 //!   declarations are merged into the global namespace verbatim.
-//! - Re-exports (`export name1, name2`) are accepted but currently
-//!   no-ops; everything an imported module declares is visible.
+//! - `export name1, name2` in an imported file filters the merged
+//!   declarations: only declarations whose binding-name appears in
+//!   the imported file's export list are visible to the host
+//!   program. When an imported file declares no exports, everything
+//!   it declares is visible (backward-compatible behaviour).
 //! - `import` cycles surface as `ResolverError::CircularImport`.
 
 use std::collections::HashSet;
@@ -103,7 +106,15 @@ fn resolve_recursive(
                 .map_or_else(|| base.to_path_buf(), Path::to_path_buf);
             let nested = resolve_recursive(&imported_prog, &nested_base, visited, chain)?;
             chain.pop();
-            merged_statements.extend(nested.statements);
+            let exports = collect_exports(&nested);
+            for s in nested.statements {
+                if matches!(s, Stmt::ExportDecl { .. }) {
+                    continue;
+                }
+                if exports.is_empty() || stmt_is_exported(&s, &exports) {
+                    merged_statements.push(s);
+                }
+            }
         }
     }
 
@@ -116,6 +127,49 @@ fn resolve_recursive(
     Ok(Program {
         statements: merged_statements,
     })
+}
+
+/// Collect every name declared in an `export` statement at the top
+/// level of `prog`. Multiple `export` statements concatenate.
+fn collect_exports(prog: &Program) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for s in &prog.statements {
+        if let Stmt::ExportDecl { names } = s {
+            for n in names {
+                out.insert(n.clone());
+            }
+        }
+    }
+    out
+}
+
+/// `true` if `stmt` declares a name listed in `exports`. Statements
+/// that don't introduce a binding (e.g. side-effecting directives)
+/// are *always* re-exported because they don't have a single owning
+/// name; an import that wants to suppress them should not pull them
+/// in to begin with.
+fn stmt_is_exported(
+    stmt: &Stmt,
+    exports: &std::collections::BTreeSet<String>,
+) -> bool {
+    match stmt {
+        Stmt::LetDecl { name, .. }
+        | Stmt::LensDecl { name, .. }
+        | Stmt::ConstraintDecl { name, .. }
+        | Stmt::MacroDecl { name, .. }
+        | Stmt::ModuleDecl { name, .. }
+        | Stmt::VoiceDecl { name, .. }
+        | Stmt::BusDecl { name, .. }
+        | Stmt::CueDecl { name, .. }
+        | Stmt::OnCueDecl { name, .. }
+        | Stmt::ModDecl { name, .. } => exports.contains(name),
+        // Sections, theory declarations, directives, scenes, sends,
+        // surfaces, mappings, on-load handlers, etc. carry no
+        // single "binding name", so by convention they are always
+        // re-exported when present in an imported file. The host
+        // program can shadow them with its own.
+        _ => true,
+    }
 }
 
 #[cfg(test)]
@@ -175,6 +229,52 @@ mod tests {
             }
             other => panic!("expected CircularImport, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn export_list_filters_imported_decls() {
+        let dir = temp_dir();
+        write_file(
+            dir.path(),
+            "lib.neu",
+            "let public = \"60 62\"\nlet private = \"64 65\"\nexport public\n",
+        );
+        let main = "import 'lib.neu'\n";
+        let prog = parse(main).expect("parse");
+        let merged = resolve_imports(&prog, dir.path()).expect("resolve");
+        // Only `let public` should survive; `let private` is dropped
+        // because the imported file's `export` list excludes it.
+        let let_names: Vec<&str> = merged
+            .statements
+            .iter()
+            .filter_map(|s| match s {
+                Stmt::LetDecl { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(let_names, vec!["public"]);
+    }
+
+    #[test]
+    fn no_export_list_imports_everything() {
+        let dir = temp_dir();
+        write_file(
+            dir.path(),
+            "lib.neu",
+            "let a = \"60\"\nlet b = \"64\"\n",
+        );
+        let main = "import 'lib.neu'\n";
+        let prog = parse(main).expect("parse");
+        let merged = resolve_imports(&prog, dir.path()).expect("resolve");
+        let let_names: Vec<&str> = merged
+            .statements
+            .iter()
+            .filter_map(|s| match s {
+                Stmt::LetDecl { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(let_names, vec!["a", "b"]);
     }
 
     #[test]

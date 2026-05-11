@@ -53,6 +53,11 @@ pub struct SectionPlan {
     /// velocities at launch time). `None` when the source did not
     /// include an `intensity ...` clause.
     pub intensity: Option<f64>,
+    /// `theory <axis> : <recipe>` override, when present. The axis
+    /// identifier and the resolved recipe name are stored verbatim
+    /// so downstream tooling can rebind theory state at section
+    /// boundaries.
+    pub theory_override: Option<(String, String)>,
 }
 
 /// A fully-resolved schedule for a parsed program.
@@ -81,6 +86,13 @@ pub struct Schedule {
     /// mapped to the pre-evaluated handler pattern. Multiple
     /// handlers for the same cue merge into one pattern.
     pub cues: BTreeMap<String, Pattern>,
+    /// `@title 'Quartet in C'`. Empty when absent. File metadata only;
+    /// downstream renderers expose this as the rendered work's title.
+    pub title: String,
+    /// `@composer 'J. S. Bach'`. Empty when absent.
+    pub composer: String,
+    /// `@album 'Inventions and Sinfonias'`. Empty when absent.
+    pub album: String,
 }
 
 /// Errors raised by [`schedule`].
@@ -483,6 +495,8 @@ fn apply_function(
     args: &[Expr],
     env: &PatternEnv,
 ) -> Result<(Pattern, Ticks), ScheduleError> {
+    use rand::{RngExt, SeedableRng};
+    use std::hash::{Hash, Hasher};
     match name {
         "rest" => {
             let bars = expect_i32(args.first(), name)?;
@@ -513,6 +527,74 @@ fn apply_function(
             })?;
             let span = Ticks::from(env.bars) * env.bar_ticks();
             Ok((pattern, span))
+        }
+        "random" => {
+            // `random([lo, hi])` picks one element from a list with
+            // uniform probability, seeded from the enclosing voice
+            // name. Argument-less form: `random()` returns an empty
+            // pattern (a *value* random would need a different
+            // return type; the pattern-typed evaluator picks an
+            // empty span). Two-arg form: `random(lo, hi)` picks one
+            // expression at random from a list literal.
+            //
+            // The canonical form the grammar emits is
+            //   `random [ "60 62 64", "60 64 67" ]`
+            // which is `Expr::Call { func: "random", args: [List{..}] }`.
+            // Single-list form: pick uniformly from list items.
+            if args.len() == 1 {
+                if let Expr::ListExpr { items } = &args[0] {
+                    let count = items.len().max(1);
+                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                    env.voice_name.hash(&mut hasher);
+                    "random".hash(&mut hasher);
+                    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(hasher.finish());
+                    let pick = (rng.random::<f64>() * count as f64) as usize;
+                    let pick = pick.min(count - 1);
+                    return eval_pattern_expr(&items[pick], env);
+                }
+            }
+            // Multi-arg form: treat positional args as the choice set.
+            if !args.is_empty() {
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                env.voice_name.hash(&mut hasher);
+                "random".hash(&mut hasher);
+                let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(hasher.finish());
+                let pick = (rng.random::<f64>() * args.len() as f64) as usize;
+                let pick = pick.min(args.len() - 1);
+                return eval_pattern_expr(&args[pick], env);
+            }
+            Ok((
+                Pattern::empty(""),
+                Ticks::from(env.bars) * env.bar_ticks(),
+            ))
+        }
+        "probability" => {
+            // `probability(p, body)` evaluates `body` with probability
+            // `p` (clamped to `[0, 1]`); otherwise returns an empty
+            // pattern of the same span as `body` would have produced.
+            // The Bernoulli draw is seeded from the voice name so the
+            // pattern is deterministic per program.
+            if args.len() < 2 {
+                return Err(ScheduleError::BadArg {
+                    func: name.to_owned(),
+                    expected: "probability(p, body)",
+                    got: format!("{} args", args.len()),
+                });
+            }
+            let p = eval_numeric_const(&args[0])
+                .unwrap_or(0.0)
+                .clamp(0.0, 1.0);
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            env.voice_name.hash(&mut hasher);
+            "probability".hash(&mut hasher);
+            let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(hasher.finish());
+            let draw = rng.random::<f64>();
+            if draw < p {
+                eval_pattern_expr(&args[1], env)
+            } else {
+                let (_, span) = eval_pattern_expr(&args[1], env)?;
+                Ok((Pattern::empty(""), span))
+            }
         }
         other => Err(ScheduleError::UnknownFunction {
             name: other.to_owned(),
@@ -581,6 +663,9 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     let mut meter: Option<(u32, u32)> = None;
     let mut swing: Option<f64> = None;
     let mut root = String::new();
+    let mut title = String::new();
+    let mut composer = String::new();
+    let mut album = String::new();
     // Pattern environment: every `let` that evaluates to a pattern is
     // stored here together with its declared span (ticks). Voice
     // bodies look up these bindings, allowing the user to compose a
@@ -632,6 +717,9 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
                         swing = Some(v);
                     }
                 }
+                "@title" => title = expect_string(value).unwrap_or_default(),
+                "@composer" => composer = expect_string(value).unwrap_or_default(),
+                "@album" => album = expect_string(value).unwrap_or_default(),
                 _ => {}
             },
             Stmt::LetDecl { name, value } => {
@@ -693,12 +781,22 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
                 strategy,
                 scene,
                 intensity,
+                theory_override,
                 ..
             } => {
                 let intensity_value = match intensity.as_ref() {
                     Some(e) => eval_numeric_top(e, &bindings),
                     None => None,
                 };
+                let theory = theory_override.as_ref().map(|t| {
+                    let recipe_name = match &t.value {
+                        Expr::StringLit { value } => value.clone(),
+                        Expr::Identifier { name } | Expr::Symbol { name } => name.clone(),
+                        Expr::QualifiedIdent { parts } => parts.join("."),
+                        _ => String::new(),
+                    };
+                    (t.axis.clone(), recipe_name)
+                });
                 sections.push(SectionPlan {
                     name: name.clone(),
                     unit: *unit,
@@ -707,6 +805,7 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
                     strategy: strategy.clone(),
                     scene: scene.clone(),
                     intensity: intensity_value,
+                    theory_override: theory,
                 });
             }
             _ => {}
@@ -724,6 +823,9 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
         swing,
         root,
         cues,
+        title,
+        composer,
+        album,
     })
 }
 
@@ -1023,6 +1125,49 @@ mod tests {
         let pat = s.voices.get("v").unwrap();
         let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
         assert!(pitches == vec![60, 62] || pitches == vec![64, 65]);
+    }
+
+    #[test]
+    fn random_picks_one_alternative_deterministically() {
+        let prog = parse(
+            "voice v on drums = random([\"60 62\", \"64 65\", \"67 69\"])\n",
+        )
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        let pat = s.voices.get("v").unwrap();
+        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
+        assert!(
+            pitches == vec![60, 62] || pitches == vec![64, 65] || pitches == vec![67, 69],
+            "got {pitches:?}"
+        );
+        // Re-parse and re-schedule: same program → same pattern.
+        let s2 = schedule(&parse(
+            "voice v on drums = random([\"60 62\", \"64 65\", \"67 69\"])\n",
+        ).unwrap()).unwrap();
+        let p2: Vec<u8> = s2.voices.get("v").unwrap().events().iter().map(|e| e.pitch).collect();
+        assert_eq!(pitches, p2);
+    }
+
+    #[test]
+    fn probability_zero_yields_empty_pattern() {
+        let prog = parse(
+            "voice v on drums = probability(0.0, \"60 62 64 65\")\n",
+        )
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        let pat = s.voices.get("v").unwrap();
+        assert!(pat.events().is_empty(), "p=0 should drop the pattern");
+    }
+
+    #[test]
+    fn probability_one_yields_full_pattern() {
+        let prog = parse(
+            "voice v on drums = probability(1.0, \"60 62 64 65\")\n",
+        )
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        let pat = s.voices.get("v").unwrap();
+        assert_eq!(pat.events().len(), 4);
     }
 
     #[test]
