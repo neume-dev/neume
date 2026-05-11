@@ -77,6 +77,26 @@ pub enum CliError {
     /// `compose_genres` failed during composition.
     #[error(transparent)]
     Compose(#[from] neume_genres::ComposeError),
+    /// `neume_dsl::schedule` failed materialising the parsed program.
+    #[error(transparent)]
+    Schedule(neume_dsl::ScheduleError),
+    /// The `.neu` file declared no voices at all.
+    #[error("`.neu` input declared no voices")]
+    NoVoices,
+    /// The `.neu` file declared multiple voices and `--track-name` was not supplied.
+    #[error(
+        "`.neu` input declared multiple voices ({available:?}); pass `--track-name <NAME>` to pick one"
+    )]
+    AmbiguousVoice {
+        /// Voice names present in the program.
+        available: Vec<String>,
+    },
+    /// `--track-name` did not match any scheduled voice in the program.
+    #[error("voice `{name}` not declared in the `.neu` input")]
+    UnknownVoice {
+        /// The requested name.
+        name: String,
+    },
 }
 
 /// Dispatch a parsed [`Cli`] to the appropriate subcommand handler.
