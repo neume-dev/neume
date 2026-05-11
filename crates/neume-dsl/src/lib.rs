@@ -13,17 +13,22 @@
 
 pub mod ast;
 pub mod mini;
+pub mod schedule;
 pub mod unparse;
 pub mod walk;
 
 pub use crate::ast::{
-    AttrEntry, AttrValue, BarRange, BindingModifier, BusTarget, BusTargetKind, DoStmt, EffectChain,
-    EventKind, Expr, KwArg, MacroBody, MacroControl, MacroParam, MacroRange, MappingRule,
-    MatchCase, MatchPattern, ModSource, Program, SceneAction, SensorIndex, SensorPat, Stmt,
-    SurfaceClause, ZoomSelector,
+    AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt,
+    EffectChain, EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody,
+    MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program,
+    SceneAction, SectionTheoryOverride, SectionUnit, SensorIndex, SensorPat, Stmt, SurfaceClause,
+    ZoomSelector,
 };
 pub use crate::mini::{
     MiniError, MiniNode, MiniOptions, drum_pitch, parse_mini, parse_mini_ast, resolve_token,
+};
+pub use crate::schedule::{
+    BEATS_PER_BAR, DEFAULT_BPM, DEFAULT_PPQ, Schedule, ScheduleError, SectionPlan, schedule,
 };
 pub use crate::unparse::unparse;
 pub use crate::walk::{WalkError, errors, parse, walk};
