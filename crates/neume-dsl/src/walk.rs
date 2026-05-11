@@ -44,6 +44,15 @@ pub enum WalkError {
     /// Tree-sitter parse failed (returned `None`).
     #[error("tree-sitter parser returned no tree")]
     ParseFailed,
+    /// Tree-sitter recovered from a syntax error but left ERROR or
+    /// MISSING nodes in the tree, signalling unmatched input.
+    #[error("syntax error at byte {byte}: {snippet}")]
+    SyntaxError {
+        /// Source byte offset of the first error node.
+        byte: usize,
+        /// Up-to-60-byte text snippet around the error site.
+        snippet: String,
+    },
 }
 
 /// UTF-8 slice of `source` covered by `node`.
@@ -1406,13 +1415,38 @@ pub fn walk(tree: &Tree, source: &[u8]) -> Result<Program, WalkError> {
 
 /// Convenience: parse `source` with the bundled neume grammar and walk
 /// the resulting tree.
+///
+/// Errors with [`WalkError::SyntaxError`] if tree-sitter recovered from
+/// a syntax error but left an `ERROR` or `MISSING` node in the tree.
 pub fn parse(source: &str) -> Result<Program, WalkError> {
     let mut parser = Parser::new();
     parser
         .set_language(&neume_grammar::LANGUAGE.into())
         .map_err(|_| WalkError::LanguageInstall)?;
     let tree = parser.parse(source, None).ok_or(WalkError::ParseFailed)?;
+    if let Some(err) = first_error(tree.root_node()) {
+        let start = err.start_byte();
+        let end = err.end_byte().min(start + 60).min(source.len());
+        let snippet = source.get(start..end).unwrap_or("").to_owned();
+        return Err(WalkError::SyntaxError {
+            byte: start,
+            snippet,
+        });
+    }
     walk(&tree, source.as_bytes())
+}
+
+fn first_error(node: Node<'_>) -> Option<Node<'_>> {
+    if node.is_error() || node.is_missing() || node.kind() == "ERROR" {
+        return Some(node);
+    }
+    let mut walker = node.walk();
+    for child in node.children(&mut walker) {
+        if let Some(e) = first_error(child) {
+            return Some(e);
+        }
+    }
+    None
 }
 
 /// Yield every ERROR node in `tree`, in source order.
