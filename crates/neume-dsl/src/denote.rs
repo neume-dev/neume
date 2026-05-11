@@ -137,19 +137,27 @@ pub fn denote(prog: &Program) -> Result<Schema, DenoteError> {
     let mut sort_ids: BTreeSet<String> = BTreeSet::new();
 
     for stmt in &prog.statements {
-        builder = denote_stmt(builder, stmt, &mut counter, &mut sort_ids)?;
+        let (nb, _) = denote_stmt(builder, stmt, None, &mut counter, &mut sort_ids)?;
+        builder = nb;
     }
 
     Ok(builder.build()?)
 }
 
+/// Returns `(builder, Some(top_vertex_id))` after denoting `stmt`.
+/// `top_vertex_id` is the canonical vertex this statement created
+/// (the record / module / bus / voice / ... vertex). When `parent`
+/// is `Some(parent_id)`, this function attaches a `body` edge from
+/// `parent_id` to `top_vertex_id` so module / zoom / hook
+/// containment is recorded.
 fn denote_stmt(
     mut b: SchemaBuilder,
     stmt: &Stmt,
+    parent: Option<&str>,
     counter: &mut u64,
     sort_ids: &mut BTreeSet<String>,
-) -> Result<SchemaBuilder, DenoteError> {
-    match stmt {
+) -> Result<(SchemaBuilder, Option<String>), DenoteError> {
+    let top: Option<String> = match stmt {
         Stmt::RecordDecl { name, fields } => {
             let rid = vertex_id("record", name, counter);
             b = b.vertex(&rid, "record", None)?;
@@ -159,6 +167,7 @@ fn denote_stmt(
                 b = b.edge(&rid, &fid, "prop", Some(f.name.as_str()))?;
                 b = denote_field_sort(b, &fid, &f.sort, sort_ids, counter)?;
             }
+            Some(rid)
         }
         Stmt::ModuleDecl {
             name,
@@ -184,8 +193,8 @@ fn denote_stmt(
                     b = b.edge(&pid, &sid, "of-sort", None)?;
                 }
             }
-            for parent in extends {
-                let target = sort_vertex_id(parent);
+            for super_module in extends {
+                let target = sort_vertex_id(super_module);
                 b = ensure_named_sort(b, &target, sort_ids)?;
                 b = b.edge(&mid, &target, "extends", None)?;
             }
@@ -195,13 +204,10 @@ fn denote_stmt(
                 b = b.edge(&mid, &exid, "exports", Some(ex.as_str()))?;
             }
             for inner in body {
-                let before = vertices_known(&b);
-                b = denote_stmt(b, inner, counter, sort_ids)?;
-                let added = vertices_added(&b, before);
-                for new_v in added {
-                    b = b.edge(&mid, &new_v, "body", None)?;
-                }
+                let (nb, _) = denote_stmt(b, inner, Some(&mid), counter, sort_ids)?;
+                b = nb;
             }
+            Some(mid)
         }
         Stmt::BusDecl { name, body, attrs } => {
             let bid = vertex_id("bus", name, counter);
@@ -225,6 +231,7 @@ fn denote_stmt(
                 }
             }
             b = attach_attrs(b, &bid, attrs)?;
+            Some(bid)
         }
         Stmt::VoiceDecl { name, bus, body } => {
             let vid = vertex_id("voice", name, counter);
@@ -234,9 +241,10 @@ fn denote_stmt(
                 b = b.vertex(&bus_id, "bus", None)?;
             }
             b = b.edge(&vid, &bus_id, "target", Some(bus.as_str()))?;
-            let cid = code_vertex(b, vid.as_str(), "body", body, counter)?;
-            b = cid.0;
-            b = b.edge(&vid, &cid.1, "code", Some("body"))?;
+            let (nb, cid) = code_vertex(b, vid.as_str(), "body", body, counter)?;
+            b = nb;
+            b = b.edge(&vid, &cid, "code", Some("body"))?;
+            Some(vid)
         }
         Stmt::SectionDecl {
             name,
@@ -265,24 +273,36 @@ fn denote_stmt(
                 b = b.edge(&sid, &scene_id, "scene", Some(scene.as_str()))?;
             }
             if let Some(int_expr) = intensity {
-                let cid = code_vertex(b, sid.as_str(), "intensity", int_expr, counter)?;
-                b = cid.0;
-                b = b.edge(&sid, &cid.1, "intensity", None)?;
+                let (nb, cid) = code_vertex(b, sid.as_str(), "intensity", int_expr, counter)?;
+                b = nb;
+                b = b.edge(&sid, &cid, "intensity", None)?;
             }
             if let Some(to) = theory_override {
-                let cid = code_vertex(b, sid.as_str(), &format!("theory.{}", to.axis), &to.value, counter)?;
-                b = cid.0;
-                b = b.edge(&sid, &cid.1, "theory-override", Some(to.axis.as_str()))?;
+                let (nb, cid) = code_vertex(
+                    b,
+                    sid.as_str(),
+                    &format!("theory.{}", to.axis),
+                    &to.value,
+                    counter,
+                )?;
+                b = nb;
+                b = b.edge(&sid, &cid, "theory-override", Some(to.axis.as_str()))?;
             }
+            Some(sid)
         }
         Stmt::TheoryDecl { axis, value } => {
             let tid = vertex_id("theory", axis, counter);
             b = b.vertex(&tid, "theory", None)?;
-            let cid = code_vertex(b, tid.as_str(), "value", value, counter)?;
-            b = cid.0;
-            b = b.edge(&tid, &cid.1, "code", Some("value"))?;
+            let (nb, cid) = code_vertex(b, tid.as_str(), "value", value, counter)?;
+            b = nb;
+            b = b.edge(&tid, &cid, "code", Some("value"))?;
+            Some(tid)
         }
-        Stmt::DeviceDecl { name, profile, attrs } => {
+        Stmt::DeviceDecl {
+            name,
+            profile,
+            attrs,
+        } => {
             let did = vertex_id("device", name, counter);
             b = b.vertex(&did, "device", None)?;
             let pid = sort_vertex_id(&profile.join("."));
@@ -294,6 +314,7 @@ fn denote_stmt(
                 Some(profile.last().map_or("", String::as_str)),
             )?;
             b = attach_attrs(b, &did, attrs)?;
+            Some(did)
         }
         Stmt::SurfaceDecl { name, body } => {
             let sid = vertex_id("surface", name, counter);
@@ -304,8 +325,13 @@ fn denote_stmt(
                 b = b.vertex(&cid, "primitive", None)?;
                 b = b.edge(&sid, &cid, "prop", Some(label))?;
             }
+            Some(sid)
         }
-        Stmt::MappingDecl { surface, is_bind, rules } => {
+        Stmt::MappingDecl {
+            surface,
+            is_bind,
+            rules,
+        } => {
             let mid = vertex_id("mapping", surface, counter);
             b = b.vertex(&mid, "mapping", None)?;
             let sid = vertex_id_for_named("surface", surface);
@@ -319,35 +345,41 @@ fn denote_stmt(
                 b = b.vertex(&rid, "primitive", None)?;
                 b = b.edge(&mid, &rid, "rule", None)?;
             }
+            Some(mid)
         }
         Stmt::LensDecl { name, body } => {
             let lid = vertex_id("lens", name, counter);
             b = b.vertex(&lid, "lens", None)?;
             match body {
                 crate::ast::LensBody::Short { expr } => {
-                    let cid = code_vertex(b, lid.as_str(), "body", expr, counter)?;
-                    b = cid.0;
-                    b = b.edge(&lid, &cid.1, "code", Some("body"))?;
+                    let (nb, cid) = code_vertex(b, lid.as_str(), "body", expr, counter)?;
+                    b = nb;
+                    b = b.edge(&lid, &cid, "code", Some("body"))?;
                 }
-                crate::ast::LensBody::Long { source, target, rules, complement } => {
+                crate::ast::LensBody::Long {
+                    source,
+                    target,
+                    rules,
+                    complement,
+                } => {
                     let s_sort = sort_vertex_id(source);
                     let t_sort = sort_vertex_id(target);
                     b = ensure_named_sort(b, &s_sort, sort_ids)?;
                     b = ensure_named_sort(b, &t_sort, sort_ids)?;
                     b = b.edge(&lid, &s_sort, "of-sort", Some("source"))?;
                     b = b.edge(&lid, &t_sort, "of-sort", Some("target"))?;
-                    for (i, r) in rules.iter().enumerate() {
+                    for (i, _r) in rules.iter().enumerate() {
                         let rid = format!("{lid}.rule.{i}");
                         b = b.vertex(&rid, "primitive", None)?;
                         b = b.edge(&lid, &rid, "rule", None)?;
-                        let _ = r; // rule bodies are unparsed-string code vertices below
                     }
                     for c in complement {
-                        b = b.edge(&lid, &sort_vertex_id(c), "complement", Some(c.as_str()))?;
                         b = ensure_named_sort(b, &sort_vertex_id(c), sort_ids)?;
+                        b = b.edge(&lid, &sort_vertex_id(c), "complement", Some(c.as_str()))?;
                     }
                 }
             }
+            Some(lid)
         }
         Stmt::ImprovDecl { kind, voices, .. } => {
             let iid = vertex_id("improv", kind, counter);
@@ -359,29 +391,35 @@ fn denote_stmt(
                 }
                 b = b.edge(&iid, &vid, "voice", Some(v.as_str()))?;
             }
+            Some(iid)
         }
         Stmt::MacroDecl { name, .. } => {
             let mid = vertex_id("macro", name, counter);
             b = b.vertex(&mid, "macro", None)?;
+            Some(mid)
         }
         Stmt::ModDecl { name, .. } => {
             let mid = vertex_id("mod", name, counter);
             b = b.vertex(&mid, "mod", None)?;
+            Some(mid)
         }
         Stmt::SendDecl { name, .. } => {
             let sid = vertex_id("send", name, counter);
             b = b.vertex(&sid, "send", None)?;
+            Some(sid)
         }
         Stmt::SceneDecl { name, .. } => {
             let sid = vertex_id("scene", name, counter);
             b = b.vertex(&sid, "scene", None)?;
+            Some(sid)
         }
         Stmt::CueDecl { name, trigger } => {
             let cid = vertex_id("cue", name, counter);
             b = b.vertex(&cid, "cue", None)?;
-            let trg = code_vertex(b, cid.as_str(), "trigger", trigger, counter)?;
-            b = trg.0;
-            b = b.edge(&cid, &trg.1, "code", Some("trigger"))?;
+            let (nb, trg) = code_vertex(b, cid.as_str(), "trigger", trigger, counter)?;
+            b = nb;
+            b = b.edge(&cid, &trg, "code", Some("trigger"))?;
+            Some(cid)
         }
         Stmt::OnCueDecl { name, body } => {
             let cid = vertex_id("on_cue", name, counter);
@@ -391,41 +429,38 @@ fn denote_stmt(
                 b = b.vertex(&target, "cue", None)?;
             }
             b = b.edge(&cid, &target, "target", Some(name.as_str()))?;
-            let body_v = code_vertex(b, cid.as_str(), "body", body, counter)?;
-            b = body_v.0;
-            b = b.edge(&cid, &body_v.1, "code", Some("body"))?;
+            let (nb, body_v) = code_vertex(b, cid.as_str(), "body", body, counter)?;
+            b = nb;
+            b = b.edge(&cid, &body_v, "code", Some("body"))?;
+            Some(cid)
         }
         Stmt::ConstraintDecl { name, .. } => {
             let cid = vertex_id("constraint", name, counter);
             b = b.vertex(&cid, "constraint", None)?;
+            Some(cid)
         }
         Stmt::ZoomBlock { body, .. } => {
             let zid = format!("zoom.{}", next(counter));
             b = b.vertex(&zid, "zoom", None)?;
             for inner in body {
-                let before = vertices_known(&b);
-                b = denote_stmt(b, inner, counter, sort_ids)?;
-                let added = vertices_added(&b, before);
-                for v in added {
-                    b = b.edge(&zid, &v, "body", None)?;
-                }
+                let (nb, _) = denote_stmt(b, inner, Some(&zid), counter, sort_ids)?;
+                b = nb;
             }
+            Some(zid)
         }
         Stmt::HookDecl { event, body } => {
             let hid = vertex_id("hook", event.trim_start_matches('@'), counter);
             b = b.vertex(&hid, "hook", None)?;
             for inner in body {
-                let before = vertices_known(&b);
-                b = denote_stmt(b, inner, counter, sort_ids)?;
-                let added = vertices_added(&b, before);
-                for v in added {
-                    b = b.edge(&hid, &v, "body", None)?;
-                }
+                let (nb, _) = denote_stmt(b, inner, Some(&hid), counter, sort_ids)?;
+                b = nb;
             }
+            Some(hid)
         }
         Stmt::AlbumDecl { name, .. } => {
             let aid = vertex_id("album", name, counter);
             b = b.vertex(&aid, "album", None)?;
+            Some(aid)
         }
         Stmt::ImportDecl { source, alias } => {
             let iid = format!("import.{}", source.replace(['/', '\''], "."));
@@ -435,31 +470,40 @@ fn denote_stmt(
             if !alias.is_empty() {
                 b = b.constraint(&iid, "alias", alias.as_str());
             }
+            Some(iid)
         }
         Stmt::ExportDecl { names } => {
+            let mut last: Option<String> = None;
             for n in names {
                 let eid = format!("export.{n}");
                 if !b.has_vertex(&eid) {
                     b = b.vertex(&eid, "export", None)?;
                 }
+                last = Some(eid);
             }
+            last
         }
         Stmt::LetDecl { name, value } => {
             let lid = vertex_id("let", name, counter);
             b = b.vertex(&lid, "let", None)?;
-            let cid = code_vertex(b, lid.as_str(), "value", value, counter)?;
-            b = cid.0;
-            b = b.edge(&lid, &cid.1, "code", Some("value"))?;
+            let (nb, cid) = code_vertex(b, lid.as_str(), "value", value, counter)?;
+            b = nb;
+            b = b.edge(&lid, &cid, "code", Some("value"))?;
+            Some(lid)
         }
         Stmt::Directive { name, value } => {
             let did = vertex_id("directive", name.trim_start_matches('@'), counter);
             b = b.vertex(&did, "directive", None)?;
-            let cid = code_vertex(b, did.as_str(), "value", value, counter)?;
-            b = cid.0;
-            b = b.edge(&did, &cid.1, "code", Some("value"))?;
+            let (nb, cid) = code_vertex(b, did.as_str(), "value", value, counter)?;
+            b = nb;
+            b = b.edge(&did, &cid, "code", Some("value"))?;
+            Some(did)
         }
+    };
+    if let (Some(parent_id), Some(child_id)) = (parent, top.as_deref()) {
+        b = b.edge(parent_id, child_id, "body", None)?;
     }
-    Ok(b)
+    Ok((b, top))
 }
 
 fn denote_field_sort(
@@ -590,38 +634,14 @@ fn next(counter: &mut u64) -> u64 {
     v
 }
 
-fn vertices_known(b: &SchemaBuilder) -> usize {
-    // SchemaBuilder doesn't expose vertex count; build a fingerprint
-    // via its public `has_vertex` is impractical here so we rely on
-    // the build-then-diff side stepping below: caller is expected to
-    // pass a snapshot vertex count. The simpler shape is to attach
-    // `body` edges from the parent BEFORE recursing -- but body items
-    // are themselves separate vertices we want to know about. Use the
-    // workaround: emit body edges to *expected* child IDs by name.
-    let _ = b;
-    0
-}
-
-fn vertices_added(_b: &SchemaBuilder, _before: usize) -> Vec<String> {
-    Vec::new()
-}
-
-// We don't have direct access to enumerate vertices added by an
-// inner `denote_stmt` call. The `body` edges therefore aren't wired
-// from this layer; instead, every nested statement contributes its
-// own vertices and the parent module/zoom/hook can be recovered by
-// the kind tag at validation time. A follow-up commit can thread an
-// explicit `parent` parameter through `denote_stmt` to wire body
-// edges directly.
-
-/// Convenience: short helper for use cases that already hold the
-/// builder.
+/// Convenience: like [`denote`] but with a caller-provided protocol.
 pub fn denote_with_protocol(prog: &Program, protocol: &Protocol) -> Result<Schema, DenoteError> {
     let mut builder = SchemaBuilder::new(protocol);
     let mut counter: u64 = 0;
     let mut sort_ids: BTreeSet<String> = BTreeSet::new();
     for stmt in &prog.statements {
-        builder = denote_stmt(builder, stmt, &mut counter, &mut sort_ids)?;
+        let (nb, _) = denote_stmt(builder, stmt, None, &mut counter, &mut sort_ids)?;
+        builder = nb;
     }
     Ok(builder.build()?)
 }
@@ -684,6 +704,23 @@ mod tests {
             .expect("voice has code edge");
         let v = s.vertex(code.tgt.as_ref()).expect("code vertex");
         assert_eq!(v.kind.as_ref(), "code");
+    }
+
+    #[test]
+    fn module_body_contains_its_inner_statements() {
+        let prog = parse(
+            "module M where\n    let x = 1\n    let y = 2\n",
+        )
+        .unwrap();
+        let s = denote(&prog).unwrap();
+        let outgoing = s.outgoing_edges("module.M");
+        let body_targets: Vec<&str> = outgoing
+            .iter()
+            .filter(|e| e.kind == "body")
+            .map(|e| e.tgt.as_ref())
+            .collect();
+        assert!(body_targets.contains(&"let.x"), "let.x missing from body: {body_targets:?}");
+        assert!(body_targets.contains(&"let.y"), "let.y missing from body: {body_targets:?}");
     }
 
     #[test]
