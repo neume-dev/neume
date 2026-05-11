@@ -23,8 +23,9 @@ use ratatui::backend::Backend;
 use tui_textarea::{Input, TextArea};
 
 use crate::bridge::dsl::{LoadedProgram, load_file, load_source, reload};
-use crate::bridge::live::{Command, CommandTx, channel, session_from_program, try_send};
+use crate::bridge::live::{Command, CommandRx, CommandTx, channel, session_from_program, try_send};
 use crate::bridge::snapshot::{Mode, Snapshot, TrackPlayState};
+use neume_live::{LiveRuntime, RuntimeOptions};
 use crate::commands::registry::{CommandContext, CommandRegistry};
 use crate::event::InputEvent;
 use crate::modes::composition::CompositionMode;
@@ -96,6 +97,12 @@ pub struct App {
     pub should_quit: bool,
     /// Command channel into the audio thread.
     pub commands: CommandTx,
+    /// Receiver half drained by the app's run-loop each tick and
+    /// forwarded into the [`LiveRuntime`].
+    pub command_rx: CommandRx,
+    /// Live runtime hosting the audio output, built-in synth, and any
+    /// external MIDI sinks. `None` until the user opens a program.
+    pub runtime: Option<LiveRuntime>,
     /// Local registry of textual commands; bound to ex-style prompt.
     pub registry: CommandRegistry,
     /// `true` if the source buffer has unsaved changes since load.
@@ -106,8 +113,8 @@ impl App {
     /// Build an app with a fresh empty buffer.
     #[must_use]
     pub fn new() -> Self {
-        let (tx, _rx) = channel();
-        Self::with_command_tx(tx)
+        let (tx, rx) = channel();
+        Self::with_command_channel(tx, rx)
     }
 
     /// Build an app wired to a caller-owned command channel; the test
@@ -115,6 +122,15 @@ impl App {
     /// up a real audio thread.
     #[must_use]
     pub fn with_command_tx(tx: CommandTx) -> Self {
+        let (_unused_tx, rx) = channel();
+        Self::with_command_channel(tx, rx)
+    }
+
+    /// Construct with both halves of the command channel; the run-loop
+    /// uses this so it owns the receiver and can forward commands to
+    /// the [`LiveRuntime`].
+    #[must_use]
+    pub fn with_command_channel(tx: CommandTx, rx: CommandRx) -> Self {
         let theme = Theme::default();
         let source = TextArea::default();
         Self {
@@ -131,8 +147,93 @@ impl App {
             show_log: false,
             should_quit: false,
             commands: tx,
+            command_rx: rx,
+            runtime: None,
             registry: CommandRegistry::with_defaults(),
             modified: false,
+        }
+    }
+
+    /// Drain queued [`Command`]s from the UI thread, forwarding each
+    /// one into the live runtime. Called once per UI tick.
+    pub fn pump_runtime_commands(&mut self) {
+        let Some(runtime) = self.runtime.as_ref() else {
+            // Drop pending commands when no runtime is attached so the
+            // channel doesn't back-pressure the UI thread.
+            while self.command_rx.try_recv().is_ok() {}
+            return;
+        };
+        while let Ok(cmd) = self.command_rx.try_recv() {
+            forward_command(runtime, cmd);
+        }
+    }
+
+    /// Pull the latest telemetry from the runtime into [`Self::snapshot`].
+    pub fn refresh_runtime_snapshot(&mut self) {
+        let Some(runtime) = self.runtime.as_ref() else {
+            return;
+        };
+        let snap = runtime.snapshot();
+        self.snapshot.transport.playing = snap.playing;
+        self.snapshot.transport.tick = snap.transport_tick;
+        if snap.bpm > 0.0 {
+            self.snapshot.transport.bpm = snap.bpm;
+        }
+        // Update mixer peaks (master) and per-track playing state.
+        let mask = snap.tracks_playing;
+        for (i, state) in self.snapshot.track_states.iter_mut().enumerate() {
+            let bit = if i < 64 { (mask >> i) & 1 } else { 0 };
+            state.playing = if bit == 1 { Some(state.playing.unwrap_or(0)) } else { None };
+        }
+        if let Some((l, r)) = self.snapshot.mixer_peaks.first_mut() {
+            *l = snap.peak_l;
+            *r = snap.peak_r;
+        }
+        self.snapshot.voice_count = snap.voice_count;
+    }
+
+    /// Start (or restart) the live runtime against the current
+    /// session. Idempotent — drops any prior runtime first so a fresh
+    /// audio thread spins up.
+    pub fn start_runtime(&mut self) {
+        let Some(loaded) = self.loaded.as_ref() else {
+            self.snapshot
+                .push_message("no program loaded; cannot start runtime", true);
+            return;
+        };
+        let label = self.label_for_status();
+        let session = match session_from_program(loaded.program.as_ref(), &label) {
+            Ok(s) => s,
+            Err(err) => {
+                self.snapshot.push_message(format!("runtime: {err}"), true);
+                return;
+            }
+        };
+        // Drop the prior runtime before starting a new one so the audio
+        // device is released first.
+        self.runtime = None;
+        let options = RuntimeOptions::default();
+        match LiveRuntime::start(session, &options) {
+            Ok(rt) => {
+                self.snapshot.push_message(
+                    format!(
+                        "runtime: audio at {} Hz, synth on",
+                        rt.sample_rate()
+                    ),
+                    false,
+                );
+                self.runtime = Some(rt);
+            }
+            Err(err) => {
+                self.snapshot.push_message(format!("runtime: {err}"), true);
+            }
+        }
+    }
+
+    /// Stop the live runtime.
+    pub fn stop_runtime(&mut self) {
+        if self.runtime.take().is_some() {
+            self.snapshot.push_message("runtime: stopped", false);
         }
     }
 
@@ -181,6 +282,7 @@ impl App {
             }
         }
         self.loaded = Some(loaded);
+        self.start_runtime();
     }
 
     /// Pull the buffer text out of the editor.
@@ -634,8 +736,8 @@ impl App {
                     }
                 }
                 recv(ticker) -> _ => {
-                    // 30 Hz frame tick; future phases pull engine
-                    // state here.
+                    self.pump_runtime_commands();
+                    self.refresh_runtime_snapshot();
                 }
             }
             if started.elapsed() > Duration::from_secs(60 * 60 * 24) {
@@ -650,6 +752,45 @@ impl App {
 impl Default for App {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Convert a UI [`Command`] into the runtime's command set and forward
+/// it. Every UI command has an explicit mapping; `Quit` is handled
+/// entirely on the UI thread (the run-loop's `should_quit` flag), so
+/// it has nothing to send to the audio thread.
+fn forward_command(runtime: &LiveRuntime, cmd: Command) {
+    match cmd {
+        Command::Play => runtime.play(),
+        Command::Stop => runtime.stop(),
+        Command::Rewind => runtime.rewind(),
+        Command::SetBpm(bpm) => runtime.set_bpm(bpm),
+        Command::SetMeter(beats_per_bar, beat_unit) => {
+            runtime.set_meter(beats_per_bar, beat_unit);
+        }
+        Command::SetLaunchQuantize(q) => runtime.set_launch_quantize(q),
+        Command::LaunchClip { track, scene } => runtime.launch_clip(track, scene),
+        Command::LaunchScene { scene } => runtime.launch_scene(scene),
+        Command::StopTrack { track } => runtime.stop_track(track),
+        Command::ToggleMute { track } => runtime.toggle_mute(track),
+        Command::ToggleSolo { track } => runtime.toggle_solo(track),
+        Command::ToggleArm { track } => runtime.toggle_arm(track),
+        Command::SetVolume { track, db } => runtime.set_volume(track, db),
+        Command::SetPan { track, pan } => runtime.set_pan(track, pan),
+        Command::LoadProgram { program, name } => {
+            // Build a session on the UI thread, then ship it to the
+            // audio thread as a LoadSession command. Failures are
+            // already surfaced as status messages where the program
+            // was loaded; here we only forward successes.
+            if let Ok(session) = session_from_program(program.as_ref(), &name) {
+                runtime.load_session(session);
+            }
+        }
+        Command::Quit => {
+            // The UI thread breaks out of the run-loop and drops App,
+            // which drops LiveRuntime and stops the audio stream.
+            // Nothing to forward.
+        }
     }
 }
 

@@ -80,6 +80,15 @@ pub enum Command {
     Rewind,
     /// Set BPM.
     SetBpm(f64),
+    /// Set time signature `(beats_per_bar, beat_unit)`.
+    SetMeter {
+        /// Beats per bar.
+        beats_per_bar: u32,
+        /// Beat unit (`4` = quarter, `8` = eighth, etc).
+        beat_unit: u32,
+    },
+    /// Replace the session's launch quantization.
+    SetLaunchQuantize(crate::session::LaunchQuantize),
     /// Schedule a single clip launch.
     LaunchClip {
         /// Track row.
@@ -97,6 +106,36 @@ pub enum Command {
         /// Track row.
         track: usize,
     },
+    /// Toggle a track's mute flag. Pending launches on a newly-muted
+    /// track are cleared so it stops at the next block boundary.
+    ToggleMute {
+        /// Track row.
+        track: usize,
+    },
+    /// Toggle a track's solo flag.
+    ToggleSolo {
+        /// Track row.
+        track: usize,
+    },
+    /// Toggle a track's record-arm flag.
+    ToggleArm {
+        /// Track row.
+        track: usize,
+    },
+    /// Set a track's volume in dB.
+    SetVolume {
+        /// Track row.
+        track: usize,
+        /// Volume in dB; `0.0` is unity.
+        db: f32,
+    },
+    /// Set a track's pan, `-1.0` left to `1.0` right.
+    SetPan {
+        /// Track row.
+        track: usize,
+        /// Pan value in `[-1.0, 1.0]`.
+        pan: f32,
+    },
     /// Re-assign the synth preset on a MIDI channel.
     SetSynthProgram {
         /// 0-based channel `0..=15`.
@@ -104,6 +143,10 @@ pub enum Command {
         /// Preset key (see `neume_synth::presets::names`).
         preset: String,
     },
+    /// Swap the currently-loaded session for a new one. The audio
+    /// thread silences in-flight notes, drops launches, and adopts the
+    /// new session as the source of truth on its next block.
+    LoadSession(Box<Session>),
 }
 
 /// Read-only snapshot of runtime telemetry. Fields are sampled
@@ -229,9 +272,8 @@ impl LiveRuntime {
             }
         }
 
-        let track_count_for_audio = session.tracks.len();
         let mut launcher = Launcher::new();
-        let session_for_audio = session;
+        let mut session_for_audio = session;
         let transport_for_audio = transport.clone();
         let engine_for_audio = engine.clone();
         let metrics_for_audio = metrics.clone();
@@ -253,11 +295,12 @@ impl LiveRuntime {
             // Drain control-thread commands.
             while let Ok(cmd) = cmd_rx.try_recv() {
                 apply_command(
-                    &cmd,
+                    cmd,
                     &transport_for_audio,
                     &mut launcher,
-                    &session_for_audio,
+                    &mut session_for_audio,
                     synth_opt.as_mut(),
+                    &metrics_for_audio,
                 );
             }
 
@@ -341,13 +384,17 @@ impl LiveRuntime {
                 .fetch_add(1, Ordering::Relaxed);
 
             // Per-track playing bitmask.
+            let track_count = session_for_audio.tracks.len().min(64);
             let mut mask = 0_u64;
-            for i in 0..track_count_for_audio.min(64) {
+            for i in 0..track_count {
                 if launcher.playing_scene(i).is_some() {
                     mask |= 1_u64 << i;
                 }
             }
             metrics_for_audio.tracks_playing.store(mask, Ordering::Relaxed);
+            metrics_for_audio
+                .track_count
+                .store(session_for_audio.tracks.len(), Ordering::Relaxed);
 
             out_buf[..stereo_len].to_vec()
         });
@@ -395,6 +442,51 @@ impl LiveRuntime {
     /// Stop a track.
     pub fn stop_track(&self, track: usize) {
         let _ = self.cmd_tx.try_send(Command::StopTrack { track });
+    }
+
+    /// Set the time signature.
+    pub fn set_meter(&self, beats_per_bar: u32, beat_unit: u32) {
+        let _ = self.cmd_tx.try_send(Command::SetMeter {
+            beats_per_bar,
+            beat_unit,
+        });
+    }
+
+    /// Replace the launch quantization.
+    pub fn set_launch_quantize(&self, q: crate::session::LaunchQuantize) {
+        let _ = self.cmd_tx.try_send(Command::SetLaunchQuantize(q));
+    }
+
+    /// Toggle a track's mute flag.
+    pub fn toggle_mute(&self, track: usize) {
+        let _ = self.cmd_tx.try_send(Command::ToggleMute { track });
+    }
+
+    /// Toggle a track's solo flag.
+    pub fn toggle_solo(&self, track: usize) {
+        let _ = self.cmd_tx.try_send(Command::ToggleSolo { track });
+    }
+
+    /// Toggle a track's record-arm flag.
+    pub fn toggle_arm(&self, track: usize) {
+        let _ = self.cmd_tx.try_send(Command::ToggleArm { track });
+    }
+
+    /// Set a track's volume in dB.
+    pub fn set_volume(&self, track: usize, db: f32) {
+        let _ = self.cmd_tx.try_send(Command::SetVolume { track, db });
+    }
+
+    /// Set a track's pan.
+    pub fn set_pan(&self, track: usize, pan: f32) {
+        let _ = self.cmd_tx.try_send(Command::SetPan { track, pan });
+    }
+
+    /// Adopt a new session on the audio thread.
+    pub fn load_session(&self, session: Session) {
+        let _ = self
+            .cmd_tx
+            .try_send(Command::LoadSession(Box::new(session)));
     }
 
     /// Re-assign the synth preset on a MIDI channel.
@@ -458,11 +550,12 @@ fn derive_midi_ports(session: &Session, requested: &[String]) -> Vec<String> {
 }
 
 fn apply_command(
-    cmd: &Command,
+    cmd: Command,
     transport: &Transport,
     launcher: &mut Launcher,
-    session: &Session,
+    session: &mut Session,
     synth: Option<&mut DefaultSynth>,
+    metrics: &Metrics,
 ) {
     match cmd {
         Command::Play => transport.play(),
@@ -479,20 +572,122 @@ fn apply_command(
                 s.all_notes_off();
             }
         }
-        Command::SetBpm(bpm) => transport.set_bpm(*bpm),
+        Command::SetBpm(bpm) => transport.set_bpm(bpm),
+        Command::SetMeter {
+            beats_per_bar,
+            beat_unit,
+        } => transport.set_meter(beats_per_bar, beat_unit),
+        Command::SetLaunchQuantize(q) => session.launch_quantize = q,
         Command::LaunchClip { track, scene } => {
-            let _ = launcher.launch_clip(session, *track, *scene, transport.tick());
-        }
-        Command::LaunchScene { scene } => {
-            let _ = launcher.launch_scene(session, *scene, transport.tick());
-        }
-        Command::StopTrack { track } => launcher.stop_track(*track),
-        Command::SetSynthProgram { channel, preset } => {
-            if let Some(s) = synth {
-                s.set_program((*channel).min(15), preset);
+            if track < session.tracks.len() && !session.tracks[track].mute {
+                let _ = launcher.launch_clip(session, track, scene, transport.tick());
             }
         }
+        Command::LaunchScene { scene } => {
+            let _ = launcher.launch_scene(session, scene, transport.tick());
+            // Suppress muted tracks from the freshly queued batch.
+            let muted: Vec<usize> = session
+                .tracks
+                .iter()
+                .enumerate()
+                .filter_map(|(i, t)| if t.mute { Some(i) } else { None })
+                .collect();
+            for i in muted {
+                launcher.stop_track(i);
+            }
+        }
+        Command::StopTrack { track } => {
+            launcher.stop_track(track);
+            if let Some(s) = synth {
+                if let Some(t) = session.tracks.get(track) {
+                    s.cc(t.midi_channel, 120, 0, 0);
+                }
+            }
+        }
+        Command::ToggleMute { track } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                t.mute = !t.mute;
+                if t.mute {
+                    launcher.stop_track(track);
+                    if let Some(s) = synth {
+                        s.cc(t.midi_channel, 120, 0, 0);
+                    }
+                }
+            }
+        }
+        Command::ToggleSolo { track } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                t.solo = !t.solo;
+            }
+            // When any track is soloed, suppress non-solo tracks by
+            // clearing their pending launches. Held notes release at
+            // their scheduled note-offs.
+            let any_solo = session.tracks.iter().any(|t| t.solo);
+            if any_solo {
+                let non_solo: Vec<usize> = session
+                    .tracks
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, t)| (!t.solo).then_some(i))
+                    .collect();
+                for i in non_solo {
+                    launcher.stop_track(i);
+                }
+            }
+        }
+        Command::ToggleArm { track } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                t.armed = !t.armed;
+            }
+        }
+        Command::SetVolume { track, db } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                t.volume_db = db;
+                if let Some(s) = synth {
+                    let v = volume_db_to_cc(db);
+                    s.cc(t.midi_channel, 7, v, 0);
+                }
+            }
+        }
+        Command::SetPan { track, pan } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                t.pan = pan.clamp(-1.0, 1.0);
+                if let Some(s) = synth {
+                    let p = pan_to_cc(t.pan);
+                    s.cc(t.midi_channel, 10, p, 0);
+                }
+            }
+        }
+        Command::SetSynthProgram { channel, preset } => {
+            if let Some(s) = synth {
+                s.set_program(channel.min(15), &preset);
+            }
+        }
+        Command::LoadSession(new_session) => {
+            // Drop the launcher's pending queue and silence held notes
+            // before adopting the new track / scene layout.
+            *launcher = Launcher::new();
+            if let Some(s) = synth {
+                s.all_notes_off();
+            }
+            *session = *new_session;
+            metrics
+                .track_count
+                .store(session.tracks.len(), Ordering::Relaxed);
+        }
     }
+}
+
+fn volume_db_to_cc(db: f32) -> u8 {
+    // Map [-60, +6] dB -> [0, 127] linearly; clamp outside.
+    let clamped = db.clamp(-60.0, 6.0);
+    let normalized = (clamped + 60.0) / 66.0;
+    (normalized * 127.0).round().clamp(0.0, 127.0) as u8
+}
+
+fn pan_to_cc(pan: f32) -> u8 {
+    let n = (pan + 1.0) * 0.5;
+    (n * 127.0).round().clamp(0.0, 127.0) as u8
 }
 
 fn is_synth_destination(ev: &SchedEvent) -> bool {

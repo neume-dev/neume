@@ -132,6 +132,8 @@ pub struct Snapshot {
     /// [`crate::widgets::genre_tree`] overlay (and any future
     /// JSON-dump overlays). `None` hides the overlay.
     pub popup: Option<String>,
+    /// Active synth voices reported by the live runtime.
+    pub voice_count: usize,
 }
 
 /// What a track is doing right now in launch terms.
