@@ -1,12 +1,8 @@
-## Add a device profile
+# Add a device profile
 
-A *device profile* is a typed record describing one external piece of MIDI hardware: its USB identity, its MIDI port roles, its per-track channel layout, its firmware-version-bounded CC tables, optionally an LED palette and paired CV outputs, and a `refines` chain that lets a leaf profile inherit a vendor-wide base.
+A device profile is a typed record describing one external MIDI device: USB identity, port roles, channel layout, firmware-bounded CC tables, optional LED palette and CV pairings, and a `refines` chain.
 
-This recipe walks through authoring a profile, registering it, and resolving a connected port name to it via the `neume_devices` library.
-
-### 1. Author the TOML
-
-A profile is one TOML file. Save the following as `my_device.toml`:
+## 1. Author the TOML
 
 ```toml
 description = "My example controller"
@@ -26,14 +22,14 @@ direction = "duplex"
 [[capabilities]]
 firmware_min = [0, 0, 0, 0]
 cc = [
-  { param = "filter_cutoff",   cc = 74, value_range = [0, 127] },
+  { param = "filter_cutoff",    cc = 74, value_range = [0, 127] },
   { param = "filter_resonance", cc = 71, value_range = [0, 127] },
 ]
 ```
 
-Required keys: `description` (free-form), `[identity]` (with at minimum `vendor_name` and `model_name`), `[[ports.role]]` (one or more), and at least one `[[capabilities]]` block. Optional fields include `udi_family` / `udi_family_member` (for UDI-based resolution), `[channel_layout]`, `[led_palette]`, and `[[cv_pairings]]`. The full schema lives in [`neume_devices::profile`](../reference/api/neume_devices/profile/index.html).
+Required: `description`, `[identity]` (at least `vendor_name`, `model_name`), one or more `[[ports.role]]`, one or more `[[capabilities]]`. Optional: `udi_family`, `udi_family_member`, `[channel_layout]`, `[led_palette]`, `[[cv_pairings]]`.
 
-### 2. Load and register from Rust
+## 2. Register
 
 ```rust
 use neume_devices::{profile_from_toml, register_device};
@@ -43,13 +39,11 @@ let profile = profile_from_toml("example/controller_one", &source)?;
 register_device(profile);
 ```
 
-The first argument to `profile_from_toml` is the registry name; the convention is `vendor/model` slash-separated. The registry is process-global; once registered, the profile is visible to every consumer in the address space.
+Convention for the registry name: `vendor/model`. Registry is process-global.
 
-If you have a directory tree of profiles instead of a single file, use `neume_devices::load_profiles_from_dir(&path)` to walk the tree and register each `*.toml` file under its slash-separated path.
+For a tree of profiles, use `neume_devices::load_profiles_from_dir(&path)`.
 
-### 3. Refine an existing profile
-
-To share a common base across several leaf profiles, declare `refines`:
+## 3. Refine
 
 ```toml
 description = "Example Controller (Pro firmware)"
@@ -61,11 +55,9 @@ model_name  = "Controller One Pro"
 product_ids = [0x0002]
 ```
 
-When you call `neume_devices::compose_profile("example/controller_one_pro")` the registry walks the `refines` closure, pushes the chain out left-to-right under the right-takes-precedence colimit rule, and returns the fully-flattened profile. The leaf's `product_ids` override the base's; everything else (port roles, channel layout, capabilities) flows through unchanged unless the leaf overrides it.
+`compose_profile("example/controller_one_pro")` walks the `refines` closure, folds left-to-right under right-takes-precedence, and returns the flattened profile.
 
-### 4. Resolve a connected device
-
-The runtime side gets three signals about each detected MIDI port: a port-name string, an optional `(vendor_id, product_id)` pair from the platform USB descriptor, and optional raw Universal Device Inquiry reply bytes from a SysEx handshake. Pass them to `resolve_profile`:
+## 4. Resolve
 
 ```rust
 use neume_devices::{DeviceDescriptors, resolve_profile};
@@ -75,36 +67,29 @@ let profile = resolve_profile(&DeviceDescriptors {
     vid_pid:   Some((0x1234, 0x0001)),
     udi_reply: None,
 });
-
-println!("resolved: {}", profile.name);
 ```
 
-Resolution is total: when no signal matches, `resolve_profile` returns the catch-all `generic` profile rather than raising. The match order is VID/PID exact match first, then UDI family/family-member, then port-name substring match against the profile's port roles, and only then the fallback.
+Match order: VID/PID, then UDI family/member, then port-name substring, then `generic` fallback. Resolution is total.
 
-### 5. Project capabilities at a firmware
-
-Each profile carries one or more `CapabilitySet` blocks bounded by `[firmware_min, firmware_max]` windows. Once the runtime knows the device's firmware version (typically from a parsed UDI reply), pick the active set:
+## 5. Capabilities at a firmware
 
 ```rust
 use neume_devices::{resolve_capabilities, parse_universal_device_inquiry};
 
 let info = parse_universal_device_inquiry(&udi_bytes)?;
-let firmware = info.firmware_version;
-if let Some(caps) = resolve_capabilities(&profile.capabilities, [
-    u32::from(firmware[0]),
-    u32::from(firmware[1]),
-    u32::from(firmware[2]),
-    u32::from(firmware[3]),
-]) {
+let v = info.firmware_version;
+if let Some(caps) = resolve_capabilities(&profile.capabilities,
+    [u32::from(v[0]), u32::from(v[1]), u32::from(v[2]), u32::from(v[3])])
+{
     for binding in &caps.cc {
         println!("{} -> CC {:?}", binding.param, binding.cc);
     }
 }
 ```
 
-Several capability blocks may overlap; `resolve_capabilities` returns the one with the highest (narrowest) `firmware_min` that still includes the version, so a leaf firmware band wins over a base-wide unbounded band.
+Overlapping capability windows: the one with the highest `firmware_min` that still includes the version wins.
 
-### Where to next
+## See also
 
-- The [device taxonomy explanation](../explanation/devices.md) page covers why profiles are shaped the way they are.
-- The denotational [devices chapter](../explanation/semantics/08-devices.md) describes the natural-transformation algebra that ties surfaces, mappings, and devices together.
+- [Device taxonomy](../explanation/devices.md)
+- [Devices chapter](../explanation/semantics/08-devices.md)

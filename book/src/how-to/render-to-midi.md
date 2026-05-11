@@ -1,10 +1,10 @@
-## Render a JSON pattern to MIDI
+# Render a JSON pattern to MIDI
 
-`neume export` consumes a JSON-shaped `Pattern` (the same serde form `neume_core::Pattern` derives) and writes a file in your chosen format: Standard MIDI File, LilyPond, MusicXML 4.0, or Reaper project.
+`neume export` reads a JSON-shaped `Pattern` and writes a Standard MIDI File, LilyPond, MusicXML 4.0, or Reaper project.
 
-### 1. Author the pattern
+## 1. Pattern JSON
 
-A pattern is a list of MIDI events plus a name. Each event is an absolute-tick `(start_tick, duration_ticks, pitch, velocity, channel)` record. Save the following as `groove.json`:
+A pattern is a list of events plus a name. Each event: absolute-tick `(start_tick, duration_ticks, pitch, velocity, channel)`. Save as `groove.json`:
 
 ```json
 {
@@ -22,47 +22,31 @@ A pattern is a list of MIDI events plus a name. Each event is an absolute-tick `
 }
 ```
 
-Tick math at the default 480 PPQ: 240 ticks = one eighth-note, 480 = one quarter, 1920 = one 4/4 bar. The example above is one bar of kick-on-beats-1-and-3, snare-on-2-and-4, hat on every offbeat.
+At 480 PPQ: 240 = eighth, 480 = quarter, 1920 = one 4/4 bar.
 
-### 2. Pick a target format
-
-```bash
-neume export --input groove.json --output groove.mid --format midi --bpm 120 --ppq 480
-```
-
-Other formats:
+## 2. Export
 
 ```bash
-neume export --input groove.json --output groove.ly        --format lilypond
-neume export --input groove.json --output groove.musicxml  --format musicxml
-neume export --input groove.json --output groove.rpp       --format rpp --bpm 120
+neume export -i groove.json -o groove.mid       -f midi      --bpm 120 --ppq 480
+neume export -i groove.json -o groove.ly        -f lilypond
+neume export -i groove.json -o groove.musicxml  -f musicxml
+neume export -i groove.json -o groove.rpp       -f rpp       --bpm 120
 ```
 
-`--bpm` and `--ppq` apply to MIDI and RPP (both encode tempo in their files); the other formats ignore them. `--track-name` overrides the pattern's `name` field; omit it to use the embedded name.
+`--bpm` and `--ppq` apply to `midi` and `rpp`; ignored elsewhere. `--track-name` overrides `pattern.name`.
 
-### 3. Verify the output
-
-For MIDI, the file should start with the standard `MThd` chunk header:
+## 3. Verify
 
 ```bash
-xxd groove.mid | head -1
+xxd groove.mid | head -1   # expect "4d 54 68 64" (MThd)
+lilypond groove.ly         # produces groove.pdf
 ```
 
-You should see `4d 54 68 64` (the ASCII bytes for `MThd`) at offset zero.
+MusicXML opens in MuseScore / Dorico / Sibelius / Finale. RPP opens in Reaper.
 
-For LilyPond, the output is plain text and ready to compile:
+## Control-change tracks
 
-```bash
-lilypond groove.ly       # produces groove.pdf
-```
-
-For MusicXML, drop the file into MuseScore, Dorico, Sibelius, or Finale: every notation editor reads the partwise 4.0 subset the writer emits.
-
-For RPP, double-click in Reaper. The project opens with one TRACK per voice carrying a single in-project MIDI item with the events encoded as Reaper's internal `E` lines.
-
-### Control-change tracks
-
-`neume export` can merge continuous-controller events into the same MIDI track as the note events. The JSON file format doesn't expose this surface today; if you need it, drive the writer from Rust:
+CC events aren't surfaced in the JSON format. From Rust:
 
 ```rust
 use neume_core::{Event, Pattern};
@@ -76,9 +60,9 @@ let cc  = ControlPattern::new("mod-wheel", vec![
 write_midi(&pat, "lead.mid", 120.0, 480, "lead", &[cc])?;
 ```
 
-CC events are sorted into the same SMF track as the notes and ordered correctly at simultaneous ticks: note-off first, then control-change, then note-on.
+CCs go into the same SMF track as the notes. Order at simultaneous ticks: note-off, then CC, then note-on.
 
-### Where to next
+## See also
 
-- The [first piece tutorial](../tutorials/01-first-piece.md) covers `neume parse` and `neume unparse` alongside `neume export`.
-- The denotational [time chapter](../explanation/semantics/09-time.md) covers the tick-based timing model and the meter-aware helpers.
+- [First piece](../tutorials/01-first-piece.md)
+- [Time chapter](../explanation/semantics/09-time.md)
