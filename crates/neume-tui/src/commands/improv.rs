@@ -115,6 +115,78 @@ pub fn install(r: &mut CommandRegistry) {
     r.register("load-snapshot", &[], Arc::new(|ctx, args| {
         load_snapshot(ctx, args)
     }));
+    r.register("audio-device", &["dev"], Arc::new(audio_device));
+    r.register("synth-program", &["prog"], Arc::new(synth_program));
+}
+
+fn audio_device(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    args: &[String],
+) -> Result<(), anyhow::Error> {
+    // `:audio-device` or `:audio-device list` -> print devices.
+    // `:audio-device <name>` -> currently a placeholder: cpal lets us
+    // select a device at open time only; switching at runtime requires
+    // a runtime restart, which we do not yet expose through the
+    // command channel.
+    use cpal::traits::{DeviceTrait, HostTrait};
+    let listing = args.first().is_none_or(|s| s == "list");
+    if listing {
+        let host = cpal::default_host();
+        let mut lines = Vec::new();
+        lines.push(format!("host: {}", host.id().name()));
+        if let Some(default) = host.default_output_device() {
+            let name = default
+                .description()
+                .map_or_else(|_| "<unnamed>".to_owned(), |d| d.to_string());
+            lines.push(format!("default output: {name}"));
+        }
+        lines.push("output devices:".to_owned());
+        match host.output_devices() {
+            Ok(devices) => {
+                for d in devices {
+                    let name = d
+                        .description()
+                        .map_or_else(|_| "<unnamed>".to_owned(), |d| d.to_string());
+                    lines.push(format!("  - {name}"));
+                }
+            }
+            Err(e) => lines.push(format!("  (error listing: {e})")),
+        }
+        ctx.app.snapshot.popup = Some(lines.join("\n"));
+        ctx.app
+            .snapshot
+            .push_message(format!("audio devices ({} entries)", lines.len() - 3), false);
+        return Ok(());
+    }
+    // Future: support `:audio-device <name>` by restarting the
+    // runtime against the requested device.
+    bail!("device-switching not yet supported; use `:audio-device list`")
+}
+
+fn synth_program(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    args: &[String],
+) -> Result<(), anyhow::Error> {
+    if args.len() < 2 {
+        bail!("usage: :synth-program TRACK PRESET");
+    }
+    let track = parse_track(&args[..1], ctx)?;
+    let preset = args[1].clone();
+    let Some(session) = ctx.app.snapshot.session.as_ref() else {
+        bail!("no session loaded");
+    };
+    let Some(t) = session.tracks.get(track) else {
+        bail!("track {track} out of range");
+    };
+    let channel = t.midi_channel;
+    let Some(runtime) = ctx.app.runtime.as_ref() else {
+        bail!("runtime not started");
+    };
+    runtime.set_synth_program(channel, &preset);
+    ctx.app
+        .snapshot
+        .push_message(format!("synth program: track {track} -> '{preset}'"), false);
+    Ok(())
 }
 
 fn parse_quantize(raw: &str) -> Result<LaunchQuantize, anyhow::Error> {

@@ -1679,6 +1679,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap 4.6.1",
+ "cpal",
  "crossbeam-channel",
  "crossterm 0.28.1",
  "neume-core",
@@ -1688,6 +1689,7 @@ dependencies = [
  "neume-live",
  "neume-output",
  "neume-rt",
+ "neume-synth",
  "ratatui 0.29.0",
  "serde",
  "serde_json",

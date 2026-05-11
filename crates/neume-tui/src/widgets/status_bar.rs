@@ -32,8 +32,32 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             format!(" focus={} ", app.focus_label()),
             theme.style(Role::ForegroundDim),
         ),
-        Span::styled(" F1 help ", theme.style(Role::ForegroundDim)),
     ];
+    if let Some(runtime) = app.runtime.as_ref() {
+        let sr = runtime.sample_rate();
+        let active = app.snapshot.voice_count;
+        spans.push(Span::styled(
+            format!(" audio {sr} Hz "),
+            theme.style(Role::Clock),
+        ));
+        let ports = runtime.external_midi_ports();
+        let source = if ports.is_empty() {
+            " synth ".to_owned()
+        } else {
+            format!(" synth + midi:{} ", ports.join(","))
+        };
+        spans.push(Span::styled(source, theme.style(Role::Device)));
+        spans.push(Span::styled(
+            format!(" {active} voices live "),
+            theme.style(Role::Voice),
+        ));
+    } else {
+        spans.push(Span::styled(
+            " runtime: off ".to_owned(),
+            theme.style(Role::ForegroundDim),
+        ));
+    }
+    spans.push(Span::styled(" F1 help ", theme.style(Role::ForegroundDim)));
     if let Some(m) = msg {
         let style = if m.error {
             theme.style(Role::Error)

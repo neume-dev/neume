@@ -27,6 +27,8 @@ neume-lens   = { path = "../neume-lens" }
 neume-live   = { path = "../neume-live" }
 neume-output = { path = "../neume-output" }
 neume-rt     = { path = "../neume-rt" }
+neume-synth  = { path = "../neume-synth" }
+cpal         = { workspace = true }
 
 ratatui              = { workspace = true }
 crossterm            = { workspace = true }
