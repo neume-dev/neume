@@ -157,12 +157,13 @@ module.exports = grammar({
     ),
 
     _bus_target: $ => choice(
-      $.device_target, $.osc_target, $.cv_target, $.midi_target,
+      $.device_target, $.osc_target, $.cv_target, $.midi_target, $.synth_target,
     ),
     device_target: $ => seq('device', field('profile', $.string)),
     osc_target:    $ => seq('osc',    field('addr', $.string)),
     cv_target:     $ => seq('cv',     field('pin',  $.identifier)),
     midi_target:   $ => seq('midi',   field('port', $.string)),
+    synth_target:  $ => seq('synth',  optional(field('preset', $.string))),
 
     voice_decl: $ => seq(
       'voice',

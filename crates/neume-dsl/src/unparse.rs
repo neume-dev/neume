@@ -843,6 +843,32 @@ mod tests {
     }
 
     #[test]
+    fn bus_decl_with_synth_target_named_preset() {
+        let s = Stmt::BusDecl {
+            name: "piano".into(),
+            body: BusBody::Target(BusTarget {
+                kind: BusTargetKind::Synth,
+                value: "epiano".into(),
+            }),
+            attrs: vec![],
+        };
+        assert_eq!(unparse_stmt(&s), "bus piano : synth 'epiano'");
+    }
+
+    #[test]
+    fn bus_decl_with_synth_target_default_preset() {
+        let s = Stmt::BusDecl {
+            name: "lead".into(),
+            body: BusBody::Target(BusTarget {
+                kind: BusTargetKind::Synth,
+                value: String::new(),
+            }),
+            attrs: vec![],
+        };
+        assert_eq!(unparse_stmt(&s), "bus lead : synth");
+    }
+
+    #[test]
     fn unparse_emits_trailing_newline() {
         let p = Program {
             statements: vec![Stmt::ExportDecl {

@@ -438,6 +438,18 @@ fn bus_decl_midi_target_round_trips() {
 }
 
 #[test]
+fn bus_decl_synth_target_named_preset_round_trips() {
+    let printed = round_trip("bus piano : synth 'epiano'\n");
+    assert_eq!(printed.trim(), "bus piano : synth 'epiano'");
+}
+
+#[test]
+fn bus_decl_synth_target_default_round_trips() {
+    let printed = round_trip("bus lead : synth\n");
+    assert_eq!(printed.trim(), "bus lead : synth");
+}
+
+#[test]
 fn ast_serializes_with_form_and_stmt_tags() {
     let prog = parse("voice kick on drums = mid\n").unwrap();
     let json = serde_json::to_string(&prog).unwrap();

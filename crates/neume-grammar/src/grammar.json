@@ -674,6 +674,10 @@
         {
           "type": "SYMBOL",
           "name": "midi_target"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "synth_target"
         }
       ]
     },
@@ -742,6 +746,31 @@
             "type": "SYMBOL",
             "name": "string"
           }
+        }
+      ]
+    },
+    "synth_target": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "synth"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "preset",
+              "content": {
+                "type": "SYMBOL",
+                "name": "string"
+              }
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
         }
       ]
     },

@@ -1772,6 +1772,10 @@
           {
             "type": "osc_target",
             "named": true
+          },
+          {
+            "type": "synth_target",
+            "named": true
           }
         ]
       }
@@ -11280,6 +11284,22 @@
     }
   },
   {
+    "type": "synth_target",
+    "named": true,
+    "fields": {
+      "preset": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "theory_decl",
     "named": true,
     "fields": {
@@ -12631,6 +12651,10 @@
   {
     "type": "symbol",
     "named": true
+  },
+  {
+    "type": "synth",
+    "named": false
   },
   {
     "type": "then",
