@@ -538,6 +538,157 @@ fn apply_lens(
                 span,
             ))
         }
+        "grace" => {
+            // grace(probability, interval_semitones, [pre_ticks],
+            //       [velocity_drop], [:above|:below|:either], [seed])
+            let probability = args
+                .first()
+                .and_then(eval_numeric_const)
+                .unwrap_or(1.0)
+                .clamp(0.0, 1.0);
+            let interval = args
+                .get(1)
+                .and_then(eval_numeric_const)
+                .map_or(1, |v| v as i32);
+            let pre_ticks = args
+                .get(2)
+                .and_then(eval_numeric_const)
+                .map(|v| v as Ticks);
+            let velocity_drop = args
+                .get(3)
+                .and_then(eval_numeric_const)
+                .map_or(20, |v| v as i32);
+            let direction = args
+                .get(4)
+                .map_or(neume_lens::GraceDirection::Above, parse_grace_direction);
+            let seed = args.get(5).and_then(eval_numeric_const).map(|v| v as u64);
+            Ok((
+                neume_lens::add_grace_notes(
+                    p,
+                    probability,
+                    interval,
+                    pre_ticks,
+                    velocity_drop,
+                    direction,
+                    seed,
+                ),
+                span,
+            ))
+        }
+        "approach" => {
+            // approach(target_position, approach_offset_ticks, velocity,
+            //          duration_ticks, every_n_bars, direction_signum)
+            let target_pos = args
+                .first()
+                .and_then(eval_numeric_const)
+                .map_or(0, |v| v as i64);
+            let offset = args
+                .get(1)
+                .and_then(eval_numeric_const)
+                .map_or(Ticks::from(env.ppq) / 4, |v| v as Ticks);
+            let velocity = args
+                .get(2)
+                .and_then(eval_numeric_const)
+                .map_or(60, |v| v.clamp(0.0, 127.0) as u8);
+            let duration = args
+                .get(3)
+                .and_then(eval_numeric_const)
+                .map_or(Ticks::from(env.ppq) / 4, |v| v as Ticks);
+            let every = args
+                .get(4)
+                .and_then(eval_numeric_const)
+                .map_or(1, |v| v as i64);
+            let direction = args
+                .get(5)
+                .and_then(eval_numeric_const)
+                .map_or(-1, |v| v as i32);
+            Ok((
+                neume_lens::chromatic_approach(
+                    p, target_pos, offset, velocity, duration, every, direction,
+                ),
+                span,
+            ))
+        }
+        "phrase" => {
+            // phrase(:contour, phrase_bars, strength)
+            let contour = args
+                .first()
+                .map_or(neume_lens::PhraseContour::Breathe, parse_phrase_contour);
+            let phrase_bars = args
+                .get(1)
+                .and_then(eval_numeric_const)
+                .map_or(1, |v| v.max(1.0) as u32);
+            let strength = args
+                .get(2)
+                .and_then(eval_numeric_const)
+                .unwrap_or(0.5)
+                .clamp(0.0, 1.0);
+            Ok((
+                neume_lens::apply_phrase_contour(p, phrase_bars, contour, strength),
+                span,
+            ))
+        }
+        "noise" => {
+            // noise(:target, amplitude, [seed])
+            let target = args
+                .first()
+                .map_or(neume_lens::LensTarget::Velocity, parse_lens_target);
+            let amplitude = args
+                .get(1)
+                .and_then(eval_numeric_const)
+                .unwrap_or(1.0);
+            let seed = args.get(2).and_then(eval_numeric_const).map(|v| v as u64);
+            Ok((
+                neume_lens::uniform_noise(p, target, amplitude, seed),
+                span,
+            ))
+        }
+        "push_pull" => {
+            // push_pull([(beat_idx, offset), ...], [grid_ticks])
+            let offsets: std::collections::HashMap<i64, i64> = match args.first() {
+                Some(Expr::ListExpr { items }) => items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Expr::TupleExpr { items: pair } if pair.len() == 2 => {
+                            let k = eval_numeric_const(&pair[0])? as i64;
+                            let v = eval_numeric_const(&pair[1])? as i64;
+                            Some((k, v))
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+                _ => std::collections::HashMap::new(),
+            };
+            let grid = args
+                .get(1)
+                .and_then(eval_numeric_const)
+                .map_or(Ticks::from(env.ppq), |v| v as Ticks);
+            Ok((
+                neume_lens::push_pull_beats(p, &offsets, grid),
+                span,
+            ))
+        }
+        "velocity_arc" => {
+            // velocity_arc(start_bar, end_bar, [peak_bar], [min_scale])
+            let start_bar = args
+                .first()
+                .and_then(eval_numeric_const)
+                .map_or(0, |v| v as i64);
+            let end_bar = args
+                .get(1)
+                .and_then(eval_numeric_const)
+                .map_or(0, |v| v as i64);
+            let peak_bar = args.get(2).and_then(eval_numeric_const).map(|v| v as i64);
+            let min_scale = args
+                .get(3)
+                .and_then(eval_numeric_const)
+                .unwrap_or(0.5)
+                .clamp(0.0, 2.0);
+            Ok((
+                neume_lens::velocity_arc(p, start_bar, end_bar, peak_bar, min_scale),
+                span,
+            ))
+        }
         other => {
             // Fall back to a user-defined lens binding. The lens body
             // is re-evaluated with the input pattern bound to the
@@ -1013,6 +1164,49 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
 }
 
 #[allow(clippy::too_many_arguments, clippy::unnecessary_wraps)]
+#[allow(clippy::match_same_arms)]
+fn parse_grace_direction(e: &Expr) -> neume_lens::GraceDirection {
+    match e {
+        Expr::Symbol { name } | Expr::Identifier { name } => match name.as_str() {
+            "above" => neume_lens::GraceDirection::Above,
+            "below" => neume_lens::GraceDirection::Below,
+            "either" => neume_lens::GraceDirection::Either,
+            _ => neume_lens::GraceDirection::Above,
+        },
+        _ => neume_lens::GraceDirection::Above,
+    }
+}
+
+#[allow(clippy::match_same_arms)]
+fn parse_phrase_contour(e: &Expr) -> neume_lens::PhraseContour {
+    match e {
+        Expr::Symbol { name } | Expr::Identifier { name } => match name.as_str() {
+            "breathe" => neume_lens::PhraseContour::Breathe,
+            "swell" => neume_lens::PhraseContour::Swell,
+            "accent_one" | "accent-one" | "accentone" => {
+                neume_lens::PhraseContour::AccentOne
+            }
+            _ => neume_lens::PhraseContour::Breathe,
+        },
+        _ => neume_lens::PhraseContour::Breathe,
+    }
+}
+
+#[allow(clippy::match_same_arms)]
+fn parse_lens_target(e: &Expr) -> neume_lens::LensTarget {
+    match e {
+        Expr::Symbol { name } | Expr::Identifier { name } => match name.as_str() {
+            "onset" | "timing" => neume_lens::LensTarget::Onset,
+            "velocity" | "vel" => neume_lens::LensTarget::Velocity,
+            "pitch" => neume_lens::LensTarget::Pitch,
+            "duration" | "dur" => neume_lens::LensTarget::Duration,
+            _ => neume_lens::LensTarget::Velocity,
+        },
+        _ => neume_lens::LensTarget::Velocity,
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::unnecessary_wraps)]
 fn build_automation_plan(
     curve: &str,
     from: &Expr,
@@ -1456,6 +1650,62 @@ mod tests {
     fn probability_one_yields_full_pattern() {
         let prog = parse(
             "voice v on drums = probability(1.0, \"60 62 64 65\")\n",
+        )
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        let pat = s.voices.get("v").unwrap();
+        assert_eq!(pat.events().len(), 4);
+    }
+
+    #[test]
+    fn grace_lens_runs_through_neume_lens() {
+        let prog = parse(
+            "voice v on drums = \"60 62 64 65\" |> grace(1.0, 1, 30, 20, :above, 42)\n",
+        )
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        let pat = s.voices.get("v").unwrap();
+        // probability 1.0 should add a grace note before each event.
+        assert!(pat.events().len() >= 8, "got {} events", pat.events().len());
+    }
+
+    #[test]
+    fn phrase_lens_runs_through_neume_lens() {
+        let prog = parse(
+            "voice v on drums = \"60 62 64 65\" |> phrase(:breathe, 1, 0.5)\n",
+        )
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        let pat = s.voices.get("v").unwrap();
+        assert_eq!(pat.events().len(), 4);
+    }
+
+    #[test]
+    fn noise_lens_runs_through_neume_lens() {
+        let prog = parse(
+            "voice v on drums = \"60 62 64 65\" |> noise(:velocity, 8, 7)\n",
+        )
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        let pat = s.voices.get("v").unwrap();
+        assert_eq!(pat.events().len(), 4);
+    }
+
+    #[test]
+    fn push_pull_lens_runs_through_neume_lens() {
+        let prog = parse(
+            "voice v on drums = \"60 62 64 65\" |> push_pull([(0, 10), (2, -5)])\n",
+        )
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        let pat = s.voices.get("v").unwrap();
+        assert_eq!(pat.events().len(), 4);
+    }
+
+    #[test]
+    fn velocity_arc_lens_runs_through_neume_lens() {
+        let prog = parse(
+            "voice v on drums = \"60 62 64 65\" |> velocity_arc(0, 1, 0, 0.3)\n",
         )
         .unwrap();
         let s = schedule(&prog).unwrap();
