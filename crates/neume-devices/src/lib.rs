@@ -20,6 +20,7 @@
 pub mod profile;
 pub mod registry;
 pub mod resolve;
+pub mod resolver;
 pub mod udi;
 
 pub use crate::profile::{
@@ -32,6 +33,9 @@ pub use crate::registry::{
     profile_name_from_path, register_device, test_lock,
 };
 pub use crate::resolve::{Firmware, resolve_capabilities};
+pub use crate::resolver::{
+    DeviceDescriptors, GENERIC_PROFILE_NAME, generic_profile, resolve_profile,
+};
 pub use crate::udi::{
     ManufacturerId, UDIInfo, UdiError, parse_universal_device_inquiry,
     universal_device_inquiry_request,
