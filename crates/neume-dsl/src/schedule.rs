@@ -15,6 +15,7 @@
 use std::collections::BTreeMap;
 
 use neume_core::Pattern;
+use neume_core::ticks::Ticks;
 use thiserror::Error;
 
 use crate::ast::{BarRange, Expr, Program, SectionUnit, Stmt};
@@ -95,6 +96,231 @@ pub enum ScheduleError {
         /// Best-effort string rendering of the offending value.
         got: String,
     },
+    /// A voice or `let` body referenced a name that was not bound.
+    #[error("unknown pattern binding `{name}`")]
+    UnknownBinding {
+        /// The referenced name.
+        name: String,
+    },
+    /// A pipe operator's right-hand side was not a known lens function.
+    #[error("unknown lens `{name}`")]
+    UnknownLens {
+        /// The lens function name.
+        name: String,
+    },
+    /// A call expression referenced an unknown pattern function.
+    #[error("unknown pattern function `{name}`")]
+    UnknownFunction {
+        /// The function name.
+        name: String,
+    },
+    /// A function received an argument it could not interpret.
+    #[error("`{func}` expected {expected}, got {got}")]
+    BadArg {
+        /// Function name.
+        func: String,
+        /// Expected description (e.g. `"integer"`).
+        expected: &'static str,
+        /// Best-effort string rendering of the offending value.
+        got: String,
+    },
+}
+
+/// Environment threaded through the pattern evaluator. Holds every
+/// `let`-bound pattern that earlier statements have introduced plus
+/// the current bar / ppq / channel context.
+struct PatternEnv<'a> {
+    bindings: &'a BTreeMap<String, (Pattern, Ticks)>,
+    bars: u32,
+    ppq: u32,
+    channel: u8,
+    voice_name: String,
+}
+
+impl PatternEnv<'_> {
+    fn bar_ticks(&self) -> Ticks {
+        Ticks::from(self.ppq) * Ticks::from(BEATS_PER_BAR)
+    }
+}
+
+/// Evaluate a voice / let body to a `(Pattern, span)` pair. `span` is
+/// the *declared* length in ticks, which matters for sequential
+/// composition: a four-bar `rest(4)` pattern carries no events but
+/// still occupies four bars when concatenated with `>>`.
+fn eval_pattern_expr(
+    expr: &Expr,
+    env: &PatternEnv,
+) -> Result<(Pattern, Ticks), ScheduleError> {
+    match expr {
+        Expr::MiniString { source } => {
+            let opts = MiniOptions {
+                duration_bars: env.bars,
+                ppq: env.ppq,
+                velocity: 100,
+                channel: env.channel,
+                name: "",
+            };
+            let pattern = parse_mini(source, &opts).map_err(|e| ScheduleError::Mini {
+                voice: env.voice_name.clone(),
+                source: e,
+            })?;
+            let span = Ticks::from(env.bars) * env.bar_ticks();
+            Ok((pattern, span))
+        }
+        Expr::Identifier { name } => env
+            .bindings
+            .get(name)
+            .cloned()
+            .ok_or_else(|| ScheduleError::UnknownBinding { name: name.clone() }),
+        Expr::Compose { left, right } => {
+            let (pa, sa) = eval_pattern_expr(left, env)?;
+            let (pb, sb) = eval_pattern_expr(right, env)?;
+            let shifted = pb.shift(sa);
+            Ok((pa.merge(&shifted), sa + sb))
+        }
+        Expr::Stack { left, right } => {
+            let (pa, sa) = eval_pattern_expr(left, env)?;
+            let (pb, sb) = eval_pattern_expr(right, env)?;
+            Ok((pa.merge(&pb), sa.max(sb)))
+        }
+        Expr::Pipe { left, right } => {
+            let (p, span) = eval_pattern_expr(left, env)?;
+            apply_lens(&p, span, right, env)
+        }
+        Expr::Call { func, args, .. } => apply_function(func, args, env),
+        other => Err(ScheduleError::UnschedulableVoiceBody {
+            voice: env.voice_name.clone(),
+            form: expr_form_tag(other),
+        }),
+    }
+}
+
+fn apply_lens(
+    p: &Pattern,
+    span: Ticks,
+    rhs: &Expr,
+    env: &PatternEnv,
+) -> Result<(Pattern, Ticks), ScheduleError> {
+    let (func, args) = match rhs {
+        Expr::Call { func, args, .. } => (func.as_str(), args.as_slice()),
+        Expr::Identifier { name } => (name.as_str(), &[][..]),
+        other => {
+            return Err(ScheduleError::UnschedulableVoiceBody {
+                voice: env.voice_name.clone(),
+                form: expr_form_tag(other),
+            });
+        }
+    };
+    match func {
+        "transpose" => {
+            let n = expect_i32(args.first(), func)?;
+            Ok((p.transpose(n), span))
+        }
+        "octave" => {
+            let n = expect_i32(args.first(), func)?;
+            Ok((p.transpose(n * 12), span))
+        }
+        "delay" => {
+            // delay(bars): shift the pattern forward by N bars; the
+            // declared span grows so subsequent `>>` accounts for the
+            // delay.
+            let bars = expect_i32(args.first(), func)?;
+            let offset = Ticks::from(bars) * env.bar_ticks();
+            Ok((p.shift(offset), span + offset))
+        }
+        "repeat" => {
+            let n = expect_u32(args.first(), func)?;
+            let period = span.max(env.bar_ticks());
+            Ok((p.repeat(n, period), span * Ticks::from(n)))
+        }
+        "channel" => {
+            let n = expect_u32(args.first(), func)?;
+            Ok((p.with_channel((n & 0x0F) as u8), span))
+        }
+        other => Err(ScheduleError::UnknownLens {
+            name: other.to_owned(),
+        }),
+    }
+}
+
+fn apply_function(
+    name: &str,
+    args: &[Expr],
+    env: &PatternEnv,
+) -> Result<(Pattern, Ticks), ScheduleError> {
+    match name {
+        "rest" => {
+            let bars = expect_i32(args.first(), name)?;
+            let span = Ticks::from(bars) * env.bar_ticks();
+            Ok((Pattern::empty(""), span))
+        }
+        "mini" => {
+            let source = match args.first() {
+                Some(Expr::MiniString { source }) => source.clone(),
+                other => {
+                    return Err(ScheduleError::BadArg {
+                        func: name.to_owned(),
+                        expected: "mini-notation string",
+                        got: render_expr_opt(other),
+                    });
+                }
+            };
+            let opts = MiniOptions {
+                duration_bars: env.bars,
+                ppq: env.ppq,
+                velocity: 100,
+                channel: env.channel,
+                name: "",
+            };
+            let pattern = parse_mini(&source, &opts).map_err(|e| ScheduleError::Mini {
+                voice: env.voice_name.clone(),
+                source: e,
+            })?;
+            let span = Ticks::from(env.bars) * env.bar_ticks();
+            Ok((pattern, span))
+        }
+        other => Err(ScheduleError::UnknownFunction {
+            name: other.to_owned(),
+        }),
+    }
+}
+
+fn expect_i32(arg: Option<&Expr>, func: &str) -> Result<i32, ScheduleError> {
+    match arg {
+        Some(Expr::Number { value, .. }) => Ok(*value as i32),
+        Some(Expr::Unary { op, operand }) if op == "-" => {
+            if let Expr::Number { value, .. } = operand.as_ref() {
+                Ok(-(*value as i32))
+            } else {
+                Err(ScheduleError::BadArg {
+                    func: func.to_owned(),
+                    expected: "integer",
+                    got: render_expr(operand),
+                })
+            }
+        }
+        other => Err(ScheduleError::BadArg {
+            func: func.to_owned(),
+            expected: "integer",
+            got: render_expr_opt(other),
+        }),
+    }
+}
+
+fn expect_u32(arg: Option<&Expr>, func: &str) -> Result<u32, ScheduleError> {
+    let n = expect_i32(arg, func)?;
+    if n < 0 {
+        return Err(ScheduleError::BadArg {
+            func: func.to_owned(),
+            expected: "non-negative integer",
+            got: n.to_string(),
+        });
+    }
+    Ok(n as u32)
+}
+
+fn render_expr_opt(arg: Option<&Expr>) -> String {
+    arg.map_or_else(|| "<missing>".to_owned(), render_expr)
 }
 
 /// Walk a parsed Program and materialise every mini-string voice
@@ -108,8 +334,15 @@ pub enum ScheduleError {
 pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     let mut bpm = DEFAULT_BPM;
     let mut ppq = DEFAULT_PPQ;
+    let mut bars_per_voice: u32 = 1;
     let mut voices: BTreeMap<String, Pattern> = BTreeMap::new();
     let mut sections: Vec<SectionPlan> = Vec::new();
+    // Pattern environment: every `let` that evaluates to a pattern is
+    // stored here together with its declared span (ticks). Voice
+    // bodies look up these bindings, allowing the user to compose a
+    // fugue (or any other multi-voice form) from named subjects and
+    // countersubjects via `>>`, `||`, and `|>`.
+    let mut bindings: BTreeMap<String, (Pattern, Ticks)> = BTreeMap::new();
 
     for stmt in &prog.statements {
         match stmt {
@@ -126,30 +359,41 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
                         }
                     })?;
                 }
+                "@bars" => {
+                    bars_per_voice = expect_positive_u32(value).ok_or_else(|| {
+                        ScheduleError::BadPpq {
+                            got: render_expr(value),
+                        }
+                    })?;
+                }
                 _ => {}
             },
-            Stmt::VoiceDecl { name, bus, body } => {
-                let mini_source = match body {
-                    Expr::MiniString { source } => source.clone(),
-                    other => {
-                        return Err(ScheduleError::UnschedulableVoiceBody {
-                            voice: name.clone(),
-                            form: expr_form_tag(other),
-                        });
-                    }
-                };
-                let channel = channel_for_bus(bus);
-                let opts = MiniOptions {
-                    duration_bars: 1,
+            Stmt::LetDecl { name, value } => {
+                let env = PatternEnv {
+                    bindings: &bindings,
+                    bars: bars_per_voice.max(1),
                     ppq,
-                    velocity: 100,
-                    channel,
-                    name: name.as_str(),
+                    channel: 0,
+                    voice_name: name.clone(),
                 };
-                let pattern = parse_mini(&mini_source, &opts).map_err(|e| ScheduleError::Mini {
-                    voice: name.clone(),
-                    source: e,
-                })?;
+                let (pattern, span) = eval_pattern_expr(value, &env)?;
+                bindings.insert(name.clone(), (pattern, span));
+            }
+            Stmt::VoiceDecl { name, bus, body } => {
+                let channel = channel_for_bus(bus);
+                let env = PatternEnv {
+                    bindings: &bindings,
+                    bars: bars_per_voice.max(1),
+                    ppq,
+                    channel,
+                    voice_name: name.clone(),
+                };
+                let (pattern, _span) = eval_pattern_expr(body, &env)?;
+                // Re-stamp the pattern's events with the bus channel so
+                // downstream routing matches the bus declaration even
+                // when the inner expression was built up under a
+                // different channel (e.g. a let binding).
+                let pattern = pattern.with_channel(channel);
                 voices.insert(name.clone(), pattern);
             }
             Stmt::SectionDecl {
@@ -292,17 +536,63 @@ mod tests {
     }
 
     #[test]
-    fn pipe_voice_body_is_unschedulable() {
-        let prog =
-            parse("voice k on drums = \"bd\" |> humanize\n").unwrap();
+    fn pipe_voice_body_with_unknown_lens_reports_unknown_lens() {
+        let prog = parse("voice k on drums = \"bd\" |> humanize\n").unwrap();
         let err = schedule(&prog).unwrap_err();
         match err {
-            ScheduleError::UnschedulableVoiceBody { voice, form } => {
-                assert_eq!(voice, "k");
-                assert_eq!(form, "pipe");
-            }
-            other => panic!("expected UnschedulableVoiceBody, got {other:?}"),
+            ScheduleError::UnknownLens { name } => assert_eq!(name, "humanize"),
+            other => panic!("expected UnknownLens, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn voice_body_pipe_transpose_applies() {
+        let prog = parse("voice v on drums = \"60 62 64 65\" |> transpose(7)\n").unwrap();
+        let sched = schedule(&prog).unwrap();
+        let pat = sched.voices.get("v").unwrap();
+        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
+        assert_eq!(pitches, vec![67, 69, 71, 72]);
+    }
+
+    #[test]
+    fn voice_body_compose_concatenates_in_time() {
+        let prog = parse(concat!(
+            "@bars 1\n",
+            "voice v on drums = \"60 62 64 65\" >> \"67 69 71 72\"\n",
+        ))
+        .unwrap();
+        let sched = schedule(&prog).unwrap();
+        let pat = sched.voices.get("v").unwrap();
+        let events = pat.events();
+        // 8 notes total, second half starts at bar 1 (1920 ticks at PPQ 480).
+        assert_eq!(events.len(), 8);
+        assert_eq!(events[0].start_tick, 0);
+        assert_eq!(events[4].start_tick, 1920);
+    }
+
+    #[test]
+    fn let_binding_referenced_by_voice() {
+        let prog = parse(concat!(
+            "let subj = \"60 62 64 65\"\n",
+            "voice s on keys = subj\n",
+        ))
+        .unwrap();
+        let sched = schedule(&prog).unwrap();
+        let pat = sched.voices.get("s").unwrap();
+        assert_eq!(pat.events().len(), 4);
+    }
+
+    #[test]
+    fn rest_function_takes_space_in_concat() {
+        let prog = parse(concat!(
+            "@bars 1\n",
+            "voice v on drums = rest(2) >> \"60 62 64 65\"\n",
+        ))
+        .unwrap();
+        let sched = schedule(&prog).unwrap();
+        let pat = sched.voices.get("v").unwrap();
+        // First event starts at bar 2 (2 bars of rest = 3840 ticks).
+        assert_eq!(pat.events()[0].start_tick, 3840);
     }
 
     #[test]

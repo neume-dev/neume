@@ -12275,6 +12275,10 @@
     "named": false
   },
   {
+    "type": "@bars",
+    "named": false
+  },
+  {
     "type": "@bpm",
     "named": false
   },

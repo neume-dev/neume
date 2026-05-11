@@ -476,6 +476,10 @@
         {
           "type": "STRING",
           "value": "@ppq"
+        },
+        {
+          "type": "STRING",
+          "value": "@bars"
         }
       ]
     },

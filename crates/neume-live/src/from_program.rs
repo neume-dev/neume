@@ -20,7 +20,7 @@
 
 use std::collections::HashMap;
 
-use neume_core::ticks::BAR;
+use neume_core::ticks::{BAR, Ticks};
 use neume_dsl::ast::{BusBody, BusTargetKind, SectionVoices};
 use neume_dsl::{Program, Schedule, ScheduleError, Stmt, schedule};
 
@@ -108,7 +108,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
             let clip = Clip::Midi {
                 name: voice_name.clone(),
                 pattern: pattern.clone(),
-                loop_ticks: BAR,
+                loop_ticks: ceil_bar(pattern.duration_ticks().max(BAR)),
             };
             session.set_clip(track_idx, scene_idx, clip);
         }
@@ -246,6 +246,11 @@ fn drum_channel_or_default(bus_name: &str) -> u8 {
     } else {
         0
     }
+}
+
+fn ceil_bar(ticks: Ticks) -> Ticks {
+    let bars = (ticks + BAR - 1) / BAR;
+    bars * BAR
 }
 
 fn is_percussion_name(name: &str) -> bool {
