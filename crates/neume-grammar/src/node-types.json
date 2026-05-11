@@ -10230,10 +10230,6 @@
     "named": false
   },
   {
-    "type": "end",
-    "named": false
-  },
-  {
     "type": "env",
     "named": false
   },

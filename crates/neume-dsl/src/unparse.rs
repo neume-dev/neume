@@ -16,6 +16,26 @@ const PITCH_NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
 
+/// Indent every line of `s` by four spaces and prefix each line with
+/// a newline. Returns "" for an empty `items` list.
+fn indent_block<I, S>(items: I) -> String
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut out = String::new();
+    for item in items {
+        for line in item.as_ref().lines() {
+            out.push('\n');
+            if !line.is_empty() {
+                out.push_str("    ");
+                out.push_str(line);
+            }
+        }
+    }
+    out
+}
+
 fn format_float(v: f64) -> String {
     // Match Python's `:g` shortest-round-trip-ish style: drop trailing
     // zeros, fall back to a bare integer when the fractional part is
@@ -118,24 +138,23 @@ pub fn unparse_expr(e: &Expr) -> String {
         ),
         Expr::Match { scrutinee, cases } => {
             let mut out = format!("match {} with", unparse_expr(scrutinee));
-            for case in cases {
-                out.push('\n');
-                out.push_str(&format!(
-                    "{} -> {}",
-                    unparse_match_pattern(&case.pat),
-                    unparse_expr(&case.body)
-                ));
-            }
-            out.push_str("\nend");
+            let case_lines: Vec<String> = cases
+                .iter()
+                .map(|c| {
+                    format!(
+                        "{} -> {}",
+                        unparse_match_pattern(&c.pat),
+                        unparse_expr(&c.body)
+                    )
+                })
+                .collect();
+            out.push_str(&indent_block(case_lines));
             out
         }
         Expr::Do { body } => {
             let mut out = String::from("do");
-            for stmt in body {
-                out.push('\n');
-                out.push_str(&unparse_do_stmt(stmt));
-            }
-            out.push_str("\nend");
+            let lines: Vec<String> = body.iter().map(unparse_do_stmt).collect();
+            out.push_str(&indent_block(lines));
             out
         }
         Expr::Quote { path, lens } => {
@@ -304,25 +323,31 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             if let Some(seed_expr) = seed {
                 head.push_str(&format!(" seed {}", unparse_expr(seed_expr)));
             }
-            for s in state {
-                head.push_str(&format!(
-                    "\nstate {} = {}",
-                    s.name,
-                    unparse_expr(&s.value)
-                ));
+            if state.is_empty() && handler.is_empty() {
+                return head;
             }
+            head.push_str(" where");
+            let mut body: Vec<String> = state
+                .iter()
+                .map(|s| format!("state {} = {}", s.name, unparse_expr(&s.value)))
+                .collect();
             if !handler.is_empty() {
-                head.push_str("\nhandler do");
-                for cl in handler {
-                    head.push_str(&format!(
-                        "\n{}({}) -> {}",
-                        cl.op,
-                        cl.params.join(", "),
-                        unparse_expr(&cl.body)
-                    ));
-                }
-                head.push_str("\nend");
+                let mut h = String::from("handler");
+                let clause_lines: Vec<String> = handler
+                    .iter()
+                    .map(|cl| {
+                        format!(
+                            "{}({}) -> {}",
+                            cl.op,
+                            cl.params.join(", "),
+                            unparse_expr(&cl.body)
+                        )
+                    })
+                    .collect();
+                h.push_str(&indent_block(clause_lines));
+                body.push(h);
             }
+            head.push_str(&indent_block(body));
             head
         }
         Stmt::LensDecl { name, body } => match body {
@@ -333,21 +358,21 @@ pub fn unparse_stmt(s: &Stmt) -> String {
                 rules,
                 complement,
             } => {
-                let mut out = format!("lens {name} : {source} -> {target}");
-                if !rules.is_empty() {
-                    out.push_str(" where");
-                    for r in rules {
-                        out.push_str(&format!(
-                            "\n{} \u{21A6} {}",
+                let mut out = format!("lens {name} : {source} -> {target} where");
+                let mut body: Vec<String> = rules
+                    .iter()
+                    .map(|r| {
+                        format!(
+                            "{} \u{21A6} {}",
                             unparse_expr(&r.lhs),
                             unparse_expr(&r.rhs)
-                        ));
-                    }
-                }
+                        )
+                    })
+                    .collect();
                 if !complement.is_empty() {
-                    out.push_str(&format!("\ncomplement {}", complement.join(", ")));
+                    body.push(format!("complement {}", complement.join(", ")));
                 }
-                out.push_str("\nend");
+                out.push_str(&indent_block(body));
                 out
             }
         },
@@ -390,13 +415,10 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             if !exports.is_empty() {
                 head.push_str(&format!(" exports {}", exports.join(", ")));
             }
-            let mut out = head;
-            for stmt in body {
-                out.push('\n');
-                out.push_str(&unparse_stmt(stmt));
-            }
-            out.push_str("\nend");
-            out
+            head.push_str(" where");
+            let body_lines: Vec<String> = body.iter().map(unparse_stmt).collect();
+            head.push_str(&indent_block(body_lines));
+            head
         }
         Stmt::CueDecl { name, trigger } => {
             format!("cue '{name}' = {}", unparse_expr(trigger))
@@ -412,21 +434,15 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             )
         }
         Stmt::ZoomBlock { selector, body } => {
-            let mut out = format!("zoom {} :", unparse_zoom_selector(selector));
-            for stmt in body {
-                out.push('\n');
-                out.push_str(&unparse_stmt(stmt));
-            }
-            out.push_str("\nend");
+            let mut out = format!("zoom {} where", unparse_zoom_selector(selector));
+            let lines: Vec<String> = body.iter().map(unparse_stmt).collect();
+            out.push_str(&indent_block(lines));
             out
         }
         Stmt::HookDecl { event, body } => {
             let mut out = event.clone();
-            for stmt in body {
-                out.push('\n');
-                out.push_str(&unparse_stmt(stmt));
-            }
-            out.push_str("\nend");
+            let lines: Vec<String> = body.iter().map(unparse_stmt).collect();
+            out.push_str(&indent_block(lines));
             out
         }
         Stmt::AlbumDecl { name, value } => {
@@ -488,10 +504,8 @@ pub fn unparse_stmt(s: &Stmt) -> String {
         }
         Stmt::SurfaceDecl { name, body } => {
             let mut out = format!("surface {name}");
-            for clause in body {
-                out.push('\n');
-                out.push_str(&unparse_surface_clause(clause));
-            }
+            let lines: Vec<String> = body.iter().map(unparse_surface_clause).collect();
+            out.push_str(&indent_block(lines));
             out
         }
         Stmt::MappingDecl {
@@ -501,11 +515,8 @@ pub fn unparse_stmt(s: &Stmt) -> String {
         } => {
             let op = if *is_bind { ":=" } else { "=" };
             let mut out = format!("mapping {surface} {op}");
-            for rule in rules {
-                out.push('\n');
-                out.push_str(&unparse_mapping_rule(rule));
-            }
-            out.push_str("\nend");
+            let lines: Vec<String> = rules.iter().map(unparse_mapping_rule).collect();
+            out.push_str(&indent_block(lines));
             out
         }
     }

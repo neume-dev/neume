@@ -88,19 +88,19 @@ fn constraint_decl_round_trips() {
 
 #[test]
 fn zoom_block_round_trips() {
-    let printed = round_trip("zoom section 'A' :\n@bpm 128\nend\n");
-    assert!(printed.contains("zoom section 'A' :"));
-    assert!(printed.contains("@bpm 128"));
-    assert!(printed.trim().ends_with("end"));
+    let printed = round_trip("zoom section 'A' where\n    @bpm 128\n");
+    assert!(printed.contains("zoom section 'A' where"));
+    assert!(printed.contains("    @bpm 128"));
 }
 
 #[test]
 fn module_decl_round_trips_with_extends_and_exports() {
-    let source = "module M extends parent exports a, b\n@bpm 124\nend\n";
+    let source = "module M extends parent exports a, b where\n    @bpm 124\n";
     let printed = round_trip(source);
     assert!(printed.contains("module M"));
     assert!(printed.contains("extends parent"));
     assert!(printed.contains("exports a, b"));
+    assert!(printed.contains("    @bpm 124"));
 }
 
 #[test]
@@ -169,8 +169,9 @@ fn device_decl_round_trips() {
 
 #[test]
 fn surface_decl_with_clauses_round_trips() {
-    let printed =
-        round_trip("surface launchpad\nlayout grid_8x8\ncontrol_protocol 'launchpad_pro'\n");
+    let printed = round_trip(
+        "surface launchpad\n    layout grid_8x8\n    control_protocol 'launchpad_pro'\n",
+    );
     assert!(printed.contains("surface launchpad"));
     assert!(printed.contains("layout grid_8x8"));
     assert!(printed.contains("control_protocol 'launchpad_pro'"));
@@ -178,10 +179,10 @@ fn surface_decl_with_clauses_round_trips() {
 
 #[test]
 fn mapping_decl_with_binding_round_trips() {
-    let source = "mapping launchpad =\npad 5 -> kick\nend\n";
+    let source = "mapping launchpad =\n    pad 5 -> kick\n";
     let printed = round_trip(source);
     assert!(printed.contains("mapping launchpad ="));
-    assert!(printed.contains("pad 5 -> kick"));
+    assert!(printed.contains("    pad 5 -> kick"));
 }
 
 #[test]
@@ -192,14 +193,15 @@ fn full_surface_example_round_trips() {
 
 #[test]
 fn parametric_module_round_trips() {
-    let source = "module Pelog(root : Pitch, transpose : Number = 0)\nlet scale = 1\nend\n";
+    let source =
+        "module Pelog(root : Pitch, transpose : Number = 0) where\n    let scale = 1\n";
     let printed = round_trip(source);
     assert!(printed.contains("module Pelog(root : Pitch, transpose : Number = 0)"));
 }
 
 #[test]
 fn unparametric_module_still_round_trips() {
-    let source = "module Mode extends Base exports a, b\nlet x = 1\nend\n";
+    let source = "module Mode extends Base exports a, b where\n    let x = 1\n";
     let printed = round_trip(source);
     assert!(printed.contains("module Mode extends Base exports a, b"));
 }
@@ -250,14 +252,14 @@ fn binop_logical_and_round_trips() {
 
 #[test]
 fn mapping_explicit_list_sensor_index_round_trips() {
-    let source = "mapping ctrl :=\npad [1, 2, 3] -> snare\nend\n";
+    let source = "mapping ctrl :=\n    pad [1, 2, 3] -> snare\n";
     let printed = round_trip(source);
     assert!(printed.contains("pad [1, 2, 3]"));
 }
 
 #[test]
 fn mapping_2d_pair_sensor_index_round_trips() {
-    let source = "mapping ctrl :=\npad 2, 3 -> snare\nend\n";
+    let source = "mapping ctrl :=\n    pad 2, 3 -> snare\n";
     let printed = round_trip(source);
     assert!(printed.contains("pad 2, 3"));
 }
@@ -278,7 +280,7 @@ fn bus_decl_projection_with_attrs_round_trips() {
 
 #[test]
 fn mapping_event_rule_press_round_trips() {
-    let source = "mapping ctrl :=\non press pad 5 : trigger(kick)\nend\n";
+    let source = "mapping ctrl :=\n    on press pad 5 : trigger(kick)\n";
     let printed = round_trip(source);
     assert!(printed.contains("on press pad 5"));
     assert!(printed.contains("trigger(kick)"));
@@ -286,7 +288,7 @@ fn mapping_event_rule_press_round_trips() {
 
 #[test]
 fn mapping_event_rule_with_duration_round_trips() {
-    let source = "mapping ctrl :=\non hold pad 7 500 ms : record\nend\n";
+    let source = "mapping ctrl :=\n    on hold pad 7 500 ms : record\n";
     let printed = round_trip(source);
     assert!(printed.contains("on hold pad 7"));
     assert!(printed.contains("500 ms"));
@@ -295,7 +297,7 @@ fn mapping_event_rule_with_duration_round_trips() {
 
 #[test]
 fn surface_decl_preserves_clause_order() {
-    let source = "surface ctrl\ncontrol_protocol 'launchpad_pro'\nlayout grid_8x8\ncaps rgb\n";
+    let source = "surface ctrl\n    control_protocol 'launchpad_pro'\n    layout grid_8x8\n    caps rgb\n";
     let printed = round_trip(source);
     let cp = printed.find("control_protocol").unwrap();
     let lo = printed.find("layout").unwrap();
@@ -306,15 +308,15 @@ fn surface_decl_preserves_clause_order() {
 
 #[test]
 fn lens_decl_long_form_round_trips() {
-    let source = "lens carnatic_to_western : raga -> diatonic\nend\n";
+    let source = "lens carnatic_to_western : raga -> diatonic where\n    ra1 \u{21A6} C\n";
     let printed = round_trip(source);
-    assert!(printed.contains("lens carnatic_to_western : raga -> diatonic"));
-    assert!(printed.contains("end"));
+    assert!(printed.contains("lens carnatic_to_western : raga -> diatonic where"));
+    assert!(printed.contains("ra1 \u{21A6} C"));
 }
 
 #[test]
 fn lens_decl_long_form_with_rules_and_complement_round_trips() {
-    let source = "lens carnatic_to_western : raga -> diatonic where\nra1 \u{21A6} C\ncomplement gamaka, alapana\nend\n";
+    let source = "lens carnatic_to_western : raga -> diatonic where\n    ra1 \u{21A6} C\n    complement gamaka, alapana\n";
     let printed = round_trip(source);
     assert!(printed.contains("ra1 \u{21A6} C"));
     assert!(printed.contains("complement gamaka, alapana"));
@@ -361,7 +363,8 @@ fn improv_decl_multi_voice_with_seed_round_trips() {
 
 #[test]
 fn improv_decl_with_state_round_trips() {
-    let source = "improv kernel walk on lead seed 7\nstate phase = 0\nstate rate = 1\n";
+    let source =
+        "improv kernel walk on lead seed 7 where\n    state phase = 0\n    state rate = 1\n";
     let printed = round_trip(source);
     assert!(printed.contains("state phase = 0"));
     assert!(printed.contains("state rate = 1"));
@@ -370,17 +373,16 @@ fn improv_decl_with_state_round_trips() {
 #[test]
 fn improv_decl_with_handler_round_trips() {
     let source = concat!(
-        "improv kernel walk on lead\n",
-        "handler do\n",
-        "tick() -> step\n",
-        "branch(p) -> :left\n",
-        "end\n",
+        "improv kernel walk on lead where\n",
+        "    handler\n",
+        "        tick() -> step\n",
+        "        branch(p) -> :left\n",
     );
     let prog = parse(source).expect("first parse");
     let printed = unparse(&prog);
     let reparsed = parse(&printed).expect("reparse");
     assert_eq!(prog, reparsed);
-    assert!(printed.contains("handler do"));
+    assert!(printed.contains("handler"));
     assert!(printed.contains("tick() -> step"));
     assert!(printed.contains("branch(p) -> :left"));
 }

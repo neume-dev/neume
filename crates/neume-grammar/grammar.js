@@ -38,9 +38,14 @@ const PREC = {
 module.exports = grammar({
   name: 'neume',
 
-  extras: $ => [/\s/, $.line_comment, $.block_comment],
+  // Newlines are NOT in `extras` because the external scanner needs
+  // to see them to drive the layout rule. Horizontal whitespace and
+  // comments still skip transparently.
+  extras: $ => [/[ \t\r]+/, $.line_comment, $.block_comment],
 
   word: $ => $.identifier,
+
+  externals: $ => [$._newline, $._indent, $._dedent],
 
   conflicts: $ => [
     [$.section_decl],
@@ -52,31 +57,34 @@ module.exports = grammar({
     // ─────────────────────────────────────────────────────────────────
     source_file: $ => repeat($._statement),
 
+    // Simple statements consume their own trailing newline. Compound
+    // statements (those that open an indented block) end with the
+    // block's closing _dedent and so don't need one.
     _statement: $ => choice(
-      $.directive,
-      $.theory_decl,
-      $.bus_decl,
-      $.voice_decl,
-      $.section_decl,
+      seq($.directive,        $._newline),
+      seq($.theory_decl,      $._newline),
+      seq($.bus_decl,         $._newline),
+      seq($.voice_decl,       $._newline),
+      seq($.section_decl,     $._newline),
+      seq($.let_decl,         $._newline),
+      seq($.import_decl,      $._newline),
+      seq($.export_decl,      $._newline),
+      seq($.mod_decl,         $._newline),
+      seq($.send_decl,        $._newline),
+      seq($.scene_decl,       $._newline),
+      seq($.device_decl,      $._newline),
+      seq($.cue_decl,         $._newline),
+      seq($.on_cue_decl,      $._newline),
+      seq($.constraint_decl,  $._newline),
+      seq($.album_decl,       $._newline),
       $.improv_decl,
       $.lens_decl,
-      $.let_decl,
-      $.import_decl,
-      $.export_decl,
       $.module_decl,
       $.macro_decl,
-      $.mod_decl,
-      $.send_decl,
-      $.scene_decl,
       $.mapping_decl,
-      $.device_decl,
       $.surface_decl,
-      $.cue_decl,
-      $.on_cue_decl,
-      $.constraint_decl,
       $.zoom_block,
       $.hook_decl,
-      $.album_decl,
     ),
 
     // ─────────────────────────────────────────────────────────────────
@@ -166,8 +174,13 @@ module.exports = grammar({
       'on', field('voices', commaSep1($.identifier)),
       optional(field('options', $.option_block)),
       optional(seq('seed', field('seed', $._expr))),
-      optional(field('state', repeat1($.improv_state))),
-      optional(field('handler', $.handler_block)),
+      choice(
+        seq('where', $._indent,
+          repeat(seq(field('state', $.improv_state), $._newline)),
+          optional(field('handler', $.handler_block)),
+          $._dedent),
+        $._newline,
+      ),
     ),
 
     improv_state: $ => seq(
@@ -175,9 +188,9 @@ module.exports = grammar({
     ),
 
     handler_block: $ => seq(
-      'handler', 'do',
-      repeat($.handler_clause),
-      'end',
+      'handler', $._indent,
+      repeat(seq($.handler_clause, $._newline)),
+      $._dedent,
     ),
 
     handler_clause: $ => seq(
@@ -195,14 +208,16 @@ module.exports = grammar({
     _lens_decl_short: $ => seq(
       'lens', field('name', $.identifier),
       '=', field('body', $._expr),
+      $._newline,
     ),
 
     _lens_decl_long: $ => seq(
       'lens', field('name', $.identifier),
       ':', field('signature', $._lens_signature),
-      optional(seq('where', field('rules', repeat1($.lens_rule)))),
-      optional(seq('complement', field('complement', commaSep1($.identifier)))),
-      'end',
+      'where', $._indent,
+      repeat(seq(field('rules', $.lens_rule), $._newline)),
+      optional(seq('complement', field('complement', commaSep1($.identifier)), $._newline)),
+      $._dedent,
     ),
 
     _lens_signature: $ => seq(
@@ -227,8 +242,9 @@ module.exports = grammar({
       optional(seq('(', field('params', commaSep1($.module_param)), ')')),
       optional(seq('extends', field('extends', commaSep1($.qualified_or_ident)))),
       optional(seq('exports', field('exports', commaSep1($.identifier)))),
+      'where', $._indent,
       field('body', repeat($._statement)),
-      'end',
+      $._dedent,
     ),
 
     module_param: $ => seq(
@@ -258,8 +274,10 @@ module.exports = grammar({
       optional(field('range', $.macro_range)),
       optional(seq('(', field('params', commaSep1($.macro_param)), ')')),
       choice(
-        seq('=', field('body', $._expr)),
-        seq('controls', field('controls', repeat1($.macro_control))),
+        seq('=', field('body', $._expr), $._newline),
+        seq('controls', $._indent,
+          repeat1(seq(field('controls', $.macro_control), $._newline)),
+          $._dedent),
       ),
     ),
 
@@ -343,7 +361,9 @@ module.exports = grammar({
     surface_decl: $ => seq(
       'surface',
       field('name', $.identifier),
-      field('body', repeat($._surface_clause)),
+      $._indent,
+      field('body', repeat(seq($._surface_clause, $._newline))),
+      $._dedent,
     ),
 
     _surface_clause: $ => choice(
@@ -356,8 +376,9 @@ module.exports = grammar({
       'mapping',
       field('surface', $.identifier),
       field('kind', choice('=', ':=')),
-      field('rules', repeat1($._mapping_rule)),
-      'end',
+      $._indent,
+      field('rules', repeat1(seq($._mapping_rule, $._newline))),
+      $._dedent,
     ),
 
     _mapping_rule: $ => choice(
@@ -427,9 +448,9 @@ module.exports = grammar({
     zoom_block: $ => seq(
       'zoom',
       field('selector', $._zoom_selector),
-      ':',
+      'where', $._indent,
       field('body', repeat($._statement)),
-      'end',
+      $._dedent,
     ),
 
     _zoom_selector: $ => prec.right(choice(
@@ -443,8 +464,9 @@ module.exports = grammar({
 
     hook_decl: $ => seq(
       field('event', choice('@on_load', '@on_save', '@on_export', '@on_compile')),
+      $._indent,
       field('body', repeat($._statement)),
-      'end',
+      $._dedent,
     ),
 
     album_decl: $ => seq(
@@ -530,8 +552,9 @@ module.exports = grammar({
 
     match_expr: $ => prec.right(seq(
       'match', field('scrutinee', $._expr),
-      'with', repeat1($.match_case),
-      'end',
+      'with', $._indent,
+      repeat1(seq($.match_case, $._newline)),
+      $._dedent,
     )),
 
     match_case: $ => seq(
@@ -543,9 +566,9 @@ module.exports = grammar({
     _pattern: $ => choice($.identifier, $.symbol, $.integer, $.string, '_'),
 
     do_expr: $ => seq(
-      'do',
-      repeat($._do_stmt),
-      'end',
+      'do', $._indent,
+      repeat(seq($._do_stmt, $._newline)),
+      $._dedent,
     ),
 
     _do_stmt: $ => choice(
