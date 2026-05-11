@@ -134,7 +134,7 @@ check that `render_block` does not show up in the allocation
 trace. The recommended manual smoke test:
 
 ```bash
-cargo run -p neume-cli --release -- play crates/neume-tui/examples/dsl/fugue_a_minor.neu
+cargo run -p neume-cli --release -- play examples/dsl/fugue_a_minor.neu
 ```
 
 If audio underruns, cpal logs them on stderr (`neume audio output

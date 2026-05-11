@@ -86,21 +86,29 @@ to 0 between phrases.
 
 ## 5. The included examples
 
-The repo ships two playable examples:
+The repo ships several `.neu` files under `examples/dsl/`. The two
+that exercise the audio runtime end-to-end today are:
 
 ```bash
-./target/release/neume play crates/neume-tui/examples/dsl/full_surface.neu
-./target/release/neume play crates/neume-tui/examples/dsl/fugue_a_minor.neu
+./target/release/neume play examples/dsl/drums.neu
+./target/release/neume play examples/dsl/fugue_a_minor.neu
 ```
 
-The first declares `bus drums : midi 'IAC'`. If you have IAC
+`drums.neu` declares `bus drums : midi 'IAC'`. If you have IAC
 enabled and a softsynth listening, you hear it through that
 softsynth. Otherwise the runtime auto-falls-back to the built-in
 synth (`no MIDI port matched [...]` on stderr).
 
-The second is a 24-bar three-voice fugue built from named
+`fugue_a_minor.neu` is a 24-bar three-voice fugue built from named
 subjects and the composition operators (`>>`, `||`, `|>`). See
 [Composing a fugue](03-composing-a-fugue.md).
+
+The other files (`hello.neu`, `full_surface.neu`,
+`lens_pipeline.neu`) parse but reference DSL surface that the
+runtime does not yet evaluate (theory declarations, the wider
+lens registry, imports). They are useful for inspecting the AST
+(`neume parse FILE --json`) but will not play yet. See
+[Implementation status](../explanation/implementation-status.md).
 
 ## 6. Common failures
 

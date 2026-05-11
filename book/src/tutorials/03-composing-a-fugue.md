@@ -14,7 +14,7 @@ operators: `>>`, `||`, and `|>`.
 ## 1. Hear it
 
 ```bash
-./target/release/neume play crates/neume-tui/examples/dsl/fugue_a_minor.neu
+./target/release/neume play examples/dsl/fugue_a_minor.neu
 ```
 
 Twenty-four bars at 92 BPM. Three voices on the synth's `organ`

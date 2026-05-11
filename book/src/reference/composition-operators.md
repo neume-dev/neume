@@ -152,7 +152,7 @@ voice bass    on organ = rest(8) >> (subj |> octave(-1))
   lower (bars 8-11).
 
 This is a fugue exposition. See
-[`crates/neume-tui/examples/dsl/fugue_a_minor.neu`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-tui/examples/dsl/fugue_a_minor.neu)
+[`examples/dsl/fugue_a_minor.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/dsl/fugue_a_minor.neu)
 for the full 24-bar version with episode and cadence.
 
 ## Errors

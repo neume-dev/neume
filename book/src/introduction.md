@@ -14,7 +14,7 @@ look-up, explanation for understanding.
 git clone <repo>
 cd neume-rust
 cargo build -p neume-cli --release
-./target/release/neume play crates/neume-tui/examples/dsl/fugue_a_minor.neu
+./target/release/neume play examples/dsl/fugue_a_minor.neu
 ```
 
 For a step-by-step walkthrough see
