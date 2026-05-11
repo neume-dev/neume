@@ -36,7 +36,7 @@ use rand::SeedableRng;
 use rand::seq::IndexedRandom;
 use rand_chacha::ChaCha8Rng;
 
-use crate::ast::{DoStmt, Expr, KwArg, MatchPattern};
+use crate::ast::{DoStmt, Expr, HandlerClause, KwArg, MatchPattern};
 use crate::unparse::unparse_expr;
 
 /// Runtime value the evaluator produces.
@@ -226,11 +226,67 @@ pub enum EvalError {
     },
 }
 
+/// A stack of handler frames used to interpret `perform` effects.
+///
+/// Each frame maps effect operation names to a `(params, body)`
+/// closure capturing the source-level clause. When `perform op(args)`
+/// fires, the evaluator walks the stack top-down: the first frame
+/// that has a matching `op` runs its body with the params bound to
+/// the evaluated arguments. If no frame matches, the result is the
+/// usual `Value::Effect { op, args }` so callers can re-handle
+/// further out.
+#[derive(Clone, Debug, Default)]
+pub struct HandlerStack {
+    frames: Vec<HandlerFrame>,
+}
+
+#[derive(Clone, Debug)]
+struct HandlerFrame {
+    clauses: HashMap<String, (Vec<String>, Expr)>,
+}
+
+impl HandlerStack {
+    /// Construct an empty handler stack.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Push a frame built from a `Vec<HandlerClause>` (as emitted by
+    /// the walker on an `improv ... handler` block).
+    pub fn push(&mut self, clauses: &[HandlerClause]) {
+        let mut frame = HandlerFrame {
+            clauses: HashMap::new(),
+        };
+        for c in clauses {
+            frame
+                .clauses
+                .insert(c.op.clone(), (c.params.clone(), c.body.clone()));
+        }
+        self.frames.push(frame);
+    }
+
+    /// Pop the top frame.
+    pub fn pop(&mut self) {
+        self.frames.pop();
+    }
+
+    fn dispatch(&self, op: &str) -> Option<(Vec<String>, Expr)> {
+        for frame in self.frames.iter().rev() {
+            if let Some(entry) = frame.clauses.get(op) {
+                return Some(entry.clone());
+            }
+        }
+        None
+    }
+}
+
 /// Evaluate `expr` under `env`. Pure: takes no mutable state apart
 /// from the rng for probabilistic operations.
 pub fn eval(env: &Env, expr: &Expr) -> Result<Value, EvalError> {
     let mut rng = ChaCha8Rng::seed_from_u64(0x00C0_FFEE);
-    eval_with(env, expr, &mut rng)
+    let mut handlers = HandlerStack::new();
+    eval_full(env, expr, &mut rng, &mut handlers)
 }
 
 /// Evaluate with a caller-supplied rng so `weighted_choice` and
@@ -239,6 +295,29 @@ pub fn eval_with(
     env: &Env,
     expr: &Expr,
     rng: &mut ChaCha8Rng,
+) -> Result<Value, EvalError> {
+    let mut handlers = HandlerStack::new();
+    eval_full(env, expr, rng, &mut handlers)
+}
+
+/// Evaluate with both a caller-supplied rng and handler stack. When
+/// `perform op(args)` fires and a matching handler is on the stack,
+/// the handler's body runs with the params bound to the evaluated
+/// arguments. Otherwise the result is `Value::Effect`.
+pub fn eval_with_handlers(
+    env: &Env,
+    expr: &Expr,
+    rng: &mut ChaCha8Rng,
+    handlers: &mut HandlerStack,
+) -> Result<Value, EvalError> {
+    eval_full(env, expr, rng, handlers)
+}
+
+fn eval_full(
+    env: &Env,
+    expr: &Expr,
+    rng: &mut ChaCha8Rng,
+    handlers: &mut HandlerStack,
 ) -> Result<Value, EvalError> {
     match expr {
         Expr::Number { value, .. } => Ok(Value::Number(*value)),
@@ -258,14 +337,14 @@ pub fn eval_with(
         Expr::ListExpr { items } => {
             let vs = items
                 .iter()
-                .map(|e| eval_with(env, e, rng))
+                .map(|e| eval_full(env, e, rng, handlers))
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(Value::List(vs))
         }
         Expr::TupleExpr { items } => {
             let vs = items
                 .iter()
-                .map(|e| eval_with(env, e, rng))
+                .map(|e| eval_full(env, e, rng, handlers))
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(Value::Tuple(vs))
         }
@@ -273,7 +352,7 @@ pub fn eval_with(
             let evald = fields
                 .iter()
                 .map(|KwArg { key, value }| {
-                    let v = eval_with(env, value, rng)?;
+                    let v = eval_full(env, value, rng, handlers)?;
                     Ok((key.clone(), v))
                 })
                 .collect::<Result<Vec<_>, EvalError>>()?;
@@ -283,7 +362,7 @@ pub fn eval_with(
             })
         }
         Expr::Unary { op, operand } => {
-            let v = eval_with(env, operand, rng)?;
+            let v = eval_full(env, operand, rng, handlers)?;
             match op.as_str() {
                 "-" => {
                     let n = v.as_number().ok_or_else(|| EvalError::TypeError {
@@ -304,35 +383,35 @@ pub fn eval_with(
                 other => Err(EvalError::Unsupported { form: leak_static(other) }),
             }
         }
-        Expr::BinOp { op, left, right } => eval_binop(env, op, left, right, rng),
+        Expr::BinOp { op, left, right } => eval_binop(env, op, left, right, rng, handlers),
         Expr::If {
             cond,
             then,
             otherwise,
         } => {
-            let c = eval_with(env, cond, rng)?;
+            let c = eval_full(env, cond, rng, handlers)?;
             let b = c.as_bool().ok_or_else(|| EvalError::TypeError {
                 op: "if".into(),
                 expected: "bool".into(),
                 got: unparse_expr(cond),
             })?;
             if b {
-                eval_with(env, then, rng)
+                eval_full(env, then, rng, handlers)
             } else {
-                eval_with(env, otherwise, rng)
+                eval_full(env, otherwise, rng, handlers)
             }
         }
         Expr::Let { name, value, body } => {
-            let v = eval_with(env, value, rng)?;
+            let v = eval_full(env, value, rng, handlers)?;
             let next = env.bind(name, v);
-            eval_with(&next, body, rng)
+            eval_full(&next, body, rng, handlers)
         }
         Expr::Match { scrutinee, cases } => {
-            let s = eval_with(env, scrutinee, rng)?;
+            let s = eval_full(env, scrutinee, rng, handlers)?;
             for case in cases {
                 if let Some(bound) = match_pat(&case.pat, &s) {
                     let next = env.bind_many(bound);
-                    return eval_with(&next, &case.body, rng);
+                    return eval_full(&next, &case.body, rng, handlers);
                 }
             }
             Err(EvalError::NoMatch {
@@ -345,11 +424,11 @@ pub fn eval_with(
             for stmt in body {
                 match stmt {
                     DoStmt::Let { name, value } => {
-                        let v = eval_with(&cur_env, value, rng)?;
+                        let v = eval_full(&cur_env, value, rng, handlers)?;
                         cur_env = cur_env.bind(name, v);
                     }
                     DoStmt::Yield { value } | DoStmt::Expr { value } => {
-                        last = eval_with(&cur_env, value, rng)?;
+                        last = eval_full(&cur_env, value, rng, handlers)?;
                     }
                 }
             }
@@ -358,19 +437,31 @@ pub fn eval_with(
         Expr::Perform { op, args } => {
             let vs = args
                 .iter()
-                .map(|a| eval_with(env, a, rng))
+                .map(|a| eval_full(env, a, rng, handlers))
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok(Value::Effect { op: op.clone(), args: vs })
+            if let Some((params, body)) = handlers.dispatch(op) {
+                let bindings = params
+                    .iter()
+                    .cloned()
+                    .zip(vs.iter().cloned())
+                    .collect::<Vec<_>>();
+                let inner_env = env.bind_many(bindings);
+                return eval_full(&inner_env, &body, rng, handlers);
+            }
+            Ok(Value::Effect {
+                op: op.clone(),
+                args: vs,
+            })
         }
         Expr::Branch { tag, body } => {
-            let v = eval_with(env, body, rng)?;
+            let v = eval_full(env, body, rng, handlers)?;
             Ok(Value::Branch {
                 tag: tag.clone(),
                 body: Box::new(v),
             })
         }
         Expr::Commit { tag } => Ok(Value::Commit { tag: tag.clone() }),
-        Expr::WeightedChoice { items } => weighted_choice(env, items, rng),
+        Expr::WeightedChoice { items } => weighted_choice(env, items, rng, handlers),
         Expr::Cycle { body } => Ok(Value::Stream {
             forever: false,
             body: Arc::new(*body.clone()),
@@ -384,7 +475,7 @@ pub fn eval_with(
         Expr::Arc { items, curve } => {
             let item_vals = items
                 .iter()
-                .map(|e| eval_with(env, e, rng))
+                .map(|e| eval_full(env, e, rng, handlers))
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(Value::Record {
                 name: vec!["Arc".into()],
@@ -401,9 +492,9 @@ pub fn eval_with(
             span,
             unit,
         } => {
-            let f = eval_with(env, from, rng)?;
-            let t = eval_with(env, to, rng)?;
-            let s = eval_with(env, span, rng)?;
+            let f = eval_full(env, from, rng, handlers)?;
+            let t = eval_full(env, to, rng, handlers)?;
+            let s = eval_full(env, span, rng, handlers)?;
             Ok(Value::Record {
                 name: vec!["Automate".into()],
                 fields: vec![
@@ -436,9 +527,10 @@ fn eval_binop(
     left: &Expr,
     right: &Expr,
     rng: &mut ChaCha8Rng,
+    handlers: &mut HandlerStack,
 ) -> Result<Value, EvalError> {
-    let l = eval_with(env, left, rng)?;
-    let r = eval_with(env, right, rng)?;
+    let l = eval_full(env, left, rng, handlers)?;
+    let r = eval_full(env, right, rng, handlers)?;
     match op {
         "+" | "-" | "*" | "/" => {
             let lnum = l.as_number().ok_or_else(|| EvalError::TypeError {
@@ -530,6 +622,7 @@ fn weighted_choice(
     env: &Env,
     items: &[Expr],
     rng: &mut ChaCha8Rng,
+    handlers: &mut HandlerStack,
 ) -> Result<Value, EvalError> {
     if items.is_empty() {
         return Err(EvalError::EmptyChoice);
@@ -538,7 +631,7 @@ fn weighted_choice(
     let mut entries: Vec<(f64, &Expr)> = Vec::with_capacity(items.len());
     for item in items {
         let (w_expr, body_expr) = tuple_pair(item)?;
-        let w_val = eval_with(env, w_expr, rng)?;
+        let w_val = eval_full(env, w_expr, rng, handlers)?;
         let w = w_val.as_number().ok_or_else(|| EvalError::TypeError {
             op: "weighted_choice".into(),
             expected: "numeric weight".into(),
@@ -559,7 +652,7 @@ fn weighted_choice(
     }
     // Sample one entry by cumulative weight.
     let pick = entries.choose_weighted(rng, |e| e.0).map_err(|_| EvalError::ZeroWeight)?;
-    eval_with(env, pick.1, rng)
+    eval_full(env, pick.1, rng, handlers)
 }
 
 fn tuple_pair(expr: &Expr) -> Result<(&Expr, &Expr), EvalError> {
@@ -694,6 +787,32 @@ mod tests {
             }
             other => panic!("expected effect, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn handler_dispatch_runs_clause_body() {
+        // Build an `improv kernel walk on lead where handler ...`
+        // program, push its handler onto the stack, then evaluate a
+        // perform expression that should hit it.
+        let prog = parse(
+            "improv kernel walk on lead where\n    handler\n        ask(q) -> q\n",
+        )
+        .unwrap();
+        let handler_clauses = match &prog.statements[0] {
+            crate::ast::Stmt::ImprovDecl { handler, .. } => handler.clone(),
+            other => panic!("expected improv, got {other:?}"),
+        };
+        let mut handlers = HandlerStack::new();
+        handlers.push(&handler_clauses);
+        let perform = parse("let r = perform ask(:density)\n").unwrap();
+        let body = match &perform.statements[0] {
+            crate::ast::Stmt::LetDecl { value, .. } => value.clone(),
+            other => panic!("expected let, got {other:?}"),
+        };
+        let mut rng = ChaCha8Rng::seed_from_u64(0);
+        let v = eval_with_handlers(&Env::empty(), &body, &mut rng, &mut handlers).unwrap();
+        // The handler returns `q`, which we bound to `:density`.
+        assert_eq!(v, Value::Symbol("density".into()));
     }
 
     #[test]
