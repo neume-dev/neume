@@ -22,6 +22,7 @@
 
 pub mod audio_out;
 pub mod engine;
+pub mod link;
 pub mod midi_out;
 pub mod osc_out;
 pub mod scheduler;
@@ -29,6 +30,7 @@ pub mod transport;
 
 pub use audio_out::{AudioError, AudioSink, BlockFn, silent_block_fn};
 pub use engine::{Engine, EngineError};
+pub use link::{DEFAULT_QUANTUM, LinkSnapshot, LinkSync};
 pub use midi_out::{MidiError, MidiMessage, MidiSink, list_output_ports};
 pub use osc_out::{OscError, OscSink};
 pub use scheduler::{DispatchedEvent, SchedEvent, Scheduler};

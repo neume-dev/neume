@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 neume-core        = { path = "../neume-core" }
+ableton-link      = { workspace = true }
 cpal              = { workspace = true }
 midir             = { workspace = true }
 rosc              = { workspace = true }
