@@ -21,6 +21,7 @@ pub mod app;
 pub mod bridge;
 pub mod commands;
 pub mod event;
+pub mod highlight;
 pub mod modes;
 pub mod theme;
 pub mod widgets;

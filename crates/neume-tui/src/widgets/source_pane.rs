@@ -1,13 +1,31 @@
-//! Source-editor pane backed by `tui-textarea`.
+//! Source-editor pane.
+//!
+//! Rendering pipeline:
+//!
+//! 1. `app.source.lines()` is the source-of-truth buffer (a
+//!    `tui_textarea::TextArea`). Key handlers in `app.rs` call
+//!    `TextArea::input` to mutate it; that side of the contract is
+//!    unchanged.
+//! 2. Each frame we feed the buffer through
+//!    [`crate::highlight::highlight_source`] to get a
+//!    `Vec<Line<'static>>` of styled spans matching the VSCode
+//!    extension's TextMate grammar.
+//! 3. We render the styled lines as a `Paragraph` inside the
+//!    pane's bordered area, with manual scroll-tracking so the
+//!    cursor stays visible.
+//! 4. When the source pane is focused, we position the terminal
+//!    cursor at the textarea's `(row, col)` so editing feels native.
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
-use ratatui::widgets::{Block, Borders};
+use ratatui::layout::{Position, Rect};
+use ratatui::style::Style;
+use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::app::{App, Focus};
+use crate::highlight;
 use crate::theme::Role;
 
-/// Render the source pane.
+/// Render the source pane with syntax highlighting.
 pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
     let theme = &app.theme;
     let focused = matches!(app.focus, Focus::Source);
@@ -21,7 +39,39 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
         .border_style(border_style)
         .title(" source ")
         .title_style(theme.style(Role::Motif));
-    app.source.set_block(block);
-    app.source.set_style(theme.style(Role::Foreground));
-    frame.render_widget(&app.source, area);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let lines = highlight::highlight_source(app.source.lines(), theme);
+    let (cursor_row, cursor_col) = app.source.cursor();
+
+    let line_count = app.source.lines().len();
+    let scroll_row = compute_scroll_row(line_count, cursor_row, inner.height as usize);
+    let scroll_col = compute_scroll_col(cursor_col, inner.width as usize);
+
+    let paragraph = Paragraph::new(lines)
+        .style(Style::default())
+        .scroll((scroll_row as u16, scroll_col as u16));
+    frame.render_widget(paragraph, inner);
+
+    if focused {
+        let visible_row = cursor_row.saturating_sub(scroll_row);
+        let visible_col = cursor_col.saturating_sub(scroll_col);
+        if (visible_row as u16) < inner.height && (visible_col as u16) < inner.width {
+            frame.set_cursor_position(Position {
+                x: inner.x + visible_col as u16,
+                y: inner.y + visible_row as u16,
+            });
+        }
+    }
+}
+
+fn compute_scroll_row(line_count: usize, cursor_row: usize, height: usize) -> usize {
+    let max_scroll = line_count.saturating_sub(height.max(1));
+    let raw = (cursor_row + 1).saturating_sub(height);
+    raw.min(max_scroll)
+}
+
+fn compute_scroll_col(cursor_col: usize, width: usize) -> usize {
+    (cursor_col + 1).saturating_sub(width)
 }
