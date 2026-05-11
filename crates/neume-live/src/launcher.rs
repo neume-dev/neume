@@ -120,19 +120,31 @@ impl Launcher {
 
     /// Flush every queued launch whose `fire_at` is <= `now`.
     /// Schedules the clip's events into the engine starting at
-    /// `fire_at` and updates `playing`.
+    /// `fire_at` and updates `playing`. Clips with a positive
+    /// `loop_ticks` re-queue themselves so the pattern repeats
+    /// until [`stop_track`](Self::stop_track) is called.
     pub fn flush(&mut self, session: &Session, engine: &Engine, now: Ticks) {
         let ppq = default_ppq(session);
+        let bpm = engine.transport().bpm();
         let mut still_pending = Vec::with_capacity(self.queue.len());
         for launch in self.queue.drain(..) {
             if launch.fire_at > now {
                 still_pending.push(launch);
                 continue;
             }
-            // Stop whatever was previously playing on this track.
             self.playing.insert(launch.track, launch.scene);
             schedule_clip(session, engine, launch.track, launch.scene, launch.fire_at, ppq);
+            if let Some(loop_len) = clip_loop_ticks(session, launch.track, launch.scene, bpm, ppq) {
+                if loop_len > 0 {
+                    still_pending.push(PendingLaunch {
+                        track: launch.track,
+                        scene: launch.scene,
+                        fire_at: launch.fire_at + loop_len,
+                    });
+                }
+            }
         }
+        still_pending.sort_by_key(|p| p.fire_at);
         self.queue = still_pending;
     }
 
@@ -193,6 +205,18 @@ fn schedule_clip(
             );
         }
     }
+}
+
+fn clip_loop_ticks(
+    session: &Session,
+    track_idx: usize,
+    scene_idx: usize,
+    bpm: f64,
+    ppq: u32,
+) -> Option<Ticks> {
+    let track = session.tracks.get(track_idx)?;
+    let clip = track.clip_slots.get(scene_idx)?.as_ref()?;
+    Some(clip.loop_ticks(bpm, ppq))
 }
 
 fn route_destination(track: &Track) -> String {
@@ -300,7 +324,29 @@ mod tests {
         // Pending until tick 1920.
         launcher.flush(&s, &engine, 100);
         assert_eq!(launcher.pending_count(), 1);
+        // After flushing past `fire_at` the clip fires, and a looping
+        // clip immediately re-queues itself one loop length later.
         launcher.flush(&s, &engine, fire_at);
+        assert_eq!(launcher.pending_count(), 1);
+    }
+
+    #[test]
+    fn flushed_clip_reloops_next_period() {
+        let s = test_session();
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        // First fire.
+        launcher.flush(&s, &engine, fire_at);
+        let pending_after_first = launcher.pending_count();
+        assert_eq!(pending_after_first, 1, "clip should self-requeue for the next loop");
+        // Second fire one loop later.
+        launcher.flush(&s, &engine, fire_at + 1920);
+        assert_eq!(launcher.pending_count(), 1);
+        // stop_track clears the loop.
+        launcher.stop_track(0);
         assert_eq!(launcher.pending_count(), 0);
     }
 
