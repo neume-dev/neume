@@ -185,6 +185,21 @@ fn mapping_decl_with_binding_round_trips() {
 }
 
 #[test]
+fn binop_comparison_operators_round_trip() {
+    for op in ["==", "!=", "<", "<=", ">", ">="] {
+        let source = format!("let r = a {op} b\n");
+        let printed = round_trip(&source);
+        assert!(printed.contains(&format!("a {op} b")), "missing {op}");
+    }
+}
+
+#[test]
+fn binop_logical_and_round_trips() {
+    let printed = round_trip("let r = a && b\n");
+    assert!(printed.contains("a && b"));
+}
+
+#[test]
 fn mapping_explicit_list_sensor_index_round_trips() {
     let source = "mapping ctrl :=\npad [1, 2, 3] -> snare\nend\n";
     let printed = round_trip(source);

@@ -23,12 +23,16 @@ const PREC = {
   compose: 2,    // >>   (sequential composition)
   stack:   3,    // ||   (parallel composition)
   range:   4,    // ..   (bar / cycle / tick ranges)
-  add:     5,
-  mul:     6,
-  unary:   7,
-  postfix: 8,    // .field, [index]
-  call:    9,
-  bind:    10,
+  or:      5,    // ||   (logical, distinguished by token char)
+  and:     6,    // &&
+  eq:      7,    // == !=
+  cmp:     8,    // < <= > >=
+  add:     9,
+  mul:     10,
+  unary:   11,
+  postfix: 12,   // .field, [index]
+  call:    13,
+  bind:    14,
 };
 
 module.exports = grammar({
@@ -458,6 +462,15 @@ module.exports = grammar({
     stack_expr:   $ => prec.left(PREC.stack,   seq(field('left', $._expr), '||', field('right', $._expr))),
 
     binop_expr: $ => choice(
+      prec.left(PREC.and, seq(field('left', $._expr),
+                              field('op', '&&'),
+                              field('right', $._expr))),
+      prec.left(PREC.eq,  seq(field('left', $._expr),
+                              field('op', choice('==', '!=')),
+                              field('right', $._expr))),
+      prec.left(PREC.cmp, seq(field('left', $._expr),
+                              field('op', choice('<=', '>=', '<', '>')),
+                              field('right', $._expr))),
       prec.left(PREC.add, seq(field('left', $._expr),
                               field('op', choice('+', '-')),
                               field('right', $._expr))),
