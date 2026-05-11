@@ -38,8 +38,11 @@ Symbols:
 | Lens function `humanize`, `swing`, `accent`, etc. from `neume-lens`           | Spec     | Lens primitives exist as Rust functions but are not registered with the DSL evaluator. |
 | Constructor function `rest(bars)`                                             | Wired    | `apply_function`                                                      |
 | Constructor function `mini("source")`                                         | Wired    | `apply_function`                                                      |
-| `section 'name' bars N..M voices [list]`                                      | Wired    | Becomes a scene.                                                      |
-| `section 'name' bars N..M voices all`                                         | Wired    | Every track gets a clip in the scene.                                 |
+| `section 'name' bars N..M voices [list]`                                      | Wired    | Arrangement entry; clips are one-shot (`loop_ticks = None`). Fired at `start_bar * BAR`. |
+| `section 'name' bars N..M voices all`                                         | Wired    | Every track gets a clip in the arrangement section.                   |
+| `loop 'name' voices [list]`                                                   | Wired    | Session-view scene; clips loop (`loop_ticks = Some(period)`).         |
+| `loop 'name' voices all`                                                      | Wired    | Every track gets a clip in the looping scene.                         |
+| Audition mode (no sections, no loops)                                         | Wired    | `from_program` synthesises a `'default'` looping scene.               |
 | `section ... strategy id`                                                     | Partial  | Walked, stored on `SectionPlan`, ignored at runtime.                  |
 | `section ... scene id`                                                        | Partial  | Walked, ignored.                                                      |
 | `section ... intensity expr`                                                  | Partial  | Walked, ignored.                                                      |
@@ -83,8 +86,8 @@ Symbols:
 
 | Feature                                                            | Status   | Anchor                                                                    |
 |---|---|---|
-| `Session`, `Track`, `Scene` data model                             | Wired    | `crates/neume-live/src/{session,track,clip}.rs`                           |
-| `Launcher` with bar-quantised launches and looping                 | Wired    | `crates/neume-live/src/launcher.rs`                                       |
+| `Session`, `Track`, `Scene`, `ArrangementSection` data model       | Wired    | `crates/neume-live/src/{session,track,clip}.rs`                           |
+| `Launcher` with bar-quantised launches; per-clip looping policy    | Wired    | `crates/neume-live/src/launcher.rs`. `loop_ticks: Option<Ticks>` per clip; `launch_scene_at` for exact-tick arrangement firing. |
 | Mixer math (`db_to_gain`, `pan_law`, `mix_block`)                  | Wired    | `crates/neume-live/src/mixer.rs`                                          |
 | Per-track audio gain / pan in the rendered signal                  | Partial  | The synth applies channel-7 / channel-10 CC for vol/pan, but there is no per-track audio bus. |
 | Track mute / solo (suppresses launches)                            | Wired    | `apply_command` in `runtime.rs`                                           |
@@ -128,7 +131,7 @@ Symbols:
 | `neume export -f midi/lilypond/musicxml/rpp` | Wired  | Renders a scheduled voice to a file format. |
 | `neume genres list / show / compose`  | Wired  |                                                    |
 | `neume recipes -a AXIS list / show`   | Wired  |                                                    |
-| `neume play FILE [--midi PORT] [--bpm N] [--scene N] [--no-synth] [--list-devices]` | Wired | Opens audio + synth + optional external MIDI; loops the session. |
+| `neume play FILE [--midi PORT] [--bpm N] [--scene NAME] [--loop] [--no-loop] [--no-synth] [--list-devices]` | Wired | Auto-detects arrangement vs scene mode; `--loop` / `--no-loop` override; `--scene` accepts a name or index. |
 
 ## TUI
 

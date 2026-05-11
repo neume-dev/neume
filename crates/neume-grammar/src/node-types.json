@@ -4410,6 +4410,10 @@
             "named": true
           },
           {
+            "type": "loop_decl",
+            "named": true
+          },
+          {
             "type": "macro_decl",
             "named": true
           },
@@ -6899,6 +6903,42 @@
     }
   },
   {
+    "type": "loop_decl",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
+      "voices": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "ident_list",
+            "named": true
+          }
+        ]
+      },
+      "voices_all": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "all",
+            "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "loop_expr",
     "named": true,
     "fields": {
@@ -8360,6 +8400,10 @@
           },
           {
             "type": "let_decl",
+            "named": true
+          },
+          {
+            "type": "loop_decl",
             "named": true
           },
           {
@@ -10470,6 +10514,10 @@
           "named": true
         },
         {
+          "type": "loop_decl",
+          "named": true
+        },
+        {
           "type": "macro_decl",
           "named": true
         },
@@ -12004,6 +12052,10 @@
           },
           {
             "type": "let_decl",
+            "named": true
+          },
+          {
+            "type": "loop_decl",
             "named": true
           },
           {

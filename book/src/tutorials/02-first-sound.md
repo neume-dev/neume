@@ -87,21 +87,28 @@ to 0 between phrases.
 ## 5. The included examples
 
 The repo ships several `.neu` files under `examples/dsl/`. The two
-that exercise the audio runtime end-to-end today are:
+that exercise the audio runtime end-to-end are:
 
 ```bash
-./target/release/neume play examples/dsl/drums.neu
+./target/release/neume play examples/dsl/drum_loop.neu
 ./target/release/neume play examples/dsl/fugue_a_minor.neu
 ```
 
-`drums.neu` declares `bus drums : midi 'IAC'`. If you have IAC
-enabled and a softsynth listening, you hear it through that
-softsynth. Otherwise the runtime auto-falls-back to the built-in
+`drum_loop.neu` is a session-view loop: it declares
+`bus drums : midi 'IAC'` and two `loop` cells. The first loop
+launches on start and self-requeues until you stop the transport.
+With IAC enabled and a softsynth listening, the events go to that
+softsynth; otherwise the runtime auto-falls-back to the built-in
 synth (`no MIDI port matched [...]` on stderr).
 
-`fugue_a_minor.neu` is a 24-bar three-voice fugue built from named
-subjects and the composition operators (`>>`, `||`, `|>`). See
-[Composing a fugue](03-composing-a-fugue.md).
+`fugue_a_minor.neu` is a 24-bar three-voice arrangement: it
+declares `section 'fugue' bars 0..24 voices all`. `neume play`
+detects the arrangement, schedules every voice at the section's
+`start_bar`, and the piece plays through once and ends naturally.
+Pass `--loop` to repeat it.
+
+See [Arrangement vs session](../explanation/arrangement-vs-session.md)
+for the full model and how to write each mode.
 
 The other files (`hello.neu`, `full_surface.neu`,
 `lens_pipeline.neu`) parse but reference DSL surface that the

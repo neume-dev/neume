@@ -629,6 +629,17 @@ pub enum Stmt {
         /// Voice body expression.
         body: Expr,
     },
+    /// `loop 'name' [voices (all | [..])]`. Session-view counterpart
+    /// to `SectionDecl`: the named cell loops on launch until
+    /// `stop_track` clears it. No bar range.
+    #[serde(rename = "loop")]
+    LoopDecl {
+        /// Loop identifier (quotes stripped).
+        name: String,
+        /// Selected voices, or all of them, or none specified.
+        #[serde(default)]
+        voices: SectionVoices,
+    },
     /// `section 'A' (bars|cycles|gongans RANGE | free)
     /// [voices (all | [..])] [strategy id] [scene id] [intensity expr]
     /// [theory id : expr]`.

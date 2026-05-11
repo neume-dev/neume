@@ -247,6 +247,20 @@ fn denote_stmt(
             b = b.edge(&vid, &cid, "code", Some("body"))?;
             Some(vid)
         }
+        Stmt::LoopDecl { name, voices } => {
+            let lid = vertex_id("loop", name, counter);
+            b = b.vertex(&lid, "loop", None)?;
+            if let crate::ast::SectionVoices::Named { names } = voices {
+                for v in names {
+                    let vid = vertex_id_for_named("voice", v);
+                    if !b.has_vertex(&vid) {
+                        b = b.vertex(&vid, "voice", None)?;
+                    }
+                    b = b.edge(&lid, &vid, "voice", Some(v.as_str()))?;
+                }
+            }
+            Some(lid)
+        }
         Stmt::SectionDecl {
             name,
             voices,

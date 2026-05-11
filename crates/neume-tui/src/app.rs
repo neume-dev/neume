@@ -212,14 +212,25 @@ impl App {
         // Drop the prior runtime before starting a new one so the audio
         // device is released first.
         self.runtime = None;
-        let options = RuntimeOptions::default();
+        let arrangement_len = session.arrangement.len();
+        // Default behaviour matches `neume play`: if the file is an
+        // arrangement, auto-schedule the timeline at start. Otherwise
+        // leave the runtime idle; the user fires a scene with Space /
+        // Enter / `:launch` when they want to hear it.
+        let options = RuntimeOptions {
+            auto_start_arrangement: arrangement_len > 0,
+            loop_arrangement: false,
+            ..RuntimeOptions::default()
+        };
         match LiveRuntime::start(session, &options) {
             Ok(rt) => {
+                let mode = if arrangement_len > 0 {
+                    format!("arrangement ({arrangement_len} section(s))")
+                } else {
+                    "session view".to_owned()
+                };
                 self.snapshot.push_message(
-                    format!(
-                        "runtime: audio at {} Hz, synth on",
-                        rt.sample_rate()
-                    ),
+                    format!("runtime: audio at {} Hz, synth on, {mode}", rt.sample_rate()),
                     false,
                 );
                 self.runtime = Some(rt);

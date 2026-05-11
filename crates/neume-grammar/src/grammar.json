@@ -83,6 +83,19 @@
           "members": [
             {
               "type": "SYMBOL",
+              "name": "loop_decl"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "_newline"
+            }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "SYMBOL",
               "name": "let_decl"
             },
             {
@@ -1074,6 +1087,61 @@
           }
         ]
       }
+    },
+    "loop_decl": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "loop"
+        },
+        {
+          "type": "FIELD",
+          "name": "name",
+          "content": {
+            "type": "SYMBOL",
+            "name": "string"
+          }
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "voices"
+                },
+                {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "FIELD",
+                      "name": "voices",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "ident_list"
+                      }
+                    },
+                    {
+                      "type": "FIELD",
+                      "name": "voices_all",
+                      "content": {
+                        "type": "STRING",
+                        "value": "all"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        }
+      ]
     },
     "improv_decl": {
       "type": "SEQ",

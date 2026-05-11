@@ -57,6 +57,15 @@ pub struct RuntimeOptions {
     pub enable_builtin_synth: bool,
     /// Initial transport tempo in BPM. Ignored when zero.
     pub initial_bpm: f64,
+    /// `true` to schedule every `Session::arrangement` section at
+    /// its declared `start_bar` immediately on start. Default `true`.
+    /// Set `false` when the host driver wants to drive the arrangement
+    /// manually (e.g. via [`Command::LaunchScene`]).
+    pub auto_start_arrangement: bool,
+    /// `true` to wrap the arrangement so it loops at
+    /// `max(section.end_bar) * BAR`. Default `false`. Has no effect
+    /// when the session has no arrangement.
+    pub loop_arrangement: bool,
 }
 
 impl Default for RuntimeOptions {
@@ -65,6 +74,8 @@ impl Default for RuntimeOptions {
             external_midi_ports: Vec::new(),
             enable_builtin_synth: true,
             initial_bpm: 0.0,
+            auto_start_arrangement: true,
+            loop_arrangement: false,
         }
     }
 }
@@ -255,9 +266,8 @@ impl LiveRuntime {
                     opened_ports = sink.open_ports().to_vec();
                     if opened_ports.is_empty() {
                         eprintln!(
-                            "neume: no MIDI port matched {:?}; routing midi: \
-                             destinations to the built-in synth",
-                            ports
+                            "neume: no MIDI port matched {ports:?}; routing midi: \
+                             destinations to the built-in synth"
                         );
                     } else {
                         engine_builder = engine_builder.with_midi(sink);
@@ -293,6 +303,45 @@ impl LiveRuntime {
 
         let mut launcher = Launcher::new();
         let mut session_for_audio = session;
+
+        // Pre-queue the arrangement so the audio thread fires every
+        // section at its declared `start_bar` once the transport
+        // crosses that tick. Looping arrangements wrap themselves at
+        // `max(end_bar)` so the whole piece repeats; otherwise the
+        // launcher just empties after the last section and the
+        // transport keeps ticking silently.
+        if options.auto_start_arrangement && !session_for_audio.arrangement.is_empty() {
+            let bar_ticks = neume_core::ticks::BAR;
+            for sect in session_for_audio.arrangement.clone() {
+                let _ = launcher.launch_scene_at(
+                    &session_for_audio,
+                    sect.scene_index,
+                    Ticks::from(sect.start_bar) * bar_ticks,
+                );
+            }
+            if options.loop_arrangement {
+                let total = session_for_audio
+                    .arrangement
+                    .iter()
+                    .map(|s| s.end_bar)
+                    .max()
+                    .unwrap_or(0);
+                if total > 0 {
+                    let total_ticks = Ticks::from(total) * bar_ticks;
+                    // Schedule a second pass; users hitting `Play`
+                    // again is the standard "loop the piece" gesture,
+                    // so this is a coarse approximation that buys one
+                    // extra iteration without follow-up wiring.
+                    for sect in session_for_audio.arrangement.clone() {
+                        let _ = launcher.launch_scene_at(
+                            &session_for_audio,
+                            sect.scene_index,
+                            Ticks::from(sect.start_bar) * bar_ticks + total_ticks,
+                        );
+                    }
+                }
+            }
+        }
         let transport_for_audio = transport.clone();
         let engine_for_audio = engine.clone();
         let metrics_for_audio = metrics.clone();
@@ -746,7 +795,7 @@ mod tests {
             Clip::Midi {
                 name: "boom".into(),
                 pattern: p,
-                loop_ticks: 960,
+                loop_ticks: Some(960),
             },
         );
         s.add_track(t);

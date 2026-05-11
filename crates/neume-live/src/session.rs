@@ -62,6 +62,24 @@ impl LaunchQuantize {
     }
 }
 
+/// One section of the arrangement timeline. Sections fire once when
+/// the transport reaches `start_bar`; their clips have
+/// `loop_ticks = None` (one-shot). A session's `arrangement` is a
+/// sequence of these in source order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ArrangementSection {
+    /// Display name (matches the `section 'NAME'` literal).
+    pub name: String,
+    /// Section start, in bars.
+    pub start_bar: u32,
+    /// Section end (exclusive), in bars.
+    pub end_bar: u32,
+    /// Index into `Session::scenes`: the column the section's clips
+    /// live in. The launcher fires every non-empty cell of that
+    /// column at `start_bar * BAR`.
+    pub scene_index: usize,
+}
+
 /// The full session model. One `Session` corresponds to one Ableton
 /// `.als` project (without the audio engine state).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -70,12 +88,28 @@ pub struct Session {
     pub name: String,
     /// Tracks, in display order.
     pub tracks: Vec<Track>,
-    /// Scenes (one per clip-slot column).
+    /// Scenes (one per clip-slot column). Each scene is launchable
+    /// independently from the session-view side of the runtime.
     pub scenes: Vec<Scene>,
+    /// Arrangement timeline. When non-empty, the runtime auto-fires
+    /// these sections in source order at their declared `start_bar`.
+    /// When empty, the session is session-view only and the launcher
+    /// fires nothing automatically.
+    #[serde(default)]
+    pub arrangement: Vec<ArrangementSection>,
+    /// `true` if the launched session-view scenes should self-requeue
+    /// every `Clip.loop_ticks`. `false` means scenes play once and
+    /// stop. Arrangement sections always play once regardless.
+    #[serde(default = "default_scene_loop")]
+    pub scenes_loop: bool,
     /// Global launch quantization.
     pub launch_quantize: LaunchQuantize,
     /// Default loop length (ticks) used when creating new MIDI clips.
     pub default_loop_ticks: Ticks,
+}
+
+fn default_scene_loop() -> bool {
+    true
 }
 
 impl Session {
@@ -86,6 +120,8 @@ impl Session {
             name: name.to_owned(),
             tracks: Vec::new(),
             scenes: Vec::new(),
+            arrangement: Vec::new(),
+            scenes_loop: true,
             launch_quantize: LaunchQuantize::Bar,
             default_loop_ticks: BAR,
         }

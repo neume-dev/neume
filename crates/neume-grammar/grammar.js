@@ -66,6 +66,7 @@ module.exports = grammar({
       seq($.bus_decl,         $._newline),
       seq($.voice_decl,       $._newline),
       seq($.section_decl,     $._newline),
+      seq($.loop_decl,        $._newline),
       seq($.let_decl,         $._newline),
       seq($.import_decl,      $._newline),
       seq($.export_decl,      $._newline),
@@ -195,6 +196,19 @@ module.exports = grammar({
     bar_range: $ => prec.left(PREC.range, seq(
       field('start', $.integer), '..', field('end', $.integer),
     )),
+
+    // `loop 'name' voices [...]` is the session-view counterpart to
+    // `section`: a launchable cell that repeats indefinitely until
+    // stopped. `section` clips play once and end with their range;
+    // `loop` clips self-requeue every `loop_ticks`.
+    loop_decl: $ => seq(
+      'loop',
+      field('name', $.string),
+      optional(seq('voices', choice(
+        field('voices', $.ident_list),
+        field('voices_all', 'all'),
+      ))),
+    ),
 
     improv_decl: $ => seq(
       'improv', 'kernel',

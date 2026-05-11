@@ -43,6 +43,7 @@
 - [Overview](explanation/README.md)
 - [Implementation status](explanation/implementation-status.md)
 - [Architecture](explanation/architecture.md)
+- [Arrangement vs session](explanation/arrangement-vs-session.md)
 - [Scheduling](explanation/scheduling.md)
 - [Routing](explanation/routing.md)
 - [Real-time safety](explanation/real-time-safety.md)

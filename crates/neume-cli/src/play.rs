@@ -1,10 +1,18 @@
 //! `neume play <file.neu>`: load a DSL program, start the live
 //! runtime, and block on Ctrl-C.
 //!
-//! This is the fastest way for a user to hear their composition:
-//! no MIDI setup required, the built-in synth handles every voice.
-//! External MIDI ports declared with `bus name : midi 'PORT'` are
-//! auto-opened so a mixed-routing session works the same way.
+//! The CLI inspects the loaded session to pick a default audition
+//! mode (see [`AuditionMode`]):
+//!
+//! - **Arrangement** files (with `section ...` declarations) play
+//!   through their timeline and end naturally.
+//! - **Session** files (with `loop ...` declarations) launch their
+//!   first loop, which repeats until Ctrl-C.
+//! - **Audition** files (just voices, no sections / loops) launch
+//!   a synthetic `'default'` scene that holds every voice and
+//!   loops.
+//!
+//! `--scene NAME`, `--loop`, `--no-loop` override these defaults.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,7 +21,7 @@ use std::time::Duration;
 
 use clap::Args;
 use cpal::traits::{DeviceTrait, HostTrait};
-use neume_live::{LaunchQuantize, LiveRuntime, RuntimeOptions, from_program};
+use neume_live::{LaunchQuantize, LiveRuntime, RuntimeOptions, Session, from_program};
 
 use crate::CliError;
 
@@ -35,10 +43,38 @@ pub struct PlayArgs {
     /// Disable the built-in synth (use external MIDI only).
     #[arg(long)]
     pub no_synth: bool,
-    /// Scene index to launch on start (default 0). Pass `-1` to skip
-    /// auto-launching and only fire clips via explicit launch commands.
-    #[arg(long, value_name = "INDEX", default_value_t = 0_i32)]
-    pub scene: i32,
+    /// Force looping playback. For arrangement files, the
+    /// runtime schedules the entire arrangement a second time so
+    /// the piece repeats once. For session / audition files,
+    /// looping is already the default and the flag is a no-op.
+    #[arg(long)]
+    pub r#loop: bool,
+    /// Force one-shot playback. For arrangement files, no effect
+    /// (sections are already one-shot). For session / audition
+    /// files, the launched scene plays once and ends rather than
+    /// looping.
+    #[arg(long = "no-loop")]
+    pub no_loop: bool,
+    /// Launch a specific scene by name or index on start. Without
+    /// this flag, the CLI auto-detects the audition mode from the
+    /// loaded session.
+    #[arg(long, value_name = "NAME_OR_INDEX")]
+    pub scene: Option<String>,
+}
+
+/// Resolved audition mode derived from a [`Session`] and the
+/// CLI's loop flags.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum AuditionMode {
+    /// Arrangement timeline plays through; nothing extra is launched
+    /// on start. `LiveRuntime::start` pre-queues the arrangement.
+    Arrangement,
+    /// Arrangement plays through and then wraps once.
+    ArrangementLoop,
+    /// One named or indexed scene is launched and loops.
+    SceneLoop { scene_index: usize },
+    /// One named or indexed scene is launched and plays once.
+    SceneOnce { scene_index: usize },
 }
 
 /// Dispatch entry point.
@@ -54,6 +90,12 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         ))
     })?;
 
+    if args.r#loop && args.no_loop {
+        return Err(CliError::Io(std::io::Error::other(
+            "--loop and --no-loop are mutually exclusive",
+        )));
+    }
+
     let source = std::fs::read_to_string(file)?;
     let program = neume_dsl::parse(&source).map_err(|_| CliError::ParseFailure)?;
     let session_name = file
@@ -61,15 +103,27 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         .and_then(|s| s.to_str())
         .unwrap_or("session")
         .to_owned();
-    let session = from_program(&program, &session_name).map_err(|e| match e {
+    let mut session = from_program(&program, &session_name).map_err(|e| match e {
         neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
     })?;
+
+    let mode = resolve_mode(&session, args)?;
+    // Apply --no-loop / --loop to the in-memory session before
+    // moving it into the runtime. For scene-loop overrides we flip
+    // each clip's `loop_ticks` so the launcher's self-requeue does
+    // (or does not) fire.
+    apply_loop_override(&mut session, mode);
 
     let file_bpm = neume_dsl::schedule(&program).map_or(0.0, |s| s.bpm);
     let options = RuntimeOptions {
         external_midi_ports: args.midi_ports.clone(),
         enable_builtin_synth: !args.no_synth,
         initial_bpm: args.bpm.unwrap_or(file_bpm),
+        auto_start_arrangement: matches!(
+            mode,
+            AuditionMode::Arrangement | AuditionMode::ArrangementLoop
+        ),
+        loop_arrangement: matches!(mode, AuditionMode::ArrangementLoop),
     };
     let runtime = LiveRuntime::start(session, &options).map_err(|e| map_runtime_err(&e))?;
 
@@ -85,16 +139,23 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
     } else {
         println!("neume play: external MIDI ports: {}", ports.join(", "));
     }
+    println!("neume play: mode {}", describe_mode(mode));
     println!("neume play: press Ctrl-C to stop");
 
-    // Switch to no-quantize so the auto-launched scene fires
-    // immediately rather than waiting for the next bar boundary; an
-    // audition CLI should produce sound on the first tick.
+    // Drop quantize so a scene-launch fires at tick 0 rather than
+    // waiting for the next bar boundary. Arrangement clips have
+    // exact-tick scheduling already.
     runtime.set_launch_quantize(LaunchQuantize::None);
     runtime.play();
-    if args.scene >= 0 {
-        runtime.launch_scene(args.scene as usize);
-        println!("neume play: launched scene {}", args.scene);
+
+    match mode {
+        AuditionMode::Arrangement | AuditionMode::ArrangementLoop => {
+            // Auto-scheduled by LiveRuntime::start.
+        }
+        AuditionMode::SceneLoop { scene_index } | AuditionMode::SceneOnce { scene_index } => {
+            runtime.launch_scene(scene_index);
+            println!("neume play: launched scene {scene_index}");
+        }
     }
 
     let stop_flag = Arc::new(AtomicBool::new(false));
@@ -122,6 +183,111 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
     std::thread::sleep(Duration::from_millis(150));
     runtime.shutdown();
     Ok(())
+}
+
+fn resolve_mode(session: &Session, args: &PlayArgs) -> Result<AuditionMode, CliError> {
+    let explicit_scene = match &args.scene {
+        Some(s) => Some(resolve_scene(session, s)?),
+        None => None,
+    };
+    if let Some(idx) = explicit_scene {
+        return Ok(if args.no_loop {
+            AuditionMode::SceneOnce { scene_index: idx }
+        } else {
+            AuditionMode::SceneLoop { scene_index: idx }
+        });
+    }
+    // No explicit scene. Pick mode from the session shape.
+    if !session.arrangement.is_empty() {
+        return Ok(if args.r#loop {
+            AuditionMode::ArrangementLoop
+        } else {
+            AuditionMode::Arrangement
+        });
+    }
+    if !session.scenes.is_empty() {
+        let scene_index = 0;
+        return Ok(if args.no_loop {
+            AuditionMode::SceneOnce { scene_index }
+        } else {
+            AuditionMode::SceneLoop { scene_index }
+        });
+    }
+    Err(CliError::Io(std::io::Error::other(
+        "session has no arrangement and no scenes; nothing to play",
+    )))
+}
+
+fn resolve_scene(session: &Session, token: &str) -> Result<usize, CliError> {
+    if let Ok(n) = token.parse::<usize>() {
+        if n < session.scenes.len() {
+            return Ok(n);
+        }
+        return Err(CliError::Io(std::io::Error::other(format!(
+            "scene index {n} out of range (have {} scene(s))",
+            session.scenes.len()
+        ))));
+    }
+    session
+        .scenes
+        .iter()
+        .position(|s| s.name == token)
+        .ok_or_else(|| {
+            CliError::Io(std::io::Error::other(format!(
+                "no scene named `{token}` (available: {})",
+                session
+                    .scenes
+                    .iter()
+                    .map(|s| s.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            )))
+        })
+}
+
+fn apply_loop_override(session: &mut Session, mode: AuditionMode) {
+    let target = match mode {
+        AuditionMode::SceneLoop { scene_index } => Some((scene_index, true)),
+        AuditionMode::SceneOnce { scene_index } => Some((scene_index, false)),
+        _ => None,
+    };
+    let Some((scene_index, should_loop)) = target else {
+        return;
+    };
+    for t in &mut session.tracks {
+        let Some(slot) = t.clip_slots.get_mut(scene_index) else {
+            continue;
+        };
+        let Some(clip) = slot else { continue };
+        match clip {
+            neume_live::Clip::Midi {
+                pattern,
+                loop_ticks,
+                ..
+            } => {
+                if should_loop {
+                    let period = pattern
+                        .duration_ticks()
+                        .max(neume_core::ticks::BAR);
+                    *loop_ticks = Some(period);
+                } else {
+                    *loop_ticks = None;
+                }
+            }
+            neume_live::Clip::Audio { looping, .. } => {
+                *looping = should_loop;
+            }
+        }
+    }
+}
+
+fn describe_mode(mode: AuditionMode) -> &'static str {
+    match mode {
+        AuditionMode::Arrangement => "arrangement (plays once, then transport idles)",
+        AuditionMode::ArrangementLoop => "arrangement (loops once after the first pass)",
+        AuditionMode::SceneLoop { .. } => "scene loop",
+        AuditionMode::SceneOnce { .. } => "scene one-shot",
+    }
 }
 
 fn list_devices() {

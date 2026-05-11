@@ -91,6 +91,9 @@ voice alto on organ = rest(4) >> answer >> csub >> csub2 >> answer >> cadence
 # an octave for the same reason.
 voice bass on bass = rest(8) >> (subj |> octave(-1)) >> (csub |> octave(-1)) >> (bridge |> octave(-1)) >> (cadence |> octave(-1))
 
-# Single 24-bar section drives the whole piece; all three voices
-# loop together when the clip reaches its end.
+# Single 24-bar section drives the whole piece. `section` is the
+# arrangement-mode statement: the runtime fires every voice at the
+# section's `start_bar` and the clips have `loop_ticks = None`, so
+# the fugue plays through once and ends. Pass `--loop` to
+# `neume play` to repeat it.
 section 'fugue' bars 0..24 voices all

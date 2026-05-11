@@ -1,31 +1,34 @@
 //! Convert a parsed `neume_dsl::Program` into a Session.
 //!
-//! The mapping is:
+//! The lifting picks an audition mode per source file:
 //!
-//! - Every `voice <name> on <bus> = mini_string` becomes a track
-//!   named `<name>` with one clip in scene 0 (or in every scene whose
-//!   section references the voice).
-//! - Every `section "<id>" ...` becomes a scene named `<id>`.
-//! - Each voice's track is tagged with a routing string derived from
-//!   its bus declaration: `"synth:<preset>"`, `"midi:<port>"`,
-//!   `"osc:<addr>"`, `"device:<profile>"`, or `"cv:<pin>"`. The live
-//!   runtime parses these strings and dispatches events accordingly.
-//! - Voices whose `on <bus>` clause names an undeclared bus, or
-//!   whose bus uses a body the runtime can't audition (a projection
-//!   chain), fall back to the built-in synth so the session is
-//!   always audible by default.
-//! - Bus names containing `drums`, `kit`, `perc`, or `percussion`
-//!   are routed to MIDI channel 10 so the synth's drum kit takes
-//!   over; everything else uses channel 1.
+//! - **Arrangement** files use `section 'name' bars N..M voices [..]`.
+//!   Each section becomes a scene with `loop_ticks = None` clips and
+//!   an entry in `Session::arrangement` carrying `start_bar` /
+//!   `end_bar`. The runtime auto-fires arrangement sections in source
+//!   order; each plays once and ends.
+//!
+//! - **Session** files use `loop 'name' voices [..]`. Each loop
+//!   becomes a scene with `loop_ticks = Some(period)` clips so the
+//!   launcher self-requeues when the user fires the scene.
+//!
+//! - **Audition** files declare neither sections nor loops, just
+//!   voices. `from_program` synthesises one scene named `'default'`
+//!   holding every voice and marks it `looping`; the runtime fires
+//!   that scene on start and loops it forever.
+//!
+//! Mixed files (sections + loops in the same source) are supported:
+//! the arrangement plays through automatically, and the loops remain
+//! reachable from the session-view side of the runtime.
 
 use std::collections::HashMap;
 
 use neume_core::ticks::{BAR, Ticks};
-use neume_dsl::ast::{BusBody, BusTargetKind, SectionVoices};
+use neume_dsl::ast::{BusBody, BusTargetKind, SectionUnit, SectionVoices};
 use neume_dsl::{Program, Schedule, ScheduleError, Stmt, schedule};
 
 use crate::clip::Clip;
-use crate::session::Session;
+use crate::session::{ArrangementSection, Session};
 use crate::track::Track;
 
 /// Failure modes for [`from_program`].
@@ -45,24 +48,19 @@ struct BusRoute {
     midi_channel: u8,
 }
 
-/// Build a `Session` from a parsed `Program`. Voices' scheduled
-/// patterns become MIDI clips; sections become scenes.
+/// Build a `Session` from a parsed `Program`.
 pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramError> {
     let sched: Schedule = schedule(prog)?;
     let mut session = Session::new(name);
 
-    // 0. Build a bus registry from BusDecl statements.
     let buses = collect_buses(prog);
 
-    // 1. Add a track per scheduled voice, in source order. Resolve
-    //    each voice's bus name through the registry.
+    // 1. Add a track per scheduled voice, in source order.
     let mut track_index_by_voice: HashMap<String, usize> = HashMap::new();
     let voice_buses = collect_voice_buses(prog);
     for voice_name in sched.voices.keys() {
         let bus_name = voice_buses.get(voice_name);
-        let route = bus_name.map_or_else(default_synth_route, |bn| {
-            resolve_route(bn, &buses)
-        });
+        let route = bus_name.map_or_else(default_synth_route, |bn| resolve_route(bn, &buses));
         let mut track = Track::midi(voice_name, 0);
         track.output = route.output;
         track.midi_channel = route.midi_channel;
@@ -70,53 +68,86 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
         track_index_by_voice.insert(voice_name.clone(), idx);
     }
 
-    // 2. Add a scene per section, in source order.
-    let mut scene_index_by_name: HashMap<String, usize> = HashMap::new();
-    for plan in &sched.sections {
-        if scene_index_by_name.contains_key(&plan.name) {
-            continue;
+    // 2. Walk statements in source order. Sections produce
+    //    arrangement scenes (one-shot, with a timeline entry); loops
+    //    produce session scenes (looping).
+    let mut scene_for_section: HashMap<String, usize> = HashMap::new();
+    let mut loop_count: usize = 0;
+    let mut section_count: usize = 0;
+    for stmt in &prog.statements {
+        match stmt {
+            Stmt::SectionDecl {
+                name: section_name,
+                unit,
+                range,
+                voices,
+                ..
+            } => {
+                let (start_bar, end_bar) = match (unit, range.as_ref()) {
+                    (SectionUnit::Bars | SectionUnit::Cycles | SectionUnit::Gongans, Some(r)) => {
+                        (r.start.max(0) as u32, r.end.max(0) as u32)
+                    }
+                    _ => (0, 0),
+                };
+                let scene_idx = if let Some(&existing) = scene_for_section.get(section_name) {
+                    existing
+                } else {
+                    let idx = session.add_scene(section_name);
+                    scene_for_section.insert(section_name.clone(), idx);
+                    idx
+                };
+                session.arrangement.push(ArrangementSection {
+                    name: section_name.clone(),
+                    start_bar,
+                    end_bar,
+                    scene_index: scene_idx,
+                });
+                place_voice_clips(
+                    &sched,
+                    voices,
+                    scene_idx,
+                    None, // one-shot for arrangement sections
+                    &track_index_by_voice,
+                    &mut session,
+                );
+                section_count += 1;
+            }
+            Stmt::LoopDecl {
+                name: loop_name,
+                voices,
+            } => {
+                let scene_idx = session.add_scene(loop_name);
+                place_voice_clips(
+                    &sched,
+                    voices,
+                    scene_idx,
+                    Some(()), // looping
+                    &track_index_by_voice,
+                    &mut session,
+                );
+                loop_count += 1;
+            }
+            _ => {}
         }
-        let idx = session.add_scene(&plan.name);
-        scene_index_by_name.insert(plan.name.clone(), idx);
-    }
-    if session.scene_count() == 0 && session.track_count() > 0 {
-        session.add_scene("A");
     }
 
-    // 3. For each voice, drop the scheduled Pattern into every scene
-    //    whose section names it (or scene 0 if no section names it).
-    for (voice_name, pattern) in &sched.voices {
-        let Some(track_idx) = track_index_by_voice.get(voice_name).copied() else {
-            continue;
-        };
-        let scenes_for_voice: Vec<usize> = sched
-            .sections
-            .iter()
-            .filter(|plan| match &plan.voices {
-                SectionVoices::Named { names } => names.iter().any(|n| n == voice_name),
-                SectionVoices::All => true,
-                SectionVoices::Unspecified => false,
-            })
-            .filter_map(|plan| scene_index_by_name.get(&plan.name).copied())
-            .collect();
-        let targets = if scenes_for_voice.is_empty() {
-            vec![0]
-        } else {
-            scenes_for_voice
-        };
-        for scene_idx in targets {
-            let clip = Clip::Midi {
-                name: voice_name.clone(),
-                pattern: pattern.clone(),
-                loop_ticks: ceil_bar(pattern.duration_ticks().max(BAR)),
-            };
-            session.set_clip(track_idx, scene_idx, clip);
-        }
+    // 3. Audition mode. No sections and no loops, but there are
+    //    voices: synthesise a single looping scene called 'default'
+    //    holding every voice.
+    if section_count == 0 && loop_count == 0 && session.track_count() > 0 {
+        let scene_idx = session.add_scene("default");
+        place_voice_clips(
+            &sched,
+            &SectionVoices::All,
+            scene_idx,
+            Some(()),
+            &track_index_by_voice,
+            &mut session,
+        );
     }
 
-    // 4. Surface every declared voice (even those that didn't reach
-    //    the schedule because their body wasn't a mini string) so the
-    //    user can attach a clip later.
+    // 4. Surface every declared voice that didn't reach the schedule
+    //    so the UI can show it.
     for stmt in &prog.statements {
         if let Stmt::VoiceDecl { name, bus, .. } = stmt {
             if !track_index_by_voice.contains_key(name) {
@@ -132,6 +163,40 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     }
 
     Ok(session)
+}
+
+/// Place each named voice's pattern as a clip in `scene_idx`.
+/// `looping = Some(())` marks the clip looping; `None` marks it
+/// one-shot (arrangement section).
+fn place_voice_clips(
+    sched: &Schedule,
+    voices: &SectionVoices,
+    scene_idx: usize,
+    looping: Option<()>,
+    track_index_by_voice: &HashMap<String, usize>,
+    session: &mut Session,
+) {
+    for (voice_name, pattern) in &sched.voices {
+        let included = match voices {
+            SectionVoices::All => true,
+            SectionVoices::Named { names } => names.iter().any(|n| n == voice_name),
+            SectionVoices::Unspecified => false,
+        };
+        if !included {
+            continue;
+        }
+        let Some(track_idx) = track_index_by_voice.get(voice_name).copied() else {
+            continue;
+        };
+        let period = ceil_bar(pattern.duration_ticks().max(BAR));
+        let loop_ticks = looping.map(|()| period);
+        let clip = Clip::Midi {
+            name: voice_name.clone(),
+            pattern: pattern.clone(),
+            loop_ticks,
+        };
+        session.set_clip(track_idx, scene_idx, clip);
+    }
 }
 
 fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
@@ -161,15 +226,11 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
                         midi_channel: 0,
                     },
                 },
-                // Projection chains terminate somewhere else, so we
-                // cannot resolve them statically here; fall back to
-                // the synth so the bus is still audible.
                 BusBody::Projection(_) => BusRoute {
                     output: synth_output("", name),
                     midi_channel: synth_channel_for(name, ""),
                 },
             };
-            // `@ ch=N` attribute overrides the inferred channel.
             for entry in attrs {
                 if entry.key == "ch" {
                     if let neume_dsl::ast::AttrValue::Integer(n) = &entry.value {
@@ -199,10 +260,6 @@ fn resolve_route(bus_name: &str, registry: &HashMap<String, BusRoute>) -> BusRou
     if let Some(route) = registry.get(bus_name) {
         return route.clone();
     }
-    // Undeclared bus: route to the built-in synth, picking the drum
-    // channel automatically for percussion-flavoured names so the
-    // zero-setup default sounds right for a `voice kick on drums = ...`
-    // program with no explicit bus declaration.
     BusRoute {
         output: synth_output("", bus_name),
         midi_channel: synth_channel_for(bus_name, ""),
@@ -263,7 +320,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_voice_one_section_makes_one_clip() {
+    fn section_produces_arrangement_entry_with_one_shot_clip() {
         let src = concat!(
             "@bpm 124\n",
             "voice kick on drums = \"bd ~ bd ~\"\n",
@@ -271,47 +328,100 @@ mod tests {
         );
         let prog = neume_dsl::parse(src).unwrap();
         let s = from_program(&prog, "test").unwrap();
-        assert_eq!(s.track_count(), 1);
-        assert_eq!(s.scene_count(), 1);
-        assert!(s.clip(0, 0).is_some());
+        assert_eq!(s.arrangement.len(), 1);
+        assert_eq!(s.arrangement[0].name, "A");
+        assert_eq!(s.arrangement[0].start_bar, 0);
+        assert_eq!(s.arrangement[0].end_bar, 16);
+        let clip = s.clip(0, s.arrangement[0].scene_index).unwrap();
+        match clip {
+            Clip::Midi { loop_ticks, .. } => assert_eq!(*loop_ticks, None),
+            Clip::Audio { .. } => panic!("expected MIDI clip, got Audio"),
+        }
     }
 
     #[test]
-    fn voices_all_places_clip_in_scene() {
+    fn loop_produces_scene_with_looping_clip() {
         let src = concat!(
             "voice kick on drums = \"bd ~ bd ~\"\n",
-            "voice hat on drums = \"hh*8\"\n",
+            "loop 'jam' voices [kick]\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let s = from_program(&prog, "test").unwrap();
+        assert!(s.arrangement.is_empty(), "no sections, no arrangement");
+        assert_eq!(s.scene_count(), 1);
+        assert_eq!(s.scenes[0].name, "jam");
+        let clip = s.clip(0, 0).unwrap();
+        match clip {
+            Clip::Midi { loop_ticks, .. } => assert!(loop_ticks.is_some()),
+            Clip::Audio { .. } => panic!("expected MIDI clip, got Audio"),
+        }
+    }
+
+    #[test]
+    fn audition_mode_synthesises_default_loop_when_no_sections_or_loops() {
+        let src = "voice kick on drums = \"bd ~ bd ~\"\n";
+        let prog = neume_dsl::parse(src).unwrap();
+        let s = from_program(&prog, "test").unwrap();
+        assert!(s.arrangement.is_empty());
+        assert_eq!(s.scene_count(), 1);
+        assert_eq!(s.scenes[0].name, "default");
+        let clip = s.clip(0, 0).unwrap();
+        match clip {
+            Clip::Midi { loop_ticks, .. } => assert!(loop_ticks.is_some()),
+            Clip::Audio { .. } => panic!("expected MIDI clip, got Audio"),
+        }
+    }
+
+    #[test]
+    fn voices_all_places_clip_in_every_named_voice() {
+        let src = concat!(
+            "voice kick on drums = \"bd ~ bd ~\"\n",
+            "voice hat  on drums = \"hh*8\"\n",
             "section 'main' bars 0..16 voices all\n",
         );
         let prog = neume_dsl::parse(src).unwrap();
         let s = from_program(&prog, "test").unwrap();
-        assert_eq!(s.track_count(), 2);
-        assert_eq!(s.scene_count(), 1);
-        assert!(s.clip(0, 0).is_some());
-        assert!(s.clip(1, 0).is_some());
+        assert_eq!(s.arrangement.len(), 1);
+        assert_eq!(s.arrangement[0].name, "main");
+        assert!(s.clip(0, s.arrangement[0].scene_index).is_some());
+        assert!(s.clip(1, s.arrangement[0].scene_index).is_some());
     }
 
     #[test]
-    fn voice_without_section_gets_scene_zero() {
-        let src = "voice kick on drums = \"bd ~ bd ~\"\n";
-        let prog = neume_dsl::parse(src).unwrap();
-        let s = from_program(&prog, "test").unwrap();
-        assert_eq!(s.track_count(), 1);
-        assert!(s.clip(0, 0).is_some());
-    }
-
-    #[test]
-    fn multiple_sections_become_scene_columns() {
+    fn multiple_sections_produce_one_arrangement_entry_each() {
         let src = concat!(
             "voice kick on drums = \"bd ~ bd ~\"\n",
-            "section 'A' bars 0..16 voices [kick]\n",
+            "section 'A' bars 0..16  voices [kick]\n",
             "section 'B' bars 16..32 voices [kick]\n",
         );
         let prog = neume_dsl::parse(src).unwrap();
         let s = from_program(&prog, "test").unwrap();
+        assert_eq!(s.arrangement.len(), 2);
+        assert_eq!(s.arrangement[0].name, "A");
+        assert_eq!(s.arrangement[0].start_bar, 0);
+        assert_eq!(s.arrangement[0].end_bar, 16);
+        assert_eq!(s.arrangement[1].name, "B");
+        assert_eq!(s.arrangement[1].start_bar, 16);
+        assert_eq!(s.arrangement[1].end_bar, 32);
+    }
+
+    #[test]
+    fn mixed_sections_and_loops_keep_both() {
+        let src = concat!(
+            "voice kick on drums = \"bd ~ bd ~\"\n",
+            "section 'A' bars 0..16 voices [kick]\n",
+            "loop 'jam' voices [kick]\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let s = from_program(&prog, "test").unwrap();
+        assert_eq!(s.arrangement.len(), 1);
+        // 2 scenes: 'A' (arrangement) and 'jam' (loop).
         assert_eq!(s.scene_count(), 2);
-        assert!(s.clip(0, 0).is_some());
-        assert!(s.clip(0, 1).is_some());
+        let jam_idx = s.scenes.iter().position(|sc| sc.name == "jam").unwrap();
+        match s.clip(0, jam_idx).unwrap() {
+            Clip::Midi { loop_ticks, .. } => assert!(loop_ticks.is_some()),
+            Clip::Audio { .. } => panic!("expected MIDI clip, got Audio"),
+        }
     }
 
     #[test]

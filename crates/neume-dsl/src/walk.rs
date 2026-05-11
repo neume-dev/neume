@@ -644,6 +644,24 @@ fn walk_voice(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     })
 }
 
+fn walk_loop(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let name_raw = text(child_field(node, "name")?, source)?;
+    let name = strip_quotes(name_raw).to_owned();
+    let voices = if child_field_optional(node, "voices_all").is_some() {
+        SectionVoices::All
+    } else if let Some(vn) = child_field_optional(node, "voices") {
+        let names = named_children(vn)
+            .into_iter()
+            .filter(|c| c.kind() == "identifier")
+            .map(|c| text(c, source).map(str::to_owned))
+            .collect::<Result<Vec<_>, _>>()?;
+        SectionVoices::Named { names }
+    } else {
+        SectionVoices::Unspecified
+    };
+    Ok(Stmt::LoopDecl { name, voices })
+}
+
 fn walk_section(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let range_opt = child_field_optional(node, "range");
     let (unit, range) = if let Some(range_node) = range_opt {
@@ -1474,6 +1492,7 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "bus_decl" => walk_bus(node, source),
         "voice_decl" => walk_voice(node, source),
         "section_decl" => walk_section(node, source),
+        "loop_decl" => walk_loop(node, source),
         "improv_decl" => walk_improv(node, source),
         "lens_decl" => walk_lens(node, source),
         "let_decl" => walk_let(node, source),

@@ -1,0 +1,14 @@
+@bpm 124
+
+bus drums : midi 'IAC'
+
+voice kick  on drums = "bd ~ bd ~"
+voice snare on drums = "~ sd ~ sd"
+voice hat   on drums = "hh*8"
+
+# Session-view loop: the launched scene self-requeues every bar so
+# the drum groove keeps playing until you stop it. Compare with
+# `fugue_a_minor.neu`, which uses `section` (arrangement) for a
+# through-composed piece that plays once.
+loop 'A' voices [kick, snare, hat]
+loop 'B' voices all

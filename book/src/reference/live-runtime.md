@@ -27,9 +27,19 @@ let options = RuntimeOptions {
     external_midi_ports: vec!["IAC".into()],
     enable_builtin_synth: true,
     initial_bpm: 120.0,                // 0.0 keeps the transport default
+    auto_start_arrangement: true,      // pre-queue session.arrangement
+    loop_arrangement: false,           // wrap arrangement once if true
 };
 let runtime = LiveRuntime::start(session, &options)?;
 ```
+
+When `auto_start_arrangement = true` (the default) and
+`session.arrangement` is non-empty, `start` walks every
+`ArrangementSection` and queues its scene at
+`section.start_bar * BAR` into the `Launcher` before handing it to
+the audio thread. `loop_arrangement = true` schedules a second
+pass at `max(end_bar) * BAR`. Session-view scenes are left idle
+until the caller fires them via `launch_scene` or `launch_clip`.
 
 `start` opens the default cpal output (via `AudioSink::open`) and
 attempts to open every requested MIDI port. When
@@ -115,8 +125,10 @@ Inside the `block_fn` closure:
 3. Snapshot `start = transport.tick()`, `playing =
    transport.is_playing()`, derive `end` from
    `frames_to_ticks(frames, sr, bpm, ppq)` when playing.
-4. `launcher.flush(&session, &engine, start)` if playing. Looping
-   clips re-queue themselves at `fire_at + loop_ticks`.
+4. `launcher.flush(&session, &engine, start)` if playing. Clips
+   with `loop_ticks = Some(N)` re-queue themselves at
+   `fire_at + N`; clips with `loop_ticks = None` (arrangement
+   sections) fire once and stay drained.
 5. `engine.pump_block_window(start, end, frames)` returns the
    block's `Vec<DispatchedEvent>`.
 6. For each event whose destination passes `event_goes_to_synth`,

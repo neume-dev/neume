@@ -33,15 +33,25 @@ it surfaces `CliError::AmbiguousVoice { available }`.
 ## `neume play FILE.neu`
 
 Open the default cpal output, start `LiveRuntime`, and block on
-Ctrl-C. The transport begins immediately; scene 0 is auto-launched
-unless `--scene -1`.
+Ctrl-C. The CLI inspects the loaded `Session` and picks an
+audition mode (see
+[Arrangement vs session](../explanation/arrangement-vs-session.md)):
+
+| File shape | Default mode |
+|---|---|
+| `section ...` declarations | Arrangement: every section auto-fires at `start_bar * BAR`; the piece plays through and ends. |
+| `loop ...` declarations only | Scene loop: launches the first loop, which self-requeues until Ctrl-C. |
+| No sections / no loops (audition) | Synthetic `'default'` loop containing every voice; loops forever. |
+| Mixed | Arrangement plays; loops idle (launchable via `--scene NAME`). |
 
 | Flag | Default | Notes |
 |---|---|---|
 | (positional) `FILE` | required unless `--list-devices` | the `.neu` source. |
 | `--midi <SUBSTRING>` | none | repeatable; opens external MIDI ports whose names contain `<SUBSTRING>`. Auto-derived from `midi:*` bus declarations when omitted. |
 | `--bpm <BPM>` | from `@bpm` | overrides the file's tempo. |
-| `--scene <N>` | `0` | scene index to launch on start. `-1` skips auto-launch. |
+| `--scene <NAME_OR_INDEX>` | auto from mode | launches the named scene (or index) and overrides the arrangement-mode detection. |
+| `--loop` | off | forces looping: for arrangement files the runtime schedules the piece a second time; for scene files (already looping) it is a no-op. |
+| `--no-loop` | off | forces one-shot: the launched scene plays once and ends. Mutually exclusive with `--loop`. |
 | `--no-synth` | off | disables the built-in synth (external MIDI only). |
 | `--list-devices` | off | print available cpal output devices and exit. |
 

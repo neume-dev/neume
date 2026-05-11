@@ -108,11 +108,15 @@ Clip loop length:
 
 | Clip kind | `loop_ticks` |
 |---|---|
-| `Clip::Midi` | the stored `loop_ticks` field, set by `from_program` to `ceil_bar(pattern.duration_ticks().max(BAR))`. |
-| `Clip::Audio` | `(frames / sample_rate) * BPM * PPQ / 60`, rounded. |
+| `Clip::Midi` from a `loop` declaration | `Some(ceil_bar(pattern.duration_ticks().max(BAR)))`. |
+| `Clip::Midi` from a `section` declaration | `None`. The launcher fires once and never requeues. |
+| `Clip::Midi` from audition mode | `Some(ceil_bar(pattern.duration_ticks().max(BAR)))`. |
+| `Clip::Audio` | `Some((frames / sample_rate) * BPM * PPQ / 60)` when `looping = true`, otherwise `None`. |
 
 `ceil_bar` rounds up to the nearest bar so a 4-bar fugue subject
-loops every 4 bars even if the last note ends a tick early.
+loops every 4 bars even if the last note ends a tick early. See
+[Arrangement vs session](arrangement-vs-session.md) for the full
+picture.
 
 ## Stopping
 

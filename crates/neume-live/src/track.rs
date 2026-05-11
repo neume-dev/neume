@@ -148,7 +148,7 @@ mod tests {
             Clip::Midi {
                 name: "boom".into(),
                 pattern: p,
-                loop_ticks: 1920,
+                loop_ticks: Some(1920),
             },
         );
         assert!(t.has_clip(2));
@@ -185,6 +185,7 @@ mod tests {
                 channels: 1,
                 sample_rate: 48_000,
                 warp: false,
+                looping: false,
             },
         );
         t.clear_clip(0);

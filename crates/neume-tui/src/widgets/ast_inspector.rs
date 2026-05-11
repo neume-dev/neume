@@ -58,6 +58,7 @@ fn stmt_decoration(stmt: &Stmt) -> (&'static str, Role) {
     match stmt {
         Stmt::VoiceDecl { .. } => ("♪", Role::Voice),
         Stmt::SectionDecl { .. } => ("▦", Role::Section),
+        Stmt::LoopDecl { .. } => ("⟳", Role::Section),
         Stmt::LensDecl { .. } => ("~", Role::Lens),
         Stmt::ImprovDecl { .. } => ("λ", Role::Kernel),
         Stmt::BusDecl { .. } | Stmt::DeviceDecl { .. } | Stmt::SendDecl { .. } => {
@@ -75,6 +76,7 @@ fn stmt_label(stmt: &Stmt) -> String {
         Stmt::BusDecl { name, .. } => format!("bus {name}"),
         Stmt::VoiceDecl { name, bus, .. } => format!("voice {name} on {bus}"),
         Stmt::SectionDecl { name, .. } => format!("section '{name}'"),
+        Stmt::LoopDecl { name, .. } => format!("loop '{name}'"),
         Stmt::ImprovDecl { kind, voices, .. } => {
             format!("improv {kind} on {}", voices.join(", "))
         }

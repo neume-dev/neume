@@ -118,6 +118,32 @@ impl Launcher {
         Ok(fire_at)
     }
 
+    /// Queue a full-scene launch at an exact tick, bypassing
+    /// `LaunchQuantize`. Used by the arrangement scheduler so a
+    /// section declared `bars 16..24` fires at tick `16 * BAR` no
+    /// matter what the launch quantize grid says.
+    pub fn launch_scene_at(
+        &mut self,
+        session: &Session,
+        scene: usize,
+        fire_at: Ticks,
+    ) -> Result<Ticks, LaunchError> {
+        if scene >= session.scenes.len() {
+            return Err(LaunchError::NoScene(scene));
+        }
+        for (track_idx, t) in session.tracks.iter().enumerate() {
+            if t.has_clip(scene) {
+                self.queue.push(PendingLaunch {
+                    track: track_idx,
+                    scene,
+                    fire_at,
+                });
+            }
+        }
+        self.queue.sort_by_key(|p| p.fire_at);
+        Ok(fire_at)
+    }
+
     /// Flush every queued launch whose `fire_at` is <= `now`.
     /// Schedules the clip's events into the engine starting at
     /// `fire_at` and updates `playing`. Clips with a positive
@@ -134,7 +160,12 @@ impl Launcher {
             }
             self.playing.insert(launch.track, launch.scene);
             schedule_clip(session, engine, launch.track, launch.scene, launch.fire_at, ppq);
-            if let Some(loop_len) = clip_loop_ticks(session, launch.track, launch.scene, bpm, ppq) {
+            // Clips with a positive `loop_ticks` self-requeue at
+            // `fire_at + loop_ticks` (session-view behaviour).
+            // Clips with `None` play once (arrangement behaviour).
+            if let Some(loop_len) =
+                clip_loop_ticks(session, launch.track, launch.scene, bpm, ppq)
+            {
                 if loop_len > 0 {
                     still_pending.push(PendingLaunch {
                         track: launch.track,
@@ -216,7 +247,7 @@ fn clip_loop_ticks(
 ) -> Option<Ticks> {
     let track = session.tracks.get(track_idx)?;
     let clip = track.clip_slots.get(scene_idx)?.as_ref()?;
-    Some(clip.loop_ticks(bpm, ppq))
+    clip.loop_ticks(bpm, ppq)
 }
 
 fn route_destination(track: &Track) -> String {
@@ -249,7 +280,7 @@ mod tests {
                     [Event::new(0, 240, 36, 100, 9).unwrap()],
                     "k",
                 ),
-                loop_ticks: 1920,
+                loop_ticks: Some(1920),
             }),
             None,
         ];
@@ -284,7 +315,7 @@ mod tests {
                     [Event::new(0, 120, 42, 60, 9).unwrap()],
                     "h",
                 ),
-                loop_ticks: 1920,
+                loop_ticks: Some(1920),
             }),
             None,
         ];

@@ -305,6 +305,17 @@ pub fn unparse_stmt(s: &Stmt) -> String {
         Stmt::VoiceDecl { name, bus, body } => {
             format!("voice {name} on {bus} = {}", unparse_expr(body))
         }
+        Stmt::LoopDecl { name, voices } => {
+            let mut head = format!("loop '{name}'");
+            match voices {
+                SectionVoices::Unspecified => {}
+                SectionVoices::All => head.push_str(" voices all"),
+                SectionVoices::Named { names } => {
+                    head.push_str(&format!(" voices [{}]", names.join(", ")));
+                }
+            }
+            head
+        }
         Stmt::SectionDecl {
             name,
             unit,
