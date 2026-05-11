@@ -65,10 +65,11 @@ pub fn steps() -> Vec<TutorialStep> {
         TutorialStep {
             title: "3 of 7 - Playing a program",
             body:
-                "Once a .neu file is loaded, switch to Improv (F2) and press Space to start the \
-                 transport. Scenes auto-fire if your file declares them. Press Space again to \
-                 stop. Backspace rewinds the play head to tick 0.",
-            action: Some("Try Space in Improv mode. Press Enter to continue."),
+                "Press F5 to start the transport from any mode and any focus. (In Improv mode, \
+                 Space also works.) For session-view files (those with `loop` declarations), \
+                 scene 0 auto-launches on the first play so you hear sound immediately. F6 \
+                 rewinds the play head to tick 0.",
+            action: Some("Press F5 to play. Press Enter to continue."),
         },
         TutorialStep {
             title: "4 of 7 - The mixer",

@@ -90,7 +90,18 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             theme.style(Role::ForegroundDim),
         ));
     }
-    spans.push(Span::styled(" F1 help ", theme.style(Role::ForegroundDim)));
+    // Prompt: when the transport is stopped, surface the universal
+    // play key so a fresh user has a one-glance answer to "how do I
+    // hear this?". When playing, surface the rewind key instead.
+    let prompt = if app.snapshot.transport.playing {
+        " F5 stop  F6 rewind "
+    } else {
+        " F5 play  F1 help "
+    };
+    spans.push(Span::styled(
+        prompt,
+        theme.style(Role::Section).add_modifier(ratatui::style::Modifier::BOLD),
+    ));
     if let Some(m) = msg {
         let style = if m.error {
             theme.style(Role::Error)

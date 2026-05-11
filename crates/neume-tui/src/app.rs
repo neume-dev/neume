@@ -662,6 +662,7 @@ impl App {
                 return;
             }
         }
+        #[allow(clippy::match_same_arms)]
         match (key.code, key.modifiers) {
             (KeyCode::F(1), _) => {
                 self.show_help = !self.show_help;
@@ -669,6 +670,21 @@ impl App {
             }
             (KeyCode::F(3), _) => {
                 self.show_diagnostic = !self.show_diagnostic;
+                return;
+            }
+            // F5 is the universal "play / stop" toggle. It works
+            // from any focus (including the source editor) and any
+            // mode, so a user in composition mode can hit play
+            // without context-switching or learning Ctrl-Space.
+            (KeyCode::F(5), _) => {
+                self.toggle_play_smart();
+                return;
+            }
+            // F6 rewinds the transport. Universal counterpart to
+            // F5, focus-independent.
+            (KeyCode::F(6), _) => {
+                self.snapshot.transport.tick = 0;
+                self.push_command(Command::Rewind);
                 return;
             }
             (KeyCode::F(2), _) => {
@@ -709,20 +725,24 @@ impl App {
                 self.cycle_focus_back();
                 return;
             }
-            // Ctrl-Space is the *unconditional* play / stop toggle:
-            // it works even when the source editor has focus so the
-            // user never has to Tab away to start playback.
+            // Ctrl-Space: play / stop, works on any focus including
+            // the source editor (for terminals that forward the
+            // chord). The match-arm body is identical to the F5
+            // handler above by design; both share the
+            // `toggle_play_smart` entry point.
             (KeyCode::Char(' '), KeyModifiers::CONTROL) => {
                 self.toggle_play_smart();
                 return;
             }
-            // Plain Space toggles play whenever the source editor is
-            // not focused (where it must insert a literal space).
+            // Plain Space: play / stop only when focus is not on the
+            // source editor (where Space must insert a literal
+            // character).
             (KeyCode::Char(' '), _) if self.focus != Focus::Source => {
                 self.toggle_play_smart();
                 return;
             }
-            // Backspace rewinds, with the same focus guard.
+            // Backspace rewinds, with the same focus guard so a
+            // source-edit Backspace still deletes a character.
             (KeyCode::Backspace, _) if self.focus != Focus::Source => {
                 self.snapshot.transport.tick = 0;
                 self.push_command(Command::Rewind);
@@ -1116,6 +1136,24 @@ mod tests {
         assert!(
             app.snapshot.transport.playing,
             "Space should toggle play even from composition mode when focus is not on the source editor"
+        );
+    }
+
+    #[test]
+    fn f5_toggles_play_from_source_focus_in_composition_mode() {
+        let mut app = App::new();
+        // Default state: composition mode, Source focus.
+        assert_eq!(app.snapshot.mode, Mode::Composition);
+        assert_eq!(app.focus, Focus::Source);
+        app.handle_event(&key(KeyCode::F(5)));
+        assert!(
+            app.snapshot.transport.playing,
+            "F5 should start playback from composition mode with Source focus"
+        );
+        app.handle_event(&key(KeyCode::F(5)));
+        assert!(
+            !app.snapshot.transport.playing,
+            "F5 should stop playback on the second press"
         );
     }
 
