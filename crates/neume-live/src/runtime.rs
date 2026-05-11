@@ -558,6 +558,60 @@ impl LiveRuntime {
                 launcher.flush(&session_for_audio, &engine_for_audio, start);
             }
 
+            // Sample every `mod name = lfo ...` declaration once per
+            // block and emit a SchedEvent::Cc on its configured CC.
+            // Sampling at block boundaries keeps the implementation
+            // lock-free and audio-thread-safe; the resulting CC
+            // resolution is bounded by the audio block rate (typically
+            // 100-1000 Hz depending on block size), which is plenty
+            // for parameter automation.
+            if playing && !session_for_audio.modulations.is_empty() {
+                let sr = transport_for_audio.sample_rate();
+                if sr > 0 {
+                    let frames_f = f64::from(frames);
+                    let sr_f = f64::from(sr);
+                    let block_seconds = frames_f / sr_f;
+                    let now_seconds = transport_for_audio.frame() as f64 / sr_f;
+                    for plan in session_for_audio.modulations.values() {
+                        let phase = (now_seconds * plan.freq_hz).fract();
+                        let raw = match plan.shape.as_str() {
+                            "saw" => 2.0 * phase - 1.0,
+                            "triangle" | "tri" => {
+                                if phase < 0.5 {
+                                    4.0 * phase - 1.0
+                                } else {
+                                    3.0 - 4.0 * phase
+                                }
+                            }
+                            "square" | "sq" => {
+                                if phase < 0.5 { 1.0 } else { -1.0 }
+                            }
+                            "random" | "rand" => {
+                                // Sample-and-hold at LFO frequency.
+                                use std::hash::{Hash, Hasher};
+                                let mut h =
+                                    std::collections::hash_map::DefaultHasher::new();
+                                ((now_seconds * plan.freq_hz).floor() as i64).hash(&mut h);
+                                (h.finish() as f64 / u64::MAX as f64) * 2.0 - 1.0
+                            }
+                            _ => (2.0 * std::f64::consts::PI * phase).sin(),
+                        };
+                        let v = ((raw * plan.depth) * 0.5 + 0.5).clamp(0.0, 1.0);
+                        let cc_val = (v * 127.0).round() as u8;
+                        engine_for_audio.schedule(
+                            start,
+                            SchedEvent::Cc {
+                                channel: plan.channel,
+                                cc: plan.cc,
+                                value: cc_val,
+                                destination: "synth:default".to_string(),
+                            },
+                        );
+                    }
+                    let _ = block_seconds; // documented variable for clarity
+                }
+            }
+
             // Auto-fire cue triggers: walk every event in the
             // session's cue-trigger patterns whose tick falls in the
             // current [start, end) window and dispatch the matching

@@ -33,6 +33,44 @@ pub const DEFAULT_PPQ: u32 = 480;
 /// against their own meter.
 pub const BEATS_PER_BAR: u32 = 4;
 
+/// One materialised `automate :curve from FROM to TO over SPAN UNIT`
+/// expression. `points` is the sampled CC stream the launcher fires
+/// when the owning voice's clip fires.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AutomationPlan {
+    /// Curve identifier from the source (`:linear`, `:exp`, ...).
+    pub curve: String,
+    /// Starting value (0..=127 after clamping).
+    pub from: f64,
+    /// Ending value (0..=127 after clamping).
+    pub to: f64,
+    /// Total span in ticks.
+    pub span_ticks: Ticks,
+    /// Sample points the launcher fires. `(tick_offset, value)`.
+    pub points: Vec<(Ticks, u8)>,
+    /// CC number (default 1 = mod wheel).
+    pub cc: u8,
+}
+
+/// One `mod name = lfo freq=F shape=S depth=D` declaration, evaluated.
+/// The live runtime samples the LFO once per audio block and emits
+/// CC events at the configured CC.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ModulationPlan {
+    /// LFO frequency in Hz.
+    pub freq_hz: f64,
+    /// Waveform identifier: `"sine"`, `"saw"`, `"triangle"`,
+    /// `"square"`, or `"random"`. Anything unrecognised falls back
+    /// to a sine wave.
+    pub shape: String,
+    /// Modulation depth `[0.0, 1.0]`; scales the LFO's amplitude.
+    pub depth: f64,
+    /// Target CC number (default `1` = mod wheel).
+    pub cc: u8,
+    /// MIDI channel `0..=15` (default `0`).
+    pub channel: u8,
+}
+
 /// A scheduled section: which voices play across which bars under
 /// which strategy and scene.
 #[derive(Clone, Debug, PartialEq)]
@@ -93,6 +131,16 @@ pub struct Schedule {
     /// this map and continue to call `LiveRuntime::fire_cue`
     /// directly.
     pub cue_triggers: BTreeMap<String, Pattern>,
+    /// Per-voice automation plans materialised from `Expr::Automate`
+    /// inside voice bodies. Keyed by voice name. Each plan is a CC
+    /// stream that the launcher converts to `SchedEvent::Cc` events
+    /// when the voice's clip fires.
+    pub automations: BTreeMap<String, AutomationPlan>,
+    /// `mod name = lfo ...` modulation plans. Each entry is a named
+    /// LFO source that the live runtime samples once per audio block
+    /// and converts to `SchedEvent::Cc` events on the configured
+    /// channel/CC.
+    pub modulations: BTreeMap<String, ModulationPlan>,
     /// `@title 'Quartet in C'`. Empty when absent. File metadata only;
     /// downstream renderers expose this as the rendered work's title.
     pub title: String,
@@ -770,6 +818,8 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     // `on cue` handlers, but the resulting pattern is the *trigger*
     // (a clock-driven pulse stream) rather than the *response*.
     let mut cue_triggers: BTreeMap<String, Pattern> = BTreeMap::new();
+    let mut automations: BTreeMap<String, AutomationPlan> = BTreeMap::new();
+    let mut modulations: BTreeMap<String, ModulationPlan> = BTreeMap::new();
 
     for stmt in &prog.statements {
         match stmt {
@@ -861,6 +911,27 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
             }
             Stmt::VoiceDecl { name, bus, body } => {
                 let channel = channel_for_bus(bus);
+                // Top-level `Expr::Automate` voice body materialises
+                // as an AutomationPlan; the voice still gets an
+                // empty pattern entry so downstream tooling sees the
+                // voice listed.
+                if let Expr::Automate {
+                    curve,
+                    from,
+                    to,
+                    span,
+                    unit,
+                } = body
+                {
+                    let bar_t = Ticks::from(bars_per_voice.max(1)) * Ticks::from(ppq)
+                        * Ticks::from(BEATS_PER_BAR);
+                    let plan = build_automation_plan(
+                        curve, from, to, span, unit, &bindings, ppq, bar_t,
+                    )?;
+                    automations.insert(name.clone(), plan);
+                    voices.insert(name.clone(), Pattern::empty(""));
+                    continue;
+                }
                 let env = PatternEnv {
                     bindings: &bindings,
                     lens_env: &lens_env,
@@ -876,6 +947,11 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
                 // different channel (e.g. a let binding).
                 let pattern = pattern.with_channel(channel);
                 voices.insert(name.clone(), pattern);
+            }
+            Stmt::ModDecl { name, source } => {
+                if let Some(plan) = build_modulation_plan(source) {
+                    modulations.insert(name.clone(), plan);
+                }
             }
             Stmt::SectionDecl {
                 name,
@@ -928,9 +1004,121 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
         root,
         cues,
         cue_triggers,
+        automations,
+        modulations,
         title,
         composer,
         album,
+    })
+}
+
+#[allow(clippy::too_many_arguments, clippy::unnecessary_wraps)]
+fn build_automation_plan(
+    curve: &str,
+    from: &Expr,
+    to: &Expr,
+    span: &Expr,
+    unit: &str,
+    bindings: &BTreeMap<String, (Pattern, Ticks)>,
+    ppq: u32,
+    bar_ticks: Ticks,
+) -> Result<AutomationPlan, ScheduleError> {
+    let from_v = eval_numeric_top(from, bindings).unwrap_or(0.0);
+    let to_v = eval_numeric_top(to, bindings).unwrap_or(127.0);
+    let span_v = eval_numeric_top(span, bindings).unwrap_or(1.0);
+    #[allow(clippy::match_same_arms)]
+    let span_ticks = match unit.to_ascii_lowercase().as_str() {
+        "bars" | "bar" => Ticks::from((span_v.max(0.0) as u32).max(1)) * bar_ticks,
+        "beats" | "beat" => Ticks::from((span_v.max(0.0) as u32).max(1)) * Ticks::from(ppq),
+        "ms" => Ticks::from(((span_v / 1000.0) * f64::from(ppq) * 2.0).max(1.0) as u32),
+        "ticks" | "tick" => Ticks::from((span_v.max(1.0) as u32).max(1)),
+        _ => Ticks::from((span_v.max(0.0) as u32).max(1)) * bar_ticks,
+    };
+    // Sample at one point per 1/16th note for fluid curves, capped to
+    // 256 samples so very long automations stay reasonable.
+    let resolution = Ticks::from(ppq / 4).max(Ticks::from(1u32));
+    let mut samples = (span_ticks / resolution) as usize;
+    samples = samples.clamp(2, 256);
+    let mut points = Vec::with_capacity(samples);
+    for i in 0..samples {
+        let t = i as f64 / (samples - 1).max(1) as f64;
+        let v = curve_interp(curve, from_v, to_v, t);
+        let cc = (v.clamp(0.0, 127.0)).round() as u8;
+        let offset = (Ticks::from(i as u32) * span_ticks) / Ticks::from(samples as u32);
+        points.push((offset, cc));
+    }
+    Ok(AutomationPlan {
+        curve: curve.to_string(),
+        from: from_v,
+        to: to_v,
+        span_ticks,
+        points,
+        cc: 1,
+    })
+}
+
+#[allow(clippy::match_same_arms)]
+fn curve_interp(curve: &str, from: f64, to: f64, t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    let curved = match curve {
+        ":linear" | "linear" => t,
+        ":exp" | "exp" => t.powf(2.5),
+        ":log" | "log" => 1.0 - (1.0 - t).powf(2.5),
+        ":cos" | "cos" => 0.5 - 0.5 * (std::f64::consts::PI * t).cos(),
+        ":sine" | "sine" => (std::f64::consts::FRAC_PI_2 * t).sin(),
+        _ => t,
+    };
+    from + (to - from) * curved
+}
+
+fn build_modulation_plan(source: &crate::ast::ModSource) -> Option<ModulationPlan> {
+    use crate::ast::ModSource;
+    let ModSource::Lfo { kwargs } = source else {
+        return None;
+    };
+    let mut freq = 1.0_f64;
+    let mut shape = String::from("sine");
+    let mut depth = 1.0_f64;
+    let mut cc = 1_u8;
+    let mut channel = 0_u8;
+    for kw in kwargs {
+        match kw.key.as_str() {
+            "freq" | "hz" => {
+                if let Some(v) = eval_numeric_const(&kw.value) {
+                    freq = v;
+                }
+            }
+            "shape" => match &kw.value {
+                Expr::Identifier { name } | Expr::Symbol { name } => {
+                    shape.clone_from(name);
+                }
+                Expr::StringLit { value } => shape.clone_from(value),
+                _ => {}
+            },
+            "depth" => {
+                if let Some(v) = eval_numeric_const(&kw.value) {
+                    depth = v.clamp(0.0, 1.0);
+                }
+            }
+            "cc" => {
+                if let Some(v) = eval_numeric_const(&kw.value) {
+                    cc = v.clamp(0.0, 127.0) as u8;
+                }
+            }
+            "channel" | "ch" => {
+                if let Some(v) = eval_numeric_const(&kw.value) {
+                    channel = v.clamp(0.0, 15.0) as u8;
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(ModulationPlan {
+        freq_hz: freq,
+        shape,
+        depth,
+        cc,
+        channel,
     })
 }
 

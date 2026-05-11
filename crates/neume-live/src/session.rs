@@ -131,6 +131,11 @@ pub struct Session {
     /// triggering.
     #[serde(default)]
     pub cue_triggers: std::collections::BTreeMap<String, neume_core::Pattern>,
+    /// `mod name = lfo ...` modulation plans. The live runtime
+    /// samples each LFO once per audio block and emits CC events at
+    /// the configured channel/CC.
+    #[serde(default)]
+    pub modulations: std::collections::BTreeMap<String, neume_dsl::ModulationPlan>,
     /// Global launch quantization.
     pub launch_quantize: LaunchQuantize,
     /// Default loop length (ticks) used when creating new MIDI clips.
@@ -153,6 +158,7 @@ impl Session {
             scenes_loop: true,
             cues: std::collections::BTreeMap::new(),
             cue_triggers: std::collections::BTreeMap::new(),
+            modulations: std::collections::BTreeMap::new(),
             launch_quantize: LaunchQuantize::Bar,
             default_loop_ticks: BAR,
         }

@@ -54,6 +54,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     let mut session = Session::new(name);
     session.cues = sched.cues.clone();
     session.cue_triggers = sched.cue_triggers.clone();
+    session.modulations = sched.modulations.clone();
 
     let buses = collect_buses(prog);
 
@@ -200,6 +201,26 @@ fn place_voice_clips(
         let Some(track_idx) = track_index_by_voice.get(voice_name).copied() else {
             continue;
         };
+        // If this voice has an associated automation plan, build a
+        // Clip::Automation that fires the CC stream when launched.
+        // The voice's MIDI pattern (currently empty in that case)
+        // is still placed in the slot — actually, we *replace* it
+        // with the automation clip so the launcher fires only the
+        // CC events. Voices that mix notes and automation should
+        // use two separate voices in source.
+        if let Some(plan) = sched.automations.get(voice_name) {
+            let channel = session.tracks[track_idx].midi_channel;
+            let clip = Clip::Automation {
+                name: voice_name.clone(),
+                channel,
+                cc: plan.cc,
+                points: plan.points.clone(),
+                span_ticks: plan.span_ticks,
+                loop_ticks: looping.map(|()| plan.span_ticks),
+            };
+            session.set_clip(track_idx, scene_idx, clip);
+            continue;
+        }
         let period = ceil_bar(pattern.duration_ticks().max(BAR));
         let loop_ticks = looping.map(|()| period);
         let clip = Clip::Midi {
@@ -378,6 +399,7 @@ mod tests {
         match clip {
             Clip::Midi { loop_ticks, .. } => assert_eq!(*loop_ticks, None),
             Clip::Audio { .. } => panic!("expected MIDI clip, got Audio"),
+            Clip::Automation { .. } => panic!("expected MIDI clip, got Automation"),
         }
     }
 
@@ -396,6 +418,7 @@ mod tests {
         match clip {
             Clip::Midi { loop_ticks, .. } => assert!(loop_ticks.is_some()),
             Clip::Audio { .. } => panic!("expected MIDI clip, got Audio"),
+            Clip::Automation { .. } => panic!("expected MIDI clip, got Automation"),
         }
     }
 
@@ -411,6 +434,7 @@ mod tests {
         match clip {
             Clip::Midi { loop_ticks, .. } => assert!(loop_ticks.is_some()),
             Clip::Audio { .. } => panic!("expected MIDI clip, got Audio"),
+            Clip::Automation { .. } => panic!("expected MIDI clip, got Automation"),
         }
     }
 
@@ -463,6 +487,7 @@ mod tests {
         match s.clip(0, jam_idx).unwrap() {
             Clip::Midi { loop_ticks, .. } => assert!(loop_ticks.is_some()),
             Clip::Audio { .. } => panic!("expected MIDI clip, got Audio"),
+            Clip::Automation { .. } => panic!("expected MIDI clip, got Automation"),
         }
     }
 

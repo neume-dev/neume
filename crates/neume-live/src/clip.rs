@@ -42,6 +42,26 @@ pub enum Clip {
         /// `fire_at + duration`; `false` for one-shot playback.
         looping: bool,
     },
+    /// Automation clip: a stream of CC values sampled along a curve.
+    /// Built by `eval_pattern_expr` from `automate :curve from FROM
+    /// to TO over SPAN UNIT`. The launcher fires the samples as
+    /// `SchedEvent::Cc` events at their tick offsets.
+    Automation {
+        /// Display name.
+        name: String,
+        /// MIDI channel the CC events target.
+        channel: u8,
+        /// CC number (0..=127). Default mapping: `mod_wheel = 1`.
+        cc: u8,
+        /// Sample points: `(tick_offset, value)` pairs in source
+        /// order, with `tick_offset` measured from clip start.
+        points: Vec<(Ticks, u8)>,
+        /// Total span of the automation in ticks.
+        span_ticks: Ticks,
+        /// `Some(N)` if the launcher should requeue the clip at
+        /// `fire_at + N` (looping automation); `None` for one-shot.
+        loop_ticks: Option<Ticks>,
+    },
 }
 
 impl Clip {
@@ -49,7 +69,9 @@ impl Clip {
     #[must_use]
     pub fn name(&self) -> &str {
         match self {
-            Clip::Midi { name, .. } | Clip::Audio { name, .. } => name,
+            Clip::Midi { name, .. }
+            | Clip::Audio { name, .. }
+            | Clip::Automation { name, .. } => name,
         }
     }
 
@@ -57,9 +79,11 @@ impl Clip {
     /// launcher consults this to decide whether to requeue a fired
     /// clip.
     #[must_use]
+    #[allow(clippy::match_same_arms)]
     pub fn loop_ticks(&self, bpm: f64, ppq: u32) -> Option<Ticks> {
         match self {
             Clip::Midi { loop_ticks, .. } => *loop_ticks,
+            Clip::Automation { loop_ticks, .. } => *loop_ticks,
             Clip::Audio {
                 samples,
                 channels,

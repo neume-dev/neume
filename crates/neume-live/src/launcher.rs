@@ -249,6 +249,30 @@ fn schedule_clip(
                 },
             );
         }
+        Clip::Automation {
+            channel,
+            cc,
+            points,
+            ..
+        } => {
+            // Materialise each automation point as a SchedEvent::Cc at
+            // `base_tick + tick_offset`. `intensity` is applied to the
+            // value so an arrangement section's intensity also scales
+            // automation amplitudes proportionally.
+            let scale = intensity.unwrap_or(1.0).clamp(0.0, 2.0);
+            for (offset, value) in points {
+                let scaled = (f64::from(*value) * scale).round().clamp(0.0, 127.0) as u8;
+                engine.schedule(
+                    base_tick + *offset,
+                    SchedEvent::Cc {
+                        channel: *channel,
+                        cc: *cc,
+                        value: scaled,
+                        destination: destination.clone(),
+                    },
+                );
+            }
+        }
     }
 }
 

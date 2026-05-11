@@ -279,6 +279,13 @@ fn apply_loop_override(session: &mut Session, mode: AuditionMode) {
             neume_live::Clip::Audio { looping, .. } => {
                 *looping = should_loop;
             }
+            neume_live::Clip::Automation { loop_ticks, span_ticks, .. } => {
+                if should_loop {
+                    *loop_ticks = Some(*span_ticks);
+                } else {
+                    *loop_ticks = None;
+                }
+            }
         }
     }
 }
