@@ -49,20 +49,20 @@ Symbols:
 | `section ... scene id`                                                        | Wired    | Lands on `ArrangementSection.scene_tag` for downstream tooling.       |
 | `section ... intensity expr`                                                  | Wired    | Constant-folded at schedule time; the launcher scales each fired clip's event velocities by the intensity factor (clamped `[0.0, 2.0]`). |
 | `section ... theory axis : expr`                                              | Spec     | Theory rebinding is part of the semantics; the schedule discards it. |
-| `improv kernel ...` handlers                                                  | Spec     | Parsed; the runtime has no improv handler dispatcher.                 |
-| `theory axis : recipe`                                                        | Spec     | Parsed; no theory layer reacts to it.                                 |
+| `improv kernel ...` handlers                                                  | Partial  | `neume_dsl::kernel::interpret_kernel` reduces state initialisers and handler-clause bodies as a free monad over the kernel's effect signature; `check_kernels` validates `perform`/`commit` at schedule time. Live-runtime dispatch from voice contexts is the remaining work. |
+| `theory axis : recipe`                                                        | Wired    | `neume_dsl::theory_check::check_theory_decls` resolves the recipe name against the matching `neume-genres` registry at schedule time; unknown recipes surface as `ScheduleError::UnknownRecipe`. |
 | `lens name = ...` user-defined lenses (short form)                            | Wired    | `Stmt::LensDecl { body: LensBody::Short }` registers the body in a lens environment; `apply_lens` evaluates it with `__in__` bound to the input pattern when the user pipes through the lens. |
-| `lens name : src -> tgt { get; put }` (long form with laws)                   | Spec     | Parsed; the GetPut/PutGet/PutPut checker is not yet wired.            |
+| `lens name : src -> tgt { get; put }` (long form with laws)                   | Partial  | `neume_dsl::lens_laws::check_lens_laws` enforces the GetPut/PutGet/PutPut static preconditions on rules+complement at schedule time. Sample-based execution of the rules through neume-lens is the remaining work. |
 | `constraint name(...) = body`                                                 | Spec     | Parsed; no checker enforces it.                                       |
 | `macro name(...) = body`                                                      | Spec     | Parsed; no expander runs.                                             |
-| `module name extends ... exports ... body end`                                | Spec     | Parsed; no module resolver / pushout composer.                        |
+| `module name extends ... exports ... body end`                                | Partial  | `neume_dsl::theory_check::check_module_pushouts` computes the panproto `colimit_by_name` pushout for every module's parents at schedule time; failures surface as `ScheduleError::ModulePushoutFailed`. Body merging at the value level is the remaining work. |
 | `import 'src' [as alias]`                                                     | Wired    | `crates/neume-dsl/src/resolver.rs::resolve_imports` reads the referenced file relative to the host, merges its top-level declarations, and surfaces `ResolverError::CircularImport` on cycles via a visited-set guard. Aliases are accepted by the parser but currently ignored. |
 | `export name1, name2`                                                         | Partial  | Parsed; the resolver merges every imported declaration unconditionally for now. Visibility filtering is a follow-up. |
 | `on cue 'name': body`                                                         | Wired    | Handler bodies evaluated at schedule time into `Schedule.cues`; `Command::FireCue { name }` schedules the pattern through the engine. TUI `:cue NAME` and `LiveRuntime::fire_cue` are the entry points. |
 | `cue 'name' = trigger_expr`                                                   | Partial  | Walked into the AST; the trigger expression is not yet evaluated automatically. Use `:cue NAME` (or `runtime.fire_cue(name)`) to fire handlers explicitly. |
-| `do ... end` improv blocks                                                    | Spec     | Parsed.                                                               |
-| `branch / commit`                                                             | Spec     | Parsed.                                                               |
-| `perform :op(args)`                                                           | Spec     | Parsed.                                                               |
+| `do ... end` improv blocks                                                    | Partial  | Evaluated by `neume_dsl::kernel::eval` inside improv kernels (let/yield/bare steps thread state, last value returned). Stand-alone do-blocks outside kernels are still not executed. |
+| `branch / commit`                                                             | Partial  | `neume_dsl::kernel` walks `branch :tag body` and validates that each `commit :tag` has an enclosing branch; the runtime branch-selection policy is deterministic (first branch taken). |
+| `perform :op(args)`                                                           | Partial  | Inside improv kernels, `perform op(args)` dispatches to the matching handler clause and recursively evaluates its body. `check_kernels` rejects unresolved ops at schedule time. |
 | `automate :curve ...`                                                         | Spec     | Parsed.                                                               |
 | `mod name = lfo ...`                                                          | Spec     | Parsed.                                                               |
 | `loop forever`, `cycle`                                                       | Wired    | Bounded expansion in `eval_pattern_expr` (16 repetitions for `loop forever`, 4 for `cycle`). Lazy stream semantics await a future runtime pass. |
@@ -96,7 +96,7 @@ Symbols:
 | Mixer math (`db_to_gain`, `pan_law`, `mix_block`)                  | Wired    | `crates/neume-live/src/mixer.rs`                                          |
 | Per-track audio gain / pan in the rendered signal                  | Partial  | The synth applies channel-7 / channel-10 CC for vol/pan, but there is no per-track audio bus. |
 | Track mute / solo (suppresses launches)                            | Wired    | `apply_command` in `runtime.rs`                                           |
-| Track record-arm                                                   | Partial  | Flag is settable; no recorder is auto-attached.                           |
+| Track record-arm                                                   | Wired    | `LiveRuntime` opens an `AudioInput` lazily, drains it into a `LoopRecorder` for the armed track, and on disarm finalises a `Clip::Audio` back into the track's first empty slot via a SPSC `FinishedRecording` channel that the UI drains each frame. |
 | `from_program` lifting Program -> Session                          | Wired    | `crates/neume-live/src/from_program.rs`                                   |
 | `LiveRuntime` (engine + synth + cpal + optional MidiSink)          | Wired    | `crates/neume-live/src/runtime.rs`                                        |
 | Lock-free `RuntimeSnapshot` via atomic metrics                     | Wired    | `Metrics` in `runtime.rs`                                                 |
@@ -149,7 +149,7 @@ Symbols:
 | `:meter`, `:quantize`                   | Wired   |                                                                |
 | `:launch`, `:stop-track`                | Wired   |                                                                |
 | `:mute`, `:solo`, `:vol`, `:pan`        | Wired   | Audio mixer effect is partial (see Live runtime row above).    |
-| `:rec`                                  | Partial | Toggles the arm flag; no actual recording binding yet.         |
+| `:rec`                                  | Wired   | Arms / disarms the target track. On disarm, the audio thread finalises a `Clip::Audio` of the captured input and pushes it into the track's first empty clip slot. |
 | `:tap`                                  | Wired   | Tap-tempo.                                                     |
 | `:save-snapshot`, `:load-snapshot`      | Wired   |                                                                |
 | `:audio-device list`                    | Wired   |                                                                |
@@ -164,11 +164,11 @@ Symbols:
 | Lower `ast::Expr` to `panproto_expr::Expr`                         | Wired  | `crates/neume-dsl/src/to_panproto.rs`; numeric and string forms.     |
 | Genre registry + pushout composition                               | Wired  | `crates/neume-genres`                                                |
 | Recipe registries per axis                                         | Wired  | `crates/neume-features`, `crates/neume-genres`                       |
-| `panproto.check_morphism` / `check_model` enforcement at parse time | Spec   | The schedule does not call these.                                   |
-| Theory morphisms on `theory axis : recipe`                         | Spec   |                                                                      |
-| Module pushout colimits                                            | Spec   |                                                                      |
-| Free-monad interpretation of improv kernels                        | Spec   |                                                                      |
-| Lens GetPut / PutGet / PutPut law checks                           | Spec   |                                                                      |
+| `panproto.check_morphism` / `check_model` enforcement at parse time | Wired  | `neume_dsl::theory_check::check_program_theory` builds the program's theory via `crate::theory::theory` and runs `panproto_gat::check_model` against the empty model at the top of `schedule()`; violations surface as `ScheduleError::TheoryCheckFailed`. |
+| Theory morphisms on `theory axis : recipe`                         | Wired  | `check_theory_decls` resolves each recipe against the matching `neume-genres` registry.                                                |
+| Module pushout colimits                                            | Wired  | `check_module_pushouts` accumulates a left-fold of `colimit_by_name` over each module's parents using the empty theory as the shared object (disjoint-sum semantics). |
+| Free-monad interpretation of improv kernels                        | Wired  | `neume_dsl::kernel::interpret_kernel` interprets `perform`, `branch`, `commit`, `do`, `let`, `yield`, `if/then/else`, list/tuple, and arithmetic forms; `check_kernels` is the schedule-time static validator. |
+| Lens GetPut / PutGet / PutPut law checks                           | Wired  | `neume_dsl::lens_laws::check_lens_laws` enforces the three static preconditions on each long-form lens's rules and complement list.    |
 
 ## What this means for the semantics chapters
 

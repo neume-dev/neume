@@ -5,11 +5,15 @@
 > `channel`, `humanize`, `swing`, `fade_in`, `fade_out`, `strip`,
 > `vinyl_drift`, `accent`, `ghost`. User-defined short-form
 > `lens name = body` aliases work via the reserved identifier
-> `__in__`. Still **Spec**: long-form
-> `lens name : src -> tgt { get; put }` with GetPut/PutGet/PutPut
-> law checking, and the neume-lens functions whose argument types
-> are richer than scalars / lists of scalars (`grace`, `approach`,
-> `phrase`, `noise`, `push_pull`, `velocity_arc`). See
+> `__in__`. Long-form `lens name : src -> tgt where ... complement
+> ...` declarations are validated at schedule time by
+> `neume_dsl::lens_laws::check_lens_laws`, which enforces the
+> static preconditions of GetPut, PutGet, and PutPut on the rules
+> and complement list. Still **Spec**: sample-based execution of
+> the rules through neume-lens, and the neume-lens functions
+> whose argument types are richer than scalars / lists of scalars
+> (`grace`, `approach`, `phrase`, `noise`, `push_pull`,
+> `velocity_arc`). See
 > [Implementation status](../implementation-status.md#dsl-surface).
 
 Lenses are the DSL's *bidirectional accessor*: every transformation

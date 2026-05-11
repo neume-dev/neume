@@ -1,11 +1,13 @@
 # Module semantics
 
-> **Status: Spec.** Module declarations (`module name extends ...
-> exports ... body end`), `import`, and `export` parse into the
-> AST but the schedule does not resolve them. The semantics on
-> this page describes the intended denotation; the runtime
-> currently ignores module statements. See
-> [Implementation status](../implementation-status.md#dsl-surface).
+> **Status: Partial.** `import` is wired end-to-end via
+> `neume_dsl::resolver`. `module name extends ...` declarations
+> have their parent pushouts computed at schedule time by
+> `neume_dsl::theory_check::check_module_pushouts`, using
+> `panproto_gat::colimit_by_name` with the empty theory as the
+> shared object (disjoint-sum semantics). The remaining work is
+> value-level body merging and `export` visibility filtering.
+> See [Implementation status](../implementation-status.md#dsl-surface).
 
 A module is the unit of theory extension.  Its denotation is a
 triple

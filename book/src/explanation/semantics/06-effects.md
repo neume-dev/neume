@@ -1,10 +1,15 @@
 # Algebraic effects and improvisation
 
-> **Status: Spec.** `improv kernel ...`, `perform`, `branch`,
-> `commit`, and `do ... end` blocks are walked into the AST but
-> not interpreted. The runtime has no effect-handler dispatcher.
-> The semantics on this page is the design specification; once
-> the dispatcher lands the runtime must conform to it. See
+> **Status: Partial.** `neume_dsl::kernel::interpret_kernel`
+> reduces a kernel's state initialisers and handler-clause bodies
+> as a free monad over the kernel's effect signature: `perform op
+> (args)` dispatches to the matching handler clause and recursively
+> evaluates its body; `branch :tag body` and `commit :tag` walk the
+> choice tree; `do { let; yield; bare }` threads state through.
+> `neume_dsl::kernel::check_kernels` is the schedule-time static
+> validator wired into `schedule()`. The remaining work is live
+> dispatch from voice contexts so a running improv kernel mutates
+> the pattern stream in real time. See
 > [Implementation status](../implementation-status.md#dsl-surface).
 
 Improvisation in the DSL is realised as *algebraic effects with
