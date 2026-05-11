@@ -1,12 +1,16 @@
 //! Integration tests: load real legacy TOML profile fixtures.
 
-use neume_devices::{compose_profiles, profile_from_toml, resolve_capabilities};
+use neume_devices::{
+    clear_registry, compose_profile, compose_profiles, list_devices, profile_from_toml,
+    register_device, resolve_capabilities, test_lock,
+};
 
 const GENERIC: &str = include_str!("data/generic.toml");
 const DIGITAKT: &str = include_str!("data/digitakt_ii.toml");
 const MODERN: &str = include_str!("data/_modern_workflow.toml");
 const LAUNCHPAD: &str = include_str!("data/launchpad_pro_mk3.toml");
 const NOVATION_BASE: &str = include_str!("data/_base.toml");
+const ELEKTRON_BASE: &str = include_str!("data/elektron_base.toml");
 
 #[test]
 fn generic_profile_round_trips_through_serde() {
@@ -62,6 +66,26 @@ fn launchpad_pro_carries_led_palette() {
 fn novation_base_loads_cleanly() {
     let p = profile_from_toml("novation/_base", NOVATION_BASE).unwrap();
     assert_eq!(p.identity.vendor_name, "Novation");
+}
+
+#[test]
+fn registry_compose_walks_real_legacy_refines_chain() {
+    let _g = test_lock();
+    clear_registry();
+    register_device(profile_from_toml("elektron/_base", ELEKTRON_BASE).unwrap());
+    register_device(profile_from_toml("elektron/_modern_workflow", MODERN).unwrap());
+    register_device(profile_from_toml("elektron/digitakt_ii", DIGITAKT).unwrap());
+
+    let listed = list_devices();
+    assert!(listed.contains(&"elektron/_modern_workflow".to_string()));
+    assert!(listed.contains(&"elektron/digitakt_ii".to_string()));
+
+    let composed = compose_profile("elektron/digitakt_ii").unwrap();
+    assert_eq!(composed.name, "elektron/digitakt_ii");
+    assert!(composed.refines.is_empty());
+    assert_eq!(composed.identity.model_name, "Digitakt II");
+    // channel_layout flowed in from elektron/_modern_workflow.
+    assert!(composed.channel_layout.is_some());
 }
 
 #[test]

@@ -19,6 +19,7 @@
 #![doc(html_root_url = "https://docs.rs/neume-devices/0.0.0")]
 
 pub mod profile;
+pub mod registry;
 pub mod resolve;
 pub mod udi;
 
@@ -26,6 +27,10 @@ pub use crate::profile::{
     CCMapping, CapabilitySet, ChannelAssignment, ChannelLayout, CvPairing, DeviceProfile,
     LedPalette, PortRole, PortRoles, ProfileError, USBIdentity, compose_profiles,
     profile_from_toml,
+};
+pub use crate::registry::{
+    RegistryError, clear_registry, compose_profile, device, list_devices, load_profiles_from_dir,
+    profile_name_from_path, register_device, test_lock,
 };
 pub use crate::resolve::{Firmware, resolve_capabilities};
 pub use crate::udi::{
