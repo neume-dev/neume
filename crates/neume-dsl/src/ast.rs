@@ -186,7 +186,9 @@ pub enum Expr {
         #[serde(default)]
         original: String,
     },
-    /// Integer or float literal.
+    /// Integer or float literal, optionally suffixed with a unit
+    /// (`200ms`, `8hz`, `20cents`, `4dB`, ...). The unit is opaque
+    /// at the syntax level; downstream interpreters give it meaning.
     #[serde(rename = "number")]
     Number {
         /// Numeric value.
@@ -194,6 +196,9 @@ pub enum Expr {
         /// `true` if the source spelling carried a decimal point.
         #[serde(default)]
         is_float: bool,
+        /// Unit suffix, empty when absent.
+        #[serde(default)]
+        unit: String,
     },
     /// `numerator/denominator`.
     #[serde(rename = "fraction")]

@@ -48,11 +48,20 @@ pub fn unparse_expr(e: &Expr) -> String {
                 original.clone()
             }
         }
-        Expr::Number { value, is_float } => {
-            if *is_float {
+        Expr::Number {
+            value,
+            is_float,
+            unit,
+        } => {
+            let body = if *is_float {
                 format_float(*value)
             } else {
                 format!("{}", *value as i64)
+            };
+            if unit.is_empty() {
+                body
+            } else {
+                format!("{body}{unit}")
             }
         }
         Expr::Fraction {
@@ -676,6 +685,7 @@ mod tests {
             value: Expr::Number {
                 value: 128.0,
                 is_float: false,
+                unit: String::new(),
             },
         };
         assert_eq!(unparse_stmt(&s), "@bpm 128");

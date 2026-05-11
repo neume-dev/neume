@@ -251,23 +251,21 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
             Ok(Expr::StringLit { value: inner })
         }
         "number_atom" => {
-            let inner =
-                named_children(node)
-                    .into_iter()
-                    .next()
-                    .ok_or_else(|| WalkError::MissingField {
-                        kind: kind.to_owned(),
-                        field: "<inner>",
-                    })?;
-            let raw = text(inner, source)?;
+            let value_node = child_field(node, "value")?;
+            let raw = text(value_node, source)?;
             let value: f64 = raw.parse().map_err(|_| WalkError::UnknownNode {
                 position: "number_atom",
-                kind: inner.kind().to_owned(),
-                byte: inner.start_byte(),
+                kind: value_node.kind().to_owned(),
+                byte: value_node.start_byte(),
             })?;
+            let unit = child_field_optional(node, "unit")
+                .map(|n| text(n, source).map(str::to_owned))
+                .transpose()?
+                .unwrap_or_default();
             Ok(Expr::Number {
                 value,
-                is_float: inner.kind() == "float",
+                is_float: value_node.kind() == "float",
+                unit,
             })
         }
         "fraction" => {

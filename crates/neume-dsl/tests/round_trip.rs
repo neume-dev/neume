@@ -191,6 +191,19 @@ fn full_surface_example_round_trips() {
 }
 
 #[test]
+fn numeric_units_round_trip() {
+    for source in [
+        "let a = 200ms\n",
+        "let a = 20cents\n",
+        "let a = 8hz\n",
+        "let a = 0.5dB\n",
+        "let a = 4bars\n",
+    ] {
+        round_trip(source);
+    }
+}
+
+#[test]
 fn tuple_expr_round_trips() {
     let printed = round_trip("let t = (1, 2, 3)\n");
     assert!(printed.contains("(1, 2, 3)"));

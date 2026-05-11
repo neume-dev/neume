@@ -604,7 +604,12 @@ module.exports = grammar({
       "'", field('content', /[^'\n]*/), "'",
     ),
 
-    number_atom: $ => choice($.float, $.integer),
+    number_atom: $ => prec.left(seq(
+      field('value', choice($.float, $.integer)),
+      optional(field('unit', $.unit_suffix)),
+    )),
+
+    unit_suffix: _ => token.immediate(/[a-zA-Z]+/),
 
     fraction: $ => prec(1, seq($.integer, '/', $.integer)),
 
