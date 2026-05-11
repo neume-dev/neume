@@ -10,15 +10,15 @@
 # Per-model leaves refine this base, add their own product_ids /
 # udi_family_member, and override the channel layout (Octatrack
 # runs 16 tracks; Model:Cycles / Samples run 6 tracks; everything
-# else runs 8 — handled in `_modern_workflow.toml` and
+# else runs 8: handled in `_modern_workflow.toml` and
 # `_model_workflow.toml`).
 #
 # References
-# - midi.guide/d/elektron/ — community-maintained CC tables
-# - github.com/pencilresearch/midi — CSV exports per device + firmware
+# - midi.guide/d/elektron/: community-maintained CC tables
+# - github.com/pencilresearch/midi: CSV exports per device + firmware
 # - Elektron Knowledge Base: https://www.elektron.se/support/
 
-description = "Elektron family base — shared identity + CC table"
+description = "Elektron family base: shared identity + CC table"
 
 [identity]
 vendor_name = "Elektron"
@@ -38,7 +38,7 @@ direction = "duplex"
 # disabled.
 auto_channel_default = 15
 
-# Common CC table — every modern Elektron model honours these on
+# Common CC table: every modern Elektron model honours these on
 # any per-track channel:
 [[capabilities]]
 firmware_min = [0, 0, 0, 0]

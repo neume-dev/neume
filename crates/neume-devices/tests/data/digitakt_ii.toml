@@ -1,8 +1,8 @@
 # Generated from pencilresearch/midi: Elektron/Digitakt II.csv.
-# DO NOT EDIT — regenerate via tools/build_elektron_profiles.py if
+# DO NOT EDIT: regenerate via tools/build_elektron_profiles.py if
 # the upstream CSV updates.
 
-description = "Elektron Digitakt II — full CC + NRPN map (pencilresearch)"
+description = "Elektron Digitakt II: full CC + NRPN map (pencilresearch)"
 refines = ["elektron/_modern_workflow"]
 
 [identity]

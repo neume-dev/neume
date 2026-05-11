@@ -1,4 +1,4 @@
-# Modern Elektron OS workflow — per-track LFOs, filter envelopes,
+# Modern Elektron OS workflow: per-track LFOs, filter envelopes,
 # 8-track default channel layout. Refined by every full-feature
 # Elektron device from the Analog Four MKI onward (Digitakt /
 # Digitone / Syntakt / Analog Rytm / Analog Four / Octatrack).
@@ -6,7 +6,7 @@
 # Octatrack overrides `channel_layout.per_track` to 16 channels in
 # its own leaf.
 
-description = "Modern Elektron OS — per-track LFOs + 8-track default"
+description = "Modern Elektron OS: per-track LFOs + 8-track default"
 refines = ["elektron/_base"]
 
 [channel_layout]

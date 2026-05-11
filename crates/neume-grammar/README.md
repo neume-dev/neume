@@ -1,6 +1,6 @@
 # tree-sitter-neume
 
-Tree-sitter grammar for the [neume DSL](../..) — `.neu` files.
+Tree-sitter grammar for the [neume DSL](../..): `.neu` files.
 
 The neume DSL is the canonical surface syntax of UPT (Universal Pattern
 Theory). Every UPT sort is reachable from a `.neu` file; every other

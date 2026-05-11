@@ -5,7 +5,7 @@
 # leaves add the 2-byte family ID and any extra payload bytes per
 # the per-device Programmer's Reference Manual.
 
-description = "Novation family base — Focusrite/Novation SysEx vendor header"
+description = "Novation family base: Focusrite/Novation SysEx vendor header"
 
 [identity]
 vendor_name = "Novation"

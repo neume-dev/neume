@@ -9,7 +9,7 @@
 # - Programmer Mode is entered by F0 00 20 29 02 0E 0E 01 F7
 #   (must go to the DAW port, not MIDI).
 
-description = "Novation Launchpad Pro MK3 — pad grid + RGB LED palette"
+description = "Novation Launchpad Pro MK3: pad grid + RGB LED palette"
 refines = ["novation/_base"]
 
 [identity]
@@ -40,7 +40,7 @@ direction = "out"
 grid_width    = 8
 grid_height   = 8
 # Programmer Mode SysEx prefix: vendor (3) + family (2) + product
-# (1) + command space — every RGB-set message is
+# (1) + command space: every RGB-set message is
 # F0 00 20 29 02 0E 03 <colour-spec...> F7.
 sysex_header  = [0xF0, 0x00, 0x20, 0x29, 0x02, 0x0E, 0x03]
 # Velocity-style palette: 128 indexed colours plus a true-RGB mode.

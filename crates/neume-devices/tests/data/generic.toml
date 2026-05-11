@@ -2,7 +2,7 @@
 #
 # Returned by ``resolve_profile`` when no other profile matches the
 # detected USB descriptor / port name / UDI reply. Carries no
-# device-specific knowledge — sufficient to instantiate a sink
+# device-specific knowledge: sufficient to instantiate a sink
 # against an arbitrary MIDI port and emit standard MIDI without
 # vendor-specific CCs.
 
