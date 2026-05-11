@@ -558,6 +558,43 @@ impl LiveRuntime {
                 launcher.flush(&session_for_audio, &engine_for_audio, start);
             }
 
+            // Auto-fire cue triggers: walk every event in the
+            // session's cue-trigger patterns whose tick falls in the
+            // current [start, end) window and dispatch the matching
+            // `on cue 'name'` handler. Triggers without a registered
+            // handler are silently dropped (the source may have
+            // declared a trigger purely for documentation; the
+            // runtime does not error on it).
+            if playing {
+                for (name, trigger_pat) in &session_for_audio.cue_triggers {
+                    let Some(response) = session_for_audio.cues.get(name) else {
+                        continue;
+                    };
+                    let period = trigger_pat.duration_ticks().max(Ticks::from(1u32));
+                    // Phase-fold `start..end` over the trigger period
+                    // so a one-bar trigger continues to fire on every
+                    // bar boundary indefinitely.
+                    let mut t = start;
+                    while t < end {
+                        let phase = ((t % period) + period) % period;
+                        let block_end = (t + (period - phase)).min(end);
+                        let window = block_end - t;
+                        for ev in trigger_pat.events() {
+                            let ev_tick = Ticks::from(ev.start_tick);
+                            if ev_tick >= phase && ev_tick < (phase + window) {
+                                let offset = ev_tick - phase;
+                                engine_for_audio.schedule_pattern(
+                                    response,
+                                    t + offset,
+                                    "synth:default",
+                                );
+                            }
+                        }
+                        t = block_end;
+                    }
+                }
+            }
+
             // Dispatch tick window.
             let batch = if playing {
                 engine_for_audio.pump_block_window(start, end, frames)

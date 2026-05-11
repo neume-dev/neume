@@ -123,6 +123,14 @@ pub struct Session {
     /// schedules the bound pattern at the current transport tick.
     #[serde(default)]
     pub cues: std::collections::BTreeMap<String, neume_core::Pattern>,
+    /// `cue 'name' = trigger_expr` declarations, pre-evaluated. The
+    /// runtime watches these for events on every block; when an
+    /// event fires, the matching `on cue 'name'` handler is
+    /// auto-scheduled. Sessions without auto-fire can leave the map
+    /// empty and use `LiveRuntime::fire_cue` for explicit
+    /// triggering.
+    #[serde(default)]
+    pub cue_triggers: std::collections::BTreeMap<String, neume_core::Pattern>,
     /// Global launch quantization.
     pub launch_quantize: LaunchQuantize,
     /// Default loop length (ticks) used when creating new MIDI clips.
@@ -144,6 +152,7 @@ impl Session {
             arrangement: Vec::new(),
             scenes_loop: true,
             cues: std::collections::BTreeMap::new(),
+            cue_triggers: std::collections::BTreeMap::new(),
             launch_quantize: LaunchQuantize::Bar,
             default_loop_ticks: BAR,
         }

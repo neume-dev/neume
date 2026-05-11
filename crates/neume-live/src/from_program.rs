@@ -53,6 +53,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     let sched: Schedule = schedule(prog)?;
     let mut session = Session::new(name);
     session.cues = sched.cues.clone();
+    session.cue_triggers = sched.cue_triggers.clone();
 
     let buses = collect_buses(prog);
 

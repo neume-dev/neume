@@ -13,10 +13,12 @@
 
 pub mod ast;
 pub mod bridge;
+pub mod constraint_check;
 pub mod denote;
 pub mod eval;
 pub mod kernel;
 pub mod lens_laws;
+pub mod macros;
 pub mod mini;
 pub mod resolver;
 pub mod schedule;

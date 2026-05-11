@@ -86,6 +86,13 @@ pub struct Schedule {
     /// mapped to the pre-evaluated handler pattern. Multiple
     /// handlers for the same cue merge into one pattern.
     pub cues: BTreeMap<String, Pattern>,
+    /// `cue 'name' = trigger_expr` declarations. The pattern is the
+    /// pre-evaluated trigger pattern; the live runtime fires the
+    /// matching `on cue 'name'` handler whenever the trigger emits
+    /// an event. Tooling that does not wish to auto-fire can ignore
+    /// this map and continue to call `LiveRuntime::fire_cue`
+    /// directly.
+    pub cue_triggers: BTreeMap<String, Pattern>,
     /// `@title 'Quartet in C'`. Empty when absent. File metadata only;
     /// downstream renderers expose this as the rendered work's title.
     pub title: String,
@@ -281,6 +288,78 @@ fn eval_pattern_expr(
             Ok((p.repeat(4, period), period * 4))
         }
         Expr::Call { func, args, .. } => apply_function(func, args, env),
+        Expr::Do { body } => {
+            // Sequential block: `let` steps add to the local
+            // pattern-binding scope; `yield expr` and bare-expression
+            // steps evaluate as patterns. The block's value is the
+            // last yielded / evaluated pattern, or an empty pattern
+            // of one bar when the block produces no yield.
+            let mut local_bindings = env.bindings.clone();
+            let mut last: Option<(Pattern, Ticks)> = None;
+            for step in body {
+                match step {
+                    crate::ast::DoStmt::Let { name, value } => {
+                        let inner_env = PatternEnv {
+                            bindings: &local_bindings,
+                            lens_env: env.lens_env,
+                            bars: env.bars,
+                            ppq: env.ppq,
+                            channel: env.channel,
+                            voice_name: env.voice_name.clone(),
+                        };
+                        let (pat, span) = eval_pattern_expr(value, &inner_env)?;
+                        local_bindings.insert(name.clone(), (pat, span));
+                    }
+                    crate::ast::DoStmt::Yield { value }
+                    | crate::ast::DoStmt::Expr { value } => {
+                        let inner_env = PatternEnv {
+                            bindings: &local_bindings,
+                            lens_env: env.lens_env,
+                            bars: env.bars,
+                            ppq: env.ppq,
+                            channel: env.channel,
+                            voice_name: env.voice_name.clone(),
+                        };
+                        last = Some(eval_pattern_expr(value, &inner_env)?);
+                    }
+                }
+            }
+            Ok(last.unwrap_or_else(|| {
+                (
+                    Pattern::empty(""),
+                    Ticks::from(env.bars) * env.bar_ticks(),
+                )
+            }))
+        }
+        Expr::Branch { tag: _, body } => {
+            // Pure-evaluation policy: take the branch's body. The
+            // runtime's improv kernel is the place to implement
+            // nondeterministic choice; in pattern context every
+            // branch evaluates to its body so the static schedule
+            // is well-defined.
+            eval_pattern_expr(body, env)
+        }
+        Expr::Commit { .. } => {
+            // A `commit :tag` outside a `branch ... commit ...`
+            // structure denotes the empty pattern at audio rate. The
+            // kernel-level evaluator surfaces unmatched commits as
+            // hard errors; here we treat it as a benign no-op since
+            // pattern context has no notion of branch selection.
+            Ok((
+                Pattern::empty(""),
+                Ticks::from(env.bars) * env.bar_ticks(),
+            ))
+        }
+        Expr::Perform { .. } => {
+            // `perform :op(args)` outside an improv kernel evaluates
+            // to silence: the schedule layer has no effect handlers
+            // to dispatch to. The kernel module's interpreter
+            // dispatches inside `improv kernel ... handler do ...`.
+            Ok((
+                Pattern::empty(""),
+                Ticks::from(env.bars) * env.bar_ticks(),
+            ))
+        }
         other => Err(ScheduleError::UnschedulableVoiceBody {
             voice: env.voice_name.clone(),
             form: expr_form_tag(other),
@@ -653,6 +732,12 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     crate::theory_check::check_program_theory(prog, "schedule")?;
     crate::lens_laws::check_lens_laws(prog)?;
     crate::kernel::check_kernels(prog)?;
+    crate::constraint_check::check_constraints(prog)?;
+    // Macro expansion runs after structural checks but before pattern
+    // evaluation so the rest of `schedule()` only ever sees
+    // already-expanded expression trees.
+    let expanded = crate::macros::expand_macros(prog)?;
+    let prog = &expanded;
     let mut bpm = DEFAULT_BPM;
     let mut ppq = DEFAULT_PPQ;
     let mut bars_per_voice: u32 = 1;
@@ -681,6 +766,10 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     // keyed by cue name; firing a cue at runtime schedules the
     // pattern at the current transport tick.
     let mut cues: BTreeMap<String, Pattern> = BTreeMap::new();
+    // `cue 'name' = trigger` declarations. Same pre-evaluation as
+    // `on cue` handlers, but the resulting pattern is the *trigger*
+    // (a clock-driven pulse stream) rather than the *response*.
+    let mut cue_triggers: BTreeMap<String, Pattern> = BTreeMap::new();
 
     for stmt in &prog.statements {
         match stmt {
@@ -739,6 +828,21 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
                 body: crate::ast::LensBody::Short { expr },
             } => {
                 lens_env.insert(name.clone(), expr.clone());
+            }
+            Stmt::CueDecl { name, trigger } => {
+                let env = PatternEnv {
+                    bindings: &bindings,
+                    lens_env: &lens_env,
+                    bars: bars_per_voice.max(1),
+                    ppq,
+                    channel: 0,
+                    voice_name: format!("cue-trigger:{name}"),
+                };
+                // The trigger expression must evaluate to a pattern;
+                // forms that don't (numbers, identifiers without
+                // patterns, etc.) surface as UnschedulableVoiceBody.
+                let (pattern, _span) = eval_pattern_expr(trigger, &env)?;
+                cue_triggers.insert(name.clone(), pattern);
             }
             Stmt::OnCueDecl { name, body } => {
                 let env = PatternEnv {
@@ -823,6 +927,7 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
         swing,
         root,
         cues,
+        cue_triggers,
         title,
         composer,
         album,
