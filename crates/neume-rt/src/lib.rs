@@ -20,6 +20,7 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-rt/0.1.0")]
 
+pub mod audio_in;
 pub mod audio_out;
 pub mod clip_player;
 pub mod engine;
@@ -30,6 +31,7 @@ pub mod plugin;
 pub mod scheduler;
 pub mod transport;
 
+pub use audio_in::{AudioInError, AudioInput, LoopRecorder, RingConsumer};
 pub use audio_out::{AudioError, AudioSink, BlockFn, silent_block_fn};
 pub use engine::{Engine, EngineError};
 pub use link::{DEFAULT_QUANTUM, LinkSnapshot, LinkSync};
