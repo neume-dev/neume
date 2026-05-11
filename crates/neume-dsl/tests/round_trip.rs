@@ -185,6 +185,65 @@ fn mapping_decl_with_binding_round_trips() {
 }
 
 #[test]
+fn section_decl_cycles_unit_round_trips() {
+    let printed = round_trip("section 'B' cycles 0..4 voices [lead]\n");
+    assert_eq!(printed.trim(), "section 'B' cycles 0..4 voices [lead]");
+}
+
+#[test]
+fn section_decl_gongans_unit_round_trips() {
+    let printed = round_trip("section 'gendhing' gongans 0..2 voices [bonang]\n");
+    assert_eq!(printed.trim(), "section 'gendhing' gongans 0..2 voices [bonang]");
+}
+
+#[test]
+fn section_decl_free_round_trips() {
+    let printed = round_trip("section 'intro' free voices [drone]\n");
+    assert_eq!(printed.trim(), "section 'intro' free voices [drone]");
+}
+
+#[test]
+fn section_decl_with_scene_intensity_theory_round_trips() {
+    let source = "section 'A' bars 0..16 voices [kick] scene main intensity 0.8 theory pitch : C\n";
+    let printed = round_trip(source);
+    assert!(printed.contains("scene main"));
+    assert!(printed.contains("intensity 0.8"));
+    assert!(printed.contains("theory pitch : C"));
+}
+
+#[test]
+fn improv_decl_multi_voice_with_seed_round_trips() {
+    let printed = round_trip("improv kernel walk on lead, pad seed 42\n");
+    assert_eq!(printed.trim(), "improv kernel walk on lead, pad seed 42");
+}
+
+#[test]
+fn improv_decl_with_state_round_trips() {
+    let source = "improv kernel walk on lead seed 7\nstate phase = 0\nstate rate = 1\n";
+    let printed = round_trip(source);
+    assert!(printed.contains("state phase = 0"));
+    assert!(printed.contains("state rate = 1"));
+}
+
+#[test]
+fn improv_decl_with_handler_round_trips() {
+    let source = concat!(
+        "improv kernel walk on lead\n",
+        "handler do\n",
+        "tick() -> step\n",
+        "branch(p) -> :left\n",
+        "end\n",
+    );
+    let prog = parse(source).expect("first parse");
+    let printed = unparse(&prog);
+    let reparsed = parse(&printed).expect("reparse");
+    assert_eq!(prog, reparsed);
+    assert!(printed.contains("handler do"));
+    assert!(printed.contains("tick() -> step"));
+    assert!(printed.contains("branch(p) -> :left"));
+}
+
+#[test]
 fn bus_decl_midi_target_round_trips() {
     let printed = round_trip("bus drums : midi 'Drum Bus'\n");
     assert_eq!(printed.trim(), "bus drums : midi 'Drum Bus'");

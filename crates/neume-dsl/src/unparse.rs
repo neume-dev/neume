@@ -8,7 +8,8 @@
 use crate::ast::{
     AttrEntry, AttrValue, BindingModifier, BusTarget, BusTargetKind, DoStmt, EffectChain,
     EventKind, Expr, KwArg, MacroBody, MacroControl, MacroParam, MappingRule, MatchPattern,
-    ModSource, Program, SceneAction, SensorIndex, SensorPat, Stmt, SurfaceClause, ZoomSelector,
+    ModSource, Program, SceneAction, SectionUnit, SensorIndex, SensorPat, Stmt, SurfaceClause,
+    ZoomSelector,
 };
 
 const PITCH_NAMES: [&str; 12] = [
@@ -226,28 +227,79 @@ pub fn unparse_stmt(s: &Stmt) -> String {
         }
         Stmt::SectionDecl {
             name,
-            bars,
+            unit,
+            range,
             voices,
             strategy,
+            scene,
+            intensity,
+            theory_override,
         } => {
-            let mut head = format!("section '{name}' bars {}..{}", bars.start, bars.end);
+            let mut head = format!("section '{name}'");
+            match (unit, range) {
+                (SectionUnit::Bars, Some(r)) => {
+                    head.push_str(&format!(" bars {}..{}", r.start, r.end));
+                }
+                (SectionUnit::Cycles, Some(r)) => {
+                    head.push_str(&format!(" cycles {}..{}", r.start, r.end));
+                }
+                (SectionUnit::Gongans, Some(r)) => {
+                    head.push_str(&format!(" gongans {}..{}", r.start, r.end));
+                }
+                (SectionUnit::Free, _) => {
+                    head.push_str(" free");
+                }
+                (_, None) => {}
+            }
             if !voices.is_empty() {
                 head.push_str(&format!(" voices [{}]", voices.join(", ")));
             }
             if !strategy.is_empty() {
                 head.push_str(&format!(" strategy {strategy}"));
             }
+            if !scene.is_empty() {
+                head.push_str(&format!(" scene {scene}"));
+            }
+            if let Some(expr) = intensity {
+                head.push_str(&format!(" intensity {}", unparse_expr(expr)));
+            }
+            if let Some(t) = theory_override {
+                head.push_str(&format!(" theory {} : {}", t.axis, unparse_expr(&t.value)));
+            }
             head
         }
         Stmt::ImprovDecl {
             kind,
-            voice,
+            voices,
             options,
             seed,
+            state,
+            handler,
         } => {
-            let mut head = format!("improv kernel {kind} on {voice}{}", kwargs_block(options));
+            let voice_list = voices.join(", ");
+            let mut head =
+                format!("improv kernel {kind} on {voice_list}{}", kwargs_block(options));
             if let Some(seed_expr) = seed {
                 head.push_str(&format!(" seed {}", unparse_expr(seed_expr)));
+            }
+            for s in state {
+                head.push_str(&format!(
+                    "\nstate {} = {}",
+                    s.name,
+                    unparse_expr(&s.value)
+                ));
+            }
+            if !handler.is_empty() {
+                head.push_str("\nhandler do");
+                for cl in handler {
+                    head.push_str(&format!(
+                        "\n{}({}) -> {}",
+                        cl.op,
+                        cl.params.join(", "),
+                        unparse_expr(&cl.body)
+                    ));
+                }
+                head.push_str("\nend");
             }
             head
         }
@@ -615,9 +667,13 @@ mod tests {
     fn section_with_voices_and_strategy_round_trips_format() {
         let s = Stmt::SectionDecl {
             name: "A".into(),
-            bars: BarRange { start: 0, end: 16 },
+            unit: SectionUnit::Bars,
+            range: Some(BarRange { start: 0, end: 16 }),
             voices: vec!["kick".into(), "snare".into()],
             strategy: "basic".into(),
+            scene: String::new(),
+            intensity: None,
+            theory_override: None,
         };
         assert_eq!(
             unparse_stmt(&s),

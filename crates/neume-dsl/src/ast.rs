@@ -70,6 +70,29 @@ pub struct BusTarget {
     pub value: String,
 }
 
+/// Time-unit of a `section` range.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SectionUnit {
+    /// `bars RANGE`.
+    Bars,
+    /// `cycles RANGE`.
+    Cycles,
+    /// `gongans RANGE`.
+    Gongans,
+    /// `free` (no range).
+    Free,
+}
+
+/// Theory-axis override on a section: `theory <axis> : <expr>`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SectionTheoryOverride {
+    /// Axis identifier being overridden.
+    pub axis: String,
+    /// Override value expression.
+    pub value: Expr,
+}
+
 /// Half-open `[start, end)` bar range used by `SectionDecl`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct BarRange {
@@ -339,6 +362,28 @@ pub struct MatchCase {
     pub body: Expr,
 }
 
+/// `state name = expr` clause inside an `improv` declaration.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ImprovState {
+    /// State variable name.
+    pub name: String,
+    /// Initial value expression.
+    pub value: Expr,
+}
+
+/// One clause of an algebraic-effect `handler do ... end` block:
+/// `op(params,...) -> body`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HandlerClause {
+    /// Effect operation name.
+    pub op: String,
+    /// Bound parameter names, in source order.
+    #[serde(default)]
+    pub params: Vec<String>,
+    /// Body expression evaluated when `op` is performed.
+    pub body: Expr,
+}
+
 /// A match pattern shape.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "pat")]
@@ -439,33 +484,54 @@ pub enum Stmt {
         /// Voice body expression.
         body: Expr,
     },
-    /// `section 'A' bars 0..16 voices [kick, snare] strategy basic`.
+    /// `section 'A' (bars|cycles|gongans RANGE | free)
+    /// [voices [..]] [strategy id] [scene id] [intensity expr]
+    /// [theory id : expr]`.
     #[serde(rename = "section")]
     SectionDecl {
         /// Section identifier (quotes stripped).
         name: String,
-        /// Bar range.
-        bars: BarRange,
+        /// Which time-unit the range counts in, or `Free`.
+        unit: SectionUnit,
+        /// Range in the chosen unit; `None` when `unit == Free`.
+        #[serde(default)]
+        range: Option<BarRange>,
         /// Voice identifiers in source order.
         #[serde(default)]
         voices: Vec<String>,
         /// Strategy identifier; empty when omitted.
         #[serde(default)]
         strategy: String,
+        /// Scene identifier; empty when omitted.
+        #[serde(default)]
+        scene: String,
+        /// Intensity expression; `None` when omitted.
+        #[serde(default)]
+        intensity: Option<Expr>,
+        /// Theory override (axis name + value expression) when present.
+        #[serde(default)]
+        theory_override: Option<SectionTheoryOverride>,
     },
-    /// `improv kernel <kind> on <voice> [opts] seed <expr>`.
+    /// `improv kernel <kind> on <voices,...> [opts] [seed expr]
+    /// [state name = expr ...] [handler do op(...) -> body ... end]`.
     #[serde(rename = "improv")]
     ImprovDecl {
         /// Kernel kind.
         kind: String,
-        /// Voice identifier.
-        voice: String,
+        /// One or more target voice identifiers.
+        voices: Vec<String>,
         /// Option keyword arguments.
         #[serde(default)]
         options: Vec<KwArg>,
         /// Optional seed expression.
         #[serde(default)]
         seed: Option<Expr>,
+        /// `state name = expr` declarations, in source order.
+        #[serde(default)]
+        state: Vec<ImprovState>,
+        /// Effect-handler clauses, empty when no `handler do` block.
+        #[serde(default)]
+        handler: Vec<HandlerClause>,
     },
     /// `lens name = expr`.
     #[serde(rename = "lens")]

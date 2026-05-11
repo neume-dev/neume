@@ -5,9 +5,9 @@ use tree_sitter::{Node, Parser, Tree};
 
 use crate::ast::{
     AttrEntry, AttrValue, BarRange, BindingModifier, BusTarget, BusTargetKind, DoStmt, EffectChain,
-    EventKind, Expr, KwArg, MacroBody, MacroControl, MacroParam, MacroRange, MappingRule,
-    MatchCase, MatchPattern, ModSource, Program, SceneAction, SensorIndex, SensorPat, Stmt,
-    SurfaceClause, ZoomSelector,
+    EventKind, Expr, HandlerClause, ImprovState, KwArg, MacroBody, MacroControl, MacroParam,
+    MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program, SceneAction, SectionTheoryOverride,
+    SectionUnit, SensorIndex, SensorPat, Stmt, SurfaceClause, ZoomSelector,
 };
 
 /// Errors raised during the walk.
@@ -572,22 +572,41 @@ fn walk_voice(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
 }
 
 fn walk_section(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
-    let range_node = child_field(node, "range")?;
-    let bars = BarRange {
-        start: text(child_field(range_node, "start")?, source)?
-            .parse()
-            .map_err(|_| WalkError::UnknownNode {
-                position: "bar_range.start",
-                kind: range_node.kind().to_owned(),
-                byte: range_node.start_byte(),
-            })?,
-        end: text(child_field(range_node, "end")?, source)?
-            .parse()
-            .map_err(|_| WalkError::UnknownNode {
-                position: "bar_range.end",
-                kind: range_node.kind().to_owned(),
-                byte: range_node.start_byte(),
-            })?,
+    let range_opt = child_field_optional(node, "range");
+    let (unit, range) = if let Some(range_node) = range_opt {
+        let br = BarRange {
+            start: text(child_field(range_node, "start")?, source)?
+                .parse()
+                .map_err(|_| WalkError::UnknownNode {
+                    position: "bar_range.start",
+                    kind: range_node.kind().to_owned(),
+                    byte: range_node.start_byte(),
+                })?,
+            end: text(child_field(range_node, "end")?, source)?
+                .parse()
+                .map_err(|_| WalkError::UnknownNode {
+                    position: "bar_range.end",
+                    kind: range_node.kind().to_owned(),
+                    byte: range_node.start_byte(),
+                })?,
+        };
+        let mut walker = node.walk();
+        let unit_keyword = node
+            .children(&mut walker)
+            .find_map(|c| match c.utf8_text(source).ok() {
+                Some("bars") => Some(SectionUnit::Bars),
+                Some("cycles") => Some(SectionUnit::Cycles),
+                Some("gongans") => Some(SectionUnit::Gongans),
+                _ => None,
+            })
+            .ok_or_else(|| WalkError::UnknownNode {
+                position: "section_decl.unit",
+                kind: node.kind().to_owned(),
+                byte: node.start_byte(),
+            })?;
+        (unit_keyword, Some(br))
+    } else {
+        (SectionUnit::Free, None)
     };
     let voices = if let Some(vn) = child_field_optional(node, "voices") {
         named_children(vn)
@@ -602,6 +621,22 @@ fn walk_section(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .map(|n| text(n, source).map(str::to_owned))
         .transpose()?
         .unwrap_or_default();
+    let scene = child_field_optional(node, "scene")
+        .map(|n| text(n, source).map(str::to_owned))
+        .transpose()?
+        .unwrap_or_default();
+    let intensity = child_field_optional(node, "intensity")
+        .map(|n| walk_expr(n, source))
+        .transpose()?;
+    let theory_override = if let Some(axis_node) = child_field_optional(node, "theory_overrides") {
+        let value_node = child_field(node, "theory_value")?;
+        Some(SectionTheoryOverride {
+            axis: text(axis_node, source)?.to_owned(),
+            value: walk_expr(value_node, source)?,
+        })
+    } else {
+        None
+    };
     let name_raw = text(child_field(node, "name")?, source)?;
     let name = name_raw
         .strip_prefix('\'')
@@ -610,37 +645,75 @@ fn walk_section(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .to_owned();
     Ok(Stmt::SectionDecl {
         name,
-        bars,
+        unit,
+        range,
         voices,
         strategy,
+        scene,
+        intensity,
+        theory_override,
     })
 }
 
 fn walk_improv(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let kind = text(child_field(node, "kind")?, source)?.to_owned();
-    let voice_nodes = children_field(node, "voices");
-    let voice = voice_nodes
-        .first()
-        .map(|n| text(*n, source).map(str::to_owned))
-        .transpose()?
-        .unwrap_or_default();
-    let options = child_field_optional(node, "options").map_or_else(Vec::new, |on| {
+    let voices = children_field(node, "voices")
+        .into_iter()
+        .filter(|c| c.kind() == "identifier")
+        .map(|c| text(c, source).map(str::to_owned))
+        .collect::<Result<Vec<_>, _>>()?;
+    let options = if let Some(on) = child_field_optional(node, "options") {
         named_children(on)
             .into_iter()
             .filter(|c| c.kind() == "kwarg")
             .map(|c| walk_kwarg(c, source))
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap_or_default()
-    });
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
+    };
     let seed = child_field_optional(node, "seed")
         .map(|n| walk_expr(n, source))
         .transpose()?;
+    let state = children_field(node, "state")
+        .into_iter()
+        .filter(|c| c.kind() == "improv_state")
+        .map(|c| walk_improv_state(c, source))
+        .collect::<Result<Vec<_>, _>>()?;
+    let handler = if let Some(hn) = child_field_optional(node, "handler") {
+        named_children(hn)
+            .into_iter()
+            .filter(|c| c.kind() == "handler_clause")
+            .map(|c| walk_handler_clause(c, source))
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
+    };
     Ok(Stmt::ImprovDecl {
         kind,
-        voice,
+        voices,
         options,
         seed,
+        state,
+        handler,
     })
+}
+
+fn walk_improv_state(node: Node<'_>, source: &[u8]) -> Result<ImprovState, WalkError> {
+    Ok(ImprovState {
+        name: text(child_field(node, "name")?, source)?.to_owned(),
+        value: walk_expr(child_field(node, "value")?, source)?,
+    })
+}
+
+fn walk_handler_clause(node: Node<'_>, source: &[u8]) -> Result<HandlerClause, WalkError> {
+    let op = text(child_field(node, "op")?, source)?.to_owned();
+    let params = children_field(node, "params")
+        .into_iter()
+        .filter(|c| c.kind() == "identifier")
+        .map(|c| text(c, source).map(str::to_owned))
+        .collect::<Result<Vec<_>, _>>()?;
+    let body = walk_expr(child_field(node, "body")?, source)?;
+    Ok(HandlerClause { op, params, body })
 }
 
 fn walk_lens(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
