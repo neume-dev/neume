@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anyhow::anyhow;
 
 use crate::app::App;
-use crate::commands::{composition, improv};
+use crate::commands::{composition, genres, improv};
 
 /// Context passed to every command handler.
 pub struct CommandContext<'a> {
@@ -41,6 +41,7 @@ impl CommandRegistry {
     pub fn with_defaults() -> Self {
         let mut r = Self::new();
         composition::install(&mut r);
+        genres::install(&mut r);
         improv::install(&mut r);
         r
     }

@@ -322,6 +322,11 @@ impl App {
             self.handle_command_bar_key(key);
             return;
         }
+        // Esc dismisses any overlay popup (`:genres`, `:recipes`).
+        if matches!(key.code, KeyCode::Esc) && self.snapshot.popup.is_some() {
+            self.snapshot.popup = None;
+            return;
+        }
         match (key.code, key.modifiers) {
             (KeyCode::F(1), _) => {
                 self.show_help = !self.show_help;

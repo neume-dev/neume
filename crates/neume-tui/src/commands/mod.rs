@@ -7,5 +7,6 @@
 //! macro.
 
 pub mod composition;
+pub mod genres;
 pub mod improv;
 pub mod registry;

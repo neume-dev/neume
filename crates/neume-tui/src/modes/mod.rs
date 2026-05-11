@@ -19,4 +19,8 @@ pub fn draw(frame: &mut Frame<'_>, app: &mut App, mode: Mode) {
         Mode::Composition => composition::render(frame, app),
         Mode::Improv => improv::render(frame, app),
     }
+    // Popup overlay: rendered last so it lands on top of either mode.
+    if app.snapshot.popup.is_some() {
+        crate::widgets::genre_tree::draw(frame, frame.area(), app);
+    }
 }

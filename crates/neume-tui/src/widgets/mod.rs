@@ -7,6 +7,7 @@
 
 pub mod ast_inspector;
 pub mod command_bar;
+pub mod genre_tree;
 pub mod handler_pane;
 pub mod help_overlay;
 pub mod lens_chain;

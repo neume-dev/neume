@@ -128,6 +128,10 @@ pub struct Snapshot {
     /// Per-track `(playing_scene, pending_scene)` derived from the
     /// launcher. Mirrors `Session.tracks` index order.
     pub track_states: Vec<TrackPlayState>,
+    /// Most-recent multiline popup body. Rendered by the
+    /// [`crate::widgets::genre_tree`] overlay (and any future
+    /// JSON-dump overlays). `None` hides the overlay.
+    pub popup: Option<String>,
 }
 
 /// What a track is doing right now in launch terms.
