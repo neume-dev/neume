@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use clap::Args;
 use cpal::traits::{DeviceTrait, HostTrait};
-use neume_live::{LiveRuntime, RuntimeOptions, from_program};
+use neume_live::{LaunchQuantize, LiveRuntime, RuntimeOptions, from_program};
 
 use crate::CliError;
 
@@ -35,6 +35,10 @@ pub struct PlayArgs {
     /// Disable the built-in synth (use external MIDI only).
     #[arg(long)]
     pub no_synth: bool,
+    /// Scene index to launch on start (default 0). Pass `-1` to skip
+    /// auto-launching and only fire clips via explicit launch commands.
+    #[arg(long, value_name = "INDEX", default_value_t = 0_i32)]
+    pub scene: i32,
 }
 
 /// Dispatch entry point.
@@ -82,7 +86,15 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
     }
     println!("neume play: press Ctrl-C to stop");
 
+    // Switch to no-quantize so the auto-launched scene fires
+    // immediately rather than waiting for the next bar boundary; an
+    // audition CLI should produce sound on the first tick.
+    runtime.set_launch_quantize(LaunchQuantize::None);
     runtime.play();
+    if args.scene >= 0 {
+        runtime.launch_scene(args.scene as usize);
+        println!("neume play: launched scene {}", args.scene);
+    }
 
     let stop_flag = Arc::new(AtomicBool::new(false));
     let stop_handler = stop_flag.clone();
