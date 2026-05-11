@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::clip::Clip;
+use crate::effect::EffectSlot;
 
 /// Track kinds, mirroring Ableton's MIDI / Audio / Send / Master.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -45,6 +46,10 @@ pub struct Track {
     pub armed: bool,
     /// Per-send levels, indexed by send-track index.
     pub sends: Vec<f32>,
+    /// Pre-fader effect chain. Effects process in slot order; each
+    /// reads / writes the same stereo pair.
+    #[serde(default)]
+    pub effects: Vec<EffectSlot>,
 }
 
 impl Track {
@@ -64,6 +69,7 @@ impl Track {
             solo: false,
             armed: false,
             sends: Vec::new(),
+            effects: Vec::new(),
         }
     }
 
@@ -82,6 +88,7 @@ impl Track {
             solo: false,
             armed: false,
             sends: Vec::new(),
+            effects: Vec::new(),
         }
     }
 

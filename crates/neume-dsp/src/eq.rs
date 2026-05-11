@@ -90,6 +90,30 @@ impl Default for BandParams {
     }
 }
 
+/// Serializable parameters describing an entire EQ instance:
+/// per-band settings plus the output trim.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EqEightParams {
+    /// Per-band settings.
+    pub bands: [BandParams; BANDS],
+    /// Output makeup gain in dB.
+    pub output_gain_db: f32,
+}
+
+impl Default for EqEightParams {
+    fn default() -> Self {
+        let mut bands = [BandParams::default(); BANDS];
+        for (i, b) in bands.iter_mut().enumerate() {
+            b.mode = BandMode::default_for_band(i);
+            b.enabled = false;
+        }
+        Self {
+            bands,
+            output_gain_db: 0.0,
+        }
+    }
+}
+
 /// Eight-band parametric EQ. Processes one stereo frame per call.
 pub struct EqEight {
     sample_rate: f32,
@@ -175,6 +199,23 @@ impl EqEight {
     /// Output gain in dB. `0.0` is unity.
     pub fn set_output_gain_db(&mut self, db: f32) {
         self.output_gain = db_to_lin(db);
+    }
+
+    /// Apply a full parameter snapshot. Equivalent to calling
+    /// [`Self::set_band`] for every band and [`Self::set_output_gain_db`].
+    pub fn apply_params(&mut self, params: &EqEightParams) {
+        for (i, band) in params.bands.iter().enumerate() {
+            self.set_band(i, *band);
+        }
+        self.set_output_gain_db(params.output_gain_db);
+    }
+
+    /// Construct from a parameter snapshot.
+    #[must_use]
+    pub fn from_params(sample_rate: f32, params: &EqEightParams) -> Self {
+        let mut eq = Self::new(sample_rate);
+        eq.apply_params(params);
+        eq
     }
 
     /// Process one stereo frame in place.

@@ -32,7 +32,7 @@ pub mod saturator;
 
 pub use compressor::{Compressor, CompressorParams, DetectorMode};
 pub use delay::{Delay, DelayParams, MAX_DELAY_SECONDS};
-pub use eq::{BandMode, BandParams, EqEight, BANDS};
+pub use eq::{BandMode, BandParams, EqEight, EqEightParams, BANDS};
 pub use limiter::{Limiter, LimiterParams};
 pub use reverb::{Reverb, ReverbParams};
 pub use saturator::{Curve, Saturator, SaturatorParams};

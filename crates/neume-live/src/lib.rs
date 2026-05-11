@@ -32,6 +32,7 @@
 #![doc(html_root_url = "https://docs.rs/neume-live/0.1.0")]
 
 pub mod clip;
+pub mod effect;
 pub mod from_program;
 pub mod launcher;
 pub mod mixer;
@@ -39,6 +40,7 @@ pub mod session;
 pub mod track;
 
 pub use clip::Clip;
+pub use effect::{EffectChain, EffectKind, EffectSlot};
 pub use from_program::{FromProgramError, from_program};
 pub use launcher::{LaunchError, Launcher};
 pub use mixer::{any_solo, db_to_gain, mix_block, pan_law};
