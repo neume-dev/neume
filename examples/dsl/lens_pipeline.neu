@@ -1,0 +1,27 @@
+@bpm 124
+@key 'D minor'
+
+import 'genres/techno' as techno
+import 'tradition/carnatic'
+
+theory rhythm : recipe
+theory pitch  : recipe
+
+bus drums : midi 'Drum Bus'
+device dt2 = elektron.digitakt_ii { channel = 1 }
+
+let humanize_loose = humanize(timing=6, velocity=4, seed=42)
+let pocket = swing(amount=1, grid=16)
+
+voice kick on drums = "bd ~ bd ~"
+voice snare on drums = "~ sd ~ sd" |> humanize_loose
+voice hat on drums = "hh*8" |> pocket |> humanize_loose
+
+lens deep_tech = compose(pocket, humanize_loose)
+
+section 'A' bars 0..16 voices [kick, snare, hat]
+section 'B' bars 16..32 voices [kick, snare, hat]
+
+cue 'verse'  = bar(0)
+cue 'chorus' = bar(16)
+on cue 'chorus' : crossfade(target=hat, ms=500)

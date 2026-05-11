@@ -181,6 +181,7 @@ fn target(t: &BusTarget) -> String {
         BusTargetKind::Device => format!("device '{}'", t.value),
         BusTargetKind::Osc => format!("osc '{}'", t.value),
         BusTargetKind::Cv => format!("cv {}", t.value),
+        BusTargetKind::Midi => format!("midi '{}'", t.value),
     }
 }
 

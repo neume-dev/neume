@@ -57,6 +57,8 @@ pub enum BusTargetKind {
     Osc,
     /// `cv pin`.
     Cv,
+    /// `midi 'port'`.
+    Midi,
 }
 
 /// A bus target: where a bus's events land.

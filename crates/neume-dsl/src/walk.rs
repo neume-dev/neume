@@ -537,6 +537,17 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
             kind: BusTargetKind::Cv,
             value: text(child_field(target_node, "pin")?, source)?.to_owned(),
         },
+        "midi_target" => {
+            let raw = text(child_field(target_node, "port")?, source)?;
+            BusTarget {
+                kind: BusTargetKind::Midi,
+                value: raw
+                    .strip_prefix('\'')
+                    .and_then(|s| s.strip_suffix('\''))
+                    .unwrap_or(raw)
+                    .to_owned(),
+            }
+        }
         other => {
             return Err(WalkError::UnknownNode {
                 position: "bus_target",

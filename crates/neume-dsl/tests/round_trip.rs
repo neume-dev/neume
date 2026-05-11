@@ -185,6 +185,12 @@ fn mapping_decl_with_binding_round_trips() {
 }
 
 #[test]
+fn bus_decl_midi_target_round_trips() {
+    let printed = round_trip("bus drums : midi 'Drum Bus'\n");
+    assert_eq!(printed.trim(), "bus drums : midi 'Drum Bus'");
+}
+
+#[test]
 fn ast_serializes_with_form_and_stmt_tags() {
     let prog = parse("voice kick on drums = mid\n").unwrap();
     let json = serde_json::to_string(&prog).unwrap();
