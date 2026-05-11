@@ -21,6 +21,7 @@
 #![doc(html_root_url = "https://docs.rs/neume-rt/0.1.0")]
 
 pub mod audio_out;
+pub mod clip_player;
 pub mod engine;
 pub mod link;
 pub mod midi_out;
