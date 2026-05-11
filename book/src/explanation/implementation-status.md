@@ -20,10 +20,11 @@ Symbols:
 | Feature                                                                       | Status   | Anchor                                                                |
 |---|---|---|
 | `@bpm`, `@ppq`, `@bars` directives                                            | Wired    | [`schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs) |
-| `@key`, `@scale`, `@meter`, `@swing`, `@root`, `@title`, `@composer`, `@album`| Partial  | Parsed, ignored by the schedule.                                      |
+| `@key`, `@scale`, `@meter`, `@swing`, `@root`                                  | Wired    | Populate `Schedule.key`, `Schedule.scale`, `Schedule.meter` (`(beats, unit)`), `Schedule.swing`, `Schedule.root`. `@meter 4/4` is parsed as a `Fraction`. |
+| `@title`, `@composer`, `@album`                                                | Partial  | Parsed, ignored by the schedule (file-metadata only).                 |
 | `bus name : (midi \| osc \| device \| cv \| synth) 'value'`                   | Wired    | `from_program::collect_buses`                                         |
 | `bus name @ attrs : target`                                                   | Wired    | `ch=N` overrides MIDI channel; other attrs walked but ignored.        |
-| `bus name = expr` (projection chain)                                          | Partial  | Walked into `BusBody::Projection`, defaults to synth at runtime.      |
+| `bus name = expr` (projection chain)                                          | Wired    | `from_program::collect_buses` walks the projection expression to its first declared bus identifier and inherits that bus's route; unknown targets fall back to the synth. |
 | `voice name on bus = mini-string`                                             | Wired    | `from_program`                                                        |
 | `voice name on bus = identifier`                                              | Wired    | Resolves a `let`-bound pattern.                                       |
 | `voice name on bus = expr >> expr` (sequential concat)                        | Wired    | `eval_pattern_expr::Compose`                                          |
@@ -35,7 +36,8 @@ Symbols:
 | Lens function `delay(bars)`                                                   | Wired    | `apply_lens`                                                          |
 | Lens function `repeat(n)`                                                     | Wired    | `apply_lens`                                                          |
 | Lens function `channel(n)`                                                    | Wired    | `apply_lens`                                                          |
-| Lens function `humanize`, `swing`, `accent`, etc. from `neume-lens`           | Spec     | Lens primitives exist as Rust functions but are not registered with the DSL evaluator. |
+| Lens functions `humanize`, `swing`, `fade_in`, `fade_out`, `strip`, `vinyl_drift`, `accent`, `ghost` | Wired | Registered in `apply_lens`. Arguments are constant-folded through `eval_numeric_const`. |
+| Lens functions `grace`, `approach`, `phrase`, `noise`, `push_pull`, `velocity_arc` | Spec | Rust functions in `neume-lens` exist but use richer arg types (enums, hashmaps) the schedule evaluator does not yet parse. |
 | Constructor function `rest(bars)`                                             | Wired    | `apply_function`                                                      |
 | Constructor function `mini("source")`                                         | Wired    | `apply_function`                                                      |
 | `section 'name' bars N..M voices [list]`                                      | Wired    | Arrangement entry; clips are one-shot (`loop_ticks = None`). Fired at `start_bar * BAR`. |
@@ -43,27 +45,30 @@ Symbols:
 | `loop 'name' voices [list]`                                                   | Wired    | Session-view scene; clips loop (`loop_ticks = Some(period)`).         |
 | `loop 'name' voices all`                                                      | Wired    | Every track gets a clip in the looping scene.                         |
 | Audition mode (no sections, no loops)                                         | Wired    | `from_program` synthesises a `'default'` looping scene.               |
-| `section ... strategy id`                                                     | Partial  | Walked, stored on `SectionPlan`, ignored at runtime.                  |
-| `section ... scene id`                                                        | Partial  | Walked, ignored.                                                      |
-| `section ... intensity expr`                                                  | Partial  | Walked, ignored.                                                      |
+| `section ... strategy id`                                                     | Wired    | Lands on `ArrangementSection.strategy`. Strategy registries are themselves still Spec; the field is opaque pass-through until a registry honors it. |
+| `section ... scene id`                                                        | Wired    | Lands on `ArrangementSection.scene_tag` for downstream tooling.       |
+| `section ... intensity expr`                                                  | Wired    | Constant-folded at schedule time; the launcher scales each fired clip's event velocities by the intensity factor (clamped `[0.0, 2.0]`). |
 | `section ... theory axis : expr`                                              | Spec     | Theory rebinding is part of the semantics; the schedule discards it. |
 | `improv kernel ...` handlers                                                  | Spec     | Parsed; the runtime has no improv handler dispatcher.                 |
 | `theory axis : recipe`                                                        | Spec     | Parsed; no theory layer reacts to it.                                 |
-| `lens name = ...` user-defined lenses                                         | Spec     | Parsed; the eval registers no new lens names.                         |
+| `lens name = ...` user-defined lenses (short form)                            | Wired    | `Stmt::LensDecl { body: LensBody::Short }` registers the body in a lens environment; `apply_lens` evaluates it with `__in__` bound to the input pattern when the user pipes through the lens. |
+| `lens name : src -> tgt { get; put }` (long form with laws)                   | Spec     | Parsed; the GetPut/PutGet/PutPut checker is not yet wired.            |
 | `constraint name(...) = body`                                                 | Spec     | Parsed; no checker enforces it.                                       |
 | `macro name(...) = body`                                                      | Spec     | Parsed; no expander runs.                                             |
 | `module name extends ... exports ... body end`                                | Spec     | Parsed; no module resolver / pushout composer.                        |
-| `import 'src' [as alias]`                                                     | Partial  | Parsed; the schedule ignores it (no file resolution).                 |
-| `export name1, name2`                                                         | Partial  | Parsed; no symbol-table effect (no resolver).                         |
-| `cue / on cue`                                                                | Spec     | Parsed.                                                               |
+| `import 'src' [as alias]`                                                     | Wired    | `crates/neume-dsl/src/resolver.rs::resolve_imports` reads the referenced file relative to the host, merges its top-level declarations, and surfaces `ResolverError::CircularImport` on cycles via a visited-set guard. Aliases are accepted by the parser but currently ignored. |
+| `export name1, name2`                                                         | Partial  | Parsed; the resolver merges every imported declaration unconditionally for now. Visibility filtering is a follow-up. |
+| `on cue 'name': body`                                                         | Wired    | Handler bodies evaluated at schedule time into `Schedule.cues`; `Command::FireCue { name }` schedules the pattern through the engine. TUI `:cue NAME` and `LiveRuntime::fire_cue` are the entry points. |
+| `cue 'name' = trigger_expr`                                                   | Partial  | Walked into the AST; the trigger expression is not yet evaluated automatically. Use `:cue NAME` (or `runtime.fire_cue(name)`) to fire handlers explicitly. |
 | `do ... end` improv blocks                                                    | Spec     | Parsed.                                                               |
 | `branch / commit`                                                             | Spec     | Parsed.                                                               |
 | `perform :op(args)`                                                           | Spec     | Parsed.                                                               |
 | `automate :curve ...`                                                         | Spec     | Parsed.                                                               |
 | `mod name = lfo ...`                                                          | Spec     | Parsed.                                                               |
-| `loop forever`, `cycle`                                                       | Spec     | Parsed.                                                               |
-| `random`, `probability`, weighted choice                                      | Spec     | Parsed.                                                               |
-| Arithmetic / numeric `Expr` reduction                                         | Partial  | Lowered to `panproto_expr` (see `to_panproto.rs`); the schedule does not evaluate it. |
+| `loop forever`, `cycle`                                                       | Wired    | Bounded expansion in `eval_pattern_expr` (16 repetitions for `loop forever`, 4 for `cycle`). Lazy stream semantics await a future runtime pass. |
+| `weighted_choice [(w, expr), ...]`                                            | Wired    | Seeded ChaCha8 draw against cumulative weights; the seed comes from the enclosing voice's name so the same source program always produces the same pattern. |
+| `random`, `probability`                                                       | Spec     | Parsed; not yet evaluated. Use `weighted_choice` for now.             |
+| Arithmetic / numeric `Expr` reduction                                         | Wired    | `eval_numeric_const` folds literal arithmetic in lens / function / directive / intensity arguments. `transpose(5 + 2)`, `octave(-2)`, `intensity 0.5 * 0.7` all evaluate. |
 
 ## Runtime
 

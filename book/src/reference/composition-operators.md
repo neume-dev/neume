@@ -81,21 +81,52 @@ RHS expressions produce `UnschedulableVoiceBody`.
 
 ### Built-in lenses
 
+Core lenses (always span-preserving unless noted):
+
 | Lens | Effect | Notes |
 |---|---|---|
-| `transpose(n)` | Shifts every pitch by `n` semitones. | `n` is signed. Span unchanged. |
+| `transpose(n)` | Shifts every pitch by `n` semitones. | `n` is signed. |
 | `octave(n)` | Equivalent to `transpose(n * 12)`. | |
 | `delay(bars)` | `p.shift(bars * bar_ticks)`; the declared span grows by `bars`. | Inserts silence at the start. |
 | `repeat(n)` | `p.repeat(n, period)` where `period = max(span, bar_ticks)`; span becomes `span * n`. | |
-| `channel(n)` | `p.with_channel((n & 0x0F) as u8)`; span unchanged. | |
+| `channel(n)` | `p.with_channel((n & 0x0F) as u8)`. | |
 
-Unknown lens names error with
-`ScheduleError::UnknownLens { name }`.
+neume-lens functions registered as lenses:
 
-Lenses from `crates/neume-lens` (humanize, swing, accent, ghost,
-fade, etc.) exist as Rust functions but are not yet registered with
-the schedule evaluator; see
+| Lens | Signature | Effect |
+|---|---|---|
+| `humanize(timing_ticks, velocity, seed?)` | u32, u32, opt u64 | Per-event random timing + velocity jitter. |
+| `swing(swing_ticks, grid?)` | i32, opt i64 | Delays odd-numbered grid positions for shuffle. |
+| `fade_in(start_bar, end_bar, min_velocity)` | i32, i32, u8 | Linear velocity ramp from `min_velocity` to full across the bar window. |
+| `fade_out(start_bar, end_bar, min_velocity)` | i32, i32, u8 | Mirror of `fade_in`. |
+| `strip(start_bar, end_bar)` | i32, i32 | Drops every event in the bar window. |
+| `vinyl_drift(jitter, seed?)` | u32, opt u64 | Random timing jitter (vinyl-warp simulation). |
+| `accent([offsets], grid?, strength?)` | list, opt i64, opt f64 | Per-grid-position velocity offsets. |
+| `ghost([positions], velocity, grid?, duration?)` | list, u8, opt i64, opt i64 | Add low-velocity grid hits at the given positions. |
+
+Numeric arguments are constant-folded through
+`eval_numeric_const`, so `transpose(5 + 2)`, `octave(-2)`, and
+`accent([5, -3, 2, -3], 120, 0.8)` all parse and evaluate.
+
+Unknown lens names error with `ScheduleError::UnknownLens { name }`.
+The neume-lens functions whose arguments require enums or
+hashmaps (`grace`, `approach`, `phrase`, `noise`, `push_pull`,
+`velocity_arc`) are not yet wired and currently surface as
+`UnknownLens`; see
 [Implementation status](../explanation/implementation-status.md#dsl-surface).
+
+### User-defined lenses
+
+`lens name = body` short-form registers a pattern alias. The body
+can reference the reserved identifier `__in__` to mean "the
+pattern being piped in". Example:
+
+```text
+lens up_a_fifth = __in__ |> transpose(7)
+voice v on organ = "60 62 64 65" |> up_a_fifth
+```
+
+is equivalent to `voice v on organ = "60 62 64 65" |> transpose(7)`.
 
 ## Function calls (constructors)
 
