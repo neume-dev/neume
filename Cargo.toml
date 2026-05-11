@@ -52,14 +52,14 @@ format_push_string       = "allow"
 
 [workspace.dependencies]
 # panproto stack (pinned to a single minor; bump in lockstep)
-panproto-core     = "0.45"
-panproto-schema   = "0.45"
-panproto-gat      = "0.45"
-panproto-vcs      = "0.45"
-panproto-mig      = "0.45"
-panproto-lens     = "0.45"
-panproto-parse    = "0.45"
-panproto-grammars = "0.45"
+panproto-core     = "0.46"
+panproto-schema   = "0.46"
+panproto-gat      = "0.46"
+panproto-vcs      = "0.46"
+panproto-mig      = "0.46"
+panproto-lens     = "0.46"
+panproto-parse    = "0.46"
+panproto-grammars = "0.46"
 
 # core ecosystem
 serde      = { version = "1", features = ["derive"] }
