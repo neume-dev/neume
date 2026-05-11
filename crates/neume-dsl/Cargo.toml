@@ -15,6 +15,8 @@ workspace = true
 
 [dependencies]
 neume-core      = { path = "../neume-core" }
+neume-features  = { path = "../neume-features" }
+neume-genres    = { path = "../neume-genres" }
 neume-grammar   = { path = "../neume-grammar" }
 neume-lens      = { path = "../neume-lens" }
 panproto-expr   = { workspace = true }

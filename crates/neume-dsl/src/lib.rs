@@ -19,6 +19,7 @@ pub mod mini;
 pub mod resolver;
 pub mod schedule;
 pub mod theory;
+pub mod theory_check;
 pub mod to_panproto;
 pub mod unparse;
 pub mod walk;

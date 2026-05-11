@@ -143,6 +143,42 @@ pub enum ScheduleError {
         /// Best-effort string rendering of the offending value.
         got: String,
     },
+    /// A `theory axis : recipe` declaration named a recipe that is
+    /// not in any known registry.
+    #[error("`theory {axis} : {recipe}`: recipe not found in any registry")]
+    UnknownRecipe {
+        /// Axis name from the source.
+        axis: String,
+        /// Recipe name as written in the source.
+        recipe: String,
+    },
+    /// `panproto_gat::colimit_by_name` reported the module pushout
+    /// could not be computed.
+    #[error("module `{module}` pushout failed: {message}")]
+    ModulePushoutFailed {
+        /// Child module name.
+        module: String,
+        /// Inner panproto error description.
+        message: String,
+    },
+    /// `panproto_gat::check_model` reported a violation in the
+    /// program's theory.
+    #[error("theory check failed: {message}")]
+    TheoryCheckFailed {
+        /// Inner panproto error description.
+        message: String,
+    },
+    /// A long-form lens's declared round-trip law failed an
+    /// example evaluation.
+    #[error("lens `{name}` law `{law}` failed: {message}")]
+    LensLawViolation {
+        /// Lens name.
+        name: String,
+        /// `"GetPut"`, `"PutGet"`, or `"PutPut"`.
+        law: &'static str,
+        /// Human-readable description of the failure.
+        message: String,
+    },
 }
 
 /// Environment threaded through the pattern evaluator. Holds every
@@ -530,6 +566,9 @@ fn render_expr_opt(arg: Option<&Expr>) -> String {
 /// are recorded only insofar as they affect downstream voice/section
 /// rendering, which today means they are visible but skipped.
 pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
+    crate::theory_check::check_theory_decls(prog)?;
+    crate::theory_check::check_module_pushouts(prog)?;
+    crate::theory_check::check_program_theory(prog, "schedule")?;
     let mut bpm = DEFAULT_BPM;
     let mut ppq = DEFAULT_PPQ;
     let mut bars_per_voice: u32 = 1;

@@ -1555,6 +1555,8 @@ name = "neume-dsl"
 version = "0.1.0"
 dependencies = [
  "neume-core",
+ "neume-features",
+ "neume-genres",
  "neume-grammar",
  "neume-lens",
  "panproto-expr",
