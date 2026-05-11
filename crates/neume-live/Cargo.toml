@@ -1,0 +1,21 @@
+[package]
+name         = "neume-live"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+repository.workspace   = true
+homepage.workspace     = true
+description = "Session-view live-performance runtime for neume: tracks, scenes, clips, mixer, launch quantization."
+publish     = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-core = { path = "../neume-core" }
+neume-dsl  = { path = "../neume-dsl" }
+neume-rt   = { path = "../neume-rt" }
+serde      = { workspace = true }
+thiserror  = { workspace = true }

@@ -1,0 +1,46 @@
+//! Session-view live-performance runtime for neume.
+//!
+//! `neume-live` layers a session model on top of `neume-rt`:
+//!
+//! - [`Track`] + [`TrackKind`] + [`Clip`] are the row-and-slot
+//!   primitives.
+//! - [`Session`] is the full matrix (tracks x scenes) plus mixer
+//!   state and global launch quantization.
+//! - [`Launcher`] turns "play this clip" requests into
+//!   grid-quantized event schedules on the engine.
+//! - [`mixer`] provides pure mixing primitives the audio thread
+//!   uses each block (volume, pan, sends, mute, solo).
+//! - [`from_program`] lifts a parsed `neume_dsl::Program` into a
+//!   ready-to-launch session: voices become tracks, sections
+//!   become scenes, mini-string patterns become MIDI clips.
+//!
+//! The runtime is driven by the audio callback owned by
+//! `neume_rt::audio_out::AudioSink`. Each block:
+//!
+//!   1. `transport.advance(frames)` reports the tick window covered.
+//!   2. `Launcher::flush(session, engine, now)` schedules any
+//!      launches whose grid boundary has passed.
+//!   3. `engine.pump_block(frames)` drains the scheduler and routes
+//!      events to MIDI / OSC / audio sinks.
+//!
+//! Audio rendering (clip playback, plugin hosting) happens inside
+//! the audio callback's user `block_fn`; this crate provides the
+//! mix arithmetic in [`mixer`] but leaves clip → samples decoding
+//! to higher-level integrators since sample formats / SRC / warp
+//! algorithms are domain-specific.
+
+#![doc(html_root_url = "https://docs.rs/neume-live/0.1.0")]
+
+pub mod clip;
+pub mod from_program;
+pub mod launcher;
+pub mod mixer;
+pub mod session;
+pub mod track;
+
+pub use clip::Clip;
+pub use from_program::{FromProgramError, from_program};
+pub use launcher::{LaunchError, Launcher};
+pub use mixer::{any_solo, db_to_gain, mix_block, pan_law};
+pub use session::{LaunchQuantize, Scene, Session};
+pub use track::{Track, TrackKind};

@@ -1,0 +1,37 @@
+//! Real-time runtime for neume.
+//!
+//! The runtime is split into four layers:
+//!
+//! - [`transport`]: sample-accurate transport state (tempo, meter,
+//!   tick / frame clocks, play / stop). Atomic, lock-free.
+//! - [`scheduler`]: a tick-sorted event queue that drains events
+//!   into per-block batches with sub-block frame offsets.
+//! - I/O sinks: [`midi_out::MidiSink`] (via `midir`),
+//!   [`osc_out::OscSink`] (via `rosc` + UDP), and
+//!   [`audio_out::AudioSink`] (via `cpal`).
+//! - [`engine::Engine`]: the high-level coordinator that owns a
+//!   transport, a scheduler, and the sinks; one call to
+//!   [`engine::Engine::pump_block`] advances the transport, drains
+//!   the scheduler for the block, and routes each event to the
+//!   matching sink.
+//!
+//! The intended driver is the audio callback: [`audio_out::open`]
+//! sets up `cpal` so each output buffer triggers one pump.
+
+#![doc(html_root_url = "https://docs.rs/neume-rt/0.1.0")]
+
+pub mod audio_out;
+pub mod engine;
+pub mod midi_out;
+pub mod osc_out;
+pub mod scheduler;
+pub mod transport;
+
+pub use audio_out::{AudioError, AudioSink, BlockFn, silent_block_fn};
+pub use engine::{Engine, EngineError};
+pub use midi_out::{MidiError, MidiMessage, MidiSink, list_output_ports};
+pub use osc_out::{OscError, OscSink};
+pub use scheduler::{DispatchedEvent, SchedEvent, Scheduler};
+pub use transport::{
+    DEFAULT_BPM, DEFAULT_PPQ, DEFAULT_SAMPLE_RATE, Transport, frames_to_ticks, ticks_to_frames,
+};

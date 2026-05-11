@@ -1,0 +1,315 @@
+//! Clip / scene launching: convert user "play this clip" requests
+//! into transport-aligned event schedules.
+//!
+//! `Launcher` holds a session reference, the current transport
+//! state, and a queue of pending launches. Each tick advance flushes
+//! launches whose grid boundary has passed.
+
+use std::collections::HashMap;
+
+use neume_core::ticks::Ticks;
+use neume_rt::Engine;
+use neume_rt::SchedEvent;
+
+use crate::clip::Clip;
+use crate::session::Session;
+use crate::track::Track;
+
+/// Reason a launch could not be queued.
+#[derive(Debug, thiserror::Error)]
+pub enum LaunchError {
+    /// Track index out of bounds.
+    #[error("no track at index {0}")]
+    NoTrack(usize),
+    /// Scene index out of bounds.
+    #[error("no scene at index {0}")]
+    NoScene(usize),
+    /// Slot empty.
+    #[error("clip slot ({track}, {scene}) is empty")]
+    EmptySlot {
+        /// Track index.
+        track: usize,
+        /// Scene index.
+        scene: usize,
+    },
+}
+
+/// A pending launch waiting for its grid boundary.
+#[derive(Clone, Debug)]
+struct PendingLaunch {
+    track: usize,
+    scene: usize,
+    /// Absolute tick at which the launch should fire.
+    fire_at: Ticks,
+}
+
+/// Launch queue + scheduler-bridge.
+pub struct Launcher {
+    /// Per-track "currently-playing scene index" map.
+    playing: HashMap<usize, usize>,
+    /// Pending launches sorted by `fire_at`.
+    queue: Vec<PendingLaunch>,
+}
+
+impl Default for Launcher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Launcher {
+    /// Construct an empty launcher.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            playing: HashMap::new(),
+            queue: Vec::new(),
+        }
+    }
+
+    /// Queue a single-clip launch.
+    pub fn launch_clip(
+        &mut self,
+        session: &Session,
+        track: usize,
+        scene: usize,
+        now: Ticks,
+    ) -> Result<Ticks, LaunchError> {
+        let t = session.tracks.get(track).ok_or(LaunchError::NoTrack(track))?;
+        if scene >= session.scenes.len() {
+            return Err(LaunchError::NoScene(scene));
+        }
+        if !t.has_clip(scene) {
+            return Err(LaunchError::EmptySlot { track, scene });
+        }
+        let fire_at = session.launch_quantize.next_boundary(now, default_ppq(session));
+        self.queue.push(PendingLaunch {
+            track,
+            scene,
+            fire_at,
+        });
+        self.queue.sort_by_key(|p| p.fire_at);
+        Ok(fire_at)
+    }
+
+    /// Queue a full-scene launch: fire every non-empty slot in
+    /// `scene`'s column. Returns the absolute tick the launches will
+    /// fire at.
+    pub fn launch_scene(
+        &mut self,
+        session: &Session,
+        scene: usize,
+        now: Ticks,
+    ) -> Result<Ticks, LaunchError> {
+        if scene >= session.scenes.len() {
+            return Err(LaunchError::NoScene(scene));
+        }
+        let fire_at = session.launch_quantize.next_boundary(now, default_ppq(session));
+        for (track_idx, t) in session.tracks.iter().enumerate() {
+            if t.has_clip(scene) {
+                self.queue.push(PendingLaunch {
+                    track: track_idx,
+                    scene,
+                    fire_at,
+                });
+            }
+        }
+        self.queue.sort_by_key(|p| p.fire_at);
+        Ok(fire_at)
+    }
+
+    /// Flush every queued launch whose `fire_at` is <= `now`.
+    /// Schedules the clip's events into the engine starting at
+    /// `fire_at` and updates `playing`.
+    pub fn flush(&mut self, session: &Session, engine: &Engine, now: Ticks) {
+        let ppq = default_ppq(session);
+        let mut still_pending = Vec::with_capacity(self.queue.len());
+        for launch in self.queue.drain(..) {
+            if launch.fire_at > now {
+                still_pending.push(launch);
+                continue;
+            }
+            // Stop whatever was previously playing on this track.
+            self.playing.insert(launch.track, launch.scene);
+            schedule_clip(session, engine, launch.track, launch.scene, launch.fire_at, ppq);
+        }
+        self.queue = still_pending;
+    }
+
+    /// Stop playback on a track immediately by clearing any future
+    /// launches for it. Existing scheduled note-offs in the engine
+    /// still fire to release held notes.
+    pub fn stop_track(&mut self, track: usize) {
+        self.playing.remove(&track);
+        self.queue.retain(|p| p.track != track);
+    }
+
+    /// Number of pending (un-fired) launches.
+    #[must_use]
+    pub fn pending_count(&self) -> usize {
+        self.queue.len()
+    }
+
+    /// Which scene is currently playing on `track`, if any.
+    #[must_use]
+    pub fn playing_scene(&self, track: usize) -> Option<usize> {
+        self.playing.get(&track).copied()
+    }
+}
+
+fn default_ppq(_session: &Session) -> u32 {
+    neume_rt::transport::DEFAULT_PPQ
+}
+
+fn schedule_clip(
+    session: &Session,
+    engine: &Engine,
+    track_idx: usize,
+    scene_idx: usize,
+    base_tick: Ticks,
+    _ppq: u32,
+) {
+    let Some(track) = session.tracks.get(track_idx) else {
+        return;
+    };
+    let Some(Some(clip)) = track.clip_slots.get(scene_idx) else {
+        return;
+    };
+    let destination = route_destination(track);
+    match clip {
+        Clip::Midi { pattern, .. } => {
+            engine.schedule_pattern(pattern, base_tick, &destination);
+        }
+        Clip::Audio { .. } => {
+            // The dispatch side for audio clips is the responsibility
+            // of the audio renderer; we surface a marker event so
+            // callers can react.
+            engine.schedule(
+                base_tick,
+                SchedEvent::Osc {
+                    address: format!("/clip/audio/start/{track_idx}/{scene_idx}"),
+                    value: 1.0,
+                },
+            );
+        }
+    }
+}
+
+fn route_destination(track: &Track) -> String {
+    if track.output.is_empty() {
+        track.name.clone()
+    } else {
+        track.output.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clip::Clip;
+    use crate::session::LaunchQuantize;
+    use crate::track::Track;
+    use neume_core::{Event, Pattern};
+    use neume_rt::{Engine, SchedEvent, Transport};
+
+    fn test_session() -> Session {
+        let mut s = Session::new("p");
+        s.launch_quantize = LaunchQuantize::None;
+        s.add_scene("A");
+        s.add_scene("B");
+        let mut t = Track::midi("kick", 0);
+        t.clip_slots = vec![
+            Some(Clip::Midi {
+                name: "boom".into(),
+                pattern: Pattern::from_events(
+                    [Event::new(0, 240, 36, 100, 9).unwrap()],
+                    "k",
+                ),
+                loop_ticks: 1920,
+            }),
+            None,
+        ];
+        s.add_track(t);
+        s
+    }
+
+    #[test]
+    fn launch_clip_into_engine() {
+        let s = test_session();
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        launcher.flush(&s, &engine, 0);
+        // After flush, the clip's note-on/note-off should be in the
+        // scheduler; pump a block and confirm.
+        let batch = engine.pump_block(48_000);
+        assert!(batch.iter().any(|e| matches!(e.event, SchedEvent::NoteOn { .. })));
+        assert_eq!(launcher.playing_scene(0), Some(0));
+    }
+
+    #[test]
+    fn launch_scene_fires_every_slot_in_column() {
+        let mut s = test_session();
+        let mut t2 = Track::midi("hat", 0);
+        t2.clip_slots = vec![
+            Some(Clip::Midi {
+                name: "tick".into(),
+                pattern: Pattern::from_events(
+                    [Event::new(0, 120, 42, 60, 9).unwrap()],
+                    "h",
+                ),
+                loop_ticks: 1920,
+            }),
+            None,
+        ];
+        s.add_track(t2);
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        launcher.launch_scene(&s, 0, 0).unwrap();
+        launcher.flush(&s, &engine, 0);
+        let batch = engine.pump_block(48_000);
+        let note_ons = batch
+            .iter()
+            .filter(|e| matches!(e.event, SchedEvent::NoteOn { .. }))
+            .count();
+        // kick + hat = 2 NoteOns.
+        assert_eq!(note_ons, 2);
+    }
+
+    #[test]
+    fn launch_empty_slot_errors() {
+        let s = test_session();
+        let mut launcher = Launcher::new();
+        let err = launcher.launch_clip(&s, 0, 1, 0).unwrap_err();
+        assert!(matches!(err, LaunchError::EmptySlot { .. }));
+    }
+
+    #[test]
+    fn launch_pending_until_grid() {
+        let mut s = test_session();
+        s.launch_quantize = LaunchQuantize::Bar;
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        let fire_at = launcher.launch_clip(&s, 0, 0, 100).unwrap();
+        // Pending until tick 1920.
+        launcher.flush(&s, &engine, 100);
+        assert_eq!(launcher.pending_count(), 1);
+        launcher.flush(&s, &engine, fire_at);
+        assert_eq!(launcher.pending_count(), 0);
+    }
+
+    #[test]
+    fn stop_track_clears_queue() {
+        let s = test_session();
+        let mut launcher = Launcher::new();
+        launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        launcher.stop_track(0);
+        assert_eq!(launcher.pending_count(), 0);
+    }
+}

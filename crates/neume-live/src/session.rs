@@ -1,0 +1,211 @@
+//! Session model: tracks + scenes + clip-slot matrix.
+
+use neume_core::ticks::{BAR, Ticks};
+use serde::{Deserialize, Serialize};
+
+use crate::clip::Clip;
+use crate::track::Track;
+
+/// One row in the session matrix maps to one Scene name. Scenes are
+/// columns of clips; launching a scene fires every non-empty clip in
+/// that column simultaneously (subject to quantization).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Scene {
+    /// Display name.
+    pub name: String,
+}
+
+/// Quantization grid for clip launches: a clip-launch request waits
+/// until the next grid boundary before actually firing.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LaunchQuantize {
+    /// Fire immediately.
+    None,
+    /// Fire on the next bar boundary.
+    Bar,
+    /// Fire on the next half-bar.
+    HalfBar,
+    /// Fire on the next beat.
+    Beat,
+    /// Fire on the next sixteenth.
+    Sixteenth,
+}
+
+impl LaunchQuantize {
+    /// Number of ticks per grid step under the project PPQ.
+    #[must_use]
+    pub fn step_ticks(self, ppq: u32) -> Ticks {
+        match self {
+            LaunchQuantize::None => 1,
+            LaunchQuantize::Bar => Ticks::from(ppq) * 4,
+            LaunchQuantize::HalfBar => Ticks::from(ppq) * 2,
+            LaunchQuantize::Beat => Ticks::from(ppq),
+            LaunchQuantize::Sixteenth => Ticks::from(ppq) / 4,
+        }
+    }
+
+    /// Smallest `target_tick` not less than `now` that lies on the
+    /// grid. With `None`, returns `now` unchanged.
+    #[must_use]
+    pub fn next_boundary(self, now: Ticks, ppq: u32) -> Ticks {
+        let step = self.step_ticks(ppq).max(1);
+        if matches!(self, LaunchQuantize::None) {
+            return now;
+        }
+        let remainder = now.rem_euclid(step);
+        if remainder == 0 {
+            now
+        } else {
+            now + (step - remainder)
+        }
+    }
+}
+
+/// The full session model. One `Session` corresponds to one Ableton
+/// `.als` project (without the audio engine state).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Session {
+    /// Display name.
+    pub name: String,
+    /// Tracks, in display order.
+    pub tracks: Vec<Track>,
+    /// Scenes (one per clip-slot column).
+    pub scenes: Vec<Scene>,
+    /// Global launch quantization.
+    pub launch_quantize: LaunchQuantize,
+    /// Default loop length (ticks) used when creating new MIDI clips.
+    pub default_loop_ticks: Ticks,
+}
+
+impl Session {
+    /// Empty session with the given name.
+    #[must_use]
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            tracks: Vec::new(),
+            scenes: Vec::new(),
+            launch_quantize: LaunchQuantize::Bar,
+            default_loop_ticks: BAR,
+        }
+    }
+
+    /// Number of tracks.
+    #[must_use]
+    pub fn track_count(&self) -> usize {
+        self.tracks.len()
+    }
+
+    /// Number of scenes (i.e. clip-slot columns).
+    #[must_use]
+    pub fn scene_count(&self) -> usize {
+        self.scenes.len()
+    }
+
+    /// Add a track and return its index. Every existing scene gets
+    /// a new empty clip slot for the track.
+    pub fn add_track(&mut self, track: Track) -> usize {
+        let mut t = track;
+        // Pad clip_slots up to scene_count.
+        t.clip_slots.resize(self.scenes.len(), None);
+        let idx = self.tracks.len();
+        self.tracks.push(t);
+        idx
+    }
+
+    /// Add a scene and return its index. Every existing track gets
+    /// a new empty clip slot in the new scene's column.
+    pub fn add_scene(&mut self, name: &str) -> usize {
+        let idx = self.scenes.len();
+        self.scenes.push(Scene {
+            name: name.to_owned(),
+        });
+        for t in &mut self.tracks {
+            t.clip_slots.push(None);
+        }
+        idx
+    }
+
+    /// Place a clip in `tracks[track].clip_slots[scene]`.
+    pub fn set_clip(&mut self, track: usize, scene: usize, clip: Clip) {
+        if let Some(t) = self.tracks.get_mut(track) {
+            if scene < t.clip_slots.len() {
+                t.clip_slots[scene] = Some(clip);
+            }
+        }
+    }
+
+    /// Read a clip slot.
+    #[must_use]
+    pub fn clip(&self, track: usize, scene: usize) -> Option<&Clip> {
+        self.tracks
+            .get(track)
+            .and_then(|t| t.clip_slots.get(scene))
+            .and_then(Option::as_ref)
+    }
+
+    /// Convenience: count non-empty clip slots.
+    #[must_use]
+    pub fn clip_count(&self) -> usize {
+        self.tracks
+            .iter()
+            .flat_map(|t| t.clip_slots.iter())
+            .filter(|c| c.is_some())
+            .count()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_session() {
+        let s = Session::new("piece");
+        assert_eq!(s.track_count(), 0);
+        assert_eq!(s.scene_count(), 0);
+        assert_eq!(s.launch_quantize, LaunchQuantize::Bar);
+    }
+
+    #[test]
+    fn add_track_pads_slots_for_existing_scenes() {
+        let mut s = Session::new("p");
+        s.add_scene("A");
+        s.add_scene("B");
+        let idx = s.add_track(Track::midi("kick", 0));
+        assert_eq!(s.tracks[idx].clip_slots.len(), 2);
+    }
+
+    #[test]
+    fn add_scene_pads_slots_for_existing_tracks() {
+        let mut s = Session::new("p");
+        // Track constructor slot count is informational; session
+        // sizes slots to scene_count when the track is added.
+        s.add_track(Track::midi("kick", 0));
+        s.add_scene("A");
+        assert_eq!(s.tracks[0].clip_slots.len(), 1);
+        s.add_scene("B");
+        assert_eq!(s.tracks[0].clip_slots.len(), 2);
+    }
+
+    #[test]
+    fn quantize_to_bar() {
+        // PPQ 480 => bar = 1920 ticks.
+        assert_eq!(LaunchQuantize::Bar.next_boundary(0, 480), 0);
+        assert_eq!(LaunchQuantize::Bar.next_boundary(100, 480), 1920);
+        assert_eq!(LaunchQuantize::Bar.next_boundary(1920, 480), 1920);
+        assert_eq!(LaunchQuantize::Bar.next_boundary(1921, 480), 3840);
+    }
+
+    #[test]
+    fn quantize_none_passes_through() {
+        assert_eq!(LaunchQuantize::None.next_boundary(123, 480), 123);
+    }
+
+    #[test]
+    fn quantize_beat_and_sixteenth() {
+        assert_eq!(LaunchQuantize::Beat.next_boundary(100, 480), 480);
+        assert_eq!(LaunchQuantize::Sixteenth.next_boundary(10, 480), 120);
+    }
+}

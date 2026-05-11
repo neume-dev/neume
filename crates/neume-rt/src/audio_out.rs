@@ -1,0 +1,239 @@
+//! Real-time audio output via `cpal`.
+//!
+//! [`AudioSink`] opens the default output device, queries the
+//! supported config, and runs a callback that pulls from a
+//! per-channel ring buffer. The audio thread never blocks: if the
+//! ring is empty it emits silence, advancing the [`Transport`]
+//! frame counter regardless.
+//!
+//! The callback also invokes a user-supplied `block_fn` once per
+//! audio block before reading samples; this is where the runtime
+//! advances the transport, dispatches scheduled events to the
+//! sink threads, and (optionally) renders any host-side audio.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{Sample, SampleFormat, Stream};
+
+use crate::transport::Transport;
+
+/// Active audio output stream.
+///
+/// Dropping the sink stops the underlying cpal stream and joins the
+/// driver thread.
+pub struct AudioSink {
+    /// Held so the cpal stream stays alive.
+    stream: Stream,
+    /// Output channel count chosen at open time.
+    channels: u16,
+    /// Output sample rate chosen at open time.
+    sample_rate: u32,
+    /// Set to `true` to ask the callback to emit silence (handy when
+    /// rewiring routing without re-opening the device).
+    muted: Arc<AtomicBool>,
+    /// Atomic block count for telemetry.
+    block_count: Arc<AtomicUsize>,
+}
+
+/// A callback that fires once per audio block, before the audio
+/// callback fills the output buffer with samples. Takes
+/// `(block_size_in_frames)` and returns the per-frame interleaved
+/// samples to write. Returning fewer samples than `block_size *
+/// channels` causes the tail of the buffer to be filled with
+/// silence.
+pub type BlockFn = Box<dyn FnMut(u32) -> Vec<f32> + Send + 'static>;
+
+/// Failure modes for [`AudioSink`].
+#[derive(Debug, thiserror::Error)]
+pub enum AudioError {
+    /// No output device was available.
+    #[error("no default output device")]
+    NoDevice,
+    /// The device offered no supported config.
+    #[error("no supported output config: {0}")]
+    NoConfig(String),
+    /// cpal build / play error.
+    #[error("cpal: {0}")]
+    Cpal(String),
+}
+
+impl AudioSink {
+    /// Open the default output device and start the callback. The
+    /// callback advances `transport` by the block's frame count
+    /// every audio buffer, calls `block_fn` to render audio for the
+    /// block, then writes the resulting samples to the device.
+    pub fn open(transport: &Transport, mut block_fn: BlockFn) -> Result<Self, AudioError> {
+        let host = cpal::default_host();
+        let device = host.default_output_device().ok_or(AudioError::NoDevice)?;
+        let supported = device
+            .default_output_config()
+            .map_err(|e| AudioError::NoConfig(e.to_string()))?;
+        let sample_rate = supported.sample_rate();
+        let channels = supported.channels();
+        let format = supported.sample_format();
+        let config = supported.config();
+
+        transport.set_sample_rate(sample_rate);
+
+        let muted = Arc::new(AtomicBool::new(false));
+        let block_count = Arc::new(AtomicUsize::new(0));
+        let muted_cb = muted.clone();
+        let block_count_cb = block_count.clone();
+        let transport_cb = transport.clone();
+        let channels_usize = usize::from(channels);
+
+        let err_fn = |err| eprintln!("neume audio output error: {err}");
+
+        let stream = match format {
+            SampleFormat::F32 => device
+                .build_output_stream(
+                    &config,
+                    move |buf: &mut [f32], _info| {
+                        let block_frames = (buf.len() / channels_usize) as u32;
+                        let samples = block_fn(block_frames);
+                        let _ = transport_cb.advance(block_frames);
+                        write_block(buf, &samples, channels_usize, &muted_cb);
+                        block_count_cb.fetch_add(1, Ordering::Relaxed);
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|e| AudioError::Cpal(e.to_string()))?,
+            SampleFormat::I16 => device
+                .build_output_stream(
+                    &config,
+                    move |buf: &mut [i16], _info| {
+                        let block_frames = (buf.len() / channels_usize) as u32;
+                        let samples = block_fn(block_frames);
+                        let _ = transport_cb.advance(block_frames);
+                        write_block_into::<i16>(buf, &samples, channels_usize, &muted_cb);
+                        block_count_cb.fetch_add(1, Ordering::Relaxed);
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|e| AudioError::Cpal(e.to_string()))?,
+            SampleFormat::U16 => device
+                .build_output_stream(
+                    &config,
+                    move |buf: &mut [u16], _info| {
+                        let block_frames = (buf.len() / channels_usize) as u32;
+                        let samples = block_fn(block_frames);
+                        let _ = transport_cb.advance(block_frames);
+                        write_block_into::<u16>(buf, &samples, channels_usize, &muted_cb);
+                        block_count_cb.fetch_add(1, Ordering::Relaxed);
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|e| AudioError::Cpal(e.to_string()))?,
+            other => return Err(AudioError::NoConfig(format!("unsupported format {other:?}"))),
+        };
+
+        stream.play().map_err(|e| AudioError::Cpal(e.to_string()))?;
+
+        Ok(Self {
+            stream,
+            channels,
+            sample_rate,
+            muted,
+            block_count,
+        })
+    }
+
+    /// Number of output channels.
+    #[must_use]
+    pub fn channels(&self) -> u16 {
+        self.channels
+    }
+
+    /// Output sample rate.
+    #[must_use]
+    pub fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    /// `true` if the callback is currently emitting silence.
+    pub fn is_muted(&self) -> bool {
+        self.muted.load(Ordering::SeqCst)
+    }
+
+    /// Toggle the mute flag.
+    pub fn set_muted(&self, muted: bool) {
+        self.muted.store(muted, Ordering::SeqCst);
+    }
+
+    /// Number of audio blocks the callback has processed.
+    pub fn block_count(&self) -> usize {
+        self.block_count.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for AudioSink {
+    fn drop(&mut self) {
+        let _ = self.stream.pause();
+    }
+}
+
+fn write_block(
+    buf: &mut [f32],
+    samples: &[f32],
+    channels: usize,
+    muted: &Arc<AtomicBool>,
+) {
+    if muted.load(Ordering::Relaxed) {
+        for s in &mut *buf {
+            *s = 0.0;
+        }
+        return;
+    }
+    let n = buf.len().min(samples.len());
+    buf[..n].copy_from_slice(&samples[..n]);
+    for s in &mut buf[n..] {
+        *s = 0.0;
+    }
+    let _ = channels;
+}
+
+fn write_block_into<T>(buf: &mut [T], samples: &[f32], channels: usize, muted: &Arc<AtomicBool>)
+where
+    T: Sample + cpal::FromSample<f32>,
+{
+    if muted.load(Ordering::Relaxed) {
+        for s in &mut *buf {
+            *s = T::from_sample(0.0);
+        }
+        return;
+    }
+    let n = buf.len().min(samples.len());
+    for (i, dst) in buf[..n].iter_mut().enumerate() {
+        *dst = T::from_sample(samples[i]);
+    }
+    for s in &mut buf[n..] {
+        *s = T::from_sample(0.0);
+    }
+    let _ = channels;
+}
+
+/// A `BlockFn` that always renders silence. Used by sessions that
+/// only want to drive MIDI / OSC; the audio thread still ticks the
+/// transport.
+#[must_use]
+pub fn silent_block_fn() -> BlockFn {
+    Box::new(|frames| vec![0.0; frames as usize * 2])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn silent_block_fn_returns_zeros() {
+        let mut f = silent_block_fn();
+        let s = f(64);
+        assert_eq!(s.len(), 128);
+        assert!(s.iter().all(|x| *x == 0.0));
+    }
+}

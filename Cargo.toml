@@ -9,7 +9,9 @@ members = [
     "crates/neume-genres",
     "crates/neume-grammar",
     "crates/neume-lens",
+    "crates/neume-live",
     "crates/neume-output",
+    "crates/neume-rt",
 ]
 
 [workspace.dependencies.rand]
@@ -73,6 +75,15 @@ once_cell  = "1"
 tree-sitter = "0.26"
 quick-xml   = "0.39"
 midly       = "0.5"
+
+# live audio / midi / osc
+cpal              = "0.17"
+midir             = "0.11"
+rosc              = "0.11"
+ringbuf           = "0.5"
+crossbeam-channel = "0.5"
+dasp              = "0.11"
+realfft           = "3"
 
 # CLI
 clap = { version = "4", features = ["derive"] }

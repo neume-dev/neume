@@ -1,0 +1,275 @@
+//! Sample-accurate transport state.
+//!
+//! The transport is the single source of truth for "where the music
+//! is right now": current tempo, current meter, whether playback is
+//! running, the play-head's tick position, and an absolute sample
+//! counter that the audio callback advances every block.
+//!
+//! All fields are atomic so the audio thread can read them without
+//! locking; the UI / control thread writes via the `Transport`
+//! handle methods which use SeqCst semantics for ordering.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+
+use neume_core::ticks::Ticks;
+
+/// Default audio sample rate when no device-driven rate is known.
+pub const DEFAULT_SAMPLE_RATE: u32 = 48_000;
+
+/// Default pulses-per-quarter used by `tick_to_sample` math.
+pub const DEFAULT_PPQ: u32 = 480;
+
+/// Default tempo in beats per minute.
+pub const DEFAULT_BPM: f64 = 120.0;
+
+/// Shared, lock-free transport state.
+#[derive(Debug, Clone)]
+pub struct Transport {
+    inner: Arc<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    /// Sample rate of the audio output. Set once at startup, never
+    /// changes during a session unless the device is rebound.
+    sample_rate: AtomicU32,
+    /// Pulses per quarter note.
+    ppq: AtomicU32,
+    /// Tempo in BPM, stored as `bpm * 1e6` for atomic update.
+    tempo_micro_bpm: AtomicU64,
+    /// `true` when the transport is rolling.
+    playing: AtomicBool,
+    /// Absolute number of audio frames the output stream has
+    /// consumed since the runtime started. Monotonic.
+    frame_clock: AtomicU64,
+    /// Current play-head tick. Equals 0 when stopped at home.
+    tick_position: AtomicU64,
+    /// Beats per bar of the current meter.
+    beats_per_bar: AtomicU32,
+    /// Beat unit (e.g. 4 for 4/4, 8 for 6/8).
+    beat_unit: AtomicU32,
+}
+
+impl Transport {
+    /// Construct a transport at the default tempo / meter / PPQ.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                sample_rate: AtomicU32::new(DEFAULT_SAMPLE_RATE),
+                ppq: AtomicU32::new(DEFAULT_PPQ),
+                tempo_micro_bpm: AtomicU64::new((DEFAULT_BPM * 1_000_000.0) as u64),
+                playing: AtomicBool::new(false),
+                frame_clock: AtomicU64::new(0),
+                tick_position: AtomicU64::new(0),
+                beats_per_bar: AtomicU32::new(4),
+                beat_unit: AtomicU32::new(4),
+            }),
+        }
+    }
+
+    /// Current tempo in BPM.
+    pub fn bpm(&self) -> f64 {
+        self.inner.tempo_micro_bpm.load(Ordering::SeqCst) as f64 / 1_000_000.0
+    }
+
+    /// Set the tempo. Sample-accurate: takes effect on the next
+    /// audio block.
+    pub fn set_bpm(&self, bpm: f64) {
+        let micros = (bpm * 1_000_000.0).round().max(1.0) as u64;
+        self.inner.tempo_micro_bpm.store(micros, Ordering::SeqCst);
+    }
+
+    /// Current audio sample rate (frames per second).
+    pub fn sample_rate(&self) -> u32 {
+        self.inner.sample_rate.load(Ordering::SeqCst)
+    }
+
+    /// Bind the audio sample rate. Called once when the audio device
+    /// is opened.
+    pub fn set_sample_rate(&self, sr: u32) {
+        self.inner.sample_rate.store(sr.max(1), Ordering::SeqCst);
+    }
+
+    /// Pulses per quarter note.
+    pub fn ppq(&self) -> u32 {
+        self.inner.ppq.load(Ordering::SeqCst)
+    }
+
+    /// Set the pulses-per-quarter. Only safe to change while
+    /// transport is stopped.
+    pub fn set_ppq(&self, ppq: u32) {
+        self.inner.ppq.store(ppq.max(1), Ordering::SeqCst);
+    }
+
+    /// Beats per bar (numerator of the time signature).
+    pub fn beats_per_bar(&self) -> u32 {
+        self.inner.beats_per_bar.load(Ordering::SeqCst)
+    }
+
+    /// Beat unit (denominator of the time signature).
+    pub fn beat_unit(&self) -> u32 {
+        self.inner.beat_unit.load(Ordering::SeqCst)
+    }
+
+    /// Set the time signature.
+    pub fn set_meter(&self, beats_per_bar: u32, beat_unit: u32) {
+        self.inner
+            .beats_per_bar
+            .store(beats_per_bar.max(1), Ordering::SeqCst);
+        self.inner
+            .beat_unit
+            .store(beat_unit.max(1), Ordering::SeqCst);
+    }
+
+    /// `true` if the transport is rolling.
+    pub fn is_playing(&self) -> bool {
+        self.inner.playing.load(Ordering::SeqCst)
+    }
+
+    /// Start playback. Idempotent.
+    pub fn play(&self) {
+        self.inner.playing.store(true, Ordering::SeqCst);
+    }
+
+    /// Stop playback. The tick position is preserved so a later
+    /// `play` resumes from here; call [`rewind`] to reset to 0.
+    pub fn stop(&self) {
+        self.inner.playing.store(false, Ordering::SeqCst);
+    }
+
+    /// Rewind the play-head to the bar 0.
+    pub fn rewind(&self) {
+        self.inner.tick_position.store(0, Ordering::SeqCst);
+    }
+
+    /// Current tick position.
+    pub fn tick(&self) -> Ticks {
+        self.inner.tick_position.load(Ordering::SeqCst) as Ticks
+    }
+
+    /// Override the play-head tick position. Sample-accurate.
+    pub fn set_tick(&self, tick: Ticks) {
+        self.inner
+            .tick_position
+            .store(tick.max(0) as u64, Ordering::SeqCst);
+    }
+
+    /// Absolute frame counter.
+    pub fn frame(&self) -> u64 {
+        self.inner.frame_clock.load(Ordering::SeqCst)
+    }
+
+    /// Advance the transport by `frames` audio frames. Called by the
+    /// audio thread once per block. Returns the half-open tick
+    /// interval [`start_tick`, `end_tick`) that fell inside the
+    /// block; an empty interval (`start == end`) when stopped or
+    /// when `frames == 0`.
+    pub fn advance(&self, frames: u32) -> (Ticks, Ticks) {
+        let start = self.tick();
+        self.inner
+            .frame_clock
+            .fetch_add(u64::from(frames), Ordering::SeqCst);
+        if !self.is_playing() || frames == 0 {
+            return (start, start);
+        }
+        let ticks = frames_to_ticks(frames, self.sample_rate(), self.bpm(), self.ppq());
+        let end = start.saturating_add(ticks);
+        self.inner.tick_position.store(end as u64, Ordering::SeqCst);
+        (start, end)
+    }
+
+    /// Convert a tick value to an absolute frame offset under the
+    /// current sample rate / tempo / PPQ.
+    pub fn tick_to_frames(&self, ticks: Ticks) -> u64 {
+        let bpm = self.bpm().max(0.001);
+        let sr = f64::from(self.sample_rate());
+        let ppq = f64::from(self.ppq().max(1));
+        let seconds = (ticks as f64) * 60.0 / (bpm * ppq);
+        (seconds * sr).round().max(0.0) as u64
+    }
+}
+
+impl Default for Transport {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Convert `frames` audio frames into a tick count under the given
+/// sample rate, tempo, and PPQ. Always non-negative.
+#[must_use]
+pub fn frames_to_ticks(frames: u32, sample_rate: u32, bpm: f64, ppq: u32) -> Ticks {
+    let sr = f64::from(sample_rate.max(1));
+    let ppq_f = f64::from(ppq.max(1));
+    let seconds = f64::from(frames) / sr;
+    let ticks = seconds * bpm.max(0.001) * ppq_f / 60.0;
+    ticks.round().max(0.0) as Ticks
+}
+
+/// Convert `ticks` into a frame count under the given sample rate /
+/// tempo / PPQ. Always non-negative.
+#[must_use]
+pub fn ticks_to_frames(ticks: Ticks, sample_rate: u32, bpm: f64, ppq: u32) -> u64 {
+    let sr = f64::from(sample_rate.max(1));
+    let ppq_f = f64::from(ppq.max(1));
+    let seconds = (ticks as f64) * 60.0 / (bpm.max(0.001) * ppq_f);
+    (seconds * sr).round().max(0.0) as u64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_transport_idle() {
+        let t = Transport::new();
+        assert!(!t.is_playing());
+        assert_eq!(t.tick(), 0);
+        assert_eq!(t.frame(), 0);
+        assert!((t.bpm() - DEFAULT_BPM).abs() < 1e-6);
+        assert_eq!(t.sample_rate(), DEFAULT_SAMPLE_RATE);
+        assert_eq!(t.ppq(), DEFAULT_PPQ);
+    }
+
+    #[test]
+    fn play_then_advance_moves_ticks() {
+        let t = Transport::new();
+        t.set_sample_rate(48_000);
+        t.set_bpm(120.0);
+        t.set_ppq(480);
+        t.play();
+        // 24_000 frames at 48 kHz / 120 BPM = 0.5 s = 1 beat = 480
+        // ticks.
+        let (s, e) = t.advance(24_000);
+        assert_eq!(s, 0);
+        assert_eq!(e, 480);
+        assert_eq!(t.frame(), 24_000);
+    }
+
+    #[test]
+    fn stopped_transport_keeps_position() {
+        let t = Transport::new();
+        t.set_tick(960);
+        t.advance(48_000);
+        assert_eq!(t.tick(), 960);
+        // Frame clock still advances so wall-clock timing isn't lost.
+        assert_eq!(t.frame(), 48_000);
+    }
+
+    #[test]
+    fn tick_to_frames_inverts_frames_to_ticks_within_rounding() {
+        let f = ticks_to_frames(480, 48_000, 120.0, 480);
+        let back = frames_to_ticks(f as u32, 48_000, 120.0, 480);
+        assert!((back as i64 - 480).abs() <= 1);
+    }
+
+    #[test]
+    fn meter_round_trip() {
+        let t = Transport::new();
+        t.set_meter(7, 8);
+        assert_eq!(t.beats_per_bar(), 7);
+        assert_eq!(t.beat_unit(), 8);
+    }
+}
