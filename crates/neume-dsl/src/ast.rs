@@ -394,6 +394,49 @@ pub enum Expr {
         /// Commit tag.
         tag: String,
     },
+    /// `arc [items] curve :curve` (album-level structural arc).
+    #[serde(rename = "arc")]
+    Arc {
+        /// Items composed along the arc, in source order.
+        items: Vec<Expr>,
+        /// Curve identifier (e.g. `:sunset`, `:rising`).
+        curve: String,
+    },
+    /// `automate :curve from FROM to TO over SPAN UNIT`. Denotes a
+    /// parameter-curve `ControlSignal` between two endpoints over the
+    /// given span (e.g. `automate :exp from 200 to 6000 over 8 bars`).
+    #[serde(rename = "automate")]
+    Automate {
+        /// Curve identifier (`:exp`, `:linear`, `:bezier`, ...).
+        curve: String,
+        /// Starting value.
+        from: Box<Expr>,
+        /// Ending value.
+        to: Box<Expr>,
+        /// Span quantity (e.g. `8` for `8 bars`).
+        span: Box<Expr>,
+        /// Span unit identifier (e.g. `bars`, `beats`, `ms`).
+        unit: String,
+    },
+    /// `loop forever EXPR` (coinductive: infinite unfold).
+    #[serde(rename = "loop")]
+    LoopForever {
+        /// Body expression, repeatedly yielded.
+        body: Box<Expr>,
+    },
+    /// `cycle EXPR` (lazy infinite repetition of `body`).
+    #[serde(rename = "cycle")]
+    Cycle {
+        /// Body expression repeated each iteration.
+        body: Box<Expr>,
+    },
+    /// `weighted_choice [(p1, x1), (p2, x2), ...]` (probabilistic
+    /// selection; semantics in the Probabilistic sub-Theory).
+    #[serde(rename = "weighted_choice")]
+    WeightedChoice {
+        /// Items, expected to be `(weight, value)` tuples.
+        items: Vec<Expr>,
+    },
 }
 
 /// One arm of a `match ... with ... end` expression.

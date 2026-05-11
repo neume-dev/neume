@@ -486,8 +486,41 @@ module.exports = grammar({
       $.if_expr, $.let_expr, $.match_expr, $.do_expr,
       $.quote_expr, $.at_expr,
       $.perform_expr, $.branch_expr, $.commit_expr,
+      $.arc_expr, $.automate_expr, $.loop_expr, $.cycle_expr,
+      $.weighted_choice_expr,
       $._atom_expr,
     ),
+
+    arc_expr: $ => prec.right(seq(
+      'arc',
+      field('items', $.list_expr),
+      'curve',
+      field('curve', $.symbol),
+    )),
+
+    automate_expr: $ => prec.right(seq(
+      'automate',
+      field('curve', $.symbol),
+      'from', field('from', $._atom_expr),
+      'to',   field('to',   $._atom_expr),
+      'over', field('span', $._atom_expr),
+      field('unit', $.identifier),
+    )),
+
+    loop_expr: $ => prec.right(seq(
+      'loop', 'forever',
+      field('body', $._expr),
+    )),
+
+    cycle_expr: $ => prec.right(seq(
+      'cycle',
+      field('body', $._expr),
+    )),
+
+    weighted_choice_expr: $ => prec.right(seq(
+      'weighted_choice',
+      field('items', $.list_expr),
+    )),
 
     pipe_expr:    $ => prec.left(PREC.pipe,    seq(field('left', $._expr), '|>', field('right', $._expr))),
     compose_expr: $ => prec.left(PREC.compose, seq(field('left', $._expr), '>>', field('right', $._expr))),

@@ -220,6 +220,50 @@ fn numeric_units_round_trip() {
 }
 
 #[test]
+fn arc_expr_round_trips() {
+    let printed = round_trip("let a = arc [p1, p2, p3] curve :sunset\n");
+    assert!(printed.contains("arc [p1, p2, p3] curve :sunset"));
+}
+
+#[test]
+fn automate_expr_round_trips() {
+    let printed = round_trip("let a = automate :exp from 200 to 6000 over 8 bars\n");
+    assert!(printed.contains("automate :exp from 200 to 6000 over 8 bars"));
+}
+
+#[test]
+fn loop_forever_expr_round_trips() {
+    let printed = round_trip("let l = loop forever step\n");
+    assert!(printed.contains("loop forever step"));
+}
+
+#[test]
+fn cycle_expr_round_trips() {
+    let printed = round_trip("let c = cycle ostinato\n");
+    assert!(printed.contains("cycle ostinato"));
+}
+
+#[test]
+fn weighted_choice_expr_round_trips() {
+    let printed = round_trip(
+        "let r = weighted_choice [(0.7, \"a\"), (0.3, \"b\")]\n",
+    );
+    assert!(printed.contains("weighted_choice [(0.7, \"a\"), (0.3, \"b\")]"));
+}
+
+#[test]
+fn weighted_choice_nests() {
+    let source = concat!(
+        "let r = weighted_choice [",
+        "(0.5, weighted_choice [(0.3, \"a\"), (0.7, \"b\")]), ",
+        "(0.5, \"c\")",
+        "]\n",
+    );
+    let printed = round_trip(source);
+    assert!(printed.contains("weighted_choice [(0.5, weighted_choice"));
+}
+
+#[test]
 fn tuple_expr_round_trips() {
     let printed = round_trip("let t = (1, 2, 3)\n");
     assert!(printed.contains("(1, 2, 3)"));

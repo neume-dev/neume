@@ -383,6 +383,48 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
                 tag: tag_raw.trim_start_matches(':').to_owned(),
             })
         }
+        "arc_expr" => {
+            let items_node = child_field(node, "items")?;
+            let items = named_children(items_node)
+                .into_iter()
+                .map(|c| walk_expr(c, source))
+                .collect::<Result<_, _>>()?;
+            let curve_raw = text(child_field(node, "curve")?, source)?;
+            Ok(Expr::Arc {
+                items,
+                curve: curve_raw.trim_start_matches(':').to_owned(),
+            })
+        }
+        "automate_expr" => {
+            let curve_raw = text(child_field(node, "curve")?, source)?;
+            let from = Box::new(walk_expr(child_field(node, "from")?, source)?);
+            let to = Box::new(walk_expr(child_field(node, "to")?, source)?);
+            let span = Box::new(walk_expr(child_field(node, "span")?, source)?);
+            let unit = text(child_field(node, "unit")?, source)?.to_owned();
+            Ok(Expr::Automate {
+                curve: curve_raw.trim_start_matches(':').to_owned(),
+                from,
+                to,
+                span,
+                unit,
+            })
+        }
+        "loop_expr" => {
+            let body = Box::new(walk_expr(child_field(node, "body")?, source)?);
+            Ok(Expr::LoopForever { body })
+        }
+        "cycle_expr" => {
+            let body = Box::new(walk_expr(child_field(node, "body")?, source)?);
+            Ok(Expr::Cycle { body })
+        }
+        "weighted_choice_expr" => {
+            let items_node = child_field(node, "items")?;
+            let items = named_children(items_node)
+                .into_iter()
+                .map(|c| walk_expr(c, source))
+                .collect::<Result<_, _>>()?;
+            Ok(Expr::WeightedChoice { items })
+        }
         other => Err(WalkError::UnknownNode {
             position: "expression",
             kind: other.to_owned(),

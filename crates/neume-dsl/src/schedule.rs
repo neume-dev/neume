@@ -246,6 +246,11 @@ fn expr_form_tag(e: &Expr) -> &'static str {
         Expr::Perform { .. } => "perform",
         Expr::Branch { .. } => "branch",
         Expr::Commit { .. } => "commit",
+        Expr::Arc { .. } => "arc",
+        Expr::Automate { .. } => "automate",
+        Expr::LoopForever { .. } => "loop",
+        Expr::Cycle { .. } => "cycle",
+        Expr::WeightedChoice { .. } => "weighted_choice",
     }
 }
 

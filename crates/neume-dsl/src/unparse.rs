@@ -173,6 +173,28 @@ pub fn unparse_expr(e: &Expr) -> String {
         }
         Expr::Branch { tag, body } => format!("branch :{tag} {}", unparse_expr(body)),
         Expr::Commit { tag } => format!("commit :{tag}"),
+        Expr::Arc { items, curve } => {
+            let parts: Vec<String> = items.iter().map(unparse_expr).collect();
+            format!("arc [{}] curve :{curve}", parts.join(", "))
+        }
+        Expr::Automate {
+            curve,
+            from,
+            to,
+            span,
+            unit,
+        } => format!(
+            "automate :{curve} from {} to {} over {} {unit}",
+            unparse_expr(from),
+            unparse_expr(to),
+            unparse_expr(span)
+        ),
+        Expr::LoopForever { body } => format!("loop forever {}", unparse_expr(body)),
+        Expr::Cycle { body } => format!("cycle {}", unparse_expr(body)),
+        Expr::WeightedChoice { items } => {
+            let parts: Vec<String> = items.iter().map(unparse_expr).collect();
+            format!("weighted_choice [{}]", parts.join(", "))
+        }
     }
 }
 
