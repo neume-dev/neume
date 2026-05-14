@@ -23,7 +23,10 @@ use ratatui::backend::Backend;
 use tui_textarea::{Input, TextArea};
 
 use crate::bridge::dsl::{LoadedProgram, load_file, load_source, reload};
-use crate::bridge::live::{Command, CommandRx, CommandTx, channel, session_from_program, try_send};
+use crate::bridge::live::{
+    Command, CommandRx, CommandTx, channel, session_and_plugins_from_program, session_from_program,
+    try_send,
+};
 use crate::bridge::snapshot::{Mode, Snapshot, TrackPlayState};
 use neume_live::{LiveRuntime, RuntimeOptions};
 use crate::commands::registry::{CommandContext, CommandRegistry};
@@ -362,17 +365,23 @@ impl App {
             return;
         };
         let label = self.label_for_status();
-        let session = match session_from_program(loaded.program.as_ref(), &label) {
-            Ok(s) => s,
-            Err(err) => {
-                self.snapshot.push_message(format!("runtime: {err}"), true);
-                return;
-            }
-        };
+        let (session, plugins) =
+            match session_and_plugins_from_program(loaded.program.as_ref(), &label) {
+                Ok(pair) => pair,
+                Err(err) => {
+                    self.snapshot.push_message(format!("runtime: {err}"), true);
+                    return;
+                }
+            };
+        for diag in &plugins.diagnostics {
+            self.snapshot
+                .push_message(format!("plugin: {}", diag.summary()), true);
+        }
         // Drop the prior runtime before starting a new one so the audio
         // device is released first.
         self.runtime = None;
         let arrangement_len = session.arrangement.len();
+        let plugin_count = plugins.instruments.iter().filter(|p| p.is_some()).count();
         // Default behaviour matches `neume play`: if the file is an
         // arrangement, auto-schedule the timeline at start. Otherwise
         // leave the runtime idle; the user fires a scene with Space /
@@ -387,7 +396,7 @@ impl App {
             enable_audio_input: true,
             ..RuntimeOptions::default()
         };
-        match LiveRuntime::start(session, &options) {
+        match LiveRuntime::start_with_plugins(session, plugins, &options) {
             Ok(rt) => {
                 let mode = if arrangement_len > 0 {
                     format!("arrangement ({arrangement_len} section(s))")
@@ -398,8 +407,16 @@ impl App {
                 // Space-press fires a clip at tick 0 rather than
                 // sitting silent until the next bar boundary.
                 rt.set_launch_quantize(neume_live::LaunchQuantize::None);
+                let plugins_msg = if plugin_count == 0 {
+                    String::new()
+                } else {
+                    format!(", {plugin_count} plugin instrument(s)")
+                };
                 self.snapshot.push_message(
-                    format!("runtime: audio at {} Hz, synth on, {mode}", rt.sample_rate()),
+                    format!(
+                        "runtime: audio at {} Hz, synth on, {mode}{plugins_msg}",
+                        rt.sample_rate()
+                    ),
                     false,
                 );
                 self.runtime = Some(rt);
@@ -1158,12 +1175,16 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
             enabled,
         } => runtime.set_send_enabled(track, send_index, enabled),
         Command::LoadProgram { program, name } => {
-            // Build a session on the UI thread, then ship it to the
-            // audio thread as a LoadSession command. Failures are
-            // already surfaced as status messages where the program
-            // was loaded; here we only forward successes.
-            if let Ok(session) = session_from_program(program.as_ref(), &name) {
-                runtime.load_session(session);
+            // Build a session + plugin sidecar on the UI thread, then
+            // ship them to the audio thread as a single combined
+            // LoadSessionWithPlugins command so plugin instruments
+            // and `param ...` mappings flow over with the session.
+            // Failures are already surfaced as status messages where
+            // the program was loaded; here we only forward successes.
+            if let Ok((session, plugins)) =
+                session_and_plugins_from_program(program.as_ref(), &name)
+            {
+                runtime.load_session_with_plugins(session, plugins);
             }
         }
         Command::SetPluginParam {

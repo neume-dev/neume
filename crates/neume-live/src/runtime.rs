@@ -117,7 +117,7 @@ pub struct FinishedRecording {
 }
 
 /// Control-thread → audio-thread command.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub enum Command {
     /// Start the transport.
     Play,
@@ -242,6 +242,17 @@ pub enum Command {
     /// thread silences in-flight notes, drops launches, and adopts the
     /// new session as the source of truth on its next block.
     LoadSession(Box<Session>),
+    /// Swap session **and** plugin-host sidecar atomically. Used when
+    /// a reloaded program changes its plugin-instrument buses or
+    /// parameter mappings; the audio thread silences in-flight notes
+    /// on both the synth and any live plugin instruments before
+    /// adopting the new state.
+    LoadSessionWithPlugins {
+        /// New session (tracks, scenes, arrangement, cues, ...).
+        session: Box<Session>,
+        /// New plugin sidecar (instrument hosts + param mappings).
+        plugins: Box<LivePlugins>,
+    },
     /// Fire an `on cue 'name': body` handler. The runtime
     /// schedules the cue's pre-evaluated pattern at the current
     /// transport tick.
@@ -762,6 +773,18 @@ impl LiveRuntime {
             .try_send(Command::LoadSession(Box::new(session)));
     }
 
+    /// Adopt a new session **and** plugin sidecar atomically on the
+    /// audio thread. Use this when the reloaded program changes any
+    /// `bus name : vst3 ...` / `bus name : clap ...` declaration or
+    /// any `param host.param = expr` mapping; otherwise
+    /// [`LiveRuntime::load_session`] is sufficient.
+    pub fn load_session_with_plugins(&self, session: Session, plugins: LivePlugins) {
+        let _ = self.cmd_tx.try_send(Command::LoadSessionWithPlugins {
+            session: Box::new(session),
+            plugins: Box::new(plugins),
+        });
+    }
+
     /// Re-assign the synth preset on a MIDI channel.
     pub fn set_synth_program(&self, channel: u8, preset: impl Into<String>) {
         let _ = self.cmd_tx.try_send(Command::SetSynthProgram {
@@ -1202,6 +1225,35 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
             | Command::SetPluginParamMapping { .. }
             | Command::RemovePluginParamMapping { .. } => {
                 apply_plugin_command(cmd, &mut world.plugins);
+            }
+            Command::LoadSessionWithPlugins {
+                session: new_session,
+                plugins: new_plugins,
+            } => {
+                // Drop pending launches and silence every active note
+                // (synth + plugin instruments) before adopting the new
+                // session / plugin sidecar.
+                world.launcher = Launcher::new();
+                if let Some(synth) = world.synth_opt.as_mut() {
+                    synth.all_notes_off();
+                }
+                for slot in world.plugins.instruments.iter_mut().flatten() {
+                    // Best-effort all-notes-off via CC#123 on channel
+                    // 0; plugins that don't honor it will quiesce when
+                    // we deactivate below.
+                    let _ = slot.process(&[], &mut [], &[PluginEvent::Cc {
+                        channel: 0,
+                        cc: 123,
+                        value: 0,
+                        frame: 0,
+                    }]);
+                    slot.deactivate();
+                }
+                world.session = *new_session;
+                world.plugins = *new_plugins;
+                metrics_for_audio
+                    .track_count
+                    .store(world.session.tracks.len(), Ordering::Relaxed);
             }
             other => apply_command_with_recording(
                 other,
@@ -1922,13 +1974,16 @@ fn apply_command(
         }
         Command::SetPluginParam { .. }
         | Command::SetPluginParamMapping { .. }
-        | Command::RemovePluginParamMapping { .. } => {
-            // Plugin commands are routed through `apply_plugin_command`
-            // because they need a mutable borrow into `LivePlugins`,
-            // which doesn't flow through this function. The audio-tick
-            // dispatcher matches them out before calling here; the
-            // arm exists so future direct callers get a clear no-op
-            // rather than a misleading match-all branch.
+        | Command::RemovePluginParamMapping { .. }
+        | Command::LoadSessionWithPlugins { .. } => {
+            // Plugin commands (including the combined session+plugin
+            // load) are routed through `apply_plugin_command` or the
+            // audio-tick dispatcher because they need a mutable borrow
+            // into `LivePlugins`, which doesn't flow through this
+            // function. The audio-tick dispatcher matches them out
+            // before calling here; the arm exists so future direct
+            // callers get a clear no-op rather than a misleading
+            // match-all branch.
         }
         Command::LoadSession(new_session) => {
             // Drop the launcher's pending queue and silence held notes

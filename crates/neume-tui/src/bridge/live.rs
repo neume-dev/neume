@@ -10,7 +10,7 @@ use std::sync::Arc;
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use neume_dsl::Program;
 use neume_live::param_runtime::Evaluator;
-use neume_live::{LaunchQuantize, Session, from_program};
+use neume_live::{LaunchQuantize, LivePlugins, Session, from_program, live_plugins};
 
 /// One mutating intent flowing UI -> audio thread.
 #[derive(Clone, Debug)]
@@ -188,9 +188,29 @@ pub fn channel() -> (CommandTx, CommandRx) {
 /// Build a [`Session`] from a parsed `Program`. Mirrors
 /// [`neume_live::from_program`] but returns `anyhow::Error` for
 /// uniform command-bar reporting.
+///
+/// This entry point is used by snapshot / view consumers that do not
+/// need plugin hosts (e.g. the AST inspector or mixer-peak vector
+/// sizing). Audio-thread consumers must use
+/// [`session_and_plugins_from_program`] so that VST3 / CLAP buses get
+/// their hosts wired and their `param ... = ...` mappings compiled.
 pub fn session_from_program(program: &Program, name: &str) -> Result<Session, anyhow::Error> {
     let session = from_program(program, name)?;
     Ok(session)
+}
+
+/// Build a [`Session`] **and** its [`LivePlugins`] sidecar. The
+/// returned `LivePlugins` owns the plugin-instrument hosts for any
+/// `bus name : vst3 ...` / `bus name : clap ...` declaration and the
+/// compiled `param host.param = expr` mappings. Pass the pair to
+/// [`neume_live::LiveRuntime::start_with_plugins`].
+pub fn session_and_plugins_from_program(
+    program: &Program,
+    name: &str,
+) -> Result<(Session, LivePlugins), anyhow::Error> {
+    let mut session = from_program(program, name)?;
+    let plugins = live_plugins::from_program(program, &mut session);
+    Ok((session, plugins))
 }
 
 /// Send a command non-blockingly; full / disconnected channels are
