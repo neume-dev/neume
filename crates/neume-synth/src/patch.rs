@@ -8,6 +8,20 @@ use crate::env::AdsrParams;
 use crate::filter::FilterMode;
 use crate::osc::Waveform;
 
+/// Selector for which voice engine a patch instantiates. Defaults to
+/// [`VoiceKindTag::Subtractive`] so existing presets stay bit-identical.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceKindTag {
+    /// Classic dual-osc + sub + noise + filter voice.
+    #[default]
+    Subtractive,
+    /// Band-limited wavetable readout.
+    Wavetable,
+    /// Pitch-shifted sample playback.
+    Sample,
+}
+
 /// One synth patch (program).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Patch {
@@ -68,6 +82,18 @@ pub struct Patch {
     pub pan: f32,
     /// Default reverb-send level `[0, 1]` for voices using this patch.
     pub reverb_send: f32,
+    /// Which voice engine renders this patch. Defaults to
+    /// [`VoiceKindTag::Subtractive`].
+    #[serde(default)]
+    pub voice_kind: VoiceKindTag,
+    /// Wavetable id used when `voice_kind == Wavetable`. Ignored
+    /// otherwise.
+    #[serde(default)]
+    pub wavetable_id: u32,
+    /// Sample-clip id used when `voice_kind == Sample`. Ignored
+    /// otherwise.
+    #[serde(default)]
+    pub sample_clip_id: u32,
 }
 
 impl Default for Patch {
@@ -111,6 +137,9 @@ impl Default for Patch {
             gain: 0.5,
             pan: 0.0,
             reverb_send: 0.2,
+            voice_kind: VoiceKindTag::Subtractive,
+            wavetable_id: 0,
+            sample_clip_id: 0,
         }
     }
 }

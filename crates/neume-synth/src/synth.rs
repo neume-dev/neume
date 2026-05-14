@@ -17,7 +17,9 @@
 use crate::drums::{DrumVoice, gm_map};
 use crate::patch::Patch;
 use crate::presets;
+use crate::sample::SampleRegistry;
 use crate::voice::Voice;
+use crate::wavetable::WavetableRegistry;
 
 /// Total polyphonic voice budget for tonal voices.
 pub const VOICE_COUNT: usize = 24;
@@ -83,6 +85,8 @@ pub struct DefaultSynth {
     limiter: neume_dsp::Limiter,
     peak_l: f32,
     peak_r: f32,
+    wavetables: WavetableRegistry,
+    samples: SampleRegistry,
 }
 
 impl DefaultSynth {
@@ -128,7 +132,33 @@ impl DefaultSynth {
             limiter,
             peak_l: 0.0,
             peak_r: 0.0,
+            wavetables: WavetableRegistry::default_set(),
+            samples: SampleRegistry::default_set(),
         }
+    }
+
+    /// Borrow the wavetable registry (read-only).
+    #[must_use]
+    pub fn wavetables(&self) -> &WavetableRegistry {
+        &self.wavetables
+    }
+
+    /// Borrow the sample registry (read-only).
+    #[must_use]
+    pub fn samples(&self) -> &SampleRegistry {
+        &self.samples
+    }
+
+    /// Mutable handle to the wavetable registry. Intended for setup
+    /// before any note plays; not real-time-safe to mutate mid-render.
+    pub fn wavetables_mut(&mut self) -> &mut WavetableRegistry {
+        &mut self.wavetables
+    }
+
+    /// Mutable handle to the sample registry. Intended for setup
+    /// before any note plays.
+    pub fn samples_mut(&mut self) -> &mut SampleRegistry {
+        &mut self.samples
     }
 
     /// Configured sample rate.
@@ -248,6 +278,8 @@ impl DefaultSynth {
                 &mut self.drums,
                 &mut self.channels,
                 &mut self.voice_clock,
+                &self.wavetables,
+                &self.samples,
                 ev,
             );
         }
@@ -367,6 +399,8 @@ impl DefaultSynth {
                 &mut self.drums,
                 &mut self.channels,
                 &mut self.voice_clock,
+                &self.wavetables,
+                &self.samples,
                 ev,
             );
         }
@@ -445,6 +479,8 @@ fn apply_event(
     drums: &mut [DrumVoice],
     channels: &mut [ChannelState; 16],
     clock: &mut u64,
+    wavetables: &WavetableRegistry,
+    samples: &SampleRegistry,
     ev: PendingEvent,
 ) {
     *clock += 1;
@@ -458,7 +494,7 @@ fn apply_event(
             } else {
                 let idx = pick_voice(voices);
                 let ch = &channels[channel as usize & 0x0F];
-                voices[idx].note_on(channel, key, vel, &ch.preset, age);
+                voices[idx].note_on(channel, key, vel, &ch.preset, age, wavetables, samples);
             }
         }
         PendingKind::NoteOff { channel, key } => {
@@ -797,6 +833,59 @@ mod tests {
                 energy(b)
             );
         }
+    }
+
+    #[test]
+    fn polyphony_across_voice_kinds() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.set_program(0, "default"); // subtractive
+        synth.set_program(1, "sawtooth_pad"); // wavetable
+        synth.set_program(2, "piano_hit"); // sample
+        synth.note_on(0, 60, 110, 0);
+        synth.note_on(1, 62, 110, 0);
+        synth.note_on(2, 64, 110, 0);
+        let mut buf = vec![0.0_f32; 4 * 1024];
+        synth.render_block(&mut buf, 2 * 1024);
+        let energy: f32 = buf.iter().map(|s| s * s).sum();
+        assert!(energy > 0.0, "mixed-kind render produced no audio");
+        let active = synth.voice_count();
+        assert!(
+            active >= 2,
+            "expected at least the long-tailed voices to remain active, got {active}"
+        );
+    }
+
+    #[test]
+    fn voice_stealing_across_kinds() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        // Fill the voice budget with a mix of subtractive + wavetable.
+        for i in 0..(VOICE_COUNT as u8) {
+            let ch = i % 2;
+            if ch == 0 {
+                synth.set_program(ch, "default");
+            } else {
+                synth.set_program(ch, "sawtooth_pad");
+            }
+            synth.note_on(ch, 36 + i, 100, 0);
+        }
+        let mut buf = vec![0.0_f32; 1024];
+        synth.render_block(&mut buf, 256);
+        assert_eq!(synth.voice_count(), VOICE_COUNT);
+        // Release the oldest one and trigger one more on a third channel
+        // with a third voice kind (sample). The new note must land in a
+        // slot, demonstrating the stealing path works across kinds.
+        synth.note_off(0, 36, 0);
+        synth.render_block(&mut buf, 256);
+        synth.set_program(2, "piano_hit");
+        synth.note_on(2, 70, 110, 0);
+        // Render a very short block so the short sample clip has not yet
+        // exhausted; the slot must now hold the sample-kind note.
+        synth.render_block(&mut buf, 8);
+        let found = synth
+            .voices
+            .iter()
+            .any(|v| v.note == 70 && v.channel == 2);
+        assert!(found, "stolen slot should now hold the sample-kind note");
     }
 
     #[test]
