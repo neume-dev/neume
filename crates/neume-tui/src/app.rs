@@ -97,6 +97,10 @@ pub struct App {
     pub help_scroll: u16,
     /// Log pane visibility.
     pub show_log: bool,
+    /// Plugin parameter pane visibility (Ctrl-P toggles).
+    pub show_plugin_pane: bool,
+    /// Cursor row inside the plugin parameter list.
+    pub plugin_pane_cursor: usize,
     /// Tutorial step index when running with `--tutorial`. `None`
     /// when the tutorial is dismissed or not active.
     pub tutorial_step: Option<usize>,
@@ -158,6 +162,8 @@ impl App {
             help_tab: 0,
             help_scroll: 0,
             show_log: false,
+            show_plugin_pane: false,
+            plugin_pane_cursor: 0,
             tutorial_step: None,
             show_diagnostic: false,
             should_quit: false,
@@ -723,6 +729,13 @@ impl App {
                 self.show_log = !self.show_log;
                 return;
             }
+            // Ctrl-P toggles the plugin parameter pane. Up/Down keys
+            // scroll the cursor only while the pane is visible; see
+            // the post-mode dispatcher below.
+            (KeyCode::Char('p'), KeyModifiers::CONTROL) => {
+                self.toggle_plugin_pane();
+                return;
+            }
             (KeyCode::Tab, _) => {
                 self.cycle_focus_forward();
                 return;
@@ -755,6 +768,21 @@ impl App {
                 return;
             }
             _ => {}
+        }
+        // Plugin pane cursor: Up/Down navigate the parameter list when
+        // the pane is open and the editor doesn't own focus.
+        if self.show_plugin_pane && self.focus != Focus::Source {
+            match key.code {
+                KeyCode::Up => {
+                    self.plugin_pane_cursor_up();
+                    return;
+                }
+                KeyCode::Down => {
+                    self.plugin_pane_cursor_down();
+                    return;
+                }
+                _ => {}
+            }
         }
         match self.snapshot.mode {
             Mode::Composition => self.handle_composition_key(key),
@@ -973,6 +1001,63 @@ impl App {
             .as_ref().map_or_else(|| "scratch".to_owned(), |p| p.display().to_string())
     }
 
+    /// Snapshot the plugin-parameter list for `track_idx`, locking the
+    /// runtime's audio-thread world briefly to read the live values.
+    /// Returns `None` when no runtime is attached or the track has no
+    /// plugin instrument; returns an empty vec when the plugin exposes
+    /// no parameter introspection extension.
+    #[must_use]
+    pub fn plugin_params(
+        &self,
+        track_idx: usize,
+    ) -> Option<Vec<neume_rt::plugin_host::PluginParam>> {
+        self.runtime.as_ref()?.plugin_params(track_idx)
+    }
+
+    /// Display name + vendor of the plugin instrument on `track_idx`,
+    /// if any.
+    #[must_use]
+    pub fn plugin_info(&self, track_idx: usize) -> Option<(String, String)> {
+        self.runtime.as_ref()?.plugin_info(track_idx)
+    }
+
+    /// Toggle the plugin parameter pane.
+    pub fn toggle_plugin_pane(&mut self) {
+        self.show_plugin_pane = !self.show_plugin_pane;
+        self.plugin_pane_cursor = 0;
+    }
+
+    /// Move the plugin pane cursor down one row, clamping to the
+    /// number of parameters on the focused track.
+    pub fn plugin_pane_cursor_down(&mut self) {
+        let track = self.focused_plugin_track();
+        let len = self
+            .plugin_params(track)
+            .map_or(0, |p| p.len());
+        if len == 0 {
+            self.plugin_pane_cursor = 0;
+            return;
+        }
+        self.plugin_pane_cursor = (self.plugin_pane_cursor + 1).min(len - 1);
+    }
+
+    /// Move the plugin pane cursor up one row.
+    pub fn plugin_pane_cursor_up(&mut self) {
+        self.plugin_pane_cursor = self.plugin_pane_cursor.saturating_sub(1);
+    }
+
+    /// Index of the track whose plugin params drive the pane: the
+    /// improv-mode cursor row clamped to the session's track count.
+    #[must_use]
+    pub fn focused_plugin_track(&self) -> usize {
+        let track_count = self
+            .snapshot
+            .session
+            .as_ref()
+            .map_or(0, |s| s.track_count());
+        self.improv.cursor_track(track_count)
+    }
+
     /// Enqueue a command non-blockingly.
     pub fn push_command(&mut self, cmd: Command) {
         if let Err(err) = try_send(&self.commands, cmd) {
@@ -1080,6 +1165,29 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
             if let Ok(session) = session_from_program(program.as_ref(), &name) {
                 runtime.load_session(session);
             }
+        }
+        Command::SetPluginParam {
+            track,
+            param_id,
+            value,
+        } => runtime.set_plugin_param(track, param_id, value),
+        Command::SetPluginParamMapping {
+            track,
+            param_id,
+            range,
+            evaluator,
+            host_name,
+            param_name,
+        } => runtime.set_plugin_param_mapping(
+            track,
+            param_id,
+            range,
+            evaluator,
+            host_name,
+            param_name,
+        ),
+        Command::RemovePluginParamMapping { track, param_id } => {
+            runtime.remove_plugin_param_mapping(track, param_id);
         }
         Command::SwitchAudioDevice(name) => {
             match runtime.switch_audio_device(&name) {

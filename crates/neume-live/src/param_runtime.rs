@@ -150,6 +150,20 @@ impl LfoShape {
 }
 
 impl Evaluator {
+    /// Compile a parsed DSL [`Expr`] into an [`Evaluator`].
+    ///
+    /// `range` is the plain `(min, max)` range of the plugin parameter
+    /// the evaluator will drive; supplied so numeric literals can be
+    /// clamped and so the same compiler path can serve both the
+    /// load-time `compile` walker and the live `:plugin-map` command.
+    ///
+    /// Returns a human-readable error string when the expression form
+    /// is not supported by the param runtime (e.g. mini-notation,
+    /// lens chains, `perform` blocks).
+    pub fn from_expr(expr: &Expr, range: (f32, f32)) -> Result<Self, String> {
+        compile_expr(expr, range)
+    }
+
     /// Sample the evaluator at transport `t_seconds`. The value is
     /// returned in the plugin parameter's plain `(min, max)` range.
     #[must_use]

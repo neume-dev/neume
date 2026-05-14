@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use neume_dsl::Program;
+use neume_live::param_runtime::Evaluator;
 use neume_live::{LaunchQuantize, Session, from_program};
 
 /// One mutating intent flowing UI -> audio thread.
@@ -124,6 +125,42 @@ pub enum Command {
         program: Arc<Program>,
         /// Display name (used as session name).
         name: String,
+    },
+    /// Set a plugin parameter on `track` to a constant value. The
+    /// audio thread calls `host.set_param` and clamps to the
+    /// parameter's plain range.
+    SetPluginParam {
+        /// Track index that owns the plugin host.
+        track: usize,
+        /// Plugin-stable parameter id.
+        param_id: u32,
+        /// Plain (non-normalized) parameter value.
+        value: f32,
+    },
+    /// Install (or replace) a compiled parameter-mapping evaluator on
+    /// `(track, param_id)`. The audio thread evaluates it per block
+    /// and emits a `ParamValue` event into the plugin host.
+    SetPluginParamMapping {
+        /// Track index that owns the plugin host.
+        track: usize,
+        /// Plugin-stable parameter id.
+        param_id: u32,
+        /// Plain `(min, max)` range used to rescale the evaluator's
+        /// output.
+        range: (f32, f32),
+        /// Compiled evaluator.
+        evaluator: Evaluator,
+        /// Display name of the owning bus / track.
+        host_name: String,
+        /// Plugin parameter name.
+        param_name: String,
+    },
+    /// Remove the parameter mapping on `(track, param_id)`.
+    RemovePluginParamMapping {
+        /// Track index that owns the plugin host.
+        track: usize,
+        /// Plugin-stable parameter id.
+        param_id: u32,
     },
     /// Swap the cpal output device by case-insensitive substring
     /// match. The UI dispatcher calls

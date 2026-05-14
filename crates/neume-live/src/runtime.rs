@@ -35,9 +35,11 @@ use neume_synth::DefaultSynth;
 
 use crate::launcher::Launcher;
 use crate::live_plugins::LivePlugins;
+use crate::param_runtime::{Evaluator, ParamMapping};
 use crate::routing::MixDown;
 use crate::session::Session;
 use crate::track::SendMode;
+use neume_rt::plugin_host::PluginParam;
 
 /// Errors raised when constructing or driving the live runtime.
 #[derive(Debug, thiserror::Error)]
@@ -246,6 +248,45 @@ pub enum Command {
     FireCue {
         /// Cue name (matches the source's `cue 'NAME'`).
         name: String,
+    },
+    /// Set a plugin parameter on `track_idx` to `value` directly. The
+    /// audio thread calls `host.set_param(param_id, value)` and clamps
+    /// to the parameter's range. A no-op if the track has no live
+    /// plugin instrument.
+    SetPluginParam {
+        /// Track index that owns the plugin host.
+        track_idx: usize,
+        /// Plugin-stable parameter id.
+        param_id: u32,
+        /// Plain (non-normalized) parameter value.
+        value: f32,
+    },
+    /// Install (or replace) a compiled parameter mapping on
+    /// `(track_idx, param_id)`. The audio thread evaluates the
+    /// mapping once per block and emits a `ParamValue` event into the
+    /// plugin host's event queue.
+    SetPluginParamMapping {
+        /// Track index that owns the plugin host.
+        track_idx: usize,
+        /// Plugin-stable parameter id.
+        param_id: u32,
+        /// Plain `(min, max)` range used to rescale the evaluator
+        /// output.
+        range: (f32, f32),
+        /// Compiled evaluator (constant / lfo / ramp).
+        evaluator: Evaluator,
+        /// Human-readable host bus name; kept for diagnostics.
+        host_name: String,
+        /// Plugin parameter name; kept for diagnostics.
+        param_name: String,
+    },
+    /// Remove the parameter mapping on `(track_idx, param_id)`. A
+    /// no-op when nothing is bound.
+    RemovePluginParamMapping {
+        /// Track index that owns the plugin host.
+        track_idx: usize,
+        /// Plugin-stable parameter id.
+        param_id: u32,
     },
 }
 
@@ -775,6 +816,94 @@ impl LiveRuntime {
         &self.external_midi_ports
     }
 
+    /// Set a plugin parameter on `track_idx` to a constant value. The
+    /// audio thread clamps to the parameter's plain range and calls
+    /// `set_param` on the live host. No-op when the track has no
+    /// plugin instrument.
+    pub fn set_plugin_param(&self, track_idx: usize, param_id: u32, value: f32) {
+        let _ = self.cmd_tx.try_send(Command::SetPluginParam {
+            track_idx,
+            param_id,
+            value,
+        });
+    }
+
+    /// Install (or replace) a compiled parameter-mapping evaluator on
+    /// `(track_idx, param_id)`. The audio thread evaluates the
+    /// mapping per block and emits the resulting `ParamValue` event
+    /// into the plugin host.
+    pub fn set_plugin_param_mapping(
+        &self,
+        track_idx: usize,
+        param_id: u32,
+        range: (f32, f32),
+        evaluator: Evaluator,
+        host_name: impl Into<String>,
+        param_name: impl Into<String>,
+    ) {
+        let _ = self.cmd_tx.try_send(Command::SetPluginParamMapping {
+            track_idx,
+            param_id,
+            range,
+            evaluator,
+            host_name: host_name.into(),
+            param_name: param_name.into(),
+        });
+    }
+
+    /// Remove the parameter mapping on `(track_idx, param_id)`. No-op
+    /// when nothing is bound.
+    pub fn remove_plugin_param_mapping(&self, track_idx: usize, param_id: u32) {
+        let _ = self
+            .cmd_tx
+            .try_send(Command::RemovePluginParamMapping {
+                track_idx,
+                param_id,
+            });
+    }
+
+    /// Snapshot the plugin parameters on `track_idx`. Returns `None`
+    /// when the track has no plugin instrument; returns an empty vec
+    /// when the plugin exposes no parameter introspection.
+    ///
+    /// Threading: this locks the audio-thread world for the duration
+    /// of the snapshot. Audio-thread callers do not call this; the UI
+    /// thread polls it once per refresh.
+    #[must_use]
+    pub fn plugin_params(&self, track_idx: usize) -> Option<Vec<PluginParam>> {
+        let world = self.world.lock().ok()?;
+        let slot = world.plugins.instruments.get(track_idx)?;
+        slot.as_ref().map(|host| host.params())
+    }
+
+    /// Display name + vendor of the plugin instrument on `track_idx`,
+    /// if any.
+    #[must_use]
+    pub fn plugin_info(&self, track_idx: usize) -> Option<(String, String)> {
+        let world = self.world.lock().ok()?;
+        let slot = world.plugins.instruments.get(track_idx)?;
+        slot
+            .as_ref()
+            .map(|host| (host.plugin_name().to_owned(), host.plugin_vendor().to_owned()))
+    }
+
+    /// Resolve a parameter name to its plugin-stable id on
+    /// `track_idx`.
+    #[must_use]
+    pub fn plugin_lookup_param_id(&self, track_idx: usize, name: &str) -> Option<u32> {
+        let world = self.world.lock().ok()?;
+        let slot = world.plugins.instruments.get(track_idx)?;
+        slot.as_ref().and_then(|host| host.lookup_param_id(name))
+    }
+
+    /// Plain `(min, max)` range of a parameter on `track_idx`.
+    #[must_use]
+    pub fn plugin_param_range(&self, track_idx: usize, param_id: u32) -> Option<(f32, f32)> {
+        let world = self.world.lock().ok()?;
+        let slot = world.plugins.instruments.get(track_idx)?;
+        slot.as_ref().and_then(|host| host.param_range(param_id))
+    }
+
     /// Send a raw [`Command`]. Use the typed helpers above when you
     /// can; this exists so higher-level code that already has a
     /// [`Command`] value can forward it directly.
@@ -883,19 +1012,31 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
     // can start / stop recording in lock step with the flag flip.
     let track_count_before = world.session.tracks.len();
     while let Ok(cmd) = cmd_rx.try_recv() {
-        apply_command_with_recording(
-            cmd,
-            transport_for_audio,
-            engine_for_audio,
-            &mut world.launcher,
-            &mut world.session,
-            world.synth_opt.as_mut(),
-            metrics_for_audio,
-            world.audio_recorder.as_mut(),
-            &mut world.active_recording,
-            &mut world.take_counter,
-            rec_tx,
-        );
+        // Plugin-host mutations need a mutable borrow into
+        // `world.plugins`, which would clash with `apply_command`'s
+        // mutable borrow of `world.synth_opt` / `world.session`.
+        // Route the plugin variants directly here so each command
+        // holds exactly one mutable borrow at a time.
+        match cmd {
+            Command::SetPluginParam { .. }
+            | Command::SetPluginParamMapping { .. }
+            | Command::RemovePluginParamMapping { .. } => {
+                apply_plugin_command(cmd, &mut world.plugins);
+            }
+            other => apply_command_with_recording(
+                other,
+                transport_for_audio,
+                engine_for_audio,
+                &mut world.launcher,
+                &mut world.session,
+                world.synth_opt.as_mut(),
+                metrics_for_audio,
+                world.audio_recorder.as_mut(),
+                &mut world.active_recording,
+                &mut world.take_counter,
+                rec_tx,
+            ),
+        }
     }
     if world.session.tracks.len() != track_count_before {
         world.mixdown.rebuild(&world.session);
@@ -1599,6 +1740,16 @@ fn apply_command(
                 engine.schedule_pattern(&pattern, transport.tick(), "synth:default");
             }
         }
+        Command::SetPluginParam { .. }
+        | Command::SetPluginParamMapping { .. }
+        | Command::RemovePluginParamMapping { .. } => {
+            // Plugin commands are routed through `apply_plugin_command`
+            // because they need a mutable borrow into `LivePlugins`,
+            // which doesn't flow through this function. The audio-tick
+            // dispatcher matches them out before calling here; the
+            // arm exists so future direct callers get a clear no-op
+            // rather than a misleading match-all branch.
+        }
         Command::LoadSession(new_session) => {
             // Drop the launcher's pending queue and silence held notes
             // before adopting the new track / scene layout.
@@ -1611,6 +1762,83 @@ fn apply_command(
                 .track_count
                 .store(session.tracks.len(), Ordering::Relaxed);
         }
+    }
+}
+
+/// Dispatch the plugin-host commands against the runtime's
+/// [`LivePlugins`] sidecar. Returns `true` when the command was a
+/// plugin variant (and therefore handled); `false` lets the caller
+/// route the command through [`apply_command`] instead.
+///
+/// The three plugin commands share one common pattern: they mutate
+/// either the live plugin host on `plugins.instruments[track_idx]`
+/// or the `plugins.param_mappings` table keyed by
+/// `(track_idx, param_id)`. They are intentionally split out from
+/// [`apply_command`] because that function holds mutable borrows on
+/// the synth and session; the plugin path needs a separate borrow
+/// chain rooted at `LivePlugins`.
+pub fn apply_plugin_command(cmd: Command, plugins: &mut LivePlugins) -> bool {
+    match cmd {
+        Command::SetPluginParam {
+            track_idx,
+            param_id,
+            value,
+        } => {
+            if let Some(slot) = plugins.instruments.get_mut(track_idx) {
+                if let Some(host) = slot.as_mut() {
+                    if let Err(err) = host.set_param(param_id, value) {
+                        eprintln!(
+                            "neume: plugin set_param failed on track {track_idx} \
+                             param {param_id}: {err}"
+                        );
+                    }
+                }
+            }
+            true
+        }
+        Command::SetPluginParamMapping {
+            track_idx,
+            param_id,
+            range,
+            evaluator,
+            host_name,
+            param_name,
+        } => {
+            // Replace an existing mapping on the same (track, param)
+            // pair, otherwise push a new one. Keeping the vec keyed by
+            // the (track, param) pair lets the audio-tick path iterate
+            // a flat list without a HashMap on the realtime path.
+            let existing = plugins
+                .param_mappings
+                .iter_mut()
+                .find(|m| m.track_idx == track_idx && m.param_id == param_id);
+            if let Some(slot) = existing {
+                slot.range = range;
+                slot.evaluator = evaluator;
+                slot.host_name = host_name;
+                slot.param_name = param_name;
+            } else {
+                plugins.param_mappings.push(ParamMapping {
+                    track_idx,
+                    param_id,
+                    range,
+                    evaluator,
+                    host_name,
+                    param_name,
+                });
+            }
+            true
+        }
+        Command::RemovePluginParamMapping {
+            track_idx,
+            param_id,
+        } => {
+            plugins
+                .param_mappings
+                .retain(|m| !(m.track_idx == track_idx && m.param_id == param_id));
+            true
+        }
+        _ => false,
     }
 }
 
@@ -2572,5 +2800,244 @@ mod tests {
         let snap = rt.snapshot();
         assert!(!snap.playing);
         assert_eq!(rt.sample_rate(), before_sr);
+    }
+
+    // ---- Plugin-command dispatch coverage ----
+
+    use crate::param_runtime::LfoShape;
+    use neume_rt::plugin_host::{
+        PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
+    };
+
+    /// In-process plugin host used to validate
+    /// [`apply_plugin_command`]. `set_param` records the most recent
+    /// `(id, value)` so the test can assert the audio thread reached
+    /// the host.
+    struct PluginHostFake {
+        params: Vec<PluginParam>,
+        last_set: Option<(u32, f32)>,
+    }
+
+    impl PluginHostFake {
+        fn new() -> Self {
+            Self {
+                params: vec![
+                    PluginParam {
+                        id: 1,
+                        name: "cutoff".into(),
+                        min: 0.0,
+                        max: 1.0,
+                        default: 0.5,
+                        value: 0.5,
+                        flags: PluginParamFlags {
+                            is_automatable: true,
+                            ..Default::default()
+                        },
+                    },
+                    PluginParam {
+                        id: 2,
+                        name: "resonance".into(),
+                        min: 0.0,
+                        max: 1.0,
+                        default: 0.2,
+                        value: 0.2,
+                        flags: PluginParamFlags {
+                            is_automatable: true,
+                            ..Default::default()
+                        },
+                    },
+                ],
+                last_set: None,
+            }
+        }
+    }
+
+    impl PluginHost for PluginHostFake {
+        fn activate(&mut self, _sr: f32, _block: usize) -> Result<(), PluginHostError> {
+            Ok(())
+        }
+        fn process(
+            &mut self,
+            _input: &[f32],
+            output: &mut [f32],
+            _events: &[PluginEvent],
+        ) -> Result<(), PluginHostError> {
+            for s in output {
+                *s = 0.0;
+            }
+            Ok(())
+        }
+        fn deactivate(&mut self) {}
+        fn params(&self) -> Vec<PluginParam> {
+            self.params.clone()
+        }
+        fn set_param(&mut self, id: u32, value: f32) -> Result<(), PluginHostError> {
+            for p in &mut self.params {
+                if p.id == id {
+                    p.value = value.clamp(p.min, p.max);
+                    self.last_set = Some((id, p.value));
+                    return Ok(());
+                }
+            }
+            Err(PluginHostError::HostFailure(format!("unknown {id}")))
+        }
+        fn get_param(&self, id: u32) -> Option<f32> {
+            self.params.iter().find(|p| p.id == id).map(|p| p.value)
+        }
+        fn lookup_param_id(&self, name: &str) -> Option<u32> {
+            self.params.iter().find(|p| p.name == name).map(|p| p.id)
+        }
+        fn plugin_name(&self) -> &'static str {
+            "fake"
+        }
+        fn plugin_vendor(&self) -> &'static str {
+            "neume-tests"
+        }
+    }
+
+    fn plugins_with_one_host() -> LivePlugins {
+        let mut plugins = LivePlugins::empty_for(1);
+        plugins.instruments[0] = Some(Box::new(PluginHostFake::new()));
+        plugins
+    }
+
+    #[test]
+    fn set_plugin_param_writes_into_host() {
+        let mut plugins = plugins_with_one_host();
+        let handled = apply_plugin_command(
+            Command::SetPluginParam {
+                track_idx: 0,
+                param_id: 1,
+                value: 0.75,
+            },
+            &mut plugins,
+        );
+        assert!(handled);
+        let host_params = plugins.instruments[0].as_ref().unwrap().params();
+        let cutoff = host_params.iter().find(|p| p.id == 1).unwrap();
+        assert!((cutoff.value - 0.75).abs() < 1e-6);
+    }
+
+    #[test]
+    fn set_plugin_param_clamps_out_of_range_values() {
+        let mut plugins = plugins_with_one_host();
+        apply_plugin_command(
+            Command::SetPluginParam {
+                track_idx: 0,
+                param_id: 1,
+                value: 5.0,
+            },
+            &mut plugins,
+        );
+        let host_params = plugins.instruments[0].as_ref().unwrap().params();
+        let cutoff = host_params.iter().find(|p| p.id == 1).unwrap();
+        assert!((cutoff.value - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn set_plugin_param_is_noop_on_track_without_instrument() {
+        let mut plugins = LivePlugins::empty_for(1);
+        // No host installed; command must still be "handled" without
+        // panicking.
+        let handled = apply_plugin_command(
+            Command::SetPluginParam {
+                track_idx: 0,
+                param_id: 1,
+                value: 0.5,
+            },
+            &mut plugins,
+        );
+        assert!(handled);
+    }
+
+    #[test]
+    fn set_plugin_param_mapping_adds_new_entry() {
+        let mut plugins = plugins_with_one_host();
+        assert!(plugins.param_mappings.is_empty());
+        apply_plugin_command(
+            Command::SetPluginParamMapping {
+                track_idx: 0,
+                param_id: 1,
+                range: (0.0, 1.0),
+                evaluator: Evaluator::Constant(0.5),
+                host_name: "p".into(),
+                param_name: "cutoff".into(),
+            },
+            &mut plugins,
+        );
+        assert_eq!(plugins.param_mappings.len(), 1);
+        assert_eq!(plugins.param_mappings[0].track_idx, 0);
+        assert_eq!(plugins.param_mappings[0].param_id, 1);
+    }
+
+    #[test]
+    fn set_plugin_param_mapping_replaces_existing_entry() {
+        let mut plugins = plugins_with_one_host();
+        plugins.param_mappings.push(ParamMapping {
+            track_idx: 0,
+            param_id: 1,
+            range: (0.0, 1.0),
+            evaluator: Evaluator::Constant(0.1),
+            host_name: "p".into(),
+            param_name: "cutoff".into(),
+        });
+        apply_plugin_command(
+            Command::SetPluginParamMapping {
+                track_idx: 0,
+                param_id: 1,
+                range: (0.0, 1.0),
+                evaluator: Evaluator::Lfo {
+                    rate_hz: 2.0,
+                    depth: 0.5,
+                    center: 0.5,
+                    shape: LfoShape::Sine,
+                },
+                host_name: "p".into(),
+                param_name: "cutoff".into(),
+            },
+            &mut plugins,
+        );
+        assert_eq!(plugins.param_mappings.len(), 1);
+        assert!(matches!(
+            plugins.param_mappings[0].evaluator,
+            Evaluator::Lfo { .. }
+        ));
+    }
+
+    #[test]
+    fn remove_plugin_param_mapping_drops_matching_entry() {
+        let mut plugins = plugins_with_one_host();
+        plugins.param_mappings.push(ParamMapping {
+            track_idx: 0,
+            param_id: 1,
+            range: (0.0, 1.0),
+            evaluator: Evaluator::Constant(0.1),
+            host_name: "p".into(),
+            param_name: "cutoff".into(),
+        });
+        plugins.param_mappings.push(ParamMapping {
+            track_idx: 0,
+            param_id: 2,
+            range: (0.0, 1.0),
+            evaluator: Evaluator::Constant(0.7),
+            host_name: "p".into(),
+            param_name: "resonance".into(),
+        });
+        apply_plugin_command(
+            Command::RemovePluginParamMapping {
+                track_idx: 0,
+                param_id: 1,
+            },
+            &mut plugins,
+        );
+        assert_eq!(plugins.param_mappings.len(), 1);
+        assert_eq!(plugins.param_mappings[0].param_id, 2);
+    }
+
+    #[test]
+    fn apply_plugin_command_returns_false_for_non_plugin_variants() {
+        let mut plugins = plugins_with_one_host();
+        let handled = apply_plugin_command(Command::Play, &mut plugins);
+        assert!(!handled);
     }
 }
