@@ -112,3 +112,50 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn rendered(app: &App, w: u16, h: u16) -> String {
+        let backend = TestBackend::new(w, h);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, f.area(), app)).unwrap();
+        let buf = terminal.backend().buffer();
+        let mut out = String::new();
+        for y in 0..buf.area().height {
+            for x in 0..buf.area().width {
+                out.push_str(buf[(x, y)].symbol());
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    #[test]
+    fn renders_without_panic() {
+        let app = App::new();
+        let s = rendered(&app, 120, 1);
+        assert!(s.contains("stmts"));
+        assert!(s.contains("voices"));
+    }
+
+    #[test]
+    fn shows_play_prompt_when_stopped() {
+        let app = App::new();
+        let s = rendered(&app, 120, 1);
+        assert!(s.contains("F5 play"));
+        assert!(s.contains("F1 help"));
+    }
+
+    #[test]
+    fn shows_stop_prompt_when_playing() {
+        let mut app = App::new();
+        app.snapshot.transport.playing = true;
+        let s = rendered(&app, 120, 1);
+        assert!(s.contains("F5 stop"));
+        assert!(s.contains("F6 rewind"));
+    }
+}

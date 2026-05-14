@@ -37,3 +37,33 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         area,
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn buffer_to_string(buf: &ratatui::buffer::Buffer) -> String {
+        let mut out = String::new();
+        for y in 0..buf.area().height {
+            for x in 0..buf.area().width {
+                out.push_str(buf[(x, y)].symbol());
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    #[test]
+    fn renders_without_panic() {
+        let backend = TestBackend::new(120, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let app = App::new();
+        terminal
+            .draw(|f| draw(f, f.area(), &app))
+            .unwrap();
+        let s = buffer_to_string(terminal.backend().buffer());
+        assert!(s.contains("neume composition"));
+    }
+}
