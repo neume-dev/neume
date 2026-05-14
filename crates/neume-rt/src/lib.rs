@@ -33,6 +33,9 @@ pub mod transport;
 
 pub use audio_in::{AudioInError, AudioInput, LoopRecorder, RingConsumer};
 pub use audio_out::{AudioError, AudioSink, BlockFn, silent_block_fn};
+/// Re-export of cpal so downstream crates can pass a `&cpal::Host` to
+/// [`AudioSink::open_with_device`] without taking a direct dependency.
+pub use cpal;
 pub use engine::{Engine, EngineError};
 pub use link::{DEFAULT_QUANTUM, LinkSnapshot, LinkSync};
 pub use midi_out::{MidiError, MidiMessage, MidiSink, list_output_ports};

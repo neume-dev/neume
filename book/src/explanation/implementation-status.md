@@ -153,7 +153,7 @@ Symbols:
 | `:tap`                                  | Wired   | Tap-tempo.                                                     |
 | `:save-snapshot`, `:load-snapshot`      | Wired   |                                                                |
 | `:audio-device list`                    | Wired   |                                                                |
-| `:audio-device <name>` (live switch)    | Spec    | Returns an error; switching requires runtime restart.          |
+| `:audio-device <name>` (live switch)    | Wired   | Calls [`LiveRuntime::switch_audio_device`](https://docs.rs/neume-live/latest/neume_live/runtime/struct.LiveRuntime.html#method.switch_audio_device); preserves session, transport, and synth state across the swap. |
 | `:synth-program TRACK PRESET`           | Wired   |                                                                |
 | `:genres`, `:recipes`                   | Wired   | Library browser overlay.                                       |
 | `:send`, `:send-add`, `:send-remove`, `:send-mode`, `:send-enable` | Wired | Adjust per-track sends (see Send / return tracks row).         |

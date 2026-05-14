@@ -265,14 +265,20 @@ impl App {
     /// Drain queued [`Command`]s from the UI thread, forwarding each
     /// one into the live runtime. Called once per UI tick.
     pub fn pump_runtime_commands(&mut self) {
-        let Some(runtime) = self.runtime.as_ref() else {
+        if self.runtime.is_none() {
             // Drop pending commands when no runtime is attached so the
             // channel doesn't back-pressure the UI thread.
             while self.command_rx.try_recv().is_ok() {}
             return;
-        };
+        }
+        let mut pending: Vec<Command> = Vec::new();
         while let Ok(cmd) = self.command_rx.try_recv() {
-            forward_command(runtime, cmd);
+            pending.push(cmd);
+        }
+        for cmd in pending {
+            if let Some(rt) = self.runtime.as_mut() {
+                forward_command(rt, cmd, &mut self.snapshot);
+            }
         }
     }
 
@@ -1026,7 +1032,7 @@ impl Default for App {
 /// it. Every UI command has an explicit mapping; `Quit` is handled
 /// entirely on the UI thread (the run-loop's `should_quit` flag), so
 /// it has nothing to send to the audio thread.
-fn forward_command(runtime: &LiveRuntime, cmd: Command) {
+fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snapshot) {
     match cmd {
         Command::Play => runtime.play(),
         Command::Stop => runtime.stop(),
@@ -1073,6 +1079,14 @@ fn forward_command(runtime: &LiveRuntime, cmd: Command) {
             // was loaded; here we only forward successes.
             if let Ok(session) = session_from_program(program.as_ref(), &name) {
                 runtime.load_session(session);
+            }
+        }
+        Command::SwitchAudioDevice(name) => {
+            match runtime.switch_audio_device(&name) {
+                Ok(()) => snapshot
+                    .push_message(format!("switched audio device to '{name}'"), false),
+                Err(err) => snapshot
+                    .push_message(format!("audio-device switch failed: {err}"), true),
             }
         }
         Command::Quit => {
