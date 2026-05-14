@@ -119,7 +119,7 @@ the name from the loaded session.
 | Command | Effect |
 |---|---|
 | `:audio-device list` (`:dev`) | Open a popup listing the cpal host, default output, and every available output device. |
-| `:audio-device <name>` | Currently returns an error; runtime device switching requires re-creating `AudioSink`. See [Implementation status](../explanation/implementation-status.md#tui). |
+| `:audio-device <name>` | Live-switch the cpal output device to the first one whose name contains `<name>` (case-insensitive); session, transport, and synth state are preserved across the swap. |
 
 ### Snapshot commands
 

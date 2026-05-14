@@ -125,6 +125,12 @@ pub enum Command {
         /// Display name (used as session name).
         name: String,
     },
+    /// Swap the cpal output device by case-insensitive substring
+    /// match. The UI dispatcher calls
+    /// [`neume_live::LiveRuntime::switch_audio_device`] on the control
+    /// side; the runtime preserves session, transport, synth, and
+    /// recorder state across the swap.
+    SwitchAudioDevice(String),
     /// Quit the run-loop: the audio thread will release its sinks.
     Quit,
 }

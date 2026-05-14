@@ -51,6 +51,12 @@ pub enum AudioError {
     /// No output device was available.
     #[error("no default output device")]
     NoDevice,
+    /// No output device matched the requested name.
+    #[error("no output device matched `{name}`")]
+    DeviceNotFound {
+        /// Requested device-name substring.
+        name: String,
+    },
     /// The device offered no supported config.
     #[error("no supported output config: {0}")]
     NoConfig(String),
@@ -64,9 +70,44 @@ impl AudioSink {
     /// callback advances `transport` by the block's frame count
     /// every audio buffer, calls `block_fn` to render audio for the
     /// block, then writes the resulting samples to the device.
-    pub fn open(transport: &Transport, mut block_fn: BlockFn) -> Result<Self, AudioError> {
+    pub fn open(transport: &Transport, block_fn: BlockFn) -> Result<Self, AudioError> {
         let host = cpal::default_host();
         let device = host.default_output_device().ok_or(AudioError::NoDevice)?;
+        Self::open_on_device(&device, transport, block_fn)
+    }
+
+    /// Open the cpal output device whose name contains `device_name`
+    /// (case-insensitive substring match) on the supplied host.
+    ///
+    /// Returns [`AudioError::DeviceNotFound`] if no enumerated device's
+    /// name (or description, when available) contains `device_name`.
+    /// Pass an empty string to match the first available device.
+    pub fn open_with_device(
+        host: &cpal::Host,
+        device_name: &str,
+        transport: &Transport,
+        block_fn: BlockFn,
+    ) -> Result<Self, AudioError> {
+        let needle = device_name.to_ascii_lowercase();
+        let device = host
+            .output_devices()
+            .map_err(|e| AudioError::Cpal(e.to_string()))?
+            .find(|d| {
+                d.description()
+                    .is_ok_and(|n| n.to_string().to_ascii_lowercase().contains(&needle))
+            })
+            .ok_or_else(|| AudioError::DeviceNotFound {
+                name: device_name.to_owned(),
+            })?;
+        Self::open_on_device(&device, transport, block_fn)
+    }
+
+    /// Open a callback on an already-resolved cpal device.
+    fn open_on_device(
+        device: &cpal::Device,
+        transport: &Transport,
+        mut block_fn: BlockFn,
+    ) -> Result<Self, AudioError> {
         let supported = device
             .default_output_config()
             .map_err(|e| AudioError::NoConfig(e.to_string()))?;
@@ -339,6 +380,36 @@ mod tests {
         assert!(e.to_string().contains("bad rate"));
         let e = AudioError::Cpal("oops".into());
         assert!(e.to_string().contains("oops"));
+        let e = AudioError::DeviceNotFound {
+            name: "ghost".into(),
+        };
+        assert!(e.to_string().contains("ghost"));
+    }
+
+    /// Asking for a device name that no enumerated cpal device matches
+    /// must surface as `AudioError::DeviceNotFound { name }` so the
+    /// runtime can report a clean error instead of silently picking a
+    /// default. This relies on cpal enumerating at least one host on
+    /// the test machine but does not require any real output device:
+    /// when `output_devices()` is empty, `find` still returns `None`
+    /// and we get the same error.
+    #[test]
+    fn open_with_device_rejects_unknown_name() {
+        let host = cpal::default_host();
+        let t = Transport::new();
+        let result = AudioSink::open_with_device(
+            &host,
+            "DOES_NOT_EXIST_xyz_neume_test_marker",
+            &t,
+            silent_block_fn(),
+        );
+        let Err(err) = result else {
+            panic!("opening an unknown device must error");
+        };
+        assert!(
+            matches!(err, AudioError::DeviceNotFound { ref name } if name.contains("DOES_NOT_EXIST_xyz")),
+            "unexpected error: {err:?}"
+        );
     }
 
     /// Live integration: opens the default output device, runs one

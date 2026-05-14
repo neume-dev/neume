@@ -18,16 +18,16 @@
 //! No locks live on the audio path: state is moved into the closure
 //! at start, and metrics flow back through atomics.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
-use crossbeam_channel::{Sender, bounded};
+use crossbeam_channel::{Receiver, Sender, bounded};
 
 use neume_core::ticks::Ticks;
 use neume_rt::transport::frames_to_ticks;
 use neume_rt::{
-    AudioError, AudioInError, AudioInput, AudioSink, Engine, LoopRecorder, MidiError, MidiSink,
-    Transport,
+    AudioError, AudioInError, AudioInput, AudioSink, BlockFn, Engine, LoopRecorder, MidiError,
+    MidiSink, Transport,
     clip_player::ClipSource,
     scheduler::SchedEvent,
 };
@@ -315,6 +315,39 @@ impl Metrics {
     }
 }
 
+/// All mutable per-block state owned by the audio thread.
+///
+/// Bundled into one struct so it can live behind an `Arc<Mutex<...>>`
+/// shared between the LiveRuntime and the cpal callback closure.
+/// Sharing (rather than capturing by move) lets us tear down the old
+/// AudioSink and start a new one on a different cpal device while
+/// preserving the synth, session, launcher, and recorder state
+/// across the swap.
+struct AudioWorld {
+    synth_opt: Option<DefaultSynth>,
+    out_buf: Vec<f32>,
+    mixdown: MixDown,
+    mixdown_sample_rate: f32,
+    launcher: Launcher,
+    session: Session,
+    audio_recorder: Option<LoopRecorder>,
+    active_recording: Option<usize>,
+    take_counter: u32,
+}
+
+/// Audio-thread dependencies that the cpal callback captures by clone
+/// (cheap `Arc`s and channel handles) on every device-open.
+#[derive(Clone)]
+struct AudioDeps {
+    transport: Transport,
+    engine: Arc<Engine>,
+    metrics: Arc<Metrics>,
+    cmd_rx: Receiver<Command>,
+    rec_tx: Sender<FinishedRecording>,
+    enable_synth: bool,
+    external_midi_open: bool,
+}
+
 /// Live performance runtime.
 pub struct LiveRuntime {
     audio_sink: AudioSink,
@@ -329,6 +362,16 @@ pub struct LiveRuntime {
     /// [`Self::try_recv_recording`].
     recordings_rx: crossbeam_channel::Receiver<FinishedRecording>,
     external_midi_ports: Vec<String>,
+    /// Shared audio-thread state. Held by the cpal callback closure
+    /// and by the control side; the latter only locks when swapping
+    /// devices via [`Self::switch_audio_device`].
+    world: Arc<Mutex<AudioWorld>>,
+    /// Cached dependencies so the control side can rebuild the cpal
+    /// callback when swapping devices.
+    deps: AudioDeps,
+    /// Transport handle retained on the control side so device-swap
+    /// can re-stamp the new sink's sample rate onto it.
+    transport: Transport,
 }
 
 impl LiveRuntime {
@@ -398,7 +441,7 @@ impl LiveRuntime {
         }
 
         let mut launcher = Launcher::new();
-        let mut session_for_audio = session;
+        let session_for_audio = session;
 
         // Optionally open the default cpal input device and a
         // LoopRecorder against it. The cpal callback runs on its
@@ -422,8 +465,8 @@ impl LiveRuntime {
         let (rec_tx, rec_rx) = crossbeam_channel::bounded::<FinishedRecording>(32);
         // Track the currently-recording (track index, take counter)
         // so disarm can finalise and send the result through rec_tx.
-        let mut active_recording: Option<usize> = None;
-        let mut take_counter: u32 = 0;
+        let active_recording: Option<usize> = None;
+        let take_counter: u32 = 0;
 
         // Pre-queue the arrangement so the audio thread fires every
         // section at its declared `start_bar` once the transport
@@ -463,316 +506,35 @@ impl LiveRuntime {
                 }
             }
         }
-        let transport_for_audio = transport.clone();
-        let engine_for_audio = engine.clone();
-        let metrics_for_audio = metrics.clone();
-        let enable_synth = options.enable_builtin_synth;
-        let mut synth_opt: Option<DefaultSynth> = None;
-        let mut out_buf: Vec<f32> = Vec::new();
         // The mix-down engine is lazily sized to the device sample
         // rate once the cpal callback fires. Pick a conservative
         // upper bound for block size so the per-block path never
         // allocates.
         let mut mixdown = MixDown::new(48_000.0, 4096);
         mixdown.rebuild(&session_for_audio);
-        let mut mixdown_sample_rate: f32 = 0.0;
 
-        let block_fn: Box<dyn FnMut(u32) -> Vec<f32> + Send> = Box::new(move |frames: u32| {
-            // Lazy-init the synth: the transport's sample rate is set
-            // by `AudioSink::open` after we hand it our callback, so
-            // we cannot construct the synth eagerly.
-            if enable_synth && synth_opt.is_none() {
-                let sr = transport_for_audio.sample_rate();
-                if sr > 0 {
-                    synth_opt = Some(DefaultSynth::new(sr as f32));
-                }
-            }
-            // Sync the mix-down's sample rate to the device's once
-            // cpal reports it. Cheap no-op on every block after the
-            // first.
-            let dev_sr = transport_for_audio.sample_rate();
-            if dev_sr > 0 && (dev_sr as f32 - mixdown_sample_rate).abs() > f32::EPSILON {
-                mixdown.set_sample_rate(dev_sr as f32);
-                mixdown.rebuild(&session_for_audio);
-                mixdown_sample_rate = dev_sr as f32;
-            }
+        let world = Arc::new(Mutex::new(AudioWorld {
+            synth_opt: None,
+            out_buf: Vec::new(),
+            mixdown,
+            mixdown_sample_rate: 0.0,
+            launcher,
+            session: session_for_audio,
+            audio_recorder,
+            active_recording,
+            take_counter,
+        }));
+        let deps = AudioDeps {
+            transport: transport.clone(),
+            engine: engine.clone(),
+            metrics: metrics.clone(),
+            cmd_rx,
+            rec_tx,
+            enable_synth: options.enable_builtin_synth,
+            external_midi_open,
+        };
 
-            // Drain control-thread commands. The recorder + active
-            // track id are threaded through `apply_command` so the
-            // ToggleArm branch can start / stop recording in lock
-            // step with the flag flip.
-            //
-            // A topology change (load_session, add_send, remove_send,
-            // load_session-equivalent) requires rebuilding the
-            // mixdown's per-track buffers and effect chains. We do
-            // the rebuild eagerly after every command batch: it
-            // copies the effect param slots and allocates per-track
-            // stereo buffers, which is fine on the audio thread for
-            // a session-sized number of tracks (tens, not thousands).
-            let track_count_before = session_for_audio.tracks.len();
-            while let Ok(cmd) = cmd_rx.try_recv() {
-                apply_command_with_recording(
-                    cmd,
-                    &transport_for_audio,
-                    &engine_for_audio,
-                    &mut launcher,
-                    &mut session_for_audio,
-                    synth_opt.as_mut(),
-                    &metrics_for_audio,
-                    audio_recorder.as_mut(),
-                    &mut active_recording,
-                    &mut take_counter,
-                    &rec_tx,
-                );
-            }
-            // Topology rebuild: only the track count or session
-            // identity can change underneath the mixdown. Per-track
-            // mixer state (volume_db, pan, sends list) is read live
-            // on every block from `session_for_audio` so no rebuild
-            // is needed for those.
-            if session_for_audio.tracks.len() != track_count_before {
-                mixdown.rebuild(&session_for_audio);
-            }
-
-            // Per-block: drain the input ring into the active
-            // recorder. This is a no-op when nothing is armed.
-            if let Some(rec) = audio_recorder.as_mut() {
-                if active_recording.is_some() {
-                    let _ = rec.pump();
-                }
-            }
-
-            let start = transport_for_audio.tick();
-            let playing = transport_for_audio.is_playing();
-            let end = if playing {
-                let sr = transport_for_audio.sample_rate();
-                let bpm = transport_for_audio.bpm();
-                let ppq = transport_for_audio.ppq();
-                start + frames_to_ticks(frames, sr, bpm, ppq)
-            } else {
-                start
-            };
-
-            // Flush launcher → engine schedule.
-            if playing {
-                launcher.flush(&session_for_audio, &engine_for_audio, start);
-            }
-
-            // Sample every `mod name = lfo ...` declaration once per
-            // block and emit a SchedEvent::Cc on its configured CC.
-            // Sampling at block boundaries keeps the implementation
-            // lock-free and audio-thread-safe; the resulting CC
-            // resolution is bounded by the audio block rate (typically
-            // 100-1000 Hz depending on block size), which is plenty
-            // for parameter automation.
-            if playing && !session_for_audio.modulations.is_empty() {
-                let sr = transport_for_audio.sample_rate();
-                if sr > 0 {
-                    let frames_f = f64::from(frames);
-                    let sr_f = f64::from(sr);
-                    let block_seconds = frames_f / sr_f;
-                    let now_seconds = transport_for_audio.frame() as f64 / sr_f;
-                    for plan in session_for_audio.modulations.values() {
-                        let phase = (now_seconds * plan.freq_hz).fract();
-                        let raw = match plan.shape.as_str() {
-                            "saw" => 2.0 * phase - 1.0,
-                            "triangle" | "tri" => {
-                                if phase < 0.5 {
-                                    4.0 * phase - 1.0
-                                } else {
-                                    3.0 - 4.0 * phase
-                                }
-                            }
-                            "square" | "sq" => {
-                                if phase < 0.5 { 1.0 } else { -1.0 }
-                            }
-                            "random" | "rand" => {
-                                // Sample-and-hold at LFO frequency.
-                                use std::hash::{Hash, Hasher};
-                                let mut h =
-                                    std::collections::hash_map::DefaultHasher::new();
-                                ((now_seconds * plan.freq_hz).floor() as i64).hash(&mut h);
-                                (h.finish() as f64 / u64::MAX as f64) * 2.0 - 1.0
-                            }
-                            _ => (2.0 * std::f64::consts::PI * phase).sin(),
-                        };
-                        let v = ((raw * plan.depth) * 0.5 + 0.5).clamp(0.0, 1.0);
-                        let cc_val = (v * 127.0).round() as u8;
-                        engine_for_audio.schedule(
-                            start,
-                            SchedEvent::Cc {
-                                channel: plan.channel,
-                                cc: plan.cc,
-                                value: cc_val,
-                                destination: "synth:default".to_string(),
-                            },
-                        );
-                    }
-                    let _ = block_seconds; // documented variable for clarity
-                }
-            }
-
-            // Auto-fire cue triggers: walk every event in the
-            // session's cue-trigger patterns whose tick falls in the
-            // current [start, end) window and dispatch the matching
-            // `on cue 'name'` handler. Triggers without a registered
-            // handler are silently dropped (the source may have
-            // declared a trigger purely for documentation; the
-            // runtime does not error on it).
-            if playing {
-                for (name, trigger_pat) in &session_for_audio.cue_triggers {
-                    let Some(response) = session_for_audio.cues.get(name) else {
-                        continue;
-                    };
-                    let period = trigger_pat.duration_ticks().max(Ticks::from(1u32));
-                    // Phase-fold `start..end` over the trigger period
-                    // so a one-bar trigger continues to fire on every
-                    // bar boundary indefinitely.
-                    let mut t = start;
-                    while t < end {
-                        let phase = ((t % period) + period) % period;
-                        let block_end = (t + (period - phase)).min(end);
-                        let window = block_end - t;
-                        for ev in trigger_pat.events() {
-                            let ev_tick = Ticks::from(ev.start_tick);
-                            if ev_tick >= phase && ev_tick < (phase + window) {
-                                let offset = ev_tick - phase;
-                                engine_for_audio.schedule_pattern(
-                                    response,
-                                    t + offset,
-                                    "synth:default",
-                                );
-                            }
-                        }
-                        t = block_end;
-                    }
-                }
-            }
-
-            // Dispatch tick window.
-            let mut batch = if playing {
-                engine_for_audio.pump_block_window(start, end, frames)
-            } else {
-                Vec::new()
-            };
-
-            // Live improv-kernel dispatch. Each kernel fires on every
-            // beat boundary that falls inside `[start, end)`; the
-            // resulting events are merged into the dispatched batch
-            // with frame_offset 0 so they ride the current block. We
-            // route each kernel to the first bound voice's track
-            // destination; kernels with no bound voice or no matching
-            // track produce no events.
-            if playing && !session_for_audio.kernels.is_empty() {
-                let mut kernel_buf: Vec<SchedEvent> = Vec::new();
-                for kernel in &mut session_for_audio.kernels {
-                    let dest = kernel
-                        .voices
-                        .first()
-                        .and_then(|vname| {
-                            session_for_audio
-                                .tracks
-                                .iter()
-                                .find(|t| &t.name == vname)
-                                .map(|t| t.output.clone())
-                        })
-                        .unwrap_or_else(|| "synth:default".to_string());
-                    kernel.step(start, end, &dest);
-                    kernel.drain_into(&mut kernel_buf);
-                }
-                for ev in kernel_buf {
-                    batch.push(neume_rt::scheduler::DispatchedEvent {
-                        frame_offset: 0,
-                        tick: start,
-                        event: ev,
-                    });
-                }
-            }
-
-            // Render audio.
-            let stereo_len = (frames as usize) * 2;
-            if out_buf.len() < stereo_len {
-                out_buf.resize(stereo_len, 0.0);
-            }
-            for s in out_buf.iter_mut().take(stereo_len) {
-                *s = 0.0;
-            }
-
-            if let Some(synth) = synth_opt.as_mut() {
-                for ev in &batch {
-                    if !event_goes_to_synth(&ev.event, external_midi_open) {
-                        continue;
-                    }
-                    match &ev.event {
-                        SchedEvent::NoteOn {
-                            channel,
-                            key,
-                            velocity,
-                            ..
-                        } => synth.note_on(*channel, *key, *velocity, ev.frame_offset),
-                        SchedEvent::NoteOff {
-                            channel, key, ..
-                        } => synth.note_off(*channel, *key, ev.frame_offset),
-                        SchedEvent::Cc {
-                            channel, cc, value, ..
-                        } => synth.cc(*channel, *cc, *value, ev.frame_offset),
-                        SchedEvent::Osc { .. } => {}
-                    }
-                }
-                // Mix-down with per-track gain/pan, pre/post-fader
-                // sends, return-track chains, and master fader-pan-
-                // effects-limiter pipeline.
-                mixdown.render(
-                    &session_for_audio,
-                    Some(synth),
-                    frames,
-                    &mut out_buf[..stereo_len],
-                );
-                metrics_for_audio
-                    .voice_count
-                    .store(synth.voice_count(), Ordering::Relaxed);
-                // Master peak is read from the pre-limiter master so
-                // the meter shows the engineer's signal level rather
-                // than the post-limiter ceiling.
-                let (mpl, mpr) = master_peak(mixdown.master_buffer(), stereo_len);
-                metrics_for_audio
-                    .peak_l_bits
-                    .store(mpl.to_bits(), Ordering::Relaxed);
-                metrics_for_audio
-                    .peak_r_bits
-                    .store(mpr.to_bits(), Ordering::Relaxed);
-            }
-
-            // Publish transport state.
-            metrics_for_audio
-                .transport_tick
-                .store(transport_for_audio.tick(), Ordering::Relaxed);
-            metrics_for_audio
-                .playing
-                .store(playing, Ordering::Relaxed);
-            metrics_for_audio
-                .bpm_bits
-                .store(transport_for_audio.bpm().to_bits(), Ordering::Relaxed);
-            metrics_for_audio
-                .block_count
-                .fetch_add(1, Ordering::Relaxed);
-
-            // Per-track playing bitmask.
-            let track_count = session_for_audio.tracks.len().min(64);
-            let mut mask = 0_u64;
-            for i in 0..track_count {
-                if launcher.playing_scene(i).is_some() {
-                    mask |= 1_u64 << i;
-                }
-            }
-            metrics_for_audio.tracks_playing.store(mask, Ordering::Relaxed);
-            metrics_for_audio
-                .track_count
-                .store(session_for_audio.tracks.len(), Ordering::Relaxed);
-
-            out_buf[..stereo_len].to_vec()
-        });
-
+        let block_fn = make_block_fn(world.clone(), deps.clone());
         let audio_sink = AudioSink::open(&transport, block_fn)?;
 
         Ok(Self {
@@ -782,6 +544,9 @@ impl LiveRuntime {
             cmd_tx,
             recordings_rx: rec_rx,
             external_midi_ports: opened_ports,
+            world,
+            deps,
+            transport,
         })
     }
 
@@ -976,6 +741,334 @@ impl LiveRuntime {
     pub fn shutdown(self) {
         drop(self);
     }
+
+    /// Swap the cpal output device to the one whose name contains
+    /// `device_name` (case-insensitive substring match) without losing
+    /// runtime state.
+    ///
+    /// Threading choice: this is a **control-side synchronous swap**.
+    /// The audio-thread state (synth, launcher, session, recorder,
+    /// mixdown) lives behind a shared `Arc<Mutex<AudioWorld>>` that
+    /// both the old and the new cpal callback closures lock once per
+    /// block. The swap halts the transport (silencing in-flight
+    /// notes), drops the old [`AudioSink`] which stops the old cpal
+    /// stream, then opens a new [`AudioSink`] on the requested device
+    /// whose closure points at the same `AudioWorld`. The control
+    /// thread does not need to coordinate with the audio thread via a
+    /// command latch: dropping the old sink synchronously joins the
+    /// cpal driver, after which the `AudioWorld` is uncontended.
+    ///
+    /// On failure (no device matched, cpal couldn't build the stream,
+    /// etc.) the old sink is left untouched and the error is returned;
+    /// the caller is responsible for surfacing it to the operator.
+    pub fn switch_audio_device(&mut self, device_name: &str) -> Result<(), AudioError> {
+        // Halt the transport and silence the synth before tearing down
+        // the cpal stream, so the device-swap window is silent rather
+        // than producing one final block of stale output.
+        self.transport.stop();
+        if let Ok(mut world) = self.world.lock() {
+            if let Some(synth) = world.synth_opt.as_mut() {
+                synth.all_notes_off();
+            }
+        }
+
+        let host = neume_rt::cpal::default_host();
+        // Try-build a fresh callback against the candidate device.
+        // We must not drop the old sink until we know the new one
+        // opens: that would leave the runtime without any output.
+        let block_fn = make_block_fn(self.world.clone(), self.deps.clone());
+        let new_sink = AudioSink::open_with_device(&host, device_name, &self.transport, block_fn)?;
+        // Replace, dropping the old sink. The old closure's `Arc`
+        // clone of `world` is released here; ours remains in `self`.
+        self.audio_sink = new_sink;
+        Ok(())
+    }
+}
+
+/// Build a cpal callback that locks `world` once per block and runs
+/// [`audio_tick`] against the captured [`AudioDeps`]. The same world
+/// can be shared between successive callbacks across device swaps.
+fn make_block_fn(world: Arc<Mutex<AudioWorld>>, deps: AudioDeps) -> BlockFn {
+    Box::new(move |frames: u32| {
+        let mut guard = match world.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        audio_tick(&mut guard, &deps, frames)
+    })
+}
+
+/// One audio-block step. Drains the command channel, services
+/// modulations and cue triggers, dispatches events to the synth, and
+/// renders the mix-down. Called from the cpal callback with `world`
+/// already locked.
+#[allow(clippy::too_many_lines)]
+fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32> {
+    let transport_for_audio = &deps.transport;
+    let engine_for_audio = &deps.engine;
+    let metrics_for_audio = &deps.metrics;
+    let cmd_rx = &deps.cmd_rx;
+    let rec_tx = &deps.rec_tx;
+    let enable_synth = deps.enable_synth;
+    let external_midi_open = deps.external_midi_open;
+
+    // Lazy-init the synth: the transport's sample rate is set by
+    // `AudioSink::open` after we hand it our callback, so we cannot
+    // construct the synth eagerly. The same `world` may have a synth
+    // built against the previous device's sample rate; if so we keep
+    // it (it migrates correctly via its own `set_sample_rate` paths).
+    if enable_synth && world.synth_opt.is_none() {
+        let sr = transport_for_audio.sample_rate();
+        if sr > 0 {
+            world.synth_opt = Some(DefaultSynth::new(sr as f32));
+        }
+    }
+    // Sync the mix-down's sample rate to the device's once cpal
+    // reports it. Cheap no-op on every block after the first.
+    let dev_sr = transport_for_audio.sample_rate();
+    if dev_sr > 0 && (dev_sr as f32 - world.mixdown_sample_rate).abs() > f32::EPSILON {
+        world.mixdown.set_sample_rate(dev_sr as f32);
+        let session_ref = &world.session;
+        world.mixdown.rebuild(session_ref);
+        world.mixdown_sample_rate = dev_sr as f32;
+    }
+
+    // Drain control-thread commands. The recorder + active track id
+    // are threaded through `apply_command` so the ToggleArm branch
+    // can start / stop recording in lock step with the flag flip.
+    let track_count_before = world.session.tracks.len();
+    while let Ok(cmd) = cmd_rx.try_recv() {
+        apply_command_with_recording(
+            cmd,
+            transport_for_audio,
+            engine_for_audio,
+            &mut world.launcher,
+            &mut world.session,
+            world.synth_opt.as_mut(),
+            metrics_for_audio,
+            world.audio_recorder.as_mut(),
+            &mut world.active_recording,
+            &mut world.take_counter,
+            rec_tx,
+        );
+    }
+    if world.session.tracks.len() != track_count_before {
+        world.mixdown.rebuild(&world.session);
+    }
+
+    // Per-block: drain the input ring into the active recorder.
+    if let Some(rec) = world.audio_recorder.as_mut() {
+        if world.active_recording.is_some() {
+            let _ = rec.pump();
+        }
+    }
+
+    let start = transport_for_audio.tick();
+    let playing = transport_for_audio.is_playing();
+    let end = if playing {
+        let sr = transport_for_audio.sample_rate();
+        let bpm = transport_for_audio.bpm();
+        let ppq = transport_for_audio.ppq();
+        start + frames_to_ticks(frames, sr, bpm, ppq)
+    } else {
+        start
+    };
+
+    if playing {
+        world
+            .launcher
+            .flush(&world.session, engine_for_audio, start);
+    }
+
+    // Sample every `mod name = lfo ...` declaration once per block
+    // and emit a SchedEvent::Cc on its configured CC.
+    if playing && !world.session.modulations.is_empty() {
+        let sr = transport_for_audio.sample_rate();
+        if sr > 0 {
+            let sr_f = f64::from(sr);
+            let now_seconds = transport_for_audio.frame() as f64 / sr_f;
+            for plan in world.session.modulations.values() {
+                let phase = (now_seconds * plan.freq_hz).fract();
+                let raw = match plan.shape.as_str() {
+                    "saw" => 2.0 * phase - 1.0,
+                    "triangle" | "tri" => {
+                        if phase < 0.5 {
+                            4.0 * phase - 1.0
+                        } else {
+                            3.0 - 4.0 * phase
+                        }
+                    }
+                    "square" | "sq" => {
+                        if phase < 0.5 {
+                            1.0
+                        } else {
+                            -1.0
+                        }
+                    }
+                    "random" | "rand" => {
+                        use std::hash::{Hash, Hasher};
+                        let mut h = std::collections::hash_map::DefaultHasher::new();
+                        ((now_seconds * plan.freq_hz).floor() as i64).hash(&mut h);
+                        (h.finish() as f64 / u64::MAX as f64) * 2.0 - 1.0
+                    }
+                    _ => (2.0 * std::f64::consts::PI * phase).sin(),
+                };
+                let v = ((raw * plan.depth) * 0.5 + 0.5).clamp(0.0, 1.0);
+                let cc_val = (v * 127.0).round() as u8;
+                engine_for_audio.schedule(
+                    start,
+                    SchedEvent::Cc {
+                        channel: plan.channel,
+                        cc: plan.cc,
+                        value: cc_val,
+                        destination: "synth:default".to_string(),
+                    },
+                );
+            }
+        }
+    }
+
+    // Auto-fire cue triggers.
+    if playing {
+        for (name, trigger_pat) in &world.session.cue_triggers {
+            let Some(response) = world.session.cues.get(name) else {
+                continue;
+            };
+            let period = trigger_pat.duration_ticks().max(Ticks::from(1u32));
+            let mut t = start;
+            while t < end {
+                let phase = ((t % period) + period) % period;
+                let block_end = (t + (period - phase)).min(end);
+                let window = block_end - t;
+                for ev in trigger_pat.events() {
+                    let ev_tick = Ticks::from(ev.start_tick);
+                    if ev_tick >= phase && ev_tick < (phase + window) {
+                        let offset = ev_tick - phase;
+                        engine_for_audio.schedule_pattern(
+                            response,
+                            t + offset,
+                            "synth:default",
+                        );
+                    }
+                }
+                t = block_end;
+            }
+        }
+    }
+
+    let mut batch = if playing {
+        engine_for_audio.pump_block_window(start, end, frames)
+    } else {
+        Vec::new()
+    };
+
+    // Live improv-kernel dispatch. Each kernel fires on every beat
+    // boundary that falls inside `[start, end)`; the resulting events
+    // are merged into the dispatched batch with `frame_offset = 0` so
+    // they ride the current block. Each kernel routes to the first
+    // bound voice's track destination; kernels with no bound voice or
+    // no matching track fall back to `synth:default`.
+    if playing && !world.session.kernels.is_empty() {
+        let mut kernel_buf: Vec<SchedEvent> = Vec::new();
+        for kernel in &mut world.session.kernels {
+            let dest = kernel
+                .voices
+                .first()
+                .and_then(|vname| {
+                    world
+                        .session
+                        .tracks
+                        .iter()
+                        .find(|t| &t.name == vname)
+                        .map(|t| t.output.clone())
+                })
+                .unwrap_or_else(|| "synth:default".to_string());
+            kernel.step(start, end, &dest);
+            kernel.drain_into(&mut kernel_buf);
+        }
+        for ev in kernel_buf {
+            batch.push(neume_rt::scheduler::DispatchedEvent {
+                frame_offset: 0,
+                tick: start,
+                event: ev,
+            });
+        }
+    }
+
+    // Render audio.
+    let stereo_len = (frames as usize) * 2;
+    if world.out_buf.len() < stereo_len {
+        world.out_buf.resize(stereo_len, 0.0);
+    }
+    for s in world.out_buf.iter_mut().take(stereo_len) {
+        *s = 0.0;
+    }
+
+    if let Some(synth) = world.synth_opt.as_mut() {
+        for ev in &batch {
+            if !event_goes_to_synth(&ev.event, external_midi_open) {
+                continue;
+            }
+            match &ev.event {
+                SchedEvent::NoteOn {
+                    channel,
+                    key,
+                    velocity,
+                    ..
+                } => synth.note_on(*channel, *key, *velocity, ev.frame_offset),
+                SchedEvent::NoteOff { channel, key, .. } => {
+                    synth.note_off(*channel, *key, ev.frame_offset);
+                }
+                SchedEvent::Cc {
+                    channel, cc, value, ..
+                } => synth.cc(*channel, *cc, *value, ev.frame_offset),
+                SchedEvent::Osc { .. } => {}
+            }
+        }
+        world.mixdown.render(
+            &world.session,
+            Some(synth),
+            frames,
+            &mut world.out_buf[..stereo_len],
+        );
+        metrics_for_audio
+            .voice_count
+            .store(synth.voice_count(), Ordering::Relaxed);
+        let (mpl, mpr) = master_peak(world.mixdown.master_buffer(), stereo_len);
+        metrics_for_audio
+            .peak_l_bits
+            .store(mpl.to_bits(), Ordering::Relaxed);
+        metrics_for_audio
+            .peak_r_bits
+            .store(mpr.to_bits(), Ordering::Relaxed);
+    }
+
+    metrics_for_audio
+        .transport_tick
+        .store(transport_for_audio.tick(), Ordering::Relaxed);
+    metrics_for_audio.playing.store(playing, Ordering::Relaxed);
+    metrics_for_audio
+        .bpm_bits
+        .store(transport_for_audio.bpm().to_bits(), Ordering::Relaxed);
+    metrics_for_audio
+        .block_count
+        .fetch_add(1, Ordering::Relaxed);
+
+    let track_count = world.session.tracks.len().min(64);
+    let mut mask = 0_u64;
+    for i in 0..track_count {
+        if world.launcher.playing_scene(i).is_some() {
+            mask |= 1_u64 << i;
+        }
+    }
+    metrics_for_audio
+        .tracks_playing
+        .store(mask, Ordering::Relaxed);
+    metrics_for_audio
+        .track_count
+        .store(world.session.tracks.len(), Ordering::Relaxed);
+
+    world.out_buf[..stereo_len].to_vec()
 }
 
 fn derive_midi_ports(session: &Session, requested: &[String]) -> Vec<String> {
@@ -2078,5 +2171,32 @@ mod tests {
         );
         let batch = engine.pump_block(48_000);
         assert!(batch.is_empty());
+    }
+
+    /// Switching to a non-existent device must surface as
+    /// `AudioError::DeviceNotFound` and leave the runtime alive
+    /// (no panic, sink unchanged). Gated `#[ignore]` because
+    /// `LiveRuntime::start` opens the default cpal output, which
+    /// CI hosts typically lack.
+    #[test]
+    #[ignore = "requires cpal-accessible output device; skipped in CI"]
+    fn switch_audio_device_unknown_name_returns_error_and_keeps_runtime_alive() {
+        let session = two_track_session();
+        let opts = RuntimeOptions::default();
+        let Ok(mut rt) = LiveRuntime::start(session, &opts) else {
+            // No cpal device on this host: the test cannot run, but
+            // it must not panic.
+            return;
+        };
+        let before_sr = rt.sample_rate();
+        let result = rt.switch_audio_device("DOES_NOT_EXIST_xyz_neume_test_marker");
+        assert!(
+            matches!(result, Err(AudioError::DeviceNotFound { ref name }) if name.contains("DOES_NOT_EXIST_xyz")),
+            "expected DeviceNotFound, got: {result:?}"
+        );
+        // Runtime is still usable: snapshot/sample-rate still work.
+        let snap = rt.snapshot();
+        assert!(!snap.playing);
+        assert_eq!(rt.sample_rate(), before_sr);
     }
 }

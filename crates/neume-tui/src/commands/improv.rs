@@ -617,15 +617,15 @@ fn fire_cue(
     Ok(())
 }
 
+#[allow(clippy::unnecessary_wraps)]
 fn audio_device(
     ctx: &mut crate::commands::registry::CommandContext<'_>,
     args: &[String],
 ) -> Result<(), anyhow::Error> {
     // `:audio-device` or `:audio-device list` -> print devices.
-    // `:audio-device <name>` -> currently a placeholder: cpal lets us
-    // select a device at open time only; switching at runtime requires
-    // a runtime restart, which we do not yet expose through the
-    // command channel.
+    // `:audio-device <name>` -> swap the cpal output device by
+    // case-insensitive substring match; runtime state (session,
+    // synth, transport) is preserved across the swap.
     use cpal::traits::{DeviceTrait, HostTrait};
     let listing = args.first().is_none_or(|s| s == "list");
     if listing {
@@ -656,9 +656,15 @@ fn audio_device(
             .push_message(format!("audio devices ({} entries)", lines.len() - 3), false);
         return Ok(());
     }
-    // Future: support `:audio-device <name>` by restarting the
-    // runtime against the requested device.
-    bail!("device-switching not yet supported; use `:audio-device list`")
+    // `:audio-device <name>` -> live switch via the UI->runtime
+    // command channel; the dispatcher calls
+    // `LiveRuntime::switch_audio_device` on the control thread.
+    let name = args.to_vec().join(" ");
+    ctx.app.push_command(Command::SwitchAudioDevice(name.clone()));
+    ctx.app
+        .snapshot
+        .push_message(format!("audio device -> '{name}'"), false);
+    Ok(())
 }
 
 fn synth_program(
