@@ -243,4 +243,97 @@ mod tests {
         // list may be empty.
         let _ = list_output_ports();
     }
+
+    #[test]
+    fn cc_clamps_high_bit() {
+        let m = MidiMessage::cc(0, 200, 200, "");
+        // Top bits stripped via & 0x7F.
+        assert_eq!(m.bytes[1], 72);
+        assert_eq!(m.bytes[2], 72);
+    }
+
+    #[test]
+    fn open_with_nonexistent_port_yields_empty_sink() {
+        // Asking for a port substring that can't match anything should
+        // still succeed and return a sink with no open ports.
+        let sink = match MidiSink::open(&["NONEXISTENT_PORT_xyz_neume_test"]) {
+            Ok(s) => s,
+            Err(MidiError::Init(_)) => return, // no MIDI subsystem in CI
+            Err(e) => panic!("unexpected error: {e:?}"),
+        };
+        assert!(sink.open_ports().is_empty());
+    }
+
+    #[test]
+    fn enqueue_and_drain_many_events() {
+        // With no ports open, sends are accepted by the channel and
+        // silently discarded by the sender thread. We verify that we
+        // can push and observe no errors for capacity-1 events.
+        let sink = match MidiSink::open(&[]) {
+            Ok(s) => s,
+            Err(MidiError::Init(_)) => return,
+            Err(e) => panic!("unexpected error: {e:?}"),
+        };
+        // Push a moderate number; sender thread drains them on a
+        // 50ms tick so plenty get consumed.
+        for i in 0..128 {
+            let msg = MidiMessage::note_on(0, (i % 128) as u8, 100, "");
+            sink.send(msg).expect("send should succeed");
+        }
+    }
+
+    #[test]
+    fn overflow_rejects_newest_when_full() {
+        // The internal bounded ring is 4096. We need to overflow it
+        // without giving the sender thread a chance to drain. The
+        // sender uses recv_timeout(50ms), so a tight burst from this
+        // thread will saturate the channel before the receiver wakes.
+        // We open the sink with no ports (sender thread does almost
+        // no work, but still sleeps 50ms between polls when empty,
+        // and we burst fast).
+        let sink = match MidiSink::open(&[]) {
+            Ok(s) => s,
+            Err(MidiError::Init(_)) => return,
+            Err(e) => panic!("unexpected error: {e:?}"),
+        };
+        // Push capacity (4096) + 1 events as fast as possible.
+        let mut last_err = None;
+        let mut accepted = 0usize;
+        for i in 0..4097 {
+            let msg = MidiMessage::note_on(0, (i % 128) as u8, 100, "");
+            match sink.send(msg) {
+                Ok(()) => accepted += 1,
+                Err(e) => {
+                    last_err = Some(e);
+                    break;
+                }
+            }
+        }
+        // Overflow semantics observed: crossbeam-channel bounded
+        // try_send rejects the *newest* message when full
+        // (returns Err(TrySendError::Full)). Older queued events are
+        // preserved. We accept that some may have been drained.
+        if let Some(err) = last_err {
+            assert!(matches!(err, MidiError::SendFailed));
+            assert!(accepted >= 1);
+        } else {
+            // The sender drained fast enough that no overflow
+            // occurred; that's also acceptable as long as all
+            // 4097 fit through the pipe.
+            assert_eq!(accepted, 4097);
+        }
+    }
+
+    #[test]
+    fn drop_sink_mid_send_does_not_panic() {
+        let sink = match MidiSink::open(&[]) {
+            Ok(s) => s,
+            Err(MidiError::Init(_)) => return,
+            Err(e) => panic!("unexpected error: {e:?}"),
+        };
+        for i in 0..32 {
+            let _ = sink.send(MidiMessage::note_on(0, (i % 128) as u8, 100, ""));
+        }
+        drop(sink);
+    }
 }

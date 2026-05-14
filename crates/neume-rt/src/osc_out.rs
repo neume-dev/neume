@@ -88,4 +88,69 @@ mod tests {
             other => panic!("expected float, got {other:?}"),
         }
     }
+
+    #[test]
+    fn osc_message_packet_round_trip() {
+        // Encode a message via OscPacket, decode it, and verify
+        // address + value survive intact (no UDP in the loop).
+        let msg = OscMessage {
+            addr: "/test".to_owned(),
+            args: vec![rosc::OscType::Float(0.5)],
+        };
+        let packet = rosc::OscPacket::Message(msg);
+        let buf = rosc::encoder::encode(&packet).unwrap();
+        let decoded = rosc::decoder::decode_udp(&buf).unwrap().1;
+        let rosc::OscPacket::Message(m) = decoded else {
+            panic!("expected message");
+        };
+        assert_eq!(m.addr, "/test");
+        match &m.args[0] {
+            rosc::OscType::Float(f) => assert!((*f - 0.5).abs() < f32::EPSILON),
+            other => panic!("expected float, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn udp_send_to_localhost_delivers_bytes() {
+        let recv = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let recv_addr = recv.local_addr().unwrap();
+        recv.set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
+        let sink = OscSink::open("127.0.0.1:0", &recv_addr.to_string()).unwrap();
+        let msg = OscMessage {
+            addr: "/x".to_owned(),
+            args: vec![rosc::OscType::Int(42)],
+        };
+        sink.send(msg).unwrap();
+        let mut buf = [0u8; 1024];
+        let (n, _from) = recv.recv_from(&mut buf).unwrap();
+        assert!(n > 0);
+        let (_rest, pkt) = rosc::decoder::decode_udp(&buf[..n]).unwrap();
+        let rosc::OscPacket::Message(m) = pkt else {
+            panic!("expected message");
+        };
+        assert_eq!(m.addr, "/x");
+        assert!(matches!(m.args[0], rosc::OscType::Int(42)));
+    }
+
+    #[test]
+    fn many_sends_in_burst_no_panic() {
+        // OscSink does not use a bounded SPSC ring; it serialises
+        // and writes synchronously per `send` call. The closest
+        // analogue to the MIDI SPSC tests is a burst that exercises
+        // many serialise + send_to round trips back to back without
+        // anyone listening (the kernel drops them at the socket
+        // buffer boundary, but `send_to` returns Ok).
+        let sink = OscSink::open("127.0.0.1:0", "127.0.0.1:1").unwrap();
+        for i in 0..256 {
+            let _ = sink.send_float("/burst", i as f32);
+        }
+    }
+
+    #[test]
+    fn drop_sink_does_not_panic() {
+        let sink = OscSink::open("127.0.0.1:0", "127.0.0.1:9999").unwrap();
+        let _ = sink.send_float("/x", 1.0);
+        drop(sink);
+    }
 }

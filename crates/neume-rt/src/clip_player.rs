@@ -425,4 +425,195 @@ mod tests {
         p.set_playback_rate(0.0);
         assert!((p.playback_rate() - 0.0625).abs() < 1e-6);
     }
+
+    /// Build a 48-sample 1 kHz sine at 48 kHz.
+    fn sine_48k_1khz() -> Vec<f32> {
+        let mut v = Vec::with_capacity(48);
+        for i in 0..48 {
+            let t = i as f32 / 48_000.0;
+            v.push((2.0 * std::f32::consts::PI * 1_000.0 * t).sin());
+        }
+        v
+    }
+
+    #[test]
+    fn hermite_identity_resampling_48k_to_48k() {
+        // 48 kHz -> 48 kHz at rate 1.0 means step_q20 == 1.0, so we
+        // sample the source at every integer index. Hermite at frac=0
+        // must return the exact source sample (c0 = y0).
+        let samples = sine_48k_1khz();
+        let src = ClipSource::new(samples.clone(), 1, 48_000).unwrap();
+        let p = ClipPlayer::new(src, 48_000);
+        p.start();
+        let mut out_l = vec![0.0f32; 48];
+        let mut out_r = vec![0.0f32; 48];
+        let n = p.render(&mut out_l, &mut out_r);
+        assert_eq!(n, 48);
+        for (i, (got, want)) in out_l.iter().zip(samples.iter()).enumerate() {
+            assert!(
+                (got - want).abs() < 1e-6,
+                "frame {i}: got {got}, want {want}"
+            );
+            assert!((out_r[i] - want).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn hermite_decimation_48k_to_24k_matches_reference() {
+        // playback rate 2.0 -> step_q20 = 2.0; output frames sit at
+        // source positions 0, 2, 4, ... so frac is always 0 and each
+        // output sample equals the source sample at the same integer
+        // position (Hermite c0 term).
+        let samples = sine_48k_1khz();
+        let src = ClipSource::new(samples.clone(), 1, 48_000).unwrap();
+        let p = ClipPlayer::new(src, 48_000);
+        p.set_playback_rate(2.0);
+        p.start();
+        let mut out_l = vec![0.0f32; 24];
+        let mut out_r = vec![0.0f32; 24];
+        let _ = p.render(&mut out_l, &mut out_r);
+        for k in 0..24 {
+            let want = samples[2 * k];
+            assert!(
+                (out_l[k] - want).abs() < 1e-4,
+                "k={k}: got {}, want {}",
+                out_l[k],
+                want
+            );
+        }
+
+        // Now drive a non-integer step: rate 1.5 -> frac advances
+        // by 0.5 each step. Hand-compute the second sample.
+        let p = ClipPlayer::new(
+            ClipSource::new(samples.clone(), 1, 48_000).unwrap(),
+            48_000,
+        );
+        p.set_playback_rate(1.5);
+        p.start();
+        let mut out_l = vec![0.0f32; 4];
+        let mut out_r = vec![0.0f32; 4];
+        let _ = p.render(&mut out_l, &mut out_r);
+        // frame 1 is at source position 1.5 -> int 1, frac 0.5.
+        // y_prev = s[0], y0 = s[1], y1 = s[2], y2 = s[3]
+        let want_1 = hermite4(samples[0], samples[1], samples[2], samples[3], 0.5);
+        assert!(
+            (out_l[1] - want_1).abs() < 1e-4,
+            "got {}, want {}",
+            out_l[1],
+            want_1
+        );
+        // frame 0 is exact source[0].
+        assert!((out_l[0] - samples[0]).abs() < 1e-4);
+    }
+
+    #[test]
+    fn hermite_upsampling_rate_half_yields_double_length() {
+        // rate 0.5 -> step_q20 = 0.5; 8 source frames yield 16 output
+        // frames before exhaustion. Even output frames sit on integer
+        // positions (frac 0) and equal source samples.
+        let samples: Vec<f32> = (0..8).map(|i| (i as f32) * 0.1).collect();
+        let src = ClipSource::new(samples.clone(), 1, 48_000).unwrap();
+        let p = ClipPlayer::new(src, 48_000);
+        p.set_playback_rate(0.5);
+        p.start();
+        let mut out_l = vec![0.0f32; 32];
+        let mut out_r = vec![0.0f32; 32];
+        let _ = p.render(&mut out_l, &mut out_r);
+        for k in 0..8 {
+            assert!(
+                (out_l[2 * k] - samples[k]).abs() < 1e-4,
+                "even k={k} got {} want {}",
+                out_l[2 * k],
+                samples[k]
+            );
+        }
+        // After 16 output frames we ran out of source.
+        let trailing = out_l[16..].iter().filter(|s| s.abs() < 1e-6).count();
+        assert!(trailing >= 8);
+    }
+
+    #[test]
+    fn mono_upmix_to_stereo() {
+        let samples: Vec<f32> = (0..16).map(|i| (i as f32) * 0.05).collect();
+        let src = ClipSource::new(samples, 1, 48_000).unwrap();
+        let p = ClipPlayer::new(src, 48_000);
+        p.start();
+        let mut out_l = vec![0.0f32; 16];
+        let mut out_r = vec![0.0f32; 16];
+        let _ = p.render(&mut out_l, &mut out_r);
+        for i in 0..16 {
+            assert!((out_l[i] - out_r[i]).abs() < 1e-9, "mono upmix mismatch at {i}");
+        }
+    }
+
+    #[test]
+    fn stereo_passthrough_keeps_channels_separate() {
+        // Interleaved [L0, R0, L1, R1, ...] with L != R.
+        let mut samples = Vec::with_capacity(16);
+        for i in 0..8 {
+            samples.push(0.1 * i as f32); // L
+            samples.push(-0.1 * i as f32); // R
+        }
+        let src = ClipSource::new(samples.clone(), 2, 48_000).unwrap();
+        let p = ClipPlayer::new(src, 48_000);
+        p.start();
+        let mut out_l = vec![0.0f32; 8];
+        let mut out_r = vec![0.0f32; 8];
+        let _ = p.render(&mut out_l, &mut out_r);
+        for i in 0..8 {
+            assert!(
+                (out_l[i] - 0.1 * i as f32).abs() < 1e-5,
+                "L[{i}] = {}",
+                out_l[i]
+            );
+            assert!(
+                (out_r[i] + 0.1 * i as f32).abs() < 1e-5,
+                "R[{i}] = {}",
+                out_r[i]
+            );
+        }
+    }
+
+    #[test]
+    fn loop_boundary_continuous() {
+        // A clip that's exactly one period of a low sine; loop point
+        // wraps cleanly so the output remains smooth across the loop.
+        let mut samples = Vec::with_capacity(32);
+        for i in 0..32 {
+            let phase = (i as f32 / 32.0) * 2.0 * std::f32::consts::PI;
+            samples.push(phase.sin());
+        }
+        let src = ClipSource::new(samples, 1, 48_000).unwrap();
+        let p = ClipPlayer::new(src, 48_000);
+        p.set_looping(true);
+        p.start();
+        let mut out_l = vec![0.0f32; 96]; // ~3 loop iterations
+        let mut out_r = vec![0.0f32; 96];
+        let _ = p.render(&mut out_l, &mut out_r);
+        assert!(p.is_playing(), "looping should keep playing");
+        // Adjacent-sample diff should never exceed a reasonable
+        // bound. For 32-sample sine, max step is ~sin(2pi/32) ~ 0.2.
+        for w in out_l.windows(2) {
+            let d = (w[1] - w[0]).abs();
+            assert!(d < 0.3, "discontinuity {d} at loop boundary");
+        }
+    }
+
+    #[test]
+    fn playhead_past_end_one_shot_is_silent() {
+        let src = ClipSource::new(vec![0.5; 4], 1, 48_000).unwrap();
+        let p = ClipPlayer::new(src, 48_000);
+        p.start();
+        let mut out_l = vec![0.0f32; 16];
+        let mut out_r = vec![0.0f32; 16];
+        let _ = p.render(&mut out_l, &mut out_r);
+        // Player auto-stopped; render again into a fresh buffer.
+        assert!(!p.is_playing());
+        let mut left = vec![0.0f32; 16];
+        let mut right = vec![0.0f32; 16];
+        let n = p.render(&mut left, &mut right);
+        assert_eq!(n, 0);
+        assert!(left.iter().all(|s| *s == 0.0));
+        assert!(right.iter().all(|s| *s == 0.0));
+    }
 }
