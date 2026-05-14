@@ -15,17 +15,6 @@
 //! holding `ClapHost` across the cpal audio-thread boundary.
 
 #![allow(unsafe_code)]
-#![allow(clippy::similar_names)]
-#![allow(clippy::needless_lifetimes)]
-#![allow(clippy::redundant_closure)]
-#![allow(clippy::items_after_statements)]
-#![allow(clippy::unit_arg)]
-#![allow(clippy::drop_non_drop)]
-#![allow(clippy::forget_non_drop)]
-#![allow(clippy::manual_let_else)]
-#![allow(clippy::match_single_binding)]
-#![allow(clippy::option_if_let_else)]
-#![allow(clippy::too_many_lines)]
 
 //! ## Threading
 //!
@@ -73,7 +62,7 @@ use crate::plugin_host::{
 /// (the audio thread is already pumping).
 struct NeumeHostShared;
 
-impl<'a> SharedHandler<'a> for NeumeHostShared {
+impl SharedHandler<'_> for NeumeHostShared {
     fn request_restart(&self) {}
     fn request_process(&self) {}
     fn request_callback(&self) {}
@@ -191,19 +180,18 @@ impl ClapHost {
         for d in factory.plugin_descriptors() {
             let matches = d
                 .id()
-                .map(|c| c.to_bytes() == id_cstr.as_bytes())
-                .unwrap_or(false);
+                .is_some_and(|c| c.to_bytes() == id_cstr.as_bytes());
             if matches {
                 known = true;
-                if let Some(n) = d.name() {
-                    if let Ok(s) = n.to_str() {
-                        plugin_name = s.to_owned();
-                    }
+                if let Some(n) = d.name()
+                    && let Ok(s) = n.to_str()
+                {
+                    s.clone_into(&mut plugin_name);
                 }
-                if let Some(v) = d.vendor() {
-                    if let Ok(s) = v.to_str() {
-                        plugin_vendor = s.to_owned();
-                    }
+                if let Some(v) = d.vendor()
+                    && let Ok(s) = v.to_str()
+                {
+                    s.clone_into(&mut plugin_vendor);
                 }
                 break;
             }
@@ -279,23 +267,23 @@ impl ClapHost {
     fn ensure_buffers(&mut self, block: usize) {
         let in_chans = self.in_channels.max(1);
         let out_chans = self.out_channels.max(1);
-        if self.in_bufs.len() != in_chans {
-            self.in_bufs = (0..in_chans).map(|_| vec![0.0; block]).collect();
-        } else {
+        if self.in_bufs.len() == in_chans {
             for b in &mut self.in_bufs {
                 if b.len() < block {
                     b.resize(block, 0.0);
                 }
             }
-        }
-        if self.out_bufs.len() != out_chans {
-            self.out_bufs = (0..out_chans).map(|_| vec![0.0; block]).collect();
         } else {
+            self.in_bufs = (0..in_chans).map(|_| vec![0.0; block]).collect();
+        }
+        if self.out_bufs.len() == out_chans {
             for b in &mut self.out_bufs {
                 if b.len() < block {
                     b.resize(block, 0.0);
                 }
             }
+        } else {
+            self.out_bufs = (0..out_chans).map(|_| vec![0.0; block]).collect();
         }
     }
 }
@@ -477,7 +465,7 @@ fn activate_pending(
     // 'static. Box::leak returns `&'static mut T` which we coerce.
     let entry_ref: &'static PluginEntry = Box::leak(Box::new(entry));
     let mut instance = PluginInstance::<NeumeHost>::new(
-        |_| NeumeHostShared,
+        |()| NeumeHostShared,
         |_| (),
         entry_ref,
         id_cstr.as_c_str(),
@@ -554,7 +542,6 @@ fn activate_pending(
                         .flags
                         .contains(clack_extensions::params::ParamInfoFlags::IS_READONLY),
                 };
-                #[allow(clippy::cast_possible_truncation)]
                 params_cache.push(PluginParam {
                     id,
                     name,
@@ -575,7 +562,7 @@ fn activate_pending(
         max_frames_count: max_block_size as u32,
     };
     let stopped = instance
-        .activate(|_, _| (), audio_config)
+        .activate(|_, ()| (), audio_config)
         .map_err(|e| PluginHostError::ActivationFailed(format!("activate: {e}")))?;
     let started = stopped
         .start_processing()
@@ -707,34 +694,38 @@ fn process_live(
     // one input channel: plugins that declare zero input ports
     // ignore it, and the clack_host AudioPorts type is parameterised
     // over a non-empty const array.
-    let mut in_slices: Vec<&mut [f32]> = in_bufs.iter_mut().map(|b| &mut b[..frames]).collect();
-    let in_buffers = input_ports.with_input_buffers([AudioPortBuffer {
-        latency: 0,
-        channels: AudioPortBufferType::f32_input_only(
-            in_slices.iter_mut().map(|b| InputChannel::variable(&mut **b)),
-        ),
-    }]);
-    let mut out_slices: Vec<&mut [f32]> = out_bufs.iter_mut().map(|b| &mut b[..frames]).collect();
-    let mut output_buffers = output_ports.with_output_buffers([AudioPortBuffer {
-        latency: 0,
-        channels: AudioPortBufferType::f32_output_only(out_slices.iter_mut().map(|b| &mut **b)),
-    }]);
+    {
+        let mut in_slices: Vec<&mut [f32]> =
+            in_bufs.iter_mut().map(|b| &mut b[..frames]).collect();
+        let in_buffers = input_ports.with_input_buffers([AudioPortBuffer {
+            latency: 0,
+            channels: AudioPortBufferType::f32_input_only(
+                in_slices.iter_mut().map(|b| InputChannel::variable(&mut **b)),
+            ),
+        }]);
+        let mut out_slices: Vec<&mut [f32]> =
+            out_bufs.iter_mut().map(|b| &mut b[..frames]).collect();
+        let mut output_buffers = output_ports.with_output_buffers([AudioPortBuffer {
+            latency: 0,
+            channels: AudioPortBufferType::f32_output_only(
+                out_slices.iter_mut().map(|b| &mut **b),
+            ),
+        }]);
 
-    let in_events_ref = InputEvents::from_buffer(input_events);
-    let mut out_events_ref = OutputEvents::from_buffer(output_events);
+        let in_events_ref = InputEvents::from_buffer(input_events);
+        let mut out_events_ref = OutputEvents::from_buffer(output_events);
 
-    processor
-        .process(
-            &in_buffers,
-            &mut output_buffers,
-            &in_events_ref,
-            &mut out_events_ref,
-            None,
-            None,
-        )
-        .map_err(|e| PluginHostError::HostFailure(format!("process: {e}")))?;
-    drop(output_buffers);
-    drop(in_buffers);
+        processor
+            .process(
+                &in_buffers,
+                &mut output_buffers,
+                &in_events_ref,
+                &mut out_events_ref,
+                None,
+                None,
+            )
+            .map_err(|e| PluginHostError::HostFailure(format!("process: {e}")))?;
+    }
 
     // Re-interleave the plugin's output. If the plugin is mono,
     // duplicate to both stereo channels. If it has more channels,
@@ -796,9 +787,8 @@ mod tests {
     #[test]
     fn open_records_metadata_for_unknown_path() {
         let result = ClapHost::open("/tmp/__neume_nonexistent.clap", "test");
-        let err = match result {
-            Ok(_) => panic!("expected open to fail on missing path"),
-            Err(e) => e,
+        let Err(err) = result else {
+            panic!("expected open to fail on missing path")
         };
         assert!(matches!(err, PluginHostError::InstantiationFailed(_)));
     }

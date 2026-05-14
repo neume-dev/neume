@@ -25,28 +25,6 @@
 //! statically-allocated v-tables.
 
 #![allow(unsafe_code)]
-#![allow(unsafe_op_in_unsafe_fn)]
-#![allow(non_snake_case)]
-#![allow(non_upper_case_globals)]
-#![allow(clippy::ptr_as_ptr)]
-#![allow(clippy::borrow_as_ptr)]
-#![allow(clippy::ref_as_ptr)]
-#![allow(clippy::unnecessary_cast)]
-#![allow(clippy::similar_names)]
-#![allow(clippy::needless_lifetimes)]
-#![allow(clippy::redundant_closure)]
-#![allow(clippy::items_after_statements)]
-#![allow(clippy::single_match_else)]
-#![allow(clippy::unit_arg)]
-#![allow(clippy::drop_non_drop)]
-#![allow(clippy::forget_non_drop)]
-#![allow(clippy::match_single_binding)]
-#![allow(clippy::manual_let_else)]
-#![allow(clippy::cast_possible_truncation)]
-#![allow(clippy::cast_sign_loss)]
-#![allow(clippy::cast_possible_wrap)]
-#![allow(clippy::cast_lossless)]
-#![allow(clippy::too_many_lines)]
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -91,10 +69,10 @@ pub struct Vst3Host {
     sample_rate: f32,
     max_block_size: usize,
     /// De-interleaved input scratch sized to `max_block_size`.
-    input_l: Vec<f32>,
-    input_r: Vec<f32>,
-    output_l: Vec<f32>,
-    output_r: Vec<f32>,
+    in_left: Vec<f32>,
+    in_right: Vec<f32>,
+    out_left: Vec<f32>,
+    out_right: Vec<f32>,
     /// Cached parameter list. Stores normalized values in `value`.
     params: Vec<PluginParam>,
     /// Host-side COM objects driven from the audio thread.
@@ -156,8 +134,8 @@ impl Vst3Host {
         for d in &descriptors {
             if normalize_tuid(&d.id) == target {
                 known = true;
-                plugin_name = d.name.clone();
-                plugin_vendor = d.vendor.clone();
+                d.name.clone_into(&mut plugin_name);
+                d.vendor.clone_into(&mut plugin_vendor);
                 break;
             }
         }
@@ -176,13 +154,13 @@ impl Vst3Host {
             plugin_vendor,
             sample_rate: 0.0,
             max_block_size: 0,
-            input_l: Vec::new(),
-            input_r: Vec::new(),
-            output_l: Vec::new(),
-            output_r: Vec::new(),
+            in_left: Vec::new(),
+            in_right: Vec::new(),
+            out_left: Vec::new(),
+            out_right: Vec::new(),
             params: Vec::new(),
-            param_changes: HostParameterChanges::new(),
-            event_list: HostEventList::new(),
+            param_changes: Box::new(HostParameterChanges::new()),
+            event_list: Box::new(HostEventList::new()),
         })
     }
 
@@ -199,13 +177,13 @@ impl Vst3Host {
             plugin_vendor: "neume".to_owned(),
             sample_rate: 0.0,
             max_block_size: 0,
-            input_l: Vec::new(),
-            input_r: Vec::new(),
-            output_l: Vec::new(),
-            output_r: Vec::new(),
+            in_left: Vec::new(),
+            in_right: Vec::new(),
+            out_left: Vec::new(),
+            out_right: Vec::new(),
             params: Vec::new(),
-            param_changes: HostParameterChanges::new(),
-            event_list: HostEventList::new(),
+            param_changes: Box::new(HostParameterChanges::new()),
+            event_list: Box::new(HostEventList::new()),
         }
     }
 
@@ -222,11 +200,11 @@ impl Vst3Host {
     }
 
     fn ensure_buffers(&mut self, block: usize) {
-        if self.input_l.len() < block {
-            self.input_l.resize(block, 0.0);
-            self.input_r.resize(block, 0.0);
-            self.output_l.resize(block, 0.0);
-            self.output_r.resize(block, 0.0);
+        if self.in_left.len() < block {
+            self.in_left.resize(block, 0.0);
+            self.in_right.resize(block, 0.0);
+            self.out_left.resize(block, 0.0);
+            self.out_right.resize(block, 0.0);
         }
     }
 }
@@ -297,7 +275,7 @@ impl PluginHost for Vst3Host {
             match *ev {
                 PluginEvent::ParamValue { id, value, frame } => {
                     self.param_changes
-                        .add_point(id, frame as i32, value as f64);
+                        .add_point(id, frame as i32, f64::from(value));
                     if let Some(slot) = self.params.iter_mut().find(|p| p.id == id) {
                         slot.value = value.clamp(slot.min, slot.max);
                     }
@@ -347,18 +325,18 @@ impl PluginHost for Vst3Host {
             }
             State::Pending => Err(PluginHostError::NotActivated),
             State::Live { processor_ptr, .. } => unsafe {
-                process_live(
+                process_live(ProcessLiveArgs {
                     processor_ptr,
-                    &mut self.input_l,
-                    &mut self.input_r,
-                    &mut self.output_l,
-                    &mut self.output_r,
-                    input,
-                    output,
+                    in_left: &mut self.in_left,
+                    in_right: &mut self.in_right,
+                    out_left: &mut self.out_left,
+                    out_right: &mut self.out_right,
+                    interleaved_in: input,
+                    interleaved_out: output,
                     frames,
-                    &mut *self.param_changes,
-                    &mut *self.event_list,
-                )
+                    param_changes: &mut self.param_changes,
+                    event_list: &mut self.event_list,
+                })
             },
         }
     }
@@ -380,14 +358,16 @@ impl PluginHost for Vst3Host {
                     let cvtbl = (*component_ptr).vtbl;
                     ((*cvtbl).setActive)(component_ptr, 0);
                 }
-                if !controller_ptr.is_null() && controller_ptr as *mut c_void != component_ptr as *mut c_void {
-                    release_funknown(controller_ptr as *mut _);
+                if !controller_ptr.is_null()
+                    && controller_ptr.cast::<c_void>() != component_ptr.cast::<c_void>()
+                {
+                    release_funknown(controller_ptr.cast());
                 }
                 if !processor_ptr.is_null() {
-                    release_funknown(processor_ptr as *mut _);
+                    release_funknown(processor_ptr.cast());
                 }
                 if !component_ptr.is_null() {
-                    release_funknown(component_ptr as *mut _);
+                    release_funknown(component_ptr.cast());
                 }
             }
         }
@@ -403,13 +383,13 @@ impl PluginHost for Vst3Host {
         // that toggled state directly through the controller will
         // also see it here).
         let mut out = self.params.clone();
-        if let State::Live { controller_ptr, .. } = self.state {
-            if !controller_ptr.is_null() {
-                let vt = unsafe { (*controller_ptr).vtbl };
-                for p in &mut out {
-                    let v = unsafe { ((*vt).getParamNormalized)(controller_ptr, p.id) };
-                    p.value = v as f32;
-                }
+        if let State::Live { controller_ptr, .. } = self.state
+            && !controller_ptr.is_null()
+        {
+            let vt = unsafe { (*controller_ptr).vtbl };
+            for p in &mut out {
+                let v = unsafe { ((*vt).getParamNormalized)(controller_ptr, p.id) };
+                p.value = v as f32;
             }
         }
         out
@@ -428,35 +408,32 @@ impl PluginHost for Vst3Host {
         };
         let v = value.clamp(slot.min, slot.max);
         slot.value = v;
-        if let State::Live { controller_ptr, .. } = self.state {
-            if !controller_ptr.is_null() {
-                let vt = unsafe { (*controller_ptr).vtbl };
-                let r = unsafe {
-                    ((*vt).setParamNormalized)(controller_ptr, id, v as f64)
-                };
-                if r != kResultOk {
-                    return Err(PluginHostError::HostFailure(format!(
-                        "IEditController::setParamNormalized({id}) failed (result {r})"
-                    )));
-                }
+        if let State::Live { controller_ptr, .. } = self.state
+            && !controller_ptr.is_null()
+        {
+            let vt = unsafe { (*controller_ptr).vtbl };
+            let r = unsafe { ((*vt).setParamNormalized)(controller_ptr, id, f64::from(v)) };
+            if r != kResultOk {
+                return Err(PluginHostError::HostFailure(format!(
+                    "IEditController::setParamNormalized({id}) failed (result {r})"
+                )));
             }
         }
         // Also schedule the change to take effect on the next audio
         // block so the audio processor side sees it.
-        self.param_changes.add_point(id, 0, v as f64);
+        self.param_changes.add_point(id, 0, f64::from(v));
         Ok(())
     }
 
     fn get_param(&self, id: u32) -> Option<f32> {
         // Prefer the live controller value if present.
-        if let State::Live { controller_ptr, .. } = self.state {
-            if !controller_ptr.is_null()
-                && self.params.iter().any(|p| p.id == id)
-            {
-                let vt = unsafe { (*controller_ptr).vtbl };
-                let v = unsafe { ((*vt).getParamNormalized)(controller_ptr, id) };
-                return Some(v as f32);
-            }
+        if let State::Live { controller_ptr, .. } = self.state
+            && !controller_ptr.is_null()
+            && self.params.iter().any(|p| p.id == id)
+        {
+            let vt = unsafe { (*controller_ptr).vtbl };
+            let v = unsafe { ((*vt).getParamNormalized)(controller_ptr, id) };
+            return Some(v as f32);
         }
         self.params.iter().find(|p| p.id == id).map(|p| p.value)
     }
@@ -484,9 +461,13 @@ unsafe fn release_funknown(this: *mut c_void) {
     if this.is_null() {
         return;
     }
-    let funknown = this as *mut FUnknown;
-    let vtbl = (*funknown).vtbl;
-    ((*vtbl).release)(funknown);
+    let funknown = this.cast::<FUnknown>();
+    // SAFETY: caller guarantees `this` points to a struct whose first field
+    // is an `FUnknown` v-table; pointer was returned by VST3 factory.
+    unsafe {
+        let vtbl = (*funknown).vtbl;
+        ((*vtbl).release)(funknown);
+    }
 }
 
 impl Drop for Vst3Host {
@@ -499,34 +480,21 @@ impl Drop for Vst3Host {
 /// `"ABCD0123-4567-..."` matches `"abcd012345678..."`.
 fn normalize_tuid(s: &str) -> String {
     s.chars()
-        .filter(|c| c.is_ascii_hexdigit())
+        .filter(char::is_ascii_hexdigit)
         .map(|c| c.to_ascii_lowercase())
         .collect()
 }
 
-unsafe fn activate_pending(
-    path: &Path,
-    class_id: &str,
-    sample_rate: f32,
-    max_block_size: usize,
-) -> Result<
-    (
-        *mut IComponent,
-        *mut IAudioProcessor,
-        *mut IEditController,
-        Vec<PluginParam>,
-    ),
-    PluginHostError,
-> {
-    // Load the bundle binary and leak the library handle so the
-    // dylib stays mapped for the runtime's lifetime.
+unsafe fn load_factory(path: &Path) -> Result<*mut IPluginFactory, PluginHostError> {
+    type GetFactory = unsafe extern "C" fn() -> *mut IPluginFactory;
     let dylib_path = vst3_bundle_binary(path).ok_or_else(|| {
         PluginHostError::ActivationFailed(format!(
             "no executable in VST3 bundle `{}`",
             path.display()
         ))
     })?;
-    let lib = libloading::Library::new(&dylib_path).map_err(|e| {
+    // SAFETY: caller guarantees `path` is a real VST3 bundle.
+    let lib = unsafe { libloading::Library::new(&dylib_path) }.map_err(|e| {
         PluginHostError::ActivationFailed(format!("dlopen: {e}"))
     })?;
     // Platform-specific init.
@@ -552,34 +520,35 @@ unsafe fn activate_pending(
             unsafe { init() };
         }
     }
-    // GetPluginFactory: returns *mut IPluginFactory.
-    type GetFactory = unsafe extern "C" fn() -> *mut IPluginFactory;
-    let get_factory: libloading::Symbol<GetFactory> = unsafe {
-        lib.get(b"GetPluginFactory")
-    }
-    .map_err(|e| {
-        PluginHostError::ActivationFailed(format!("GetPluginFactory: {e}"))
-    })?;
-    let factory_ptr = unsafe { get_factory() };
+    let factory_ptr = {
+        let get_factory: libloading::Symbol<GetFactory> =
+            unsafe { lib.get(b"GetPluginFactory") }.map_err(|e| {
+                PluginHostError::ActivationFailed(format!("GetPluginFactory: {e}"))
+            })?;
+        unsafe { get_factory() }
+    };
     if factory_ptr.is_null() {
         return Err(PluginHostError::ActivationFailed(
             "GetPluginFactory returned null".to_owned(),
         ));
     }
-    // Leak the library so the function pointer + factory remain
-    // valid for the host's lifetime.
-    std::mem::forget(get_factory);
-    let _ = Box::leak(Box::new(lib));
+    // Leak the library so the factory pointer remains valid for the
+    // host's lifetime.
+    let _: &'static mut libloading::Library = Box::leak(Box::new(lib));
+    Ok(factory_ptr)
+}
 
-    // Find the class index whose id matches `class_id`.
-    let f_vtbl = (*factory_ptr).vtbl;
-    let count = ((*f_vtbl).countClasses)(factory_ptr) as i32;
+unsafe fn find_class_tuid(
+    factory_ptr: *mut IPluginFactory,
+    class_id: &str,
+) -> Result<TUID, PluginHostError> {
+    // SAFETY: factory_ptr came from `GetPluginFactory`.
+    let f_vtbl = unsafe { (*factory_ptr).vtbl };
+    let count = unsafe { ((*f_vtbl).countClasses)(factory_ptr) };
     let target = normalize_tuid(class_id);
-    let mut tuid: TUID = [0; 16];
-    let mut matched = false;
     for i in 0..count {
-        let mut info: PClassInfo = std::mem::zeroed();
-        if ((*f_vtbl).getClassInfo)(factory_ptr, i, &mut info) != kResultOk {
+        let mut info: PClassInfo = unsafe { std::mem::zeroed() };
+        if unsafe { ((*f_vtbl).getClassInfo)(factory_ptr, i, &raw mut info) } != kResultOk {
             continue;
         }
         let mut hex = String::with_capacity(32);
@@ -588,178 +557,264 @@ unsafe fn activate_pending(
             let _ = write!(hex, "{:02x}", b as u8);
         }
         if hex == target {
-            tuid = info.cid;
-            matched = true;
-            break;
+            return Ok(info.cid);
         }
     }
-    if !matched {
-        return Err(PluginHostError::ActivationFailed(format!(
-            "class id `{class_id}` not found in VST3 factory"
-        )));
-    }
-    // Create an IComponent instance.
+    Err(PluginHostError::ActivationFailed(format!(
+        "class id `{class_id}` not found in VST3 factory"
+    )))
+}
+
+unsafe fn build_component(
+    factory_ptr: *mut IPluginFactory,
+    tuid: &TUID,
+) -> Result<*mut IComponent, PluginHostError> {
+    // SAFETY: factory_ptr came from `GetPluginFactory`; tuid is a known class id.
+    let f_vtbl = unsafe { (*factory_ptr).vtbl };
     let mut comp_obj: *mut c_void = ptr::null_mut();
     let iid_component: TUID = IComponent_iid;
-    let result = ((*f_vtbl).createInstance)(
-        factory_ptr,
-        tuid.as_ptr(),
-        iid_component.as_ptr(),
-        &mut comp_obj as *mut *mut c_void,
-    );
+    let result = unsafe {
+        ((*f_vtbl).createInstance)(
+            factory_ptr,
+            tuid.as_ptr(),
+            iid_component.as_ptr(),
+            &raw mut comp_obj,
+        )
+    };
     if result != kResultOk || comp_obj.is_null() {
         return Err(PluginHostError::ActivationFailed(format!(
             "IPluginFactory::createInstance failed (result {result})"
         )));
     }
-    let component_ptr = comp_obj as *mut IComponent;
-    let comp_vtbl = (*component_ptr).vtbl;
-    let _ = ((*comp_vtbl).base.initialize)(component_ptr as *mut _, ptr::null_mut());
+    let component_ptr = comp_obj.cast::<IComponent>();
+    let comp_vtbl = unsafe { (*component_ptr).vtbl };
+    let _ = unsafe {
+        ((*comp_vtbl).base.initialize)(component_ptr.cast(), ptr::null_mut())
+    };
+    Ok(component_ptr)
+}
 
-    // Query IAudioProcessor via the FUnknown layer.
+unsafe fn query_processor(
+    component_ptr: *mut IComponent,
+) -> Result<*mut IAudioProcessor, PluginHostError> {
     let iid_processor: TUID = IAudioProcessor_iid;
     let mut proc_obj: *mut c_void = ptr::null_mut();
-    let funknown_ptr = component_ptr as *mut FUnknown;
-    let f_vt = (*funknown_ptr).vtbl;
-    let result = ((*f_vt).queryInterface)(
-        funknown_ptr,
-        &iid_processor as *const TUID,
-        &mut proc_obj as *mut *mut c_void,
-    );
+    let funknown_ptr = component_ptr.cast::<FUnknown>();
+    // SAFETY: component_ptr came from a VST3 factory; FUnknown is its first field.
+    let f_vt = unsafe { (*funknown_ptr).vtbl };
+    let result = unsafe {
+        ((*f_vt).queryInterface)(
+            funknown_ptr,
+            &raw const iid_processor,
+            &raw mut proc_obj,
+        )
+    };
     if result != kResultOk || proc_obj.is_null() {
-        release_funknown(component_ptr as *mut _);
+        unsafe { release_funknown(component_ptr.cast()) };
         return Err(PluginHostError::ActivationFailed(
             "queryInterface(IAudioProcessor) failed".to_owned(),
         ));
     }
-    let processor_ptr = proc_obj as *mut IAudioProcessor;
-    let proc_vtbl = (*processor_ptr).vtbl;
+    Ok(proc_obj.cast::<IAudioProcessor>())
+}
 
-    // Query IEditController. Try sharing the same object via
-    // queryInterface first (single-component plugins). If that
-    // fails, try creating the controller as a separate class.
+unsafe fn query_or_create_controller(
+    factory_ptr: *mut IPluginFactory,
+    component_ptr: *mut IComponent,
+) -> *mut IEditController {
     let iid_controller: TUID = IEditController_iid;
     let mut ctrl_obj: *mut c_void = ptr::null_mut();
-    let _ = ((*f_vt).queryInterface)(
-        funknown_ptr,
-        &iid_controller as *const TUID,
-        &mut ctrl_obj as *mut *mut c_void,
-    );
-    let mut controller_ptr = ctrl_obj as *mut IEditController;
-    if controller_ptr.is_null() {
-        // Try a separate controller class via IComponent::getControllerClassId.
-        let mut ctrl_cid: TUID = [0; 16];
-        let r = ((*comp_vtbl).getControllerClassId)(component_ptr, ctrl_cid.as_mut_ptr() as *mut TUID);
-        if r == kResultOk {
-            let mut ctrl_inst: *mut c_void = ptr::null_mut();
-            let r2 = ((*f_vtbl).createInstance)(
+    let funknown_ptr = component_ptr.cast::<FUnknown>();
+    // SAFETY: component_ptr came from a VST3 factory; FUnknown is its first field.
+    let f_vt = unsafe { (*funknown_ptr).vtbl };
+    let _ = unsafe {
+        ((*f_vt).queryInterface)(
+            funknown_ptr,
+            &raw const iid_controller,
+            &raw mut ctrl_obj,
+        )
+    };
+    let mut controller_ptr = ctrl_obj.cast::<IEditController>();
+    if !controller_ptr.is_null() {
+        return controller_ptr;
+    }
+    // Try a separate controller class via IComponent::getControllerClassId.
+    let comp_vtbl = unsafe { (*component_ptr).vtbl };
+    let f_vtbl = unsafe { (*factory_ptr).vtbl };
+    let mut ctrl_cid: TUID = [0; 16];
+    let r = unsafe {
+        ((*comp_vtbl).getControllerClassId)(component_ptr, ctrl_cid.as_mut_ptr().cast::<TUID>())
+    };
+    if r == kResultOk {
+        let mut ctrl_inst: *mut c_void = ptr::null_mut();
+        let r2 = unsafe {
+            ((*f_vtbl).createInstance)(
                 factory_ptr,
                 ctrl_cid.as_ptr(),
                 iid_controller.as_ptr(),
-                &mut ctrl_inst as *mut *mut c_void,
-            );
-            if r2 == kResultOk && !ctrl_inst.is_null() {
-                controller_ptr = ctrl_inst as *mut IEditController;
-                // initialize() the freshly-created controller with a
-                // null host context. Production hosts pass a real
-                // IHostApplication implementation; null is accepted
-                // by every well-behaved VST3 controller as long as
-                // the controller does not need host services.
-                let ctrl_vt = (*controller_ptr).vtbl;
-                let _ = ((*ctrl_vt).base.initialize)(
-                    controller_ptr as *mut _,
-                    ptr::null_mut(),
-                );
-            }
+                &raw mut ctrl_inst,
+            )
+        };
+        if r2 == kResultOk && !ctrl_inst.is_null() {
+            controller_ptr = ctrl_inst.cast::<IEditController>();
+            // initialize() the freshly-created controller with a
+            // null host context. Production hosts pass a real
+            // IHostApplication implementation; null is accepted
+            // by every well-behaved VST3 controller as long as
+            // the controller does not need host services.
+            let ctrl_vt = unsafe { (*controller_ptr).vtbl };
+            let _ = unsafe {
+                ((*ctrl_vt).base.initialize)(controller_ptr.cast(), ptr::null_mut())
+            };
         }
     }
+    controller_ptr
+}
 
-    // setupProcessing.
+unsafe fn setup_processing(
+    component_ptr: *mut IComponent,
+    processor_ptr: *mut IAudioProcessor,
+    controller_ptr: *mut IEditController,
+    sample_rate: f32,
+    max_block_size: usize,
+) -> Result<(), PluginHostError> {
+    let proc_vtbl = unsafe { (*processor_ptr).vtbl };
+    let comp_vtbl = unsafe { (*component_ptr).vtbl };
     let mut setup = ProcessSetup {
         processMode: PROCESS_MODE_REALTIME,
         symbolicSampleSize: SAMPLE_SIZE_32,
         maxSamplesPerBlock: max_block_size as i32,
         sampleRate: f64::from(sample_rate),
     };
-    let result = ((*proc_vtbl).setupProcessing)(processor_ptr, &mut setup);
+    let result = unsafe { ((*proc_vtbl).setupProcessing)(processor_ptr, &raw mut setup) };
     if result != kResultOk {
-        if !controller_ptr.is_null() && controller_ptr as *mut c_void != component_ptr as *mut c_void {
-            release_funknown(controller_ptr as *mut _);
+        if !controller_ptr.is_null()
+            && controller_ptr.cast::<c_void>() != component_ptr.cast::<c_void>()
+        {
+            unsafe { release_funknown(controller_ptr.cast()) };
         }
-        release_funknown(processor_ptr as *mut _);
-        release_funknown(component_ptr as *mut _);
+        unsafe { release_funknown(processor_ptr.cast()) };
+        unsafe { release_funknown(component_ptr.cast()) };
         return Err(PluginHostError::ActivationFailed(format!(
             "setupProcessing failed (result {result})"
         )));
     }
-    // setActive(true).
-    ((*comp_vtbl).setActive)(component_ptr, 1);
-    // setProcessing(true).
-    ((*proc_vtbl).setProcessing)(processor_ptr, 1);
+    unsafe { ((*comp_vtbl).setActive)(component_ptr, 1) };
+    unsafe { ((*proc_vtbl).setProcessing)(processor_ptr, 1) };
+    Ok(())
+}
 
-    // Enumerate parameters off the controller.
+unsafe fn enumerate_parameters(controller_ptr: *mut IEditController) -> Vec<PluginParam> {
     let mut params = Vec::new();
-    if !controller_ptr.is_null() {
-        let ctrl_vt = (*controller_ptr).vtbl;
-        let pcount = ((*ctrl_vt).getParameterCount)(controller_ptr) as i32;
-        for idx in 0..pcount {
-            let mut info: ParameterInfo = std::mem::zeroed();
-            if ((*ctrl_vt).getParameterInfo)(controller_ptr, idx, &mut info) != kResultOk {
-                continue;
-            }
-            let name = string128_to_string(&info.title);
-            let value = ((*ctrl_vt).getParamNormalized)(controller_ptr, info.id) as f32;
-            let flags = info.flags;
-            let is_automatable = (flags & ParameterFlags_::kCanAutomate) != 0;
-            let is_readonly = (flags & ParameterFlags_::kIsReadOnly) != 0;
-            let is_stepped = info.stepCount > 0;
-            let is_hidden = (flags & ParameterFlags_::kIsHidden) != 0;
-            params.push(PluginParam {
-                id: info.id,
-                name,
-                // VST3 always exposes parameters as normalized 0..1.
-                min: 0.0,
-                max: 1.0,
-                default: info.defaultNormalizedValue as f32,
-                value,
-                flags: PluginParamFlags {
-                    is_automatable,
-                    is_stepped,
-                    is_hidden,
-                    is_readonly,
-                },
-            });
-        }
+    if controller_ptr.is_null() {
+        return params;
     }
+    let ctrl_vt = unsafe { (*controller_ptr).vtbl };
+    let pcount = unsafe { ((*ctrl_vt).getParameterCount)(controller_ptr) };
+    for idx in 0..pcount {
+        let mut info: ParameterInfo = unsafe { std::mem::zeroed() };
+        if unsafe { ((*ctrl_vt).getParameterInfo)(controller_ptr, idx, &raw mut info) }
+            != kResultOk
+        {
+            continue;
+        }
+        let name = string128_to_string(&info.title);
+        let value =
+            unsafe { ((*ctrl_vt).getParamNormalized)(controller_ptr, info.id) } as f32;
+        let flags = info.flags;
+        let is_automatable = (flags & ParameterFlags_::kCanAutomate) != 0;
+        let is_readonly = (flags & ParameterFlags_::kIsReadOnly) != 0;
+        let is_stepped = info.stepCount > 0;
+        let is_hidden = (flags & ParameterFlags_::kIsHidden) != 0;
+        params.push(PluginParam {
+            id: info.id,
+            name,
+            // VST3 always exposes parameters as normalized 0..1.
+            min: 0.0,
+            max: 1.0,
+            default: info.defaultNormalizedValue as f32,
+            value,
+            flags: PluginParamFlags {
+                is_automatable,
+                is_stepped,
+                is_hidden,
+                is_readonly,
+            },
+        });
+    }
+    params
+}
 
+unsafe fn activate_pending(
+    path: &Path,
+    class_id: &str,
+    sample_rate: f32,
+    max_block_size: usize,
+) -> Result<
+    (
+        *mut IComponent,
+        *mut IAudioProcessor,
+        *mut IEditController,
+        Vec<PluginParam>,
+    ),
+    PluginHostError,
+> {
+    let factory_ptr = unsafe { load_factory(path) }?;
+    let tuid = unsafe { find_class_tuid(factory_ptr, class_id) }?;
+    let component_ptr = unsafe { build_component(factory_ptr, &tuid) }?;
+    let processor_ptr = unsafe { query_processor(component_ptr) }?;
+    let controller_ptr = unsafe { query_or_create_controller(factory_ptr, component_ptr) };
+    unsafe {
+        setup_processing(
+            component_ptr,
+            processor_ptr,
+            controller_ptr,
+            sample_rate,
+            max_block_size,
+        )
+    }?;
+    let params = unsafe { enumerate_parameters(controller_ptr) };
     Ok((component_ptr, processor_ptr, controller_ptr, params))
 }
 
-#[allow(clippy::too_many_arguments)]
-unsafe fn process_live(
+struct ProcessLiveArgs<'a> {
     processor_ptr: *mut IAudioProcessor,
-    input_l: &mut Vec<f32>,
-    input_r: &mut Vec<f32>,
-    output_l: &mut Vec<f32>,
-    output_r: &mut Vec<f32>,
-    interleaved_in: &[f32],
-    interleaved_out: &mut [f32],
+    in_left: &'a mut Vec<f32>,
+    in_right: &'a mut Vec<f32>,
+    out_left: &'a mut Vec<f32>,
+    out_right: &'a mut Vec<f32>,
+    interleaved_in: &'a [f32],
+    interleaved_out: &'a mut [f32],
     frames: usize,
-    param_changes: &mut HostParameterChanges,
-    event_list: &mut HostEventList,
-) -> Result<(), PluginHostError> {
-    if input_l.len() < frames {
-        input_l.resize(frames, 0.0);
-        input_r.resize(frames, 0.0);
-        output_l.resize(frames, 0.0);
-        output_r.resize(frames, 0.0);
+    param_changes: &'a mut HostParameterChanges,
+    event_list: &'a mut HostEventList,
+}
+
+unsafe fn process_live(args: ProcessLiveArgs<'_>) -> Result<(), PluginHostError> {
+    let ProcessLiveArgs {
+        processor_ptr,
+        in_left,
+        in_right,
+        out_left,
+        out_right,
+        interleaved_in,
+        interleaved_out,
+        frames,
+        param_changes,
+        event_list,
+    } = args;
+    if in_left.len() < frames {
+        in_left.resize(frames, 0.0);
+        in_right.resize(frames, 0.0);
+        out_left.resize(frames, 0.0);
+        out_right.resize(frames, 0.0);
     }
     for i in 0..frames {
-        input_l[i] = interleaved_in[2 * i];
-        input_r[i] = interleaved_in[2 * i + 1];
+        in_left[i] = interleaved_in[2 * i];
+        in_right[i] = interleaved_in[2 * i + 1];
     }
-    let mut in_chans: [*mut f32; 2] = [input_l.as_mut_ptr(), input_r.as_mut_ptr()];
-    let mut out_chans: [*mut f32; 2] = [output_l.as_mut_ptr(), output_r.as_mut_ptr()];
+    let mut in_chans: [*mut f32; 2] = [in_left.as_mut_ptr(), in_right.as_mut_ptr()];
+    let mut out_chans: [*mut f32; 2] = [out_left.as_mut_ptr(), out_right.as_mut_ptr()];
     let mut input_bus = AudioBusBuffers {
         numChannels: 2,
         silenceFlags: 0,
@@ -780,8 +835,8 @@ unsafe fn process_live(
         numSamples: frames as i32,
         numInputs: 1,
         numOutputs: 1,
-        inputs: &mut input_bus,
-        outputs: &mut output_bus,
+        inputs: &raw mut input_bus,
+        outputs: &raw mut output_bus,
         inputParameterChanges: param_changes.as_ptr(),
         outputParameterChanges: ptr::null_mut(),
         inputEvents: event_list.as_ptr(),
@@ -789,15 +844,15 @@ unsafe fn process_live(
         processContext: ptr::null_mut(),
     };
     let proc_vtbl = unsafe { (*processor_ptr).vtbl };
-    let result = unsafe { ((*proc_vtbl).process)(processor_ptr, &mut data) };
+    let result = unsafe { ((*proc_vtbl).process)(processor_ptr, &raw mut data) };
     if result != kResultOk {
         return Err(PluginHostError::HostFailure(format!(
             "IAudioProcessor::process failed (result {result})"
         )));
     }
     for i in 0..frames {
-        interleaved_out[2 * i] = output_l[i];
-        interleaved_out[2 * i + 1] = output_r[i];
+        interleaved_out[2 * i] = out_left[i];
+        interleaved_out[2 * i + 1] = out_right[i];
     }
     Ok(())
 }
@@ -844,6 +899,11 @@ struct HostParamValueQueue {
 #[repr(C)]
 struct HostParameterChanges {
     iface: IParameterChanges,
+    // Box-indirection is intentional: plugins hold raw pointers to each
+    // queue across `addParameterData`/`getParameterData` calls within a
+    // single `process` invocation, so the queue address must remain
+    // stable even if the outer `Vec` reallocates.
+    #[allow(clippy::vec_box)]
     queues: Vec<Box<HostParamValueQueue>>,
 }
 
@@ -874,11 +934,13 @@ static PARAM_QUEUE_VTBL: IParamValueQueueVtbl = IParamValueQueueVtbl {
 };
 
 unsafe extern "system" fn queue_query_interface(
-    _this: *mut FUnknown,
+    this: *mut FUnknown,
     _iid: *const TUID,
     obj: *mut *mut c_void,
 ) -> tresult {
-    *obj = _this as *mut c_void;
+    unsafe {
+        *obj = this.cast::<c_void>();
+    }
     kResultOk
 }
 
@@ -891,13 +953,15 @@ unsafe extern "system" fn noop_release(_this: *mut FUnknown) -> uint32 {
 }
 
 unsafe extern "system" fn queue_get_parameter_id(this: *mut IParamValueQueue) -> u32 {
-    let q = this as *mut HostParamValueQueue;
-    (*q).param_id
+    let q = this.cast::<HostParamValueQueue>();
+    let q_ref = unsafe { &*q };
+    q_ref.param_id
 }
 
 unsafe extern "system" fn queue_get_point_count(this: *mut IParamValueQueue) -> int32 {
-    let q = this as *mut HostParamValueQueue;
-    (*q).point_count as int32
+    let q = this.cast::<HostParamValueQueue>();
+    let q_ref = unsafe { &*q };
+    q_ref.point_count as int32
 }
 
 unsafe extern "system" fn queue_get_point(
@@ -906,13 +970,16 @@ unsafe extern "system" fn queue_get_point(
     sample_offset: *mut int32,
     value: *mut f64,
 ) -> tresult {
-    let q = this as *mut HostParamValueQueue;
-    if index < 0 || (index as usize) >= (*q).point_count {
+    let q = this.cast::<HostParamValueQueue>();
+    let q_ref = unsafe { &*q };
+    if index < 0 || (index as usize) >= q_ref.point_count {
         return -1;
     }
-    let (so, v) = (*q).points[index as usize];
-    *sample_offset = so;
-    *value = v;
+    let (so, v) = q_ref.points[index as usize];
+    unsafe {
+        *sample_offset = so;
+        *value = v;
+    }
     kResultOk
 }
 
@@ -922,15 +989,16 @@ unsafe extern "system" fn queue_add_point(
     value: f64,
     out_index: *mut int32,
 ) -> tresult {
-    let q = this as *mut HostParamValueQueue;
-    if (*q).point_count >= MAX_POINTS_PER_QUEUE {
+    let q = this.cast::<HostParamValueQueue>();
+    let q_ref = unsafe { &mut *q };
+    if q_ref.point_count >= MAX_POINTS_PER_QUEUE {
         return -1;
     }
-    let idx = (*q).point_count;
-    (*q).points[idx] = (sample_offset, value);
-    (*q).point_count += 1;
+    let idx = q_ref.point_count;
+    q_ref.points[idx] = (sample_offset, value);
+    q_ref.point_count += 1;
     if !out_index.is_null() {
-        *out_index = idx as int32;
+        unsafe { *out_index = idx as int32 };
     }
     kResultOk
 }
@@ -939,7 +1007,7 @@ impl HostParamValueQueue {
     fn new(param_id: u32) -> Box<Self> {
         Box::new(Self {
             iface: IParamValueQueue {
-                vtbl: &PARAM_QUEUE_VTBL,
+                vtbl: &raw const PARAM_QUEUE_VTBL,
             },
             param_id,
             points: [(0, 0.0); MAX_POINTS_PER_QUEUE],
@@ -962,29 +1030,33 @@ static PARAM_CHANGES_VTBL: IParameterChangesVtbl = IParameterChangesVtbl {
 };
 
 unsafe extern "system" fn changes_query_interface(
-    _this: *mut FUnknown,
+    this: *mut FUnknown,
     _iid: *const TUID,
     obj: *mut *mut c_void,
 ) -> tresult {
-    *obj = _this as *mut c_void;
+    unsafe {
+        *obj = this.cast::<c_void>();
+    }
     kResultOk
 }
 
 unsafe extern "system" fn changes_get_parameter_count(this: *mut IParameterChanges) -> int32 {
-    let h = this as *mut HostParameterChanges;
-    (*h).queues.len() as int32
+    let h = this.cast::<HostParameterChanges>();
+    let h_ref = unsafe { &*h };
+    h_ref.queues.len() as int32
 }
 
 unsafe extern "system" fn changes_get_parameter_data(
     this: *mut IParameterChanges,
     index: int32,
 ) -> *mut IParamValueQueue {
-    let h = this as *mut HostParameterChanges;
-    if index < 0 || (index as usize) >= (*h).queues.len() {
+    let h = this.cast::<HostParameterChanges>();
+    let h_ref = unsafe { &mut *h };
+    if index < 0 || (index as usize) >= h_ref.queues.len() {
         return ptr::null_mut();
     }
-    let q = (&mut (*h).queues)[index as usize].as_mut() as *mut HostParamValueQueue;
-    q as *mut IParamValueQueue
+    let q: *mut HostParamValueQueue = h_ref.queues[index as usize].as_mut();
+    q.cast::<IParamValueQueue>()
 }
 
 unsafe extern "system" fn changes_add_parameter_data(
@@ -992,38 +1064,41 @@ unsafe extern "system" fn changes_add_parameter_data(
     id: *const u32,
     out_index: *mut int32,
 ) -> *mut IParamValueQueue {
-    let h = this as *mut HostParameterChanges;
-    let param_id = *id;
+    let h = this.cast::<HostParameterChanges>();
+    let h_ref = unsafe { &mut *h };
+    let param_id = unsafe { *id };
     // Re-use an existing queue for the same id if present.
-    for (i, q) in (*h).queues.iter_mut().enumerate() {
+    for (i, q) in h_ref.queues.iter_mut().enumerate() {
         if q.param_id == param_id {
             if !out_index.is_null() {
-                *out_index = i as int32;
+                unsafe { *out_index = i as int32 };
             }
-            return q.as_mut() as *mut HostParamValueQueue as *mut IParamValueQueue;
+            let qp: *mut HostParamValueQueue = q.as_mut();
+            return qp.cast::<IParamValueQueue>();
         }
     }
-    if (*h).queues.len() >= MAX_PARAM_QUEUES {
+    if h_ref.queues.len() >= MAX_PARAM_QUEUES {
         return ptr::null_mut();
     }
     let mut new_q = HostParamValueQueue::new(param_id);
-    let raw = new_q.as_mut() as *mut HostParamValueQueue as *mut IParamValueQueue;
-    let idx = (*h).queues.len();
-    (*h).queues.push(new_q);
+    let raw: *mut HostParamValueQueue = new_q.as_mut();
+    let raw = raw.cast::<IParamValueQueue>();
+    let idx = h_ref.queues.len();
+    h_ref.queues.push(new_q);
     if !out_index.is_null() {
-        *out_index = idx as int32;
+        unsafe { *out_index = idx as int32 };
     }
     raw
 }
 
 impl HostParameterChanges {
-    fn new() -> Box<Self> {
-        Box::new(Self {
+    fn new() -> Self {
+        Self {
             iface: IParameterChanges {
-                vtbl: &PARAM_CHANGES_VTBL,
+                vtbl: &raw const PARAM_CHANGES_VTBL,
             },
             queues: Vec::with_capacity(MAX_PARAM_QUEUES),
-        })
+        }
     }
 
     fn reset(&mut self) {
@@ -1057,7 +1132,8 @@ impl HostParameterChanges {
     }
 
     fn as_ptr(&mut self) -> *mut IParameterChanges {
-        self as *mut HostParameterChanges as *mut IParameterChanges
+        let p: *mut HostParameterChanges = self;
+        p.cast::<IParameterChanges>()
     }
 }
 
@@ -1075,17 +1151,20 @@ static EVENT_LIST_VTBL: IEventListVtbl = IEventListVtbl {
 };
 
 unsafe extern "system" fn events_query_interface(
-    _this: *mut FUnknown,
+    this: *mut FUnknown,
     _iid: *const TUID,
     obj: *mut *mut c_void,
 ) -> tresult {
-    *obj = _this as *mut c_void;
+    unsafe {
+        *obj = this.cast::<c_void>();
+    }
     kResultOk
 }
 
 unsafe extern "system" fn events_get_event_count(this: *mut IEventList) -> int32 {
-    let e = this as *mut HostEventList;
-    (*e).events.len() as int32
+    let e = this.cast::<HostEventList>();
+    let e_ref = unsafe { &*e };
+    e_ref.events.len() as int32
 }
 
 unsafe extern "system" fn events_get_event(
@@ -1093,31 +1172,33 @@ unsafe extern "system" fn events_get_event(
     index: int32,
     out: *mut Event,
 ) -> tresult {
-    let e = this as *mut HostEventList;
-    if index < 0 || (index as usize) >= (*e).events.len() {
+    let e = this.cast::<HostEventList>();
+    let e_ref = unsafe { &*e };
+    if index < 0 || (index as usize) >= e_ref.events.len() {
         return -1;
     }
-    *out = (&(*e).events)[index as usize];
+    unsafe { *out = e_ref.events[index as usize] };
     kResultOk
 }
 
 unsafe extern "system" fn events_add_event(this: *mut IEventList, ev: *mut Event) -> tresult {
-    let e = this as *mut HostEventList;
-    if (*e).events.len() >= MAX_EVENTS_PER_BLOCK {
+    let e = this.cast::<HostEventList>();
+    let e_ref = unsafe { &mut *e };
+    if e_ref.events.len() >= MAX_EVENTS_PER_BLOCK {
         return -1;
     }
-    (*e).events.push(*ev);
+    e_ref.events.push(unsafe { *ev });
     kResultOk
 }
 
 impl HostEventList {
-    fn new() -> Box<Self> {
-        Box::new(Self {
+    fn new() -> Self {
+        Self {
             iface: IEventList {
-                vtbl: &EVENT_LIST_VTBL,
+                vtbl: &raw const EVENT_LIST_VTBL,
             },
             events: Vec::with_capacity(MAX_EVENTS_PER_BLOCK),
-        })
+        }
     }
 
     fn reset(&mut self) {
@@ -1193,7 +1274,8 @@ impl HostEventList {
     }
 
     fn as_ptr(&mut self) -> *mut IEventList {
-        self as *mut HostEventList as *mut IEventList
+        let p: *mut HostEventList = self;
+        p.cast::<IEventList>()
     }
 }
 
@@ -1241,9 +1323,8 @@ mod tests {
     #[test]
     fn open_records_metadata_for_unknown_path() {
         let result = Vst3Host::open("/tmp/__neume_nonexistent.vst3", "test");
-        let err = match result {
-            Ok(_) => panic!("expected open to fail on missing path"),
-            Err(e) => e,
+        let Err(err) = result else {
+            panic!("expected open to fail on missing path")
         };
         assert!(matches!(err, PluginHostError::InstantiationFailed(_)));
     }
@@ -1280,11 +1361,11 @@ mod tests {
         unsafe {
             assert_eq!(events_get_event_count(list.as_ptr()), 2);
             let mut e: Event = std::mem::zeroed();
-            assert_eq!(events_get_event(list.as_ptr(), 0, &mut e), kResultOk);
-            assert_eq!(u32::from(e.r#type), EventTypes_::kNoteOnEvent as u32);
+            assert_eq!(events_get_event(list.as_ptr(), 0, &raw mut e), kResultOk);
+            assert_eq!(u32::from(e.r#type), EventTypes_::kNoteOnEvent);
             assert_eq!(e.sampleOffset, 8);
-            assert_eq!(events_get_event(list.as_ptr(), 1, &mut e), kResultOk);
-            assert_eq!(u32::from(e.r#type), EventTypes_::kNoteOffEvent as u32);
+            assert_eq!(events_get_event(list.as_ptr(), 1, &raw mut e), kResultOk);
+            assert_eq!(u32::from(e.r#type), EventTypes_::kNoteOffEvent);
             assert_eq!(e.sampleOffset, 40);
         }
     }
@@ -1296,8 +1377,8 @@ mod tests {
         unsafe {
             assert_eq!(events_get_event_count(list.as_ptr()), 1);
             let mut e: Event = std::mem::zeroed();
-            assert_eq!(events_get_event(list.as_ptr(), 0, &mut e), kResultOk);
-            assert_eq!(u32::from(e.r#type), EventTypes_::kPolyPressureEvent as u32);
+            assert_eq!(events_get_event(list.as_ptr(), 0, &raw mut e), kResultOk);
+            assert_eq!(u32::from(e.r#type), EventTypes_::kPolyPressureEvent);
             assert!((e.__field0.polyPressure.pressure - 0.75).abs() < 1e-6);
         }
     }
@@ -1315,10 +1396,10 @@ mod tests {
             assert_eq!(queue_get_point_count(q0), 2);
             let mut so = 0i32;
             let mut v = 0f64;
-            assert_eq!(queue_get_point(q0, 0, &mut so, &mut v), kResultOk);
+            assert_eq!(queue_get_point(q0, 0, &raw mut so, &raw mut v), kResultOk);
             assert_eq!(so, 0);
             assert!((v - 0.1).abs() < 1e-9);
-            assert_eq!(queue_get_point(q0, 1, &mut so, &mut v), kResultOk);
+            assert_eq!(queue_get_point(q0, 1, &raw mut so, &raw mut v), kResultOk);
             assert_eq!(so, 16);
             assert!((v - 0.2).abs() < 1e-9);
             let q1 = changes_get_parameter_data(changes.as_ptr(), 1);
