@@ -510,3 +510,189 @@ fn fixture_full_surface_round_trips() {
 fn fixture_lens_pipeline_round_trips() {
     round_trip_fixture(include_str!("../../../examples/dsl/lens_pipeline.neu"));
 }
+
+// ===== Plugin instrument buses, plugin effect slots, param mapping =====
+
+#[test]
+fn bus_vst3_with_plugin_round_trips() {
+    use neume_dsl::ast::{BusBody, BusTargetKind};
+    let src = "bus prophet : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin 'Prophet-5 V'\n";
+    let printed = round_trip(src);
+    assert!(printed.contains("vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3'"));
+    assert!(printed.contains("plugin 'Prophet-5 V'"));
+    let prog = neume_dsl::parse(src).unwrap();
+    match &prog.statements[0] {
+        Stmt::BusDecl {
+            body: BusBody::Target(t),
+            ..
+        } => {
+            assert_eq!(t.kind, BusTargetKind::Vst3);
+            assert_eq!(t.value, "/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3");
+            assert_eq!(t.plugin.as_deref(), Some("Prophet-5 V"));
+        }
+        other => panic!("expected BusDecl with Vst3 target, got {other:?}"),
+    }
+}
+
+#[test]
+fn bus_vst3_without_plugin_round_trips() {
+    use neume_dsl::ast::{BusBody, BusTargetKind};
+    let src = "bus inst : vst3 '/x.vst3'\n";
+    round_trip(src);
+    let prog = neume_dsl::parse(src).unwrap();
+    match &prog.statements[0] {
+        Stmt::BusDecl {
+            body: BusBody::Target(t),
+            ..
+        } => {
+            assert_eq!(t.kind, BusTargetKind::Vst3);
+            assert_eq!(t.value, "/x.vst3");
+            assert!(t.plugin.is_none());
+        }
+        other => panic!("expected BusDecl with Vst3 target, got {other:?}"),
+    }
+}
+
+#[test]
+fn bus_clap_with_plugin_round_trips() {
+    use neume_dsl::ast::{BusBody, BusTargetKind};
+    let src = "bus pad : clap '/Library/Audio/Plug-Ins/CLAP/Surge XT.clap' plugin 'org.surge-synth-team.surge-xt'\n";
+    let printed = round_trip(src);
+    assert!(printed.contains("clap '/Library/Audio/Plug-Ins/CLAP/Surge XT.clap'"));
+    assert!(printed.contains("plugin 'org.surge-synth-team.surge-xt'"));
+    let prog = neume_dsl::parse(src).unwrap();
+    match &prog.statements[0] {
+        Stmt::BusDecl {
+            body: BusBody::Target(t),
+            ..
+        } => {
+            assert_eq!(t.kind, BusTargetKind::Clap);
+            assert_eq!(t.value, "/Library/Audio/Plug-Ins/CLAP/Surge XT.clap");
+            assert_eq!(t.plugin.as_deref(), Some("org.surge-synth-team.surge-xt"));
+        }
+        other => panic!("expected BusDecl with Clap target, got {other:?}"),
+    }
+}
+
+#[test]
+fn bus_clap_without_plugin_round_trips() {
+    use neume_dsl::ast::{BusBody, BusTargetKind};
+    let src = "bus inst : clap '/y.clap'\n";
+    round_trip(src);
+    let prog = neume_dsl::parse(src).unwrap();
+    match &prog.statements[0] {
+        Stmt::BusDecl {
+            body: BusBody::Target(t),
+            ..
+        } => {
+            assert_eq!(t.kind, BusTargetKind::Clap);
+            assert_eq!(t.value, "/y.clap");
+            assert!(t.plugin.is_none());
+        }
+        other => panic!("expected BusDecl with Clap target, got {other:?}"),
+    }
+}
+
+#[test]
+fn send_vst3_effect_slot_round_trips() {
+    let src = "send tone : vst3 path='/Library/Audio/Plug-Ins/VST3/Pro-Q 3.vst3' plugin='FabFilter Pro-Q 3'\n";
+    let printed = round_trip(src);
+    assert!(printed.contains("vst3"));
+    let prog = neume_dsl::parse(src).unwrap();
+    match &prog.statements[0] {
+        Stmt::SendDecl { name, chain } => {
+            assert_eq!(name, "tone");
+            assert_eq!(chain.kind, "vst3");
+            let keys: Vec<&str> = chain.kwargs.iter().map(|k| k.key.as_str()).collect();
+            assert!(keys.contains(&"path"));
+            assert!(keys.contains(&"plugin"));
+        }
+        other => panic!("expected SendDecl, got {other:?}"),
+    }
+}
+
+#[test]
+fn send_clap_effect_slot_round_trips() {
+    let src = "send fx : clap path='/x.clap' plugin='org.foo.bar'\n";
+    round_trip(src);
+    let prog = neume_dsl::parse(src).unwrap();
+    match &prog.statements[0] {
+        Stmt::SendDecl { name, chain } => {
+            assert_eq!(name, "fx");
+            assert_eq!(chain.kind, "clap");
+        }
+        other => panic!("expected SendDecl, got {other:?}"),
+    }
+}
+
+#[test]
+fn param_mapping_simple_number_round_trips() {
+    let src = "param prophet.cutoff = 0.6\n";
+    round_trip(src);
+    let prog = neume_dsl::parse(src).unwrap();
+    match &prog.statements[0] {
+        Stmt::ParamMapping { host, param, expr } => {
+            assert_eq!(host, "prophet");
+            assert_eq!(param, "cutoff");
+            assert!(matches!(expr, neume_dsl::ast::Expr::Number { .. }));
+        }
+        other => panic!("expected ParamMapping, got {other:?}"),
+    }
+}
+
+#[test]
+fn param_mapping_call_expression_round_trips() {
+    let src = "param prophet.cutoff = lfo(rate=0.5, depth=0.3, center=0.6)\n";
+    round_trip(src);
+    let prog = neume_dsl::parse(src).unwrap();
+    match &prog.statements[0] {
+        Stmt::ParamMapping { host, param, expr } => {
+            assert_eq!(host, "prophet");
+            assert_eq!(param, "cutoff");
+            match expr {
+                neume_dsl::ast::Expr::Call { func, kwargs, .. } => {
+                    assert_eq!(func, "lfo");
+                    assert_eq!(kwargs.len(), 3);
+                }
+                other => panic!("expected Call expr, got {other:?}"),
+            }
+        }
+        other => panic!("expected ParamMapping, got {other:?}"),
+    }
+}
+
+#[test]
+fn param_mapping_automate_round_trips() {
+    let src = "param prophet.resonance = automate :ramp from 0.1 to 0.8 over 8 bars\n";
+    round_trip(src);
+    let prog = neume_dsl::parse(src).unwrap();
+    match &prog.statements[0] {
+        Stmt::ParamMapping { expr, .. } => {
+            assert!(matches!(expr, neume_dsl::ast::Expr::Automate { .. }));
+        }
+        other => panic!("expected ParamMapping, got {other:?}"),
+    }
+}
+
+#[test]
+fn param_mapping_serde_round_trips() {
+    let src = "param prophet.cutoff = lfo(rate=0.5)\n";
+    let prog = neume_dsl::parse(src).unwrap();
+    let json = serde_json::to_string(&prog).expect("serialize");
+    let back: neume_dsl::Program = serde_json::from_str(&json).expect("deserialize");
+    assert_eq!(prog, back);
+}
+
+#[test]
+fn bus_vst3_serde_round_trips() {
+    let src = "bus prophet : vst3 '/x.vst3' plugin 'P'\n";
+    let prog = neume_dsl::parse(src).unwrap();
+    let json = serde_json::to_string(&prog).expect("serialize");
+    let back: neume_dsl::Program = serde_json::from_str(&json).expect("deserialize");
+    assert_eq!(prog, back);
+}
+
+#[test]
+fn fixture_plugin_mapping_demo_round_trips() {
+    round_trip_fixture(include_str!("../../../examples/dsl/plugin_mapping_demo.neu"));
+}

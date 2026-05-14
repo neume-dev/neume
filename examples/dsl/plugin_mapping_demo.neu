@@ -1,0 +1,13 @@
+@bpm 120
+@key 'C'
+
+bus prophet : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin 'Prophet-5 V'
+bus pad : clap '/Library/Audio/Plug-Ins/CLAP/Surge XT.clap' plugin 'org.surge-synth-team.surge-xt'
+bus inst : vst3 '/x.vst3'
+
+send tone : vst3 path='/Library/Audio/Plug-Ins/VST3/Pro-Q 3.vst3' plugin='FabFilter Pro-Q 3'
+send fx : clap path='/y.clap' plugin='org.foo.bar'
+
+param prophet.cutoff = 0.6
+param prophet.resonance = lfo(rate=0.5, depth=0.3, center=0.6)
+param pad.cutoff = automate :ramp from 0.1 to 0.8 over 8 bars

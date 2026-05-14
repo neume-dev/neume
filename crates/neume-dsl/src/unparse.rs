@@ -297,6 +297,25 @@ fn attr_value(v: &AttrValue) -> String {
     }
 }
 
+fn render_param_name(name: &str) -> String {
+    // Bare identifier form if it fits the identifier regex; otherwise
+    // emit it as a single-quoted string so the round-trip preserves
+    // names containing punctuation, spaces, or digits-at-start.
+    let is_ident = !name.is_empty()
+        && name
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if is_ident {
+        name.to_owned()
+    } else {
+        format!("'{name}'")
+    }
+}
+
 fn target(t: &BusTarget) -> String {
     match t.kind {
         BusTargetKind::Device => format!("device '{}'", t.value),
@@ -310,6 +329,14 @@ fn target(t: &BusTarget) -> String {
                 format!("synth '{}'", t.value)
             }
         }
+        BusTargetKind::Vst3 => match &t.plugin {
+            Some(p) => format!("vst3 '{}' plugin '{}'", t.value, p),
+            None => format!("vst3 '{}'", t.value),
+        },
+        BusTargetKind::Clap => match &t.plugin {
+            Some(p) => format!("clap '{}' plugin '{}'", t.value, p),
+            None => format!("clap '{}'", t.value),
+        },
     }
 }
 
@@ -625,6 +652,9 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             out.push_str(&indent_block(lines));
             out
         }
+        Stmt::ParamMapping { host, param, expr } => {
+            format!("param {host}.{} = {}", render_param_name(param), unparse_expr(expr))
+        }
         Stmt::RecordDecl { name, fields } => {
             let mut out = format!("record {name} where");
             let lines: Vec<String> = fields
@@ -893,6 +923,7 @@ mod tests {
             body: BusBody::Target(BusTarget {
                 kind: BusTargetKind::Device,
                 value: "Elektron/Digitakt".into(),
+                plugin: None,
             }),
             attrs: vec![AttrEntry {
                 key: "ch".into(),
@@ -912,6 +943,7 @@ mod tests {
             body: BusBody::Target(BusTarget {
                 kind: BusTargetKind::Synth,
                 value: "epiano".into(),
+                plugin: None,
             }),
             attrs: vec![],
         };
@@ -925,6 +957,7 @@ mod tests {
             body: BusBody::Target(BusTarget {
                 kind: BusTargetKind::Synth,
                 value: String::new(),
+                plugin: None,
             }),
             attrs: vec![],
         };

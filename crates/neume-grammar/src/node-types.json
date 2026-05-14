@@ -1758,6 +1758,10 @@
         "required": false,
         "types": [
           {
+            "type": "clap_target",
+            "named": true
+          },
+          {
             "type": "cv_target",
             "named": true
           },
@@ -1775,6 +1779,10 @@
           },
           {
             "type": "synth_target",
+            "named": true
+          },
+          {
+            "type": "vst3_target",
             "named": true
           }
         ]
@@ -1961,6 +1969,32 @@
         "types": [
           {
             "type": "integer",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "clap_target",
+    "named": true,
+    "fields": {
+      "path": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
+      "plugin": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "string",
             "named": true
           }
         ]
@@ -4431,6 +4465,10 @@
           },
           {
             "type": "on_cue_decl",
+            "named": true
+          },
+          {
+            "type": "param_mapping_decl",
             "named": true
           },
           {
@@ -8427,6 +8465,10 @@
             "named": true
           },
           {
+            "type": "param_mapping_decl",
+            "named": true
+          },
+          {
             "type": "record_decl",
             "named": true
           },
@@ -8895,6 +8937,164 @@
         "types": [
           {
             "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "param_mapping_decl",
+    "named": true,
+    "fields": {
+      "expr": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "arc_expr",
+            "named": true
+          },
+          {
+            "type": "at_expr",
+            "named": true
+          },
+          {
+            "type": "automate_expr",
+            "named": true
+          },
+          {
+            "type": "binop_expr",
+            "named": true
+          },
+          {
+            "type": "branch_expr",
+            "named": true
+          },
+          {
+            "type": "call_expr",
+            "named": true
+          },
+          {
+            "type": "commit_expr",
+            "named": true
+          },
+          {
+            "type": "compose_expr",
+            "named": true
+          },
+          {
+            "type": "cycle_expr",
+            "named": true
+          },
+          {
+            "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "field_expr",
+            "named": true
+          },
+          {
+            "type": "fraction",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "if_expr",
+            "named": true
+          },
+          {
+            "type": "index_expr",
+            "named": true
+          },
+          {
+            "type": "let_expr",
+            "named": true
+          },
+          {
+            "type": "list_expr",
+            "named": true
+          },
+          {
+            "type": "loop_expr",
+            "named": true
+          },
+          {
+            "type": "match_expr",
+            "named": true
+          },
+          {
+            "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "number_atom",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "perform_expr",
+            "named": true
+          },
+          {
+            "type": "pipe_expr",
+            "named": true
+          },
+          {
+            "type": "pitch_atom",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          },
+          {
+            "type": "quote_expr",
+            "named": true
+          },
+          {
+            "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
+            "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "weighted_choice_expr",
+            "named": true
+          }
+        ]
+      },
+      "target": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "plugin_param_ref",
             "named": true
           }
         ]
@@ -9494,6 +9694,36 @@
           },
           {
             "type": "weighted_choice_expr",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "plugin_param_ref",
+    "named": true,
+    "fields": {
+      "host": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "param": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "string",
             "named": true
           }
         ]
@@ -10535,6 +10765,10 @@
         },
         {
           "type": "on_cue_decl",
+          "named": true
+        },
+        {
+          "type": "param_mapping_decl",
           "named": true
         },
         {
@@ -11983,6 +12217,32 @@
     }
   },
   {
+    "type": "vst3_target",
+    "named": true,
+    "fields": {
+      "path": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
+      "plugin": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "weighted_choice_expr",
     "named": true,
     "fields": {
@@ -12076,6 +12336,10 @@
           },
           {
             "type": "on_cue_decl",
+            "named": true
+          },
+          {
+            "type": "param_mapping_decl",
             "named": true
           },
           {
@@ -12444,6 +12708,10 @@
     "named": false
   },
   {
+    "type": "clap",
+    "named": false
+  },
+  {
     "type": "commit",
     "named": false
   },
@@ -12649,6 +12917,10 @@
     "named": false
   },
   {
+    "type": "param",
+    "named": false
+  },
+  {
     "type": "perform",
     "named": false
   },
@@ -12659,6 +12931,10 @@
   {
     "type": "pitch_atom",
     "named": true
+  },
+  {
+    "type": "plugin",
+    "named": false
   },
   {
     "type": "press",
@@ -12746,6 +13022,10 @@
   },
   {
     "type": "voices",
+    "named": false
+  },
+  {
+    "type": "vst3",
     "named": false
   },
   {

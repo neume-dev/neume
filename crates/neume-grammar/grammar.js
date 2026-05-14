@@ -72,6 +72,7 @@ module.exports = grammar({
       seq($.export_decl,      $._newline),
       seq($.mod_decl,         $._newline),
       seq($.send_decl,        $._newline),
+      seq($.param_mapping_decl, $._newline),
       seq($.scene_decl,       $._newline),
       seq($.device_decl,      $._newline),
       seq($.cue_decl,         $._newline),
@@ -159,12 +160,17 @@ module.exports = grammar({
 
     _bus_target: $ => choice(
       $.device_target, $.osc_target, $.cv_target, $.midi_target, $.synth_target,
+      $.vst3_target, $.clap_target,
     ),
     device_target: $ => seq('device', field('profile', $.string)),
     osc_target:    $ => seq('osc',    field('addr', $.string)),
     cv_target:     $ => seq('cv',     field('pin',  $.identifier)),
     midi_target:   $ => seq('midi',   field('port', $.string)),
     synth_target:  $ => seq('synth',  optional(field('preset', $.string))),
+    vst3_target:   $ => seq('vst3',   field('path', $.string),
+                            optional(seq('plugin', field('plugin', $.string)))),
+    clap_target:   $ => seq('clap',   field('path', $.string),
+                            optional(seq('plugin', field('plugin', $.string)))),
 
     voice_decl: $ => seq(
       'voice',
@@ -371,6 +377,19 @@ module.exports = grammar({
     _effect_chain: $ => seq(
       field('kind', $.identifier),
       repeat($.kwarg),
+    ),
+
+    param_mapping_decl: $ => seq(
+      'param',
+      field('target', $.plugin_param_ref),
+      '=',
+      field('expr', $._expr),
+    ),
+
+    plugin_param_ref: $ => seq(
+      field('host', $.identifier),
+      '.',
+      field('param', choice($.identifier, $.string)),
     ),
 
     scene_decl: $ => seq(
