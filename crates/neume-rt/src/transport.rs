@@ -272,4 +272,166 @@ mod tests {
         assert_eq!(t.beats_per_bar(), 7);
         assert_eq!(t.beat_unit(), 8);
     }
+
+    #[test]
+    fn state_transition_play_then_stop() {
+        let t = Transport::new();
+        assert!(!t.is_playing());
+        t.play();
+        assert!(t.is_playing());
+        t.stop();
+        assert!(!t.is_playing());
+    }
+
+    #[test]
+    fn state_transition_stop_then_play() {
+        let t = Transport::new();
+        t.stop();
+        assert!(!t.is_playing());
+        t.play();
+        assert!(t.is_playing());
+    }
+
+    #[test]
+    fn state_transition_play_then_rewind_keeps_playing() {
+        // Documented behavior: `rewind` resets the tick position to 0
+        // but does NOT change the playing state. A rewind while
+        // playing leaves the transport rolling from tick 0.
+        let t = Transport::new();
+        t.play();
+        t.set_tick(1234);
+        t.rewind();
+        assert_eq!(t.tick(), 0);
+        assert!(t.is_playing(), "rewind must not stop the transport");
+    }
+
+    #[test]
+    fn state_transition_stop_then_rewind() {
+        let t = Transport::new();
+        t.set_tick(5000);
+        t.stop();
+        t.rewind();
+        assert_eq!(t.tick(), 0);
+        assert!(!t.is_playing());
+    }
+
+    #[test]
+    fn frame_tick_round_trip_combos() {
+        let combos: &[(u32, f64, u32)] = &[
+            (48_000, 120.0, 480),
+            (44_100, 92.5, 960),
+            (96_000, 60.0, 480),
+        ];
+        let sample_ticks: &[Ticks] = &[0, 1, 120, 480, 1920, 7680];
+        for &(sr, bpm, ppq) in combos {
+            for &t in sample_ticks {
+                let frames = ticks_to_frames(t, sr, bpm, ppq);
+                // u64 -> u32 narrowing is safe for these block sizes.
+                let back = frames_to_ticks(frames as u32, sr, bpm, ppq);
+                let diff = (back - t).abs();
+                assert!(
+                    diff <= 1,
+                    "round-trip lost > 1 tick at sr={sr} bpm={bpm} ppq={ppq} t={t}: got {back}",
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn monotonic_tick_under_concurrent_advance() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::thread;
+
+        let t = Transport::new();
+        t.set_sample_rate(48_000);
+        t.set_bpm(120.0);
+        t.set_ppq(480);
+        t.play();
+
+        let done = Arc::new(AtomicBool::new(false));
+
+        let writer_t = t.clone();
+        let writer_done = Arc::clone(&done);
+        let writer = thread::spawn(move || {
+            for _ in 0..1_000 {
+                writer_t.advance(64);
+            }
+            writer_done.store(true, Ordering::SeqCst);
+        });
+
+        let reader_t = t.clone();
+        let reader_done = Arc::clone(&done);
+        let reader = thread::spawn(move || {
+            let mut last: Ticks = 0;
+            let mut reads = 0u64;
+            // Keep polling until the writer signals done, then do a
+            // final read to capture the post-loop value.
+            loop {
+                let cur = reader_t.tick();
+                assert!(
+                    cur >= last,
+                    "tick went backwards: {last} -> {cur} after {reads} reads",
+                );
+                last = cur;
+                reads += 1;
+                if reader_done.load(Ordering::SeqCst) {
+                    let final_tick = reader_t.tick();
+                    assert!(final_tick >= last);
+                    break;
+                }
+            }
+        });
+
+        writer.join().expect("writer thread panicked");
+        reader.join().expect("reader thread panicked");
+    }
+
+    #[test]
+    fn set_sample_rate_propagates_to_conversion() {
+        let t = Transport::new();
+        t.set_bpm(120.0);
+        t.set_ppq(480);
+        t.set_sample_rate(48_000);
+        let f48 = t.tick_to_frames(480);
+        t.set_sample_rate(96_000);
+        let f96 = t.tick_to_frames(480);
+        assert_eq!(f48, 24_000);
+        assert_eq!(f96, 48_000);
+        assert_eq!(t.sample_rate(), 96_000);
+    }
+
+    #[test]
+    fn set_bpm_propagates() {
+        let t = Transport::new();
+        t.set_bpm(60.0);
+        assert!((t.bpm() - 60.0).abs() < 1e-6);
+        t.set_bpm(150.0);
+        assert!((t.bpm() - 150.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn set_meter_propagates() {
+        let t = Transport::new();
+        t.set_meter(6, 8);
+        assert_eq!(t.beats_per_bar(), 6);
+        assert_eq!(t.beat_unit(), 8);
+        t.set_meter(3, 4);
+        assert_eq!(t.beats_per_bar(), 3);
+        assert_eq!(t.beat_unit(), 4);
+    }
+
+    #[test]
+    fn set_sample_rate_clamps_zero_to_one() {
+        let t = Transport::new();
+        t.set_sample_rate(0);
+        assert_eq!(t.sample_rate(), 1);
+    }
+
+    #[test]
+    fn set_ppq_clamps_zero_to_one() {
+        let t = Transport::new();
+        t.set_ppq(0);
+        assert_eq!(t.ppq(), 1);
+    }
 }
