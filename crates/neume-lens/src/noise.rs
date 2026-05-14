@@ -100,6 +100,44 @@ mod tests {
     }
 
     #[test]
+    fn uniform_noise_preserves_event_count() {
+        let p = Pattern::from_events([ev(0, 60), ev(240, 62), ev(480, 64), ev(720, 66)], "p");
+        let q = uniform_noise(&p, LensTarget::Onset, 30.0, Some(42));
+        assert_eq!(p.len(), q.len());
+    }
+
+    #[test]
+    fn onset_jitter_within_amplitude() {
+        let p = Pattern::from_events([ev(0, 60), ev(240, 62), ev(480, 64), ev(720, 66)], "p");
+        let amp: f64 = 25.0;
+        let q = uniform_noise(&p, LensTarget::Onset, amp, Some(42));
+        for orig in p.events() {
+            let new_ev = q.events().iter().find(|e| e.pitch == orig.pitch).unwrap();
+            let delta = (new_ev.start_tick - orig.start_tick).abs();
+            // Account for rounding +/- 1.
+            assert!(
+                delta <= amp.round() as i64 + 1,
+                "delta {delta} exceeds amplitude"
+            );
+            // Untargeted axes unchanged.
+            assert_eq!(orig.pitch, new_ev.pitch);
+            assert_eq!(orig.velocity, new_ev.velocity);
+            assert_eq!(orig.duration_ticks, new_ev.duration_ticks);
+        }
+    }
+
+    #[test]
+    fn velocity_axis_leaves_other_axes_unchanged() {
+        let p = Pattern::from_events([ev(0, 60), ev(240, 62), ev(480, 64), ev(720, 66)], "p");
+        let q = uniform_noise(&p, LensTarget::Velocity, 10.0, Some(42));
+        for (orig, new_ev) in p.events().iter().zip(q.events()) {
+            assert_eq!(orig.start_tick, new_ev.start_tick);
+            assert_eq!(orig.pitch, new_ev.pitch);
+            assert_eq!(orig.duration_ticks, new_ev.duration_ticks);
+        }
+    }
+
+    #[test]
     fn velocity_jitter_stays_in_midi_range() {
         let p = Pattern::from_events([ev(0, 60), ev(240, 62), ev(480, 64), ev(720, 66)], "p");
         let q = uniform_noise(&p, LensTarget::Velocity, 200.0, Some(1));

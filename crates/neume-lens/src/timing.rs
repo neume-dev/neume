@@ -82,4 +82,69 @@ mod tests {
         let q = apply_vinyl_drift(&p, 0, Some(7));
         assert_eq!(p.events(), q.events());
     }
+
+    fn fixture() -> Pattern {
+        Pattern::from_events(
+            [
+                Event::new(0, 240, 60, 80, 0).unwrap(),
+                Event::new(480, 240, 62, 80, 0).unwrap(),
+                Event::new(960, 240, 64, 80, 0).unwrap(),
+                Event::new(1440, 240, 65, 80, 0).unwrap(),
+            ],
+            "p",
+        )
+    }
+
+    #[test]
+    fn vinyl_drift_preserves_event_count() {
+        let p = fixture();
+        let q = apply_vinyl_drift(&p, 20, Some(42));
+        assert_eq!(p.len(), q.len());
+    }
+
+    #[test]
+    fn vinyl_drift_within_jitter_bound() {
+        let p = fixture();
+        let jitter: u32 = 25;
+        let q = apply_vinyl_drift(&p, jitter, Some(42));
+        for orig in p.events() {
+            let new_ev = q.events().iter().find(|e| e.pitch == orig.pitch).unwrap();
+            let delta = (new_ev.start_tick - orig.start_tick).abs();
+            assert!(delta <= i64::from(jitter), "delta {delta} exceeds {jitter}");
+        }
+    }
+
+    #[test]
+    fn vinyl_drift_seed_is_reproducible() {
+        let p = fixture();
+        let a = apply_vinyl_drift(&p, 30, Some(42));
+        let b = apply_vinyl_drift(&p, 30, Some(42));
+        assert_eq!(a.events(), b.events());
+    }
+
+    #[test]
+    fn push_pull_preserves_event_count() {
+        let p = fixture();
+        let mut offsets = HashMap::new();
+        offsets.insert(1_i64, 30_i64);
+        offsets.insert(3_i64, -10_i64);
+        let q = push_pull_beats(&p, &offsets, QUARTER);
+        assert_eq!(p.len(), q.len());
+    }
+
+    #[test]
+    fn push_pull_shifts_only_matching_beats() {
+        // 4 events on each quarter of bar 0.
+        let p = Pattern::from_events(
+            (0..4).map(|i| Event::new(i * QUARTER, 240, 60 + i as u8, 80, 0).unwrap()),
+            "p",
+        );
+        let mut offsets = HashMap::new();
+        offsets.insert(2_i64, 17_i64);
+        let q = push_pull_beats(&p, &offsets, QUARTER);
+        for (i, e) in q.events().iter().enumerate() {
+            let expected = i as i64 * QUARTER + if i as i64 == 2 { 17 } else { 0 };
+            assert_eq!(e.start_tick, expected);
+        }
+    }
 }

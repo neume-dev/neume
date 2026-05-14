@@ -30,4 +30,36 @@ mod tests {
             assert!(e.start_tick < BAR || e.start_tick >= 2 * BAR);
         }
     }
+
+    #[test]
+    fn events_outside_window_untouched() {
+        let p = Pattern::from_events(
+            (0..8).map(|i| Event::new(i * BAR / 4, 240, 60, 100, 0).unwrap()),
+            "p",
+        );
+        let q = strip(&p, 1, 2);
+        for orig in p.events() {
+            let outside = orig.start_tick < BAR || orig.start_tick >= 2 * BAR;
+            if outside {
+                assert!(q.events().iter().any(|e| e == orig));
+            }
+        }
+    }
+
+    #[test]
+    fn empty_pattern_strip_is_empty() {
+        let p = Pattern::empty("p");
+        let q = strip(&p, 0, 4);
+        assert!(q.is_empty());
+    }
+
+    #[test]
+    fn inverted_window_removes_nothing() {
+        let p = Pattern::from_events(
+            (0..4).map(|i| Event::new(i * BAR, 240, 60, 100, 0).unwrap()),
+            "p",
+        );
+        let q = strip(&p, 2, 2);
+        assert_eq!(p.events(), q.events());
+    }
 }

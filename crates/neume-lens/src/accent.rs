@@ -53,4 +53,33 @@ mod tests {
         let q = apply_accent_pattern(&p, &[10, -5, 0, 5], SIXTEENTH, 1.0);
         assert_eq!(q.events()[0].velocity, 90);
     }
+
+    #[test]
+    fn accent_preserves_event_count() {
+        let p = Pattern::from_events(
+            (0..8).map(|i| Event::new(i * SIXTEENTH, 240, 60, 80, 0).unwrap()),
+            "p",
+        );
+        let q = apply_accent_pattern(&p, &[10, -5, 0, 5], SIXTEENTH, 1.0);
+        assert_eq!(p.len(), q.len());
+    }
+
+    #[test]
+    fn accent_grid_positions_higher_than_offgrid() {
+        // Accents: [+20, -10] on a sixteenth grid; grid 0 events should
+        // end up higher velocity than grid 1 events.
+        let p = Pattern::from_events(
+            [
+                Event::new(0, 240, 60, 80, 0).unwrap(),
+                Event::new(SIXTEENTH, 240, 60, 80, 0).unwrap(),
+                Event::new(SIXTEENTH * 2, 240, 60, 80, 0).unwrap(),
+                Event::new(SIXTEENTH * 3, 240, 60, 80, 0).unwrap(),
+            ],
+            "p",
+        );
+        let q = apply_accent_pattern(&p, &[20, -10], SIXTEENTH, 1.0);
+        let vs: Vec<u8> = q.events().iter().map(|e| e.velocity).collect();
+        assert!(vs[0] > vs[1]);
+        assert!(vs[2] > vs[3]);
+    }
 }

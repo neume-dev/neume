@@ -56,4 +56,38 @@ mod tests {
             vec![0, SIXTEENTH + 15, SIXTEENTH * 2, SIXTEENTH * 3 + 15]
         );
     }
+
+    fn fixture() -> Pattern {
+        Pattern::from_events(
+            [ev(0), ev(480), ev(960), ev(1440)],
+            "p",
+        )
+    }
+
+    #[test]
+    fn swing_preserves_event_count() {
+        let p = fixture();
+        let q = swing(&p, 15, SIXTEENTH);
+        assert_eq!(p.len(), q.len());
+    }
+
+    #[test]
+    fn swing_zero_ticks_is_identity() {
+        let p = fixture();
+        let q = swing(&p, 0, SIXTEENTH);
+        assert_eq!(p.events(), q.events());
+    }
+
+    #[test]
+    fn swing_shifts_only_odd_grid_indices() {
+        let p = Pattern::from_events(
+            (0..8).map(|i| ev(i * SIXTEENTH)),
+            "p",
+        );
+        let q = swing(&p, 15, SIXTEENTH);
+        for (i, e) in q.events().iter().enumerate() {
+            let expected = i as i64 * SIXTEENTH + if i % 2 == 1 { 15 } else { 0 };
+            assert_eq!(e.start_tick, expected);
+        }
+    }
 }

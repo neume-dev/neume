@@ -128,4 +128,88 @@ mod tests {
         assert_eq!(q.events()[0].velocity, 100);
         assert_eq!(q.events()[3].velocity, 100);
     }
+
+    fn many_events_in_window() -> Pattern {
+        // 8 events across bars 0..4 at quarter-note spacing.
+        Pattern::from_events(
+            (0..16).map(|i| Event::new(i * (BAR / 4), 240, 60, 100, 0).unwrap()),
+            "p",
+        )
+    }
+
+    #[test]
+    fn fade_in_preserves_event_count() {
+        let p = many_events_in_window();
+        let q = fade_in(&p, 0, 4, 10);
+        assert_eq!(p.len(), q.len());
+    }
+
+    #[test]
+    fn fade_in_velocity_is_monotonic_in_window() {
+        let p = many_events_in_window();
+        let q = fade_in(&p, 0, 4, 1);
+        let in_window: Vec<u8> = q
+            .events()
+            .iter()
+            .filter(|e| e.start_tick < 4 * BAR)
+            .map(|e| e.velocity)
+            .collect();
+        for w in in_window.windows(2) {
+            assert!(w[0] <= w[1], "fade_in not monotonic: {} > {}", w[0], w[1]);
+        }
+    }
+
+    #[test]
+    fn fade_in_earliest_event_clamped_to_min() {
+        let p = many_events_in_window();
+        let min = 5u8;
+        let q = fade_in(&p, 0, 4, min);
+        // earliest event in window starts at progress 0; clamps to min.
+        assert_eq!(q.events()[0].velocity, min);
+    }
+
+    #[test]
+    fn fade_out_preserves_event_count() {
+        let p = many_events_in_window();
+        let q = fade_out(&p, 0, 4, 5);
+        assert_eq!(p.len(), q.len());
+    }
+
+    #[test]
+    fn fade_out_velocity_is_monotonic_in_window() {
+        let p = many_events_in_window();
+        let q = fade_out(&p, 0, 4, 1);
+        let in_window: Vec<u8> = q
+            .events()
+            .iter()
+            .filter(|e| e.start_tick < 4 * BAR)
+            .map(|e| e.velocity)
+            .collect();
+        for w in in_window.windows(2) {
+            assert!(w[0] >= w[1], "fade_out not monotonic decreasing");
+        }
+    }
+
+    #[test]
+    fn velocity_arc_preserves_event_count() {
+        let p = many_events_in_window();
+        let q = velocity_arc(&p, 0, 4, Some(2), 0.5);
+        assert_eq!(p.len(), q.len());
+    }
+
+    #[test]
+    fn velocity_arc_peaks_at_peak_bar() {
+        let p = many_events_in_window();
+        let q = velocity_arc(&p, 0, 4, Some(2), 0.5);
+        let by_bar = |b: i64| {
+            q.events()
+                .iter()
+                .find(|e| e.start_tick.div_euclid(BAR) == b)
+                .map(|e| e.velocity)
+                .unwrap()
+        };
+        let peak = by_bar(2);
+        let edge = by_bar(0);
+        assert!(peak >= edge, "peak {peak} should be >= edge {edge}");
+    }
 }

@@ -52,4 +52,45 @@ mod tests {
         let b = humanize(&p, 10, 10, Some(7));
         assert_eq!(a.events(), b.events());
     }
+
+    fn fixture() -> Pattern {
+        Pattern::from_events(
+            [
+                Event::new(0, 240, 60, 80, 0).unwrap(),
+                Event::new(480, 240, 62, 80, 0).unwrap(),
+                Event::new(960, 240, 64, 80, 0).unwrap(),
+                Event::new(1440, 240, 65, 80, 0).unwrap(),
+            ],
+            "p",
+        )
+    }
+
+    #[test]
+    fn humanize_preserves_event_count() {
+        let p = fixture();
+        let q = humanize(&p, 30, 20, Some(42));
+        assert_eq!(p.len(), q.len());
+    }
+
+    #[test]
+    fn timing_jitter_within_bound() {
+        let p = fixture();
+        let q = humanize(&p, 30, 0, Some(42));
+        // Pattern::from_events sorts by start_tick; match events by pitch instead.
+        for orig in p.events() {
+            let new_ev = q.events().iter().find(|e| e.pitch == orig.pitch).unwrap();
+            let delta = (new_ev.start_tick - orig.start_tick).abs();
+            assert!(delta <= 30, "delta {delta} exceeds 30");
+        }
+    }
+
+    #[test]
+    fn velocity_jitter_within_bound() {
+        let p = fixture();
+        let q = humanize(&p, 0, 15, Some(42));
+        for (orig, new_ev) in p.events().iter().zip(q.events()) {
+            let delta = (i32::from(orig.velocity) - i32::from(new_ev.velocity)).abs();
+            assert!(delta <= 15, "delta {delta} exceeds 15");
+        }
+    }
 }
