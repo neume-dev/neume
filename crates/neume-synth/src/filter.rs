@@ -61,7 +61,20 @@ impl Svf {
         self.ic2eq_r = 0.0;
     }
 
-    /// Set cutoff (Hz) and resonance (`0.0` ≈ Q=0.5, `1.0` ≈ self-osc).
+    /// Set cutoff (Hz) and resonance (`0.0` -> overdamped LP /
+    /// Q ~ 0.5, `0.293` -> Butterworth Q ~ 1/sqrt(2), `1.0` ->
+    /// self-oscillation). The damping factor `k = 2 - 1.98 *
+    /// resonance` is the Andrew Simper TPT-SVF parameterisation;
+    /// `Q = 1 / k`, so:
+    ///
+    /// - resonance = 0.000 -> k = 2.000 -> Q = 0.500 (-6 dB @ fc)
+    /// - resonance = 0.293 -> k = 1.420 -> Q ~ 0.704 (-3 dB @ fc)
+    /// - resonance = 0.500 -> k = 1.010 -> Q ~ 0.990 (~0 dB @ fc)
+    /// - resonance = 1.000 -> k = 0.020 -> Q ~ 50 (near self-osc)
+    ///
+    /// Presets that want textbook Butterworth at fc should set
+    /// `resonance ~= 0.293`. Heavy damping (the default at
+    /// `resonance = 0`) is preserved as the legacy behaviour.
     pub fn set(&mut self, cutoff_hz: f32, resonance: f32) {
         let nyq = 0.5 * self.sample_rate;
         let f = cutoff_hz.clamp(20.0, nyq - 100.0);

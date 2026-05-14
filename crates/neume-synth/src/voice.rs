@@ -165,6 +165,12 @@ impl Voice {
     }
 
     /// Dispatch one block of stereo frames into `out`.
+    ///
+    /// `channel_pan` (in `[-1.0, 1.0]`) is composed with the patch's
+    /// declared pan in the subtractive path so that MIDI CC#10
+    /// reaches tonal voices at audio rate. Wavetable and Sample
+    /// voices currently honor only the trigger-time pan; widening
+    /// them to read live channel-pan is a follow-up.
     pub fn process_block(
         &mut self,
         out: &mut [f32],
@@ -172,10 +178,18 @@ impl Voice {
         pitch_bend_semi: f32,
         mod_wheel: f32,
         channel_gain: f32,
+        channel_pan: f32,
     ) {
         match &mut self.kind {
             VoiceKind::Subtractive(v) => {
-                v.process_block(out, frames, pitch_bend_semi, mod_wheel, channel_gain);
+                v.process_block(
+                    out,
+                    frames,
+                    pitch_bend_semi,
+                    mod_wheel,
+                    channel_gain,
+                    channel_pan,
+                );
             }
             VoiceKind::Wavetable(v) => {
                 v.process_block(out, frames, pitch_bend_semi, mod_wheel, channel_gain);
@@ -344,6 +358,12 @@ impl SubtractiveVoice {
     }
 
     /// Mix-add `frames` stereo frames of output into `out`.
+    /// `channel_pan` in the closed range `[-1.0, 1.0]` composes with
+    /// the patch's declared pan: the per-block effective pan is
+    /// `(patch.pan + channel_pan)` clamped to that range. This is
+    /// the runtime pathway for MIDI CC#10 (channel pan) to reach
+    /// tonal-voice rendering, in addition to the per-note pan set
+    /// at trigger time.
     pub fn process_block(
         &mut self,
         out: &mut [f32],
@@ -351,10 +371,17 @@ impl SubtractiveVoice {
         pitch_bend_semi: f32,
         mod_wheel: f32,
         channel_gain: f32,
+        channel_pan: f32,
     ) {
         if !self.is_active() {
             return;
         }
+        // Recompute the equal-power pan factors each block so live
+        // CC#10 changes take effect at the next render boundary.
+        let pan = (self.patch.pan + channel_pan).clamp(-1.0, 1.0);
+        let theta = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
+        self.pan_l = theta.cos();
+        self.pan_r = theta.sin();
         let p = &self.patch;
         let detune_ratio =
             cents_to_ratio(p.osc2_detune_cents) * 2.0_f32.powi(i32::from(p.osc2_octave));
@@ -450,7 +477,7 @@ mod tests {
     fn idle_voice_emits_silence() {
         let mut v = Voice::new(48_000.0);
         let mut out = vec![0.0_f32; 256];
-        v.process_block(&mut out, 128, 0.0, 0.0, 1.0);
+        v.process_block(&mut out, 128, 0.0, 0.0, 1.0, 0.0);
         assert!(out.iter().all(|&s| s == 0.0));
     }
 
@@ -460,7 +487,7 @@ mod tests {
         let patch = Patch::default();
         v.note_on(0, 60, 100, &patch, 0, &empty_wt(), &empty_smp());
         let mut out = vec![0.0_f32; 1024];
-        v.process_block(&mut out, 512, 0.0, 0.0, 1.0);
+        v.process_block(&mut out, 512, 0.0, 0.0, 1.0, 0.0);
         let energy: f32 = out.iter().map(|s| s * s).sum();
         assert!(energy > 0.0);
     }
@@ -542,7 +569,7 @@ mod tests {
         patch.amp_env.attack = 0.020;
         v.note_on(0, 60, 100, &patch, 0, &empty_wt(), &empty_smp());
         let mut out = vec![0.0_f32; 2 * 1_024];
-        v.process_block(&mut out, 1_024, 0.0, 0.0, 1.0);
+        v.process_block(&mut out, 1_024, 0.0, 0.0, 1.0, 0.0);
 
         let mono = mono_from_stereo(&out);
         let head_rms = rms(&mono[..32]);
@@ -559,9 +586,9 @@ mod tests {
         let patch = clean_patch();
         v.note_on(0, 69, 100, &patch, 0, &empty_wt(), &empty_smp());
         let mut warmup = vec![0.0_f32; 2 * 1_024];
-        v.process_block(&mut warmup, 1_024, 0.0, 0.0, 1.0);
+        v.process_block(&mut warmup, 1_024, 0.0, 0.0, 1.0, 0.0);
         let mut out = vec![0.0_f32; 2 * 4_800];
-        v.process_block(&mut out, 4_800, 0.0, 0.0, 1.0);
+        v.process_block(&mut out, 4_800, 0.0, 0.0, 1.0, 0.0);
         let mono = mono_from_stereo(&out);
         let est = estimate_freq_zc(&mono, 48_000.0);
         assert!((est - 440.0).abs() < 5.0, "expected ~440 Hz, got {est}");
@@ -574,9 +601,9 @@ mod tests {
             let patch = clean_patch();
             v.note_on(0, 60, vel, &patch, 0, &empty_wt(), &empty_smp());
             let mut warm = vec![0.0_f32; 2 * 2_048];
-            v.process_block(&mut warm, 2_048, 0.0, 0.0, 1.0);
+            v.process_block(&mut warm, 2_048, 0.0, 0.0, 1.0, 0.0);
             let mut out = vec![0.0_f32; 2 * 4_800];
-            v.process_block(&mut out, 4_800, 0.0, 0.0, 1.0);
+            v.process_block(&mut out, 4_800, 0.0, 0.0, 1.0, 0.0);
             rms(&mono_from_stereo(&out))
         };
         let a = render(64);
@@ -594,9 +621,9 @@ mod tests {
             patch.cutoff_hz = cutoff;
             v.note_on(0, 60, 100, &patch, 0, &empty_wt(), &empty_smp());
             let mut warm = vec![0.0_f32; 2 * 2_048];
-            v.process_block(&mut warm, 2_048, 0.0, 0.0, 1.0);
+            v.process_block(&mut warm, 2_048, 0.0, 0.0, 1.0, 0.0);
             let mut out = vec![0.0_f32; 2 * 8_192];
-            v.process_block(&mut out, 8_192, 0.0, 0.0, 1.0);
+            v.process_block(&mut out, 8_192, 0.0, 0.0, 1.0, 0.0);
             let mono = mono_from_stereo(&out);
             goertzel(&mono, 6_000.0, 48_000.0)
         };
@@ -611,9 +638,9 @@ mod tests {
         let patch = clean_patch();
         v.note_on(0, 69, 100, &patch, 0, &empty_wt(), &empty_smp());
         let mut warm = vec![0.0_f32; 2 * 1_024];
-        v.process_block(&mut warm, 1_024, 2.0, 0.0, 1.0);
+        v.process_block(&mut warm, 1_024, 2.0, 0.0, 1.0, 0.0);
         let mut out = vec![0.0_f32; 2 * 4_800];
-        v.process_block(&mut out, 4_800, 2.0, 0.0, 1.0);
+        v.process_block(&mut out, 4_800, 2.0, 0.0, 1.0, 0.0);
         let mono = mono_from_stereo(&out);
         let est = estimate_freq_zc(&mono, 48_000.0);
         let expected = 440.0 * 2.0_f32.powf(2.0 / 12.0);
@@ -627,11 +654,11 @@ mod tests {
         patch.amp_env.release = 0.005;
         v.note_on(0, 60, 100, &patch, 0, &empty_wt(), &empty_smp());
         let mut out = vec![0.0_f32; 4096];
-        v.process_block(&mut out, 256, 0.0, 0.0, 1.0);
+        v.process_block(&mut out, 256, 0.0, 0.0, 1.0, 0.0);
         v.note_off();
         for _ in 0..16 {
             out.fill(0.0);
-            v.process_block(&mut out, 256, 0.0, 0.0, 1.0);
+            v.process_block(&mut out, 256, 0.0, 0.0, 1.0, 0.0);
         }
         assert!(!v.is_active());
     }

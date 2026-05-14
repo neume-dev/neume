@@ -295,7 +295,7 @@ impl DefaultSynth {
             for s in voice_buf.iter_mut() {
                 *s = 0.0;
             }
-            v.process_block(voice_buf, frames, ch.pitch_bend_semi, ch.mod_wheel, ch.volume);
+            v.process_block(voice_buf, frames, ch.pitch_bend_semi, ch.mod_wheel, ch.volume, ch.pan);
             mix_into(out, voice_buf, 1.0);
             if send > 0.0 {
                 mix_into(send_buf, voice_buf, send);
@@ -417,7 +417,7 @@ impl DefaultSynth {
             for s in voice_buf.iter_mut() {
                 *s = 0.0;
             }
-            v.process_block(voice_buf, frames, ch.pitch_bend_semi, ch.mod_wheel, ch.volume);
+            v.process_block(voice_buf, frames, ch.pitch_bend_semi, ch.mod_wheel, ch.volume, ch.pan);
             let dst = &mut channel_outs[ch_idx][..stereo_len];
             for (d, s) in dst.iter_mut().zip(voice_buf.iter()) {
                 *d += *s;

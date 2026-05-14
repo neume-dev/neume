@@ -67,7 +67,12 @@ impl Launcher {
         }
     }
 
-    /// Queue a single-clip launch.
+    /// Queue a single-clip launch. Muted tracks are gated here so a
+    /// direct caller (test harness, scripted automation) cannot bypass
+    /// `apply_command`'s mute check and accidentally queue a clip
+    /// that the mixer would silence anyway. Returns `Ok(fire_at)`
+    /// with `fire_at == now` and no enqueue when the track is muted;
+    /// the caller observes `pending_count()` unchanged.
     pub fn launch_clip(
         &mut self,
         session: &Session,
@@ -81,6 +86,11 @@ impl Launcher {
         }
         if !t.has_clip(scene) {
             return Err(LaunchError::EmptySlot { track, scene });
+        }
+        if t.mute {
+            // Muted tracks: no-op. Match the existing apply_command
+            // contract so a re-entrant caller does not double-gate.
+            return Ok(now);
         }
         let fire_at = session.launch_quantize.next_boundary(now, default_ppq(session));
         self.queue.push(PendingLaunch {
@@ -106,7 +116,7 @@ impl Launcher {
         }
         let fire_at = session.launch_quantize.next_boundary(now, default_ppq(session));
         for (track_idx, t) in session.tracks.iter().enumerate() {
-            if t.has_clip(scene) {
+            if t.has_clip(scene) && !t.mute {
                 self.queue.push(PendingLaunch {
                     track: track_idx,
                     scene,
@@ -132,7 +142,7 @@ impl Launcher {
             return Err(LaunchError::NoScene(scene));
         }
         for (track_idx, t) in session.tracks.iter().enumerate() {
-            if t.has_clip(scene) {
+            if t.has_clip(scene) && !t.mute {
                 self.queue.push(PendingLaunch {
                     track: track_idx,
                     scene,
@@ -534,16 +544,27 @@ mod tests {
     }
 
     #[test]
-    fn launching_a_muted_track_clip_still_enqueues_but_mix_path_silences() {
-        // `launch_clip` itself does not gate on track.mute - it is the
-        // mixer's job to silence audio at play time. So a muted MIDI
-        // track *does* enqueue a launch. Document the observed
-        // behaviour: mute does not affect launch queueing.
+    fn launching_a_muted_track_clip_no_ops() {
+        // `launch_clip` and `launch_scene` gate on `track.mute` so a
+        // direct caller cannot bypass `apply_command`'s mute check.
+        // Verify a muted track produces no pending launch.
         let mut s = test_session();
         s.tracks[0].mute = true;
         let mut launcher = Launcher::new();
         launcher.launch_clip(&s, 0, 0, 0).unwrap();
-        assert_eq!(launcher.pending_count(), 1);
+        assert_eq!(launcher.pending_count(), 0);
+    }
+
+    #[test]
+    fn launching_a_scene_skips_muted_tracks() {
+        let mut s = test_session();
+        s.tracks[0].mute = true;
+        let mut launcher = Launcher::new();
+        launcher.launch_scene(&s, 0, 0).unwrap();
+        // The other tracks (if any) still enqueue; only the muted
+        // one is skipped. test_session() has 2 tracks with clips in
+        // scene 0, so pending should be 1 after muting track 0.
+        assert!(launcher.pending_count() < s.tracks.iter().filter(|t| t.has_clip(0)).count());
     }
 
     #[test]
