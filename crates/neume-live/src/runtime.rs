@@ -650,11 +650,44 @@ impl LiveRuntime {
             }
 
             // Dispatch tick window.
-            let batch = if playing {
+            let mut batch = if playing {
                 engine_for_audio.pump_block_window(start, end, frames)
             } else {
                 Vec::new()
             };
+
+            // Live improv-kernel dispatch. Each kernel fires on every
+            // beat boundary that falls inside `[start, end)`; the
+            // resulting events are merged into the dispatched batch
+            // with frame_offset 0 so they ride the current block. We
+            // route each kernel to the first bound voice's track
+            // destination; kernels with no bound voice or no matching
+            // track produce no events.
+            if playing && !session_for_audio.kernels.is_empty() {
+                let mut kernel_buf: Vec<SchedEvent> = Vec::new();
+                for kernel in &mut session_for_audio.kernels {
+                    let dest = kernel
+                        .voices
+                        .first()
+                        .and_then(|vname| {
+                            session_for_audio
+                                .tracks
+                                .iter()
+                                .find(|t| &t.name == vname)
+                                .map(|t| t.output.clone())
+                        })
+                        .unwrap_or_else(|| "synth:default".to_string());
+                    kernel.step(start, end, &dest);
+                    kernel.drain_into(&mut kernel_buf);
+                }
+                for ev in kernel_buf {
+                    batch.push(neume_rt::scheduler::DispatchedEvent {
+                        frame_offset: 0,
+                        tick: start,
+                        event: ev,
+                    });
+                }
+            }
 
             // Render audio.
             let stereo_len = (frames as usize) * 2;

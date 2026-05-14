@@ -124,6 +124,18 @@ pub fn interpret_kernel(
     Ok(out)
 }
 
+/// Evaluate one expression `e` under `env` against the kernel
+/// dispatch table. Exposed for live-runtime drivers that need to
+/// re-fire a handler body against an updated state environment
+/// without rebuilding the whole [`interpret_kernel`] traversal.
+pub fn eval_value(
+    e: &Expr,
+    env: &mut BTreeMap<String, Value>,
+    kernel: &Kernel<'_>,
+) -> Result<Value, KernelError> {
+    eval(e, env, kernel)
+}
+
 fn eval(
     e: &Expr,
     env: &mut BTreeMap<String, Value>,

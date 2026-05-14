@@ -28,6 +28,7 @@ use neume_dsl::ast::{BusBody, BusTargetKind, SectionUnit, SectionVoices};
 use neume_dsl::{Program, Schedule, ScheduleError, Stmt, schedule};
 
 use crate::clip::Clip;
+use crate::kernel_runtime::RuntimeKernel;
 use crate::session::{ArrangementSection, Session};
 use crate::track::Track;
 
@@ -139,6 +140,20 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
                     &mut session,
                 );
                 loop_count += 1;
+            }
+            Stmt::ImprovDecl {
+                kind,
+                voices,
+                state,
+                handler,
+                ..
+            } => {
+                session.kernels.push(RuntimeKernel::new(
+                    kind.clone(),
+                    voices.clone(),
+                    state,
+                    handler,
+                ));
             }
             _ => {}
         }
@@ -662,6 +677,34 @@ mod tests {
         let sess = from_program(&prog, "test").unwrap();
         let sect = &sess.arrangement[0];
         assert_eq!(sect.intensity, Some(0.5));
+    }
+
+    #[test]
+    fn improv_kernel_lifts_into_session_kernels() {
+        let src = concat!(
+            "voice lead on keys = \"60\"\n",
+            "improv kernel motivic on lead seed 7 where\n",
+            "    handler\n",
+            "        tick() -> 60\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let sess = from_program(&prog, "test").unwrap();
+        assert_eq!(sess.kernels.len(), 1, "one improv decl -> one kernel");
+        let k = &sess.kernels[0];
+        assert_eq!(k.kind, "motivic");
+        assert_eq!(k.voices, vec!["lead".to_string()]);
+    }
+
+    #[test]
+    fn improv_kernel_with_no_handlers_still_lifts() {
+        let src = concat!(
+            "voice lead on keys = \"60\"\n",
+            "improv kernel motivic on lead seed 7 where\n",
+            "    state phase = 0\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let sess = from_program(&prog, "test").unwrap();
+        assert_eq!(sess.kernels.len(), 1);
     }
 
     #[test]

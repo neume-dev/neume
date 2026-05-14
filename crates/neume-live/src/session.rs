@@ -4,6 +4,7 @@ use neume_core::ticks::{BAR, Ticks};
 use serde::{Deserialize, Serialize};
 
 use crate::clip::Clip;
+use crate::kernel_runtime::RuntimeKernel;
 use crate::track::Track;
 
 /// One row in the session matrix maps to one Scene name. Scenes are
@@ -136,6 +137,13 @@ pub struct Session {
     /// the configured channel/CC.
     #[serde(default)]
     pub modulations: std::collections::BTreeMap<String, neume_dsl::ModulationPlan>,
+    /// Live improv kernels, one per `improv kernel ...` declaration
+    /// in the source program. The audio thread steps each kernel
+    /// once per block and merges the emitted events into the
+    /// dispatched batch. Not serialized: kernels are derived from
+    /// the parsed program at session-load time.
+    #[serde(default, skip)]
+    pub kernels: Vec<RuntimeKernel>,
     /// Global launch quantization.
     pub launch_quantize: LaunchQuantize,
     /// Default loop length (ticks) used when creating new MIDI clips.
@@ -159,6 +167,7 @@ impl Session {
             cues: std::collections::BTreeMap::new(),
             cue_triggers: std::collections::BTreeMap::new(),
             modulations: std::collections::BTreeMap::new(),
+            kernels: Vec::new(),
             launch_quantize: LaunchQuantize::Bar,
             default_loop_ticks: BAR,
         }
