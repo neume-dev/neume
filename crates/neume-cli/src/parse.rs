@@ -25,9 +25,7 @@ pub fn run(args: &ParseArgs) -> Result<(), CliError> {
     let prog = match neume_dsl::parse(&source) {
         Ok(p) => p,
         Err(e) => {
-            let diag = neume_dsl::diagnostic::Diagnostic::from_walk_error(
-                &e, &source, &path_str,
-            );
+            let diag = neume_dsl::diagnostic::Diagnostic::from_walk_error(&e, &source, &path_str);
             eprintln!("{}", diag.render());
             return Err(CliError::ParseFailure);
         }
@@ -54,11 +52,24 @@ pub fn run(args: &ParseArgs) -> Result<(), CliError> {
 /// schedule rejects (e.g. an unschedulable voice body) surface as an
 /// error and we degrade to the structural counts from the AST.
 fn print_summary_with_path(prog: &neume_dsl::Program, source: &str, path: &str) {
-    print_summary_inner(prog, Some((source, path)));
+    print!("{}", summary_to_string(prog, Some((source, path))));
 }
 
-fn print_summary_inner(prog: &neume_dsl::Program, src: Option<(&str, &str)>) {
+/// Render the per-feature summary to a `String`. Pure (no I/O) so
+/// unit tests can snapshot the exact bytes produced for a fixture.
+fn summary_to_string(prog: &neume_dsl::Program, src: Option<(&str, &str)>) -> String {
+    let mut out = String::new();
+    write_summary(&mut out, prog, src);
+    out
+}
+
+fn write_summary(out: &mut String, prog: &neume_dsl::Program, src: Option<(&str, &str)>) {
     use neume_dsl::Stmt;
+    use std::fmt::Write as _;
+
+    macro_rules! wln {
+        ($($arg:tt)*) => {{ let _ = writeln!(out, $($arg)*); }};
+    }
 
     // Structural counts from the raw AST (always available, even when
     // the schedule fails).
@@ -103,49 +114,45 @@ fn print_summary_inner(prog: &neume_dsl::Program, src: Option<(&str, &str)>) {
             _ => {}
         }
     }
-    println!("  declarations:");
-    println!("    directives        {directives}");
-    println!("    buses             {buses}");
-    println!("    voices            {voices}");
-    println!("    sections          {sections}  loops {loops}");
-    println!("    lenses            {lenses_short} short  {lenses_long} long");
-    println!("    cues              {cue_decls} triggers, {on_cue_decls} handlers");
-    println!("    modulations       {mod_decls}");
-    println!("    constraints       {constraints}");
-    println!("    macros            {macros_n}");
-    println!("    modules           {modules}");
-    println!("    import/export     {imports} import, {exports} export");
+    wln!("  declarations:");
+    wln!("    directives        {directives}");
+    wln!("    buses             {buses}");
+    wln!("    voices            {voices}");
+    wln!("    sections          {sections}  loops {loops}");
+    wln!("    lenses            {lenses_short} short  {lenses_long} long");
+    wln!("    cues              {cue_decls} triggers, {on_cue_decls} handlers");
+    wln!("    modulations       {mod_decls}");
+    wln!("    constraints       {constraints}");
+    wln!("    macros            {macros_n}");
+    wln!("    modules           {modules}");
+    wln!("    import/export     {imports} import, {exports} export");
 
     // Schedule-evaluated counts (metadata, theory overrides,
     // automation plans, modulation plans, pre-evaluated cues).
     match neume_dsl::schedule(prog) {
         Ok(sched) => {
-            if !sched.title.is_empty()
-                || !sched.composer.is_empty()
-                || !sched.album.is_empty()
-            {
-                println!("  metadata:");
+            if !sched.title.is_empty() || !sched.composer.is_empty() || !sched.album.is_empty() {
+                wln!("  metadata:");
                 if !sched.title.is_empty() {
-                    println!("    title             {}", sched.title);
+                    wln!("    title             {}", sched.title);
                 }
                 if !sched.composer.is_empty() {
-                    println!("    composer          {}", sched.composer);
+                    wln!("    composer          {}", sched.composer);
                 }
                 if !sched.album.is_empty() {
-                    println!("    album             {}", sched.album);
+                    wln!("    album             {}", sched.album);
                 }
             }
-            if !sched.key.is_empty() || !sched.scale.is_empty() || !sched.root.is_empty()
-            {
-                println!("  theory annotations:");
+            if !sched.key.is_empty() || !sched.scale.is_empty() || !sched.root.is_empty() {
+                wln!("  theory annotations:");
                 if !sched.key.is_empty() {
-                    println!("    @key              {}", sched.key);
+                    wln!("    @key              {}", sched.key);
                 }
                 if !sched.scale.is_empty() {
-                    println!("    @scale            {}", sched.scale);
+                    wln!("    @scale            {}", sched.scale);
                 }
                 if !sched.root.is_empty() {
-                    println!("    @root             {}", sched.root);
+                    wln!("    @root             {}", sched.root);
                 }
             }
             let theory_overrides: Vec<&neume_dsl::SectionPlan> = sched
@@ -154,17 +161,17 @@ fn print_summary_inner(prog: &neume_dsl::Program, src: Option<(&str, &str)>) {
                 .filter(|p| p.theory_override.is_some())
                 .collect();
             if !theory_overrides.is_empty() {
-                println!("  section theory overrides:");
+                wln!("  section theory overrides:");
                 for p in theory_overrides {
                     if let Some((axis, recipe)) = &p.theory_override {
-                        println!("    '{}'  {axis} -> {recipe}", p.name);
+                        wln!("    '{}'  {axis} -> {recipe}", p.name);
                     }
                 }
             }
             if !sched.automations.is_empty() {
-                println!("  automation plans:");
+                wln!("  automation plans:");
                 for (name, plan) in &sched.automations {
-                    println!(
+                    wln!(
                         "    {name:16}  curve={} from {} to {} span_ticks={} cc={}",
                         plan.curve,
                         plan.from,
@@ -175,9 +182,9 @@ fn print_summary_inner(prog: &neume_dsl::Program, src: Option<(&str, &str)>) {
                 }
             }
             if !sched.modulations.is_empty() {
-                println!("  LFO modulations:");
+                wln!("  LFO modulations:");
                 for (name, plan) in &sched.modulations {
-                    println!(
+                    wln!(
                         "    {name:16}  shape={} freq={}Hz depth={} cc={} ch={}",
                         plan.shape,
                         plan.freq_hz,
@@ -188,15 +195,15 @@ fn print_summary_inner(prog: &neume_dsl::Program, src: Option<(&str, &str)>) {
                 }
             }
             if !sched.cues.is_empty() || !sched.cue_triggers.is_empty() {
-                println!("  cue table:");
+                wln!("  cue table:");
                 for name in sched.cues.keys() {
                     let has_trigger = sched.cue_triggers.contains_key(name);
                     let arrow = if has_trigger { "auto" } else { "manual" };
-                    println!("    '{name}'  ({arrow})");
+                    wln!("    '{name}'  ({arrow})");
                 }
                 for name in sched.cue_triggers.keys() {
                     if !sched.cues.contains_key(name) {
-                        println!("    '{name}'  (trigger only, no handler)");
+                        wln!("    '{name}'  (trigger only, no handler)");
                     }
                 }
             }
@@ -209,12 +216,12 @@ fn print_summary_inner(prog: &neume_dsl::Program, src: Option<(&str, &str)>) {
                     source,
                     path,
                 );
-                println!();
+                wln!();
                 for line in diag.render().lines() {
-                    println!("  {line}");
+                    wln!("  {line}");
                 }
             } else {
-                println!("  schedule: failed ({e})");
+                wln!("  schedule: failed ({e})");
             }
         }
     }
@@ -236,4 +243,103 @@ pub fn run_unparse(args: &UnparseArgs) -> Result<(), CliError> {
     })?;
     print!("{}", neume_dsl::unparse(&prog));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A small fixture that exercises every summary section:
+    // declarations (directives, buses, voices, sections, cues,
+    // mods, constraints), metadata (@title/@composer/@album),
+    // theory annotations (@key/@scale/@root), section theory
+    // overrides, automation plans, modulation plans, and the cue
+    // table (both a `cue` trigger and an `on cue` handler).
+    const FULL_FIXTURE: &str = concat!(
+        "@bpm 120\n",
+        "@title 'Test Piece'\n",
+        "@composer 'Tester'\n",
+        "@album 'Anthology'\n",
+        "@key 'C major'\n",
+        "@scale 'major'\n",
+        "@root 'C'\n",
+        "bus drums : midi 'Drum Bus'\n",
+        "voice kick on drums = \"bd ~ bd ~\"\n",
+        "voice cutoff on drums = automate :linear from 0 to 127 over 4 bars\n",
+        "mod wobble = lfo shape=sine freq=1.0 depth=0.5 cc=74 channel=0\n",
+        "constraint never_eq(a, b) = a != b\n",
+        "section 'A' bars 0..4 voices [kick] theory rhythm : adi_tala\n",
+        "cue 'verse' = \"60\"\n",
+        "on cue 'verse' : \"62\"\n",
+    );
+
+    #[test]
+    fn summary_covers_every_section_for_full_fixture() {
+        let prog = neume_dsl::parse(FULL_FIXTURE).expect("fixture parses");
+        let s = summary_to_string(&prog, Some((FULL_FIXTURE, "fixture.neu")));
+        // Structural counts.
+        assert!(s.contains("  declarations:"), "{s}");
+        assert!(s.contains("buses             1"), "{s}");
+        assert!(s.contains("voices            2"), "{s}");
+        assert!(s.contains("sections          1"), "{s}");
+        assert!(s.contains("modulations       1"), "{s}");
+        assert!(s.contains("constraints       1"), "{s}");
+        // Metadata.
+        assert!(s.contains("  metadata:"), "{s}");
+        assert!(s.contains("title             Test Piece"), "{s}");
+        assert!(s.contains("composer          Tester"), "{s}");
+        assert!(s.contains("album             Anthology"), "{s}");
+        // Theory annotations.
+        assert!(s.contains("  theory annotations:"), "{s}");
+        assert!(s.contains("@key              C major"), "{s}");
+        assert!(s.contains("@scale            major"), "{s}");
+        assert!(s.contains("@root             C"), "{s}");
+        // Section theory override.
+        assert!(s.contains("  section theory overrides:"), "{s}");
+        assert!(s.contains("'A'  rhythm -> adi_tala"), "{s}");
+        // Automation plan line.
+        assert!(s.contains("  automation plans:"), "{s}");
+        assert!(s.contains("cutoff"), "{s}");
+        assert!(s.contains("curve=linear"), "{s}");
+        // LFO modulation line.
+        assert!(s.contains("  LFO modulations:"), "{s}");
+        assert!(s.contains("wobble"), "{s}");
+        assert!(s.contains("shape=sine"), "{s}");
+        // Cue table.
+        assert!(s.contains("  cue table:"), "{s}");
+        assert!(s.contains("'verse'  (auto)"), "{s}");
+    }
+
+    #[test]
+    fn summary_is_pure_and_deterministic() {
+        let prog = neume_dsl::parse(FULL_FIXTURE).expect("fixture parses");
+        let a = summary_to_string(&prog, Some((FULL_FIXTURE, "fixture.neu")));
+        let b = summary_to_string(&prog, Some((FULL_FIXTURE, "fixture.neu")));
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn summary_for_empty_program_emits_only_declarations_block() {
+        let prog = neume_dsl::parse("").expect("empty parses");
+        let s = summary_to_string(&prog, Some(("", "empty.neu")));
+        assert!(s.contains("  declarations:"));
+        // No metadata or theory annotations for an empty program.
+        assert!(!s.contains("  metadata:"));
+        assert!(!s.contains("  theory annotations:"));
+        assert!(!s.contains("  automation plans:"));
+        assert!(!s.contains("  LFO modulations:"));
+        assert!(!s.contains("  cue table:"));
+    }
+
+    #[test]
+    fn unknown_lens_renders_diagnostic_with_did_you_mean() {
+        // `humaize` (typo for `humanize`) triggers E_UNKNOWN_LENS
+        // during schedule. The summary path threads the schedule
+        // error through the Diagnostic renderer.
+        let source = "voice v on drums = \"60 62\" |> humaize(5)\n";
+        let prog = neume_dsl::parse(source).expect("parse");
+        let s = summary_to_string(&prog, Some((source, "scratch")));
+        assert!(s.contains("E_UNKNOWN_LENS"), "{s}");
+        assert!(s.contains("did you mean `humanize`"), "{s}");
+    }
 }

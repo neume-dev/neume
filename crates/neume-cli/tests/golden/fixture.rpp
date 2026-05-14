@@ -1,0 +1,60 @@
+<REAPER_PROJECT 0.1 "7.0/neume" 1700000000
+  RIPPLE 0
+  GROUPOVERRIDE 0 0 0
+  TEMPO 120.000000 4 4
+  PROJTITLE "neume"
+  PROJOFFS 0 0
+  <TRACK
+    NAME "melody"
+    PEAKCOL 16576 1
+    BEAT -1
+    AUTOMODE 0
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 -1
+    FREEMODE 0
+    REC 0 0 1 0 0 0 0 0
+    VU 2
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {MELODY}
+    PERF 0
+    MIDIOUT -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 0
+      LENGTH 2.0000000000
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0 0 1 0 0 0
+      FADEOUT 1 0 0 1 0 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {MELODY-ITEM}
+      IID 1
+      NAME "melody"
+      VOLPAN 1 0 1 -1
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      CHANMODE 0
+      GUID {MELODY-GUID}
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 3c 64
+        E 960 90 3e 64
+        E 0 80 3c 00
+        E 960 90 40 64
+        E 0 80 3e 00
+        E 960 90 41 64
+        E 0 80 40 00
+        E 960 80 41 00
+        E 0 b0 7b 00
+      >
+    >
+  >
+>

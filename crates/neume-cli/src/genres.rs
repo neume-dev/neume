@@ -42,19 +42,28 @@ pub enum GenresAction {
     },
 }
 
-/// Run the `genres` subcommand.
+/// Run the `genres` subcommand, writing its output to stdout.
 pub fn run(args: &GenresArgs) -> Result<(), CliError> {
+    let stdout = std::io::stdout();
+    let mut lock = stdout.lock();
+    run_into(args, &mut lock)
+}
+
+/// Run the `genres` subcommand, writing its output to `out`. The
+/// caller chooses the sink so unit tests can capture exact bytes
+/// without shelling out to the binary.
+pub fn run_into<W: std::io::Write>(args: &GenresArgs, out: &mut W) -> Result<(), CliError> {
     match &args.action {
         GenresAction::List => {
             for name in neume_genres::list_genres() {
-                println!("{name}");
+                writeln!(out, "{name}")?;
             }
         }
         GenresAction::Show { name } => {
             let genre = neume_genres::genre(name)
                 .ok_or_else(|| CliError::UnknownGenre { name: name.clone() })?;
             let json = serde_json::to_string_pretty(&genre)?;
-            println!("{json}");
+            writeln!(out, "{json}")?;
         }
         GenresAction::Compose {
             names,
@@ -68,8 +77,93 @@ pub fn run(args: &GenresArgs) -> Result<(), CliError> {
             let composed =
                 neume_genres::compose_genres(&refs, result_name.as_deref(), policy.as_deref())?;
             let json = serde_json::to_string_pretty(&composed)?;
-            println!("{json}");
+            writeln!(out, "{json}")?;
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn capture(args: &GenresArgs) -> (Result<(), CliError>, String) {
+        let mut buf: Cursor<Vec<u8>> = Cursor::new(Vec::new());
+        let r = run_into(args, &mut buf);
+        let s = String::from_utf8(buf.into_inner()).expect("utf-8");
+        (r, s)
+    }
+
+    #[test]
+    fn list_prints_known_genre_names() {
+        let (r, s) = capture(&GenresArgs {
+            action: GenresAction::List,
+        });
+        r.expect("list ok");
+        assert!(s.contains("western_12tet"), "{s}");
+        assert!(s.contains("ambient"), "{s}");
+    }
+
+    #[test]
+    fn show_known_genre_prints_json_with_name_field() {
+        let (r, s) = capture(&GenresArgs {
+            action: GenresAction::Show {
+                name: "spectral".to_owned(),
+            },
+        });
+        r.expect("show ok");
+        assert!(s.contains("\"name\": \"spectral\""), "{s}");
+    }
+
+    #[test]
+    fn show_unknown_genre_returns_typed_error() {
+        let (r, _s) = capture(&GenresArgs {
+            action: GenresAction::Show {
+                name: "nope".to_owned(),
+            },
+        });
+        match r {
+            Err(CliError::UnknownGenre { name }) => assert_eq!(name, "nope"),
+            other => panic!("expected UnknownGenre, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn compose_empty_returns_typed_error() {
+        let (r, _s) = capture(&GenresArgs {
+            action: GenresAction::Compose {
+                names: vec![],
+                result_name: None,
+                policy: None,
+            },
+        });
+        assert!(matches!(r, Err(CliError::ComposeRequiresNames)));
+    }
+
+    #[test]
+    fn compose_two_genres_produces_pushout_with_combined_name() {
+        let (r, s) = capture(&GenresArgs {
+            action: GenresAction::Compose {
+                names: vec!["ambient".to_owned(), "techno".to_owned()],
+                result_name: None,
+                policy: None,
+            },
+        });
+        r.expect("compose ok");
+        assert!(s.contains("\"name\": \"ambient + techno\""), "{s}");
+    }
+
+    #[test]
+    fn compose_with_custom_name_uses_it() {
+        let (r, s) = capture(&GenresArgs {
+            action: GenresAction::Compose {
+                names: vec!["ambient".to_owned(), "techno".to_owned()],
+                result_name: Some("dub".to_owned()),
+                policy: None,
+            },
+        });
+        r.expect("compose ok");
+        assert!(s.contains("\"name\": \"dub\""), "{s}");
+    }
 }
