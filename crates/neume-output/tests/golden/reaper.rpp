@@ -1,0 +1,197 @@
+<REAPER_PROJECT 0.1 "7.0/neume" 1700000000
+  RIPPLE 0
+  GROUPOVERRIDE 0 0 0
+  TEMPO 120.000000 4 4
+  PROJTITLE "Fugue Fixture"
+  PROJOFFS 0 0
+  <TRACK
+    NAME "soprano"
+    PEAKCOL 16576 1
+    BEAT -1
+    AUTOMODE 0
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 -1
+    FREEMODE 0
+    REC 0 0 1 0 0 0 0 0
+    VU 2
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {SOPRANO}
+    PERF 0
+    MIDIOUT -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 0
+      LENGTH 1.0000000000
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0 0 1 0 0 0
+      FADEOUT 1 0 0 1 0 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {SOPRANO-ITEM}
+      IID 1
+      NAME "soprano"
+      VOLPAN 1 0 1 -1
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      CHANMODE 0
+      GUID {SOPRANO-GUID}
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 48 64
+        E 960 90 4a 64
+        E 0 80 48 00
+        E 960 80 4a 00
+        E 0 b0 7b 00
+      >
+    >
+  >
+  <TRACK
+    NAME "alto"
+    PEAKCOL 16576 1
+    BEAT -1
+    AUTOMODE 0
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 -1
+    FREEMODE 0
+    REC 0 0 1 0 0 0 0 0
+    VU 2
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {ALTO}
+    PERF 0
+    MIDIOUT -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 0
+      LENGTH 1.0000000000
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0 0 1 0 0 0
+      FADEOUT 1 0 0 1 0 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {ALTO-ITEM}
+      IID 1
+      NAME "alto"
+      VOLPAN 1 0 1 -1
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      CHANMODE 0
+      GUID {ALTO-GUID}
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 91 40 5a
+        E 1920 81 40 00
+        E 0 b0 7b 00
+      >
+    >
+  >
+  <TRACK
+    NAME "tenor"
+    PEAKCOL 16576 1
+    BEAT -1
+    AUTOMODE 0
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 -1
+    FREEMODE 0
+    REC 0 0 1 0 0 0 0 0
+    VU 2
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {TENOR}
+    PERF 0
+    MIDIOUT -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 0
+      LENGTH 1.0000000000
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0 0 1 0 0 0
+      FADEOUT 1 0 0 1 0 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {TENOR-ITEM}
+      IID 1
+      NAME "tenor"
+      VOLPAN 1 0 1 -1
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      CHANMODE 0
+      GUID {TENOR-GUID}
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 92 37 50
+        E 1920 82 37 00
+        E 0 b0 7b 00
+      >
+    >
+  >
+  <TRACK
+    NAME "bass"
+    PEAKCOL 16576 1
+    BEAT -1
+    AUTOMODE 0
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 -1
+    FREEMODE 0
+    REC 0 0 1 0 0 0 0 0
+    VU 2
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {BASS}
+    PERF 0
+    MIDIOUT -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 0
+      LENGTH 2.0000000000
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0 0 1 0 0 0
+      FADEOUT 1 0 0 1 0 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {BASS-ITEM}
+      IID 1
+      NAME "bass"
+      VOLPAN 1 0 1 -1
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      CHANMODE 0
+      GUID {BASS-GUID}
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 93 30 46
+        E 3840 83 30 00
+        E 0 b0 7b 00
+      >
+    >
+  >
+>

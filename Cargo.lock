@@ -1586,6 +1586,7 @@ dependencies = [
 name = "neume-features"
 version = "0.1.0"
 dependencies = [
+ "neume-genres",
  "serde",
  "serde_json",
 ]
