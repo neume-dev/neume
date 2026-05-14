@@ -21,7 +21,10 @@ use std::time::Duration;
 
 use clap::Args;
 use cpal::traits::{DeviceTrait, HostTrait};
-use neume_live::{LaunchQuantize, LiveRuntime, RuntimeOptions, Session, from_program};
+use neume_live::{
+    LaunchQuantize, LivePlugins, LiveRuntime, RuntimeOptions, Session, from_program,
+    live_plugins::from_program as live_plugins_from_program,
+};
 
 use crate::CliError;
 
@@ -60,6 +63,19 @@ pub struct PlayArgs {
     /// loaded session.
     #[arg(long, value_name = "NAME_OR_INDEX")]
     pub scene: Option<String>,
+    /// Render the program to a 16-bit stereo WAV file at the given
+    /// path instead of opening a live audio device. Useful for
+    /// regression-testing examples (peak / RMS measurement) and for
+    /// rendering plugin-instrument sessions on headless machines.
+    /// The render runs in tight-loop mode at 48 kHz with a 512-frame
+    /// block size; duration is taken from `--render-seconds`.
+    #[arg(long = "render-to", value_name = "WAV_PATH")]
+    pub render_to: Option<PathBuf>,
+    /// Render duration in seconds. Defaults to the arrangement's
+    /// total bar length at the file's BPM, or 16 seconds for
+    /// session-mode files. Ignored when `--render-to` is not given.
+    #[arg(long = "render-seconds", value_name = "SECS")]
+    pub render_seconds: Option<f32>,
 }
 
 /// Resolved audition mode derived from a [`Session`] and the
@@ -114,6 +130,32 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
     // (or does not) fire.
     apply_loop_override(&mut session, mode);
 
+    // Build the plugin-instrument sidecar. This opens every plugin
+    // bus referenced by the program, pre-activates each host, and
+    // compiles every `param ... = ...` mapping. Failures are
+    // collected as diagnostics rather than aborting the load.
+    let plugins = live_plugins_from_program(&program, &mut session);
+    let plugin_track_names: Vec<(String, String, String)> = session
+        .tracks
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, track)| {
+            plugins
+                .instruments
+                .get(idx)
+                .and_then(Option::as_ref)
+                .map(|host| {
+                    (
+                        track.name.clone(),
+                        host.plugin_name().to_owned(),
+                        host.plugin_vendor().to_owned(),
+                    )
+                })
+        })
+        .collect();
+    let param_mapping_count = plugins.param_mappings.len();
+    let plugin_diagnostics = plugins.diagnostics.clone();
+
     // Schedule once before runtime start so we can surface metadata
     // and feature counts in the banner. The runtime re-schedules
     // internally; this is a cheap second pass over the same program.
@@ -131,7 +173,24 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         enable_audio_input: false,
         audio_input_buffer_frames: 8192,
     };
-    let runtime = LiveRuntime::start(session, &options).map_err(|e| map_runtime_err(&e))?;
+
+    // Branch: offline render to a WAV file, or open the live device.
+    if let Some(wav_path) = args.render_to.clone() {
+        return run_render_to_wav(
+            session,
+            plugins,
+            &options,
+            sched.as_ref(),
+            &plugin_track_names,
+            param_mapping_count,
+            &plugin_diagnostics,
+            &wav_path,
+            args.render_seconds,
+        );
+    }
+
+    let runtime = LiveRuntime::start_with_plugins(session, plugins, &options)
+        .map_err(|e| map_runtime_err(&e))?;
 
     println!(
         "neume play: device sample rate {} Hz, {} channels, built-in synth {}",
@@ -146,6 +205,7 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         println!("neume play: external MIDI ports: {}", ports.join(", "));
     }
     println!("neume play: mode {}", describe_mode(mode));
+    print_plugin_banner(&plugin_track_names, param_mapping_count, &plugin_diagnostics);
     #[allow(clippy::similar_names)]
     if let Some(plan) = &sched {
         if !plan.title.is_empty() || !plan.composer.is_empty() || !plan.album.is_empty() {
@@ -364,6 +424,125 @@ fn map_runtime_err(err: &neume_live::RuntimeError) -> CliError {
     CliError::Io(std::io::Error::other(err.to_string()))
 }
 
+/// Print plugin-instrument bus + parameter-mapping summary lines.
+fn print_plugin_banner(
+    plugin_tracks: &[(String, String, String)],
+    param_mapping_count: usize,
+    diagnostics: &[neume_live::PluginDiagnostic],
+) {
+    if plugin_tracks.is_empty() {
+        if !diagnostics.is_empty() {
+            println!("neume play: plugin instruments: (none loaded)");
+        }
+    } else {
+        let summary: Vec<String> = plugin_tracks
+            .iter()
+            .map(|(track, name, vendor)| format!("{track} -> `{name}` ({vendor})"))
+            .collect();
+        println!("neume play: plugin instruments: {}", summary.join(", "));
+    }
+    if param_mapping_count > 0 {
+        println!(
+            "neume play: live parameter automations: {param_mapping_count}",
+        );
+    }
+    for d in diagnostics {
+        eprintln!("neume play: plugin diagnostic: {}", d.summary());
+    }
+}
+
+/// Render the program to a 16-bit stereo WAV at `wav_path` instead of
+/// opening a live audio device. Uses
+/// [`neume_live::runtime::render_offline`] in a tight loop at 48 kHz /
+/// 512-frame blocks. Duration defaults to the arrangement's bar count
+/// at the file's BPM, or 16 s for session-only files.
+#[allow(clippy::too_many_arguments)]
+fn run_render_to_wav(
+    session: Session,
+    plugins: LivePlugins,
+    options: &RuntimeOptions,
+    sched: Option<&neume_dsl::Schedule>,
+    plugin_tracks: &[(String, String, String)],
+    param_mapping_count: usize,
+    diagnostics: &[neume_live::PluginDiagnostic],
+    wav_path: &std::path::Path,
+    user_seconds: Option<f32>,
+) -> Result<(), CliError> {
+    const SAMPLE_RATE: u32 = 48_000;
+    const FRAMES_PER_BLOCK: u32 = 512;
+
+    // Pick the render length. Prefer the explicit user override; else
+    // compute total bars * (60 / bpm) * beats_per_bar. Fallback 16 s.
+    let bpm = if options.initial_bpm > 0.0 {
+        options.initial_bpm
+    } else {
+        120.0
+    };
+    let seconds = if let Some(s) = user_seconds {
+        s.max(0.1)
+    } else if let Some(plan) = sched {
+        let bars = plan
+            .sections
+            .iter()
+            .filter_map(|s| s.range.as_ref().map(|r| r.end))
+            .max()
+            .unwrap_or(0);
+        if bars > 0 {
+            // 4 beats/bar default; use the schedule's meter when
+            // available.
+            let beats_per_bar = f64::from(plan.meter.map_or(4, |(n, _)| n.max(1)));
+            (bars as f64 * beats_per_bar * 60.0 / bpm) as f32 + 1.0
+        } else {
+            16.0
+        }
+    } else {
+        16.0
+    };
+    let total_frames = (f64::from(seconds) * f64::from(SAMPLE_RATE)).ceil() as u64;
+
+    println!(
+        "neume play: offline render -> {} ({:.2} s @ {} Hz, {} frames)",
+        wav_path.display(),
+        seconds,
+        SAMPLE_RATE,
+        total_frames,
+    );
+    print_plugin_banner(plugin_tracks, param_mapping_count, diagnostics);
+
+    let samples = neume_live::runtime::render_offline(
+        session,
+        plugins,
+        options,
+        SAMPLE_RATE,
+        FRAMES_PER_BLOCK,
+        total_frames,
+    )
+    .map_err(|e| map_runtime_err(&e))?;
+
+    neume_live::runtime::write_stereo_wav(wav_path, &samples, SAMPLE_RATE)?;
+
+    let (peak, rms) = peak_and_rms(&samples);
+    println!("neume play: render complete; peak {peak:.4}, rms {rms:.4}");
+    Ok(())
+}
+
+fn peak_and_rms(samples: &[f32]) -> (f32, f32) {
+    if samples.is_empty() {
+        return (0.0, 0.0);
+    }
+    let mut peak = 0.0_f32;
+    let mut sum_sq = 0.0_f64;
+    for s in samples {
+        let a = s.abs();
+        if a > peak {
+            peak = a;
+        }
+        sum_sq += f64::from(*s) * f64::from(*s);
+    }
+    let rms = (sum_sq / samples.len() as f64).sqrt() as f32;
+    (peak, rms)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,6 +560,8 @@ mod tests {
             r#loop: false,
             no_loop: false,
             scene: None,
+            render_to: None,
+            render_seconds: None,
         }
     }
 

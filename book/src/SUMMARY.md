@@ -63,4 +63,5 @@
 - [Core DSL design](explanation/core-dsl.md)
 - [Module system](explanation/module-system.md)
 - [Device taxonomy](explanation/devices.md)
+- [Hosting external VST3 / CLAP instruments](explanation/plugins.md)
 - [Denotational design](explanation/denotational-design.md)

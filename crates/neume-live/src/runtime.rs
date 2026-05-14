@@ -959,6 +959,186 @@ impl LiveRuntime {
     }
 }
 
+/// Render `session` + `plugins` to an interleaved stereo `f32` buffer
+/// without opening a cpal device.
+///
+/// The function builds the same audio-thread state that
+/// [`LiveRuntime::start_with_plugins`] builds, manually stamps
+/// `sample_rate` onto the transport, starts the transport, and calls
+/// [`audio_tick`] in a tight loop until `total_frames` frames have
+/// been rendered. The returned buffer has length
+/// `2 * total_frames`.
+///
+/// The arrangement is pre-queued the same way the live path does it;
+/// `auto_start_arrangement` and `loop_arrangement` from `options` are
+/// honoured. The built-in synth is included unless
+/// `options.enable_builtin_synth` is `false`. External MIDI / audio
+/// input options are ignored: this entry point is meant for headless
+/// rendering and explicitly drops them.
+///
+/// Errors only surface if `frames_per_block` is `0`. Plugin-instrument
+/// activation failures are logged through the host's existing
+/// `eprintln!` path (the same as the live runtime) and the offending
+/// track is silenced.
+pub fn render_offline(
+    session: Session,
+    plugins: LivePlugins,
+    options: &RuntimeOptions,
+    sample_rate: u32,
+    frames_per_block: u32,
+    total_frames: u64,
+) -> Result<Vec<f32>, RuntimeError> {
+    if frames_per_block == 0 {
+        return Err(RuntimeError::Audio(AudioError::Cpal(
+            "frames_per_block must be > 0".to_owned(),
+        )));
+    }
+    let transport = Transport::new();
+    if options.initial_bpm > 0.0 {
+        transport.set_bpm(options.initial_bpm);
+    }
+    transport.set_sample_rate(sample_rate);
+
+    // Offline rendering never opens external MIDI; the audio thread
+    // routes synth: / vst3: / clap: destinations entirely inside this
+    // process.
+    let engine_builder = Engine::new(transport.clone());
+    let engine: Arc<Engine> = Arc::new(engine_builder);
+
+    let metrics = Arc::new(Metrics::new());
+    metrics
+        .track_count
+        .store(session.tracks.len(), Ordering::Relaxed);
+
+    let (cmd_tx, cmd_rx) = bounded::<Command>(256);
+    for track in &session.tracks {
+        if let Some(preset) = track.output.strip_prefix("synth:") {
+            let _ = cmd_tx.try_send(Command::SetSynthProgram {
+                channel: track.midi_channel,
+                preset: preset.to_owned(),
+            });
+        }
+    }
+    let _ = cmd_tx.try_send(Command::Play);
+
+    let mut launcher = Launcher::new();
+
+    if options.auto_start_arrangement && !session.arrangement.is_empty() {
+        let bar_ticks = neume_core::ticks::BAR;
+        for sect in session.arrangement.clone() {
+            let _ = launcher.launch_scene_at(
+                &session,
+                sect.scene_index,
+                Ticks::from(sect.start_bar) * bar_ticks,
+            );
+        }
+        if options.loop_arrangement {
+            let total = session
+                .arrangement
+                .iter()
+                .map(|s| s.end_bar)
+                .max()
+                .unwrap_or(0);
+            if total > 0 {
+                let total_ticks = Ticks::from(total) * bar_ticks;
+                for sect in session.arrangement.clone() {
+                    let _ = launcher.launch_scene_at(
+                        &session,
+                        sect.scene_index,
+                        Ticks::from(sect.start_bar) * bar_ticks + total_ticks,
+                    );
+                }
+            }
+        }
+    }
+
+    let mut mixdown = MixDown::new(sample_rate as f32, frames_per_block as usize);
+    mixdown.rebuild(&session);
+
+    let track_count = session.tracks.len();
+    let mut plugins = plugins;
+    if plugins.instruments.len() < track_count {
+        plugins.instruments.resize_with(track_count, || None);
+    }
+
+    let (rec_tx, _rec_rx) = crossbeam_channel::bounded::<FinishedRecording>(32);
+
+    let mut world = AudioWorld {
+        synth_opt: None,
+        out_buf: Vec::new(),
+        mixdown,
+        mixdown_sample_rate: 0.0,
+        launcher,
+        session,
+        audio_recorder: None,
+        active_recording: None,
+        take_counter: 0,
+        plugins,
+        plugins_activated: false,
+        plugin_track_bufs: Vec::new(),
+        plugin_event_scratch: Vec::new(),
+        plugin_silent_input: Vec::new(),
+    };
+    let deps = AudioDeps {
+        transport: transport.clone(),
+        engine,
+        metrics,
+        cmd_rx,
+        rec_tx,
+        enable_synth: options.enable_builtin_synth,
+        external_midi_open: false,
+    };
+
+    let total_samples = (total_frames as usize) * 2;
+    let mut out = Vec::with_capacity(total_samples);
+    let mut remaining = total_frames;
+    while remaining > 0 {
+        let this_block = remaining.min(u64::from(frames_per_block)) as u32;
+        let block = audio_tick(&mut world, &deps, this_block);
+        let _ = transport.advance(this_block);
+        let need = (this_block as usize) * 2;
+        // `audio_tick` returns `world.out_buf` cloned; render the
+        // first `need` samples and pad with zeros if the renderer
+        // produced fewer (it never should, but be defensive).
+        if block.len() >= need {
+            out.extend_from_slice(&block[..need]);
+        } else {
+            out.extend_from_slice(&block);
+            out.extend(std::iter::repeat_n(0.0, need - block.len()));
+        }
+        remaining -= u64::from(this_block);
+    }
+    Ok(out)
+}
+
+/// Write an interleaved stereo `f32` buffer to a 16-bit PCM WAV file
+/// at `path`. Samples outside `[-1.0, 1.0]` are clamped.
+///
+/// Used by `neume play --render-to ...` and by integration tests that
+/// want to assert against rendered audio.
+pub fn write_stereo_wav(
+    path: &std::path::Path,
+    samples: &[f32],
+    sample_rate: u32,
+) -> std::io::Result<()> {
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut w = hound::WavWriter::create(path, spec)
+        .map_err(|e| std::io::Error::other(format!("hound: {e}")))?;
+    for s in samples {
+        let v = (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16;
+        w.write_sample(v)
+            .map_err(|e| std::io::Error::other(format!("hound write: {e}")))?;
+    }
+    w.finalize()
+        .map_err(|e| std::io::Error::other(format!("hound finalize: {e}")))?;
+    Ok(())
+}
+
 /// Build a cpal callback that locks `world` once per block and runs
 /// [`audio_tick`] against the captured [`AudioDeps`]. The same world
 /// can be shared between successive callbacks across device swaps.

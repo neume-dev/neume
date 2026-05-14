@@ -31,11 +31,12 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 
 use vst3::Steinberg::Vst::{
-    AudioBusBuffers, AudioBusBuffers__type0, Event, Event__type0, Event_::EventTypes_,
-    IAudioProcessor, IAudioProcessor_iid, IComponent, IComponent_iid, IEditController,
-    IEditController_iid, IEventList, IEventListVtbl, IParamValueQueue, IParamValueQueueVtbl,
-    IParameterChanges, IParameterChangesVtbl, NoteOffEvent, NoteOnEvent, ParameterInfo,
-    ParameterInfo_::ParameterFlags_, PolyPressureEvent, ProcessData, ProcessSetup,
+    AudioBusBuffers, AudioBusBuffers__type0, BusDirections_, BusInfo, Event, Event__type0,
+    Event_::EventTypes_, IAudioProcessor, IAudioProcessor_iid, IComponent, IComponent_iid,
+    IEditController, IEditController_iid, IEventList, IEventListVtbl, IParamValueQueue,
+    IParamValueQueueVtbl, IParameterChanges, IParameterChangesVtbl, MediaTypes_, NoteOffEvent,
+    NoteOnEvent, ParameterInfo, ParameterInfo_::ParameterFlags_, PolyPressureEvent, ProcessData,
+    ProcessSetup, SpeakerArrangement,
 };
 use vst3::Steinberg::{
     FUnknown, FUnknownVtbl, IPluginFactory, PClassInfo, TUID, int16, int32, kResultOk, tresult,
@@ -51,6 +52,11 @@ use crate::plugin_host::{
 // `Steinberg::Vst::ProcessModes` and `Steinberg::Vst::SymbolicSampleSizes`).
 const PROCESS_MODE_REALTIME: i32 = 0;
 const SAMPLE_SIZE_32: i32 = 0;
+/// Stereo speaker arrangement bitmask: `kSpeakerL | kSpeakerR`. VST3
+/// represents speaker arrangements as a 64-bit bitset whose bit
+/// positions are documented in `Steinberg::Vst::SpeakerArr`; the L /
+/// R bits are 1 / 2.
+const STEREO_SPEAKER_ARRANGEMENT: SpeakerArrangement = 0x3;
 
 /// Maximum number of automated parameters per audio block.
 const MAX_PARAM_QUEUES: usize = 256;
@@ -73,6 +79,15 @@ pub struct Vst3Host {
     in_right: Vec<f32>,
     out_left: Vec<f32>,
     out_right: Vec<f32>,
+    /// Audio input bus count reported by `IComponent::getBusCount`
+    /// after activation. Instruments typically report 0; effects 1.
+    /// `process` builds the `ProcessData::inputs` array sized to this.
+    audio_input_count: i32,
+    /// Audio output bus count reported by `IComponent::getBusCount`
+    /// after activation. Most plugins report 1 (the main stereo
+    /// bus). `process` builds the `ProcessData::outputs` array sized
+    /// to this and discards every bus beyond the first.
+    audio_output_count: i32,
     /// Cached parameter list. Stores normalized values in `value`.
     params: Vec<PluginParam>,
     /// Host-side COM objects driven from the audio thread.
@@ -158,6 +173,8 @@ impl Vst3Host {
             in_right: Vec::new(),
             out_left: Vec::new(),
             out_right: Vec::new(),
+            audio_input_count: 0,
+            audio_output_count: 0,
             params: Vec::new(),
             param_changes: Box::new(HostParameterChanges::new()),
             event_list: Box::new(HostEventList::new()),
@@ -181,6 +198,8 @@ impl Vst3Host {
             in_right: Vec::new(),
             out_left: Vec::new(),
             out_right: Vec::new(),
+            audio_input_count: 0,
+            audio_output_count: 0,
             params: Vec::new(),
             param_changes: Box::new(HostParameterChanges::new()),
             event_list: Box::new(HostEventList::new()),
@@ -225,17 +244,34 @@ impl PluginHost for Vst3Host {
                 "max_block_size must be > 0".to_owned(),
             ));
         }
+        // Pre-activated hosts (e.g. ones the session builder
+        // activated to populate parameter lists for `param ... = ...`
+        // mappings) report `Live` here before we have stamped the new
+        // (sample_rate, max_block_size) onto `self`. Treat a matching
+        // configuration as an idempotent success; a mismatch is a
+        // hard error so the caller knows to deactivate first.
+        if let State::Live { .. } = self.state {
+            if (self.sample_rate - sample_rate).abs() < f32::EPSILON
+                && self.max_block_size >= max_block_size
+            {
+                return Ok(());
+            }
+            return Err(PluginHostError::ActivationFailed(format!(
+                "already activated at {} Hz / max block {}; deactivate before \
+                 re-activating at {} Hz / max block {}",
+                self.sample_rate, self.max_block_size, sample_rate, max_block_size,
+            )));
+        }
+
         self.sample_rate = sample_rate;
         self.max_block_size = max_block_size;
         self.ensure_buffers(max_block_size);
 
         match self.state {
             State::Passthrough => Ok(()),
-            State::Live { .. } => Err(PluginHostError::ActivationFailed(
-                "already activated".to_owned(),
-            )),
+            State::Live { .. } => unreachable!("handled above"),
             State::Pending => {
-                let (component_ptr, processor_ptr, controller_ptr, params) = unsafe {
+                let activated = unsafe {
                     activate_pending(
                         &self.path,
                         &self.class_id,
@@ -243,11 +279,13 @@ impl PluginHost for Vst3Host {
                         max_block_size,
                     )?
                 };
-                self.params = params;
+                self.params = activated.params;
+                self.audio_input_count = activated.audio_input_count;
+                self.audio_output_count = activated.audio_output_count;
                 self.state = State::Live {
-                    component_ptr,
-                    processor_ptr,
-                    controller_ptr,
+                    component_ptr: activated.component_ptr,
+                    processor_ptr: activated.processor_ptr,
+                    controller_ptr: activated.controller_ptr,
                 };
                 Ok(())
             }
@@ -334,6 +372,8 @@ impl PluginHost for Vst3Host {
                     interleaved_in: input,
                     interleaved_out: output,
                     frames,
+                    audio_input_count: self.audio_input_count,
+                    audio_output_count: self.audio_output_count,
                     param_changes: &mut self.param_changes,
                     event_list: &mut self.event_list,
                 })
@@ -350,6 +390,11 @@ impl PluginHost for Vst3Host {
         } = prior
         {
             unsafe {
+                // VST3 teardown order (per the SDK docs):
+                //   setProcessing(false)
+                //   setActive(false)
+                //   IPluginBase::terminate (component then controller)
+                //   release()
                 if !processor_ptr.is_null() {
                     let vtbl = (*processor_ptr).vtbl;
                     ((*vtbl).setProcessing)(processor_ptr, 0);
@@ -357,10 +402,18 @@ impl PluginHost for Vst3Host {
                 if !component_ptr.is_null() {
                     let cvtbl = (*component_ptr).vtbl;
                     ((*cvtbl).setActive)(component_ptr, 0);
+                    // `IComponent: IPluginBase`, so the v-table has
+                    // an embedded `IPluginBase` v-table at field
+                    // `base`. Call `terminate` through it so the
+                    // plugin can release any internal allocations
+                    // before we drop our reference.
+                    ((*cvtbl).base.terminate)(component_ptr.cast());
                 }
                 if !controller_ptr.is_null()
                     && controller_ptr.cast::<c_void>() != component_ptr.cast::<c_void>()
                 {
+                    let ctrl_vt = (*controller_ptr).vtbl;
+                    ((*ctrl_vt).base.terminate)(controller_ptr.cast());
                     release_funknown(controller_ptr.cast());
                 }
                 if !processor_ptr.is_null() {
@@ -699,9 +752,142 @@ unsafe fn setup_processing(
             "setupProcessing failed (result {result})"
         )));
     }
+
+    // Negotiate bus arrangements + activate buses before
+    // `setActive`. Without this, instrument plugins typically refuse
+    // to allocate their internal rebufferizer and produce silence
+    // (e.g. Arturia's "Data input (2) bigger than rebufferizer
+    // init (0)" warning). We assume the host wires every audio bus
+    // as stereo and every event bus on a single channel; that matches
+    // the rest of the runtime, which renders interleaved stereo
+    // throughout.
+    unsafe {
+        configure_buses(component_ptr, processor_ptr);
+    }
+
     unsafe { ((*comp_vtbl).setActive)(component_ptr, 1) };
     unsafe { ((*proc_vtbl).setProcessing)(processor_ptr, 1) };
     Ok(())
+}
+
+/// Configure every audio bus as stereo via `setBusArrangements` and
+/// activate every audio + event bus on the component. The arrays
+/// passed to `setBusArrangements` are sized to the actual input /
+/// output bus counts the plugin reports. Failures are tolerated:
+/// some plugins return `kResultFalse` on `setBusArrangements` when
+/// they cannot accept the requested arrangement, and we honour their
+/// existing arrangement instead.
+unsafe fn configure_buses(
+    component_ptr: *mut IComponent,
+    processor_ptr: *mut IAudioProcessor,
+) {
+    let comp_vtbl = unsafe { (*component_ptr).vtbl };
+    let proc_vtbl = unsafe { (*processor_ptr).vtbl };
+
+    let audio_input_count = unsafe {
+        ((*comp_vtbl).getBusCount)(
+            component_ptr,
+            MediaTypes_::kAudio as i32,
+            BusDirections_::kInput as i32,
+        )
+    };
+    let audio_output_count = unsafe {
+        ((*comp_vtbl).getBusCount)(
+            component_ptr,
+            MediaTypes_::kAudio as i32,
+            BusDirections_::kOutput as i32,
+        )
+    };
+    let event_input_count = unsafe {
+        ((*comp_vtbl).getBusCount)(
+            component_ptr,
+            MediaTypes_::kEvent as i32,
+            BusDirections_::kInput as i32,
+        )
+    };
+    let event_output_count = unsafe {
+        ((*comp_vtbl).getBusCount)(
+            component_ptr,
+            MediaTypes_::kEvent as i32,
+            BusDirections_::kOutput as i32,
+        )
+    };
+
+    let mut inputs: Vec<SpeakerArrangement> =
+        vec![STEREO_SPEAKER_ARRANGEMENT; audio_input_count.max(0) as usize];
+    let mut outputs: Vec<SpeakerArrangement> =
+        vec![STEREO_SPEAKER_ARRANGEMENT; audio_output_count.max(0) as usize];
+    let in_ptr = if inputs.is_empty() {
+        std::ptr::null_mut()
+    } else {
+        inputs.as_mut_ptr()
+    };
+    let out_ptr = if outputs.is_empty() {
+        std::ptr::null_mut()
+    } else {
+        outputs.as_mut_ptr()
+    };
+    let _ = unsafe {
+        ((*proc_vtbl).setBusArrangements)(
+            processor_ptr,
+            in_ptr,
+            audio_input_count,
+            out_ptr,
+            audio_output_count,
+        )
+    };
+
+    // Activate every audio bus.
+    for i in 0..audio_input_count {
+        let _ = unsafe {
+            ((*comp_vtbl).activateBus)(
+                component_ptr,
+                MediaTypes_::kAudio as i32,
+                BusDirections_::kInput as i32,
+                i,
+                1,
+            )
+        };
+    }
+    for i in 0..audio_output_count {
+        let _ = unsafe {
+            ((*comp_vtbl).activateBus)(
+                component_ptr,
+                MediaTypes_::kAudio as i32,
+                BusDirections_::kOutput as i32,
+                i,
+                1,
+            )
+        };
+    }
+    // Activate every event bus so MIDI / note events the host pushes
+    // through `IEventList` get accepted.
+    for i in 0..event_input_count {
+        let _ = unsafe {
+            ((*comp_vtbl).activateBus)(
+                component_ptr,
+                MediaTypes_::kEvent as i32,
+                BusDirections_::kInput as i32,
+                i,
+                1,
+            )
+        };
+    }
+    for i in 0..event_output_count {
+        let _ = unsafe {
+            ((*comp_vtbl).activateBus)(
+                component_ptr,
+                MediaTypes_::kEvent as i32,
+                BusDirections_::kOutput as i32,
+                i,
+                1,
+            )
+        };
+    }
+    // `BusInfo` is unused here but kept imported so future bus-shape
+    // inspection (e.g. picking mono vs stereo from the bus type)
+    // can reuse the import.
+    let _ = std::mem::size_of::<BusInfo>();
 }
 
 unsafe fn enumerate_parameters(controller_ptr: *mut IEditController) -> Vec<PluginParam> {
@@ -745,20 +931,24 @@ unsafe fn enumerate_parameters(controller_ptr: *mut IEditController) -> Vec<Plug
     params
 }
 
+/// Outcome of [`activate_pending`]. Bundles every COM pointer plus
+/// the bus counts we need to size `ProcessData::inputs` /
+/// `ProcessData::outputs` arrays in `process`.
+struct Activated {
+    component_ptr: *mut IComponent,
+    processor_ptr: *mut IAudioProcessor,
+    controller_ptr: *mut IEditController,
+    params: Vec<PluginParam>,
+    audio_input_count: i32,
+    audio_output_count: i32,
+}
+
 unsafe fn activate_pending(
     path: &Path,
     class_id: &str,
     sample_rate: f32,
     max_block_size: usize,
-) -> Result<
-    (
-        *mut IComponent,
-        *mut IAudioProcessor,
-        *mut IEditController,
-        Vec<PluginParam>,
-    ),
-    PluginHostError,
-> {
+) -> Result<Activated, PluginHostError> {
     let factory_ptr = unsafe { load_factory(path) }?;
     let tuid = unsafe { find_class_tuid(factory_ptr, class_id) }?;
     let component_ptr = unsafe { build_component(factory_ptr, &tuid) }?;
@@ -774,7 +964,29 @@ unsafe fn activate_pending(
         )
     }?;
     let params = unsafe { enumerate_parameters(controller_ptr) };
-    Ok((component_ptr, processor_ptr, controller_ptr, params))
+    let comp_vtbl = unsafe { (*component_ptr).vtbl };
+    let audio_input_count = unsafe {
+        ((*comp_vtbl).getBusCount)(
+            component_ptr,
+            MediaTypes_::kAudio as i32,
+            BusDirections_::kInput as i32,
+        )
+    };
+    let audio_output_count = unsafe {
+        ((*comp_vtbl).getBusCount)(
+            component_ptr,
+            MediaTypes_::kAudio as i32,
+            BusDirections_::kOutput as i32,
+        )
+    };
+    Ok(Activated {
+        component_ptr,
+        processor_ptr,
+        controller_ptr,
+        params,
+        audio_input_count,
+        audio_output_count,
+    })
 }
 
 struct ProcessLiveArgs<'a> {
@@ -786,6 +998,8 @@ struct ProcessLiveArgs<'a> {
     interleaved_in: &'a [f32],
     interleaved_out: &'a mut [f32],
     frames: usize,
+    audio_input_count: i32,
+    audio_output_count: i32,
     param_changes: &'a mut HostParameterChanges,
     event_list: &'a mut HostEventList,
 }
@@ -800,6 +1014,8 @@ unsafe fn process_live(args: ProcessLiveArgs<'_>) -> Result<(), PluginHostError>
         interleaved_in,
         interleaved_out,
         frames,
+        audio_input_count,
+        audio_output_count,
         param_changes,
         event_list,
     } = args;
@@ -815,28 +1031,78 @@ unsafe fn process_live(args: ProcessLiveArgs<'_>) -> Result<(), PluginHostError>
     }
     let mut in_chans: [*mut f32; 2] = [in_left.as_mut_ptr(), in_right.as_mut_ptr()];
     let mut out_chans: [*mut f32; 2] = [out_left.as_mut_ptr(), out_right.as_mut_ptr()];
-    let mut input_bus = AudioBusBuffers {
-        numChannels: 2,
-        silenceFlags: 0,
-        __field0: AudioBusBuffers__type0 {
-            channelBuffers32: in_chans.as_mut_ptr(),
-        },
+
+    // Most instruments report zero input buses; effects report one
+    // (stereo). When the plugin has more than one output bus, we
+    // render the main bus (index 0) into the caller's interleaved
+    // output buffer and pass silent dummy buses for the rest so the
+    // plugin sees the full bus list it negotiated during
+    // activation. The runtime ignores extra output buses; routing
+    // multiple physical outputs is a higher-level concern.
+    let n_in_buses = audio_input_count.max(0) as usize;
+    let n_out_buses = audio_output_count.max(0) as usize;
+
+    let mut input_buses: Vec<AudioBusBuffers> = Vec::with_capacity(n_in_buses);
+    for _ in 0..n_in_buses {
+        input_buses.push(AudioBusBuffers {
+            numChannels: 2,
+            silenceFlags: 0,
+            __field0: AudioBusBuffers__type0 {
+                channelBuffers32: in_chans.as_mut_ptr(),
+            },
+        });
+    }
+
+    // Per-extra-output silent scratch. Kept on the stack via a vec
+    // because some plugins (e.g. multi-output instruments) call into
+    // the buffer pointers; passing nullptr is non-portable.
+    let mut extra_out_scratch: Vec<Vec<f32>> = Vec::new();
+    let mut extra_out_ptrs: Vec<[*mut f32; 2]> = Vec::new();
+    let mut output_buses: Vec<AudioBusBuffers> = Vec::with_capacity(n_out_buses);
+    for bus_idx in 0..n_out_buses {
+        if bus_idx == 0 {
+            output_buses.push(AudioBusBuffers {
+                numChannels: 2,
+                silenceFlags: 0,
+                __field0: AudioBusBuffers__type0 {
+                    channelBuffers32: out_chans.as_mut_ptr(),
+                },
+            });
+        } else {
+            extra_out_scratch.push(vec![0.0_f32; frames * 2]);
+            let buf = extra_out_scratch.last_mut().expect("just pushed");
+            let (l, r) = buf.split_at_mut(frames);
+            extra_out_ptrs.push([l.as_mut_ptr(), r.as_mut_ptr()]);
+            let ptrs = extra_out_ptrs.last_mut().expect("just pushed");
+            output_buses.push(AudioBusBuffers {
+                numChannels: 2,
+                silenceFlags: 0,
+                __field0: AudioBusBuffers__type0 {
+                    channelBuffers32: ptrs.as_mut_ptr(),
+                },
+            });
+        }
+    }
+
+    let inputs_ptr = if input_buses.is_empty() {
+        std::ptr::null_mut()
+    } else {
+        input_buses.as_mut_ptr()
     };
-    let mut output_bus = AudioBusBuffers {
-        numChannels: 2,
-        silenceFlags: 0,
-        __field0: AudioBusBuffers__type0 {
-            channelBuffers32: out_chans.as_mut_ptr(),
-        },
+    let outputs_ptr = if output_buses.is_empty() {
+        std::ptr::null_mut()
+    } else {
+        output_buses.as_mut_ptr()
     };
+
     let mut data = ProcessData {
         processMode: PROCESS_MODE_REALTIME,
         symbolicSampleSize: SAMPLE_SIZE_32,
         numSamples: frames as i32,
-        numInputs: 1,
-        numOutputs: 1,
-        inputs: &raw mut input_bus,
-        outputs: &raw mut output_bus,
+        numInputs: audio_input_count,
+        numOutputs: audio_output_count,
+        inputs: inputs_ptr,
+        outputs: outputs_ptr,
         inputParameterChanges: param_changes.as_ptr(),
         outputParameterChanges: ptr::null_mut(),
         inputEvents: event_list.as_ptr(),
@@ -850,9 +1116,18 @@ unsafe fn process_live(args: ProcessLiveArgs<'_>) -> Result<(), PluginHostError>
             "IAudioProcessor::process failed (result {result})"
         )));
     }
-    for i in 0..frames {
-        interleaved_out[2 * i] = out_left[i];
-        interleaved_out[2 * i + 1] = out_right[i];
+    if n_out_buses == 0 {
+        // No output bus at all (rare; would be an effect-side
+        // configuration). Surface silence so downstream mixing still
+        // does the right thing.
+        for s in interleaved_out.iter_mut() {
+            *s = 0.0;
+        }
+    } else {
+        for i in 0..frames {
+            interleaved_out[2 * i] = out_left[i];
+            interleaved_out[2 * i + 1] = out_right[i];
+        }
     }
     Ok(())
 }

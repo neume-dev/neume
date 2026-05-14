@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 crossbeam-channel = { workspace = true }
+hound       = { workspace = true }
 neume-core  = { path = "../neume-core" }
 neume-dsl   = { path = "../neume-dsl" }
 neume-dsp   = { path = "../neume-dsp" }
