@@ -114,3 +114,55 @@ impl Default for Patch {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::presets;
+
+    #[test]
+    fn default_values_match_documented_baseline() {
+        let p = Patch::default();
+        assert_eq!(p.name, "default");
+        assert_eq!(p.osc1_wave, Waveform::Saw);
+        assert!((p.osc1_level - 0.6).abs() < 1e-6);
+        assert_eq!(p.osc2_wave, Waveform::Saw);
+        assert!((p.osc2_level - 0.4).abs() < 1e-6);
+        assert!((p.osc2_detune_cents - 7.0).abs() < 1e-6);
+        assert_eq!(p.osc2_octave, 0);
+        assert_eq!(p.sub_wave, Waveform::Sine);
+        assert!((p.sub_level - 0.2).abs() < 1e-6);
+        assert!((p.noise_level - 0.0).abs() < 1e-6);
+        assert!((p.amp_env.attack - 0.005).abs() < 1e-6);
+        assert!((p.amp_env.decay - 0.15).abs() < 1e-6);
+        assert!((p.amp_env.sustain - 0.7).abs() < 1e-6);
+        assert!((p.amp_env.release - 0.25).abs() < 1e-6);
+        assert_eq!(p.filter_mode, FilterMode::LowPass);
+        assert!((p.cutoff_hz - 1_200.0).abs() < 1e-3);
+        assert!((p.resonance - 0.2).abs() < 1e-6);
+        assert!((p.key_track - 0.4).abs() < 1e-6);
+        assert!((p.gain - 0.5).abs() < 1e-6);
+        assert!((p.pan - 0.0).abs() < 1e-6);
+        assert!((p.reverb_send - 0.2).abs() < 1e-6);
+    }
+
+    #[test]
+    fn json_round_trip_for_every_preset() {
+        for name in presets::names() {
+            let p = presets::lookup(name);
+            let json = serde_json::to_string(&p)
+                .unwrap_or_else(|e| panic!("serialise {name}: {e}"));
+            let back: Patch = serde_json::from_str(&json)
+                .unwrap_or_else(|e| panic!("deserialise {name}: {e}"));
+            assert_eq!(p, back, "round-trip mismatch for preset {name}");
+        }
+    }
+
+    #[test]
+    fn default_round_trips_through_json() {
+        let p = Patch::default();
+        let s = serde_json::to_string(&p).unwrap();
+        let back: Patch = serde_json::from_str(&s).unwrap();
+        assert_eq!(p, back);
+    }
+}

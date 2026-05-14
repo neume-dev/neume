@@ -621,4 +621,191 @@ mod tests {
         }
         assert_eq!(synth.voice_count(), 0);
     }
+
+    #[test]
+    fn polyphony_fills_voice_budget() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        for i in 0..VOICE_COUNT as u8 {
+            synth.note_on(0, 36 + i, 100, 0);
+        }
+        let mut buf = vec![0.0_f32; 1024];
+        synth.render_block(&mut buf, 256);
+        assert_eq!(synth.voice_count(), VOICE_COUNT);
+    }
+
+    #[test]
+    fn voice_stealing_replaces_oldest_released() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        // Fill the voice budget.
+        for i in 0..VOICE_COUNT as u8 {
+            synth.note_on(0, 36 + i, 100, 0);
+        }
+        let mut buf = vec![0.0_f32; 1024];
+        synth.render_block(&mut buf, 256);
+        // Release the first one (key 36).
+        synth.note_off(0, 36, 0);
+        synth.render_block(&mut buf, 256);
+        // Trigger one more (key 90); it should land in a slot, and the
+        // released-key-36 slot is the prime candidate.
+        synth.note_on(0, 90, 100, 0);
+        synth.render_block(&mut buf, 256);
+        // The 25th note must be active on some voice.
+        let found = synth.voices.iter().any(|v| v.is_active() && v.note == 90);
+        assert!(found, "stolen voice slot should now play note 90");
+        // And no voice still holds released key 36 in a held state.
+        let still_held_36 = synth
+            .voices
+            .iter()
+            .any(|v| v.is_active() && v.note == 36 && v.is_held());
+        assert!(!still_held_36);
+    }
+
+    #[test]
+    fn note_off_releases_matching_voice() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.note_on(0, 60, 100, 0);
+        let mut buf = vec![0.0_f32; 1024];
+        synth.render_block(&mut buf, 256);
+        assert_eq!(synth.voice_count(), 1);
+        synth.note_off(0, 60, 0);
+        // Drain release tail.
+        let mut buf = vec![0.0_f32; 4 * 1024];
+        for _ in 0..64 {
+            synth.render_block(&mut buf, 2 * 1024);
+        }
+        assert_eq!(synth.voice_count(), 0);
+    }
+
+    #[test]
+    fn all_notes_off_across_channels() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.note_on(0, 60, 100, 0);
+        synth.note_on(1, 62, 100, 0);
+        synth.note_on(2, 64, 100, 0);
+        let mut buf = vec![0.0_f32; 4 * 1024];
+        synth.render_block(&mut buf, 256);
+        assert!(synth.voice_count() >= 3);
+        synth.all_notes_off();
+        for _ in 0..64 {
+            synth.render_block(&mut buf, 2 * 1024);
+        }
+        assert_eq!(synth.voice_count(), 0);
+    }
+
+    #[test]
+    fn cc7_volume_scales_output() {
+        let frames: u32 = 2_048;
+        let buf_len = (frames as usize) * 2;
+        // Baseline at CC#7 = 100 (default volume is 0.8 initially, set
+        // it to a known value first).
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.cc(0, 7, 100, 0);
+        synth.note_on(0, 60, 127, 0);
+        let mut buf = vec![0.0_f32; buf_len];
+        synth.render_block(&mut buf, frames);
+        let peak1 = buf.iter().fold(0.0_f32, |a, &s| a.max(s.abs()));
+
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.cc(0, 7, 50, 0);
+        synth.note_on(0, 60, 127, 0);
+        let mut buf = vec![0.0_f32; buf_len];
+        synth.render_block(&mut buf, frames);
+        let peak2 = buf.iter().fold(0.0_f32, |a, &s| a.max(s.abs()));
+
+        assert!(peak1 > 0.0 && peak2 > 0.0);
+        assert!(
+            peak2 < peak1,
+            "lower CC#7 should yield smaller peak: peak1={peak1} peak2={peak2}"
+        );
+    }
+
+    #[test]
+    fn cc10_pan_routes_left() {
+        // CC#10 on the drum channel affects drum-voice pan at trigger.
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.cc(DRUM_CHANNEL, 10, 0, 0); // hard left on drum channel
+        synth.note_on(DRUM_CHANNEL, 36, 120, 0);
+        let frames: u32 = 2_048;
+        let mut buf = vec![0.0_f32; (frames as usize) * 2];
+        synth.render_block(&mut buf, frames);
+        let mut pl = 0.0_f32;
+        let mut pr = 0.0_f32;
+        let mut i = 0;
+        while i + 1 < buf.len() {
+            pl = pl.max(buf[i].abs());
+            pr = pr.max(buf[i + 1].abs());
+            i += 2;
+        }
+        assert!(pl > pr, "hard-left pan: left peak {pl} > right peak {pr}");
+        // Confirm the channel state actually tracked the CC.
+        assert!(synth.channels[DRUM_CHANNEL as usize].pan < -0.9);
+    }
+
+    #[test]
+    fn cc91_reverb_send_changes_channel_state() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.cc(0, 91, 0, 0);
+        let mut buf = vec![0.0_f32; 512];
+        synth.render_block(&mut buf, 128);
+        let low = synth.channels[0].reverb_send;
+        synth.cc(0, 91, 127, 0);
+        synth.render_block(&mut buf, 128);
+        let high = synth.channels[0].reverb_send;
+        assert!(low < high, "CC#91 should update reverb_send: {low} -> {high}");
+        assert!((low - 0.0).abs() < 1e-6);
+        assert!((high - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn set_program_updates_preset() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.set_program(0, "piano");
+        assert_eq!(synth.program_name(0), "piano");
+        synth.set_program(0, "bass");
+        assert_eq!(synth.program_name(0), "bass");
+        // Unknown name -> default.
+        synth.set_program(0, "nonexistent");
+        assert_eq!(synth.program_name(0), "default");
+    }
+
+    #[test]
+    fn render_block_per_channel_routes_voices() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.note_on(5, 60, 120, 0);
+        synth.note_on(DRUM_CHANNEL, 36, 120, 0);
+        let frames: u32 = 1_024;
+        let stereo = (frames as usize) * 2;
+        let mut bins: Vec<Vec<f32>> = (0..16).map(|_| vec![0.0_f32; stereo]).collect();
+        {
+            let mut refs: Vec<&mut [f32]> =
+                bins.iter_mut().map(std::vec::Vec::as_mut_slice).collect();
+            synth.render_block_per_channel(&mut refs, frames);
+        }
+        let energy = |b: &[f32]| -> f32 { b.iter().map(|s| s * s).sum() };
+        assert!(energy(&bins[5]) > 0.0, "channel 5 should have voice signal");
+        assert!(
+            energy(&bins[DRUM_CHANNEL as usize]) > 0.0,
+            "drum channel should have kit signal"
+        );
+        for (ch, b) in bins.iter().enumerate() {
+            if ch == 5 || ch == DRUM_CHANNEL as usize {
+                continue;
+            }
+            assert!(
+                energy(b) == 0.0,
+                "channel {ch} should be silent, got energy {}",
+                energy(b)
+            );
+        }
+    }
+
+    #[test]
+    fn peak_meters_update() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.note_on(0, 60, 127, 0);
+        let mut buf = vec![0.0_f32; 4 * 1024];
+        synth.render_block(&mut buf, 2 * 1024);
+        assert!(synth.peak_left() > 0.0);
+        assert!(synth.peak_right() > 0.0);
+    }
 }

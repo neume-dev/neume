@@ -534,4 +534,74 @@ mod tests {
         let p = lookup("nonexistent_preset");
         assert_eq!(p.name, "default");
     }
+
+    #[test]
+    fn every_documented_preset_resolves() {
+        let documented = [
+            "default", "piano", "epiano", "organ", "strings", "brass", "pad", "lead",
+            "bass", "pluck", "bell", "choir", "synth",
+        ];
+        for name in documented {
+            let p = lookup(name);
+            assert_eq!(p.name, name, "lookup({name}) returned {}", p.name);
+        }
+    }
+
+    #[test]
+    fn aliases_resolve_to_epiano() {
+        for alias in ["epiano", "e_piano", "rhodes"] {
+            let p = lookup(alias);
+            assert_eq!(p.name, "epiano", "alias {alias}");
+        }
+    }
+
+    #[test]
+    fn every_preset_passes_sanity_ranges() {
+        for name in names() {
+            let p = lookup(name);
+            assert!(
+                (0.0..=1.5).contains(&p.osc1_level),
+                "{name}: osc1_level {} out of [0, 1.5]",
+                p.osc1_level
+            );
+            assert!(
+                (0.0..=1.5).contains(&p.osc2_level),
+                "{name}: osc2_level {} out of [0, 1.5]",
+                p.osc2_level
+            );
+            assert!(
+                (0.0..=1.5).contains(&p.sub_level),
+                "{name}: sub_level {} out of [0, 1.5]",
+                p.sub_level
+            );
+            assert!(
+                (0.0..=1.5).contains(&p.noise_level),
+                "{name}: noise_level {} out of [0, 1.5]",
+                p.noise_level
+            );
+            assert!(
+                (20.0..=20_000.0).contains(&p.cutoff_hz),
+                "{name}: cutoff_hz {} out of [20, 20000]",
+                p.cutoff_hz
+            );
+            assert!(
+                (0.0..=1.0).contains(&p.reverb_send),
+                "{name}: reverb_send {} out of [0, 1]",
+                p.reverb_send
+            );
+            assert!(
+                (-1.0..=1.0).contains(&p.pan),
+                "{name}: pan {} out of [-1, 1]",
+                p.pan
+            );
+        }
+    }
+
+    #[test]
+    fn names_list_is_complete() {
+        for name in names() {
+            let p = lookup(name);
+            assert_eq!(p.name, *name);
+        }
+    }
 }
