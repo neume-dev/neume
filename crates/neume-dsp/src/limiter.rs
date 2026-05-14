@@ -274,4 +274,119 @@ mod tests {
         assert!(l.gain_reduction_db().abs() < 0.1,
             "release didn't recover: {}", l.gain_reduction_db());
     }
+
+    /// With ceiling at 0 dBFS and the input well below it (-6 dBFS
+    /// sine), the limiter should not pull anything down. Peak should
+    /// match input within 0.05 dB.
+    #[test]
+    fn no_reduction_below_ceiling() {
+        let fs = 48_000.0_f32;
+        let mut l = Limiter::new(fs);
+        l.set_params(LimiterParams {
+            ceiling_db: 0.0,
+            lookahead_ms: 5.0,
+            release_ms: 50.0,
+        });
+        let amp = 10f32.powf(-6.0 / 20.0); // -6 dBFS
+        let step = 2.0 * std::f32::consts::PI * 1_000.0 / fs;
+        let mut phase = 0.0_f32;
+        // Prime past the lookahead.
+        for _ in 0..1_000 {
+            let mut lc = amp * phase.sin();
+            let mut rc = amp * phase.sin();
+            phase += step;
+            l.process_frame(&mut lc, &mut rc);
+        }
+        let mut peak = 0.0_f32;
+        for _ in 0..(fs as usize / 4) {
+            let mut lc = amp * phase.sin();
+            let mut rc = amp * phase.sin();
+            phase += step;
+            l.process_frame(&mut lc, &mut rc);
+            peak = peak.max(lc.abs()).max(rc.abs());
+        }
+        let want_db = 20.0 * amp.log10();
+        let got_db = 20.0 * peak.max(1e-12).log10();
+        assert!((got_db - want_db).abs() < 0.05,
+            "below-ceiling peak: got {got_db} dB, want {want_db} dB");
+    }
+
+    /// Impulse fed at frame 0 with default 5 ms / 48 kHz lookahead
+    /// should peak in the output at frame ~240, since the input
+    /// passes through `delay_l` first. Tolerance +/-2 frames.
+    #[test]
+    fn impulse_peak_appears_after_lookahead() {
+        let fs = 48_000.0_f32;
+        let mut l = Limiter::new(fs);
+        l.set_params(LimiterParams {
+            ceiling_db: 0.0,
+            lookahead_ms: 5.0,
+            release_ms: 50.0,
+        });
+        let mut peak = 0.0_f32;
+        let mut peak_idx = 0_usize;
+        // First frame: impulse.
+        let mut lc = 1.0_f32;
+        let mut rc = 1.0_f32;
+        l.process_frame(&mut lc, &mut rc);
+        if lc.abs() > peak {
+            peak = lc.abs();
+            peak_idx = 0;
+        }
+        for i in 1..1_000 {
+            let mut lc = 0.0_f32;
+            let mut rc = 0.0_f32;
+            l.process_frame(&mut lc, &mut rc);
+            if lc.abs() > peak {
+                peak = lc.abs();
+                peak_idx = i;
+            }
+        }
+        assert!((peak_idx as i64 - 240).abs() <= 2,
+            "impulse peak at frame {peak_idx}, expected ~240");
+    }
+
+    /// Stereo linkage: when one channel is loud and the other is
+    /// silent, both channels must receive the same gain reduction.
+    /// We compare the magnitude ratio of `(processed_loud /
+    /// loud_input)` between channels.
+    #[test]
+    fn stereo_linked_gain_reduction() {
+        let fs = 48_000.0_f32;
+        let mut l = Limiter::new(fs);
+        l.set_params(LimiterParams {
+            ceiling_db: -6.0,
+            lookahead_ms: 3.0,
+            release_ms: 50.0,
+        });
+        // Feed loud on L, quiet on R for a while; check that R is
+        // also attenuated by the same factor.
+        let amp_loud = 1.0_f32;
+        let amp_quiet = 0.5_f32;
+        let step = 2.0 * std::f32::consts::PI * 1_000.0 / fs;
+        let mut phase = 0.0_f32;
+        let mut peak_l = 0.0_f32;
+        let mut peak_r = 0.0_f32;
+        // Prime past the lookahead.
+        for _ in 0..1_000 {
+            let mut lc = amp_loud * phase.sin();
+            let mut rc = amp_quiet * phase.sin();
+            phase += step;
+            l.process_frame(&mut lc, &mut rc);
+        }
+        for _ in 0..(fs as usize / 10) {
+            let mut lc = amp_loud * phase.sin();
+            let mut rc = amp_quiet * phase.sin();
+            phase += step;
+            l.process_frame(&mut lc, &mut rc);
+            peak_l = peak_l.max(lc.abs());
+            peak_r = peak_r.max(rc.abs());
+        }
+        let gr_l = peak_l / amp_loud;
+        let gr_r = peak_r / amp_quiet;
+        // Both channels should see the same gain factor (peak L is
+        // driven by ceiling, peak R should equal amp_quiet * same).
+        assert!((gr_l - gr_r).abs() < 0.02,
+            "channels not linked: gr_l={gr_l}, gr_r={gr_r}");
+    }
 }

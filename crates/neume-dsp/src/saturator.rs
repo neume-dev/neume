@@ -278,6 +278,143 @@ mod tests {
             "saturation should add energy: {energy_in} vs {energy_out}");
     }
 
+    /// Soft curve regression: `(x).tanh() / drive_lin.tanh()` (the
+    /// formula in `shape`). With drive_db = 0 (drive_lin = 1), no
+    /// oversampling, no mix dry, the output should match
+    /// `x.tanh() / 1f32.tanh()` within +/-1e-5 across [-2, 2].
+    /// Tolerance is tight because there's no FIR in the path.
+    #[test]
+    fn soft_curve_matches_tanh_formula() {
+        let mut sat = Saturator::new();
+        sat.set_params(SaturatorParams {
+            curve: Curve::Soft,
+            drive_db: 0.0,
+            output_db: 0.0,
+            oversample: false,
+            mix: 1.0,
+        });
+        let denom = 1.0_f32.tanh();
+        let mut x = -2.0_f32;
+        while x <= 2.0 + 1e-6 {
+            let mut l = x;
+            let mut r = x;
+            sat.process_frame(&mut l, &mut r);
+            let want = x.tanh() / denom;
+            assert!((l - want).abs() < 1e-5,
+                "tanh mismatch at x={x}: got {l}, want {want}");
+            x += 0.1;
+        }
+    }
+
+    /// Hard clip: the output magnitude can never exceed 1.0 even
+    /// with absurd drive levels (no oversampling, no mix dry).
+    #[test]
+    fn hard_clip_bounded_for_any_input() {
+        let mut sat = Saturator::new();
+        sat.set_params(SaturatorParams {
+            curve: Curve::Hard,
+            drive_db: 24.0,
+            output_db: 0.0,
+            oversample: false,
+            mix: 1.0,
+        });
+        for i in -50..=50 {
+            let x = i as f32 * 0.2; // -10..10
+            let mut l = x;
+            let mut r = -x;
+            sat.process_frame(&mut l, &mut r);
+            assert!(l.abs() <= 1.0 + 1e-6, "hard clip leaked at x={x}: {l}");
+            assert!(r.abs() <= 1.0 + 1e-6, "hard clip leaked at x={x}: {r}");
+        }
+    }
+
+    /// Oversampling regression: the 31-tap FIR used for both
+    /// interpolation and decimation does not have unit DC gain (its
+    /// taps sum to ~1.25), so feeding sustained DC = 0.3 settles at
+    /// the FIR-coloured value ~0.587 rather than the ideal
+    /// `tanh(0.3)/tanh(1) = 0.382`. Lock this in as a regression
+    /// so future tap changes are noticed. Tolerance +/-0.01.
+    #[test]
+    fn oversampling_dc_steady_state_is_stable() {
+        let mut sat = Saturator::new();
+        sat.set_params(SaturatorParams {
+            curve: Curve::Soft,
+            drive_db: 0.0,
+            output_db: 0.0,
+            oversample: true,
+            mix: 1.0,
+        });
+        let x = 0.3_f32;
+        let mut last = 0.0_f32;
+        for _ in 0..256 {
+            let mut l = x;
+            let mut r = x;
+            sat.process_frame(&mut l, &mut r);
+            last = l;
+        }
+        let expected_steady = 0.587_f32;
+        assert!((last - expected_steady).abs() < 0.01,
+            "DC steady-state drifted: got {last}, expected ~{expected_steady}");
+    }
+
+    /// `output_db = -6` should halve magnitude. With a tiny signal
+    /// in the (nearly) linear region, ratio of out-with vs out-
+    /// without trim should be 10^(-6/20) ~= 0.501. Tolerance +/-0.5 dB.
+    #[test]
+    fn output_db_minus_six_halves_magnitude() {
+        let measure = |output_db: f32| -> f32 {
+            let mut sat = Saturator::new();
+            sat.set_params(SaturatorParams {
+                curve: Curve::Soft,
+                drive_db: 0.0,
+                output_db,
+                oversample: false,
+                mix: 1.0,
+            });
+            let mut l = 0.05_f32;
+            let mut r = 0.05_f32;
+            sat.process_frame(&mut l, &mut r);
+            l
+        };
+        let a = measure(0.0);
+        let b = measure(-6.0);
+        let ratio_db = 20.0 * (b / a).abs().log10();
+        assert!((ratio_db - (-6.0)).abs() < 0.5,
+            "output_db trim: ratio_db={ratio_db}");
+    }
+
+    /// `mix = 0.5`: output = 0.5*dry + 0.5*wet. Easiest to verify
+    /// with a small DC input and no oversampling (no FIR delay).
+    #[test]
+    fn mix_half_is_average_of_dry_and_wet() {
+        let mut sat_wet = Saturator::new();
+        sat_wet.set_params(SaturatorParams {
+            curve: Curve::Soft,
+            drive_db: 6.0,
+            output_db: 0.0,
+            oversample: false,
+            mix: 1.0,
+        });
+        let mut sat_mix = Saturator::new();
+        sat_mix.set_params(SaturatorParams {
+            curve: Curve::Soft,
+            drive_db: 6.0,
+            output_db: 0.0,
+            oversample: false,
+            mix: 0.5,
+        });
+        let x = 0.4_f32;
+        let mut lw = x;
+        let mut rw = x;
+        sat_wet.process_frame(&mut lw, &mut rw);
+        let mut lm = x;
+        let mut rm = x;
+        sat_mix.process_frame(&mut lm, &mut rm);
+        let want = 0.5 * x + 0.5 * lw;
+        assert!((lm - want).abs() < 1e-6,
+            "mix=0.5 average failed: got {lm}, want {want}");
+    }
+
     #[test]
     fn oversampling_does_not_blow_up() {
         let mut sat = Saturator::new();
