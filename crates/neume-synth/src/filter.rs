@@ -163,4 +163,119 @@ mod tests {
         let rms = (sum_sq / 4_800.0).sqrt();
         assert!(rms > 0.4, "RMS {rms} should pass unchanged");
     }
+
+    /// RMS of a sine of unit amplitude is 1/sqrt(2). We compute the
+    /// gain by dividing the post-filter RMS by that reference. The
+    /// first ~10% of samples are skipped so the IIR has settled.
+    fn measure_gain(s: &mut Svf, freq: f32, mode: FilterMode) -> f32 {
+        let total = 9_600_usize;
+        let warmup = 960_usize;
+        let mut sum_sq = 0.0;
+        for i in 0..total {
+            let x = ((i as f32) * std::f32::consts::TAU * freq / 48_000.0).sin();
+            let y = s.process_mono(x, mode);
+            if i >= warmup {
+                sum_sq += y * y;
+            }
+        }
+        let n = (total - warmup) as f32;
+        let rms = (sum_sq / n).sqrt();
+        rms * std::f32::consts::SQRT_2
+    }
+
+    /// At a cutoff near the Nyquist, the LPF should pass mid-band
+    /// signals essentially unchanged (within 1 dB).
+    #[test]
+    fn lowpass_high_cutoff_is_passthrough() {
+        let mut s = Svf::new(48_000.0);
+        s.set(20_000.0, 0.0);
+        let gain = measure_gain(&mut s, 1_000.0, FilterMode::LowPass);
+        let gain_db = 20.0 * gain.log10();
+        assert!(
+            gain_db.abs() < 1.0,
+            "passthrough gain should be ~0 dB, got {gain_db} dB"
+        );
+    }
+
+    /// At cutoff = 200 Hz, a 1 kHz signal is roughly 2.3 octaves above
+    /// cutoff. A 12 dB/oct LPF gives about -28 dB asymptotically; we
+    /// allow a generous range so the test catches gross drift but
+    /// tolerates the transition-band shape near cutoff.
+    #[test]
+    fn lowpass_low_cutoff_attenuates_high_freq() {
+        let mut s = Svf::new(48_000.0);
+        s.set(200.0, 0.0);
+        let gain = measure_gain(&mut s, 1_000.0, FilterMode::LowPass);
+        let gain_db = 20.0 * gain.log10();
+        assert!(
+            gain_db < -10.0 && gain_db > -40.0,
+            "expected strong LPF attenuation, got {gain_db} dB"
+        );
+    }
+
+    /// A 2nd-order LPF at its cutoff frequency drops by ~3 dB (Q=0.707).
+    /// The TPT-SVF here uses k = 2 - 1.98*res so res=0 gives k≈2, i.e.
+    /// Q ≈ 0.5, which is more like -6 dB at the cutoff. We pick a
+    /// resonance that yields the Butterworth-like Q ≈ 0.707 (k ≈ √2),
+    /// i.e. resonance = (2 - √2)/1.98 ≈ 0.2962. Tolerance widened to
+    /// ±1.5 dB because the SVF parameterisation is non-textbook.
+    #[test]
+    fn lowpass_minus_three_db_at_cutoff() {
+        let mut s = Svf::new(48_000.0);
+        let res = (2.0 - 2.0_f32.sqrt()) / 1.98;
+        s.set(1_000.0, res);
+        let gain = measure_gain(&mut s, 1_000.0, FilterMode::LowPass);
+        let gain_db = 20.0 * gain.log10();
+        assert!(
+            (gain_db - (-3.0)).abs() < 1.5,
+            "expected ~-3 dB at cutoff, got {gain_db} dB"
+        );
+    }
+
+    /// High resonance pushes the gain at the cutoff well above unity.
+    #[test]
+    fn resonance_peak_at_cutoff() {
+        let mut s = Svf::new(48_000.0);
+        s.set(1_000.0, 0.95);
+        let gain = measure_gain(&mut s, 1_000.0, FilterMode::LowPass);
+        let gain_db = 20.0 * gain.log10();
+        assert!(
+            gain_db > 6.0,
+            "resonant peak should exceed unity, got {gain_db} dB"
+        );
+    }
+
+    /// Highpass at 1 kHz attenuates a 100 Hz sine sharply.
+    #[test]
+    fn highpass_attenuates_below_cutoff() {
+        let mut s = Svf::new(48_000.0);
+        s.set(1_000.0, 0.0);
+        let gain = measure_gain(&mut s, 100.0, FilterMode::HighPass);
+        let gain_db = 20.0 * gain.log10();
+        assert!(
+            gain_db < -15.0,
+            "HPF should strongly attenuate 100 Hz @ 1 kHz cutoff, got {gain_db} dB"
+        );
+    }
+
+    /// Bandpass: gain at the centre exceeds gain in the stopbands.
+    #[test]
+    fn bandpass_peaks_near_center() {
+        let mut center = Svf::new(48_000.0);
+        center.set(1_000.0, 0.0);
+        let g_center = measure_gain(&mut center, 1_000.0, FilterMode::BandPass);
+
+        let mut low = Svf::new(48_000.0);
+        low.set(1_000.0, 0.0);
+        let g_low = measure_gain(&mut low, 100.0, FilterMode::BandPass);
+
+        let mut high = Svf::new(48_000.0);
+        high.set(1_000.0, 0.0);
+        let g_high = measure_gain(&mut high, 10_000.0, FilterMode::BandPass);
+
+        assert!(
+            g_center > g_low * 2.0 && g_center > g_high * 2.0,
+            "BPF peak={g_center}, low={g_low}, high={g_high}"
+        );
+    }
 }

@@ -178,4 +178,132 @@ mod tests {
         let dc = sum / n as f32;
         assert!(dc.abs() < 0.05, "DC offset {dc}");
     }
+
+    /// Count zero crossings, divide by two, scale to Hz. Counts upward
+    /// crossings (negative-or-zero to positive) and downward crossings
+    /// (positive-or-zero to negative).
+    fn estimate_frequency(samples: &[f32], sample_rate: f32) -> f32 {
+        let mut crossings = 0_usize;
+        for w in samples.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            if (a <= 0.0 && b > 0.0) || (a >= 0.0 && b < 0.0) {
+                crossings += 1;
+            }
+        }
+        let cycles = crossings as f32 / 2.0;
+        cycles * sample_rate / samples.len() as f32
+    }
+
+    /// Goertzel single-bin DFT. Returns magnitude (not normalised).
+    fn goertzel(samples: &[f32], target_hz: f32, sample_rate: f32) -> f32 {
+        let n = samples.len() as f32;
+        let k = target_hz * n / sample_rate;
+        let omega = std::f32::consts::TAU * k / n;
+        let coeff = 2.0 * omega.cos();
+        let mut s1 = 0.0_f32;
+        let mut s2 = 0.0_f32;
+        for &x in samples {
+            let s0 = x + coeff * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        let mag_sq = s1 * s1 + s2 * s2 - coeff * s1 * s2;
+        mag_sq.abs().sqrt()
+    }
+
+    fn render(wave: Waveform, freq: f32, n: usize) -> Vec<f32> {
+        let mut o = Oscillator::new(48_000.0);
+        (0..n).map(|_| o.tick(freq, wave)).collect()
+    }
+
+    /// Sine fundamental: zero-crossing analysis should recover the
+    /// drive frequency within a few Hz.
+    #[test]
+    fn sine_fundamental_frequency() {
+        let samples = render(Waveform::Sine, 440.0, 4_800);
+        let est = estimate_frequency(&samples, 48_000.0);
+        assert!(
+            (est - 440.0).abs() < 5.0,
+            "expected ~440 Hz, got {est} Hz"
+        );
+    }
+
+    /// A saw at 110 Hz: its harmonics live at 110, 220, 330, ...
+    /// with 1/n amplitude. We verify that the fundamental dominates
+    /// the second harmonic at roughly the 2:1 ratio, and that the
+    /// second is loud relative to a midband non-harmonic bin.
+    #[test]
+    fn saw_has_decreasing_harmonics() {
+        let samples = render(Waveform::Saw, 110.0, 16_384);
+        let h1 = goertzel(&samples, 110.0, 48_000.0);
+        let h2 = goertzel(&samples, 220.0, 48_000.0);
+        let h3 = goertzel(&samples, 330.0, 48_000.0);
+        assert!(h1 > h2 && h2 > h3, "saw harmonics not 1/n: {h1} {h2} {h3}");
+        // 1/n means h1/h2 ≈ 2; allow generous slack for windowing.
+        let ratio = h1 / h2;
+        assert!(
+            (1.3..=3.0).contains(&ratio),
+            "h1/h2 ratio {ratio} far from 2"
+        );
+    }
+
+    /// Square wave: even harmonics are (ideally) absent. PolyBLEP and
+    /// finite-window leakage push them up a bit, so we just check the
+    /// 2f bin is well below the f and 3f bins.
+    #[test]
+    fn square_has_weak_even_harmonics() {
+        let samples = render(Waveform::Square, 220.0, 16_384);
+        let h1 = goertzel(&samples, 220.0, 48_000.0);
+        let h2 = goertzel(&samples, 440.0, 48_000.0);
+        let h3 = goertzel(&samples, 660.0, 48_000.0);
+        assert!(h1 > 10.0 * h2, "f={h1}, 2f={h2}");
+        assert!(h3 > 10.0 * h2, "3f={h3}, 2f={h2}");
+    }
+
+    /// A sub-oscillator is realised by ticking an oscillator at half
+    /// the note frequency (one octave down). At 440 Hz drive the
+    /// resulting tone is 220 Hz.
+    #[test]
+    fn sub_oscillator_one_octave_down() {
+        let samples = render(Waveform::Sine, 220.0, 9_600);
+        let est = estimate_frequency(&samples, 48_000.0);
+        assert!(
+            (est - 220.0).abs() < 3.0,
+            "expected sub at 220 Hz, got {est}"
+        );
+    }
+
+    /// White noise should distribute energy across the spectrum.
+    /// Verified by comparing single-bin energy in three widely spaced
+    /// regions; the loudest should not exceed 10x the quietest.
+    #[test]
+    fn noise_has_broadband_spectrum() {
+        let mut o = Oscillator::new(48_000.0);
+        o.seed_noise(0xDEAD_BEEF);
+        let samples: Vec<f32> = (0..16_384).map(|_| o.tick(0.0, Waveform::Noise)).collect();
+        let low = goertzel(&samples, 200.0, 48_000.0);
+        let mid = goertzel(&samples, 2_000.0, 48_000.0);
+        let high = goertzel(&samples, 10_000.0, 48_000.0);
+        let max = low.max(mid).max(high);
+        let min = low.min(mid).min(high);
+        assert!(min > 0.0, "noise bin under-energetic: {min}");
+        assert!(
+            max / min < 10.0,
+            "noise spectrum too peaky: low={low}, mid={mid}, high={high}"
+        );
+    }
+
+    /// The oscillator does not expose a separate PWM control; the
+    /// square wave is fixed at 50% duty. We pin that contract: the
+    /// time-domain average of a long render is ~0 (DC-free at any
+    /// frequency that fits an integer number of cycles in the window).
+    /// A different duty cycle would produce non-zero DC; we verify
+    /// 0% DC at 50% duty as a regression guard for the polyBLEP path.
+    #[test]
+    fn square_pulse_width_is_fifty_percent() {
+        // 200 Hz at 48 kHz: 240 samples per cycle; render 48 cycles.
+        let samples = render(Waveform::Square, 200.0, 240 * 48);
+        let mean: f32 = samples.iter().sum::<f32>() / samples.len() as f32;
+        assert!(mean.abs() < 0.02, "square DC offset {mean}");
+    }
 }

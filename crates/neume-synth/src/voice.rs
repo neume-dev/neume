@@ -227,6 +227,7 @@ fn porta_coef(seconds: f32, sample_rate: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::env::AdsrParams;
 
     #[test]
     fn note_to_hz_a4() {
@@ -251,6 +252,190 @@ mod tests {
         v.process_block(&mut out, 512, 0.0, 0.0, 1.0);
         let energy: f32 = out.iter().map(|s| s * s).sum();
         assert!(energy > 0.0, "voice produced no audio");
+    }
+
+    /// Render one channel (L) by summing stereo into a mono vector.
+    fn mono_from_stereo(buf: &[f32]) -> Vec<f32> {
+        buf.chunks_exact(2).map(|c| (c[0] + c[1]) * 0.5).collect()
+    }
+
+    /// Build a "clean" patch: slow filter envelope opens the cutoff,
+    /// no LFO modulation, no noise, no sub. Useful for pitch tests.
+    fn clean_patch() -> Patch {
+        Patch {
+            osc1_wave: Waveform::Sine,
+            osc1_level: 1.0,
+            osc2_level: 0.0,
+            sub_level: 0.0,
+            noise_level: 0.0,
+            cutoff_hz: 18_000.0,
+            resonance: 0.0,
+            filt_env_amount: 0.0,
+            key_track: 0.0,
+            amp_env: AdsrParams {
+                attack: 0.001,
+                decay: 0.0,
+                sustain: 1.0,
+                release: 0.1,
+            },
+            filt_env: AdsrParams {
+                attack: 0.0,
+                decay: 0.0,
+                sustain: 1.0,
+                release: 0.1,
+            },
+            gain: 1.0,
+            pan: 0.0,
+            lfo_to_pitch: 0.0,
+            lfo_to_amp: 0.0,
+            lfo_to_cutoff: 0.0,
+            mod_to_pitch: 0.0,
+            mod_to_cutoff: 0.0,
+            ..Patch::default()
+        }
+    }
+
+    fn estimate_freq_zc(samples: &[f32], sample_rate: f32) -> f32 {
+        let mut crossings = 0_usize;
+        for w in samples.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            if (a <= 0.0 && b > 0.0) || (a >= 0.0 && b < 0.0) {
+                crossings += 1;
+            }
+        }
+        let cycles = crossings as f32 / 2.0;
+        cycles * sample_rate / samples.len() as f32
+    }
+
+    fn rms(samples: &[f32]) -> f32 {
+        let sq: f32 = samples.iter().map(|s| s * s).sum();
+        (sq / samples.len() as f32).sqrt()
+    }
+
+    /// Single-bin Goertzel magnitude.
+    fn goertzel(samples: &[f32], target_hz: f32, sample_rate: f32) -> f32 {
+        let n = samples.len() as f32;
+        let k = target_hz * n / sample_rate;
+        let omega = std::f32::consts::TAU * k / n;
+        let coeff = 2.0 * omega.cos();
+        let mut s1 = 0.0_f32;
+        let mut s2 = 0.0_f32;
+        for &x in samples {
+            let s0 = x + coeff * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        (s1 * s1 + s2 * s2 - coeff * s1 * s2).abs().sqrt()
+    }
+
+    /// Note-on with a 10 ms attack should produce a low-amplitude
+    /// onset and rise quickly through the attack stage.
+    #[test]
+    fn note_on_triggers_envelope_attack() {
+        let mut v = Voice::new(48_000.0);
+        let mut patch = clean_patch();
+        patch.amp_env.attack = 0.020; // 20 ms
+        v.note_on(0, 60, 100, &patch, 0);
+        let mut out = vec![0.0_f32; 2 * 1_024];
+        v.process_block(&mut out, 1_024, 0.0, 0.0, 1.0);
+
+        let mono = mono_from_stereo(&out);
+        // First 32 samples: barely audible (envelope still climbing).
+        let head_rms = rms(&mono[..32]);
+        // Last quarter: well into attack/decay -> louder.
+        let tail_rms = rms(&mono[768..]);
+        assert!(
+            tail_rms > head_rms * 3.0,
+            "envelope should rise: head={head_rms}, tail={tail_rms}"
+        );
+    }
+
+    /// Note 69 = A4 = 440 Hz. Zero-crossing estimate should land
+    /// within a few Hz of 440.
+    #[test]
+    fn pitch_follows_midi_note() {
+        let mut v = Voice::new(48_000.0);
+        let patch = clean_patch();
+        v.note_on(0, 69, 100, &patch, 0);
+        // Skip the first 1024 samples (envelope onset).
+        let mut warmup = vec![0.0_f32; 2 * 1_024];
+        v.process_block(&mut warmup, 1_024, 0.0, 0.0, 1.0);
+        let mut out = vec![0.0_f32; 2 * 4_800];
+        v.process_block(&mut out, 4_800, 0.0, 0.0, 1.0);
+        let mono = mono_from_stereo(&out);
+        let est = estimate_freq_zc(&mono, 48_000.0);
+        assert!((est - 440.0).abs() < 5.0, "expected ~440 Hz, got {est}");
+    }
+
+    /// vel 127 vs vel 64: amplitude ratio ~ 127/64 ≈ 1.98, i.e. ~6 dB.
+    #[test]
+    fn velocity_scales_output() {
+        let render = |vel: u8| -> f32 {
+            let mut v = Voice::new(48_000.0);
+            let patch = clean_patch();
+            v.note_on(0, 60, vel, &patch, 0);
+            // Warmup past attack.
+            let mut warm = vec![0.0_f32; 2 * 2_048];
+            v.process_block(&mut warm, 2_048, 0.0, 0.0, 1.0);
+            let mut out = vec![0.0_f32; 2 * 4_800];
+            v.process_block(&mut out, 4_800, 0.0, 0.0, 1.0);
+            rms(&mono_from_stereo(&out))
+        };
+        let a = render(64);
+        let b = render(127);
+        let ratio_db = 20.0 * (b / a).log10();
+        // Expected ~6 dB; tolerance ±2 dB.
+        assert!(
+            (ratio_db - 6.0).abs() < 2.0,
+            "expected ~6 dB, got {ratio_db} dB (a={a}, b={b})"
+        );
+    }
+
+    /// Drop the cutoff well below the oscillator's high harmonics
+    /// and check the high-frequency energy collapses relative to the
+    /// open-filter rendering.
+    #[test]
+    fn filter_cutoff_removes_high_frequencies() {
+        let render_with_cutoff = |cutoff: f32| -> f32 {
+            let mut v = Voice::new(48_000.0);
+            let mut patch = clean_patch();
+            patch.osc1_wave = Waveform::Saw;
+            patch.cutoff_hz = cutoff;
+            v.note_on(0, 60, 100, &patch, 0);
+            let mut warm = vec![0.0_f32; 2 * 2_048];
+            v.process_block(&mut warm, 2_048, 0.0, 0.0, 1.0);
+            let mut out = vec![0.0_f32; 2 * 8_192];
+            v.process_block(&mut out, 8_192, 0.0, 0.0, 1.0);
+            let mono = mono_from_stereo(&out);
+            // Energy in the 6 kHz region.
+            goertzel(&mono, 6_000.0, 48_000.0)
+        };
+        let open = render_with_cutoff(18_000.0);
+        let closed = render_with_cutoff(200.0);
+        assert!(
+            open > closed * 5.0,
+            "expected high-freq energy to drop with cutoff: open={open}, closed={closed}"
+        );
+    }
+
+    /// A pitch bend of +2 semitones multiplies the fundamental by
+    /// 2^(2/12) ≈ 1.1225. Note 69 (440 Hz) becomes ~493.88 Hz.
+    #[test]
+    fn pitch_bend_semitones_raises_frequency() {
+        let mut v = Voice::new(48_000.0);
+        let patch = clean_patch();
+        v.note_on(0, 69, 100, &patch, 0);
+        let mut warm = vec![0.0_f32; 2 * 1_024];
+        v.process_block(&mut warm, 1_024, 2.0, 0.0, 1.0);
+        let mut out = vec![0.0_f32; 2 * 4_800];
+        v.process_block(&mut out, 4_800, 2.0, 0.0, 1.0);
+        let mono = mono_from_stereo(&out);
+        let est = estimate_freq_zc(&mono, 48_000.0);
+        let expected = 440.0 * 2.0_f32.powf(2.0 / 12.0);
+        assert!(
+            (est - expected).abs() < 6.0,
+            "expected ~{expected} Hz, got {est}"
+        );
     }
 
     #[test]
