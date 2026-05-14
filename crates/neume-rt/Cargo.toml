@@ -17,6 +17,7 @@ workspace = true
 neume-core        = { path = "../neume-core" }
 ableton-link      = { workspace = true }
 clack-host        = { workspace = true }
+clack-extensions  = { workspace = true }
 cpal              = { workspace = true }
 libloading        = { workspace = true }
 vst3              = { workspace = true }
