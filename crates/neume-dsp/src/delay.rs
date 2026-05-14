@@ -319,4 +319,237 @@ mod tests {
         assert!(first_echo_l > first_echo_r, "first echo L>R: {first_echo_l} vs {first_echo_r}");
         assert!(second_echo_r > 0.05, "second echo R should be present: {second_echo_r}");
     }
+
+    /// Drive an impulse through with `feedback = 0`, `mix = 1` at
+    /// 500 ms / 48 kHz = 24000 samples. The peak of the wet output
+    /// should sit near sample 24000 with amplitude close to 1.0; the
+    /// Hermite tap may smear the impulse slightly, so we allow
+    /// +/-0.05 amplitude and +/-3 sample peak position.
+    #[test]
+    fn single_impulse_echo_amplitude_and_position() {
+        let fs = 48_000.0_f32;
+        let mut d = Delay::new(fs);
+        d.set_params(DelayParams {
+            time_l_s: 0.500,
+            time_r_s: 0.500,
+            feedback: 0.0,
+            cross_feed: 0.0,
+            lp_hz: 20_000.0,
+            hp_hz: 5.0,
+            mix: 1.0,
+        });
+        let mut l = 1.0_f32;
+        let mut r = 1.0_f32;
+        d.process_frame(&mut l, &mut r);
+        let mut peak: f32 = 0.0;
+        let mut peak_idx: usize = 0;
+        for i in 1..30_000 {
+            let mut lc = 0.0_f32;
+            let mut rc = 0.0_f32;
+            d.process_frame(&mut lc, &mut rc);
+            if lc.abs() > peak {
+                peak = lc.abs();
+                peak_idx = i;
+            }
+        }
+        let expected = 24_000_i64;
+        assert!((peak_idx as i64 - expected).abs() <= 3,
+            "peak position {peak_idx} too far from {expected}");
+        assert!((peak - 1.0).abs() <= 0.05,
+            "impulse peak amplitude {peak} not near 1.0");
+    }
+
+    /// At `feedback = 0.5`, repeated echoes should follow the
+    /// geometric series 1.0, 0.5, 0.25, 0.125. The in-loop filters
+    /// shave a little energy per pass, so we allow +/-0.05 abs.
+    #[test]
+    fn feedback_geometric_decay_amplitudes() {
+        let fs = 48_000.0_f32;
+        let mut d = Delay::new(fs);
+        d.set_params(DelayParams {
+            time_l_s: 0.100,
+            time_r_s: 0.100,
+            feedback: 0.5,
+            cross_feed: 0.0,
+            // Open up the filters so they barely colour the loop.
+            lp_hz: 20_000.0,
+            hp_hz: 5.0,
+            mix: 1.0,
+        });
+        // Impulse on left.
+        let mut l = 1.0_f32;
+        let mut r = 0.0_f32;
+        d.process_frame(&mut l, &mut r);
+        // 100 ms = 4800 samples. Echoes at ~4800, 9600, 14400, 19200.
+        let centers = [4_800_usize, 9_600, 14_400, 19_200];
+        let expected = [1.0_f32, 0.5, 0.25, 0.125];
+        let mut peaks = [0.0_f32; 4];
+        for i in 1..25_000 {
+            let mut lc = 0.0_f32;
+            let mut rc = 0.0_f32;
+            d.process_frame(&mut lc, &mut rc);
+            for (slot, &center) in centers.iter().enumerate() {
+                if i + 1 >= center.saturating_sub(20) && i < center + 20
+                    && lc.abs() > peaks[slot]
+                {
+                    peaks[slot] = lc.abs();
+                }
+            }
+        }
+        for (i, (got, want)) in peaks.iter().zip(expected.iter()).enumerate() {
+            assert!((got - want).abs() <= 0.05,
+                "echo {i}: got {got}, want {want}");
+        }
+    }
+
+    /// Mix = 0 means dry pass-through; the delayed copy should not
+    /// appear in the output regardless of how long we run.
+    #[test]
+    fn mix_zero_is_dry_passthrough() {
+        let fs = 48_000.0_f32;
+        let mut d = Delay::new(fs);
+        d.set_params(DelayParams {
+            time_l_s: 0.010,
+            time_r_s: 0.010,
+            feedback: 0.5,
+            cross_feed: 0.0,
+            lp_hz: 20_000.0,
+            hp_hz: 5.0,
+            mix: 0.0,
+        });
+        let mut l = 1.0_f32;
+        let mut r = 1.0_f32;
+        d.process_frame(&mut l, &mut r);
+        assert!((l - 1.0).abs() < 1e-6);
+        // After the impulse, output must remain silent (mix = 0).
+        let mut max_after = 0.0_f32;
+        for _ in 0..2_000 {
+            let mut lc = 0.0_f32;
+            let mut rc = 0.0_f32;
+            d.process_frame(&mut lc, &mut rc);
+            max_after = max_after.max(lc.abs()).max(rc.abs());
+        }
+        assert!(max_after < 1e-6, "mix=0 leaked wet signal: {max_after}");
+    }
+
+    /// Mix = 1 means wet-only: the *current* dry impulse must not
+    /// appear in the same frame; only the delayed copy.
+    #[test]
+    fn mix_one_is_wet_only_no_dry_leak() {
+        let fs = 48_000.0_f32;
+        let mut d = Delay::new(fs);
+        d.set_params(DelayParams {
+            time_l_s: 0.010,
+            time_r_s: 0.010,
+            feedback: 0.0,
+            cross_feed: 0.0,
+            lp_hz: 20_000.0,
+            hp_hz: 5.0,
+            mix: 1.0,
+        });
+        let mut l = 1.0_f32;
+        let mut r = 1.0_f32;
+        d.process_frame(&mut l, &mut r);
+        // Wet-only: the first frame's output should NOT contain the
+        // dry impulse (the delayed copy hasn't arrived yet).
+        assert!(l.abs() < 1e-3, "dry leaked into wet at mix=1: l={l}");
+        assert!(r.abs() < 1e-3, "dry leaked into wet at mix=1: r={r}");
+    }
+
+    /// With `cross_feed = 1.0` and `feedback > 0`, an impulse on R
+    /// only routes its echo to L. (Mirror of the existing L-only
+    /// test.) The first echo from R's direct read still appears on R;
+    /// the second echo (after one feedback pass) crosses to L.
+    #[test]
+    fn cross_feed_routes_r_to_l() {
+        let fs = 48_000.0_f32;
+        let mut d = Delay::new(fs);
+        d.set_params(DelayParams {
+            time_l_s: 0.010,
+            time_r_s: 0.010,
+            feedback: 0.5,
+            cross_feed: 1.0,
+            lp_hz: 8_000.0,
+            hp_hz: 60.0,
+            mix: 1.0,
+        });
+        let mut l = 0.0_f32;
+        let mut r = 1.0_f32;
+        d.process_frame(&mut l, &mut r);
+        let mut first_echo_l = 0.0_f32;
+        let mut first_echo_r = 0.0_f32;
+        let mut second_echo_l = 0.0_f32;
+        let mut second_echo_r = 0.0_f32;
+        for i in 1..2_500 {
+            let mut lc = 0.0_f32;
+            let mut rc = 0.0_f32;
+            d.process_frame(&mut lc, &mut rc);
+            if (450..510).contains(&i) {
+                first_echo_l = first_echo_l.max(lc.abs());
+                first_echo_r = first_echo_r.max(rc.abs());
+            }
+            if (950..1010).contains(&i) {
+                second_echo_l = second_echo_l.max(lc.abs());
+                second_echo_r = second_echo_r.max(rc.abs());
+            }
+        }
+        assert!(first_echo_r > first_echo_l,
+            "first echo R>L: {first_echo_r} vs {first_echo_l}");
+        assert!(second_echo_l > 0.05,
+            "second echo L should be present (cross-fed): {second_echo_l}");
+    }
+
+    /// The feedback path runs through an LP filter. A high-frequency
+    /// tone fed through the loop should decay faster than a low-
+    /// frequency tone of the same input level over multiple passes.
+    #[test]
+    fn high_frequency_decays_faster_than_low_in_feedback() {
+        let fs = 48_000.0_f32;
+        let make = |lp_hz: f32| {
+            let mut d = Delay::new(fs);
+            d.set_params(DelayParams {
+                time_l_s: 0.050,
+                time_r_s: 0.050,
+                feedback: 0.85,
+                cross_feed: 0.0,
+                lp_hz,
+                hp_hz: 5.0,
+                mix: 1.0,
+            });
+            d
+        };
+        let measure = |freq_hz: f32| -> f32 {
+            let mut d = make(2_000.0);
+            let step = 2.0 * std::f32::consts::PI * freq_hz / fs;
+            // Drive a tone burst for 50 ms (one delay period) then
+            // silence; measure energy of the late-tail (1000-2000 ms).
+            let burst_n = (0.050 * fs) as usize;
+            let mut phase = 0.0_f32;
+            for _ in 0..burst_n {
+                let mut lc = phase.sin();
+                let mut rc = phase.sin();
+                phase += step;
+                d.process_frame(&mut lc, &mut rc);
+            }
+            // Silence to let echoes decay.
+            for _ in 0..((fs as usize) - burst_n) {
+                let mut lc = 0.0_f32;
+                let mut rc = 0.0_f32;
+                d.process_frame(&mut lc, &mut rc);
+            }
+            // Sum energy of late tail.
+            let mut energy = 0.0_f32;
+            for _ in 0..((fs as usize) / 2) {
+                let mut lc = 0.0_f32;
+                let mut rc = 0.0_f32;
+                d.process_frame(&mut lc, &mut rc);
+                energy += lc * lc;
+            }
+            energy
+        };
+        let low = measure(200.0);
+        let high = measure(8_000.0);
+        assert!(low > high * 4.0,
+            "low ({low}) should outlast high ({high}) through the LP feedback");
+    }
 }
