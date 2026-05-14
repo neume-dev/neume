@@ -69,6 +69,33 @@ mod tests {
     }
 
     #[test]
+    fn phrase_preserves_event_count() {
+        let p = Pattern::from_events(
+            (0..8).map(|i| Event::new(i * (BAR / 4), 240, 60, 80, 0).unwrap()),
+            "p",
+        );
+        let q = apply_phrase_contour(&p, 2, PhraseContour::Breathe, 0.5);
+        assert_eq!(p.len(), q.len());
+    }
+
+    #[test]
+    fn breathe_mid_higher_than_edges() {
+        // Phrase = 4 bars. Events at start, mid, near-end.
+        let p = Pattern::from_events(
+            [
+                Event::new(0, 240, 60, 80, 0).unwrap(),
+                Event::new(2 * BAR, 240, 60, 80, 0).unwrap(),
+                Event::new(4 * BAR - BAR / 4, 240, 60, 80, 0).unwrap(),
+            ],
+            "p",
+        );
+        let q = apply_phrase_contour(&p, 4, PhraseContour::Breathe, 0.5);
+        let v: Vec<u8> = q.events().iter().map(|e| e.velocity).collect();
+        assert!(v[1] > v[0], "mid {} should exceed edge {}", v[1], v[0]);
+        assert!(v[1] > v[2], "mid {} should exceed edge {}", v[1], v[2]);
+    }
+
+    #[test]
     fn accent_one_boosts_only_first_quarter() {
         let p = Pattern::from_events(
             [

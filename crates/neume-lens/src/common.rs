@@ -37,4 +37,17 @@ mod tests {
         assert_eq!(clamp_velocity(200.0), 127);
         assert_eq!(clamp_velocity(64.0), 64);
     }
+
+    #[test]
+    fn clamp_velocity_passes_through_valid_range() {
+        for v in 1..=127u8 {
+            assert_eq!(clamp_velocity(f64::from(v)), v);
+        }
+    }
+
+    #[test]
+    fn clamp_velocity_rounds_to_nearest() {
+        assert_eq!(clamp_velocity(63.4), 63);
+        assert_eq!(clamp_velocity(63.6), 64);
+    }
 }

@@ -92,4 +92,55 @@ mod tests {
             .collect();
         assert!(in_bar_0_ghosts.iter().all(|e| e.pitch == 60));
     }
+
+    #[test]
+    fn ghost_grows_event_count_by_positions_times_bars() {
+        // 4 events spread across 2 bars; bar 0 and bar 1.
+        let p = Pattern::from_events(
+            [
+                Event::new(0, 240, 60, 100, 0).unwrap(),
+                Event::new(BAR / 2, 240, 60, 100, 0).unwrap(),
+                Event::new(BAR, 240, 60, 100, 0).unwrap(),
+                Event::new(BAR + BAR / 2, 240, 60, 100, 0).unwrap(),
+            ],
+            "p",
+        );
+        let positions = [2_i64, 6, 10, 14];
+        let q = ghost(&p, &positions, 20, SIXTEENTH, None);
+        // last_bar = 1, so bars 0..=1 inclusive = 2 bars.
+        let expected_added = positions.len() * 2;
+        assert_eq!(q.len(), p.len() + expected_added);
+    }
+
+    #[test]
+    fn ghost_velocity_not_exceeding_configured() {
+        let p = Pattern::from_events(
+            [Event::new(0, 240, 60, 100, 0).unwrap()],
+            "p",
+        );
+        let q = ghost(&p, &[2, 6, 10, 14], 20, SIXTEENTH, None);
+        let ghosts: Vec<&Event> = q
+            .events()
+            .iter()
+            .filter(|e| e.start_tick != 0)
+            .collect();
+        for g in &ghosts {
+            assert!(g.velocity <= 20, "ghost velocity {} > 20", g.velocity);
+        }
+    }
+
+    #[test]
+    fn ghost_originals_untouched() {
+        let p = Pattern::from_events(
+            [
+                Event::new(0, 240, 60, 100, 0).unwrap(),
+                Event::new(BAR / 2, 240, 60, 100, 0).unwrap(),
+            ],
+            "p",
+        );
+        let q = ghost(&p, &[2, 6, 10, 14], 20, SIXTEENTH, None);
+        for orig in p.events() {
+            assert!(q.events().iter().any(|e| e == orig), "orig {orig:?} missing");
+        }
+    }
 }

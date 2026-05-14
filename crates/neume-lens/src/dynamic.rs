@@ -109,6 +109,44 @@ mod tests {
     }
 
     #[test]
+    fn ramp_up_at_start_equals_base() {
+        let v = velocity_at_position(0, 0, 4, 10, 100, DynamicShape::RampUp);
+        assert_eq!(v, 10);
+    }
+
+    #[test]
+    fn ramp_down_at_start_equals_peak() {
+        let v = velocity_at_position(0, 0, 4, 10, 100, DynamicShape::RampDown);
+        assert_eq!(v, 100);
+    }
+
+    #[test]
+    fn ramp_up_monotonic_across_window() {
+        let prev = velocity_at_position(0, 0, 8, 0, 80, DynamicShape::RampUp);
+        let mut last = prev;
+        for b in 1..8 {
+            let v = velocity_at_position(b, 0, 8, 0, 80, DynamicShape::RampUp);
+            assert!(v >= last, "non-monotonic at bar {b}: {last} -> {v}");
+            last = v;
+        }
+    }
+
+    #[test]
+    fn breathe_zero_at_edges_peak_in_middle() {
+        let v_start = velocity_at_position(0, 0, 10, 0, 100, DynamicShape::Breathe);
+        let v_mid = velocity_at_position(5, 0, 10, 0, 100, DynamicShape::Breathe);
+        assert!(v_mid > v_start);
+    }
+
+    #[test]
+    fn accent_one_only_first_bar() {
+        let v0 = velocity_at_position(0, 0, 4, 10, 50, DynamicShape::AccentOne);
+        let v1 = velocity_at_position(1, 0, 4, 10, 50, DynamicShape::AccentOne);
+        assert_eq!(v0, 50);
+        assert_eq!(v1, 10);
+    }
+
+    #[test]
     fn from_str_round_trip() {
         assert_eq!(
             "breathe".parse::<DynamicShape>().unwrap(),

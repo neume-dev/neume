@@ -116,4 +116,60 @@ mod tests {
         );
         assert_eq!(q.len(), p.len() * 2);
     }
+
+    #[test]
+    fn zero_probability_is_identity() {
+        let p = Pattern::from_events(
+            (1..=4).map(|i| Event::new(i * BAR, 240, 60, 80, 0).unwrap()),
+            "p",
+        );
+        let q = add_grace_notes(&p, 0.0, 1, None, 20, GraceDirection::Above, Some(42));
+        assert_eq!(p.events(), q.events());
+    }
+
+    #[test]
+    fn grace_above_pitch_is_main_plus_interval() {
+        let p = Pattern::from_events(
+            [Event::new(BAR, 240, 60, 80, 0).unwrap()],
+            "p",
+        );
+        let q = add_grace_notes(
+            &p,
+            1.0,
+            3,
+            Some(SIXTYFOURTH),
+            10,
+            GraceDirection::Above,
+            Some(42),
+        );
+        let grace = q
+            .events()
+            .iter()
+            .find(|e| e.start_tick != BAR)
+            .expect("grace not found");
+        assert_eq!(grace.pitch, 63);
+    }
+
+    #[test]
+    fn grace_below_pitch_is_main_minus_interval() {
+        let p = Pattern::from_events(
+            [Event::new(BAR, 240, 60, 80, 0).unwrap()],
+            "p",
+        );
+        let q = add_grace_notes(
+            &p,
+            1.0,
+            3,
+            Some(SIXTYFOURTH),
+            10,
+            GraceDirection::Below,
+            Some(42),
+        );
+        let grace = q
+            .events()
+            .iter()
+            .find(|e| e.start_tick != BAR)
+            .expect("grace not found");
+        assert_eq!(grace.pitch, 57);
+    }
 }

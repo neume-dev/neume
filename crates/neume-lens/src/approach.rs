@@ -72,4 +72,23 @@ mod tests {
         assert_eq!(approaches[0].pitch, 59);
         assert_eq!(approaches[0].start_tick, BAR - 60);
     }
+
+    #[test]
+    fn approach_event_count_grows_per_matched_bar() {
+        // Targets at bars 1, 2, 3 - all on downbeat (position 0).
+        let p = Pattern::from_events(
+            (1..=3).map(|i| Event::new(i * BAR, 240, 60, 100, 0).unwrap()),
+            "p",
+        );
+        let q = chromatic_approach(&p, 0, 60, 35, SIXTYFOURTH, 1, -1);
+        assert!(q.len() >= p.len() + 3);
+    }
+
+    #[test]
+    fn approach_direction_up_yields_plus_one_semitone() {
+        let p = Pattern::from_events([Event::new(BAR, 240, 60, 100, 0).unwrap()], "p");
+        let q = chromatic_approach(&p, 0, 60, 35, SIXTYFOURTH, 1, 1);
+        let approach = q.events().iter().find(|e| e.velocity == 35).unwrap();
+        assert_eq!(approach.pitch, 61);
+    }
 }

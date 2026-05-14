@@ -144,4 +144,31 @@ mod tests {
         assert_eq!(q.events()[0].start_tick, 10);
         assert_eq!(q.events()[0].velocity, 85);
     }
+
+    #[test]
+    fn groove_preserves_event_count() {
+        let p = Pattern::from_events(
+            (0..8).map(|i| Event::new(i * SIXTEENTH, 240, 60, 80, 0).unwrap()),
+            "p",
+        );
+        let q = apply_groove(&p, &[10, -5, 0, 5], &[5, -5, 0, 5], SIXTEENTH, 1.0);
+        assert_eq!(p.len(), q.len());
+    }
+
+    #[test]
+    fn groove_offsets_applied_per_beat() {
+        // 4 events on consecutive sixteenths; expect timing offsets
+        // [10, -5, 0, 5] applied in order.
+        let p = Pattern::from_events(
+            (0..4).map(|i| Event::new(i * SIXTEENTH, 240, 60 + i as u8, 80, 0).unwrap()),
+            "p",
+        );
+        let q = apply_groove(&p, &[10, -5, 0, 5], &[0, 0, 0, 0], SIXTEENTH, 1.0);
+        // After offsetting, events may resort; match by pitch.
+        for (i, orig) in p.events().iter().enumerate() {
+            let new_ev = q.events().iter().find(|e| e.pitch == orig.pitch).unwrap();
+            let off = [10_i64, -5, 0, 5][i];
+            assert_eq!(new_ev.start_tick, (orig.start_tick + off).max(0));
+        }
+    }
 }
