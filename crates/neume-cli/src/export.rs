@@ -87,10 +87,7 @@ pub fn run(args: &ExportArgs) -> Result<(), CliError> {
     emit(&pattern, args, bpm, ppq, &track_name)
 }
 
-fn load_from_neu(
-    source: &str,
-    args: &ExportArgs,
-) -> Result<(Pattern, f64, u32, String), CliError> {
+fn load_from_neu(source: &str, args: &ExportArgs) -> Result<(Pattern, f64, u32, String), CliError> {
     let prog = neume_dsl::parse(source).map_err(|_| CliError::ParseFailure)?;
     let sched = neume_dsl::schedule(&prog).map_err(CliError::Schedule)?;
     let bpm = args.bpm.unwrap_or(sched.bpm);
@@ -178,4 +175,132 @@ fn emit(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Deterministic 4-event JSON pattern fixture, mirrored in
+    /// `tests/golden/fixture.*`. Changing this fixture requires
+    /// re-pinning every golden file.
+    const FIXTURE_JSON: &str = r#"{
+  "events": [
+    {"start_tick": 0, "duration_ticks": 480, "pitch": 60, "velocity": 100, "channel": 0},
+    {"start_tick": 480, "duration_ticks": 480, "pitch": 62, "velocity": 100, "channel": 0},
+    {"start_tick": 960, "duration_ticks": 480, "pitch": 64, "velocity": 100, "channel": 0},
+    {"start_tick": 1440, "duration_ticks": 480, "pitch": 65, "velocity": 100, "channel": 0}
+  ],
+  "name": "fixture"
+}
+"#;
+
+    fn run_export_to_temp(format: Format, ext: &str) -> Vec<u8> {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let in_path = dir.path().join("fixture.json");
+        std::fs::write(&in_path, FIXTURE_JSON).expect("write input");
+        let out_path = dir.path().join(format!("out.{ext}"));
+        let args = ExportArgs {
+            input: in_path.to_string_lossy().into_owned(),
+            output: out_path.clone(),
+            format,
+            bpm: Some(120.0),
+            ppq: Some(480),
+            track_name: "melody".to_owned(),
+        };
+        run(&args).expect("export ok");
+        std::fs::read(&out_path).expect("read output")
+    }
+
+    #[test]
+    fn export_midi_matches_golden() {
+        let bytes = run_export_to_temp(Format::Midi, "mid");
+        let golden = include_bytes!("../tests/golden/fixture.mid");
+        assert_eq!(bytes.as_slice(), golden.as_slice());
+    }
+
+    #[test]
+    fn export_lilypond_matches_golden() {
+        let bytes = run_export_to_temp(Format::Lilypond, "ly");
+        let golden = include_bytes!("../tests/golden/fixture.ly");
+        assert_eq!(bytes.as_slice(), golden.as_slice());
+    }
+
+    #[test]
+    fn export_musicxml_matches_golden() {
+        let bytes = run_export_to_temp(Format::Musicxml, "musicxml");
+        let golden = include_bytes!("../tests/golden/fixture.musicxml");
+        assert_eq!(bytes.as_slice(), golden.as_slice());
+    }
+
+    #[test]
+    fn export_rpp_matches_golden() {
+        let bytes = run_export_to_temp(Format::Rpp, "rpp");
+        let golden = include_bytes!("../tests/golden/fixture.rpp");
+        assert_eq!(bytes.as_slice(), golden.as_slice());
+    }
+
+    #[test]
+    fn export_neu_with_ambiguous_voices_requires_track_name() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let in_path = dir.path().join("multi.neu");
+        std::fs::write(
+            &in_path,
+            "voice a on drums = \"60\"\nvoice b on drums = \"62\"\n",
+        )
+        .expect("write");
+        let args = ExportArgs {
+            input: in_path.to_string_lossy().into_owned(),
+            output: dir.path().join("out.mid"),
+            format: Format::Midi,
+            bpm: None,
+            ppq: None,
+            track_name: String::new(),
+        };
+        match run(&args) {
+            Err(CliError::AmbiguousVoice { available }) => {
+                assert!(available.contains(&"a".to_owned()));
+                assert!(available.contains(&"b".to_owned()));
+            }
+            other => panic!("expected AmbiguousVoice, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn export_neu_with_unknown_track_name_errors() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let in_path = dir.path().join("one.neu");
+        std::fs::write(&in_path, "voice only on drums = \"60\"\n").expect("write");
+        let args = ExportArgs {
+            input: in_path.to_string_lossy().into_owned(),
+            output: dir.path().join("out.mid"),
+            format: Format::Midi,
+            bpm: None,
+            ppq: None,
+            track_name: "ghost".to_owned(),
+        };
+        match run(&args) {
+            Err(CliError::UnknownVoice { name }) => assert_eq!(name, "ghost"),
+            other => panic!("expected UnknownVoice, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn export_neu_with_single_voice_auto_selects_it() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let in_path = dir.path().join("solo.neu");
+        std::fs::write(&in_path, "voice solo on drums = \"60 62 64 65\"\n").expect("write");
+        let out_path = dir.path().join("solo.mid");
+        let args = ExportArgs {
+            input: in_path.to_string_lossy().into_owned(),
+            output: out_path.clone(),
+            format: Format::Midi,
+            bpm: Some(120.0),
+            ppq: Some(480),
+            track_name: String::new(),
+        };
+        run(&args).expect("auto-selects the lone voice");
+        let bytes = std::fs::read(&out_path).expect("read");
+        assert!(bytes.starts_with(b"MThd"));
+    }
 }

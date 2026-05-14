@@ -148,8 +148,7 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
     println!("neume play: mode {}", describe_mode(mode));
     #[allow(clippy::similar_names)]
     if let Some(plan) = &sched {
-        if !plan.title.is_empty() || !plan.composer.is_empty() || !plan.album.is_empty()
-        {
+        if !plan.title.is_empty() || !plan.composer.is_empty() || !plan.album.is_empty() {
             let mut meta_parts: Vec<String> = Vec::new();
             if !plan.title.is_empty() {
                 meta_parts.push(format!("\u{201C}{}\u{201D}", plan.title));
@@ -303,9 +302,7 @@ fn apply_loop_override(session: &mut Session, mode: AuditionMode) {
                 ..
             } => {
                 if should_loop {
-                    let period = pattern
-                        .duration_ticks()
-                        .max(neume_core::ticks::BAR);
+                    let period = pattern.duration_ticks().max(neume_core::ticks::BAR);
                     *loop_ticks = Some(period);
                 } else {
                     *loop_ticks = None;
@@ -314,7 +311,11 @@ fn apply_loop_override(session: &mut Session, mode: AuditionMode) {
             neume_live::Clip::Audio { looping, .. } => {
                 *looping = should_loop;
             }
-            neume_live::Clip::Automation { loop_ticks, span_ticks, .. } => {
+            neume_live::Clip::Automation {
+                loop_ticks,
+                span_ticks,
+                ..
+            } => {
                 if should_loop {
                     *loop_ticks = Some(*span_ticks);
                 } else {
@@ -361,4 +362,272 @@ fn list_devices() {
 
 fn map_runtime_err(err: &neume_live::RuntimeError) -> CliError {
     CliError::Io(std::io::Error::other(err.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use neume_core::Pattern;
+    use neume_live::track::Track;
+    use neume_live::{ArrangementSection, Clip, Scene, Session};
+
+    fn empty_args() -> PlayArgs {
+        PlayArgs {
+            file: None,
+            midi_ports: Vec::new(),
+            bpm: None,
+            list_devices: false,
+            no_synth: false,
+            r#loop: false,
+            no_loop: false,
+            scene: None,
+        }
+    }
+
+    fn session_with_scenes(scene_names: &[&str]) -> Session {
+        let mut s = Session::new("test");
+        for name in scene_names {
+            s.add_scene(name);
+        }
+        let track = Track::midi("v", s.scene_count());
+        s.add_track(track);
+        s
+    }
+
+    fn session_with_arrangement() -> Session {
+        let mut s = Session::new("test");
+        s.add_scene("arr0");
+        s.add_track(Track::midi("v", s.scene_count()));
+        s.arrangement.push(ArrangementSection {
+            name: "A".into(),
+            start_bar: 0,
+            end_bar: 4,
+            scene_index: 0,
+            strategy: String::new(),
+            scene_tag: String::new(),
+            intensity: None,
+        });
+        s
+    }
+
+    #[test]
+    fn resolve_mode_arrangement_default_is_arrangement() {
+        let s = session_with_arrangement();
+        let args = empty_args();
+        assert_eq!(resolve_mode(&s, &args).unwrap(), AuditionMode::Arrangement);
+    }
+
+    #[test]
+    fn resolve_mode_arrangement_with_loop_flag_loops() {
+        let s = session_with_arrangement();
+        let mut args = empty_args();
+        args.r#loop = true;
+        assert_eq!(
+            resolve_mode(&s, &args).unwrap(),
+            AuditionMode::ArrangementLoop,
+        );
+    }
+
+    #[test]
+    fn resolve_mode_session_default_is_scene_loop_first_scene() {
+        let s = session_with_scenes(&["a", "b"]);
+        let args = empty_args();
+        assert_eq!(
+            resolve_mode(&s, &args).unwrap(),
+            AuditionMode::SceneLoop { scene_index: 0 },
+        );
+    }
+
+    #[test]
+    fn resolve_mode_session_with_no_loop_becomes_scene_once() {
+        let s = session_with_scenes(&["a"]);
+        let mut args = empty_args();
+        args.no_loop = true;
+        assert_eq!(
+            resolve_mode(&s, &args).unwrap(),
+            AuditionMode::SceneOnce { scene_index: 0 },
+        );
+    }
+
+    #[test]
+    fn resolve_mode_named_scene_resolves_to_its_index() {
+        let s = session_with_scenes(&["intro", "verse", "chorus"]);
+        let mut args = empty_args();
+        args.scene = Some("verse".to_owned());
+        assert_eq!(
+            resolve_mode(&s, &args).unwrap(),
+            AuditionMode::SceneLoop { scene_index: 1 },
+        );
+    }
+
+    #[test]
+    fn resolve_mode_numeric_scene_index_resolves() {
+        let s = session_with_scenes(&["a", "b", "c"]);
+        let mut args = empty_args();
+        args.scene = Some("2".to_owned());
+        assert_eq!(
+            resolve_mode(&s, &args).unwrap(),
+            AuditionMode::SceneLoop { scene_index: 2 },
+        );
+    }
+
+    #[test]
+    fn resolve_mode_missing_named_scene_errors() {
+        let s = session_with_scenes(&["a", "b"]);
+        let mut args = empty_args();
+        args.scene = Some("ghost".to_owned());
+        let err = resolve_mode(&s, &args).expect_err("missing scene errors");
+        let msg = err.to_string();
+        assert!(msg.contains("ghost"), "{msg}");
+        assert!(msg.contains("no scene named"), "{msg}");
+    }
+
+    #[test]
+    fn resolve_mode_numeric_out_of_range_errors() {
+        let s = session_with_scenes(&["a"]);
+        let mut args = empty_args();
+        args.scene = Some("9".to_owned());
+        let err = resolve_mode(&s, &args).expect_err("out-of-range errors");
+        let msg = err.to_string();
+        assert!(msg.contains("out of range"), "{msg}");
+    }
+
+    #[test]
+    fn resolve_mode_empty_session_errors() {
+        let s = Session::new("test");
+        let args = empty_args();
+        let err = resolve_mode(&s, &args).expect_err("empty session errors");
+        let msg = err.to_string();
+        assert!(msg.contains("no arrangement and no scenes"), "{msg}");
+    }
+
+    #[test]
+    fn describe_mode_returns_documented_strings() {
+        assert_eq!(
+            describe_mode(AuditionMode::Arrangement),
+            "arrangement (plays once, then transport idles)",
+        );
+        assert_eq!(
+            describe_mode(AuditionMode::ArrangementLoop),
+            "arrangement (loops once after the first pass)",
+        );
+        assert_eq!(
+            describe_mode(AuditionMode::SceneLoop { scene_index: 0 }),
+            "scene loop",
+        );
+        assert_eq!(
+            describe_mode(AuditionMode::SceneOnce { scene_index: 0 }),
+            "scene one-shot",
+        );
+    }
+
+    /// Build a single-track, single-scene session whose lone clip
+    /// is the given variant. The caller picks `is_loop` to know
+    /// what `apply_loop_override` should produce.
+    fn single_clip_session(clip: Clip) -> Session {
+        let mut s = Session::new("t");
+        s.scenes.push(Scene { name: "s".into() });
+        let mut track = Track::midi("v", 1);
+        track.clip_slots[0] = Some(clip);
+        s.tracks.push(track);
+        s
+    }
+
+    #[test]
+    fn apply_loop_override_midi_scene_loop_sets_loop_ticks() {
+        let pattern =
+            Pattern::from_events([neume_core::Event::new(0, 240, 60, 100, 0).unwrap()], "v");
+        let mut s = single_clip_session(Clip::Midi {
+            name: "v".into(),
+            pattern,
+            loop_ticks: None,
+        });
+        apply_loop_override(&mut s, AuditionMode::SceneLoop { scene_index: 0 });
+        match &s.tracks[0].clip_slots[0] {
+            Some(Clip::Midi { loop_ticks, .. }) => assert!(loop_ticks.is_some()),
+            other => panic!("expected MIDI clip, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn apply_loop_override_midi_scene_once_clears_loop_ticks() {
+        let pattern =
+            Pattern::from_events([neume_core::Event::new(0, 240, 60, 100, 0).unwrap()], "v");
+        let mut s = single_clip_session(Clip::Midi {
+            name: "v".into(),
+            pattern,
+            loop_ticks: Some(1920),
+        });
+        apply_loop_override(&mut s, AuditionMode::SceneOnce { scene_index: 0 });
+        match &s.tracks[0].clip_slots[0] {
+            Some(Clip::Midi { loop_ticks, .. }) => assert_eq!(*loop_ticks, None),
+            other => panic!("expected MIDI clip, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn apply_loop_override_audio_flips_looping_flag() {
+        let mut s = single_clip_session(Clip::Audio {
+            name: "a".into(),
+            samples: vec![0.0; 32],
+            channels: 1,
+            sample_rate: 48_000,
+            warp: false,
+            looping: false,
+        });
+        apply_loop_override(&mut s, AuditionMode::SceneLoop { scene_index: 0 });
+        match &s.tracks[0].clip_slots[0] {
+            Some(Clip::Audio { looping, .. }) => assert!(*looping),
+            other => panic!("expected Audio clip, got {other:?}"),
+        }
+        apply_loop_override(&mut s, AuditionMode::SceneOnce { scene_index: 0 });
+        match &s.tracks[0].clip_slots[0] {
+            Some(Clip::Audio { looping, .. }) => assert!(!*looping),
+            other => panic!("expected Audio clip, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn apply_loop_override_automation_sets_and_clears_loop_ticks() {
+        let mut s = single_clip_session(Clip::Automation {
+            name: "auto".into(),
+            channel: 0,
+            cc: 74,
+            points: vec![(0, 0), (480, 127)],
+            span_ticks: 1920,
+            loop_ticks: None,
+        });
+        apply_loop_override(&mut s, AuditionMode::SceneLoop { scene_index: 0 });
+        match &s.tracks[0].clip_slots[0] {
+            Some(Clip::Automation {
+                loop_ticks,
+                span_ticks,
+                ..
+            }) => {
+                assert_eq!(*loop_ticks, Some(*span_ticks));
+            }
+            other => panic!("expected Automation clip, got {other:?}"),
+        }
+        apply_loop_override(&mut s, AuditionMode::SceneOnce { scene_index: 0 });
+        match &s.tracks[0].clip_slots[0] {
+            Some(Clip::Automation { loop_ticks, .. }) => assert_eq!(*loop_ticks, None),
+            other => panic!("expected Automation clip, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn apply_loop_override_arrangement_mode_is_noop() {
+        let pattern =
+            Pattern::from_events([neume_core::Event::new(0, 240, 60, 100, 0).unwrap()], "v");
+        let mut s = single_clip_session(Clip::Midi {
+            name: "v".into(),
+            pattern,
+            loop_ticks: Some(1920),
+        });
+        let before = s.clone();
+        apply_loop_override(&mut s, AuditionMode::Arrangement);
+        assert_eq!(s, before);
+        apply_loop_override(&mut s, AuditionMode::ArrangementLoop);
+        assert_eq!(s, before);
+    }
 }

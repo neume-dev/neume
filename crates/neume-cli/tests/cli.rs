@@ -199,6 +199,39 @@ fn parse_json_dumps_walked_ast() {
 }
 
 #[test]
+fn parse_summary_prints_metadata_for_titled_program() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("a.neu");
+    std::fs::write(
+        &input,
+        "@bpm 120\n@title 'Piece'\n@composer 'Tester'\nvoice v on drums = \"60\"\n",
+    )
+    .unwrap();
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["parse", input.to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("metadata:"))
+        .stdout(predicate::str::contains("title             Piece"))
+        .stdout(predicate::str::contains("composer          Tester"));
+}
+
+#[test]
+fn parse_diagnostic_for_unknown_lens_includes_did_you_mean() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("bad.neu");
+    std::fs::write(&input, "voice v on drums = \"60 62\" |> humaize(5)\n").unwrap();
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["parse", input.to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("E_UNKNOWN_LENS"))
+        .stdout(predicate::str::contains("did you mean `humanize`"));
+}
+
+#[test]
 fn unparse_emits_canonical_source() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("a.neu");
