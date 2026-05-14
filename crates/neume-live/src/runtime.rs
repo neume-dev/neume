@@ -27,13 +27,14 @@ use neume_core::ticks::Ticks;
 use neume_rt::transport::frames_to_ticks;
 use neume_rt::{
     AudioError, AudioInError, AudioInput, AudioSink, BlockFn, Engine, LoopRecorder, MidiError,
-    MidiSink, Transport,
+    MidiSink, PluginEvent, Transport,
     clip_player::ClipSource,
     scheduler::SchedEvent,
 };
 use neume_synth::DefaultSynth;
 
 use crate::launcher::Launcher;
+use crate::live_plugins::LivePlugins;
 use crate::routing::MixDown;
 use crate::session::Session;
 use crate::track::SendMode;
@@ -333,6 +334,24 @@ struct AudioWorld {
     audio_recorder: Option<LoopRecorder>,
     active_recording: Option<usize>,
     take_counter: u32,
+    /// Plugin-instrument sidecar: one slot per track, plus compiled
+    /// `param ... = ...` evaluators that drive plugin parameters per
+    /// audio block.
+    plugins: LivePlugins,
+    /// `true` once every active plugin host has been activated against
+    /// the current device sample rate + block size. Flips back to
+    /// `false` on device-swap so the new device's parameters get
+    /// committed into each host.
+    plugins_activated: bool,
+    /// Per-track plugin output buffer, sized to `2 * max_frames`.
+    /// Reused every block; allocated lazily once the device frame
+    /// count is known.
+    plugin_track_bufs: Vec<Vec<f32>>,
+    /// Per-track event scratch for the plugin host's `process` call.
+    plugin_event_scratch: Vec<Vec<PluginEvent>>,
+    /// Per-track silent input scratch (instruments don't take audio
+    /// input). Sized to `2 * max_frames`; allocated lazily.
+    plugin_silent_input: Vec<f32>,
 }
 
 /// Audio-thread dependencies that the cpal callback captures by clone
@@ -381,6 +400,19 @@ impl LiveRuntime {
     /// transport starts stopped - call [`play`](Self::play) once the
     /// caller is ready.
     pub fn start(session: Session, options: &RuntimeOptions) -> Result<Self, RuntimeError> {
+        let plugins = LivePlugins::empty_for(session.tracks.len());
+        Self::start_with_plugins(session, plugins, options)
+    }
+
+    /// Build and start a runtime with a pre-built plugin-instrument
+    /// sidecar. Use this when the session was lifted from a parsed
+    /// `neume_dsl::Program` so VST3 / CLAP buses have their hosts
+    /// instantiated and `param ... = ...` mappings compiled.
+    pub fn start_with_plugins(
+        session: Session,
+        plugins: LivePlugins,
+        options: &RuntimeOptions,
+    ) -> Result<Self, RuntimeError> {
         let transport = Transport::new();
         if options.initial_bpm > 0.0 {
             transport.set_bpm(options.initial_bpm);
@@ -513,6 +545,14 @@ impl LiveRuntime {
         let mut mixdown = MixDown::new(48_000.0, 4096);
         mixdown.rebuild(&session_for_audio);
 
+        let track_count = session_for_audio.tracks.len();
+        // Sanity-resize the plugin sidecar to the session's track
+        // count: from_program guarantees parity, but defensive code on
+        // the audio path makes future refactors safer.
+        let mut plugins = plugins;
+        if plugins.instruments.len() < track_count {
+            plugins.instruments.resize_with(track_count, || None);
+        }
         let world = Arc::new(Mutex::new(AudioWorld {
             synth_opt: None,
             out_buf: Vec::new(),
@@ -523,6 +563,11 @@ impl LiveRuntime {
             audio_recorder,
             active_recording,
             take_counter,
+            plugins,
+            plugins_activated: false,
+            plugin_track_bufs: Vec::new(),
+            plugin_event_scratch: Vec::new(),
+            plugin_silent_input: Vec::new(),
         }));
         let deps = AudioDeps {
             transport: transport.clone(),
@@ -995,6 +1040,45 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
         }
     }
 
+    // Activate any pending plugin instruments now that the device
+    // sample rate is known. Not audio-thread safe per the trait, but
+    // `activate` runs only on the first block after start (or
+    // device-swap) before any process call has happened; the cpal
+    // stream's first callback is the earliest point at which we have
+    // a real sample rate, so deferring to here is the right place.
+    let sr_now = transport_for_audio.sample_rate();
+    if !world.plugins_activated && sr_now > 0 {
+        let max_block = frames.max(1) as usize;
+        let mut all_ok = true;
+        for slot in &mut world.plugins.instruments {
+            if let Some(host) = slot.as_mut() {
+                if let Err(err) = host.activate(sr_now as f32, max_block) {
+                    eprintln!(
+                        "neume: plugin `{}` activate failed at {sr_now} Hz / {max_block} frames: {err}",
+                        host.plugin_name()
+                    );
+                    all_ok = false;
+                    // Drop the host so process is never called on it.
+                    *slot = None;
+                }
+            }
+        }
+        // Drop any parameter mapping whose plugin failed to activate.
+        // We snapshot the indices first to avoid a self-borrow.
+        let live_indices: std::collections::HashSet<usize> = world
+            .plugins
+            .instruments
+            .iter()
+            .enumerate()
+            .filter_map(|(i, slot)| slot.as_ref().map(|_| i))
+            .collect();
+        world
+            .plugins
+            .param_mappings
+            .retain(|m| live_indices.contains(&m.track_idx));
+        world.plugins_activated = all_ok || world.plugins.instruments.iter().all(Option::is_none);
+    }
+
     // Render audio.
     let stereo_len = (frames as usize) * 2;
     if world.out_buf.len() < stereo_len {
@@ -1002,6 +1086,117 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
     }
     for s in world.out_buf.iter_mut().take(stereo_len) {
         *s = 0.0;
+    }
+
+    // Drive plugin-instrument tracks. Build a per-track event list,
+    // inject parameter-mapping points, call `process`, and stash each
+    // track's stereo output into `plugin_track_bufs[idx]`; the mixer
+    // routes those buffers through the per-track fader / pan / sends.
+    let plugin_active = world.plugins.instruments.iter().any(Option::is_some);
+    let plugins_now_seconds = if sr_now > 0 {
+        transport_for_audio.frame() as f64 / f64::from(sr_now)
+    } else {
+        0.0
+    };
+    if plugin_active {
+        let track_count = world.session.tracks.len();
+        // Lazy-resize scratch buffers.
+        if world.plugin_track_bufs.len() < track_count {
+            world
+                .plugin_track_bufs
+                .resize_with(track_count, Vec::new);
+        }
+        if world.plugin_event_scratch.len() < track_count {
+            world
+                .plugin_event_scratch
+                .resize_with(track_count, Vec::new);
+        }
+        for buf in &mut world.plugin_track_bufs[..track_count] {
+            if buf.len() < stereo_len {
+                buf.resize(stereo_len, 0.0);
+            }
+            for s in &mut buf[..stereo_len] {
+                *s = 0.0;
+            }
+        }
+        for ev in &mut world.plugin_event_scratch[..track_count] {
+            ev.clear();
+        }
+        if world.plugin_silent_input.len() < stereo_len {
+            world.plugin_silent_input.resize(stereo_len, 0.0);
+        }
+        for s in &mut world.plugin_silent_input[..stereo_len] {
+            *s = 0.0;
+        }
+
+        // Route each MIDI-ish dispatched event whose destination
+        // resolves to a plugin track into that track's event scratch.
+        for ev in &batch {
+            let Some((dest, channel)) = sched_event_destination(&ev.event) else {
+                continue;
+            };
+            if !is_plugin_destination(dest) {
+                continue;
+            }
+            let Some(track_idx) = find_track_for_output(&world.session, dest) else {
+                continue;
+            };
+            if world
+                .plugins
+                .instruments
+                .get(track_idx)
+                .and_then(Option::as_ref)
+                .is_none()
+            {
+                continue;
+            }
+            let _ = channel;
+            if let Some(pe) = sched_event_to_plugin_event(&ev.event, ev.frame_offset) {
+                world.plugin_event_scratch[track_idx].push(pe);
+            }
+        }
+
+        // Evaluate parameter mappings at this block's start tick and
+        // emit a `ParamValue` event for each into its track's queue.
+        // One sample-per-block is sufficient for parameter smoothing
+        // since CLAP / VST3 hosts interpolate downstream.
+        for mapping in &world.plugins.param_mappings {
+            let value = mapping
+                .evaluator
+                .sample(plugins_now_seconds, mapping.range);
+            world.plugin_event_scratch[mapping.track_idx].push(PluginEvent::ParamValue {
+                id: mapping.param_id,
+                value,
+                frame: 0,
+            });
+        }
+
+        // Drive each live plugin host.
+        for idx in 0..track_count {
+            if world.plugins.instruments[idx].is_none() {
+                continue;
+            }
+            // Sort events by frame offset so the host receives a
+            // monotonic non-decreasing event stream (CLAP / VST3 both
+            // require this).
+            world.plugin_event_scratch[idx].sort_by_key(plugin_event_frame);
+            let events_len = world.plugin_event_scratch[idx].len();
+            let host = world.plugins.instruments[idx].as_mut().expect("checked above");
+            let res = host.process(
+                &world.plugin_silent_input[..stereo_len],
+                &mut world.plugin_track_bufs[idx][..stereo_len],
+                &world.plugin_event_scratch[idx][..events_len],
+            );
+            if let Err(err) = res {
+                eprintln!(
+                    "neume: plugin `{}` process error: {err}; track silenced this block",
+                    host.plugin_name()
+                );
+                for s in &mut world.plugin_track_bufs[idx][..stereo_len] {
+                    *s = 0.0;
+                }
+            }
+        }
     }
 
     if let Some(synth) = world.synth_opt.as_mut() {
@@ -1022,18 +1217,80 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
                 SchedEvent::Cc {
                     channel, cc, value, ..
                 } => synth.cc(*channel, *cc, *value, ev.frame_offset),
-                SchedEvent::Osc { .. } => {}
+                // The built-in synth doesn't handle pitch-bend /
+                // aftertouch / per-key pressure or per-parameter
+                // automation; those variants are routed exclusively to
+                // plugin-instrument hosts on the dedicated plugin path.
+                SchedEvent::PitchBend { .. }
+                | SchedEvent::ChannelPressure { .. }
+                | SchedEvent::PolyAftertouch { .. }
+                | SchedEvent::ParamValue { .. }
+                | SchedEvent::Osc { .. } => {}
             }
         }
-        world.mixdown.render(
+        let track_count = world.session.tracks.len();
+        let plugin_outputs: Vec<Option<&[f32]>> = (0..track_count)
+            .map(|idx| {
+                if world
+                    .plugins
+                    .instruments
+                    .get(idx)
+                    .is_some_and(Option::is_some)
+                {
+                    world
+                        .plugin_track_bufs
+                        .get(idx)
+                        .map(|b| &b[..stereo_len.min(b.len())])
+                } else {
+                    None
+                }
+            })
+            .collect();
+        world.mixdown.render_with_plugin_buffers(
             &world.session,
             Some(synth),
+            &plugin_outputs,
             frames,
             &mut world.out_buf[..stereo_len],
         );
         metrics_for_audio
             .voice_count
             .store(synth.voice_count(), Ordering::Relaxed);
+        let (mpl, mpr) = master_peak(world.mixdown.master_buffer(), stereo_len);
+        metrics_for_audio
+            .peak_l_bits
+            .store(mpl.to_bits(), Ordering::Relaxed);
+        metrics_for_audio
+            .peak_r_bits
+            .store(mpr.to_bits(), Ordering::Relaxed);
+    } else if plugin_active {
+        // Synth disabled but plugin instruments live: mix the
+        // plugin buffers through the routing engine directly.
+        let track_count = world.session.tracks.len();
+        let plugin_outputs: Vec<Option<&[f32]>> = (0..track_count)
+            .map(|idx| {
+                if world
+                    .plugins
+                    .instruments
+                    .get(idx)
+                    .is_some_and(Option::is_some)
+                {
+                    world
+                        .plugin_track_bufs
+                        .get(idx)
+                        .map(|b| &b[..stereo_len.min(b.len())])
+                } else {
+                    None
+                }
+            })
+            .collect();
+        world.mixdown.render_with_plugin_buffers(
+            &world.session,
+            None,
+            &plugin_outputs,
+            frames,
+            &mut world.out_buf[..stereo_len],
+        );
         let (mpl, mpr) = master_peak(world.mixdown.master_buffer(), stereo_len);
         metrics_for_audio
             .peak_l_bits
@@ -1381,11 +1638,127 @@ fn pan_to_cc(pan: f32) -> u8 {
     (n * 127.0).round().clamp(0.0, 127.0) as u8
 }
 
+/// Extract `(destination, channel)` from a MIDI-like SchedEvent. For
+/// channelless events (parameter automation, OSC) the channel is `0`
+/// and the destination is the variant's stored string.
+fn sched_event_destination(ev: &SchedEvent) -> Option<(&str, u8)> {
+    match ev {
+        SchedEvent::NoteOn {
+            destination, channel, ..
+        }
+        | SchedEvent::NoteOff {
+            destination, channel, ..
+        }
+        | SchedEvent::Cc {
+            destination, channel, ..
+        }
+        | SchedEvent::PitchBend {
+            destination, channel, ..
+        }
+        | SchedEvent::ChannelPressure {
+            destination, channel, ..
+        }
+        | SchedEvent::PolyAftertouch {
+            destination, channel, ..
+        } => Some((destination.as_str(), *channel)),
+        SchedEvent::ParamValue { destination, .. } => Some((destination.as_str(), 0)),
+        SchedEvent::Osc { .. } => None,
+    }
+}
+
+fn is_plugin_destination(dest: &str) -> bool {
+    dest.starts_with("vst3:") || dest.starts_with("clap:")
+}
+
+fn find_track_for_output(session: &Session, dest: &str) -> Option<usize> {
+    session.tracks.iter().position(|t| t.output == dest)
+}
+
+/// Translate a dispatched [`SchedEvent`] to a [`PluginEvent`] suitable
+/// for handing to [`neume_rt::PluginHost::process`]. Returns `None`
+/// for events that don't map (`Osc` carries audio-channel routing,
+/// not plugin control).
+pub fn sched_event_to_plugin_event(
+    event: &SchedEvent,
+    frame_offset: u32,
+) -> Option<PluginEvent> {
+    let channel = match event {
+        SchedEvent::NoteOn { channel, .. }
+        | SchedEvent::NoteOff { channel, .. }
+        | SchedEvent::Cc { channel, .. }
+        | SchedEvent::PitchBend { channel, .. }
+        | SchedEvent::ChannelPressure { channel, .. }
+        | SchedEvent::PolyAftertouch { channel, .. } => *channel,
+        _ => 0,
+    };
+    match event {
+        SchedEvent::NoteOn { key, velocity, .. } => Some(PluginEvent::NoteOn {
+            channel,
+            key: *key,
+            velocity: *velocity,
+            frame: frame_offset,
+        }),
+        SchedEvent::NoteOff { key, .. } => Some(PluginEvent::NoteOff {
+            channel,
+            key: *key,
+            frame: frame_offset,
+        }),
+        SchedEvent::Cc { cc, value, .. } => Some(PluginEvent::Cc {
+            channel,
+            cc: *cc,
+            value: *value,
+            frame: frame_offset,
+        }),
+        SchedEvent::PitchBend { value, .. } => Some(PluginEvent::PitchBend {
+            channel,
+            value: *value,
+            frame: frame_offset,
+        }),
+        SchedEvent::ChannelPressure { value, .. } => Some(PluginEvent::ChannelPressure {
+            channel,
+            value: *value,
+            frame: frame_offset,
+        }),
+        SchedEvent::PolyAftertouch { key, value, .. } => Some(PluginEvent::PolyAftertouch {
+            channel,
+            key: *key,
+            value: *value,
+            frame: frame_offset,
+        }),
+        SchedEvent::ParamValue { id, value, .. } => Some(PluginEvent::ParamValue {
+            id: *id,
+            value: *value,
+            frame: frame_offset,
+        }),
+        SchedEvent::Osc { .. } => None,
+    }
+}
+
+fn plugin_event_frame(ev: &PluginEvent) -> u32 {
+    match *ev {
+        PluginEvent::NoteOn { frame, .. }
+        | PluginEvent::NoteOff { frame, .. }
+        | PluginEvent::Cc { frame, .. }
+        | PluginEvent::PitchBend { frame, .. }
+        | PluginEvent::ChannelPressure { frame, .. }
+        | PluginEvent::PolyAftertouch { frame, .. }
+        | PluginEvent::ParamValue { frame, .. } => frame,
+    }
+}
+
 fn event_goes_to_synth(ev: &SchedEvent, external_midi_open: bool) -> bool {
     match ev {
         SchedEvent::NoteOn { destination, .. }
         | SchedEvent::NoteOff { destination, .. }
-        | SchedEvent::Cc { destination, .. } => {
+        | SchedEvent::Cc { destination, .. }
+        | SchedEvent::PitchBend { destination, .. }
+        | SchedEvent::ChannelPressure { destination, .. }
+        | SchedEvent::PolyAftertouch { destination, .. } => {
+            // Plugin-instrument destinations skip the synth path
+            // entirely; the plugin-host dispatcher consumes them.
+            if destination.starts_with("vst3:") || destination.starts_with("clap:") {
+                return false;
+            }
             if destination.is_empty() || destination.starts_with("synth:") {
                 return true;
             }
@@ -1396,7 +1769,8 @@ fn event_goes_to_synth(ev: &SchedEvent, external_midi_open: bool) -> bool {
             // to the synth so the program is still audible.
             !external_midi_open && destination.starts_with("midi:")
         }
-        SchedEvent::Osc { .. } => false,
+        // `ParamValue` is plugin-only; the synth never sees it.
+        SchedEvent::ParamValue { .. } | SchedEvent::Osc { .. } => false,
     }
 }
 

@@ -66,6 +66,46 @@ impl MidiMessage {
         }
     }
 
+    /// Pitch-bend change. `value` is a signed 14-bit number;
+    /// `-8192` is full-down, `0` is center, `+8191` is full-up.
+    #[must_use]
+    pub fn pitch_bend(channel: u8, value: i16, destination: &str) -> Self {
+        let ch = channel & 0x0F;
+        let v = (i32::from(value) + 8192).clamp(0, 0x3FFF) as u16;
+        let lsb = (v & 0x7F) as u8;
+        let msb = ((v >> 7) & 0x7F) as u8;
+        Self {
+            destination: destination.to_owned(),
+            frame_offset: 0,
+            bytes: [0xE0 | ch, lsb, msb],
+            len: 3,
+        }
+    }
+
+    /// Channel pressure (mono aftertouch).
+    #[must_use]
+    pub fn channel_pressure(channel: u8, value: u8, destination: &str) -> Self {
+        let ch = channel & 0x0F;
+        Self {
+            destination: destination.to_owned(),
+            frame_offset: 0,
+            bytes: [0xD0 | ch, value & 0x7F, 0],
+            len: 2,
+        }
+    }
+
+    /// Polyphonic key pressure (per-note aftertouch).
+    #[must_use]
+    pub fn poly_aftertouch(channel: u8, key: u8, value: u8, destination: &str) -> Self {
+        let ch = channel & 0x0F;
+        Self {
+            destination: destination.to_owned(),
+            frame_offset: 0,
+            bytes: [0xA0 | ch, key & 0x7F, value & 0x7F],
+            len: 3,
+        }
+    }
+
     /// Stamp a sub-block frame offset onto the message. Builder
     /// style.
     #[must_use]

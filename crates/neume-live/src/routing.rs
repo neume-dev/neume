@@ -124,6 +124,27 @@ impl MixDown {
         self.track_peaks.resize(n, (0.0, 0.0));
     }
 
+    /// Render one audio block with optional per-track plugin-instrument
+    /// buffers. When `plugin_outputs[idx]` is `Some(buf)`, the track's
+    /// raw input is taken from that interleaved-stereo buffer instead
+    /// of from the synth's per-MIDI-channel output. This is how
+    /// plugin-instrument tracks (VST3 / CLAP) reach the mixer with the
+    /// same fader / pan / send semantics as MIDI tracks.
+    ///
+    /// `plugin_outputs` is indexed by absolute track index; entries
+    /// past the end are treated as `None`. The thin
+    /// [`Self::render`] wrapper exists for the synth-only path.
+    pub fn render_with_plugin_buffers(
+        &mut self,
+        session: &Session,
+        synth: Option<&mut DefaultSynth>,
+        plugin_outputs: &[Option<&[f32]>],
+        frames: u32,
+        out: &mut [f32],
+    ) {
+        self.render_inner(session, synth, plugin_outputs, frames, out);
+    }
+
     /// Render one audio block. Drains `synth` into per-channel
     /// buffers, runs the per-track pipeline and send routing, and
     /// writes the final interleaved-stereo master into `out`.
@@ -131,6 +152,17 @@ impl MixDown {
         &mut self,
         session: &Session,
         synth: Option<&mut DefaultSynth>,
+        frames: u32,
+        out: &mut [f32],
+    ) {
+        self.render_inner(session, synth, &[], frames, out);
+    }
+
+    fn render_inner(
+        &mut self,
+        session: &Session,
+        synth: Option<&mut DefaultSynth>,
+        plugin_outputs: &[Option<&[f32]>],
         frames: u32,
         out: &mut [f32],
     ) {
@@ -176,11 +208,18 @@ impl MixDown {
         for (idx, track) in session.tracks.iter().enumerate() {
             match track.kind {
                 TrackKind::Midi => {
-                    copy_channel_into(
-                        &self.channel_bufs[track.midi_channel as usize & 0x0F],
-                        &mut self.track_bufs[idx],
-                        stereo_len,
-                    );
+                    // Plugin-instrument tracks supply their own
+                    // pre-rendered stereo buffer; otherwise pull from
+                    // the synth's per-channel mix.
+                    if let Some(Some(buf)) = plugin_outputs.get(idx) {
+                        copy_channel_into(buf, &mut self.track_bufs[idx], stereo_len);
+                    } else {
+                        copy_channel_into(
+                            &self.channel_bufs[track.midi_channel as usize & 0x0F],
+                            &mut self.track_bufs[idx],
+                            stereo_len,
+                        );
+                    }
                 }
                 TrackKind::Audio => {
                     // Audio-clip playback is a future wiring point;

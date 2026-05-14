@@ -1,0 +1,414 @@
+//! Plugin-instrument host sidecar for the live runtime.
+//!
+//! The live [`crate::Session`] is a serializable snapshot; instantiated
+//! plugin hosts (CLAP / VST3) are not. [`LivePlugins`] is the parallel
+//! audio-thread-owned table the runtime threads through alongside the
+//! `Session` so each plugin-instrument track has a ready-to-process
+//! host, plus a list of compiled `ParamMapping` evaluators that drive
+//! the plugin's parameters per block.
+//!
+//! [`from_program`] builds a [`LivePlugins`] for a parsed program.
+//! Bus declarations with `BusTargetKind::Vst3` / `BusTargetKind::Clap`
+//! are resolved by enumerating the plugin factory and matching the
+//! `target.plugin` selector against a plugin name (VST3) or plugin id
+//! (CLAP). Missing plugins emit a [`Diagnostic`] but never abort the
+//! load; the matching track is muted at session-build time so the rest
+//! of the session still loads.
+//!
+//! This module is `unsafe_code`-allowed because the underlying CLAP
+//! and VST3 factory loaders are `unsafe fn`s (they `dlopen` a foreign
+//! plugin dylib through `libloading`). Every other neume-live surface
+//! remains `unsafe_code = deny`.
+
+#![allow(unsafe_code)]
+
+use std::collections::HashMap;
+
+use neume_dsl::ast::{BusBody, BusTargetKind, Stmt};
+use neume_rt::{
+    ClapHost, PluginFormat, PluginHost, PluginHostError, Vst3Host, clap_load_entry,
+    vst3_load_entry,
+};
+
+use crate::param_runtime::{compile, ParamMapping, ParamRuntimeError};
+use crate::session::Session;
+
+/// One non-fatal load-time message.
+#[derive(Debug, Clone)]
+pub enum Diagnostic {
+    /// A plugin bus failed to instantiate; its track was muted.
+    PluginLoadFailed {
+        /// Track name (matches `Session.tracks[idx].name`).
+        track: String,
+        /// Original bus name in the source.
+        bus: String,
+        /// Plugin format that failed.
+        format: PluginFormat,
+        /// Filesystem path the load attempted.
+        path: String,
+        /// Plugin id / name selector.
+        selector: String,
+        /// Reason, free-form.
+        reason: String,
+    },
+    /// A `param ... = ...` mapping failed to compile or bind.
+    ParamMappingFailed(ParamRuntimeError),
+}
+
+impl Diagnostic {
+    /// Human-readable summary, suitable for stderr / status bars.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        match self {
+            Self::PluginLoadFailed { track, bus, format, path, selector, reason } => {
+                format!(
+                    "plugin load failed for track `{track}` (bus `{bus}`, {format:?} `{path}` \
+                     selector `{selector}`): {reason}; track muted"
+                )
+            }
+            Self::ParamMappingFailed(err) => format!("param mapping: {err}"),
+        }
+    }
+}
+
+/// Audio-thread sidecar of instantiated plugin instruments + compiled
+/// parameter mappings.
+pub struct LivePlugins {
+    /// One slot per track in the matching [`Session`]; `Some` when
+    /// that track has a plugin instrument loaded, `None` otherwise.
+    ///
+    /// Indices align with [`Session::tracks`] and are populated for
+    /// every track regardless of kind (non-instrument slots are
+    /// `None`).
+    pub instruments: Vec<Option<Box<dyn PluginHost>>>,
+    /// Compiled parameter-mapping evaluators. Each carries the owning
+    /// track index, the plugin parameter id, the plain range, and a
+    /// per-tick evaluator.
+    pub param_mappings: Vec<ParamMapping>,
+    /// Non-fatal diagnostics raised during load.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+impl Default for LivePlugins {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
+impl std::fmt::Debug for LivePlugins {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LivePlugins")
+            .field(
+                "instruments",
+                &self
+                    .instruments
+                    .iter()
+                    .map(|opt| opt.as_ref().map(|p| p.plugin_name().to_owned()))
+                    .collect::<Vec<_>>(),
+            )
+            .field("param_mappings", &self.param_mappings.len())
+            .field("diagnostics", &self.diagnostics.len())
+            .finish()
+    }
+}
+
+impl LivePlugins {
+    /// Empty plugin sidecar sized for `track_count` tracks.
+    #[must_use]
+    pub fn empty_for(track_count: usize) -> Self {
+        let mut instruments = Vec::with_capacity(track_count);
+        for _ in 0..track_count {
+            instruments.push(None);
+        }
+        Self {
+            instruments,
+            param_mappings: Vec::new(),
+            diagnostics: Vec::new(),
+        }
+    }
+
+    /// Empty plugin sidecar with no tracks.
+    #[must_use]
+    pub fn empty() -> Self {
+        Self::empty_for(0)
+    }
+
+    /// `true` when no instrument slot is filled and no mapping is
+    /// bound. Used by the runtime to short-circuit the plugin path.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.instruments.iter().all(Option::is_none) && self.param_mappings.is_empty()
+    }
+}
+
+/// Build a [`LivePlugins`] for `program` against the already-built
+/// `session`. Track-output strings of the form `vst3:<path>|<sel>`
+/// and `clap:<path>|<sel>` (the `from_program` encoding) tell this
+/// helper which tracks need a plugin host. Each host is opened but
+/// **not** activated; the runtime's audio thread activates each host
+/// once the device sample rate is known.
+///
+/// On per-bus failure the matching track is muted and a
+/// [`Diagnostic::PluginLoadFailed`] is appended.
+pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> LivePlugins {
+    let mut plugins = LivePlugins::empty_for(session.tracks.len());
+
+    // Track name -> track index (for param-mapping resolution).
+    let track_index: HashMap<String, usize> = session
+        .tracks
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.name.clone(), i))
+        .collect();
+
+    // bus name -> resolved (format, path, selector). Mirrors the
+    // encoding `from_program::collect_buses` baked into `track.output`.
+    let mut bus_targets: HashMap<String, (BusTargetKind, String, String)> = HashMap::new();
+    for stmt in &program.statements {
+        if let Stmt::BusDecl { name, body: BusBody::Target(t), .. } = stmt
+            && matches!(t.kind, BusTargetKind::Vst3 | BusTargetKind::Clap)
+        {
+            bus_targets.insert(
+                name.clone(),
+                (t.kind, t.value.clone(), t.plugin.clone().unwrap_or_default()),
+            );
+        }
+    }
+
+    // Voice name -> bus name (so we can find which bus owns each track).
+    let mut voice_bus: HashMap<String, String> = HashMap::new();
+    for stmt in &program.statements {
+        if let Stmt::VoiceDecl { name, bus, .. } = stmt {
+            voice_bus.insert(name.clone(), bus.clone());
+        }
+    }
+
+    // Resolve and open one host per *unique* plugin bus referenced by
+    // any track. If two voices share the same bus, they share the
+    // host through their track-output string (the audio thread routes
+    // by output destination).
+    let mut bus_hosts: HashMap<String, Box<dyn PluginHost>> = HashMap::new();
+    let mut failed_tracks: Vec<usize> = Vec::new();
+    let work: Vec<(usize, String, String, BusTargetKind, String, String)> = session
+        .tracks
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, track)| {
+            let bus_name = voice_bus.get(&track.name)?.clone();
+            let (kind, path, selector) = bus_targets.get(&bus_name)?.clone();
+            Some((idx, track.name.clone(), bus_name, kind, path, selector))
+        })
+        .collect();
+    for (idx, track_name, bus_name, kind, path, selector) in work {
+        if bus_hosts.contains_key(&bus_name) {
+            continue;
+        }
+        match open_host(kind, &path, &selector) {
+            Ok(host) => {
+                bus_hosts.insert(bus_name, host);
+            }
+            Err(err) => {
+                plugins.diagnostics.push(Diagnostic::PluginLoadFailed {
+                    track: track_name,
+                    bus: bus_name,
+                    format: match kind {
+                        BusTargetKind::Clap => PluginFormat::Clap,
+                        _ => PluginFormat::Vst3,
+                    },
+                    path,
+                    selector,
+                    reason: format!("{err}"),
+                });
+                failed_tracks.push(idx);
+            }
+        }
+    }
+    for idx in failed_tracks {
+        if let Some(t) = session.tracks.get_mut(idx) {
+            t.mute = true;
+        }
+    }
+
+    // Bind each plugin host to its owning track index. A bus shared by
+    // two voices will only have the host installed on the first
+    // referencing track; the second track produces silence (plugin
+    // hosts are not multi-instance fan-outs). Document this assumption
+    // in the diagnostics surface.
+    let mut placed: HashMap<String, usize> = HashMap::new();
+    for (idx, track) in session.tracks.iter().enumerate() {
+        let Some(bus_name) = voice_bus.get(&track.name) else {
+            continue;
+        };
+        if !bus_hosts.contains_key(bus_name) {
+            continue;
+        }
+        if placed.contains_key(bus_name) {
+            continue;
+        }
+        if let Some(host) = bus_hosts.remove(bus_name) {
+            plugins.instruments[idx] = Some(host);
+            placed.insert(bus_name.clone(), idx);
+        }
+    }
+
+    // Compile parameter mappings.
+    let lookup_track = |bus_name: &str| -> Option<usize> {
+        // `host` in `param <host>.<param>` is a bus name; resolve it
+        // via the placed index map. A direct track-name match also
+        // works for tools that emit `param track.foo` literally.
+        placed
+            .get(bus_name)
+            .copied()
+            .or_else(|| track_index.get(bus_name).copied())
+    };
+    let lookup_plugin = |idx: usize| -> Option<&dyn PluginHost> {
+        plugins
+            .instruments
+            .get(idx)
+            .and_then(|opt| opt.as_deref())
+    };
+    let (mappings, errors) = compile(program, lookup_track, lookup_plugin);
+    plugins.param_mappings = mappings;
+    for e in errors {
+        plugins.diagnostics.push(Diagnostic::ParamMappingFailed(e));
+    }
+    plugins
+}
+
+fn open_host(
+    kind: BusTargetKind,
+    path: &str,
+    selector: &str,
+) -> Result<Box<dyn PluginHost>, PluginHostError> {
+    match kind {
+        BusTargetKind::Vst3 => {
+            let class_id = resolve_vst3_class_id(path, selector)?;
+            let host = Vst3Host::open(path, class_id)?;
+            Ok(Box::new(host))
+        }
+        BusTargetKind::Clap => {
+            let plugin_id = resolve_clap_plugin_id(path, selector)?;
+            let host = ClapHost::open(path, plugin_id)?;
+            Ok(Box::new(host))
+        }
+        other => Err(PluginHostError::InstantiationFailed(format!(
+            "bus target kind {other:?} is not a plugin instrument"
+        ))),
+    }
+}
+
+/// Resolve a VST3 selector to the bundle's class id. The selector may
+/// already be a TUID hex string, or it may be a display name; in the
+/// latter case we walk the factory's `PClassInfo` list and pick the
+/// class whose `name` matches case-insensitively.
+fn resolve_vst3_class_id(path: &str, selector: &str) -> Result<String, PluginHostError> {
+    // SAFETY: `vst3_load_entry` requires the caller to vouch that the
+    // path points at a trusted VST3 bundle. The runtime trusts the
+    // user-supplied DSL source the same way it trusts any other file
+    // path; surfacing this through an unsafe block would only push the
+    // burden onto every caller for no extra safety.
+    let descriptors = unsafe { vst3_load_entry(path) }.map_err(|e| {
+        PluginHostError::InstantiationFailed(format!("vst3_load_entry({path}): {e}"))
+    })?;
+    if descriptors.is_empty() {
+        return Err(PluginHostError::InstantiationFailed(format!(
+            "vst3 bundle `{path}` has no plugin classes"
+        )));
+    }
+    if selector.is_empty() {
+        // Default to the first plugin class.
+        return Ok(descriptors[0].id.clone());
+    }
+    // Direct class-id match.
+    for d in &descriptors {
+        if d.id.eq_ignore_ascii_case(selector) {
+            return Ok(d.id.clone());
+        }
+    }
+    // Fall back to a name match.
+    for d in &descriptors {
+        if d.name.eq_ignore_ascii_case(selector) {
+            return Ok(d.id.clone());
+        }
+    }
+    Err(PluginHostError::InstantiationFailed(format!(
+        "vst3 bundle `{path}` has no class id or name `{selector}`"
+    )))
+}
+
+fn resolve_clap_plugin_id(path: &str, selector: &str) -> Result<String, PluginHostError> {
+    // SAFETY: see `resolve_vst3_class_id`.
+    let descriptors = unsafe { clap_load_entry(path) }.map_err(|e| {
+        PluginHostError::InstantiationFailed(format!("clap_load_entry({path}): {e}"))
+    })?;
+    if descriptors.is_empty() {
+        return Err(PluginHostError::InstantiationFailed(format!(
+            "clap entry `{path}` has no plugin classes"
+        )));
+    }
+    if selector.is_empty() {
+        return Ok(descriptors[0].id.clone());
+    }
+    for d in &descriptors {
+        if d.id == selector {
+            return Ok(d.id.clone());
+        }
+    }
+    for d in &descriptors {
+        if d.name.eq_ignore_ascii_case(selector) {
+            return Ok(d.id.clone());
+        }
+    }
+    Err(PluginHostError::InstantiationFailed(format!(
+        "clap entry `{path}` has no plugin id or name `{selector}`"
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::from_program::from_program as session_from_program;
+
+    #[test]
+    fn no_plugin_buses_yields_empty_sidecar() {
+        let src = "voice lead on keys = \"60 62 64 65\"\n";
+        let prog = neume_dsl::parse(src).unwrap();
+        let mut session = session_from_program(&prog, "test").unwrap();
+        let plugins = from_program(&prog, &mut session);
+        assert!(plugins.is_empty());
+    }
+
+    #[test]
+    fn vst3_load_failure_mutes_track_and_emits_diagnostic() {
+        let src = concat!(
+            "bus p : vst3 '/nonexistent.vst3' plugin 'Whatever'\n",
+            "voice lead on p = \"60\"\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let mut session = session_from_program(&prog, "test").unwrap();
+        let plugins = from_program(&prog, &mut session);
+        assert!(plugins.instruments[0].is_none());
+        assert!(session.tracks[0].mute);
+        assert!(
+            plugins
+                .diagnostics
+                .iter()
+                .any(|d| matches!(d, Diagnostic::PluginLoadFailed { .. })),
+            "expected PluginLoadFailed diagnostic, got {:?}",
+            plugins.diagnostics
+        );
+    }
+
+    #[test]
+    fn clap_load_failure_mutes_track_and_emits_diagnostic() {
+        let src = concat!(
+            "bus p : clap '/nope.clap' plugin 'unknown.plug'\n",
+            "voice lead on p = \"60\"\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let mut session = session_from_program(&prog, "test").unwrap();
+        let plugins = from_program(&prog, &mut session);
+        assert!(plugins.instruments[0].is_none());
+        assert!(session.tracks[0].mute);
+    }
+}
