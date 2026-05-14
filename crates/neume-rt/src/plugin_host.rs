@@ -14,6 +14,16 @@
 //! send the activated host to the audio thread via the existing
 //! command-channel pattern in `neume_live::runtime`.
 //!
+//! [`PluginHost::params`], [`PluginHost::set_param`],
+//! [`PluginHost::get_param`], and [`PluginHost::lookup_param_id`] are
+//! parameter-introspection / control entry points. They are also not
+//! audio-thread safe in the strict sense (they allocate or take the
+//! plugin's parameter lock), and are intended to be driven from the
+//! same coordination thread that owns `activate` / `deactivate`.
+//! Parameter automation that must arrive in-band with audio
+//! processing uses [`PluginEvent::ParamValue`] inside the events slice
+//! passed to [`PluginHost::process`].
+//!
 //! Plugins may post messages (parameter automation tail, log lines,
 //! GUI updates) back to the host. Those callbacks are routed through
 //! a non-realtime worker; the audio thread only ever sees the
@@ -26,8 +36,8 @@ use std::fmt;
 /// `frame` is the sample offset inside the block at which the event
 /// should fire. The host implementation translates this into the
 /// plugin format's native event representation (CLAP `clap_event_*`
-/// or VST3 `Event` / `ProcessContext`).
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+/// or VST3 `Event` / `IParameterChanges`).
+#[derive(Copy, Clone, Debug, PartialEq)]
 pub enum PluginEvent {
     /// MIDI note-on.
     NoteOn {
@@ -60,6 +70,89 @@ pub enum PluginEvent {
         /// Sample offset inside the block.
         frame: u32,
     },
+    /// MIDI pitch bend. `value` is signed and centered at zero;
+    /// `-8192` is full-down, `0` is centered, `+8191` is full-up.
+    /// Hosts map this to MIDI 0xE0 status with the 14-bit value split
+    /// across the two data bytes (LSB first, then MSB).
+    PitchBend {
+        /// Channel, 0-15.
+        channel: u8,
+        /// 14-bit signed value, `-8192..=8191`.
+        value: i16,
+        /// Sample offset inside the block.
+        frame: u32,
+    },
+    /// MIDI channel pressure (aftertouch), 0-127.
+    ChannelPressure {
+        /// Channel, 0-15.
+        channel: u8,
+        /// Pressure value, 0-127.
+        value: u8,
+        /// Sample offset inside the block.
+        frame: u32,
+    },
+    /// MIDI polyphonic key pressure (per-key aftertouch), 0-127.
+    PolyAftertouch {
+        /// Channel, 0-15.
+        channel: u8,
+        /// MIDI note number, 0-127.
+        key: u8,
+        /// Pressure value, 0-127.
+        value: u8,
+        /// Sample offset inside the block.
+        frame: u32,
+    },
+    /// Per-block parameter automation point. `id` is the plugin's
+    /// stable parameter id as reported by [`PluginHost::params`];
+    /// `value` is the plain (non-normalized) parameter value for CLAP
+    /// or the normalized 0..=1 value for VST3 (each host
+    /// implementation converts to the format's expected scale).
+    ParamValue {
+        /// Plugin-stable parameter id.
+        id: u32,
+        /// Parameter value at this frame.
+        value: f32,
+        /// Sample offset inside the block.
+        frame: u32,
+    },
+}
+
+/// Boolean flags describing a single parameter.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct PluginParamFlags {
+    /// Automation can be recorded on this parameter.
+    pub is_automatable: bool,
+    /// Parameter is quantized to integer steps. `value` between
+    /// `min` and `max` is interpreted as a discrete step.
+    pub is_stepped: bool,
+    /// Parameter should not be shown in user interfaces.
+    pub is_hidden: bool,
+    /// Parameter cannot be changed by the host.
+    pub is_readonly: bool,
+}
+
+/// Plugin parameter descriptor, returned by [`PluginHost::params`].
+///
+/// The `value` field is a snapshot of the parameter's current value
+/// at the time `params` was called; callers that need the live value
+/// should use [`PluginHost::get_param`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginParam {
+    /// Plugin-stable parameter id (CLAP `clap_param_info.id`, VST3
+    /// `ParameterInfo.id`).
+    pub id: u32,
+    /// Human-readable name.
+    pub name: String,
+    /// Minimum plain value.
+    pub min: f32,
+    /// Maximum plain value.
+    pub max: f32,
+    /// Default plain value.
+    pub default: f32,
+    /// Current value snapshot.
+    pub value: f32,
+    /// Flags describing the parameter.
+    pub flags: PluginParamFlags,
 }
 
 /// Errors raised by the plugin host lifecycle.
@@ -132,6 +225,37 @@ pub trait PluginHost: Send {
     ///
     /// Not audio-thread safe.
     fn deactivate(&mut self);
+
+    /// List the plugin's parameters. Each entry's `value` is a
+    /// snapshot at the time of this call. For plugins that do not
+    /// expose any parameter introspection extension this returns the
+    /// empty vec.
+    ///
+    /// Not audio-thread safe; allocates.
+    fn params(&self) -> Vec<PluginParam>;
+
+    /// Set a parameter by id. The new value is clamped to the
+    /// parameter's range and propagated to the plugin so the next
+    /// [`process`](PluginHost::process) call observes it.
+    ///
+    /// Returns an error if the plugin does not expose a parameter
+    /// extension or if `id` does not match any of its parameters.
+    fn set_param(&mut self, id: u32, value: f32) -> Result<(), PluginHostError>;
+
+    /// Read the current value of a parameter by id. Returns `None`
+    /// when the parameter is unknown or the plugin does not expose
+    /// parameter introspection.
+    fn get_param(&self, id: u32) -> Option<f32>;
+
+    /// Resolve a parameter id from its human-readable name. Returns
+    /// `None` when no parameter matches.
+    fn lookup_param_id(&self, name: &str) -> Option<u32>;
+
+    /// Plugin display name.
+    fn plugin_name(&self) -> &str;
+
+    /// Plugin vendor name.
+    fn plugin_vendor(&self) -> &str;
 }
 
 #[cfg(test)]
@@ -164,5 +288,67 @@ mod tests {
             PluginEvent::NoteOn { key, .. } => assert_eq!(key, 60),
             _ => unreachable!(),
         }
+    }
+
+    #[test]
+    fn pitch_bend_round_trip() {
+        let e = PluginEvent::PitchBend { channel: 2, value: -4096, frame: 12 };
+        match e {
+            PluginEvent::PitchBend { channel, value, frame } => {
+                assert_eq!(channel, 2);
+                assert_eq!(value, -4096);
+                assert_eq!(frame, 12);
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn channel_pressure_round_trip() {
+        let e = PluginEvent::ChannelPressure { channel: 5, value: 100, frame: 4 };
+        match e {
+            PluginEvent::ChannelPressure { channel, value, frame } => {
+                assert_eq!(channel, 5);
+                assert_eq!(value, 100);
+                assert_eq!(frame, 4);
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn poly_aftertouch_round_trip() {
+        let e = PluginEvent::PolyAftertouch { channel: 1, key: 60, value: 90, frame: 8 };
+        match e {
+            PluginEvent::PolyAftertouch { channel, key, value, frame } => {
+                assert_eq!(channel, 1);
+                assert_eq!(key, 60);
+                assert_eq!(value, 90);
+                assert_eq!(frame, 8);
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn param_value_round_trip() {
+        let e = PluginEvent::ParamValue { id: 0xDEAD_BEEF, value: 0.75, frame: 16 };
+        match e {
+            PluginEvent::ParamValue { id, value, frame } => {
+                assert_eq!(id, 0xDEAD_BEEF);
+                assert!((value - 0.75).abs() < 1e-6);
+                assert_eq!(frame, 16);
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn plugin_param_flags_default_is_all_false() {
+        let f = PluginParamFlags::default();
+        assert!(!f.is_automatable);
+        assert!(!f.is_stepped);
+        assert!(!f.is_hidden);
+        assert!(!f.is_readonly);
     }
 }

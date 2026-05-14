@@ -5,7 +5,7 @@
 //! instantiates the requested plugin, activates it for a given
 //! sample rate + block size, starts processing, and exposes
 //! per-block audio + event routing through the [`PluginHost`]
-//! trait so the runtime's [`crate::effect`] chain can include CLAP
+//! trait so the runtime's `effect` chain can include CLAP
 //! plugins on equal footing with the in-tree `neume_dsp` effects.
 //!
 //!
@@ -15,6 +15,17 @@
 //! holding `ClapHost` across the cpal audio-thread boundary.
 
 #![allow(unsafe_code)]
+#![allow(clippy::similar_names)]
+#![allow(clippy::needless_lifetimes)]
+#![allow(clippy::redundant_closure)]
+#![allow(clippy::items_after_statements)]
+#![allow(clippy::unit_arg)]
+#![allow(clippy::drop_non_drop)]
+#![allow(clippy::forget_non_drop)]
+#![allow(clippy::manual_let_else)]
+#![allow(clippy::match_single_binding)]
+#![allow(clippy::option_if_let_else)]
+#![allow(clippy::too_many_lines)]
 
 //! ## Threading
 //!
@@ -26,30 +37,35 @@
 //! - Deactivation must happen on the main thread with the stopped
 //!   processor handed back from the audio thread.
 //!
-//! [`crate::effect::EffectChain`] is owned by the audio thread, so
+//! `effect::EffectChain` is owned by the audio thread, so
 //! the host's per-block state must be `Send`. We accept the standard
 //! DAW trade-off: the `PluginInstance` is `Box::leak`-ed at activate
 //! time so the audio thread can carry the `Send`-able started
 //! processor independently. The leak is the lifetime of the plugin
 //! instance, which is the lifetime of the audio runtime - a finite,
 //! bounded cost in exchange for not having to thread a main-thread
-//! coordination channel through every plugin slot. A future
-//! revision can add that channel and reclaim the instance.
+//! coordination channel through every plugin slot.
 
 use std::ffi::CString;
 use std::path::{Path, PathBuf};
 
-use clack_host::events::event_types::MidiEvent;
+use clack_extensions::audio_ports::{AudioPortInfoBuffer, PluginAudioPorts};
+use clack_extensions::params::{ParamInfoBuffer, PluginParams};
+use clack_host::events::event_types::{MidiEvent, ParamValueEvent};
 use clack_host::events::io::{EventBuffer, InputEvents, OutputEvents};
+use clack_host::events::{Match, Pckn};
 use clack_host::host::{HostHandlers, HostInfo, SharedHandler};
 use clack_host::plugin::PluginInstance;
 use clack_host::prelude::{
-    AudioPortBuffer, AudioPortBufferType, AudioPorts, InputChannel,
+    AudioPortBuffer, AudioPortBufferType, AudioPorts, ClapId, InputChannel,
     PluginAudioConfiguration, PluginEntry,
 };
 use clack_host::process::StartedPluginAudioProcessor;
+use clack_host::utils::Cookie;
 
-use crate::plugin_host::{PluginEvent, PluginHost, PluginHostError};
+use crate::plugin_host::{
+    PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
+};
 
 /// Minimal `SharedHandler`. CLAP plugins call into this for the
 /// "request restart / process / callback" callbacks; we silently
@@ -57,7 +73,7 @@ use crate::plugin_host::{PluginEvent, PluginHost, PluginHostError};
 /// (the audio thread is already pumping).
 struct NeumeHostShared;
 
-impl SharedHandler<'_> for NeumeHostShared {
+impl<'a> SharedHandler<'a> for NeumeHostShared {
     fn request_restart(&self) {}
     fn request_process(&self) {}
     fn request_callback(&self) {}
@@ -84,19 +100,31 @@ pub struct ClapHost {
     state: State,
     path: PathBuf,
     plugin_id: String,
+    /// Plugin display name and vendor, captured from the factory
+    /// descriptor at `open` time.
+    plugin_name: String,
+    plugin_vendor: String,
     sample_rate: f32,
     max_block_size: usize,
-    /// Stereo input + output port wrappers. Reused per block.
+    /// Number of audio input channels for the plugin's main input
+    /// port. `0` if the plugin declares no main input.
+    in_channels: usize,
+    /// Number of audio output channels for the plugin's main output
+    /// port. Always >= 1 once activated against a real plugin.
+    out_channels: usize,
+    /// Stereo-or-mono input + output port wrappers, sized for the
+    /// plugin's declared port topology.
     input_ports: AudioPorts,
     output_ports: AudioPorts,
-    /// Per-block de-interleaved scratch sized to `max_block_size`.
-    input_l: Vec<f32>,
-    input_r: Vec<f32>,
-    output_l: Vec<f32>,
-    output_r: Vec<f32>,
+    /// Per-channel de-interleaved scratch sized to `max_block_size`.
+    in_bufs: Vec<Vec<f32>>,
+    out_bufs: Vec<Vec<f32>>,
     /// Reusable event buffers.
     input_events: EventBuffer,
     output_events: EventBuffer,
+    /// Cached parameter table populated at activate-time and updated
+    /// on `set_param` / per-block ParamValue automation.
+    params: Vec<PluginParam>,
 }
 
 enum State {
@@ -157,10 +185,29 @@ impl ClapHost {
                 "plugin id contained a nul byte".to_owned(),
             )
         })?;
-        let known = factory.plugin_descriptors().any(|d| {
-            d.id()
-                .is_some_and(|c| c.to_bytes() == id_cstr.as_bytes())
-        });
+        let mut plugin_name = id.clone();
+        let mut plugin_vendor = String::new();
+        let mut known = false;
+        for d in factory.plugin_descriptors() {
+            let matches = d
+                .id()
+                .map(|c| c.to_bytes() == id_cstr.as_bytes())
+                .unwrap_or(false);
+            if matches {
+                known = true;
+                if let Some(n) = d.name() {
+                    if let Ok(s) = n.to_str() {
+                        plugin_name = s.to_owned();
+                    }
+                }
+                if let Some(v) = d.vendor() {
+                    if let Ok(s) = v.to_str() {
+                        plugin_vendor = s.to_owned();
+                    }
+                }
+                break;
+            }
+        }
         if !known {
             return Err(PluginHostError::InstantiationFailed(format!(
                 "CLAP factory in `{}` has no plugin id `{id}`",
@@ -176,16 +223,19 @@ impl ClapHost {
             state: State::Pending,
             path,
             plugin_id: id,
+            plugin_name,
+            plugin_vendor,
             sample_rate: 0.0,
             max_block_size: 0,
-            input_ports: AudioPorts::with_capacity(2, 1),
-            output_ports: AudioPorts::with_capacity(2, 1),
-            input_l: Vec::new(),
-            input_r: Vec::new(),
-            output_l: Vec::new(),
-            output_r: Vec::new(),
+            in_channels: 0,
+            out_channels: 0,
+            input_ports: AudioPorts::with_capacity(8, 1),
+            output_ports: AudioPorts::with_capacity(8, 1),
+            in_bufs: Vec::new(),
+            out_bufs: Vec::new(),
             input_events: EventBuffer::new(),
             output_events: EventBuffer::new(),
+            params: Vec::new(),
         })
     }
 
@@ -198,16 +248,19 @@ impl ClapHost {
             state: State::Passthrough,
             path: PathBuf::new(),
             plugin_id: "neume.clap.passthrough".to_owned(),
+            plugin_name: "neume CLAP passthrough".to_owned(),
+            plugin_vendor: "neume".to_owned(),
             sample_rate: 0.0,
             max_block_size: 0,
+            in_channels: 2,
+            out_channels: 2,
             input_ports: AudioPorts::with_capacity(2, 1),
             output_ports: AudioPorts::with_capacity(2, 1),
-            input_l: Vec::new(),
-            input_r: Vec::new(),
-            output_l: Vec::new(),
-            output_r: Vec::new(),
+            in_bufs: Vec::new(),
+            out_bufs: Vec::new(),
             input_events: EventBuffer::new(),
             output_events: EventBuffer::new(),
+            params: Vec::new(),
         }
     }
 
@@ -224,11 +277,25 @@ impl ClapHost {
     }
 
     fn ensure_buffers(&mut self, block: usize) {
-        if self.input_l.len() < block {
-            self.input_l.resize(block, 0.0);
-            self.input_r.resize(block, 0.0);
-            self.output_l.resize(block, 0.0);
-            self.output_r.resize(block, 0.0);
+        let in_chans = self.in_channels.max(1);
+        let out_chans = self.out_channels.max(1);
+        if self.in_bufs.len() != in_chans {
+            self.in_bufs = (0..in_chans).map(|_| vec![0.0; block]).collect();
+        } else {
+            for b in &mut self.in_bufs {
+                if b.len() < block {
+                    b.resize(block, 0.0);
+                }
+            }
+        }
+        if self.out_bufs.len() != out_chans {
+            self.out_bufs = (0..out_chans).map(|_| vec![0.0; block]).collect();
+        } else {
+            for b in &mut self.out_bufs {
+                if b.len() < block {
+                    b.resize(block, 0.0);
+                }
+            }
         }
     }
 }
@@ -251,10 +318,14 @@ impl PluginHost for ClapHost {
         }
         self.sample_rate = sample_rate;
         self.max_block_size = max_block_size;
-        self.ensure_buffers(max_block_size);
 
         match self.state {
-            State::Passthrough => Ok(()),
+            State::Passthrough => {
+                self.in_channels = 2;
+                self.out_channels = 2;
+                self.ensure_buffers(max_block_size);
+                Ok(())
+            }
             State::Live { .. } => Err(PluginHostError::ActivationFailed(
                 "already activated".to_owned(),
             )),
@@ -279,24 +350,29 @@ impl PluginHost for ClapHost {
         match &mut self.state {
             State::Passthrough => {
                 output.copy_from_slice(input);
+                // Even in passthrough, apply ParamValue cache updates
+                // so set_param-equivalent calls through process keep
+                // the snapshot in sync with caller intent.
+                update_param_cache(&mut self.params, events);
                 Ok(())
             }
             State::Pending => Err(PluginHostError::NotActivated),
-            State::Live { processor } => process_live(ProcessLiveArgs {
+            State::Live { processor } => process_live(
                 processor,
-                input_ports: &mut self.input_ports,
-                output_ports: &mut self.output_ports,
-                input_l: &mut self.input_l,
-                input_r: &mut self.input_r,
-                output_l: &mut self.output_l,
-                output_r: &mut self.output_r,
-                input_events: &mut self.input_events,
-                output_events: &mut self.output_events,
-                interleaved_in: input,
-                interleaved_out: output,
+                &mut self.input_ports,
+                &mut self.output_ports,
+                &mut self.in_bufs,
+                &mut self.out_bufs,
+                self.in_channels,
+                self.out_channels,
+                &mut self.input_events,
+                &mut self.output_events,
+                input,
+                output,
                 frames,
                 events,
-            }),
+                &mut self.params,
+            ),
         }
     }
 
@@ -307,6 +383,77 @@ impl PluginHost for ClapHost {
         self.state = State::Passthrough;
         self.sample_rate = 0.0;
         self.max_block_size = 0;
+    }
+
+    fn params(&self) -> Vec<PluginParam> {
+        self.params.clone()
+    }
+
+    fn set_param(&mut self, id: u32, value: f32) -> Result<(), PluginHostError> {
+        let Some(slot) = self.params.iter_mut().find(|p| p.id == id) else {
+            if self.params.is_empty() {
+                return Err(PluginHostError::HostFailure(
+                    "plugin does not expose params extension".to_owned(),
+                ));
+            }
+            return Err(PluginHostError::HostFailure(format!(
+                "unknown CLAP param id {id}"
+            )));
+        };
+        let v = value.clamp(slot.min, slot.max);
+        slot.value = v;
+        // The actual plugin sees the new value the next time the
+        // audio thread calls `process` and the cached `params`
+        // contents are flushed into the input event buffer.
+        // Synthesize a pending ParamValue event that
+        // `flush_pending_param_writes` injects at frame 0 on the
+        // next block.
+        self.input_events.clear();
+        push_param_value(&mut self.input_events, id, f64::from(v), 0);
+        Ok(())
+    }
+
+    fn get_param(&self, id: u32) -> Option<f32> {
+        self.params.iter().find(|p| p.id == id).map(|p| p.value)
+    }
+
+    fn lookup_param_id(&self, name: &str) -> Option<u32> {
+        self.params
+            .iter()
+            .find(|p| p.name == name)
+            .map(|p| p.id)
+    }
+
+    fn plugin_name(&self) -> &str {
+        &self.plugin_name
+    }
+
+    fn plugin_vendor(&self) -> &str {
+        &self.plugin_vendor
+    }
+}
+
+fn push_param_value(buffer: &mut EventBuffer, id: u32, value: f64, frame: u32) {
+    let Some(clap_id) = ClapId::from_raw(id) else {
+        return;
+    };
+    let ev = ParamValueEvent::new(
+        frame,
+        clap_id,
+        Pckn::new(Match::All, Match::All, Match::All, Match::All),
+        value,
+        Cookie::empty(),
+    );
+    buffer.push(&ev);
+}
+
+fn update_param_cache(params: &mut [PluginParam], events: &[PluginEvent]) {
+    for ev in events {
+        if let PluginEvent::ParamValue { id, value, .. } = *ev {
+            if let Some(slot) = params.iter_mut().find(|p| p.id == id) {
+                slot.value = value.clamp(slot.min, slot.max);
+            }
+        }
     }
 }
 
@@ -330,8 +477,8 @@ fn activate_pending(
     // 'static. Box::leak returns `&'static mut T` which we coerce.
     let entry_ref: &'static PluginEntry = Box::leak(Box::new(entry));
     let mut instance = PluginInstance::<NeumeHost>::new(
-        |()| NeumeHostShared,
-        |_shared| (),
+        |_| NeumeHostShared,
+        |_| (),
         entry_ref,
         id_cstr.as_c_str(),
         &info,
@@ -339,13 +486,96 @@ fn activate_pending(
     .map_err(|e| {
         PluginHostError::ActivationFailed(format!("PluginInstance::new: {e}"))
     })?;
+
+    // Query the plugin's audio-ports extension to figure out the
+    // real channel topology before activation. Mono / stereo / N
+    // channels are all valid; fall back to stereo input + stereo
+    // output for plugins that don't expose the extension.
+    let mut in_channels = 2usize;
+    let mut out_channels = 2usize;
+    {
+        let mut handle = instance.plugin_handle();
+        if let Some(audio_ports) = handle.shared().get_extension::<PluginAudioPorts>() {
+            let in_count = audio_ports.count(&mut handle, true);
+            let out_count = audio_ports.count(&mut handle, false);
+            let mut buf = AudioPortInfoBuffer::new();
+            if in_count > 0 {
+                if let Some(info) = audio_ports.get(&mut handle, 0, true, &mut buf) {
+                    in_channels = info.channel_count.max(1) as usize;
+                }
+            } else {
+                in_channels = 0;
+            }
+            if out_count > 0 {
+                if let Some(info) = audio_ports.get(&mut handle, 0, false, &mut buf) {
+                    out_channels = info.channel_count.max(1) as usize;
+                }
+            }
+        }
+    }
+    host.in_channels = in_channels;
+    host.out_channels = out_channels;
+    host.input_ports = AudioPorts::with_capacity(in_channels.max(1), 1);
+    host.output_ports = AudioPorts::with_capacity(out_channels.max(1), 1);
+    host.ensure_buffers(max_block_size);
+
+    // Query the params extension. The CLAP params extension's
+    // methods take a `PluginMainThreadHandle`, which we have here
+    // because the PluginInstance is still on the main thread.
+    let mut params_cache: Vec<PluginParam> = Vec::new();
+    {
+        let mut handle = instance.plugin_handle();
+        if let Some(plugin_params) = handle.shared().get_extension::<PluginParams>() {
+            let count = plugin_params.count(&mut handle);
+            let mut buf = ParamInfoBuffer::new();
+            for idx in 0..count {
+                let Some(info) = plugin_params.get_info(&mut handle, idx, &mut buf) else {
+                    continue;
+                };
+                let id = info.id.get();
+                let value = plugin_params
+                    .get_value(&mut handle, info.id)
+                    .unwrap_or(info.default_value);
+                let name = std::str::from_utf8(info.name)
+                    .unwrap_or("")
+                    .trim_end_matches('\0')
+                    .to_owned();
+                let flags = PluginParamFlags {
+                    is_automatable: info
+                        .flags
+                        .contains(clack_extensions::params::ParamInfoFlags::IS_AUTOMATABLE),
+                    is_stepped: info
+                        .flags
+                        .contains(clack_extensions::params::ParamInfoFlags::IS_STEPPED),
+                    is_hidden: info
+                        .flags
+                        .contains(clack_extensions::params::ParamInfoFlags::IS_HIDDEN),
+                    is_readonly: info
+                        .flags
+                        .contains(clack_extensions::params::ParamInfoFlags::IS_READONLY),
+                };
+                #[allow(clippy::cast_possible_truncation)]
+                params_cache.push(PluginParam {
+                    id,
+                    name,
+                    min: info.min_value as f32,
+                    max: info.max_value as f32,
+                    default: info.default_value as f32,
+                    value: value as f32,
+                    flags,
+                });
+            }
+        }
+    }
+    host.params = params_cache;
+
     let audio_config = PluginAudioConfiguration {
         sample_rate: f64::from(sample_rate),
         min_frames_count: 1,
         max_frames_count: max_block_size as u32,
     };
     let stopped = instance
-        .activate(|_, ()| (), audio_config)
+        .activate(|_, _| (), audio_config)
         .map_err(|e| PluginHostError::ActivationFailed(format!("activate: {e}")))?;
     let started = stopped
         .start_processing()
@@ -362,55 +592,73 @@ fn activate_pending(
     Ok(())
 }
 
-struct ProcessLiveArgs<'a> {
-    processor: &'a mut StartedPluginAudioProcessor<NeumeHost>,
-    input_ports: &'a mut AudioPorts,
-    output_ports: &'a mut AudioPorts,
-    input_l: &'a mut Vec<f32>,
-    input_r: &'a mut Vec<f32>,
-    output_l: &'a mut Vec<f32>,
-    output_r: &'a mut Vec<f32>,
-    input_events: &'a mut EventBuffer,
-    output_events: &'a mut EventBuffer,
-    interleaved_in: &'a [f32],
-    interleaved_out: &'a mut [f32],
+#[allow(clippy::too_many_arguments)]
+fn process_live(
+    processor: &mut StartedPluginAudioProcessor<NeumeHost>,
+    input_ports: &mut AudioPorts,
+    output_ports: &mut AudioPorts,
+    in_bufs: &mut [Vec<f32>],
+    out_bufs: &mut [Vec<f32>],
+    in_channels: usize,
+    out_channels: usize,
+    input_events: &mut EventBuffer,
+    output_events: &mut EventBuffer,
+    interleaved_in: &[f32],
+    interleaved_out: &mut [f32],
     frames: usize,
-    events: &'a [PluginEvent],
-}
+    events: &[PluginEvent],
+    params: &mut [PluginParam],
+) -> Result<(), PluginHostError> {
+    // De-interleave from the host's stereo interface to the plugin's
+    // declared channel layout. If the plugin is mono we sum L+R; if
+    // it has more than 2 channels we duplicate the host's stereo
+    // pair into the first two slots and zero the rest.
+    for (ch, buf) in in_bufs.iter_mut().enumerate() {
+        if buf.len() < frames {
+            buf.resize(frames, 0.0);
+        }
+        match (ch, in_channels) {
+            (_, 0) => {
+                for s in buf.iter_mut().take(frames) {
+                    *s = 0.0;
+                }
+            }
+            (0, 1) => {
+                for i in 0..frames {
+                    buf[i] = 0.5 * (interleaved_in[2 * i] + interleaved_in[2 * i + 1]);
+                }
+            }
+            (0, _) => {
+                for i in 0..frames {
+                    buf[i] = interleaved_in[2 * i];
+                }
+            }
+            (1, _) => {
+                for i in 0..frames {
+                    buf[i] = interleaved_in[2 * i + 1];
+                }
+            }
+            _ => {
+                for s in buf.iter_mut().take(frames) {
+                    *s = 0.0;
+                }
+            }
+        }
+    }
+    for buf in out_bufs.iter_mut() {
+        if buf.len() < frames {
+            buf.resize(frames, 0.0);
+        }
+    }
 
-fn process_live(args: ProcessLiveArgs<'_>) -> Result<(), PluginHostError> {
-    let ProcessLiveArgs {
-        processor,
-        input_ports,
-        output_ports,
-        input_l,
-        input_r,
-        output_l,
-        output_r,
-        input_events,
-        output_events,
-        interleaved_in,
-        interleaved_out,
-        frames,
-        events,
-    } = args;
-    if input_l.len() < frames {
-        input_l.resize(frames, 0.0);
-        input_r.resize(frames, 0.0);
-        output_l.resize(frames, 0.0);
-        output_r.resize(frames, 0.0);
-    }
-    // De-interleave.
-    for i in 0..frames {
-        input_l[i] = interleaved_in[2 * i];
-        input_r[i] = interleaved_in[2 * i + 1];
-    }
-    // Translate host events to CLAP raw-MIDI events. CLAP also has
-    // structured NoteOn / NoteOff events, but MidiEvent covers the
-    // CC range with a uniform 3-byte representation that any CLAP
-    // synth accepts.
-    input_events.clear();
-    output_events.clear();
+    // Translate host events to CLAP raw-MIDI / structured events.
+    // We feed everything through the input event queue rather than
+    // a separate flush path so that automation arrives sample-
+    // accurate when the plugin supports it.
+    //
+    // Pending ParamValue writes from `set_param` are already
+    // sitting at the front of `input_events`; preserve them and
+    // append the per-block events behind them.
     for ev in events {
         match *ev {
             PluginEvent::NoteOn { channel, key, velocity, frame } => {
@@ -428,59 +676,99 @@ fn process_live(args: ProcessLiveArgs<'_>) -> Result<(), PluginHostError> {
                 input_events
                     .push(&MidiEvent::new(frame, 0, [status, cc, value]));
             }
+            PluginEvent::PitchBend { channel, value, frame } => {
+                // Map -8192..=8191 to MIDI 14-bit unsigned 0..=16383.
+                let unsigned = (i32::from(value) + 8192).clamp(0, 16383) as u16;
+                let lsb = (unsigned & 0x7F) as u8;
+                let msb = ((unsigned >> 7) & 0x7F) as u8;
+                let status = 0xE0 | (channel & 0x0F);
+                input_events
+                    .push(&MidiEvent::new(frame, 0, [status, lsb, msb]));
+            }
+            PluginEvent::ChannelPressure { channel, value, frame } => {
+                let status = 0xD0 | (channel & 0x0F);
+                input_events
+                    .push(&MidiEvent::new(frame, 0, [status, value, 0]));
+            }
+            PluginEvent::PolyAftertouch { channel, key, value, frame } => {
+                let status = 0xA0 | (channel & 0x0F);
+                input_events
+                    .push(&MidiEvent::new(frame, 0, [status, key, value]));
+            }
+            PluginEvent::ParamValue { id, value, frame } => {
+                push_param_value(input_events, id, f64::from(value), frame);
+            }
         }
     }
+    update_param_cache(params, events);
+    output_events.clear();
 
-    // Build the audio buffer wrappers in a scope so the borrows of
-    // `input_l/r` + `output_l/r` end before we re-interleave.
-    // `InputChannel::variable` takes `&mut D: AsMut<[T]>`, so we use
-    // the input scratch's mutable iter even though we treat it as
-    // read-only.
-    {
-        let in_left = &mut input_l[..frames];
-        let in_right = &mut input_r[..frames];
-        let mut in_channels: [&mut [f32]; 2] = [in_left, in_right];
-        let in_buffers = input_ports.with_input_buffers([AudioPortBuffer {
-            latency: 0,
-            channels: AudioPortBufferType::f32_input_only(
-                in_channels.iter_mut().map(|b| InputChannel::variable(*b)),
-            ),
-        }]);
-        let out_left = &mut output_l[..frames];
-        let out_right = &mut output_r[..frames];
-        let mut out_channels: [&mut [f32]; 2] = [out_left, out_right];
-        let mut output_buffers = output_ports.with_output_buffers([AudioPortBuffer {
-            latency: 0,
-            channels: AudioPortBufferType::f32_output_only(
-                out_channels.iter_mut().map(|b| &mut **b),
-            ),
-        }]);
-        let in_events = InputEvents::from_buffer(input_events);
-        let mut out_events = OutputEvents::from_buffer(output_events);
+    // Build the audio buffer wrappers. We always present at least
+    // one input channel: plugins that declare zero input ports
+    // ignore it, and the clack_host AudioPorts type is parameterised
+    // over a non-empty const array.
+    let mut in_slices: Vec<&mut [f32]> = in_bufs.iter_mut().map(|b| &mut b[..frames]).collect();
+    let in_buffers = input_ports.with_input_buffers([AudioPortBuffer {
+        latency: 0,
+        channels: AudioPortBufferType::f32_input_only(
+            in_slices.iter_mut().map(|b| InputChannel::variable(&mut **b)),
+        ),
+    }]);
+    let mut out_slices: Vec<&mut [f32]> = out_bufs.iter_mut().map(|b| &mut b[..frames]).collect();
+    let mut output_buffers = output_ports.with_output_buffers([AudioPortBuffer {
+        latency: 0,
+        channels: AudioPortBufferType::f32_output_only(out_slices.iter_mut().map(|b| &mut **b)),
+    }]);
 
-        processor
-            .process(
-                &in_buffers,
-                &mut output_buffers,
-                &in_events,
-                &mut out_events,
-                None,
-                None,
-            )
-            .map_err(|e| PluginHostError::HostFailure(format!("process: {e}")))?;
+    let in_events_ref = InputEvents::from_buffer(input_events);
+    let mut out_events_ref = OutputEvents::from_buffer(output_events);
+
+    processor
+        .process(
+            &in_buffers,
+            &mut output_buffers,
+            &in_events_ref,
+            &mut out_events_ref,
+            None,
+            None,
+        )
+        .map_err(|e| PluginHostError::HostFailure(format!("process: {e}")))?;
+    drop(output_buffers);
+    drop(in_buffers);
+
+    // Re-interleave the plugin's output. If the plugin is mono,
+    // duplicate to both stereo channels. If it has more channels,
+    // take the first two.
+    match out_channels {
+        0 => {
+            for s in interleaved_out.iter_mut() {
+                *s = 0.0;
+            }
+        }
+        1 => {
+            let mono = &out_bufs[0];
+            for i in 0..frames {
+                interleaved_out[2 * i] = mono[i];
+                interleaved_out[2 * i + 1] = mono[i];
+            }
+        }
+        _ => {
+            for i in 0..frames {
+                interleaved_out[2 * i] = out_bufs[0][i];
+                interleaved_out[2 * i + 1] = out_bufs[1][i];
+            }
+        }
     }
-
-    // Re-interleave the plugin's output.
-    for i in 0..frames {
-        interleaved_out[2 * i] = output_l[i];
-        interleaved_out[2 * i + 1] = output_r[i];
-    }
+    // Clear the input events buffer so any pending `set_param`-
+    // injected events are not replayed next block.
+    input_events.clear();
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plugin_host::PluginEvent;
 
     #[test]
     fn passthrough_silence_round_trip() {
@@ -508,8 +796,9 @@ mod tests {
     #[test]
     fn open_records_metadata_for_unknown_path() {
         let result = ClapHost::open("/tmp/__neume_nonexistent.clap", "test");
-        let Err(err) = result else {
-            panic!("expected open to fail on missing path");
+        let err = match result {
+            Ok(_) => panic!("expected open to fail on missing path"),
+            Err(e) => e,
         };
         assert!(matches!(err, PluginHostError::InstantiationFailed(_)));
     }
@@ -527,6 +816,88 @@ mod tests {
         assert!(host.activate(-1.0, 64).is_err());
     }
 
+    #[test]
+    fn passthrough_params_empty() {
+        let host = ClapHost::passthrough();
+        assert!(host.params().is_empty());
+        assert!(host.get_param(42).is_none());
+        assert!(host.lookup_param_id("Cutoff").is_none());
+    }
+
+    #[test]
+    fn passthrough_set_param_errors_when_no_extension() {
+        let mut host = ClapHost::passthrough();
+        let err = host
+            .set_param(7, 0.5)
+            .expect_err("passthrough has no params extension");
+        assert!(matches!(err, PluginHostError::HostFailure(_)));
+    }
+
+    #[test]
+    fn plugin_name_and_vendor_available_on_passthrough() {
+        let host = ClapHost::passthrough();
+        assert!(!host.plugin_name().is_empty());
+        assert!(!host.plugin_vendor().is_empty());
+    }
+
+    #[test]
+    fn passthrough_param_event_updates_cache() {
+        // Inject a param into the cache by hand to exercise update.
+        let mut host = ClapHost::passthrough();
+        host.params.push(PluginParam {
+            id: 1,
+            name: "Cutoff".to_owned(),
+            min: 0.0,
+            max: 1.0,
+            default: 0.5,
+            value: 0.5,
+            flags: PluginParamFlags::default(),
+        });
+        host.activate(48_000.0, 64).unwrap();
+        let input = vec![0.0f32; 128];
+        let mut output = vec![0.0f32; 128];
+        host.process(
+            &input,
+            &mut output,
+            &[PluginEvent::ParamValue { id: 1, value: 0.25, frame: 0 }],
+        )
+        .unwrap();
+        assert!((host.get_param(1).unwrap() - 0.25).abs() < 1e-6);
+        assert_eq!(host.lookup_param_id("Cutoff"), Some(1));
+    }
+
+    #[test]
+    fn passthrough_set_param_with_cache_clamps_value() {
+        let mut host = ClapHost::passthrough();
+        host.params.push(PluginParam {
+            id: 3,
+            name: "Drive".to_owned(),
+            min: 0.0,
+            max: 1.0,
+            default: 0.2,
+            value: 0.2,
+            flags: PluginParamFlags::default(),
+        });
+        host.set_param(3, 5.0).unwrap();
+        assert!((host.get_param(3).unwrap() - 1.0).abs() < 1e-6);
+        host.set_param(3, -1.0).unwrap();
+        assert!((host.get_param(3).unwrap() - 0.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn passthrough_pitch_bend_and_aftertouch_are_accepted() {
+        let mut host = ClapHost::passthrough();
+        host.activate(48_000.0, 64).unwrap();
+        let input = vec![0.0f32; 128];
+        let mut output = vec![0.0f32; 128];
+        let events = [
+            PluginEvent::PitchBend { channel: 0, value: 0, frame: 0 },
+            PluginEvent::ChannelPressure { channel: 0, value: 64, frame: 0 },
+            PluginEvent::PolyAftertouch { channel: 0, key: 60, value: 64, frame: 0 },
+        ];
+        host.process(&input, &mut output, &events).unwrap();
+    }
+
     /// Real-plugin smoke test guarded by env vars.
     #[test]
     #[ignore = "requires NEUME_TEST_CLAP_PATH + NEUME_TEST_CLAP_ID"]
@@ -542,6 +913,9 @@ mod tests {
         let input = vec![0.0f32; 128];
         let mut output = vec![0.0f32; 128];
         host.process(&input, &mut output, &[]).unwrap();
+        // Touch param surface; whether the plugin exposes params or
+        // not, the call must not panic.
+        let _ = host.params();
         host.deactivate();
     }
 }

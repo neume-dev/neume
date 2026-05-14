@@ -49,7 +49,9 @@ pub use plugin::{
     default_search_paths, default_vst3_search_paths, discover_plugins, scan_directory,
     vst3_load_entry,
 };
-pub use plugin_host::{PluginEvent, PluginHost, PluginHostError};
+pub use plugin_host::{
+    PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
+};
 pub use vst3_host::Vst3Host;
 pub use scheduler::{DispatchedEvent, SchedEvent, Scheduler};
 pub use transport::{
