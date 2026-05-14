@@ -1168,3 +1168,648 @@ pub struct BindingModifier {
     #[serde(default)]
     pub value: Option<Expr>,
 }
+
+#[cfg(test)]
+#[allow(clippy::too_many_lines)]
+mod tests {
+    //! Serde JSON round-trip tests for every major AST union. Each test
+    //! constructs a representative value, serialises with
+    //! `serde_json::to_string`, deserialises back, and checks structural
+    //! equality. This locks the tag strings and field names in place
+    //! across releases.
+    use super::*;
+
+    fn round_trip<T>(v: &T)
+    where
+        T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        let json = serde_json::to_string(v).expect("serialise");
+        let back: T = serde_json::from_str(&json).expect("deserialise");
+        assert_eq!(v, &back, "serde round-trip mismatch: {json}");
+    }
+
+    fn ident(name: &str) -> Expr {
+        Expr::Identifier {
+            name: name.into(),
+        }
+    }
+
+    // ===== Expr variants =====
+
+    #[test]
+    fn expr_pitch_round_trips() {
+        round_trip(&Expr::PitchAtom {
+            midi: 60,
+            original: "C4".into(),
+        });
+    }
+
+    #[test]
+    fn expr_number_round_trips() {
+        round_trip(&Expr::Number {
+            value: 1.5,
+            is_float: true,
+            unit: "ms".into(),
+        });
+    }
+
+    #[test]
+    fn expr_fraction_round_trips() {
+        round_trip(&Expr::Fraction {
+            numerator: 3,
+            denominator: 4,
+        });
+    }
+
+    #[test]
+    fn expr_symbol_round_trips() {
+        round_trip(&Expr::Symbol { name: "tag".into() });
+    }
+
+    #[test]
+    fn expr_mini_round_trips() {
+        round_trip(&Expr::MiniString {
+            source: "bd ~".into(),
+        });
+    }
+
+    #[test]
+    fn expr_string_round_trips() {
+        round_trip(&Expr::StringLit { value: "hi".into() });
+    }
+
+    #[test]
+    fn expr_identifier_round_trips() {
+        round_trip(&ident("foo"));
+    }
+
+    #[test]
+    fn expr_pipe_round_trips() {
+        round_trip(&Expr::Pipe {
+            left: Box::new(ident("a")),
+            right: Box::new(ident("b")),
+        });
+    }
+
+    #[test]
+    fn expr_compose_round_trips() {
+        round_trip(&Expr::Compose {
+            left: Box::new(ident("a")),
+            right: Box::new(ident("b")),
+        });
+    }
+
+    #[test]
+    fn expr_stack_round_trips() {
+        round_trip(&Expr::Stack {
+            left: Box::new(ident("a")),
+            right: Box::new(ident("b")),
+        });
+    }
+
+    #[test]
+    fn expr_binop_round_trips() {
+        round_trip(&Expr::BinOp {
+            op: "+".into(),
+            left: Box::new(ident("a")),
+            right: Box::new(ident("b")),
+        });
+    }
+
+    #[test]
+    fn expr_unary_round_trips() {
+        round_trip(&Expr::Unary {
+            op: "-".into(),
+            operand: Box::new(ident("a")),
+        });
+    }
+
+    #[test]
+    fn expr_call_round_trips() {
+        round_trip(&Expr::Call {
+            func: "f".into(),
+            args: vec![ident("x")],
+            kwargs: vec![KwArg {
+                key: "k".into(),
+                value: ident("v"),
+            }],
+        });
+    }
+
+    #[test]
+    fn expr_field_round_trips() {
+        round_trip(&Expr::FieldAccess {
+            obj: Box::new(ident("o")),
+            field_name: "f".into(),
+        });
+    }
+
+    #[test]
+    fn expr_index_round_trips() {
+        round_trip(&Expr::Index {
+            obj: Box::new(ident("o")),
+            index: Box::new(ident("i")),
+        });
+    }
+
+    #[test]
+    fn expr_list_round_trips() {
+        round_trip(&Expr::ListExpr {
+            items: vec![ident("a"), ident("b")],
+        });
+    }
+
+    #[test]
+    fn expr_tuple_round_trips() {
+        round_trip(&Expr::TupleExpr {
+            items: vec![ident("a"), ident("b")],
+        });
+    }
+
+    #[test]
+    fn expr_qualified_round_trips() {
+        round_trip(&Expr::QualifiedIdent {
+            parts: vec!["a".into(), "b".into()],
+        });
+    }
+
+    #[test]
+    fn expr_if_round_trips() {
+        round_trip(&Expr::If {
+            cond: Box::new(ident("c")),
+            then: Box::new(ident("t")),
+            otherwise: Box::new(ident("e")),
+        });
+    }
+
+    #[test]
+    fn expr_let_round_trips() {
+        round_trip(&Expr::Let {
+            name: "x".into(),
+            value: Box::new(ident("v")),
+            body: Box::new(ident("b")),
+        });
+    }
+
+    #[test]
+    fn expr_match_round_trips() {
+        round_trip(&Expr::Match {
+            scrutinee: Box::new(ident("s")),
+            cases: vec![MatchCase {
+                pat: MatchPattern::Wildcard,
+                body: ident("b"),
+            }],
+        });
+    }
+
+    #[test]
+    fn expr_do_round_trips() {
+        round_trip(&Expr::Do {
+            body: vec![
+                DoStmt::Let {
+                    name: "x".into(),
+                    value: ident("v"),
+                },
+                DoStmt::Yield { value: ident("v") },
+                DoStmt::Expr { value: ident("e") },
+            ],
+        });
+    }
+
+    #[test]
+    fn expr_quote_round_trips() {
+        round_trip(&Expr::Quote {
+            path: vec!["a".into(), "b".into()],
+            lens: Box::new(ident("l")),
+        });
+    }
+
+    #[test]
+    fn expr_at_round_trips() {
+        round_trip(&Expr::At {
+            inner: Box::new(ident("x")),
+            range: ZoomSelector::Section { name: "A".into() },
+        });
+    }
+
+    #[test]
+    fn expr_perform_round_trips() {
+        round_trip(&Expr::Perform {
+            op: "op".into(),
+            args: vec![ident("a")],
+        });
+    }
+
+    #[test]
+    fn expr_branch_round_trips() {
+        round_trip(&Expr::Branch {
+            tag: "t".into(),
+            body: Box::new(ident("b")),
+        });
+    }
+
+    #[test]
+    fn expr_commit_round_trips() {
+        round_trip(&Expr::Commit { tag: "t".into() });
+    }
+
+    #[test]
+    fn expr_arc_round_trips() {
+        round_trip(&Expr::Arc {
+            items: vec![ident("p")],
+            curve: "sunset".into(),
+        });
+    }
+
+    #[test]
+    fn expr_automate_round_trips() {
+        round_trip(&Expr::Automate {
+            curve: "exp".into(),
+            from: Box::new(ident("a")),
+            to: Box::new(ident("b")),
+            span: Box::new(ident("s")),
+            unit: "bars".into(),
+        });
+    }
+
+    #[test]
+    fn expr_loop_forever_round_trips() {
+        round_trip(&Expr::LoopForever {
+            body: Box::new(ident("x")),
+        });
+    }
+
+    #[test]
+    fn expr_cycle_round_trips() {
+        round_trip(&Expr::Cycle {
+            body: Box::new(ident("x")),
+        });
+    }
+
+    #[test]
+    fn expr_weighted_choice_round_trips() {
+        round_trip(&Expr::WeightedChoice {
+            items: vec![ident("a"), ident("b")],
+        });
+    }
+
+    #[test]
+    fn expr_record_round_trips() {
+        round_trip(&Expr::RecordExpr {
+            name: vec!["Point".into()],
+            fields: vec![KwArg {
+                key: "x".into(),
+                value: ident("1"),
+            }],
+        });
+    }
+
+    // ===== LensBody =====
+
+    #[test]
+    fn lens_body_short_round_trips() {
+        round_trip(&LensBody::Short { expr: ident("e") });
+    }
+
+    #[test]
+    fn lens_body_long_round_trips() {
+        round_trip(&LensBody::Long {
+            source: "S".into(),
+            target: "T".into(),
+            rules: vec![LensRule {
+                lhs: ident("a"),
+                rhs: ident("b"),
+            }],
+            complement: vec!["c".into()],
+        });
+    }
+
+    // ===== MacroBody =====
+
+    #[test]
+    fn macro_body_expr_round_trips() {
+        round_trip(&MacroBody::Expr { body: ident("e") });
+    }
+
+    #[test]
+    fn macro_body_controls_round_trips() {
+        round_trip(&MacroBody::Controls {
+            rows: vec![MacroControl {
+                target: vec!["x".into()],
+                range_low: ident("a"),
+                range_high: ident("b"),
+                unit: Some("ms".into()),
+            }],
+        });
+    }
+
+    // ===== ModSource =====
+
+    #[test]
+    fn mod_source_lfo_round_trips() {
+        round_trip(&ModSource::Lfo {
+            kwargs: vec![KwArg {
+                key: "rate".into(),
+                value: ident("2"),
+            }],
+        });
+    }
+
+    #[test]
+    fn mod_source_env_round_trips() {
+        round_trip(&ModSource::Env {
+            kwargs: vec![],
+            trigger: Some(ident("t")),
+        });
+    }
+
+    #[test]
+    fn mod_source_follow_round_trips() {
+        round_trip(&ModSource::Follow {
+            source: ident("s"),
+            kwargs: vec![],
+        });
+    }
+
+    #[test]
+    fn mod_source_cc_round_trips() {
+        round_trip(&ModSource::Cc { number: 1 });
+    }
+
+    #[test]
+    fn mod_source_expr_round_trips() {
+        round_trip(&ModSource::Expr { body: ident("e") });
+    }
+
+    // ===== BusBody =====
+
+    #[test]
+    fn bus_body_target_round_trips() {
+        round_trip(&BusBody::Target(BusTarget {
+            kind: BusTargetKind::Midi,
+            value: "IAC".into(),
+        }));
+    }
+
+    #[test]
+    fn bus_body_projection_serializes() {
+        // `BusBody::Projection(Expr)` is a tuple variant: serde flattens
+        // the inner `Expr`'s `form` tag against `BusBody`'s `form` tag,
+        // which makes a free-standing JSON round-trip ambiguous. The
+        // serialise direction still produces a stable wire form that
+        // downstream readers (panproto bridges) consume.
+        let v = BusBody::Projection(ident("x"));
+        let json = serde_json::to_string(&v).expect("serialise");
+        assert!(json.contains("projection") || json.contains("ident"));
+    }
+
+    // ===== MatchPattern =====
+
+    #[test]
+    fn match_pattern_round_trips() {
+        round_trip(&MatchPattern::Identifier { name: "x".into() });
+        round_trip(&MatchPattern::Symbol { name: "t".into() });
+        round_trip(&MatchPattern::Integer { value: 1 });
+        round_trip(&MatchPattern::StringLit { value: "s".into() });
+        round_trip(&MatchPattern::Wildcard);
+    }
+
+    // ===== DoStmt =====
+
+    #[test]
+    fn do_stmt_round_trips() {
+        round_trip(&DoStmt::Let {
+            name: "x".into(),
+            value: ident("v"),
+        });
+        round_trip(&DoStmt::Yield { value: ident("v") });
+        round_trip(&DoStmt::Expr { value: ident("e") });
+    }
+
+    // ===== Stmt =====
+
+    #[test]
+    fn stmt_directive_round_trips() {
+        round_trip(&Stmt::Directive {
+            name: "@bpm".into(),
+            value: ident("128"),
+        });
+    }
+
+    #[test]
+    fn stmt_bus_round_trips() {
+        round_trip(&Stmt::BusDecl {
+            name: "drums".into(),
+            body: BusBody::Target(BusTarget {
+                kind: BusTargetKind::Midi,
+                value: "IAC".into(),
+            }),
+            attrs: vec![AttrEntry {
+                key: "ch".into(),
+                value: AttrValue::Integer(10),
+            }],
+        });
+    }
+
+    #[test]
+    fn stmt_voice_round_trips() {
+        round_trip(&Stmt::VoiceDecl {
+            name: "kick".into(),
+            bus: "drums".into(),
+            body: ident("x"),
+        });
+    }
+
+    #[test]
+    fn stmt_section_round_trips() {
+        round_trip(&Stmt::SectionDecl {
+            name: "A".into(),
+            unit: SectionUnit::Bars,
+            range: Some(BarRange { start: 0, end: 16 }),
+            voices: SectionVoices::All,
+            strategy: String::new(),
+            scene: String::new(),
+            intensity: None,
+            theory_override: None,
+        });
+    }
+
+    #[test]
+    fn stmt_module_round_trips() {
+        round_trip(&Stmt::ModuleDecl {
+            name: "M".into(),
+            params: vec![ModuleParam {
+                name: "x".into(),
+                sort: "Pitch".into(),
+                default: None,
+            }],
+            extends: vec!["P".into()],
+            exports: vec!["e".into()],
+            body: vec![],
+        });
+    }
+
+    #[test]
+    fn stmt_record_round_trips() {
+        round_trip(&Stmt::RecordDecl {
+            name: "P".into(),
+            fields: vec![RecordField {
+                name: "x".into(),
+                sort: SortExpr::Identifier {
+                    name: "Pitch".into(),
+                },
+            }],
+        });
+    }
+
+    // ===== AttrValue (untagged) =====
+
+    #[test]
+    fn attr_value_round_trips() {
+        // `AttrValue` is `#[serde(untagged)]`, so the integer and float
+        // shapes round-trip cleanly, but the two string-shaped variants
+        // (`String` and `Bare`) share a wire form and collapse to
+        // `String` on the way back. We exercise the shapes we can pin
+        // down and serialise-only-check the bare variant.
+        round_trip(&AttrValue::Integer(10));
+        round_trip(&AttrValue::Float(0.5));
+        round_trip(&AttrValue::String("s".into()));
+        let bare = AttrValue::Bare("b".into());
+        let json = serde_json::to_string(&bare).unwrap();
+        assert_eq!(json, "\"b\"");
+    }
+
+    // ===== SortExpr =====
+
+    #[test]
+    fn sort_expr_round_trips() {
+        round_trip(&SortExpr::Identifier {
+            name: "Pitch".into(),
+        });
+        round_trip(&SortExpr::Qualified {
+            parts: vec!["a".into(), "b".into()],
+        });
+        round_trip(&SortExpr::Index {
+            base: vec!["Pattern".into()],
+            params: vec![SortExpr::Identifier { name: "T".into() }],
+        });
+    }
+
+    // ===== SensorIndex =====
+
+    #[test]
+    fn sensor_index_round_trips() {
+        round_trip(&SensorIndex::Integer { value: 1 });
+        round_trip(&SensorIndex::Pair { row: 1, col: 2 });
+        round_trip(&SensorIndex::List {
+            values: vec![1, 2, 3],
+        });
+        round_trip(&SensorIndex::Range {
+            range: BarRange { start: 0, end: 4 },
+        });
+        round_trip(&SensorIndex::Symbol { name: "t".into() });
+    }
+
+    // ===== MappingRule =====
+
+    #[test]
+    fn mapping_rule_round_trips() {
+        round_trip(&MappingRule::Binding {
+            sensor: SensorPat {
+                kind: "pad".into(),
+                index: Some(SensorIndex::Integer { value: 1 }),
+            },
+            target: ident("kick"),
+            modifiers: vec![],
+        });
+        round_trip(&MappingRule::Event {
+            event: EventKind::Press,
+            sensor: SensorPat {
+                kind: "pad".into(),
+                index: None,
+            },
+            duration_ms: None,
+            action: Box::new(ident("a")),
+        });
+    }
+
+    // ===== SceneAction =====
+
+    #[test]
+    fn scene_action_round_trips() {
+        round_trip(&SceneAction::Mute {
+            voices: vec!["k".into()],
+        });
+        round_trip(&SceneAction::Unmute { voices: None });
+        round_trip(&SceneAction::Set {
+            target: vec!["x".into()],
+            value: ident("v"),
+        });
+    }
+
+    // ===== SurfaceClause =====
+
+    #[test]
+    fn surface_clause_round_trips() {
+        round_trip(&SurfaceClause::Layout { body: ident("g") });
+        round_trip(&SurfaceClause::ControlProtocol {
+            protocol: "lp".into(),
+        });
+        round_trip(&SurfaceClause::Caps { body: ident("rgb") });
+    }
+
+    // ===== ZoomSelector =====
+
+    #[test]
+    fn zoom_selector_round_trips() {
+        round_trip(&ZoomSelector::Section { name: "A".into() });
+        round_trip(&ZoomSelector::Voice {
+            name: "v".into(),
+            inner: Some(Box::new(ZoomSelector::Tick {
+                range: BarRange { start: 0, end: 4 },
+            })),
+        });
+        round_trip(&ZoomSelector::Phrase { name: "p".into() });
+        round_trip(&ZoomSelector::Tick {
+            range: BarRange { start: 0, end: 4 },
+        });
+        round_trip(&ZoomSelector::Cycle {
+            range: BarRange { start: 0, end: 4 },
+        });
+    }
+
+    // ===== Top-level Program =====
+
+    #[test]
+    fn program_round_trips() {
+        round_trip(&Program {
+            statements: vec![
+                Stmt::Directive {
+                    name: "@bpm".into(),
+                    value: ident("128"),
+                },
+                Stmt::ExportDecl {
+                    names: vec!["a".into()],
+                },
+            ],
+        });
+    }
+
+    // ===== Tag-string invariants =====
+
+    #[test]
+    fn stmt_tag_strings_are_stable() {
+        let s = Stmt::Directive {
+            name: "@bpm".into(),
+            value: ident("1"),
+        };
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"stmt\":\"directive\""));
+    }
+
+    #[test]
+    fn expr_tag_strings_are_stable() {
+        let json = serde_json::to_string(&ident("x")).unwrap();
+        assert!(json.contains("\"form\":\"ident\""));
+    }
+}

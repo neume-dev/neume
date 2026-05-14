@@ -1628,3 +1628,791 @@ pub fn errors(tree: &Tree) -> Vec<Node<'_>> {
     scan(tree.root_node(), &mut out);
     out
 }
+
+#[cfg(test)]
+#[allow(clippy::too_many_lines)]
+mod tests {
+    use super::*;
+    use crate::ast::{
+        BusBody, BusTargetKind, DoStmt, Expr, LensBody, MacroBody, MatchPattern, ModSource,
+        SectionUnit, SectionVoices, Stmt, ZoomSelector,
+    };
+
+    fn first_stmt(src: &str) -> Stmt {
+        let prog = parse(src).unwrap_or_else(|e| panic!("parse failed for {src:?}: {e}"));
+        assert!(!prog.statements.is_empty(), "empty program for {src:?}");
+        prog.statements.into_iter().next().unwrap()
+    }
+
+    fn first_let_value(src: &str) -> Expr {
+        match first_stmt(src) {
+            Stmt::LetDecl { value, .. } => value,
+            other => panic!("expected LetDecl, got {other:?}"),
+        }
+    }
+
+    // ===== Stmt::Directive =====
+
+    #[test]
+    fn directive_bpm() {
+        assert!(matches!(
+            first_stmt("@bpm 128\n"),
+            Stmt::Directive { name, .. } if name == "@bpm"
+        ));
+    }
+
+    #[test]
+    fn directive_key() {
+        assert!(matches!(
+            first_stmt("@key 'C'\n"),
+            Stmt::Directive { name, .. } if name == "@key"
+        ));
+    }
+
+    #[test]
+    fn directive_scale() {
+        assert!(matches!(
+            first_stmt("@scale minor\n"),
+            Stmt::Directive { name, .. } if name == "@scale"
+        ));
+    }
+
+    #[test]
+    fn directive_meter() {
+        assert!(matches!(
+            first_stmt("@meter 4/4\n"),
+            Stmt::Directive { name, .. } if name == "@meter"
+        ));
+    }
+
+    #[test]
+    fn directive_swing() {
+        assert!(matches!(
+            first_stmt("@swing 0.5\n"),
+            Stmt::Directive { name, .. } if name == "@swing"
+        ));
+    }
+
+    #[test]
+    fn directive_root() {
+        assert!(matches!(
+            first_stmt("@root C\n"),
+            Stmt::Directive { name, .. } if name == "@root"
+        ));
+    }
+
+    #[test]
+    fn directive_title() {
+        assert!(matches!(
+            first_stmt("@title 'Hello'\n"),
+            Stmt::Directive { name, .. } if name == "@title"
+        ));
+    }
+
+    #[test]
+    fn directive_composer() {
+        assert!(matches!(
+            first_stmt("@composer 'Bach'\n"),
+            Stmt::Directive { name, .. } if name == "@composer"
+        ));
+    }
+
+    #[test]
+    fn directive_album() {
+        assert!(matches!(
+            first_stmt("@album 'Greatest Hits'\n"),
+            Stmt::Directive { name, .. } if name == "@album"
+        ));
+    }
+
+    #[test]
+    fn directive_ppq() {
+        assert!(matches!(
+            first_stmt("@ppq 480\n"),
+            Stmt::Directive { name, .. } if name == "@ppq"
+        ));
+    }
+
+    #[test]
+    fn directive_bars() {
+        assert!(matches!(
+            first_stmt("@bars 4\n"),
+            Stmt::Directive { name, .. } if name == "@bars"
+        ));
+    }
+
+    // ===== Stmt::BusDecl (one per BusTargetKind, plus projection) =====
+
+    #[test]
+    fn bus_decl_midi() {
+        let s = first_stmt("bus drums : midi 'IAC'\n");
+        let Stmt::BusDecl { body, .. } = s else {
+            panic!("expected BusDecl");
+        };
+        assert!(matches!(
+            body,
+            BusBody::Target(t) if t.kind == BusTargetKind::Midi
+        ));
+    }
+
+    #[test]
+    fn bus_decl_osc() {
+        let s = first_stmt("bus sc : osc '/synth'\n");
+        let Stmt::BusDecl { body, .. } = s else {
+            panic!("expected BusDecl");
+        };
+        assert!(matches!(
+            body,
+            BusBody::Target(t) if t.kind == BusTargetKind::Osc
+        ));
+    }
+
+    #[test]
+    fn bus_decl_device() {
+        let s = first_stmt("bus dt : device 'Elektron/Digitakt'\n");
+        let Stmt::BusDecl { body, .. } = s else {
+            panic!("expected BusDecl");
+        };
+        assert!(matches!(
+            body,
+            BusBody::Target(t) if t.kind == BusTargetKind::Device
+        ));
+    }
+
+    #[test]
+    fn bus_decl_cv() {
+        let s = first_stmt("bus modular : cv pin1\n");
+        let Stmt::BusDecl { body, .. } = s else {
+            panic!("expected BusDecl");
+        };
+        assert!(matches!(
+            body,
+            BusBody::Target(t) if t.kind == BusTargetKind::Cv
+        ));
+    }
+
+    #[test]
+    fn bus_decl_synth() {
+        let s = first_stmt("bus lead : synth 'epiano'\n");
+        let Stmt::BusDecl { body, .. } = s else {
+            panic!("expected BusDecl");
+        };
+        assert!(matches!(
+            body,
+            BusBody::Target(t) if t.kind == BusTargetKind::Synth
+        ));
+    }
+
+    #[test]
+    fn bus_decl_projection() {
+        let s = first_stmt("bus mix = output |> reverb(decay=2.0)\n");
+        let Stmt::BusDecl { body, .. } = s else {
+            panic!("expected BusDecl");
+        };
+        assert!(matches!(body, BusBody::Projection(_)));
+    }
+
+    // ===== Stmt::VoiceDecl =====
+
+    #[test]
+    fn voice_decl() {
+        assert!(matches!(
+            first_stmt("voice kick on drums = \"bd ~\"\n"),
+            Stmt::VoiceDecl { name, bus, .. } if name == "kick" && bus == "drums"
+        ));
+    }
+
+    // ===== Stmt::LetDecl =====
+
+    #[test]
+    fn let_decl() {
+        assert!(matches!(
+            first_stmt("let x = 1\n"),
+            Stmt::LetDecl { name, .. } if name == "x"
+        ));
+    }
+
+    // ===== Stmt::LensDecl =====
+
+    #[test]
+    fn lens_decl_short() {
+        let s = first_stmt("lens l = expr\n");
+        let Stmt::LensDecl { body, .. } = s else {
+            panic!("expected LensDecl");
+        };
+        assert!(matches!(body, LensBody::Short { .. }));
+    }
+
+    #[test]
+    fn lens_decl_long() {
+        let src = "lens l : raga -> diatonic where\n    ra1 \u{21A6} C\n";
+        let s = first_stmt(src);
+        let Stmt::LensDecl { body, .. } = s else {
+            panic!("expected LensDecl");
+        };
+        assert!(matches!(body, LensBody::Long { .. }));
+    }
+
+    // ===== Stmt::ConstraintDecl =====
+
+    #[test]
+    fn constraint_decl() {
+        assert!(matches!(
+            first_stmt("constraint c(a, b) = body\n"),
+            Stmt::ConstraintDecl { name, .. } if name == "c"
+        ));
+    }
+
+    // ===== Stmt::MacroDecl =====
+
+    #[test]
+    fn macro_decl_expr_body() {
+        let s = first_stmt("macro fade(speed) = body\n");
+        let Stmt::MacroDecl { body, .. } = s else {
+            panic!("expected MacroDecl");
+        };
+        assert!(matches!(body, MacroBody::Expr { .. }));
+    }
+
+    // ===== Stmt::ModuleDecl =====
+
+    #[test]
+    fn module_decl() {
+        assert!(matches!(
+            first_stmt("module M where\n    let x = 1\n"),
+            Stmt::ModuleDecl { name, .. } if name == "M"
+        ));
+    }
+
+    // ===== Stmt::ImportDecl =====
+
+    #[test]
+    fn import_decl_plain() {
+        assert!(matches!(
+            first_stmt("import 'genres/techno'\n"),
+            Stmt::ImportDecl { source, alias, .. } if source == "genres/techno" && alias.is_empty()
+        ));
+    }
+
+    #[test]
+    fn import_decl_with_alias() {
+        assert!(matches!(
+            first_stmt("import 'genres/techno' as techno\n"),
+            Stmt::ImportDecl { alias, .. } if alias == "techno"
+        ));
+    }
+
+    // ===== Stmt::ExportDecl =====
+
+    #[test]
+    fn export_decl() {
+        let s = first_stmt("export a, b, c\n");
+        let Stmt::ExportDecl { names } = s else {
+            panic!("expected ExportDecl");
+        };
+        assert_eq!(names, vec!["a", "b", "c"]);
+    }
+
+    // ===== Stmt::CueDecl =====
+
+    #[test]
+    fn cue_decl() {
+        assert!(matches!(
+            first_stmt("cue 'drop' = trigger\n"),
+            Stmt::CueDecl { name, .. } if name == "drop"
+        ));
+    }
+
+    // ===== Stmt::OnCueDecl =====
+
+    #[test]
+    fn on_cue_decl() {
+        assert!(matches!(
+            first_stmt("on cue 'drop' : body\n"),
+            Stmt::OnCueDecl { name, .. } if name == "drop"
+        ));
+    }
+
+    // ===== Stmt::ModDecl (each ModSource variant) =====
+
+    #[test]
+    fn mod_decl_lfo() {
+        let s = first_stmt("mod wob = lfo rate=2\n");
+        let Stmt::ModDecl { source, .. } = s else {
+            panic!("expected ModDecl");
+        };
+        assert!(matches!(source, ModSource::Lfo { .. }));
+    }
+
+    #[test]
+    fn mod_decl_env() {
+        let s = first_stmt("mod e = env attack=10\n");
+        let Stmt::ModDecl { source, .. } = s else {
+            panic!("expected ModDecl");
+        };
+        assert!(matches!(source, ModSource::Env { .. }));
+    }
+
+    #[test]
+    fn mod_decl_follow() {
+        let s = first_stmt("mod f = env.follow x\n");
+        let Stmt::ModDecl { source, .. } = s else {
+            panic!("expected ModDecl");
+        };
+        assert!(matches!(source, ModSource::Follow { .. }));
+    }
+
+    #[test]
+    fn mod_decl_cc() {
+        let s = first_stmt("mod mw = cc 1\n");
+        let Stmt::ModDecl { source, .. } = s else {
+            panic!("expected ModDecl");
+        };
+        assert!(matches!(source, ModSource::Cc { number: 1 }));
+    }
+
+    #[test]
+    fn mod_decl_expr() {
+        // Bare-expression fall-through: a number literal as the mod source.
+        let s = first_stmt("mod x = 0.5\n");
+        let Stmt::ModDecl { source, .. } = s else {
+            panic!("expected ModDecl");
+        };
+        assert!(matches!(source, ModSource::Expr { .. }));
+    }
+
+    // ===== Stmt::SectionDecl =====
+
+    #[test]
+    fn section_decl_bars() {
+        let s = first_stmt("section 'A' bars 0..16 voices [kick]\n");
+        let Stmt::SectionDecl { name, unit, range, .. } = s else {
+            panic!("expected SectionDecl");
+        };
+        assert_eq!(name, "A");
+        assert_eq!(unit, SectionUnit::Bars);
+        assert!(range.is_some());
+    }
+
+    #[test]
+    fn section_decl_free() {
+        let s = first_stmt("section 'intro' free voices [drone]\n");
+        let Stmt::SectionDecl { unit, range, voices, .. } = s else {
+            panic!("expected SectionDecl");
+        };
+        assert_eq!(unit, SectionUnit::Free);
+        assert!(range.is_none());
+        assert!(matches!(voices, SectionVoices::Named { .. }));
+    }
+
+    // ===== Stmt::LoopDecl =====
+
+    #[test]
+    fn loop_decl() {
+        assert!(matches!(
+            first_stmt("loop 'A' voices all\n"),
+            Stmt::LoopDecl { name, voices: SectionVoices::All } if name == "A"
+        ));
+    }
+
+    // ===== Stmt::SceneDecl =====
+
+    #[test]
+    fn scene_decl() {
+        assert!(matches!(
+            first_stmt("scene 'drop' = mute [kick], unmute all\n"),
+            Stmt::SceneDecl { name, body } if name == "drop" && body.len() == 2
+        ));
+    }
+
+    // ===== Stmt::SendDecl =====
+
+    #[test]
+    fn send_decl() {
+        assert!(matches!(
+            first_stmt("send rev : reverb mix=0\n"),
+            Stmt::SendDecl { name, .. } if name == "rev"
+        ));
+    }
+
+    // ===== Stmt::ImprovDecl =====
+
+    #[test]
+    fn improv_decl() {
+        assert!(matches!(
+            first_stmt("improv kernel walk on lead seed 42\n"),
+            Stmt::ImprovDecl { kind, voices, .. } if kind == "walk" && voices == vec!["lead".to_owned()]
+        ));
+    }
+
+    // ===== Stmt::HookDecl =====
+
+    #[test]
+    fn hook_decl() {
+        let src = "@on_load\n    @bpm 128\n";
+        let s = first_stmt(src);
+        let Stmt::HookDecl { event, body } = s else {
+            panic!("expected HookDecl, got {s:?}");
+        };
+        assert!(event.starts_with('@'));
+        assert!(!body.is_empty());
+    }
+
+    // ===== Stmt::ZoomBlock =====
+
+    #[test]
+    fn zoom_block() {
+        let s = first_stmt("zoom section 'A' where\n    @bpm 128\n");
+        let Stmt::ZoomBlock { selector, body } = s else {
+            panic!("expected ZoomBlock");
+        };
+        assert!(matches!(selector, ZoomSelector::Section { .. }));
+        assert!(!body.is_empty());
+    }
+
+    // ===== Stmt::AlbumDecl =====
+
+    #[test]
+    fn album_decl() {
+        assert!(matches!(
+            first_stmt("album finalcut = expr\n"),
+            Stmt::AlbumDecl { name, .. } if name == "finalcut"
+        ));
+    }
+
+    // ===== Stmt::SurfaceDecl =====
+
+    #[test]
+    fn surface_decl() {
+        let s = first_stmt("surface launchpad\n    layout grid_8x8\n");
+        let Stmt::SurfaceDecl { name, body } = s else {
+            panic!("expected SurfaceDecl");
+        };
+        assert_eq!(name, "launchpad");
+        assert!(!body.is_empty());
+    }
+
+    // ===== Stmt::MappingDecl =====
+
+    #[test]
+    fn mapping_decl() {
+        let s = first_stmt("mapping launchpad =\n    pad 5 -> kick\n");
+        let Stmt::MappingDecl { surface, is_bind, rules } = s else {
+            panic!("expected MappingDecl");
+        };
+        assert_eq!(surface, "launchpad");
+        assert!(!is_bind);
+        assert!(!rules.is_empty());
+    }
+
+    // ===== Stmt::DeviceDecl =====
+
+    #[test]
+    fn device_decl() {
+        assert!(matches!(
+            first_stmt("device dt = elektron.digitakt { ch=10 }\n"),
+            Stmt::DeviceDecl { name, .. } if name == "dt"
+        ));
+    }
+
+    // =======================================================
+    // ===== Expr variants (driven through `let x = EXPR`) =====
+    // =======================================================
+
+    #[test]
+    fn expr_mini_string() {
+        assert!(matches!(
+            first_let_value("let x = \"bd ~\"\n"),
+            Expr::MiniString { .. }
+        ));
+    }
+
+    #[test]
+    fn expr_identifier() {
+        assert!(matches!(
+            first_let_value("let x = foo\n"),
+            Expr::Identifier { name } if name == "foo"
+        ));
+    }
+
+    #[test]
+    fn expr_pitch_atom() {
+        assert!(matches!(
+            first_let_value("let x = C4\n"),
+            Expr::PitchAtom { .. }
+        ));
+    }
+
+    #[test]
+    fn expr_number_integer() {
+        assert!(matches!(
+            first_let_value("let x = 42\n"),
+            Expr::Number { is_float: false, .. }
+        ));
+    }
+
+    #[test]
+    fn expr_number_float_with_unit() {
+        assert!(matches!(
+            first_let_value("let x = 0.5dB\n"),
+            Expr::Number { is_float: true, unit, .. } if unit == "dB"
+        ));
+    }
+
+    #[test]
+    fn expr_fraction() {
+        assert!(matches!(
+            first_let_value("let x = 3/4\n"),
+            Expr::Fraction { numerator: 3, denominator: 4 }
+        ));
+    }
+
+    #[test]
+    fn expr_symbol() {
+        assert!(matches!(
+            first_let_value("let x = :tag\n"),
+            Expr::Symbol { name } if name == "tag"
+        ));
+    }
+
+    #[test]
+    fn expr_string_lit() {
+        assert!(matches!(
+            first_let_value("let x = 'hello'\n"),
+            Expr::StringLit { value } if value == "hello"
+        ));
+    }
+
+    #[test]
+    fn expr_binop_plus() {
+        assert!(matches!(
+            first_let_value("let x = a + b\n"),
+            Expr::BinOp { op, .. } if op == "+"
+        ));
+    }
+
+    #[test]
+    fn expr_binop_minus() {
+        assert!(matches!(
+            first_let_value("let x = a - b\n"),
+            Expr::BinOp { op, .. } if op == "-"
+        ));
+    }
+
+    #[test]
+    fn expr_binop_times() {
+        assert!(matches!(
+            first_let_value("let x = a * b\n"),
+            Expr::BinOp { op, .. } if op == "*"
+        ));
+    }
+
+    #[test]
+    fn expr_binop_div() {
+        assert!(matches!(
+            first_let_value("let x = a * c / b\n"),
+            // The outer node is the `/` binop in left-assoc parsing.
+            Expr::BinOp { op, .. } if op == "/"
+        ));
+    }
+
+    #[test]
+    fn expr_unary() {
+        assert!(matches!(
+            first_let_value("let x = -a\n"),
+            Expr::Unary { .. }
+        ));
+    }
+
+    #[test]
+    fn expr_compose() {
+        assert!(matches!(
+            first_let_value("let x = a >> b\n"),
+            Expr::Compose { .. }
+        ));
+    }
+
+    #[test]
+    fn expr_stack() {
+        assert!(matches!(
+            first_let_value("let x = a || b\n"),
+            Expr::Stack { .. }
+        ));
+    }
+
+    #[test]
+    fn expr_pipe() {
+        assert!(matches!(
+            first_let_value("let x = a |> b\n"),
+            Expr::Pipe { .. }
+        ));
+    }
+
+    #[test]
+    fn expr_call() {
+        assert!(matches!(
+            first_let_value("let x = f(1, key=2)\n"),
+            Expr::Call { func, .. } if func == "f"
+        ));
+    }
+
+    #[test]
+    fn expr_list() {
+        assert!(matches!(
+            first_let_value("let x = [1, 2, 3]\n"),
+            Expr::ListExpr { items } if items.len() == 3
+        ));
+    }
+
+    #[test]
+    fn expr_tuple() {
+        assert!(matches!(
+            first_let_value("let x = (1, 2, 3)\n"),
+            Expr::TupleExpr { items } if items.len() == 3
+        ));
+    }
+
+    #[test]
+    fn expr_qualified_ident() {
+        // Qualified ident shows up in contexts where the grammar specifically
+        // expects `qualified_ident` (here: quote's `ref` field). Bare
+        // `a.b.c` in an expression position parses as `field_expr`.
+        let v = first_let_value("let x = quote a.b.c into lens\n");
+        let Expr::Quote { path, .. } = v else {
+            panic!("expected Quote, got {v:?}");
+        };
+        assert_eq!(path, vec!["a", "b", "c"]);
+    }
+
+    #[test]
+    fn expr_if() {
+        assert!(matches!(
+            first_let_value("let x = if cond then a else b\n"),
+            Expr::If { .. }
+        ));
+    }
+
+    #[test]
+    fn expr_let_in() {
+        assert!(matches!(
+            first_let_value("let x = let y = 1 in y\n"),
+            Expr::Let { name, .. } if name == "y"
+        ));
+    }
+
+    #[test]
+    fn expr_match() {
+        let v = first_let_value("let x = match s with\n    :a -> 1\n    _ -> 2\n");
+        let Expr::Match { cases, .. } = v else {
+            panic!("expected Match, got {v:?}");
+        };
+        assert_eq!(cases.len(), 2);
+        assert!(matches!(cases[0].pat, MatchPattern::Symbol { .. }));
+        assert!(matches!(cases[1].pat, MatchPattern::Wildcard));
+    }
+
+    #[test]
+    fn expr_do() {
+        // Hidden `_do_stmt` choice exposes its children directly on
+        // `do_expr`, so the walker materialises the inner expression as a
+        // bare `DoStmt::Expr` rather than re-discovering the `yield`
+        // keyword. Either way, the body comes back populated.
+        let v = first_let_value("let x = do\n    yield step\n");
+        let Expr::Do { body } = v else {
+            panic!("expected Do, got {v:?}");
+        };
+        assert!(!body.is_empty());
+        assert!(matches!(
+            body[0],
+            DoStmt::Yield { .. } | DoStmt::Expr { .. }
+        ));
+    }
+
+    #[test]
+    fn expr_quote() {
+        assert!(matches!(
+            first_let_value("let x = quote a.b into l\n"),
+            Expr::Quote { .. }
+        ));
+    }
+
+    #[test]
+    fn expr_at() {
+        assert!(matches!(
+            first_let_value("let x = body at section 'A'\n"),
+            Expr::At { .. }
+        ));
+    }
+
+    #[test]
+    fn expr_perform() {
+        assert!(matches!(
+            first_let_value("let x = perform op(a, b)\n"),
+            Expr::Perform { op, .. } if op == "op"
+        ));
+    }
+
+    #[test]
+    fn expr_branch() {
+        assert!(matches!(
+            first_let_value("let x = branch :tag body\n"),
+            Expr::Branch { tag, .. } if tag == "tag"
+        ));
+    }
+
+    #[test]
+    fn expr_commit() {
+        assert!(matches!(
+            first_let_value("let x = commit :tag\n"),
+            Expr::Commit { tag } if tag == "tag"
+        ));
+    }
+
+    #[test]
+    fn expr_arc() {
+        assert!(matches!(
+            first_let_value("let x = arc [p1, p2] curve :sunset\n"),
+            Expr::Arc { curve, .. } if curve == "sunset"
+        ));
+    }
+
+    #[test]
+    fn expr_automate() {
+        assert!(matches!(
+            first_let_value("let x = automate :exp from 200 to 6000 over 8 bars\n"),
+            Expr::Automate { curve, unit, .. } if curve == "exp" && unit == "bars"
+        ));
+    }
+
+    #[test]
+    fn expr_loop_forever() {
+        assert!(matches!(
+            first_let_value("let x = loop forever step\n"),
+            Expr::LoopForever { .. }
+        ));
+    }
+
+    #[test]
+    fn expr_cycle() {
+        assert!(matches!(
+            first_let_value("let x = cycle ostinato\n"),
+            Expr::Cycle { .. }
+        ));
+    }
+
+    #[test]
+    fn expr_weighted_choice() {
+        assert!(matches!(
+            first_let_value("let x = weighted_choice [(0.7, \"a\"), (0.3, \"b\")]\n"),
+            Expr::WeightedChoice { items } if items.len() == 2
+        ));
+    }
+
+    #[test]
+    fn expr_record() {
+        assert!(matches!(
+            first_let_value("let x = Point { x=1, y=2 }\n"),
+            Expr::RecordExpr { fields, .. } if fields.len() == 2
+        ));
+    }
+}

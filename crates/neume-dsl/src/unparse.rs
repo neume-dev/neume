@@ -888,4 +888,143 @@ mod tests {
         };
         assert_eq!(unparse(&p), "export a, b\n");
     }
+
+    // ===== Augmented coverage: forms not exercised above. =====
+
+    #[test]
+    fn automate_expr_unparses() {
+        let e = Expr::Automate {
+            curve: "exp".into(),
+            from: Box::new(Expr::Identifier { name: "a".into() }),
+            to: Box::new(Expr::Identifier { name: "b".into() }),
+            span: Box::new(Expr::Identifier { name: "s".into() }),
+            unit: "bars".into(),
+        };
+        assert_eq!(unparse_expr(&e), "automate :exp from a to b over s bars");
+    }
+
+    #[test]
+    fn mod_decl_lfo_unparses() {
+        let s = Stmt::ModDecl {
+            name: "wob".into(),
+            source: ModSource::Lfo {
+                kwargs: vec![KwArg {
+                    key: "rate".into(),
+                    value: Expr::Identifier { name: "two".into() },
+                }],
+            },
+        };
+        assert_eq!(unparse_stmt(&s), "mod wob = lfo rate=two");
+    }
+
+    #[test]
+    fn mod_decl_env_with_trigger_unparses() {
+        let s = Stmt::ModDecl {
+            name: "e".into(),
+            source: ModSource::Env {
+                kwargs: vec![KwArg {
+                    key: "attack".into(),
+                    value: Expr::Identifier { name: "ten".into() },
+                }],
+                trigger: Some(Expr::Identifier { name: "gate".into() }),
+            },
+        };
+        let out = unparse_stmt(&s);
+        assert!(out.contains("env"));
+        assert!(out.contains("attack=ten"));
+        assert!(out.contains("trigger gate"));
+    }
+
+    #[test]
+    fn weighted_choice_unparses() {
+        let e = Expr::WeightedChoice {
+            items: vec![
+                Expr::Identifier { name: "a".into() },
+                Expr::Identifier { name: "b".into() },
+            ],
+        };
+        assert_eq!(unparse_expr(&e), "weighted_choice [a, b]");
+    }
+
+    #[test]
+    fn do_with_yield_let_expr_unparses() {
+        let e = Expr::Do {
+            body: vec![
+                DoStmt::Let {
+                    name: "x".into(),
+                    value: Expr::Identifier { name: "v".into() },
+                },
+                DoStmt::Yield {
+                    value: Expr::Identifier { name: "x".into() },
+                },
+                DoStmt::Expr {
+                    value: Expr::Identifier { name: "side".into() },
+                },
+            ],
+        };
+        let s = unparse_expr(&e);
+        assert!(s.starts_with("do\n"));
+        assert!(s.contains("    let x = v"));
+        assert!(s.contains("    yield x"));
+        assert!(s.contains("    side"));
+    }
+
+    #[test]
+    fn perform_branch_commit_unparse() {
+        let perform = Expr::Perform {
+            op: "op".into(),
+            args: vec![
+                Expr::Identifier { name: "a".into() },
+                Expr::Identifier { name: "b".into() },
+            ],
+        };
+        assert_eq!(unparse_expr(&perform), "perform op(a, b)");
+        let branch = Expr::Branch {
+            tag: "left".into(),
+            body: Box::new(Expr::Identifier { name: "x".into() }),
+        };
+        assert_eq!(unparse_expr(&branch), "branch :left x");
+        let commit = Expr::Commit {
+            tag: "right".into(),
+        };
+        assert_eq!(unparse_expr(&commit), "commit :right");
+    }
+
+    #[test]
+    fn long_form_lens_unparses() {
+        let s = Stmt::LensDecl {
+            name: "l".into(),
+            body: LensBody::Long {
+                source: "S".into(),
+                target: "T".into(),
+                rules: vec![crate::ast::LensRule {
+                    lhs: Expr::Identifier { name: "a".into() },
+                    rhs: Expr::Identifier { name: "b".into() },
+                }],
+                complement: vec!["c".into()],
+            },
+        };
+        let out = unparse_stmt(&s);
+        assert!(out.starts_with("lens l : S -> T where"));
+        assert!(out.contains("    a \u{21A6} b"));
+        assert!(out.contains("    complement c"));
+    }
+
+    #[test]
+    fn loop_forever_and_cycle_unparse() {
+        assert_eq!(
+            unparse_expr(&Expr::LoopForever {
+                body: Box::new(Expr::Identifier { name: "step".into() }),
+            }),
+            "loop forever step"
+        );
+        assert_eq!(
+            unparse_expr(&Expr::Cycle {
+                body: Box::new(Expr::Identifier {
+                    name: "ostinato".into(),
+                }),
+            }),
+            "cycle ostinato"
+        );
+    }
 }
