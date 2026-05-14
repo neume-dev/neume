@@ -99,6 +99,7 @@ fn stmt_label(stmt: &Stmt) -> String {
         Stmt::SurfaceDecl { name, .. } => format!("surface {name}"),
         Stmt::MappingDecl { surface, .. } => format!("mapping {surface}"),
         Stmt::RecordDecl { name, .. } => format!("record {name}"),
+        Stmt::ParamMapping { host, param, .. } => format!("param {host}.{param}"),
     }
 }
 

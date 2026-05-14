@@ -587,6 +587,7 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                 BusTarget {
                     kind: BusTargetKind::Device,
                     value: strip_quotes(raw).to_owned(),
+                    plugin: None,
                 }
             }
             "osc_target" => {
@@ -594,17 +595,20 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                 BusTarget {
                     kind: BusTargetKind::Osc,
                     value: strip_quotes(raw).to_owned(),
+                    plugin: None,
                 }
             }
             "cv_target" => BusTarget {
                 kind: BusTargetKind::Cv,
                 value: text(child_field(target_node, "pin")?, source)?.to_owned(),
+                plugin: None,
             },
             "midi_target" => {
                 let raw = text(child_field(target_node, "port")?, source)?;
                 BusTarget {
                     kind: BusTargetKind::Midi,
                     value: strip_quotes(raw).to_owned(),
+                    plugin: None,
                 }
             }
             "synth_target" => {
@@ -618,6 +622,31 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                 BusTarget {
                     kind: BusTargetKind::Synth,
                     value,
+                    plugin: None,
+                }
+            }
+            "vst3_target" => {
+                let path = strip_quotes(text(child_field(target_node, "path")?, source)?).to_owned();
+                let plugin = match child_field_optional(target_node, "plugin") {
+                    Some(p) => Some(strip_quotes(text(p, source)?).to_owned()),
+                    None => None,
+                };
+                BusTarget {
+                    kind: BusTargetKind::Vst3,
+                    value: path,
+                    plugin,
+                }
+            }
+            "clap_target" => {
+                let path = strip_quotes(text(child_field(target_node, "path")?, source)?).to_owned();
+                let plugin = match child_field_optional(target_node, "plugin") {
+                    Some(p) => Some(strip_quotes(text(p, source)?).to_owned()),
+                    None => None,
+                };
+                BusTarget {
+                    kind: BusTargetKind::Clap,
+                    value: path,
+                    plugin,
                 }
             }
             other => {
@@ -1202,6 +1231,18 @@ fn walk_send(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     })
 }
 
+fn walk_param_mapping(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let target_node = child_field(node, "target")?;
+    let host = text(child_field(target_node, "host")?, source)?.to_owned();
+    let param_node = child_field(target_node, "param")?;
+    let param = match param_node.kind() {
+        "string" => strip_quotes(text(param_node, source)?).to_owned(),
+        _ => text(param_node, source)?.to_owned(),
+    };
+    let expr = walk_expr(child_field(node, "expr")?, source)?;
+    Ok(Stmt::ParamMapping { host, param, expr })
+}
+
 fn walk_scene(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let raw = text(child_field(node, "name")?, source)?;
     let name = strip_quotes(raw).to_owned();
@@ -1508,6 +1549,7 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "macro_decl" => walk_macro(node, source),
         "mod_decl" => walk_mod(node, source),
         "send_decl" => walk_send(node, source),
+        "param_mapping_decl" => walk_param_mapping(node, source),
         "scene_decl" => walk_scene(node, source),
         "device_decl" => walk_device(node, source),
         "surface_decl" => walk_surface(node, source),

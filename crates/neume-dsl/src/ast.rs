@@ -61,6 +61,10 @@ pub enum BusTargetKind {
     Midi,
     /// `synth 'preset'` - the built-in default sound source.
     Synth,
+    /// `vst3 'path' [plugin 'name']` - VST3 plugin instrument.
+    Vst3,
+    /// `clap 'path' [plugin 'id']` - CLAP plugin instrument.
+    Clap,
 }
 
 /// A bus target: where a bus's events land.
@@ -68,8 +72,14 @@ pub enum BusTargetKind {
 pub struct BusTarget {
     /// Target discriminator.
     pub kind: BusTargetKind,
-    /// Target value (profile name, OSC address, CV pin).
+    /// Target value: profile name, OSC address, CV pin, MIDI port,
+    /// synth preset, or plugin path (for `Vst3`/`Clap`).
     pub value: String,
+    /// Plugin selector. Only meaningful for `Vst3` and `Clap`; carries
+    /// the plugin name (VST3) or plugin id (CLAP) when the user picked
+    /// a specific entry from a multi-plugin factory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
 }
 
 /// Body of a `bus` declaration.
@@ -856,6 +866,21 @@ pub enum Stmt {
         /// Mapping rules in source order.
         rules: Vec<MappingRule>,
     },
+    /// `param <host>.<param-name> = <expr>`. Binds a DSL expression
+    /// to a plugin parameter on a given bus or send slot. The `host`
+    /// is the local name of a bus or send declaration; `param` is the
+    /// plugin parameter identifier (or quoted string when the
+    /// parameter carries punctuation a bare identifier cannot).
+    #[serde(rename = "param")]
+    ParamMapping {
+        /// Bus or send name carrying the plugin instance.
+        host: String,
+        /// Plugin parameter name.
+        param: String,
+        /// Expression bound to the parameter; evaluated by the
+        /// runtime each tick to produce the current control value.
+        expr: Expr,
+    },
     /// `record Name where ...field-list... DEDENT`. Declares a
     /// product-type sort: ADTs / records in the denotational table.
     #[serde(rename = "record")]
@@ -1548,6 +1573,7 @@ mod tests {
         round_trip(&BusBody::Target(BusTarget {
             kind: BusTargetKind::Midi,
             value: "IAC".into(),
+            plugin: None,
         }));
     }
 
@@ -1603,6 +1629,7 @@ mod tests {
             body: BusBody::Target(BusTarget {
                 kind: BusTargetKind::Midi,
                 value: "IAC".into(),
+                plugin: None,
             }),
             attrs: vec![AttrEntry {
                 key: "ch".into(),

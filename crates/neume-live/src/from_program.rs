@@ -273,6 +273,22 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
                         output: format!("cv:{}", t.value),
                         midi_channel: 0,
                     },
+                    BusTargetKind::Vst3 => BusRoute {
+                        output: format!(
+                            "vst3:{}|{}",
+                            t.value,
+                            t.plugin.as_deref().unwrap_or("")
+                        ),
+                        midi_channel: synth_channel_for(name, ""),
+                    },
+                    BusTargetKind::Clap => BusRoute {
+                        output: format!(
+                            "clap:{}|{}",
+                            t.value,
+                            t.plugin.as_deref().unwrap_or("")
+                        ),
+                        midi_channel: synth_channel_for(name, ""),
+                    },
                 },
                 BusBody::Projection(expr) => {
                     // Projections walk to the first declared bus name

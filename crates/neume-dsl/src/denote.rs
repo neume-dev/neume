@@ -220,6 +220,8 @@ fn denote_stmt(
                         BusTargetKind::Cv => "cv",
                         BusTargetKind::Midi => "midi",
                         BusTargetKind::Synth => "synth",
+                        BusTargetKind::Vst3 => "vst3",
+                        BusTargetKind::Clap => "clap",
                     };
                     let tid = format!("{bid}.target.{tag}");
                     b = b.vertex(&tid, "primitive", None)?;
@@ -513,6 +515,19 @@ fn denote_stmt(
             b = nb;
             b = b.edge(&did, &cid, "code", Some("value"))?;
             Some(did)
+        }
+        Stmt::ParamMapping { host, param, expr } => {
+            let pid = vertex_id("param", &format!("{host}.{param}"), counter);
+            b = b.vertex(&pid, "param-mapping", None)?;
+            let host_vid = vertex_id_for_named("bus", host);
+            if !b.has_vertex(&host_vid) {
+                b = b.vertex(&host_vid, "bus", None)?;
+            }
+            b = b.edge(&pid, &host_vid, "host", Some(param.as_str()))?;
+            let (nb, cid) = code_vertex(b, pid.as_str(), "expr", expr, counter)?;
+            b = nb;
+            b = b.edge(&pid, &cid, "code", Some("expr"))?;
+            Some(pid)
         }
     };
     if let (Some(parent_id), Some(child_id)) = (parent, top.as_deref()) {
