@@ -364,4 +364,75 @@ mod tests {
         }
         assert!(!d.is_active(), "hat-closed should decay to silence");
     }
+
+    #[test]
+    fn gm_map_covers_full_gm_range_without_panic() {
+        for key in 35..=81u8 {
+            let kind = gm_map(key);
+            // Trigger the resolved kind to confirm it's a real variant
+            // that drives a voice without panicking.
+            let mut d = DrumVoice::new(48_000.0);
+            d.trigger(kind, 100, 0.0, u64::from(key));
+            let mut buf = vec![0.0_f32; 512];
+            d.process_block(&mut buf, 256, 1.0);
+        }
+    }
+
+    #[test]
+    fn every_drum_kind_triggers_audibly() {
+        let kinds = [
+            DrumKind::Kick,
+            DrumKind::Snare,
+            DrumKind::Clap,
+            DrumKind::HatClosed,
+            DrumKind::HatOpen,
+            DrumKind::Crash,
+            DrumKind::Ride,
+            DrumKind::TomLow,
+            DrumKind::TomMid,
+            DrumKind::TomHigh,
+            DrumKind::Perc,
+            DrumKind::Cowbell,
+        ];
+        for k in kinds {
+            let mut d = DrumVoice::new(48_000.0);
+            d.trigger(k, 120, 0.0, 1);
+            let mut buf = vec![0.0_f32; 512];
+            d.process_block(&mut buf, 256, 1.0);
+            let peak = buf.iter().fold(0.0_f32, |a, &s| a.max(s.abs()));
+            assert!(peak > 0.0, "{k:?} produced silence");
+        }
+    }
+
+    #[test]
+    fn velocity_scales_amplitude() {
+        let render = |vel: u8| -> f32 {
+            let mut d = DrumVoice::new(48_000.0);
+            d.trigger(DrumKind::Kick, vel, 0.0, 1);
+            let mut buf = vec![0.0_f32; 4_096];
+            d.process_block(&mut buf, 2_048, 1.0);
+            buf.iter().fold(0.0_f32, |a, &s| a.max(s.abs()))
+        };
+        let low = render(32);
+        let high = render(127);
+        assert!(low > 0.0);
+        assert!(high > low, "vel127 ({high}) should exceed vel32 ({low})");
+    }
+
+    #[test]
+    fn pan_left_makes_left_louder() {
+        let mut d = DrumVoice::new(48_000.0);
+        d.trigger(DrumKind::Snare, 120, -1.0, 1);
+        let mut buf = vec![0.0_f32; 1_024];
+        d.process_block(&mut buf, 512, 1.0);
+        let mut pl = 0.0_f32;
+        let mut pr = 0.0_f32;
+        let mut i = 0;
+        while i + 1 < buf.len() {
+            pl = pl.max(buf[i].abs());
+            pr = pr.max(buf[i + 1].abs());
+            i += 2;
+        }
+        assert!(pl > pr, "pan -1.0: left {pl} > right {pr}");
+    }
 }
