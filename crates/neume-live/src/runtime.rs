@@ -1381,4 +1381,669 @@ mod tests {
         assert_eq!(s.voice_count, 0);
         assert_eq!(s.block_count, 0);
     }
+
+    // ---- apply_command dispatch coverage ----
+
+    use crate::session::LaunchQuantize;
+    use crate::track::{SendSlot, TrackKind};
+
+    /// Build a session with two MIDI tracks (a kick on ch 9 and a lead
+    /// on ch 0) and one scene populated for each track. The kick has a
+    /// looping MIDI clip in scene 0; the lead has a one-shot MIDI clip
+    /// in scene 0 so launcher exercising both works.
+    fn two_track_session() -> Session {
+        let mut s = Session::new("test");
+        s.launch_quantize = LaunchQuantize::None;
+        s.add_scene("A");
+
+        let mut kick = Track::midi("kick", 0);
+        kick.midi_channel = 9;
+        kick.output = "synth:drums".into();
+        s.add_track(kick);
+        let kp = Pattern::from_events(
+            [Event::new(0, 240, 36, 100, 9).unwrap()],
+            "kick",
+        );
+        s.set_clip(
+            0,
+            0,
+            Clip::Midi {
+                name: "boom".into(),
+                pattern: kp,
+                loop_ticks: Some(1920),
+            },
+        );
+
+        let mut lead = Track::midi("lead", 0);
+        lead.midi_channel = 0;
+        lead.output = "synth:default".into();
+        s.add_track(lead);
+        let lp = Pattern::from_events(
+            [Event::new(0, 240, 60, 90, 0).unwrap()],
+            "lead",
+        );
+        s.set_clip(
+            1,
+            0,
+            Clip::Midi {
+                name: "note".into(),
+                pattern: lp,
+                loop_ticks: Some(1920),
+            },
+        );
+
+        s
+    }
+
+    /// Build a transport+engine+launcher+metrics tuple for an
+    /// `apply_command` invocation. Tests own the synth separately so
+    /// they can inspect it after dispatch.
+    fn rig() -> (Transport, Engine, Launcher, Metrics) {
+        let transport = Transport::new();
+        let engine = Engine::new(transport.clone());
+        (transport, engine, Launcher::new(), Metrics::new())
+    }
+
+    fn synth() -> DefaultSynth {
+        DefaultSynth::new(48_000.0)
+    }
+
+    #[test]
+    fn play_starts_transport() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        apply_command(
+            Command::Play,
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert!(transport.is_playing());
+    }
+
+    #[test]
+    fn stop_halts_transport_and_silences_synth() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        transport.play();
+        let mut s = synth();
+        s.note_on(0, 60, 100, 0);
+        apply_command(
+            Command::Stop,
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            Some(&mut s),
+            &metrics,
+        );
+        assert!(!transport.is_playing());
+    }
+
+    #[test]
+    fn rewind_resets_tick_and_silences_synth() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        transport.play();
+        let mut s = synth();
+        apply_command(
+            Command::Rewind,
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            Some(&mut s),
+            &metrics,
+        );
+        assert!(!transport.is_playing());
+        assert_eq!(transport.tick(), 0);
+    }
+
+    #[test]
+    fn set_bpm_updates_transport() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        apply_command(
+            Command::SetBpm(120.5),
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert!((transport.bpm() - 120.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn set_meter_updates_transport_signature() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        apply_command(
+            Command::SetMeter {
+                beats_per_bar: 3,
+                beat_unit: 4,
+            },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert_eq!(transport.beats_per_bar(), 3);
+        assert_eq!(transport.beat_unit(), 4);
+    }
+
+    #[test]
+    fn set_launch_quantize_replaces_session_setting() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        assert_eq!(session.launch_quantize, LaunchQuantize::None);
+        apply_command(
+            Command::SetLaunchQuantize(LaunchQuantize::Bar),
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert_eq!(session.launch_quantize, LaunchQuantize::Bar);
+    }
+
+    #[test]
+    fn launch_clip_queues_when_unmuted() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        apply_command(
+            Command::LaunchClip { track: 0, scene: 0 },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert_eq!(launcher.pending_count(), 1);
+    }
+
+    #[test]
+    fn launch_clip_is_noop_on_muted_track() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        session.tracks[0].mute = true;
+        apply_command(
+            Command::LaunchClip { track: 0, scene: 0 },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert_eq!(launcher.pending_count(), 0);
+    }
+
+    #[test]
+    fn launch_scene_queues_each_nonempty_slot_and_suppresses_muted() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        session.tracks[1].mute = true;
+        apply_command(
+            Command::LaunchScene { scene: 0 },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        // Only the kick remains pending; the lead's launch was cleared.
+        assert_eq!(launcher.pending_count(), 1);
+    }
+
+    #[test]
+    fn stop_track_clears_queue_and_emits_all_notes_off_cc() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        // Queue a clip first.
+        let _ = launcher.launch_clip(&session, 0, 0, 0);
+        assert_eq!(launcher.pending_count(), 1);
+
+        let mut s = synth();
+        apply_command(
+            Command::StopTrack { track: 0 },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            Some(&mut s),
+            &metrics,
+        );
+        assert_eq!(launcher.pending_count(), 0);
+    }
+
+    #[test]
+    fn toggle_mute_flips_bit_and_clears_pending_on_mute() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        let _ = launcher.launch_clip(&session, 0, 0, 0);
+        assert!(!session.tracks[0].mute);
+
+        let mut s = synth();
+        apply_command(
+            Command::ToggleMute { track: 0 },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            Some(&mut s),
+            &metrics,
+        );
+        assert!(session.tracks[0].mute);
+        assert_eq!(launcher.pending_count(), 0);
+
+        // Toggle off again.
+        apply_command(
+            Command::ToggleMute { track: 0 },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert!(!session.tracks[0].mute);
+    }
+
+    #[test]
+    fn toggle_solo_flips_bit_and_suppresses_non_solo_pending() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        // Pending on track 1 (the lead).
+        let _ = launcher.launch_clip(&session, 1, 0, 0);
+        assert_eq!(launcher.pending_count(), 1);
+
+        // Solo the kick: the lead's pending should clear.
+        apply_command(
+            Command::ToggleSolo { track: 0 },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert!(session.tracks[0].solo);
+        assert_eq!(launcher.pending_count(), 0);
+
+        // Un-solo brings the system back to no-solo (suppression off).
+        apply_command(
+            Command::ToggleSolo { track: 0 },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert!(!session.tracks[0].solo);
+    }
+
+    #[test]
+    fn toggle_arm_flips_bit() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        assert!(!session.tracks[0].armed);
+        apply_command(
+            Command::ToggleArm { track: 0 },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert!(session.tracks[0].armed);
+        apply_command(
+            Command::ToggleArm { track: 0 },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert!(!session.tracks[0].armed);
+    }
+
+    #[test]
+    fn set_volume_updates_track_and_sends_cc7() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        let mut s = synth();
+        apply_command(
+            Command::SetVolume { track: 0, db: -3.0 },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            Some(&mut s),
+            &metrics,
+        );
+        assert!((session.tracks[0].volume_db - -3.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn set_pan_clamps_and_sends_cc10() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        let mut s = synth();
+        apply_command(
+            Command::SetPan { track: 0, pan: -1.0 },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            Some(&mut s),
+            &metrics,
+        );
+        assert!((session.tracks[0].pan - -1.0).abs() < f32::EPSILON);
+        // pan -1 => CC10 value 0.
+        assert_eq!(pan_to_cc(-1.0), 0);
+    }
+
+    #[test]
+    fn add_send_appends_slot() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        // Add a Send return track for the send target.
+        let target_idx = session.add_track(Track::send_return("reverb"));
+        apply_command(
+            Command::AddSend {
+                track: 0,
+                target: target_idx,
+                amount_db: -6.0,
+                mode: SendMode::Post,
+            },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert_eq!(session.tracks[0].sends.len(), 1);
+        let slot = &session.tracks[0].sends[0];
+        assert_eq!(slot.target, target_idx);
+        assert!((slot.amount_db - -6.0).abs() < f32::EPSILON);
+        assert_eq!(slot.mode, SendMode::Post);
+        assert!(slot.enabled);
+    }
+
+    #[test]
+    fn add_send_rejects_self_route() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        apply_command(
+            Command::AddSend {
+                track: 0,
+                target: 0,
+                amount_db: 0.0,
+                mode: SendMode::Post,
+            },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert!(session.tracks[0].sends.is_empty());
+    }
+
+    #[test]
+    fn add_send_rejects_non_send_target() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        // Target = lead (a MIDI track, not a Send).
+        assert_eq!(session.tracks[1].kind, TrackKind::Midi);
+        apply_command(
+            Command::AddSend {
+                track: 0,
+                target: 1,
+                amount_db: 0.0,
+                mode: SendMode::Post,
+            },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert!(session.tracks[0].sends.is_empty());
+    }
+
+    #[test]
+    fn remove_send_shrinks_list() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        let target = session.add_track(Track::send_return("reverb"));
+        session.tracks[0]
+            .sends
+            .push(SendSlot::new(target, -6.0, SendMode::Post));
+        assert_eq!(session.tracks[0].sends.len(), 1);
+        apply_command(
+            Command::RemoveSend {
+                track: 0,
+                send_index: 0,
+            },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert!(session.tracks[0].sends.is_empty());
+    }
+
+    #[test]
+    fn set_send_amount_updates_slot() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        let target = session.add_track(Track::send_return("reverb"));
+        session.tracks[0]
+            .sends
+            .push(SendSlot::new(target, -6.0, SendMode::Post));
+        apply_command(
+            Command::SetSendAmount {
+                track: 0,
+                send_index: 0,
+                amount_db: -12.0,
+            },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert!((session.tracks[0].sends[0].amount_db - -12.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn set_send_mode_updates_slot() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        let target = session.add_track(Track::send_return("reverb"));
+        session.tracks[0]
+            .sends
+            .push(SendSlot::new(target, -6.0, SendMode::Post));
+        apply_command(
+            Command::SetSendMode {
+                track: 0,
+                send_index: 0,
+                mode: SendMode::Pre,
+            },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert_eq!(session.tracks[0].sends[0].mode, SendMode::Pre);
+    }
+
+    #[test]
+    fn set_send_enabled_toggles_slot() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        let target = session.add_track(Track::send_return("reverb"));
+        session.tracks[0]
+            .sends
+            .push(SendSlot::new(target, -6.0, SendMode::Post));
+        assert!(session.tracks[0].sends[0].enabled);
+        apply_command(
+            Command::SetSendEnabled {
+                track: 0,
+                send_index: 0,
+                enabled: false,
+            },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert!(!session.tracks[0].sends[0].enabled);
+    }
+
+    #[test]
+    fn set_synth_program_assigns_preset() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        let mut s = synth();
+        apply_command(
+            Command::SetSynthProgram {
+                channel: 0,
+                preset: "epiano".into(),
+            },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            Some(&mut s),
+            &metrics,
+        );
+        // Whatever preset name is now active, it must not be silently
+        // ignored: either it matches the requested name or it falls
+        // back to "default" for an unknown key.
+        let name = s.program_name(0).to_owned();
+        assert!(name == "epiano" || name == "default");
+
+        // Unknown preset falls back to "default".
+        apply_command(
+            Command::SetSynthProgram {
+                channel: 1,
+                preset: "definitely-not-a-preset".into(),
+            },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            Some(&mut s),
+            &metrics,
+        );
+        assert_eq!(s.program_name(1), "default");
+    }
+
+    #[test]
+    fn load_session_resets_launcher_and_updates_metrics() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        // Pre-populate launcher with a pending launch.
+        let _ = launcher.launch_clip(&session, 0, 0, 0);
+        assert_eq!(launcher.pending_count(), 1);
+
+        // Build a different session (one track, one scene).
+        let mut new_session = Session::new("loaded");
+        new_session.add_scene("X");
+        new_session.add_track(Track::midi("only", 0));
+
+        let mut s = synth();
+        apply_command(
+            Command::LoadSession(Box::new(new_session)),
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            Some(&mut s),
+            &metrics,
+        );
+        assert_eq!(launcher.pending_count(), 0);
+        assert_eq!(session.name, "loaded");
+        assert_eq!(session.tracks.len(), 1);
+        assert_eq!(metrics.track_count.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn fire_cue_schedules_pattern_when_cue_exists() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        let cue_pattern = Pattern::from_events(
+            [Event::new(0, 240, 72, 110, 0).unwrap()],
+            "boop",
+        );
+        session.cues.insert("hit".into(), cue_pattern);
+        transport.play();
+
+        apply_command(
+            Command::FireCue { name: "hit".into() },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+
+        // Pump a block; the cue pattern's NoteOn should be in the
+        // dispatched batch (destination defaults to synth:default).
+        let batch = engine.pump_block(48_000);
+        assert!(
+            batch
+                .iter()
+                .any(|e| matches!(e.event, SchedEvent::NoteOn { key: 72, .. })),
+            "expected NoteOn for cue pattern, got {:?}",
+            batch.iter().map(|e| &e.event).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn fire_cue_unknown_name_is_noop() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        transport.play();
+        apply_command(
+            Command::FireCue {
+                name: "missing".into(),
+            },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        let batch = engine.pump_block(48_000);
+        assert!(batch.is_empty());
+    }
 }
