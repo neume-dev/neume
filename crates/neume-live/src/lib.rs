@@ -34,6 +34,7 @@
 pub mod clip;
 pub mod effect;
 pub mod from_program;
+pub mod kernel_runtime;
 pub mod launcher;
 pub mod mixer;
 pub mod routing;
@@ -44,6 +45,7 @@ pub mod track;
 pub use clip::Clip;
 pub use effect::{EffectChain, EffectKind, EffectSlot};
 pub use from_program::{FromProgramError, from_program};
+pub use kernel_runtime::RuntimeKernel;
 pub use launcher::{LaunchError, Launcher};
 pub use mixer::{any_solo, db_to_gain, mix_block, pan_law};
 pub use routing::MixDown;
