@@ -339,6 +339,89 @@ mod tests {
         assert_eq!(rec.buffered_frames(), 0);
     }
 
+    #[test]
+    fn ring_consumer_reports_channels() {
+        let (_prod, cons) = fake_ring(2);
+        assert_eq!(cons.channels(), 2);
+    }
+
+    #[test]
+    fn ring_consumer_drain_respects_max() {
+        let (mut prod, mut cons) = fake_ring(1);
+        for i in 0..50 {
+            let _ = prod.try_push(i as f32);
+        }
+        let mut out = Vec::new();
+        let moved = cons.drain_into(&mut out, 10);
+        assert_eq!(moved, 10);
+        assert_eq!(out.len(), 10);
+        // 40 samples remain in the ring.
+        assert_eq!(cons.occupied(), 40);
+    }
+
+    #[test]
+    fn recorder_pump_returns_zero_when_no_input() {
+        let (_prod, cons) = fake_ring(1);
+        let mut rec = LoopRecorder::new(cons, 48_000);
+        rec.start();
+        assert_eq!(rec.pump(), 0);
+        assert_eq!(rec.buffered_frames(), 0);
+    }
+
+    #[test]
+    fn recorder_pump_multiple_calls_accumulate() {
+        let (mut prod, cons) = fake_ring(1);
+        let mut rec = LoopRecorder::new(cons, 48_000);
+        rec.start();
+        for i in 0..20 {
+            let _ = prod.try_push(i as f32);
+        }
+        rec.pump();
+        for i in 20..50 {
+            let _ = prod.try_push(i as f32);
+        }
+        rec.pump();
+        assert_eq!(rec.buffered_frames(), 50);
+    }
+
+    #[test]
+    fn clip_source_from_stop_has_expected_metadata() {
+        // 2-channel ring; push 1000 samples = 500 frames.
+        let (mut prod, cons) = fake_ring(2);
+        let mut rec = LoopRecorder::new(cons, 44_100);
+        rec.start();
+        for i in 0..1000 {
+            let _ = prod.try_push(i as f32);
+        }
+        rec.pump();
+        let src = rec.stop().unwrap();
+        assert_eq!(src.sample_rate(), 44_100);
+        assert_eq!(src.channels(), 2);
+        // 1000 samples / 2 channels = 500 frames.
+        assert_eq!(src.frame_count(), 500);
+    }
+
+    #[test]
+    fn recorder_is_recording_state_machine() {
+        let (_prod, cons) = fake_ring(1);
+        let mut rec = LoopRecorder::new(cons, 48_000);
+        assert!(!rec.is_recording());
+        rec.start();
+        assert!(rec.is_recording());
+        let _ = rec.stop().unwrap();
+        assert!(!rec.is_recording());
+    }
+
+    #[test]
+    fn audio_in_error_variants_construct_and_display() {
+        let e = AudioInError::NoDevice;
+        assert!(e.to_string().contains("no default input"));
+        let e = AudioInError::NoConfig("bad".into());
+        assert!(e.to_string().contains("bad"));
+        let e = AudioInError::Cpal("oops".into());
+        assert!(e.to_string().contains("oops"));
+    }
+
     /// Live integration test: opens the default input device, records
     /// for 50 ms, finalises. Skipped in CI where there's no audio
     /// hardware (the input device call fails).

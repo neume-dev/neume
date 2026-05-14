@@ -224,4 +224,235 @@ mod tests {
         assert!(batch.iter().any(|e| matches!(e.event, SchedEvent::NoteOn { .. })));
         assert!(batch.iter().any(|e| matches!(e.event, SchedEvent::NoteOff { .. })));
     }
+
+    /// Helper: build a 4-event pattern with the given start ticks and a
+    /// uniform short duration. Each event has a unique pitch so the
+    /// caller can confirm identity is preserved through dispatch.
+    fn four_event_pattern() -> neume_core::Pattern {
+        use neume_core::{Event, Pattern};
+        Pattern::from_events(
+            [
+                Event::new(0, 120, 60, 100, 0).unwrap(),
+                Event::new(480, 120, 62, 100, 0).unwrap(),
+                Event::new(960, 120, 64, 100, 0).unwrap(),
+                Event::new(1440, 120, 65, 100, 0).unwrap(),
+            ],
+            "four",
+        )
+    }
+
+    fn transport_playing() -> Transport {
+        let t = Transport::new();
+        t.play();
+        t
+    }
+
+    #[test]
+    fn schedule_pattern_round_trip_dispatches_all_note_ons() {
+        let engine = Engine::new(transport_playing());
+        let p = four_event_pattern();
+        engine.schedule_pattern(&p, 0, "synth:default");
+        // Pump a wide window covering 0..2000 ticks. The block-frame
+        // count just needs to be non-zero; tick math is what matters.
+        let batch = engine.pump_block_window(0, 2000, 96_000);
+        let mut on_ticks: Vec<Ticks> = batch
+            .iter()
+            .filter(|e| matches!(e.event, SchedEvent::NoteOn { .. }))
+            .map(|e| e.tick)
+            .collect();
+        on_ticks.sort_unstable();
+        assert_eq!(on_ticks, vec![0, 480, 960, 1440]);
+        // Every NoteOn carries the destination we supplied.
+        for ev in &batch {
+            if let SchedEvent::NoteOn { destination, .. } = &ev.event {
+                assert_eq!(destination, "synth:default");
+            }
+        }
+    }
+
+    #[test]
+    fn schedule_pattern_respects_base_tick_offset() {
+        let engine = Engine::new(transport_playing());
+        let p = four_event_pattern();
+        engine.schedule_pattern(&p, 1000, "synth:default");
+        let batch = engine.pump_block_window(0, 4000, 192_000);
+        let mut on_ticks: Vec<Ticks> = batch
+            .iter()
+            .filter(|e| matches!(e.event, SchedEvent::NoteOn { .. }))
+            .map(|e| e.tick)
+            .collect();
+        on_ticks.sort_unstable();
+        assert_eq!(on_ticks, vec![1000, 1480, 1960, 2440]);
+    }
+
+    #[test]
+    fn empty_pattern_schedules_nothing() {
+        use neume_core::Pattern;
+        let engine = Engine::new(transport_playing());
+        let p = Pattern::from_events(std::iter::empty::<neume_core::Event>(), "empty");
+        engine.schedule_pattern(&p, 0, "synth:default");
+        let batch = engine.pump_block_window(0, 4000, 48_000);
+        assert!(batch.is_empty());
+    }
+
+    #[test]
+    fn multiple_patterns_interleave_in_tick_order() {
+        use neume_core::{Event, Pattern};
+        let engine = Engine::new(transport_playing());
+        let p_a = Pattern::from_events(
+            [
+                Event::new(0, 100, 60, 100, 0).unwrap(),
+                Event::new(480, 100, 61, 100, 0).unwrap(),
+            ],
+            "a",
+        );
+        let p_b = Pattern::from_events(
+            [
+                Event::new(240, 100, 70, 100, 0).unwrap(),
+                Event::new(720, 100, 71, 100, 0).unwrap(),
+            ],
+            "b",
+        );
+        engine.schedule_pattern(&p_a, 0, "a");
+        engine.schedule_pattern(&p_b, 0, "b");
+        let batch = engine.pump_block_window(0, 1000, 10_000);
+        // Order must be non-decreasing by (tick, frame_offset).
+        for pair in batch.windows(2) {
+            assert!(
+                (pair[0].tick, pair[0].frame_offset) <= (pair[1].tick, pair[1].frame_offset),
+                "batch not ordered: {:?} then {:?}",
+                pair[0],
+                pair[1],
+            );
+        }
+        // NoteOn ticks should be exactly the union of the two patterns'
+        // start ticks (NoteOffs interleave separately at +100 ticks).
+        let mut on_ticks: Vec<Ticks> = batch
+            .iter()
+            .filter(|e| matches!(e.event, SchedEvent::NoteOn { .. }))
+            .map(|e| e.tick)
+            .collect();
+        on_ticks.sort_unstable();
+        assert_eq!(on_ticks, vec![0, 240, 480, 720]);
+    }
+
+    #[test]
+    fn pump_block_window_empty_when_start_equals_end() {
+        let engine = Engine::new(transport_playing());
+        engine.schedule(
+            10,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100,
+                destination: "x".into(),
+            },
+        );
+        let batch = engine.pump_block_window(0, 0, 1024);
+        assert!(batch.is_empty());
+    }
+
+    #[test]
+    fn pump_block_window_frame_offset_is_proportional() {
+        let engine = Engine::new(transport_playing());
+        // Place events near the start, middle, and end of the tick
+        // window. block_size=1000 over span 100 ticks -> 10 frames/tick.
+        engine.schedule(
+            0,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100,
+                destination: "d".into(),
+            },
+        );
+        engine.schedule(
+            50,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 61,
+                velocity: 100,
+                destination: "d".into(),
+            },
+        );
+        engine.schedule(
+            99,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 62,
+                velocity: 100,
+                destination: "d".into(),
+            },
+        );
+        let batch = engine.pump_block_window(0, 100, 1000);
+        assert_eq!(batch.len(), 3);
+        assert_eq!(batch[0].frame_offset, 0);
+        assert_eq!(batch[1].frame_offset, 500);
+        assert_eq!(batch[2].frame_offset, 990);
+        // Every offset stays strictly below the block frame count.
+        assert!(batch.iter().all(|e| e.frame_offset < 1000));
+    }
+
+    #[test]
+    fn engine_new_and_drop_lifecycle() {
+        let t = Transport::new();
+        let engine = Engine::new(t);
+        // Transport accessor is reachable and the engine drops cleanly.
+        let _ = engine.transport();
+        drop(engine);
+    }
+
+    #[test]
+    fn with_midi_chains_and_pump_still_works() {
+        use crate::midi_out::MidiSink;
+        // Empty-port sink: spawns the sender thread, opens no devices.
+        let Ok(sink) = MidiSink::open(&[]) else {
+            // CI without a MIDI subsystem; skip silently.
+            return;
+        };
+        let engine = Engine::new(transport_playing()).with_midi(sink);
+        engine.schedule(
+            10,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100,
+                destination: "any".into(),
+            },
+        );
+        let batch = engine.pump_block_window(0, 100, 1000);
+        assert_eq!(batch.len(), 1);
+        assert_eq!(batch[0].tick, 10);
+    }
+
+    #[test]
+    fn cc_event_round_trips_through_dispatch() {
+        let engine = Engine::new(transport_playing());
+        engine.schedule(
+            42,
+            SchedEvent::Cc {
+                channel: 7,
+                cc: 74,
+                value: 96,
+                destination: "filter".into(),
+            },
+        );
+        let batch = engine.pump_block_window(0, 100, 1000);
+        assert_eq!(batch.len(), 1);
+        match &batch[0].event {
+            SchedEvent::Cc {
+                channel,
+                cc,
+                value,
+                destination,
+            } => {
+                assert_eq!(*channel, 7);
+                assert_eq!(*cc, 74);
+                assert_eq!(*value, 96);
+                assert_eq!(destination, "filter");
+            }
+            other => panic!("expected Cc, got {other:?}"),
+        }
+        assert_eq!(batch[0].tick, 42);
+    }
 }
