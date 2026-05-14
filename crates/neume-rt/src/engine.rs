@@ -157,6 +157,33 @@ impl Engine {
                     );
                 }
             }
+            SchedEvent::PitchBend { channel, value, destination } => {
+                if let Some(midi) = &self.midi {
+                    let _ = midi.send(
+                        MidiMessage::pitch_bend(*channel, *value, destination)
+                            .with_offset(ev.frame_offset),
+                    );
+                }
+            }
+            SchedEvent::ChannelPressure { channel, value, destination } => {
+                if let Some(midi) = &self.midi {
+                    let _ = midi.send(
+                        MidiMessage::channel_pressure(*channel, *value, destination)
+                            .with_offset(ev.frame_offset),
+                    );
+                }
+            }
+            SchedEvent::PolyAftertouch { channel, key, value, destination } => {
+                if let Some(midi) = &self.midi {
+                    let _ = midi.send(
+                        MidiMessage::poly_aftertouch(*channel, *key, *value, destination)
+                            .with_offset(ev.frame_offset),
+                    );
+                }
+            }
+            // Parameter automation is consumed by the live runtime's
+            // plugin-host dispatch path, not by external MIDI / OSC.
+            SchedEvent::ParamValue { .. } => {}
             SchedEvent::Osc { address, value } => {
                 for sink in &self.osc {
                     let _ = sink.send(OscMessage {

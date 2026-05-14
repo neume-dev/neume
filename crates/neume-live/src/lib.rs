@@ -36,7 +36,9 @@ pub mod effect;
 pub mod from_program;
 pub mod kernel_runtime;
 pub mod launcher;
+pub mod live_plugins;
 pub mod mixer;
+pub mod param_runtime;
 pub mod routing;
 pub mod runtime;
 pub mod session;
@@ -47,6 +49,8 @@ pub use effect::{EffectChain, EffectKind, EffectSlot};
 pub use from_program::{FromProgramError, from_program};
 pub use kernel_runtime::RuntimeKernel;
 pub use launcher::{LaunchError, Launcher};
+pub use live_plugins::{Diagnostic as PluginDiagnostic, LivePlugins};
+pub use param_runtime::{Evaluator as ParamEvaluator, LfoShape, ParamMapping, ParamRuntimeError};
 pub use mixer::{any_solo, db_to_gain, mix_block, pan_law};
 pub use routing::MixDown;
 pub use runtime::{

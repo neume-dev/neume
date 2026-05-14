@@ -49,6 +49,52 @@ pub enum SchedEvent {
         /// Optional symbolic destination.
         destination: String,
     },
+    /// MIDI pitch bend. `value` is signed and centered at zero;
+    /// `-8192` is full-down, `0` is centered, `+8191` is full-up.
+    PitchBend {
+        /// Channel `0..=15`.
+        channel: u8,
+        /// 14-bit signed value, `-8192..=8191`.
+        value: i16,
+        /// Optional symbolic destination.
+        destination: String,
+    },
+    /// MIDI channel pressure (aftertouch), `0..=127`.
+    ChannelPressure {
+        /// Channel `0..=15`.
+        channel: u8,
+        /// Pressure value `0..=127`.
+        value: u8,
+        /// Optional symbolic destination.
+        destination: String,
+    },
+    /// MIDI polyphonic key pressure (per-key aftertouch).
+    PolyAftertouch {
+        /// Channel `0..=15`.
+        channel: u8,
+        /// MIDI note number `0..=127`.
+        key: u8,
+        /// Pressure value `0..=127`.
+        value: u8,
+        /// Optional symbolic destination.
+        destination: String,
+    },
+    /// Plugin parameter automation point. `id` is the plugin's stable
+    /// parameter id (see [`crate::plugin_host::PluginHost::params`]);
+    /// `value` is the live runtime's evaluator output for this tick.
+    /// The CLAP / VST3 hosts translate the value to their native
+    /// representation when the event is delivered through
+    /// [`crate::plugin_host::PluginHost::process`].
+    ParamValue {
+        /// Plugin-stable parameter id.
+        id: u32,
+        /// Parameter value at the dispatched frame offset.
+        value: f32,
+        /// Track output string (`"vst3:..."`, `"clap:..."`) of the
+        /// owning instrument; the runtime uses this to find the right
+        /// plugin host.
+        destination: String,
+    },
     /// Symbolic OSC message: `address` + serialized argument string.
     /// The OSC sink encodes the string into a typed argument bundle.
     Osc {

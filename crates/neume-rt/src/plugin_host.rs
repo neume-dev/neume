@@ -251,6 +251,22 @@ pub trait PluginHost: Send {
     /// `None` when no parameter matches.
     fn lookup_param_id(&self, name: &str) -> Option<u32>;
 
+    /// Plain `(min, max)` range of a parameter. Returns `None` when
+    /// the id is unknown.
+    ///
+    /// The default implementation walks the snapshot returned by
+    /// [`params`](PluginHost::params); implementations that maintain
+    /// a cached id-to-range index may override this for efficiency.
+    /// Not audio-thread safe by default; callers driving the runtime's
+    /// parameter-mapping path should call this at session setup and
+    /// cache the result.
+    fn param_range(&self, id: u32) -> Option<(f32, f32)> {
+        self.params()
+            .into_iter()
+            .find(|p| p.id == id)
+            .map(|p| (p.min, p.max))
+    }
+
     /// Plugin display name.
     fn plugin_name(&self) -> &str;
 
