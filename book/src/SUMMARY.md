@@ -43,6 +43,7 @@
 
 - [Overview](explanation/README.md)
 - [Implementation status](explanation/implementation-status.md)
+- [Test coverage](explanation/coverage.md)
 - [Architecture](explanation/architecture.md)
 - [Arrangement vs session](explanation/arrangement-vs-session.md)
 - [Scheduling](explanation/scheduling.md)
