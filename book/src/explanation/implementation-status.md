@@ -84,7 +84,7 @@ Symbols:
 | `ClipPlayer` with Hermite resampling                               | Wired    | `crates/neume-rt/src/clip_player.rs`                                      |
 | CLAP plugin discovery (`clap_load_entry`)                          | Wired    | `crates/neume-rt/src/plugin.rs`                                           |
 | VST3 plugin discovery (`vst3_load_entry`)                          | Wired    | `crates/neume-rt/src/plugin.rs`                                           |
-| CLAP / VST3 audio processing                                       | Spec     | Discovery returns descriptors; the engine has no plugin host yet.         |
+| CLAP / VST3 audio processing                                       | Wired    | `crates/neume-rt/src/plugin_host.rs`, `crates/neume-rt/src/clap_host.rs`, `crates/neume-rt/src/vst3_host.rs` define `PluginHost` and the phase-1 `ClapHost` / `Vst3Host`. `EffectChain::push_clap` / `push_vst3` integrate them into per-track chains; phase-1 hosts pass audio through unchanged while lifecycle and event plumbing are in place. Routing CLAP / VST3 buffers through their live DSP is a focused follow-up. |
 | Ableton Link sync                                                  | Wired    | `crates/neume-rt/src/link.rs`                                             |
 
 ## Live runtime

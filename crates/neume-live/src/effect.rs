@@ -4,6 +4,7 @@
 use neume_dsp::{
     CompressorParams, DelayParams, EqEightParams, LimiterParams, ReverbParams, SaturatorParams,
 };
+use neume_rt::PluginHost;
 use serde::{Deserialize, Serialize};
 
 /// One stored effect's parameters, tagged by kind. Serialisable as
@@ -69,6 +70,10 @@ pub struct EffectChain {
 struct EffectNode {
     enabled: bool,
     instance: EffectInstance,
+    /// Display name; populated from [`EffectSlot::name`] for DSP
+    /// effects and from the caller for plugin host slots.
+    #[allow(dead_code)]
+    name: String,
 }
 
 enum EffectInstance {
@@ -78,6 +83,11 @@ enum EffectInstance {
     Delay(Box<neume_dsp::Delay>),
     Saturator(Box<neume_dsp::Saturator>),
     Limiter(Box<neume_dsp::Limiter>),
+    /// CLAP plugin host slot. The boxed [`PluginHost`] must already
+    /// be activated at the same sample rate as the enclosing chain.
+    Clap(Box<dyn PluginHost>),
+    /// VST3 plugin host slot. Same activation contract as `Clap`.
+    Vst3(Box<dyn PluginHost>),
 }
 
 impl EffectChain {
@@ -135,6 +145,35 @@ impl EffectChain {
         self.nodes.push(EffectNode {
             enabled: slot.enabled,
             instance,
+            name: slot.name.clone(),
+        });
+    }
+
+    /// Append an already-activated CLAP plugin host as an effect
+    /// slot. The host's `activate` must have been called at the
+    /// chain's sample rate before this; the chain feeds 1-frame
+    /// stereo blocks through `process` on each
+    /// [`EffectChain::process_frame`] call.
+    ///
+    /// TODO(perf): per-frame block calls are convenient but slow for
+    /// plugins that prefer larger blocks. A future revision should
+    /// switch to buffered block-mode dispatch in `process_buffer`.
+    pub fn push_clap(&mut self, name: impl Into<String>, host: Box<dyn PluginHost>) {
+        self.nodes.push(EffectNode {
+            enabled: true,
+            instance: EffectInstance::Clap(host),
+            name: name.into(),
+        });
+    }
+
+    /// Append an already-activated VST3 plugin host as an effect
+    /// slot. Same activation contract and frame-dispatch caveat as
+    /// [`EffectChain::push_clap`].
+    pub fn push_vst3(&mut self, name: impl Into<String>, host: Box<dyn PluginHost>) {
+        self.nodes.push(EffectNode {
+            enabled: true,
+            instance: EffectInstance::Vst3(host),
+            name: name.into(),
         });
     }
 
@@ -164,6 +203,18 @@ impl EffectChain {
                 EffectInstance::Delay(d) => d.process_frame(left, right),
                 EffectInstance::Saturator(s) => s.process_frame(left, right),
                 EffectInstance::Limiter(l) => l.process_frame(left, right),
+                EffectInstance::Clap(h) | EffectInstance::Vst3(h) => {
+                    // Plugin hosts expose a block API; in frame mode
+                    // we feed a 1-frame stereo block. Errors silently
+                    // pass through so a dead plugin slot does not
+                    // break the chain.
+                    let input = [*left, *right];
+                    let mut output = [0.0f32; 2];
+                    if h.process(&input, &mut output, &[]).is_ok() {
+                        *left = output[0];
+                        *right = output[1];
+                    }
+                }
             }
         }
     }
@@ -231,6 +282,31 @@ mod tests {
         chain.process_frame(&mut l, &mut r);
         // Disabled saturator does not engage the hard clip.
         assert!((l - 0.7).abs() < 1e-6);
+    }
+
+    #[test]
+    fn chain_with_clap_passthrough_does_not_panic() {
+        let mut host = neume_rt::ClapHost::passthrough();
+        host.activate(48_000.0, 64).unwrap();
+        let mut chain = EffectChain::new(48_000.0);
+        chain.push_clap("Clap Pass", Box::new(host));
+        let mut l = 0.25_f32;
+        let mut r = -0.5_f32;
+        chain.process_frame(&mut l, &mut r);
+        assert!((l - 0.25).abs() < 1e-6);
+        assert!((r + 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn chain_with_vst3_passthrough_does_not_panic() {
+        let mut host = neume_rt::Vst3Host::passthrough();
+        host.activate(48_000.0, 64).unwrap();
+        let mut chain = EffectChain::new(48_000.0);
+        chain.push_vst3("Vst3 Pass", Box::new(host));
+        let mut buf = vec![0.1f32, -0.2, 0.3, -0.4];
+        chain.process_buffer(&mut buf);
+        assert!((buf[0] - 0.1).abs() < 1e-6);
+        assert!((buf[3] + 0.4).abs() < 1e-6);
     }
 
     #[test]
