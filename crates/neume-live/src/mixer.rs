@@ -137,4 +137,77 @@ mod tests {
         let (pl2, _) = mix_block(&t, &track_buf, &mut master, true);
         assert!(pl2 > 0.0);
     }
+
+    #[test]
+    fn db_to_gain_plus_six_db_is_about_two() {
+        let g = db_to_gain(6.0);
+        assert!((g - 1.995_262_3).abs() < 1e-3, "got {g}");
+    }
+
+    #[test]
+    fn pan_centre_equals_sqrt_half() {
+        let (l, r) = pan_law(0.0);
+        let s = (0.5f32).sqrt();
+        assert!((l - s).abs() < 1e-6);
+        assert!((r - s).abs() < 1e-6);
+    }
+
+    #[test]
+    fn pan_full_left_is_unity_left_zero_right() {
+        let (l, r) = pan_law(-1.0);
+        assert!((l - 1.0).abs() < 1e-6);
+        assert!(r.abs() < 1e-6);
+    }
+
+    #[test]
+    fn pan_full_right_is_zero_left_unity_right() {
+        let (l, r) = pan_law(1.0);
+        assert!(l.abs() < 1e-6);
+        assert!((r - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn pan_law_conserves_energy_across_range() {
+        for k in -10..=10 {
+            let pan = k as f32 / 10.0;
+            let (l, r) = pan_law(pan);
+            let e = l * l + r * r;
+            assert!((e - 1.0).abs() < 1e-6, "pan={pan} l={l} r={r} e={e}");
+        }
+    }
+
+    #[test]
+    fn mix_block_at_unity_pan_centre_applies_sqrt_half() {
+        let mut t = Track::audio("loop", 0);
+        t.volume_db = 0.0;
+        t.pan = 0.0;
+        let track_buf = vec![1.0f32; 8];
+        let mut master = vec![0.0f32; 8];
+        mix_block(&t, &track_buf, &mut master, false);
+        let expected = (0.5f32).sqrt();
+        for s in &master {
+            assert!((s - expected).abs() < 1e-6, "expected ~{expected}, got {s}");
+        }
+    }
+
+    #[test]
+    fn mix_block_skips_muted_track_when_no_solo() {
+        let mut t = Track::audio("loop", 0);
+        t.mute = true;
+        let track_buf = vec![1.0f32; 4];
+        let mut master = vec![0.0f32; 4];
+        let (pl, pr) = mix_block(&t, &track_buf, &mut master, false);
+        assert!(pl == 0.0 && pr == 0.0);
+        assert!(master.iter().all(|s| *s == 0.0));
+    }
+
+    #[test]
+    fn mix_block_skips_non_solo_when_any_solo_true() {
+        let t = Track::audio("loop", 0);
+        let track_buf = vec![1.0f32; 4];
+        let mut master = vec![0.0f32; 4];
+        let (pl, pr) = mix_block(&t, &track_buf, &mut master, true);
+        assert!(pl == 0.0 && pr == 0.0);
+        assert!(master.iter().all(|s| *s == 0.0));
+    }
 }

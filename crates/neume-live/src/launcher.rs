@@ -437,4 +437,137 @@ mod tests {
         launcher.stop_track(0);
         assert_eq!(launcher.pending_count(), 0);
     }
+
+    #[test]
+    fn launch_quantize_none_fires_at_next_pump() {
+        // Quantize None => fire_at == now; first flush at that tick
+        // drains the pending queue (one-shot, no re-queue).
+        let mut s = test_session();
+        s.launch_quantize = LaunchQuantize::None;
+        // Use a non-looping clip so the queue empties on the first
+        // flush rather than self-requeuing.
+        s.tracks[0].clip_slots[0] = Some(Clip::Midi {
+            name: "one".into(),
+            pattern: Pattern::from_events(
+                [Event::new(0, 240, 60, 100, 0).unwrap()],
+                "k",
+            ),
+            loop_ticks: None,
+        });
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        assert_eq!(fire_at, 0);
+        launcher.flush(&s, &engine, 0);
+        assert_eq!(launcher.pending_count(), 0);
+    }
+
+    #[test]
+    fn launch_quantize_bar_at_boundary_fires_immediately() {
+        // At tick 0 we are on the bar; fire_at must equal `now`.
+        let mut s = test_session();
+        s.launch_quantize = LaunchQuantize::Bar;
+        let mut launcher = Launcher::new();
+        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        assert_eq!(fire_at, 0);
+    }
+
+    #[test]
+    fn launch_quantize_bar_mid_bar_defers_to_next_bar() {
+        let mut s = test_session();
+        s.launch_quantize = LaunchQuantize::Bar;
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        // ppq=480 -> bar=1920. now=500 sits mid-bar; fire_at=1920.
+        let fire_at = launcher.launch_clip(&s, 0, 0, 500).unwrap();
+        assert_eq!(fire_at, 1920);
+        // A flush before the boundary leaves the queue untouched.
+        launcher.flush(&s, &engine, 500);
+        assert_eq!(launcher.pending_count(), 1);
+    }
+
+    #[test]
+    fn looping_clip_requeues_at_fire_at_plus_loop_ticks() {
+        // After the first fire of a looping clip with loop_ticks=N,
+        // the queue holds exactly one pending entry whose fire_at sits
+        // N ticks later.
+        let s = test_session();
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        launcher.flush(&s, &engine, fire_at);
+        assert_eq!(launcher.pending_count(), 1);
+        // Drive forward by one loop period; clip fires and re-queues
+        // for the *next* period.
+        launcher.flush(&s, &engine, fire_at + 1920);
+        assert_eq!(launcher.pending_count(), 1);
+    }
+
+    #[test]
+    fn stop_track_clears_pending_only_for_that_track() {
+        let mut s = test_session();
+        let mut hat = Track::midi("hat", 0);
+        hat.clip_slots = vec![
+            Some(Clip::Midi {
+                name: "tick".into(),
+                pattern: Pattern::from_events(
+                    [Event::new(0, 120, 42, 60, 9).unwrap()],
+                    "h",
+                ),
+                loop_ticks: Some(1920),
+            }),
+            None,
+        ];
+        s.add_track(hat);
+        let mut launcher = Launcher::new();
+        launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        launcher.launch_clip(&s, 1, 0, 0).unwrap();
+        assert_eq!(launcher.pending_count(), 2);
+        launcher.stop_track(0);
+        assert_eq!(launcher.pending_count(), 1);
+    }
+
+    #[test]
+    fn launching_a_muted_track_clip_still_enqueues_but_mix_path_silences() {
+        // `launch_clip` itself does not gate on track.mute - it is the
+        // mixer's job to silence audio at play time. So a muted MIDI
+        // track *does* enqueue a launch. Document the observed
+        // behaviour: mute does not affect launch queueing.
+        let mut s = test_session();
+        s.tracks[0].mute = true;
+        let mut launcher = Launcher::new();
+        launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        assert_eq!(launcher.pending_count(), 1);
+    }
+
+    #[test]
+    fn launch_scene_enqueues_one_per_non_empty_cell_in_column() {
+        let mut s = test_session();
+        // Add a second track with a clip in scene 0.
+        let mut hat = Track::midi("hat", 0);
+        hat.clip_slots = vec![
+            Some(Clip::Midi {
+                name: "tick".into(),
+                pattern: Pattern::from_events(
+                    [Event::new(0, 120, 42, 60, 9).unwrap()],
+                    "h",
+                ),
+                loop_ticks: Some(1920),
+            }),
+            None,
+        ];
+        s.add_track(hat);
+        // Third track with an empty slot in scene 0.
+        s.add_track(Track::midi("idle", 2));
+        let mut launcher = Launcher::new();
+        launcher.launch_scene(&s, 0, 0).unwrap();
+        // 2 non-empty cells -> 2 pending launches.
+        assert_eq!(launcher.pending_count(), 2);
+    }
 }

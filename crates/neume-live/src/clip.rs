@@ -187,4 +187,123 @@ mod tests {
         };
         assert_eq!(c.loop_ticks(120.0, 480), None);
     }
+
+    #[test]
+    fn midi_clip_serde_round_trip() {
+        let pattern =
+            Pattern::from_events([Event::new(0, 240, 60, 100, 0).unwrap()], "k");
+        let c = Clip::Midi {
+            name: "kick".into(),
+            pattern,
+            loop_ticks: Some(1920),
+        };
+        let json = serde_json::to_string(&c).unwrap();
+        let back: Clip = serde_json::from_str(&json).unwrap();
+        assert_eq!(c, back);
+    }
+
+    #[test]
+    fn audio_clip_serde_round_trip() {
+        let c = Clip::Audio {
+            name: "loop".into(),
+            samples: vec![0.0, 0.25, -0.5, 1.0],
+            channels: 2,
+            sample_rate: 44_100,
+            warp: true,
+            looping: true,
+        };
+        let json = serde_json::to_string(&c).unwrap();
+        let back: Clip = serde_json::from_str(&json).unwrap();
+        assert_eq!(c, back);
+    }
+
+    #[test]
+    fn automation_clip_serde_round_trip() {
+        let c = Clip::Automation {
+            name: "filter".into(),
+            channel: 2,
+            cc: 74,
+            points: vec![(0, 0), (480, 64), (960, 127)],
+            span_ticks: 1920,
+            loop_ticks: Some(1920),
+        };
+        let json = serde_json::to_string(&c).unwrap();
+        let back: Clip = serde_json::from_str(&json).unwrap();
+        assert_eq!(c, back);
+    }
+
+    #[test]
+    fn audio_loop_ticks_formula_holds_across_tempos() {
+        // 48_000 frames at 48 kHz = 1 second.
+        //   120 BPM, 480 PPQ -> 2 beats -> 960 ticks.
+        //    60 BPM, 480 PPQ -> 1 beat  -> 480 ticks.
+        //   120 BPM, 240 PPQ -> 2 beats -> 480 ticks.
+        let c = Clip::Audio {
+            name: "loop".into(),
+            samples: vec![0.0; 48_000],
+            channels: 1,
+            sample_rate: 48_000,
+            warp: false,
+            looping: true,
+        };
+        assert_eq!(c.loop_ticks(120.0, 480), Some(960));
+        assert_eq!(c.loop_ticks(60.0, 480), Some(480));
+        assert_eq!(c.loop_ticks(120.0, 240), Some(480));
+    }
+
+    #[test]
+    fn name_accessor_returns_variant_name() {
+        let midi = Clip::Midi {
+            name: "kick".into(),
+            pattern: Pattern::from_events([Event::new(0, 240, 60, 100, 0).unwrap()], "k"),
+            loop_ticks: None,
+        };
+        let audio = Clip::Audio {
+            name: "loop".into(),
+            samples: vec![],
+            channels: 1,
+            sample_rate: 48_000,
+            warp: false,
+            looping: false,
+        };
+        let auto = Clip::Automation {
+            name: "filter".into(),
+            channel: 0,
+            cc: 1,
+            points: vec![],
+            span_ticks: 0,
+            loop_ticks: None,
+        };
+        assert_eq!(midi.name(), "kick");
+        assert_eq!(audio.name(), "loop");
+        assert_eq!(auto.name(), "filter");
+    }
+
+    #[test]
+    fn is_midi_and_is_audio_predicates() {
+        let midi = Clip::Midi {
+            name: "k".into(),
+            pattern: Pattern::from_events([Event::new(0, 240, 60, 100, 0).unwrap()], "k"),
+            loop_ticks: None,
+        };
+        let audio = Clip::Audio {
+            name: "a".into(),
+            samples: vec![],
+            channels: 1,
+            sample_rate: 48_000,
+            warp: false,
+            looping: false,
+        };
+        let auto = Clip::Automation {
+            name: "f".into(),
+            channel: 0,
+            cc: 1,
+            points: vec![],
+            span_ticks: 0,
+            loop_ticks: None,
+        };
+        assert!(midi.is_midi() && !midi.is_audio());
+        assert!(audio.is_audio() && !audio.is_midi());
+        assert!(!auto.is_midi() && !auto.is_audio());
+    }
 }

@@ -281,4 +281,74 @@ mod tests {
         assert_eq!(LaunchQuantize::Beat.next_boundary(100, 480), 480);
         assert_eq!(LaunchQuantize::Sixteenth.next_boundary(10, 480), 120);
     }
+
+    #[test]
+    fn set_clip_then_clear_round_trip() {
+        let mut s = Session::new("p");
+        s.add_track(Track::midi("kick", 0));
+        let scene = s.add_scene("A");
+        let clip = Clip::Midi {
+            name: "k".into(),
+            pattern: neume_core::Pattern::from_events(
+                [neume_core::Event::new(0, 240, 60, 100, 0).unwrap()],
+                "k",
+            ),
+            loop_ticks: Some(1920),
+        };
+        s.set_clip(0, scene, clip);
+        assert!(s.clip(0, scene).is_some());
+        s.tracks[0].clear_clip(scene);
+        assert!(s.clip(0, scene).is_none());
+    }
+
+    #[test]
+    fn add_track_returns_incrementing_index() {
+        let mut s = Session::new("p");
+        let i0 = s.add_track(Track::midi("a", 0));
+        let i1 = s.add_track(Track::midi("b", 0));
+        let i2 = s.add_track(Track::midi("c", 0));
+        assert_eq!((i0, i1, i2), (0, 1, 2));
+    }
+
+    #[test]
+    fn add_scene_returns_incrementing_index() {
+        let mut s = Session::new("p");
+        let s0 = s.add_scene("A");
+        let s1 = s.add_scene("B");
+        let s2 = s.add_scene("C");
+        assert_eq!((s0, s1, s2), (0, 1, 2));
+    }
+
+    #[test]
+    fn scene_count_and_track_count_accessors() {
+        let mut s = Session::new("p");
+        assert_eq!(s.track_count(), 0);
+        assert_eq!(s.scene_count(), 0);
+        s.add_scene("A");
+        s.add_scene("B");
+        s.add_track(Track::midi("kick", 0));
+        assert_eq!(s.track_count(), 1);
+        assert_eq!(s.scene_count(), 2);
+    }
+
+    #[test]
+    fn clip_accessor_some_and_none() {
+        let mut s = Session::new("p");
+        s.add_scene("A");
+        s.add_track(Track::midi("kick", 0));
+        assert!(s.clip(0, 0).is_none());
+        let clip = Clip::Midi {
+            name: "k".into(),
+            pattern: neume_core::Pattern::from_events(
+                [neume_core::Event::new(0, 240, 60, 100, 0).unwrap()],
+                "k",
+            ),
+            loop_ticks: Some(1920),
+        };
+        s.set_clip(0, 0, clip);
+        assert!(s.clip(0, 0).is_some());
+        // Out-of-bounds returns None.
+        assert!(s.clip(99, 0).is_none());
+        assert!(s.clip(0, 99).is_none());
+    }
 }

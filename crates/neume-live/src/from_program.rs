@@ -535,4 +535,157 @@ mod tests {
         let t = &s.tracks[0];
         assert_eq!(t.midi_channel, 2);
     }
+
+    #[test]
+    fn bus_target_synth_preset_routes_to_synth_preset() {
+        let src = concat!(
+            "bus piano : synth 'epiano'\n",
+            "voice lead on piano = \"60 62\"\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let s = from_program(&prog, "test").unwrap();
+        assert_eq!(s.tracks[0].output, "synth:epiano");
+    }
+
+    #[test]
+    fn bus_target_midi_routes_to_midi_port() {
+        let src = concat!(
+            "bus out : midi 'IAC'\n",
+            "voice lead on out = \"60 62\"\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let s = from_program(&prog, "test").unwrap();
+        assert_eq!(s.tracks[0].output, "midi:IAC");
+    }
+
+    #[test]
+    fn bus_target_osc_routes_to_osc_address() {
+        let src = concat!(
+            "bus sc : osc '/synth'\n",
+            "voice lead on sc = \"60 62\"\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let s = from_program(&prog, "test").unwrap();
+        assert_eq!(s.tracks[0].output, "osc:/synth");
+    }
+
+    #[test]
+    fn bus_target_device_routes_to_device_name() {
+        let src = concat!(
+            "bus dt : device 'Digitakt'\n",
+            "voice lead on dt = \"60 62\"\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let s = from_program(&prog, "test").unwrap();
+        assert_eq!(s.tracks[0].output, "device:Digitakt");
+    }
+
+    #[test]
+    fn bus_target_cv_routes_to_cv_pin() {
+        let src = concat!(
+            "bus modular : cv pin1\n",
+            "voice lead on modular = \"60 62\"\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let s = from_program(&prog, "test").unwrap();
+        assert_eq!(s.tracks[0].output, "cv:pin1");
+    }
+
+    #[test]
+    fn bus_projection_inherits_target_route() {
+        let src = concat!(
+            "bus a : synth 'piano'\n",
+            "bus b = a\n",
+            "voice v on b = \"60\"\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let s = from_program(&prog, "test").unwrap();
+        assert_eq!(s.tracks[0].output, "synth:piano");
+    }
+
+    #[test]
+    fn unknown_bus_falls_back_to_default_synth() {
+        let src = "voice v on missing = \"60\"\n";
+        let prog = neume_dsl::parse(src).unwrap();
+        let s = from_program(&prog, "test").unwrap();
+        assert_eq!(s.tracks[0].output, "synth:default");
+    }
+
+    #[test]
+    fn modulations_propagate_to_session() {
+        let src = concat!(
+            "voice lead on keys = \"60\"\n",
+            "mod lfo1 = lfo freq=2.0 shape=sine depth=0.5\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let s = from_program(&prog, "test").unwrap();
+        assert_eq!(s.modulations.len(), 1);
+        assert!(s.modulations.contains_key("lfo1"));
+    }
+
+    #[test]
+    fn automation_voice_produces_automation_clip() {
+        let src = concat!(
+            "bus s : synth 'lead'\n",
+            "voice v on s = automate :linear from 0 to 127 over 4 bars\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let sess = from_program(&prog, "test").unwrap();
+        // audition mode creates a single 'default' scene at index 0.
+        let clip = sess.clip(0, 0).expect("automation clip in default scene");
+        assert!(
+            matches!(clip, Clip::Automation { .. }),
+            "expected Automation clip, got {clip:?}"
+        );
+    }
+
+    #[test]
+    fn cue_triggers_propagate_to_session() {
+        let src = concat!(
+            "voice v on s = \"60\"\n",
+            "cue 'verse' = \"60\"\n",
+            "on cue 'verse' : \"60\"\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let sess = from_program(&prog, "test").unwrap();
+        assert!(sess.cue_triggers.contains_key("verse"));
+        assert!(sess.cues.contains_key("verse"));
+    }
+
+    #[test]
+    fn section_intensity_propagates() {
+        let src = concat!(
+            "voice v on s = \"60\"\n",
+            "section 'A' bars 0..16 voices [v] intensity 0.5\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let sess = from_program(&prog, "test").unwrap();
+        let sect = &sess.arrangement[0];
+        assert_eq!(sect.intensity, Some(0.5));
+    }
+
+    #[test]
+    fn section_theory_override_round_trips_through_schedule() {
+        // Use a bareword recipe so the AST stores it as an identifier
+        // (the scheduler unparses identifier/string/qualified-ident
+        // recipes; numeric-prefixed bareword recipes like `12tet` parse
+        // as a separate token and surface as an empty recipe name).
+        let src = concat!(
+            "voice v on s = \"60\"\n",
+            "section 'B' bars 0..8 voices [v] theory pitch : edo12\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let sched = neume_dsl::schedule(&prog).unwrap();
+        let plan = sched
+            .sections
+            .iter()
+            .find(|p| p.name == "B")
+            .expect("section B in schedule");
+        let theory = plan.theory_override.as_ref().expect("theory override");
+        assert_eq!(theory.0, "pitch");
+        assert_eq!(theory.1, "edo12");
+        // The Session arrangement entry still records the section.
+        let sess = from_program(&prog, "test").unwrap();
+        assert!(sess.arrangement.iter().any(|a| a.name == "B"));
+    }
 }
