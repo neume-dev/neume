@@ -141,15 +141,37 @@ impl LivePlugins {
     }
 }
 
+/// Default probe sample rate used to pre-activate plugin hosts so
+/// their parameter lists are populated before
+/// [`param_runtime::compile`] runs. The runtime re-activates each host
+/// at the real device sample rate inside the audio callback; CLAP /
+/// VST3 hosts treat a matching `(sample_rate, max_block_size)` pair as
+/// an idempotent no-op, so the second `activate` is free when the
+/// device opens at 48 kHz (the common case on macOS and Linux).
+const PROBE_SAMPLE_RATE: f32 = 48_000.0;
+/// Default probe block size used during pre-activation. The runtime
+/// re-uses this as the upper bound on `process` calls; if a device
+/// opens with a larger block, the audio thread surfaces the mismatch
+/// via [`PluginHostError::ActivationFailed`].
+const PROBE_BLOCK_SIZE: usize = 4096;
+
 /// Build a [`LivePlugins`] for `program` against the already-built
 /// `session`. Track-output strings of the form `vst3:<path>|<sel>`
 /// and `clap:<path>|<sel>` (the `from_program` encoding) tell this
-/// helper which tracks need a plugin host. Each host is opened but
-/// **not** activated; the runtime's audio thread activates each host
-/// once the device sample rate is known.
+/// helper which tracks need a plugin host.
+///
+/// Each host is opened **and pre-activated** at [`PROBE_SAMPLE_RATE`] /
+/// [`PROBE_BLOCK_SIZE`] so its parameter list is populated before
+/// `param ... = ...` mappings compile (resolving a parameter id from a
+/// name requires the host to have committed to a configuration). The
+/// runtime's audio callback re-activates each host at the real device
+/// sample rate; both `Vst3Host::activate` and `ClapHost::activate`
+/// treat a matching configuration as an idempotent success.
 ///
 /// On per-bus failure the matching track is muted and a
-/// [`Diagnostic::PluginLoadFailed`] is appended.
+/// [`Diagnostic::PluginLoadFailed`] is appended. On per-host
+/// activation failure the host is dropped, the track is muted, and a
+/// dedicated diagnostic is emitted.
 pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> LivePlugins {
     let mut plugins = LivePlugins::empty_for(session.tracks.len());
 
@@ -204,7 +226,25 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
             continue;
         }
         match open_host(kind, &path, &selector) {
-            Ok(host) => {
+            Ok(mut host) => {
+                // Pre-activate so `host.params()` reports the real
+                // parameter list. See module-level docs on
+                // `PROBE_SAMPLE_RATE` for why this is safe to do here.
+                if let Err(err) = host.activate(PROBE_SAMPLE_RATE, PROBE_BLOCK_SIZE) {
+                    plugins.diagnostics.push(Diagnostic::PluginLoadFailed {
+                        track: track_name,
+                        bus: bus_name,
+                        format: match kind {
+                            BusTargetKind::Clap => PluginFormat::Clap,
+                            _ => PluginFormat::Vst3,
+                        },
+                        path,
+                        selector,
+                        reason: format!("pre-activate at {PROBE_SAMPLE_RATE} Hz: {err}"),
+                    });
+                    failed_tracks.push(idx);
+                    continue;
+                }
                 bus_hosts.insert(bus_name, host);
             }
             Err(err) => {

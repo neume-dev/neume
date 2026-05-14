@@ -304,6 +304,25 @@ impl PluginHost for ClapHost {
                 "max_block_size must be > 0".to_owned(),
             ));
         }
+        // Pre-activated hosts (e.g. ones the session builder
+        // activated to populate parameter lists for `param ... = ...`
+        // mappings) report `Live` here before we have stamped the new
+        // (sample_rate, max_block_size) onto `self`. Treat a matching
+        // configuration as an idempotent success; a mismatch is a hard
+        // error so the caller knows to deactivate first.
+        if let State::Live { .. } = self.state {
+            if (self.sample_rate - sample_rate).abs() < f32::EPSILON
+                && self.max_block_size >= max_block_size
+            {
+                return Ok(());
+            }
+            return Err(PluginHostError::ActivationFailed(format!(
+                "already activated at {} Hz / max block {}; deactivate before \
+                 re-activating at {} Hz / max block {}",
+                self.sample_rate, self.max_block_size, sample_rate, max_block_size,
+            )));
+        }
+
         self.sample_rate = sample_rate;
         self.max_block_size = max_block_size;
 
@@ -314,9 +333,7 @@ impl PluginHost for ClapHost {
                 self.ensure_buffers(max_block_size);
                 Ok(())
             }
-            State::Live { .. } => Err(PluginHostError::ActivationFailed(
-                "already activated".to_owned(),
-            )),
+            State::Live { .. } => unreachable!("handled above"),
             State::Pending => activate_pending(self, sample_rate, max_block_size),
         }
     }
