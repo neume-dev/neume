@@ -36,3 +36,39 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     frame.render_widget(Clear, panel);
     frame.render_widget(Paragraph::new(lines).block(block), panel);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    #[test]
+    fn renders_without_panic() {
+        let backend = TestBackend::new(120, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let app = App::new();
+        terminal.draw(|f| draw(f, f.area(), &app)).unwrap();
+    }
+
+    #[test]
+    fn renders_empty_placeholder() {
+        let backend = TestBackend::new(60, 12);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let app = App::new();
+        terminal.draw(|f| draw(f, f.area(), &app)).unwrap();
+        let buf = terminal.backend().buffer();
+        let mut found = false;
+        for y in 0..buf.area().height {
+            let mut row = String::new();
+            for x in 0..buf.area().width {
+                row.push_str(buf[(x, y)].symbol());
+            }
+            if row.contains("no messages") {
+                found = true;
+                break;
+            }
+        }
+        assert!(found);
+    }
+}

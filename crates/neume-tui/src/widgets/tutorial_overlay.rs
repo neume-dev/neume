@@ -184,3 +184,54 @@ fn centre(area: Rect, w: u16, h: u16) -> Rect {
     let y = area.y + (area.height - h) / 2;
     Rect::new(x, y, w, h)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn rendered(app: &App, w: u16, h: u16) -> String {
+        let backend = TestBackend::new(w, h);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, f.area(), app)).unwrap();
+        let buf = terminal.backend().buffer();
+        let mut out = String::new();
+        for y in 0..buf.area().height {
+            for x in 0..buf.area().width {
+                out.push_str(buf[(x, y)].symbol());
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    #[test]
+    fn renders_nothing_when_inactive() {
+        let app = App::new();
+        let s = rendered(&app, 120, 40);
+        assert!(!s.contains("tutorial"));
+    }
+
+    #[test]
+    fn renders_without_panic() {
+        let mut app = App::new();
+        app.tutorial_step = Some(0);
+        let s = rendered(&app, 120, 40);
+        assert!(s.contains("tutorial"));
+        assert!(s.contains("Welcome"));
+        assert!(s.contains("Esc dismiss"));
+    }
+
+    #[test]
+    fn renders_every_step() {
+        let steps_len = steps().len();
+        assert!(steps_len >= 7);
+        for i in 0..steps_len {
+            let mut app = App::new();
+            app.tutorial_step = Some(i);
+            let s = rendered(&app, 120, 40);
+            assert!(s.contains("tutorial"), "step {i} missing tutorial title");
+        }
+    }
+}

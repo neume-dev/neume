@@ -101,3 +101,27 @@ fn short(s: &str, width: usize) -> String {
         s.chars().take(width.saturating_sub(1)).collect::<String>() + "…"
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    #[test]
+    fn renders_without_panic_empty() {
+        let backend = TestBackend::new(120, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let app = App::new();
+        terminal.draw(|f| draw(f, f.area(), &app)).unwrap();
+    }
+
+    #[test]
+    fn renders_without_panic_loaded() {
+        let backend = TestBackend::new(120, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut app = App::new();
+        let _ = app.load_buffer("test", "voice v on drums = \"60 62 64 65\"\n");
+        terminal.draw(|f| draw(f, f.area(), &app)).unwrap();
+    }
+}

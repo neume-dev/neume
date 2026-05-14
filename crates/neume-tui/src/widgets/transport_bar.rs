@@ -35,3 +35,44 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     ]);
     frame.render_widget(Paragraph::new(line), area);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn rendered(app: &App, w: u16, h: u16) -> String {
+        let backend = TestBackend::new(w, h);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, f.area(), app)).unwrap();
+        let buf = terminal.backend().buffer();
+        let mut out = String::new();
+        for y in 0..buf.area().height {
+            for x in 0..buf.area().width {
+                out.push_str(buf[(x, y)].symbol());
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    #[test]
+    fn renders_without_panic() {
+        let app = App::new();
+        let s = rendered(&app, 120, 1);
+        assert!(s.contains("neume improv"));
+        assert!(s.contains("BPM"));
+        assert!(s.contains("bar"));
+    }
+
+    #[test]
+    fn play_glyph_flips_with_transport() {
+        let mut app = App::new();
+        let stopped = rendered(&app, 120, 1);
+        assert!(stopped.contains("\u{25A0}"));
+        app.snapshot.transport.playing = true;
+        let playing = rendered(&app, 120, 1);
+        assert!(playing.contains("\u{25B6}"));
+    }
+}

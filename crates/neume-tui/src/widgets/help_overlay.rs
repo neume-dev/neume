@@ -277,3 +277,52 @@ fn cheat_sheet(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         body("Run with `--tutorial` for an interactive walkthrough.", t),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn rendered(app: &App, w: u16, h: u16) -> String {
+        let backend = TestBackend::new(w, h);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, f.area(), app)).unwrap();
+        let buf = terminal.backend().buffer();
+        let mut out = String::new();
+        for y in 0..buf.area().height {
+            for x in 0..buf.area().width {
+                out.push_str(buf[(x, y)].symbol());
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    #[test]
+    fn renders_without_panic() {
+        let app = App::new();
+        let s = rendered(&app, 120, 40);
+        assert!(s.contains("help"));
+        assert!(s.contains("Getting Started"));
+    }
+
+    #[test]
+    fn renders_every_tab() {
+        for i in 0..TAB_TITLES.len() {
+            let mut app = App::new();
+            app.help_tab = i;
+            let s = rendered(&app, 120, 40);
+            // Tabs row should always appear regardless of selection.
+            assert!(s.contains(TAB_TITLES[0]), "tab {i} missing header");
+        }
+    }
+
+    #[test]
+    fn cheat_sheet_tab_renders_key_line() {
+        let mut app = App::new();
+        app.help_tab = TAB_TITLES.len() - 1;
+        let s = rendered(&app, 120, 40);
+        assert!(s.contains("cheat sheet") || s.contains("Cheat") || s.contains("F1 help"));
+    }
+}
