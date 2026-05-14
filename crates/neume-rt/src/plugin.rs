@@ -401,7 +401,7 @@ pub unsafe fn discover_plugins() -> Vec<PluginDescriptor> {
 /// binary at `Contents/MacOS/<name>`. On Linux the binary lives at
 /// `Contents/<arch>-linux/<name>.so`. On Windows the `.vst3` file
 /// is the binary itself.
-fn vst3_bundle_binary(path: &Path) -> Option<PathBuf> {
+pub(crate) fn vst3_bundle_binary(path: &Path) -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
         if !path.is_dir() {
