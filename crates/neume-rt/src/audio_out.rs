@@ -264,4 +264,102 @@ mod tests {
         assert_eq!(s.len(), 128);
         assert!(s.iter().all(|x| *x == 0.0));
     }
+
+    #[test]
+    fn write_block_mono_mixes_left_and_right() {
+        // 2-frame stereo source [L0=0.5, R0=-0.5, L1=1.0, R1=0.0]
+        // mixed down to mono should yield [0.0, 0.5].
+        let samples = vec![0.5, -0.5, 1.0, 0.0];
+        let mut out = vec![0.0_f32; 2];
+        let muted = Arc::new(AtomicBool::new(false));
+        write_block(&mut out, &samples, 1, &muted);
+        assert!((out[0] - 0.0).abs() < 1e-6);
+        assert!((out[1] - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn write_block_stereo_passthrough() {
+        let samples = vec![0.25_f32, -0.25, 0.75, -0.75];
+        let mut out = vec![0.0_f32; 4];
+        let muted = Arc::new(AtomicBool::new(false));
+        write_block(&mut out, &samples, 2, &muted);
+        assert_eq!(out, vec![0.25, -0.25, 0.75, -0.75]);
+    }
+
+    #[test]
+    fn write_block_quad_zero_pads_rear_channels() {
+        // Mono input promoted to L/R, with the remaining two channels
+        // silent. Source is interleaved stereo (only L populated).
+        let samples = vec![0.5_f32, 0.5, 1.0, 1.0];
+        let mut out = vec![0.0_f32; 8];
+        let muted = Arc::new(AtomicBool::new(false));
+        write_block(&mut out, &samples, 4, &muted);
+        assert_eq!(out, vec![0.5, 0.5, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn write_block_when_muted_zeros_destination() {
+        let samples = vec![0.9_f32, -0.9, 0.9, -0.9];
+        let mut out = vec![0.123_f32; 4];
+        let muted = Arc::new(AtomicBool::new(true));
+        write_block(&mut out, &samples, 2, &muted);
+        assert!(out.iter().all(|x| *x == 0.0));
+    }
+
+    #[test]
+    fn write_block_falls_back_to_left_when_right_missing() {
+        // One-sample mono source [0.42]; with channels=2 the right
+        // copy falls back to the left value.
+        let samples = vec![0.42_f32];
+        let mut out = vec![0.0_f32; 2];
+        let muted = Arc::new(AtomicBool::new(false));
+        write_block(&mut out, &samples, 2, &muted);
+        assert!((out[0] - 0.42).abs() < 1e-6);
+        assert!((out[1] - 0.42).abs() < 1e-6);
+    }
+
+    #[test]
+    fn write_block_into_i16_round_trips() {
+        let samples = vec![1.0_f32, -1.0, 0.0, 0.5];
+        let mut out = vec![0_i16; 4];
+        let muted = Arc::new(AtomicBool::new(false));
+        write_block_into::<i16>(&mut out, &samples, 2, &muted);
+        // f32 1.0 -> i16::MAX, -1.0 -> i16::MIN; 0.0 -> 0.
+        assert_eq!(out[0], i16::MAX);
+        assert_eq!(out[1], i16::MIN);
+        assert_eq!(out[2], 0);
+        assert!(out[3] > 0);
+    }
+
+    #[test]
+    fn audio_error_variants_construct_and_display() {
+        let e = AudioError::NoDevice;
+        assert!(e.to_string().contains("no default output"));
+        let e = AudioError::NoConfig("bad rate".into());
+        assert!(e.to_string().contains("bad rate"));
+        let e = AudioError::Cpal("oops".into());
+        assert!(e.to_string().contains("oops"));
+    }
+
+    /// Live integration: opens the default output device, runs one
+    /// audio block, and verifies the per-block callback counter
+    /// advances. Skipped in CI where no output device exists.
+    #[test]
+    #[ignore = "requires cpal-accessible output device; skipped in CI"]
+    fn open_default_output_and_run_one_block() {
+        let t = Transport::new();
+        let Ok(sink) = AudioSink::open(&t, silent_block_fn()) else {
+            return;
+        };
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(sink.channels() >= 1);
+        assert!(sink.sample_rate() > 0);
+        // The callback should have run at least once.
+        assert!(sink.block_count() > 0);
+        // Mute toggling round-trips.
+        sink.set_muted(true);
+        assert!(sink.is_muted());
+        sink.set_muted(false);
+        assert!(!sink.is_muted());
+    }
 }
