@@ -4,7 +4,7 @@
 use crate::env::AdsrParams;
 use crate::filter::FilterMode;
 use crate::osc::Waveform;
-use crate::patch::Patch;
+use crate::patch::{Patch, VoiceKindTag};
 
 /// Resolve a preset name to a [`Patch`]. Falls back to `default` on
 /// unknown names so a typo never goes silent.
@@ -23,6 +23,12 @@ pub fn lookup(name: &str) -> Patch {
         "bell" => bell(),
         "choir" => choir(),
         "synth" => synth_neutral(),
+        "sawtooth_pad" => sawtooth_pad(),
+        "harmonic_bell" => harmonic_bell(),
+        "square_lead" => square_lead(),
+        "hollow_flute" => hollow_flute(),
+        "piano_hit" => piano_hit(),
+        "bass_pluck" => bass_pluck(),
         // "default" and any unknown name fall through to the
         // baseline patch so a typo is still audible.
         _ => default(),
@@ -33,8 +39,25 @@ pub fn lookup(name: &str) -> Patch {
 #[must_use]
 pub fn names() -> &'static [&'static str] {
     &[
-        "default", "piano", "epiano", "organ", "strings", "brass", "pad", "lead", "bass",
-        "pluck", "bell", "choir", "synth",
+        "default",
+        "piano",
+        "epiano",
+        "organ",
+        "strings",
+        "brass",
+        "pad",
+        "lead",
+        "bass",
+        "pluck",
+        "bell",
+        "choir",
+        "synth",
+        "sawtooth_pad",
+        "harmonic_bell",
+        "square_lead",
+        "hollow_flute",
+        "piano_hit",
+        "bass_pluck",
     ]
 }
 
@@ -82,6 +105,9 @@ fn piano() -> Patch {
         gain: 0.6,
         pan: 0.0,
         reverb_send: 0.25,
+        voice_kind: crate::patch::VoiceKindTag::Subtractive,
+        wavetable_id: 0,
+        sample_clip_id: 0,
     }
 }
 
@@ -125,6 +151,9 @@ fn epiano() -> Patch {
         gain: 0.55,
         pan: 0.0,
         reverb_send: 0.35,
+        voice_kind: crate::patch::VoiceKindTag::Subtractive,
+        wavetable_id: 0,
+        sample_clip_id: 0,
     }
 }
 
@@ -163,6 +192,9 @@ fn organ() -> Patch {
         gain: 0.5,
         pan: 0.0,
         reverb_send: 0.2,
+        voice_kind: crate::patch::VoiceKindTag::Subtractive,
+        wavetable_id: 0,
+        sample_clip_id: 0,
     }
 }
 
@@ -206,6 +238,9 @@ fn strings() -> Patch {
         gain: 0.45,
         pan: 0.0,
         reverb_send: 0.45,
+        voice_kind: crate::patch::VoiceKindTag::Subtractive,
+        wavetable_id: 0,
+        sample_clip_id: 0,
     }
 }
 
@@ -249,6 +284,9 @@ fn brass() -> Patch {
         gain: 0.5,
         pan: 0.0,
         reverb_send: 0.3,
+        voice_kind: crate::patch::VoiceKindTag::Subtractive,
+        wavetable_id: 0,
+        sample_clip_id: 0,
     }
 }
 
@@ -292,6 +330,9 @@ fn pad() -> Patch {
         gain: 0.4,
         pan: 0.0,
         reverb_send: 0.6,
+        voice_kind: crate::patch::VoiceKindTag::Subtractive,
+        wavetable_id: 0,
+        sample_clip_id: 0,
     }
 }
 
@@ -335,6 +376,9 @@ fn lead() -> Patch {
         gain: 0.5,
         pan: 0.0,
         reverb_send: 0.25,
+        voice_kind: crate::patch::VoiceKindTag::Subtractive,
+        wavetable_id: 0,
+        sample_clip_id: 0,
     }
 }
 
@@ -378,6 +422,9 @@ fn bass() -> Patch {
         gain: 0.6,
         pan: 0.0,
         reverb_send: 0.1,
+        voice_kind: crate::patch::VoiceKindTag::Subtractive,
+        wavetable_id: 0,
+        sample_clip_id: 0,
     }
 }
 
@@ -421,6 +468,9 @@ fn pluck() -> Patch {
         gain: 0.55,
         pan: 0.0,
         reverb_send: 0.35,
+        voice_kind: crate::patch::VoiceKindTag::Subtractive,
+        wavetable_id: 0,
+        sample_clip_id: 0,
     }
 }
 
@@ -464,6 +514,9 @@ fn bell() -> Patch {
         gain: 0.5,
         pan: 0.0,
         reverb_send: 0.5,
+        voice_kind: crate::patch::VoiceKindTag::Subtractive,
+        wavetable_id: 0,
+        sample_clip_id: 0,
     }
 }
 
@@ -507,12 +560,157 @@ fn choir() -> Patch {
         gain: 0.45,
         pan: 0.0,
         reverb_send: 0.55,
+        voice_kind: crate::patch::VoiceKindTag::Subtractive,
+        wavetable_id: 0,
+        sample_clip_id: 0,
     }
 }
 
 fn synth_neutral() -> Patch {
     Patch {
         name: "synth".into(),
+        ..Patch::default()
+    }
+}
+
+fn sawtooth_pad() -> Patch {
+    Patch {
+        name: "sawtooth_pad".into(),
+        voice_kind: VoiceKindTag::Wavetable,
+        wavetable_id: 1, // band-limited saw
+        amp_env: AdsrParams {
+            attack: 0.5,
+            decay: 0.4,
+            sustain: 0.85,
+            release: 0.9,
+        },
+        filt_env: AdsrParams {
+            attack: 0.6,
+            decay: 0.5,
+            sustain: 0.7,
+            release: 0.7,
+        },
+        filt_env_amount: 1.0,
+        filter_mode: FilterMode::LowPass,
+        cutoff_hz: 900.0,
+        resonance: 0.2,
+        key_track: 0.3,
+        gain: 0.45,
+        pan: 0.0,
+        reverb_send: 0.5,
+        ..Patch::default()
+    }
+}
+
+fn harmonic_bell() -> Patch {
+    Patch {
+        name: "harmonic_bell".into(),
+        voice_kind: VoiceKindTag::Wavetable,
+        wavetable_id: 4, // harmonic-bell additive table
+        amp_env: AdsrParams {
+            attack: 0.0,
+            decay: 1.6,
+            sustain: 0.0,
+            release: 0.9,
+        },
+        filt_env: AdsrParams::snappy(),
+        filt_env_amount: 0.0,
+        filter_mode: FilterMode::HighPass,
+        cutoff_hz: 200.0,
+        resonance: 0.0,
+        key_track: 0.0,
+        gain: 0.5,
+        pan: 0.0,
+        reverb_send: 0.55,
+        ..Patch::default()
+    }
+}
+
+fn square_lead() -> Patch {
+    Patch {
+        name: "square_lead".into(),
+        voice_kind: VoiceKindTag::Wavetable,
+        wavetable_id: 2, // band-limited square
+        amp_env: AdsrParams {
+            attack: 0.005,
+            decay: 0.25,
+            sustain: 0.7,
+            release: 0.2,
+        },
+        filt_env: AdsrParams {
+            attack: 0.01,
+            decay: 0.3,
+            sustain: 0.4,
+            release: 0.2,
+        },
+        filt_env_amount: 2.0,
+        filter_mode: FilterMode::LowPass,
+        cutoff_hz: 1_400.0,
+        resonance: 0.3,
+        key_track: 0.5,
+        gain: 0.5,
+        pan: 0.0,
+        reverb_send: 0.25,
+        ..Patch::default()
+    }
+}
+
+fn hollow_flute() -> Patch {
+    Patch {
+        name: "hollow_flute".into(),
+        voice_kind: VoiceKindTag::Wavetable,
+        wavetable_id: 6, // hollow odd-harmonic additive
+        amp_env: AdsrParams {
+            attack: 0.08,
+            decay: 0.2,
+            sustain: 0.85,
+            release: 0.3,
+        },
+        filt_env: AdsrParams::snappy(),
+        filt_env_amount: 0.0,
+        filter_mode: FilterMode::LowPass,
+        cutoff_hz: 4_000.0,
+        resonance: 0.05,
+        key_track: 0.3,
+        gain: 0.45,
+        pan: 0.0,
+        reverb_send: 0.4,
+        ..Patch::default()
+    }
+}
+
+fn piano_hit() -> Patch {
+    Patch {
+        name: "piano_hit".into(),
+        voice_kind: VoiceKindTag::Sample,
+        sample_clip_id: 0, // bundled sine pulse
+        amp_env: AdsrParams {
+            attack: 0.002,
+            decay: 0.4,
+            sustain: 0.0,
+            release: 0.25,
+        },
+        gain: 0.6,
+        pan: 0.0,
+        reverb_send: 0.3,
+        ..Patch::default()
+    }
+}
+
+fn bass_pluck() -> Patch {
+    Patch {
+        name: "bass_pluck".into(),
+        voice_kind: VoiceKindTag::Sample,
+        sample_clip_id: 1, // bundled saw pulse
+        amp_env: AdsrParams {
+            attack: 0.002,
+            decay: 0.3,
+            sustain: 0.0,
+            release: 0.2,
+        },
+        gain: 0.6,
+        pan: 0.0,
+        reverb_send: 0.15,
         ..Patch::default()
     }
 }
@@ -538,8 +736,25 @@ mod tests {
     #[test]
     fn every_documented_preset_resolves() {
         let documented = [
-            "default", "piano", "epiano", "organ", "strings", "brass", "pad", "lead",
-            "bass", "pluck", "bell", "choir", "synth",
+            "default",
+            "piano",
+            "epiano",
+            "organ",
+            "strings",
+            "brass",
+            "pad",
+            "lead",
+            "bass",
+            "pluck",
+            "bell",
+            "choir",
+            "synth",
+            "sawtooth_pad",
+            "harmonic_bell",
+            "square_lead",
+            "hollow_flute",
+            "piano_hit",
+            "bass_pluck",
         ];
         for name in documented {
             let p = lookup(name);
@@ -594,6 +809,51 @@ mod tests {
                 "{name}: pan {} out of [-1, 1]",
                 p.pan
             );
+        }
+    }
+
+    #[test]
+    fn voice_kind_metadata_is_coherent() {
+        use crate::patch::VoiceKindTag;
+        use crate::sample::SampleRegistry;
+        use crate::wavetable::WavetableRegistry;
+        let wt = WavetableRegistry::default_set();
+        let smp = SampleRegistry::default_set();
+        for name in names() {
+            let p = lookup(name);
+            match p.voice_kind {
+                VoiceKindTag::Subtractive => {
+                    // Subtractive presets ignore the ids; nothing to check.
+                }
+                VoiceKindTag::Wavetable => {
+                    assert!(
+                        wt.get(p.wavetable_id).is_some(),
+                        "{name}: wavetable_id {} not in default registry",
+                        p.wavetable_id
+                    );
+                }
+                VoiceKindTag::Sample => {
+                    assert!(
+                        smp.get(p.sample_clip_id).is_some(),
+                        "{name}: sample_clip_id {} not in default registry",
+                        p.sample_clip_id
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn new_voice_kind_presets_resolve() {
+        for name in ["sawtooth_pad", "harmonic_bell", "square_lead", "hollow_flute"] {
+            let p = lookup(name);
+            assert_eq!(p.voice_kind, crate::patch::VoiceKindTag::Wavetable);
+            assert_eq!(p.name, name);
+        }
+        for name in ["piano_hit", "bass_pluck"] {
+            let p = lookup(name);
+            assert_eq!(p.voice_kind, crate::patch::VoiceKindTag::Sample);
+            assert_eq!(p.name, name);
         }
     }
 

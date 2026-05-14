@@ -112,8 +112,8 @@ Symbols:
 | GM-style drum kit on MIDI channel 10                               | Wired    | `drums.rs`, `synth::DRUM_CHANNEL`                                         |
 | 13 presets + drum kit                                              | Wired    | `presets.rs` (`default`, `piano`, `epiano`, `organ`, `strings`, `brass`, `pad`, `lead`, `bass`, `pluck`, `bell`, `choir`, `synth`) |
 | Global reverb send + master limiter                                | Wired    | `synth.rs` (uses `neume_dsp::Reverb`, `neume_dsp::Limiter`)               |
-| Wavetable / sample-based voices                                    | Spec     | Not modelled; subtractive only.                                           |
-| FM / additive presets beyond the FM partials in drums              | Spec     | Not surfaced.                                                             |
+| Wavetable / sample-based voices                                    | Wired    | `voice::VoiceKind::{Wavetable,Sample}`, `wavetable.rs`, `sample.rs`       |
+| FM / additive presets beyond the FM partials in drums              | Wired    | `presets::harmonic_bell` + `sawtooth_pad` (wavetable additive partials)   |
 
 ## DSP
 

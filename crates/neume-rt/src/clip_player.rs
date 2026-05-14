@@ -274,13 +274,37 @@ impl ClipPlayer {
 /// `int_pos` is the integer source-frame index, `frac` is the
 /// fractional offset in `[0, 1)`. Returns the interpolated sample.
 #[inline]
-fn hermite4(y_prev: f32, y0: f32, y1: f32, y2: f32, frac: f32) -> f32 {
+#[must_use]
+pub fn hermite4(y_prev: f32, y0: f32, y1: f32, y2: f32, frac: f32) -> f32 {
     // Catmull-Rom variant of Hermite; standard 4-tap formulation.
     let c0 = y0;
     let c1 = 0.5 * (y1 - y_prev);
     let c2 = y_prev - 2.5 * y0 + 2.0 * y1 - 0.5 * y2;
     let c3 = 0.5 * (y2 - y_prev) + 1.5 * (y0 - y1);
     ((c3 * frac + c2) * frac + c1) * frac + c0
+}
+
+/// Hermite-interpolate a mono buffer at fractional position `pos`.
+///
+/// Returns silence when `samples` is empty. Out-of-range `pos` clamps
+/// to the buffer endpoints. Kept callable from sibling crates (notably
+/// `neume_synth::sample`) so the sample voice is bit-compatible with
+/// the clip player.
+#[inline]
+#[must_use]
+pub fn hermite_step(samples: &[f32], pos: f64) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let last = samples.len().saturating_sub(1);
+    let int_pos = (pos.floor() as i64).max(0) as usize;
+    let int_pos = int_pos.min(last);
+    let frac = (pos - pos.floor()) as f32;
+    let prev = samples[int_pos.saturating_sub(1)];
+    let y0 = samples[int_pos];
+    let y1 = samples[(int_pos + 1).min(last)];
+    let y2 = samples[(int_pos + 2).min(last)];
+    hermite4(prev, y0, y1, y2, frac)
 }
 
 fn interpolate_stereo(
