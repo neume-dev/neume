@@ -13,21 +13,6 @@
 //! through `IComponent` and `IAudioProcessor` virtual tables.
 
 #![allow(unsafe_code)]
-#![allow(unsafe_op_in_unsafe_fn)]
-#![allow(clippy::ptr_as_ptr)]
-#![allow(clippy::borrow_as_ptr)]
-#![allow(clippy::ref_as_ptr)]
-#![allow(clippy::unnecessary_cast)]
-#![allow(clippy::similar_names)]
-#![allow(clippy::needless_lifetimes)]
-#![allow(clippy::redundant_closure)]
-#![allow(clippy::items_after_statements)]
-#![allow(clippy::single_match_else)]
-#![allow(clippy::unit_arg)]
-#![allow(clippy::drop_non_drop)]
-#![allow(clippy::forget_non_drop)]
-#![allow(clippy::match_single_binding)]
-#![allow(clippy::manual_let_else)]
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -239,16 +224,16 @@ impl PluginHost for Vst3Host {
             }
             State::Pending => Err(PluginHostError::NotActivated),
             State::Live { processor_ptr, .. } => unsafe {
-                process_live(
+                process_live(ProcessLiveArgs {
                     processor_ptr,
-                    &mut self.input_l,
-                    &mut self.input_r,
-                    &mut self.output_l,
-                    &mut self.output_r,
-                    input,
-                    output,
+                    input_l: &mut self.input_l,
+                    input_r: &mut self.input_r,
+                    output_l: &mut self.output_l,
+                    output_r: &mut self.output_r,
+                    interleaved_in: input,
+                    interleaved_out: output,
                     frames,
-                )
+                })
             },
         }
     }
@@ -272,10 +257,10 @@ impl PluginHost for Vst3Host {
                 if !processor_ptr.is_null() {
                     // Release on the FUnknown side of the
                     // processor and component interfaces.
-                    release_funknown(processor_ptr as *mut _);
+                    release_funknown(processor_ptr.cast());
                 }
                 if !component_ptr.is_null() {
-                    release_funknown(component_ptr as *mut _);
+                    release_funknown(component_ptr.cast());
                 }
             }
         }
@@ -291,9 +276,11 @@ unsafe fn release_funknown(this: *mut std::ffi::c_void) {
     if this.is_null() {
         return;
     }
-    let funknown = this as *mut vst3::Steinberg::FUnknown;
-    let vtbl = (*funknown).vtbl;
-    ((*vtbl).release)(funknown);
+    let funknown = this.cast::<vst3::Steinberg::FUnknown>();
+    unsafe {
+        let vtbl = (*funknown).vtbl;
+        ((*vtbl).release)(funknown);
+    }
 }
 
 impl Drop for Vst3Host {
@@ -306,10 +293,13 @@ impl Drop for Vst3Host {
 /// `"ABCD0123-4567-..."` matches `"abcd012345678..."`.
 fn normalize_tuid(s: &str) -> String {
     s.chars()
-        .filter(|c| c.is_ascii_hexdigit())
+        .filter(char::is_ascii_hexdigit)
         .map(|c| c.to_ascii_lowercase())
         .collect()
 }
+
+/// GetPluginFactory: returns *mut IPluginFactory.
+type GetFactory = unsafe extern "C" fn() -> *mut IPluginFactory;
 
 unsafe fn activate_pending(
     path: &Path,
@@ -325,7 +315,7 @@ unsafe fn activate_pending(
             path.display()
         ))
     })?;
-    let lib = libloading::Library::new(&dylib_path).map_err(|e| {
+    let lib = unsafe { libloading::Library::new(&dylib_path) }.map_err(|e| {
         PluginHostError::ActivationFailed(format!("dlopen: {e}"))
     })?;
     // Platform-specific init.
@@ -351,8 +341,6 @@ unsafe fn activate_pending(
             unsafe { init() };
         }
     }
-    // GetPluginFactory: returns *mut IPluginFactory.
-    type GetFactory = unsafe extern "C" fn() -> *mut IPluginFactory;
     let get_factory: libloading::Symbol<GetFactory> = unsafe {
         lib.get(b"GetPluginFactory")
     }
@@ -365,20 +353,23 @@ unsafe fn activate_pending(
             "GetPluginFactory returned null".to_owned(),
         ));
     }
-    // Leak the library so the function pointer + factory remain
-    // valid for the host's lifetime.
-    std::mem::forget(get_factory);
+    // Detach the symbol's library lifetime and leak the library so
+    // the function pointer + factory remain valid for the host's
+    // lifetime. `Symbol` does not implement `Drop`, so we let it go
+    // out of scope by binding it to `_`.
+    let _ = get_factory;
     let _ = Box::leak(Box::new(lib));
 
     // Find the class index whose id matches `class_id`.
-    let f_vtbl = (*factory_ptr).vtbl;
-    let count = ((*f_vtbl).countClasses)(factory_ptr) as i32;
+    let f_vtbl = unsafe { (*factory_ptr).vtbl };
+    let count = unsafe { ((*f_vtbl).countClasses)(factory_ptr) };
     let target = normalize_tuid(class_id);
     let mut tuid: TUID = [0; 16];
     let mut matched = false;
     for i in 0..count {
-        let mut info: PClassInfo = std::mem::zeroed();
-        if ((*f_vtbl).getClassInfo)(factory_ptr, i, &mut info) != kResultOk {
+        let mut info: PClassInfo = unsafe { std::mem::zeroed() };
+        let info_ptr = &raw mut info;
+        if unsafe { ((*f_vtbl).getClassInfo)(factory_ptr, i, info_ptr) } != kResultOk {
             continue;
         }
         let mut hex = String::with_capacity(32);
@@ -400,41 +391,47 @@ unsafe fn activate_pending(
     // Create an IComponent instance.
     let mut comp_obj: *mut c_void = ptr::null_mut();
     let iid_component: TUID = IComponent_iid;
-    let result = ((*f_vtbl).createInstance)(
-        factory_ptr,
-        tuid.as_ptr(),
-        iid_component.as_ptr(),
-        &mut comp_obj as *mut *mut c_void,
-    );
+    let result = unsafe {
+        ((*f_vtbl).createInstance)(
+            factory_ptr,
+            tuid.as_ptr(),
+            iid_component.as_ptr(),
+            &raw mut comp_obj,
+        )
+    };
     if result != kResultOk || comp_obj.is_null() {
         return Err(PluginHostError::ActivationFailed(format!(
             "IPluginFactory::createInstance failed (result {result})"
         )));
     }
-    let component_ptr = comp_obj as *mut IComponent;
-    let comp_vtbl = (*component_ptr).vtbl;
+    let component_ptr = comp_obj.cast::<IComponent>();
+    let comp_vtbl = unsafe { (*component_ptr).vtbl };
     // initialize(null_host_context). Cast through FUnknown vtable
     // because IComponent inherits IPluginBase.
-    let _ = ((*comp_vtbl).base.initialize)(component_ptr as *mut _, ptr::null_mut());
+    let _ = unsafe {
+        ((*comp_vtbl).base.initialize)(component_ptr.cast(), ptr::null_mut())
+    };
 
     // Query IAudioProcessor via the FUnknown layer.
     let iid_processor: TUID = IAudioProcessor_iid;
     let mut proc_obj: *mut c_void = ptr::null_mut();
-    let funknown_ptr = component_ptr as *mut vst3::Steinberg::FUnknown;
-    let f_vt = (*funknown_ptr).vtbl;
-    let result = ((*f_vt).queryInterface)(
-        funknown_ptr,
-        &iid_processor as *const TUID,
-        &mut proc_obj as *mut *mut c_void,
-    );
+    let funknown_ptr = component_ptr.cast::<vst3::Steinberg::FUnknown>();
+    let f_vt = unsafe { (*funknown_ptr).vtbl };
+    let result = unsafe {
+        ((*f_vt).queryInterface)(
+            funknown_ptr,
+            &raw const iid_processor,
+            &raw mut proc_obj,
+        )
+    };
     if result != kResultOk || proc_obj.is_null() {
-        release_funknown(component_ptr as *mut _);
+        unsafe { release_funknown(component_ptr.cast()) };
         return Err(PluginHostError::ActivationFailed(
             "queryInterface(IAudioProcessor) failed".to_owned(),
         ));
     }
-    let processor_ptr = proc_obj as *mut IAudioProcessor;
-    let proc_vtbl = (*processor_ptr).vtbl;
+    let processor_ptr = proc_obj.cast::<IAudioProcessor>();
+    let proc_vtbl = unsafe { (*processor_ptr).vtbl };
 
     // setupProcessing.
     let mut setup = ProcessSetup {
@@ -443,33 +440,50 @@ unsafe fn activate_pending(
         maxSamplesPerBlock: max_block_size as i32,
         sampleRate: f64::from(sample_rate),
     };
-    let result = ((*proc_vtbl).setupProcessing)(processor_ptr, &mut setup);
+    let result = unsafe {
+        ((*proc_vtbl).setupProcessing)(processor_ptr, &raw mut setup)
+    };
     if result != kResultOk {
-        release_funknown(processor_ptr as *mut _);
-        release_funknown(component_ptr as *mut _);
+        unsafe {
+            release_funknown(processor_ptr.cast());
+            release_funknown(component_ptr.cast());
+        }
         return Err(PluginHostError::ActivationFailed(format!(
             "setupProcessing failed (result {result})"
         )));
     }
-    // setActive(true).
-    ((*comp_vtbl).setActive)(component_ptr, 1);
-    // setProcessing(true).
-    ((*proc_vtbl).setProcessing)(processor_ptr, 1);
+    unsafe {
+        // setActive(true).
+        ((*comp_vtbl).setActive)(component_ptr, 1);
+        // setProcessing(true).
+        ((*proc_vtbl).setProcessing)(processor_ptr, 1);
+    }
 
     Ok((component_ptr, processor_ptr))
 }
 
-#[allow(clippy::too_many_arguments)]
-unsafe fn process_live(
+struct ProcessLiveArgs<'a> {
     processor_ptr: *mut IAudioProcessor,
-    input_l: &mut Vec<f32>,
-    input_r: &mut Vec<f32>,
-    output_l: &mut Vec<f32>,
-    output_r: &mut Vec<f32>,
-    interleaved_in: &[f32],
-    interleaved_out: &mut [f32],
+    input_l: &'a mut Vec<f32>,
+    input_r: &'a mut Vec<f32>,
+    output_l: &'a mut Vec<f32>,
+    output_r: &'a mut Vec<f32>,
+    interleaved_in: &'a [f32],
+    interleaved_out: &'a mut [f32],
     frames: usize,
-) -> Result<(), PluginHostError> {
+}
+
+unsafe fn process_live(args: ProcessLiveArgs<'_>) -> Result<(), PluginHostError> {
+    let ProcessLiveArgs {
+        processor_ptr,
+        input_l,
+        input_r,
+        output_l,
+        output_r,
+        interleaved_in,
+        interleaved_out,
+        frames,
+    } = args;
     if input_l.len() < frames {
         input_l.resize(frames, 0.0);
         input_r.resize(frames, 0.0);
@@ -505,8 +519,8 @@ unsafe fn process_live(
         numSamples: frames as i32,
         numInputs: 1,
         numOutputs: 1,
-        inputs: &mut input_bus,
-        outputs: &mut output_bus,
+        inputs: &raw mut input_bus,
+        outputs: &raw mut output_bus,
         inputParameterChanges: ptr::null_mut(),
         outputParameterChanges: ptr::null_mut(),
         inputEvents: ptr::null_mut(),
@@ -514,7 +528,7 @@ unsafe fn process_live(
         processContext: ptr::null_mut(),
     };
     let proc_vtbl = unsafe { (*processor_ptr).vtbl };
-    let result = unsafe { ((*proc_vtbl).process)(processor_ptr, &mut data) };
+    let result = unsafe { ((*proc_vtbl).process)(processor_ptr, &raw mut data) };
     if result != kResultOk {
         return Err(PluginHostError::HostFailure(format!(
             "IAudioProcessor::process failed (result {result})"
@@ -571,9 +585,8 @@ mod tests {
     #[test]
     fn open_records_metadata_for_unknown_path() {
         let result = Vst3Host::open("/tmp/__neume_nonexistent.vst3", "test");
-        let err = match result {
-            Ok(_) => panic!("expected open to fail on missing path"),
-            Err(e) => e,
+        let Err(err) = result else {
+            panic!("expected open to fail on missing path");
         };
         assert!(matches!(err, PluginHostError::InstantiationFailed(_)));
     }
