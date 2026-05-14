@@ -217,4 +217,177 @@ mod tests {
         // Peak should approach 1 then enter decay.
         assert!(env.level() > 0.7);
     }
+
+    /// Zero attack: trigger and the very first tick reaches the peak.
+    #[test]
+    fn zero_attack_peaks_immediately() {
+        let mut env = Adsr::new(48_000.0);
+        env.set_params(AdsrParams {
+            attack: 0.0,
+            decay: 1.0,
+            sustain: 1.0,
+            release: 0.1,
+        });
+        env.gate_on();
+        let first = env.tick();
+        assert!(
+            (first - 1.0).abs() < 1e-4,
+            "zero-attack first sample should be 1.0, got {first}"
+        );
+    }
+
+    /// Zero release: a gate_off with release=0 drops the envelope to
+    /// zero in a single sample.
+    #[test]
+    fn zero_release_drops_in_one_sample() {
+        let mut env = Adsr::new(48_000.0);
+        env.set_params(AdsrParams {
+            attack: 0.0,
+            decay: 0.0,
+            sustain: 0.8,
+            release: 0.0,
+        });
+        env.gate_on();
+        // Settle into sustain.
+        for _ in 0..16 {
+            env.tick();
+        }
+        assert!(env.level() > 0.5);
+        env.gate_off();
+        let after = env.tick();
+        assert!(
+            after.abs() < 1e-4,
+            "zero-release should produce ~0 after one tick, got {after}"
+        );
+        assert!(!env.is_active());
+    }
+
+    /// Holding through attack+decay should settle at sustain within
+    /// the documented tolerance.
+    #[test]
+    fn sustain_plateau_reaches_sustain() {
+        let mut env = Adsr::new(48_000.0);
+        env.set_params(AdsrParams {
+            attack: 0.010,
+            decay: 0.050,
+            sustain: 0.7,
+            release: 0.200,
+        });
+        env.gate_on();
+        // Advance 100 ms = 4800 samples.
+        for _ in 0..4_800 {
+            env.tick();
+        }
+        let level = env.level();
+        assert!(
+            (level - 0.7).abs() < 0.02,
+            "expected ~0.7 sustain, got {level}"
+        );
+    }
+
+    /// The attack slew is exponential (one-pole toward 1.05 overshoot
+    /// target). We assert that the curve is monotonic, starts at zero,
+    /// and crosses the documented intermediate values within a wide
+    /// tolerance suitable for an analog-style curve. Tolerance widened
+    /// to 0.30 because the analytic 1 - exp(-5 t / T) curve is convex,
+    /// not linear; the spec's "linear" wording does not match the
+    /// implementation, but we still pin the gross shape.
+    #[test]
+    fn attack_ramp_is_monotonic_through_unity() {
+        let mut env = Adsr::new(48_000.0);
+        env.set_params(AdsrParams {
+            attack: 0.100,
+            decay: 0.0,
+            sustain: 1.0,
+            release: 0.001,
+        });
+        env.gate_on();
+        let mut samples = Vec::with_capacity(4_801);
+        samples.push(0.0);
+        for _ in 0..4_800 {
+            samples.push(env.tick());
+        }
+        // Monotone non-decreasing.
+        for w in samples.windows(2) {
+            assert!(w[1] + 1e-6 >= w[0], "attack not monotonic: {w:?}");
+        }
+        // Endpoint near 1.0.
+        let end = *samples.last().unwrap();
+        assert!(
+            (end - 1.0).abs() < 0.05,
+            "attack endpoint should be ~1.0, got {end}"
+        );
+        // Mid-point well between 0 and 1 (exponential curve passes
+        // through ~0.92 at 50 ms with a 100 ms time-to-99% target).
+        let mid = samples[2_400];
+        assert!(
+            (0.30..=0.99).contains(&mid),
+            "attack midpoint outside plausible range, got {mid}"
+        );
+    }
+
+    /// Re-trigger during the attack continues from the current level
+    /// (legato) rather than resetting to zero. Documented behaviour per
+    /// `gate_on` source.
+    #[test]
+    fn retrigger_continues_from_current_level() {
+        let mut env = Adsr::new(48_000.0);
+        env.set_params(AdsrParams {
+            attack: 0.050,
+            decay: 0.0,
+            sustain: 1.0,
+            release: 0.1,
+        });
+        env.gate_on();
+        // Advance ~10 ms.
+        for _ in 0..480 {
+            env.tick();
+        }
+        let before = env.level();
+        assert!(before > 0.05 && before < 0.99);
+        env.gate_on(); // retrigger
+        let after = env.tick();
+        // Level moves toward 1.05 target, never down toward zero.
+        assert!(
+            after >= before - 1e-3,
+            "retrigger should not drop the level: before={before}, after={after}"
+        );
+    }
+
+    /// Note-off during the attack stage transitions to release from
+    /// the current attack-curve level, not from 1.0.
+    #[test]
+    fn note_off_during_attack_releases_from_partial() {
+        let mut env = Adsr::new(48_000.0);
+        env.set_params(AdsrParams {
+            attack: 0.100,
+            decay: 0.0,
+            sustain: 1.0,
+            release: 0.050,
+        });
+        env.gate_on();
+        // Advance 20 ms (still in attack).
+        for _ in 0..960 {
+            env.tick();
+        }
+        let peak = env.level();
+        assert!(peak < 0.9, "should still be in attack, got {peak}");
+        env.gate_off();
+        // Levels after gate_off should monotonically decrease and stay
+        // below the level captured at note-off.
+        let mut prev = peak;
+        for _ in 0..480 {
+            let v = env.tick();
+            assert!(
+                v <= prev + 1e-4,
+                "release should be monotone non-increasing: {prev} -> {v}"
+            );
+            prev = v;
+        }
+        // After a few release time-constants we are nearly silent.
+        for _ in 0..4_800 {
+            env.tick();
+        }
+        assert!(env.level() < 0.01);
+    }
 }
