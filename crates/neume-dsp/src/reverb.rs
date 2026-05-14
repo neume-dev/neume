@@ -435,6 +435,223 @@ mod tests {
         }
     }
 
+    fn db_of(linear: f32) -> f32 {
+        20.0 * linear.abs().max(1e-12).log10()
+    }
+
+    /// Render the stereo impulse response of `rv` for `n` frames.
+    /// Returns (left, right) Vec<f32>.
+    fn impulse_response(rv: &mut Reverb, n: usize) -> (Vec<f32>, Vec<f32>) {
+        let mut ls = Vec::with_capacity(n);
+        let mut rs = Vec::with_capacity(n);
+        let mut l = 1.0_f32;
+        let mut r = 1.0_f32;
+        rv.process_frame(&mut l, &mut r);
+        ls.push(l);
+        rs.push(r);
+        for _ in 1..n {
+            let mut ll = 0.0_f32;
+            let mut rr = 0.0_f32;
+            rv.process_frame(&mut ll, &mut rr);
+            ls.push(ll);
+            rs.push(rr);
+        }
+        (ls, rs)
+    }
+
+    #[test]
+    fn impulse_rt60_matches_configured_decay() {
+        // Feed an impulse, measure RT60 from the envelope, expect it
+        // to be within +/- 25% of the configured decay_s.
+        let decay_s = 1.0_f32;
+        let mut rv = Reverb::new(48_000.0);
+        rv.set_params(ReverbParams {
+            predelay_ms: 0.0,
+            size: 0.6,
+            decay_s,
+            damping: 0.0,
+            width: 1.0,
+            mix: 1.0,
+        });
+        let n = 48_000 * 5; // 5 seconds
+        let (ls, rs) = impulse_response(&mut rv, n);
+        // Envelope: moving max over 100 ms (4800 sample) windows on
+        // |L| + |R| sum (mono envelope).
+        let win = 4_800_usize;
+        let mut env = Vec::with_capacity(n / win);
+        for chunk_start in (0..n).step_by(win) {
+            let end = (chunk_start + win).min(n);
+            let m = ls[chunk_start..end]
+                .iter()
+                .zip(rs[chunk_start..end].iter())
+                .map(|(a, b)| a.abs().max(b.abs()))
+                .fold(0.0_f32, f32::max);
+            env.push(m);
+        }
+        let peak = env.iter().copied().fold(0.0_f32, f32::max);
+        assert!(peak > 1e-6, "no impulse response, peak = {peak}");
+        // Find first window where envelope falls 60 dB below peak.
+        let target = peak * 10f32.powf(-60.0 / 20.0);
+        let mut rt60_window: Option<usize> = None;
+        for (i, &v) in env.iter().enumerate() {
+            if v < target {
+                rt60_window = Some(i);
+                break;
+            }
+        }
+        let rt60_window = rt60_window.expect("envelope never reached -60 dB");
+        let rt60_s = (rt60_window * win) as f32 / 48_000.0;
+        // within +/- 25% of decay_s
+        let ratio = rt60_s / decay_s;
+        assert!(
+            (0.75..=1.25).contains(&ratio),
+            "RT60 = {rt60_s} s, expected ~{decay_s} s (ratio {ratio})"
+        );
+    }
+
+    #[test]
+    fn predelay_silences_initial_window() {
+        // predelay_ms = 50 -> first 50 ms (post-impulse) should be
+        // essentially silent. Tolerance: < -60 dBFS (linear < 1e-3).
+        let mut rv = Reverb::new(48_000.0);
+        rv.set_params(ReverbParams {
+            predelay_ms: 50.0,
+            size: 0.6,
+            decay_s: 1.0,
+            damping: 0.4,
+            width: 1.0,
+            mix: 1.0,
+        });
+        // Feed impulse, then 50 ms minus a small guard.
+        let mut l = 1.0_f32;
+        let mut r = 1.0_f32;
+        rv.process_frame(&mut l, &mut r);
+        // Skip the first sample (impulse instant); the wet-only output
+        // at that moment is zero anyway since the FDN hasn't yet seen it.
+        let frames_50ms = (50.0 * 48.0) as usize; // 2400
+        // Use a generous guard: check only the first 40 ms, since the
+        // pre-delay rounds to integer samples and the exact boundary
+        // is implementation-defined.
+        let guard = (40.0 * 48.0) as usize;
+        for i in 0..guard {
+            let mut ll = 0.0_f32;
+            let mut rr = 0.0_f32;
+            rv.process_frame(&mut ll, &mut rr);
+            // within -60 dBFS
+            assert!(
+                ll.abs() < 1e-3 && rr.abs() < 1e-3,
+                "leaked at frame {i}: l={ll} r={rr}"
+            );
+        }
+        let _ = frames_50ms;
+    }
+
+    #[test]
+    fn mix_zero_is_dry_passthrough() {
+        // mix = 0 -> output is exactly the input.
+        let mut rv = Reverb::new(48_000.0);
+        rv.set_params(ReverbParams {
+            mix: 0.0,
+            ..ReverbParams::default()
+        });
+        // Try a small handful of sample values; output must equal input.
+        // within 1e-6 (floating-point).
+        let cases: &[(f32, f32)] = &[(0.5, -0.3), (1.0, 1.0), (-0.7, 0.25)];
+        for &(li, ri) in cases {
+            let mut l = li;
+            let mut r = ri;
+            rv.process_frame(&mut l, &mut r);
+            assert!((l - li).abs() < 1e-6, "l drift: {l} vs {li}");
+            assert!((r - ri).abs() < 1e-6, "r drift: {r} vs {ri}");
+        }
+    }
+
+    #[test]
+    fn mix_one_is_wet_only() {
+        // mix = 1: output contains no dry component. Verify by feeding
+        // an impulse and confirming that at sample 0 the output is the
+        // diffusion's response (not the input value 1.0 unmodified).
+        // Specifically, |y[0] - 1.0| must be > 0.5 (the dry would force
+        // output to exactly 1.0; any non-trivial wet path differs).
+        let mut rv = Reverb::new(48_000.0);
+        rv.set_params(ReverbParams {
+            predelay_ms: 0.0,
+            size: 0.6,
+            decay_s: 1.0,
+            damping: 0.4,
+            width: 1.0,
+            mix: 1.0,
+        });
+        let mut l = 1.0_f32;
+        let mut r = 1.0_f32;
+        rv.process_frame(&mut l, &mut r);
+        // The wet-only sample 0 should not equal the dry 1.0; document
+        // tolerance of >= 0.5 absolute difference.
+        assert!(
+            (l - 1.0).abs() > 0.5 || (r - 1.0).abs() > 0.5,
+            "mix=1 output equals dry: l={l} r={r}"
+        );
+    }
+
+    #[test]
+    fn impulse_response_total_energy_is_bounded() {
+        // The IR of a stable FDN has finite L2 energy (sum |y[n]|^2 <
+        // infinity). Verify by computing energy over a long render
+        // and checking the value is a finite, bounded scalar.
+        let mut rv = Reverb::new(48_000.0);
+        rv.set_params(ReverbParams {
+            predelay_ms: 0.0,
+            size: 0.6,
+            decay_s: 1.5,
+            damping: 0.4,
+            width: 1.0,
+            mix: 1.0,
+        });
+        let n = 48_000 * 6; // 6 s, well past 3x decay
+        let (ls, rs) = impulse_response(&mut rv, n);
+        let energy: f64 = ls
+            .iter()
+            .zip(rs.iter())
+            .map(|(a, b)| f64::from(*a) * f64::from(*a) + f64::from(*b) * f64::from(*b))
+            .sum();
+        // Documented bound: energy is finite (< 1e6 is a generous
+        // ceiling; a unit impulse through a -60 dB tail should be O(N)
+        // with N small).
+        assert!(energy.is_finite(), "energy non-finite: {energy}");
+        assert!(energy < 1.0e6, "energy too large (unstable?): {energy}");
+        let _ = db_of(0.0);
+    }
+
+    #[test]
+    fn stereo_decorrelation_left_differs_from_right() {
+        // Mono impulse in: left and right outputs should differ
+        // (otherwise the reverb has no stereo image). We compute the
+        // normalised cross-correlation over the first ~1 s and assert
+        // it's strictly less than 1.0.
+        let mut rv = Reverb::new(48_000.0);
+        rv.set_params(ReverbParams {
+            predelay_ms: 0.0,
+            size: 0.6,
+            decay_s: 1.0,
+            damping: 0.2,
+            width: 1.0,
+            mix: 1.0,
+        });
+        let n = 48_000;
+        let (ls, rs) = impulse_response(&mut rv, n);
+        let dot: f64 = ls
+            .iter()
+            .zip(rs.iter())
+            .map(|(a, b)| f64::from(*a) * f64::from(*b))
+            .sum();
+        let nl: f64 = ls.iter().map(|a| f64::from(*a) * f64::from(*a)).sum();
+        let nr: f64 = rs.iter().map(|a| f64::from(*a) * f64::from(*a)).sum();
+        let denom = (nl * nr).sqrt().max(1e-30);
+        let xcorr = dot / denom;
+        // within (-1, 1) strict; with decorrelation we want xcorr < 0.99.
+        assert!(xcorr < 0.99, "L/R too similar: xcorr = {xcorr}");
+    }
+
     #[test]
     fn predelay_adds_latency() {
         let mut rv = Reverb::new(48_000.0);

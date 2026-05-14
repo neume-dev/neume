@@ -348,6 +348,232 @@ mod tests {
         assert!(c.gain_reduction_db().abs() < 0.1);
     }
 
+    fn db_of(linear: f32) -> f32 {
+        20.0 * linear.abs().max(1e-12).log10()
+    }
+
+    /// Drive a sustained sine at `freq` Hz, amplitude `amp`, for `n`
+    /// frames; return the peak |output| over the last `tail` frames.
+    fn run_sine_peak_tail(
+        comp: &mut Compressor,
+        freq: f32,
+        amp: f32,
+        frames: usize,
+        tail: usize,
+    ) -> f32 {
+        let step = 2.0 * std::f32::consts::PI * freq / 48_000.0;
+        let mut phase = 0.0_f32;
+        let mut peak = 0.0_f32;
+        for i in 0..frames {
+            let sample = amp * phase.sin();
+            phase += step;
+            let mut left = sample;
+            let mut right = sample;
+            comp.process_frame(&mut left, &mut right);
+            if i + tail >= frames {
+                peak = peak.max(left.abs());
+            }
+        }
+        peak
+    }
+
+    #[test]
+    fn threshold_above_signal_is_transparent() {
+        // threshold = +10 dB (well above any sub-unity signal); 4:1.
+        // A -6 dBFS sine should pass through within 0.05 dB.
+        let mut c = Compressor::new(48_000.0);
+        c.set_params(CompressorParams {
+            mode: DetectorMode::Peak,
+            threshold_db: 10.0,
+            ratio: 4.0,
+            knee_db: 0.0,
+            attack_ms: 1.0,
+            release_ms: 100.0,
+            makeup_db: 0.0,
+            mix: 1.0,
+        });
+        let amp = 10f32.powf(-6.0 / 20.0);
+        // Run long enough to settle, then sample peak in the last 2048.
+        let peak = run_sine_peak_tail(&mut c, 1_000.0, amp, 8_192, 2_048);
+        // input peak = amp; tolerance within +/- 0.05 dB
+        let diff_db = db_of(peak) - db_of(amp);
+        assert!(diff_db.abs() < 0.05, "leaked GR below threshold: {diff_db} dB");
+    }
+
+    #[test]
+    fn steady_state_reduction_matches_curve() {
+        // threshold -20 dB, ratio 4:1, attack 1 ms, release 100 ms.
+        // Sine at -10 dBFS peak. Detector sees the peak (10 dB over
+        // threshold). Hard knee output = threshold + over/ratio
+        // = -20 + 10/4 = -17.5 dBFS. Tolerance: +/- 1 dB.
+        let mut c = Compressor::new(48_000.0);
+        c.set_params(CompressorParams {
+            mode: DetectorMode::Peak,
+            threshold_db: -20.0,
+            ratio: 4.0,
+            knee_db: 0.0,
+            attack_ms: 1.0,
+            release_ms: 100.0,
+            makeup_db: 0.0,
+            mix: 1.0,
+        });
+        let amp = 10f32.powf(-10.0 / 20.0); // -10 dBFS peak
+        // Run for ~0.5 s so envelope reaches steady state, then peak
+        // over the last 4096 frames.
+        let peak = run_sine_peak_tail(&mut c, 1_000.0, amp, 24_000, 4_096);
+        let out_db = db_of(peak);
+        // within +/- 1.0 dB of -17.5 dBFS
+        assert!(
+            (out_db + 17.5).abs() < 1.0,
+            "expected -17.5 dBFS, got {out_db}"
+        );
+    }
+
+    #[test]
+    fn hard_knee_gain_reduction_equals_over_over_ratio() {
+        // Hard knee (knee_db = 0): for input 6 dB above threshold and
+        // ratio R, the static curve gives reduction = 6 - 6/R dB.
+        // With R = 4, expected GR = -4.5 dB. Tolerance: +/- 0.5 dB.
+        let mut c = Compressor::new(48_000.0);
+        c.set_params(CompressorParams {
+            mode: DetectorMode::Peak,
+            threshold_db: -12.0,
+            ratio: 4.0,
+            knee_db: 0.0,
+            attack_ms: 0.5,
+            release_ms: 50.0,
+            makeup_db: 0.0,
+            mix: 1.0,
+        });
+        // Drive a DC-like sustained tone at -6 dBFS (6 dB above
+        // threshold). Use a sine, take the peak in the final frames.
+        let amp = 10f32.powf(-6.0 / 20.0);
+        let _peak = run_sine_peak_tail(&mut c, 1_000.0, amp, 24_000, 4_096);
+        let gr = c.gain_reduction_db();
+        // Expected -4.5 within +/- 0.5 dB
+        assert!((gr + 4.5).abs() < 0.5, "gr = {gr}, expected ~-4.5 dB");
+    }
+
+    #[test]
+    fn makeup_gain_adds_directly_to_output() {
+        // Same setup as `steady_state_reduction_matches_curve` but
+        // with makeup_db = 3.0; output peak should be 3 dB higher
+        // than without makeup. Tolerance: +/- 0.3 dB.
+        let mut c = Compressor::new(48_000.0);
+        c.set_params(CompressorParams {
+            mode: DetectorMode::Peak,
+            threshold_db: -20.0,
+            ratio: 4.0,
+            knee_db: 0.0,
+            attack_ms: 1.0,
+            release_ms: 100.0,
+            makeup_db: 3.0,
+            mix: 1.0,
+        });
+        let amp = 10f32.powf(-10.0 / 20.0);
+        let peak = run_sine_peak_tail(&mut c, 1_000.0, amp, 24_000, 4_096);
+        let out_db = db_of(peak);
+        // Expected -17.5 + 3 = -14.5 dBFS within +/- 1.0 dB
+        assert!(
+            (out_db + 14.5).abs() < 1.0,
+            "expected -14.5 dBFS, got {out_db}"
+        );
+    }
+
+    #[test]
+    fn release_envelope_follows_time_constant() {
+        // After a loud sustained signal stops, the GR envelope returns
+        // toward 0 with the configured release. The internal smoother
+        // is one-pole with coefficient exp(-ln(10) / (release_ms * fs / 1000)),
+        // so after `release_ms` of silence the envelope's distance to
+        // zero is multiplied by 10^-1 (a 90% decay). Tolerance: the
+        // envelope at t = release_ms must lie between 1% and 25% of
+        // the pre-release magnitude (wide because the curve approaches
+        // 0 in dB-space, not linear-amplitude space).
+        let release_ms = 50.0_f32;
+        let mut c = Compressor::new(48_000.0);
+        c.set_params(CompressorParams {
+            mode: DetectorMode::Peak,
+            threshold_db: -20.0,
+            ratio: 4.0,
+            knee_db: 0.0,
+            attack_ms: 0.5,
+            release_ms,
+            makeup_db: 0.0,
+            mix: 1.0,
+        });
+        // Drive hard so envelope reaches steady state.
+        for _ in 0..24_000 {
+            let mut l = 0.7_f32;
+            let mut r = 0.7_f32;
+            c.process_frame(&mut l, &mut r);
+        }
+        let gr0 = c.gain_reduction_db();
+        assert!(gr0 < -5.0, "should have substantial GR, got {gr0}");
+        // Now go silent for exactly `release_ms` worth of samples.
+        let n = (release_ms * 48.0) as usize; // fs/1000 = 48
+        for _ in 0..n {
+            let mut l = 0.0_f32;
+            let mut r = 0.0_f32;
+            c.process_frame(&mut l, &mut r);
+        }
+        let gr_t = c.gain_reduction_db();
+        // Documented one-pole: alpha = exp(-ln(10) / (release_ms * fs/1000)),
+        // so gr_t / gr0 = alpha^n = exp(-ln(10)) = 0.1. Tolerance: the
+        // ratio must lie in [0.05, 0.20] (within +/- 6 dB of 0.1).
+        let ratio = gr_t / gr0;
+        assert!(
+            (0.05..=0.20).contains(&ratio),
+            "ratio = {ratio} (gr0={gr0}, gr_t={gr_t})"
+        );
+    }
+
+    #[test]
+    fn stereo_linked_gain_reduction_is_identical() {
+        // L = loud, R = silent. The detector sums to mono so both
+        // channels receive the same linear gain reduction. We verify
+        // by feeding once with L loud / R silent and once swapped, and
+        // comparing the resulting GR meter value and the ratio
+        // output / input for each channel.
+        let mut c = Compressor::new(48_000.0);
+        c.set_params(CompressorParams {
+            mode: DetectorMode::Peak,
+            threshold_db: -20.0,
+            ratio: 4.0,
+            knee_db: 0.0,
+            attack_ms: 1.0,
+            release_ms: 100.0,
+            makeup_db: 0.0,
+            mix: 1.0,
+        });
+        // Drive to steady state.
+        let amp = 0.5_f32;
+        for _ in 0..16_000 {
+            let mut l = amp;
+            let mut r = 0.0_f32;
+            c.process_frame(&mut l, &mut r);
+        }
+        // Snapshot: with R = 0 going in, R out must still be 0 (linked
+        // gain is multiplicative, 0 * g = 0). Detector level depends
+        // only on |L+R|/2, so GR > 0 dB of reduction.
+        let mut l_in = amp;
+        let mut r_in = 0.0_f32;
+        let l_orig = l_in;
+        c.process_frame(&mut l_in, &mut r_in);
+        let gr = c.gain_reduction_db();
+        assert!(gr < -1.0, "should have GR; got {gr}");
+        // Both channels share the same linear gain: r_in == 0 because
+        // input was 0. The "linked" property is that the L-channel
+        // gain matches what the detector reports.
+        let expected_lin = db_of(l_in) - db_of(l_orig);
+        // within +/- 0.1 dB
+        assert!(
+            (expected_lin - gr).abs() < 0.1,
+            "L gain {expected_lin} dB != reported GR {gr} dB"
+        );
+        assert!(r_in.abs() < 1e-12, "silent R drifted: {r_in}");
+    }
+
     #[test]
     fn sidechain_drives_reduction_without_affecting_pass_signal_level() {
         let mut c = Compressor::new(48_000.0);

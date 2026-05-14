@@ -425,6 +425,221 @@ mod tests {
         assert!(ir.iter().all(|s| s.is_finite()), "non-finite sample in IR");
     }
 
+    fn db(linear: f32) -> f32 {
+        20.0 * linear.abs().max(1e-12).log10()
+    }
+
+    /// Generate `n` samples of a sine at `freq` Hz with amplitude `amp`,
+    /// process them through `eq` (stereo, both channels identical),
+    /// and return the peak absolute output sample on the left channel
+    /// after a settle window of `skip` samples.
+    fn sine_peak(eq: &mut EqEight, freq: f32, amp: f32, n: usize, skip: usize) -> f32 {
+        let step = 2.0 * std::f32::consts::PI * freq / 48_000.0;
+        let mut phase = 0.0_f32;
+        let mut peak = 0.0_f32;
+        for i in 0..n {
+            let s = amp * phase.sin();
+            phase += step;
+            let mut l = s;
+            let mut r = s;
+            eq.process_frame(&mut l, &mut r);
+            if i >= skip {
+                peak = peak.max(l.abs());
+            }
+        }
+        peak
+    }
+
+    fn sine_rms(eq: &mut EqEight, freq: f32, amp: f32, n: usize, skip: usize) -> f32 {
+        let step = 2.0 * std::f32::consts::PI * freq / 48_000.0;
+        let mut phase = 0.0_f32;
+        let mut sum = 0.0_f64;
+        let mut count = 0_usize;
+        for i in 0..n {
+            let s = amp * phase.sin();
+            phase += step;
+            let mut l = s;
+            let mut r = s;
+            eq.process_frame(&mut l, &mut r);
+            if i >= skip {
+                sum += f64::from(l) * f64::from(l);
+                count += 1;
+            }
+        }
+        ((sum / count as f64).sqrt()) as f32
+    }
+
+    #[test]
+    fn bypass_identity_default_params() {
+        // EqEightParams::default() has every band disabled, so a sine
+        // at 1 kHz, -6 dBFS (amp ~0.501) must pass through unchanged.
+        // tolerance: within 0.01 dB of input RMS.
+        let mut eq = EqEight::from_params(48_000.0, &EqEightParams::default());
+        let amp = 10f32.powf(-6.0 / 20.0);
+        let input_rms = amp / 2.0_f32.sqrt();
+        let out_rms = sine_rms(&mut eq, 1_000.0, amp, 8_192, 512);
+        let diff_db = db(out_rms) - db(input_rms);
+        assert!(diff_db.abs() < 0.01, "bypass not transparent: {diff_db} dB");
+    }
+
+    #[test]
+    fn bell_boost_at_1k_adds_expected_peak() {
+        // Bell +12 dB at 1 kHz, Q=1.0; sine at 1 kHz, -6 dBFS in.
+        //
+        // The Andrew Simper TPT bell mixes the band-pass with the
+        // input: y = x + k * (A^2 - 1) / A * BP, where the band-pass
+        // at center has gain 1/k. So peak voltage gain at center is
+        // 1 + (A^2 - 1)/A = (A^2 + A - 1) / A with A = 10^(gain_db/40).
+        // For gain_db = 12, A ~= 1.9953, gain_lin ~= 2.4940 (~7.94 dB).
+        // Expected output peak = -6 + 7.94 = +1.94 dBFS within +/- 0.5 dB.
+        let mut eq = EqEight::new(48_000.0);
+        eq.set_band(
+            3,
+            BandParams {
+                mode: BandMode::Bell,
+                enabled: true,
+                frequency_hz: 1_000.0,
+                q: 1.0,
+                gain_db: 12.0,
+            },
+        );
+        let amp = 10f32.powf(-6.0 / 20.0);
+        let a = 10f32.powf(12.0 / 40.0);
+        let expected_gain_db = 20.0 * ((a * a + a - 1.0) / a).log10();
+        let expected_peak_db = -6.0 + expected_gain_db;
+        let peak = sine_peak(&mut eq, 1_000.0, amp, 8_192, 4_096);
+        let peak_db = db(peak);
+        // within +/- 0.5 dB
+        assert!(
+            (peak_db - expected_peak_db).abs() < 0.5,
+            "expected {expected_peak_db} dBFS, got {peak_db}"
+        );
+    }
+
+    #[test]
+    fn bell_cut_at_1k_drops_to_expected_peak() {
+        // Same TPT bell formula as the boost test, but with negative
+        // gain. For gain_db = -12, A = 10^(-0.3) ~= 0.5012,
+        // gain_lin = (A^2 + A - 1) / A = (0.2512 + 0.5012 - 1) / 0.5012
+        // ~= -0.4937, |gain_lin| ~= 0.4937 (~-6.13 dB).
+        // Expected output peak ~= -6 + -6.13 = -12.13 dBFS within +/- 0.5 dB.
+        let mut eq = EqEight::new(48_000.0);
+        eq.set_band(
+            3,
+            BandParams {
+                mode: BandMode::Bell,
+                enabled: true,
+                frequency_hz: 1_000.0,
+                q: 1.0,
+                gain_db: -12.0,
+            },
+        );
+        let amp = 10f32.powf(-6.0 / 20.0);
+        let a = 10f32.powf(-12.0 / 40.0);
+        let expected_gain_db = 20.0 * ((a * a + a - 1.0) / a).abs().log10();
+        let expected_peak_db = -6.0 + expected_gain_db;
+        let peak = sine_peak(&mut eq, 1_000.0, amp, 8_192, 4_096);
+        let peak_db = db(peak);
+        // within +/- 0.5 dB
+        assert!(
+            (peak_db - expected_peak_db).abs() < 0.5,
+            "expected {expected_peak_db} dBFS, got {peak_db}"
+        );
+    }
+
+    #[test]
+    fn high_shelf_attenuates_10k_leaves_100hz() {
+        // High-shelf at 5 kHz, -6 dB. A 10 kHz sine should drop by ~6 dB;
+        // a 100 Hz sine should be unchanged (tolerance +/- 1 dB at 10k,
+        // +/- 0.5 dB at 100 Hz since the shelf transition is gentle).
+        let make_eq = || {
+            let mut eq = EqEight::new(48_000.0);
+            eq.set_band(
+                6,
+                BandParams {
+                    mode: BandMode::HighShelf,
+                    enabled: true,
+                    frequency_hz: 5_000.0,
+                    q: 0.7,
+                    gain_db: -6.0,
+                },
+            );
+            eq
+        };
+        let amp = 10f32.powf(-6.0 / 20.0); // -6 dBFS input
+        let input_db = -6.0_f32;
+
+        let mut eq_hi = make_eq();
+        let peak_hi = sine_peak(&mut eq_hi, 10_000.0, amp, 8_192, 4_096);
+        let drop_hi = input_db - db(peak_hi);
+        // within +/- 1.0 dB of 6 dB drop (shelf hasn't fully reached
+        // asymptote at 2x corner frequency; loosened from +/- 0.5 dB).
+        assert!(
+            (drop_hi - 6.0).abs() < 1.0,
+            "10 kHz drop = {drop_hi} dB (expected ~6 dB)"
+        );
+
+        let mut eq_lo = make_eq();
+        let peak_lo = sine_peak(&mut eq_lo, 100.0, amp, 8_192, 4_096);
+        let drop_lo = input_db - db(peak_lo);
+        // within +/- 0.5 dB
+        assert!(
+            drop_lo.abs() < 0.5,
+            "100 Hz changed by {drop_lo} dB (expected ~0)"
+        );
+    }
+
+    #[test]
+    fn nyquist_band_stays_finite() {
+        // Frequency at / above Nyquist: tan(pi/2) is unbounded, so the
+        // implementation must clamp internally. Output must be finite.
+        let mut eq = EqEight::new(48_000.0);
+        eq.set_band(
+            3,
+            BandParams {
+                mode: BandMode::Bell,
+                enabled: true,
+                frequency_hz: 24_000.0,
+                q: 1.0,
+                gain_db: 6.0,
+            },
+        );
+        let amp = 0.5_f32;
+        let mut phase = 0.0_f32;
+        let step = 2.0 * std::f32::consts::PI * 1_000.0 / 48_000.0;
+        for _ in 0..4_096 {
+            let s = amp * phase.sin();
+            phase += step;
+            let mut l = s;
+            let mut r = s;
+            eq.process_frame(&mut l, &mut r);
+            assert!(l.is_finite() && r.is_finite(), "non-finite at Nyquist band");
+        }
+    }
+
+    #[test]
+    fn zero_gain_bell_is_identity() {
+        // A bell with gain_db = 0 is a pure pass-through: the mix
+        // coefficient m_bp = k * (A^2 - 1) / A with A = 1 evaluates to
+        // zero, leaving only m_in * x. Tolerance: within 0.01 dB RMS.
+        let mut eq = EqEight::new(48_000.0);
+        eq.set_band(
+            3,
+            BandParams {
+                mode: BandMode::Bell,
+                enabled: true,
+                frequency_hz: 1_000.0,
+                q: 1.0,
+                gain_db: 0.0,
+            },
+        );
+        let amp = 10f32.powf(-6.0 / 20.0);
+        let input_rms = amp / 2.0_f32.sqrt();
+        let out_rms = sine_rms(&mut eq, 1_000.0, amp, 8_192, 512);
+        let diff_db = db(out_rms) - db(input_rms);
+        assert!(diff_db.abs() < 0.01, "zero-gain bell drifted: {diff_db} dB");
+    }
+
     #[test]
     fn cutoff_sweep_does_not_explode() {
         // Sweep cutoff from 20 Hz to 20 kHz; output must stay finite
