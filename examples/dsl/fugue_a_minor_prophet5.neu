@@ -18,27 +18,49 @@
 # `examples/dsl/fugue_a_minor_prophet5_params.txt`.
 
 bus prophet_soprano : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63' preset '/Users/aaron/Music/Ableton/User Library/Presets/Instruments/Arturia/angle-basin-lead-core.vstpreset'
-bus prophet_alto    : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63' preset '/Users/aaron/Music/Ableton/User Library/Presets/Instruments/Arturia/angle-basin-pad-core.vstpreset'
-bus prophet_bass    : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63' preset '/Users/aaron/Music/Ableton/User Library/Presets/Instruments/Arturia/angle-basin-bass-core.vstpreset'
+bus prophet_alto    : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63'
+bus prophet_bass    : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63'
 
 # ── Per-voice parameter automation (normalised 0..1) ────────────────
 #
-# All three parameters are normalised 0..1 on the VST3 side; the
-# `lfo` / `ramp` helpers return values in that range directly. Each
-# bus is addressed by its own name so the three Prophet 5 V instances
-# can take independent shapes simultaneously.
+# Prophet 5 V exposes its full set of synth controls as automatable
+# 0..1 parameters. Each bus owns its own plugin process so these
+# automations are independent. Soprano keeps the loaded lead preset
+# and shapes it with a brightening filter ramp; alto and bass start
+# from the plugin's default Prophet-5 state and are sculpted into a
+# pad and a bass by clamping their envelope + filter parameters to
+# the static values a hand-built patch would use, plus a slow filter
+# LFO for movement.
 
-# Soprano: a brighter cutoff ramp on the lead.
+# Soprano: lead preset + brighter cutoff ramp, light vibrato-like resonance LFO.
 param prophet_soprano.'Filter Frequency'           = ramp(from=0.55, to=0.80, over=63)
 param prophet_soprano.'Filter Resonance'           = lfo(rate=0.25, depth=0.10, center=0.30)
 
-# Alto: a moderate cutoff sweep on the pad.
-param prophet_alto.'Filter Frequency'              = lfo(rate=0.0625, depth=0.20, center=0.55)
-param prophet_alto.'Filter Resonance'              = ramp(from=0.10, to=0.45, over=63)
+# Alto: pad voicing. Slow VCA attack + long release give the
+# pad's bloom; moderate cutoff with a slow LFO opens and closes
+# the timbre across the section.
+param prophet_alto.'VCA Attack'                    = 0.45
+param prophet_alto.'VCA Release'                   = 0.62
+param prophet_alto.'VCA Sustain'                   = 0.85
+param prophet_alto.'VCF Attack'                    = 0.38
+param prophet_alto.'VCF Release'                   = 0.55
+param prophet_alto.'Filter Frequency'              = lfo(rate=0.0625, depth=0.18, center=0.55)
+param prophet_alto.'Filter Resonance'              = ramp(from=0.10, to=0.32, over=63)
+param prophet_alto.'Osc 2'                         = 0.55
 
-# Bass: a slow / deep LFO and growing envelope modulation.
-param prophet_bass.'Filter Frequency'              = lfo(rate=0.03125, depth=0.30, center=0.40)
-param prophet_bass.'Filter Envelope Modulation'    = ramp(from=0.10, to=0.65, over=63)
+# Bass: punchy bass voicing. Fast VCA attack + short release for
+# articulation, narrow cutoff opens slightly with filter envelope
+# modulation; a slow deep cutoff LFO adds movement without losing
+# the bass character.
+param prophet_bass.'VCA Attack'                    = 0.0
+param prophet_bass.'VCA Release'                   = 0.18
+param prophet_bass.'VCA Sustain'                   = 0.78
+param prophet_bass.'VCF Attack'                    = 0.0
+param prophet_bass.'VCF Decay'                     = 0.32
+param prophet_bass.'VCF Sustain'                   = 0.25
+param prophet_bass.'Filter Frequency'              = lfo(rate=0.03125, depth=0.18, center=0.32)
+param prophet_bass.'Filter Resonance'              = 0.22
+param prophet_bass.'Filter Envelope Modulation'    = ramp(from=0.35, to=0.70, over=63)
 
 # ── Theory: subjects, countersubjects, episodes ──────────────────
 #
