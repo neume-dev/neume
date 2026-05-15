@@ -1998,6 +1998,16 @@
             "named": true
           }
         ]
+      },
+      "preset": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
       }
     }
   },
@@ -12239,6 +12249,16 @@
             "named": true
           }
         ]
+      },
+      "preset": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
       }
     }
   },
@@ -12934,6 +12954,10 @@
   },
   {
     "type": "plugin",
+    "named": false
+  },
+  {
+    "type": "preset",
     "named": false
   },
   {

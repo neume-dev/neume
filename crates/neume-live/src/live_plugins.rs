@@ -51,6 +51,17 @@ pub enum Diagnostic {
         /// Reason, free-form.
         reason: String,
     },
+    /// A preset failed to load for an otherwise-active plugin bus. The
+    /// bus stays live with default state; the track is not muted.
+    PresetLoadFailed {
+        /// Bus name in the source.
+        bus: String,
+        /// Filesystem path the load attempted (after tilde / search
+        /// resolution).
+        path: String,
+        /// Reason, free-form.
+        reason: String,
+    },
     /// A `param ... = ...` mapping failed to compile or bind.
     ParamMappingFailed(ParamRuntimeError),
 }
@@ -66,6 +77,9 @@ impl Diagnostic {
                      selector `{selector}`): {reason}; track muted"
                 )
             }
+            Self::PresetLoadFailed { bus, path, reason } => format!(
+                "preset load failed for bus `{bus}` (`{path}`): {reason}; bus stays live with default state"
+            ),
             Self::ParamMappingFailed(err) => format!("param mapping: {err}"),
         }
     }
@@ -185,14 +199,20 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
 
     // bus name -> resolved (format, path, selector). Mirrors the
     // encoding `from_program::collect_buses` baked into `track.output`.
-    let mut bus_targets: HashMap<String, (BusTargetKind, String, String)> = HashMap::new();
+    let mut bus_targets: HashMap<String, (BusTargetKind, String, String, Option<String>)> =
+        HashMap::new();
     for stmt in &program.statements {
         if let Stmt::BusDecl { name, body: BusBody::Target(t), .. } = stmt
             && matches!(t.kind, BusTargetKind::Vst3 | BusTargetKind::Clap)
         {
             bus_targets.insert(
                 name.clone(),
-                (t.kind, t.value.clone(), t.plugin.clone().unwrap_or_default()),
+                (
+                    t.kind,
+                    t.value.clone(),
+                    t.plugin.clone().unwrap_or_default(),
+                    t.preset.clone(),
+                ),
             );
         }
     }
@@ -211,26 +231,45 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
     // by output destination).
     let mut bus_hosts: HashMap<String, Box<dyn PluginHost>> = HashMap::new();
     let mut failed_tracks: Vec<usize> = Vec::new();
-    let work: Vec<(usize, String, String, BusTargetKind, String, String)> = session
+    let work: Vec<WorkItem> = session
         .tracks
         .iter()
         .enumerate()
         .filter_map(|(idx, track)| {
             let bus_name = voice_bus.get(&track.name)?.clone();
-            let (kind, path, selector) = bus_targets.get(&bus_name)?.clone();
-            Some((idx, track.name.clone(), bus_name, kind, path, selector))
+            let (kind, path, selector, preset) = bus_targets.get(&bus_name)?.clone();
+            Some(WorkItem {
+                idx,
+                track_name: track.name.clone(),
+                bus_name,
+                kind,
+                path,
+                selector,
+                preset,
+            })
         })
         .collect();
-    for (idx, track_name, bus_name, kind, path, selector) in work {
+    for WorkItem {
+        idx,
+        track_name,
+        bus_name,
+        kind,
+        path,
+        selector,
+        preset,
+    } in work
+    {
         if bus_hosts.contains_key(&bus_name) {
             continue;
         }
         match open_host(kind, &path, &selector) {
-            Ok(mut host) => {
+            Ok(mut opened) => {
                 // Pre-activate so `host.params()` reports the real
                 // parameter list. See module-level docs on
                 // `PROBE_SAMPLE_RATE` for why this is safe to do here.
-                if let Err(err) = host.activate(PROBE_SAMPLE_RATE, PROBE_BLOCK_SIZE) {
+                if let Err(err) =
+                    opened.as_plugin_host().activate(PROBE_SAMPLE_RATE, PROBE_BLOCK_SIZE)
+                {
                     plugins.diagnostics.push(Diagnostic::PluginLoadFailed {
                         track: track_name,
                         bus: bus_name,
@@ -245,7 +284,27 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
                     failed_tracks.push(idx);
                     continue;
                 }
-                bus_hosts.insert(bus_name, host);
+                // Apply the bus's preset, if any. Preset failures are
+                // recoverable: the host stays live with default state
+                // and we surface a diagnostic.
+                if let Some(preset_str) = preset.as_deref() {
+                    match &mut opened {
+                        OpenedHost::Vst3(h) => apply_preset_vst3(
+                            h.as_mut(),
+                            preset_str,
+                            &bus_name,
+                            &mut plugins.diagnostics,
+                        ),
+                        OpenedHost::Clap(_) => {
+                            plugins.diagnostics.push(Diagnostic::PresetLoadFailed {
+                                bus: bus_name.clone(),
+                                path: preset_str.to_owned(),
+                                reason: "CLAP preset loading is not implemented".to_owned(),
+                            });
+                        }
+                    }
+                }
+                bus_hosts.insert(bus_name, opened.into_box());
             }
             Err(err) => {
                 plugins.diagnostics.push(Diagnostic::PluginLoadFailed {
@@ -315,25 +374,134 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
     plugins
 }
 
+/// One unit of host-opening work for [`from_program`]: track index,
+/// track name, bus name, bus target kind, bundle path, plugin
+/// selector, and an optional preset path (or name) to apply after
+/// activation.
+struct WorkItem {
+    idx: usize,
+    track_name: String,
+    bus_name: String,
+    kind: BusTargetKind,
+    path: String,
+    selector: String,
+    preset: Option<String>,
+}
+
+/// Opened plugin host. Carries the concrete `Vst3Host` separately
+/// from the boxed `dyn PluginHost` so the caller can drive preset
+/// loading (which is VST3-specific) before erasing the type.
+enum OpenedHost {
+    Vst3(Box<Vst3Host>),
+    Clap(Box<ClapHost>),
+}
+
+impl OpenedHost {
+    fn as_plugin_host(&mut self) -> &mut dyn PluginHost {
+        match self {
+            Self::Vst3(h) => h.as_mut(),
+            Self::Clap(h) => h.as_mut(),
+        }
+    }
+
+    fn into_box(self) -> Box<dyn PluginHost> {
+        match self {
+            Self::Vst3(h) => h,
+            Self::Clap(h) => h,
+        }
+    }
+}
+
 fn open_host(
     kind: BusTargetKind,
     path: &str,
     selector: &str,
-) -> Result<Box<dyn PluginHost>, PluginHostError> {
+) -> Result<OpenedHost, PluginHostError> {
     match kind {
         BusTargetKind::Vst3 => {
             let class_id = resolve_vst3_class_id(path, selector)?;
             let host = Vst3Host::open(path, class_id)?;
-            Ok(Box::new(host))
+            Ok(OpenedHost::Vst3(Box::new(host)))
         }
         BusTargetKind::Clap => {
             let plugin_id = resolve_clap_plugin_id(path, selector)?;
             let host = ClapHost::open(path, plugin_id)?;
-            Ok(Box::new(host))
+            Ok(OpenedHost::Clap(Box::new(host)))
         }
         other => Err(PluginHostError::InstantiationFailed(format!(
             "bus target kind {other:?} is not a plugin instrument"
         ))),
+    }
+}
+
+/// Resolve a user-typed preset string to an absolute filesystem path.
+///
+/// Absolute paths (`/foo/bar.vstpreset`) and leading-tilde paths
+/// (`~/Library/...`) pass through unchanged after expansion. Relative
+/// paths are searched against a list of well-known VST3 preset
+/// directories.
+fn resolve_preset_path(raw: &str) -> std::path::PathBuf {
+    use std::path::PathBuf;
+    if let Some(rest) = raw.strip_prefix("~/") {
+        if let Some(home) = home_dir() {
+            return home.join(rest);
+        }
+    }
+    let p = PathBuf::from(raw);
+    if p.is_absolute() {
+        return p;
+    }
+    // Search list: tilde-expanded user preset roots used by Live and
+    // by Steinberg's reference host.
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(home) = home_dir() {
+        candidates.push(
+            home.join("Music/Ableton/User Library/Presets/Instruments/Arturia"),
+        );
+        candidates.push(home.join("Library/Audio/Presets"));
+    }
+    for base in &candidates {
+        let candidate = base.join(&p);
+        if candidate.exists() {
+            return candidate;
+        }
+    }
+    // Last resort: return as-is so the caller surfaces an honest
+    // "file not found" diagnostic against the original input.
+    p
+}
+
+fn home_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(std::path::PathBuf::from)
+}
+
+/// Typed entry point for applying a VST3 `.vstpreset` to an already
+/// activated [`Vst3Host`]. Failures are pushed to `diagnostics` as
+/// recoverable [`Diagnostic::PresetLoadFailed`] entries.
+fn apply_preset_vst3(
+    host: &mut Vst3Host,
+    preset_str: &str,
+    bus_name: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let path = resolve_preset_path(preset_str);
+    let preset = match neume_rt::load_vst3_preset(&path) {
+        Ok(p) => p,
+        Err(e) => {
+            diagnostics.push(Diagnostic::PresetLoadFailed {
+                bus: bus_name.to_owned(),
+                path: path.display().to_string(),
+                reason: format!("{e}"),
+            });
+            return;
+        }
+    };
+    if let Err(e) = host.load_preset(&preset) {
+        diagnostics.push(Diagnostic::PresetLoadFailed {
+            bus: bus_name.to_owned(),
+            path: path.display().to_string(),
+            reason: format!("{e}"),
+        });
     }
 }
 
