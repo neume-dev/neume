@@ -125,6 +125,17 @@ pub struct App {
     pub registry: CommandRegistry,
     /// `true` if the source buffer has unsaved changes since load.
     pub modified: bool,
+    /// Cached result of `neume_rt::discovery::enumerate_plugins()`.
+    /// Populated lazily the first time a picker that needs it opens,
+    /// and reused by both the effect picker and (when present) the
+    /// instrument picker so we never scan the user's plugin folders
+    /// twice. Empty by default; tests inject fixtures directly.
+    pub plugin_cache: Vec<neume_rt::discovery::PluginDescriptor>,
+    /// `true` once the plugin cache has been populated at least once,
+    /// even if the scan came back empty.
+    pub plugin_cache_loaded: bool,
+    /// Modal state for the Ctrl-E effect picker.
+    pub effect_picker: crate::widgets::effect_picker::EffectPickerState,
 }
 
 impl App {
@@ -175,6 +186,123 @@ impl App {
             runtime: None,
             registry: CommandRegistry::with_defaults(),
             modified: false,
+            plugin_cache: Vec::new(),
+            plugin_cache_loaded: false,
+            effect_picker: crate::widgets::effect_picker::EffectPickerState::default(),
+        }
+    }
+
+    /// Ensure the plugin cache is populated, performing a one-shot
+    /// `neume_rt::discovery::enumerate_plugins()` scan if it hasn't
+    /// been filled yet. Idempotent; subsequent calls are no-ops until
+    /// [`Self::plugin_cache`] is cleared.
+    pub fn ensure_plugin_cache(&mut self) {
+        if self.plugin_cache_loaded {
+            return;
+        }
+        self.plugin_cache = neume_rt::discovery::enumerate_plugins();
+        self.plugin_cache_loaded = true;
+    }
+
+    /// Open the effect picker, lazily scanning installed plugins if
+    /// the cache hasn't been populated.
+    pub fn open_effect_picker(&mut self) {
+        self.ensure_plugin_cache();
+        self.effect_picker.reset();
+        self.effect_picker.open = true;
+        self.effect_picker.filter_editing = false;
+        self.effect_picker.cursor = 0;
+    }
+
+    /// Close the effect picker without inserting anything.
+    pub fn close_effect_picker(&mut self) {
+        self.effect_picker.reset();
+    }
+
+    /// Dispatch a key event while the effect picker owns input.
+    fn handle_effect_picker_key(&mut self, key: KeyEvent) {
+        use crate::widgets::effect_picker::{
+            InsertOutcome, Row, apply_filter, effect_descriptors, flatten_tree,
+            insert_into_source,
+        };
+        // Compute current rows so cursor / Enter / Tab can act on them.
+        let effects = effect_descriptors(&self.plugin_cache);
+        let filtered = apply_filter(&effects, &self.effect_picker.filter);
+        let rows = flatten_tree(&filtered, &self.effect_picker);
+
+        if self.effect_picker.filter_editing {
+            match key.code {
+                KeyCode::Esc | KeyCode::Enter => {
+                    self.effect_picker.filter_editing = false;
+                    self.effect_picker.cursor = 0;
+                    return;
+                }
+                KeyCode::Backspace => {
+                    self.effect_picker.filter.pop();
+                    self.effect_picker.cursor = 0;
+                    return;
+                }
+                KeyCode::Char(c) => {
+                    self.effect_picker.filter.push(c);
+                    self.effect_picker.cursor = 0;
+                    return;
+                }
+                _ => return,
+            }
+        }
+
+        match (key.code, key.modifiers) {
+            (KeyCode::Esc, _) => {
+                self.close_effect_picker();
+            }
+            (KeyCode::Char('/'), _) => {
+                self.effect_picker.filter_editing = true;
+            }
+            (KeyCode::Up, _) => {
+                self.effect_picker.cursor = self.effect_picker.cursor.saturating_sub(1);
+            }
+            (KeyCode::Down, _) if !rows.is_empty() => {
+                self.effect_picker.cursor =
+                    (self.effect_picker.cursor + 1).min(rows.len() - 1);
+            }
+            (KeyCode::Tab, _) => {
+                if let Some(row) = rows.get(self.effect_picker.cursor) {
+                    toggle_effect_row(&mut self.effect_picker, row);
+                }
+            }
+            (KeyCode::Enter, _) => {
+                let Some(row) = rows.get(self.effect_picker.cursor).cloned() else {
+                    return;
+                };
+                let Row::Plugin { plugin_index, .. } = row else {
+                    // Pressing Enter on a header collapses / expands it.
+                    if let Some(r) = rows.get(self.effect_picker.cursor) {
+                        toggle_effect_row(&mut self.effect_picker, r);
+                    }
+                    return;
+                };
+                let Some(descriptor) = filtered.get(plugin_index).cloned() else {
+                    return;
+                };
+                let cursor_row = self.source.cursor().0;
+                let mut text = self.source.lines().join("\n");
+                let outcome = insert_into_source(&mut text, cursor_row, &descriptor);
+                self.source =
+                    TextArea::from(text.split('\n').map(str::to_owned).collect::<Vec<_>>());
+                self.modified = true;
+                let msg = match &outcome {
+                    InsertOutcome::Inserted { name, row } => {
+                        format!("inserted send `{name}` on row {}", row + 1)
+                    }
+                    InsertOutcome::Replaced { name, row } => format!(
+                        "replaced send `{name}` on row {} (grammar supports only one effect per send)",
+                        row + 1
+                    ),
+                };
+                self.snapshot.push_message(msg, false);
+                self.close_effect_picker();
+            }
+            _ => {}
         }
     }
 
@@ -627,6 +755,13 @@ impl App {
             self.handle_command_bar_key(key);
             return;
         }
+        // The effect picker, when open, intercepts every key (including
+        // Esc, Tab, /, Enter, characters for the filter) so the
+        // composition / improv keymaps never see them.
+        if self.effect_picker.open {
+            self.handle_effect_picker_key(key);
+            return;
+        }
         // Tutorial captures Enter / arrows / Esc when active.
         if self.tutorial_step.is_some() {
             match (key.code, key.modifiers) {
@@ -751,6 +886,11 @@ impl App {
             // the post-mode dispatcher below.
             (KeyCode::Char('p'), KeyModifiers::CONTROL) => {
                 self.toggle_plugin_pane();
+                return;
+            }
+            // Ctrl-E opens the Ableton-style effect picker.
+            (KeyCode::Char('e'), KeyModifiers::CONTROL) => {
+                self.open_effect_picker();
                 return;
             }
             (KeyCode::Tab, _) => {
@@ -1233,6 +1373,34 @@ fn default_focus(mode: Mode) -> Focus {
     }
 }
 
+/// Toggle the expanded / collapsed flag for a vendor or subcategory
+/// row in the effect picker. Pure helper kept out of [`App`] so the
+/// key handler stays at module scope (clippy bans items-after-stmts).
+fn toggle_effect_row(
+    state: &mut crate::widgets::effect_picker::EffectPickerState,
+    row: &crate::widgets::effect_picker::Row,
+) {
+    use crate::widgets::effect_picker::Row;
+    match row {
+        Row::Vendor { name, .. } => {
+            if state.collapsed_vendors.contains(name) {
+                state.collapsed_vendors.remove(name);
+            } else {
+                state.collapsed_vendors.insert(name.clone());
+            }
+        }
+        Row::Subcategory { vendor, name, .. } => {
+            let key = (vendor.clone(), name.clone());
+            if state.collapsed_subs.contains(&key) {
+                state.collapsed_subs.remove(&key);
+            } else {
+                state.collapsed_subs.insert(key);
+            }
+        }
+        Row::Plugin { .. } => {}
+    }
+}
+
 fn bpm_delta(modifiers: KeyModifiers) -> f64 {
     if modifiers.contains(KeyModifiers::SHIFT) {
         1.0
@@ -1377,6 +1545,59 @@ mod tests {
         let mut app = App::new();
         app.run_command_line("nope");
         assert!(app.snapshot.last_message().unwrap().error);
+    }
+
+    #[test]
+    fn ctrl_e_opens_effect_picker_without_scanning_when_cache_preloaded() {
+        use crate::widgets::effect_picker::{EffectPickerState, InsertOutcome, insert_into_source};
+        use crossterm::event::{KeyEvent, KeyModifiers};
+        use neume_rt::discovery::{PluginCategory, PluginDescriptor, PluginFormat};
+        use std::path::PathBuf;
+
+        let mut app = App::new();
+        // Pre-seed the cache so `ensure_plugin_cache` is a no-op.
+        app.plugin_cache_loaded = true;
+        let desc = PluginDescriptor {
+            path: PathBuf::from("/plugins/Reverb"),
+            format: PluginFormat::Vst3,
+            class_id: "R1".to_owned(),
+            name: "Reverb".to_owned(),
+            vendor: "Acme".to_owned(),
+            version: String::new(),
+            category: PluginCategory::Effect,
+            subcategories: vec!["Reverb".to_owned()],
+        };
+        app.plugin_cache = vec![desc.clone()];
+        // Ctrl-E should toggle the picker open.
+        let ev = InputEvent::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL));
+        app.handle_event(&ev);
+        assert!(app.effect_picker.open, "Ctrl-E did not open effect picker");
+        // The picker should default with cursor at row 0 and no filter
+        // text.
+        assert_eq!(app.effect_picker.cursor, 0);
+        assert!(app.effect_picker.filter.is_empty());
+        // Esc closes it again.
+        app.handle_event(&key(KeyCode::Esc));
+        assert!(!app.effect_picker.open);
+
+        // Direct insertion-helper smoke: insert without an existing send,
+        // then again with a cursor on the new send row should replace it.
+        let mut src = String::new();
+        let first = insert_into_source(&mut src, 0, &desc);
+        assert!(matches!(first, InsertOutcome::Inserted { .. }));
+        assert!(src.contains("send reverb : vst3"));
+        let second = insert_into_source(&mut src, 0, &desc);
+        assert!(matches!(second, InsertOutcome::Replaced { name, .. } if name == "reverb"));
+
+        // Reset is idempotent.
+        let mut state = EffectPickerState {
+            open: true,
+            filter: "foo".to_owned(),
+            ..EffectPickerState::default()
+        };
+        state.reset();
+        assert!(!state.open);
+        assert!(state.filter.is_empty());
     }
 
     #[test]
