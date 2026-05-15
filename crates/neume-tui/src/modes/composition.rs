@@ -67,6 +67,9 @@ pub fn render(frame: &mut Frame<'_>, app: &mut App) {
     if app.show_plugin_pane {
         widgets::plugin_pane::draw(frame, area, app);
     }
+    if app.instrument_picker.open {
+        widgets::instrument_picker::draw(frame, area, app);
+    }
     if app.tutorial_step.is_some() {
         widgets::tutorial_overlay::draw(frame, area, app);
     }

@@ -34,6 +34,10 @@ use crate::event::InputEvent;
 use crate::modes::composition::CompositionMode;
 use crate::modes::improv::ImprovMode;
 use crate::theme::Theme;
+use crate::widgets::instrument_picker::{
+    InstrumentPickerState, NodePath, Node, build_tree, derive_unique_bus_name,
+    existing_bus_names, filter_tree, flatten, format_bus_statement,
+};
 
 /// Which pane currently owns focus.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -125,6 +129,8 @@ pub struct App {
     pub registry: CommandRegistry,
     /// `true` if the source buffer has unsaved changes since load.
     pub modified: bool,
+    /// Instrument picker overlay state (Ctrl-I).
+    pub instrument_picker: InstrumentPickerState,
 }
 
 impl App {
@@ -175,6 +181,7 @@ impl App {
             runtime: None,
             registry: CommandRegistry::with_defaults(),
             modified: false,
+            instrument_picker: InstrumentPickerState::default(),
         }
     }
 
@@ -627,6 +634,20 @@ impl App {
             self.handle_command_bar_key(key);
             return;
         }
+        // Instrument picker captures everything while open, except its
+        // own toggle (Ctrl-I) handled below as a no-op fall-through to
+        // the toggle path.
+        if self.instrument_picker.open {
+            if matches!(
+                (key.code, key.modifiers),
+                (KeyCode::Char('i'), KeyModifiers::CONTROL)
+            ) {
+                self.toggle_instrument_picker();
+                return;
+            }
+            self.handle_instrument_picker_key(key);
+            return;
+        }
         // Tutorial captures Enter / arrows / Esc when active.
         if self.tutorial_step.is_some() {
             match (key.code, key.modifiers) {
@@ -751,6 +772,11 @@ impl App {
             // the post-mode dispatcher below.
             (KeyCode::Char('p'), KeyModifiers::CONTROL) => {
                 self.toggle_plugin_pane();
+                return;
+            }
+            // Ctrl-I opens the Ableton-style instrument picker.
+            (KeyCode::Char('i'), KeyModifiers::CONTROL) => {
+                self.toggle_instrument_picker();
                 return;
             }
             (KeyCode::Tab, _) => {
@@ -1044,6 +1070,187 @@ impl App {
         self.plugin_pane_cursor = 0;
     }
 
+    /// Toggle the instrument picker overlay. Triggers a background
+    /// discovery scan the first time it opens.
+    pub fn toggle_instrument_picker(&mut self) {
+        if self.instrument_picker.open {
+            self.instrument_picker.close();
+        } else {
+            self.instrument_picker.open();
+        }
+    }
+
+    /// Drain a completed plugin-discovery scan; called every UI tick.
+    pub fn pump_instrument_picker(&mut self) {
+        self.instrument_picker.pump();
+    }
+
+    /// Dispatch a key while the instrument picker owns input. Splits
+    /// into a "filter input" sub-mode (after `/`) and a "tree
+    /// navigation" mode.
+    fn handle_instrument_picker_key(&mut self, key: KeyEvent) {
+        if self.instrument_picker.filter_focused {
+            match key.code {
+                KeyCode::Esc | KeyCode::Enter => {
+                    self.instrument_picker.filter_focused = false;
+                }
+                KeyCode::Backspace => {
+                    self.instrument_picker.filter.pop();
+                    self.reset_picker_cursor();
+                }
+                KeyCode::Char(c) => {
+                    self.instrument_picker.filter.push(c);
+                    self.reset_picker_cursor();
+                }
+                _ => {}
+            }
+            return;
+        }
+        match (key.code, key.modifiers) {
+            (KeyCode::Esc, _) => self.instrument_picker.close(),
+            (KeyCode::Char('/'), _) => {
+                self.instrument_picker.filter_focused = true;
+            }
+            (KeyCode::Up, _) => self.picker_move(-1),
+            (KeyCode::Down, _) => self.picker_move(1),
+            (KeyCode::Right, _) => self.picker_expand(true),
+            (KeyCode::Left, _) => self.picker_expand(false),
+            (KeyCode::Tab, _) => self.picker_toggle_expand(),
+            (KeyCode::Enter, _) => self.picker_insert(),
+            _ => {}
+        }
+    }
+
+    fn reset_picker_cursor(&mut self) {
+        let first_path = self
+            .picker_visible_rows()
+            .first()
+            .map(|r| r.path.clone());
+        self.instrument_picker.cursor = first_path.unwrap_or_default();
+    }
+
+    /// Collect the currently visible rows under the active filter.
+    fn picker_visible_rows(&self) -> Vec<crate::widgets::instrument_picker::VisibleRow<'_>> {
+        let Some(cache) = self.instrument_picker.cache.as_ref() else {
+            return Vec::new();
+        };
+        let tree = build_tree(cache);
+        let filtered = filter_tree(&tree, &self.instrument_picker.filter);
+        let auto_expand = !self.instrument_picker.filter.is_empty();
+        // We need owned `Node`s with `'static` lifetime independence from
+        // `tree`; `flatten` borrows from `filtered`, so clone the rows
+        // out by value.
+        flatten(&filtered, &self.instrument_picker.expanded, auto_expand)
+            .into_iter()
+            .collect()
+    }
+
+    fn picker_move(&mut self, delta: i32) {
+        let paths: Vec<NodePath> = self
+            .picker_visible_rows()
+            .into_iter()
+            .map(|r| r.path)
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        let cur = paths
+            .iter()
+            .position(|p| *p == self.instrument_picker.cursor)
+            .unwrap_or(0);
+        let last = i32::try_from(paths.len() - 1).unwrap_or(0);
+        let next = i32::try_from(cur)
+            .unwrap_or(0)
+            .saturating_add(delta)
+            .clamp(0, last);
+        let idx = usize::try_from(next).unwrap_or(0);
+        self.instrument_picker.cursor.clone_from(&paths[idx]);
+    }
+
+    fn picker_expand(&mut self, expand: bool) {
+        let path = self.instrument_picker.cursor.clone();
+        if path.is_empty() {
+            return;
+        }
+        // Don't expand leaves.
+        let rows = self.picker_visible_rows();
+        let Some(row) = rows.iter().find(|r| r.path == path) else {
+            return;
+        };
+        if row.node.is_leaf() {
+            if !expand {
+                // Collapsing on a leaf: move the cursor up to the parent.
+                let mut parent = path.clone();
+                parent.pop();
+                if !parent.is_empty() {
+                    self.instrument_picker.cursor = parent;
+                }
+            }
+            return;
+        }
+        if expand {
+            self.instrument_picker.expanded.insert(path);
+        } else {
+            self.instrument_picker.expanded.remove(&path);
+        }
+    }
+
+    fn picker_toggle_expand(&mut self) {
+        let path = self.instrument_picker.cursor.clone();
+        if path.is_empty() {
+            return;
+        }
+        if self.instrument_picker.expanded.contains(&path) {
+            self.instrument_picker.expanded.remove(&path);
+        } else {
+            self.instrument_picker.expanded.insert(path);
+        }
+    }
+
+    fn picker_insert(&mut self) {
+        let rows = self.picker_visible_rows();
+        let Some(row) = rows
+            .iter()
+            .find(|r| r.path == self.instrument_picker.cursor)
+        else {
+            return;
+        };
+        let descriptor = match &row.node {
+            Node::Leaf(d) => (*d).clone(),
+            Node::Group { .. } => {
+                // Enter on a group toggles expansion.
+                drop(rows);
+                self.picker_toggle_expand();
+                return;
+            }
+        };
+        let source = self.current_source();
+        let existing = existing_bus_names(&source);
+        let name = derive_unique_bus_name(&descriptor.name, &existing);
+        let statement = format_bus_statement(&name, &descriptor);
+        self.insert_bus_line(&statement);
+        self.instrument_picker.close();
+        self.modified = true;
+        if let Err(err) = self.reparse() {
+            self.snapshot.push_message(err.to_string(), true);
+        }
+    }
+
+    /// Insert `statement` as its own line above the cursor row in the
+    /// source buffer, leaving the cursor on the new bus line.
+    fn insert_bus_line(&mut self, statement: &str) {
+        // Move to the beginning of the current row.
+        self.source.move_cursor(tui_textarea::CursorMove::Head);
+        // Insert text + newline; cursor ends up after the inserted text
+        // on the new line, then the newline pushes the rest down.
+        let _ = self.source.insert_str(statement);
+        self.source.insert_newline();
+        // Cursor is now on the line below the inserted statement; step
+        // back so it lands on the bus we just added.
+        self.source.move_cursor(tui_textarea::CursorMove::Up);
+        self.source.move_cursor(tui_textarea::CursorMove::Head);
+    }
+
     /// Move the plugin pane cursor down one row, clamping to the
     /// number of parameters on the focused track.
     pub fn plugin_pane_cursor_down(&mut self) {
@@ -1113,6 +1320,7 @@ impl App {
                     self.pump_runtime_commands();
                     self.refresh_runtime_snapshot();
                     self.collect_finished_recordings();
+                    self.pump_instrument_picker();
                 }
             }
             if started.elapsed() > Duration::from_secs(60 * 60 * 24) {
