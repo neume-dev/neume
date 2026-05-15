@@ -8,7 +8,10 @@ use anyhow::Result;
 use clap::Parser;
 use crossbeam_channel::{bounded, select, tick};
 use crossterm::ExecutableCommand;
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+use crossterm::event::{
+    DisableMouseCapture, EnableMouseCapture, KeyboardEnhancementFlags,
+    PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+};
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
@@ -41,6 +44,21 @@ fn main() -> Result<()> {
     let mut out: Stdout = stdout();
     out.execute(EnterAlternateScreen)?;
     out.execute(EnableMouseCapture)?;
+    // Request the kitty keyboard protocol so the terminal disambiguates
+    // chords the legacy xterm protocol collapses (Ctrl-I vs Tab,
+    // Ctrl-M vs Enter, Ctrl-Shift-<letter>, Shift+function-keys, key
+    // release events). Supported by kitty, WezTerm, foot, ghostty, and
+    // iTerm2 >= 3.5. macOS Terminal.app and the VSCode integrated
+    // terminal silently ignore the request and we fall back to the
+    // F-key bindings the keymap already advertises.
+    let keyboard_enhanced = out
+        .execute(PushKeyboardEnhancementFlags(
+            KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+                | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
+                | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
+                | KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES,
+        ))
+        .is_ok();
     let mut terminal = Terminal::new(CrosstermBackend::new(out))?;
 
     let mut app = App::new();
@@ -56,6 +74,9 @@ fn main() -> Result<()> {
     let result = run_loop(&mut app, &mut terminal, &rx);
 
     let out = terminal.backend_mut();
+    if keyboard_enhanced {
+        let _ = out.execute(PopKeyboardEnhancementFlags);
+    }
     let _ = out.execute(DisableMouseCapture);
     let _ = out.execute(LeaveAlternateScreen);
     let _ = disable_raw_mode();
