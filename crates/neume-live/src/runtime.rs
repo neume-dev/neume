@@ -404,6 +404,14 @@ struct AudioWorld {
     /// Per-track silent input scratch (instruments don't take audio
     /// input). Sized to `2 * max_frames`; allocated lazily.
     plugin_silent_input: Vec<f32>,
+    /// One-shot flag set by Command::Stop / Command::Rewind to inject
+    /// an Elektron-style soft all-notes-off (CC#123 on every channel)
+    /// into each plugin's next block. Plugins receive the events
+    /// inline with normal `process` so their envelopes enter the
+    /// release phase; delay / reverb tails decay naturally as the
+    /// host keeps processing silent blocks until the engine's audio
+    /// path is quiescent.
+    pending_plugin_silence: bool,
 }
 
 /// Audio-thread dependencies that the cpal callback captures by clone
@@ -620,6 +628,7 @@ impl LiveRuntime {
             plugin_track_bufs: Vec::new(),
             plugin_event_scratch: Vec::new(),
             plugin_silent_input: Vec::new(),
+            pending_plugin_silence: false,
         }));
         let deps = AudioDeps {
             transport: transport.clone(),
@@ -1101,6 +1110,7 @@ pub fn render_offline(
         plugin_track_bufs: Vec::new(),
         plugin_event_scratch: Vec::new(),
         plugin_silent_input: Vec::new(),
+        pending_plugin_silence: false,
     };
     let deps = AudioDeps {
         transport: transport.clone(),
@@ -1225,6 +1235,37 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
             | Command::SetPluginParamMapping { .. }
             | Command::RemovePluginParamMapping { .. } => {
                 apply_plugin_command(cmd, &mut world.plugins);
+            }
+            Command::Stop | Command::Rewind => {
+                // Run the synth-side handler as usual (halts the
+                // transport, sends NoteOff to every held built-in
+                // synth voice so envelopes enter their release
+                // phase). Then arm `pending_plugin_silence` so the
+                // *next* render block injects CC#123 (All Notes Off)
+                // into each plugin's event queue inline with normal
+                // process(). This is the Elektron-style "soft stop":
+                // active notes release per their envelope, delay /
+                // reverb tails continue to decay as the audio thread
+                // keeps processing post-stop blocks; only new
+                // triggers are gated. A hard kill (Octatrack's
+                // double-press Stop) would zero plugin output
+                // immediately and is not what we want here.
+                let was_rewind = matches!(cmd, Command::Rewind);
+                apply_command_with_recording(
+                    cmd,
+                    transport_for_audio,
+                    engine_for_audio,
+                    &mut world.launcher,
+                    &mut world.session,
+                    world.synth_opt.as_mut(),
+                    metrics_for_audio,
+                    world.audio_recorder.as_mut(),
+                    &mut world.active_recording,
+                    &mut world.take_counter,
+                    rec_tx,
+                );
+                world.pending_plugin_silence = true;
+                let _ = was_rewind;
             }
             Command::LoadSessionWithPlugins {
                 session: new_session,
@@ -1500,6 +1541,32 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
         }
         for s in &mut world.plugin_silent_input[..stereo_len] {
             *s = 0.0;
+        }
+
+        // Inject soft all-notes-off if Command::Stop / Command::Rewind
+        // armed it on the previous command-drain pass. One CC#123 per
+        // MIDI channel into each live plugin's event scratch; the
+        // plugin processes them inline with this block's render so
+        // held voices enter their release phase. Tails (delay,
+        // reverb, plugin-internal smoothing) continue to decay across
+        // subsequent stopped blocks because the audio thread keeps
+        // calling `host.process` regardless of transport state.
+        if world.pending_plugin_silence {
+            for (idx, slot) in world.plugins.instruments.iter().enumerate() {
+                if slot.is_none() {
+                    continue;
+                }
+                let scratch = &mut world.plugin_event_scratch[idx];
+                for channel in 0..16u8 {
+                    scratch.push(PluginEvent::Cc {
+                        channel,
+                        cc: 123,
+                        value: 0,
+                        frame: 0,
+                    });
+                }
+            }
+            world.pending_plugin_silence = false;
         }
 
         // Route each MIDI-ish dispatched event whose destination
