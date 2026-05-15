@@ -70,6 +70,9 @@ pub fn render(frame: &mut Frame<'_>, app: &mut App) {
     if app.instrument_picker.open {
         widgets::instrument_picker::draw(frame, area, app);
     }
+    if let Some(picker) = app.preset_picker.as_ref() {
+        widgets::preset_picker::draw(frame, area, picker, &app.theme);
+    }
     if app.tutorial_step.is_some() {
         widgets::tutorial_overlay::draw(frame, area, app);
     }

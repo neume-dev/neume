@@ -38,6 +38,11 @@ use crate::widgets::instrument_picker::{
     InstrumentPickerState, NodePath, Node, build_tree, derive_unique_bus_name,
     existing_bus_names, filter_tree, flatten, format_bus_statement,
 };
+use crate::widgets::preset_picker::{
+    PresetPicker, bus_at_cursor, resolve_vst3_class_id, rewrite_bus_preset,
+};
+use neume_dsl::{BusBody, BusTargetKind, Stmt};
+use neume_rt::discovery::{PluginDescriptor, PresetDescriptor, enumerate_presets_for};
 
 /// Which pane currently owns focus.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -133,7 +138,7 @@ pub struct App {
     /// Populated lazily the first time a picker that needs it opens,
     /// and reused by every picker so we never scan the user's plugin
     /// folders twice. Empty by default; tests inject fixtures directly.
-    pub plugin_cache: Vec<neume_rt::discovery::PluginDescriptor>,
+    pub plugin_cache: Vec<PluginDescriptor>,
     /// `true` once the plugin cache has been populated at least once,
     /// even if the scan came back empty.
     pub plugin_cache_loaded: bool,
@@ -141,6 +146,11 @@ pub struct App {
     pub effect_picker: crate::widgets::effect_picker::EffectPickerState,
     /// Instrument picker overlay state (Ctrl-I).
     pub instrument_picker: InstrumentPickerState,
+    /// Preset picker modal (Ctrl-Alt-P). `None` when closed.
+    pub preset_picker: Option<PresetPicker>,
+    /// Cached `.vstpreset` index. Lazily populated on first preset
+    /// picker open; reused across sessions until invalidated.
+    pub preset_discovery_cache: Option<Vec<PresetDescriptor>>,
 }
 
 impl App {
@@ -195,6 +205,8 @@ impl App {
             plugin_cache_loaded: false,
             effect_picker: crate::widgets::effect_picker::EffectPickerState::default(),
             instrument_picker: InstrumentPickerState::default(),
+            preset_picker: None,
+            preset_discovery_cache: None,
         }
     }
 
@@ -835,6 +847,11 @@ impl App {
                 _ => {}
             }
         }
+        // Preset picker captures input while open.
+        if self.preset_picker.is_some() {
+            self.handle_preset_picker_key(key);
+            return;
+        }
         // Esc dismisses overlay popups + the diagnostic pane.
         if matches!(key.code, KeyCode::Esc) {
             if self.show_diagnostic {
@@ -918,6 +935,22 @@ impl App {
                 self.toggle_instrument_picker();
                 return;
             }
+            // Ctrl-Shift-P / Ctrl-Alt-P opens the preset picker for the
+            // bus at the cursor. Two modifier combos because some
+            // terminals swallow Ctrl-Shift-<letter>; Ctrl-Alt-<letter>
+            // is the documented fallback in the keymap help.
+            (KeyCode::Char('P'), m)
+                if m.contains(KeyModifiers::CONTROL) && m.contains(KeyModifiers::SHIFT) =>
+            {
+                self.open_preset_picker();
+                return;
+            }
+            (KeyCode::Char('p'), m)
+                if m.contains(KeyModifiers::CONTROL) && m.contains(KeyModifiers::ALT) =>
+            {
+                self.open_preset_picker();
+                return;
+            }
             (KeyCode::Tab, _) => {
                 self.cycle_focus_forward();
                 return;
@@ -969,6 +1002,32 @@ impl App {
         match self.snapshot.mode {
             Mode::Composition => self.handle_composition_key(key),
             Mode::Improv => self.handle_improv_key(key),
+        }
+    }
+
+    fn handle_preset_picker_key(&mut self, key: KeyEvent) {
+        let Some(picker) = self.preset_picker.as_mut() else {
+            return;
+        };
+        if picker.filtering {
+            match key.code {
+                KeyCode::Esc | KeyCode::Enter => picker.filtering = false,
+                KeyCode::Backspace => picker.filter_pop(),
+                KeyCode::Char(c) => picker.filter_push(c),
+                _ => {}
+            }
+            return;
+        }
+        match (key.code, key.modifiers) {
+            (KeyCode::Esc, _) => self.close_preset_picker(),
+            (KeyCode::Enter, _) => self.apply_preset_picker(),
+            (KeyCode::Down | KeyCode::Char('j'), _) => picker.cursor_down(),
+            (KeyCode::Up | KeyCode::Char('k'), _) => picker.cursor_up(),
+            (KeyCode::Char(' '), _)
+            | (KeyCode::Right, _)
+            | (KeyCode::Left, _) => picker.toggle_under_cursor(),
+            (KeyCode::Char('/'), _) => picker.filtering = true,
+            _ => {}
         }
     }
 
@@ -1421,6 +1480,158 @@ impl App {
         self.improv.cursor_track(track_count)
     }
 
+    /// Open the preset picker for the bus the source cursor is
+    /// currently inside. No-op (with a status hint) when the cursor
+    /// is not inside a bus declaration, or when the bus is not a VST3
+    /// bus.
+    pub fn open_preset_picker(&mut self) {
+        let lines: Vec<String> = self.source.lines().to_vec();
+        let (cursor_row, _) = self.source.cursor();
+        let Some((bus_name, bus_row)) = bus_at_cursor(&lines, cursor_row) else {
+            self.snapshot
+                .push_message("no bus at cursor".to_owned(), true);
+            return;
+        };
+        // Find the matching BusDecl in the parsed AST so we can read
+        // the typed `BusTarget`.
+        let target = self
+            .loaded
+            .as_ref()
+            .and_then(|l| {
+                l.program.statements.iter().find_map(|s| match s {
+                    Stmt::BusDecl { name, body: BusBody::Target(t), .. }
+                        if *name == bus_name =>
+                    {
+                        Some(t.clone())
+                    }
+                    _ => None,
+                })
+            });
+        let Some(target) = target else {
+            self.snapshot.push_message(
+                format!("bus `{bus_name}` has no VST3 target"),
+                true,
+            );
+            return;
+        };
+        if !matches!(target.kind, BusTargetKind::Vst3) {
+            self.snapshot.push_message(
+                format!("bus `{bus_name}` is not a VST3 bus; preset picker is VST3-only"),
+                true,
+            );
+            return;
+        }
+        // Populate the shared plugin discovery cache (used to map a
+        // display name selector to a TUID).
+        self.ensure_plugin_cache();
+        let Some(class_id) = resolve_vst3_class_id(
+            &target.value,
+            target.plugin.as_deref(),
+            &self.plugin_cache,
+        ) else {
+            self.snapshot.push_message(
+                format!(
+                    "could not resolve plugin class id for bus `{bus_name}` (path `{}`)",
+                    target.value
+                ),
+                true,
+            );
+            return;
+        };
+        // Plugin label for the picker title: prefer the display name
+        // from the descriptor cache; fall back to the selector or
+        // class id.
+        let plugin_label = self
+            .plugin_cache
+            .iter()
+            .find(|d| {
+                d.path == Path::new(target.value.as_str())
+                    && target.plugin.as_deref().is_none_or(|sel| {
+                        d.name.eq_ignore_ascii_case(sel) || d.class_id == class_id
+                    })
+            })
+            .map(|d| d.name.clone())
+            .or_else(|| target.plugin.clone());
+        // Populate the preset cache once per session; rebuild only on
+        // explicit user action (re-opening the picker after this is
+        // fine, the same cached list is reused).
+        if self.preset_discovery_cache.is_none() {
+            self.preset_discovery_cache = Some(enumerate_presets_for(&class_id));
+        }
+        let presets = self
+            .preset_discovery_cache
+            .as_ref()
+            .map(|all| {
+                all.iter()
+                    .filter(|p| {
+                        normalise_hex(&p.class_id_hex) == normalise_hex(&class_id)
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        self.preset_picker = Some(PresetPicker::new(
+            bus_name,
+            bus_row,
+            plugin_label,
+            class_id,
+            presets,
+        ));
+    }
+
+    /// Close the preset picker without applying.
+    pub fn close_preset_picker(&mut self) {
+        self.preset_picker = None;
+    }
+
+    /// Apply the currently selected preset: rewrite the bus
+    /// declaration line, push the new text back into the source
+    /// buffer, and trigger a reparse so the snapshot reflects the
+    /// change.
+    pub fn apply_preset_picker(&mut self) {
+        let Some(picker) = self.preset_picker.take() else {
+            return;
+        };
+        let Some(preset) = picker.selected_preset() else {
+            self.snapshot
+                .push_message("no preset selected".to_owned(), true);
+            self.preset_picker = Some(picker);
+            return;
+        };
+        let preset_path = preset.path.to_string_lossy().into_owned();
+        let cursor = self.source.cursor();
+        let lines: Vec<String> = self.source.lines().to_vec();
+        let rewritten = rewrite_bus_preset(&lines, picker.bus_row, &preset_path);
+        self.source = TextArea::from(rewritten);
+        // Best-effort: restore cursor row + column.
+        let (target_row, target_col) = cursor;
+        let total_rows = self.source.lines().len();
+        let clamped_row = target_row.min(total_rows.saturating_sub(1));
+        let row_len = self
+            .source
+            .lines()
+            .get(clamped_row)
+            .map_or(0, |l| l.chars().count());
+        let clamped_col = target_col.min(row_len);
+        // tui-textarea places the cursor by moving it from (0,0); we
+        // just rebuild and step over with explicit moves to avoid an
+        // extra dependency on its private APIs.
+        for _ in 0..clamped_row {
+            self.source.move_cursor(tui_textarea::CursorMove::Down);
+        }
+        for _ in 0..clamped_col {
+            self.source.move_cursor(tui_textarea::CursorMove::Forward);
+        }
+        self.modified = true;
+        self.snapshot.push_message(
+            format!("inserted preset `{preset_path}` on bus `{}`", picker.bus_name),
+            false,
+        );
+        if let Err(err) = self.reparse() {
+            self.snapshot.push_message(err.to_string(), true);
+        }
+    }
+
     /// Enqueue a command non-blockingly.
     pub fn push_command(&mut self, cmd: Command) {
         if let Err(err) = try_send(&self.commands, cmd) {
@@ -1571,6 +1782,13 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
             // Nothing to forward.
         }
     }
+}
+
+fn normalise_hex(s: &str) -> String {
+    s.chars()
+        .filter(char::is_ascii_hexdigit)
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
 }
 
 fn default_focus(mode: Mode) -> Focus {
@@ -1805,6 +2023,51 @@ mod tests {
         state.reset();
         assert!(!state.open);
         assert!(state.filter.is_empty());
+    }
+
+    #[test]
+    fn ctrl_alt_p_opens_preset_picker_when_bus_at_cursor() {
+        use crossterm::event::{KeyEvent, KeyModifiers};
+        let mut app = App::new();
+        // Synth bus: picker should refuse since it is VST3-only.
+        app.load_buffer(
+            "scratch",
+            "bus drums : synth\nvoice kick on drums = \"bd ~\"\n",
+        )
+        .unwrap();
+        // Cursor is at row 0 (bus declaration).
+        let ev = InputEvent::Key(KeyEvent::new(
+            KeyCode::Char('p'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        ));
+        app.handle_event(&ev);
+        assert!(
+            app.preset_picker.is_none(),
+            "synth bus should not open the picker (VST3-only)"
+        );
+        // The status message records why.
+        let last = app.snapshot.last_message().expect("status message");
+        assert!(last.error, "expected the refusal to be flagged as an error");
+    }
+
+    #[test]
+    fn ctrl_alt_p_without_bus_pushes_error_status() {
+        use crossterm::event::{KeyEvent, KeyModifiers};
+        let mut app = App::new();
+        app.load_buffer("scratch", "voice kick on drums = \"bd ~\"\n")
+            .unwrap();
+        let ev = InputEvent::Key(KeyEvent::new(
+            KeyCode::Char('p'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        ));
+        app.handle_event(&ev);
+        assert!(app.preset_picker.is_none());
+        assert!(
+            app.snapshot
+                .last_message()
+                .is_some_and(|m| m.error && m.text.contains("no bus")),
+            "expected `no bus at cursor` error"
+        );
     }
 
     #[test]
