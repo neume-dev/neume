@@ -407,14 +407,29 @@ impl App {
                 // Space-press fires a clip at tick 0 rather than
                 // sitting silent until the next bar boundary.
                 rt.set_launch_quantize(neume_live::LaunchQuantize::None);
+                // Match `neume play`: when the file declares an
+                // arrangement, the runtime has already queued the
+                // sections via `auto_start_arrangement`, but the
+                // transport itself still starts stopped. Auto-call
+                // `play` so the user hears the piece on open without
+                // having to first move focus off the source editor
+                // and press Space. Files without an arrangement
+                // remain stopped; the user fires a scene with Space /
+                // F5 / `:launch`.
+                let auto_play = arrangement_len > 0;
+                if auto_play {
+                    rt.play();
+                    self.snapshot.transport.playing = true;
+                }
                 let plugins_msg = if plugin_count == 0 {
                     String::new()
                 } else {
                     format!(", {plugin_count} plugin instrument(s)")
                 };
+                let transport_msg = if auto_play { "playing" } else { "ready" };
                 self.snapshot.push_message(
                     format!(
-                        "runtime: audio at {} Hz, synth on, {mode}{plugins_msg}",
+                        "runtime: audio at {} Hz, synth on, {mode}{plugins_msg} ({transport_msg})",
                         rt.sample_rate()
                     ),
                     false,
