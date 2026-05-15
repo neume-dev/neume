@@ -90,6 +90,8 @@ fn run_loop<B: ratatui::backend::Backend>(
                 app.pump_runtime_commands();
                 app.refresh_runtime_snapshot();
                 app.collect_finished_recordings();
+                app.pump_plugin_discovery();
+                app.pump_instrument_picker();
             }
         }
     }

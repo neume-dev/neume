@@ -26,7 +26,9 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
-use neume_rt::discovery::{PluginCategory, PluginDescriptor, PluginFormat, enumerate_plugins};
+use neume_rt::discovery::{
+    PluginCategory, PluginDescriptor, PluginFormat, enumerate_plugins_silenced,
+};
 
 use crate::app::App;
 use crate::theme::{Role, Theme};
@@ -63,7 +65,7 @@ impl InstrumentPickerState {
         self.open = true;
         self.filter_focused = false;
         if self.cache.is_none() && self.scan_rx.is_none() {
-            self.start_scan(enumerate_plugins);
+            self.start_scan(enumerate_plugins_silenced);
         }
     }
 

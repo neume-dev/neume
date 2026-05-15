@@ -42,16 +42,100 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
 }
 
 fn program_to_lines(prog: &Program, theme: &crate::theme::Theme) -> Vec<Line<'static>> {
-    let mut lines = Vec::with_capacity(prog.statements.len());
+    let mut lines = Vec::new();
+
+    // Pass 1: directives + theory declarations stay flat at the top
+    // since they're file-scope.
     for stmt in &prog.statements {
-        let (glyph, role) = stmt_decoration(stmt);
-        let label = stmt_label(stmt);
-        lines.push(Line::from(vec![
-            ratatui::text::Span::styled(format!(" {glyph} "), theme.style(role)),
-            ratatui::text::Span::styled(label, theme.style(Role::Foreground)),
-        ]));
+        if matches!(stmt, Stmt::Directive { .. } | Stmt::TheoryDecl { .. }) {
+            push_tree_line(&mut lines, 0, stmt, theme);
+        }
+    }
+
+    // Pass 2: build a bus -> {params, voices} index so each bus
+    // groups its routed children underneath it as a nested branch.
+    let mut bus_order: Vec<String> = Vec::new();
+    for stmt in &prog.statements {
+        if let Stmt::BusDecl { name, .. } = stmt {
+            bus_order.push(name.clone());
+        }
+    }
+    let bus_set: std::collections::HashSet<&str> =
+        bus_order.iter().map(String::as_str).collect();
+
+    for bus_name in &bus_order {
+        if let Some(bus_stmt) = prog
+            .statements
+            .iter()
+            .find(|s| matches!(s, Stmt::BusDecl { name, .. } if name == bus_name))
+        {
+            push_tree_line(&mut lines, 0, bus_stmt, theme);
+        }
+        // Params targeting this bus.
+        for stmt in &prog.statements {
+            if let Stmt::ParamMapping { host, .. } = stmt {
+                if host == bus_name {
+                    push_tree_line(&mut lines, 1, stmt, theme);
+                }
+            }
+        }
+        // Voices routed to this bus.
+        for stmt in &prog.statements {
+            if let Stmt::VoiceDecl { bus, .. } = stmt {
+                if bus == bus_name {
+                    push_tree_line(&mut lines, 1, stmt, theme);
+                }
+            }
+        }
+    }
+
+    // Pass 3: sends + devices + sections + scenes + cues + lenses +
+    // modulations + macros + improv + hooks + lets + everything that
+    // isn't a directive or already accounted for under a bus.
+    for stmt in &prog.statements {
+        match stmt {
+            Stmt::Directive { .. }
+            | Stmt::TheoryDecl { .. }
+            | Stmt::BusDecl { .. } => {}
+            Stmt::ParamMapping { host, .. } if bus_set.contains(host.as_str()) => {}
+            Stmt::VoiceDecl { bus, .. } if bus_set.contains(bus.as_str()) => {}
+            other => push_tree_line(&mut lines, 0, other, theme),
+        }
+    }
+
+    if lines.is_empty() {
+        lines.push(Line::from(ratatui::text::Span::styled(
+            "(empty program)".to_owned(),
+            theme.style(Role::ForegroundDim),
+        )));
     }
     lines
+}
+
+fn push_tree_line(
+    lines: &mut Vec<Line<'static>>,
+    depth: usize,
+    stmt: &Stmt,
+    theme: &crate::theme::Theme,
+) {
+    let (glyph, role) = stmt_decoration(stmt);
+    let label = stmt_label(stmt);
+    // Two spaces per indent level; tree branches drawn with box
+    // characters that match common Ableton / IDE tree views.
+    let mut prefix = String::new();
+    for _ in 0..depth.saturating_sub(1) {
+        prefix.push_str("  ");
+    }
+    if depth > 0 {
+        prefix.push_str("└─ ");
+    } else {
+        prefix.push(' ');
+    }
+    lines.push(Line::from(vec![
+        ratatui::text::Span::styled(prefix, theme.style(Role::ForegroundDim)),
+        ratatui::text::Span::styled(format!("{glyph} "), theme.style(role)),
+        ratatui::text::Span::styled(label, theme.style(Role::Foreground)),
+    ]));
 }
 
 fn stmt_decoration(stmt: &Stmt) -> (&'static str, Role) {

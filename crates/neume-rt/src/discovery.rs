@@ -151,6 +151,87 @@ pub fn enumerate_plugins() -> Vec<PluginDescriptor> {
     enumerate_plugins_in(&default_plugin_dirs())
 }
 
+/// Enumerate plugins with the process-wide `stderr` redirected to
+/// `/dev/null` for the duration of the scan. Commercial plugin
+/// bundles (iLok / PACE-licensed iZotope, Arturia license probes, etc.)
+/// spray Objective-C class-collision warnings and Thrift connect
+/// errors to `stderr` during `dlopen`; in the TUI those bytes corrupt
+/// the alternate-screen buffer. Use this entry point from any UI
+/// caller; non-UI callers can use [`enumerate_plugins`].
+///
+/// Implementation: opens `/dev/null` and `dup2`s it onto fd 2 before
+/// the scan, then restores the original fd from a saved duplicate
+/// when the scan returns. The redirect is process-wide for the call's
+/// duration; messages written to `stderr` from other threads during
+/// the scan are discarded. The redirect is `#[cfg(unix)]`-gated; on
+/// other platforms the function falls back to [`enumerate_plugins`].
+#[must_use]
+pub fn enumerate_plugins_silenced() -> Vec<PluginDescriptor> {
+    enumerate_plugins_in_silenced(&default_plugin_dirs())
+}
+
+/// Like [`enumerate_plugins_in`] but with `stderr` silenced for the
+/// duration of the scan. See [`enumerate_plugins_silenced`].
+#[must_use]
+pub fn enumerate_plugins_in_silenced(dirs: &[PathBuf]) -> Vec<PluginDescriptor> {
+    #[cfg(unix)]
+    {
+        let guard = silence_stderr();
+        let out = enumerate_plugins_in(dirs);
+        drop(guard);
+        out
+    }
+    #[cfg(not(unix))]
+    {
+        enumerate_plugins_in(dirs)
+    }
+}
+
+#[cfg(unix)]
+struct StderrSilencer {
+    saved_fd: libc::c_int,
+}
+
+#[cfg(unix)]
+impl Drop for StderrSilencer {
+    fn drop(&mut self) {
+        // Restore the original fd 2.
+        // SAFETY: `saved_fd` is a valid duplicate of fd 2 produced
+        // by `dup` in `silence_stderr`; `dup2`-ing it back onto fd 2
+        // and then `close`-ing the duplicate is the documented
+        // reverse of the redirect.
+        unsafe {
+            libc::dup2(self.saved_fd, libc::STDERR_FILENO);
+            libc::close(self.saved_fd);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn silence_stderr() -> Option<StderrSilencer> {
+    // SAFETY: `dup`, `open`, `dup2`, `close` are POSIX calls accepting
+    // raw fds and a NUL-terminated path; we check return values and
+    // fall back to no-silencing if any step fails.
+    unsafe {
+        let saved = libc::dup(libc::STDERR_FILENO);
+        if saved < 0 {
+            return None;
+        }
+        let devnull = libc::open(c"/dev/null".as_ptr(), libc::O_WRONLY);
+        if devnull < 0 {
+            libc::close(saved);
+            return None;
+        }
+        if libc::dup2(devnull, libc::STDERR_FILENO) < 0 {
+            libc::close(devnull);
+            libc::close(saved);
+            return None;
+        }
+        libc::close(devnull);
+        Some(StderrSilencer { saved_fd: saved })
+    }
+}
+
 /// Enumerate every plugin under each of `dirs` that exists on disk.
 /// Failures on individual files (load error, malformed factory, etc.)
 /// are silently dropped; the goal is a best-effort catalogue for the

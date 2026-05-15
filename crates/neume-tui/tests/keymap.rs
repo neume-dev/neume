@@ -77,23 +77,28 @@ fn improv_cursor_moves_within_grid() {
 }
 
 #[test]
-fn ctrl_l_toggles_log() {
+fn meta_l_toggles_log() {
     let mut app = App::new();
     assert!(!app.show_log);
-    app.handle_event(&key_mod(KeyCode::Char('l'), KeyModifiers::CONTROL));
+    // M-l, in line with emacs conventions (C-l is recenter; M-l
+    // is downcase-word in standard emacs but unused in tui-textarea).
+    app.handle_event(&key_mod(KeyCode::Char('l'), KeyModifiers::ALT));
     assert!(app.show_log);
 }
 
 #[test]
-fn ctrl_i_toggles_instrument_picker() {
+fn f4_toggles_instrument_picker() {
     let mut app = App::new();
     // Pre-seed the cache so the toggle doesn't kick off a real
     // background plugin scan during this unit test.
     app.instrument_picker.set_cache(Vec::new());
     assert!(!app.instrument_picker.open);
-    app.handle_event(&key_mod(KeyCode::Char('i'), KeyModifiers::CONTROL));
+    // F4 is the cross-terminal primary; M-i is the emacs-aligned
+    // secondary. Ctrl-I is not bound because it is indistinguishable
+    // from Tab on every standard terminal.
+    app.handle_event(&key(KeyCode::F(4)));
     assert!(app.instrument_picker.open);
-    app.handle_event(&key_mod(KeyCode::Char('i'), KeyModifiers::CONTROL));
+    app.handle_event(&key(KeyCode::F(4)));
     assert!(!app.instrument_picker.open);
 }
 

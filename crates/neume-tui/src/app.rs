@@ -142,6 +142,11 @@ pub struct App {
     /// `true` once the plugin cache has been populated at least once,
     /// even if the scan came back empty.
     pub plugin_cache_loaded: bool,
+    /// `Some` while a discovery scan is running on a worker thread;
+    /// the receiver fires exactly once with the scan's result. Pickers
+    /// show a "Scanning plugins..." status while this is `Some`.
+    pub plugin_discovery_rx:
+        Option<crossbeam_channel::Receiver<Vec<PluginDescriptor>>>,
     /// Modal state for the Ctrl-E effect picker.
     pub effect_picker: crate::widgets::effect_picker::EffectPickerState,
     /// Instrument picker overlay state (Ctrl-I).
@@ -203,6 +208,7 @@ impl App {
             modified: false,
             plugin_cache: Vec::new(),
             plugin_cache_loaded: false,
+            plugin_discovery_rx: None,
             effect_picker: crate::widgets::effect_picker::EffectPickerState::default(),
             instrument_picker: InstrumentPickerState::default(),
             preset_picker: None,
@@ -210,16 +216,58 @@ impl App {
         }
     }
 
-    /// Ensure the plugin cache is populated, performing a one-shot
-    /// `neume_rt::discovery::enumerate_plugins()` scan if it hasn't
-    /// been filled yet. Idempotent; subsequent calls are no-ops until
-    /// [`Self::plugin_cache`] is cleared.
+    /// Kick off a background plugin-discovery scan if the cache is
+    /// empty and no scan is already running. The scan runs on a
+    /// detached worker thread with `stderr` silenced for the scan's
+    /// duration (commercial plugin bundles spray Objective-C class
+    /// collision warnings and license-server connect errors during
+    /// `dlopen`; in the TUI those bytes would corrupt the
+    /// alternate-screen buffer). The result is drained on the UI
+    /// thread by [`Self::pump_plugin_discovery`], called once per
+    /// tick in the main run loop.
     pub fn ensure_plugin_cache(&mut self) {
-        if self.plugin_cache_loaded {
+        if self.plugin_cache_loaded || self.plugin_discovery_rx.is_some() {
             return;
         }
-        self.plugin_cache = neume_rt::discovery::enumerate_plugins();
-        self.plugin_cache_loaded = true;
+        let (tx, rx) = crossbeam_channel::bounded::<Vec<PluginDescriptor>>(1);
+        self.plugin_discovery_rx = Some(rx);
+        std::thread::spawn(move || {
+            let plugins = neume_rt::discovery::enumerate_plugins_silenced();
+            let _ = tx.send(plugins);
+        });
+    }
+
+    /// Drain the background plugin-discovery channel, populating
+    /// [`Self::plugin_cache`] when the worker thread finishes. Called
+    /// from the main run loop once per UI tick.
+    pub fn pump_plugin_discovery(&mut self) {
+        let Some(rx) = self.plugin_discovery_rx.as_ref() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(plugins) => {
+                self.plugin_cache = plugins;
+                self.plugin_cache_loaded = true;
+                self.plugin_discovery_rx = None;
+                self.snapshot.push_message(
+                    format!("plugin scan: {} plugin(s) found", self.plugin_cache.len()),
+                    false,
+                );
+            }
+            Err(crossbeam_channel::TryRecvError::Empty) => {}
+            Err(crossbeam_channel::TryRecvError::Disconnected) => {
+                self.plugin_cache_loaded = true;
+                self.plugin_discovery_rx = None;
+                self.snapshot
+                    .push_message("plugin scan failed".to_owned(), true);
+            }
+        }
+    }
+
+    /// `true` while a plugin-discovery scan is running.
+    #[must_use]
+    pub fn plugin_discovery_in_progress(&self) -> bool {
+        self.plugin_discovery_rx.is_some()
     }
 
     /// Open the effect picker, lazily scanning installed plugins if
@@ -780,14 +828,14 @@ impl App {
             self.handle_effect_picker_key(key);
             return;
         }
-        // Instrument picker captures everything while open, except its
-        // own toggle (Ctrl-I) handled below as a no-op fall-through to
-        // the toggle path.
+        // Instrument picker captures everything while open, except
+        // its own toggle (F4 / M-i), which closes the modal.
         if self.instrument_picker.open {
-            if matches!(
+            let is_toggle = matches!(
                 (key.code, key.modifiers),
-                (KeyCode::Char('i'), KeyModifiers::CONTROL)
-            ) {
+                (KeyCode::F(4), _) | (KeyCode::Char('i'), KeyModifiers::ALT)
+            );
+            if is_toggle {
                 self.toggle_instrument_picker();
                 return;
             }
@@ -892,61 +940,88 @@ impl App {
                 self.toggle_mode();
                 return;
             }
+            // Emacs convention: every Ctrl-<letter> chord that
+            // emacs binds to a cursor / edit command is reserved for
+            // the tui-textarea editor when focus is on the source.
+            // That covers C-a / C-b / C-d / C-e / C-f / C-h / C-k /
+            // C-n / C-p / C-t / C-v / C-w / C-y. Neume commands use
+            // F-keys and Meta- (Alt-) chords instead.
+
+            // M-x / `:` open the command bar (emacs convention for
+            // "execute extended command"). `:` is the vim-style
+            // alias; both are accepted.
             (KeyCode::Char(':'), KeyModifiers::NONE | KeyModifiers::SHIFT) => {
                 self.open_command_bar();
                 return;
             }
-            (KeyCode::Char('s'), KeyModifiers::CONTROL) => {
+            (KeyCode::Char('x'), KeyModifiers::ALT) => {
+                self.open_command_bar();
+                return;
+            }
+            // M-s save, M-r reparse, M-o reload, M-l log-toggle.
+            // tui-textarea does not bind any of M-s / M-r / M-o /
+            // M-l, so these are safe to use everywhere including
+            // inside the source editor.
+            (KeyCode::Char('s'), KeyModifiers::ALT) => {
                 if let Err(err) = self.save(None) {
                     self.snapshot.push_message(err.to_string(), true);
                 }
                 return;
             }
-            (KeyCode::Char('r'), KeyModifiers::CONTROL) => {
+            (KeyCode::Char('r'), KeyModifiers::ALT) => {
                 if let Err(err) = self.reparse() {
                     self.snapshot.push_message(err.to_string(), true);
                 }
                 return;
             }
-            (KeyCode::Char('o'), KeyModifiers::CONTROL) => {
+            (KeyCode::Char('o'), KeyModifiers::ALT) => {
                 if let Err(err) = self.reload() {
                     self.snapshot.push_message(err.to_string(), true);
                 }
                 return;
             }
-            (KeyCode::Char('l'), KeyModifiers::CONTROL) => {
+            (KeyCode::Char('l'), KeyModifiers::ALT) => {
                 self.show_log = !self.show_log;
                 return;
             }
-            // Ctrl-P toggles the plugin parameter pane. Up/Down keys
-            // scroll the cursor only while the pane is visible; see
-            // the post-mode dispatcher below.
-            (KeyCode::Char('p'), KeyModifiers::CONTROL) => {
+            // F9 / M-9 toggles the plugin parameter pane. C-p was
+            // wrong (it's emacs previous-line); the function-key
+            // primary is paired with a Meta- chord secondary.
+            (KeyCode::F(9), _) => {
                 self.toggle_plugin_pane();
                 return;
             }
-            // Ctrl-E opens the Ableton-style effect picker.
-            (KeyCode::Char('e'), KeyModifiers::CONTROL) => {
-                self.open_effect_picker();
-                return;
-            }
-            // Ctrl-I opens the Ableton-style instrument picker.
-            (KeyCode::Char('i'), KeyModifiers::CONTROL) => {
+            // F4 / M-i opens the Ableton-style instrument picker. F4
+            // is the cross-terminal primary; the M-i secondary lets
+            // emacs-fluent users keep their hands on the home row.
+            (KeyCode::F(4), _) => {
                 self.toggle_instrument_picker();
                 return;
             }
-            // Ctrl-Shift-P / Ctrl-Alt-P opens the preset picker for the
-            // bus at the cursor. Two modifier combos because some
-            // terminals swallow Ctrl-Shift-<letter>; Ctrl-Alt-<letter>
-            // is the documented fallback in the keymap help.
-            (KeyCode::Char('P'), m)
-                if m.contains(KeyModifiers::CONTROL) && m.contains(KeyModifiers::SHIFT) =>
-            {
+            (KeyCode::Char('i'), KeyModifiers::ALT) => {
+                self.toggle_instrument_picker();
+                return;
+            }
+            // F7 / M-e opens the effect picker. (M-e in emacs is
+            // forward-sentence which we don't bind; the override is
+            // intentional and consistent with M-i for the instrument
+            // picker.)
+            (KeyCode::F(7), _) => {
+                self.open_effect_picker();
+                return;
+            }
+            (KeyCode::Char('e'), KeyModifiers::ALT) => {
+                self.open_effect_picker();
+                return;
+            }
+            // F8 / M-S-p opens the preset picker for the bus at the
+            // cursor.
+            (KeyCode::F(8), _) => {
                 self.open_preset_picker();
                 return;
             }
-            (KeyCode::Char('p'), m)
-                if m.contains(KeyModifiers::CONTROL) && m.contains(KeyModifiers::ALT) =>
+            (KeyCode::Char('P'), m)
+                if m.contains(KeyModifiers::ALT) && m.contains(KeyModifiers::SHIFT) =>
             {
                 self.open_preset_picker();
                 return;
@@ -1973,7 +2048,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_e_opens_effect_picker_without_scanning_when_cache_preloaded() {
+    fn f7_opens_effect_picker_without_scanning_when_cache_preloaded() {
         use crate::widgets::effect_picker::{EffectPickerState, InsertOutcome, insert_into_source};
         use crossterm::event::{KeyEvent, KeyModifiers};
         use neume_rt::discovery::{PluginCategory, PluginDescriptor, PluginFormat};
@@ -1993,10 +2068,11 @@ mod tests {
             subcategories: vec!["Reverb".to_owned()],
         };
         app.plugin_cache = vec![desc.clone()];
-        // Ctrl-E should toggle the picker open.
-        let ev = InputEvent::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL));
+        // F7 (the cross-terminal primary binding) opens the picker;
+        // M-e is the emacs-aligned secondary.
+        let ev = InputEvent::Key(KeyEvent::new(KeyCode::F(7), KeyModifiers::NONE));
         app.handle_event(&ev);
-        assert!(app.effect_picker.open, "Ctrl-E did not open effect picker");
+        assert!(app.effect_picker.open, "F7 did not open effect picker");
         // The picker should default with cursor at row 0 and no filter
         // text.
         assert_eq!(app.effect_picker.cursor, 0);
@@ -2026,7 +2102,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_alt_p_opens_preset_picker_when_bus_at_cursor() {
+    fn f8_opens_preset_picker_when_bus_at_cursor() {
         use crossterm::event::{KeyEvent, KeyModifiers};
         let mut app = App::new();
         // Synth bus: picker should refuse since it is VST3-only.
@@ -2036,10 +2112,7 @@ mod tests {
         )
         .unwrap();
         // Cursor is at row 0 (bus declaration).
-        let ev = InputEvent::Key(KeyEvent::new(
-            KeyCode::Char('p'),
-            KeyModifiers::CONTROL | KeyModifiers::ALT,
-        ));
+        let ev = InputEvent::Key(KeyEvent::new(KeyCode::F(8), KeyModifiers::NONE));
         app.handle_event(&ev);
         assert!(
             app.preset_picker.is_none(),
@@ -2051,15 +2124,12 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_alt_p_without_bus_pushes_error_status() {
+    fn f8_without_bus_pushes_error_status() {
         use crossterm::event::{KeyEvent, KeyModifiers};
         let mut app = App::new();
         app.load_buffer("scratch", "voice kick on drums = \"bd ~\"\n")
             .unwrap();
-        let ev = InputEvent::Key(KeyEvent::new(
-            KeyCode::Char('p'),
-            KeyModifiers::CONTROL | KeyModifiers::ALT,
-        ));
+        let ev = InputEvent::Key(KeyEvent::new(KeyCode::F(8), KeyModifiers::NONE));
         app.handle_event(&ev);
         assert!(app.preset_picker.is_none());
         assert!(
