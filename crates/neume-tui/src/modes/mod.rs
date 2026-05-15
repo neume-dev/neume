@@ -23,4 +23,8 @@ pub fn draw(frame: &mut Frame<'_>, app: &mut App, mode: Mode) {
     if app.snapshot.popup.is_some() {
         crate::widgets::genre_tree::draw(frame, frame.area(), app);
     }
+    // Effect picker sits above every other panel, including popups.
+    if app.effect_picker.open {
+        crate::widgets::effect_picker::draw(frame, frame.area(), app);
+    }
 }

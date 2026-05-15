@@ -8,6 +8,7 @@
 pub mod ast_inspector;
 pub mod command_bar;
 pub mod diagnostic_pane;
+pub mod effect_picker;
 pub mod genre_tree;
 pub mod handler_pane;
 pub mod help_overlay;
