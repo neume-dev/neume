@@ -80,7 +80,17 @@ fn run_loop<B: ratatui::backend::Backend>(
                     break;
                 }
             }
-            recv(ticker) -> _ => {}
+            recv(ticker) -> _ => {
+                // Forward queued UI commands to the live runtime, pull
+                // the latest transport / meter snapshot, and pick up
+                // any finished `:rec` takes. Without this drain,
+                // pressing Space / F5 enqueues a Command::Play but
+                // nothing ever calls runtime.play() and the transport
+                // stays stopped.
+                app.pump_runtime_commands();
+                app.refresh_runtime_snapshot();
+                app.collect_finished_recordings();
+            }
         }
     }
     Ok(())
