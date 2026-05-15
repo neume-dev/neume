@@ -15,6 +15,7 @@ pub mod lens_chain;
 pub mod log_pane;
 pub mod meter_strip;
 pub mod plugin_pane;
+pub mod preset_picker;
 pub mod session_grid;
 pub mod source_pane;
 pub mod status_bar;
