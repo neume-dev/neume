@@ -24,6 +24,7 @@ pub mod audio_in;
 pub mod audio_out;
 pub mod clap_host;
 pub mod clip_player;
+pub mod discovery;
 pub mod engine;
 pub mod link;
 pub mod midi_out;
@@ -44,10 +45,13 @@ pub use link::{DEFAULT_QUANTUM, LinkSnapshot, LinkSync};
 pub use midi_out::{MidiError, MidiMessage, MidiSink, list_output_ports};
 pub use osc_out::{OscError, OscSink};
 pub use clap_host::ClapHost;
+pub use discovery::{
+    PluginCategory, PluginDescriptor, PluginFormat, PresetDescriptor, enumerate_plugins,
+    enumerate_plugins_in, enumerate_presets, enumerate_presets_for,
+};
 pub use plugin::{
-    PluginDescriptor, PluginError, PluginFormat, clap_load_entry, default_clap_search_paths,
-    default_search_paths, default_vst3_search_paths, discover_plugins, scan_directory,
-    vst3_load_entry,
+    PluginError, clap_load_entry, default_clap_search_paths, default_search_paths,
+    default_vst3_search_paths, discover_plugins, scan_directory, vst3_load_entry,
 };
 pub use plugin_host::{
     PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
