@@ -83,3 +83,73 @@ fn ctrl_l_toggles_log() {
     app.handle_event(&key_mod(KeyCode::Char('l'), KeyModifiers::CONTROL));
     assert!(app.show_log);
 }
+
+#[test]
+fn ctrl_i_toggles_instrument_picker() {
+    let mut app = App::new();
+    // Pre-seed the cache so the toggle doesn't kick off a real
+    // background plugin scan during this unit test.
+    app.instrument_picker.set_cache(Vec::new());
+    assert!(!app.instrument_picker.open);
+    app.handle_event(&key_mod(KeyCode::Char('i'), KeyModifiers::CONTROL));
+    assert!(app.instrument_picker.open);
+    app.handle_event(&key_mod(KeyCode::Char('i'), KeyModifiers::CONTROL));
+    assert!(!app.instrument_picker.open);
+}
+
+#[test]
+fn instrument_picker_enter_inserts_canonical_bus_dsl() {
+    use neume_rt::discovery::{PluginCategory, PluginDescriptor, PluginFormat};
+    use std::path::PathBuf;
+    use tui_textarea::TextArea;
+    let mut app = App::new();
+    // Seed the buffer with an existing bus declaration to exercise
+    // uniqueness. Setting the buffer directly avoids spinning up the
+    // audio runtime through `load_buffer`.
+    app.source = TextArea::from(vec![
+        "bus prophet_5_v : device 'old'".to_owned(),
+        "voice v on prophet_5_v = \"60\"".to_owned(),
+        String::new(),
+    ]);
+    let descriptor = PluginDescriptor {
+        path: PathBuf::from("/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3"),
+        format: PluginFormat::Vst3,
+        class_id: "ABCDEF0123456789ABCDEF0123456789".into(),
+        name: "Prophet-5 V".into(),
+        vendor: "Arturia".into(),
+        version: "1.0".into(),
+        category: PluginCategory::Instrument,
+        subcategories: vec!["Instrument".into(), "Synth".into()],
+    };
+    app.instrument_picker.set_cache(vec![descriptor]);
+    app.instrument_picker.open = true;
+    // Expand the vendor (cursor starts on empty path; move to first row).
+    app.handle_event(&key(KeyCode::Down)); // Arturia
+    app.handle_event(&key(KeyCode::Right)); // expand vendor
+    app.handle_event(&key(KeyCode::Down)); // Synth
+    app.handle_event(&key(KeyCode::Right)); // expand subcategory
+    app.handle_event(&key(KeyCode::Down)); // Prophet-5 V leaf
+    app.handle_event(&key(KeyCode::Enter));
+    assert!(!app.instrument_picker.open, "Enter should close the picker");
+    let text = app.source.lines().join("\n");
+    assert!(
+        text.contains(
+            "bus prophet_5_v_2 : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin 'ABCDEF0123456789ABCDEF0123456789'"
+        ),
+        "expected canonical bus statement (with uniquified name) in:\n{text}"
+    );
+}
+
+#[test]
+fn instrument_picker_filter_mode_consumes_keystrokes() {
+    let mut app = App::new();
+    app.instrument_picker.open = true;
+    app.handle_event(&key(KeyCode::Char('/')));
+    assert!(app.instrument_picker.filter_focused);
+    app.handle_event(&key(KeyCode::Char('p')));
+    app.handle_event(&key(KeyCode::Char('r')));
+    app.handle_event(&key(KeyCode::Char('o')));
+    assert_eq!(app.instrument_picker.filter, "pro");
+    app.handle_event(&key(KeyCode::Enter));
+    assert!(!app.instrument_picker.filter_focused);
+}
