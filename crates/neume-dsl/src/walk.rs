@@ -588,6 +588,7 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                     kind: BusTargetKind::Device,
                     value: strip_quotes(raw).to_owned(),
                     plugin: None,
+                    preset: None,
                 }
             }
             "osc_target" => {
@@ -596,12 +597,14 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                     kind: BusTargetKind::Osc,
                     value: strip_quotes(raw).to_owned(),
                     plugin: None,
+                    preset: None,
                 }
             }
             "cv_target" => BusTarget {
                 kind: BusTargetKind::Cv,
                 value: text(child_field(target_node, "pin")?, source)?.to_owned(),
                 plugin: None,
+                preset: None,
             },
             "midi_target" => {
                 let raw = text(child_field(target_node, "port")?, source)?;
@@ -609,6 +612,7 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                     kind: BusTargetKind::Midi,
                     value: strip_quotes(raw).to_owned(),
                     plugin: None,
+                    preset: None,
                 }
             }
             "synth_target" => {
@@ -623,6 +627,7 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                     kind: BusTargetKind::Synth,
                     value,
                     plugin: None,
+                    preset: None,
                 }
             }
             "vst3_target" => {
@@ -631,10 +636,15 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                     Some(p) => Some(strip_quotes(text(p, source)?).to_owned()),
                     None => None,
                 };
+                let preset = match child_field_optional(target_node, "preset") {
+                    Some(p) => Some(strip_quotes(text(p, source)?).to_owned()),
+                    None => None,
+                };
                 BusTarget {
                     kind: BusTargetKind::Vst3,
                     value: path,
                     plugin,
+                    preset,
                 }
             }
             "clap_target" => {
@@ -643,10 +653,15 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                     Some(p) => Some(strip_quotes(text(p, source)?).to_owned()),
                     None => None,
                 };
+                let preset = match child_field_optional(target_node, "preset") {
+                    Some(p) => Some(strip_quotes(text(p, source)?).to_owned()),
+                    None => None,
+                };
                 BusTarget {
                     kind: BusTargetKind::Clap,
                     value: path,
                     plugin,
+                    preset,
                 }
             }
             other => {
@@ -1843,6 +1858,41 @@ mod tests {
             body,
             BusBody::Target(t) if t.kind == BusTargetKind::Synth
         ));
+    }
+
+    #[test]
+    fn bus_decl_vst3_with_plugin_and_preset() {
+        let s = first_stmt(
+            "bus prophet : vst3 'p.vst3' plugin 'Prophet-5 V' preset '/tmp/x.vstpreset'\n",
+        );
+        let Stmt::BusDecl { body, .. } = s else {
+            panic!("expected BusDecl");
+        };
+        match body {
+            BusBody::Target(t) => {
+                assert_eq!(t.kind, BusTargetKind::Vst3);
+                assert_eq!(t.value, "p.vst3");
+                assert_eq!(t.plugin.as_deref(), Some("Prophet-5 V"));
+                assert_eq!(t.preset.as_deref(), Some("/tmp/x.vstpreset"));
+            }
+            BusBody::Projection(_) => panic!("expected target"),
+        }
+    }
+
+    #[test]
+    fn bus_decl_clap_with_preset_only() {
+        let s = first_stmt("bus c : clap 'c.clap' preset 'patches/a.clap-preset'\n");
+        let Stmt::BusDecl { body, .. } = s else {
+            panic!("expected BusDecl");
+        };
+        match body {
+            BusBody::Target(t) => {
+                assert_eq!(t.kind, BusTargetKind::Clap);
+                assert!(t.plugin.is_none());
+                assert_eq!(t.preset.as_deref(), Some("patches/a.clap-preset"));
+            }
+            BusBody::Projection(_) => panic!("expected target"),
+        }
     }
 
     #[test]

@@ -80,6 +80,10 @@ pub struct BusTarget {
     /// a specific entry from a multi-plugin factory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin: Option<String>,
+    /// Preset to load after activation. Only meaningful for `Vst3` and
+    /// `Clap`; for VST3 this is a path to a `.vstpreset` file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
 }
 
 /// Body of a `bus` declaration.
@@ -1574,6 +1578,13 @@ mod tests {
             kind: BusTargetKind::Midi,
             value: "IAC".into(),
             plugin: None,
+            preset: None,
+        }));
+        round_trip(&BusBody::Target(BusTarget {
+            kind: BusTargetKind::Vst3,
+            value: "p.vst3".into(),
+            plugin: Some("Prophet-5 V".into()),
+            preset: Some("/tmp/x.vstpreset".into()),
         }));
     }
 
@@ -1630,6 +1641,7 @@ mod tests {
                 kind: BusTargetKind::Midi,
                 value: "IAC".into(),
                 plugin: None,
+                preset: None,
             }),
             attrs: vec![AttrEntry {
                 key: "ch".into(),

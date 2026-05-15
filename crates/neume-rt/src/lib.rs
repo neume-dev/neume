@@ -33,6 +33,7 @@ pub mod plugin_host;
 pub mod scheduler;
 pub mod transport;
 pub mod vst3_host;
+pub mod vst3_preset;
 
 pub use audio_in::{AudioInError, AudioInput, LoopRecorder, RingConsumer};
 pub use audio_out::{AudioError, AudioSink, BlockFn, silent_block_fn};
@@ -53,6 +54,7 @@ pub use plugin_host::{
     PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
 };
 pub use vst3_host::Vst3Host;
+pub use vst3_preset::{PresetError, Vst3Preset, load_vst3_preset, parse_vst3_preset};
 pub use scheduler::{DispatchedEvent, SchedEvent, Scheduler};
 pub use transport::{
     DEFAULT_BPM, DEFAULT_PPQ, DEFAULT_SAMPLE_RATE, Transport, frames_to_ticks, ticks_to_frames,

@@ -168,9 +168,11 @@ module.exports = grammar({
     midi_target:   $ => seq('midi',   field('port', $.string)),
     synth_target:  $ => seq('synth',  optional(field('preset', $.string))),
     vst3_target:   $ => seq('vst3',   field('path', $.string),
-                            optional(seq('plugin', field('plugin', $.string)))),
+                            optional(seq('plugin', field('plugin', $.string))),
+                            optional(seq('preset', field('preset', $.string)))),
     clap_target:   $ => seq('clap',   field('path', $.string),
-                            optional(seq('plugin', field('plugin', $.string)))),
+                            optional(seq('plugin', field('plugin', $.string))),
+                            optional(seq('preset', field('preset', $.string)))),
 
     voice_decl: $ => seq(
       'voice',

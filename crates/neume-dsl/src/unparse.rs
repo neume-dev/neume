@@ -329,15 +329,20 @@ fn target(t: &BusTarget) -> String {
                 format!("synth '{}'", t.value)
             }
         }
-        BusTargetKind::Vst3 => match &t.plugin {
-            Some(p) => format!("vst3 '{}' plugin '{}'", t.value, p),
-            None => format!("vst3 '{}'", t.value),
-        },
-        BusTargetKind::Clap => match &t.plugin {
-            Some(p) => format!("clap '{}' plugin '{}'", t.value, p),
-            None => format!("clap '{}'", t.value),
-        },
+        BusTargetKind::Vst3 => plugin_target("vst3", t),
+        BusTargetKind::Clap => plugin_target("clap", t),
     }
+}
+
+fn plugin_target(tag: &str, t: &BusTarget) -> String {
+    let mut s = format!("{tag} '{}'", t.value);
+    if let Some(p) = &t.plugin {
+        s.push_str(&format!(" plugin '{p}'"));
+    }
+    if let Some(p) = &t.preset {
+        s.push_str(&format!(" preset '{p}'"));
+    }
+    s
 }
 
 fn attrs_block(entries: &[AttrEntry]) -> String {
@@ -923,7 +928,7 @@ mod tests {
             body: BusBody::Target(BusTarget {
                 kind: BusTargetKind::Device,
                 value: "Elektron/Digitakt".into(),
-                plugin: None,
+                plugin: None, preset: None,
             }),
             attrs: vec![AttrEntry {
                 key: "ch".into(),
@@ -943,7 +948,7 @@ mod tests {
             body: BusBody::Target(BusTarget {
                 kind: BusTargetKind::Synth,
                 value: "epiano".into(),
-                plugin: None,
+                plugin: None, preset: None,
             }),
             attrs: vec![],
         };
@@ -957,11 +962,48 @@ mod tests {
             body: BusBody::Target(BusTarget {
                 kind: BusTargetKind::Synth,
                 value: String::new(),
-                plugin: None,
+                plugin: None, preset: None,
             }),
             attrs: vec![],
         };
         assert_eq!(unparse_stmt(&s), "bus lead : synth");
+    }
+
+    #[test]
+    fn bus_decl_with_vst3_plugin_and_preset() {
+        let s = Stmt::BusDecl {
+            name: "prophet".into(),
+            body: BusBody::Target(BusTarget {
+                kind: BusTargetKind::Vst3,
+                value: "/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3".into(),
+                plugin: Some("Prophet-5 V".into()),
+                preset: Some("/tmp/x.vstpreset".into()),
+            }),
+            attrs: vec![],
+        };
+        assert_eq!(
+            unparse_stmt(&s),
+            "bus prophet : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' \
+             plugin 'Prophet-5 V' preset '/tmp/x.vstpreset'"
+        );
+    }
+
+    #[test]
+    fn bus_decl_with_clap_preset_only() {
+        let s = Stmt::BusDecl {
+            name: "c".into(),
+            body: BusBody::Target(BusTarget {
+                kind: BusTargetKind::Clap,
+                value: "c.clap".into(),
+                plugin: None,
+                preset: Some("patches/a.clap-preset".into()),
+            }),
+            attrs: vec![],
+        };
+        assert_eq!(
+            unparse_stmt(&s),
+            "bus c : clap 'c.clap' preset 'patches/a.clap-preset'"
+        );
     }
 
     #[test]

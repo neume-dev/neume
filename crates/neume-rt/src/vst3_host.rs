@@ -39,9 +39,12 @@ use vst3::Steinberg::Vst::{
     ProcessSetup, SpeakerArrangement,
 };
 use vst3::Steinberg::{
-    FUnknown, FUnknownVtbl, IPluginFactory, PClassInfo, TUID, int16, int32, kResultOk, tresult,
-    uint32,
+    FUnknown, FUnknownVtbl, IBStream, IBStreamVtbl, IPluginFactory, PClassInfo, TUID, int16,
+    int32, int64, kResultOk, tresult, uint32,
 };
+use vst3::Steinberg::IBStream_::IStreamSeekMode_;
+
+use crate::vst3_preset::Vst3Preset;
 
 use crate::plugin::vst3_bundle_binary;
 use crate::plugin_host::{
@@ -216,6 +219,100 @@ impl Vst3Host {
     #[must_use]
     pub fn class_id(&self) -> &str {
         &self.class_id
+    }
+
+    /// Apply a parsed `.vstpreset` to the live plugin.
+    ///
+    /// Walks the preset's `Comp` (component) and `Cont` (controller)
+    /// chunks and calls `IComponent::setState` / `IEditController::setState`
+    /// with a host-vended [`IBStream`] view of each chunk. Both chunks
+    /// are optional; presets that ship only a component chunk still
+    /// restore most of the plugin's audible state.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PluginHostError::HostFailure`] when:
+    /// - the host is not yet activated (no live `IComponent`),
+    /// - the preset's class id does not match the host's class id, or
+    /// - either `setState` call returns a non-`kResultOk` result.
+    pub fn load_preset(&mut self, preset: &Vst3Preset) -> Result<(), PluginHostError> {
+        // Reject obvious mismatches before touching the plugin. The
+        // VST3 SDK does not require setState to validate the source,
+        // and many plugins crash when fed state from a different class.
+        if let Err(e) = preset.ensure_class_id(&self.class_id) {
+            return Err(PluginHostError::HostFailure(format!(
+                "preset class-id mismatch: {e}"
+            )));
+        }
+        let State::Live { component_ptr, controller_ptr, .. } = self.state else {
+            return Err(PluginHostError::HostFailure(
+                "load_preset called on inactive plugin host".to_owned(),
+            ));
+        };
+        if component_ptr.is_null() {
+            return Err(PluginHostError::HostFailure(
+                "load_preset: component pointer is null".to_owned(),
+            ));
+        }
+        if let Some(state) = preset.component_state.as_deref() {
+            let mut stream = HostBStream::new(state);
+            // SAFETY: `component_ptr` is a live `IComponent` (state is
+            // `Live`). `stream` outlives the call and exposes a stable
+            // v-table pointer. `setState` returns a tresult.
+            let res = unsafe {
+                let vtbl = (*component_ptr).vtbl;
+                ((*vtbl).setState)(component_ptr, stream.as_ptr())
+            };
+            if res != kResultOk {
+                return Err(PluginHostError::HostFailure(format!(
+                    "IComponent::setState returned {res}"
+                )));
+            }
+        }
+        if let (Some(state), false) = (preset.controller_state.as_deref(), controller_ptr.is_null())
+        {
+            let mut stream = HostBStream::new(state);
+            // SAFETY: `controller_ptr` is a live `IEditController`.
+            let res = unsafe {
+                let vtbl = (*controller_ptr).vtbl;
+                ((*vtbl).setState)(controller_ptr, stream.as_ptr())
+            };
+            if res != kResultOk {
+                return Err(PluginHostError::HostFailure(format!(
+                    "IEditController::setState returned {res}"
+                )));
+            }
+            // Refresh the cached `params` snapshot: setState typically
+            // moves every parameter, so the cached `value` field is
+            // stale. Re-query through `IEditController::getParamNormalized`
+            // for each known id.
+            self.refresh_param_snapshot();
+        }
+        Ok(())
+    }
+
+    /// Re-query every cached parameter's normalized value from the
+    /// live `IEditController`. Used after [`Self::load_preset`] to make
+    /// `params()` reflect the loaded patch.
+    fn refresh_param_snapshot(&mut self) {
+        let State::Live { controller_ptr, .. } = self.state else {
+            return;
+        };
+        if controller_ptr.is_null() {
+            return;
+        }
+        // SAFETY: caller (`load_preset`) just confirmed the controller
+        // pointer is non-null and the host is `Live`.
+        for p in &mut self.params {
+            let v = unsafe {
+                let vtbl = (*controller_ptr).vtbl;
+                ((*vtbl).getParamNormalized)(controller_ptr, p.id)
+            };
+            // Map normalized 0..=1 back into the plain min..=max range
+            // we stored at activation time.
+            let plain = p.min + (p.max - p.min) * (v as f32);
+            p.value = plain.clamp(p.min.min(p.max), p.min.max(p.max));
+        }
     }
 
     fn ensure_buffers(&mut self, block: usize) {
@@ -1554,6 +1651,150 @@ impl HostEventList {
     }
 }
 
+// --- Host-side `IBStream` over an in-memory buffer ---
+
+/// Read-only `IBStream` view over a borrowed byte slice. The plugin
+/// reads its state through `IBStream::read` + `IBStream::seek`; the
+/// host never needs to support writes for `setState`, but the SDK
+/// requires the v-table entry to be present, so [`stream_write`]
+/// returns an error result.
+#[repr(C)]
+struct HostBStream {
+    iface: IBStream,
+    /// Backing storage. We hold a `*const u8` + `len` rather than a
+    /// slice to keep the layout reproducibly POD; the slice we built
+    /// from is alive for the duration of the call because it lives in
+    /// `Vst3Preset` owned by the caller of `load_preset`.
+    data: *const u8,
+    len: usize,
+    pos: usize,
+}
+
+// SAFETY: never aliased across threads; only used on the activation
+// thread.
+unsafe impl Send for HostBStream {}
+
+static B_STREAM_VTBL: IBStreamVtbl = IBStreamVtbl {
+    base: FUnknownVtbl {
+        queryInterface: stream_query_interface,
+        addRef: noop_addref,
+        release: noop_release,
+    },
+    read: stream_read,
+    write: stream_write,
+    seek: stream_seek,
+    tell: stream_tell,
+};
+
+unsafe extern "system" fn stream_query_interface(
+    this: *mut FUnknown,
+    _iid: *const TUID,
+    obj: *mut *mut c_void,
+) -> tresult {
+    unsafe {
+        *obj = this.cast::<c_void>();
+    }
+    kResultOk
+}
+
+unsafe extern "system" fn stream_read(
+    this: *mut IBStream,
+    buffer: *mut c_void,
+    num_bytes: int32,
+    num_bytes_read: *mut int32,
+) -> tresult {
+    let s = this.cast::<HostBStream>();
+    let s_ref = unsafe { &mut *s };
+    if num_bytes < 0 {
+        return -1;
+    }
+    let want = num_bytes as usize;
+    let remaining = s_ref.len.saturating_sub(s_ref.pos);
+    let take = want.min(remaining);
+    if take > 0 {
+        // SAFETY: `data` is alive for the duration of the call (the
+        // owning `Vec` is held by the caller via `Vst3Preset`).
+        unsafe {
+            let src = s_ref.data.add(s_ref.pos);
+            std::ptr::copy_nonoverlapping(src, buffer.cast::<u8>(), take);
+        }
+        s_ref.pos += take;
+    }
+    if !num_bytes_read.is_null() {
+        unsafe { *num_bytes_read = take as int32 };
+    }
+    kResultOk
+}
+
+unsafe extern "system" fn stream_write(
+    _this: *mut IBStream,
+    _buffer: *mut c_void,
+    _num_bytes: int32,
+    num_bytes_written: *mut int32,
+) -> tresult {
+    if !num_bytes_written.is_null() {
+        unsafe { *num_bytes_written = 0 };
+    }
+    // Read-only stream; report failure so plugins do not silently
+    // believe their write succeeded.
+    -1
+}
+
+unsafe extern "system" fn stream_seek(
+    this: *mut IBStream,
+    pos: int64,
+    mode: int32,
+    result: *mut int64,
+) -> tresult {
+    let s = this.cast::<HostBStream>();
+    let s_ref = unsafe { &mut *s };
+    // VST3 documents `seek` as bounded by `[0, length]` (length-tell
+    // is allowed); we clamp accordingly.
+    let len_i64 = s_ref.len as i64;
+    let cur_i64 = s_ref.pos as i64;
+    let base: i64 = match mode {
+        m if m == IStreamSeekMode_::kIBSeekSet as i32 => 0,
+        m if m == IStreamSeekMode_::kIBSeekCur as i32 => cur_i64,
+        m if m == IStreamSeekMode_::kIBSeekEnd as i32 => len_i64,
+        _ => return -1,
+    };
+    let target = base.saturating_add(pos);
+    let clamped = target.clamp(0, len_i64);
+    s_ref.pos = clamped as usize;
+    if !result.is_null() {
+        unsafe { *result = clamped };
+    }
+    kResultOk
+}
+
+unsafe extern "system" fn stream_tell(this: *mut IBStream, pos: *mut int64) -> tresult {
+    let s = this.cast::<HostBStream>();
+    let s_ref = unsafe { &*s };
+    if pos.is_null() {
+        return -1;
+    }
+    unsafe { *pos = s_ref.pos as int64 };
+    kResultOk
+}
+
+impl HostBStream {
+    fn new(bytes: &[u8]) -> Self {
+        Self {
+            iface: IBStream {
+                vtbl: &raw const B_STREAM_VTBL,
+            },
+            data: bytes.as_ptr(),
+            len: bytes.len(),
+            pos: 0,
+        }
+    }
+
+    fn as_ptr(&mut self) -> *mut IBStream {
+        let p: *mut HostBStream = self;
+        p.cast::<IBStream>()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1745,6 +1986,123 @@ mod tests {
         let mut output = vec![0.0f32; 128];
         host.process(&input, &mut output, &[]).unwrap();
         let _ = host.params();
+        host.deactivate();
+    }
+
+    // --- HostBStream tests ---
+
+    #[test]
+    fn host_bstream_read_then_eof() {
+        let data: Vec<u8> = (0u8..16).collect();
+        let mut s = HostBStream::new(&data);
+        unsafe {
+            let mut buf = [0u8; 8];
+            let mut n: int32 = 0;
+            assert_eq!(
+                stream_read(s.as_ptr(), buf.as_mut_ptr().cast(), 8, &raw mut n),
+                kResultOk
+            );
+            assert_eq!(n, 8);
+            assert_eq!(&buf[..], &data[..8]);
+            // Short read at EOF reports the truncated count.
+            let mut buf2 = [0u8; 16];
+            assert_eq!(
+                stream_read(s.as_ptr(), buf2.as_mut_ptr().cast(), 16, &raw mut n),
+                kResultOk
+            );
+            assert_eq!(n, 8);
+            assert_eq!(&buf2[..8], &data[8..]);
+        }
+    }
+
+    #[test]
+    fn host_bstream_seek_set_cur_end_and_tell() {
+        let data: Vec<u8> = (0u8..32).collect();
+        let mut s = HostBStream::new(&data);
+        unsafe {
+            let mut got: int64 = 0;
+            // kIBSeekSet to 10
+            assert_eq!(
+                stream_seek(s.as_ptr(), 10, IStreamSeekMode_::kIBSeekSet as i32, &raw mut got),
+                kResultOk
+            );
+            assert_eq!(got, 10);
+            let mut tell: int64 = 0;
+            assert_eq!(stream_tell(s.as_ptr(), &raw mut tell), kResultOk);
+            assert_eq!(tell, 10);
+            // kIBSeekCur +5
+            assert_eq!(
+                stream_seek(s.as_ptr(), 5, IStreamSeekMode_::kIBSeekCur as i32, &raw mut got),
+                kResultOk
+            );
+            assert_eq!(got, 15);
+            // kIBSeekEnd -4
+            assert_eq!(
+                stream_seek(s.as_ptr(), -4, IStreamSeekMode_::kIBSeekEnd as i32, &raw mut got),
+                kResultOk
+            );
+            assert_eq!(got, 28);
+            // Out-of-range seek clamps to [0, len].
+            assert_eq!(
+                stream_seek(
+                    s.as_ptr(),
+                    9999,
+                    IStreamSeekMode_::kIBSeekSet as i32,
+                    &raw mut got,
+                ),
+                kResultOk
+            );
+            assert_eq!(got, 32);
+        }
+    }
+
+    #[test]
+    fn host_bstream_write_rejected() {
+        let data = [0u8; 4];
+        let mut s = HostBStream::new(&data);
+        unsafe {
+            let mut written: int32 = 0;
+            let buf = [1u8, 2, 3, 4];
+            let res = stream_write(
+                s.as_ptr(),
+                buf.as_ptr() as *mut c_void,
+                4,
+                &raw mut written,
+            );
+            assert_ne!(res, kResultOk);
+            assert_eq!(written, 0);
+        }
+    }
+
+    /// Real-plugin preset-load smoke test guarded by env vars.
+    #[test]
+    #[ignore = "requires NEUME_TEST_VST3_PATH + NEUME_TEST_VST3_CLASS_ID + NEUME_TEST_VST3_PRESET"]
+    fn real_vst3_load_preset_changes_params() {
+        let Ok(path) = std::env::var("NEUME_TEST_VST3_PATH") else {
+            return;
+        };
+        let Ok(id) = std::env::var("NEUME_TEST_VST3_CLASS_ID") else {
+            return;
+        };
+        let Ok(preset_path) = std::env::var("NEUME_TEST_VST3_PRESET") else {
+            return;
+        };
+        let mut host = Vst3Host::open(path, id).unwrap();
+        host.activate(48_000.0, 256).unwrap();
+        let before = host.params();
+        let preset = crate::vst3_preset::load_vst3_preset(std::path::Path::new(&preset_path))
+            .expect("load preset");
+        host.load_preset(&preset).expect("apply preset");
+        let after = host.params();
+        // At least one parameter should differ after applying the
+        // preset. If they all match it usually means setState was a
+        // no-op (wrong class id) or the plugin reset to defaults; both
+        // are bugs we want to catch.
+        let differs = before
+            .iter()
+            .zip(after.iter())
+            .any(|(a, b)| (a.value - b.value).abs() > f32::EPSILON);
+        assert!(differs, "preset load did not change any parameter");
         host.deactivate();
     }
 }

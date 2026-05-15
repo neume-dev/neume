@@ -1,50 +1,48 @@
 @bpm 92
 @bars 4
 @meter 4/4
-@title 'Fugue in A minor, voiced through Arturia Prophet 5 V'
+@title 'Fugue in A minor, voiced through three Prophet 5 V instances'
 
-# Same three-voice fugue as `fugue_a_minor.neu`, but every voice
-# routes to Arturia Prophet 5 V (a VST3 instrument hosted by neume's
-# live runtime). Three real DSL parameter automations drive the
-# plugin's filter section while the fugue plays, shaping the sound
-# from a darker, slightly-resonant timbre on the exposition into a
-# brighter, more resonant timbre by the cadence.
+# Three-voice fugue routed through three independent Arturia
+# Prophet 5 V instances, each loaded with its own factory-style
+# `.vstpreset` patch. Per-voice parameter automation shapes each
+# instance differently:
 #
-# The VST3 bundle path below is the standard macOS install location.
-# The class id `41727475-4156-4953-5052-4F3550726F63` was captured
-# from the bundle on disk via `neume plugin-list`:
+# - soprano: bright lead patch, moderate cutoff ramp, light vibrato.
+# - alto:    pad patch, slow cutoff sweep around a mid centre, growing resonance.
+# - bass:    bass patch, slow deep cutoff LFO, opening envelope mod for movement.
 #
-#   $ neume plugin-list "/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3"
-#   neume plugin-list: ... (VST3, 1 class)
-#   41727475-4156-4953-5052-4F3550726F63  Prophet-5 V  Arturia  Audio Module Class
-#
-# Parameter names below were captured the same way, via
-# `neume plugin-params ...`. The full fixture is checked in at
+# The Prophet 5 V VST3 class id below was captured from the bundle on
+# disk via `neume plugin-list`; parameter names came from
+# `neume plugin-params`. The full parameter fixture is checked in at
 # `examples/dsl/fugue_a_minor_prophet5_params.txt`.
 
-bus prophet : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63'
+bus prophet_soprano : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63' preset '/Users/aaron/Music/Ableton/User Library/Presets/Instruments/Arturia/angle-basin-lead-core.vstpreset'
+bus prophet_alto    : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63' preset '/Users/aaron/Music/Ableton/User Library/Presets/Instruments/Arturia/angle-basin-pad-core.vstpreset'
+bus prophet_bass    : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63' preset '/Users/aaron/Music/Ableton/User Library/Presets/Instruments/Arturia/angle-basin-bass-core.vstpreset'
 
-# ── Three real parameter automations on the Prophet 5 ───────────
-#
-# 1. Filter Frequency (cutoff) tracks a slow sine LFO around a dark
-#    centre, opening and closing the filter through the piece.
-# 2. Filter Resonance ramps from a near-clean setting at the entry
-#    of the subject to a moderately resonant setting by the cadence,
-#    so successive entries gain bite as the texture thickens.
-# 3. Filter Envelope Modulation pulses at half the cutoff-LFO rate so
-#    each note's envelope sweep grows and shrinks with the section.
+# ── Per-voice parameter automation (normalised 0..1) ────────────────
 #
 # All three parameters are normalised 0..1 on the VST3 side; the
-# `lfo` / `automate.ramp` helpers return values in the parameter's
-# own range, so we centre and scale by hand.
+# `lfo` / `ramp` helpers return values in that range directly. Each
+# bus is addressed by its own name so the three Prophet 5 V instances
+# can take independent shapes simultaneously.
 
-param prophet.'Filter Frequency'            = lfo(rate=0.125, depth=0.35, center=0.55)
-param prophet.'Filter Resonance'            = ramp(from=0.1, to=0.55, over=63)
-param prophet.'Filter Envelope Modulation'  = lfo(rate=0.0625, depth=0.30, center=0.55)
+# Soprano: a brighter cutoff ramp on the lead.
+param prophet_soprano.'Filter Frequency'           = ramp(from=0.55, to=0.80, over=63)
+param prophet_soprano.'Filter Resonance'           = lfo(rate=0.25, depth=0.10, center=0.30)
+
+# Alto: a moderate cutoff sweep on the pad.
+param prophet_alto.'Filter Frequency'              = lfo(rate=0.0625, depth=0.20, center=0.55)
+param prophet_alto.'Filter Resonance'              = ramp(from=0.10, to=0.45, over=63)
+
+# Bass: a slow / deep LFO and growing envelope modulation.
+param prophet_bass.'Filter Frequency'              = lfo(rate=0.03125, depth=0.30, center=0.40)
+param prophet_bass.'Filter Envelope Modulation'    = ramp(from=0.10, to=0.65, over=63)
 
 # ── Theory: subjects, countersubjects, episodes ──────────────────
 #
-# Identical to `fugue_a_minor.neu`. Only the bus binding changes.
+# Identical to `fugue_a_minor.neu`. Only the bus bindings change.
 
 let subj = "a4 [c5 b4] c5 [d5 e5] e5 [d5 c5] b4 [a4 g4] a4 [b4 c5] d5 e5 [d5 c5] b4 a4 a4"
 
@@ -58,19 +56,15 @@ let bridge = "[a5 g5] [e5 d5] [c5 b4] [a4 g4] [a4 b4] [c5 d5] [e5 g5] [a5 b5] c5
 
 let cadence = "a4 b4 c5 d5 e5 d5 c5 b4 [c5 b4] [a4 g4] [e4 d4] c4 ~ ~ a4 a4"
 
-# ── Voices: every voice runs through the Prophet 5 bus ───────────
+# ── Voices ───────────────────────────────────────────────────────────
 #
-# Plugin-instrument hosts in neume are single-instance, so the
-# soprano / alto / bass tracks share one Prophet 5 process. The
-# Prophet 5 V plugin reports as a polyphonic instrument and accepts
-# overlapping note-on events from all three voices on the same MIDI
-# channel; the resulting polyphony is what gives the fugue its
-# layered texture under the filter automation.
+# Each voice owns its own Prophet 5 V instance; the three plugin
+# processes run in parallel and their outputs sum at the mixer.
 
-voice soprano on prophet = subj >> csub >> csub2 >> bridge >> csub >> cadence
+voice soprano on prophet_soprano = subj >> csub >> csub2 >> bridge >> csub >> cadence
 
-voice alto    on prophet = rest(4) >> answer >> csub >> csub2 >> answer >> cadence
+voice alto    on prophet_alto    = rest(4) >> answer >> csub >> csub2 >> answer >> cadence
 
-voice bass    on prophet = rest(8) >> (subj |> octave(-1)) >> (csub |> octave(-1)) >> (bridge |> octave(-1)) >> (cadence |> octave(-1))
+voice bass    on prophet_bass    = rest(8) >> (subj |> octave(-1)) >> (csub |> octave(-1)) >> (bridge |> octave(-1)) >> (cadence |> octave(-1))
 
 section 'fugue' bars 0..24 voices all
