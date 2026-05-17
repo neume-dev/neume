@@ -169,6 +169,48 @@ pub enum Command {
         /// Track row.
         track: usize,
     },
+    /// Set a track's mute flag directly. Unlike [`Command::ToggleMute`]
+    /// this is idempotent and is used by the project-apply path to
+    /// rebuild deterministic state.
+    SetMute {
+        /// Track row.
+        track: usize,
+        /// New mute value.
+        mute: bool,
+    },
+    /// Set a track's solo flag directly. See [`Command::SetMute`].
+    SetSolo {
+        /// Track row.
+        track: usize,
+        /// New solo value.
+        solo: bool,
+    },
+    /// Set a track's record-arm flag directly. See [`Command::SetMute`].
+    /// This does *not* start or stop the loop recorder; only
+    /// [`Command::ToggleArm`] manipulates the recorder lifecycle.
+    SetArm {
+        /// Track row.
+        track: usize,
+        /// New arm value.
+        arm: bool,
+    },
+    /// Drop every send slot on `track`. Used by the project-apply path
+    /// before re-pushing the captured slot list so the result is
+    /// independent of the live state.
+    ClearSends {
+        /// Track row.
+        track: usize,
+    },
+    /// Toggle the most-recently-appended send slot on `track`. Used by
+    /// the project-apply path together with [`Command::AddSend`] to
+    /// restore a send whose `enabled` flag is `false` without needing
+    /// to track its index across the command-channel boundary.
+    SetSendEnabledByLast {
+        /// Track row.
+        track: usize,
+        /// New enabled value applied to the last send slot.
+        enabled: bool,
+    },
     /// Set a track's volume in dB.
     SetVolume {
         /// Track row.
@@ -934,6 +976,38 @@ impl LiveRuntime {
         let world = self.world.lock().ok()?;
         let slot = world.plugins.instruments.get(track_idx)?;
         slot.as_ref().and_then(|host| host.param_range(param_id))
+    }
+
+    /// Run `f` against an exclusive snapshot of the audio-thread
+    /// state. The closure receives the live [`Session`] and the
+    /// [`LivePlugins`] sidecar by reference; mutations made through
+    /// the references are *not* surfaced back to the audio thread
+    /// (use the [`Command`] channel for that). Returns `None` only
+    /// when the world mutex is poisoned (audio-thread panic).
+    ///
+    /// Threading: this locks the audio-thread world for the duration
+    /// of the closure. Callers must keep the closure short - any
+    /// allocation, file I/O, or long compute will starve the audio
+    /// thread. The project-capture path uses this once per save.
+    pub fn with_world<F, T>(&self, f: F) -> Option<T>
+    where
+        F: FnOnce(&Session, &LivePlugins) -> T,
+    {
+        let world = self.world.lock().ok()?;
+        Some(f(&world.session, &world.plugins))
+    }
+
+    /// Capture a [`crate::project::Project`] snapshot of the live
+    /// state. `source_file` and `source_sha256` are recorded verbatim
+    /// into the project header so the loader can detect drift.
+    /// Returns `None` only on a poisoned audio-thread mutex.
+    #[must_use]
+    pub fn capture_project(
+        &self,
+        source_file: &str,
+        source_sha256: &str,
+    ) -> Option<crate::project::Project> {
+        crate::project::Project::from_runtime(self, source_file, source_sha256)
     }
 
     /// Send a raw [`Command`]. Use the typed helpers above when you
@@ -1943,6 +2017,51 @@ fn apply_command(
         Command::ToggleArm { track } => {
             if let Some(t) = session.tracks.get_mut(track) {
                 t.armed = !t.armed;
+            }
+        }
+        Command::SetMute { track, mute } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                t.mute = mute;
+                if mute {
+                    launcher.stop_track(track);
+                    if let Some(s) = synth {
+                        s.cc(t.midi_channel, 120, 0, 0);
+                    }
+                }
+            }
+        }
+        Command::SetSolo { track, solo } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                t.solo = solo;
+            }
+            let any_solo = session.tracks.iter().any(|t| t.solo);
+            if any_solo {
+                let non_solo: Vec<usize> = session
+                    .tracks
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, t)| (!t.solo).then_some(i))
+                    .collect();
+                for i in non_solo {
+                    launcher.stop_track(i);
+                }
+            }
+        }
+        Command::SetArm { track, arm } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                t.armed = arm;
+            }
+        }
+        Command::ClearSends { track } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                t.sends.clear();
+            }
+        }
+        Command::SetSendEnabledByLast { track, enabled } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                if let Some(slot) = t.sends.last_mut() {
+                    slot.enabled = enabled;
+                }
             }
         }
         Command::SetVolume { track, db } => {

@@ -22,6 +22,7 @@
 - [Compose two named genres](how-to/compose-genres.md)
 - [Add a device profile](how-to/add-a-device-profile.md)
 - [Install the VSCode extension](how-to/install-vscode-extension.md)
+- [Save and load runtime state](how-to/save-and-load-project.md)
 
 # Reference
 
@@ -34,6 +35,7 @@
 - [Bus targets](reference/bus-targets.md)
 - [Runtime](reference/runtime.md)
 - [Live runtime](reference/live-runtime.md)
+- [`.neume-project` format](reference/project-format.md)
 - [Built-in synth](reference/synth.md)
 - [DSP effects](reference/dsp.md)
 - [Genre registry](reference/genres.md)

@@ -23,4 +23,8 @@ neume-rt    = { path = "../neume-rt" }
 neume-synth = { path = "../neume-synth" }
 serde       = { workspace = true }
 serde_json  = { workspace = true }
+sha2        = { workspace = true }
 thiserror   = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

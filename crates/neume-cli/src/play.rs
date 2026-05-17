@@ -76,6 +76,12 @@ pub struct PlayArgs {
     /// session-mode files. Ignored when `--render-to` is not given.
     #[arg(long = "render-seconds", value_name = "SECS")]
     pub render_seconds: Option<f32>,
+    /// Apply a `.neume-project` file's runtime overrides on start.
+    /// The project's `source_file` is informational; the source we
+    /// load is always the positional `<FILE>` argument. SHA mismatch
+    /// surfaces a warning but apply still runs.
+    #[arg(long = "project", value_name = "PATH")]
+    pub project: Option<PathBuf>,
 }
 
 /// Resolved audition mode derived from a [`Session`] and the
@@ -112,7 +118,10 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         )));
     }
 
-    let source = std::fs::read_to_string(file)?;
+    let source_bytes = std::fs::read(file)?;
+    let source = std::str::from_utf8(&source_bytes)
+        .map_err(|e| CliError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))?
+        .to_owned();
     let program = neume_dsl::parse(&source).map_err(|_| CliError::ParseFailure)?;
     let session_name = file
         .file_stem()
@@ -130,11 +139,35 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
     // (or does not) fire.
     apply_loop_override(&mut session, mode);
 
+    // Load the project file early so we can layer its mixer / send /
+    // plugin overrides onto the in-memory session before either the
+    // live runtime or the offline render path consumes it. Project
+    // failures (missing file, version too new, JSON parse) are fatal;
+    // SHA mismatches only print a warning.
+    let project_loaded: Option<neume_live::Project> = match args.project.as_ref() {
+        Some(path) => {
+            let p = neume_live::Project::load(path).map_err(map_project_err)?;
+            let actual_sha = neume_live::sha256_hex(&source_bytes);
+            if actual_sha != p.source_sha256 {
+                eprintln!(
+                    "neume play: project SHA mismatch (expected {}, got {}); applying anyway",
+                    p.source_sha256, actual_sha
+                );
+            }
+            apply_project_to_session(&p, &mut session);
+            Some(p)
+        }
+        None => None,
+    };
+
     // Build the plugin-instrument sidecar. This opens every plugin
     // bus referenced by the program, pre-activates each host, and
     // compiles every `param ... = ...` mapping. Failures are
     // collected as diagnostics rather than aborting the load.
-    let plugins = live_plugins_from_program(&program, &mut session);
+    let mut plugins = live_plugins_from_program(&program, &mut session);
+    if let Some(project) = project_loaded.as_ref() {
+        apply_project_plugin_params(project, &session, &mut plugins);
+    }
     let plugin_track_names: Vec<(String, String, String)> = session
         .tracks
         .iter()
@@ -191,6 +224,13 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
 
     let runtime = LiveRuntime::start_with_plugins(session, plugins, &options)
         .map_err(|e| map_runtime_err(&e))?;
+    if let Some(project) = project_loaded.as_ref() {
+        let actual_sha = neume_live::sha256_hex(&source_bytes);
+        let diagnostics = project.apply_with_source(&runtime, &actual_sha);
+        for d in &diagnostics {
+            eprintln!("neume play: project: {}", d.summary());
+        }
+    }
 
     println!(
         "neume play: device sample rate {} Hz, {} channels, built-in synth {}",
@@ -424,6 +464,106 @@ fn map_runtime_err(err: &neume_live::RuntimeError) -> CliError {
     CliError::Io(std::io::Error::other(err.to_string()))
 }
 
+fn map_project_err(err: neume_live::ProjectError) -> CliError {
+    match err {
+        neume_live::ProjectError::Json(e) => CliError::Json(e),
+        neume_live::ProjectError::Io(e) => CliError::Io(e),
+        neume_live::ProjectError::VersionTooNew { found, supported } => {
+            CliError::Io(std::io::Error::other(format!(
+                "project version {found} is newer than supported version {supported}"
+            )))
+        }
+    }
+}
+
+/// Apply a project's per-track mixer / send state directly onto a
+/// pre-runtime [`Session`]. Used by `--project` in both the live and
+/// the offline render paths so the session passed downstream already
+/// reflects the project's overrides. Plugin-parameter overrides are
+/// **not** applied here; those go through the live runtime after
+/// start because plugin hosts only exist as audio-thread state.
+/// Apply each project plugin-parameter override directly to the
+/// matching plugin host. Used by `--project` so the offline render
+/// path (which never opens a command channel) still picks up the
+/// overrides. By-name resolution mirrors the live runtime's apply
+/// path: the captured parameter name wins, the captured id is a
+/// fallback only.
+fn apply_project_plugin_params(
+    project: &neume_live::Project,
+    session: &Session,
+    plugins: &mut LivePlugins,
+) {
+    use std::collections::HashMap;
+    let lookup: HashMap<&str, usize> = session
+        .tracks
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.name.as_str(), i))
+        .collect();
+    for ts in &project.tracks {
+        let Some(&idx) = lookup.get(ts.name.as_str()) else {
+            continue;
+        };
+        let Some(slot) = plugins.instruments.get_mut(idx) else {
+            continue;
+        };
+        let Some(host) = slot.as_mut() else {
+            continue;
+        };
+        for ov in &ts.plugin_param_overrides {
+            let resolved = host
+                .lookup_param_id(&ov.param_name)
+                .or(Some(ov.param_id));
+            if let Some(param_id) = resolved {
+                let _ = host.set_param(param_id, ov.value);
+            }
+        }
+    }
+}
+
+fn apply_project_to_session(project: &neume_live::Project, session: &mut Session) {
+    use std::collections::HashMap;
+    let name_to_index: HashMap<&str, usize> = session
+        .tracks
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.name.as_str(), i))
+        .collect::<HashMap<_, _>>()
+        .into_iter()
+        .collect();
+    // Materialize the (name -> index) map as an owned Vec so the
+    // borrow checker is happy mutating tracks below.
+    let owned: Vec<(String, usize)> = name_to_index
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v))
+        .collect();
+    let lookup: HashMap<String, usize> = owned.into_iter().collect();
+    session.launch_quantize = project.transport.launch_quantize;
+    for ts in &project.tracks {
+        let Some(&idx) = lookup.get(&ts.name) else {
+            continue;
+        };
+        if let Some(track) = session.tracks.get_mut(idx) {
+            track.volume_db = ts.volume_db;
+            track.pan = ts.pan;
+            track.mute = ts.mute;
+            track.solo = ts.solo;
+            track.armed = ts.arm;
+            track.sends.clear();
+            for s in &ts.sends {
+                if let Some(&target_idx) = lookup.get(&s.target) {
+                    track.sends.push(neume_live::SendSlot {
+                        target: target_idx,
+                        amount_db: s.amount_db,
+                        mode: s.mode,
+                        enabled: s.enabled,
+                    });
+                }
+            }
+        }
+    }
+}
+
 /// Print plugin-instrument bus + parameter-mapping summary lines.
 fn print_plugin_banner(
     plugin_tracks: &[(String, String, String)],
@@ -562,6 +702,7 @@ mod tests {
             scene: None,
             render_to: None,
             render_seconds: None,
+            project: None,
         }
     }
 

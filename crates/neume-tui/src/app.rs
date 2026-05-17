@@ -156,6 +156,22 @@ pub struct App {
     /// Cached `.vstpreset` index. Lazily populated on first preset
     /// picker open; reused across sessions until invalidated.
     pub preset_discovery_cache: Option<Vec<PresetDescriptor>>,
+    /// Path of the `.neume-project` file last saved or loaded; used
+    /// as the default target for `:save-project` and as the source
+    /// label in status messages.
+    pub project_path: Option<PathBuf>,
+    /// Content hash (timestamps stripped) of the project at last
+    /// save / load. Compared against a fresh capture each tick to
+    /// drive the status-bar drift marker.
+    pub project_hash: Option<String>,
+    /// `true` when the live runtime state differs from the last
+    /// saved project. Refreshed once per UI tick by
+    /// [`Self::refresh_project_drift`].
+    pub project_drift: bool,
+    /// Last wall-clock instant at which [`Self::refresh_project_drift`]
+    /// ran. The ticker fires at 33ms, but drift checks lock the
+    /// audio-thread world so we throttle to one check per second.
+    pub last_drift_check: Instant,
 }
 
 impl App {
@@ -213,6 +229,10 @@ impl App {
             instrument_picker: InstrumentPickerState::default(),
             preset_picker: None,
             preset_discovery_cache: None,
+            project_path: None,
+            project_hash: None,
+            project_drift: false,
+            last_drift_check: Instant::now(),
         }
     }
 
@@ -701,6 +721,106 @@ impl App {
         self.snapshot
             .push_message(format!("saved {}", path.display()), false);
         Ok(())
+    }
+
+    /// Capture the current live runtime state to a `.neume-project`
+    /// file. The default path is `<source-basename>.neume-project`
+    /// next to the source file. Sets [`Self::project_path`] and
+    /// [`Self::project_hash`] so the status-bar drift indicator
+    /// resets to "clean".
+    pub fn save_project(&mut self, target: Option<&Path>) -> Result<(), AppError> {
+        let runtime = self
+            .runtime
+            .as_ref()
+            .ok_or_else(|| AppError::Bridge(anyhow!("no runtime; load a program first")))?;
+        let source_path = self
+            .path
+            .as_ref()
+            .ok_or_else(|| AppError::Bridge(anyhow!("no source path bound; :save first")))?
+            .clone();
+        let source_bytes = std::fs::read(&source_path)?;
+        let source_sha = neume_live::sha256_hex(&source_bytes);
+        let source_file = source_path.to_string_lossy().to_string();
+        let mut project = runtime
+            .capture_project(&source_file, &source_sha)
+            .ok_or_else(|| AppError::Bridge(anyhow!("audio thread poisoned; cannot capture")))?;
+        let out_path = target
+            .map_or_else(|| default_project_path(&source_path), Path::to_path_buf);
+        project
+            .save(&out_path)
+            .map_err(|e| AppError::Bridge(anyhow!("project save failed: {e}")))?;
+        self.project_path = Some(out_path.clone());
+        self.project_hash = runtime
+            .capture_project("", "")
+            .map(|p| p.content_hash());
+        self.snapshot.push_message(
+            format!("saved project -> {}", out_path.display()),
+            false,
+        );
+        Ok(())
+    }
+
+    /// Read a `.neume-project` file, open the source it references
+    /// (if not already loaded), and apply its overrides through the
+    /// live runtime. Diagnostics from
+    /// [`neume_live::Project::apply_with_source`] are surfaced to the
+    /// status bar.
+    pub fn load_project(&mut self, path: &Path) -> Result<(), AppError> {
+        let project = neume_live::Project::load(path)
+            .map_err(|e| AppError::Bridge(anyhow!("project load failed: {e}")))?;
+        // Open the source the project names if we don't already have
+        // it loaded. Relative paths resolve next to the project file.
+        let source_path = resolve_project_source(path, &project.source_file);
+        let already_loaded = self.path.as_ref() == Some(&source_path);
+        if !already_loaded {
+            self.open(&source_path)?;
+        }
+        let runtime = self
+            .runtime
+            .as_ref()
+            .ok_or_else(|| AppError::Bridge(anyhow!("runtime did not start")))?;
+        let source_bytes = std::fs::read(&source_path)?;
+        let actual_sha = neume_live::sha256_hex(&source_bytes);
+        let diagnostics = project.apply_with_source(runtime, &actual_sha);
+        for d in &diagnostics {
+            self.snapshot.push_message(format!("project: {}", d.summary()), true);
+        }
+        self.project_path = Some(path.to_path_buf());
+        self.project_hash = runtime
+            .capture_project("", "")
+            .map(|p| p.content_hash());
+        self.snapshot.push_message(
+            format!(
+                "loaded project {} ({} diagnostic(s))",
+                path.display(),
+                diagnostics.len()
+            ),
+            false,
+        );
+        Ok(())
+    }
+
+    /// Recompute the live project hash and update
+    /// [`Self::project_drift`]. Called once per UI tick from the run
+    /// loop so the status-bar drift indicator stays current.
+    pub fn refresh_project_drift(&mut self) {
+        let Some(runtime) = self.runtime.as_ref() else {
+            self.project_drift = false;
+            return;
+        };
+        let Some(baseline) = self.project_hash.as_ref() else {
+            self.project_drift = false;
+            return;
+        };
+        // Use an empty source file / SHA for the hash check: the
+        // content_hash deliberately excludes timestamps and the
+        // source-binding header reduces to the same constant on both
+        // sides of the comparison.
+        let Some(project) = runtime.capture_project("", "") else {
+            return;
+        };
+        let current = project.content_hash();
+        self.project_drift = &current != baseline;
     }
 
     /// Re-parse + re-walk + re-schedule the in-buffer source.
@@ -1746,6 +1866,10 @@ impl App {
                     self.refresh_runtime_snapshot();
                     self.collect_finished_recordings();
                     self.pump_instrument_picker();
+                    if self.last_drift_check.elapsed() >= Duration::from_secs(1) {
+                        self.refresh_project_drift();
+                        self.last_drift_check = Instant::now();
+                    }
                 }
             }
             if started.elapsed() > Duration::from_secs(60 * 60 * 24) {
@@ -1909,6 +2033,34 @@ fn bpm_delta(modifiers: KeyModifiers) -> f64 {
     } else {
         0.1
     }
+}
+
+/// Default `.neume-project` path for `source.neu`:
+/// `source.neu.neume-project` in the same directory.
+fn default_project_path(source: &Path) -> PathBuf {
+    let mut out = source.to_path_buf();
+    let name = source
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("out");
+    out.set_file_name(format!("{name}.neume-project"));
+    out
+}
+
+/// Resolve a project file's `source_file` field to an absolute path:
+/// honour absolute paths, otherwise look next to the project file.
+fn resolve_project_source(project_path: &Path, source_file: &str) -> PathBuf {
+    let candidate = PathBuf::from(source_file);
+    if candidate.is_absolute() && candidate.exists() {
+        return candidate;
+    }
+    if let Some(parent) = project_path.parent() {
+        let beside = parent.join(&candidate);
+        if beside.exists() {
+            return beside;
+        }
+    }
+    candidate
 }
 
 #[cfg(test)]

@@ -6,12 +6,15 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-cli/0.1.0")]
 
+pub mod diff_project;
 pub mod export;
 pub mod genres;
+pub mod load_project;
 pub mod parse;
 pub mod play;
 pub mod plugin;
 pub mod recipes;
+pub mod save_project;
 
 use clap::{Parser, Subcommand};
 
@@ -47,6 +50,14 @@ pub enum Command {
     PluginList(plugin::PluginListArgs),
     /// List parameters exposed by a plugin class.
     PluginParams(plugin::PluginParamsArgs),
+    /// Capture the default project state for a `.neu` file and write
+    /// it to a `.neume-project` JSON file.
+    SaveProject(save_project::SaveProjectArgs),
+    /// Read a `.neume-project` file, locate its `.neu` source, and
+    /// apply the project's overrides through a fresh runtime.
+    LoadProject(load_project::LoadProjectArgs),
+    /// Print a human-readable diff between two `.neume-project` files.
+    DiffProject(diff_project::DiffProjectArgs),
 }
 
 /// Errors surfaced by the CLI library.
@@ -118,5 +129,8 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::Play(args) => play::run(args),
         Command::PluginList(args) => plugin::run_list(args),
         Command::PluginParams(args) => plugin::run_params(args),
+        Command::SaveProject(args) => save_project::run(args),
+        Command::LoadProject(args) => load_project::run(args),
+        Command::DiffProject(args) => diff_project::run(args),
     }
 }

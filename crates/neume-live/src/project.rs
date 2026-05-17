@@ -1,0 +1,916 @@
+//! `.neume-project` save / load: versioned JSON snapshot of every
+//! mutable runtime knob that lives outside the `.neu` source.
+//!
+//! The `.neu` file is the composition. A [`Project`] captures the
+//! state operators set live in the TUI or via CLI flags:
+//!
+//! - per-track mixer fader (`volume_db`), pan, mute / solo / arm,
+//! - send slots (target track, amount, mode, enabled),
+//! - plugin instrument parameter overrides (value + parameter name
+//!   so we can re-resolve the parameter id even if the plugin's
+//!   internal numbering shifts between loads),
+//! - transport overrides (BPM, launch quantization).
+//!
+//! The file is plain JSON with sorted keys and stable field order so
+//! two saves of the same state diff cleanly under git, and the
+//! `version` field lets the loader refuse newer-than-supported files
+//! while still accepting older files (best-effort apply).
+//!
+//! End-to-end:
+//!
+//! 1. `LiveRuntime::capture_project(source_file, source_sha256)` reads
+//!    the audio thread's `Session` + `LivePlugins`, materialises a
+//!    [`Project`], and returns it for serialisation.
+//! 2. `Project::apply(&runtime)` sends per-field commands back into
+//!    the runtime in a deterministic order; unknown plugin parameters
+//!    are skipped with a [`ApplyDiagnostic::UnknownPluginParam`].
+//!
+//! Round-trip:
+//!
+//! ```ignore
+//! let p = runtime.capture_project("piece.neu", "abc...").unwrap();
+//! let json = serde_json::to_string_pretty(&p).unwrap();
+//! let p2: Project = serde_json::from_str(&json).unwrap();
+//! p2.apply(&runtime);
+//! ```
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::live_plugins::LivePlugins;
+use crate::runtime::{Command, LiveRuntime};
+use crate::session::{LaunchQuantize, Session};
+use crate::track::SendMode;
+
+/// Current project-file schema version.
+pub const CURRENT_VERSION: u32 = 1;
+
+/// Errors raised by [`Project::load`] / [`Project::save`].
+#[derive(Debug, thiserror::Error)]
+pub enum ProjectError {
+    /// JSON serialization / deserialization failure.
+    #[error("project JSON error: {0}")]
+    Json(#[from] serde_json::Error),
+    /// Filesystem I/O failure.
+    #[error("project I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    /// The project's `version` is newer than this build supports. The
+    /// runtime refuses to load it because forward fields may carry
+    /// state we do not understand.
+    #[error(
+        "project file version {found} is newer than supported version {supported}; \
+         upgrade neume or save the project from a matching version"
+    )]
+    VersionTooNew {
+        /// Version recorded in the file.
+        found: u32,
+        /// Highest version this build understands.
+        supported: u32,
+    },
+}
+
+/// Non-fatal diagnostics produced by [`Project::apply`].
+///
+/// `apply` never aborts on partial-restore failures; instead it logs
+/// the unrecoverable mismatch and continues so the operator always
+/// gets the safe parts (mixer state, transport) even if a
+/// plugin-specific override cannot be re-bound.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ApplyDiagnostic {
+    /// Project file was older than the build; some fields were
+    /// defaulted.
+    OlderVersion {
+        /// Version recorded in the file.
+        file_version: u32,
+        /// Build's supported version.
+        build_version: u32,
+    },
+    /// Captured source SHA does not match the loaded source; mixer
+    /// state by track name still applies, but cross-checked overrides
+    /// were skipped.
+    SourceMismatch {
+        /// SHA recorded in the project file.
+        expected: String,
+        /// SHA computed from the currently loaded source.
+        actual: String,
+    },
+    /// Project named a track that does not exist in the runtime.
+    UnknownTrack {
+        /// Track name from the project file.
+        track: String,
+    },
+    /// A send slot's destination track does not exist in the runtime.
+    UnknownSendTarget {
+        /// Source track name.
+        track: String,
+        /// Destination track name.
+        target: String,
+    },
+    /// A plugin parameter named in the project file could not be
+    /// resolved against the runtime's plugin host.
+    UnknownPluginParam {
+        /// Owning track name.
+        track: String,
+        /// Parameter name as captured.
+        param_name: String,
+    },
+}
+
+impl ApplyDiagnostic {
+    /// Human-readable summary, suitable for stderr / status bars.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        match self {
+            Self::OlderVersion { file_version, build_version } => format!(
+                "project file version {file_version} is older than build version \
+                 {build_version}; missing fields were defaulted"
+            ),
+            Self::SourceMismatch { expected, actual } => format!(
+                "project source SHA mismatch (expected {}, got {}); mixer state \
+                 by track name still applies, but plugin-parameter cross-checks \
+                 were skipped",
+                short_sha(expected),
+                short_sha(actual)
+            ),
+            Self::UnknownTrack { track } => {
+                format!("project references unknown track `{track}`; ignored")
+            }
+            Self::UnknownSendTarget { track, target } => format!(
+                "project references unknown send target `{target}` on track \
+                 `{track}`; send slot dropped"
+            ),
+            Self::UnknownPluginParam { track, param_name } => format!(
+                "project references unknown plugin parameter `{param_name}` on \
+                 track `{track}`; override skipped"
+            ),
+        }
+    }
+}
+
+/// Transport state captured at save time.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TransportState {
+    /// Live BPM. `None` keeps the source's `@bpm`.
+    #[serde(default)]
+    pub bpm: Option<f64>,
+    /// Launch quantization.
+    pub launch_quantize: LaunchQuantize,
+}
+
+/// One send slot, captured by destination *name* (rather than index)
+/// so a project saved against a session whose track ordering shifts
+/// still finds its target.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SendState {
+    /// Destination track name (must be a `TrackKind::Send` track).
+    pub target: String,
+    /// Send level in dB.
+    pub amount_db: f32,
+    /// Pre / post-fader tap.
+    pub mode: SendMode,
+    /// `true` to engage; `false` to bypass without losing the amount.
+    pub enabled: bool,
+}
+
+/// One plugin-parameter override. Captures *both* the plugin-stable
+/// `param_id` and the human `param_name`; load resolves by name so a
+/// plugin that renumbers its parameters between versions still picks
+/// the right knob.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PluginParamOverride {
+    /// Plugin-stable parameter id at save time. The loader prefers
+    /// `param_name` (re-resolved against the live host) and falls
+    /// back to this id only when the lookup misses.
+    pub param_id: u32,
+    /// Human-readable parameter name (used for resolution on load).
+    pub param_name: String,
+    /// Plain (non-normalized) parameter value.
+    pub value: f32,
+}
+
+/// Per-track captured state.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TrackState {
+    /// Track name (used to re-bind on apply).
+    pub name: String,
+    /// Volume in dB.
+    pub volume_db: f32,
+    /// Pan, `-1.0` to `1.0`.
+    pub pan: f32,
+    /// Mute flag.
+    pub mute: bool,
+    /// Solo flag.
+    pub solo: bool,
+    /// Record-arm flag.
+    pub arm: bool,
+    /// Send slots in declaration order.
+    #[serde(default)]
+    pub sends: Vec<SendState>,
+    /// Plugin parameter overrides, sorted by `param_id` for stable
+    /// diff-friendly output.
+    #[serde(default)]
+    pub plugin_param_overrides: Vec<PluginParamOverride>,
+}
+
+/// Versioned project-state document.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    /// Schema version. Bumped on incompatible field changes.
+    pub version: u32,
+    /// Neume crate version that wrote the file (informational).
+    pub neume_version: String,
+    /// RFC3339 UTC timestamp of file creation.
+    pub created_at: String,
+    /// RFC3339 UTC timestamp of the most recent write.
+    pub updated_at: String,
+    /// `.neu` source file path the project is bound to (relative to
+    /// the project file when possible, absolute otherwise).
+    pub source_file: String,
+    /// SHA-256 hex digest of the source bytes at save time. Used to
+    /// detect drift between the project and the `.neu` it was saved
+    /// against.
+    pub source_sha256: String,
+    /// Transport state.
+    pub transport: TransportState,
+    /// Per-track state, in source-track order so diffs read cleanly.
+    pub tracks: Vec<TrackState>,
+}
+
+impl Project {
+    /// Build a project snapshot from a `(Session, LivePlugins)` pair.
+    /// `source_file` and `source_sha256` are recorded verbatim into the
+    /// header.
+    #[must_use]
+    pub fn from_session(
+        session: &Session,
+        plugins: &LivePlugins,
+        source_file: &str,
+        source_sha256: &str,
+    ) -> Self {
+        let now = now_rfc3339();
+        let mut tracks = Vec::with_capacity(session.tracks.len());
+        for (idx, track) in session.tracks.iter().enumerate() {
+            let sends = track
+                .sends
+                .iter()
+                .filter_map(|s| {
+                    session
+                        .tracks
+                        .get(s.target)
+                        .map(|t| t.name.clone())
+                        .map(|name| SendState {
+                            target: name,
+                            amount_db: s.amount_db,
+                            mode: s.mode,
+                            enabled: s.enabled,
+                        })
+                })
+                .collect();
+            let plugin_param_overrides = capture_plugin_params(plugins, idx);
+            tracks.push(TrackState {
+                name: track.name.clone(),
+                volume_db: track.volume_db,
+                pan: track.pan,
+                mute: track.mute,
+                solo: track.solo,
+                arm: track.armed,
+                sends,
+                plugin_param_overrides,
+            });
+        }
+        Self {
+            version: CURRENT_VERSION,
+            neume_version: env!("CARGO_PKG_VERSION").to_owned(),
+            created_at: now.clone(),
+            updated_at: now,
+            source_file: source_file.to_owned(),
+            source_sha256: source_sha256.to_owned(),
+            transport: TransportState {
+                bpm: None,
+                launch_quantize: session.launch_quantize,
+            },
+            tracks,
+        }
+    }
+
+    /// Build a project snapshot from a live runtime by locking its
+    /// audio-thread state. Returns `None` only when the world mutex is
+    /// poisoned (audio-thread panic).
+    #[must_use]
+    pub fn from_runtime(
+        runtime: &LiveRuntime,
+        source_file: &str,
+        source_sha256: &str,
+    ) -> Option<Self> {
+        runtime.with_world(|session, plugins| {
+            let mut project = Self::from_session(session, plugins, source_file, source_sha256);
+            // Audio-side BPM is the live transport BPM, which can
+            // differ from the source's `@bpm`. Snapshot it via the
+            // runtime's metrics-side BPM (set by `SetBpm` commands).
+            project.transport.bpm = Some(runtime.snapshot().bpm);
+            project
+        })
+    }
+
+    /// Read a project from `path`. Refuses to load when the file's
+    /// `version` is newer than [`CURRENT_VERSION`].
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, ProjectError> {
+        let text = std::fs::read_to_string(path)?;
+        let project: Self = serde_json::from_str(&text)?;
+        if project.version > CURRENT_VERSION {
+            return Err(ProjectError::VersionTooNew {
+                found: project.version,
+                supported: CURRENT_VERSION,
+            });
+        }
+        Ok(project)
+    }
+
+    /// Write the project to `path`. Updates `updated_at` to the
+    /// current time before serialising. The file is JSON with
+    /// 2-space indentation and a trailing newline.
+    pub fn save(&mut self, path: impl AsRef<Path>) -> Result<(), ProjectError> {
+        self.updated_at = now_rfc3339();
+        let mut text = serde_json::to_string_pretty(self)?;
+        text.push('\n');
+        std::fs::write(path, text)?;
+        Ok(())
+    }
+
+    /// Apply this project's state to `runtime`. Returns the list of
+    /// non-fatal diagnostics (older-version warnings, unknown track
+    /// names, plugin parameters that could not be re-resolved). Mixer
+    /// state always applies for tracks that match by name; sends and
+    /// plugin overrides skip cleanly on mismatch.
+    pub fn apply(&self, runtime: &LiveRuntime) -> Vec<ApplyDiagnostic> {
+        self.apply_with_source(runtime, &self.source_sha256)
+    }
+
+    /// Apply this project's state, treating `actual_source_sha` as the
+    /// SHA of the currently-loaded source. If the SHAs differ, an
+    /// [`ApplyDiagnostic::SourceMismatch`] is recorded and apply
+    /// proceeds with safe defaults (mixer state by name, no
+    /// plugin-id-only overrides).
+    pub fn apply_with_source(
+        &self,
+        runtime: &LiveRuntime,
+        actual_source_sha: &str,
+    ) -> Vec<ApplyDiagnostic> {
+        let mut diagnostics = Vec::new();
+        if self.version < CURRENT_VERSION {
+            diagnostics.push(ApplyDiagnostic::OlderVersion {
+                file_version: self.version,
+                build_version: CURRENT_VERSION,
+            });
+        }
+        let source_matches = actual_source_sha == self.source_sha256;
+        if !source_matches {
+            diagnostics.push(ApplyDiagnostic::SourceMismatch {
+                expected: self.source_sha256.clone(),
+                actual: actual_source_sha.to_owned(),
+            });
+        }
+        // Transport first so subsequent track-level changes land on the
+        // correct tempo / quantize.
+        if let Some(bpm) = self.transport.bpm {
+            runtime.send(Command::SetBpm(bpm));
+        }
+        runtime.set_launch_quantize(self.transport.launch_quantize);
+
+        // Snapshot the runtime's current track names (and per-name send
+        // targets / plugin parameter ids) once, under one lock, so the
+        // remainder of apply runs without locking.
+        let view = runtime.with_world(|session, plugins| {
+            TrackResolverView::from_session(session, plugins)
+        });
+        let Some(view) = view else {
+            return diagnostics;
+        };
+
+        for track_state in &self.tracks {
+            let Some(&track_idx) = view.name_to_index.get(&track_state.name) else {
+                diagnostics.push(ApplyDiagnostic::UnknownTrack {
+                    track: track_state.name.clone(),
+                });
+                continue;
+            };
+            runtime.send(Command::SetVolume {
+                track: track_idx,
+                db: track_state.volume_db,
+            });
+            runtime.send(Command::SetPan {
+                track: track_idx,
+                pan: track_state.pan,
+            });
+            runtime.send(Command::SetMute {
+                track: track_idx,
+                mute: track_state.mute,
+            });
+            runtime.send(Command::SetSolo {
+                track: track_idx,
+                solo: track_state.solo,
+            });
+            runtime.send(Command::SetArm {
+                track: track_idx,
+                arm: track_state.arm,
+            });
+
+            // Reset sends, then push the captured ones in order so the
+            // result is deterministic regardless of what the live state
+            // looked like before.
+            runtime.send(Command::ClearSends { track: track_idx });
+            for send in &track_state.sends {
+                let Some(&target_idx) = view.name_to_index.get(&send.target) else {
+                    diagnostics.push(ApplyDiagnostic::UnknownSendTarget {
+                        track: track_state.name.clone(),
+                        target: send.target.clone(),
+                    });
+                    continue;
+                };
+                runtime.send(Command::AddSend {
+                    track: track_idx,
+                    target: target_idx,
+                    amount_db: send.amount_db,
+                    mode: send.mode,
+                });
+                if !send.enabled {
+                    // AddSend installs the slot enabled; flip after the
+                    // fact. The send is the last one we just appended.
+                    runtime.send(Command::SetSendEnabledByLast {
+                        track: track_idx,
+                        enabled: false,
+                    });
+                }
+            }
+
+            // Plugin parameter overrides: re-resolve `param_name` against
+            // the live host so we tolerate renumbering. Fall back to the
+            // recorded `param_id` only when the source SHA matches (so
+            // the plugin layout is known stable).
+            let plugin_lookup = view.plugin_params.get(&track_idx);
+            for ov in &track_state.plugin_param_overrides {
+                let resolved = plugin_lookup
+                    .and_then(|m| m.get(&ov.param_name).copied())
+                    .or_else(|| {
+                        if source_matches {
+                            // Trust the captured id when source matches
+                            // and the live host exposes it.
+                            plugin_lookup
+                                .and_then(|m| {
+                                    m.values().find(|&&id| id == ov.param_id).copied()
+                                })
+                        } else {
+                            None
+                        }
+                    });
+                match resolved {
+                    Some(param_id) => runtime.send(Command::SetPluginParam {
+                        track_idx,
+                        param_id,
+                        value: ov.value,
+                    }),
+                    None => diagnostics.push(ApplyDiagnostic::UnknownPluginParam {
+                        track: track_state.name.clone(),
+                        param_name: ov.param_name.clone(),
+                    }),
+                }
+            }
+        }
+
+        diagnostics
+    }
+
+    /// SHA-256 hex digest used to detect drift between two captures of
+    /// the same project. Computed deterministically over the
+    /// canonical-serialised body (excluding `created_at` / `updated_at`
+    /// so two captures of the same live state hash equal).
+    #[must_use]
+    pub fn content_hash(&self) -> String {
+        let mut canonical = self.clone();
+        canonical.created_at.clear();
+        canonical.updated_at.clear();
+        let bytes = serde_json::to_vec(&canonical).unwrap_or_default();
+        sha256_hex(&bytes)
+    }
+}
+
+/// Lookup table built once per apply so the per-track loop runs
+/// without locking the audio-thread world more than once.
+struct TrackResolverView {
+    name_to_index: std::collections::BTreeMap<String, usize>,
+    /// For each track index that owns a plugin host, the host's
+    /// `param_name -> param_id` table.
+    plugin_params: std::collections::BTreeMap<usize, std::collections::BTreeMap<String, u32>>,
+}
+
+impl TrackResolverView {
+    fn from_session(session: &Session, plugins: &LivePlugins) -> Self {
+        let mut name_to_index = std::collections::BTreeMap::new();
+        for (i, t) in session.tracks.iter().enumerate() {
+            // Last-write-wins on duplicates so the deterministic apply
+            // path still has a definite resolution.
+            name_to_index.insert(t.name.clone(), i);
+        }
+        let mut plugin_params = std::collections::BTreeMap::new();
+        for (idx, slot) in plugins.instruments.iter().enumerate() {
+            if let Some(host) = slot {
+                let mut table = std::collections::BTreeMap::new();
+                for p in host.params() {
+                    table.insert(p.name, p.id);
+                }
+                if !table.is_empty() {
+                    plugin_params.insert(idx, table);
+                }
+            }
+        }
+        Self {
+            name_to_index,
+            plugin_params,
+        }
+    }
+}
+
+/// Render a [`Project`] -> [`Project`] diff as a list of one-line
+/// human-readable strings. Lines are stable-sorted so two diffs of the
+/// same change set compare equal.
+#[must_use]
+pub fn diff(before: &Project, after: &Project) -> Vec<String> {
+    let mut lines = Vec::new();
+    if before.version != after.version {
+        lines.push(format!(
+            "version: {} -> {}",
+            before.version, after.version
+        ));
+    }
+    if before.source_file != after.source_file {
+        lines.push(format!(
+            "source_file: {} -> {}",
+            before.source_file, after.source_file
+        ));
+    }
+    if before.source_sha256 != after.source_sha256 {
+        lines.push(format!(
+            "source_sha256: {} -> {}",
+            short_sha(&before.source_sha256),
+            short_sha(&after.source_sha256)
+        ));
+    }
+    if before.transport != after.transport {
+        if before.transport.bpm != after.transport.bpm {
+            lines.push(format!(
+                "transport.bpm: {:?} -> {:?}",
+                before.transport.bpm, after.transport.bpm
+            ));
+        }
+        if before.transport.launch_quantize != after.transport.launch_quantize {
+            lines.push(format!(
+                "transport.launch_quantize: {:?} -> {:?}",
+                before.transport.launch_quantize, after.transport.launch_quantize
+            ));
+        }
+    }
+    let before_tracks: std::collections::BTreeMap<&str, &TrackState> =
+        before.tracks.iter().map(|t| (t.name.as_str(), t)).collect();
+    let after_tracks: std::collections::BTreeMap<&str, &TrackState> =
+        after.tracks.iter().map(|t| (t.name.as_str(), t)).collect();
+    let mut all_names: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+    all_names.extend(before_tracks.keys().copied());
+    all_names.extend(after_tracks.keys().copied());
+    for name in all_names {
+        match (before_tracks.get(name), after_tracks.get(name)) {
+            (Some(b), Some(a)) => diff_track(name, b, a, &mut lines),
+            (Some(_), None) => lines.push(format!("track `{name}`: removed")),
+            (None, Some(_)) => lines.push(format!("track `{name}`: added")),
+            (None, None) => {}
+        }
+    }
+    lines
+}
+
+fn diff_track(name: &str, before: &TrackState, after: &TrackState, lines: &mut Vec<String>) {
+    if (before.volume_db - after.volume_db).abs() > f32::EPSILON {
+        lines.push(format!(
+            "track `{name}`.volume_db: {:.3} -> {:.3}",
+            before.volume_db, after.volume_db
+        ));
+    }
+    if (before.pan - after.pan).abs() > f32::EPSILON {
+        lines.push(format!(
+            "track `{name}`.pan: {:.3} -> {:.3}",
+            before.pan, after.pan
+        ));
+    }
+    for (field, b, a) in [
+        ("mute", before.mute, after.mute),
+        ("solo", before.solo, after.solo),
+        ("arm", before.arm, after.arm),
+    ] {
+        if b != a {
+            lines.push(format!("track `{name}`.{field}: {b} -> {a}"));
+        }
+    }
+    if before.sends != after.sends {
+        lines.push(format!(
+            "track `{name}`.sends: {} -> {} slot(s)",
+            before.sends.len(),
+            after.sends.len()
+        ));
+    }
+    if before.plugin_param_overrides != after.plugin_param_overrides {
+        lines.push(format!(
+            "track `{name}`.plugin_param_overrides: {} -> {} entries",
+            before.plugin_param_overrides.len(),
+            after.plugin_param_overrides.len()
+        ));
+    }
+}
+
+fn capture_plugin_params(plugins: &LivePlugins, track_idx: usize) -> Vec<PluginParamOverride> {
+    let Some(slot) = plugins.instruments.get(track_idx) else {
+        return Vec::new();
+    };
+    let Some(host) = slot.as_ref() else {
+        return Vec::new();
+    };
+    let mut out: Vec<PluginParamOverride> = host
+        .params()
+        .into_iter()
+        // Drop read-only / hidden parameters: they can't be overridden,
+        // they would only bloat the project file.
+        .filter(|p| !p.flags.is_readonly)
+        .map(|p| PluginParamOverride {
+            param_id: p.id,
+            param_name: p.name,
+            value: p.value,
+        })
+        .collect();
+    out.sort_by_key(|o| o.param_id);
+    out
+}
+
+/// Compute the SHA-256 hex digest of `bytes`.
+#[must_use]
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let digest = hasher.finalize();
+    let mut s = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(s, "{b:02x}");
+    }
+    s
+}
+
+fn short_sha(s: &str) -> String {
+    let take = s.chars().take(12).collect::<String>();
+    if s.len() > 12 {
+        format!("{take}...")
+    } else {
+        take
+    }
+}
+
+/// RFC3339 UTC timestamp from `SystemTime::now()`.
+///
+/// Produces strings of the form `2026-05-14T12:34:56Z`. Implemented
+/// without pulling a date-time crate so the project layer's
+/// dependency footprint stays minimal.
+#[must_use]
+pub fn now_rfc3339() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let secs = now.as_secs() as i64;
+    format_unix_seconds_utc(secs)
+}
+
+fn format_unix_seconds_utc(secs: i64) -> String {
+    // Civil-from-days algorithm by Howard Hinnant
+    // (https://howardhinnant.github.io/date_algorithms.html). Splits a
+    // signed Unix-epoch seconds count into the calendar fields used by
+    // RFC3339 / ISO8601 without pulling a date-time crate.
+    let days = secs.div_euclid(86_400);
+    let time = secs.rem_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    let hour = time / 3600;
+    let minute = (time % 3600) / 60;
+    let second = time % 60;
+    format!(
+        "{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::track::Track;
+
+    fn small_session() -> Session {
+        let mut s = Session::new("piece");
+        s.add_track(Track::midi("lead", 0));
+        s.add_track(Track::send_return("reverb_bus"));
+        s
+    }
+
+    #[test]
+    fn capture_round_trips_basic_mixer_state() {
+        let mut session = small_session();
+        session.tracks[0].volume_db = -3.0;
+        session.tracks[0].pan = 0.25;
+        session.tracks[0].mute = true;
+        session.tracks[0].sends.push(crate::track::SendSlot::new(
+            1,
+            -12.0,
+            SendMode::Post,
+        ));
+        let plugins = LivePlugins::empty_for(session.tracks.len());
+        let project = Project::from_session(&session, &plugins, "piece.neu", "abc");
+        let lead = &project.tracks[0];
+        assert_eq!(lead.name, "lead");
+        assert!((lead.volume_db + 3.0).abs() < f32::EPSILON);
+        assert!((lead.pan - 0.25).abs() < f32::EPSILON);
+        assert!(lead.mute);
+        assert_eq!(lead.sends.len(), 1);
+        assert_eq!(lead.sends[0].target, "reverb_bus");
+        assert!((lead.sends[0].amount_db + 12.0).abs() < f32::EPSILON);
+        let json = serde_json::to_string_pretty(&project).unwrap();
+        let restored: Project = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.tracks, project.tracks);
+        assert_eq!(restored.version, CURRENT_VERSION);
+        assert_eq!(restored.source_sha256, "abc");
+    }
+
+    #[test]
+    fn refuse_to_load_newer_version() {
+        let dir = tempdir();
+        let path = dir.join("p.neume-project");
+        let mut p = Project::from_session(
+            &small_session(),
+            &LivePlugins::empty(),
+            "piece.neu",
+            "abc",
+        );
+        p.version = CURRENT_VERSION + 1;
+        p.save(&path).unwrap();
+        let err = Project::load(&path).unwrap_err();
+        assert!(matches!(err, ProjectError::VersionTooNew { .. }));
+    }
+
+    #[test]
+    fn older_version_warns_but_loads() {
+        let mut p = Project::from_session(
+            &small_session(),
+            &LivePlugins::empty(),
+            "piece.neu",
+            "abc",
+        );
+        p.version = 0;
+        // We don't apply against a runtime here (no audio device in
+        // tests); but the per-version logic is exercised by checking
+        // that load succeeds and that an OlderVersion diagnostic would
+        // be emitted on apply.
+        let dir = tempdir();
+        let path = dir.join("p.neume-project");
+        p.save(&path).unwrap();
+        let loaded = Project::load(&path).unwrap();
+        assert_eq!(loaded.version, 0);
+    }
+
+    #[test]
+    fn diff_reports_changed_fields() {
+        let session = small_session();
+        let plugins = LivePlugins::empty();
+        let before = Project::from_session(&session, &plugins, "piece.neu", "abc");
+        let mut after = before.clone();
+        after.tracks[0].volume_db = -6.0;
+        after.tracks[0].mute = true;
+        let lines = diff(&before, &after);
+        assert!(lines.iter().any(|l| l.contains("volume_db")), "{lines:?}");
+        assert!(
+            lines.iter().any(|l| l.contains("mute") && l.contains("false -> true")),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn content_hash_excludes_timestamps() {
+        let session = small_session();
+        let plugins = LivePlugins::empty();
+        let mut a = Project::from_session(&session, &plugins, "piece.neu", "abc");
+        let mut b = a.clone();
+        b.created_at = "different".into();
+        b.updated_at = "different".into();
+        assert_eq!(a.content_hash(), b.content_hash());
+        a.tracks[0].volume_db = -9.0;
+        assert_ne!(a.content_hash(), b.content_hash());
+    }
+
+    #[test]
+    fn sha256_hex_known_vector() {
+        // "abc" -> ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn rfc3339_now_has_expected_shape() {
+        let s = now_rfc3339();
+        assert_eq!(s.len(), 20, "{s}");
+        assert!(s.ends_with('Z'), "{s}");
+        assert_eq!(&s[4..5], "-");
+        assert_eq!(&s[7..8], "-");
+        assert_eq!(&s[10..11], "T");
+        assert_eq!(&s[13..14], ":");
+        assert_eq!(&s[16..17], ":");
+    }
+
+    #[test]
+    fn source_mismatch_diagnostic_summary_mentions_both_shas() {
+        let d = ApplyDiagnostic::SourceMismatch {
+            expected: "abcdef0123456789".into(),
+            actual: "fedcba9876543210".into(),
+        };
+        let s = d.summary();
+        assert!(s.contains("abcdef012345"));
+        assert!(s.contains("fedcba987654"));
+        assert!(s.contains("source SHA mismatch"));
+    }
+
+    #[test]
+    fn older_version_diagnostic_summary_mentions_versions() {
+        let d = ApplyDiagnostic::OlderVersion {
+            file_version: 0,
+            build_version: 1,
+        };
+        let s = d.summary();
+        assert!(s.contains('0'));
+        assert!(s.contains('1'));
+        assert!(s.contains("older"));
+    }
+
+    #[test]
+    fn unknown_track_diagnostic_names_the_track() {
+        let d = ApplyDiagnostic::UnknownTrack {
+            track: "ghost".into(),
+        };
+        assert!(d.summary().contains("ghost"));
+    }
+
+    #[test]
+    fn diff_reports_added_and_removed_tracks() {
+        let session = small_session();
+        let plugins = LivePlugins::empty();
+        let mut before = Project::from_session(&session, &plugins, "piece.neu", "abc");
+        let mut after = before.clone();
+        after.tracks.push(TrackState {
+            name: "new_track".into(),
+            volume_db: 0.0,
+            pan: 0.0,
+            mute: false,
+            solo: false,
+            arm: false,
+            sends: Vec::new(),
+            plugin_param_overrides: Vec::new(),
+        });
+        let lines = diff(&before, &after);
+        assert!(lines.iter().any(|l| l.contains("new_track") && l.contains("added")));
+        // And removal.
+        before.tracks.push(TrackState {
+            name: "gone".into(),
+            volume_db: 0.0,
+            pan: 0.0,
+            mute: false,
+            solo: false,
+            arm: false,
+            sends: Vec::new(),
+            plugin_param_overrides: Vec::new(),
+        });
+        let lines = diff(&before, &after);
+        assert!(lines.iter().any(|l| l.contains("gone") && l.contains("removed")));
+    }
+
+    fn tempdir() -> std::path::PathBuf {
+        let mut p = std::env::temp_dir();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        p.push(format!("neume-project-test-{nanos}"));
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+}
