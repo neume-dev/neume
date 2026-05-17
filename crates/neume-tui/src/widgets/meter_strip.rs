@@ -32,11 +32,19 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         let peak = l.max(r);
         let role = peak_role(peak);
         let bar = meter_bar(peak, 8);
+        let st_lufs = app.snapshot.track_lufs_short_term.get(i).copied().unwrap_or(f32::NEG_INFINITY);
+        let lufs_text = if st_lufs.is_finite() && st_lufs > -100.0 {
+            format!("{st_lufs:>5.1} LU")
+        } else {
+            "  -- LU".to_owned()
+        };
         lines.push(Line::from(vec![
             Span::styled(format!(" {:<10} ", short(&track.name, 10)), theme.style(Role::Voice)),
             Span::styled(bar, theme.style(role)),
             Span::raw(" "),
             Span::styled(format!("{:>5.1} dB", db(peak)), theme.style(Role::ForegroundDim)),
+            Span::raw(" "),
+            Span::styled(lufs_text, theme.style(Role::ForegroundDim)),
         ]));
     }
     frame.render_widget(Paragraph::new(lines).block(block), area);

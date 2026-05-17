@@ -109,6 +109,10 @@ pub struct App {
     pub help_scroll: u16,
     /// Log pane visibility.
     pub show_log: bool,
+    /// Master spectrum widget visibility (F10 / M-S-s toggles).
+    pub show_spectrum: bool,
+    /// Master LUFS / true-peak widget visibility (F11 / M-S-l toggles).
+    pub show_lufs: bool,
     /// Plugin parameter pane visibility (Ctrl-P toggles).
     pub show_plugin_pane: bool,
     /// Cursor row inside the plugin parameter list.
@@ -196,6 +200,8 @@ impl App {
             help_tab: 0,
             help_scroll: 0,
             show_log: false,
+            show_spectrum: false,
+            show_lufs: false,
             show_plugin_pane: false,
             plugin_pane_cursor: 0,
             tutorial_step: None,
@@ -547,6 +553,23 @@ impl App {
             *r = snap.peak_r;
         }
         self.snapshot.voice_count = snap.voice_count;
+        self.snapshot.master_lufs_momentary = snap.master_lufs_momentary;
+        self.snapshot.master_lufs_short_term = snap.master_lufs_short_term;
+        self.snapshot.master_lufs_integrated = snap.master_lufs_integrated;
+        self.snapshot.master_true_peak_l = snap.master_true_peak_l;
+        self.snapshot.master_true_peak_r = snap.master_true_peak_r;
+        self.snapshot.master_spectrum = snap.master_spectrum;
+        self.snapshot.track_lufs_short_term = snap.track_lufs_short_term;
+        self.snapshot.track_true_peak = snap.track_true_peak;
+        self.snapshot.track_spectrum = snap.track_spectrum;
+        // Push a single short-term reading into the rolling history so
+        // the LUFS widget can render a recent-values mini-histogram.
+        if self.snapshot.master_lufs_history.len() >= 256 {
+            self.snapshot.master_lufs_history.pop_front();
+        }
+        self.snapshot
+            .master_lufs_history
+            .push_back(snap.master_lufs_short_term);
     }
 
     /// Start (or restart) the live runtime against the current
@@ -989,6 +1012,28 @@ impl App {
             // primary is paired with a Meta- chord secondary.
             (KeyCode::F(9), _) => {
                 self.toggle_plugin_pane();
+                return;
+            }
+            // F10 / M-S-s toggles the master spectrum analyser overlay.
+            (KeyCode::F(10), _) => {
+                self.show_spectrum = !self.show_spectrum;
+                return;
+            }
+            (KeyCode::Char('S'), m)
+                if m.contains(KeyModifiers::ALT) && m.contains(KeyModifiers::SHIFT) =>
+            {
+                self.show_spectrum = !self.show_spectrum;
+                return;
+            }
+            // F11 / M-S-l toggles the master LUFS / true-peak overlay.
+            (KeyCode::F(11), _) => {
+                self.show_lufs = !self.show_lufs;
+                return;
+            }
+            (KeyCode::Char('L'), m)
+                if m.contains(KeyModifiers::ALT) && m.contains(KeyModifiers::SHIFT) =>
+            {
+                self.show_lufs = !self.show_lufs;
                 return;
             }
             // F4 / M-i opens the Ableton-style instrument picker. F4

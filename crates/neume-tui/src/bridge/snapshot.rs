@@ -134,6 +134,27 @@ pub struct Snapshot {
     pub popup: Option<String>,
     /// Active synth voices reported by the live runtime.
     pub voice_count: usize,
+    /// Master EBU R128 momentary loudness, in LUFS.
+    pub master_lufs_momentary: f32,
+    /// Master EBU R128 short-term loudness (3 s), in LUFS.
+    pub master_lufs_short_term: f32,
+    /// Master EBU R128 gated integrated loudness, in LUFS.
+    pub master_lufs_integrated: f32,
+    /// Master true-peak on the left channel, in dBTP.
+    pub master_true_peak_l: f32,
+    /// Master true-peak on the right channel, in dBTP.
+    pub master_true_peak_r: f32,
+    /// Most-recent master spectrum frame.
+    pub master_spectrum: Option<Arc<neume_dsp::SpectrumFrame>>,
+    /// Per-track short-term LUFS, indexed by track position.
+    pub track_lufs_short_term: Vec<f32>,
+    /// Per-track true-peak `(left_dbtp, right_dbtp)`.
+    pub track_true_peak: Vec<(f32, f32)>,
+    /// Per-track latest spectrum frame.
+    pub track_spectrum: Vec<Option<Arc<neume_dsp::SpectrumFrame>>>,
+    /// Recent master short-term LUFS values for the LUFS-widget
+    /// histogram (newest at the back).
+    pub master_lufs_history: VecDeque<f32>,
 }
 
 /// What a track is doing right now in launch terms.

@@ -16,6 +16,7 @@ workspace = true
 [dependencies]
 serde     = { workspace = true }
 thiserror = { workspace = true }
+rustfft   = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }

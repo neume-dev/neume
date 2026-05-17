@@ -84,6 +84,23 @@ pub struct MixDown {
     /// absolute track index. Falls back to neutral state on
     /// resolution failure so audio keeps flowing.
     group_state: Vec<TrackGroupState>,
+    /// EBU R128 loudness + true-peak meter on the post-master,
+    /// pre-limiter signal. Updated every block.
+    pub master_loudness: neume_dsp::LoudnessMeter,
+    /// STFT spectrum analyser on the post-master, pre-limiter signal.
+    /// Updated every block; `latest_master_spectrum` holds the most
+    /// recent frame.
+    master_spectrum: neume_dsp::Spectrum,
+    /// Most-recent master spectrum frame, if a hop completed in the
+    /// last block.
+    latest_master_spectrum: Option<std::sync::Arc<neume_dsp::SpectrumFrame>>,
+    /// Per-track loudness meters, indexed by track index. Each meter
+    /// observes the post-effect, pre-fader signal of its track.
+    pub track_loudness: Vec<neume_dsp::LoudnessMeter>,
+    /// Per-track spectrum analysers, indexed by track index.
+    track_spectrum: Vec<neume_dsp::Spectrum>,
+    /// Most-recent per-track spectrum frames; `None` until a hop fires.
+    latest_track_spectrum: Vec<Option<std::sync::Arc<neume_dsp::SpectrumFrame>>>,
 }
 
 impl MixDown {
@@ -100,6 +117,9 @@ impl MixDown {
             release_ms: 80.0,
             lookahead_ms: 2.0,
         });
+        let master_loudness = neume_dsp::LoudnessMeter::new(sample_rate);
+        let master_spectrum =
+            neume_dsp::Spectrum::new(sample_rate, neume_dsp::SpectrumParams::default());
         Self {
             sample_rate,
             max_frames,
@@ -112,6 +132,12 @@ impl MixDown {
             track_peaks: Vec::new(),
             group_bus: Vec::new(),
             group_state: Vec::new(),
+            master_loudness,
+            master_spectrum,
+            latest_master_spectrum: None,
+            track_loudness: Vec::new(),
+            track_spectrum: Vec::new(),
+            latest_track_spectrum: Vec::new(),
         }
     }
 
@@ -152,6 +178,15 @@ impl MixDown {
                 ancestor_solo: false,
                 submix_owner: None,
             }).collect());
+        self.track_loudness.clear();
+        self.track_loudness
+            .resize_with(n, || neume_dsp::LoudnessMeter::new(self.sample_rate));
+        self.track_spectrum.clear();
+        self.track_spectrum.resize_with(n, || {
+            neume_dsp::Spectrum::new(self.sample_rate, neume_dsp::SpectrumParams::default())
+        });
+        self.latest_track_spectrum.clear();
+        self.latest_track_spectrum.resize_with(n, || None);
     }
 
     /// Render one audio block with optional per-track plugin-instrument
@@ -510,7 +545,32 @@ impl MixDown {
             self.track_peaks[idx] = (peak_l, peak_r);
         }
 
-        // 7. Copy the *pre-limiter* master into `out` first, then run
+        // 7. Update per-track LUFS / spectrum from each track's
+        //    post-effect, pre-master signal. We use the track work
+        //    buffer (which holds the post-effect signal modulated by
+        //    Send tracks' move-in copy too). For Master, we feed the
+        //    fully-mastered pre-limiter mix below.
+        for (idx, track) in session.tracks.iter().enumerate() {
+            if matches!(track.kind, TrackKind::Master) {
+                continue;
+            }
+            if idx >= self.track_loudness.len() {
+                break;
+            }
+            let buf = &self.track_bufs[idx][..stereo_len];
+            self.track_loudness[idx].push(buf);
+            if let Some(frame) = self.track_spectrum[idx].push(buf) {
+                self.latest_track_spectrum[idx] = Some(std::sync::Arc::new(frame));
+            }
+        }
+
+        // 8. Master meter: observe the pre-limiter master.
+        self.master_loudness.push(&self.master[..stereo_len]);
+        if let Some(frame) = self.master_spectrum.push(&self.master[..stereo_len]) {
+            self.latest_master_spectrum = Some(std::sync::Arc::new(frame));
+        }
+
+        // 9. Copy the *pre-limiter* master into `out` first, then run
         //    the limiter in place. `out` carries the limited signal
         //    to the audio device; `self.master` retains the
         //    pre-limiter master for [`Self::master_buffer`] (used by
@@ -524,6 +584,24 @@ impl MixDown {
             *o = *m;
         }
         self.master_limiter.process_buffer(&mut out[..stereo_len]);
+    }
+
+    /// Most-recent master spectrum frame, if any hop completed since
+    /// the analyser was last reset. Cheap to clone (Arc).
+    #[must_use]
+    pub fn latest_master_spectrum(
+        &self,
+    ) -> Option<std::sync::Arc<neume_dsp::SpectrumFrame>> {
+        self.latest_master_spectrum.clone()
+    }
+
+    /// Most-recent per-track spectrum frame, if any.
+    #[must_use]
+    pub fn latest_track_spectrum(
+        &self,
+        idx: usize,
+    ) -> Option<std::sync::Arc<neume_dsp::SpectrumFrame>> {
+        self.latest_track_spectrum.get(idx).cloned().flatten()
     }
 
     /// Most-recent pre-limiter master mix. Stable across the audio
@@ -551,6 +629,19 @@ impl MixDown {
             release_ms: 80.0,
             lookahead_ms: 2.0,
         });
+        self.master_loudness = neume_dsp::LoudnessMeter::new(sr);
+        self.master_spectrum =
+            neume_dsp::Spectrum::new(sr, neume_dsp::SpectrumParams::default());
+        self.latest_master_spectrum = None;
+        for m in &mut self.track_loudness {
+            *m = neume_dsp::LoudnessMeter::new(sr);
+        }
+        for s in &mut self.track_spectrum {
+            *s = neume_dsp::Spectrum::new(sr, neume_dsp::SpectrumParams::default());
+        }
+        for s in &mut self.latest_track_spectrum {
+            *s = None;
+        }
     }
 }
 
