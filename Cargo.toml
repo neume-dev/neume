@@ -93,7 +93,7 @@ realfft           = "3"
 rustfft           = "6"
 ableton-link      = "0.1"
 clack-host        = "0.1"
-clack-extensions  = { version = "0.1", features = ["clack-host", "params", "audio-ports"] }
+clack-extensions  = { version = "0.1", features = ["clack-host", "params", "audio-ports", "gui"] }
 vst3              = "0.3"
 libloading        = "0.9"
 
