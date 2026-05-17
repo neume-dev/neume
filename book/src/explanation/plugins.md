@@ -105,6 +105,40 @@ null input pointer; effect plugins receive the live track's input.
 load time so plugins like Prophet 5 V can initialise their internal
 rebufferizers correctly.
 
+## MIDI CC, pitch bend, and pressure routing
+
+VST3 splits MIDI continuous controllers from note events: notes flow
+through `IEventList`, while CCs, pitch bend, and channel pressure
+arrive on the parameter automation channel (`IParameterChanges`) as
+plugin-parameter writes. The mapping between the MIDI source and the
+parameter id is owned by the plugin and queried through
+`IMidiMapping::getMidiControllerAssignment(busIndex, channel,
+controllerNumber, &paramID)`.
+
+The neume host queries `IMidiMapping` immediately after the plugin's
+edit controller is alive and walks every `(channel 0..15,
+controllerNumber 0..127 + kPitchBend + kAfterTouch +
+kCtrlPolyPressure)` triple, caching the returned parameter ids in a
+lock-free table. At process time, inbound `PluginEvent::Cc`,
+`PluginEvent::PitchBend`, `PluginEvent::ChannelPressure`, and
+`PluginEvent::PolyAftertouch` events are looked up in the table and
+turned into `IParamValueQueue` entries at the correct sample offset
+with the documented normalisation:
+
+- MIDI CC: `value / 127.0`.
+- 14-bit pitch bend (`-8192..=8191`): mapped to `[0, 1]` with the
+  signed value offset to `[0, 16383]` and divided by 16383. Centre
+  (signed 0, raw 8192) is exactly `0.5`.
+- Channel pressure: `value / 127.0`.
+- Polyphonic aftertouch: routed both through `IEventList` as a
+  `kPolyPressureEvent` and through the parameter table when the
+  plugin exposes a `kCtrlPolyPressure` mapping.
+
+CCs that the plugin does not advertise are dropped silently; this is
+the documented VST3 contract. The TUI command `:plugin-midi-map
+TRACK` prints the resolved mapping table so operators can see at a
+glance which CCs the plugin honours and which parameters they target.
+
 ## Putting it together: render the fugue
 
 End-to-end command line for the running example:
