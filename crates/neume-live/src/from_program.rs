@@ -300,8 +300,13 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     //     built so the caller still has the diagnostic context.
     session.resolve_group_state()?;
 
-    // 3.5. Collect MIDI input declarations and routes in source order
-    //      so the runtime can open ports and dispatch events.
+    // 3.5. Collect MIDI input sources and routes in source order so
+    //      the runtime can open ports and dispatch events. A source
+    //      may be either an ad-hoc `input <name> : midi '<port>'`
+    //      declaration or a `device <name> = profile { midi:
+    //      '<port>', channel: N }` declaration whose `midi` attribute
+    //      resolves to the same `(port, channel)` pair the input
+    //      runtime needs.
     for stmt in &prog.statements {
         match stmt {
             Stmt::InputDecl {
@@ -314,6 +319,16 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
                     port: port.clone(),
                     channel: *channel,
                 });
+            }
+            Stmt::DeviceDecl { name, attrs, .. } => {
+                if let Some(port) = device_attr_string(attrs, "midi") {
+                    let channel = device_attr_u8(attrs, "channel");
+                    session.inputs.push(InputSource {
+                        name: name.clone(),
+                        port,
+                        channel,
+                    });
+                }
             }
             Stmt::RouteDecl {
                 source,
@@ -592,6 +607,39 @@ fn default_synth_route() -> BusRoute {
         output: "synth:default".to_owned(),
         midi_channel: 0,
     }
+}
+
+/// Return the string value of attribute `key` on a device declaration.
+/// `String` and `Bare` shapes both reduce to a string; `Integer` /
+/// `Float` are ignored (the device's `midi` attribute is always a port
+/// name).
+fn device_attr_string(attrs: &[neume_dsl::ast::AttrEntry], key: &str) -> Option<String> {
+    attrs.iter().find_map(|a| {
+        if a.key != key {
+            return None;
+        }
+        match &a.value {
+            neume_dsl::ast::AttrValue::String(s) | neume_dsl::ast::AttrValue::Bare(s) => {
+                Some(s.clone())
+            }
+            _ => None,
+        }
+    })
+}
+
+/// Return a `1..=16` channel filter from a device declaration's
+/// `channel` attribute. Returns `None` when the attribute is absent or
+/// out of range.
+fn device_attr_u8(attrs: &[neume_dsl::ast::AttrEntry], key: &str) -> Option<u8> {
+    attrs.iter().find_map(|a| {
+        if a.key != key {
+            return None;
+        }
+        match &a.value {
+            neume_dsl::ast::AttrValue::Integer(n) if (1..=16).contains(n) => Some(*n as u8),
+            _ => None,
+        }
+    })
 }
 
 fn synth_output(preset: &str, bus_name: &str) -> String {
@@ -1066,6 +1114,48 @@ mod tests {
             sess.routes[2].target,
             neume_dsl::ast::RouteTarget::Command { .. }
         ));
+    }
+
+    #[test]
+    fn device_decl_with_midi_attr_becomes_an_input_source() {
+        // A `device <name> = profile { midi: '...', channel: N }`
+        // declaration is lifted as an `InputSource` so routes can
+        // name the device on their source side. The route's source
+        // resolves to the same port + channel the device profile
+        // already carries; the parallel `input` keyword is reserved
+        // for ad-hoc ports that lack a device profile.
+        let src = concat!(
+            "voice lead on keys = \"60\"\n",
+            "device octatrack = elektron.octatrack { midi='IAC Driver Bus 1', channel=5 }\n",
+            "route octatrack -> lead\n",
+        );
+        let prog = neume_dsl::parse(src).expect("parse");
+        let sess = from_program(&prog, "test").expect("from_program");
+        assert_eq!(sess.inputs.len(), 1);
+        assert_eq!(sess.inputs[0].name, "octatrack");
+        assert_eq!(sess.inputs[0].port, "IAC Driver Bus 1");
+        assert_eq!(sess.inputs[0].channel, Some(5));
+        assert_eq!(sess.routes.len(), 1);
+        assert_eq!(sess.routes[0].source, "octatrack");
+        assert!(matches!(
+            sess.routes[0].target,
+            neume_dsl::ast::RouteTarget::Bus { .. }
+        ));
+    }
+
+    #[test]
+    fn device_without_midi_attr_does_not_become_input_source() {
+        // Devices that don't carry a `midi` attribute (e.g. a CV /
+        // OSC bus) are not turned into MIDI input sources. The route
+        // still parses, but the runtime will simply have no events
+        // routed to it.
+        let src = concat!(
+            "voice v on s = \"60\"\n",
+            "device cv1 = generic.cv { cv='usb-cv0' }\n",
+        );
+        let prog = neume_dsl::parse(src).expect("parse");
+        let sess = from_program(&prog, "test").expect("from_program");
+        assert!(sess.inputs.is_empty());
     }
 
     #[test]

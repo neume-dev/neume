@@ -1509,6 +1509,23 @@ mod tests {
     }
 
     #[test]
+    fn route_source_accepts_a_device_name() {
+        // A `device` declaration's name is a valid `route` source on
+        // the AST / parser side. `from_program` resolves it through
+        // the device profile's `midi` attribute; the grammar itself
+        // doesn't distinguish input names from device names because
+        // both flow through the same identifier slot.
+        let src = concat!(
+            "device octatrack = elektron.octatrack { midi='IAC Driver Bus 1' }\n",
+            "route octatrack -> lead\n",
+        );
+        let prog = crate::parse(src).expect("parse");
+        let out = unparse(&prog);
+        let prog2 = crate::parse(&out).expect("re-parse");
+        assert_eq!(prog, prog2);
+    }
+
+    #[test]
     fn loop_forever_and_cycle_unparse() {
         assert_eq!(
             unparse_expr(&Expr::LoopForever {
