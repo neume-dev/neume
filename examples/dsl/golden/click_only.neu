@@ -1,0 +1,4 @@
+@bpm 120
+@meter 4/4
+@click on accent_on=1 volume=-12.0 frequency=1000.0 accent_frequency=1500.0
+@count-in 1 bars

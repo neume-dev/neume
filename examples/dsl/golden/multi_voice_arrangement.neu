@@ -1,0 +1,13 @@
+@bpm 120
+@meter 4/4
+
+# Three voices, an arrangement with two sections.
+bus drums : synth 'default'
+bus keys  : synth 'default'
+
+voice kick on drums = "60 ~ 60 ~"
+voice hat  on drums = "62 62 62 62"
+voice lead on keys  = "67 69 71 72"
+
+section 'A' bars 0..2 voices [kick, hat]
+section 'B' bars 2..4 voices [kick, hat, lead]

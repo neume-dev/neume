@@ -1,0 +1,9 @@
+@bpm 120
+@meter 4/4
+
+# Single voice through the built-in synth. No effects, no sends.
+# Exercises the synth + master path end-to-end.
+bus lead : synth 'default'
+voice lead on lead = "60 62 64 67"
+
+section 'A' bars 0..4 voices [lead]
