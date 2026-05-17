@@ -29,6 +29,44 @@ pub fn install(r: &mut CommandRegistry) {
     r.register("plugin-param", &[], Arc::new(plugin_param));
     r.register("plugin-map", &[], Arc::new(plugin_map));
     r.register("plugin-unmap", &[], Arc::new(plugin_unmap));
+    r.register("gui", &[], Arc::new(gui));
+}
+
+/// `:gui open|close|toggle <track>` --- open or close the native
+/// plugin GUI for the named track.
+fn gui(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
+    if args.len() < 2 {
+        bail!("usage: :gui open|close|toggle TRACK");
+    }
+    let action = args[0].as_str();
+    let track_idx = resolve_track_arg(ctx, &args[1])?;
+    let currently_open = ctx
+        .app
+        .runtime
+        .as_ref()
+        .is_some_and(|rt| rt.plugin_gui_is_open(track_idx));
+    let cmd = match action {
+        "open" => Command::OpenPluginGui { track: track_idx },
+        "close" => Command::ClosePluginGui { track: track_idx },
+        "toggle" => {
+            if currently_open {
+                Command::ClosePluginGui { track: track_idx }
+            } else {
+                Command::OpenPluginGui { track: track_idx }
+            }
+        }
+        other => bail!("unknown :gui action `{other}` (use open|close|toggle)"),
+    };
+    let verb = match &cmd {
+        Command::OpenPluginGui { .. } => "opening",
+        Command::ClosePluginGui { .. } => "closing",
+        _ => unreachable!(),
+    };
+    ctx.app.push_command(cmd);
+    ctx.app
+        .snapshot
+        .push_message(format!("gui: {verb} plugin GUI on track {track_idx}"), false);
+    Ok(())
 }
 
 fn plugin_list(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
@@ -298,6 +336,45 @@ mod tests {
         // error rather than silently producing a placeholder.
         let r = parse_param_expr("h", "p", "lfo(rate=");
         assert!(r.is_err(), "expected parse failure, got: {r:?}");
+    }
+
+    #[test]
+    fn gui_usage_errors_on_missing_args() {
+        let registry = registry_with_plugin();
+        let mut app = App::new();
+        let mut ctx = CommandContext { app: &mut app };
+        let err = registry.dispatch("gui open", &mut ctx).unwrap_err();
+        assert!(err.to_string().contains("usage"));
+    }
+
+    #[test]
+    fn gui_open_on_known_track_pushes_open_command() {
+        use crate::bridge::live::{Command, channel};
+        let registry = registry_with_plugin();
+        let (tx, rx) = channel();
+        let mut app = App::with_command_tx(tx);
+        // Load a tiny session so resolve_track_arg(name) succeeds.
+        app.load_buffer("scratch", "voice kick on drums = \"60\"\n")
+            .unwrap();
+        // load_buffer may attempt to spin a runtime; we don't have a
+        // device in CI so drop any runtime that opened so the dispatch
+        // path exercises the no-runtime branch.
+        app.runtime = None;
+        let mut ctx = CommandContext { app: &mut app };
+        registry.dispatch("gui open kick", &mut ctx).unwrap();
+        // The handler must have queued exactly one OpenPluginGui.
+        let cmd = rx.try_recv().expect("command queued");
+        assert!(matches!(cmd, Command::OpenPluginGui { .. }));
+    }
+
+    #[test]
+    fn gui_rejects_unknown_action() {
+        let registry = registry_with_plugin();
+        let mut app = App::new();
+        app.load_buffer("s", "voice k on drums = \"60\"\n").unwrap();
+        let mut ctx = CommandContext { app: &mut app };
+        let err = registry.dispatch("gui frob k", &mut ctx).unwrap_err();
+        assert!(err.to_string().contains("unknown :gui action"));
     }
 
     #[test]

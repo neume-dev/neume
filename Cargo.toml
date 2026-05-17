@@ -94,6 +94,13 @@ clack-extensions  = { version = "0.1", features = ["clack-host", "params", "audi
 vst3              = "0.3"
 libloading        = "0.9"
 
+# macOS native windowing (plugin GUI parent NSWindow / NSView).
+# Pinned to the verified-available 0.6 / 0.3 releases on crates.io.
+objc2                  = "0.6"
+objc2-app-kit          = "0.3"
+objc2-foundation       = "0.3"
+objc2-core-foundation  = "0.3"
+
 # CLI
 clap = { version = "4", features = ["derive"] }
 

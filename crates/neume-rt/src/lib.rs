@@ -31,6 +31,7 @@ pub mod midi_out;
 pub mod osc_out;
 pub mod plugin;
 pub mod plugin_host;
+pub mod plugin_window;
 pub mod scheduler;
 pub mod transport;
 pub mod vst3_host;
@@ -55,7 +56,10 @@ pub use plugin::{
     default_vst3_search_paths, discover_plugins, scan_directory, vst3_load_entry,
 };
 pub use plugin_host::{
-    PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
+    PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags, PluginWindowHandle,
+};
+pub use plugin_window::{
+    WindowId, WindowManagerHandle, WindowManagerSendError, WindowRequest, run_main_thread,
 };
 pub use vst3_host::Vst3Host;
 pub use vst3_preset::{PresetError, Vst3Preset, load_vst3_preset, parse_vst3_preset};

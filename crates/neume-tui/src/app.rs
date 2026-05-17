@@ -126,10 +126,20 @@ pub struct App {
     pub commands: CommandTx,
     /// Receiver half drained by the app's run-loop each tick and
     /// forwarded into the [`LiveRuntime`].
+    ///
+    /// `window_handle` is the main-thread window-manager handle; when
+    /// present, [`Self::start_runtime`] wires it into the runtime so
+    /// `:gui open TRACK` can open native plugin GUIs.
     pub command_rx: CommandRx,
     /// Live runtime hosting the audio output, built-in synth, and any
     /// external MIDI sinks. `None` until the user opens a program.
     pub runtime: Option<LiveRuntime>,
+    /// Main-thread window-manager handle. `None` for the test harness
+    /// (no platform loop); `Some` when the binary boots through
+    /// [`neume_rt::run_main_thread`]. The dispatcher passes it into
+    /// `LiveRuntime::start_with_plugins_and_windows` so plugin GUIs
+    /// can attach.
+    pub window_manager: Option<neume_rt::WindowManagerHandle>,
     /// Local registry of textual commands; bound to ex-style prompt.
     pub registry: CommandRegistry,
     /// `true` if the source buffer has unsaved changes since load.
@@ -164,6 +174,16 @@ impl App {
     pub fn new() -> Self {
         let (tx, rx) = channel();
         Self::with_command_channel(tx, rx)
+    }
+
+    /// Build an app pre-wired to a main-thread window-manager handle.
+    /// Used by the `neume-tui` binary, which spawns its worker through
+    /// [`neume_rt::run_main_thread`].
+    #[must_use]
+    pub fn new_with_window_manager(handle: neume_rt::WindowManagerHandle) -> Self {
+        let mut app = Self::new();
+        app.window_manager = Some(handle);
+        app
     }
 
     /// Build an app wired to a caller-owned command channel; the test
@@ -204,6 +224,7 @@ impl App {
             commands: tx,
             command_rx: rx,
             runtime: None,
+            window_manager: None,
             registry: CommandRegistry::with_defaults(),
             modified: false,
             plugin_cache: Vec::new(),
@@ -590,7 +611,12 @@ impl App {
             enable_audio_input: true,
             ..RuntimeOptions::default()
         };
-        match LiveRuntime::start_with_plugins(session, plugins, &options) {
+        let start_result = if let Some(handle) = self.window_manager.clone() {
+            LiveRuntime::start_with_plugins_and_windows(session, plugins, &options, handle)
+        } else {
+            LiveRuntime::start_with_plugins(session, plugins, &options)
+        };
+        match start_result {
             Ok(rt) => {
                 let mode = if arrangement_len > 0 {
                     format!("arrangement ({arrangement_len} section(s))")
@@ -1012,6 +1038,10 @@ impl App {
             }
             (KeyCode::Char('e'), KeyModifiers::ALT) => {
                 self.open_effect_picker();
+                return;
+            }
+            (KeyCode::Char('g'), KeyModifiers::ALT) => {
+                self.toggle_focused_plugin_gui();
                 return;
             }
             // F8 / M-S-p opens the preset picker for the bus at the
@@ -1543,6 +1573,26 @@ impl App {
         self.plugin_pane_cursor = self.plugin_pane_cursor.saturating_sub(1);
     }
 
+    /// Toggle the native plugin GUI on the focused plugin track.
+    /// Used by the `M-g` keybind; the `:gui toggle TRACK` command
+    /// targets arbitrary tracks.
+    pub fn toggle_focused_plugin_gui(&mut self) {
+        let track = self.focused_plugin_track();
+        let currently_open = self
+            .runtime
+            .as_ref()
+            .is_some_and(|rt| rt.plugin_gui_is_open(track));
+        let cmd = if currently_open {
+            Command::ClosePluginGui { track }
+        } else {
+            Command::OpenPluginGui { track }
+        };
+        let verb = if currently_open { "closing" } else { "opening" };
+        self.push_command(cmd);
+        self.snapshot
+            .push_message(format!("gui: {verb} plugin GUI on track {track}"), false);
+    }
+
     /// Index of the track whose plugin params drive the pane: the
     /// improv-mode cursor row clamped to the session's track count.
     #[must_use]
@@ -1842,6 +1892,12 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
         ),
         Command::RemovePluginParamMapping { track, param_id } => {
             runtime.remove_plugin_param_mapping(track, param_id);
+        }
+        Command::OpenPluginGui { track } => {
+            runtime.open_plugin_gui(track);
+        }
+        Command::ClosePluginGui { track } => {
+            runtime.close_plugin_gui(track);
         }
         Command::SwitchAudioDevice(name) => {
             match runtime.switch_audio_device(&name) {

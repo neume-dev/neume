@@ -162,6 +162,18 @@ pub enum Command {
         /// Plugin-stable parameter id.
         param_id: u32,
     },
+    /// Open the native plugin GUI for the plugin instrument on
+    /// `track`. Routed by the runtime through its main-thread window
+    /// manager.
+    OpenPluginGui {
+        /// Track index that owns the plugin host.
+        track: usize,
+    },
+    /// Close the plugin GUI on `track`. No-op if no window is open.
+    ClosePluginGui {
+        /// Track index that owns the plugin host.
+        track: usize,
+    },
     /// Swap the cpal output device by case-insensitive substring
     /// match. The UI dispatcher calls
     /// [`neume_live::LiveRuntime::switch_audio_device`] on the control
