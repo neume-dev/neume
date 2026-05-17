@@ -76,6 +76,18 @@ pub struct PlayArgs {
     /// session-mode files. Ignored when `--render-to` is not given.
     #[arg(long = "render-seconds", value_name = "SECS")]
     pub render_seconds: Option<f32>,
+    /// Force the click track on. Overrides the file's `@click`
+    /// directive. Mutually exclusive with `--no-click`.
+    #[arg(long = "click")]
+    pub click: bool,
+    /// Force the click track off. Overrides the file's `@click`
+    /// directive. Mutually exclusive with `--click`.
+    #[arg(long = "no-click")]
+    pub no_click: bool,
+    /// Arm a count-in of the given number of bars before the
+    /// transport unfreezes. Overrides the file's `@count-in`.
+    #[arg(long = "count-in", value_name = "BARS")]
+    pub count_in: Option<u32>,
 }
 
 /// Resolved audition mode derived from a [`Session`] and the
@@ -111,6 +123,11 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
             "--loop and --no-loop are mutually exclusive",
         )));
     }
+    if args.click && args.no_click {
+        return Err(CliError::Io(std::io::Error::other(
+            "--click and --no-click are mutually exclusive",
+        )));
+    }
 
     let source = std::fs::read_to_string(file)?;
     let program = neume_dsl::parse(&source).map_err(|_| CliError::ParseFailure)?;
@@ -129,6 +146,18 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
     // each clip's `loop_ticks` so the launcher's self-requeue does
     // (or does not) fire.
     apply_loop_override(&mut session, mode);
+    // CLI click / count-in overrides. The flags are inert when the
+    // user did not pass them, so a program with its own `@click` /
+    // `@count-in` directives keeps its declared defaults.
+    if args.click {
+        session.click_default_enabled = true;
+    }
+    if args.no_click {
+        session.click_default_enabled = false;
+    }
+    if let Some(bars) = args.count_in {
+        session.count_in_bars = bars;
+    }
 
     // Build the plugin-instrument sidecar. This opens every plugin
     // bus referenced by the program, pre-activates each host, and
@@ -562,6 +591,9 @@ mod tests {
             scene: None,
             render_to: None,
             render_seconds: None,
+            click: false,
+            no_click: false,
+            count_in: None,
         }
     }
 
@@ -587,6 +619,7 @@ mod tests {
             strategy: String::new(),
             scene_tag: String::new(),
             intensity: None,
+            click: None,
         });
         s
     }

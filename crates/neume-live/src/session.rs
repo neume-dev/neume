@@ -96,6 +96,11 @@ pub struct ArrangementSection {
     /// plays softer. `None` leaves the velocities untouched.
     #[serde(default)]
     pub intensity: Option<f64>,
+    /// Per-section click override. `Some(true)` forces the click on
+    /// for this section, `Some(false)` forces it off, `None` follows
+    /// the global default set by `@click`.
+    #[serde(default)]
+    pub click: Option<bool>,
 }
 
 /// The full session model. One `Session` corresponds to one Ableton
@@ -148,6 +153,16 @@ pub struct Session {
     pub launch_quantize: LaunchQuantize,
     /// Default loop length (ticks) used when creating new MIDI clips.
     pub default_loop_ticks: Ticks,
+    /// Global click-track default from `@click on / off`. The
+    /// effective per-block enabled state combines this with the
+    /// active `ArrangementSection::click` override.
+    #[serde(default)]
+    pub click_default_enabled: bool,
+    /// Count-in length in bars, from `@count-in N bars`. Zero when
+    /// unset. The live runtime arms the transport's count-in on
+    /// [`LiveRuntime::play`].
+    #[serde(default)]
+    pub count_in_bars: u32,
 }
 
 fn default_scene_loop() -> bool {
@@ -170,6 +185,8 @@ impl Session {
             kernels: Vec::new(),
             launch_quantize: LaunchQuantize::Bar,
             default_loop_ticks: BAR,
+            click_default_enabled: false,
+            count_in_bars: 0,
         }
     }
 

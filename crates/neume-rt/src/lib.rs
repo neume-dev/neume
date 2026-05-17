@@ -23,6 +23,7 @@
 pub mod audio_in;
 pub mod audio_out;
 pub mod clap_host;
+pub mod click;
 pub mod clip_player;
 pub mod discovery;
 pub mod engine;
@@ -38,6 +39,7 @@ pub mod vst3_preset;
 
 pub use audio_in::{AudioInError, AudioInput, LoopRecorder, RingConsumer};
 pub use audio_out::{AudioError, AudioSink, BlockFn, silent_block_fn};
+pub use click::{ClickSynth, ClickVoice, db_to_linear};
 /// Re-export of cpal so downstream crates can pass a `&cpal::Host` to
 /// [`AudioSink::open_with_device`] without taking a direct dependency.
 pub use cpal;

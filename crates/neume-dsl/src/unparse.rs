@@ -373,6 +373,22 @@ fn kwargs_block(kwargs: &[KwArg]) -> String {
 pub fn unparse_stmt(s: &Stmt) -> String {
     match s {
         Stmt::Directive { name, value } => format!("{name} {}", unparse_expr(value)),
+        Stmt::ClickDecl {
+            enabled,
+            accent_on,
+            volume_db,
+            frequency_hz,
+            accent_frequency_hz,
+        } => {
+            let state = if *enabled { "on" } else { "off" };
+            format!(
+                "@click {state} accent_on={accent_on} volume={vol} frequency={freq} accent_frequency={af}",
+                vol = format_float(f64::from(*volume_db)),
+                freq = format_float(f64::from(*frequency_hz)),
+                af = format_float(f64::from(*accent_frequency_hz)),
+            )
+        }
+        Stmt::CountInDecl { bars } => format!("@count-in {bars} bars"),
         Stmt::TheoryDecl { axis, value } => format!("theory {axis} : {}", unparse_expr(value)),
         Stmt::BusDecl { name, body, attrs } => match body {
             BusBody::Target(t) => {
@@ -409,6 +425,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             scene,
             intensity,
             theory_override,
+            click,
         } => {
             let mut head = format!("section '{name}'");
             match (unit, range) {
@@ -444,6 +461,9 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             }
             if let Some(t) = theory_override {
                 head.push_str(&format!(" theory {} : {}", t.axis, unparse_expr(&t.value)));
+            }
+            if let Some(flag) = click {
+                head.push_str(if *flag { " click on" } else { " click off" });
             }
             head
         }
@@ -914,6 +934,7 @@ mod tests {
             scene: String::new(),
             intensity: None,
             theory_override: None,
+            click: None,
         };
         assert_eq!(
             unparse_stmt(&s),
@@ -1135,6 +1156,42 @@ mod tests {
         assert!(out.starts_with("lens l : S -> T where"));
         assert!(out.contains("    a \u{21A6} b"));
         assert!(out.contains("    complement c"));
+    }
+
+    #[test]
+    fn click_decl_round_trips_through_parse_unparse() {
+        let src = "@click on accent_on=1 volume=-12.0 frequency=1000.0 accent_frequency=1500.0\n";
+        let prog = crate::walk::parse(src).expect("parse");
+        let out = unparse(&prog);
+        let prog2 = crate::walk::parse(&out).expect("re-parse");
+        assert_eq!(prog, prog2);
+    }
+
+    #[test]
+    fn count_in_decl_round_trips_through_parse_unparse() {
+        let src = "@count-in 2 bars\n";
+        let prog = crate::walk::parse(src).expect("parse");
+        let out = unparse(&prog);
+        assert_eq!(out.trim(), "@count-in 2 bars");
+        let prog2 = crate::walk::parse(&out).expect("re-parse");
+        assert_eq!(prog, prog2);
+    }
+
+    #[test]
+    fn section_decl_click_clause_round_trips() {
+        let src_on = "section 'verse' bars 0..8 voices all click on\n";
+        let prog = crate::walk::parse(src_on).expect("parse");
+        let out = unparse(&prog);
+        assert!(out.trim_end().ends_with("click on"));
+        let prog2 = crate::walk::parse(&out).expect("re-parse");
+        assert_eq!(prog, prog2);
+
+        let src_off = "section 'silent' bars 8..12 voices all click off\n";
+        let prog = crate::walk::parse(src_off).expect("parse");
+        let out = unparse(&prog);
+        assert!(out.trim_end().ends_with("click off"));
+        let prog2 = crate::walk::parse(&out).expect("re-parse");
+        assert_eq!(prog, prog2);
     }
 
     #[test]

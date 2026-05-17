@@ -2012,6 +2012,36 @@
     }
   },
   {
+    "type": "click_decl",
+    "named": true,
+    "fields": {
+      "kwargs": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "kwarg",
+            "named": true
+          }
+        ]
+      },
+      "state": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "off",
+            "named": false
+          },
+          {
+            "type": "on",
+            "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "commit_expr",
     "named": true,
     "fields": {
@@ -2483,6 +2513,22 @@
           },
           {
             "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "count_in_decl",
+    "named": true,
+    "fields": {
+      "bars": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
             "named": true
           }
         ]
@@ -4414,7 +4460,15 @@
             "named": true
           },
           {
+            "type": "click_decl",
+            "named": true
+          },
+          {
             "type": "constraint_decl",
+            "named": true
+          },
+          {
+            "type": "count_in_decl",
             "named": true
           },
           {
@@ -8411,7 +8465,15 @@
             "named": true
           },
           {
+            "type": "click_decl",
+            "named": true
+          },
+          {
             "type": "constraint_decl",
+            "named": true
+          },
+          {
+            "type": "count_in_decl",
             "named": true
           },
           {
@@ -10258,6 +10320,20 @@
     "type": "section_decl",
     "named": true,
     "fields": {
+      "click": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "off",
+            "named": false
+          },
+          {
+            "type": "on",
+            "named": false
+          }
+        ]
+      },
       "intensity": {
         "multiple": false,
         "required": false,
@@ -10714,7 +10790,15 @@
           "named": true
         },
         {
+          "type": "click_decl",
+          "named": true
+        },
+        {
           "type": "constraint_decl",
+          "named": true
+        },
+        {
+          "type": "count_in_decl",
           "named": true
         },
         {
@@ -12295,7 +12379,15 @@
             "named": true
           },
           {
+            "type": "click_decl",
+            "named": true
+          },
+          {
             "type": "constraint_decl",
+            "named": true
+          },
+          {
+            "type": "count_in_decl",
             "named": true
           },
           {
@@ -12619,7 +12711,15 @@
     "named": false
   },
   {
+    "type": "@click",
+    "named": false
+  },
+  {
     "type": "@composer",
+    "named": false
+  },
+  {
+    "type": "@count-in",
     "named": false
   },
   {
@@ -12729,6 +12829,10 @@
   },
   {
     "type": "clap",
+    "named": false
+  },
+  {
+    "type": "click",
     "named": false
   },
   {
@@ -12922,6 +13026,10 @@
   },
   {
     "type": "mute",
+    "named": false
+  },
+  {
+    "type": "off",
     "named": false
   },
   {

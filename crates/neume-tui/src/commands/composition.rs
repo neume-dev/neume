@@ -49,6 +49,92 @@ pub fn install(r: &mut CommandRegistry) {
         ctx.app.toggle_mode();
         Ok(())
     }));
+    r.register("click", &[], Arc::new(click_command));
+    r.register("count-in", &[], Arc::new(count_in_command));
+}
+
+fn click_command(
+    ctx: &mut CommandContext<'_>,
+    args: &[String],
+) -> Result<(), anyhow::Error> {
+    let sub = args
+        .first()
+        .ok_or_else(|| anyhow!("usage: :click on|off|vol DB|freq HZ|accent HZ|accent-on BEAT"))?;
+    match sub.as_str() {
+        "on" => {
+            ctx.app.push_command(crate::bridge::live::Command::SetClickEnabled(true));
+            ctx.app.snapshot.click_enabled = true;
+        }
+        "off" => {
+            ctx.app.push_command(crate::bridge::live::Command::SetClickEnabled(false));
+            ctx.app.snapshot.click_enabled = false;
+        }
+        "vol" | "volume" => {
+            let raw = args
+                .get(1)
+                .ok_or_else(|| anyhow!("usage: :click vol <db>"))?;
+            let db: f32 = raw
+                .parse()
+                .map_err(|_| anyhow!("invalid dB value `{raw}`"))?;
+            ctx.app.push_command(crate::bridge::live::Command::SetClickVolume(db));
+        }
+        "freq" | "frequency" => {
+            let raw = args
+                .get(1)
+                .ok_or_else(|| anyhow!("usage: :click freq <hz>"))?;
+            let hz: f32 = raw
+                .parse()
+                .map_err(|_| anyhow!("invalid frequency `{raw}`"))?;
+            // Match accent to a reasonable default (regular * 1.5) so a
+            // single-arg invocation gives both a regular and an
+            // audibly-distinct accent click.
+            ctx.app
+                .push_command(crate::bridge::live::Command::SetClickFrequency {
+                    regular: hz,
+                    accent: hz * 1.5,
+                });
+        }
+        "accent" => {
+            let raw = args
+                .get(1)
+                .ok_or_else(|| anyhow!("usage: :click accent <hz>"))?;
+            let hz: f32 = raw
+                .parse()
+                .map_err(|_| anyhow!("invalid frequency `{raw}`"))?;
+            ctx.app
+                .push_command(crate::bridge::live::Command::SetClickFrequency {
+                    regular: hz / 1.5,
+                    accent: hz,
+                });
+        }
+        "accent-on" => {
+            let raw = args
+                .get(1)
+                .ok_or_else(|| anyhow!("usage: :click accent-on <beat>"))?;
+            let beat: u32 = raw
+                .parse()
+                .map_err(|_| anyhow!("invalid beat `{raw}`"))?;
+            ctx.app
+                .push_command(crate::bridge::live::Command::SetClickAccentOn(beat));
+        }
+        other => bail!("unknown :click subcommand `{other}`"),
+    }
+    Ok(())
+}
+
+fn count_in_command(
+    ctx: &mut CommandContext<'_>,
+    args: &[String],
+) -> Result<(), anyhow::Error> {
+    let raw = args
+        .first()
+        .ok_or_else(|| anyhow!("usage: :count-in <bars>"))?;
+    let bars: u32 = raw
+        .parse()
+        .map_err(|_| anyhow!("invalid bar count `{raw}`"))?;
+    ctx.app
+        .push_command(crate::bridge::live::Command::ArmCountIn(bars));
+    Ok(())
 }
 
 fn schedule_or_err<'a>(ctx: &'a CommandContext<'_>) -> Result<&'a Schedule, anyhow::Error> {

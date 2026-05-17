@@ -184,6 +184,10 @@ fn stmt_label(stmt: &Stmt) -> String {
         Stmt::MappingDecl { surface, .. } => format!("mapping {surface}"),
         Stmt::RecordDecl { name, .. } => format!("record {name}"),
         Stmt::ParamMapping { host, param, .. } => format!("param {host}.{param}"),
+        Stmt::ClickDecl { enabled, .. } => {
+            format!("@click {}", if *enabled { "on" } else { "off" })
+        }
+        Stmt::CountInDecl { bars } => format!("@count-in {bars} bars"),
     }
 }
 

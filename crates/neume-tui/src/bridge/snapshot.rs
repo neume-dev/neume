@@ -134,6 +134,10 @@ pub struct Snapshot {
     pub popup: Option<String>,
     /// Active synth voices reported by the live runtime.
     pub voice_count: usize,
+    /// `true` while the click track is enabled. Mirrored on the UI
+    /// thread from the most recent `:click on / off` command so the
+    /// status-bar indicator stays in sync without polling the runtime.
+    pub click_enabled: bool,
 }
 
 /// What a track is doing right now in launch terms.

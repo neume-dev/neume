@@ -62,6 +62,8 @@ module.exports = grammar({
     // block's closing _dedent and so don't need one.
     _statement: $ => choice(
       seq($.directive,        $._newline),
+      seq($.click_decl,       $._newline),
+      seq($.count_in_decl,    $._newline),
       seq($.theory_decl,      $._newline),
       seq($.bus_decl,         $._newline),
       seq($.voice_decl,       $._newline),
@@ -127,6 +129,21 @@ module.exports = grammar({
     directive_name: _ => choice(
       '@bpm', '@key', '@scale', '@meter', '@swing', '@root',
       '@title', '@composer', '@album', '@ppq', '@bars',
+    ),
+
+    // ─────────────────────────────────────────────────────────────────
+    // click track + count-in directives
+    // ─────────────────────────────────────────────────────────────────
+    click_decl: $ => seq(
+      '@click',
+      field('state', choice('on', 'off')),
+      repeat(field('kwargs', $.kwarg)),
+    ),
+
+    count_in_decl: $ => seq(
+      '@count-in',
+      field('bars', $.integer),
+      'bars',
     ),
 
     // ─────────────────────────────────────────────────────────────────
@@ -199,6 +216,7 @@ module.exports = grammar({
       optional(seq('intensity', field('intensity', $._expr))),
       optional(seq('theory',   field('theory_overrides', $.identifier),
                     ':',       field('theory_value',     $._expr))),
+      optional(seq('click',    field('click', choice('on', 'off')))),
     ),
 
     bar_range: $ => prec.left(PREC.range, seq(
