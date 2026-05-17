@@ -885,6 +885,17 @@ pub enum Stmt {
         /// runtime each tick to produce the current control value.
         expr: Expr,
     },
+    /// `tempo at bar N = BPM` or `tempo at bar N ramp to BPM over M bars [curve C]`.
+    /// Also the surface for `@tempo from X to Y over N bars [curve C]`,
+    /// which lifts to `TempoEvent { at_bar: 0.0, kind: Ramp { ... } }`.
+    #[serde(rename = "tempo_event")]
+    TempoEvent {
+        /// Bar position where the event takes effect. Fractional bars
+        /// are allowed (`tempo at bar 4.5 = 100`).
+        at_bar: f64,
+        /// What happens at this bar: a single point or a ramp.
+        kind: TempoKind,
+    },
     /// `record Name where ...field-list... DEDENT`. Declares a
     /// product-type sort: ADTs / records in the denotational table.
     #[serde(rename = "record")]
@@ -954,6 +965,86 @@ pub enum SendRouteMode {
     /// Tap after the source's fader, pan, and mute (default).
     #[default]
     Post,
+}
+
+/// Shape of a tempo transition or hold segment. `Hold` denotes a
+/// step function: the tempo jumps to the new value and stays there
+/// until the next point. The named curves match the cubic-bezier
+/// ease shapes used by Live and Logic.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TempoCurve {
+    /// Step function: jump to the target tempo.
+    Hold,
+    /// Constant-slope BPM interpolation.
+    Linear,
+    /// Slow start, fast finish (cubic-bezier `(0.42, 0.0, 1.0, 1.0)`).
+    EaseIn,
+    /// Fast start, slow finish (cubic-bezier `(0.0, 0.0, 0.58, 1.0)`).
+    EaseOut,
+    /// S-curve (cubic-bezier `(0.42, 0.0, 0.58, 1.0)`).
+    EaseInOut,
+}
+
+impl TempoCurve {
+    /// Parse a curve identifier (e.g. `linear`, `ease-in`, `ease-out`,
+    /// `ease-in-out`, `hold`, with or without dashes). Returns `None`
+    /// when the spelling is unrecognised.
+    #[must_use]
+    pub fn from_token(token: &str) -> Option<Self> {
+        match token.trim().to_ascii_lowercase().replace('_', "-").as_str() {
+            "linear" => Some(Self::Linear),
+            "ease-in" | "easein" => Some(Self::EaseIn),
+            "ease-out" | "easeout" => Some(Self::EaseOut),
+            "ease-in-out" | "easeinout" => Some(Self::EaseInOut),
+            "hold" | "step" => Some(Self::Hold),
+            _ => None,
+        }
+    }
+
+    /// Canonical spelling used by the unparser.
+    #[must_use]
+    pub fn as_token(self) -> &'static str {
+        match self {
+            Self::Hold => "hold",
+            Self::Linear => "linear",
+            Self::EaseIn => "ease-in",
+            Self::EaseOut => "ease-out",
+            Self::EaseInOut => "ease-in-out",
+        }
+    }
+}
+
+/// The kind of tempo event introduced by a `tempo at bar N = ...` or
+/// `tempo at bar N ramp to ... over ... curve ...` statement.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "tempo_kind")]
+pub enum TempoKind {
+    /// `tempo at bar N = BPM`: a single tempo point.
+    #[serde(rename = "set")]
+    Set {
+        /// Instantaneous BPM at the point.
+        bpm: f64,
+    },
+    /// `tempo at bar N ramp to BPM over N bars [curve C]`:
+    /// a ramp from the previous tempo (or `from_bpm` when set) to
+    /// `target_bpm` lasting `over_bars` bars under `curve`.
+    #[serde(rename = "ramp")]
+    Ramp {
+        /// Explicit starting BPM. `Some` only when the source form
+        /// was `@tempo from X to Y over N bars`; the runtime seeds a
+        /// `Set { X }` at the event's tick before applying the ramp.
+        /// `None` means "continue from whatever BPM the prior point
+        /// established".
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from_bpm: Option<f64>,
+        /// Target BPM at the segment end.
+        target_bpm: f64,
+        /// Duration of the ramp in bars.
+        over_bars: f64,
+        /// Shape of the ramp.
+        curve: TempoCurve,
+    },
 }
 
 /// One field on a record declaration: `name : sort`.
@@ -1758,6 +1849,59 @@ mod tests {
                     name: "Pitch".into(),
                 },
             }],
+        });
+    }
+
+    // ===== TempoEvent / TempoKind / TempoCurve =====
+
+    #[test]
+    fn tempo_curve_round_trips() {
+        for c in [
+            TempoCurve::Hold,
+            TempoCurve::Linear,
+            TempoCurve::EaseIn,
+            TempoCurve::EaseOut,
+            TempoCurve::EaseInOut,
+        ] {
+            round_trip(&c);
+        }
+    }
+
+    #[test]
+    fn tempo_kind_set_round_trips() {
+        round_trip(&TempoKind::Set { bpm: 120.0 });
+    }
+
+    #[test]
+    fn tempo_kind_ramp_round_trips() {
+        round_trip(&TempoKind::Ramp {
+            from_bpm: None,
+            target_bpm: 140.0,
+            over_bars: 8.0,
+            curve: TempoCurve::EaseInOut,
+        });
+        round_trip(&TempoKind::Ramp {
+            from_bpm: Some(92.0),
+            target_bpm: 140.0,
+            over_bars: 16.0,
+            curve: TempoCurve::Linear,
+        });
+    }
+
+    #[test]
+    fn stmt_tempo_event_round_trips() {
+        round_trip(&Stmt::TempoEvent {
+            at_bar: 0.0,
+            kind: TempoKind::Ramp {
+                from_bpm: Some(92.0),
+                target_bpm: 140.0,
+                over_bars: 16.0,
+                curve: TempoCurve::Linear,
+            },
+        });
+        round_trip(&Stmt::TempoEvent {
+            at_bar: 8.0,
+            kind: TempoKind::Set { bpm: 100.0 },
         });
     }
 

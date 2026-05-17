@@ -12,7 +12,10 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
+use arc_swap::ArcSwap;
 use neume_core::ticks::Ticks;
+
+use crate::tempo_map::{ActiveRamp, TempoMap};
 
 /// Default audio sample rate when no device-driven rate is known.
 pub const DEFAULT_SAMPLE_RATE: u32 = 48_000;
@@ -36,8 +39,14 @@ struct Inner {
     sample_rate: AtomicU32,
     /// Pulses per quarter note.
     ppq: AtomicU32,
-    /// Tempo in BPM, stored as `bpm * 1e6` for atomic update.
+    /// Tempo in BPM, stored as `bpm * 1e6`. Holds the most recent
+    /// scalar override (from `set_bpm`) and serves as a fast path for
+    /// callers that only need the head-of-map BPM. Reads of
+    /// `bpm_at(tick)` route through the [`tempo_map`] when the map is
+    /// non-trivial.
     tempo_micro_bpm: AtomicU64,
+    /// Tempo automation map, swapped lock-free via [`ArcSwap`].
+    tempo_map: ArcSwap<TempoMap>,
     /// `true` when the transport is rolling.
     playing: AtomicBool,
     /// Absolute number of audio frames the output stream has
@@ -60,6 +69,7 @@ impl Transport {
                 sample_rate: AtomicU32::new(DEFAULT_SAMPLE_RATE),
                 ppq: AtomicU32::new(DEFAULT_PPQ),
                 tempo_micro_bpm: AtomicU64::new((DEFAULT_BPM * 1_000_000.0) as u64),
+                tempo_map: ArcSwap::from_pointee(TempoMap::constant(DEFAULT_BPM)),
                 playing: AtomicBool::new(false),
                 frame_clock: AtomicU64::new(0),
                 tick_position: AtomicU64::new(0),
@@ -69,16 +79,65 @@ impl Transport {
         }
     }
 
-    /// Current tempo in BPM.
+    /// Tempo in BPM at the **current play-head tick**. When the
+    /// transport's tempo map is a constant, this is the scalar set by
+    /// [`Self::set_bpm`]. When the map carries ramps or multiple
+    /// points, this returns the instantaneous BPM at `self.tick()`.
     pub fn bpm(&self) -> f64 {
-        self.inner.tempo_micro_bpm.load(Ordering::SeqCst) as f64 / 1_000_000.0
+        self.bpm_at(self.tick())
+    }
+
+    /// Instantaneous BPM at an arbitrary tick.
+    pub fn bpm_at(&self, tick: Ticks) -> f64 {
+        let map = self.inner.tempo_map.load();
+        map.bpm_at(tick)
+    }
+
+    /// Snapshot of an active tempo ramp at the current play-head, if
+    /// one is in progress. Used by the UI to render `→ 140 in 12.0 bars`.
+    pub fn active_ramp(&self) -> Option<ActiveRamp> {
+        let map = self.inner.tempo_map.load();
+        map.active_ramp_at(self.tick())
     }
 
     /// Set the tempo. Sample-accurate: takes effect on the next
-    /// audio block.
+    /// audio block. Collapses the [`TempoMap`] to a constant - any
+    /// tempo automation in flight is overridden by the live knob,
+    /// matching DAW behaviour where the user takes manual control.
     pub fn set_bpm(&self, bpm: f64) {
         let micros = (bpm * 1_000_000.0).round().max(1.0) as u64;
         self.inner.tempo_micro_bpm.store(micros, Ordering::SeqCst);
+        let collapsed = TempoMap::constant(bpm);
+        self.inner.tempo_map.store(Arc::new(collapsed));
+    }
+
+    /// Swap the tempo automation map. Lock-free on the audio thread:
+    /// `ArcSwap` does an atomic pointer swap. Updates the cached
+    /// scalar BPM to match the head of the new map.
+    pub fn set_tempo_map(&self, map: TempoMap) {
+        let head_bpm = map.bpm_at(0);
+        self.inner.tempo_map.store(Arc::new(map));
+        let micros = (head_bpm * 1_000_000.0).round().max(1.0) as u64;
+        self.inner.tempo_micro_bpm.store(micros, Ordering::SeqCst);
+    }
+
+    /// Snapshot the current tempo map. Cheap (Arc clone).
+    pub fn tempo_map(&self) -> Arc<TempoMap> {
+        self.inner.tempo_map.load_full()
+    }
+
+    /// Wall-clock seconds elapsed between `start_tick` and `end_tick`
+    /// under the current tempo map.
+    pub fn seconds_for_ticks(&self, start_tick: Ticks, end_tick: Ticks) -> f64 {
+        let map = self.inner.tempo_map.load();
+        map.seconds_for_ticks(start_tick, end_tick)
+    }
+
+    /// Inverse of [`Self::seconds_for_ticks`]: tick after `seconds`
+    /// of wall-clock time starting at `start_tick`.
+    pub fn ticks_for_seconds(&self, start_tick: Ticks, seconds: f64) -> Ticks {
+        let map = self.inner.tempo_map.load();
+        map.ticks_for_seconds(start_tick, seconds)
     }
 
     /// Current audio sample rate (frames per second).
@@ -166,6 +225,10 @@ impl Transport {
     /// interval [`start_tick`, `end_tick`) that fell inside the
     /// block; an empty interval (`start == end`) when stopped or
     /// when `frames == 0`.
+    ///
+    /// Honours the tempo map: a block straddling a ramp advances the
+    /// play-head by the integral of `bpm_at(tick)` over the block's
+    /// wall-clock duration, not by a single scalar BPM.
     pub fn advance(&self, frames: u32) -> (Ticks, Ticks) {
         let start = self.tick();
         self.inner
@@ -174,19 +237,20 @@ impl Transport {
         if !self.is_playing() || frames == 0 {
             return (start, start);
         }
-        let ticks = frames_to_ticks(frames, self.sample_rate(), self.bpm(), self.ppq());
-        let end = start.saturating_add(ticks);
+        let sr = self.sample_rate();
+        let seconds = f64::from(frames) / f64::from(sr.max(1));
+        let end = self.ticks_for_seconds(start, seconds);
+        let end = end.max(start);
         self.inner.tick_position.store(end as u64, Ordering::SeqCst);
         (start, end)
     }
 
     /// Convert a tick value to an absolute frame offset under the
-    /// current sample rate / tempo / PPQ.
+    /// current sample rate / tempo map / PPQ. Integrates the tempo
+    /// map from tick 0 so ramps contribute correctly.
     pub fn tick_to_frames(&self, ticks: Ticks) -> u64 {
-        let bpm = self.bpm().max(0.001);
+        let seconds = self.seconds_for_ticks(0, ticks.max(0));
         let sr = f64::from(self.sample_rate());
-        let ppq = f64::from(self.ppq().max(1));
-        let seconds = (ticks as f64) * 60.0 / (bpm * ppq);
         (seconds * sr).round().max(0.0) as u64
     }
 }

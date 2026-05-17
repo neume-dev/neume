@@ -27,6 +27,16 @@ pub enum Mode {
     Improv,
 }
 
+/// Snapshot of an active tempo ramp - target BPM and bars until the
+/// ramp completes - displayed by the transport bar.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct RampSnapshot {
+    /// BPM at the ramp endpoint.
+    pub target_bpm: f64,
+    /// Bars (under the current meter) until the ramp completes.
+    pub bars_remaining: f64,
+}
+
 /// Transport telemetry copied each frame.
 #[derive(Clone, Debug)]
 pub struct TransportSnapshot {
@@ -46,6 +56,8 @@ pub struct TransportSnapshot {
     pub sample_rate: u32,
     /// `true` when the transport is rolling.
     pub playing: bool,
+    /// Active tempo ramp, if any.
+    pub active_ramp: Option<RampSnapshot>,
 }
 
 impl TransportSnapshot {
@@ -75,6 +87,7 @@ impl Default for TransportSnapshot {
             frame: 0,
             sample_rate: neume_rt::DEFAULT_SAMPLE_RATE,
             playing: false,
+            active_ramp: None,
         }
     }
 }

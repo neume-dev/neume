@@ -1737,6 +1737,7 @@ name = "neume-rt"
 version = "0.1.0"
 dependencies = [
  "ableton-link",
+ "arc-swap",
  "clack-extensions",
  "clack-host",
  "cpal",

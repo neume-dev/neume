@@ -58,7 +58,11 @@ pub use project::{
 };
 pub use routing::MixDown;
 pub use runtime::{
-    Command, FinishedRecording, LiveRuntime, RuntimeError, RuntimeOptions, RuntimeSnapshot,
+    ActiveRampSnapshot, Command, FinishedRecording, LiveRuntime, RuntimeError, RuntimeOptions,
+    RuntimeSnapshot,
 };
-pub use session::{ArrangementSection, LaunchQuantize, Scene, Session};
+pub use session::{
+    ArrangementSection, LaunchQuantize, Scene, Session, SessionTempoMap, SessionTempoPoint,
+    SessionTempoRamp,
+};
 pub use track::{SendMode, SendSlot, Track, TrackKind};

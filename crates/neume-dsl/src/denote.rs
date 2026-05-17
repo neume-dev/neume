@@ -535,6 +535,14 @@ fn denote_stmt(
             b = b.constraint(&id, "return", return_name.as_str());
             Some(id)
         }
+        Stmt::TempoEvent { at_bar, .. } => {
+            // Tempo events denote as a `tempo` vertex tagged with the
+            // bar position; the kind discriminator and curve are
+            // carried by the AST and consumed by the runtime layer.
+            let tid = vertex_id("tempo", &format!("bar-{at_bar}"), counter);
+            b = b.vertex(&tid, "tempo", None)?;
+            Some(tid)
+        }
         Stmt::ParamMapping { host, param, expr } => {
             let pid = vertex_id("param", &format!("{host}.{param}"), counter);
             b = b.vertex(&pid, "param-mapping", None)?;

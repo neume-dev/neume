@@ -184,13 +184,30 @@ fn stmt_label(stmt: &Stmt) -> String {
         Stmt::MappingDecl { surface, .. } => format!("mapping {surface}"),
         Stmt::RecordDecl { name, .. } => format!("record {name}"),
         Stmt::ParamMapping { host, param, .. } => format!("param {host}.{param}"),
-        Stmt::GroupDecl { name, submix, members, .. } => {
+        Stmt::GroupDecl {
+            name,
+            submix,
+            members,
+            ..
+        } => {
             let tag = if *submix { "group submix" } else { "group" };
             format!("{tag} {name} {{ {} }}", members.join(" "))
         }
-        Stmt::SendRoute { source, return_name, .. } => {
+        Stmt::SendRoute {
+            source,
+            return_name,
+            ..
+        } => {
             format!("send {source} -> {return_name}")
         }
+        Stmt::TempoEvent { at_bar, kind } => match kind {
+            neume_dsl::ast::TempoKind::Set { bpm } => {
+                format!("tempo at bar {at_bar} = {bpm}")
+            }
+            neume_dsl::ast::TempoKind::Ramp { target_bpm, .. } => {
+                format!("tempo at bar {at_bar} ramp to {target_bpm}")
+            }
+        },
     }
 }
 

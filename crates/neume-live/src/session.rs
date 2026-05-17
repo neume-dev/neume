@@ -262,6 +262,12 @@ pub struct Session {
     /// VCA and submix groups, in declaration order.
     #[serde(default)]
     pub groups: Vec<Group>,
+    /// Tempo automation map collected from `@bpm`, `@tempo`, and
+    /// `tempo at bar ...` statements in the source program. The live
+    /// runtime seeds the transport with this map at start; a live
+    /// `:bpm N` command collapses it to a constant.
+    #[serde(default)]
+    pub tempo_map: SessionTempoMap,
     /// Global launch quantization.
     pub launch_quantize: LaunchQuantize,
     /// Default loop length (ticks) used when creating new MIDI clips.
@@ -270,6 +276,48 @@ pub struct Session {
 
 fn default_scene_loop() -> bool {
     true
+}
+
+/// Serializable form of a [`neume_rt::TempoMap`] carried on a Session.
+///
+/// We avoid a direct dependency on `neume_rt` here by mirroring the
+/// shape; the live runtime translates this into a real `TempoMap` when
+/// it seeds the transport.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SessionTempoMap {
+    /// Pulses-per-quarter the map was built against.
+    #[serde(default = "default_ppq_field")]
+    pub ppq: u32,
+    /// Tempo points in source order; each can carry an optional ramp.
+    #[serde(default)]
+    pub points: Vec<SessionTempoPoint>,
+}
+
+fn default_ppq_field() -> u32 {
+    480
+}
+
+/// One control point on a [`SessionTempoMap`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SessionTempoPoint {
+    /// Tick at which this BPM applies.
+    pub tick: Ticks,
+    /// BPM value at `tick`.
+    pub bpm: f64,
+    /// Outgoing ramp, when this point opens a tempo automation segment.
+    #[serde(default)]
+    pub ramp: Option<SessionTempoRamp>,
+}
+
+/// Outgoing ramp from a [`SessionTempoPoint`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SessionTempoRamp {
+    /// Tick at which the ramp completes.
+    pub target_tick: Ticks,
+    /// BPM at `target_tick`.
+    pub target_bpm: f64,
+    /// Curve identifier (`hold`, `linear`, `ease-in`, `ease-out`, `ease-in-out`).
+    pub curve: String,
 }
 
 impl Session {
@@ -287,6 +335,7 @@ impl Session {
             modulations: std::collections::BTreeMap::new(),
             kernels: Vec::new(),
             groups: Vec::new(),
+            tempo_map: SessionTempoMap::default(),
             launch_quantize: LaunchQuantize::Bar,
             default_loop_ticks: BAR,
         }

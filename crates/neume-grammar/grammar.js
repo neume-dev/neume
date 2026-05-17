@@ -81,6 +81,7 @@ module.exports = grammar({
       seq($.on_cue_decl,      $._newline),
       seq($.constraint_decl,  $._newline),
       seq($.album_decl,       $._newline),
+      seq($.tempo_event,      $._newline),
       $.improv_decl,
       $.lens_decl,
       $.module_decl,
@@ -563,6 +564,49 @@ module.exports = grammar({
       $._indent,
       field('body', repeat($._statement)),
       $._dedent,
+    ),
+
+    // Tempo automation. Two surface forms map to the same AST:
+    //
+    //   tempo at bar N = BPM
+    //   tempo at bar N ramp to BPM over M bars [curve 'name']
+    //   @tempo from BPM_FROM to BPM_TO over M bars [curve 'name']
+    //   @tempo curve 'name' from BPM_FROM to BPM_TO over M bars
+    //
+    // The `@tempo ...` form lowers to a TempoEvent at bar 0 with a
+    // Ramp kind; the `tempo at bar N ...` forms become TempoEvents
+    // at the named bar. The non-`@tempo` form is a `tempo_event`
+    // node; the `@tempo` form is a `tempo_directive` sibling so the
+    // walker can lift both shapes uniformly.
+    tempo_event: $ => choice(
+      $._tempo_at_form,
+      $._tempo_directive_form,
+    ),
+
+    _tempo_at_form: $ => seq(
+      'tempo', 'at', 'bar',
+      field('at_bar', $._numeric_literal),
+      choice(
+        seq('=', field('set_bpm', $._numeric_literal)),
+        seq(
+          'ramp', 'to',
+          field('ramp_target', $._numeric_literal),
+          'over',
+          field('ramp_over_bars', $._numeric_literal),
+          'bars',
+          optional(seq('curve', field('ramp_curve', $.string))),
+        ),
+      ),
+    ),
+
+    _tempo_directive_form: $ => seq(
+      '@tempo',
+      optional(seq('curve', field('ramp_curve', $.string))),
+      'from', field('ramp_from', $._numeric_literal),
+      'to',   field('ramp_target', $._numeric_literal),
+      'over', field('ramp_over_bars', $._numeric_literal),
+      'bars',
+      optional(seq('curve', field('ramp_curve', $.string))),
     ),
 
     album_decl: $ => seq(
