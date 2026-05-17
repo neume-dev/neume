@@ -31,6 +31,7 @@ use neume_rt::tempo_map::{
 use neume_rt::{
     AudioError, AudioInError, AudioInput, AudioSink, BlockFn, Engine, LoopRecorder, MidiError,
     MidiInError, MidiInput, MidiInputEvent, MidiInputMessage, MidiSink, PluginEvent, Transport,
+    WindowId, WindowManagerHandle, WindowRequest,
     clip_player::ClipSource,
     scheduler::SchedEvent,
 };
@@ -417,6 +418,21 @@ pub enum Command {
     SetClickAccentOn(u32),
     /// Arm a count-in of the given number of bars for the next play.
     ArmCountIn(u32),
+    /// Open the native plugin GUI for the plugin instrument on
+    /// `track_idx`. Routed through the main-thread
+    /// [`WindowManagerHandle`] attached to the runtime; tracks without
+    /// a plugin host, or runtimes started without a window-manager
+    /// handle, report a diagnostic message and do nothing.
+    OpenPluginGui {
+        /// Track index that owns the plugin host.
+        track_idx: usize,
+    },
+    /// Close the plugin GUI on `track_idx`. No-op if the GUI is not
+    /// currently open.
+    ClosePluginGui {
+        /// Track index that owns the plugin host.
+        track_idx: usize,
+    },
 }
 
 /// Snapshot of the active tempo ramp (target BPM + ticks remaining).
@@ -643,6 +659,11 @@ struct AudioWorld {
     /// of `session.routes`. Concatenated with the session's routes
     /// each block.
     extra_routes: Vec<crate::session::InputRoute>,
+    /// Open plugin GUI windows: `track_idx -> WindowId`. Populated by
+    /// the main-thread window manager once `open_gui` succeeds; cleared
+    /// by `ClosePluginGui`. Kept inside `AudioWorld` so the same lock
+    /// that guards `plugins` also covers GUI state.
+    plugin_gui_windows: std::collections::HashMap<usize, WindowId>,
 }
 
 /// Audio-thread dependencies that the cpal callback captures by clone
@@ -664,6 +685,15 @@ struct AudioDeps {
     /// the audio thread can drain pump() each block. Plus a synthetic
     /// `inject` channel used by the CLI / TUI to push test events.
     midi_inputs: Arc<MidiInputs>,
+    /// Optional main-thread window manager. When the runtime is
+    /// started without `start_with_plugins_and_windows`, this is
+    /// `None` and `Command::OpenPluginGui` reports a diagnostic.
+    window_handle: Option<WindowManagerHandle>,
+    /// Shared lock-side reference to the AudioWorld so the GUI
+    /// `on_attach` callback (which runs on the main thread) can call
+    /// `host.open_gui(parent)` against the plugin host without
+    /// re-entering the audio thread.
+    world: Option<Arc<Mutex<AudioWorld>>>,
 }
 
 /// Shared MIDI input bundle. Each named entry holds an open
@@ -725,6 +755,10 @@ pub struct LiveRuntime {
     /// Command-level undo manager. Locked on the control thread when
     /// pushing / inverting; never touched from the audio thread.
     undo_manager: Mutex<UndoManager>,
+    /// Optional handle to the main-thread window manager. When
+    /// present, [`Command::OpenPluginGui`] routes through it; when
+    /// absent, GUI commands surface a diagnostic and do nothing.
+    window_handle: Option<WindowManagerHandle>,
 }
 
 impl LiveRuntime {
@@ -746,6 +780,15 @@ impl LiveRuntime {
         session: Session,
         plugins: LivePlugins,
         options: &RuntimeOptions,
+    ) -> Result<Self, RuntimeError> {
+        Self::start_with_plugins_inner(session, plugins, options, None)
+    }
+
+    fn start_with_plugins_inner(
+        session: Session,
+        plugins: LivePlugins,
+        options: &RuntimeOptions,
+        window_handle: Option<WindowManagerHandle>,
     ) -> Result<Self, RuntimeError> {
         let transport = Transport::new();
         // Seed the tempo map first: if the session carries any tempo
@@ -923,6 +966,7 @@ impl LiveRuntime {
             pending_plugin_silence: false,
             monitor_taps: None,
             extra_routes: options.extra_midi_routes.clone(),
+            plugin_gui_windows: std::collections::HashMap::new(),
         }));
         // Open one MIDI input per session input declaration plus any
         // CLI-supplied extras. Failure to match a port is non-fatal:
@@ -956,6 +1000,8 @@ impl LiveRuntime {
             enable_synth: options.enable_builtin_synth,
             external_midi_open,
             midi_inputs: midi_inputs.clone(),
+            window_handle: window_handle.clone(),
+            world: Some(world.clone()),
         };
 
         let block_fn = make_block_fn(world.clone(), deps.clone());
@@ -973,7 +1019,29 @@ impl LiveRuntime {
             transport,
             midi_inputs,
             undo_manager: Mutex::new(UndoManager::new()),
+            window_handle,
         })
+    }
+
+    /// Build and start a runtime wired to a main-thread window manager
+    /// so [`Command::OpenPluginGui`] can actually open a plugin view.
+    /// When the caller has no main-thread loop, use
+    /// [`LiveRuntime::start_with_plugins`] instead; the GUI command
+    /// will surface a diagnostic and do nothing.
+    pub fn start_with_plugins_and_windows(
+        session: Session,
+        plugins: LivePlugins,
+        options: &RuntimeOptions,
+        window_handle: WindowManagerHandle,
+    ) -> Result<Self, RuntimeError> {
+        Self::start_with_plugins_inner(session, plugins, options, Some(window_handle))
+    }
+
+    /// `true` when the runtime was started with a main-thread window
+    /// manager; used by the TUI / CLI to gate the `:gui` commands.
+    #[must_use]
+    pub fn has_window_manager(&self) -> bool {
+        self.window_handle.is_some()
     }
 
     /// Names of currently-open MIDI input ports (one entry per session
@@ -1426,6 +1494,52 @@ impl LiveRuntime {
                 track_idx,
                 param_id,
             });
+    }
+
+    /// Open the plugin GUI for the plugin instrument on `track_idx`.
+    /// Routes through the runtime's window-manager handle; no-op when
+    /// the runtime was started without one or the track has no plugin
+    /// host.
+    pub fn open_plugin_gui(&self, track_idx: usize) {
+        let _ = self.cmd_tx.try_send(Command::OpenPluginGui { track_idx });
+    }
+
+    /// Close the plugin GUI on `track_idx`. No-op when no window is
+    /// open.
+    pub fn close_plugin_gui(&self, track_idx: usize) {
+        let _ = self
+            .cmd_tx
+            .try_send(Command::ClosePluginGui { track_idx });
+    }
+
+    /// Count of currently-open plugin GUI windows across every track.
+    /// Used by the TUI status bar.
+    #[must_use]
+    pub fn plugin_gui_open_count(&self) -> usize {
+        let Ok(world) = self.world.lock() else {
+            return 0;
+        };
+        world
+            .plugins
+            .instruments
+            .iter()
+            .filter_map(Option::as_ref)
+            .filter(|h| h.gui_is_open())
+            .count()
+    }
+
+    /// `true` iff `track_idx`'s plugin GUI is currently open.
+    #[must_use]
+    pub fn plugin_gui_is_open(&self, track_idx: usize) -> bool {
+        let Ok(world) = self.world.lock() else {
+            return false;
+        };
+        world
+            .plugins
+            .instruments
+            .get(track_idx)
+            .and_then(Option::as_ref)
+            .is_some_and(|h| h.gui_is_open())
     }
 
     /// Snapshot the plugin parameters on `track_idx`. Returns `None`
@@ -1882,6 +1996,7 @@ pub fn render_offline(
         pending_plugin_silence: false,
         monitor_taps: None,
         extra_routes: Vec::new(),
+        plugin_gui_windows: std::collections::HashMap::new(),
     };
     let deps = AudioDeps {
         transport: transport.clone(),
@@ -1893,6 +2008,8 @@ pub fn render_offline(
         enable_synth: options.enable_builtin_synth,
         external_midi_open: false,
         midi_inputs: Arc::new(MidiInputs::new()),
+        window_handle: None,
+        world: None,
     };
 
     let total_samples = (total_frames as usize) * 2;
@@ -2241,6 +2358,12 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
             | Command::SetPluginParamMapping { .. }
             | Command::RemovePluginParamMapping { .. } => {
                 apply_plugin_command(cmd, &mut world.plugins);
+            }
+            Command::OpenPluginGui { track_idx } => {
+                dispatch_open_plugin_gui(track_idx, world, deps);
+            }
+            Command::ClosePluginGui { track_idx } => {
+                dispatch_close_plugin_gui(track_idx, world, deps);
             }
             Command::Stop | Command::Rewind => {
                 // Run the synth-side handler as usual (halts the
@@ -3273,15 +3396,16 @@ fn apply_command(
         Command::SetPluginParam { .. }
         | Command::SetPluginParamMapping { .. }
         | Command::RemovePluginParamMapping { .. }
+        | Command::OpenPluginGui { .. }
+        | Command::ClosePluginGui { .. }
         | Command::LoadSessionWithPlugins { .. } => {
             // Plugin commands (including the combined session+plugin
-            // load) are routed through `apply_plugin_command` or the
-            // audio-tick dispatcher because they need a mutable borrow
-            // into `LivePlugins`, which doesn't flow through this
-            // function. The audio-tick dispatcher matches them out
-            // before calling here; the arm exists so future direct
-            // callers get a clear no-op rather than a misleading
-            // match-all branch.
+            // load and GUI open / close) are routed through
+            // `apply_plugin_command`, `dispatch_open_plugin_gui`, or
+            // the audio-tick dispatcher because they need a mutable
+            // borrow into `LivePlugins` (or access to the window
+            // manager) that doesn't flow through this function. The
+            // arm exists so future direct callers get a clear no-op.
         }
         Command::AddGroup { group } => {
             session.groups.push(*group);
@@ -3437,6 +3561,106 @@ fn publish_meters(metrics: &Metrics, mix: &MixDown) {
             ));
             g.spectrum.push(mix.latest_track_spectrum(i));
         }
+    }
+}
+
+/// Handle `Command::OpenPluginGui` from the audio thread: look up the
+/// plugin host on `track_idx`, ask it for its preferred GUI size, and
+/// post a `WindowRequest::OpenForHost` whose `on_attach` closure locks
+/// the same `AudioWorld` on the main thread and calls
+/// [`PluginHost::open_gui`] against the plugin host. No-op when the
+/// runtime was started without a window manager or when the track has
+/// no plugin instrument.
+fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &AudioDeps) {
+    if world.plugin_gui_windows.contains_key(&track_idx) {
+        // Already open; refuse to spawn a duplicate window.
+        return;
+    }
+    let Some(handle) = deps.window_handle.as_ref() else {
+        eprintln!(
+            "neume: OpenPluginGui ignored on track {track_idx}: runtime has no \
+             window-manager handle (build with `start_with_plugins_and_windows`)",
+        );
+        return;
+    };
+    let Some(world_arc) = deps.world.as_ref() else {
+        // Offline render path; no shared world to lock from on_attach.
+        return;
+    };
+    let Some(slot) = world.plugins.instruments.get(track_idx) else {
+        return;
+    };
+    let Some(host) = slot.as_ref() else {
+        eprintln!(
+            "neume: OpenPluginGui ignored on track {track_idx}: track has no plugin \
+             instrument",
+        );
+        return;
+    };
+    if !host.has_gui() {
+        eprintln!(
+            "neume: OpenPluginGui on track {track_idx} ({}): host has no GUI yet",
+            host.plugin_name(),
+        );
+        // Surface the diagnostic but still allocate a window so the
+        // user sees an empty NSWindow as documented in the brief.
+    }
+    let title = format!("{} (track {track_idx})", host.plugin_name());
+    let size = host.gui_size().unwrap_or((640, 480));
+    let id = WindowId::next();
+    let world_for_callback = world_arc.clone();
+    let on_attach = Box::new(move |parent: neume_rt::PluginWindowHandle| -> Result<(), String> {
+        let mut guard = match world_for_callback.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let slot = guard
+            .plugins
+            .instruments
+            .get_mut(track_idx)
+            .ok_or_else(|| format!("track {track_idx} disappeared before GUI attach"))?;
+        let host = slot
+            .as_mut()
+            .ok_or_else(|| format!("track {track_idx} lost its plugin instrument"))?;
+        match host.open_gui(parent) {
+            Ok(()) => {
+                guard.plugin_gui_windows.insert(track_idx, id);
+                Ok(())
+            }
+            Err(err) => Err(format!("open_gui failed: {err}")),
+        }
+    });
+    if let Err(err) = handle.post(WindowRequest::OpenForHost {
+        id,
+        title,
+        size,
+        on_attach,
+    }) {
+        eprintln!("neume: window-manager rejected OpenForHost: {err}");
+    }
+}
+
+/// Handle `Command::ClosePluginGui`: ask the plugin host to tear down
+/// its view and post a `WindowRequest::Close` to the main-thread
+/// manager so the parent window goes away.
+fn dispatch_close_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &AudioDeps) {
+    let Some(id) = world.plugin_gui_windows.remove(&track_idx) else {
+        return;
+    };
+    if let Some(slot) = world.plugins.instruments.get_mut(track_idx) {
+        if let Some(host) = slot.as_mut() {
+            if let Err(err) = host.close_gui() {
+                eprintln!(
+                    "neume: close_gui failed on track {track_idx}: {err}",
+                );
+            }
+        }
+    }
+    let Some(handle) = deps.window_handle.as_ref() else {
+        return;
+    };
+    if let Err(err) = handle.post(WindowRequest::Close { id }) {
+        eprintln!("neume: window-manager rejected Close: {err}");
     }
 }
 
@@ -4995,5 +5219,137 @@ mod tests {
             &cmd_tx,
         );
         assert_eq!(launcher.pending_count(), 1);
+    }
+
+    /// Build a deps shell suitable for invoking the GUI dispatch
+    /// helpers in isolation. The window-manager handle is wired into a
+    /// dedicated channel so the test can assert exactly what the
+    /// dispatcher posted.
+    fn deps_with_window_handle(
+        window_handle: Option<neume_rt::WindowManagerHandle>,
+        world: Option<Arc<Mutex<AudioWorld>>>,
+    ) -> AudioDeps {
+        let (cmd_tx, cmd_rx) = bounded::<Command>(8);
+        let (rec_tx, _rec_rx) = bounded::<FinishedRecording>(8);
+        AudioDeps {
+            transport: Transport::new(),
+            engine: Arc::new(Engine::new(Transport::new())),
+            metrics: Arc::new(Metrics::new()),
+            cmd_rx,
+            cmd_tx_self: cmd_tx,
+            rec_tx,
+            enable_synth: false,
+            external_midi_open: false,
+            midi_inputs: Arc::new(MidiInputs::new()),
+            window_handle,
+            world,
+        }
+    }
+
+    fn empty_world() -> AudioWorld {
+        AudioWorld {
+            synth_opt: None,
+            out_buf: Vec::new(),
+            mixdown: MixDown::new(48_000.0, 256),
+            mixdown_sample_rate: 48_000.0,
+            launcher: Launcher::new(),
+            session: Session::new("t"),
+            audio_recorder: None,
+            active_recording: None,
+            take_counter: 0,
+            plugins: LivePlugins::empty_for(1),
+            plugins_activated: false,
+            plugin_track_bufs: Vec::new(),
+            plugin_event_scratch: Vec::new(),
+            plugin_silent_input: Vec::new(),
+            pending_plugin_silence: false,
+            monitor_taps: None,
+            extra_routes: Vec::new(),
+            plugin_gui_windows: std::collections::HashMap::new(),
+        }
+    }
+
+    #[test]
+    fn open_plugin_gui_without_window_handle_is_noop() {
+        // Build a world with a fake plugin host but pass no window
+        // handle. The dispatcher must short-circuit cleanly without
+        // panicking or mutating state.
+        let mut world = empty_world();
+        world.plugins.instruments[0] = Some(Box::new(PluginHostFake::new()));
+        let deps = deps_with_window_handle(None, None);
+        dispatch_open_plugin_gui(0, &mut world, &deps);
+        assert!(world.plugin_gui_windows.is_empty());
+    }
+
+    #[test]
+    fn open_plugin_gui_with_handle_posts_request_into_manager() {
+        // Wire a window handle whose backing channel the test can
+        // drain; the fake host has `has_gui() == false` (default) so
+        // dispatch posts an OpenForHost anyway (matches the brief's
+        // "opens an empty NSWindow, reports `host has no GUI yet`").
+        let (tx, rx) = bounded::<WindowRequest>(4);
+        let handle = neume_rt::WindowManagerHandle::for_sender(tx);
+        let world = Arc::new(Mutex::new({
+            let mut w = empty_world();
+            w.plugins.instruments[0] = Some(Box::new(PluginHostFake::new()));
+            w
+        }));
+        let deps = deps_with_window_handle(Some(handle), Some(world.clone()));
+        {
+            let mut guard = world.lock().unwrap();
+            dispatch_open_plugin_gui(0, &mut guard, &deps);
+        }
+        match rx.try_recv().expect("request posted") {
+            WindowRequest::OpenForHost { on_attach, .. } => {
+                // Drive the on_attach callback to confirm it surfaces
+                // the host's default `NotSupported` as an Err string.
+                #[cfg(target_os = "macos")]
+                let handle = neume_rt::PluginWindowHandle::Cocoa(std::ptr::null_mut());
+                #[cfg(target_os = "linux")]
+                let handle = neume_rt::PluginWindowHandle::X11 {
+                    display: std::ptr::null_mut(),
+                    window: 0,
+                };
+                #[cfg(target_os = "windows")]
+                let handle =
+                    neume_rt::PluginWindowHandle::Win32(std::ptr::null_mut());
+                let result = (on_attach)(handle);
+                assert!(
+                    result.is_err(),
+                    "passthrough host has no GUI; on_attach must Err"
+                );
+            }
+            other => panic!("unexpected request: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn open_plugin_gui_skips_track_without_instrument() {
+        let mut world = empty_world();
+        let (tx, _rx) = bounded::<WindowRequest>(4);
+        let handle = neume_rt::WindowManagerHandle::for_sender(tx);
+        let deps = deps_with_window_handle(
+            Some(handle),
+            Some(Arc::new(Mutex::new(empty_world()))),
+        );
+        dispatch_open_plugin_gui(0, &mut world, &deps);
+        assert!(world.plugin_gui_windows.is_empty());
+    }
+
+    #[test]
+    fn close_plugin_gui_clears_window_entry_and_posts_close() {
+        let mut world = empty_world();
+        world.plugins.instruments[0] = Some(Box::new(PluginHostFake::new()));
+        let id = WindowId::next();
+        world.plugin_gui_windows.insert(0, id);
+        let (tx, rx) = bounded::<WindowRequest>(4);
+        let handle = neume_rt::WindowManagerHandle::for_sender(tx);
+        let deps = deps_with_window_handle(Some(handle), None);
+        dispatch_close_plugin_gui(0, &mut world, &deps);
+        assert!(!world.plugin_gui_windows.contains_key(&0));
+        match rx.try_recv().expect("close posted") {
+            WindowRequest::Close { id: got } => assert_eq!(got, id),
+            other => panic!("unexpected request: {other:?}"),
+        }
     }
 }

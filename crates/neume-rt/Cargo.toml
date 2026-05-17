@@ -32,3 +32,9 @@ serde             = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc              = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2                 = { workspace = true }
+objc2-app-kit         = { workspace = true, features = ["NSApplication", "NSWindow", "NSView", "NSResponder", "NSGraphicsContext"] }
+objc2-foundation      = { workspace = true, features = ["NSGeometry", "NSString", "NSThread"] }
+objc2-core-foundation = { workspace = true, features = ["CFRunLoop"] }

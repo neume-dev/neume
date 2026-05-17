@@ -84,6 +84,13 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             format!(" {active} voices live "),
             theme.style(Role::Voice),
         ));
+        let guis = runtime.plugin_gui_open_count();
+        if guis > 0 {
+            spans.push(Span::styled(
+                format!(" [gui:{guis}] "),
+                theme.style(Role::Lens),
+            ));
+        }
     } else {
         spans.push(Span::styled(
             " runtime: off ".to_owned(),

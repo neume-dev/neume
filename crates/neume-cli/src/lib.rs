@@ -9,6 +9,7 @@
 pub mod diff_project;
 pub mod export;
 pub mod genres;
+pub mod gui;
 pub mod load_project;
 pub mod meter;
 pub mod meta;
@@ -69,6 +70,11 @@ pub enum Command {
     DiffProject(diff_project::DiffProjectArgs),
     /// MIDI port helpers (list-inputs / list-outputs).
     Midi(midi::MidiArgs),
+    /// Open the native plugin GUI for one track of a `.neu` session.
+    /// Boots the live runtime, posts an `OpenPluginGui` command for
+    /// the named track, and parks until the user closes the window
+    /// or sends SIGINT.
+    Gui(gui::GuiArgs),
 }
 
 /// Errors surfaced by the CLI library.
@@ -151,5 +157,6 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::LoadProject(args) => load_project::run(args),
         Command::DiffProject(args) => diff_project::run(args),
         Command::Midi(args) => midi::run(args),
+        Command::Gui(args) => gui::run(args),
     }
 }

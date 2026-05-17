@@ -1,4 +1,11 @@
 //! Binary entry point for the `neume-tui` terminal interface.
+//!
+//! The binary owns the **process main thread** and dedicates it to the
+//! native window manager (AppKit on macOS, no-op elsewhere). All TUI
+//! work runs on a worker thread spawned by
+//! [`neume_rt::run_main_thread`]; the worker receives a
+//! [`neume_rt::WindowManagerHandle`] which the runtime later uses to
+//! open / close native plugin GUI windows on the main thread.
 
 use std::io::{Stdout, stdout};
 use std::path::PathBuf;
@@ -18,6 +25,7 @@ use crossterm::terminal::{
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
+use neume_rt::{WindowManagerHandle, run_main_thread};
 use neume_tui::app::App;
 use neume_tui::event::{InputEvent, event_thread};
 
@@ -37,6 +45,14 @@ struct Cli {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    // Park the process main thread on the platform window manager;
+    // the TUI run loop lives on a worker thread spawned by
+    // `run_main_thread`. Errors surface as the worker's return value.
+    let result: Result<()> = run_main_thread(move |handle| worker_main(cli, handle));
+    result
+}
+
+fn worker_main(cli: Cli, window_handle: WindowManagerHandle) -> Result<()> {
     let (tx, rx) = bounded::<InputEvent>(1024);
     let _reader = event_thread(tx);
 
@@ -61,7 +77,7 @@ fn main() -> Result<()> {
         .is_ok();
     let mut terminal = Terminal::new(CrosstermBackend::new(out))?;
 
-    let mut app = App::new();
+    let mut app = App::new_with_window_manager(window_handle);
     if let Some(path) = cli.file {
         if let Err(err) = app.open(&path) {
             app.snapshot.push_message(err.to_string(), true);

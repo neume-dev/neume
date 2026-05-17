@@ -202,6 +202,11 @@ pub enum PluginHostError {
     /// Host-side callback failure (audio I/O wiring, parameter map,
     /// etc.).
     HostFailure(String),
+    /// The host (or this build) does not implement the requested
+    /// optional plugin entry point. Used by the default GUI hooks on
+    /// [`PluginHost`] so callers can distinguish "plugin has no GUI"
+    /// from a true failure.
+    NotSupported(String),
 }
 
 impl fmt::Display for PluginHostError {
@@ -211,9 +216,54 @@ impl fmt::Display for PluginHostError {
             Self::ActivationFailed(msg) => write!(f, "plugin activation failed: {msg}"),
             Self::NotActivated => write!(f, "plugin process() called before activate()"),
             Self::HostFailure(msg) => write!(f, "plugin host failure: {msg}"),
+            Self::NotSupported(msg) => write!(f, "plugin host not supported: {msg}"),
         }
     }
 }
+
+/// Platform-tagged, opaque parent-window handle handed to
+/// [`PluginHost::open_gui`].
+///
+/// Each variant wraps the native windowing-system pointer the plugin
+/// format expects:
+///
+/// - **macOS / Cocoa**: a `*mut NSView` cast to `*mut c_void`. Plugins
+///   embed their own `NSView` as a subview of this view.
+/// - **Linux / X11**: an X display connection plus an X window id. The
+///   plugin reparents its own X window onto the supplied one.
+/// - **Windows / Win32**: an `HWND` cast to `*mut c_void`. The plugin
+///   creates its child window as a child of this handle.
+///
+/// Construction is the responsibility of the [`crate`] window manager;
+/// the handle is opaque to plugin-host implementations except for the
+/// final cast inside the format-specific embed call.
+#[derive(Copy, Clone, Debug)]
+pub enum PluginWindowHandle {
+    /// macOS: pointer to an `NSView` that will own the plugin's view.
+    #[cfg(target_os = "macos")]
+    Cocoa(*mut std::ffi::c_void),
+    /// Linux: an X11 `Display *` and the parent window id.
+    #[cfg(target_os = "linux")]
+    X11 {
+        /// `Display *` from the host's connection.
+        display: *mut std::ffi::c_void,
+        /// X window id of the parent.
+        window: u64,
+    },
+    /// Windows: `HWND` of the parent window.
+    #[cfg(target_os = "windows")]
+    Win32(*mut std::ffi::c_void),
+}
+
+// Safety: the wrapped pointers are platform window handles created on
+// the main thread and only ever consumed on the main thread by the
+// window manager's `on_attach` callback (which is shipped across a
+// channel). The handle is logically a Send-only key; no method on it
+// dereferences the pointer. The `unsafe impl Send` is the only place
+// this module steps outside the workspace's `unsafe_code = "deny"`
+// posture.
+#[allow(unsafe_code)]
+unsafe impl Send for PluginWindowHandle {}
 
 impl std::error::Error for PluginHostError {}
 
@@ -316,6 +366,61 @@ pub trait PluginHost: Send {
     fn midi_mapping_summary(&self) -> Option<MidiMappingSummary> {
         None
     }
+
+    /// `true` when this host can embed a native plugin GUI through
+    /// [`PluginHost::open_gui`]. Default `false` so hosts that have not
+    /// wired their format's GUI extension report honestly.
+    fn has_gui(&self) -> bool {
+        false
+    }
+
+    /// Preferred initial `(width, height)` for the plugin's view, in
+    /// pixels. Returned only when the plugin actually exposes a GUI;
+    /// the window manager uses this to size the parent `NSWindow` /
+    /// X11 window / `HWND` before calling [`PluginHost::open_gui`].
+    fn gui_size(&self) -> Option<(u32, u32)> {
+        None
+    }
+
+    /// Embed the plugin's native view into `parent`. The view stays
+    /// visible until [`PluginHost::close_gui`] is called or the host is
+    /// dropped. Default implementation returns
+    /// [`PluginHostError::NotSupported`] so hosts can be foundation-only
+    /// until per-format wiring lands.
+    fn open_gui(&mut self, parent: PluginWindowHandle) -> Result<(), PluginHostError> {
+        let _ = parent;
+        Err(PluginHostError::NotSupported(
+            "plugin GUI not implemented for this host".into(),
+        ))
+    }
+
+    /// Tear down the embedded plugin view. Idempotent; calling on a
+    /// host whose GUI was never opened is a no-op.
+    fn close_gui(&mut self) -> Result<(), PluginHostError> {
+        Ok(())
+    }
+
+    /// `true` while the plugin's view is embedded.
+    fn gui_is_open(&self) -> bool {
+        false
+    }
+
+    /// Inform the plugin of the parent window's content scale (HiDPI
+    /// factor). Default is a no-op so the call site can fire it
+    /// unconditionally after [`PluginHost::open_gui`] succeeds.
+    fn gui_set_scale(&mut self, _scale: f32) -> Result<(), PluginHostError> {
+        Ok(())
+    }
+
+    /// Ask the plugin to resize its view. Hosts that wire the resize
+    /// callback should resize the parent window before this returns;
+    /// the default implementation returns
+    /// [`PluginHostError::NotSupported`].
+    fn gui_request_resize(&mut self, _w: u32, _h: u32) -> Result<(), PluginHostError> {
+        Err(PluginHostError::NotSupported(
+            "resize not implemented".into(),
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -332,6 +437,47 @@ mod tests {
         assert!(format!("{e}").contains("activate"));
         let e = PluginHostError::HostFailure("io".into());
         assert!(format!("{e}").contains("io"));
+        let e = PluginHostError::NotSupported("no gui".into());
+        assert!(format!("{e}").contains("no gui"));
+    }
+
+    /// Minimal stand-in host that overrides nothing GUI-related. The
+    /// default-impl trait surface must drive every method without
+    /// requiring this fake to know about GUIs.
+    struct FoundationOnlyHost;
+    impl PluginHost for FoundationOnlyHost {
+        fn activate(&mut self, _sr: f32, _b: usize) -> Result<(), PluginHostError> { Ok(()) }
+        fn process(&mut self, _i: &[f32], _o: &mut [f32], _e: &[PluginEvent]) -> Result<(), PluginHostError> { Ok(()) }
+        fn deactivate(&mut self) {}
+        fn params(&self) -> Vec<PluginParam> { Vec::new() }
+        fn set_param(&mut self, _id: u32, _v: f32) -> Result<(), PluginHostError> { Ok(()) }
+        fn get_param(&self, _id: u32) -> Option<f32> { None }
+        fn lookup_param_id(&self, _n: &str) -> Option<u32> { None }
+        fn plugin_name(&self) -> &'static str { "foundation" }
+        fn plugin_vendor(&self) -> &'static str { "neume" }
+    }
+
+    #[test]
+    fn default_gui_impls_report_unimplemented() {
+        let mut h = FoundationOnlyHost;
+        assert!(!h.has_gui());
+        assert!(h.gui_size().is_none());
+        assert!(!h.gui_is_open());
+        assert!(h.close_gui().is_ok());
+        assert!(h.gui_set_scale(2.0).is_ok());
+        #[cfg(target_os = "macos")]
+        let handle = PluginWindowHandle::Cocoa(std::ptr::null_mut());
+        #[cfg(target_os = "linux")]
+        let handle = PluginWindowHandle::X11 { display: std::ptr::null_mut(), window: 0 };
+        #[cfg(target_os = "windows")]
+        let handle = PluginWindowHandle::Win32(std::ptr::null_mut());
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+        {
+            let err = h.open_gui(handle).expect_err("default returns NotSupported");
+            assert!(matches!(err, PluginHostError::NotSupported(_)));
+        }
+        let err = h.gui_request_resize(800, 600).expect_err("default returns NotSupported");
+        assert!(matches!(err, PluginHostError::NotSupported(_)));
     }
 
     #[test]

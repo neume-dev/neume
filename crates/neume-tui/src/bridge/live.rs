@@ -167,6 +167,18 @@ pub enum Command {
         /// Plugin-stable parameter id.
         param_id: u32,
     },
+    /// Open the native plugin GUI for the plugin instrument on
+    /// `track`. Routed by the runtime through its main-thread window
+    /// manager.
+    OpenPluginGui {
+        /// Track index that owns the plugin host.
+        track: usize,
+    },
+    /// Close the plugin GUI on `track`. No-op if no window is open.
+    ClosePluginGui {
+        /// Track index that owns the plugin host.
+        track: usize,
+    },
     /// Swap the cpal output device by case-insensitive substring
     /// match. The UI dispatcher calls
     /// [`neume_live::LiveRuntime::switch_audio_device`] on the control
@@ -427,7 +439,9 @@ pub fn classify_command(cmd: &Command) -> CommandClass {
         | Command::SetGroupVolume { .. }
         | Command::SetGroupPan { .. }
         | Command::ToggleGroupMute { .. }
-        | Command::ToggleGroupSolo { .. } => CommandClass::Untracked,
+        | Command::ToggleGroupSolo { .. }
+        | Command::OpenPluginGui { .. }
+        | Command::ClosePluginGui { .. } => CommandClass::Untracked,
     }
 }
 
@@ -505,6 +519,8 @@ pub fn command_label(cmd: &Command) -> String {
         Command::SetGroupPan { index, pan } => format!("group #{index} pan {pan:.2}"),
         Command::ToggleGroupMute { index } => format!("group #{index} mute"),
         Command::ToggleGroupSolo { index } => format!("group #{index} solo"),
+        Command::OpenPluginGui { track } => format!("gui open t{track}"),
+        Command::ClosePluginGui { track } => format!("gui close t{track}"),
     }
 }
 
