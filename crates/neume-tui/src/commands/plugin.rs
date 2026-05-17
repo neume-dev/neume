@@ -19,6 +19,7 @@ use anyhow::{Context, anyhow, bail};
 
 use neume_dsl::ast::{Expr, Stmt};
 use neume_live::param_runtime::Evaluator;
+use neume_rt::plugin_host::MidiMappingSource;
 
 use crate::bridge::live::Command;
 use crate::commands::registry::{CommandContext, CommandRegistry};
@@ -29,6 +30,7 @@ pub fn install(r: &mut CommandRegistry) {
     r.register("plugin-param", &[], Arc::new(plugin_param));
     r.register("plugin-map", &[], Arc::new(plugin_map));
     r.register("plugin-unmap", &[], Arc::new(plugin_unmap));
+    r.register("plugin-midi-map", &[], Arc::new(plugin_midi_map));
 }
 
 fn plugin_list(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
@@ -167,6 +169,57 @@ fn plugin_unmap(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), any
     Ok(())
 }
 
+fn plugin_midi_map(
+    ctx: &mut CommandContext<'_>,
+    args: &[String],
+) -> Result<(), anyhow::Error> {
+    let track_idx = match args.first() {
+        Some(tok) => resolve_track_arg(ctx, tok)?,
+        None => ctx.app.focused_plugin_track(),
+    };
+    let Some(summary) = ctx.app.plugin_midi_mapping_summary(track_idx) else {
+        ctx.app.snapshot.push_message(
+            format!(
+                "track {track_idx}: plugin exposes no MIDI mapping (IMidiMapping not implemented)"
+            ),
+            true,
+        );
+        return Ok(());
+    };
+    let params = ctx.app.plugin_params(track_idx).unwrap_or_default();
+    let name_of = |id: u32| -> String {
+        params
+            .iter()
+            .find(|p| p.id == id)
+            .map_or_else(|| format!("#{id}"), |p| p.name.clone())
+    };
+    let rows: Vec<String> = summary
+        .entries
+        .iter()
+        .take(64)
+        .map(|e| {
+            let src = match e.source {
+                MidiMappingSource::Cc(n) => format!("cc{n}"),
+                MidiMappingSource::PitchBend => "pitchbend".to_owned(),
+                MidiMappingSource::ChannelPressure => "chpress".to_owned(),
+                MidiMappingSource::PolyAftertouch(k) => format!("polyat[{k}]"),
+            };
+            format!("ch{}/{}={}", e.channel, src, name_of(e.param_id))
+        })
+        .collect();
+    let extra = summary.entries.len().saturating_sub(rows.len());
+    let suffix = if extra == 0 {
+        String::new()
+    } else {
+        format!(" (+{extra} more)")
+    };
+    let header = format!("track {track_idx}: {} mapping(s)", summary.entries.len());
+    ctx.app
+        .snapshot
+        .push_message(format!("{header} | {}{suffix}", rows.join(", ")), false);
+    Ok(())
+}
+
 /// Resolve a track argument that may be either a 0-based index or a
 /// track name from the loaded session.
 fn resolve_track_arg(ctx: &CommandContext<'_>, token: &str) -> Result<usize, anyhow::Error> {
@@ -254,6 +307,17 @@ mod tests {
         let mut ctx = CommandContext { app: &mut app };
         let err = registry.dispatch("plugin-map", &mut ctx).unwrap_err();
         assert!(err.to_string().contains("usage"));
+    }
+
+    #[test]
+    fn plugin_midi_map_without_plugin_pushes_diagnostic() {
+        let registry = registry_with_plugin();
+        let mut app = App::new();
+        let mut ctx = CommandContext { app: &mut app };
+        // No runtime + no plugin; command must surface a message and
+        // not panic.
+        let _ = registry.dispatch("plugin-midi-map", &mut ctx);
+        assert!(app.snapshot.last_message().is_some());
     }
 
     #[test]

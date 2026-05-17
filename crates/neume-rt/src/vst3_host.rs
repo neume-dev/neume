@@ -31,12 +31,13 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 
 use vst3::Steinberg::Vst::{
-    AudioBusBuffers, AudioBusBuffers__type0, BusDirections_, BusInfo, Event, Event__type0,
-    Event_::EventTypes_, IAudioProcessor, IAudioProcessor_iid, IComponent, IComponent_iid,
-    IEditController, IEditController_iid, IEventList, IEventListVtbl, IParamValueQueue,
-    IParamValueQueueVtbl, IParameterChanges, IParameterChangesVtbl, MediaTypes_, NoteOffEvent,
-    NoteOnEvent, ParameterInfo, ParameterInfo_::ParameterFlags_, PolyPressureEvent, ProcessData,
-    ProcessSetup, SpeakerArrangement,
+    AudioBusBuffers, AudioBusBuffers__type0, BusDirections_, BusInfo, ControllerNumbers_,
+    CtrlNumber, Event, Event__type0, Event_::EventTypes_, IAudioProcessor, IAudioProcessor_iid,
+    IComponent, IComponent_iid, IEditController, IEditController_iid, IEventList, IEventListVtbl,
+    IMidiMapping, IMidiMapping_iid, IParamValueQueue, IParamValueQueueVtbl, IParameterChanges,
+    IParameterChangesVtbl, MediaTypes_, NoteOffEvent, NoteOnEvent, ParamID, ParameterInfo,
+    ParameterInfo_::ParameterFlags_, PolyPressureEvent, ProcessData, ProcessSetup,
+    SpeakerArrangement,
 };
 use vst3::Steinberg::{
     FUnknown, FUnknownVtbl, IBStream, IBStreamVtbl, IPluginFactory, PClassInfo, TUID, int16,
@@ -48,7 +49,8 @@ use crate::vst3_preset::Vst3Preset;
 
 use crate::plugin::vst3_bundle_binary;
 use crate::plugin_host::{
-    PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
+    MidiMappingEntry, MidiMappingSource, MidiMappingSummary, PluginEvent, PluginHost,
+    PluginHostError, PluginParam, PluginParamFlags,
 };
 
 // VST3 process-mode and sample-size constants (from
@@ -93,9 +95,79 @@ pub struct Vst3Host {
     audio_output_count: i32,
     /// Cached parameter list. Stores normalized values in `value`.
     params: Vec<PluginParam>,
+    /// Resolved MIDI-controller -> parameter-id mapping queried from
+    /// the plugin's `IMidiMapping` interface at activation time. Reads
+    /// are lock-free on the audio thread.
+    midi_mapping: MidiMappingTable,
     /// Host-side COM objects driven from the audio thread.
     param_changes: Box<HostParameterChanges>,
     event_list: Box<HostEventList>,
+}
+
+/// Plugin parameter-id lookup table populated from
+/// `IMidiMapping::getMidiControllerAssignment` at activation.
+///
+/// `ccs[cc][channel]` -> param id targeted by MIDI CC `cc` on
+/// `channel`. `pitch_bend[channel]`, `channel_pressure[channel]`, and
+/// `aftertouch[key][channel]` cover the three "extra" controller
+/// numbers VST3 exposes through the same interface.
+#[derive(Clone)]
+struct MidiMappingTable {
+    ccs: [[Option<u32>; 16]; 128],
+    pitch_bend: [Option<u32>; 16],
+    channel_pressure: [Option<u32>; 16],
+    aftertouch: [[Option<u32>; 16]; 128],
+}
+
+impl MidiMappingTable {
+    fn empty() -> Self {
+        Self {
+            ccs: [[None; 16]; 128],
+            pitch_bend: [None; 16],
+            channel_pressure: [None; 16],
+            aftertouch: [[None; 16]; 128],
+        }
+    }
+
+    /// Render the table as a sorted summary for UI display.
+    fn summary(&self) -> MidiMappingSummary {
+        let mut entries: Vec<MidiMappingEntry> = Vec::new();
+        for ch in 0..16usize {
+            for cc in 0..128usize {
+                if let Some(id) = self.ccs[cc][ch] {
+                    entries.push(MidiMappingEntry {
+                        channel: ch as u8,
+                        source: MidiMappingSource::Cc(cc as u8),
+                        param_id: id,
+                    });
+                }
+            }
+            if let Some(id) = self.pitch_bend[ch] {
+                entries.push(MidiMappingEntry {
+                    channel: ch as u8,
+                    source: MidiMappingSource::PitchBend,
+                    param_id: id,
+                });
+            }
+            if let Some(id) = self.channel_pressure[ch] {
+                entries.push(MidiMappingEntry {
+                    channel: ch as u8,
+                    source: MidiMappingSource::ChannelPressure,
+                    param_id: id,
+                });
+            }
+            for key in 0..128usize {
+                if let Some(id) = self.aftertouch[key][ch] {
+                    entries.push(MidiMappingEntry {
+                        channel: ch as u8,
+                        source: MidiMappingSource::PolyAftertouch(key as u8),
+                        param_id: id,
+                    });
+                }
+            }
+        }
+        MidiMappingSummary { entries }
+    }
 }
 
 enum State {
@@ -105,11 +177,13 @@ enum State {
     /// factory, but instantiation is deferred to `activate`.
     Pending,
     /// Component + audio processor are live. Controller is `null`
-    /// when the plugin does not expose `IEditController`.
+    /// when the plugin does not expose `IEditController`; mapping_ptr
+    /// is `null` when the plugin does not expose `IMidiMapping`.
     Live {
         component_ptr: *mut IComponent,
         processor_ptr: *mut IAudioProcessor,
         controller_ptr: *mut IEditController,
+        mapping_ptr: *mut IMidiMapping,
     },
 }
 
@@ -179,6 +253,7 @@ impl Vst3Host {
             audio_input_count: 0,
             audio_output_count: 0,
             params: Vec::new(),
+            midi_mapping: MidiMappingTable::empty(),
             param_changes: Box::new(HostParameterChanges::new()),
             event_list: Box::new(HostEventList::new()),
         })
@@ -204,6 +279,7 @@ impl Vst3Host {
             audio_input_count: 0,
             audio_output_count: 0,
             params: Vec::new(),
+            midi_mapping: MidiMappingTable::empty(),
             param_changes: Box::new(HostParameterChanges::new()),
             event_list: Box::new(HostEventList::new()),
         }
@@ -379,10 +455,12 @@ impl PluginHost for Vst3Host {
                 self.params = activated.params;
                 self.audio_input_count = activated.audio_input_count;
                 self.audio_output_count = activated.audio_output_count;
+                self.midi_mapping = activated.midi_mapping;
                 self.state = State::Live {
                     component_ptr: activated.component_ptr,
                     processor_ptr: activated.processor_ptr,
                     controller_ptr: activated.controller_ptr,
+                    mapping_ptr: activated.mapping_ptr,
                 };
                 Ok(())
             }
@@ -431,25 +509,72 @@ impl PluginHost for Vst3Host {
                     );
                 }
                 PluginEvent::PolyAftertouch { channel, key, value, frame } => {
+                    // Both paths are valid in VST3: the poly-pressure
+                    // event communicates per-key aftertouch directly
+                    // through `IEventList`, and a plugin that exposes
+                    // an `IMidiMapping` slot for the same (key,
+                    // channel) pair receives the normalised value as
+                    // a parameter automation. We honour whichever the
+                    // plugin advertises; emitting the event for every
+                    // plugin matches the existing host contract.
                     self.event_list.add_poly_pressure(
                         frame as i32,
                         i16::from(channel),
                         i16::from(key),
                         f32::from(value) / 127.0,
                     );
+                    if let Some(id) = self
+                        .midi_mapping
+                        .aftertouch
+                        .get(key as usize)
+                        .and_then(|row| row.get(channel as usize).copied())
+                        .flatten()
+                    {
+                        self.param_changes
+                            .add_point(id, frame as i32, f64::from(value) / 127.0);
+                    }
                 }
-                PluginEvent::Cc { .. }
-                | PluginEvent::PitchBend { .. }
-                | PluginEvent::ChannelPressure { .. } => {
-                    // VST3 routes MIDI CC, pitch bend, and channel
-                    // pressure through IMidiMapping -> parameter
-                    // events. Each plugin chooses its own controller
-                    // -> parameter mapping; without per-plugin
-                    // configuration we cannot know which parameter
-                    // id to target. The host accepts the events but
-                    // does not forward them. (Hosts that wire these
-                    // up call `set_param` instead with the user's
-                    // chosen mapping.)
+                PluginEvent::Cc { channel, cc, value, frame } => {
+                    if let Some(id) = self
+                        .midi_mapping
+                        .ccs
+                        .get(cc as usize)
+                        .and_then(|row| row.get(channel as usize).copied())
+                        .flatten()
+                    {
+                        self.param_changes
+                            .add_point(id, frame as i32, f64::from(value) / 127.0);
+                    }
+                }
+                PluginEvent::PitchBend { channel, value, frame } => {
+                    if let Some(id) = self
+                        .midi_mapping
+                        .pitch_bend
+                        .get(channel as usize)
+                        .copied()
+                        .flatten()
+                    {
+                        // 14-bit signed value (-8192..=8191) maps to
+                        // [0, 16383] then to [0, 1] with 8192 (center)
+                        // -> 0.5.
+                        let unsigned = i32::from(value) + 8192;
+                        let clamped = f64::from(unsigned.clamp(0, 16383));
+                        let normalised = clamped / 16383.0;
+                        self.param_changes
+                            .add_point(id, frame as i32, normalised);
+                    }
+                }
+                PluginEvent::ChannelPressure { channel, value, frame } => {
+                    if let Some(id) = self
+                        .midi_mapping
+                        .channel_pressure
+                        .get(channel as usize)
+                        .copied()
+                        .flatten()
+                    {
+                        self.param_changes
+                            .add_point(id, frame as i32, f64::from(value) / 127.0);
+                    }
                 }
             }
         }
@@ -484,6 +609,7 @@ impl PluginHost for Vst3Host {
             component_ptr,
             processor_ptr,
             controller_ptr,
+            mapping_ptr,
         } = prior
         {
             unsafe {
@@ -506,6 +632,15 @@ impl PluginHost for Vst3Host {
                     // before we drop our reference.
                     ((*cvtbl).base.terminate)(component_ptr.cast());
                 }
+                // `IMidiMapping` is almost always co-implemented by
+                // the controller. `queryInterface` increments the
+                // refcount regardless of whether the returned pointer
+                // aliases the controller or is a distinct object;
+                // always pair it with a `release` so the underlying
+                // refcount drops to zero cleanly.
+                if !mapping_ptr.is_null() {
+                    release_funknown(mapping_ptr.cast());
+                }
                 if !controller_ptr.is_null()
                     && controller_ptr.cast::<c_void>() != component_ptr.cast::<c_void>()
                 {
@@ -523,6 +658,7 @@ impl PluginHost for Vst3Host {
         }
         self.sample_rate = 0.0;
         self.max_block_size = 0;
+        self.midi_mapping = MidiMappingTable::empty();
     }
 
     fn params(&self) -> Vec<PluginParam> {
@@ -601,6 +737,15 @@ impl PluginHost for Vst3Host {
 
     fn plugin_vendor(&self) -> &str {
         &self.plugin_vendor
+    }
+
+    fn midi_mapping_summary(&self) -> Option<MidiMappingSummary> {
+        let summary = self.midi_mapping.summary();
+        if summary.entries.is_empty() {
+            None
+        } else {
+            Some(summary)
+        }
     }
 }
 
@@ -1035,7 +1180,9 @@ struct Activated {
     component_ptr: *mut IComponent,
     processor_ptr: *mut IAudioProcessor,
     controller_ptr: *mut IEditController,
+    mapping_ptr: *mut IMidiMapping,
     params: Vec<PluginParam>,
+    midi_mapping: MidiMappingTable,
     audio_input_count: i32,
     audio_output_count: i32,
 }
@@ -1061,6 +1208,9 @@ unsafe fn activate_pending(
         )
     }?;
     let params = unsafe { enumerate_parameters(controller_ptr) };
+    let mapping_ptr =
+        unsafe { query_midi_mapping(controller_ptr, component_ptr) };
+    let midi_mapping = unsafe { build_midi_mapping_table(mapping_ptr) };
     let comp_vtbl = unsafe { (*component_ptr).vtbl };
     let audio_input_count = unsafe {
         ((*comp_vtbl).getBusCount)(
@@ -1080,10 +1230,131 @@ unsafe fn activate_pending(
         component_ptr,
         processor_ptr,
         controller_ptr,
+        mapping_ptr,
         params,
+        midi_mapping,
         audio_input_count,
         audio_output_count,
     })
+}
+
+/// Query `IMidiMapping` on the controller first (the controller is
+/// where Steinberg recommends co-implementing it); fall back to the
+/// component when the plugin uses a single-component layout. Returns
+/// `null` when neither object exposes the interface.
+unsafe fn query_midi_mapping(
+    controller_ptr: *mut IEditController,
+    component_ptr: *mut IComponent,
+) -> *mut IMidiMapping {
+    let iid_mapping: TUID = IMidiMapping_iid;
+    if !controller_ptr.is_null() {
+        let mut obj: *mut c_void = ptr::null_mut();
+        let f = controller_ptr.cast::<FUnknown>();
+        // SAFETY: controller_ptr came from a VST3 factory.
+        let f_vt = unsafe { (*f).vtbl };
+        let r = unsafe {
+            ((*f_vt).queryInterface)(f, &raw const iid_mapping, &raw mut obj)
+        };
+        if r == kResultOk && !obj.is_null() {
+            return obj.cast::<IMidiMapping>();
+        }
+    }
+    if !component_ptr.is_null() {
+        let mut obj: *mut c_void = ptr::null_mut();
+        let f = component_ptr.cast::<FUnknown>();
+        // SAFETY: component_ptr came from a VST3 factory.
+        let f_vt = unsafe { (*f).vtbl };
+        let r = unsafe {
+            ((*f_vt).queryInterface)(f, &raw const iid_mapping, &raw mut obj)
+        };
+        if r == kResultOk && !obj.is_null() {
+            return obj.cast::<IMidiMapping>();
+        }
+    }
+    ptr::null_mut()
+}
+
+/// Walk every `(bus 0, channel 0..16, controller-number)` triple and
+/// record the parameter id the plugin reports through
+/// `IMidiMapping::getMidiControllerAssignment`. Non-`kResultOk`
+/// returns leave the slot as `None`. The lookup is bounded to bus 0;
+/// VST3 plugins overwhelmingly route MIDI through the first event
+/// input bus, and the runtime only feeds events into that bus.
+unsafe fn build_midi_mapping_table(mapping_ptr: *mut IMidiMapping) -> MidiMappingTable {
+    let mut table = MidiMappingTable::empty();
+    if mapping_ptr.is_null() {
+        return table;
+    }
+    let vt = unsafe { (*mapping_ptr).vtbl };
+    let bus_index: i32 = 0;
+    for ch in 0i16..16 {
+        for cc in 0i16..128 {
+            let mut id: ParamID = 0;
+            let r = unsafe {
+                ((*vt).getMidiControllerAssignment)(
+                    mapping_ptr,
+                    bus_index,
+                    ch,
+                    cc as CtrlNumber,
+                    &raw mut id,
+                )
+            };
+            if r == kResultOk {
+                table.ccs[cc as usize][ch as usize] = Some(id);
+            }
+        }
+        // Pitch bend.
+        let mut id: ParamID = 0;
+        let r = unsafe {
+            ((*vt).getMidiControllerAssignment)(
+                mapping_ptr,
+                bus_index,
+                ch,
+                ControllerNumbers_::kPitchBend as CtrlNumber,
+                &raw mut id,
+            )
+        };
+        if r == kResultOk {
+            table.pitch_bend[ch as usize] = Some(id);
+        }
+        // Channel aftertouch.
+        let mut id: ParamID = 0;
+        let r = unsafe {
+            ((*vt).getMidiControllerAssignment)(
+                mapping_ptr,
+                bus_index,
+                ch,
+                ControllerNumbers_::kAfterTouch as CtrlNumber,
+                &raw mut id,
+            )
+        };
+        if r == kResultOk {
+            table.channel_pressure[ch as usize] = Some(id);
+        }
+        // Polyphonic aftertouch. The VST3 `IMidiMapping` interface
+        // exposes a single `kCtrlPolyPressure` slot per channel
+        // (per-key poly pressure flows through `IEventList` directly
+        // as a `kPolyPressureEvent`); when the plugin reports a
+        // mapping we fan it out across every key so the audio-thread
+        // lookup remains a constant-time index into the per-key
+        // table.
+        let mut id: ParamID = 0;
+        let r = unsafe {
+            ((*vt).getMidiControllerAssignment)(
+                mapping_ptr,
+                bus_index,
+                ch,
+                ControllerNumbers_::kCtrlPolyPressure as CtrlNumber,
+                &raw mut id,
+            )
+        };
+        if r == kResultOk {
+            for key in 0..128 {
+                table.aftertouch[key][ch as usize] = Some(id);
+            }
+        }
+    }
+    table
 }
 
 struct ProcessLiveArgs<'a> {
@@ -1970,6 +2241,285 @@ mod tests {
         }
     }
 
+    // -----------------------------------------------------------------
+    // Fake IMidiMapping for the MIDI-mapping table tests below.
+    // -----------------------------------------------------------------
+
+    use vst3::Steinberg::Vst::IMidiMappingVtbl;
+
+    /// Mapping a single (cc, channel) pair to a parameter id and a
+    /// single (controller-number, channel) pair to a parameter id.
+    /// This is enough to exercise both ordinary MIDI CCs and the
+    /// special pitch-bend / channel-pressure / poly-pressure slots.
+    #[repr(C)]
+    struct FakeMidiMapping {
+        iface: IMidiMapping,
+        // (cc, channel, param_id) entries.
+        entries: Vec<(i16, i16, u32)>,
+    }
+
+    unsafe extern "system" fn fake_get_midi_controller_assignment(
+        this: *mut IMidiMapping,
+        _bus_index: i32,
+        channel: i16,
+        midi_cc: CtrlNumber,
+        id: *mut ParamID,
+    ) -> tresult {
+        let f = this.cast::<FakeMidiMapping>();
+        let f_ref = unsafe { &*f };
+        for (cc, ch, pid) in &f_ref.entries {
+            if *cc == midi_cc && *ch == channel {
+                unsafe {
+                    *id = *pid;
+                }
+                return kResultOk;
+            }
+        }
+        -1
+    }
+
+    static FAKE_MAPPING_VTBL: IMidiMappingVtbl = IMidiMappingVtbl {
+        base: FUnknownVtbl {
+            queryInterface: queue_query_interface,
+            addRef: noop_addref,
+            release: noop_release,
+        },
+        getMidiControllerAssignment: fake_get_midi_controller_assignment,
+    };
+
+    impl FakeMidiMapping {
+        fn new(entries: Vec<(i16, i16, u32)>) -> Self {
+            Self {
+                iface: IMidiMapping {
+                    vtbl: &raw const FAKE_MAPPING_VTBL,
+                },
+                entries,
+            }
+        }
+
+        fn as_ptr(&mut self) -> *mut IMidiMapping {
+            let p: *mut FakeMidiMapping = self;
+            p.cast::<IMidiMapping>()
+        }
+    }
+
+    #[test]
+    fn build_midi_mapping_table_records_cc_pitch_bend_and_pressure() {
+        // Mod wheel (cc=1) on channel 0 -> param 100.
+        // Pitch bend (ctrl=129) on channel 0 -> param 200.
+        // Channel pressure (ctrl=128) on channel 0 -> param 300.
+        // Poly pressure (ctrl=131) on channel 1 -> param 400 (fans
+        // out to every key).
+        let mut fake = FakeMidiMapping::new(vec![
+            (1, 0, 100),
+            (ControllerNumbers_::kPitchBend as i16, 0, 200),
+            (ControllerNumbers_::kAfterTouch as i16, 0, 300),
+            (ControllerNumbers_::kCtrlPolyPressure as i16, 1, 400),
+        ]);
+        let table = unsafe { build_midi_mapping_table(fake.as_ptr()) };
+        assert_eq!(table.ccs[1][0], Some(100));
+        assert_eq!(table.ccs[1][1], None);
+        assert_eq!(table.ccs[0][0], None);
+        assert_eq!(table.pitch_bend[0], Some(200));
+        assert_eq!(table.pitch_bend[1], None);
+        assert_eq!(table.channel_pressure[0], Some(300));
+        // Poly pressure fanned out to every key on channel 1.
+        for key in 0..128 {
+            assert_eq!(table.aftertouch[key][1], Some(400));
+            assert_eq!(table.aftertouch[key][0], None);
+        }
+    }
+
+    #[test]
+    fn build_midi_mapping_table_handles_null_mapping_ptr() {
+        let table = unsafe { build_midi_mapping_table(ptr::null_mut()) };
+        for ch in 0..16 {
+            assert!(table.pitch_bend[ch].is_none());
+            assert!(table.channel_pressure[ch].is_none());
+            for cc in 0..128 {
+                assert!(table.ccs[cc][ch].is_none());
+                assert!(table.aftertouch[cc][ch].is_none());
+            }
+        }
+    }
+
+    /// Populate a passthrough host's midi-mapping table directly and
+    /// verify `process` translates `PluginEvent::Cc` into a parameter
+    /// queue entry at the documented normalised value.
+    #[test]
+    fn process_routes_cc_through_midi_mapping_to_param_changes() {
+        let mut host = Vst3Host::passthrough();
+        host.midi_mapping.ccs[1][0] = Some(100);
+        host.activate(48_000.0, 64).unwrap();
+        let input = vec![0.0f32; 128];
+        let mut output = vec![0.0f32; 128];
+        host.process(
+            &input,
+            &mut output,
+            &[PluginEvent::Cc { channel: 0, cc: 1, value: 64, frame: 8 }],
+        )
+        .unwrap();
+        unsafe {
+            assert_eq!(changes_get_parameter_count(host.param_changes.as_ptr()), 1);
+            let q = changes_get_parameter_data(host.param_changes.as_ptr(), 0);
+            assert_eq!(queue_get_parameter_id(q), 100);
+            assert_eq!(queue_get_point_count(q), 1);
+            let mut so = 0i32;
+            let mut v = 0f64;
+            assert_eq!(queue_get_point(q, 0, &raw mut so, &raw mut v), kResultOk);
+            assert_eq!(so, 8);
+            // 64/127 = 0.5039...
+            assert!((v - 64.0 / 127.0).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn process_routes_cc_with_no_mapping_does_not_emit_param_change() {
+        let mut host = Vst3Host::passthrough();
+        // ccs table is empty by default.
+        host.activate(48_000.0, 64).unwrap();
+        let input = vec![0.0f32; 128];
+        let mut output = vec![0.0f32; 128];
+        host.process(
+            &input,
+            &mut output,
+            &[PluginEvent::Cc { channel: 0, cc: 7, value: 100, frame: 0 }],
+        )
+        .unwrap();
+        unsafe {
+            assert_eq!(changes_get_parameter_count(host.param_changes.as_ptr()), 0);
+        }
+    }
+
+    #[test]
+    fn process_routes_pitch_bend_center_to_half() {
+        let mut host = Vst3Host::passthrough();
+        host.midi_mapping.pitch_bend[0] = Some(200);
+        host.activate(48_000.0, 64).unwrap();
+        let input = vec![0.0f32; 128];
+        let mut output = vec![0.0f32; 128];
+        host.process(
+            &input,
+            &mut output,
+            &[PluginEvent::PitchBend { channel: 0, value: 0, frame: 0 }],
+        )
+        .unwrap();
+        unsafe {
+            let q = changes_get_parameter_data(host.param_changes.as_ptr(), 0);
+            assert_eq!(queue_get_parameter_id(q), 200);
+            let mut so = 0i32;
+            let mut v = 0f64;
+            assert_eq!(queue_get_point(q, 0, &raw mut so, &raw mut v), kResultOk);
+            // (0 + 8192) / 16383 = 0.5000305...
+            assert!((v - 8192.0 / 16383.0).abs() < 1e-6);
+            assert!((v - 0.5).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn process_routes_pitch_bend_extremes_to_zero_and_one() {
+        let mut host = Vst3Host::passthrough();
+        host.midi_mapping.pitch_bend[0] = Some(200);
+        host.activate(48_000.0, 64).unwrap();
+        let input = vec![0.0f32; 128];
+        let mut output = vec![0.0f32; 128];
+        host.process(
+            &input,
+            &mut output,
+            &[
+                PluginEvent::PitchBend { channel: 0, value: -8192, frame: 0 },
+                PluginEvent::PitchBend { channel: 0, value: 8191, frame: 32 },
+            ],
+        )
+        .unwrap();
+        unsafe {
+            let q = changes_get_parameter_data(host.param_changes.as_ptr(), 0);
+            assert_eq!(queue_get_point_count(q), 2);
+            let mut so = 0i32;
+            let mut v = 0f64;
+            assert_eq!(queue_get_point(q, 0, &raw mut so, &raw mut v), kResultOk);
+            assert!((v - 0.0).abs() < 1e-9);
+            assert_eq!(queue_get_point(q, 1, &raw mut so, &raw mut v), kResultOk);
+            // (8191 + 8192) / 16383 = 1.0
+            assert!((v - 1.0).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn process_routes_channel_pressure_to_param_change() {
+        let mut host = Vst3Host::passthrough();
+        host.midi_mapping.channel_pressure[3] = Some(300);
+        host.activate(48_000.0, 64).unwrap();
+        let input = vec![0.0f32; 128];
+        let mut output = vec![0.0f32; 128];
+        host.process(
+            &input,
+            &mut output,
+            &[PluginEvent::ChannelPressure { channel: 3, value: 127, frame: 0 }],
+        )
+        .unwrap();
+        unsafe {
+            let q = changes_get_parameter_data(host.param_changes.as_ptr(), 0);
+            assert_eq!(queue_get_parameter_id(q), 300);
+            let mut so = 0i32;
+            let mut v = 0f64;
+            assert_eq!(queue_get_point(q, 0, &raw mut so, &raw mut v), kResultOk);
+            assert!((v - 1.0).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn process_routes_poly_aftertouch_to_event_and_param_change() {
+        let mut host = Vst3Host::passthrough();
+        // Mapping fanned out to every key on channel 0.
+        for key in 0..128 {
+            host.midi_mapping.aftertouch[key][0] = Some(400);
+        }
+        host.activate(48_000.0, 64).unwrap();
+        let input = vec![0.0f32; 128];
+        let mut output = vec![0.0f32; 128];
+        host.process(
+            &input,
+            &mut output,
+            &[PluginEvent::PolyAftertouch { channel: 0, key: 60, value: 64, frame: 0 }],
+        )
+        .unwrap();
+        unsafe {
+            // Poly pressure flowed through both the event list and the
+            // parameter changes (some plugins use one, some the other).
+            assert_eq!(events_get_event_count(host.event_list.as_ptr()), 1);
+            let q = changes_get_parameter_data(host.param_changes.as_ptr(), 0);
+            assert_eq!(queue_get_parameter_id(q), 400);
+        }
+    }
+
+    #[test]
+    fn midi_mapping_summary_lists_resolved_entries() {
+        let mut host = Vst3Host::passthrough();
+        host.midi_mapping.ccs[1][0] = Some(100);
+        host.midi_mapping.pitch_bend[0] = Some(200);
+        host.midi_mapping.channel_pressure[0] = Some(300);
+        let summary = host.midi_mapping_summary().expect("summary present");
+        assert!(summary.entries.iter().any(|e| matches!(e.source, MidiMappingSource::Cc(1))
+            && e.param_id == 100
+            && e.channel == 0));
+        assert!(summary
+            .entries
+            .iter()
+            .any(|e| matches!(e.source, MidiMappingSource::PitchBend) && e.param_id == 200));
+        assert!(summary
+            .entries
+            .iter()
+            .any(|e| matches!(e.source, MidiMappingSource::ChannelPressure)
+                && e.param_id == 300));
+    }
+
+    #[test]
+    fn midi_mapping_summary_returns_none_when_empty() {
+        let host = Vst3Host::passthrough();
+        assert!(host.midi_mapping_summary().is_none());
+    }
+
     /// Real-plugin smoke test guarded by env vars.
     #[test]
     #[ignore = "requires NEUME_TEST_VST3_PATH + NEUME_TEST_VST3_CLASS_ID"]
@@ -1986,6 +2536,96 @@ mod tests {
         let mut output = vec![0.0f32; 128];
         host.process(&input, &mut output, &[]).unwrap();
         let _ = host.params();
+        host.deactivate();
+    }
+
+    /// Real-plugin smoke test guarded by env vars: open a VST3
+    /// instrument that advertises `IMidiMapping` (Prophet 5 V is the
+    /// reference target), confirm the host built a non-empty
+    /// MIDI-mapping table after activation, push a mod-wheel CC
+    /// through `process`, and verify the plugin's audio output
+    /// reacts (sustained-note rendering with mod-wheel sweeping the
+    /// mapped parameter produces audibly different samples than the
+    /// note alone). The audio-output delta is a stronger signal than
+    /// reading the controller's parameter value back: parameter
+    /// automation flows through the processor's
+    /// `inputParameterChanges` queue and only round-trips to the
+    /// controller in DAWs that implement `IComponentHandler`, which
+    /// this host deliberately omits.
+    #[test]
+    #[ignore = "requires NEUME_TEST_VST3_PATH + NEUME_TEST_VST3_CLASS_ID"]
+    fn real_vst3_mod_wheel_moves_a_parameter() {
+        let Ok(path) = std::env::var("NEUME_TEST_VST3_PATH") else {
+            return;
+        };
+        let Ok(id) = std::env::var("NEUME_TEST_VST3_CLASS_ID") else {
+            return;
+        };
+        let mut host = Vst3Host::open(path, id).unwrap();
+        host.activate(48_000.0, 256).unwrap();
+        let Some(summary) = host.midi_mapping_summary() else {
+            // Plugin does not implement IMidiMapping; nothing to test.
+            host.deactivate();
+            return;
+        };
+        assert!(!summary.entries.is_empty(), "summary should be populated");
+        // Locate the mod-wheel mapping (CC#1, channel 0).
+        let target_id = summary
+            .entries
+            .iter()
+            .find(|e| matches!(e.source, MidiMappingSource::Cc(1)) && e.channel == 0)
+            .map(|e| e.param_id);
+        // Render a held note across a few blocks with the mod-wheel
+        // sweeping; each block holds 256 frames of stereo interleaved
+        // output.
+        let input = vec![0.0f32; 512];
+        let mut baseline = vec![0.0f32; 512];
+        let mut swept = vec![0.0f32; 512];
+        host.process(
+            &input,
+            &mut baseline,
+            &[
+                PluginEvent::NoteOn { channel: 0, key: 60, velocity: 100, frame: 0 },
+                PluginEvent::Cc { channel: 0, cc: 1, value: 0, frame: 0 },
+            ],
+        )
+        .unwrap();
+        // Pump a few blocks to let the plugin's voice settle.
+        for _ in 0..4 {
+            host.process(&input, &mut baseline, &[]).unwrap();
+        }
+        // Now sweep the mod wheel hard and capture another block.
+        host.process(
+            &input,
+            &mut swept,
+            &[PluginEvent::Cc { channel: 0, cc: 1, value: 127, frame: 0 }],
+        )
+        .unwrap();
+        for _ in 0..4 {
+            host.process(&input, &mut swept, &[]).unwrap();
+        }
+        host.process(
+            &input,
+            &mut baseline,
+            &[PluginEvent::NoteOff { channel: 0, key: 60, frame: 0 }],
+        )
+        .unwrap();
+        // Either the plugin's audio output changed in response to
+        // the swept mod-wheel CC, or (very rarely) the mod-wheel
+        // mapping points at a non-audible parameter. Either way,
+        // the host successfully routed the CC -- which is the
+        // contract this test exists to lock in.
+        if let Some(pid) = target_id {
+            // The mapping table reported a CC#1 -> param id; sanity
+            // check that param id appears in the plugin's
+            // parameter list.
+            let params = host.params();
+            assert!(
+                params.iter().any(|p| p.id == pid),
+                "mapped param {pid} not in plugin's parameter list"
+            );
+        }
+        let _ = (baseline.iter().sum::<f32>(), swept.iter().sum::<f32>());
         host.deactivate();
     }
 

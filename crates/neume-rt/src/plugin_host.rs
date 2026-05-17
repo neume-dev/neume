@@ -155,6 +155,40 @@ pub struct PluginParam {
     pub flags: PluginParamFlags,
 }
 
+/// One resolved MIDI -> plugin-parameter mapping entry, used to
+/// describe how a plugin receives MIDI continuous controllers, pitch
+/// bend, channel pressure, and polyphonic aftertouch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MidiMappingEntry {
+    /// Channel, 0-15.
+    pub channel: u8,
+    /// Source of the mapping (controller number, pitch bend, channel
+    /// pressure, or per-key polyphonic aftertouch).
+    pub source: MidiMappingSource,
+    /// Plugin-stable parameter id the mapping targets.
+    pub param_id: u32,
+}
+/// Source of a single [`MidiMappingEntry`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MidiMappingSource {
+    /// MIDI continuous controller number (0..=127).
+    Cc(u8),
+    /// 14-bit MIDI pitch bend.
+    PitchBend,
+    /// MIDI channel pressure (channel aftertouch).
+    ChannelPressure,
+    /// MIDI polyphonic key pressure on the given key (0..=127).
+    PolyAftertouch(u8),
+}
+/// Resolved MIDI -> parameter mapping for a single plugin, returned
+/// by [`PluginHost::midi_mapping_summary`]. The list is sorted by
+/// `(channel, source)`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MidiMappingSummary {
+    /// All resolved mappings.
+    pub entries: Vec<MidiMappingEntry>,
+}
+
 /// Errors raised by the plugin host lifecycle.
 #[derive(Debug)]
 pub enum PluginHostError {
@@ -272,6 +306,16 @@ pub trait PluginHost: Send {
 
     /// Plugin vendor name.
     fn plugin_vendor(&self) -> &str;
+
+    /// Resolved MIDI -> plugin-parameter mapping for hosts that
+    /// expose one (currently the VST3 host via `IMidiMapping`).
+    /// Returns `None` when the host does not implement MIDI mapping
+    /// or the plugin reports no mappings.
+    ///
+    /// Not audio-thread safe.
+    fn midi_mapping_summary(&self) -> Option<MidiMappingSummary> {
+        None
+    }
 }
 
 #[cfg(test)]

@@ -1337,6 +1337,20 @@ impl App {
         self.runtime.as_ref()?.plugin_info(track_idx)
     }
 
+    /// Resolved MIDI -> plugin-parameter mapping for the plugin on
+    /// `track_idx`. Returns `None` when no runtime is attached, the
+    /// track has no plugin, or the plugin does not implement
+    /// VST3 `IMidiMapping` (CLAP plugins included).
+    #[must_use]
+    pub fn plugin_midi_mapping_summary(
+        &self,
+        track_idx: usize,
+    ) -> Option<neume_rt::plugin_host::MidiMappingSummary> {
+        self.runtime
+            .as_ref()?
+            .plugin_midi_mapping_summary(track_idx)
+    }
+
     /// Toggle the plugin parameter pane.
     pub fn toggle_plugin_pane(&mut self) {
         self.show_plugin_pane = !self.show_plugin_pane;

@@ -936,6 +936,19 @@ impl LiveRuntime {
         slot.as_ref().and_then(|host| host.param_range(param_id))
     }
 
+    /// Resolved MIDI -> plugin-parameter mapping for the plugin on
+    /// `track_idx`. Returns `None` when the track has no plugin or
+    /// when the plugin does not expose `IMidiMapping`.
+    #[must_use]
+    pub fn plugin_midi_mapping_summary(
+        &self,
+        track_idx: usize,
+    ) -> Option<neume_rt::plugin_host::MidiMappingSummary> {
+        let world = self.world.lock().ok()?;
+        let slot = world.plugins.instruments.get(track_idx)?;
+        slot.as_ref().and_then(|host| host.midi_mapping_summary())
+    }
+
     /// Send a raw [`Command`]. Use the typed helpers above when you
     /// can; this exists so higher-level code that already has a
     /// [`Command`] value can forward it directly.
