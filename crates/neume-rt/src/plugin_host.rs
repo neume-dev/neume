@@ -557,4 +557,152 @@ mod tests {
         assert!(!f.is_hidden);
         assert!(!f.is_readonly);
     }
+
+    /// Foundation-only host that overrides nothing the trait provides a
+    /// default for. The defaults must therefore drive every gui / param-
+    /// range / midi-mapping method.
+    struct FoundationOnlyHostTracked {
+        activated: bool,
+    }
+    impl PluginHost for FoundationOnlyHostTracked {
+        fn activate(&mut self, _sr: f32, _b: usize) -> Result<(), PluginHostError> {
+            self.activated = true;
+            Ok(())
+        }
+        fn process(
+            &mut self,
+            _i: &[f32],
+            _o: &mut [f32],
+            _e: &[PluginEvent],
+        ) -> Result<(), PluginHostError> {
+            Ok(())
+        }
+        fn deactivate(&mut self) {
+            self.activated = false;
+        }
+        fn params(&self) -> Vec<PluginParam> { Vec::new() }
+        fn set_param(&mut self, _id: u32, _v: f32) -> Result<(), PluginHostError> { Ok(()) }
+        fn get_param(&self, _id: u32) -> Option<f32> { None }
+        fn lookup_param_id(&self, _n: &str) -> Option<u32> { None }
+        fn plugin_name(&self) -> &'static str { "foundation-tracked" }
+        fn plugin_vendor(&self) -> &'static str { "neume" }
+    }
+
+    #[test]
+    fn default_impls_compose_cleanly() {
+        let mut h = FoundationOnlyHostTracked { activated: false };
+        // Activate / deactivate flip the documented field.
+        h.activate(48_000.0, 64).unwrap();
+        assert!(h.activated, "activate did not drive the override");
+        // Every default returns the documented value.
+        assert!(!h.has_gui(), "default has_gui must be false");
+        assert!(h.gui_size().is_none(), "default gui_size must be None");
+        assert!(!h.gui_is_open(), "default gui_is_open must be false");
+        assert!(h.close_gui().is_ok(), "default close_gui must be Ok");
+        assert!(h.gui_set_scale(1.5).is_ok(), "default gui_set_scale must be Ok");
+        assert!(
+            h.midi_mapping_summary().is_none(),
+            "default midi_mapping_summary must be None"
+        );
+        assert!(
+            h.param_range(0).is_none(),
+            "default param_range over empty params must be None"
+        );
+        // gui_request_resize default is NotSupported.
+        let err = h
+            .gui_request_resize(640, 480)
+            .expect_err("default gui_request_resize returns NotSupported");
+        assert!(
+            matches!(err, PluginHostError::NotSupported(_)),
+            "expected NotSupported, got {err:?}"
+        );
+        // open_gui default is NotSupported.
+        #[cfg(target_os = "macos")]
+        let handle = PluginWindowHandle::Cocoa(std::ptr::null_mut());
+        #[cfg(target_os = "linux")]
+        let handle = PluginWindowHandle::X11 { display: std::ptr::null_mut(), window: 0 };
+        #[cfg(target_os = "windows")]
+        let handle = PluginWindowHandle::Win32(std::ptr::null_mut());
+        let err = h.open_gui(handle).expect_err("default open_gui returns NotSupported");
+        assert!(
+            matches!(err, PluginHostError::NotSupported(_)),
+            "expected NotSupported, got {err:?}"
+        );
+        h.deactivate();
+        assert!(!h.activated, "deactivate did not drive the override");
+    }
+
+    #[test]
+    fn not_supported_message_passes_through() {
+        let mut h = FoundationOnlyHostTracked { activated: false };
+        #[cfg(target_os = "macos")]
+        let handle = PluginWindowHandle::Cocoa(std::ptr::null_mut());
+        #[cfg(target_os = "linux")]
+        let handle = PluginWindowHandle::X11 { display: std::ptr::null_mut(), window: 0 };
+        #[cfg(target_os = "windows")]
+        let handle = PluginWindowHandle::Win32(std::ptr::null_mut());
+        match h.open_gui(handle) {
+            Err(PluginHostError::NotSupported(reason)) => {
+                assert_eq!(
+                    reason, "plugin GUI not implemented for this host",
+                    "documented reason string changed without a contract update"
+                );
+            }
+            other => panic!("expected NotSupported, got {other:?}"),
+        }
+    }
+
+    /// Fake host with one param at (0.0, 2.0) so the default
+    /// `param_range` walks the snapshot.
+    struct OneParamHost;
+    impl PluginHost for OneParamHost {
+        fn activate(&mut self, _sr: f32, _b: usize) -> Result<(), PluginHostError> { Ok(()) }
+        fn process(
+            &mut self,
+            _i: &[f32],
+            _o: &mut [f32],
+            _e: &[PluginEvent],
+        ) -> Result<(), PluginHostError> { Ok(()) }
+        fn deactivate(&mut self) {}
+        fn params(&self) -> Vec<PluginParam> {
+            vec![PluginParam {
+                id: 7,
+                name: "Drive".to_owned(),
+                min: 0.0,
+                max: 2.0,
+                default: 0.5,
+                value: 0.5,
+                flags: PluginParamFlags::default(),
+            }]
+        }
+        fn set_param(&mut self, _id: u32, _v: f32) -> Result<(), PluginHostError> { Ok(()) }
+        fn get_param(&self, _id: u32) -> Option<f32> { None }
+        fn lookup_param_id(&self, _n: &str) -> Option<u32> { None }
+        fn plugin_name(&self) -> &'static str { "one-param" }
+        fn plugin_vendor(&self) -> &'static str { "neume" }
+    }
+
+    #[test]
+    fn param_range_default_walks_params() {
+        let h = OneParamHost;
+        assert_eq!(
+            h.param_range(7),
+            Some((0.0, 2.0)),
+            "default param_range did not walk params() snapshot"
+        );
+        assert_eq!(
+            h.param_range(99),
+            None,
+            "default param_range must return None for unknown id"
+        );
+    }
+
+    fn assert_send<T: Send>() {}
+
+    #[test]
+    fn plugin_window_handle_is_send() {
+        // Compile-time check that the platform-tagged handle stays
+        // `Send` across the worker -> main-thread boundary.
+        assert_send::<PluginWindowHandle>();
+    }
 }
