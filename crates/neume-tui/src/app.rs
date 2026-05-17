@@ -24,8 +24,8 @@ use tui_textarea::{Input, TextArea};
 
 use crate::bridge::dsl::{LoadedProgram, load_file, load_source, reload};
 use crate::bridge::live::{
-    Command, CommandRx, CommandTx, channel, session_and_plugins_from_program, session_from_program,
-    try_send,
+    Command, CommandClass, CommandRx, CommandTx, channel, classify_command, command_label,
+    session_and_plugins_from_program, session_from_program, try_send,
 };
 use crate::bridge::snapshot::{Mode, Snapshot, TrackPlayState};
 use neume_live::{LiveRuntime, RuntimeOptions};
@@ -187,7 +187,20 @@ pub struct App {
     pub midi_monitor: MidiMonitor,
     /// `true` to render the MIDI monitor overlay.
     pub show_midi_monitor: bool,
+    /// Source-buffer history ring: each entry is a `(label,
+    /// source_text)` snapshot taken on every successful `:reparse` /
+    /// `:save` / explicit `:checkpoint`. Capped at
+    /// [`SOURCE_HISTORY_CAPACITY`]; `:undo-buffer` pops the most
+    /// recent entry and restores it into the editor.
+    pub source_history: std::collections::VecDeque<(String, String)>,
+    /// Modal state for the `:undo-list` overlay. `None` when the
+    /// modal is closed.
+    pub undo_list: Option<crate::widgets::undo_list::UndoListState>,
 }
+
+/// Maximum number of source-buffer snapshots [`App::source_history`]
+/// retains.
+pub const SOURCE_HISTORY_CAPACITY: usize = 32;
 
 impl App {
     /// Build an app with a fresh empty buffer.
@@ -254,6 +267,8 @@ impl App {
             show_scope: false,
             midi_monitor: MidiMonitor::new(),
             show_midi_monitor: false,
+            source_history: std::collections::VecDeque::new(),
+            undo_list: None,
         }
     }
 
@@ -745,12 +760,95 @@ impl App {
             }
         }
         self.loaded = Some(loaded);
+        // Initial buffer state is itself a checkpoint so the user can
+        // `:undo-buffer` all the way back to the as-loaded contents.
+        self.checkpoint_source("load");
         self.start_runtime();
     }
 
     /// Pull the buffer text out of the editor.
     pub fn current_source(&self) -> String {
         self.source.lines().join("\n")
+    }
+
+    /// Push a snapshot of the current buffer text onto the source
+    /// history ring with the given label. Deduplicates against the
+    /// most recent entry: an unchanged buffer does not produce a new
+    /// snapshot. Caps the ring at [`SOURCE_HISTORY_CAPACITY`].
+    pub fn checkpoint_source(&mut self, label: impl Into<String>) {
+        let source = self.current_source();
+        if self
+            .source_history
+            .back()
+            .is_some_and(|(_, last)| last == &source)
+        {
+            return;
+        }
+        self.source_history.push_back((label.into(), source));
+        while self.source_history.len() > SOURCE_HISTORY_CAPACITY {
+            self.source_history.pop_front();
+        }
+    }
+
+    /// Pop the most recent source-history snapshot and reinstall it
+    /// into the editor, replacing the current buffer. Returns the
+    /// popped label, or `None` when the ring is empty.
+    pub fn undo_buffer(&mut self) -> Option<String> {
+        let (label, text) = self.source_history.pop_back()?;
+        let lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
+        self.source = TextArea::from(lines);
+        self.modified = true;
+        self.snapshot
+            .push_message(format!("reverted to checkpoint '{label}'"), false);
+        Some(label)
+    }
+
+    /// Command-level undo: ask the live runtime to dispatch the
+    /// inverse of the most recent undoable record. Returns `true`
+    /// when something was undone.
+    pub fn undo_command(&mut self) -> bool {
+        let Some(rt) = self.runtime.as_ref() else {
+            self.snapshot
+                .push_message("no runtime; nothing to undo", true);
+            return false;
+        };
+        if rt.undo() {
+            self.snapshot.push_message("undo", false);
+            true
+        } else {
+            self.snapshot.push_message("nothing to undo", false);
+            false
+        }
+    }
+
+    /// Command-level redo: re-apply the most recently undone record.
+    pub fn redo_command(&mut self) -> bool {
+        let Some(rt) = self.runtime.as_ref() else {
+            self.snapshot
+                .push_message("no runtime; nothing to redo", true);
+            return false;
+        };
+        if rt.redo() {
+            self.snapshot.push_message("redo", false);
+            true
+        } else {
+            self.snapshot.push_message("nothing to redo", false);
+            false
+        }
+    }
+
+    /// Open / close the `:undo-list` modal overlay.
+    pub fn toggle_undo_list(&mut self) {
+        if self.undo_list.is_some() {
+            self.undo_list = None;
+        } else {
+            let records = self
+                .runtime
+                .as_ref()
+                .map(neume_live::LiveRuntime::undo_log)
+                .unwrap_or_default();
+            self.undo_list = Some(crate::widgets::undo_list::UndoListState::new(records));
+        }
     }
 
     /// Save the source buffer to `path` (defaults to the currently
@@ -762,6 +860,7 @@ impl App {
             )));
         };
         std::fs::write(&path, self.current_source())?;
+        self.checkpoint_source(format!("save {}", path.display()));
         self.path = Some(path.clone());
         self.modified = false;
         self.snapshot
@@ -897,6 +996,7 @@ impl App {
         } else {
             self.snapshot.push_message("reparsed", false);
         }
+        self.checkpoint_source("reparse");
         Ok(())
     }
 
@@ -1066,6 +1166,11 @@ impl App {
             self.handle_preset_picker_key(key);
             return;
         }
+        // Undo-list modal captures input while open.
+        if self.undo_list.is_some() {
+            self.handle_undo_list_key(key);
+            return;
+        }
         // Esc dismisses overlay popups + the diagnostic pane.
         if matches!(key.code, KeyCode::Esc) {
             if self.show_diagnostic {
@@ -1148,6 +1253,30 @@ impl App {
             }
             (KeyCode::Char('l'), KeyModifiers::ALT) => {
                 self.show_log = !self.show_log;
+                return;
+            }
+            // M-z command-level undo; M-Z redo. Ctrl-_ (emacs canonical
+            // undo) is the secondary undo alias for terminals that
+            // forward the underscore chord. These are intentionally
+            // disjoint from the tui-textarea binding (Ctrl-U undo /
+            // Ctrl-R redo) which remains for source-buffer character
+            // undo when focus is on the editor.
+            (KeyCode::Char('z'), KeyModifiers::ALT) => {
+                self.undo_command();
+                return;
+            }
+            (KeyCode::Char('Z'), m)
+                if m.contains(KeyModifiers::ALT) && m.contains(KeyModifiers::SHIFT) =>
+            {
+                self.redo_command();
+                return;
+            }
+            (KeyCode::Char('y'), KeyModifiers::ALT) => {
+                self.redo_command();
+                return;
+            }
+            (KeyCode::Char('_'), KeyModifiers::CONTROL) => {
+                self.undo_command();
                 return;
             }
             // F9 / M-9 toggles the plugin parameter pane. C-p was
@@ -1286,6 +1415,43 @@ impl App {
         match self.snapshot.mode {
             Mode::Composition => self.handle_composition_key(key),
             Mode::Improv => self.handle_improv_key(key),
+        }
+    }
+
+    fn handle_undo_list_key(&mut self, key: KeyEvent) {
+        let Some(state) = self.undo_list.as_mut() else {
+            return;
+        };
+        match (key.code, key.modifiers) {
+            (KeyCode::Esc, _) | (KeyCode::Char('q'), _) => {
+                self.undo_list = None;
+            }
+            (KeyCode::Up | KeyCode::Char('k'), _) => state.cursor_up(),
+            (KeyCode::Down | KeyCode::Char('j'), _) => state.cursor_down(),
+            (KeyCode::Enter, _) => {
+                let count = state.undo_count();
+                self.undo_list = None;
+                if count == 0 {
+                    self.snapshot
+                        .push_message("undo-list: nothing to undo", false);
+                    return;
+                }
+                let Some(rt) = self.runtime.as_ref() else {
+                    self.snapshot
+                        .push_message("no runtime; cannot undo", true);
+                    return;
+                };
+                let mut applied = 0;
+                for _ in 0..count {
+                    if !rt.undo() {
+                        break;
+                    }
+                    applied += 1;
+                }
+                self.snapshot
+                    .push_message(format!("undid {applied} record(s)"), false);
+            }
+            _ => {}
         }
     }
 
@@ -2085,6 +2251,21 @@ impl Default for App {
 /// entirely on the UI thread (the run-loop's `should_quit` flag), so
 /// it has nothing to send to the audio thread.
 fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snapshot) {
+    // Route through the runtime's undo-aware dispatcher whenever
+    // possible. Untracked commands fall through to the typed helpers
+    // below.
+    let label = command_label(&cmd);
+    match classify_command(&cmd) {
+        CommandClass::Undoable(u) => {
+            runtime.push_command_undoable(u, label);
+            return;
+        }
+        CommandClass::Visibility(v) => {
+            runtime.push_visibility(v, label);
+            return;
+        }
+        CommandClass::Untracked => {}
+    }
     match cmd {
         Command::Play => runtime.play(),
         Command::Stop => runtime.stop(),
@@ -2094,37 +2275,6 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
         Command::SetMeter(beats_per_bar, beat_unit) => {
             runtime.set_meter(beats_per_bar, beat_unit);
         }
-        Command::SetLaunchQuantize(q) => runtime.set_launch_quantize(q),
-        Command::LaunchClip { track, scene } => runtime.launch_clip(track, scene),
-        Command::LaunchScene { scene } => runtime.launch_scene(scene),
-        Command::StopTrack { track } => runtime.stop_track(track),
-        Command::ToggleMute { track } => runtime.toggle_mute(track),
-        Command::ToggleSolo { track } => runtime.toggle_solo(track),
-        Command::ToggleArm { track } => runtime.toggle_arm(track),
-        Command::SetVolume { track, db } => runtime.set_volume(track, db),
-        Command::SetPan { track, pan } => runtime.set_pan(track, pan),
-        Command::AddSend {
-            track,
-            target,
-            amount_db,
-            mode,
-        } => runtime.add_send(track, target, amount_db, mode),
-        Command::RemoveSend { track, send_index } => runtime.remove_send(track, send_index),
-        Command::SetSendAmount {
-            track,
-            send_index,
-            amount_db,
-        } => runtime.set_send_amount(track, send_index, amount_db),
-        Command::SetSendMode {
-            track,
-            send_index,
-            mode,
-        } => runtime.set_send_mode(track, send_index, mode),
-        Command::SetSendEnabled {
-            track,
-            send_index,
-            enabled,
-        } => runtime.set_send_enabled(track, send_index, enabled),
         Command::LoadProgram { program, name } => {
             // Build a session + plugin sidecar on the UI thread, then
             // ship them to the audio thread as a single combined
@@ -2137,29 +2287,6 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
             {
                 runtime.load_session_with_plugins(session, plugins);
             }
-        }
-        Command::SetPluginParam {
-            track,
-            param_id,
-            value,
-        } => runtime.set_plugin_param(track, param_id, value),
-        Command::SetPluginParamMapping {
-            track,
-            param_id,
-            range,
-            evaluator,
-            host_name,
-            param_name,
-        } => runtime.set_plugin_param_mapping(
-            track,
-            param_id,
-            range,
-            evaluator,
-            host_name,
-            param_name,
-        ),
-        Command::RemovePluginParamMapping { track, param_id } => {
-            runtime.remove_plugin_param_mapping(track, param_id);
         }
         Command::SwitchAudioDevice(name) => {
             match runtime.switch_audio_device(&name) {
@@ -2176,17 +2303,16 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
         }
         Command::SetClickAccentOn(beat) => runtime.set_click_accent_on(beat),
         Command::ArmCountIn(bars) => runtime.arm_count_in(bars),
-        Command::Quit => {
-            // The UI thread breaks out of the run-loop and drops App,
-            // which drops LiveRuntime and stops the audio stream.
-            // Nothing to forward.
-        }
         Command::AddGroup { group } => runtime.add_group(group),
         Command::RemoveGroup { index } => runtime.remove_group(index),
         Command::SetGroupVolume { index, db } => runtime.set_group_volume(index, db),
         Command::SetGroupPan { index, pan } => runtime.set_group_pan(index, pan),
         Command::ToggleGroupMute { index } => runtime.toggle_group_mute(index),
         Command::ToggleGroupSolo { index } => runtime.toggle_group_solo(index),
+        // The undoable / visibility commands are short-circuited by
+        // the classifier above; any future variant added to Command
+        // without a classification falls through here.
+        _ => {}
     }
 }
 

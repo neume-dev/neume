@@ -10,6 +10,7 @@ use std::sync::Arc;
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use neume_dsl::Program;
 use neume_live::param_runtime::Evaluator;
+use neume_live::undo::{UndoableCommand, VisibilityCommand};
 use neume_live::{LaunchQuantize, LivePlugins, Session, from_program, live_plugins};
 
 /// One mutating intent flowing UI -> audio thread.
@@ -264,6 +265,247 @@ pub fn session_and_plugins_from_program(
     let mut session = from_program(program, name)?;
     let plugins = live_plugins::from_program(program, &mut session);
     Ok((session, plugins))
+}
+
+/// Classification of a TUI [`Command`] against the runtime's undo
+/// taxonomy. The TUI dispatcher uses this to route a command into one
+/// of three buckets: undoable (record with inverse), visibility-only
+/// (record in the edit log without an inverse), or "fire and forget"
+/// (no log entry at all - covers `LoadProgram` / `SwitchAudioDevice`
+/// / `Quit`).
+#[derive(Debug)]
+pub enum CommandClass {
+    /// Will be paired with an inverse and pushed via
+    /// `LiveRuntime::push_command_undoable`.
+    Undoable(UndoableCommand),
+    /// Recorded in the edit log only.
+    Visibility(VisibilityCommand),
+    /// Neither logged nor undoable; the dispatcher forwards the
+    /// underlying command directly.
+    Untracked,
+}
+
+/// Translate a TUI [`Command`] into its undo-taxonomy classification.
+/// The conversion is total: every TUI command is assigned a class so
+/// the dispatcher does not need to know the taxonomy itself.
+#[must_use]
+pub fn classify_command(cmd: &Command) -> CommandClass {
+    match cmd {
+        Command::Play => CommandClass::Visibility(VisibilityCommand::Play),
+        Command::Stop => CommandClass::Visibility(VisibilityCommand::Stop),
+        Command::Rewind => CommandClass::Visibility(VisibilityCommand::Rewind),
+        Command::SetBpm(bpm) => CommandClass::Visibility(VisibilityCommand::SetBpm(*bpm)),
+        Command::SetMeter(beats_per_bar, beat_unit) => {
+            CommandClass::Visibility(VisibilityCommand::SetMeter {
+                beats_per_bar: *beats_per_bar,
+                beat_unit: *beat_unit,
+            })
+        }
+        Command::SetLaunchQuantize(q) => {
+            CommandClass::Undoable(UndoableCommand::SetLaunchQuantize(*q))
+        }
+        Command::LaunchClip { track, scene } => CommandClass::Undoable(UndoableCommand::LaunchClip {
+            track: *track,
+            scene: *scene,
+        }),
+        Command::LaunchScene { scene } => {
+            CommandClass::Undoable(UndoableCommand::LaunchScene { scene: *scene })
+        }
+        Command::StopTrack { track } => {
+            CommandClass::Undoable(UndoableCommand::StopTrack { track: *track })
+        }
+        Command::ToggleMute { track } => {
+            CommandClass::Undoable(UndoableCommand::ToggleMute { track: *track })
+        }
+        Command::ToggleSolo { track } => {
+            CommandClass::Undoable(UndoableCommand::ToggleSolo { track: *track })
+        }
+        Command::ToggleArm { track } => {
+            CommandClass::Undoable(UndoableCommand::ToggleArm { track: *track })
+        }
+        Command::SetVolume { track, db } => CommandClass::Undoable(UndoableCommand::SetVolume {
+            track: *track,
+            db: *db,
+        }),
+        Command::SetPan { track, pan } => CommandClass::Undoable(UndoableCommand::SetPan {
+            track: *track,
+            pan: *pan,
+        }),
+        Command::AddSend {
+            track,
+            target,
+            amount_db,
+            mode,
+        } => CommandClass::Undoable(UndoableCommand::AddSend {
+            track: *track,
+            target: *target,
+            amount_db: *amount_db,
+            mode: *mode,
+        }),
+        Command::RemoveSend { track, send_index } => {
+            CommandClass::Undoable(UndoableCommand::RemoveSend {
+                track: *track,
+                send_index: *send_index,
+            })
+        }
+        Command::SetSendAmount {
+            track,
+            send_index,
+            amount_db,
+        } => CommandClass::Undoable(UndoableCommand::SetSendAmount {
+            track: *track,
+            send_index: *send_index,
+            amount_db: *amount_db,
+        }),
+        Command::SetSendMode {
+            track,
+            send_index,
+            mode,
+        } => CommandClass::Undoable(UndoableCommand::SetSendMode {
+            track: *track,
+            send_index: *send_index,
+            mode: *mode,
+        }),
+        Command::SetSendEnabled {
+            track,
+            send_index,
+            enabled,
+        } => CommandClass::Undoable(UndoableCommand::SetSendEnabled {
+            track: *track,
+            send_index: *send_index,
+            enabled: *enabled,
+        }),
+        Command::SetPluginParam {
+            track,
+            param_id,
+            value,
+        } => CommandClass::Undoable(UndoableCommand::SetPluginParam {
+            track_idx: *track,
+            param_id: *param_id,
+            value: *value,
+        }),
+        Command::SetPluginParamMapping {
+            track,
+            param_id,
+            range,
+            evaluator,
+            host_name,
+            param_name,
+        } => CommandClass::Undoable(UndoableCommand::SetPluginParamMapping {
+            track_idx: *track,
+            param_id: *param_id,
+            range: *range,
+            evaluator: evaluator.clone(),
+            host_name: host_name.clone(),
+            param_name: param_name.clone(),
+        }),
+        Command::RemovePluginParamMapping { track, param_id } => {
+            CommandClass::Undoable(UndoableCommand::RemovePluginParamMapping {
+                track_idx: *track,
+                param_id: *param_id,
+            })
+        }
+        // Program load / device switch / quit are not session-level
+        // mutations the operator would want to undo with M-z, and the
+        // payloads carry handles that don't round-trip cleanly.
+        // Program load / device switch / quit are not session-level
+        // mutations the operator would want to undo with M-z. The new
+        // tempo automation / click / count-in / group commands aren't
+        // wrapped through the undo system yet; they fall through as
+        // untracked so the dispatcher can call their typed helpers.
+        Command::LoadProgram { .. }
+        | Command::SwitchAudioDevice(_)
+        | Command::Quit
+        | Command::SetTempoMap(_)
+        | Command::SetClickEnabled(_)
+        | Command::SetClickVolume(_)
+        | Command::SetClickFrequency { .. }
+        | Command::SetClickAccentOn(_)
+        | Command::ArmCountIn(_)
+        | Command::AddGroup { .. }
+        | Command::RemoveGroup { .. }
+        | Command::SetGroupVolume { .. }
+        | Command::SetGroupPan { .. }
+        | Command::ToggleGroupMute { .. }
+        | Command::ToggleGroupSolo { .. } => CommandClass::Untracked,
+    }
+}
+
+/// Short human-readable label for the `:undo-list` modal. Keep one
+/// line; the modal renders these directly.
+#[must_use]
+pub fn command_label(cmd: &Command) -> String {
+    match cmd {
+        Command::Play => "play".into(),
+        Command::Stop => "stop".into(),
+        Command::Rewind => "rewind".into(),
+        Command::SetBpm(bpm) => format!("bpm {bpm:.2}"),
+        Command::SetMeter(n, d) => format!("meter {n}/{d}"),
+        Command::SetLaunchQuantize(q) => format!("quantize {q:?}"),
+        Command::LaunchClip { track, scene } => format!("launch t{track}/s{scene}"),
+        Command::LaunchScene { scene } => format!("launch scene {scene}"),
+        Command::StopTrack { track } => format!("stop t{track}"),
+        Command::ToggleMute { track } => format!("mute t{track}"),
+        Command::ToggleSolo { track } => format!("solo t{track}"),
+        Command::ToggleArm { track } => format!("arm t{track}"),
+        Command::SetVolume { track, db } => format!("vol t{track} {db:.1}dB"),
+        Command::SetPan { track, pan } => format!("pan t{track} {pan:.2}"),
+        Command::AddSend {
+            track,
+            target,
+            amount_db,
+            ..
+        } => format!("send-add t{track}->t{target} {amount_db:.1}dB"),
+        Command::RemoveSend { track, send_index } => {
+            format!("send-remove t{track}/#{send_index}")
+        }
+        Command::SetSendAmount {
+            track,
+            send_index,
+            amount_db,
+        } => format!("send t{track}/#{send_index} {amount_db:.1}dB"),
+        Command::SetSendMode {
+            track,
+            send_index,
+            mode,
+        } => format!("send-mode t{track}/#{send_index} {mode:?}"),
+        Command::SetSendEnabled {
+            track,
+            send_index,
+            enabled,
+        } => format!(
+            "send-enable t{track}/#{send_index} {}",
+            if *enabled { "on" } else { "off" }
+        ),
+        Command::SetPluginParam {
+            track,
+            param_id,
+            value,
+        } => format!("param t{track}/#{param_id} = {value}"),
+        Command::SetPluginParamMapping {
+            track, param_id, ..
+        } => format!("map t{track}/#{param_id}"),
+        Command::RemovePluginParamMapping { track, param_id } => {
+            format!("unmap t{track}/#{param_id}")
+        }
+        Command::LoadProgram { name, .. } => format!("load {name}"),
+        Command::SwitchAudioDevice(d) => format!("audio device {d}"),
+        Command::Quit => "quit".into(),
+        Command::SetTempoMap(_) => "tempo map".into(),
+        Command::SetClickEnabled(on) => format!("click {}", if *on { "on" } else { "off" }),
+        Command::SetClickVolume(db) => format!("click vol {db:.1}dB"),
+        Command::SetClickFrequency { regular, accent } => {
+            format!("click freq {regular:.0}/{accent:.0}Hz")
+        }
+        Command::SetClickAccentOn(beat) => format!("click accent {beat}"),
+        Command::ArmCountIn(bars) => format!("count-in {bars} bar(s)"),
+        Command::AddGroup { group } => format!("add group {}", group.name),
+        Command::RemoveGroup { index } => format!("remove group #{index}"),
+        Command::SetGroupVolume { index, db } => format!("group #{index} vol {db:.1}dB"),
+        Command::SetGroupPan { index, pan } => format!("group #{index} pan {pan:.2}"),
+        Command::ToggleGroupMute { index } => format!("group #{index} mute"),
+        Command::ToggleGroupSolo { index } => format!("group #{index} solo"),
+    }
 }
 
 /// Send a command non-blockingly; full / disconnected channels are

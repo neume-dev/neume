@@ -27,4 +27,22 @@ pub fn draw(frame: &mut Frame<'_>, app: &mut App, mode: Mode) {
     if app.effect_picker.open {
         crate::widgets::effect_picker::draw(frame, frame.area(), app);
     }
+    // Undo-list modal sits above everything when open. Center it.
+    if let Some(state) = app.undo_list.as_ref() {
+        let area = centred(frame.area(), 70, 60);
+        crate::widgets::undo_list::render(frame, area, state, &app.theme);
+    }
+}
+
+fn centred(area: ratatui::layout::Rect, pct_w: u16, pct_h: u16) -> ratatui::layout::Rect {
+    let w = area.width.saturating_mul(pct_w) / 100;
+    let h = area.height.saturating_mul(pct_h) / 100;
+    let x = area.x + (area.width.saturating_sub(w)) / 2;
+    let y = area.y + (area.height.saturating_sub(h)) / 2;
+    ratatui::layout::Rect {
+        x,
+        y,
+        width: w,
+        height: h,
+    }
 }

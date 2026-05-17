@@ -231,6 +231,77 @@ pub fn install(r: &mut CommandRegistry) {
     r.register("tutorial", &[], Arc::new(start_tutorial_cmd));
     r.register("scope", &[], Arc::new(scope_cmd));
     r.register("monitor", &["midi-monitor"], Arc::new(monitor_cmd));
+    r.register(
+        "undo",
+        &[],
+        Arc::new(|ctx, _| {
+            ctx.app.undo_command();
+            Ok(())
+        }),
+    );
+    r.register(
+        "redo",
+        &[],
+        Arc::new(|ctx, _| {
+            ctx.app.redo_command();
+            Ok(())
+        }),
+    );
+    r.register(
+        "undo-list",
+        &["edit-log"],
+        Arc::new(|ctx, _| {
+            ctx.app.toggle_undo_list();
+            Ok(())
+        }),
+    );
+    r.register(
+        "undo-buffer",
+        &["buffer-undo"],
+        Arc::new(|ctx, _| {
+            if ctx.app.undo_buffer().is_none() {
+                ctx.app.snapshot.push_message("no buffer history", false);
+            }
+            Ok(())
+        }),
+    );
+    r.register(
+        "checkpoint",
+        &[],
+        Arc::new(|ctx, args| {
+            let label = args.first().map_or("manual", String::as_str).to_owned();
+            ctx.app.checkpoint_source(label);
+            ctx.app
+                .snapshot
+                .push_message("buffer checkpoint recorded", false);
+            Ok(())
+        }),
+    );
+    r.register(
+        "history",
+        &[],
+        Arc::new(|ctx, _| {
+            let lines: Vec<String> = ctx
+                .app
+                .runtime
+                .as_ref()
+                .map(neume_live::LiveRuntime::undo_log)
+                .unwrap_or_default()
+                .into_iter()
+                .enumerate()
+                .map(|(i, rec)| {
+                    let kind = if rec.is_undoable() { "U" } else { "V" };
+                    format!("{i:>3} [{kind}] {}", rec.label())
+                })
+                .collect();
+            if lines.is_empty() {
+                ctx.app.snapshot.push_message("history: empty", false);
+            } else {
+                ctx.app.snapshot.popup = Some(lines.join("\n"));
+            }
+            Ok(())
+        }),
+    );
 }
 
 /// `:scope <track|master>` switches the waveform scope's source.

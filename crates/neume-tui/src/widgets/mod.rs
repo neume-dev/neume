@@ -29,3 +29,4 @@ pub mod timeline;
 pub mod title;
 pub mod transport_bar;
 pub mod tutorial_overlay;
+pub mod undo_list;

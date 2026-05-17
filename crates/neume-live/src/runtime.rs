@@ -43,6 +43,10 @@ use crate::param_runtime::{Evaluator, ParamMapping};
 use crate::routing::MixDown;
 use crate::session::{Session, SessionTempoMap};
 use crate::track::SendMode;
+use crate::undo::{
+    EditRecord, LauncherTrackState, ParamMappingSnapshot, UndoManager, UndoableCommand,
+    VisibilityCommand, inverse_against_session, plugin_mapping_inverse, plugin_param_inverse,
+};
 use neume_rt::plugin_host::PluginParam;
 
 /// Errors raised when constructing or driving the live runtime.
@@ -718,6 +722,9 @@ pub struct LiveRuntime {
     transport: Transport,
     /// MIDI input registry, shared with the audio thread.
     midi_inputs: Arc<MidiInputs>,
+    /// Command-level undo manager. Locked on the control thread when
+    /// pushing / inverting; never touched from the audio thread.
+    undo_manager: Mutex<UndoManager>,
 }
 
 impl LiveRuntime {
@@ -965,6 +972,7 @@ impl LiveRuntime {
             deps,
             transport,
             midi_inputs,
+            undo_manager: Mutex::new(UndoManager::new()),
         })
     }
 
@@ -1512,6 +1520,183 @@ impl LiveRuntime {
     /// [`Command`] value can forward it directly.
     pub fn send(&self, cmd: Command) {
         let _ = self.cmd_tx.try_send(cmd);
+    }
+
+    /// Push a user-initiated mutation through the command channel
+    /// while recording its inverse on the undo manager. `label` is
+    /// shown in the `:undo-list` modal and is otherwise opaque.
+    ///
+    /// The runtime locks the audio-thread world long enough to read
+    /// the prior session / plugin state, computes the inverse, then
+    /// releases the lock and dispatches the forward command. The
+    /// audio thread sees an ordinary command identical to what the
+    /// typed `set_volume` / `set_pan` / ... helpers send.
+    ///
+    /// Returns `false` when the command refers to indices that are
+    /// out of range or to a launcher state that cannot be captured;
+    /// the forward command is still dispatched in that case so the
+    /// user-visible effect matches the non-undoable path.
+    pub fn push_command_undoable(
+        &self,
+        cmd: UndoableCommand,
+        label: impl Into<String>,
+    ) -> bool {
+        let label = label.into();
+        // Capture the inverse on the control side. Holding the world
+        // lock here is fine because the audio thread only locks it for
+        // the duration of a block; the lock is uncontended in practice.
+        let inverse = {
+            let world = match self.world.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            Self::compute_inverse(&cmd, &world)
+        };
+        // Forward the command after dropping the lock so the audio
+        // thread can immediately drain it on its next block.
+        let forward_cmd: Command = cmd.clone().into();
+        let _ = self.cmd_tx.try_send(forward_cmd);
+        match inverse {
+            Some(inv) => {
+                if let Ok(mut mgr) = self.undo_manager.lock() {
+                    mgr.push_undoable(cmd, inv, label);
+                }
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Record a transport / cue command in the edit log without
+    /// pairing it with an inverse. The forward command is still
+    /// dispatched through the channel.
+    pub fn push_visibility(&self, cmd: VisibilityCommand, label: impl Into<String>) {
+        let forward = cmd.to_command();
+        let _ = self.cmd_tx.try_send(forward);
+        if let Ok(mut mgr) = self.undo_manager.lock() {
+            mgr.push_visibility(cmd, label);
+        }
+    }
+
+    /// Reverse the most recent undoable record by dispatching its
+    /// stored inverse. Returns `true` when something was undone.
+    pub fn undo(&self) -> bool {
+        let Some(inverse) = self.undo_manager.lock().ok().and_then(|mut m| m.undo()) else {
+            return false;
+        };
+        let _ = self.cmd_tx.try_send(inverse);
+        true
+    }
+
+    /// Re-apply the most recently undone record. Returns `true` when
+    /// something was redone.
+    pub fn redo(&self) -> bool {
+        let Some(forward) = self.undo_manager.lock().ok().and_then(|mut m| m.redo()) else {
+            return false;
+        };
+        let _ = self.cmd_tx.try_send(forward);
+        true
+    }
+
+    /// Snapshot the current edit log (oldest first). The clones are
+    /// cheap (string label + small enums); the manager is not held
+    /// across the call.
+    #[must_use]
+    pub fn undo_log(&self) -> Vec<EditRecord> {
+        self.undo_manager
+            .lock()
+            .map(|m| m.done_iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// `(done_len, redo_len, capacity)` triple for the undo manager.
+    #[must_use]
+    pub fn undo_stats(&self) -> (usize, usize, usize) {
+        self.undo_manager
+            .lock()
+            .map_or((0, 0, 0), |m| (m.done_len(), m.redo_len(), m.capacity()))
+    }
+
+    /// Clear both undo + redo stacks. Called from the control thread
+    /// when a fresh session is swapped in; the runtime does not do
+    /// this automatically on `LoadSession` because users sometimes
+    /// want to undo back across a session swap.
+    pub fn clear_undo(&self) {
+        if let Ok(mut m) = self.undo_manager.lock() {
+            m.clear();
+        }
+    }
+
+    fn compute_inverse(
+        cmd: &UndoableCommand,
+        world: &AudioWorld,
+    ) -> Option<UndoableCommand> {
+        match cmd {
+            UndoableCommand::SetPluginParam {
+                track_idx,
+                param_id,
+                ..
+            } => {
+                let host = world
+                    .plugins
+                    .instruments
+                    .get(*track_idx)
+                    .and_then(|slot| slot.as_ref())?;
+                let prior = host.get_param(*param_id)?;
+                Some(plugin_param_inverse(*track_idx, *param_id, prior))
+            }
+            UndoableCommand::SetPluginParamMapping {
+                track_idx,
+                param_id,
+                ..
+            }
+            | UndoableCommand::RemovePluginParamMapping {
+                track_idx,
+                param_id,
+            } => {
+                let prior = world
+                    .plugins
+                    .param_mappings
+                    .iter()
+                    .find(|m| m.track_idx == *track_idx && m.param_id == *param_id)
+                    .map(|m| ParamMappingSnapshot {
+                        track_idx: m.track_idx,
+                        param_id: m.param_id,
+                        range: m.range,
+                        evaluator: m.evaluator.clone(),
+                        host_name: m.host_name.clone(),
+                        param_name: m.param_name.clone(),
+                    });
+                Some(plugin_mapping_inverse(*track_idx, *param_id, prior))
+            }
+            UndoableCommand::LaunchClip { track, .. } | UndoableCommand::StopTrack { track } => {
+                let state = LauncherTrackState {
+                    track: *track,
+                    playing_scene: world.launcher.playing_scene(*track),
+                };
+                inverse_against_session(cmd, &world.session, Some(&state))
+            }
+            UndoableCommand::LaunchScene { scene } => {
+                // Restoring a launch-scene is approximated by stopping
+                // every track that gets launched. The inverse here
+                // captures the first track whose slot is populated for
+                // `scene`; the launcher exposes per-track playing
+                // scene which seeds the inverse so a subsequent undo
+                // re-fires the prior clip.
+                let track = world
+                    .session
+                    .tracks
+                    .iter()
+                    .position(|t| t.has_clip(*scene))
+                    .unwrap_or(0);
+                let state = LauncherTrackState {
+                    track,
+                    playing_scene: world.launcher.playing_scene(track),
+                };
+                inverse_against_session(cmd, &world.session, Some(&state))
+            }
+            _ => inverse_against_session(cmd, &world.session, None),
+        }
     }
 
     /// Drop the runtime, stopping the audio thread.

@@ -45,6 +45,7 @@ pub mod routing;
 pub mod runtime;
 pub mod session;
 pub mod track;
+pub mod undo;
 
 pub use clip::Clip;
 pub use effect::{EffectChain, EffectKind, EffectSlot};
@@ -72,3 +73,7 @@ pub use session::{
     SessionTempoPoint, SessionTempoRamp,
 };
 pub use track::{SendMode, SendSlot, Track, TrackKind};
+pub use undo::{
+    DEFAULT_CAPACITY as UNDO_DEFAULT_CAPACITY, EditRecord, LauncherTrackState,
+    ParamMappingSnapshot, UndoManager, UndoableCommand, VisibilityCommand,
+};
