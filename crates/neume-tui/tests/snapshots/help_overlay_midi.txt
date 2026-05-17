@@ -1,0 +1,30 @@
+
+
+
+
+                    ┌ help - F1/Esc to close, ←/→ tabs, ↑/↓ scroll ────────────────────────────────┐
+                    │ Getting Started │ Composition │ Improv │ Mixer │ Sends & Returns │ Inspection│
+                    │                                                                              │
+                    │ MIDI Clock (master / slave)                                                  │
+                    │                                                                              │
+                    │   neume can drive an external clock receiver or follow an                    │
+                    │   external master via a 2nd-order software PLL.                              │
+                    │                                                                              │
+                    │ DSL                                                                          │
+                    │   @midi-clock master on '<port>'send 24 PPQ + transport                      │
+                    │   @midi-clock slave on '<port>'follow incoming clock                         │
+                    │   @midi-clock send-transport (on|off)FA/FB/FC/F2 toggle                      │
+                    │   @midi-clock pll-bandwidth <n>0.01..1.0 (default 0.1)                       │
+                    │   @midi-clock offset-ms <n>latency compensation                              │
+                    │                                                                              │
+                    │ Commands                                                                     │
+                    │   :midi-clock           report current binding + PLL status                  │
+                    │   :mck master on '<port>'set master in source buffer                         │
+                    │   :mck slave on '<port>'set slave in source buffer                           │
+                    │   :midi-clock off       remove every @midi-clock decl                        │
+                    │                                                                              │
+                    └──────────────────────────────────────────────────────────────────────────────┘
+
+
+
+

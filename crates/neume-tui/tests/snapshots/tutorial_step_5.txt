@@ -1,0 +1,30 @@
+
+
+
+
+
+
+                            ┌ tutorial - 5 of 7 - Sends and returns ───────────────────────┐
+                            │Add a return track to your source with `bus rev : synth       │
+                            │'reverb'`. Then route a send from the TUI: `:send-add kick rev│
+                            │-12`. Pre/post-fader is selectable with `:send-mode kick 0    │
+                            │pre`. `:sends` shows the matrix.                              │
+                            │                                                              │
+                            │                                                              │
+                            │                                                              │
+                            │                                                              │
+                            │                                                              │
+                            │                                                              │
+                            │                                                              │
+                            │                                                              │
+                            │                                                              │
+                            │→ Run `:sends` to see the current matrix. Enter to continue.  │
+                            │○ ○ ○ ○ ○ ● ○ ○                                               │
+                            │ Enter/→ next   ←/Backspace prev   Esc dismiss                │
+                            └──────────────────────────────────────────────────────────────┘
+
+
+
+
+
+

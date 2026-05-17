@@ -1,0 +1,30 @@
+
+
+
+
+                    ┌ help - F1/Esc to close, ←/→ tabs, ↑/↓ scroll ────────────────────────────────┐
+                    │ Getting Started │ Composition │ Improv │ Mixer │ Sends & Returns │ Inspection│
+                    │                                                                              │
+                    │ What's in this program?                                                      │
+                    │                                                                              │
+                    │   :meta                 title / composer / album / key / scale / meter / root│
+                    │   :cues                 declared cue names (auto-fire vs manual)             │
+                    │   :mods                 every `mod = lfo` declaration                        │
+                    │   :automation           every `automate` voice                               │
+                    │   :tracks               per-track kind, fader, pan, M/S/R flags              │
+                    │   :constraints          declared `constraint` decls                          │
+                    │   :macros               declared `macro` decls                               │
+                    │   :theory-overrides     section-scope theory overrides                       │
+                    │   :genres / :recipes    library browser overlay                              │
+                    │   :audio-device list    available cpal output devices                        │
+                    │                                                                              │
+                    │ Snapshots                                                                    │
+                    │   :save-snapshot FILE   freeze the current session to disk                   │
+                    │   :load-snapshot FILE   restore a session snapshot                           │
+                    │                                                                              │
+                    │                                                                              │
+                    └──────────────────────────────────────────────────────────────────────────────┘
+
+
+
+

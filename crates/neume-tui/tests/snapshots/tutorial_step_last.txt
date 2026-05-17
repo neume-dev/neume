@@ -1,0 +1,30 @@
+
+
+
+
+
+
+                            ┌ tutorial - 7 of 7 - Errors are friendly ─────────────────────┐
+                            │When a .neu source has a parse or schedule error, neume shows │
+                            │a Rust-style diagnostic with the offending line, a caret      │
+                            │marker, and (where it can) a "did you mean …?" hint. `Ctrl-R` │
+                            │re-parses; `:parse` does the same from the command bar.       │
+                            │                                                              │
+                            │                                                              │
+                            │                                                              │
+                            │                                                              │
+                            │                                                              │
+                            │                                                              │
+                            │                                                              │
+                            │                                                              │
+                            │                                                              │
+                            │→ That's it! Press Enter or Esc to close the tutorial.        │
+                            │○ ○ ○ ○ ○ ○ ○ ●                                               │
+                            │ Enter/→ next   ←/Backspace prev   Esc dismiss                │
+                            └──────────────────────────────────────────────────────────────┘
+
+
+
+
+
+

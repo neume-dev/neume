@@ -1,0 +1,30 @@
+
+
+
+
+                    ┌ help - F1/Esc to close, ←/→ tabs, ↑/↓ scroll ────────────────────────────────┐
+                    │ Getting Started │ Composition │ Improv │ Mixer │ Sends & Returns │ Inspection│
+                    │                                                                              │
+                    │ Improv mode (F2 to switch out)                                               │
+                    │                                                                              │
+                    │   Space / F5            play / stop (F5 works in any mode / focus)           │
+                    │   Backspace / F6        rewind to tick 0                                     │
+                    │   Enter                 launch the clip at the grid cursor                   │
+                    │   Shift-Enter           launch every clip in the current scene               │
+                    │   Ctrl-Enter            stop the current track                               │
+                    │   Arrows                move the grid cursor                                 │
+                    │   1-9                   launch scenes 1-9 directly                           │
+                    │   q                     cycle the launch quantize (none/16/4/2/1)            │
+                    │   m / s / r             toggle mute / solo / record-arm                      │
+                    │   [ / ]                 BPM -/+ (Shift = ×10, Ctrl = ÷10)                    │
+                    │   + / -                 track volume +/- 1 dB                                │
+                    │   , / .                 pan L / R by 0.05                                    │
+                    │                                                                              │
+                    │ Commands                                                                     │
+                    │   :play / :stop / :rewindtransport                                           │
+                    │   :bpm N / :meter N/M   set tempo / time signature                           │
+                    └──────────────────────────────────────────────────────────────────────────────┘
+
+
+
+

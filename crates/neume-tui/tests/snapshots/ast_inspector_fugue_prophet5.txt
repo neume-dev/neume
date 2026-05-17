@@ -1,0 +1,40 @@
+┌ ast / outline ───────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ @ @@bpm                                                                                                              │
+│ @ @@meter                                                                                                            │
+│ @ @@title                                                                                                            │
+│ ▸ bus prophet_soprano                                                                                                │
+│└─ · param prophet_soprano.cutoff                                                                                     │
+│└─ ♪ voice soprano on prophet_soprano                                                                                 │
+│ ▸ bus prophet_alto                                                                                                   │
+│└─ · param prophet_alto.cutoff                                                                                        │
+│└─ ♪ voice alto on prophet_alto                                                                                       │
+│ ▸ bus prophet_bass                                                                                                   │
+│└─ · param prophet_bass.cutoff                                                                                        │
+│└─ ♪ voice bass on prophet_bass                                                                                       │
+│ · @click on                                                                                                          │
+│ · @count-in 1 bars                                                                                                   │
+│ · tempo at bar 4 = 96                                                                                                │
+│ ▦ section 'fugue'                                                                                                    │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
