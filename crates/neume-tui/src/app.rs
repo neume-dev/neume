@@ -29,7 +29,10 @@ use crate::bridge::live::{
 };
 use crate::bridge::snapshot::{Mode, Snapshot, TrackPlayState};
 use neume_live::{LiveRuntime, RuntimeOptions};
+use neume_live::monitors::{MonitorReaders, pair as monitor_pair};
 use crate::commands::registry::{CommandContext, CommandRegistry};
+use crate::widgets::midi_monitor::MidiMonitor;
+use crate::widgets::scope::{Scope, ScopeSource};
 use crate::event::InputEvent;
 use crate::modes::composition::CompositionMode;
 use crate::modes::improv::ImprovMode;
@@ -176,6 +179,15 @@ pub struct App {
     /// ran. The ticker fires at 33ms, but drift checks lock the
     /// audio-thread world so we throttle to one check per second.
     pub last_drift_check: Instant,
+    /// Waveform-scope widget state. Toggled by F12 / M-S-w.
+    pub scope: Scope,
+    /// `true` to render the scope overlay.
+    pub show_scope: bool,
+    /// MIDI monitor widget state. Toggled by M-S-m.
+    pub midi_monitor: MidiMonitor,
+    /// `true` to render the MIDI monitor overlay.
+    pub show_midi_monitor: bool,
+>>>>>>> worktree-agent-a85d7af4
 }
 
 impl App {
@@ -239,6 +251,10 @@ impl App {
             project_hash: None,
             project_drift: false,
             last_drift_check: Instant::now(),
+            scope: Scope::new(),
+            show_scope: false,
+            midi_monitor: MidiMonitor::new(),
+            show_midi_monitor: false,
         }
     }
 
@@ -664,6 +680,7 @@ impl App {
                     false,
                 );
                 self.runtime = Some(rt);
+                self.install_monitors();
             }
             Err(err) => {
                 self.snapshot.push_message(format!("runtime: {err}"), true);
@@ -1163,6 +1180,27 @@ impl App {
                 self.show_lufs = !self.show_lufs;
                 return;
             }
+            // F12 / M-S-w toggles the waveform scope.
+            (KeyCode::F(12), _) => {
+                self.toggle_scope();
+                return;
+            }
+            (KeyCode::Char('W'), m)
+                if m.contains(KeyModifiers::ALT) && m.contains(KeyModifiers::SHIFT) =>
+            {
+                self.toggle_scope();
+                return;
+            }
+            // M-S-m toggles the live MIDI / plugin event monitor.
+            // (F-key slots F1..F12 are all occupied by other overlays
+            // and pickers, so the MIDI monitor is reachable through
+            // an emacs-aligned Meta chord only.)
+            (KeyCode::Char('M'), m)
+                if m.contains(KeyModifiers::ALT) && m.contains(KeyModifiers::SHIFT) =>
+            {
+                self.toggle_midi_monitor();
+                return;
+            }
             // F4 / M-i opens the Ableton-style instrument picker. F4
             // is the cross-terminal primary; the M-i secondary lets
             // emacs-fluent users keep their hands on the home row.
@@ -1527,6 +1565,95 @@ impl App {
     pub fn toggle_plugin_pane(&mut self) {
         self.show_plugin_pane = !self.show_plugin_pane;
         self.plugin_pane_cursor = 0;
+    }
+
+    /// Toggle the waveform scope overlay (F12 / M-S-w).
+    pub fn toggle_scope(&mut self) {
+        self.show_scope = !self.show_scope;
+    }
+
+    /// Toggle the MIDI monitor overlay (F11).
+    pub fn toggle_midi_monitor(&mut self) {
+        self.show_midi_monitor = !self.show_midi_monitor;
+    }
+
+    /// Install lock-free monitor taps on the running [`LiveRuntime`]
+    /// and wire the consumer halves into [`Self::scope`] and
+    /// [`Self::midi_monitor`]. Called from [`Self::start_runtime`].
+    /// No-op when no runtime is attached.
+    pub fn install_monitors(&mut self) {
+        let Some(runtime) = self.runtime.as_ref() else {
+            return;
+        };
+        let track_count = self
+            .snapshot
+            .session
+            .as_ref()
+            .map_or(0, |s| s.tracks.len());
+        let (taps, readers) = monitor_pair(track_count);
+        runtime.install_monitor_taps(taps);
+        let MonitorReaders {
+            master_audio,
+            midi_events,
+            track_audio: _,
+        } = readers;
+        self.scope.set_master_consumer(master_audio);
+        self.scope.set_sample_rate(runtime.sample_rate());
+        self.scope.switch_source(ScopeSource::Master);
+        self.midi_monitor.set_consumer(midi_events);
+        self.midi_monitor.set_meter(
+            self.snapshot.transport.ppq,
+            self.snapshot.transport.beats_per_bar,
+        );
+    }
+
+    /// Drain the per-tick monitor consumers into the widget state.
+    /// Called from the run loop on every tick.
+    pub fn pump_monitors(&mut self) {
+        self.scope.drain();
+        self.midi_monitor.drain();
+        self.midi_monitor.set_meter(
+            self.snapshot.transport.ppq,
+            self.snapshot.transport.beats_per_bar,
+        );
+    }
+
+    /// Switch the scope source to a per-track tap (resolved by name).
+    /// Enrols a per-track ring on the runtime if one is not already
+    /// open for `track_idx`. Returns an error string when the track
+    /// can't be found or no runtime is attached.
+    pub fn scope_to_track(&mut self, name: &str) -> Result<(), String> {
+        if name.eq_ignore_ascii_case("master") {
+            self.scope.switch_source(ScopeSource::Master);
+            self.scope.clear_track_consumer();
+            return Ok(());
+        }
+        let runtime = self
+            .runtime
+            .as_ref()
+            .ok_or_else(|| "no runtime attached; start playback first".to_owned())?;
+        let session = self
+            .snapshot
+            .session
+            .as_ref()
+            .ok_or_else(|| "no session loaded".to_owned())?;
+        let (idx, _) = session
+            .tracks
+            .iter()
+            .enumerate()
+            .find(|(_, t)| t.name == name)
+            .ok_or_else(|| format!("track `{name}` not found"))?;
+        let cons = runtime
+            .enroll_track_monitor(idx, neume_live::DEFAULT_AUDIO_RING_SAMPLES)
+            .ok_or_else(|| {
+                "monitor taps not installed; toggle F12 or F11 first".to_owned()
+            })?;
+        self.scope.set_track_consumer(cons);
+        self.scope.switch_source(ScopeSource::Track {
+            index: idx,
+            name: name.to_owned(),
+        });
+        Ok(())
     }
 
     /// Toggle the instrument picker overlay. Triggers a background
@@ -1936,6 +2063,7 @@ impl App {
                         self.refresh_project_drift();
                         self.last_drift_check = Instant::now();
                     }
+                    self.pump_monitors();
                 }
             }
             if started.elapsed() > Duration::from_secs(60 * 60 * 24) {

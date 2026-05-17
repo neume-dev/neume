@@ -38,6 +38,7 @@ use neume_synth::DefaultSynth;
 
 use crate::launcher::Launcher;
 use crate::live_plugins::LivePlugins;
+use crate::monitors::{MonitorEvent, MonitorTaps, resolve_event_source};
 use crate::param_runtime::{Evaluator, ParamMapping};
 use crate::routing::MixDown;
 use crate::session::{Session, SessionTempoMap};
@@ -616,6 +617,10 @@ struct AudioWorld {
     /// host keeps processing silent blocks until the engine's audio
     /// path is quiescent.
     pending_plugin_silence: bool,
+    /// Optional monitor taps owned by the audio thread. `None` when
+    /// the runtime is running without monitors enrolled. Installed
+    /// by [`LiveRuntime::install_monitor_taps`] from the control side.
+    monitor_taps: Option<MonitorTaps>,
 }
 
 /// Audio-thread dependencies that the cpal callback captures by clone
@@ -851,6 +856,7 @@ impl LiveRuntime {
             plugin_event_scratch: Vec::new(),
             plugin_silent_input: Vec::new(),
             pending_plugin_silence: false,
+            monitor_taps: None,
         }));
         let deps = AudioDeps {
             transport: transport.clone(),
@@ -1127,6 +1133,60 @@ impl LiveRuntime {
     #[must_use]
     pub fn snapshot(&self) -> RuntimeSnapshot {
         self.metrics.snapshot()
+    }
+
+    /// Install (or replace) the audio-thread's [`MonitorTaps`]. The
+    /// caller is expected to keep the matching
+    /// [`crate::monitors::MonitorReaders`] for the UI side. The control
+    /// thread briefly locks the audio world to swap the producer in;
+    /// no audio block is dropped because the swap happens between
+    /// callbacks.
+    pub fn install_monitor_taps(&self, taps: MonitorTaps) {
+        let mut guard = match self.world.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        guard.monitor_taps = Some(taps);
+    }
+
+    /// Take the audio-thread's [`MonitorTaps`] back, freeing the
+    /// per-block tap path. Returns `None` when none were installed.
+    pub fn take_monitor_taps(&self) -> Option<MonitorTaps> {
+        let mut guard = match self.world.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        guard.monitor_taps.take()
+    }
+
+    /// Enrol a per-track audio tap on the currently-installed
+    /// [`MonitorTaps`]. Returns the matching consumer for the UI thread
+    /// to drain, or `None` when no taps are installed or `track_idx`
+    /// is out of range.
+    pub fn enroll_track_monitor(
+        &self,
+        track_idx: usize,
+        sample_capacity: usize,
+    ) -> Option<ringbuf::HeapCons<f32>> {
+        let mut guard = match self.world.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        guard
+            .monitor_taps
+            .as_mut()
+            .and_then(|t| t.enroll_track(track_idx, sample_capacity))
+    }
+
+    /// Drop a per-track audio tap. No-op when no taps are installed.
+    pub fn drop_track_monitor(&self, track_idx: usize) {
+        let mut guard = match self.world.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        if let Some(taps) = guard.monitor_taps.as_mut() {
+            taps.drop_track(track_idx);
+        }
     }
 
     /// Audio device sample rate.
@@ -1468,6 +1528,7 @@ pub fn render_offline(
         plugin_event_scratch: Vec::new(),
         plugin_silent_input: Vec::new(),
         pending_plugin_silence: false,
+        monitor_taps: None,
     };
     let deps = AudioDeps {
         transport: transport.clone(),
@@ -2169,6 +2230,46 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
     metrics_for_audio
         .track_count
         .store(world.session.tracks.len(), Ordering::Relaxed);
+
+    // Monitor taps (waveform scope + MIDI monitor).
+    //
+    // All writes are lock-free `try_push` into ring buffers; on
+    // overrun the producer drops the oldest sample / event so the
+    // audio thread never blocks on a sluggish UI consumer. The
+    // event-resolution path borrows `world.session` immutably while
+    // the producer half is borrowed mutably, so we use split borrows.
+    if world.monitor_taps.is_some() {
+        let now = std::time::SystemTime::now();
+        // Resolve every event's track / destination first (immutable
+        // borrow on `world.session`) so we hold no `&world` borrows
+        // when we touch `world.monitor_taps` mutably.
+        let resolved: Vec<(Option<usize>, String, String)> = batch
+            .iter()
+            .map(|ev| resolve_event_source(&ev.event, &world.session))
+            .collect();
+        // Take ownership of the producer slot, push, then put back.
+        let mut taps = world.monitor_taps.take().expect("checked above");
+        taps.push_master(&world.out_buf[..stereo_len]);
+        if taps.any_track_enrolled() {
+            for (idx, buf) in world.plugin_track_bufs.iter().enumerate() {
+                if buf.len() >= stereo_len {
+                    taps.push_track(idx, &buf[..stereo_len]);
+                }
+            }
+        }
+        for (ev, (source_track, source_name, destination)) in batch.iter().zip(resolved) {
+            taps.push_event(MonitorEvent {
+                tick: ev.tick,
+                frame_offset: ev.frame_offset,
+                wall_clock: now,
+                source_track,
+                source_name,
+                destination,
+                event: ev.event.clone(),
+            });
+        }
+        world.monitor_taps = Some(taps);
+    }
 
     world.out_buf[..stereo_len].to_vec()
 }

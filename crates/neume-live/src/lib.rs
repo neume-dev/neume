@@ -38,6 +38,7 @@ pub mod kernel_runtime;
 pub mod launcher;
 pub mod live_plugins;
 pub mod mixer;
+pub mod monitors;
 pub mod param_runtime;
 pub mod project;
 pub mod routing;
@@ -51,6 +52,11 @@ pub use from_program::{FromProgramError, from_program};
 pub use kernel_runtime::RuntimeKernel;
 pub use launcher::{LaunchError, Launcher};
 pub use live_plugins::{Diagnostic as PluginDiagnostic, LivePlugins};
+pub use monitors::{
+    DEFAULT_AUDIO_RING_SAMPLES, DEFAULT_MIDI_RING_EVENTS, MonitorEvent, MonitorReaders,
+    MonitorTaps, pair as monitor_pair, pair_with_capacity as monitor_pair_with_capacity,
+    resolve_event_source,
+};
 pub use param_runtime::{Evaluator as ParamEvaluator, LfoShape, ParamMapping, ParamRuntimeError};
 pub use mixer::{any_solo, db_to_gain, mix_block, pan_law};
 pub use project::{

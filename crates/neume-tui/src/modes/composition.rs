@@ -79,6 +79,12 @@ pub fn render(frame: &mut Frame<'_>, app: &mut App) {
     if let Some(picker) = app.preset_picker.as_ref() {
         widgets::preset_picker::draw(frame, area, picker, &app.theme);
     }
+    if app.show_scope {
+        widgets::scope::draw(frame, scope_area(area), &app.scope, &app.theme);
+    }
+    if app.show_midi_monitor {
+        widgets::midi_monitor::draw(frame, monitor_area(area), &app.midi_monitor, &app.theme);
+    }
     if app.tutorial_step.is_some() {
         widgets::tutorial_overlay::draw(frame, area, app);
     }
@@ -90,4 +96,30 @@ fn centered_overlay(area: ratatui::layout::Rect, pct_w: u16, pct_h: u16) -> rata
     let x = area.x + (area.width.saturating_sub(w)) / 2;
     let y = area.y + (area.height.saturating_sub(h)) / 2;
     ratatui::layout::Rect::new(x, y, w.min(area.width), h.min(area.height))
+}
+
+/// Reserve the upper-right quadrant of `area` for the scope overlay.
+fn scope_area(area: ratatui::layout::Rect) -> ratatui::layout::Rect {
+    let w = (area.width / 2).max(20);
+    let h = (area.height / 3).max(8);
+    let x = area.x + area.width.saturating_sub(w);
+    let y = area.y;
+    ratatui::layout::Rect {
+        x,
+        y,
+        width: w,
+        height: h,
+    }
+}
+
+/// Reserve the lower-half band for the MIDI monitor overlay.
+fn monitor_area(area: ratatui::layout::Rect) -> ratatui::layout::Rect {
+    let h = (area.height / 2).max(10);
+    let y = area.y + area.height.saturating_sub(h);
+    ratatui::layout::Rect {
+        x: area.x,
+        y,
+        width: area.width,
+        height: h,
+    }
 }

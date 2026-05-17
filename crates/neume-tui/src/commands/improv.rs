@@ -229,6 +229,73 @@ pub fn install(r: &mut CommandRegistry) {
     r.register("tracks", &[], Arc::new(show_tracks));
     r.register("errors", &["diag"], Arc::new(toggle_diagnostic));
     r.register("tutorial", &[], Arc::new(start_tutorial_cmd));
+    r.register("scope", &[], Arc::new(scope_cmd));
+    r.register("monitor", &["midi-monitor"], Arc::new(monitor_cmd));
+}
+
+/// `:scope <track|master>` switches the waveform scope's source.
+fn scope_cmd(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    args: &[String],
+) -> Result<(), anyhow::Error> {
+    let target = args.first().map_or("master", String::as_str);
+    ctx.app.show_scope = true;
+    match ctx.app.scope_to_track(target) {
+        Ok(()) => {
+            ctx.app
+                .snapshot
+                .push_message(format!("scope -> {target}"), false);
+            Ok(())
+        }
+        Err(err) => {
+            ctx.app.snapshot.push_message(format!("scope: {err}"), true);
+            Err(anyhow!(err))
+        }
+    }
+}
+
+/// `:monitor [clear|pause|filter <s>]` operates on the MIDI monitor.
+fn monitor_cmd(
+    ctx: &mut crate::commands::registry::CommandContext<'_>,
+    args: &[String],
+) -> Result<(), anyhow::Error> {
+    ctx.app.show_midi_monitor = true;
+    match args.first().map(String::as_str) {
+        Some("clear") => {
+            ctx.app.midi_monitor.clear();
+            ctx.app
+                .snapshot
+                .push_message("monitor: cleared", false);
+        }
+        Some("pause") => {
+            ctx.app.midi_monitor.toggle_pause();
+            ctx.app.snapshot.push_message(
+                format!(
+                    "monitor: {}",
+                    if ctx.app.midi_monitor.paused { "paused" } else { "running" }
+                ),
+                false,
+            );
+        }
+        Some("filter") => {
+            let needle = args.get(1).cloned().unwrap_or_default();
+            ctx.app.midi_monitor.set_filter(needle.clone());
+            ctx.app
+                .snapshot
+                .push_message(format!("monitor filter: `{needle}`"), false);
+        }
+        Some(other) => {
+            return Err(anyhow!(
+                "unknown :monitor sub-command `{other}` (expected clear|pause|filter)"
+            ));
+        }
+        None => {
+            ctx.app
+                .snapshot
+                .push_message("monitor: visible", false);
+        }
+    }
+    Ok(())
 }
 
 #[allow(clippy::unnecessary_wraps)]
