@@ -516,6 +516,22 @@ fn denote_stmt(
             b = b.edge(&did, &cid, "code", Some("value"))?;
             Some(did)
         }
+        Stmt::MidiClockDecl { body } => {
+            // Identify each midi-clock decl by a stable suffix so
+            // multiple settings get distinct vertices.
+            let suffix = match body {
+                crate::ast::MidiClockBody::Role { role, .. } => match role {
+                    crate::ast::MidiClockRole::Master => "master",
+                    crate::ast::MidiClockRole::Slave => "slave",
+                },
+                crate::ast::MidiClockBody::SendTransport { .. } => "send-transport",
+                crate::ast::MidiClockBody::PllBandwidth { .. } => "pll-bandwidth",
+                crate::ast::MidiClockBody::OffsetMs { .. } => "offset-ms",
+            };
+            let mid = vertex_id("midi-clock", suffix, counter);
+            b = b.vertex(&mid, "midi-clock", None)?;
+            Some(mid)
+        }
         Stmt::ParamMapping { host, param, expr } => {
             let pid = vertex_id("param", &format!("{host}.{param}"), counter);
             b = b.vertex(&pid, "param-mapping", None)?;

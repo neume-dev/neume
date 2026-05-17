@@ -56,5 +56,7 @@ pub use routing::MixDown;
 pub use runtime::{
     Command, FinishedRecording, LiveRuntime, RuntimeError, RuntimeOptions, RuntimeSnapshot,
 };
-pub use session::{ArrangementSection, LaunchQuantize, Scene, Session};
+pub use session::{
+    ArrangementSection, LaunchQuantize, MidiClockSessionConfig, Scene, Session,
+};
 pub use track::{SendMode, SendSlot, Track, TrackKind};

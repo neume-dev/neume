@@ -1647,6 +1647,7 @@ version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "hound",
+ "midir",
  "neume-core",
  "neume-dsl",
  "neume-dsp",

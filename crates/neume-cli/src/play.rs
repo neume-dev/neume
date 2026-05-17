@@ -76,6 +76,17 @@ pub struct PlayArgs {
     /// session-mode files. Ignored when `--render-to` is not given.
     #[arg(long = "render-seconds", value_name = "SECS")]
     pub render_seconds: Option<f32>,
+    /// Become a MIDI clock master on this port substring (sends 24 PPQ
+    /// clock + Start/Stop/Continue/SPP to the matching output). When
+    /// set, overrides any `@midi-clock master` declaration in the file.
+    #[arg(long = "midi-clock-master", value_name = "PORT")]
+    pub midi_clock_master: Option<String>,
+    /// Slave to an external MIDI clock master on this port substring
+    /// (the live transport follows incoming clock + transport bytes
+    /// via a 2nd-order PLL). When set, overrides any
+    /// `@midi-clock slave` declaration in the file.
+    #[arg(long = "midi-clock-slave", value_name = "PORT")]
+    pub midi_clock_slave: Option<String>,
 }
 
 /// Resolved audition mode derived from a [`Session`] and the
@@ -172,6 +183,8 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         loop_arrangement: matches!(mode, AuditionMode::ArrangementLoop),
         enable_audio_input: false,
         audio_input_buffer_frames: 8192,
+        midi_clock_master: args.midi_clock_master.clone(),
+        midi_clock_slave: args.midi_clock_slave.clone(),
     };
 
     // Branch: offline render to a WAV file, or open the live device.
@@ -562,6 +575,8 @@ mod tests {
             scene: None,
             render_to: None,
             render_seconds: None,
+            midi_clock_master: None,
+            midi_clock_slave: None,
         }
     }
 

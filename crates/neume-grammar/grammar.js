@@ -79,6 +79,7 @@ module.exports = grammar({
       seq($.on_cue_decl,      $._newline),
       seq($.constraint_decl,  $._newline),
       seq($.album_decl,       $._newline),
+      seq($.midi_clock_decl,  $._newline),
       $.improv_decl,
       $.lens_decl,
       $.module_decl,
@@ -538,6 +539,42 @@ module.exports = grammar({
       '=',
       field('value', $._expr),
     ),
+
+    // ─────────────────────────────────────────────────────────────────
+    // MIDI clock (master / slave / settings)
+    //   @midi-clock master on 'Port'
+    //   @midi-clock slave  on 'Port'
+    //   @midi-clock send-transport (on|off)
+    //   @midi-clock pll-bandwidth <number>
+    //   @midi-clock offset-ms <number>
+    // ─────────────────────────────────────────────────────────────────
+    midi_clock_decl: $ => seq(
+      '@midi-clock',
+      choice(
+        $.midi_clock_role_form,
+        $.midi_clock_setting_form,
+      ),
+    ),
+
+    midi_clock_role_form: $ => seq(
+      field('role', choice('master', 'slave')),
+      'on',
+      field('port', $.string),
+    ),
+
+    midi_clock_setting_form: $ => seq(
+      field('setting', choice(
+        'send-transport',
+        'pll-bandwidth',
+        'offset-ms',
+      )),
+      field('value', choice(
+        $.midi_clock_toggle,
+        $._numeric_literal,
+      )),
+    ),
+
+    midi_clock_toggle: _ => choice('on', 'off'),
 
     // ─────────────────────────────────────────────────────────────────
     // expressions

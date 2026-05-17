@@ -894,6 +894,61 @@ pub enum Stmt {
         /// Field declarations in source order.
         fields: Vec<RecordField>,
     },
+    /// `@midi-clock master on '<port>'`, `@midi-clock slave on '<port>'`,
+    /// or one of the setting forms (`send-transport on/off`,
+    /// `pll-bandwidth <n>`, `offset-ms <n>`). Setting forms attach to
+    /// the most-recently declared role in source order; the live
+    /// runtime collapses every `MidiClockDecl` into a single
+    /// [`MidiClockConfig`].
+    #[serde(rename = "midi_clock")]
+    MidiClockDecl {
+        /// Which form of `@midi-clock` this is.
+        body: MidiClockBody,
+    },
+}
+
+/// Master / slave role for `@midi-clock`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MidiClockRole {
+    /// `master`: neume generates 24 PPQ clock + transport messages on
+    /// the named port.
+    Master,
+    /// `slave`: neume listens to 24 PPQ clock + transport messages on
+    /// the named port and slaves its transport to them via a PLL.
+    Slave,
+}
+
+/// Body of one `@midi-clock` declaration.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "form")]
+pub enum MidiClockBody {
+    /// `master on 'port'` / `slave on 'port'`.
+    #[serde(rename = "role")]
+    Role {
+        /// Master or slave.
+        role: MidiClockRole,
+        /// Port substring (quoted in the source).
+        port: String,
+    },
+    /// `send-transport on|off`. Default is `on`.
+    #[serde(rename = "send_transport")]
+    SendTransport {
+        /// `true` for `on`, `false` for `off`.
+        enabled: bool,
+    },
+    /// `pll-bandwidth <number>`. Range `0.01..=1.0`; clamped at use.
+    #[serde(rename = "pll_bandwidth")]
+    PllBandwidth {
+        /// Bandwidth value.
+        value: f64,
+    },
+    /// `offset-ms <number>`. Latency compensation in milliseconds.
+    #[serde(rename = "offset_ms")]
+    OffsetMs {
+        /// Offset in milliseconds.
+        value: f64,
+    },
 }
 
 /// One field on a record declaration: `name : sort`.
@@ -1630,6 +1685,31 @@ mod tests {
         round_trip(&Stmt::Directive {
             name: "@bpm".into(),
             value: ident("128"),
+        });
+    }
+
+    #[test]
+    fn stmt_midi_clock_round_trips() {
+        round_trip(&Stmt::MidiClockDecl {
+            body: MidiClockBody::Role {
+                role: MidiClockRole::Master,
+                port: "IAC".into(),
+            },
+        });
+        round_trip(&Stmt::MidiClockDecl {
+            body: MidiClockBody::Role {
+                role: MidiClockRole::Slave,
+                port: "Octa".into(),
+            },
+        });
+        round_trip(&Stmt::MidiClockDecl {
+            body: MidiClockBody::SendTransport { enabled: false },
+        });
+        round_trip(&Stmt::MidiClockDecl {
+            body: MidiClockBody::PllBandwidth { value: 0.25 },
+        });
+        round_trip(&Stmt::MidiClockDecl {
+            body: MidiClockBody::OffsetMs { value: -1.5 },
         });
     }
 

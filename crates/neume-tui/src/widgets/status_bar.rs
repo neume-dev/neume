@@ -84,6 +84,27 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             format!(" {active} voices live "),
             theme.style(Role::Voice),
         ));
+        // MIDI-clock badges. The master arrow points right (we drive
+        // out); the slave arrow points left (we receive in). The
+        // slave badge also surfaces the live PLL BPM estimate when
+        // the loop is locked.
+        if runtime.has_clock_master() {
+            spans.push(Span::styled(
+                " [MCK\u{2192}] ".to_owned(),
+                theme.style(Role::Clock),
+            ));
+        }
+        if let Some(snap) = runtime.clock_in_snapshot() {
+            use std::sync::atomic::Ordering;
+            let locked = snap.locked.load(Ordering::Relaxed);
+            let bpm = snap.estimated_bpm();
+            let badge = if locked && bpm > 1.0 {
+                format!(" [MCK\u{2190} {bpm:5.1}] ")
+            } else {
+                " [MCK\u{2190} ---] ".to_owned()
+            };
+            spans.push(Span::styled(badge, theme.style(Role::Clock)));
+        }
     } else {
         spans.push(Span::styled(
             " runtime: off ".to_owned(),

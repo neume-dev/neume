@@ -4466,6 +4466,10 @@
             "named": true
           },
           {
+            "type": "midi_clock_decl",
+            "named": true
+          },
+          {
             "type": "mod_decl",
             "named": true
           },
@@ -8200,6 +8204,102 @@
     }
   },
   {
+    "type": "midi_clock_decl",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "midi_clock_role_form",
+          "named": true
+        },
+        {
+          "type": "midi_clock_setting_form",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "midi_clock_role_form",
+    "named": true,
+    "fields": {
+      "port": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
+      "role": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "master",
+            "named": false
+          },
+          {
+            "type": "slave",
+            "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "midi_clock_setting_form",
+    "named": true,
+    "fields": {
+      "setting": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "offset-ms",
+            "named": false
+          },
+          {
+            "type": "pll-bandwidth",
+            "named": false
+          },
+          {
+            "type": "send-transport",
+            "named": false
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "float",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "midi_clock_toggle",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "midi_clock_toggle",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "midi_target",
     "named": true,
     "fields": {
@@ -8460,6 +8560,10 @@
           },
           {
             "type": "mapping_decl",
+            "named": true
+          },
+          {
+            "type": "midi_clock_decl",
             "named": true
           },
           {
@@ -10766,6 +10870,10 @@
           "named": true
         },
         {
+          "type": "midi_clock_decl",
+          "named": true
+        },
+        {
           "type": "mod_decl",
           "named": true
         },
@@ -12347,6 +12455,10 @@
             "named": true
           },
           {
+            "type": "midi_clock_decl",
+            "named": true
+          },
+          {
             "type": "mod_decl",
             "named": true
           },
@@ -12631,6 +12743,10 @@
     "named": false
   },
   {
+    "type": "@midi-clock",
+    "named": false
+  },
+  {
     "type": "@on_compile",
     "named": false
   },
@@ -12901,6 +13017,10 @@
     "named": false
   },
   {
+    "type": "master",
+    "named": false
+  },
+  {
     "type": "match",
     "named": false
   },
@@ -12922,6 +13042,14 @@
   },
   {
     "type": "mute",
+    "named": false
+  },
+  {
+    "type": "off",
+    "named": false
+  },
+  {
+    "type": "offset-ms",
     "named": false
   },
   {
@@ -12951,6 +13079,10 @@
   {
     "type": "pitch_atom",
     "named": true
+  },
+  {
+    "type": "pll-bandwidth",
+    "named": false
   },
   {
     "type": "plugin",
@@ -12990,6 +13122,14 @@
   },
   {
     "type": "send",
+    "named": false
+  },
+  {
+    "type": "send-transport",
+    "named": false
+  },
+  {
+    "type": "slave",
     "named": false
   },
   {

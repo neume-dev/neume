@@ -248,6 +248,19 @@
           ]
         },
         {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "midi_clock_decl"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "_newline"
+            }
+          ]
+        },
+        {
           "type": "SYMBOL",
           "name": "improv_decl"
         },
@@ -3788,6 +3801,118 @@
             "type": "SYMBOL",
             "name": "_expr"
           }
+        }
+      ]
+    },
+    "midi_clock_decl": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "@midi-clock"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "midi_clock_role_form"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "midi_clock_setting_form"
+            }
+          ]
+        }
+      ]
+    },
+    "midi_clock_role_form": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "role",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "STRING",
+                "value": "master"
+              },
+              {
+                "type": "STRING",
+                "value": "slave"
+              }
+            ]
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "on"
+        },
+        {
+          "type": "FIELD",
+          "name": "port",
+          "content": {
+            "type": "SYMBOL",
+            "name": "string"
+          }
+        }
+      ]
+    },
+    "midi_clock_setting_form": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "setting",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "STRING",
+                "value": "send-transport"
+              },
+              {
+                "type": "STRING",
+                "value": "pll-bandwidth"
+              },
+              {
+                "type": "STRING",
+                "value": "offset-ms"
+              }
+            ]
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "value",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "midi_clock_toggle"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "_numeric_literal"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "midi_clock_toggle": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "on"
+        },
+        {
+          "type": "STRING",
+          "value": "off"
         }
       ]
     },

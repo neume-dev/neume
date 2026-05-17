@@ -27,6 +27,7 @@ pub mod clip_player;
 pub mod discovery;
 pub mod engine;
 pub mod link;
+pub mod midi_clock;
 pub mod midi_out;
 pub mod osc_out;
 pub mod plugin;
@@ -43,6 +44,11 @@ pub use audio_out::{AudioError, AudioSink, BlockFn, silent_block_fn};
 pub use cpal;
 pub use engine::{Engine, EngineError};
 pub use link::{DEFAULT_QUANTUM, LinkSnapshot, LinkSync};
+pub use midi_clock::{
+    ClockInPll, ClockInSnapshot, ClockOutScheduler, ClockRole, DriftAction, MidiClockConfig,
+    decode_spp, drift_decision, encode_spp, pump_master_block, spp_sixteenths_to_tick,
+    tick_to_spp_sixteenths, MIDI_CLOCK, MIDI_CONTINUE, MIDI_SPP, MIDI_START, MIDI_STOP,
+};
 pub use midi_out::{MidiError, MidiMessage, MidiSink, list_output_ports};
 pub use osc_out::{OscError, OscSink};
 pub use clap_host::ClapHost;

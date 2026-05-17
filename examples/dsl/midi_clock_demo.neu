@@ -1,0 +1,18 @@
+@bpm 120
+@key 'C'
+
+@midi-clock master on 'IAC Driver Bus 1'
+@midi-clock send-transport on
+@midi-clock offset-ms 3.5
+
+# To slave neume to an external master at runtime instead, comment
+# out the master line above and uncomment the slave block below, or
+# pass --midi-clock-slave 'Octatrack MIDI' on the command line.
+#
+# @midi-clock slave on 'Octatrack MIDI'
+# @midi-clock pll-bandwidth 0.1
+
+voice kick on drums = "bd ~ bd ~"
+voice hat  on drums = "hh*8"
+
+section 'A' bars 0..16 voices [kick, hat]

@@ -6,7 +6,8 @@ use tree_sitter::{Node, Parser, Tree};
 use crate::ast::{
     AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt,
     EffectChain, EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody,
-    MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program,
+    MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, MidiClockBody,
+    MidiClockRole, ModSource, Program,
     ModuleParam, RecordField, SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices,
     SensorIndex, SensorPat, SortExpr, Stmt, SurfaceClause, ZoomSelector,
 };
@@ -1570,6 +1571,7 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "surface_decl" => walk_surface(node, source),
         "mapping_decl" => walk_mapping(node, source),
         "record_decl" => walk_record(node, source),
+        "midi_clock_decl" => walk_midi_clock(node, source),
         other => Err(WalkError::UnknownNode {
             position: "top-level statement",
             kind: other.to_owned(),
@@ -1590,6 +1592,93 @@ fn walk_record(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         })
         .collect::<Result<Vec<_>, WalkError>>()?;
     Ok(Stmt::RecordDecl { name, fields })
+}
+
+fn walk_midi_clock(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    // The child is either `midi_clock_role_form` or
+    // `midi_clock_setting_form`. Find the first named child of those
+    // kinds (the `@midi-clock` literal is anonymous).
+    let form = named_children(node)
+        .into_iter()
+        .find(|c| matches!(c.kind(), "midi_clock_role_form" | "midi_clock_setting_form"))
+        .ok_or(WalkError::MissingField {
+            kind: "midi_clock_decl".to_owned(),
+            field: "body",
+        })?;
+    let body = match form.kind() {
+        "midi_clock_role_form" => {
+            let role_text = text(child_field(form, "role")?, source)?;
+            let role = match role_text {
+                "master" => MidiClockRole::Master,
+                "slave" => MidiClockRole::Slave,
+                other => {
+                    return Err(WalkError::UnknownNode {
+                        position: "midi_clock role",
+                        kind: other.to_owned(),
+                        byte: form.start_byte(),
+                    });
+                }
+            };
+            let port_raw = text(child_field(form, "port")?, source)?;
+            MidiClockBody::Role {
+                role,
+                port: strip_quotes(port_raw).to_owned(),
+            }
+        }
+        "midi_clock_setting_form" => {
+            let setting = text(child_field(form, "setting")?, source)?.to_owned();
+            let value_node = child_field(form, "value")?;
+            let raw = text(value_node, source)?;
+            match setting.as_str() {
+                "send-transport" => {
+                    // `value` should be a `midi_clock_toggle`.
+                    let enabled = match raw.trim() {
+                        "on" => true,
+                        "off" => false,
+                        other => {
+                            return Err(WalkError::UnknownNode {
+                                position: "midi_clock send-transport",
+                                kind: other.to_owned(),
+                                byte: value_node.start_byte(),
+                            });
+                        }
+                    };
+                    MidiClockBody::SendTransport { enabled }
+                }
+                "pll-bandwidth" => {
+                    let value = raw.parse::<f64>().map_err(|_| WalkError::UnknownNode {
+                        position: "midi_clock pll-bandwidth",
+                        kind: raw.to_owned(),
+                        byte: value_node.start_byte(),
+                    })?;
+                    MidiClockBody::PllBandwidth { value }
+                }
+                "offset-ms" => {
+                    let value = raw.parse::<f64>().map_err(|_| WalkError::UnknownNode {
+                        position: "midi_clock offset-ms",
+                        kind: raw.to_owned(),
+                        byte: value_node.start_byte(),
+                    })?;
+                    MidiClockBody::OffsetMs { value }
+                }
+                other => {
+                    return Err(WalkError::UnknownNode {
+                        position: "midi_clock setting",
+                        kind: other.to_owned(),
+                        byte: form.start_byte(),
+                    });
+                }
+            }
+        }
+        other => {
+            return Err(WalkError::UnknownNode {
+                position: "midi_clock body",
+                kind: other.to_owned(),
+                byte: form.start_byte(),
+            });
+        }
+    };
+    Ok(Stmt::MidiClockDecl { body })
 }
 
 fn walk_sort_expr(node: Node<'_>, source: &[u8]) -> Result<SortExpr, WalkError> {
@@ -2205,6 +2294,90 @@ mod tests {
             first_stmt("device dt = elektron.digitakt { ch=10 }\n"),
             Stmt::DeviceDecl { name, .. } if name == "dt"
         ));
+    }
+
+    // ===== Stmt::MidiClockDecl =====
+
+    #[test]
+    fn midi_clock_master_role() {
+        use crate::ast::{MidiClockBody, MidiClockRole};
+        let s = first_stmt("@midi-clock master on 'IAC Driver Bus 1'\n");
+        let Stmt::MidiClockDecl { body } = s else {
+            panic!("expected MidiClockDecl");
+        };
+        match body {
+            MidiClockBody::Role { role, port } => {
+                assert!(matches!(role, MidiClockRole::Master));
+                assert_eq!(port, "IAC Driver Bus 1");
+            }
+            other => panic!("expected Role, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn midi_clock_slave_role() {
+        use crate::ast::{MidiClockBody, MidiClockRole};
+        let s = first_stmt("@midi-clock slave on 'Octatrack MIDI'\n");
+        let Stmt::MidiClockDecl { body } = s else {
+            panic!("expected MidiClockDecl");
+        };
+        match body {
+            MidiClockBody::Role { role, port } => {
+                assert!(matches!(role, MidiClockRole::Slave));
+                assert_eq!(port, "Octatrack MIDI");
+            }
+            other => panic!("expected Role, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn midi_clock_send_transport_on() {
+        use crate::ast::MidiClockBody;
+        let s = first_stmt("@midi-clock send-transport on\n");
+        let Stmt::MidiClockDecl { body } = s else {
+            panic!("expected MidiClockDecl");
+        };
+        assert!(matches!(body, MidiClockBody::SendTransport { enabled: true }));
+    }
+
+    #[test]
+    fn midi_clock_send_transport_off() {
+        use crate::ast::MidiClockBody;
+        let s = first_stmt("@midi-clock send-transport off\n");
+        let Stmt::MidiClockDecl { body } = s else {
+            panic!("expected MidiClockDecl");
+        };
+        assert!(matches!(body, MidiClockBody::SendTransport { enabled: false }));
+    }
+
+    #[test]
+    fn midi_clock_pll_bandwidth() {
+        use crate::ast::MidiClockBody;
+        let s = first_stmt("@midi-clock pll-bandwidth 0.1\n");
+        let Stmt::MidiClockDecl { body } = s else {
+            panic!("expected MidiClockDecl");
+        };
+        match body {
+            MidiClockBody::PllBandwidth { value } => {
+                assert!((value - 0.1).abs() < 1e-9);
+            }
+            other => panic!("expected PllBandwidth, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn midi_clock_offset_ms() {
+        use crate::ast::MidiClockBody;
+        let s = first_stmt("@midi-clock offset-ms 3.5\n");
+        let Stmt::MidiClockDecl { body } = s else {
+            panic!("expected MidiClockDecl");
+        };
+        match body {
+            MidiClockBody::OffsetMs { value } => {
+                assert!((value - 3.5).abs() < 1e-9);
+            }
+            other => panic!("expected OffsetMs, got {other:?}"),
+        }
     }
 
     // =======================================================
