@@ -1,0 +1,20 @@
+
+
+                  ┌ error[E_UNKNOWN_LENS] - F3/Esc to close ─────────────────────────────────────────┐
+                  │error[E_UNKNOWN_LENS]: unknown lens `humaize`                                     │
+                  │  --> scratch.neu:1:33                                                            │
+                  │   |                                                                              │
+                  │  1 | voice kick on drums = "bd ~" |> humaize(5)                                  │
+                  │    |                                     ^                                       │
+                  │   = help: did you mean `humanize`?                                               │
+                  │                                                                                  │
+                  │                                                                                  │
+                  │                                                                                  │
+                  │                                                                                  │
+                  │                                                                                  │
+                  │                                                                                  │
+                  │                                                                                  │
+                  │                                                                                  │
+                  └──────────────────────────────────────────────────────────────────────────────────┘
+
+

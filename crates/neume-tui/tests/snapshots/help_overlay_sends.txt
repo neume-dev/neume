@@ -1,0 +1,30 @@
+
+
+
+
+                    ┌ help - F1/Esc to close, ←/→ tabs, ↑/↓ scroll ────────────────────────────────┐
+                    │ Getting Started │ Composition │ Improv │ Mixer │ Sends & Returns │ Inspection│
+                    │                                                                              │
+                    │ Sends & return tracks                                                        │
+                    │                                                                              │
+                    │   Sends route a copy of a track's signal to a Send-kind                      │
+                    │   (return) track. Pre-fader sends tap after effects but                      │
+                    │   before the fader; post-fader sends tap after the fader.                    │
+                    │   Returns can themselves send to higher-indexed returns.                     │
+                    │                                                                              │
+                    │   :sends                list every per-track send                            │
+                    │   :send TRACK IDX DB    set send #IDX's amount in dB ('off' = -inf)          │
+                    │   :send-add SRC DST DB [pre|post]add a new send slot                         │
+                    │   :send-remove TRACK IDXremove send slot #IDX                                │
+                    │   :send-mode TRACK IDX pre|postswitch tap point                              │
+                    │   :send-enable TRACK IDX on|offengage / bypass                               │
+                    │                                                                              │
+                    │                                                                              │
+                    │                                                                              │
+                    │                                                                              │
+                    │                                                                              │
+                    └──────────────────────────────────────────────────────────────────────────────┘
+
+
+
+

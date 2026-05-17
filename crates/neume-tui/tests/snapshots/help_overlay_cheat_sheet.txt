@@ -1,0 +1,30 @@
+
+
+
+
+                    ┌ help - F1/Esc to close, ←/→ tabs, ↑/↓ scroll ────────────────────────────────┐
+                    │ Getting Started │ Composition │ Improv │ Mixer │ Sends & Returns │ Inspection│
+                    │                                                                              │
+                    │ One-line cheat sheet                                                         │
+                    │                                                                              │
+                    │   F1 help • F2 mode • F5 play • F6 rewind • M-x commands                     │
+                    │                                                                              │
+                    │   composition: M-s save • M-r reparse • Tab focus                            │
+                    │   improv:      Space play • Bkspc rewind • Enter launch                      │
+                    │                1-9 scene • m/s/r flags • [ / ] BPM                           │
+                    │   pickers:     F4 instrument • F7 effect • F8 preset                         │
+                    │   mixer:       :vol / :pan / :mute / :solo                                   │
+                    │   sends:       :send / :send-add / :send-mode / :send-enable                 │
+                    │   inspect:     :meta :cues :mods :automation :tracks :sends                  │
+                    │                                                                              │
+                    │   Run with `--tutorial` for an interactive walkthrough.                      │
+                    │                                                                              │
+                    │                                                                              │
+                    │                                                                              │
+                    │                                                                              │
+                    │                                                                              │
+                    └──────────────────────────────────────────────────────────────────────────────┘
+
+
+
+
