@@ -36,6 +36,7 @@ tui-textarea         = { workspace = true }
 tui-logger           = { workspace = true, default-features = false, features = ["crossterm"] }
 
 crossbeam-channel    = { workspace = true }
+ringbuf              = { workspace = true }
 regex                = "1"
 serde                = { workspace = true }
 serde_json           = { workspace = true }
