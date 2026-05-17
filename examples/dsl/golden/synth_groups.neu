@@ -1,0 +1,25 @@
+@bpm 120
+@meter 4/4
+
+# VCA group + submix group + a send routed through the submix.
+# Exercises the group-routing path.
+bus drums : synth 'default'
+bus keys  : synth 'default'
+
+voice kick  on drums = "60 ~ 60 ~"
+voice snare on drums = "~ 62 ~ 62"
+voice lead  on keys  = "67 69 71 72"
+voice pad   on keys  = "55 ~ 57 ~"
+
+# VCA group attenuates kick + snare by 3 dB while leaving them
+# on the master bus.
+group drum_vca { kick snare } volume -3
+
+# Submix group sums lead + pad through its own fader/pan.
+group keys_bus submix { lead pad } volume -2 pan 0.2
+
+# Return + a send from the submix into it.
+send room : reverb decay=1.2
+send keys_bus -> room amount=-9
+
+section 'A' bars 0..4 voices [kick, snare, lead, pad]
