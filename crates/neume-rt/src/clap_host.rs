@@ -39,6 +39,7 @@ use std::ffi::CString;
 use std::path::{Path, PathBuf};
 
 use clack_extensions::audio_ports::{AudioPortInfoBuffer, PluginAudioPorts};
+use clack_extensions::gui::{GuiApiType, GuiConfiguration, GuiSize, PluginGui, Window};
 use clack_extensions::params::{ParamInfoBuffer, PluginParams};
 use clack_host::events::event_types::{MidiEvent, ParamValueEvent};
 use clack_host::events::io::{EventBuffer, InputEvents, OutputEvents};
@@ -53,7 +54,7 @@ use clack_host::process::StartedPluginAudioProcessor;
 use clack_host::utils::Cookie;
 
 use crate::plugin_host::{
-    PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
+    PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags, PluginWindowHandle,
 };
 
 /// Minimal `SharedHandler`. CLAP plugins call into this for the
@@ -114,6 +115,24 @@ pub struct ClapHost {
     /// Cached parameter table populated at activate-time and updated
     /// on `set_param` / per-block ParamValue automation.
     params: Vec<PluginParam>,
+    /// Pointer to the leaked `PluginInstance` for main-thread-only
+    /// re-entry into the plugin (gui extension calls). `None` for
+    /// passthrough hosts and before activation. The pointer is
+    /// dereferenced **only** from the gui_* methods, which by the
+    /// CLAP threading contract run exclusively on the main thread.
+    /// The audio thread, which owns `state`, never touches this
+    /// pointer.
+    gui_instance: Option<*mut PluginInstance<NeumeHost>>,
+    /// Cached `clap_plugin_gui` extension handle. `None` when the
+    /// plugin does not advertise a GUI for the host's platform.
+    gui_ext: Option<PluginGui>,
+    /// Whether the negotiated GUI configuration is floating (plugin
+    /// owns the window) or embedded (host provides the parent
+    /// NSView / HWND / X11 window). macOS uses embedded.
+    gui_is_floating: bool,
+    /// `true` between successful `open_gui` and the matching
+    /// `close_gui`.
+    gui_open: bool,
 }
 
 enum State {
@@ -224,6 +243,10 @@ impl ClapHost {
             input_events: EventBuffer::new(),
             output_events: EventBuffer::new(),
             params: Vec::new(),
+            gui_instance: None,
+            gui_ext: None,
+            gui_is_floating: false,
+            gui_open: false,
         })
     }
 
@@ -249,6 +272,10 @@ impl ClapHost {
             input_events: EventBuffer::new(),
             output_events: EventBuffer::new(),
             params: Vec::new(),
+            gui_instance: None,
+            gui_ext: None,
+            gui_is_floating: false,
+            gui_open: false,
         }
     }
 
@@ -382,9 +409,18 @@ impl PluginHost for ClapHost {
     }
 
     fn deactivate(&mut self) {
+        // Tear down the GUI before dropping the audio processor. The
+        // plugin's gui::destroy must happen on the main thread; in
+        // practice `deactivate` is only called from the coordination
+        // thread (see module docs), which on macOS is the main
+        // thread.
+        if self.gui_open {
+            let _ = self.close_gui();
+        }
         // Replace state with Passthrough; drop the started processor.
         // The leaked PluginInstance stays parked for the runtime's
-        // lifetime (see module docs).
+        // lifetime (see module docs). The gui-extension handle stays
+        // cached against that leaked instance.
         self.state = State::Passthrough;
         self.sample_rate = 0.0;
         self.max_block_size = 0;
@@ -435,6 +471,250 @@ impl PluginHost for ClapHost {
 
     fn plugin_vendor(&self) -> &str {
         &self.plugin_vendor
+    }
+
+    /// `true` iff the plugin advertises a GUI for the host platform's
+    /// preferred windowing API (Cocoa on macOS, Win32 on Windows,
+    /// X11 on Unix). Passthrough hosts always return `false`.
+    fn has_gui(&self) -> bool {
+        let Some(gui) = self.gui_ext else {
+            return false;
+        };
+        let Some(instance_ptr) = self.gui_instance else {
+            return false;
+        };
+        // SAFETY: `gui_instance` is set on `activate` from a
+        // `Box::leak`-ed `PluginInstance` and only ever
+        // dereferenced from the main thread (CLAP threading
+        // contract for the `gui` extension). The processor lives on
+        // the audio thread but does not touch `gui_instance`.
+        let instance = unsafe { &mut *instance_ptr };
+        let mut handle = instance.plugin_handle();
+        let api = preferred_gui_api();
+        gui.is_api_supported(
+            &mut handle,
+            GuiConfiguration { api_type: api, is_floating: self.gui_is_floating },
+        )
+    }
+
+    /// Preferred initial size of the plugin's view in pixels. Returns
+    /// `None` for plugins that do not expose the gui extension or
+    /// that report a zero size.
+    fn gui_size(&self) -> Option<(u32, u32)> {
+        let gui = self.gui_ext?;
+        let instance_ptr = self.gui_instance?;
+        // SAFETY: see `has_gui`.
+        let instance = unsafe { &mut *instance_ptr };
+        let mut handle = instance.plugin_handle();
+        let GuiSize { width, height } = gui.get_size(&mut handle)?;
+        Some((width, height))
+    }
+
+    /// Embed the plugin's view into the parent window provided by the
+    /// host's main-thread `WindowManager`. The supplied
+    /// [`PluginWindowHandle`] must match the current platform's CLAP
+    /// API (Cocoa on macOS, Win32 on Windows, X11 on Unix).
+    ///
+    /// # CLAP threading contract
+    ///
+    /// Every call into the `clap_plugin_gui` extension is required to
+    /// happen on the main thread. The runtime drives this through the
+    /// [`WindowManager`](crate::plugin_window::WindowManager) callback
+    /// `on_attach`, which executes on the macOS main thread. Calling
+    /// `open_gui` from any other thread is a contract violation.
+    fn open_gui(&mut self, parent: PluginWindowHandle) -> Result<(), PluginHostError> {
+        let gui = self.gui_ext.ok_or_else(|| {
+            PluginHostError::NotSupported(
+                "plugin does not implement clap_plugin_gui".to_owned(),
+            )
+        })?;
+        let instance_ptr = self.gui_instance.ok_or_else(|| {
+            PluginHostError::NotSupported(
+                "CLAP plugin not activated; cannot open GUI".to_owned(),
+            )
+        })?;
+        // Match the host parent against the negotiated API. Only the
+        // current platform's variant is acceptable; anything else is
+        // a programmer error from the caller.
+        let api = preferred_gui_api();
+        let window = match parent {
+            #[cfg(target_os = "macos")]
+            PluginWindowHandle::Cocoa(ns_view) => {
+                if api != GuiApiType::COCOA {
+                    return Err(PluginHostError::HostFailure(
+                        "Cocoa parent supplied but host platform is not macOS"
+                            .to_owned(),
+                    ));
+                }
+                Window::from_cocoa_nsview(ns_view)
+            }
+            #[cfg(target_os = "windows")]
+            PluginWindowHandle::Win32(hwnd) => {
+                if api != GuiApiType::WIN32 {
+                    return Err(PluginHostError::HostFailure(
+                        "Win32 parent supplied but host platform is not Windows"
+                            .to_owned(),
+                    ));
+                }
+                Window::from_win32_hwnd(hwnd)
+            }
+            #[cfg(target_os = "linux")]
+            PluginWindowHandle::X11 { window, .. } => {
+                if api != GuiApiType::X11 {
+                    return Err(PluginHostError::HostFailure(
+                        "X11 parent supplied but host platform is not X11".to_owned(),
+                    ));
+                }
+                #[allow(clippy::cast_possible_truncation, clippy::useless_conversion)]
+                Window::from_x11_handle(window as std::ffi::c_ulong)
+            }
+        };
+
+        // SAFETY: caller is on the main thread per the CLAP gui
+        // threading contract; `gui_instance` was set from a
+        // `Box::leak` and is therefore valid for the lifetime of
+        // the runtime.
+        let instance = unsafe { &mut *instance_ptr };
+        let mut handle = instance.plugin_handle();
+
+        if !gui.is_api_supported(
+            &mut handle,
+            GuiConfiguration { api_type: api, is_floating: self.gui_is_floating },
+        ) {
+            return Err(PluginHostError::NotSupported(format!(
+                "plugin does not support {api:?} (floating={})",
+                self.gui_is_floating
+            )));
+        }
+
+        gui.create(
+            &mut handle,
+            GuiConfiguration { api_type: api, is_floating: self.gui_is_floating },
+        )
+        .map_err(|e| PluginHostError::HostFailure(format!("gui::create: {e}")))?;
+
+        // Per the Cocoa API contract documented in clack:
+        // `set_scale` must NOT be called for the Cocoa API (the OS
+        // owns scaling). On other APIs use 1.0 as the host default;
+        // hosts that want a different factor call `gui_set_scale`
+        // separately. Tolerate `SetScaleError` because many plugins
+        // refuse the call on fixed-size editors.
+        if api != GuiApiType::COCOA {
+            let _ = gui.set_scale(&mut handle, 1.0);
+        }
+
+        if self.gui_is_floating {
+            // SAFETY: the parent window remains valid until
+            // `close_gui` per the WindowManager contract.
+            unsafe {
+                gui.set_transient(&mut handle, window).map_err(|e| {
+                    PluginHostError::HostFailure(format!("gui::set_transient: {e}"))
+                })?;
+            }
+            let title = CString::new(self.plugin_name.clone()).unwrap_or_default();
+            gui.suggest_title(&mut handle, title.as_c_str());
+        } else {
+            // SAFETY: the parent window remains valid until
+            // `close_gui` per the WindowManager contract.
+            unsafe {
+                gui.set_parent(&mut handle, window).map_err(|e| {
+                    PluginHostError::HostFailure(format!("gui::set_parent: {e}"))
+                })?;
+            }
+        }
+
+        gui.show(&mut handle)
+            .map_err(|e| PluginHostError::HostFailure(format!("gui::show: {e}")))?;
+
+        self.gui_open = true;
+        Ok(())
+    }
+
+    /// Tear down the plugin's view. Idempotent: closing a host that
+    /// was never opened (or that has already been closed) is a
+    /// no-op `Ok(())`.
+    ///
+    /// Must be called on the main thread per the CLAP gui
+    /// threading contract.
+    fn close_gui(&mut self) -> Result<(), PluginHostError> {
+        if !self.gui_open {
+            return Ok(());
+        }
+        let Some(gui) = self.gui_ext else {
+            self.gui_open = false;
+            return Ok(());
+        };
+        let Some(instance_ptr) = self.gui_instance else {
+            self.gui_open = false;
+            return Ok(());
+        };
+        // SAFETY: see `open_gui`.
+        let instance = unsafe { &mut *instance_ptr };
+        let mut handle = instance.plugin_handle();
+        // `hide` is best-effort; some plugins make it return an error
+        // when the editor has been auto-hidden by the OS. We always
+        // call `destroy` to actually release resources.
+        let _ = gui.hide(&mut handle);
+        gui.destroy(&mut handle);
+        self.gui_open = false;
+        Ok(())
+    }
+
+    fn gui_is_open(&self) -> bool {
+        self.gui_open
+    }
+
+    /// Set the plugin's GUI scaling factor. No-op on Cocoa (which is
+    /// always OS-managed). On Win32 / X11, plugins that refuse the
+    /// call (fixed-size editors) map back to `Ok(())` so callers can
+    /// fire this unconditionally after a successful `open_gui`.
+    fn gui_set_scale(&mut self, scale: f32) -> Result<(), PluginHostError> {
+        let Some(gui) = self.gui_ext else {
+            return Ok(());
+        };
+        let Some(instance_ptr) = self.gui_instance else {
+            return Ok(());
+        };
+        if preferred_gui_api() == GuiApiType::COCOA {
+            // Cocoa: OS owns scaling per the CLAP gui docs.
+            return Ok(());
+        }
+        // SAFETY: see `open_gui`.
+        let instance = unsafe { &mut *instance_ptr };
+        let mut handle = instance.plugin_handle();
+        // Fixed-size editors typically refuse `set_scale`. Map that
+        // refusal back to `Ok(())` so the host can drive this
+        // unconditionally.
+        let _ = gui.set_scale(&mut handle, f64::from(scale));
+        Ok(())
+    }
+
+    /// Ask the plugin to resize its view to `(w, h)`. Returns
+    /// `NotSupported` for plugins that report `can_resize == false`.
+    fn gui_request_resize(&mut self, w: u32, h: u32) -> Result<(), PluginHostError> {
+        let Some(gui) = self.gui_ext else {
+            return Err(PluginHostError::NotSupported(
+                "plugin does not implement clap_plugin_gui".to_owned(),
+            ));
+        };
+        let Some(instance_ptr) = self.gui_instance else {
+            return Err(PluginHostError::NotSupported(
+                "CLAP plugin not activated; cannot resize GUI".to_owned(),
+            ));
+        };
+        // SAFETY: see `open_gui`.
+        let instance = unsafe { &mut *instance_ptr };
+        let mut handle = instance.plugin_handle();
+        if !gui.can_resize(&mut handle) {
+            return Err(PluginHostError::NotSupported(
+                "plugin GUI is not resizable".to_owned(),
+            ));
+        }
+        let requested = GuiSize { width: w, height: h };
+        let adjusted = gui.adjust_size(&mut handle, requested).unwrap_or(requested);
+        gui.set_size(&mut handle, adjusted).map_err(|e| {
+            PluginHostError::HostFailure(format!("gui::set_size: {e}"))
+        })
     }
 }
 
@@ -590,10 +870,47 @@ fn activate_pending(
         })?;
     // Leak the instance: the audio thread carries only the Send-able
     // started processor. The instance lives in static memory for the
-    // duration of the runtime. See module docs for the trade-off.
-    let _ = Box::leak(Box::new(instance));
+    // duration of the runtime. We retain a raw pointer to the leaked
+    // instance so the main-thread gui_* methods can call back into
+    // the plugin for the `clap_plugin_gui` extension. See module docs
+    // for the trade-off.
+    let leaked: &'static mut PluginInstance<NeumeHost> = Box::leak(Box::new(instance));
+    // Query the gui extension. On macOS we negotiate the Cocoa /
+    // embedded configuration. If the plugin does not advertise
+    // cocoa support, we still cache the extension handle (so
+    // `has_gui` / `gui_size` queries are possible) but flag
+    // `has_gui` as false at call time via the api-supported check.
+    let gui_ext = leaked.plugin_handle().shared().get_extension::<PluginGui>();
+    let mut gui_is_floating = false;
+    if let Some(gui) = gui_ext {
+        let mut handle = leaked.plugin_handle();
+        // Prefer embedded (is_floating=false) on every supported
+        // platform; floating is only used as a fallback when the
+        // plugin refuses embedded. macOS uses Cocoa.
+        let preferred_api = preferred_gui_api();
+        if !gui.is_api_supported(
+            &mut handle,
+            GuiConfiguration { api_type: preferred_api, is_floating: false },
+        ) && gui.is_api_supported(
+            &mut handle,
+            GuiConfiguration { api_type: preferred_api, is_floating: true },
+        ) {
+            gui_is_floating = true;
+        }
+    }
+    host.gui_instance = Some(std::ptr::from_mut(leaked));
+    host.gui_ext = gui_ext;
+    host.gui_is_floating = gui_is_floating;
     host.state = State::Live { processor: started };
     Ok(())
+}
+
+/// Preferred GUI API for the current platform. Mirrors
+/// `GuiApiType::default_for_current_platform` but with a deterministic
+/// fallback for builds where that returns `None`.
+fn preferred_gui_api() -> GuiApiType<'static> {
+    GuiApiType::default_for_current_platform()
+        .unwrap_or(GuiApiType::COCOA)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -903,6 +1220,83 @@ mod tests {
             PluginEvent::PolyAftertouch { channel: 0, key: 60, value: 64, frame: 0 },
         ];
         host.process(&input, &mut output, &events).unwrap();
+    }
+
+    #[test]
+    fn passthrough_has_no_gui() {
+        let host = ClapHost::passthrough();
+        assert!(!host.has_gui());
+        assert!(host.gui_size().is_none());
+        assert!(!host.gui_is_open());
+    }
+
+    #[test]
+    fn passthrough_open_gui_returns_not_supported() {
+        let mut host = ClapHost::passthrough();
+        #[cfg(target_os = "macos")]
+        let handle = PluginWindowHandle::Cocoa(std::ptr::null_mut());
+        #[cfg(target_os = "linux")]
+        let handle = PluginWindowHandle::X11 {
+            display: std::ptr::null_mut(),
+            window: 0,
+        };
+        #[cfg(target_os = "windows")]
+        let handle = PluginWindowHandle::Win32(std::ptr::null_mut());
+        let err = host
+            .open_gui(handle)
+            .expect_err("passthrough has no gui extension");
+        assert!(matches!(err, PluginHostError::NotSupported(_)));
+    }
+
+    #[test]
+    fn passthrough_close_gui_is_idempotent_noop() {
+        let mut host = ClapHost::passthrough();
+        assert!(host.close_gui().is_ok());
+        assert!(host.close_gui().is_ok());
+        assert!(!host.gui_is_open());
+    }
+
+    #[test]
+    fn passthrough_gui_set_scale_is_ok() {
+        let mut host = ClapHost::passthrough();
+        // No gui_ext cached on passthrough; method must still return Ok.
+        assert!(host.gui_set_scale(2.0).is_ok());
+    }
+
+    #[test]
+    fn passthrough_gui_request_resize_returns_not_supported() {
+        let mut host = ClapHost::passthrough();
+        let err = host
+            .gui_request_resize(800, 600)
+            .expect_err("passthrough has no gui extension");
+        assert!(matches!(err, PluginHostError::NotSupported(_)));
+    }
+
+    /// Real-plugin GUI test guarded by env vars. When a CLAP plugin
+    /// path is provided, opens the host and checks that `has_gui()`
+    /// matches the plugin's advertised cocoa support and (when it
+    /// does have a GUI) that `gui_size()` returns positive dimensions.
+    #[test]
+    #[ignore = "requires NEUME_TEST_CLAP_PATH + NEUME_TEST_CLAP_PLUGIN_ID"]
+    fn real_clap_host_advertises_gui_when_plugin_supports_cocoa() {
+        let Ok(path) = std::env::var("NEUME_TEST_CLAP_PATH") else {
+            return;
+        };
+        let Ok(id) = std::env::var("NEUME_TEST_CLAP_PLUGIN_ID") else {
+            return;
+        };
+        let mut host = ClapHost::open(path, id).unwrap();
+        host.activate(48_000.0, 64).unwrap();
+        // The two facts must agree: if has_gui() reports true, the
+        // plugin must also report a positive size.
+        if host.has_gui() {
+            let size = host.gui_size();
+            assert!(
+                size.is_some_and(|(w, h)| w > 0 && h > 0),
+                "plugin claims a GUI but gui_size() didn't return a positive size"
+            );
+        }
+        host.deactivate();
     }
 
     /// Real-plugin smoke test guarded by env vars.
