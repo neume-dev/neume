@@ -208,6 +208,10 @@ fn stmt_label(stmt: &Stmt) -> String {
                 format!("tempo at bar {at_bar} ramp to {target_bpm}")
             }
         },
+        Stmt::ClickDecl { enabled, .. } => {
+            format!("@click {}", if *enabled { "on" } else { "off" })
+        }
+        Stmt::CountInDecl { bars } => format!("@count-in {bars} bars"),
     }
 }
 

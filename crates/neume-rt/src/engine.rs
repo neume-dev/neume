@@ -17,6 +17,7 @@ use std::sync::Mutex;
 use neume_core::ticks::Ticks;
 use rosc::OscMessage;
 
+use crate::click::ClickSynth;
 use crate::midi_out::{MidiMessage, MidiSink};
 use crate::osc_out::OscSink;
 use crate::scheduler::{DispatchedEvent, SchedEvent, Scheduler};
@@ -29,6 +30,10 @@ pub struct Engine {
     scheduler: Mutex<Scheduler>,
     midi: Option<MidiSink>,
     osc: Vec<OscSink>,
+    /// Audio-thread click synth. Held behind a mutex because the
+    /// control thread can also reach in to flip enable / volume; on
+    /// the audio thread the lock is uncontended in practice.
+    click: Mutex<ClickSynth>,
 }
 
 /// Errors raised when constructing the engine.
@@ -47,12 +52,44 @@ impl Engine {
     /// opened yet; use [`with_midi`] / [`with_osc`] to attach them.
     #[must_use]
     pub fn new(transport: Transport) -> Self {
+        let sr = transport.sample_rate().max(1) as f32;
         Self {
             transport,
             scheduler: Mutex::new(Scheduler::new()),
             midi: None,
             osc: Vec::new(),
+            click: Mutex::new(ClickSynth::new(sr)),
         }
+    }
+
+    /// Borrow the click synth for live tweaking. Returns `None` only
+    /// when the mutex is poisoned by a previous panic.
+    pub fn with_click<R>(&self, f: impl FnOnce(&mut ClickSynth) -> R) -> Option<R> {
+        let mut g = self.click.lock().ok()?;
+        Some(f(&mut g))
+    }
+
+    /// Convenience: enable or disable the click track.
+    pub fn set_click_enabled(&self, enabled: bool) {
+        let _ = self.with_click(|c| c.set_enabled(enabled));
+    }
+
+    /// Convenience: set the click volume in dB.
+    pub fn set_click_volume_db(&self, db: f32) {
+        let _ = self.with_click(|c| c.set_volume_db(db));
+    }
+
+    /// Convenience: set the click regular / accent frequencies.
+    pub fn set_click_frequencies(&self, regular_hz: f32, accent_hz: f32) {
+        let _ = self.with_click(|c| {
+            c.set_frequency_hz(regular_hz);
+            c.set_accent_frequency_hz(accent_hz);
+        });
+    }
+
+    /// Convenience: set the 1-based accent-beat index.
+    pub fn set_click_accent_on(&self, beat: u32) {
+        let _ = self.with_click(|c| c.set_accent_on(beat));
     }
 
     /// Attach a MIDI sink to the engine. Replaces any previously
@@ -113,7 +150,86 @@ impl Engine {
         for ev in &batch {
             self.dispatch_one(ev);
         }
+        // Beat-boundary click triggers. Compute every beat boundary
+        // tick that falls in `[start, end)` and fire the click synth.
+        // We trigger even during the count-in (advance reports
+        // `start == end` then, so this is naturally a no-op while
+        // the play-head is frozen). The count-in click is handled
+        // separately by [`pump_count_in_clicks`].
+        if end > start {
+            let ppq = self.transport.ppq().max(1);
+            let beat_ticks = Ticks::from(ppq);
+            let bpb = self.transport.beats_per_bar().max(1);
+            let mut t = start - (start.rem_euclid(beat_ticks));
+            if t < start {
+                t += beat_ticks;
+            }
+            while t < end {
+                // Beat index in bar, 1-based.
+                let beat_in_bar = ((t / beat_ticks) as u32).rem_euclid(bpb) + 1;
+                self.trigger_click(beat_in_bar);
+                t += beat_ticks;
+            }
+        }
         batch
+    }
+
+    /// Fire one click trigger. Exposed so callers driving a count-in
+    /// (which holds the transport tick at 0) can still produce audible
+    /// beats.
+    pub fn trigger_click(&self, beat_in_bar_one_based: u32) {
+        if let Ok(mut c) = self.click.lock() {
+            c.trigger(beat_in_bar_one_based);
+        }
+    }
+
+    /// Render the click synth into `out` (interleaved stereo,
+    /// `2 * frames` long). Existing samples are summed, not replaced.
+    pub fn process_click_into(&self, out: &mut [f32], frames: u32) -> u32 {
+        if let Ok(mut c) = self.click.lock() {
+            let sr = self.transport.sample_rate();
+            if sr > 0 {
+                c.set_sample_rate(sr as f32);
+            }
+            c.process_block(out, frames)
+        } else {
+            0
+        }
+    }
+
+    /// During a count-in, fire any click triggers whose frame index
+    /// falls inside the upcoming block of `frames` frames. The
+    /// transport's `count_in_remaining_frames` is consulted to know
+    /// the elapsed count-in frame count; beats are spaced by the
+    /// current BPM / sample rate / meter.
+    pub fn pump_count_in_clicks(&self, frames: u32) {
+        let remaining = self.transport.count_in_remaining_frames();
+        let total = self.transport.count_in_total_frames();
+        if remaining == 0 || total == 0 {
+            return;
+        }
+        let sr = self.transport.sample_rate();
+        let bpm = self.transport.bpm();
+        let bpb = self.transport.beats_per_bar().max(1);
+        if sr == 0 || bpm <= 0.0 {
+            return;
+        }
+        let beat_frames = (60.0 * f64::from(sr) / bpm).round() as u64;
+        if beat_frames == 0 {
+            return;
+        }
+        // Elapsed frames since the count-in started, before this block.
+        let elapsed = total - remaining;
+        let block_end = elapsed + u64::from(frames);
+        // First beat boundary at or after `elapsed`.
+        let first_index = elapsed.div_ceil(beat_frames);
+        let mut beat_frame = first_index * beat_frames;
+        while beat_frame < block_end {
+            let beat_in_bar = (beat_frame / beat_frames) as u32;
+            let beat_in_bar = beat_in_bar.rem_euclid(bpb) + 1;
+            self.trigger_click(beat_in_bar);
+            beat_frame += beat_frames;
+        }
     }
 
     fn dispatch_one(&self, ev: &DispatchedEvent) {
@@ -450,6 +566,122 @@ mod tests {
         let batch = engine.pump_block_window(0, 100, 1000);
         assert_eq!(batch.len(), 1);
         assert_eq!(batch[0].tick, 10);
+    }
+
+    #[test]
+    fn click_renders_four_transients_at_60_bpm_4_4() {
+        // 4 seconds @ 60 BPM 4/4 / 48 kHz => 4 beat boundaries
+        // around frames 0, 48000, 96000, 144000. Per-block tick math
+        // rounds to the nearest tick so beat boundaries may drift by
+        // up to one block (~10 ms at 512 frames / 48 kHz) - we
+        // tolerate that in the energy-window probe.
+        let t = Transport::new();
+        t.set_sample_rate(48_000);
+        t.set_bpm(60.0);
+        t.set_ppq(480);
+        t.set_meter(4, 4);
+        t.play();
+        let engine = Engine::new(t.clone());
+        engine.set_click_enabled(true);
+        engine.set_click_accent_on(1);
+
+        let sr = 48_000_u32;
+        let total_frames = 4 * sr;
+        let block = 512_u32;
+        let mut buf = vec![0.0_f32; (total_frames as usize) * 2];
+        let mut rendered = 0_u32;
+        while rendered < total_frames {
+            let f = block.min(total_frames - rendered);
+            let (s, e) = t.advance(f);
+            engine.pump_block_window(s, e, f);
+            let off = (rendered as usize) * 2;
+            engine.process_click_into(&mut buf[off..off + (f as usize) * 2], f);
+            rendered += f;
+        }
+
+        // Walk a sliding window across the buffer and locate every
+        // run of contiguous non-quiet windows; each click is one run.
+        let win = 256_usize;
+        let energy = |start: usize| -> f32 {
+            let mut e = 0.0_f32;
+            for i in 0..win {
+                let f = start + i;
+                if 2 * f + 1 >= buf.len() {
+                    break;
+                }
+                e += buf[2 * f].abs();
+            }
+            e
+        };
+        let mut peak_starts: Vec<(usize, f32)> = Vec::new();
+        let mut prev_e = 0.0_f32;
+        let mut last_peak_start: Option<usize> = None;
+        let threshold = 1.0_f32;
+        let mut f = 0_usize;
+        while f + win < (total_frames as usize) {
+            let e = energy(f);
+            if e > threshold && prev_e <= threshold {
+                last_peak_start = Some(f);
+            }
+            if e <= threshold && prev_e > threshold {
+                if let Some(start) = last_peak_start.take() {
+                    let peak = energy(start);
+                    peak_starts.push((start, peak));
+                }
+            }
+            prev_e = e;
+            f += win;
+        }
+        assert_eq!(
+            peak_starts.len(),
+            4,
+            "expected exactly 4 click transients; got {peak_starts:?}",
+        );
+        // Beat-1 (accent) ≈ 6 dB louder than non-accent beats.
+        let accent_peak = peak_starts[0].1;
+        let regular_peak = peak_starts[1].1;
+        let ratio_db = 20.0 * (accent_peak / regular_peak).log10();
+        assert!(ratio_db > 3.0, "accent not louder than regular: {ratio_db} dB");
+        // Each click should land near its nominal beat time within a
+        // block-rounding tolerance (≈ 50 ms = 2400 frames).
+        let nominal = [0_usize, sr as usize, 2 * sr as usize, 3 * sr as usize];
+        for (i, (start, _)) in peak_starts.iter().enumerate() {
+            let drift = (*start as i64 - nominal[i] as i64).abs();
+            assert!(drift < 4_800, "click {i} drifted {drift} frames from nominal");
+        }
+    }
+
+    #[test]
+    fn count_in_two_bars_120bpm_holds_back_first_event() {
+        // 2 bars @ 120 BPM 4/4 @ 48 kHz = 192_000 frames.
+        let t = Transport::new();
+        t.set_sample_rate(48_000);
+        t.set_bpm(120.0);
+        t.set_ppq(480);
+        t.set_meter(4, 4);
+        t.arm_count_in(2);
+        assert_eq!(t.count_in_remaining_frames(), 192_000);
+        t.play();
+        let engine = Engine::new(t.clone());
+        // Schedule a NoteOn at tick 0; it must not dispatch until
+        // the count-in elapses.
+        engine.schedule(0, SchedEvent::NoteOn {
+            channel: 0,
+            key: 60,
+            velocity: 100,
+            destination: "d".into(),
+        });
+        // Pump exactly 192_000 frames; no event should fire because
+        // the play-head stays at tick 0 and the [start, end) window
+        // is empty.
+        let (s, e) = t.advance(192_000);
+        let batch = engine.pump_block_window(s, e, 192_000);
+        assert!(batch.is_empty(), "event fired during count-in");
+        assert_eq!(t.count_in_remaining_frames(), 0);
+        // Next block advances ticks; the event should now fire.
+        let (s, e) = t.advance(48_000);
+        let batch = engine.pump_block_window(s, e, 48_000);
+        assert_eq!(batch.len(), 1);
     }
 
     #[test]

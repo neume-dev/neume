@@ -31,6 +31,32 @@
           "members": [
             {
               "type": "SYMBOL",
+              "name": "click_decl"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "_newline"
+            }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "count_in_decl"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "_newline"
+            }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "SYMBOL",
               "name": "theory_decl"
             },
             {
@@ -545,6 +571,64 @@
         {
           "type": "STRING",
           "value": "@bars"
+        }
+      ]
+    },
+    "click_decl": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "@click"
+        },
+        {
+          "type": "FIELD",
+          "name": "state",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "STRING",
+                "value": "on"
+              },
+              {
+                "type": "STRING",
+                "value": "off"
+              }
+            ]
+          }
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "FIELD",
+            "name": "kwargs",
+            "content": {
+              "type": "SYMBOL",
+              "name": "kwarg"
+            }
+          }
+        }
+      ]
+    },
+    "count_in_decl": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "@count-in"
+        },
+        {
+          "type": "FIELD",
+          "name": "bars",
+          "content": {
+            "type": "SYMBOL",
+            "name": "integer"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "bars"
         }
       ]
     },
@@ -1242,6 +1326,40 @@
                   "content": {
                     "type": "SYMBOL",
                     "name": "_expr"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "click"
+                },
+                {
+                  "type": "FIELD",
+                  "name": "click",
+                  "content": {
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "STRING",
+                        "value": "on"
+                      },
+                      {
+                        "type": "STRING",
+                        "value": "off"
+                      }
+                    ]
                   }
                 }
               ]

@@ -96,6 +96,10 @@ pub struct SectionPlan {
     /// so downstream tooling can rebind theory state at section
     /// boundaries.
     pub theory_override: Option<(String, String)>,
+    /// Per-section click-track override. `Some(true)` forces the click
+    /// on for this section, `Some(false)` forces it off, `None`
+    /// follows the global `@click` default.
+    pub click: Option<bool>,
 }
 
 /// A fully-resolved schedule for a parsed program.
@@ -1148,6 +1152,7 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
                 scene,
                 intensity,
                 theory_override,
+                click,
                 ..
             } => {
                 let intensity_value = match intensity.as_ref() {
@@ -1172,6 +1177,7 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
                     scene: scene.clone(),
                     intensity: intensity_value,
                     theory_override: theory,
+                    click: *click,
                 });
             }
             _ => {}

@@ -2042,6 +2042,13 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
                     .push_message(format!("audio-device switch failed: {err}"), true),
             }
         }
+        Command::SetClickEnabled(enabled) => runtime.set_click_enabled(enabled),
+        Command::SetClickVolume(db) => runtime.set_click_volume(db),
+        Command::SetClickFrequency { regular, accent } => {
+            runtime.set_click_frequency(regular, accent);
+        }
+        Command::SetClickAccentOn(beat) => runtime.set_click_accent_on(beat),
+        Command::ArmCountIn(bars) => runtime.arm_count_in(bars),
         Command::Quit => {
             // The UI thread breaks out of the run-loop and drops App,
             // which drops LiveRuntime and stops the audio stream.

@@ -543,6 +543,20 @@ fn denote_stmt(
             b = b.vertex(&tid, "tempo", None)?;
             Some(tid)
         }
+        Stmt::ClickDecl { enabled, .. } => {
+            let did = vertex_id(
+                "directive",
+                if *enabled { "click_on" } else { "click_off" },
+                counter,
+            );
+            b = b.vertex(&did, "directive", None)?;
+            Some(did)
+        }
+        Stmt::CountInDecl { bars } => {
+            let did = vertex_id("directive", &format!("count_in_{bars}"), counter);
+            b = b.vertex(&did, "directive", None)?;
+            Some(did)
+        }
         Stmt::ParamMapping { host, param, expr } => {
             let pid = vertex_id("param", &format!("{host}.{param}"), counter);
             b = b.vertex(&pid, "param-mapping", None)?;

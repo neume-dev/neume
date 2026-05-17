@@ -838,6 +838,7 @@ fn walk_section(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let intensity = child_field_optional(node, "intensity")
         .map(|n| walk_expr(n, source))
         .transpose()?;
+    let click = child_field_optional(node, "click").map(|n| text(n, source).is_ok_and(|t| t == "on"));
     let theory_override = if let Some(axis_node) = child_field_optional(node, "theory_overrides") {
         let value_node = child_field(node, "theory_value")?;
         Some(SectionTheoryOverride {
@@ -862,7 +863,58 @@ fn walk_section(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         scene,
         intensity,
         theory_override,
+        click,
     })
+}
+
+fn walk_click_decl(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let state_node = child_field(node, "state")?;
+    let enabled = text(state_node, source)? == "on";
+    // Defaults match the click-synth's documented baseline.
+    let mut accent_on: u32 = 1;
+    let mut volume_db: f32 = -12.0;
+    let mut frequency_hz: f32 = 1000.0;
+    let mut accent_frequency_hz: f32 = 1500.0;
+    for kw_node in children_field(node, "kwargs") {
+        if kw_node.kind() != "kwarg" {
+            continue;
+        }
+        let kw = walk_kwarg(kw_node, source)?;
+        let n = match &kw.value {
+            Expr::Number { value, .. } => *value,
+            Expr::Unary { op, operand } if op == "-" => match operand.as_ref() {
+                Expr::Number { value, .. } => -*value,
+                _ => continue,
+            },
+            _ => continue,
+        };
+        match kw.key.as_str() {
+            "on" | "accent_on" => accent_on = (n.max(1.0) as u32).max(1),
+            "volume" | "volume_db" => volume_db = n as f32,
+            "frequency" | "freq" => frequency_hz = (n.max(1.0)) as f32,
+            "accent_frequency" | "accent_freq" => {
+                accent_frequency_hz = (n.max(1.0)) as f32;
+            }
+            _ => {}
+        }
+    }
+    Ok(Stmt::ClickDecl {
+        enabled,
+        accent_on,
+        volume_db,
+        frequency_hz,
+        accent_frequency_hz,
+    })
+}
+
+fn walk_count_in_decl(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let bars_raw = text(child_field(node, "bars")?, source)?;
+    let bars: u32 = bars_raw.parse().map_err(|_| WalkError::UnknownNode {
+        position: "count_in_decl.bars",
+        kind: node.kind().to_owned(),
+        byte: node.start_byte(),
+    })?;
+    Ok(Stmt::CountInDecl { bars })
 }
 
 fn walk_improv(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
@@ -1616,6 +1668,8 @@ fn walk_binding_modifier(node: Node<'_>, source: &[u8]) -> Result<BindingModifie
 fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     match node.kind() {
         "directive" => walk_directive(node, source),
+        "click_decl" => walk_click_decl(node, source),
+        "count_in_decl" => walk_count_in_decl(node, source),
         "theory_decl" => walk_theory(node, source),
         "bus_decl" => walk_bus(node, source),
         "voice_decl" => walk_voice(node, source),
@@ -2330,6 +2384,59 @@ mod tests {
         assert_eq!(name, "A");
         assert_eq!(unit, SectionUnit::Bars);
         assert!(range.is_some());
+    }
+
+    #[test]
+    fn section_decl_with_click_on() {
+        let s = first_stmt("section 'A' bars 0..8 voices all click on\n");
+        let Stmt::SectionDecl { click, .. } = s else {
+            panic!("expected SectionDecl");
+        };
+        assert_eq!(click, Some(true));
+    }
+
+    #[test]
+    fn section_decl_with_click_off() {
+        let s = first_stmt("section 'silent' bars 8..12 voices all click off\n");
+        let Stmt::SectionDecl { click, .. } = s else {
+            panic!("expected SectionDecl");
+        };
+        assert_eq!(click, Some(false));
+    }
+
+    #[test]
+    fn click_decl_on_with_kwargs() {
+        let s = first_stmt("@click on accent_on=1 volume=-12.0 frequency=1000.0 accent_frequency=1500.0\n");
+        let Stmt::ClickDecl {
+            enabled,
+            accent_on,
+            volume_db,
+            frequency_hz,
+            accent_frequency_hz,
+        } = s
+        else {
+            panic!("expected ClickDecl");
+        };
+        assert!(enabled);
+        assert_eq!(accent_on, 1);
+        assert!((volume_db - -12.0).abs() < 1e-3);
+        assert!((frequency_hz - 1000.0).abs() < 1e-3);
+        assert!((accent_frequency_hz - 1500.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn click_decl_off_defaults() {
+        let s = first_stmt("@click off\n");
+        let Stmt::ClickDecl { enabled, .. } = s else {
+            panic!("expected ClickDecl");
+        };
+        assert!(!enabled);
+    }
+
+    #[test]
+    fn count_in_decl_parses() {
+        let s = first_stmt("@count-in 2 bars\n");
+        assert!(matches!(s, Stmt::CountInDecl { bars: 2 }));
     }
 
     #[test]

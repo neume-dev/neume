@@ -110,6 +110,12 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     let mut section_count: usize = 0;
     for stmt in &prog.statements {
         match stmt {
+            Stmt::ClickDecl { enabled, .. } => {
+                session.click_default_enabled = *enabled;
+            }
+            Stmt::CountInDecl { bars } => {
+                session.count_in_bars = *bars;
+            }
             Stmt::SectionDecl {
                 name: section_name,
                 unit,
@@ -117,6 +123,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
                 voices,
                 strategy,
                 scene: scene_tag,
+                click,
                 ..
             } => {
                 let (start_bar, end_bar) = match (unit, range.as_ref()) {
@@ -145,6 +152,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
                     strategy: strategy.clone(),
                     scene_tag: scene_tag.clone(),
                     intensity,
+                    click: *click,
                 });
                 place_voice_clips(
                     &sched,

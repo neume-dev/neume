@@ -98,7 +98,9 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         if app.project_drift {
             spans.push(Span::styled(
                 " [*] project drift ".to_owned(),
-                theme.style(Role::Error).add_modifier(ratatui::style::Modifier::BOLD),
+                theme
+                    .style(Role::Error)
+                    .add_modifier(ratatui::style::Modifier::BOLD),
             ));
         } else {
             spans.push(Span::styled(
@@ -107,6 +109,17 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             ));
         }
     }
+    // Click-track indicator. Solid `[click]` when enabled, dimmed
+    // `[click]` placeholder when off so the operator can see at a
+    // glance whether `:click on` has taken effect.
+    let click_style = if app.snapshot.click_enabled {
+        theme
+            .style(Role::Clock)
+            .add_modifier(ratatui::style::Modifier::BOLD)
+    } else {
+        theme.style(Role::ForegroundDim)
+    };
+    spans.push(Span::styled(" [click] ", click_style));
     // Prompt: when the transport is stopped, surface the universal
     // play key so a fresh user has a one-glance answer to "how do I
     // hear this?". When playing, surface the rewind key instead.

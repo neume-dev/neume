@@ -172,6 +172,21 @@ pub enum Command {
     /// side; the runtime preserves session, transport, synth, and
     /// recorder state across the swap.
     SwitchAudioDevice(String),
+    /// Enable or disable the click track / metronome.
+    SetClickEnabled(bool),
+    /// Set the click volume in dB.
+    SetClickVolume(f32),
+    /// Set the click sine frequencies for regular and accent beats.
+    SetClickFrequency {
+        /// Regular-click frequency in Hz.
+        regular: f32,
+        /// Accent-click frequency in Hz.
+        accent: f32,
+    },
+    /// Set the 1-based accent-beat index inside a bar.
+    SetClickAccentOn(u32),
+    /// Arm a count-in of N bars before the next play.
+    ArmCountIn(u32),
     /// Quit the run-loop: the audio thread will release its sinks.
     Quit,
     /// Append a new VCA or submix group to the live session.

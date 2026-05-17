@@ -614,6 +614,31 @@ pub enum Stmt {
         /// Directive value expression.
         value: Expr,
     },
+    /// `@click on|off [accent=on|off] [on=BEAT] [volume=DB]
+    /// [frequency=HZ] [accent_frequency=HZ]`.
+    ///
+    /// Sets the global metronome state. Per-section overrides live on
+    /// `SectionDecl::click`.
+    #[serde(rename = "click")]
+    ClickDecl {
+        /// `true` when `@click on`.
+        enabled: bool,
+        /// Beat index inside a bar (1-based) that receives the accent
+        /// click. Default `1`.
+        accent_on: u32,
+        /// Click volume in dB. Default `-12.0`.
+        volume_db: f32,
+        /// Regular-click sine frequency in Hz. Default `1000.0`.
+        frequency_hz: f32,
+        /// Accent-click sine frequency in Hz. Default `1500.0`.
+        accent_frequency_hz: f32,
+    },
+    /// `@count-in <N> bars`.
+    #[serde(rename = "count_in")]
+    CountInDecl {
+        /// Number of bars to count in before the transport unfreezes.
+        bars: u32,
+    },
     /// `theory pitch : 12-TET`.
     #[serde(rename = "theory")]
     TheoryDecl {
@@ -681,6 +706,11 @@ pub enum Stmt {
         /// Theory override (axis name + value expression) when present.
         #[serde(default)]
         theory_override: Option<SectionTheoryOverride>,
+        /// Per-section click override: `Some(true)` forces the click on,
+        /// `Some(false)` forces it off, `None` follows the global
+        /// `@click` default.
+        #[serde(default)]
+        click: Option<bool>,
     },
     /// `improv kernel <kind> on <voices,...> [opts] [seed expr]
     /// [state name = expr ...] [handler do op(...) -> body ... end]`.
@@ -1821,6 +1851,45 @@ mod tests {
             scene: String::new(),
             intensity: None,
             theory_override: None,
+            click: None,
+        });
+    }
+
+    #[test]
+    fn stmt_click_round_trips() {
+        round_trip(&Stmt::ClickDecl {
+            enabled: true,
+            accent_on: 1,
+            volume_db: -12.0,
+            frequency_hz: 1000.0,
+            accent_frequency_hz: 1500.0,
+        });
+        round_trip(&Stmt::ClickDecl {
+            enabled: false,
+            accent_on: 3,
+            volume_db: -6.0,
+            frequency_hz: 880.0,
+            accent_frequency_hz: 1320.0,
+        });
+    }
+
+    #[test]
+    fn stmt_count_in_round_trips() {
+        round_trip(&Stmt::CountInDecl { bars: 2 });
+    }
+
+    #[test]
+    fn stmt_section_with_click_round_trips() {
+        round_trip(&Stmt::SectionDecl {
+            name: "silent".into(),
+            unit: SectionUnit::Bars,
+            range: Some(BarRange { start: 8, end: 12 }),
+            voices: SectionVoices::All,
+            strategy: String::new(),
+            scene: String::new(),
+            intensity: None,
+            theory_override: None,
+            click: Some(false),
         });
     }
 

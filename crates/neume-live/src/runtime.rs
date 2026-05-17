@@ -382,6 +382,22 @@ pub enum Command {
         /// Group index.
         index: usize,
     },
+    /// Enable or disable the click track / metronome.
+    SetClickEnabled(bool),
+    /// Set the click volume in dB.
+    SetClickVolume(f32),
+    /// Set the click regular and accent sine frequencies in Hz.
+    SetClickFrequency {
+        /// Regular-click frequency in Hz.
+        regular: f32,
+        /// Accent-click frequency in Hz.
+        accent: f32,
+    },
+    /// Set the 1-based beat index inside a bar that gets the accent
+    /// click.
+    SetClickAccentOn(u32),
+    /// Arm a count-in of the given number of bars for the next play.
+    ArmCountIn(u32),
 }
 
 /// Snapshot of the active tempo ramp (target BPM + ticks remaining).
@@ -733,6 +749,11 @@ impl LiveRuntime {
             }
         }
 
+        // Seed the click track's global default. Per-section overrides
+        // are reapplied per-block in `audio_tick`. Click off by default
+        // keeps existing sessions silent.
+        let _ = cmd_tx.try_send(Command::SetClickEnabled(session.click_default_enabled));
+
         let mut launcher = Launcher::new();
         let session_for_audio = session;
 
@@ -857,8 +878,18 @@ impl LiveRuntime {
         })
     }
 
-    /// Start the transport.
+    /// Start the transport. Honors any `@count-in N bars` stored on
+    /// the session by arming the transport's count-in before the
+    /// `Play` command lands on the audio thread.
     pub fn play(&self) {
+        let bars = if let Ok(g) = self.world.lock() {
+            g.session.count_in_bars
+        } else {
+            0
+        };
+        if bars > 0 {
+            let _ = self.cmd_tx.try_send(Command::ArmCountIn(bars));
+        }
         let _ = self.cmd_tx.try_send(Command::Play);
     }
 
@@ -882,6 +913,34 @@ impl LiveRuntime {
     /// map atomically.
     pub fn set_tempo_map(&self, map: RtTempoMap) {
         let _ = self.cmd_tx.try_send(Command::SetTempoMap(map));
+    }
+
+    /// Enable or disable the click track.
+    pub fn set_click_enabled(&self, enabled: bool) {
+        let _ = self.cmd_tx.try_send(Command::SetClickEnabled(enabled));
+    }
+
+    /// Set the click volume in dB.
+    pub fn set_click_volume(&self, db: f32) {
+        let _ = self.cmd_tx.try_send(Command::SetClickVolume(db));
+    }
+
+    /// Set the click sine frequencies (Hz) for regular and accent
+    /// beats.
+    pub fn set_click_frequency(&self, regular: f32, accent: f32) {
+        let _ = self
+            .cmd_tx
+            .try_send(Command::SetClickFrequency { regular, accent });
+    }
+
+    /// Set the 1-based accent-beat index inside a bar.
+    pub fn set_click_accent_on(&self, beat: u32) {
+        let _ = self.cmd_tx.try_send(Command::SetClickAccentOn(beat));
+    }
+
+    /// Arm a count-in of `bars` bars before the next play.
+    pub fn arm_count_in(&self, bars: u32) {
+        let _ = self.cmd_tx.try_send(Command::ArmCountIn(bars));
     }
 
     /// Launch a single clip.
@@ -1345,6 +1404,10 @@ pub fn render_offline(
             });
         }
     }
+    let _ = cmd_tx.try_send(Command::SetClickEnabled(session.click_default_enabled));
+    if session.count_in_bars > 0 {
+        let _ = cmd_tx.try_send(Command::ArmCountIn(session.count_in_bars));
+    }
     let _ = cmd_tx.try_send(Command::Play);
 
     let mut launcher = Launcher::new();
@@ -1633,6 +1696,24 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
     } else {
         start
     };
+
+    // Per-section click override: when an arrangement section spans
+    // the current tick, its `click` field replaces the session
+    // default. Outside any section, the session default applies.
+    if playing {
+        let bar_ticks = neume_core::ticks::BAR;
+        let section_click = world.session.arrangement.iter().find_map(|sect| {
+            let s_tick = Ticks::from(sect.start_bar) * bar_ticks;
+            let e_tick = Ticks::from(sect.end_bar) * bar_ticks;
+            if start >= s_tick && start < e_tick {
+                sect.click
+            } else {
+                None
+            }
+        });
+        let effective = section_click.unwrap_or(world.session.click_default_enabled);
+        engine_for_audio.set_click_enabled(effective);
+    }
 
     if playing {
         world
@@ -2043,6 +2124,17 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
         publish_meters(metrics_for_audio, &world.mixdown);
     }
 
+    // Click track. Pumps any count-in beat triggers (count_in keeps
+    // the play-head frozen, so pump_block_window's beat detector does
+    // not fire during count-in), then mixes the click voice into the
+    // master out_buf. The click runs both when playing and during
+    // count-in; while stopped outright it is silent because trigger
+    // is never called.
+    if transport_for_audio.is_in_count_in() {
+        engine_for_audio.pump_count_in_clicks(frames);
+    }
+    engine_for_audio.process_click_into(&mut world.out_buf[..stereo_len], frames);
+
     metrics_for_audio
         .transport_tick
         .store(transport_for_audio.tick(), Ordering::Relaxed);
@@ -2420,6 +2512,13 @@ fn apply_command(
                 s.set_program(channel.min(15), &preset);
             }
         }
+        Command::SetClickEnabled(enabled) => engine.set_click_enabled(enabled),
+        Command::SetClickVolume(db) => engine.set_click_volume_db(db),
+        Command::SetClickFrequency { regular, accent } => {
+            engine.set_click_frequencies(regular, accent);
+        }
+        Command::SetClickAccentOn(beat) => engine.set_click_accent_on(beat),
+        Command::ArmCountIn(bars) => transport.arm_count_in(bars),
         Command::FireCue { name } => {
             if let Some(pattern) = session.cues.get(&name).cloned() {
                 // Schedule the cue's pre-evaluated pattern at the
@@ -2784,6 +2883,79 @@ mod tests {
         s.add_track(t);
         s.add_scene("A");
         s
+    }
+
+    #[test]
+    fn per_section_click_override_flips_at_boundary() {
+        use crate::session::ArrangementSection;
+        // Build a session with two arrangement sections: bars 0..4
+        // forces the click on, bars 4..8 forces it off. The session
+        // default is off so the override must take effect.
+        let mut session = drum_session();
+        session.click_default_enabled = false;
+        session.arrangement.push(ArrangementSection {
+            name: "verse".into(),
+            start_bar: 0,
+            end_bar: 4,
+            scene_index: 0,
+            strategy: String::new(),
+            scene_tag: String::new(),
+            intensity: None,
+            click: Some(true),
+        });
+        session.arrangement.push(ArrangementSection {
+            name: "silent".into(),
+            start_bar: 4,
+            end_bar: 8,
+            scene_index: 0,
+            strategy: String::new(),
+            scene_tag: String::new(),
+            intensity: None,
+            click: Some(false),
+        });
+        let options = RuntimeOptions {
+            external_midi_ports: Vec::new(),
+            enable_builtin_synth: false,
+            initial_bpm: 120.0,
+            auto_start_arrangement: true,
+            loop_arrangement: false,
+            enable_audio_input: false,
+            audio_input_buffer_frames: 0,
+        };
+        // 1 bar at 120 BPM 4/4 @ 48 kHz = 96_000 frames; render 8
+        // bars = 768_000 frames so we cross the bar-4 boundary at
+        // the buffer midpoint.
+        let plugins = LivePlugins::empty_for(session.tracks.len());
+        let sample_rate = 48_000_u32;
+        let total_frames = 768_000_u64;
+        let frames_per_block = 512_u32;
+        let samples = render_offline(
+            session,
+            plugins,
+            &options,
+            sample_rate,
+            frames_per_block,
+            total_frames,
+        )
+        .expect("render");
+        let stereo_len = (total_frames as usize) * 2;
+        assert_eq!(samples.len(), stereo_len);
+
+        // First-half energy (bars 0..4, click on) must be much
+        // greater than second-half (bars 4..8, click off).
+        let half = stereo_len / 2;
+        let energy_first: f64 = samples[..half].iter().map(|s| f64::from(s.abs())).sum();
+        let energy_second: f64 = samples[half..].iter().map(|s| f64::from(s.abs())).sum();
+        assert!(
+            energy_first > energy_second * 5.0,
+            "click-on section ({energy_first}) should be far louder than click-off ({energy_second})",
+        );
+        // The second half should be (close to) silent.
+        let second_peak = samples[half..]
+            .iter()
+            .copied()
+            .fold(0.0_f32, |a, b| a.max(b.abs()));
+        assert!(second_peak < 1e-3, "click-off section not silent: peak {second_peak}");
     }
 
     #[test]

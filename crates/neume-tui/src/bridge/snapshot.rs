@@ -168,6 +168,10 @@ pub struct Snapshot {
     /// Recent master short-term LUFS values for the LUFS-widget
     /// histogram (newest at the back).
     pub master_lufs_history: VecDeque<f32>,
+    /// `true` while the click track is enabled. Mirrored on the UI
+    /// thread from the most recent `:click on / off` command so the
+    /// status-bar indicator stays in sync without polling the runtime.
+    pub click_enabled: bool,
 }
 
 /// What a track is doing right now in launch terms.

@@ -58,6 +58,15 @@ struct Inner {
     beats_per_bar: AtomicU32,
     /// Beat unit (e.g. 4 for 4/4, 8 for 6/8).
     beat_unit: AtomicU32,
+    /// Remaining frames of count-in. While non-zero, [`advance`] still
+    /// emits click triggers but does **not** advance the play-head
+    /// tick: the count-in keeps the transport's musical time at 0
+    /// until the configured bars have elapsed.
+    count_in_remaining: AtomicU64,
+    /// Total frames the most recent count-in was armed for. Held so
+    /// the engine can compute beat boundaries inside the count-in
+    /// window. Reset to 0 when no count-in is active.
+    count_in_total: AtomicU64,
 }
 
 impl Transport {
@@ -75,8 +84,63 @@ impl Transport {
                 tick_position: AtomicU64::new(0),
                 beats_per_bar: AtomicU32::new(4),
                 beat_unit: AtomicU32::new(4),
+                count_in_remaining: AtomicU64::new(0),
+                count_in_total: AtomicU64::new(0),
             }),
         }
+    }
+
+    /// Arm a count-in of `bars` bars. The count-in fires when the
+    /// transport next [`play`](Self::play)s; until it elapses the
+    /// play-head tick stays frozen but the frame clock advances so
+    /// the click track can still tick.
+    pub fn arm_count_in(&self, bars: u32) {
+        if bars == 0 {
+            self.inner.count_in_remaining.store(0, Ordering::SeqCst);
+            self.inner.count_in_total.store(0, Ordering::SeqCst);
+            return;
+        }
+        let frames = self.count_in_frames(bars);
+        self.inner
+            .count_in_remaining
+            .store(frames, Ordering::SeqCst);
+        self.inner
+            .count_in_total
+            .store(frames, Ordering::SeqCst);
+    }
+
+    /// Total frame count of the currently-armed count-in. Returns 0
+    /// when no count-in is armed.
+    #[must_use]
+    pub fn count_in_total_frames(&self) -> u64 {
+        self.inner.count_in_total.load(Ordering::SeqCst)
+    }
+
+    /// Frames in `bars` bars at the current BPM / meter / sample rate.
+    #[must_use]
+    pub fn count_in_frames(&self, bars: u32) -> u64 {
+        if bars == 0 {
+            return 0;
+        }
+        let sr = f64::from(self.sample_rate());
+        let bpm = self.bpm().max(0.001);
+        let bpb = f64::from(self.beats_per_bar().max(1));
+        let bps = bpm / 60.0;
+        let beats = f64::from(bars) * bpb;
+        ((beats / bps) * sr).round().max(0.0) as u64
+    }
+
+    /// Remaining count-in frames; `0` once the count-in has elapsed
+    /// or when no count-in is armed.
+    #[must_use]
+    pub fn count_in_remaining_frames(&self) -> u64 {
+        self.inner.count_in_remaining.load(Ordering::SeqCst)
+    }
+
+    /// `true` when a count-in is currently active.
+    #[must_use]
+    pub fn is_in_count_in(&self) -> bool {
+        self.count_in_remaining_frames() > 0
     }
 
     /// Tempo in BPM at the **current play-head tick**. When the
@@ -237,8 +301,24 @@ impl Transport {
         if !self.is_playing() || frames == 0 {
             return (start, start);
         }
+        // Count-in: while frames remain, freeze the play-head tick. We
+        // decrement the count-in counter by `frames` (clamped) so the
+        // remainder of the block (if any) advances normally.
+        let count_in = self.inner.count_in_remaining.load(Ordering::SeqCst);
+        let consumed = count_in.min(u64::from(frames));
+        if consumed > 0 {
+            self.inner
+                .count_in_remaining
+                .store(count_in - consumed, Ordering::SeqCst);
+        }
+        let active_frames = u64::from(frames) - consumed;
+        if active_frames == 0 {
+            return (start, start);
+        }
+        // Tempo-map-aware advance: integrate `bpm_at(tick)` over the
+        // block's wall-clock duration so ramps contribute correctly.
         let sr = self.sample_rate();
-        let seconds = f64::from(frames) / f64::from(sr.max(1));
+        let seconds = active_frames as f64 / f64::from(sr.max(1));
         let end = self.ticks_for_seconds(start, seconds);
         let end = end.max(start);
         self.inner.tick_position.store(end as u64, Ordering::SeqCst);
@@ -490,6 +570,41 @@ mod tests {
         let t = Transport::new();
         t.set_sample_rate(0);
         assert_eq!(t.sample_rate(), 1);
+    }
+
+    #[test]
+    fn arm_count_in_freezes_tick_until_consumed() {
+        // 2 bars at 120 BPM 4/4 @ 48 kHz = 4 beats / 2 bps * sr.
+        let t = Transport::new();
+        t.set_sample_rate(48_000);
+        t.set_bpm(120.0);
+        t.set_ppq(480);
+        t.set_meter(4, 4);
+        t.arm_count_in(2);
+        let frames = t.count_in_frames(2);
+        assert_eq!(frames, 192_000);
+        t.play();
+        // Pump 192_000 frames in one shot; tick must remain 0 because
+        // the entire block is consumed by count-in.
+        t.advance(192_000);
+        assert_eq!(t.tick(), 0);
+        assert_eq!(t.count_in_remaining_frames(), 0);
+        // The next block advances ticks normally.
+        let (_s, e) = t.advance(1024);
+        assert!(e > 0);
+    }
+
+    #[test]
+    fn arm_count_in_zero_is_immediate_play() {
+        let t = Transport::new();
+        t.set_sample_rate(48_000);
+        t.set_bpm(120.0);
+        t.set_ppq(480);
+        t.arm_count_in(0);
+        t.play();
+        let (s, e) = t.advance(24_000);
+        assert_eq!(s, 0);
+        assert!(e > 0);
     }
 
     #[test]
