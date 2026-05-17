@@ -187,7 +187,6 @@ pub struct App {
     pub midi_monitor: MidiMonitor,
     /// `true` to render the MIDI monitor overlay.
     pub show_midi_monitor: bool,
->>>>>>> worktree-agent-a85d7af4
 }
 
 impl App {

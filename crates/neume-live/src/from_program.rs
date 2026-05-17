@@ -32,8 +32,8 @@ use neume_dsl::{Program, Schedule, ScheduleError, Stmt, schedule};
 use crate::clip::Clip;
 use crate::kernel_runtime::RuntimeKernel;
 use crate::session::{
-    ArrangementSection, Group, GroupError, SendRoute, Session, SessionTempoMap, SessionTempoPoint,
-    SessionTempoRamp,
+    ArrangementSection, Group, GroupError, InputRoute, InputSource, SendRoute, Session,
+    SessionTempoMap, SessionTempoPoint, SessionTempoRamp,
 };
 use crate::track::{SendMode, SendSlot, Track};
 
@@ -299,6 +299,36 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     //     `UnknownGroupMember`; the rest of the session is already
     //     built so the caller still has the diagnostic context.
     session.resolve_group_state()?;
+
+    // 3.5. Collect MIDI input declarations and routes in source order
+    //      so the runtime can open ports and dispatch events.
+    for stmt in &prog.statements {
+        match stmt {
+            Stmt::InputDecl {
+                name,
+                port,
+                channel,
+            } => {
+                session.inputs.push(InputSource {
+                    name: name.clone(),
+                    port: port.clone(),
+                    channel: *channel,
+                });
+            }
+            Stmt::RouteDecl {
+                source,
+                filter,
+                target,
+            } => {
+                session.routes.push(InputRoute {
+                    source: source.clone(),
+                    filter: filter.clone(),
+                    target: target.clone(),
+                });
+            }
+            _ => {}
+        }
+    }
 
     // 4. Surface every declared voice that didn't reach the schedule
     //    so the UI can show it.
@@ -1006,6 +1036,36 @@ mod tests {
         assert_eq!(g.sends.len(), 1);
         assert_eq!(g.sends[0].return_name, "room");
         assert!((g.sends[0].amount_db - -6.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn input_and_route_decls_propagate_to_session() {
+        let src = concat!(
+            "voice lead on keys = \"60\"\n",
+            "input keys : midi 'IAC' channel 1\n",
+            "input pads : midi 'Push'\n",
+            "route keys -> lead\n",
+            "route keys cc 1 -> lead.'Filter'\n",
+            "route pads cc 113 -> command 'play'\n",
+            "route pads note 36 channel 16 -> scene 0\n",
+            "route pads note 36..48 -> launch track 'kick' scene 0\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let sess = from_program(&prog, "test").unwrap();
+        assert_eq!(sess.inputs.len(), 2);
+        assert_eq!(sess.inputs[0].name, "keys");
+        assert_eq!(sess.inputs[0].port, "IAC");
+        assert_eq!(sess.inputs[0].channel, Some(1));
+        assert_eq!(sess.inputs[1].channel, None);
+        assert_eq!(sess.routes.len(), 5);
+        assert!(matches!(
+            sess.routes[0].target,
+            neume_dsl::ast::RouteTarget::Bus { .. }
+        ));
+        assert!(matches!(
+            sess.routes[2].target,
+            neume_dsl::ast::RouteTarget::Command { .. }
+        ));
     }
 
     #[test]

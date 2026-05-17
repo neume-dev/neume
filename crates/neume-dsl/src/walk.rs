@@ -7,9 +7,9 @@ use crate::ast::{
     AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt,
     EffectChain, EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody,
     MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program,
-    ModuleParam, RecordField, SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices,
-    SendRouteMode, SensorIndex, SensorPat, SortExpr, Stmt, SurfaceClause, TempoCurve, TempoKind,
-    ZoomSelector,
+    ModuleParam, RecordField, RouteFilter, RouteTarget, SceneAction, SectionTheoryOverride,
+    SectionUnit, SectionVoices, SendRouteMode, SensorIndex, SensorPat, SortExpr, Stmt,
+    SurfaceClause, TempoCurve, TempoKind, ZoomSelector,
 };
 
 /// Errors raised during the walk.
@@ -1699,6 +1699,8 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "group_decl" => walk_group(node, source),
         "send_route" => walk_send_route(node, source),
         "tempo_event" => walk_tempo_event(node, source),
+        "input_decl" => walk_input(node, source),
+        "route_decl" => walk_route(node, source),
         other => Err(WalkError::UnknownNode {
             position: "top-level statement",
             kind: other.to_owned(),
@@ -1809,6 +1811,143 @@ fn expr_to_ident(e: &Expr) -> Option<String> {
         Expr::Identifier { name } | Expr::Symbol { name } => Some(name.clone()),
         Expr::StringLit { value } => Some(value.clone()),
         _ => None,
+    }
+}
+
+fn walk_input(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let port = strip_quotes(text(child_field(node, "port")?, source)?).to_owned();
+    let channel = match child_field_optional(node, "channel") {
+        Some(n) => {
+            let raw: u8 = text(n, source)?
+                .parse()
+                .map_err(|_| WalkError::UnknownNode {
+                    position: "input_decl channel",
+                    kind: "integer".to_owned(),
+                    byte: n.start_byte(),
+                })?;
+            Some(raw)
+        }
+        None => None,
+    };
+    Ok(Stmt::InputDecl {
+        name,
+        port,
+        channel,
+    })
+}
+
+fn walk_route(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let route_source = text(child_field(node, "source")?, source)?.to_owned();
+    let filter = match child_field_optional(node, "filter") {
+        Some(f) => walk_route_filter(f, source)?,
+        None => RouteFilter::Any,
+    };
+    let target = walk_route_target(child_field(node, "target")?, source)?;
+    Ok(Stmt::RouteDecl {
+        source: route_source,
+        filter,
+        target,
+    })
+}
+
+fn parse_u8(node: Node<'_>, source: &[u8], position: &'static str) -> Result<u8, WalkError> {
+    text(node, source)?
+        .parse::<u8>()
+        .map_err(|_| WalkError::UnknownNode {
+            position,
+            kind: "integer".to_owned(),
+            byte: node.start_byte(),
+        })
+}
+
+fn walk_route_filter(node: Node<'_>, source: &[u8]) -> Result<RouteFilter, WalkError> {
+    match node.kind() {
+        "route_filter_note" => {
+            let channel = match child_field_optional(node, "channel") {
+                Some(n) => Some(parse_u8(n, source, "route note channel")?),
+                None => None,
+            };
+            let range = match child_field_optional(node, "range") {
+                Some(r) => {
+                    if r.kind() == "bar_range" {
+                        let lo = parse_u8(child_field(r, "start")?, source, "route note range lo")?;
+                        let hi = parse_u8(child_field(r, "end")?, source, "route note range hi")?;
+                        Some((lo, hi))
+                    } else if r.kind() == "integer" {
+                        let n = parse_u8(r, source, "route note key")?;
+                        Some((n, n))
+                    } else {
+                        None
+                    }
+                }
+                None => None,
+            };
+            Ok(RouteFilter::Note { range, channel })
+        }
+        "route_filter_cc" => {
+            let number = parse_u8(child_field(node, "number")?, source, "route cc number")?;
+            let channel = match child_field_optional(node, "channel") {
+                Some(n) => Some(parse_u8(n, source, "route cc channel")?),
+                None => None,
+            };
+            Ok(RouteFilter::Cc { number, channel })
+        }
+        other => Err(WalkError::UnknownNode {
+            position: "route_filter",
+            kind: other.to_owned(),
+            byte: node.start_byte(),
+        }),
+    }
+}
+
+fn walk_route_target(node: Node<'_>, source: &[u8]) -> Result<RouteTarget, WalkError> {
+    match node.kind() {
+        "route_target_param" => {
+            let host = text(child_field(node, "host")?, source)?.to_owned();
+            let pnode = child_field(node, "param")?;
+            let name = if pnode.kind() == "string" {
+                strip_quotes(text(pnode, source)?).to_owned()
+            } else {
+                text(pnode, source)?.to_owned()
+            };
+            Ok(RouteTarget::Param { host, name })
+        }
+        "route_target_command" => {
+            let raw = text(child_field(node, "name")?, source)?;
+            Ok(RouteTarget::Command {
+                name: strip_quotes(raw).to_owned(),
+            })
+        }
+        "route_target_scene" => {
+            let raw = text(child_field(node, "index")?, source)?;
+            let index: usize = raw.parse().map_err(|_| WalkError::UnknownNode {
+                position: "route scene index",
+                kind: "integer".to_owned(),
+                byte: node.start_byte(),
+            })?;
+            Ok(RouteTarget::Scene { index })
+        }
+        "route_target_launch" => {
+            let track =
+                strip_quotes(text(child_field(node, "track")?, source)?).to_owned();
+            let raw = text(child_field(node, "scene")?, source)?;
+            let scene: usize = raw.parse().map_err(|_| WalkError::UnknownNode {
+                position: "route launch scene index",
+                kind: "integer".to_owned(),
+                byte: node.start_byte(),
+            })?;
+            Ok(RouteTarget::LaunchClip { track, scene })
+        }
+        "route_target_bus" => {
+            let name = text(child_field(node, "name")?, source)?.to_owned();
+            Ok(RouteTarget::Bus { name })
+        }
+        other => Err(WalkError::UnknownNode {
+            position: "route_target",
+            kind: other.to_owned(),
+            byte: node.start_byte(),
+        }),
     }
 }
 

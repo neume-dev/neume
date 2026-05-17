@@ -4580,6 +4580,10 @@
             "named": true
           },
           {
+            "type": "input_decl",
+            "named": true
+          },
+          {
             "type": "lens_decl",
             "named": true
           },
@@ -4617,6 +4621,10 @@
           },
           {
             "type": "record_decl",
+            "named": true
+          },
+          {
+            "type": "route_decl",
             "named": true
           },
           {
@@ -5802,6 +5810,42 @@
           },
           {
             "type": "weighted_choice_expr",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "input_decl",
+    "named": true,
+    "fields": {
+      "channel": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "port": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
             "named": true
           }
         ]
@@ -8597,6 +8641,10 @@
             "named": true
           },
           {
+            "type": "input_decl",
+            "named": true
+          },
+          {
             "type": "lens_decl",
             "named": true
           },
@@ -8634,6 +8682,10 @@
           },
           {
             "type": "record_decl",
+            "named": true
+          },
+          {
+            "type": "route_decl",
             "named": true
           },
           {
@@ -10189,6 +10241,222 @@
     }
   },
   {
+    "type": "route_decl",
+    "named": true,
+    "fields": {
+      "filter": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "route_filter_cc",
+            "named": true
+          },
+          {
+            "type": "route_filter_note",
+            "named": true
+          }
+        ]
+      },
+      "source": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "target": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "route_target_bus",
+            "named": true
+          },
+          {
+            "type": "route_target_command",
+            "named": true
+          },
+          {
+            "type": "route_target_launch",
+            "named": true
+          },
+          {
+            "type": "route_target_param",
+            "named": true
+          },
+          {
+            "type": "route_target_scene",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "route_filter_cc",
+    "named": true,
+    "fields": {
+      "channel": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "number": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "route_filter_note",
+    "named": true,
+    "fields": {
+      "channel": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "range": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "bar_range",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "route_target_bus",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "route_target_command",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "route_target_launch",
+    "named": true,
+    "fields": {
+      "scene": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "track": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "route_target_param",
+    "named": true,
+    "fields": {
+      "host": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "param": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "route_target_scene",
+    "named": true,
+    "fields": {
+      "index": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "scene_decl",
     "named": true,
     "fields": {
@@ -11000,6 +11268,10 @@
           "named": true
         },
         {
+          "type": "input_decl",
+          "named": true
+        },
+        {
           "type": "lens_decl",
           "named": true
         },
@@ -11037,6 +11309,10 @@
         },
         {
           "type": "record_decl",
+          "named": true
+        },
+        {
+          "type": "route_decl",
           "named": true
         },
         {
@@ -12687,6 +12963,10 @@
             "named": true
           },
           {
+            "type": "input_decl",
+            "named": true
+          },
+          {
             "type": "lens_decl",
             "named": true
           },
@@ -12724,6 +13004,10 @@
           },
           {
             "type": "record_decl",
+            "named": true
+          },
+          {
+            "type": "route_decl",
             "named": true
           },
           {
@@ -13112,11 +13396,19 @@
     "named": false
   },
   {
+    "type": "channel",
+    "named": false
+  },
+  {
     "type": "clap",
     "named": false
   },
   {
     "type": "click",
+    "named": false
+  },
+  {
+    "type": "command",
     "named": false
   },
   {
@@ -13244,6 +13536,10 @@
     "named": false
   },
   {
+    "type": "input",
+    "named": false
+  },
+  {
     "type": "integer",
     "named": true
   },
@@ -13257,6 +13553,10 @@
   },
   {
     "type": "kernel",
+    "named": false
+  },
+  {
+    "type": "launch",
     "named": false
   },
   {
@@ -13314,6 +13614,10 @@
   },
   {
     "type": "mute",
+    "named": false
+  },
+  {
+    "type": "note",
     "named": false
   },
   {
@@ -13381,6 +13685,10 @@
     "named": false
   },
   {
+    "type": "route",
+    "named": false
+  },
+  {
     "type": "scene",
     "named": false
   },
@@ -13442,6 +13750,10 @@
   },
   {
     "type": "to",
+    "named": false
+  },
+  {
+    "type": "track",
     "named": false
   },
   {

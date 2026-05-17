@@ -570,6 +570,64 @@ fn denote_stmt(
             b = b.edge(&pid, &cid, "code", Some("expr"))?;
             Some(pid)
         }
+        Stmt::InputDecl { name, port, .. } => {
+            let iid = vertex_id("input", name, counter);
+            b = b.vertex(&iid, "midi-input", None)?;
+            // Edge to a vertex representing the OS port; the bridge
+            // surface can render port as a stable side resource.
+            let port_id = format!("midi-port.{port}");
+            if !b.has_vertex(&port_id) {
+                b = b.vertex(&port_id, "midi-port", None)?;
+            }
+            b = b.edge(&iid, &port_id, "port", Some(port.as_str()))?;
+            Some(iid)
+        }
+        Stmt::RouteDecl { source, target, .. } => {
+            let rid = vertex_id("route", source, counter);
+            b = b.vertex(&rid, "midi-route", None)?;
+            // Source edge: an input vertex (lazy-create if absent so
+            // forward-declared routes still denote).
+            let src_id = vertex_id_for_named("input", source);
+            if !b.has_vertex(&src_id) {
+                b = b.vertex(&src_id, "midi-input", None)?;
+            }
+            b = b.edge(&rid, &src_id, "source", Some(source.as_str()))?;
+            // Target edge: shape depends on destination kind. Keep the
+            // edge labels stable so downstream lensings can pattern-
+            // match on them.
+            let (target_label, target_id, edge_label) = match target {
+                crate::ast::RouteTarget::Bus { name } => (
+                    "bus".to_owned(),
+                    vertex_id_for_named("bus", name),
+                    "bus",
+                ),
+                crate::ast::RouteTarget::Param { host, name } => (
+                    "param".to_owned(),
+                    vertex_id_for_named("param", &format!("{host}.{name}")),
+                    "param",
+                ),
+                crate::ast::RouteTarget::Command { name } => (
+                    format!("command:{name}"),
+                    format!("command.{name}"),
+                    "command",
+                ),
+                crate::ast::RouteTarget::Scene { index } => (
+                    format!("scene:{index}"),
+                    format!("scene.{index}"),
+                    "scene",
+                ),
+                crate::ast::RouteTarget::LaunchClip { track, scene } => (
+                    format!("launch:{track}:{scene}"),
+                    format!("launch.{track}.{scene}"),
+                    "launch",
+                ),
+            };
+            if !b.has_vertex(&target_id) {
+                b = b.vertex(&target_id, "midi-target", None)?;
+            }
+            b = b.edge(&rid, &target_id, edge_label, Some(target_label.as_str()))?;
+            Some(rid)
+        }
     };
     if let (Some(parent_id), Some(child_id)) = (parent, top.as_deref()) {
         b = b.edge(parent_id, child_id, "body", None)?;

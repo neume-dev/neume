@@ -984,6 +984,37 @@ pub enum Stmt {
         #[serde(default)]
         mode: SendRouteMode,
     },
+    /// `input <name> : midi '<port>' [channel <n>]`. Declares an
+    /// external MIDI input source the live runtime opens at session
+    /// start; routes (see [`Stmt::RouteDecl`]) consume events from
+    /// it. `channel` is a MIDI channel (1-16, source-level); when
+    /// present, only channel-voice messages on that channel are
+    /// admitted into the source.
+    #[serde(rename = "input")]
+    InputDecl {
+        /// Local input name (used by `route <name> ...`).
+        name: String,
+        /// MIDI port substring; the runtime opens every port whose
+        /// name contains this substring.
+        port: String,
+        /// Optional source-level channel filter (`1..=16`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        channel: Option<u8>,
+    },
+    /// `route <source> [filter] -> <target>`. Maps inbound events
+    /// from an [`Stmt::InputDecl`]'s source to a runtime destination.
+    /// The source may name either an `input` (ad-hoc MIDI port) or a
+    /// `device` (a port + channel pair resolved against the device's
+    /// profile attributes).
+    #[serde(rename = "route")]
+    RouteDecl {
+        /// Source name (matches an `InputDecl::name` or a `DeviceDecl::name`).
+        source: String,
+        /// Filter on which events from the source the route consumes.
+        filter: RouteFilter,
+        /// Where the matched events go.
+        target: RouteTarget,
+    },
 }
 
 /// Pre- or post-fader tap point for a [`Stmt::SendRoute`].
@@ -1074,6 +1105,78 @@ pub enum TempoKind {
         over_bars: f64,
         /// Shape of the ramp.
         curve: TempoCurve,
+    },
+}
+
+/// Filter on which events from a MIDI input source a route consumes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "filter")]
+pub enum RouteFilter {
+    /// No filter: every channel-voice message goes through.
+    #[serde(rename = "any")]
+    Any,
+    /// Note-on / note-off only. `range` optionally narrows to a key
+    /// range; `channel` optionally narrows to a single channel (1-16,
+    /// source-level).
+    #[serde(rename = "note")]
+    Note {
+        /// `Some((lo, hi))` to restrict to MIDI keys in `[lo, hi]`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        range: Option<(u8, u8)>,
+        /// Optional source-level channel filter.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        channel: Option<u8>,
+    },
+    /// CC change with a fixed controller number.
+    #[serde(rename = "cc")]
+    Cc {
+        /// CC number `0..=127`.
+        number: u8,
+        /// Optional source-level channel filter.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        channel: Option<u8>,
+    },
+}
+
+/// Destination of a [`Stmt::RouteDecl`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "target")]
+pub enum RouteTarget {
+    /// `<bus_name>` - send the event to a declared bus's track.
+    #[serde(rename = "bus")]
+    Bus {
+        /// Bus or voice name; the runtime resolves it to the track
+        /// output that carries the bus's plugin / synth.
+        name: String,
+    },
+    /// `<host>.<param>` - drive a plugin parameter mapping target.
+    #[serde(rename = "param")]
+    Param {
+        /// Bus / send name carrying the plugin instance.
+        host: String,
+        /// Plugin parameter name.
+        name: String,
+    },
+    /// `command '<name>'` - fire a runtime control command (`play`,
+    /// `stop`, `rewind`, ...).
+    #[serde(rename = "command")]
+    Command {
+        /// Command name; one of `play`, `stop`, `rewind`.
+        name: String,
+    },
+    /// `scene <idx>` - launch a scene column by index.
+    #[serde(rename = "scene")]
+    Scene {
+        /// Scene index (0-based).
+        index: usize,
+    },
+    /// `launch track '<name>' scene <idx>` - launch a single clip cell.
+    #[serde(rename = "launch_clip")]
+    LaunchClip {
+        /// Track name.
+        track: String,
+        /// Scene index.
+        scene: usize,
     },
 }
 
@@ -2117,6 +2220,71 @@ mod tests {
         };
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"stmt\":\"directive\""));
+    }
+
+    #[test]
+    fn stmt_input_round_trips() {
+        round_trip(&Stmt::InputDecl {
+            name: "keys".into(),
+            port: "IAC Driver Bus 1".into(),
+            channel: Some(1),
+        });
+        round_trip(&Stmt::InputDecl {
+            name: "pads".into(),
+            port: "Push 2".into(),
+            channel: None,
+        });
+    }
+
+    #[test]
+    fn stmt_route_round_trips() {
+        round_trip(&Stmt::RouteDecl {
+            source: "keys".into(),
+            filter: RouteFilter::Any,
+            target: RouteTarget::Bus {
+                name: "lead".into(),
+            },
+        });
+        round_trip(&Stmt::RouteDecl {
+            source: "keys".into(),
+            filter: RouteFilter::Cc {
+                number: 1,
+                channel: Some(1),
+            },
+            target: RouteTarget::Param {
+                host: "lead".into(),
+                name: "Filter Frequency".into(),
+            },
+        });
+        round_trip(&Stmt::RouteDecl {
+            source: "pads".into(),
+            filter: RouteFilter::Cc {
+                number: 113,
+                channel: None,
+            },
+            target: RouteTarget::Command {
+                name: "play".into(),
+            },
+        });
+        round_trip(&Stmt::RouteDecl {
+            source: "pads".into(),
+            filter: RouteFilter::Note {
+                range: Some((36, 36)),
+                channel: Some(16),
+            },
+            target: RouteTarget::Scene { index: 0 },
+        });
+        round_trip(&Stmt::RouteDecl {
+            source: "pads".into(),
+            filter: RouteFilter::Note {
+                range: Some((36, 48)),
+                channel: None,
+            },
+            target: RouteTarget::LaunchClip {
+                track: "kick".into(),
+                scene: 0,
+            },
+        });
     }
 
     #[test]

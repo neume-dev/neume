@@ -68,7 +68,7 @@ pub use runtime::{
     RuntimeSnapshot,
 };
 pub use session::{
-    ArrangementSection, LaunchQuantize, Scene, Session, SessionTempoMap, SessionTempoPoint,
-    SessionTempoRamp,
+    ArrangementSection, InputRoute, InputSource, LaunchQuantize, Scene, Session, SessionTempoMap,
+    SessionTempoPoint, SessionTempoRamp,
 };
 pub use track::{SendMode, SendSlot, Track, TrackKind};

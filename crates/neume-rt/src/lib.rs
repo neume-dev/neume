@@ -28,6 +28,7 @@ pub mod clip_player;
 pub mod discovery;
 pub mod engine;
 pub mod link;
+pub mod midi_in;
 pub mod midi_out;
 pub mod osc_out;
 pub mod plugin;
@@ -46,6 +47,9 @@ pub use click::{ClickSynth, ClickVoice, db_to_linear};
 pub use cpal;
 pub use engine::{Engine, EngineError};
 pub use link::{DEFAULT_QUANTUM, LinkSnapshot, LinkSync};
+pub use midi_in::{
+    MidiInError, MidiInput, MidiInputEvent, MidiMessage as MidiInputMessage, list_input_ports,
+};
 pub use midi_out::{MidiError, MidiMessage, MidiSink, list_output_ports};
 pub use osc_out::{OscError, OscSink};
 pub use clap_host::ClapHost;

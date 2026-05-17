@@ -7,6 +7,35 @@ use crate::clip::Clip;
 use crate::kernel_runtime::RuntimeKernel;
 use crate::track::{SendMode, Track};
 
+/// One `input <name> : midi '<port>' [channel N]` declaration lifted
+/// into the session. The runtime opens the port at start and feeds the
+/// resulting [`InputRoute`]s with channel-voice events from it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InputSource {
+    /// Local input name (matches `route <name> ...`).
+    pub name: String,
+    /// MIDI port substring; the runtime opens every port whose name
+    /// contains this substring (case-insensitive).
+    pub port: String,
+    /// Optional source-level channel filter (`1..=16`). When set,
+    /// channel-voice messages on other channels are dropped at the
+    /// input boundary.
+    pub channel: Option<u8>,
+}
+
+/// One `route <source> [filter] -> <target>` declaration lifted into
+/// the session. The runtime evaluates routes once per audio block
+/// against the inbound input events.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InputRoute {
+    /// Source name (matches an `InputSource::name`).
+    pub source: String,
+    /// Filter shape carried over from the AST.
+    pub filter: neume_dsl::ast::RouteFilter,
+    /// Destination shape carried over from the AST.
+    pub target: neume_dsl::ast::RouteTarget,
+}
+
 /// One row in the session matrix maps to one Scene name. Scenes are
 /// columns of clips; launching a scene fires every non-empty clip in
 /// that column simultaneously (subject to quantization).
@@ -287,6 +316,17 @@ pub struct Session {
     /// [`LiveRuntime::play`].
     #[serde(default)]
     pub count_in_bars: u32,
+    /// `input ...` and `device ...` declarations that produce
+    /// external MIDI input sources. The live runtime opens these at
+    /// session start. A single source can represent either an ad-hoc
+    /// port (`input <name> : midi '<port>'`) or a port + channel pair
+    /// resolved from a device profile (`device <name> = ...`).
+    #[serde(default)]
+    pub inputs: Vec<InputSource>,
+    /// `route ...` declarations: how to dispatch events from each
+    /// input to bus / parameter / command / launch destinations.
+    #[serde(default)]
+    pub routes: Vec<InputRoute>,
 }
 
 fn default_scene_loop() -> bool {
@@ -355,6 +395,8 @@ impl Session {
             default_loop_ticks: BAR,
             click_default_enabled: false,
             count_in_bars: 0,
+            inputs: Vec::new(),
+            routes: Vec::new(),
         }
     }
 

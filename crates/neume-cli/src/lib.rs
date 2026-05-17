@@ -12,6 +12,7 @@ pub mod genres;
 pub mod load_project;
 pub mod meter;
 pub mod meta;
+pub mod midi;
 pub mod parse;
 pub mod play;
 pub mod plugin;
@@ -66,6 +67,8 @@ pub enum Command {
     LoadProject(load_project::LoadProjectArgs),
     /// Print a human-readable diff between two `.neume-project` files.
     DiffProject(diff_project::DiffProjectArgs),
+    /// MIDI port helpers (list-inputs / list-outputs).
+    Midi(midi::MidiArgs),
 }
 
 /// Errors surfaced by the CLI library.
@@ -147,5 +150,6 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::SaveProject(args) => save_project::run(args),
         Command::LoadProject(args) => load_project::run(args),
         Command::DiffProject(args) => diff_project::run(args),
+        Command::Midi(args) => midi::run(args),
     }
 }

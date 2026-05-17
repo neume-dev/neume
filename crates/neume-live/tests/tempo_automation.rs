@@ -54,6 +54,8 @@ fn render_offline_advances_play_head_by_tempo_map() {
         loop_arrangement: false,
         enable_audio_input: false,
         audio_input_buffer_frames: 1024,
+        extra_midi_inputs: Vec::new(),
+        extra_midi_routes: Vec::new(),
     };
     let sample_rate: u32 = 48_000;
     let block: u32 = 256;

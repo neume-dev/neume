@@ -30,7 +30,7 @@ use neume_rt::tempo_map::{
 };
 use neume_rt::{
     AudioError, AudioInError, AudioInput, AudioSink, BlockFn, Engine, LoopRecorder, MidiError,
-    MidiSink, PluginEvent, Transport,
+    MidiInError, MidiInput, MidiInputEvent, MidiInputMessage, MidiSink, PluginEvent, Transport,
     clip_player::ClipSource,
     scheduler::SchedEvent,
 };
@@ -57,6 +57,9 @@ pub enum RuntimeError {
     /// midir failed to open a requested port.
     #[error(transparent)]
     Midi(#[from] MidiError),
+    /// midir failed to open a requested input port.
+    #[error(transparent)]
+    MidiIn(#[from] MidiInError),
 }
 
 /// Configuration knobs for [`LiveRuntime::start`].
@@ -89,6 +92,15 @@ pub struct RuntimeOptions {
     /// overflow, so larger buffers tolerate longer UI-thread stalls
     /// between `pump`s.
     pub audio_input_buffer_frames: usize,
+    /// Extra `(name, port-substring, optional channel)` MIDI inputs
+    /// to open alongside any `input ...` declarations in the session.
+    /// Used by `neume play --midi-in <port>` to drive a session from
+    /// an external controller without editing the source.
+    pub extra_midi_inputs: Vec<(String, String, Option<u8>)>,
+    /// Extra routes to install at start, on top of `session.routes`.
+    /// Used by `neume play --midi-route <expr>` to register one-off
+    /// routes from the CLI without editing the source.
+    pub extra_midi_routes: Vec<crate::session::InputRoute>,
 }
 
 impl Default for RuntimeOptions {
@@ -101,6 +113,8 @@ impl Default for RuntimeOptions {
             loop_arrangement: false,
             enable_audio_input: false,
             audio_input_buffer_frames: 8192,
+            extra_midi_inputs: Vec::new(),
+            extra_midi_routes: Vec::new(),
         }
     }
 }
@@ -621,6 +635,10 @@ struct AudioWorld {
     /// the runtime is running without monitors enrolled. Installed
     /// by [`LiveRuntime::install_monitor_taps`] from the control side.
     monitor_taps: Option<MonitorTaps>,
+    /// Extra routes installed by `:midi-route` / `--midi-route` on top
+    /// of `session.routes`. Concatenated with the session's routes
+    /// each block.
+    extra_routes: Vec<crate::session::InputRoute>,
 }
 
 /// Audio-thread dependencies that the cpal callback captures by clone
@@ -631,9 +649,47 @@ struct AudioDeps {
     engine: Arc<Engine>,
     metrics: Arc<Metrics>,
     cmd_rx: Receiver<Command>,
+    /// Sender corresponding to `cmd_rx`; used by the audio thread to
+    /// re-queue commands as a side effect of route firing (e.g. a
+    /// `route ... -> command 'play'` synthesises a `Command::Play`).
+    cmd_tx_self: Sender<Command>,
     rec_tx: Sender<FinishedRecording>,
     enable_synth: bool,
     external_midi_open: bool,
+    /// One open MIDI input per session input declaration. Shared so
+    /// the audio thread can drain pump() each block. Plus a synthetic
+    /// `inject` channel used by the CLI / TUI to push test events.
+    midi_inputs: Arc<MidiInputs>,
+}
+
+/// Shared MIDI input bundle. Each named entry holds an open
+/// [`MidiInput`] (or `None` when the requested port did not match an
+/// available device) plus an activity counter the TUI samples for the
+/// status-bar LED.
+pub(crate) struct MidiInputBundle {
+    /// Local input name (matches `route <name> ...`).
+    pub(crate) name: String,
+    /// User-visible port substring requested by the session.
+    pub(crate) requested_port: String,
+    /// Open MIDI input, or `None` when no matching port was found.
+    pub(crate) input: Option<MidiInput>,
+    /// Source-level channel filter (`1..=16`).
+    pub(crate) channel_filter: Option<u8>,
+    /// Number of events seen on this input since runtime start.
+    pub(crate) activity: AtomicU64,
+}
+
+/// Per-runtime MIDI input registry.
+pub(crate) struct MidiInputs {
+    pub(crate) bundles: Mutex<Vec<MidiInputBundle>>,
+}
+
+impl MidiInputs {
+    fn new() -> Self {
+        Self {
+            bundles: Mutex::new(Vec::new()),
+        }
+    }
 }
 
 /// Live performance runtime.
@@ -660,6 +716,8 @@ pub struct LiveRuntime {
     /// Transport handle retained on the control side so device-swap
     /// can re-stamp the new sink's sample rate onto it.
     transport: Transport,
+    /// MIDI input registry, shared with the audio thread.
+    midi_inputs: Arc<MidiInputs>,
 }
 
 impl LiveRuntime {
@@ -857,15 +915,40 @@ impl LiveRuntime {
             plugin_silent_input: Vec::new(),
             pending_plugin_silence: false,
             monitor_taps: None,
+            extra_routes: options.extra_midi_routes.clone(),
         }));
+        // Open one MIDI input per session input declaration plus any
+        // CLI-supplied extras. Failure to match a port is non-fatal:
+        // we still register the bundle with `input = None` so the rest
+        // of the session can run and the UI can show the missing port.
+        let midi_inputs = Arc::new(MidiInputs::new());
+        {
+            let mut guard = midi_inputs.bundles.lock().expect("midi inputs poisoned");
+            // Session-declared inputs first, then CLI extras.
+            let session_inputs = world
+                .lock()
+                .map(|w| w.session.inputs.clone())
+                .unwrap_or_default();
+            for src in session_inputs {
+                let bundle = open_input_bundle(&src.name, &src.port, src.channel);
+                guard.push(bundle);
+            }
+            for (name, port, channel) in &options.extra_midi_inputs {
+                let bundle = open_input_bundle(name, port, *channel);
+                guard.push(bundle);
+            }
+        }
+
         let deps = AudioDeps {
             transport: transport.clone(),
             engine: engine.clone(),
             metrics: metrics.clone(),
             cmd_rx,
+            cmd_tx_self: cmd_tx.clone(),
             rec_tx,
             enable_synth: options.enable_builtin_synth,
             external_midi_open,
+            midi_inputs: midi_inputs.clone(),
         };
 
         let block_fn = make_block_fn(world.clone(), deps.clone());
@@ -881,7 +964,91 @@ impl LiveRuntime {
             world,
             deps,
             transport,
+            midi_inputs,
         })
+    }
+
+    /// Names of currently-open MIDI input ports (one entry per session
+    /// input declaration; ports that failed to match report the
+    /// requested substring with a `(missing)` suffix).
+    #[must_use]
+    pub fn midi_input_ports(&self) -> Vec<String> {
+        let guard = match self.midi_inputs.bundles.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        guard
+            .iter()
+            .map(|b| {
+                let connected = b
+                    .input
+                    .as_ref()
+                    .is_some_and(|i| !i.open_ports().is_empty());
+                if connected {
+                    let real = b
+                        .input
+                        .as_ref()
+                        .map_or_else(String::new, |i| i.open_ports().join(", "));
+                    format!("{}: {real}", b.name)
+                } else {
+                    format!("{}: {} (missing)", b.name, b.requested_port)
+                }
+            })
+            .collect()
+    }
+
+    /// Inject a synthetic MIDI input event into the named source. Used
+    /// by the CLI / TUI / tests to drive the runtime deterministically
+    /// without a real MIDI device. Returns `false` if no input with
+    /// that name was opened.
+    pub fn inject_midi_input(&self, source: &str, message: MidiInputMessage) -> bool {
+        let guard = match self.midi_inputs.bundles.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        for bundle in guard.iter() {
+            if bundle.name == source {
+                if let Some(inp) = &bundle.input {
+                    inp.inject(MidiInputEvent {
+                        port: bundle.name.clone(),
+                        timestamp_ns: 0,
+                        message,
+                    });
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Per-input activity counter (events received since runtime
+    /// start). One entry per session input, in declaration order.
+    #[must_use]
+    pub fn midi_input_activity(&self) -> Vec<(String, u64)> {
+        let guard = match self.midi_inputs.bundles.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        guard
+            .iter()
+            .map(|b| (b.name.clone(), b.activity.load(Ordering::Relaxed)))
+            .collect()
+    }
+
+    /// Add a route at runtime. The audio thread picks it up at the
+    /// start of the next block.
+    pub fn add_midi_route(&self, route: crate::session::InputRoute) {
+        if let Ok(mut guard) = self.world.lock() {
+            guard.extra_routes.push(route);
+        }
+    }
+
+    /// Clear all CLI / TUI-added routes (does not touch session-declared
+    /// routes).
+    pub fn clear_extra_midi_routes(&self) {
+        if let Ok(mut guard) = self.world.lock() {
+            guard.extra_routes.clear();
+        }
     }
 
     /// Start the transport. Honors any `@count-in N bars` stored on
@@ -1529,15 +1696,18 @@ pub fn render_offline(
         plugin_silent_input: Vec::new(),
         pending_plugin_silence: false,
         monitor_taps: None,
+        extra_routes: Vec::new(),
     };
     let deps = AudioDeps {
         transport: transport.clone(),
         engine,
         metrics,
         cmd_rx,
+        cmd_tx_self: cmd_tx.clone(),
         rec_tx,
         enable_synth: options.enable_builtin_synth,
         external_midi_open: false,
+        midi_inputs: Arc::new(MidiInputs::new()),
     };
 
     let total_samples = (total_frames as usize) * 2;
@@ -1593,6 +1763,238 @@ pub fn write_stereo_wav(
 /// Build a cpal callback that locks `world` once per block and runs
 /// [`audio_tick`] against the captured [`AudioDeps`]. The same world
 /// can be shared between successive callbacks across device swaps.
+/// Open one MIDI input port for a single session input declaration.
+/// Failure to open the OS subsystem or the matched port is non-fatal:
+/// we log a single line to stderr and return a bundle whose `input`
+/// is `None`, so the rest of the session can run unimpeded.
+fn open_input_bundle(name: &str, port: &str, channel: Option<u8>) -> MidiInputBundle {
+    let res = MidiInput::open(&[port]);
+    let input = match res {
+        Ok(input) => {
+            if input.open_ports().is_empty() {
+                eprintln!(
+                    "neume: no MIDI input port matched `{port}` for input `{name}`; \
+                     route will receive no events until the port appears"
+                );
+                Some(input)
+            } else {
+                Some(input)
+            }
+        }
+        Err(err) => {
+            eprintln!("neume: MIDI input `{name}` ({port}) failed to open: {err}");
+            None
+        }
+    };
+    MidiInputBundle {
+        name: name.to_owned(),
+        requested_port: port.to_owned(),
+        input,
+        channel_filter: channel,
+        activity: AtomicU64::new(0),
+    }
+}
+
+/// Translate a routed MIDI input event into the runtime side effects
+/// requested by the route table. Called from the audio thread once
+/// per dispatched event.
+#[allow(clippy::too_many_arguments)]
+fn dispatch_routed_event(
+    bundle_name: &str,
+    msg: &MidiInputMessage,
+    target: &neume_dsl::ast::RouteTarget,
+    session: &Session,
+    engine: &Engine,
+    launcher: &mut Launcher,
+    plugins: &mut LivePlugins,
+    cmd_tx_for_self: &Sender<Command>,
+) {
+    use neume_dsl::ast::RouteTarget;
+    let _ = bundle_name;
+    match target {
+        RouteTarget::Bus { name } => {
+            // Find the track whose name matches the bus / voice name
+            // and re-emit the message as a SchedEvent at the current
+            // tick. We use `engine.schedule` so the event flows
+            // through the regular dispatch path.
+            let dest = session
+                .tracks
+                .iter()
+                .find(|t| &t.name == name)
+                .map_or_else(|| format!("synth:{name}"), |t| t.output.clone());
+            let channel = session
+                .tracks
+                .iter()
+                .find(|t| &t.name == name)
+                .map_or(0, |t| t.midi_channel);
+            let sched = match msg {
+                MidiInputMessage::NoteOn { key, velocity, .. } => Some(SchedEvent::NoteOn {
+                    channel,
+                    key: *key,
+                    velocity: *velocity,
+                    destination: dest,
+                }),
+                MidiInputMessage::NoteOff { key, velocity, .. } => Some(SchedEvent::NoteOff {
+                    channel,
+                    key: *key,
+                    velocity: *velocity,
+                    destination: dest,
+                }),
+                MidiInputMessage::Cc { cc, value, .. } => Some(SchedEvent::Cc {
+                    channel,
+                    cc: *cc,
+                    value: *value,
+                    destination: dest,
+                }),
+                MidiInputMessage::PitchBend { value, .. } => Some(SchedEvent::PitchBend {
+                    channel,
+                    value: *value,
+                    destination: dest,
+                }),
+                MidiInputMessage::ChannelPressure { value, .. } => {
+                    Some(SchedEvent::ChannelPressure {
+                        channel,
+                        value: *value,
+                        destination: dest,
+                    })
+                }
+                MidiInputMessage::PolyAftertouch { key, value, .. } => {
+                    Some(SchedEvent::PolyAftertouch {
+                        channel,
+                        key: *key,
+                        value: *value,
+                        destination: dest,
+                    })
+                }
+                _ => None,
+            };
+            if let Some(ev) = sched {
+                engine.schedule(0, ev);
+            }
+        }
+        RouteTarget::Param { host, name } => {
+            // Locate the track + plugin slot for `host`, then look up
+            // the parameter id by name and push a ParamValue event into
+            // the plugin's event scratch.
+            let Some(track_idx) = session
+                .tracks
+                .iter()
+                .position(|t| &t.name == host)
+            else {
+                return;
+            };
+            let Some(slot) = plugins.instruments.get_mut(track_idx).and_then(|s| s.as_mut())
+            else {
+                return;
+            };
+            let Some(param) = slot
+                .params()
+                .iter()
+                .find(|p| p.name.eq_ignore_ascii_case(name))
+                .cloned()
+            else {
+                return;
+            };
+            let value = match msg {
+                MidiInputMessage::Cc { value, .. }
+                | MidiInputMessage::ChannelPressure { value, .. } => f32::from(*value) / 127.0,
+                MidiInputMessage::PitchBend { value, .. } => {
+                    (f32::from(*value) + 8192.0) / 16383.0
+                }
+                MidiInputMessage::NoteOn { velocity, .. } => f32::from(*velocity) / 127.0,
+                _ => return,
+            };
+            let scaled = param.min + value * (param.max - param.min);
+            let _ = slot.set_param(param.id, scaled);
+        }
+        RouteTarget::Command { name } => {
+            let cmd = match name.to_ascii_lowercase().as_str() {
+                "play" => Command::Play,
+                "stop" => Command::Stop,
+                "rewind" => Command::Rewind,
+                _ => return,
+            };
+            let _ = cmd_tx_for_self.try_send(cmd);
+        }
+        RouteTarget::Scene { index } => {
+            let _ = launcher.launch_scene_at(session, *index, 0);
+        }
+        RouteTarget::LaunchClip { track, scene } => {
+            if let Some(idx) = session.tracks.iter().position(|t| &t.name == track) {
+                let _ = launcher.launch_clip(session, idx, *scene, 0);
+            }
+        }
+    }
+}
+
+/// Return `true` when the route's filter matches the message.
+fn route_matches(
+    msg: &MidiInputMessage,
+    source_channel_filter: Option<u8>,
+    filter: &neume_dsl::ast::RouteFilter,
+) -> bool {
+    use neume_dsl::ast::RouteFilter;
+    // The source-level channel filter applies first: messages on
+    // other channels are dropped before any route considers them.
+    if let (Some(ch_one_based), Some(msg_ch)) = (source_channel_filter, msg.channel()) {
+        let want = ch_one_based.saturating_sub(1);
+        if want != msg_ch {
+            return false;
+        }
+    }
+    match filter {
+        RouteFilter::Any => matches!(
+            msg,
+            MidiInputMessage::NoteOn { .. }
+                | MidiInputMessage::NoteOff { .. }
+                | MidiInputMessage::Cc { .. }
+                | MidiInputMessage::PitchBend { .. }
+                | MidiInputMessage::ChannelPressure { .. }
+                | MidiInputMessage::PolyAftertouch { .. }
+                | MidiInputMessage::ProgramChange { .. }
+        ),
+        RouteFilter::Note { range, channel } => {
+            let (key, msg_ch) = match msg {
+                MidiInputMessage::NoteOn {
+                    key, channel: c, ..
+                }
+                | MidiInputMessage::NoteOff {
+                    key, channel: c, ..
+                } => (*key, *c),
+                _ => return false,
+            };
+            if let Some(want) = channel {
+                if want.saturating_sub(1) != msg_ch {
+                    return false;
+                }
+            }
+            if let Some((lo, hi)) = range {
+                if key < *lo || key > *hi {
+                    return false;
+                }
+            }
+            true
+        }
+        RouteFilter::Cc { number, channel } => {
+            let (cc, msg_ch) = match msg {
+                MidiInputMessage::Cc {
+                    cc, channel: c, ..
+                } => (*cc, *c),
+                _ => return false,
+            };
+            if cc != *number {
+                return false;
+            }
+            if let Some(want) = channel {
+                if want.saturating_sub(1) != msg_ch {
+                    return false;
+                }
+            }
+            true
+        }
+    }
+}
+
 fn make_block_fn(world: Arc<Mutex<AudioWorld>>, deps: AudioDeps) -> BlockFn {
     Box::new(move |frames: u32| {
         let mut guard = match world.lock() {
@@ -1734,6 +2136,59 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
         || world.session.groups.len() != group_count_before
     {
         world.mixdown.rebuild(&world.session);
+    }
+
+    // Drain every open MIDI input ring and dispatch matched routes.
+    // We hold the lock only long enough to copy out the per-input
+    // event vecs; route evaluation runs without it so other control
+    // threads can read activity counters concurrently.
+    let drained_inputs: Vec<(String, Option<u8>, Vec<MidiInputEvent>)> = {
+        let bundles = match deps.midi_inputs.bundles.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        let mut out = Vec::with_capacity(bundles.len());
+        for bundle in bundles.iter() {
+            let events = match bundle.input.as_ref() {
+                Some(i) => i.pump(),
+                None => Vec::new(),
+            };
+            if !events.is_empty() {
+                bundle
+                    .activity
+                    .fetch_add(events.len() as u64, Ordering::Relaxed);
+            }
+            out.push((bundle.name.clone(), bundle.channel_filter, events));
+        }
+        out
+    };
+    if drained_inputs.iter().any(|(_, _, ev)| !ev.is_empty()) {
+        // Concatenate session routes + extra routes; the audio thread
+        // owns both lists so this is allocation-cheap.
+        let session_routes = world.session.routes.clone();
+        let extra_routes = world.extra_routes.clone();
+        for (source_name, channel_filter, events) in drained_inputs {
+            for ev in events {
+                for route in session_routes
+                    .iter()
+                    .chain(extra_routes.iter())
+                    .filter(|r| r.source == source_name)
+                {
+                    if route_matches(&ev.message, channel_filter, &route.filter) {
+                        dispatch_routed_event(
+                            &source_name,
+                            &ev.message,
+                            &route.target,
+                            &world.session,
+                            engine_for_audio,
+                            &mut world.launcher,
+                            &mut world.plugins,
+                            &deps.cmd_tx_self,
+                        );
+                    }
+                }
+            }
+        }
     }
 
     // Per-block: drain the input ring into the active recorder.
@@ -3022,6 +3477,8 @@ mod tests {
             loop_arrangement: false,
             enable_audio_input: false,
             audio_input_buffer_frames: 0,
+            extra_midi_inputs: Vec::new(),
+            extra_midi_routes: Vec::new(),
         };
         // 1 bar at 120 BPM 4/4 @ 48 kHz = 96_000 frames; render 8
         // bars = 768_000 frames so we cross the bar-4 boundary at
@@ -4070,5 +4527,288 @@ mod tests {
         let mut plugins = plugins_with_one_host();
         let handled = apply_plugin_command(Command::Play, &mut plugins);
         assert!(!handled);
+    }
+
+    // ---- MIDI input routing coverage ----
+
+    #[test]
+    fn route_matches_any_admits_channel_voice_messages_only() {
+        use neume_dsl::ast::RouteFilter;
+        assert!(route_matches(
+            &MidiInputMessage::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100
+            },
+            None,
+            &RouteFilter::Any,
+        ));
+        assert!(route_matches(
+            &MidiInputMessage::Cc {
+                channel: 0,
+                cc: 1,
+                value: 64
+            },
+            None,
+            &RouteFilter::Any,
+        ));
+        // Real-time messages don't match `Any`.
+        assert!(!route_matches(
+            &MidiInputMessage::Clock,
+            None,
+            &RouteFilter::Any,
+        ));
+    }
+
+    #[test]
+    fn route_matches_note_filter_with_range_and_channel() {
+        use neume_dsl::ast::RouteFilter;
+        let filter = RouteFilter::Note {
+            range: Some((36, 48)),
+            channel: Some(2),
+        };
+        assert!(route_matches(
+            &MidiInputMessage::NoteOn {
+                channel: 1, // channel `2` source-side == 0-based 1
+                key: 40,
+                velocity: 100
+            },
+            None,
+            &filter,
+        ));
+        // Out of key range.
+        assert!(!route_matches(
+            &MidiInputMessage::NoteOn {
+                channel: 1,
+                key: 60,
+                velocity: 100
+            },
+            None,
+            &filter,
+        ));
+        // Wrong channel.
+        assert!(!route_matches(
+            &MidiInputMessage::NoteOn {
+                channel: 3,
+                key: 40,
+                velocity: 100
+            },
+            None,
+            &filter,
+        ));
+        // CC under a note filter never matches.
+        assert!(!route_matches(
+            &MidiInputMessage::Cc {
+                channel: 1,
+                cc: 1,
+                value: 0
+            },
+            None,
+            &filter,
+        ));
+    }
+
+    #[test]
+    fn route_matches_cc_filter_with_specific_number_and_channel() {
+        use neume_dsl::ast::RouteFilter;
+        let filter = RouteFilter::Cc {
+            number: 1,
+            channel: Some(1),
+        };
+        assert!(route_matches(
+            &MidiInputMessage::Cc {
+                channel: 0,
+                cc: 1,
+                value: 64
+            },
+            None,
+            &filter,
+        ));
+        // Wrong CC number.
+        assert!(!route_matches(
+            &MidiInputMessage::Cc {
+                channel: 0,
+                cc: 2,
+                value: 64
+            },
+            None,
+            &filter,
+        ));
+        // Note never matches a CC filter.
+        assert!(!route_matches(
+            &MidiInputMessage::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100
+            },
+            None,
+            &filter,
+        ));
+    }
+
+    #[test]
+    fn route_source_channel_filter_drops_other_channels_before_route() {
+        use neume_dsl::ast::RouteFilter;
+        // Source filter says channel 1 (1-based, i.e. 0-based 0).
+        let filter = RouteFilter::Any;
+        // Message on channel 0 (1-based 1) is admitted.
+        assert!(route_matches(
+            &MidiInputMessage::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100
+            },
+            Some(1),
+            &filter,
+        ));
+        // Message on channel 5 is dropped by the source filter.
+        assert!(!route_matches(
+            &MidiInputMessage::NoteOn {
+                channel: 5,
+                key: 60,
+                velocity: 100
+            },
+            Some(1),
+            &filter,
+        ));
+    }
+
+    #[test]
+    fn open_input_bundle_with_missing_port_returns_bundle_with_input_none_or_no_open_ports() {
+        // CI hosts may not have a MIDI subsystem at all; we accept
+        // either failure path. The bundle always carries the requested
+        // port name so the UI can report it.
+        let bundle = open_input_bundle("keys", "NONEXISTENT_NEUME_TEST_PORT_xyz", Some(1));
+        assert_eq!(bundle.name, "keys");
+        assert_eq!(bundle.requested_port, "NONEXISTENT_NEUME_TEST_PORT_xyz");
+        assert_eq!(bundle.channel_filter, Some(1));
+        if let Some(inp) = &bundle.input {
+            assert!(inp.open_ports().is_empty());
+        }
+    }
+
+    #[test]
+    fn dispatch_routed_event_bus_emits_sched_event_on_engine() {
+        use neume_dsl::ast::RouteTarget;
+        let mut session = Session::new("t");
+        let mut track = crate::track::Track::midi("lead", 0);
+        track.output = "synth:lead".into();
+        track.midi_channel = 4;
+        session.add_track(track);
+
+        let transport = Transport::new();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        let mut plugins = LivePlugins::empty_for(1);
+        let (cmd_tx, _cmd_rx) = bounded::<Command>(8);
+
+        dispatch_routed_event(
+            "keys",
+            &MidiInputMessage::NoteOn {
+                channel: 0,
+                key: 64,
+                velocity: 110,
+            },
+            &RouteTarget::Bus {
+                name: "lead".into(),
+            },
+            &session,
+            &engine,
+            &mut launcher,
+            &mut plugins,
+            &cmd_tx,
+        );
+
+        let batch = engine.pump_block_window(0, 480, 256);
+        assert_eq!(batch.len(), 1);
+        match &batch[0].event {
+            SchedEvent::NoteOn {
+                channel,
+                key,
+                velocity,
+                destination,
+            } => {
+                assert_eq!(*channel, 4);
+                assert_eq!(*key, 64);
+                assert_eq!(*velocity, 110);
+                assert_eq!(destination, "synth:lead");
+            }
+            other => panic!("expected NoteOn, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn dispatch_routed_event_command_fires_runtime_command() {
+        use neume_dsl::ast::RouteTarget;
+        let session = Session::new("t");
+        let transport = Transport::new();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        let mut plugins = LivePlugins::empty_for(0);
+        let (cmd_tx, cmd_rx) = bounded::<Command>(8);
+
+        dispatch_routed_event(
+            "pads",
+            &MidiInputMessage::Cc {
+                channel: 0,
+                cc: 113,
+                value: 127,
+            },
+            &RouteTarget::Command {
+                name: "play".into(),
+            },
+            &session,
+            &engine,
+            &mut launcher,
+            &mut plugins,
+            &cmd_tx,
+        );
+        let cmd = cmd_rx.try_recv().expect("Command::Play queued");
+        assert!(matches!(cmd, Command::Play));
+    }
+
+    #[test]
+    fn dispatch_routed_event_scene_queues_launch() {
+        use neume_dsl::ast::RouteTarget;
+        let mut session = Session::new("t");
+        let mut track = crate::track::Track::midi("kick", 0);
+        track.output = "synth:drums".into();
+        session.add_track(track);
+        session.add_scene("A");
+        // Place a clip so the launcher actually enqueues.
+        session.set_clip(
+            0,
+            0,
+            crate::clip::Clip::Midi {
+                name: "k".into(),
+                pattern: neume_core::Pattern::from_events(
+                    [neume_core::Event::new(0, 240, 60, 100, 0).unwrap()],
+                    "k",
+                ),
+                loop_ticks: Some(1920),
+            },
+        );
+
+        let transport = Transport::new();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        let mut plugins = LivePlugins::empty_for(1);
+        let (cmd_tx, _cmd_rx) = bounded::<Command>(8);
+
+        dispatch_routed_event(
+            "pads",
+            &MidiInputMessage::NoteOn {
+                channel: 0,
+                key: 36,
+                velocity: 110,
+            },
+            &RouteTarget::Scene { index: 0 },
+            &session,
+            &engine,
+            &mut launcher,
+            &mut plugins,
+            &cmd_tx,
+        );
+        assert_eq!(launcher.pending_count(), 1);
     }
 }

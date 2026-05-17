@@ -212,6 +212,8 @@ fn stmt_label(stmt: &Stmt) -> String {
             format!("@click {}", if *enabled { "on" } else { "off" })
         }
         Stmt::CountInDecl { bars } => format!("@count-in {bars} bars"),
+        Stmt::InputDecl { name, port, .. } => format!("input {name} : midi '{port}'"),
+        Stmt::RouteDecl { source, .. } => format!("route {source}"),
     }
 }
 
