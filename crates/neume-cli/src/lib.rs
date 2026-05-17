@@ -8,6 +8,7 @@
 
 pub mod export;
 pub mod genres;
+pub mod midi;
 pub mod parse;
 pub mod play;
 pub mod plugin;
@@ -47,6 +48,8 @@ pub enum Command {
     PluginList(plugin::PluginListArgs),
     /// List parameters exposed by a plugin class.
     PluginParams(plugin::PluginParamsArgs),
+    /// MIDI port helpers (list-inputs / list-outputs).
+    Midi(midi::MidiArgs),
 }
 
 /// Errors surfaced by the CLI library.
@@ -118,5 +121,6 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::Play(args) => play::run(args),
         Command::PluginList(args) => plugin::run_list(args),
         Command::PluginParams(args) => plugin::run_params(args),
+        Command::Midi(args) => midi::run(args),
     }
 }

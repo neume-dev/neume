@@ -184,6 +184,8 @@ fn stmt_label(stmt: &Stmt) -> String {
         Stmt::MappingDecl { surface, .. } => format!("mapping {surface}"),
         Stmt::RecordDecl { name, .. } => format!("record {name}"),
         Stmt::ParamMapping { host, param, .. } => format!("param {host}.{param}"),
+        Stmt::InputDecl { name, port, .. } => format!("input {name} : midi '{port}'"),
+        Stmt::RouteDecl { source, .. } => format!("route {source}"),
     }
 }
 

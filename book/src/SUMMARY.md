@@ -14,6 +14,7 @@
 - [Overview](how-to/README.md)
 - [Play a file through the built-in synth](how-to/play-with-builtin-synth.md)
 - [Route events to external MIDI](how-to/route-to-external-midi.md)
+- [Drive neume from external MIDI input](how-to/route-midi-input.md)
 - [Compose a multi-voice piece](how-to/compose-multivoice.md)
 - [Switch synth presets live](how-to/switch-synth-presets.md)
 - [Record audio input as a clip](how-to/record-input.md)

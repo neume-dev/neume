@@ -9,5 +9,6 @@
 pub mod composition;
 pub mod genres;
 pub mod improv;
+pub mod midi;
 pub mod plugin;
 pub mod registry;

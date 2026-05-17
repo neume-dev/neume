@@ -8,8 +8,8 @@
 use crate::ast::{
     AttrEntry, AttrValue, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt, EffectChain,
     EventKind, Expr, KwArg, LensBody, MacroBody, MacroControl, MacroParam, MappingRule,
-    MatchPattern, ModSource, Program, SceneAction, SectionUnit, SectionVoices, SensorIndex,
-    SensorPat, SortExpr, Stmt, SurfaceClause, ZoomSelector,
+    MatchPattern, ModSource, Program, RouteFilter, RouteTarget, SceneAction, SectionUnit,
+    SectionVoices, SensorIndex, SensorPat, SortExpr, Stmt, SurfaceClause, ZoomSelector,
 };
 
 const PITCH_NAMES: [&str; 12] = [
@@ -660,6 +660,59 @@ pub fn unparse_stmt(s: &Stmt) -> String {
         Stmt::ParamMapping { host, param, expr } => {
             format!("param {host}.{} = {}", render_param_name(param), unparse_expr(expr))
         }
+        Stmt::InputDecl {
+            name,
+            port,
+            channel,
+        } => {
+            let mut out = format!("input {name} : midi '{port}'");
+            if let Some(ch) = channel {
+                out.push_str(&format!(" channel {ch}"));
+            }
+            out
+        }
+        Stmt::RouteDecl {
+            source,
+            filter,
+            target,
+        } => {
+            let mut out = format!("route {source}");
+            match filter {
+                RouteFilter::Any => {}
+                RouteFilter::Note { range, channel } => {
+                    out.push_str(" note");
+                    if let Some((lo, hi)) = range {
+                        if lo == hi {
+                            out.push_str(&format!(" {lo}"));
+                        } else {
+                            out.push_str(&format!(" {lo}..{hi}"));
+                        }
+                    }
+                    if let Some(ch) = channel {
+                        out.push_str(&format!(" channel {ch}"));
+                    }
+                }
+                RouteFilter::Cc { number, channel } => {
+                    out.push_str(&format!(" cc {number}"));
+                    if let Some(ch) = channel {
+                        out.push_str(&format!(" channel {ch}"));
+                    }
+                }
+            }
+            out.push_str(" -> ");
+            match target {
+                RouteTarget::Bus { name } => out.push_str(name),
+                RouteTarget::Param { host, name } => {
+                    out.push_str(&format!("{host}.{}", render_param_name(name)));
+                }
+                RouteTarget::Command { name } => out.push_str(&format!("command '{name}'")),
+                RouteTarget::Scene { index } => out.push_str(&format!("scene {index}")),
+                RouteTarget::LaunchClip { track, scene } => {
+                    out.push_str(&format!("launch track '{track}' scene {scene}"));
+                }
+            }
+            out
+        }
         Stmt::RecordDecl { name, fields } => {
             let mut out = format!("record {name} where");
             let lines: Vec<String> = fields
@@ -1135,6 +1188,99 @@ mod tests {
         assert!(out.starts_with("lens l : S -> T where"));
         assert!(out.contains("    a \u{21A6} b"));
         assert!(out.contains("    complement c"));
+    }
+
+    #[test]
+    fn input_decl_unparses_with_and_without_channel() {
+        let s = Stmt::InputDecl {
+            name: "keys".into(),
+            port: "IAC".into(),
+            channel: Some(1),
+        };
+        assert_eq!(unparse_stmt(&s), "input keys : midi 'IAC' channel 1");
+        let s = Stmt::InputDecl {
+            name: "pads".into(),
+            port: "Push".into(),
+            channel: None,
+        };
+        assert_eq!(unparse_stmt(&s), "input pads : midi 'Push'");
+    }
+
+    #[test]
+    fn route_decl_unparses_all_target_shapes() {
+        use crate::ast::{RouteFilter, RouteTarget};
+        let bus = Stmt::RouteDecl {
+            source: "keys".into(),
+            filter: RouteFilter::Any,
+            target: RouteTarget::Bus {
+                name: "lead".into(),
+            },
+        };
+        assert_eq!(unparse_stmt(&bus), "route keys -> lead");
+        let cc = Stmt::RouteDecl {
+            source: "keys".into(),
+            filter: RouteFilter::Cc {
+                number: 1,
+                channel: None,
+            },
+            target: RouteTarget::Param {
+                host: "lead".into(),
+                name: "Filter Frequency".into(),
+            },
+        };
+        assert_eq!(unparse_stmt(&cc), "route keys cc 1 -> lead.'Filter Frequency'");
+        let cmd = Stmt::RouteDecl {
+            source: "pads".into(),
+            filter: RouteFilter::Cc {
+                number: 113,
+                channel: None,
+            },
+            target: RouteTarget::Command {
+                name: "play".into(),
+            },
+        };
+        assert_eq!(unparse_stmt(&cmd), "route pads cc 113 -> command 'play'");
+        let scene = Stmt::RouteDecl {
+            source: "pads".into(),
+            filter: RouteFilter::Note {
+                range: Some((36, 36)),
+                channel: Some(16),
+            },
+            target: RouteTarget::Scene { index: 0 },
+        };
+        assert_eq!(unparse_stmt(&scene), "route pads note 36 channel 16 -> scene 0");
+        let launch = Stmt::RouteDecl {
+            source: "pads".into(),
+            filter: RouteFilter::Note {
+                range: Some((36, 48)),
+                channel: None,
+            },
+            target: RouteTarget::LaunchClip {
+                track: "kick".into(),
+                scene: 0,
+            },
+        };
+        assert_eq!(
+            unparse_stmt(&launch),
+            "route pads note 36..48 -> launch track 'kick' scene 0"
+        );
+    }
+
+    #[test]
+    fn input_and_route_parse_unparse_round_trip() {
+        let src = concat!(
+            "input keys : midi 'IAC' channel 1\n",
+            "input pads : midi 'Push'\n",
+            "route keys -> lead\n",
+            "route keys cc 1 -> lead.'Filter Frequency'\n",
+            "route pads cc 113 -> command 'play'\n",
+            "route pads note 36 channel 16 -> scene 0\n",
+            "route pads note 36..48 -> launch track 'kick' scene 0\n",
+        );
+        let prog = crate::parse(src).expect("parse");
+        let out = unparse(&prog);
+        let prog2 = crate::parse(&out).expect("re-parse");
+        assert_eq!(prog, prog2, "round-trip mismatch:\n{out}");
     }
 
     #[test]

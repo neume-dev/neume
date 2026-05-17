@@ -7,6 +7,35 @@ use crate::clip::Clip;
 use crate::kernel_runtime::RuntimeKernel;
 use crate::track::Track;
 
+/// One `input <name> : midi '<port>' [channel N]` declaration lifted
+/// into the session. The runtime opens the port at start and feeds the
+/// resulting [`InputRoute`]s with channel-voice events from it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InputSource {
+    /// Local input name (matches `route <name> ...`).
+    pub name: String,
+    /// MIDI port substring; the runtime opens every port whose name
+    /// contains this substring (case-insensitive).
+    pub port: String,
+    /// Optional source-level channel filter (`1..=16`). When set,
+    /// channel-voice messages on other channels are dropped at the
+    /// input boundary.
+    pub channel: Option<u8>,
+}
+
+/// One `route <source> [filter] -> <target>` declaration lifted into
+/// the session. The runtime evaluates routes once per audio block
+/// against the inbound input events.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InputRoute {
+    /// Source name (matches an `InputSource::name`).
+    pub source: String,
+    /// Filter shape carried over from the AST.
+    pub filter: neume_dsl::ast::RouteFilter,
+    /// Destination shape carried over from the AST.
+    pub target: neume_dsl::ast::RouteTarget,
+}
+
 /// One row in the session matrix maps to one Scene name. Scenes are
 /// columns of clips; launching a scene fires every non-empty clip in
 /// that column simultaneously (subject to quantization).
@@ -148,6 +177,14 @@ pub struct Session {
     pub launch_quantize: LaunchQuantize,
     /// Default loop length (ticks) used when creating new MIDI clips.
     pub default_loop_ticks: Ticks,
+    /// `input ...` declarations: external MIDI input ports the live
+    /// runtime opens at session start.
+    #[serde(default)]
+    pub inputs: Vec<InputSource>,
+    /// `route ...` declarations: how to dispatch events from each
+    /// input to bus / parameter / command / launch destinations.
+    #[serde(default)]
+    pub routes: Vec<InputRoute>,
 }
 
 fn default_scene_loop() -> bool {
@@ -170,6 +207,8 @@ impl Session {
             kernels: Vec::new(),
             launch_quantize: LaunchQuantize::Bar,
             default_loop_ticks: BAR,
+            inputs: Vec::new(),
+            routes: Vec::new(),
         }
     }
 

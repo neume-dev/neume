@@ -79,6 +79,8 @@ module.exports = grammar({
       seq($.on_cue_decl,      $._newline),
       seq($.constraint_decl,  $._newline),
       seq($.album_decl,       $._newline),
+      seq($.input_decl,       $._newline),
+      seq($.route_decl,       $._newline),
       $.improv_decl,
       $.lens_decl,
       $.module_decl,
@@ -538,6 +540,77 @@ module.exports = grammar({
       '=',
       field('value', $._expr),
     ),
+
+    // ─────────────────────────────────────────────────────────────────
+    // MIDI input + routing
+    // ─────────────────────────────────────────────────────────────────
+    //
+    //   input keys : midi 'IAC Driver Bus 1' channel 1
+    //   route keys -> bus_or_voice
+    //   route keys cc 1 -> host.'Param Name'
+    //   route pads cc 113 -> command 'play'
+    //   route pads note 36 channel 16 -> scene 0
+    //   route pads note 36..48 -> launch track 'kick' scene 0
+    input_decl: $ => seq(
+      'input',
+      field('name', $.identifier),
+      ':', 'midi', field('port', $.string),
+      optional(seq('channel', field('channel', $.integer))),
+    ),
+
+    route_decl: $ => seq(
+      'route',
+      field('source', $.identifier),
+      optional(field('filter', $._route_filter)),
+      '->',
+      field('target', $._route_target),
+    ),
+
+    _route_filter: $ => choice(
+      $.route_filter_note,
+      $.route_filter_cc,
+    ),
+
+    route_filter_note: $ => seq(
+      'note',
+      optional(field('range', choice($.bar_range, $.integer))),
+      optional(seq('channel', field('channel', $.integer))),
+    ),
+
+    route_filter_cc: $ => seq(
+      'cc',
+      field('number', $.integer),
+      optional(seq('channel', field('channel', $.integer))),
+    ),
+
+    _route_target: $ => choice(
+      $.route_target_param,
+      $.route_target_command,
+      $.route_target_scene,
+      $.route_target_launch,
+      $.route_target_bus,
+    ),
+
+    route_target_param: $ => prec(2, seq(
+      field('host', $.identifier),
+      '.',
+      field('param', choice($.identifier, $.string)),
+    )),
+
+    route_target_command: $ => seq(
+      'command', field('name', $.string),
+    ),
+
+    route_target_scene: $ => seq(
+      'scene', field('index', $.integer),
+    ),
+
+    route_target_launch: $ => seq(
+      'launch', 'track', field('track', $.string),
+      'scene', field('scene', $.integer),
+    ),
+
+    route_target_bus: $ => field('name', $.identifier),
 
     // ─────────────────────────────────────────────────────────────────
     // expressions

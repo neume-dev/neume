@@ -76,6 +76,19 @@ pub struct PlayArgs {
     /// session-mode files. Ignored when `--render-to` is not given.
     #[arg(long = "render-seconds", value_name = "SECS")]
     pub render_seconds: Option<f32>,
+    /// Open an extra MIDI input port at start, as if the source had
+    /// declared `input <name> : midi '<PORT>'`. The flag value has the
+    /// form `<name>=<port>` or `<name>=<port>@<channel>`. May be
+    /// repeated.
+    #[arg(long = "midi-in", value_name = "NAME=PORT[@CHANNEL]")]
+    pub midi_in: Vec<String>,
+    /// Install an extra route at start, as if the source had declared
+    /// `route ...`. The flag value is parsed as a single
+    /// `route` statement (without the leading `route` keyword): for
+    /// example `--midi-route "keys cc 1 -> lead.'Cutoff'"`. May be
+    /// repeated.
+    #[arg(long = "midi-route", value_name = "EXPR")]
+    pub midi_route: Vec<String>,
 }
 
 /// Resolved audition mode derived from a [`Session`] and the
@@ -161,6 +174,54 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
     // internally; this is a cheap second pass over the same program.
     let sched = neume_dsl::schedule(&program).ok();
     let file_bpm = sched.as_ref().map_or(0.0, |s| s.bpm);
+    // Parse `--midi-in name=port[@channel]` flags.
+    let mut extra_midi_inputs: Vec<(String, String, Option<u8>)> = Vec::new();
+    for spec in &args.midi_in {
+        let (name, rest) = spec.split_once('=').ok_or_else(|| {
+            CliError::Io(std::io::Error::other(format!(
+                "--midi-in expects `<name>=<port>[@<channel>]`, got `{spec}`"
+            )))
+        })?;
+        let (port, channel) = match rest.split_once('@') {
+            Some((p, c)) => {
+                let ch: u8 = c.parse().map_err(|_| {
+                    CliError::Io(std::io::Error::other(format!(
+                        "--midi-in channel must be 1-16, got `{c}`"
+                    )))
+                })?;
+                (p, Some(ch))
+            }
+            None => (rest, None),
+        };
+        extra_midi_inputs.push((name.to_owned(), port.to_owned(), channel));
+    }
+
+    // Parse `--midi-route` expressions by re-using the DSL parser on
+    // a synthetic single-statement program.
+    let mut extra_midi_routes: Vec<neume_live::InputRoute> = Vec::new();
+    for expr in &args.midi_route {
+        let src = format!("route {expr}\n");
+        let prog = neume_dsl::parse(&src).map_err(|_| {
+            CliError::Io(std::io::Error::other(format!(
+                "could not parse --midi-route expression `{expr}`",
+            )))
+        })?;
+        for stmt in &prog.statements {
+            if let neume_dsl::Stmt::RouteDecl {
+                source,
+                filter,
+                target,
+            } = stmt
+            {
+                extra_midi_routes.push(neume_live::InputRoute {
+                    source: source.clone(),
+                    filter: filter.clone(),
+                    target: target.clone(),
+                });
+            }
+        }
+    }
+
     let options = RuntimeOptions {
         external_midi_ports: args.midi_ports.clone(),
         enable_builtin_synth: !args.no_synth,
@@ -172,6 +233,8 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         loop_arrangement: matches!(mode, AuditionMode::ArrangementLoop),
         enable_audio_input: false,
         audio_input_buffer_frames: 8192,
+        extra_midi_inputs,
+        extra_midi_routes,
     };
 
     // Branch: offline render to a WAV file, or open the live device.
@@ -562,6 +625,8 @@ mod tests {
             scene: None,
             render_to: None,
             render_seconds: None,
+            midi_in: Vec::new(),
+            midi_route: Vec::new(),
         }
     }
 
