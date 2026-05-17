@@ -35,9 +35,15 @@
 //! ```
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+/// Process-wide counter that, combined with the wall-clock nanos, gives
+/// each `Project::save` a unique temp-file name even when two threads
+/// call save in the same nanosecond.
+static SAVE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 use crate::live_plugins::LivePlugins;
 use crate::runtime::{Command, LiveRuntime};
@@ -331,12 +337,43 @@ impl Project {
     /// Write the project to `path`. Updates `updated_at` to the
     /// current time before serialising. The file is JSON with
     /// 2-space indentation and a trailing newline.
+    ///
+    /// The write is atomic: the bytes go to a uniquified sibling temp
+    /// file in the same directory and then `rename` swings the target
+    /// into place. On POSIX `rename(2)` is atomic with respect to other
+    /// readers; concurrent saves to the same path therefore observe
+    /// either the prior file or one of the new payloads, never a
+    /// truncated mid-write file. The temp file is on the same
+    /// filesystem as the destination so the rename never falls back to
+    /// a copy.
     pub fn save(&mut self, path: impl AsRef<Path>) -> Result<(), ProjectError> {
         self.updated_at = now_rfc3339();
         let mut text = serde_json::to_string_pretty(self)?;
         text.push('\n');
-        std::fs::write(path, text)?;
-        Ok(())
+        let path = path.as_ref();
+        let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        let file_name = path
+            .file_name()
+            .map_or_else(|| "project".to_owned(), |n| n.to_string_lossy().into_owned());
+        // Uniquify the temp name so two concurrent saves do not stomp
+        // each other's in-flight bytes. `pid + nanos + counter` is more
+        // than enough entropy for an interactive `:save` storm.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let n = SAVE_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        let tmp = parent.join(format!(".{file_name}.tmp-{pid}-{nanos}-{n}"));
+        std::fs::write(&tmp, text.as_bytes())?;
+        match std::fs::rename(&tmp, path) {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                // Best-effort cleanup; ignore the secondary error so the
+                // primary rename failure is what the caller sees.
+                let _ = std::fs::remove_file(&tmp);
+                Err(err.into())
+            }
+        }
     }
 
     /// Apply this project's state to `runtime`. Returns the list of
