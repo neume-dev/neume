@@ -49,6 +49,18 @@ pub fn install(r: &mut CommandRegistry) {
         ctx.app.toggle_mode();
         Ok(())
     }));
+    r.register("save-project", &[], Arc::new(|ctx, args| {
+        let path = args.first().map(PathBuf::from);
+        ctx.app.save_project(path.as_deref())?;
+        Ok(())
+    }));
+    r.register("load-project", &[], Arc::new(|ctx, args| {
+        let path = args
+            .first()
+            .ok_or_else(|| anyhow!("usage: :load-project <path>"))?;
+        ctx.app.load_project(&PathBuf::from(path))?;
+        Ok(())
+    }));
 }
 
 fn schedule_or_err<'a>(ctx: &'a CommandContext<'_>) -> Result<&'a Schedule, anyhow::Error> {

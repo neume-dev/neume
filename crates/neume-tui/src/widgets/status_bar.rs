@@ -90,6 +90,23 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             theme.style(Role::ForegroundDim),
         ));
     }
+    // Project drift marker: a `[*]` badge shows when the live state
+    // has diverged from the last saved / loaded `.neume-project`.
+    // Mirrors editor "modified since save" semantics; absent when no
+    // project is bound.
+    if app.project_path.is_some() {
+        if app.project_drift {
+            spans.push(Span::styled(
+                " [*] project drift ".to_owned(),
+                theme.style(Role::Error).add_modifier(ratatui::style::Modifier::BOLD),
+            ));
+        } else {
+            spans.push(Span::styled(
+                " project clean ".to_owned(),
+                theme.style(Role::StatusOk),
+            ));
+        }
+    }
     // Prompt: when the transport is stopped, surface the universal
     // play key so a fresh user has a one-glance answer to "how do I
     // hear this?". When playing, surface the rewind key instead.

@@ -26,5 +26,6 @@ fn exit_code_for(err: &CliError) -> i32 {
         | CliError::UnknownVoice { .. } => 6,
         CliError::ComposeRequiresNames | CliError::Compose(_) => 7,
         CliError::Schedule(_) | CliError::NoVoices | CliError::AmbiguousVoice { .. } => 8,
+        CliError::FromProgram(_) => 9,
     }
 }

@@ -6,13 +6,16 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-cli/0.1.0")]
 
+pub mod diff_project;
 pub mod export;
 pub mod genres;
+pub mod load_project;
 pub mod meter;
 pub mod parse;
 pub mod play;
 pub mod plugin;
 pub mod recipes;
+pub mod save_project;
 
 use clap::{Parser, Subcommand};
 
@@ -52,6 +55,14 @@ pub enum Command {
     /// realtime meter readouts streamed to stderr during a live
     /// session.
     Meter(meter::MeterArgs),
+    /// Capture the default project state for a `.neu` file and write
+    /// it to a `.neume-project` JSON file.
+    SaveProject(save_project::SaveProjectArgs),
+    /// Read a `.neume-project` file, locate its `.neu` source, and
+    /// apply the project's overrides through a fresh runtime.
+    LoadProject(load_project::LoadProjectArgs),
+    /// Print a human-readable diff between two `.neume-project` files.
+    DiffProject(diff_project::DiffProjectArgs),
 }
 
 /// Errors surfaced by the CLI library.
@@ -110,6 +121,11 @@ pub enum CliError {
         /// The requested name.
         name: String,
     },
+    /// `from_program` returned a session-build error not covered by
+    /// the specific variants above (e.g. circular group, unknown
+    /// group member).
+    #[error("session build error: {0}")]
+    FromProgram(String),
 }
 
 /// Dispatch a parsed [`Cli`] to the appropriate subcommand handler.
@@ -124,5 +140,8 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::PluginList(args) => plugin::run_list(args),
         Command::PluginParams(args) => plugin::run_params(args),
         Command::Meter(args) => meter::run(args),
+        Command::SaveProject(args) => save_project::run(args),
+        Command::LoadProject(args) => load_project::run(args),
+        Command::DiffProject(args) => diff_project::run(args),
     }
 }
