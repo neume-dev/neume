@@ -24,13 +24,13 @@
 use std::collections::HashMap;
 
 use neume_core::ticks::{BAR, Ticks};
-use neume_dsl::ast::{BusBody, BusTargetKind, SectionUnit, SectionVoices};
+use neume_dsl::ast::{BusBody, BusTargetKind, SectionUnit, SectionVoices, SendRouteMode};
 use neume_dsl::{Program, Schedule, ScheduleError, Stmt, schedule};
 
 use crate::clip::Clip;
 use crate::kernel_runtime::RuntimeKernel;
-use crate::session::{ArrangementSection, Session};
-use crate::track::Track;
+use crate::session::{ArrangementSection, Group, GroupError, SendRoute, Session};
+use crate::track::{SendMode, SendSlot, Track};
 
 /// Failure modes for [`from_program`].
 #[derive(Debug, thiserror::Error)]
@@ -38,6 +38,30 @@ pub enum FromProgramError {
     /// The underlying `neume_dsl::schedule` call failed.
     #[error(transparent)]
     Schedule(#[from] ScheduleError),
+    /// A `group` declaration's membership graph contains a cycle.
+    /// Reported via [`GroupError::CircularGroup`].
+    #[error("circular group membership starting at `{0}`")]
+    CircularGroup(String),
+    /// A `group` declaration named a member that is neither a
+    /// declared track / voice nor another declared group.
+    #[error("group `{group}` references unknown member `{member}`")]
+    UnknownGroupMember {
+        /// Group that referenced the missing member.
+        group: String,
+        /// Missing member name.
+        member: String,
+    },
+}
+
+impl From<GroupError> for FromProgramError {
+    fn from(err: GroupError) -> Self {
+        match err {
+            GroupError::CircularGroup { start } => FromProgramError::CircularGroup(start),
+            GroupError::UnknownMember { group, member } => {
+                FromProgramError::UnknownGroupMember { group, member }
+            }
+        }
+    }
 }
 
 /// Resolved bus destination + channel.
@@ -173,6 +197,94 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
             &mut session,
         );
     }
+
+    // 3b. Materialize every `send NAME : <chain>` as a return track.
+    //     Each return is appended after the voice tracks so its
+    //     absolute index in `Session.tracks` is stable for the
+    //     lifetime of the session. Per-track SendSlots and per-group
+    //     SendRoutes use these indices to deliver their signal.
+    let mut return_index_by_name: HashMap<String, usize> = HashMap::new();
+    for stmt in &prog.statements {
+        if let Stmt::SendDecl { name, .. } = stmt {
+            if return_index_by_name.contains_key(name) {
+                continue;
+            }
+            let idx = session.add_track(Track::send_return(name));
+            return_index_by_name.insert(name.clone(), idx);
+        }
+    }
+
+    // 3c. Group declarations -> Session.groups.
+    for stmt in &prog.statements {
+        if let Stmt::GroupDecl {
+            name,
+            submix,
+            members,
+            volume_db,
+            pan,
+            mute,
+            solo,
+        } = stmt
+        {
+            let mut g = if *submix {
+                Group::submix(name.clone(), members.clone())
+            } else {
+                Group::vca(name.clone(), members.clone())
+            };
+            if let Some(v) = volume_db {
+                g.volume_db = *v;
+            }
+            if let Some(p) = pan {
+                g.pan = *p;
+            }
+            g.mute = *mute;
+            g.solo = *solo;
+            session.groups.push(g);
+        }
+    }
+
+    // 3d. SendRoute declarations -> per-track SendSlots (when the
+    //     source is a track / voice) or per-group SendRoutes (when
+    //     the source is a submix group name).
+    for stmt in &prog.statements {
+        if let Stmt::SendRoute {
+            source,
+            return_name,
+            amount_db,
+            mode,
+        } = stmt
+        {
+            let mode_rt = match mode {
+                SendRouteMode::Pre => SendMode::Pre,
+                SendRouteMode::Post => SendMode::Post,
+            };
+            let Some(&target_idx) = return_index_by_name.get(return_name) else {
+                continue;
+            };
+            if let Some(&src_track) = track_index_by_voice.get(source) {
+                session.tracks[src_track]
+                    .sends
+                    .push(SendSlot::new(target_idx, *amount_db, mode_rt));
+            } else if let Some(group_index) = session.group_index_by_name(source) {
+                // Only submix groups can route to a send. A non-
+                // submix group has no bus to tap; we silently skip
+                // (the parser already accepted the syntax).
+                if session.groups[group_index].submix {
+                    session.groups[group_index].sends.push(SendRoute {
+                        return_name: return_name.clone(),
+                        amount_db: *amount_db,
+                        mode: mode_rt,
+                    });
+                }
+            }
+        }
+    }
+
+    // 3e. Detect cycles / dangling references in the group graph.
+    //     Reported as `FromProgramError::CircularGroup` /
+    //     `UnknownGroupMember`; the rest of the session is already
+    //     built so the caller still has the diagnostic context.
+    session.resolve_group_state()?;
 
     // 4. Surface every declared voice that didn't reach the schedule
     //    so the UI can show it.
@@ -721,6 +833,94 @@ mod tests {
         let prog = neume_dsl::parse(src).unwrap();
         let sess = from_program(&prog, "test").unwrap();
         assert_eq!(sess.kernels.len(), 1);
+    }
+
+    #[test]
+    fn group_decl_materialises_in_session() {
+        let src = concat!(
+            "voice kick on drums = \"bd ~\"\n",
+            "voice snare on drums = \"~ sn\"\n",
+            "group drums { kick snare } volume -3\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let sess = from_program(&prog, "test").unwrap();
+        assert_eq!(sess.groups.len(), 1);
+        let g = &sess.groups[0];
+        assert_eq!(g.name, "drums");
+        assert_eq!(g.members, vec!["kick".to_owned(), "snare".to_owned()]);
+        assert!(!g.submix);
+        assert!((g.volume_db - -3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn submix_group_keyword_round_trips() {
+        let src = concat!(
+            "voice a on s = \"60\"\n",
+            "voice b on s = \"62\"\n",
+            "group bus submix { a b } pan 0.5\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let sess = from_program(&prog, "test").unwrap();
+        assert!(sess.groups[0].submix);
+        assert!((sess.groups[0].pan - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn circular_group_reports_from_program_error() {
+        // `a` lists `b`, `b` lists `a`: the resolver must reject
+        // this with `FromProgramError::CircularGroup`. Both groups
+        // are declared at the top level so the rest of the program
+        // still loads.
+        let src = concat!(
+            "voice v on s = \"60\"\n",
+            "group a { b }\n",
+            "group b { a }\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let err = from_program(&prog, "test").expect_err("cycle must error");
+        assert!(
+            matches!(err, FromProgramError::CircularGroup(_)),
+            "wrong error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn send_route_from_track_becomes_send_slot() {
+        let src = concat!(
+            "voice v on s = \"60\"\n",
+            "send room : reverb decay=1.8\n",
+            "send v -> room amount=-12\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let sess = from_program(&prog, "test").unwrap();
+        // Track `v` should now carry one send slot pointing at the
+        // `room` return.
+        let v = sess.tracks.iter().find(|t| t.name == "v").unwrap();
+        assert_eq!(v.sends.len(), 1, "send slot missing");
+        let room_idx = sess
+            .tracks
+            .iter()
+            .position(|t| t.name == "room")
+            .expect("room return materialised");
+        assert_eq!(v.sends[0].target, room_idx);
+        assert!((v.sends[0].amount_db - -12.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn send_route_from_submix_group_becomes_group_send() {
+        let src = concat!(
+            "voice a on s = \"60\"\n",
+            "voice b on s = \"62\"\n",
+            "group bus submix { a b }\n",
+            "send room : reverb decay=1.0\n",
+            "send bus -> room amount=-6\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let sess = from_program(&prog, "test").unwrap();
+        let g = &sess.groups[0];
+        assert_eq!(g.sends.len(), 1);
+        assert_eq!(g.sends[0].return_name, "room");
+        assert!((g.sends[0].amount_db - -6.0).abs() < 1e-3);
     }
 
     #[test]

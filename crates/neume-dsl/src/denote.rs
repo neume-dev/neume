@@ -516,6 +516,25 @@ fn denote_stmt(
             b = b.edge(&did, &cid, "code", Some("value"))?;
             Some(did)
         }
+        Stmt::GroupDecl { name, members, .. } => {
+            let gid = vertex_id("group", name, counter);
+            b = b.vertex(&gid, "group", None)?;
+            for m in members {
+                b = b.constraint(&gid, "member", m.as_str());
+            }
+            Some(gid)
+        }
+        Stmt::SendRoute {
+            source,
+            return_name,
+            ..
+        } => {
+            let id = vertex_id("send_route", &format!("{source}__{return_name}"), counter);
+            b = b.vertex(&id, "send-route", None)?;
+            b = b.constraint(&id, "source", source.as_str());
+            b = b.constraint(&id, "return", return_name.as_str());
+            Some(id)
+        }
         Stmt::ParamMapping { host, param, expr } => {
             let pid = vertex_id("param", &format!("{host}.{param}"), counter);
             b = b.vertex(&pid, "param-mapping", None)?;

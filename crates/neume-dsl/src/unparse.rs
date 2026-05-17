@@ -8,8 +8,8 @@
 use crate::ast::{
     AttrEntry, AttrValue, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt, EffectChain,
     EventKind, Expr, KwArg, LensBody, MacroBody, MacroControl, MacroParam, MappingRule,
-    MatchPattern, ModSource, Program, SceneAction, SectionUnit, SectionVoices, SensorIndex,
-    SensorPat, SortExpr, Stmt, SurfaceClause, ZoomSelector,
+    MatchPattern, ModSource, Program, SceneAction, SectionUnit, SectionVoices, SendRouteMode,
+    SensorIndex, SensorPat, SortExpr, Stmt, SurfaceClause, ZoomSelector,
 };
 
 const PITCH_NAMES: [&str; 12] = [
@@ -34,6 +34,15 @@ where
         }
     }
     out
+}
+
+fn format_signed(v: f32) -> String {
+    let v = f64::from(v);
+    if v.fract() == 0.0 && v.is_finite() {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
 }
 
 fn format_float(v: f64) -> String {
@@ -660,6 +669,51 @@ pub fn unparse_stmt(s: &Stmt) -> String {
         Stmt::ParamMapping { host, param, expr } => {
             format!("param {host}.{} = {}", render_param_name(param), unparse_expr(expr))
         }
+        Stmt::GroupDecl {
+            name,
+            submix,
+            members,
+            volume_db,
+            pan,
+            mute,
+            solo,
+        } => {
+            let mut out = format!("group {name}");
+            if *submix {
+                out.push_str(" submix");
+            }
+            out.push_str(" { ");
+            out.push_str(&members.join(" "));
+            out.push_str(" }");
+            if let Some(v) = volume_db {
+                out.push_str(&format!(" volume {}", format_signed(*v)));
+            }
+            if let Some(p) = pan {
+                out.push_str(&format!(" pan {}", format_signed(*p)));
+            }
+            if *mute {
+                out.push_str(" mute");
+            }
+            if *solo {
+                out.push_str(" solo");
+            }
+            out
+        }
+        Stmt::SendRoute {
+            source,
+            return_name,
+            amount_db,
+            mode,
+        } => {
+            let mut out = format!("send {source} -> {return_name}");
+            if amount_db.abs() > f32::EPSILON {
+                out.push_str(&format!(" amount={}", format_signed(*amount_db)));
+            }
+            if matches!(mode, SendRouteMode::Pre) {
+                out.push_str(" mode=pre");
+            }
+            out
+        }
         Stmt::RecordDecl { name, fields } => {
             let mut out = format!("record {name} where");
             let lines: Vec<String> = fields
@@ -1135,6 +1189,42 @@ mod tests {
         assert!(out.starts_with("lens l : S -> T where"));
         assert!(out.contains("    a \u{21A6} b"));
         assert!(out.contains("    complement c"));
+    }
+
+    #[test]
+    fn group_decl_unparses_and_round_trips_through_parser() {
+        let s = Stmt::GroupDecl {
+            name: "drums".into(),
+            submix: true,
+            members: vec!["kick".into(), "snare".into()],
+            volume_db: Some(-3.0),
+            pan: Some(0.5),
+            mute: false,
+            solo: true,
+        };
+        let line = unparse_stmt(&s);
+        assert_eq!(
+            line,
+            "group drums submix { kick snare } volume -3 pan 0.5 solo"
+        );
+        // And the line parses back into the same Stmt.
+        let prog = crate::parse(&format!("{line}\n")).expect("parse");
+        assert_eq!(prog.statements.len(), 1);
+        assert_eq!(prog.statements[0], s);
+    }
+
+    #[test]
+    fn send_route_unparses_and_round_trips() {
+        let s = Stmt::SendRoute {
+            source: "drums".into(),
+            return_name: "room".into(),
+            amount_db: -12.0,
+            mode: crate::ast::SendRouteMode::Pre,
+        };
+        let line = unparse_stmt(&s);
+        assert_eq!(line, "send drums -> room amount=-12 mode=pre");
+        let prog = crate::parse(&format!("{line}\n")).expect("parse");
+        assert_eq!(prog.statements[0], s);
     }
 
     #[test]

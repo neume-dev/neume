@@ -1,0 +1,22 @@
+@bpm 120
+
+# Four voices, two on a percussion bus, two on a tonal lead bus.
+voice kick  on drums = "bd ~ bd ~"
+voice snare on drums = "~ sn ~ sn"
+voice lead  on keys  = "60 62 64 65"
+voice pad   on keys  = "48 ~ 50 ~"
+
+# A VCA group: lowering `drums` here multiplies through both kick
+# and snare without taking them off the master bus.
+group drums { kick snare } volume -3
+
+# A submix group: `keys_bus` sums lead + pad through its own fader
+# and pan, then becomes a routable source for `send keys_bus -> ...`.
+group keys_bus submix { lead pad } volume -2 pan 0.2
+
+# A reverb return; the keys submix routes a -9 dB post-fader copy
+# of its summed bus to the return.
+send room : reverb decay=2.0
+send keys_bus -> room amount=-9
+
+section 'A' bars 0..8 voices all

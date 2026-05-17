@@ -101,7 +101,8 @@ Symbols:
 | `LiveRuntime` (engine + synth + cpal + optional MidiSink)          | Wired    | `crates/neume-live/src/runtime.rs`                                        |
 | Lock-free `RuntimeSnapshot` via atomic metrics                     | Wired    | `Metrics` in `runtime.rs`                                                 |
 | `LoadSession` mid-stream rebind                                    | Wired    | `apply_command`                                                           |
-| Send / return tracks                                               | Wired    | `Track.sends` is a `Vec<SendSlot>` carrying target index, dB amount, `Pre`/`Post` tap mode, and an enabled flag. The audio thread accumulates a per-return send bus, runs each return through its own effect chain + fader + pan, and supports return-to-return chains (forward only, like Ableton). TUI commands `:send`, `:send-add`, `:send-remove`, `:send-mode`, `:send-enable`. |
+| Send / return tracks                                               | Wired    | `Track.sends` is a `Vec<SendSlot>` carrying target index, dB amount, `Pre`/`Post` tap mode, and an enabled flag. The audio thread accumulates a per-return send bus, runs each return through its own effect chain + fader + pan, and supports return-to-return chains (forward only, like Ableton). TUI commands `:send`, `:send-add`, `:send-remove`, `:send-mode`, `:send-enable`. Pre vs Post is now audibly enforced: `:send-mode pre` taps before the channel fader/pan/mute so a `-inf dB` fader still feeds the return; `:send-mode post` taps after, so a fader cut silences the send along with the dry channel. |
+| VCA / submix groups                                                | Wired    | `group <name> [submix] { m1 m2 ... } [volume DB] [pan P] [mute] [solo]` declares a VCA bus (default) or submix bus aggregating any number of track or sub-group members. VCA gains multiply through every member; submix groups sum members' post-fader signal through a routable bus that itself drives `send <group> -> <return>` chains. `from_program` resolves transitive membership and reports `FromProgramError::CircularGroup` on cycles. TUI commands `:group new`, `:group vol`, `:group pan`, `:group mute`, `:group solo`, `:group rm`, `:groups`. |
 
 ## Synth
 
@@ -157,6 +158,7 @@ Symbols:
 | `:synth-program TRACK PRESET`           | Wired   |                                                                |
 | `:genres`, `:recipes`                   | Wired   | Library browser overlay.                                       |
 | `:send`, `:send-add`, `:send-remove`, `:send-mode`, `:send-enable` | Wired | Adjust per-track sends (see Send / return tracks row).         |
+| `:group new`, `:group vol`, `:group pan`, `:group mute`, `:group solo`, `:group rm`, `:groups` | Wired | VCA / submix group management at runtime (see VCA / submix groups row). |
 | `:cue NAME`                             | Wired   | Manually fires the `on cue 'NAME'` handler.                    |
 | `:meta`                                 | Wired   | Status-message summary of `@title` / `@composer` / `@album` / `@key` / `@scale` / `@root` / `@meter`. |
 | `:cues`                                 | Wired   | Lists every declared cue, flagged `auto` if the source has a matching `cue 'name' = trigger_expr`. |

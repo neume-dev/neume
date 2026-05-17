@@ -72,6 +72,8 @@ module.exports = grammar({
       seq($.export_decl,      $._newline),
       seq($.mod_decl,         $._newline),
       seq($.send_decl,        $._newline),
+      seq($.send_route,       $._newline),
+      seq($.group_decl,       $._newline),
       seq($.param_mapping_decl, $._newline),
       seq($.scene_decl,       $._newline),
       seq($.device_decl,      $._newline),
@@ -374,6 +376,37 @@ module.exports = grammar({
       field('name', $.identifier),
       ':',
       field('chain', $._effect_chain),
+    ),
+
+    // `send <source> -> <return> [amount=DB] [mode=pre|post]` routes a
+    // copy of one track or group's signal to a previously-declared
+    // return bus. Syntactically distinguished from `send_decl` by the
+    // arrow vs colon between source and right-hand side.
+    send_route: $ => seq(
+      'send',
+      field('source', $.identifier),
+      '->',
+      field('return', $.identifier),
+      repeat($.kwarg),
+    ),
+
+    // `group NAME [submix] { m1 m2 m3 } [volume DB] [pan P] [mute] [solo]`.
+    // Members may name tracks or other groups; the runtime resolves
+    // them transitively and detects cycles at session-build time.
+    // Without `submix`, the group is VCA-only (scales every member's
+    // gain). With `submix`, the group additionally exposes a routable
+    // bus that can drive `send <group> -> <return>` chains.
+    group_decl: $ => seq(
+      'group',
+      field('name', $.identifier),
+      optional(field('submix', 'submix')),
+      '{',
+      field('members', repeat1($.identifier)),
+      '}',
+      optional(seq('volume', field('volume', $.signed_number))),
+      optional(seq('pan',    field('pan',    $.signed_number))),
+      optional(field('mute', 'mute')),
+      optional(field('solo', 'solo')),
     ),
 
     _effect_chain: $ => seq(
@@ -758,6 +791,14 @@ module.exports = grammar({
     float:   _ => /[0-9]+\.[0-9]+([eE][+-]?[0-9]+)?/,
 
     _numeric_literal: $ => choice($.integer, $.float),
+
+    // Signed numeric literal used by `group ... volume -3 pan 0.5`.
+    // We keep it separate from `_numeric_literal` so existing call
+    // sites (which never accept a sign) are unaffected.
+    signed_number: $ => seq(
+      field('sign', optional('-')),
+      field('magnitude', choice($.integer, $.float)),
+    ),
 
     line_comment:  _ => token(seq('#', /[^\n]*/)),
     block_comment: _ => token(seq('/*', /[^*]*\*+([^/*][^*]*\*+)*/, '/')),

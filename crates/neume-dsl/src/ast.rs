@@ -894,6 +894,66 @@ pub enum Stmt {
         /// Field declarations in source order.
         fields: Vec<RecordField>,
     },
+    /// `group NAME [submix] { m1 m2 m3 } [volume DB] [pan P] [mute] [solo]`.
+    /// Declares a VCA (default) or submix bus aggregating any number
+    /// of track or other-group members. With `submix == false` the
+    /// group is a pure gain multiplier (VCA). With `submix == true`
+    /// the group additionally exposes a routable bus that sums every
+    /// member's post-fader signal; that bus can drive a
+    /// [`Stmt::SendRoute`] into a `send` return.
+    #[serde(rename = "group")]
+    GroupDecl {
+        /// Group identifier.
+        name: String,
+        /// `true` if the group exposes a routable summed bus.
+        #[serde(default)]
+        submix: bool,
+        /// Member identifiers (tracks or other groups), in source order.
+        members: Vec<String>,
+        /// Optional fader override in dB.
+        #[serde(default)]
+        volume_db: Option<f32>,
+        /// Optional pan override in `[-1, 1]`.
+        #[serde(default)]
+        pan: Option<f32>,
+        /// `true` if the group declaration carried a trailing `mute`
+        /// keyword. Muting the group mutes every member transitively.
+        #[serde(default)]
+        mute: bool,
+        /// `true` if the group declaration carried a trailing `solo`
+        /// keyword. Soloing the group solos every member transitively.
+        #[serde(default)]
+        solo: bool,
+    },
+    /// `send <source> -> <return> [amount=DB] [mode=pre|post]`. Routes
+    /// a copy of `source` (a track or submix-group name) to a
+    /// previously-declared return bus. Distinct from [`Stmt::SendDecl`]
+    /// which declares the return bus itself.
+    #[serde(rename = "send_route")]
+    SendRoute {
+        /// Source name: a track / voice name, or a submix group name.
+        source: String,
+        /// Destination return-bus name (must match a `SendDecl` name).
+        return_name: String,
+        /// Send level in dB. Defaults to `0.0` when absent.
+        #[serde(default)]
+        amount_db: f32,
+        /// Tap point: `Pre` taps before the source's fader/pan/mute,
+        /// `Post` (the default) taps after.
+        #[serde(default)]
+        mode: SendRouteMode,
+    },
+}
+
+/// Pre- or post-fader tap point for a [`Stmt::SendRoute`].
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SendRouteMode {
+    /// Tap before the source's fader, pan, and mute.
+    Pre,
+    /// Tap after the source's fader, pan, and mute (default).
+    #[default]
+    Post,
 }
 
 /// One field on a record declaration: `name : sort`.
