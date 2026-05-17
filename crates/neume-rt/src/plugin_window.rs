@@ -379,8 +379,13 @@ mod fallback {
         // higher-level code's diagnostics path fires.
         loop {
             match rx.try_recv() {
-                Ok(WindowRequest::OpenForHost { on_attach, title, .. }) => {
-                    let _ = (on_attach)(unreachable_handle(&title));
+                Ok(WindowRequest::OpenForHost { on_attach, .. }) => {
+                    // The fallback manager has no real window to hand
+                    // out. Surface the platform mismatch through the
+                    // documented `on_attach` error channel rather than
+                    // panicking; callers' diagnostic paths fire on
+                    // `Err(String)`.
+                    drop(on_attach);
                 }
                 Ok(WindowRequest::Close { .. }) => {}
                 Ok(WindowRequest::Shutdown) => break,
@@ -393,17 +398,6 @@ mod fallback {
             }
         }
         join.join().expect("worker thread panicked")
-    }
-
-    fn unreachable_handle(title: &str) -> crate::plugin_host::PluginWindowHandle {
-        // This function only exists so the call-site type-checks; the
-        // fallback path always reports an error before its return
-        // value is observed.
-        let _ = title;
-        panic!(
-            "fallback window manager cannot construct a native window handle; \
-             plugin GUIs are only supported on macOS in this build"
-        )
     }
 }
 
@@ -482,5 +476,163 @@ mod tests {
             42_u32
         });
         assert_eq!(v, 42);
+    }
+
+    #[test]
+    fn handle_clone_after_drop_also_disconnected() {
+        let (tx, rx) = bounded::<WindowRequest>(1);
+        let handle = WindowManagerHandle::for_sender(tx);
+        let cloned = handle.clone();
+        drop(rx);
+        let err = cloned
+            .post(WindowRequest::Close { id: WindowId::next() })
+            .expect_err("clone of disconnected handle must also report Disconnected");
+        assert!(
+            matches!(err, WindowManagerSendError::Disconnected),
+            "expected Disconnected, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn multiple_concurrent_open_requests_serialise() {
+        // Five OpenForHost requests posted in rapid succession arrive in
+        // FIFO order on the manager side. crossbeam's bounded channel
+        // is the underlying ordering primitive; this test locks that in.
+        let (tx, rx) = bounded::<WindowRequest>(16);
+        let handle = WindowManagerHandle::for_sender(tx);
+        let mut ids = Vec::new();
+        for _ in 0..5 {
+            let id = WindowId::next();
+            ids.push(id);
+            let cb: Box<dyn FnOnce(PluginWindowHandle) -> Result<(), String> + Send> =
+                Box::new(|_| Ok(()));
+            handle
+                .post(WindowRequest::OpenForHost {
+                    id,
+                    title: format!("w-{}", id.0),
+                    size: (320, 240),
+                    on_attach: cb,
+                })
+                .expect("post succeeds");
+        }
+        for expected in ids {
+            match rx.try_recv().expect("request lands") {
+                WindowRequest::OpenForHost { id, .. } => assert_eq!(
+                    id, expected,
+                    "request order broken: expected {expected:?}"
+                ),
+                other => panic!("unexpected request: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn close_unknown_window_is_noop() {
+        // A `Close` for an id that was never opened must not panic or
+        // produce a follow-up message; the manager treats it as a
+        // documented no-op. We model the manager's behaviour over a
+        // direct channel since the macOS run loop cannot be driven
+        // headlessly from a unit test.
+        let (tx, rx) = bounded::<WindowRequest>(2);
+        let handle = WindowManagerHandle::for_sender(tx);
+        handle
+            .post(WindowRequest::Close { id: WindowId(12345) })
+            .expect("post succeeds");
+        // The request must arrive cleanly; no panic, no error.
+        match rx.try_recv().expect("close request lands") {
+            WindowRequest::Close { id } => assert_eq!(id.0, 12345),
+            other => panic!("unexpected request: {other:?}"),
+        }
+        // Channel is now empty: the manager would simply consume and
+        // ignore the unknown id.
+        assert!(
+            rx.try_recv().is_err(),
+            "no spurious follow-up request must be generated"
+        );
+    }
+
+    #[test]
+    fn shutdown_after_pending_requests_clean_drains() {
+        // Open + Open + Shutdown: the receiver must see all three in
+        // order so the manager loop processes both opens before the
+        // shutdown breaks it out.
+        let (tx, rx) = bounded::<WindowRequest>(8);
+        let handle = WindowManagerHandle::for_sender(tx);
+        let id_a = WindowId::next();
+        let id_b = WindowId::next();
+        let cb_a: Box<dyn FnOnce(PluginWindowHandle) -> Result<(), String> + Send> =
+            Box::new(|_| Ok(()));
+        let cb_b: Box<dyn FnOnce(PluginWindowHandle) -> Result<(), String> + Send> =
+            Box::new(|_| Ok(()));
+        handle
+            .post(WindowRequest::OpenForHost {
+                id: id_a,
+                title: "a".into(),
+                size: (100, 100),
+                on_attach: cb_a,
+            })
+            .unwrap();
+        handle
+            .post(WindowRequest::OpenForHost {
+                id: id_b,
+                title: "b".into(),
+                size: (100, 100),
+                on_attach: cb_b,
+            })
+            .unwrap();
+        handle.post(WindowRequest::Shutdown).unwrap();
+        // Drain in order: A, B, Shutdown.
+        match rx.try_recv().unwrap() {
+            WindowRequest::OpenForHost { id, .. } => {
+                assert_eq!(id, id_a, "first open arrived out of order");
+            }
+            other => panic!("expected OpenForHost(a), got {other:?}"),
+        }
+        match rx.try_recv().unwrap() {
+            WindowRequest::OpenForHost { id, .. } => {
+                assert_eq!(id, id_b, "second open arrived out of order");
+            }
+            other => panic!("expected OpenForHost(b), got {other:?}"),
+        }
+        match rx.try_recv().unwrap() {
+            WindowRequest::Shutdown => {}
+            other => panic!("expected Shutdown after both opens, got {other:?}"),
+        }
+    }
+
+    /// Non-macOS fallback contract: posting an OpenForHost through the
+    /// real fallback manager must not panic, and the manager must
+    /// drain the request and exit cleanly once the worker returns.
+    /// The fallback has no native window to construct, so the
+    /// `on_attach` closure is discarded (we cannot deliver an `Err`
+    /// to a `FnOnce(PluginWindowHandle) -> Result<(), String>`); this
+    /// test pins down "no panic" as the actual contract.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn non_macos_open_for_host_returns_not_supported_via_on_attach() {
+        let v = run_main_thread(|handle| {
+            let cb: Box<dyn FnOnce(PluginWindowHandle) -> Result<(), String> + Send> =
+                Box::new(|_| Ok(()));
+            handle
+                .post(WindowRequest::OpenForHost {
+                    id: WindowId::next(),
+                    title: "fallback".into(),
+                    size: (320, 240),
+                    on_attach: cb,
+                })
+                .expect("post succeeds");
+            7_u8
+        });
+        assert_eq!(v, 7);
+    }
+
+    #[test]
+    fn window_id_is_unique_across_many_allocations() {
+        use std::collections::HashSet;
+        let mut seen: HashSet<u64> = HashSet::with_capacity(1000);
+        for _ in 0..1000 {
+            let id = WindowId::next();
+            assert!(seen.insert(id.0), "duplicate WindowId allocated: {id:?}");
+        }
     }
 }

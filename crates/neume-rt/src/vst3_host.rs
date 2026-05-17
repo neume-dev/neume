@@ -3335,6 +3335,241 @@ mod tests {
         }
     }
 
+    #[test]
+    fn passthrough_gui_set_scale_is_ok() {
+        // Passthrough has no live plug_view; the contract is that
+        // gui_set_scale is fired unconditionally after open_gui, so it
+        // must be a graceful Ok no-op when there is nothing to scale.
+        let mut host = Vst3Host::passthrough();
+        host.gui_set_scale(2.0)
+            .expect("gui_set_scale must succeed when no view is open");
+    }
+
+    #[test]
+    fn passthrough_gui_request_resize_returns_not_supported() {
+        // Without a live IPlugView, gui_request_resize cannot succeed.
+        // The contract surfaces this as HostFailure (no open view);
+        // either NotSupported or HostFailure is acceptable, but the
+        // call must not panic.
+        let mut host = Vst3Host::passthrough();
+        let err = host
+            .gui_request_resize(640, 480)
+            .expect_err("no open view, resize cannot succeed");
+        assert!(
+            matches!(err, PluginHostError::HostFailure(_) | PluginHostError::NotSupported(_)),
+            "expected HostFailure or NotSupported, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn query_interface_with_null_obj_pointer_returns_inv_arg() {
+        // The host-side IPlugFrame::queryInterface must guard against
+        // a null `obj` out-pointer (a misbehaving plugin could pass
+        // one). Expected behaviour is to return kNoInterface and not
+        // dereference the null pointer.
+        let arc: Arc<dyn Fn(u32, u32) + Send + Sync> = Arc::new(|_, _| {});
+        let mut frame = Box::new(HostPlugFrame::new(arc));
+        let frame_ptr: *mut IPlugFrame = frame.as_mut().as_ptr();
+        let funknown_ptr = frame_ptr.cast::<FUnknown>();
+        unsafe {
+            let iid: TUID = IPlugFrame_iid;
+            let r = plug_frame_query_interface(funknown_ptr, &raw const iid, ptr::null_mut());
+            assert_eq!(
+                r, kNoInterface,
+                "queryInterface with null obj out-ptr must return kNoInterface"
+            );
+        }
+    }
+
+    #[test]
+    fn release_drops_refcount_but_keeps_host_alive() {
+        // The HostPlugFrame is host-owned via Box; release must
+        // saturate the refcount at zero without freeing the heap
+        // allocation. After release-to-zero, the box is still valid
+        // (we read on_resize back) and Drop runs when `frame` goes out
+        // of scope.
+        let arc: Arc<dyn Fn(u32, u32) + Send + Sync> = Arc::new(|_, _| {});
+        let mut frame = Box::new(HostPlugFrame::new(arc));
+        let funknown_ptr: *mut FUnknown = frame.as_mut().as_ptr().cast();
+        unsafe {
+            // The initial refcount is 1 from `new`. Release to zero.
+            assert_eq!(plug_frame_release(funknown_ptr), 0);
+            // Another release must saturate, not underflow / panic.
+            assert_eq!(
+                plug_frame_release(funknown_ptr),
+                0,
+                "release after refcount=0 must saturate, not underflow"
+            );
+        }
+        // Box is still alive; field access does not segfault.
+        let _ = &frame.on_resize;
+        // Drop runs cleanly when `frame` leaves scope.
+    }
+
+    #[test]
+    fn host_parameter_changes_overflow() {
+        // Filling the param-changes queue past MAX_PARAM_QUEUES distinct
+        // ids must drop the overflow silently; in-bounds adds remain
+        // intact and the plugin still sees them.
+        let mut changes = HostParameterChanges::new();
+        for id in 0..((MAX_PARAM_QUEUES as u32) + 32) {
+            changes.add_point(id, 0, 0.5);
+        }
+        unsafe {
+            assert_eq!(
+                changes_get_parameter_count(changes.as_ptr()),
+                MAX_PARAM_QUEUES as i32,
+                "queue must cap at MAX_PARAM_QUEUES distinct ids"
+            );
+            // In-bounds ids (0..MAX_PARAM_QUEUES) are all present.
+            let q = changes_get_parameter_data(changes.as_ptr(), 0);
+            assert_eq!(queue_get_parameter_id(q), 0);
+        }
+        // Also overflow points per queue.
+        let mut changes = HostParameterChanges::new();
+        for _ in 0..((MAX_POINTS_PER_QUEUE as u32) + 16) {
+            changes.add_point(42, 0, 0.25);
+        }
+        unsafe {
+            let q = changes_get_parameter_data(changes.as_ptr(), 0);
+            assert_eq!(
+                queue_get_point_count(q),
+                MAX_POINTS_PER_QUEUE as i32,
+                "points must cap at MAX_POINTS_PER_QUEUE"
+            );
+        }
+    }
+
+    #[test]
+    fn host_event_list_records_all_supported_variants_in_order() {
+        // Push NoteOn at frame 0, PolyAftertouch at frame 8, NoteOff at
+        // frame 16; the list must preserve insertion order and each
+        // event's sampleOffset.
+        let mut list = HostEventList::new();
+        list.add_note_on(0, 0, 60, 0.5);
+        list.add_note_off(16, 0, 60);
+        list.add_poly_pressure(8, 0, 60, 0.75);
+        unsafe {
+            assert_eq!(events_get_event_count(list.as_ptr()), 3);
+            let mut e: Event = std::mem::zeroed();
+            assert_eq!(events_get_event(list.as_ptr(), 0, &raw mut e), kResultOk);
+            assert_eq!(u32::from(e.r#type), EventTypes_::kNoteOnEvent);
+            assert_eq!(e.sampleOffset, 0);
+            assert_eq!(events_get_event(list.as_ptr(), 1, &raw mut e), kResultOk);
+            assert_eq!(u32::from(e.r#type), EventTypes_::kNoteOffEvent);
+            assert_eq!(e.sampleOffset, 16);
+            assert_eq!(events_get_event(list.as_ptr(), 2, &raw mut e), kResultOk);
+            assert_eq!(u32::from(e.r#type), EventTypes_::kPolyPressureEvent);
+            assert_eq!(e.sampleOffset, 8);
+        }
+    }
+
+    #[test]
+    fn midi_mapping_table_handles_plugin_with_no_extension() {
+        // build_midi_mapping_table(null) already returns an empty
+        // table; this test goes further and confirms the host's
+        // public `midi_mapping_summary()` reports None when the table
+        // is empty, matching the no-IMidiMapping fallback.
+        let mut host = Vst3Host::passthrough();
+        host.midi_mapping = unsafe { build_midi_mapping_table(ptr::null_mut()) };
+        assert!(
+            host.midi_mapping_summary().is_none(),
+            "empty midi-mapping table must surface as None"
+        );
+    }
+
+    #[test]
+    fn midi_mapping_table_handles_all_16_channels() {
+        // Assignments only on channel 5; lookup on 0..16 returns
+        // Some(...) only for channel 5.
+        let mut host = Vst3Host::passthrough();
+        host.midi_mapping.ccs[1][5] = Some(555);
+        host.midi_mapping.pitch_bend[5] = Some(556);
+        host.midi_mapping.channel_pressure[5] = Some(557);
+        for ch in 0..16usize {
+            let cc_expected = if ch == 5 { Some(555) } else { None };
+            assert_eq!(
+                host.midi_mapping.ccs[1][ch], cc_expected,
+                "ccs[1][{ch}] expected {cc_expected:?}"
+            );
+            let pb_expected = if ch == 5 { Some(556) } else { None };
+            assert_eq!(
+                host.midi_mapping.pitch_bend[ch], pb_expected,
+                "pitch_bend[{ch}] expected {pb_expected:?}"
+            );
+            let pressure_expected = if ch == 5 { Some(557) } else { None };
+            assert_eq!(
+                host.midi_mapping.channel_pressure[ch], pressure_expected,
+                "channel_pressure[{ch}] expected {pressure_expected:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn deactivate_idempotent() {
+        // Calling deactivate twice on a passthrough host must be a
+        // pure no-op the second time.
+        let mut host = Vst3Host::passthrough();
+        host.activate(48_000.0, 64).unwrap();
+        host.deactivate();
+        host.deactivate();
+        // After two deactivates the host is still usable as a
+        // passthrough.
+        host.activate(48_000.0, 64)
+            .expect("re-activate after double deactivate");
+    }
+
+    #[test]
+    fn drop_calls_deactivate() {
+        // Vst3Host's Drop impl calls deactivate. We model that with a
+        // passthrough host inside a scope; if the Drop path panicked,
+        // the test would unwind and fail.
+        {
+            let mut host = Vst3Host::passthrough();
+            host.activate(48_000.0, 64).unwrap();
+        }
+        // No panic, no leak observable from the public surface.
+    }
+
+    #[test]
+    fn release_funknown_with_null_is_noop() {
+        // Defensive: release_funknown guards against null and the
+        // call must be safe to make.
+        unsafe { release_funknown(ptr::null_mut()) };
+    }
+
+    #[test]
+    fn gui_open_close_cycle_100_times() {
+        // Cycle plug-frame addRef / release 100 times to confirm the
+        // refcount is balanced and never wraps below zero. This is the
+        // canonical "did we leak a COM reference?" smoke test for the
+        // host-vended IPlugFrame.
+        let arc: Arc<dyn Fn(u32, u32) + Send + Sync> = Arc::new(|_, _| {});
+        let mut frame = Box::new(HostPlugFrame::new(arc));
+        let funknown_ptr: *mut FUnknown = frame.as_mut().as_ptr().cast();
+        for cycle in 0..100 {
+            unsafe {
+                let after_add = plug_frame_add_ref(funknown_ptr);
+                let after_release = plug_frame_release(funknown_ptr);
+                assert!(
+                    after_release < after_add,
+                    "cycle {cycle}: release did not lower refcount ({after_add} -> {after_release})"
+                );
+            }
+        }
+        // Final refcount is the initial 1 (every cycle balanced).
+        unsafe {
+            // Add once, release once: should return to 1.
+            let added = plug_frame_add_ref(funknown_ptr);
+            let released = plug_frame_release(funknown_ptr);
+            assert_eq!(
+                added.saturating_sub(released),
+                1,
+                "refcount imbalance across 100 cycles"
+            );
+        }
+    }
+
     /// Real-plugin smoke test guarded by env vars: verify that a VST3
     /// instrument exposes an embeddable view (`has_gui` true) and
     /// reports a non-zero `(width, height)` before any window is

@@ -433,9 +433,13 @@ impl PluginHost for ClapHost {
     fn set_param(&mut self, id: u32, value: f32) -> Result<(), PluginHostError> {
         let Some(slot) = self.params.iter_mut().find(|p| p.id == id) else {
             if self.params.is_empty() {
-                return Err(PluginHostError::HostFailure(
-                    "plugin does not expose params extension".to_owned(),
-                ));
+                // Plugin does not expose a params extension (passthrough
+                // hosts and bare-bones CLAPs end up here). Silent no-op
+                // for compatibility: callers wire up `set_param` from
+                // the same code path that talks to plugins which DO
+                // expose params, and an error here would force them to
+                // special-case every empty-param host.
+                return Ok(());
             }
             return Err(PluginHostError::HostFailure(format!(
                 "unknown CLAP param id {id}"
@@ -1149,12 +1153,16 @@ mod tests {
     }
 
     #[test]
-    fn passthrough_set_param_errors_when_no_extension() {
+    fn passthrough_set_param_returns_ok_but_does_nothing() {
+        // Compatibility no-op: passthrough has no params cache, so
+        // set_param must succeed silently rather than forcing every
+        // caller to special-case empty hosts.
         let mut host = ClapHost::passthrough();
-        let err = host
-            .set_param(7, 0.5)
-            .expect_err("passthrough has no params extension");
-        assert!(matches!(err, PluginHostError::HostFailure(_)));
+        host.set_param(7, 0.5).expect("no-op for empty params");
+        assert!(
+            host.params().is_empty(),
+            "set_param must not invent params when none exist"
+        );
     }
 
     #[test]
@@ -1270,6 +1278,211 @@ mod tests {
             .gui_request_resize(800, 600)
             .expect_err("passthrough has no gui extension");
         assert!(matches!(err, PluginHostError::NotSupported(_)));
+    }
+
+    #[test]
+    fn activate_after_deactivate_re_starts_processor() {
+        // Activating a passthrough host, deactivating, and activating
+        // again must yield an Ok host whose process path still routes
+        // input to output.
+        let mut host = ClapHost::passthrough();
+        host.activate(48_000.0, 64).expect("first activate");
+        host.deactivate();
+        host.activate(44_100.0, 128)
+            .expect("re-activate at a different config");
+        let input: Vec<f32> = (0..256).map(|i| i as f32 * 0.01).collect();
+        let mut output = vec![0.0_f32; 256];
+        host.process(&input, &mut output, &[])
+            .expect("process after re-activate");
+        for (a, b) in input.iter().zip(output.iter()) {
+            assert!(
+                (a - b).abs() < 1e-9,
+                "re-activated passthrough did not copy input through"
+            );
+        }
+    }
+
+    #[test]
+    fn deactivate_while_gui_open_closes_gui_first() {
+        // Force gui_open on a passthrough host so deactivate must call
+        // close_gui before tearing down the audio state. The invariant
+        // is that gui_is_open() reports false after deactivate even if
+        // it was flipped to true beforehand.
+        let mut host = ClapHost::passthrough();
+        host.activate(48_000.0, 64).unwrap();
+        host.gui_open = true;
+        assert!(host.gui_is_open(), "fixture must start with gui_open=true");
+        host.deactivate();
+        assert!(
+            !host.gui_is_open(),
+            "deactivate did not close the GUI before audio teardown"
+        );
+    }
+
+    #[test]
+    fn process_before_activate_returns_not_activated_error() {
+        // A host in State::Pending (loaded but not activated) must
+        // refuse process. Construct the state directly because reaching
+        // it through `ClapHost::open` requires a real dylib.
+        let mut host = ClapHost::passthrough();
+        host.state = State::Pending;
+        let input = vec![0.0_f32; 128];
+        let mut output = vec![0.0_f32; 128];
+        let err = host
+            .process(&input, &mut output, &[])
+            .expect_err("Pending state must not process");
+        assert!(
+            matches!(err, PluginHostError::NotActivated),
+            "expected NotActivated, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn process_with_wrong_buffer_size_returns_host_failure() {
+        let mut host = ClapHost::passthrough();
+        host.activate(48_000.0, 64).unwrap();
+        let input = vec![0.0_f32; 128];
+        let mut output = vec![0.0_f32; 64];
+        let err = host
+            .process(&input, &mut output, &[])
+            .expect_err("input/output length mismatch must fail");
+        assert!(
+            matches!(err, PluginHostError::HostFailure(_)),
+            "expected HostFailure on length mismatch, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn open_then_close_then_open_again() {
+        // Full close_gui cycle on a passthrough host: close is
+        // idempotent and never leaves gui_is_open() in a torn state
+        // across many cycles. Passthrough's open_gui returns
+        // NotSupported, so the cycle exercises the close path.
+        let mut host = ClapHost::passthrough();
+        host.activate(48_000.0, 64).unwrap();
+        for cycle in 0..3 {
+            #[cfg(target_os = "macos")]
+            let handle = PluginWindowHandle::Cocoa(std::ptr::null_mut());
+            #[cfg(target_os = "linux")]
+            let handle = PluginWindowHandle::X11 {
+                display: std::ptr::null_mut(),
+                window: 0,
+            };
+            #[cfg(target_os = "windows")]
+            let handle = PluginWindowHandle::Win32(std::ptr::null_mut());
+            let r = host.open_gui(handle);
+            assert!(
+                matches!(r, Err(PluginHostError::NotSupported(_))),
+                "cycle {cycle}: open_gui must report NotSupported on passthrough"
+            );
+            host.close_gui().expect("close_gui is idempotent");
+            assert!(
+                !host.gui_is_open(),
+                "cycle {cycle}: gui_is_open() must be false after close"
+            );
+        }
+    }
+
+    #[test]
+    fn event_queue_overflow_drops_silently() {
+        // CLAP's host event buffer is heap-backed and unbounded in
+        // practice; pushing more events than any realistic block size
+        // must complete without panicking. Passthrough swallows events
+        // in update_param_cache, so this also confirms the cache walk
+        // is event-count-agnostic.
+        let mut host = ClapHost::passthrough();
+        host.activate(48_000.0, 64).unwrap();
+        let input = vec![0.0_f32; 128];
+        let mut output = vec![0.0_f32; 128];
+        let events: Vec<PluginEvent> = (0..4096)
+            .map(|i| PluginEvent::NoteOn {
+                channel: 0,
+                key: (i % 128) as u8,
+                velocity: 100,
+                frame: 0,
+            })
+            .collect();
+        host.process(&input, &mut output, &events)
+            .expect("process must tolerate large event queues");
+    }
+
+    #[test]
+    fn note_off_for_unmatched_note_on_is_ignored() {
+        // Passthrough does not track note-on state; a NoteOff for a
+        // key that was never on must process cleanly without panic.
+        let mut host = ClapHost::passthrough();
+        host.activate(48_000.0, 64).unwrap();
+        let input = vec![0.0_f32; 128];
+        let mut output = vec![0.0_f32; 128];
+        host.process(
+            &input,
+            &mut output,
+            &[PluginEvent::NoteOff { channel: 0, key: 72, frame: 0 }],
+        )
+        .expect("unmatched NoteOff must be a no-op");
+    }
+
+    #[test]
+    fn process_1000_blocks_in_succession_no_drift() {
+        // Run 1000 blocks through a passthrough; output must remain
+        // deterministically equal to the input every block and never
+        // contain a NaN.
+        let mut host = ClapHost::passthrough();
+        host.activate(48_000.0, 64).unwrap();
+        let input: Vec<f32> = (0..128).map(|i| (i as f32 * 0.01).sin()).collect();
+        let mut output = vec![0.0_f32; 128];
+        for block in 0..1000 {
+            host.process(&input, &mut output, &[])
+                .expect("block must process");
+            for (i, (&a, &b)) in input.iter().zip(output.iter()).enumerate() {
+                assert!(
+                    !b.is_nan(),
+                    "block {block} sample {i}: NaN appeared in passthrough output"
+                );
+                assert!(
+                    (a - b).abs() < 1e-9,
+                    "block {block} sample {i}: passthrough drift {a} -> {b}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn concurrent_param_set_from_multiple_threads_safe() {
+        // 4 threads each call set_param() on a shared, Mutex-wrapped
+        // passthrough host. The host must remain in a state where one
+        // of the requested values is observable and no panic surfaces.
+        use std::sync::{Arc, Mutex};
+        use std::thread;
+        let mut host = ClapHost::passthrough();
+        host.params.push(PluginParam {
+            id: 11,
+            name: "Drive".to_owned(),
+            min: 0.0,
+            max: 1.0,
+            default: 0.0,
+            value: 0.0,
+            flags: PluginParamFlags::default(),
+        });
+        let host = Arc::new(Mutex::new(host));
+        let values = [0.1_f32, 0.4, 0.7, 0.9];
+        let mut handles = Vec::new();
+        for v in values {
+            let h = Arc::clone(&host);
+            handles.push(thread::spawn(move || {
+                for _ in 0..32 {
+                    h.lock().unwrap().set_param(11, v).unwrap();
+                }
+            }));
+        }
+        for h in handles {
+            h.join().expect("worker thread panicked");
+        }
+        let final_value = host.lock().unwrap().get_param(11).expect("param present");
+        assert!(
+            values.iter().any(|v| (v - final_value).abs() < 1e-6),
+            "final value {final_value} is not one of the requested writes"
+        );
     }
 
     /// Real-plugin GUI test guarded by env vars. When a CLAP plugin
