@@ -214,6 +214,27 @@ fn stmt_label(stmt: &Stmt) -> String {
         Stmt::CountInDecl { bars } => format!("@count-in {bars} bars"),
         Stmt::InputDecl { name, port, .. } => format!("input {name} : midi '{port}'"),
         Stmt::RouteDecl { source, .. } => format!("route {source}"),
+        Stmt::MidiClockDecl { body } => match body {
+            neume_dsl::ast::MidiClockBody::Role { role, port } => {
+                let r = match role {
+                    neume_dsl::ast::MidiClockRole::Master => "master",
+                    neume_dsl::ast::MidiClockRole::Slave => "slave",
+                };
+                format!("@midi-clock {r} on '{port}'")
+            }
+            neume_dsl::ast::MidiClockBody::SendTransport { enabled } => {
+                format!(
+                    "@midi-clock send-transport {}",
+                    if *enabled { "on" } else { "off" }
+                )
+            }
+            neume_dsl::ast::MidiClockBody::PllBandwidth { value } => {
+                format!("@midi-clock pll-bandwidth {value}")
+            }
+            neume_dsl::ast::MidiClockBody::OffsetMs { value } => {
+                format!("@midi-clock offset-ms {value}")
+            }
+        },
     }
 }
 

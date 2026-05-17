@@ -107,6 +107,17 @@ pub struct PlayArgs {
     /// repeated.
     #[arg(long = "midi-route", value_name = "EXPR")]
     pub midi_route: Vec<String>,
+    /// Become a MIDI clock master on this port substring (sends 24 PPQ
+    /// clock + Start/Stop/Continue/SPP to the matching output). When
+    /// set, overrides any `@midi-clock master` declaration in the file.
+    #[arg(long = "midi-clock-master", value_name = "PORT")]
+    pub midi_clock_master: Option<String>,
+    /// Slave to an external MIDI clock master on this port substring
+    /// (the live transport follows incoming clock + transport bytes
+    /// via a 2nd-order PLL). When set, overrides any
+    /// `@midi-clock slave` declaration in the file.
+    #[arg(long = "midi-clock-slave", value_name = "PORT")]
+    pub midi_clock_slave: Option<String>,
 }
 
 /// Resolved audition mode derived from a [`Session`] and the
@@ -298,6 +309,8 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         audio_input_buffer_frames: 8192,
         extra_midi_inputs,
         extra_midi_routes,
+        midi_clock_master: args.midi_clock_master.clone(),
+        midi_clock_slave: args.midi_clock_slave.clone(),
     };
 
     // Branch: offline render to a WAV file, or open the live device.
@@ -801,6 +814,8 @@ mod tests {
             count_in: None,
             midi_in: Vec::new(),
             midi_route: Vec::new(),
+            midi_clock_master: None,
+            midi_clock_slave: None,
         }
     }
 

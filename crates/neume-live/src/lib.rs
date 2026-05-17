@@ -69,8 +69,8 @@ pub use runtime::{
     RuntimeSnapshot,
 };
 pub use session::{
-    ArrangementSection, InputRoute, InputSource, LaunchQuantize, Scene, Session, SessionTempoMap,
-    SessionTempoPoint, SessionTempoRamp,
+    ArrangementSection, InputRoute, InputSource, LaunchQuantize, MidiClockSessionConfig, Scene,
+    Session, SessionTempoMap, SessionTempoPoint, SessionTempoRamp,
 };
 pub use track::{SendMode, SendSlot, Track, TrackKind};
 pub use undo::{

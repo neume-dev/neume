@@ -28,6 +28,7 @@ pub mod clip_player;
 pub mod discovery;
 pub mod engine;
 pub mod link;
+pub mod midi_clock;
 pub mod midi_in;
 pub mod midi_out;
 pub mod osc_out;
@@ -48,6 +49,11 @@ pub use click::{ClickSynth, ClickVoice, db_to_linear};
 pub use cpal;
 pub use engine::{Engine, EngineError};
 pub use link::{DEFAULT_QUANTUM, LinkSnapshot, LinkSync};
+pub use midi_clock::{
+    ClockInPll, ClockInSnapshot, ClockOutScheduler, ClockRole, DriftAction, MIDI_CLOCK,
+    MIDI_CONTINUE, MIDI_SPP, MIDI_START, MIDI_STOP, MidiClockConfig, decode_spp, drift_decision,
+    encode_spp, pump_master_block, spp_sixteenths_to_tick, tick_to_spp_sixteenths,
+};
 pub use midi_in::{
     MidiInError, MidiInput, MidiInputEvent, MidiMessage as MidiInputMessage, list_input_ports,
 };

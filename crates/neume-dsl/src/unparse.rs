@@ -8,9 +8,9 @@
 use crate::ast::{
     AttrEntry, AttrValue, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt, EffectChain,
     EventKind, Expr, KwArg, LensBody, MacroBody, MacroControl, MacroParam, MappingRule,
-    MatchPattern, ModSource, Program, RouteFilter, RouteTarget, SceneAction, SectionUnit,
-    SectionVoices, SendRouteMode, SensorIndex, SensorPat, SortExpr, Stmt, SurfaceClause, TempoKind,
-    ZoomSelector,
+    MatchPattern, MidiClockBody, MidiClockRole, ModSource, Program, RouteFilter, RouteTarget,
+    SceneAction, SectionUnit, SectionVoices, SendRouteMode, SensorIndex, SensorPat, SortExpr, Stmt,
+    SurfaceClause, TempoKind, ZoomSelector,
 };
 
 const PITCH_NAMES: [&str; 12] = [
@@ -874,6 +874,37 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             out.push_str(&indent_block(lines));
             out
         }
+        Stmt::MidiClockDecl { body } => unparse_midi_clock(body),
+    }
+}
+
+fn unparse_midi_clock(body: &MidiClockBody) -> String {
+    match body {
+        MidiClockBody::Role { role, port } => {
+            let role_text = match role {
+                MidiClockRole::Master => "master",
+                MidiClockRole::Slave => "slave",
+            };
+            format!("@midi-clock {role_text} on '{port}'")
+        }
+        MidiClockBody::SendTransport { enabled } => {
+            let v = if *enabled { "on" } else { "off" };
+            format!("@midi-clock send-transport {v}")
+        }
+        MidiClockBody::PllBandwidth { value } => {
+            format!("@midi-clock pll-bandwidth {}", render_number(*value))
+        }
+        MidiClockBody::OffsetMs { value } => {
+            format!("@midi-clock offset-ms {}", render_number(*value))
+        }
+    }
+}
+
+fn render_number(v: f64) -> String {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        format!("{v:.1}")
+    } else {
+        format!("{v}")
     }
 }
 
@@ -1084,6 +1115,69 @@ mod tests {
             },
         };
         assert_eq!(unparse_stmt(&s), "@bpm 128");
+    }
+
+    #[test]
+    fn midi_clock_master_unparses() {
+        let s = Stmt::MidiClockDecl {
+            body: MidiClockBody::Role {
+                role: MidiClockRole::Master,
+                port: "IAC Driver Bus 1".into(),
+            },
+        };
+        assert_eq!(unparse_stmt(&s), "@midi-clock master on 'IAC Driver Bus 1'");
+    }
+
+    #[test]
+    fn midi_clock_slave_unparses() {
+        let s = Stmt::MidiClockDecl {
+            body: MidiClockBody::Role {
+                role: MidiClockRole::Slave,
+                port: "Octatrack MIDI".into(),
+            },
+        };
+        assert_eq!(unparse_stmt(&s), "@midi-clock slave on 'Octatrack MIDI'");
+    }
+
+    #[test]
+    fn midi_clock_send_transport_unparses() {
+        let s = Stmt::MidiClockDecl {
+            body: MidiClockBody::SendTransport { enabled: true },
+        };
+        assert_eq!(unparse_stmt(&s), "@midi-clock send-transport on");
+        let s = Stmt::MidiClockDecl {
+            body: MidiClockBody::SendTransport { enabled: false },
+        };
+        assert_eq!(unparse_stmt(&s), "@midi-clock send-transport off");
+    }
+
+    #[test]
+    fn midi_clock_settings_unparse() {
+        let s = Stmt::MidiClockDecl {
+            body: MidiClockBody::PllBandwidth { value: 0.1 },
+        };
+        assert_eq!(unparse_stmt(&s), "@midi-clock pll-bandwidth 0.1");
+        let s = Stmt::MidiClockDecl {
+            body: MidiClockBody::OffsetMs { value: 3.5 },
+        };
+        assert_eq!(unparse_stmt(&s), "@midi-clock offset-ms 3.5");
+    }
+
+    #[test]
+    fn midi_clock_unparse_round_trips_through_parse() {
+        let srcs = [
+            "@midi-clock master on 'IAC Driver Bus 1'\n",
+            "@midi-clock slave on 'Octatrack MIDI'\n",
+            "@midi-clock send-transport off\n",
+            "@midi-clock pll-bandwidth 0.1\n",
+            "@midi-clock offset-ms 3.5\n",
+        ];
+        for src in srcs {
+            let prog = crate::parse(src).expect("parse");
+            let rendered = unparse(&prog);
+            let prog2 = crate::parse(&rendered).expect("re-parse");
+            assert_eq!(prog, prog2, "round-trip mismatch for {src:?}");
+        }
     }
 
     #[test]

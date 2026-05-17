@@ -25,15 +25,16 @@ use std::collections::HashMap;
 
 use neume_core::ticks::{BAR, Ticks};
 use neume_dsl::ast::{
-    BusBody, BusTargetKind, SectionUnit, SectionVoices, SendRouteMode, TempoCurve, TempoKind,
+    BusBody, BusTargetKind, MidiClockBody, MidiClockRole, SectionUnit, SectionVoices,
+    SendRouteMode, TempoCurve, TempoKind,
 };
 use neume_dsl::{Program, Schedule, ScheduleError, Stmt, schedule};
 
 use crate::clip::Clip;
 use crate::kernel_runtime::RuntimeKernel;
 use crate::session::{
-    ArrangementSection, Group, GroupError, InputRoute, InputSource, SendRoute, Session,
-    SessionTempoMap, SessionTempoPoint, SessionTempoRamp,
+    ArrangementSection, Group, GroupError, InputRoute, InputSource, MidiClockSessionConfig,
+    SendRoute, Session, SessionTempoMap, SessionTempoPoint, SessionTempoRamp,
 };
 use crate::track::{SendMode, SendSlot, Track};
 
@@ -86,6 +87,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     session.cue_triggers = sched.cue_triggers.clone();
     session.modulations = sched.modulations.clone();
     session.tempo_map = collect_tempo_map(prog, &sched);
+    session.midi_clocks = collect_midi_clocks(prog);
 
     let buses = collect_buses(prog);
 
@@ -579,6 +581,77 @@ fn first_identifier(expr: &neume_dsl::ast::Expr) -> Option<String> {
         Expr::Call { args, .. } => args.iter().find_map(first_identifier),
         Expr::FieldAccess { obj, .. } => first_identifier(obj),
         _ => None,
+    }
+}
+
+/// Collapse every `@midi-clock ...` declaration into a list of
+/// [`MidiClockSessionConfig`]. Setting-form decls (`send-transport`,
+/// `pll-bandwidth`, `offset-ms`) attach to the most-recently declared
+/// role in source order; later role declarations of the same role
+/// replace earlier ones. The resulting vector holds at most two
+/// entries (one master, one slave).
+fn collect_midi_clocks(prog: &Program) -> Vec<MidiClockSessionConfig> {
+    let mut master: Option<MidiClockSessionConfig> = None;
+    let mut slave: Option<MidiClockSessionConfig> = None;
+    let mut last_role: Option<MidiClockRole> = None;
+    for stmt in &prog.statements {
+        let Stmt::MidiClockDecl { body } = stmt else {
+            continue;
+        };
+        match body {
+            MidiClockBody::Role { role, port } => {
+                let cfg = MidiClockSessionConfig {
+                    role: match role {
+                        MidiClockRole::Master => "master".into(),
+                        MidiClockRole::Slave => "slave".into(),
+                    },
+                    port: port.clone(),
+                    send_transport: true,
+                    pll_bandwidth: 0.1,
+                    offset_ms: 0.0,
+                };
+                match role {
+                    MidiClockRole::Master => master = Some(cfg),
+                    MidiClockRole::Slave => slave = Some(cfg),
+                }
+                last_role = Some(*role);
+            }
+            MidiClockBody::SendTransport { enabled } => {
+                if let Some(target) = pick_target(&mut master, &mut slave, last_role) {
+                    target.send_transport = *enabled;
+                }
+            }
+            MidiClockBody::PllBandwidth { value } => {
+                if let Some(target) = pick_target(&mut master, &mut slave, last_role) {
+                    target.pll_bandwidth = (*value as f32).clamp(0.01, 1.0);
+                }
+            }
+            MidiClockBody::OffsetMs { value } => {
+                if let Some(target) = pick_target(&mut master, &mut slave, last_role) {
+                    target.offset_ms = *value as f32;
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(m) = master {
+        out.push(m);
+    }
+    if let Some(s) = slave {
+        out.push(s);
+    }
+    out
+}
+
+fn pick_target<'a>(
+    master: &'a mut Option<MidiClockSessionConfig>,
+    slave: &'a mut Option<MidiClockSessionConfig>,
+    last_role: Option<MidiClockRole>,
+) -> Option<&'a mut MidiClockSessionConfig> {
+    match last_role {
+        Some(MidiClockRole::Master) => master.as_mut(),
+        Some(MidiClockRole::Slave) => slave.as_mut(),
+        None => master.as_mut().or(slave.as_mut()),
     }
 }
 

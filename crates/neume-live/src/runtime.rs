@@ -29,10 +29,11 @@ use neume_rt::tempo_map::{
     TempoPoint as RtTempoPoint,
 };
 use neume_rt::{
-    AudioError, AudioInError, AudioInput, AudioSink, BlockFn, Engine, LoopRecorder, MidiError,
-    MidiInError, MidiInput, MidiInputEvent, MidiInputMessage, MidiSink, PluginEvent, Transport,
-    WindowId, WindowManagerHandle, WindowRequest,
+    AudioError, AudioInError, AudioInput, AudioSink, BlockFn, ClockOutScheduler, Engine,
+    LoopRecorder, MidiError, MidiInError, MidiInput, MidiInputEvent, MidiInputMessage, MidiSink,
+    PluginEvent, Transport, WindowId, WindowManagerHandle, WindowRequest,
     clip_player::ClipSource,
+    midi_clock::ClockInSnapshot,
     scheduler::SchedEvent,
 };
 use neume_synth::DefaultSynth;
@@ -42,7 +43,7 @@ use crate::live_plugins::LivePlugins;
 use crate::monitors::{MonitorEvent, MonitorTaps, resolve_event_source};
 use crate::param_runtime::{Evaluator, ParamMapping};
 use crate::routing::MixDown;
-use crate::session::{Session, SessionTempoMap};
+use crate::session::{MidiClockSessionConfig, Session, SessionTempoMap};
 use crate::track::SendMode;
 use crate::undo::{
     EditRecord, LauncherTrackState, ParamMappingSnapshot, UndoManager, UndoableCommand,
@@ -106,6 +107,14 @@ pub struct RuntimeOptions {
     /// Used by `neume play --midi-route <expr>` to register one-off
     /// routes from the CLI without editing the source.
     pub extra_midi_routes: Vec<crate::session::InputRoute>,
+    /// Optional CLI / TUI override for the master-side MIDI-clock
+    /// port. When `Some`, overrides any `@midi-clock master on ...`
+    /// declaration in the program.
+    pub midi_clock_master: Option<String>,
+    /// Optional CLI / TUI override for the slave-side MIDI-clock
+    /// port. When `Some`, overrides any `@midi-clock slave on ...`
+    /// declaration in the program.
+    pub midi_clock_slave: Option<String>,
 }
 
 impl Default for RuntimeOptions {
@@ -120,6 +129,8 @@ impl Default for RuntimeOptions {
             audio_input_buffer_frames: 8192,
             extra_midi_inputs: Vec::new(),
             extra_midi_routes: Vec::new(),
+            midi_clock_master: None,
+            midi_clock_slave: None,
         }
     }
 }
@@ -664,6 +675,22 @@ struct AudioWorld {
     /// by `ClosePluginGui`. Kept inside `AudioWorld` so the same lock
     /// that guards `plugins` also covers GUI state.
     plugin_gui_windows: std::collections::HashMap<usize, WindowId>,
+    /// Master-side MIDI-clock scheduler + dedicated sink. `None`
+    /// unless the session declared `@midi-clock master on '<port>'`
+    /// (or the CLI passed `--midi-clock-master`). The scheduler is
+    /// pumped from the audio thread once per block; bytes are sent
+    /// to the dedicated [`MidiSink`] so the destination port isn't
+    /// crossed with note traffic.
+    clock_out: Option<MasterClockState>,
+}
+
+/// Master-side MIDI-clock state pulled from the session config.
+struct MasterClockState {
+    scheduler: ClockOutScheduler,
+    sink: MidiSink,
+    /// Absolute frame at which the next audio block starts. Tracks
+    /// the transport's `frame()` so master output is sample-accurate.
+    block_frame: i64,
 }
 
 /// Audio-thread dependencies that the cpal callback captures by clone
@@ -759,6 +786,21 @@ pub struct LiveRuntime {
     /// present, [`Command::OpenPluginGui`] routes through it; when
     /// absent, GUI commands surface a diagnostic and do nothing.
     window_handle: Option<WindowManagerHandle>,
+    /// Slave-side PLL snapshot (BPM estimate, lock state). `None`
+    /// when the session has no `@midi-clock slave` decl. Updated by
+    /// the dedicated slave-input thread.
+    clock_in_snapshot: Option<Arc<ClockInSnapshot>>,
+    /// Handle to the slave-input thread; held so it stays alive for
+    /// the runtime's lifetime and joins on drop.
+    _clock_in_thread: Option<SlaveClockHandle>,
+}
+
+/// Owns the midir MIDI input connection and the slave-side PLL.
+/// Dropping the handle closes the connection.
+struct SlaveClockHandle {
+    /// Active `midir::MidiInputConnection`. Held by name so the
+    /// connection isn't closed prematurely.
+    _conn: midir::MidiInputConnection<()>,
 }
 
 impl LiveRuntime {
@@ -948,6 +990,58 @@ impl LiveRuntime {
         if plugins.instruments.len() < track_count {
             plugins.instruments.resize_with(track_count, || None);
         }
+        // Resolve master-side MIDI-clock: CLI override first, then a
+        // `@midi-clock master on '<port>'` decl in the session.
+        let master_port = options.midi_clock_master.clone().or_else(|| {
+            session_for_audio
+                .midi_clocks
+                .iter()
+                .find(|c| c.role == "master")
+                .map(|c| c.port.clone())
+        });
+        let master_cfg = master_port.as_ref().map(|port| {
+            session_for_audio
+                .midi_clocks
+                .iter()
+                .find(|c| c.role == "master")
+                .cloned()
+                .unwrap_or_else(|| MidiClockSessionConfig {
+                    role: "master".into(),
+                    port: port.clone(),
+                    send_transport: true,
+                    pll_bandwidth: 0.1,
+                    offset_ms: 0.0,
+                })
+        });
+        let clock_out: Option<MasterClockState> = master_cfg
+            .as_ref()
+            .and_then(open_master_clock);
+
+        // Resolve slave-side MIDI-clock similarly. The actual
+        // connection is opened after the world is constructed so
+        // the callback can capture the snapshot atomic.
+        let slave_port = options.midi_clock_slave.clone().or_else(|| {
+            session_for_audio
+                .midi_clocks
+                .iter()
+                .find(|c| c.role == "slave")
+                .map(|c| c.port.clone())
+        });
+        let slave_cfg = slave_port.as_ref().map(|port| {
+            session_for_audio
+                .midi_clocks
+                .iter()
+                .find(|c| c.role == "slave")
+                .cloned()
+                .unwrap_or_else(|| MidiClockSessionConfig {
+                    role: "slave".into(),
+                    port: port.clone(),
+                    send_transport: true,
+                    pll_bandwidth: 0.1,
+                    offset_ms: 0.0,
+                })
+        });
+
         let world = Arc::new(Mutex::new(AudioWorld {
             synth_opt: None,
             out_buf: Vec::new(),
@@ -967,6 +1061,7 @@ impl LiveRuntime {
             monitor_taps: None,
             extra_routes: options.extra_midi_routes.clone(),
             plugin_gui_windows: std::collections::HashMap::new(),
+            clock_out,
         }));
         // Open one MIDI input per session input declaration plus any
         // CLI-supplied extras. Failure to match a port is non-fatal:
@@ -1007,6 +1102,15 @@ impl LiveRuntime {
         let block_fn = make_block_fn(world.clone(), deps.clone());
         let audio_sink = AudioSink::open(&transport, block_fn)?;
 
+        // Open the slave-side MIDI input after the transport is
+        // already running so any clock bytes that arrive in the gap
+        // between session start and PLL handoff get consumed
+        // immediately rather than silently dropped.
+        let (clock_in_snapshot, clock_in_thread) = match slave_cfg.as_ref() {
+            Some(cfg) => open_slave_clock(cfg, &transport, &cmd_tx),
+            None => (None, None),
+        };
+
         Ok(Self {
             audio_sink,
             audio_input,
@@ -1020,7 +1124,27 @@ impl LiveRuntime {
             midi_inputs,
             undo_manager: Mutex::new(UndoManager::new()),
             window_handle,
+            clock_in_snapshot,
+            _clock_in_thread: clock_in_thread,
         })
+    }
+
+    /// Snapshot of the slave-side PLL when the session is slaved to
+    /// an external master. Returns `None` for master / standalone
+    /// runtimes.
+    #[must_use]
+    pub fn clock_in_snapshot(&self) -> Option<Arc<ClockInSnapshot>> {
+        self.clock_in_snapshot.clone()
+    }
+
+    /// `true` when a master-side `@midi-clock` was wired into this
+    /// runtime. Pure observation; reading the [`world`] is cheaper
+    /// than walking the session map repeatedly.
+    #[must_use]
+    pub fn has_clock_master(&self) -> bool {
+        self.world
+            .lock()
+            .is_ok_and(|g| g.clock_out.is_some())
     }
 
     /// Build and start a runtime wired to a main-thread window manager
@@ -1997,6 +2121,7 @@ pub fn render_offline(
         monitor_taps: None,
         extra_routes: Vec::new(),
         plugin_gui_windows: std::collections::HashMap::new(),
+        clock_out: None,
     };
     let deps = AudioDeps {
         transport: transport.clone(),
@@ -2229,6 +2354,172 @@ fn dispatch_routed_event(
     }
 }
 
+/// Open a dedicated [`MidiSink`] on the master clock's port and
+/// build a [`ClockOutScheduler`]. Returns `None` if the MIDI
+/// subsystem is unavailable or no port matched.
+fn open_master_clock(cfg: &MidiClockSessionConfig) -> Option<MasterClockState> {
+    let port = cfg.port.clone();
+    let port_refs: Vec<&str> = vec![port.as_str()];
+    match MidiSink::open(&port_refs) {
+        Ok(sink) => {
+            if sink.open_ports().is_empty() {
+                eprintln!(
+                    "neume: midi-clock master: no MIDI output port matched `{port}`; \
+                     clock generation disabled",
+                );
+                return None;
+            }
+            let scheduler = ClockOutScheduler::new(port, cfg.send_transport, cfg.offset_ms);
+            Some(MasterClockState {
+                scheduler,
+                sink,
+                block_frame: 0,
+            })
+        }
+        Err(err) => {
+            eprintln!("neume: midi-clock master unavailable on `{port}`: {err}");
+            None
+        }
+    }
+}
+
+/// Open a midir input on the slave clock's port and spawn a PLL
+/// callback that updates the transport in response to incoming
+/// 0xF8 / 0xFA / 0xFB / 0xFC / 0xF2 bytes. Returns the snapshot the
+/// caller can pass to the UI plus the connection handle that keeps
+/// the input alive.
+fn open_slave_clock(
+    cfg: &MidiClockSessionConfig,
+    transport: &Transport,
+    cmd_tx: &Sender<Command>,
+) -> (
+    Option<Arc<ClockInSnapshot>>,
+    Option<SlaveClockHandle>,
+) {
+    use midir::{Ignore, MidiInput};
+    use neume_rt::midi_clock::{
+        ClockInPll, DriftAction, MIDI_CLOCK, MIDI_CONTINUE, MIDI_SPP, MIDI_START, MIDI_STOP,
+        decode_spp, drift_decision, spp_sixteenths_to_tick,
+    };
+    use std::time::Instant;
+
+    let port_query = cfg.port.clone();
+    let offset_ms = cfg.offset_ms;
+    let bandwidth = cfg.pll_bandwidth;
+
+    let mut midi_in = match MidiInput::new("neume-clock-in") {
+        Ok(m) => m,
+        Err(err) => {
+            eprintln!("neume: midi-clock slave init failed: {err}");
+            return (None, None);
+        }
+    };
+    // We want raw 0xF8 timing bytes - midir filters them out by
+    // default via `Ignore::Sysex | Ignore::Time | Ignore::ActiveSense`.
+    // Setting `Ignore::None` keeps the full stream.
+    midi_in.ignore(Ignore::None);
+    let ports = midi_in.ports();
+    let matched = ports.iter().find(|p| {
+        midi_in
+            .port_name(p)
+            .is_ok_and(|n| n.to_lowercase().contains(&port_query.to_lowercase()))
+    });
+    let Some(port) = matched.cloned() else {
+        eprintln!(
+            "neume: midi-clock slave: no MIDI input port matched `{port_query}`",
+        );
+        return (None, None);
+    };
+
+    let snapshot = ClockInSnapshot::new();
+    let snapshot_cb = snapshot.clone();
+    // The callback owns its own clones of the transport and command
+    // channel so it remains `'static` for the duration of the midir
+    // connection.
+    let transport_for_cb: Transport = transport.clone();
+    let cmd_tx_for_cb: Sender<Command> = cmd_tx.clone();
+
+    // Build the PLL inside the callback so all mutation lives on the
+    // midir-owned thread. We compute arrival timestamps using the
+    // wall clock translated to audio frames via the transport's
+    // sample rate; this avoids any cross-thread shared mutable state.
+    let sr = transport.sample_rate().max(1);
+    let start_instant = Instant::now();
+    let mut pll = ClockInPll::new(sr, transport.bpm(), bandwidth);
+    let ppq = transport.ppq();
+    let mut last_applied_bpm = transport.bpm();
+
+    let conn_res = midi_in.connect(
+        &port,
+        "neume-clock-in",
+        move |_stamp_us, msg, ()| {
+            if msg.is_empty() {
+                return;
+            }
+            let status = msg[0];
+            // Translate elapsed wall time to audio frames so the PLL
+            // operates in the same units the master uses.
+            let elapsed = start_instant.elapsed();
+            let elapsed_frames = ((elapsed.as_secs_f64()) * f64::from(sr)) as i64;
+            let arrival = elapsed_frames
+                - ((f64::from(offset_ms) / 1000.0) * f64::from(sr)) as i64;
+            match status {
+                MIDI_CLOCK => {
+                    pll.process_clock(arrival);
+                    let bpm = pll.estimated_bpm();
+                    snapshot_cb.update(pll.locked(), bpm, pll.samples());
+                    // Apply drift-snap policy. For sub-5% changes we
+                    // just nudge the transport BPM continuously; for
+                    // larger excursions we snap (industry standard).
+                    if pll.locked() && pll.samples() > 4 {
+                        match drift_decision(last_applied_bpm, bpm) {
+                            DriftAction::Track => {
+                                // Smooth tracking: blend toward the
+                                // estimate so we don't write the same
+                                // value every byte.
+                                let smoothed = last_applied_bpm * 0.9 + bpm * 0.1;
+                                last_applied_bpm = smoothed;
+                                transport_for_cb.set_bpm(smoothed);
+                            }
+                            DriftAction::Snap { new_bpm } => {
+                                last_applied_bpm = new_bpm;
+                                transport_for_cb.set_bpm(new_bpm);
+                            }
+                        }
+                    }
+                }
+                MIDI_START => {
+                    // Rewind + play, with the offset baked in by
+                    // pre-discounting wall time.
+                    let _ = cmd_tx_for_cb.try_send(Command::Rewind);
+                    let _ = cmd_tx_for_cb.try_send(Command::Play);
+                }
+                MIDI_CONTINUE => {
+                    let _ = cmd_tx_for_cb.try_send(Command::Play);
+                }
+                MIDI_STOP => {
+                    let _ = cmd_tx_for_cb.try_send(Command::Stop);
+                }
+                MIDI_SPP if msg.len() >= 3 => {
+                    let sixteenths = decode_spp(msg[1], msg[2]);
+                    let tick = spp_sixteenths_to_tick(sixteenths, ppq);
+                    snapshot_cb.note_spp(tick);
+                    transport_for_cb.set_tick(tick);
+                }
+                _ => {}
+            }
+        },
+        (),
+    );
+    match conn_res {
+        Ok(conn) => (Some(snapshot), Some(SlaveClockHandle { _conn: conn })),
+        Err(err) => {
+            eprintln!("neume: midi-clock slave connect failed: {err}");
+            (None, None)
+        }
+    }
+}
+
 /// Return `true` when the route's filter matches the message.
 fn route_matches(
     msg: &MidiInputMessage,
@@ -2295,6 +2586,21 @@ fn route_matches(
             true
         }
     }
+}
+
+/// Drive the master-side clock scheduler for one audio block.
+/// Updates the master's `block_frame` to the transport's current
+/// frame so timing stays sample-accurate across blocks.
+fn pump_master_clock(state: &mut MasterClockState, transport: &Transport, frames: u32) {
+    let start = transport.frame() as i64;
+    state.block_frame = start;
+    let _ = neume_rt::pump_master_block(
+        &mut state.scheduler,
+        &state.sink,
+        start,
+        frames,
+        transport,
+    );
 }
 
 fn make_block_fn(world: Arc<Mutex<AudioWorld>>, deps: AudioDeps) -> BlockFn {
@@ -2504,6 +2810,15 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
         if world.active_recording.is_some() {
             let _ = rec.pump();
         }
+    }
+
+    // Master-side MIDI clock: pump once per block so 0xF8 cadence
+    // tracks the transport sample-accurately, and Start/Stop/
+    // Continue/SPP go out at the same block as the local transport
+    // edge. Runs whether or not the transport is playing so STOP
+    // emission isn't lost when the user halts mid-block.
+    if let Some(state) = world.clock_out.as_mut() {
+        pump_master_clock(state, transport_for_audio, frames);
     }
 
     let start = transport_for_audio.tick();
@@ -3888,6 +4203,8 @@ mod tests {
             audio_input_buffer_frames: 0,
             extra_midi_inputs: Vec::new(),
             extra_midi_routes: Vec::new(),
+            midi_clock_master: None,
+            midi_clock_slave: None,
         };
         // 1 bar at 120 BPM 4/4 @ 48 kHz = 96_000 frames; render 8
         // bars = 768_000 frames so we cross the bar-4 boundary at
@@ -5266,6 +5583,7 @@ mod tests {
             monitor_taps: None,
             extra_routes: Vec::new(),
             plugin_gui_windows: std::collections::HashMap::new(),
+            clock_out: None,
         }
     }
 

@@ -28,6 +28,7 @@ pub const TAB_TITLES: &[&str] = &[
     "Mixer",
     "Sends & Returns",
     "Inspection",
+    "MIDI",
     "Keymap & Terminals",
     "Cheat Sheet",
 ];
@@ -87,9 +88,41 @@ fn body_for(tab: usize, theme: &crate::theme::Theme) -> Vec<Line<'static>> {
         3 => mixer(theme),
         4 => sends(theme),
         5 => inspection(theme),
-        6 => keymap_and_terminals(theme),
+        6 => midi(theme),
+        7 => keymap_and_terminals(theme),
         _ => cheat_sheet(theme),
     }
+}
+
+fn midi(t: &crate::theme::Theme) -> Vec<Line<'static>> {
+    vec![
+        header("MIDI Clock (master / slave)", t),
+        blank(),
+        body("neume can drive an external clock receiver or follow an", t),
+        body("external master via a 2nd-order software PLL.", t),
+        blank(),
+        header("DSL", t),
+        kv("@midi-clock master on '<port>'", "send 24 PPQ + transport", t),
+        kv("@midi-clock slave on '<port>'", "follow incoming clock", t),
+        kv("@midi-clock send-transport (on|off)", "FA/FB/FC/F2 toggle", t),
+        kv("@midi-clock pll-bandwidth <n>", "0.01..1.0 (default 0.1)", t),
+        kv("@midi-clock offset-ms <n>", "latency compensation", t),
+        blank(),
+        header("Commands", t),
+        kv(":midi-clock", "report current binding + PLL status", t),
+        kv(":mck master on '<port>'", "set master in source buffer", t),
+        kv(":mck slave on '<port>'", "set slave in source buffer", t),
+        kv(":midi-clock off", "remove every @midi-clock decl", t),
+        blank(),
+        header("Status bar", t),
+        body("[MCK\u{2192}] master is sending clock + transport", t),
+        body("[MCK\u{2190} ###] slave is locked at the displayed BPM", t),
+        body("[MCK\u{2190} ---] slave is acquiring lock (no signal yet)", t),
+        blank(),
+        header("CLI", t),
+        body("neume play --midi-clock-master '<port>'", t),
+        body("neume play --midi-clock-slave '<port>'", t),
+    ]
 }
 
 fn header(text: &'static str, theme: &crate::theme::Theme) -> Line<'static> {

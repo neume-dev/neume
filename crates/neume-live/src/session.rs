@@ -327,6 +327,63 @@ pub struct Session {
     /// input to bus / parameter / command / launch destinations.
     #[serde(default)]
     pub routes: Vec<InputRoute>,
+    /// `@midi-clock` declarations collapsed from the program. At most
+    /// one Master and one Slave can be active at a time; later
+    /// declarations of the same role replace earlier ones in
+    /// `LiveRuntime::start`. Empty when the program is MIDI-clock-
+    /// agnostic.
+    #[serde(default)]
+    pub midi_clocks: Vec<MidiClockSessionConfig>,
+}
+
+/// Serializable form of a `MidiClockConfig` for sessions. Mirrors
+/// [`neume_rt::MidiClockConfig`] but lives here so the session module
+/// owns its serialization story.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MidiClockSessionConfig {
+    /// `"master"` or `"slave"`.
+    pub role: String,
+    /// Port substring.
+    pub port: String,
+    /// Send transport messages (master only).
+    pub send_transport: bool,
+    /// PLL bandwidth (slave only).
+    pub pll_bandwidth: f32,
+    /// Latency offset in milliseconds.
+    pub offset_ms: f32,
+}
+
+impl MidiClockSessionConfig {
+    /// Build from the runtime config form.
+    #[must_use]
+    pub fn from_runtime(cfg: &neume_rt::MidiClockConfig) -> Self {
+        Self {
+            role: match cfg.role {
+                neume_rt::ClockRole::Master => "master".into(),
+                neume_rt::ClockRole::Slave => "slave".into(),
+            },
+            port: cfg.port.clone(),
+            send_transport: cfg.send_transport,
+            pll_bandwidth: cfg.pll_bandwidth,
+            offset_ms: cfg.offset_ms,
+        }
+    }
+
+    /// Convert back into the runtime config form.
+    #[must_use]
+    pub fn to_runtime(&self) -> neume_rt::MidiClockConfig {
+        neume_rt::MidiClockConfig {
+            role: if self.role == "slave" {
+                neume_rt::ClockRole::Slave
+            } else {
+                neume_rt::ClockRole::Master
+            },
+            port: self.port.clone(),
+            send_transport: self.send_transport,
+            pll_bandwidth: self.pll_bandwidth,
+            offset_ms: self.offset_ms,
+        }
+    }
 }
 
 fn default_scene_loop() -> bool {
@@ -397,6 +454,7 @@ impl Session {
             count_in_bars: 0,
             inputs: Vec::new(),
             routes: Vec::new(),
+            midi_clocks: Vec::new(),
         }
     }
 

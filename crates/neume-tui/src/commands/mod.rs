@@ -11,5 +11,6 @@ pub mod genres;
 pub mod group;
 pub mod improv;
 pub mod midi;
+pub mod midi_clock;
 pub mod plugin;
 pub mod registry;
