@@ -54,7 +54,11 @@ pub use param_runtime::{Evaluator as ParamEvaluator, LfoShape, ParamMapping, Par
 pub use mixer::{any_solo, db_to_gain, mix_block, pan_law};
 pub use routing::MixDown;
 pub use runtime::{
-    Command, FinishedRecording, LiveRuntime, RuntimeError, RuntimeOptions, RuntimeSnapshot,
+    ActiveRampSnapshot, Command, FinishedRecording, LiveRuntime, RuntimeError, RuntimeOptions,
+    RuntimeSnapshot,
 };
-pub use session::{ArrangementSection, LaunchQuantize, Scene, Session};
+pub use session::{
+    ArrangementSection, LaunchQuantize, Scene, Session, SessionTempoMap, SessionTempoPoint,
+    SessionTempoRamp,
+};
 pub use track::{SendMode, SendSlot, Track, TrackKind};

@@ -184,6 +184,14 @@ fn stmt_label(stmt: &Stmt) -> String {
         Stmt::MappingDecl { surface, .. } => format!("mapping {surface}"),
         Stmt::RecordDecl { name, .. } => format!("record {name}"),
         Stmt::ParamMapping { host, param, .. } => format!("param {host}.{param}"),
+        Stmt::TempoEvent { at_bar, kind } => match kind {
+            neume_dsl::ast::TempoKind::Set { bpm } => {
+                format!("tempo at bar {at_bar} = {bpm}")
+            }
+            neume_dsl::ast::TempoKind::Ramp { target_bpm, .. } => {
+                format!("tempo at bar {at_bar} ramp to {target_bpm}")
+            }
+        },
     }
 }
 

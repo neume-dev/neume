@@ -8,6 +8,7 @@
 
 pub mod export;
 pub mod genres;
+pub mod meta;
 pub mod parse;
 pub mod play;
 pub mod plugin;
@@ -43,6 +44,8 @@ pub enum Command {
     Recipes(recipes::RecipesArgs),
     /// Play a `.neu` file live through the built-in synth + audio output.
     Play(play::PlayArgs),
+    /// Print the program's tempo automation map.
+    Meta(meta::MetaArgs),
     /// List plugin classes inside a VST3 bundle or CLAP entry.
     PluginList(plugin::PluginListArgs),
     /// List parameters exposed by a plugin class.
@@ -116,6 +119,7 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::Genres(args) => genres::run(args),
         Command::Recipes(args) => recipes::run(args),
         Command::Play(args) => play::run(args),
+        Command::Meta(args) => meta::run(args),
         Command::PluginList(args) => plugin::run_list(args),
         Command::PluginParams(args) => plugin::run_params(args),
     }

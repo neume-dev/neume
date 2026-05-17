@@ -24,7 +24,10 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize
 use crossbeam_channel::{Receiver, Sender, bounded};
 
 use neume_core::ticks::Ticks;
-use neume_rt::transport::frames_to_ticks;
+use neume_rt::tempo_map::{
+    RampSegment as RtRampSegment, TempoCurve as RtTempoCurve, TempoMap as RtTempoMap,
+    TempoPoint as RtTempoPoint,
+};
 use neume_rt::{
     AudioError, AudioInError, AudioInput, AudioSink, BlockFn, Engine, LoopRecorder, MidiError,
     MidiSink, PluginEvent, Transport,
@@ -37,7 +40,7 @@ use crate::launcher::Launcher;
 use crate::live_plugins::LivePlugins;
 use crate::param_runtime::{Evaluator, ParamMapping};
 use crate::routing::MixDown;
-use crate::session::Session;
+use crate::session::{Session, SessionTempoMap};
 use crate::track::SendMode;
 use neume_rt::plugin_host::PluginParam;
 
@@ -125,8 +128,11 @@ pub enum Command {
     Stop,
     /// Stop and reset transport to tick 0.
     Rewind,
-    /// Set BPM.
+    /// Set BPM. Collapses any active tempo automation map to a constant.
     SetBpm(f64),
+    /// Replace the active tempo automation map. Lock-free on the
+    /// audio thread (the transport swaps the underlying `ArcSwap`).
+    SetTempoMap(RtTempoMap),
     /// Set time signature `(beats_per_bar, beat_unit)`.
     SetMeter {
         /// Beats per bar.
@@ -301,6 +307,15 @@ pub enum Command {
     },
 }
 
+/// Snapshot of the active tempo ramp (target BPM + ticks remaining).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ActiveRampSnapshot {
+    /// BPM at the ramp's endpoint.
+    pub target_bpm: f64,
+    /// Ticks left until the ramp completes.
+    pub ticks_remaining: Ticks,
+}
+
 /// Read-only snapshot of runtime telemetry. Fields are sampled
 /// independently from the audio thread's atomics so values may be
 /// momentarily inconsistent - fine for meters and dashboards.
@@ -312,6 +327,8 @@ pub struct RuntimeSnapshot {
     pub transport_tick: Ticks,
     /// Most recent BPM.
     pub bpm: f64,
+    /// Active tempo ramp, if any.
+    pub active_ramp: Option<ActiveRampSnapshot>,
     /// Active synth voices (tonal + drum).
     pub voice_count: usize,
     /// Audio peak meter on the left channel.
@@ -330,6 +347,11 @@ struct Metrics {
     playing: AtomicBool,
     transport_tick: AtomicI64,
     bpm_bits: AtomicU64,
+    /// `f64::to_bits(target_bpm)` of the active ramp, or `0` when no
+    /// ramp is in progress.
+    ramp_target_bpm_bits: AtomicU64,
+    /// Ticks until the active ramp completes; `0` when no ramp.
+    ramp_ticks_remaining: AtomicI64,
     voice_count: AtomicUsize,
     peak_l_bits: AtomicU32,
     peak_r_bits: AtomicU32,
@@ -344,6 +366,8 @@ impl Metrics {
             playing: AtomicBool::new(false),
             transport_tick: AtomicI64::new(0),
             bpm_bits: AtomicU64::new(120.0_f64.to_bits()),
+            ramp_target_bpm_bits: AtomicU64::new(0),
+            ramp_ticks_remaining: AtomicI64::new(0),
             voice_count: AtomicUsize::new(0),
             peak_l_bits: AtomicU32::new(0),
             peak_r_bits: AtomicU32::new(0),
@@ -354,10 +378,21 @@ impl Metrics {
     }
 
     fn snapshot(&self) -> RuntimeSnapshot {
+        let ramp_target_bits = self.ramp_target_bpm_bits.load(Ordering::Relaxed);
+        let ramp_ticks = self.ramp_ticks_remaining.load(Ordering::Relaxed);
+        let ramp = if ramp_target_bits == 0 || ramp_ticks <= 0 {
+            None
+        } else {
+            Some(ActiveRampSnapshot {
+                target_bpm: f64::from_bits(ramp_target_bits),
+                ticks_remaining: ramp_ticks,
+            })
+        };
         RuntimeSnapshot {
             playing: self.playing.load(Ordering::Relaxed),
             transport_tick: self.transport_tick.load(Ordering::Relaxed),
             bpm: f64::from_bits(self.bpm_bits.load(Ordering::Relaxed)),
+            active_ramp: ramp,
             voice_count: self.voice_count.load(Ordering::Relaxed),
             peak_l: f32::from_bits(self.peak_l_bits.load(Ordering::Relaxed)),
             peak_r: f32::from_bits(self.peak_r_bits.load(Ordering::Relaxed)),
@@ -474,6 +509,19 @@ impl LiveRuntime {
         options: &RuntimeOptions,
     ) -> Result<Self, RuntimeError> {
         let transport = Transport::new();
+        // Seed the tempo map first: if the session carries any tempo
+        // points the runtime adopts the full map. An explicit
+        // `initial_bpm` override (live UI knob) then collapses the
+        // map to a constant, matching the existing UX.
+        let session_tempo = build_runtime_tempo_map(&session.tempo_map);
+        if session_tempo.point_count() > 1
+            || session_tempo
+                .points()
+                .next()
+                .is_some_and(|p| (p.bpm - neume_rt::DEFAULT_BPM).abs() > 1e-9)
+        {
+            transport.set_tempo_map(session_tempo);
+        }
         if options.initial_bpm > 0.0 {
             transport.set_bpm(options.initial_bpm);
         }
@@ -671,9 +719,16 @@ impl LiveRuntime {
         let _ = self.cmd_tx.try_send(Command::Rewind);
     }
 
-    /// Set BPM.
+    /// Set BPM. Collapses the active tempo map to a constant.
     pub fn set_bpm(&self, bpm: f64) {
         let _ = self.cmd_tx.try_send(Command::SetBpm(bpm));
+    }
+
+    /// Replace the active tempo automation map. The audio thread
+    /// swaps the underlying `ArcSwap` so subsequent reads see the new
+    /// map atomically.
+    pub fn set_tempo_map(&self, map: RtTempoMap) {
+        let _ = self.cmd_tx.try_send(Command::SetTempoMap(map));
     }
 
     /// Launch a single clip.
@@ -1026,6 +1081,15 @@ pub fn render_offline(
         )));
     }
     let transport = Transport::new();
+    let session_tempo = build_runtime_tempo_map(&session.tempo_map);
+    if session_tempo.point_count() > 1
+        || session_tempo
+            .points()
+            .next()
+            .is_some_and(|p| (p.bpm - neume_rt::DEFAULT_BPM).abs() > 1e-9)
+    {
+        transport.set_tempo_map(session_tempo);
+    }
     if options.initial_bpm > 0.0 {
         transport.set_bpm(options.initial_bpm);
     }
@@ -1325,10 +1389,14 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
     let start = transport_for_audio.tick();
     let playing = transport_for_audio.is_playing();
     let end = if playing {
-        let sr = transport_for_audio.sample_rate();
-        let bpm = transport_for_audio.bpm();
-        let ppq = transport_for_audio.ppq();
-        start + frames_to_ticks(frames, sr, bpm, ppq)
+        // Integrate the tempo map over the block's wall-clock duration
+        // so a block straddling a ramp lands the right number of ticks
+        // forward. The transport's `ticks_for_seconds` is the inverse
+        // of `seconds_for_ticks`, both of which read the lock-free
+        // tempo map snapshot.
+        let sr = transport_for_audio.sample_rate().max(1);
+        let block_seconds = f64::from(frames) / f64::from(sr);
+        transport_for_audio.ticks_for_seconds(start, block_seconds)
     } else {
         start
     };
@@ -1747,6 +1815,16 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
     metrics_for_audio
         .bpm_bits
         .store(transport_for_audio.bpm().to_bits(), Ordering::Relaxed);
+    let (ramp_target_bits, ramp_remaining) = match transport_for_audio.active_ramp() {
+        Some(r) => (r.target_bpm.to_bits(), r.ticks_remaining),
+        None => (0u64, 0i64),
+    };
+    metrics_for_audio
+        .ramp_target_bpm_bits
+        .store(ramp_target_bits, Ordering::Relaxed);
+    metrics_for_audio
+        .ramp_ticks_remaining
+        .store(ramp_remaining, Ordering::Relaxed);
     metrics_for_audio
         .block_count
         .fetch_add(1, Ordering::Relaxed);
@@ -1766,6 +1844,38 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
         .store(world.session.tracks.len(), Ordering::Relaxed);
 
     world.out_buf[..stereo_len].to_vec()
+}
+
+/// Translate a [`SessionTempoMap`] (the on-disk shape) into a
+/// runtime [`RtTempoMap`].
+fn build_runtime_tempo_map(map: &SessionTempoMap) -> RtTempoMap {
+    if map.points.is_empty() {
+        return RtTempoMap::default_constant();
+    }
+    let points: Vec<RtTempoPoint> = map
+        .points
+        .iter()
+        .map(|p| RtTempoPoint {
+            tick: p.tick,
+            bpm: p.bpm,
+            ramp: p.ramp.as_ref().map(|r| RtRampSegment {
+                target_tick: r.target_tick,
+                target_bpm: r.target_bpm,
+                curve: parse_curve_token(&r.curve),
+            }),
+        })
+        .collect();
+    RtTempoMap::new(map.ppq.max(1), points)
+}
+
+fn parse_curve_token(token: &str) -> RtTempoCurve {
+    match token {
+        "hold" => RtTempoCurve::Hold,
+        "ease-in" => RtTempoCurve::EaseIn,
+        "ease-out" => RtTempoCurve::EaseOut,
+        "ease-in-out" => RtTempoCurve::EaseInOut,
+        _ => RtTempoCurve::Linear,
+    }
 }
 
 fn derive_midi_ports(session: &Session, requested: &[String]) -> Vec<String> {
@@ -1878,6 +1988,7 @@ fn apply_command(
             }
         }
         Command::SetBpm(bpm) => transport.set_bpm(bpm),
+        Command::SetTempoMap(map) => transport.set_tempo_map(map),
         Command::SetMeter {
             beats_per_bar,
             beat_unit,

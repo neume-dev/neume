@@ -9,7 +9,7 @@ use crate::ast::{
     AttrEntry, AttrValue, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt, EffectChain,
     EventKind, Expr, KwArg, LensBody, MacroBody, MacroControl, MacroParam, MappingRule,
     MatchPattern, ModSource, Program, SceneAction, SectionUnit, SectionVoices, SensorIndex,
-    SensorPat, SortExpr, Stmt, SurfaceClause, ZoomSelector,
+    SensorPat, SortExpr, Stmt, SurfaceClause, TempoKind, ZoomSelector,
 };
 
 const PITCH_NAMES: [&str; 12] = [
@@ -369,10 +369,87 @@ fn kwargs_block(kwargs: &[KwArg]) -> String {
     }
 }
 
+fn format_bar_number(v: f64) -> String {
+    if v.fract() == 0.0 && v.is_finite() && v.abs() < 1e16 {
+        format!("{}", v as i64)
+    } else {
+        format_float(v)
+    }
+}
+
+fn format_bpm_number(v: f64) -> String {
+    if v.fract() == 0.0 && v.is_finite() && v.abs() < 1e16 {
+        format!("{}", v as i64)
+    } else {
+        format_float(v)
+    }
+}
+
+fn unparse_tempo_event(at_bar: f64, kind: &TempoKind) -> String {
+    match kind {
+        TempoKind::Set { bpm } => format!(
+            "tempo at bar {} = {}",
+            format_bar_number(at_bar),
+            format_bpm_number(*bpm),
+        ),
+        TempoKind::Ramp {
+            from_bpm: Some(from),
+            target_bpm,
+            over_bars,
+            curve,
+        } if at_bar == 0.0 => {
+            // Canonical `@tempo from X to Y over N bars [curve C]`.
+            // Curve clause omitted when the curve is the implicit Linear.
+            let curve_clause = if matches!(curve, crate::ast::TempoCurve::Linear) {
+                String::new()
+            } else {
+                format!(" curve '{}'", curve.as_token())
+            };
+            format!(
+                "@tempo from {} to {} over {} bars{curve_clause}",
+                format_bpm_number(*from),
+                format_bpm_number(*target_bpm),
+                format_bar_number(*over_bars),
+            )
+        }
+        TempoKind::Ramp {
+            from_bpm,
+            target_bpm,
+            over_bars,
+            curve,
+        } => {
+            // `tempo at bar N ramp to TARGET over BARS bars [curve C]`.
+            // `from_bpm`, if present, becomes a sibling `tempo at bar N
+            // = FROM` rendered first.
+            let curve_clause = if matches!(curve, crate::ast::TempoCurve::Linear) {
+                String::new()
+            } else {
+                format!(" curve '{}'", curve.as_token())
+            };
+            let ramp = format!(
+                "tempo at bar {} ramp to {} over {} bars{curve_clause}",
+                format_bar_number(at_bar),
+                format_bpm_number(*target_bpm),
+                format_bar_number(*over_bars),
+            );
+            match from_bpm {
+                Some(from) => format!(
+                    "tempo at bar {} = {}\n{}",
+                    format_bar_number(at_bar),
+                    format_bpm_number(*from),
+                    ramp,
+                ),
+                None => ramp,
+            }
+        }
+    }
+}
+
 /// Unparse a single statement.
 pub fn unparse_stmt(s: &Stmt) -> String {
     match s {
         Stmt::Directive { name, value } => format!("{name} {}", unparse_expr(value)),
+        Stmt::TempoEvent { at_bar, kind } => unparse_tempo_event(*at_bar, kind),
         Stmt::TheoryDecl { axis, value } => format!("theory {axis} : {}", unparse_expr(value)),
         Stmt::BusDecl { name, body, attrs } => match body {
             BusBody::Target(t) => {

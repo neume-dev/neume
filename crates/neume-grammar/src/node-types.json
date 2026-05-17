@@ -4502,6 +4502,10 @@
             "named": true
           },
           {
+            "type": "tempo_event",
+            "named": true
+          },
+          {
             "type": "theory_decl",
             "named": true
           },
@@ -8499,6 +8503,10 @@
             "named": true
           },
           {
+            "type": "tempo_event",
+            "named": true
+          },
+          {
             "type": "theory_decl",
             "named": true
           },
@@ -10802,6 +10810,10 @@
           "named": true
         },
         {
+          "type": "tempo_event",
+          "named": true
+        },
+        {
           "type": "theory_decl",
           "named": true
         },
@@ -11585,6 +11597,92 @@
         "types": [
           {
             "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "tempo_event",
+    "named": true,
+    "fields": {
+      "at_bar": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "float",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "ramp_curve": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
+      "ramp_from": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "float",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "ramp_over_bars": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "float",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "ramp_target": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "float",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "set_bpm": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "float",
+            "named": true
+          },
+          {
+            "type": "integer",
             "named": true
           }
         ]
@@ -12383,6 +12481,10 @@
             "named": true
           },
           {
+            "type": "tempo_event",
+            "named": true
+          },
+          {
             "type": "theory_decl",
             "named": true
           },
@@ -12663,6 +12765,10 @@
     "named": false
   },
   {
+    "type": "@tempo",
+    "named": false
+  },
+  {
     "type": "@title",
     "named": false
   },
@@ -12700,6 +12806,10 @@
   },
   {
     "type": "automate",
+    "named": false
+  },
+  {
+    "type": "bar",
     "named": false
   },
   {
@@ -12969,6 +13079,10 @@
     "named": false
   },
   {
+    "type": "ramp",
+    "named": false
+  },
+  {
     "type": "record",
     "named": false
   },
@@ -13010,6 +13124,10 @@
   },
   {
     "type": "synth",
+    "named": false
+  },
+  {
+    "type": "tempo",
     "named": false
   },
   {

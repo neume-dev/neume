@@ -25,6 +25,7 @@ midir             = { workspace = true }
 rosc              = { workspace = true }
 ringbuf           = { workspace = true }
 crossbeam-channel = { workspace = true }
+arc-swap          = { workspace = true }
 midly             = { workspace = true }
 thiserror         = { workspace = true }
 serde             = { workspace = true }

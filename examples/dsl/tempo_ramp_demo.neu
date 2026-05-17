@@ -1,0 +1,9 @@
+@bpm 92
+@ppq 480
+
+@tempo curve 'ease-in-out' from 92 to 140 over 16 bars
+tempo at bar 24 = 100
+tempo at bar 24 ramp to 80 over 4 bars curve 'linear'
+
+bus drums : synth 'kit'
+voice kick on drums = "bd ~ bd ~"

@@ -161,7 +161,10 @@ impl Launcher {
     /// until [`stop_track`](Self::stop_track) is called.
     pub fn flush(&mut self, session: &Session, engine: &Engine, now: Ticks) {
         let ppq = default_ppq(session);
-        let bpm = engine.transport().bpm();
+        // Sample the tempo at the launch instant so loop lengths
+        // computed in beats from an audio clip stay accurate even when
+        // tempo automation is in flight.
+        let bpm = engine.transport().bpm_at(now);
         let mut still_pending = Vec::with_capacity(self.queue.len());
         for launch in self.queue.drain(..) {
             if launch.fire_at > now {

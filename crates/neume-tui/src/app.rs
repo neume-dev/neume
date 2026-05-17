@@ -536,6 +536,13 @@ impl App {
         if snap.bpm > 0.0 {
             self.snapshot.transport.bpm = snap.bpm;
         }
+        self.snapshot.transport.active_ramp =
+            snap.active_ramp.map(|r| crate::bridge::snapshot::RampSnapshot {
+                target_bpm: r.target_bpm,
+                bars_remaining: (r.ticks_remaining as f64)
+                    / f64::from(self.snapshot.transport.ppq.max(1))
+                    / f64::from(self.snapshot.transport.beats_per_bar.max(1)),
+            });
         // Update mixer peaks (master) and per-track playing state.
         let mask = snap.tracks_playing;
         for (i, state) in self.snapshot.track_states.iter_mut().enumerate() {
@@ -1773,6 +1780,7 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
         Command::Stop => runtime.stop(),
         Command::Rewind => runtime.rewind(),
         Command::SetBpm(bpm) => runtime.set_bpm(bpm),
+        Command::SetTempoMap(map) => runtime.set_tempo_map(map),
         Command::SetMeter(beats_per_bar, beat_unit) => {
             runtime.set_meter(beats_per_bar, beat_unit);
         }

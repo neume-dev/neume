@@ -21,8 +21,12 @@ pub enum Command {
     Stop,
     /// Rewind to bar 0.
     Rewind,
-    /// Set tempo in BPM.
+    /// Set tempo in BPM. Collapses any active tempo map to a constant.
     SetBpm(f64),
+    /// Replace the active tempo automation map. Routed to
+    /// `LiveRuntime::set_tempo_map`; the audio thread swaps the
+    /// transport's `ArcSwap<TempoMap>` lock-free.
+    SetTempoMap(neume_rt::TempoMap),
     /// Set time signature `(beats_per_bar, beat_unit)`.
     SetMeter(u32, u32),
     /// Replace the launch quantization.

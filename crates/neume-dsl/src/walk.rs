@@ -8,7 +8,7 @@ use crate::ast::{
     EffectChain, EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody,
     MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program,
     ModuleParam, RecordField, SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices,
-    SensorIndex, SensorPat, SortExpr, Stmt, SurfaceClause, ZoomSelector,
+    SensorIndex, SensorPat, SortExpr, Stmt, SurfaceClause, TempoCurve, TempoKind, ZoomSelector,
 };
 
 /// Errors raised during the walk.
@@ -526,6 +526,77 @@ fn walk_do_stmt(node: Node<'_>, source: &[u8]) -> Result<DoStmt, WalkError> {
     // Bare expression executed for its effect.
     Ok(DoStmt::Expr {
         value: walk_expr(node, source)?,
+    })
+}
+
+fn parse_numeric_literal(node: Node<'_>, source: &[u8]) -> Result<f64, WalkError> {
+    let raw = text(node, source)?;
+    raw.parse::<f64>().map_err(|_| WalkError::UnknownNode {
+        position: "numeric_literal",
+        kind: node.kind().to_owned(),
+        byte: node.start_byte(),
+    })
+}
+
+fn parse_curve_string(node: Node<'_>, source: &[u8]) -> Result<TempoCurve, WalkError> {
+    let raw = text(node, source)?;
+    let body = strip_quotes(raw);
+    TempoCurve::from_token(body).ok_or_else(|| WalkError::UnknownNode {
+        position: "tempo_curve",
+        kind: body.to_owned(),
+        byte: node.start_byte(),
+    })
+}
+
+fn walk_tempo_event(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    // Two grammar shapes share this rule. We discriminate by which
+    // fields are present:
+    //   * `at_bar` + (`set_bpm` | `ramp_target`)         -> `tempo at bar N ...`
+    //   * `ramp_from` + `ramp_target` + `ramp_over_bars` -> `@tempo from ... to ... over ...`
+    let curve_node = child_field_optional(node, "ramp_curve");
+    let curve = match curve_node {
+        Some(n) => parse_curve_string(n, source)?,
+        None => TempoCurve::Linear,
+    };
+
+    if let Some(at_bar_node) = child_field_optional(node, "at_bar") {
+        let at_bar = parse_numeric_literal(at_bar_node, source)?;
+        if let Some(set_node) = child_field_optional(node, "set_bpm") {
+            let bpm = parse_numeric_literal(set_node, source)?;
+            return Ok(Stmt::TempoEvent {
+                at_bar,
+                kind: TempoKind::Set { bpm },
+            });
+        }
+        // `ramp to TARGET over BARS bars [curve C]` form.
+        let target = parse_numeric_literal(child_field(node, "ramp_target")?, source)?;
+        let over_bars = parse_numeric_literal(child_field(node, "ramp_over_bars")?, source)?;
+        return Ok(Stmt::TempoEvent {
+            at_bar,
+            kind: TempoKind::Ramp {
+                from_bpm: None,
+                target_bpm: target,
+                over_bars,
+                curve,
+            },
+        });
+    }
+
+    // `@tempo from FROM to TARGET over BARS bars [curve C]` form.
+    // Stored as a single `TempoEvent { at_bar: 0.0, Ramp { from_bpm: Some(FROM), ... } }`;
+    // the schedule layer materialises this into two TempoMap points
+    // (a Set at the head followed by a ramp segment).
+    let from = parse_numeric_literal(child_field(node, "ramp_from")?, source)?;
+    let target = parse_numeric_literal(child_field(node, "ramp_target")?, source)?;
+    let over_bars = parse_numeric_literal(child_field(node, "ramp_over_bars")?, source)?;
+    Ok(Stmt::TempoEvent {
+        at_bar: 0.0,
+        kind: TempoKind::Ramp {
+            from_bpm: Some(from),
+            target_bpm: target,
+            over_bars,
+            curve,
+        },
     })
 }
 
@@ -1570,6 +1641,7 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "surface_decl" => walk_surface(node, source),
         "mapping_decl" => walk_mapping(node, source),
         "record_decl" => walk_record(node, source),
+        "tempo_event" => walk_tempo_event(node, source),
         other => Err(WalkError::UnknownNode {
             position: "top-level statement",
             kind: other.to_owned(),
@@ -1709,6 +1781,86 @@ mod tests {
     }
 
     // ===== Stmt::Directive =====
+
+    // ===== Stmt::TempoEvent =====
+
+    #[test]
+    fn tempo_event_set_at_bar() {
+        let stmt = first_stmt("tempo at bar 8 = 120\n");
+        let Stmt::TempoEvent { at_bar, kind } = stmt else {
+            panic!("expected TempoEvent, got something else");
+        };
+        assert!((at_bar - 8.0).abs() < 1e-9);
+        let crate::ast::TempoKind::Set { bpm } = kind else {
+            panic!("expected Set");
+        };
+        assert!((bpm - 120.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn tempo_event_ramp_at_bar_with_curve() {
+        let stmt = first_stmt("tempo at bar 16 ramp to 160 over 4 bars curve 'ease-out'\n");
+        let Stmt::TempoEvent { at_bar, kind } = stmt else {
+            panic!("expected TempoEvent");
+        };
+        assert!((at_bar - 16.0).abs() < 1e-9);
+        let crate::ast::TempoKind::Ramp {
+            from_bpm,
+            target_bpm,
+            over_bars,
+            curve,
+        } = kind
+        else {
+            panic!("expected Ramp");
+        };
+        assert!(from_bpm.is_none());
+        assert!((target_bpm - 160.0).abs() < 1e-9);
+        assert!((over_bars - 4.0).abs() < 1e-9);
+        assert_eq!(curve, crate::ast::TempoCurve::EaseOut);
+    }
+
+    #[test]
+    fn tempo_directive_from_to_over() {
+        let stmt = first_stmt("@tempo from 92 to 140 over 16 bars\n");
+        let Stmt::TempoEvent { at_bar, kind } = stmt else {
+            panic!("expected TempoEvent");
+        };
+        assert!(at_bar == 0.0);
+        let crate::ast::TempoKind::Ramp {
+            from_bpm,
+            target_bpm,
+            over_bars,
+            curve,
+        } = kind
+        else {
+            panic!("expected Ramp");
+        };
+        assert_eq!(from_bpm, Some(92.0));
+        assert!((target_bpm - 140.0).abs() < 1e-9);
+        assert!((over_bars - 16.0).abs() < 1e-9);
+        assert_eq!(curve, crate::ast::TempoCurve::Linear);
+    }
+
+    #[test]
+    fn tempo_directive_curve_first_form() {
+        let stmt = first_stmt("@tempo curve 'ease-in-out' from 92 to 140 over 16 bars\n");
+        let Stmt::TempoEvent { kind, .. } = stmt else {
+            panic!("expected TempoEvent");
+        };
+        let crate::ast::TempoKind::Ramp { curve, .. } = kind else {
+            panic!("expected Ramp");
+        };
+        assert_eq!(curve, crate::ast::TempoCurve::EaseInOut);
+    }
+
+    #[test]
+    fn tempo_event_round_trips_through_unparse() {
+        let src = "tempo at bar 8 = 120\ntempo at bar 16 ramp to 160 over 4 bars curve 'ease-out'\n@tempo from 92 to 140 over 16 bars\n";
+        let prog = parse(src).expect("parse");
+        let unparsed = crate::unparse::unparse(&prog);
+        let prog2 = parse(&unparsed).expect("parse2");
+        assert_eq!(prog.statements, prog2.statements, "round-trip mismatch\nsrc:\n{src}\nun:\n{unparsed}");
+    }
 
     #[test]
     fn directive_bpm() {

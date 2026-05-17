@@ -15,7 +15,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let label = app.label_for_status();
     let (bar, beat, sub) = t.bars_beats_ticks();
     let play_glyph = if t.playing { "▶" } else { "■" };
-    let line = Line::from(vec![
+    let mut spans = vec![
         Span::styled(" neume improv ", theme.style(Role::Voice)),
         Span::styled("│ ", theme.style(Role::ForegroundDim)),
         Span::styled(label, theme.style(Role::Section)),
@@ -23,6 +23,18 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         Span::styled(play_glyph.to_owned(), theme.style(Role::Clock)),
         Span::raw(" "),
         Span::styled(format!("{:.2} BPM", t.bpm), theme.style(Role::Clock)),
+    ];
+    if let Some(ramp) = t.active_ramp.as_ref() {
+        spans.push(Span::raw(" "));
+        spans.push(Span::styled(
+            format!(
+                "\u{2192} {:.0} in {:.1} bars",
+                ramp.target_bpm, ramp.bars_remaining,
+            ),
+            theme.style(Role::Section),
+        ));
+    }
+    spans.extend([
         Span::raw("  "),
         Span::styled(
             format!("{}/{}", t.beats_per_bar, t.beat_unit),
@@ -33,6 +45,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         Span::raw("   "),
         Span::styled("F2 compose", theme.style(Role::ForegroundDim)),
     ]);
+    let line = Line::from(spans);
     frame.render_widget(Paragraph::new(line), area);
 }
 
