@@ -8,7 +8,7 @@ use crate::ast::{
     EffectChain, EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody,
     MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program,
     ModuleParam, RecordField, SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices,
-    SensorIndex, SensorPat, SortExpr, Stmt, SurfaceClause, ZoomSelector,
+    SendRouteMode, SensorIndex, SensorPat, SortExpr, Stmt, SurfaceClause, ZoomSelector,
 };
 
 /// Errors raised during the walk.
@@ -1570,6 +1570,8 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "surface_decl" => walk_surface(node, source),
         "mapping_decl" => walk_mapping(node, source),
         "record_decl" => walk_record(node, source),
+        "group_decl" => walk_group(node, source),
+        "send_route" => walk_send_route(node, source),
         other => Err(WalkError::UnknownNode {
             position: "top-level statement",
             kind: other.to_owned(),
@@ -1590,6 +1592,97 @@ fn walk_record(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         })
         .collect::<Result<Vec<_>, WalkError>>()?;
     Ok(Stmt::RecordDecl { name, fields })
+}
+
+fn walk_signed_number(node: Node<'_>, source: &[u8]) -> Result<f64, WalkError> {
+    let mag_node = child_field(node, "magnitude")?;
+    let mag_text = text(mag_node, source)?;
+    let value: f64 = mag_text.parse().map_err(|_| WalkError::InvalidPitch {
+        token: mag_text.to_owned(),
+    })?;
+    let sign = child_field_optional(node, "sign").is_some();
+    Ok(if sign { -value } else { value })
+}
+
+fn walk_group(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let submix = child_field_optional(node, "submix").is_some();
+    let mute = child_field_optional(node, "mute").is_some();
+    let solo = child_field_optional(node, "solo").is_some();
+    let members = children_field(node, "members")
+        .into_iter()
+        .filter(|c| c.kind() == "identifier")
+        .map(|c| text(c, source).map(str::to_owned))
+        .collect::<Result<Vec<_>, _>>()?;
+    let volume_db = child_field_optional(node, "volume")
+        .map(|n| walk_signed_number(n, source))
+        .transpose()?
+        .map(|v| v as f32);
+    let pan = child_field_optional(node, "pan")
+        .map(|n| walk_signed_number(n, source))
+        .transpose()?
+        .map(|v| v as f32);
+    Ok(Stmt::GroupDecl {
+        name,
+        submix,
+        members,
+        volume_db,
+        pan,
+        mute,
+        solo,
+    })
+}
+
+fn walk_send_route(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let src = text(child_field(node, "source")?, source)?.to_owned();
+    let ret = text(child_field(node, "return")?, source)?.to_owned();
+    let kwargs = named_children(node)
+        .into_iter()
+        .filter(|c| c.kind() == "kwarg")
+        .map(|c| walk_kwarg(c, source))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut amount_db: f32 = 0.0;
+    let mut mode = SendRouteMode::Post;
+    for kw in &kwargs {
+        match kw.key.as_str() {
+            "amount" => {
+                if let Some(v) = expr_to_number(&kw.value) {
+                    amount_db = v as f32;
+                }
+            }
+            "mode" => {
+                if let Some(name) = expr_to_ident(&kw.value) {
+                    mode = match name.as_str() {
+                        "pre" | "Pre" => SendRouteMode::Pre,
+                        _ => SendRouteMode::Post,
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(Stmt::SendRoute {
+        source: src,
+        return_name: ret,
+        amount_db,
+        mode,
+    })
+}
+
+fn expr_to_number(e: &Expr) -> Option<f64> {
+    match e {
+        Expr::Number { value, .. } => Some(*value),
+        Expr::Unary { op, operand } if op == "-" => expr_to_number(operand).map(|v| -v),
+        _ => None,
+    }
+}
+
+fn expr_to_ident(e: &Expr) -> Option<String> {
+    match e {
+        Expr::Identifier { name } | Expr::Symbol { name } => Some(name.clone()),
+        Expr::StringLit { value } => Some(value.clone()),
+        _ => None,
+    }
 }
 
 fn walk_sort_expr(node: Node<'_>, source: &[u8]) -> Result<SortExpr, WalkError> {

@@ -51,9 +51,42 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     }
     lines.push(Line::from(header));
 
+    // Compute group membership so member tracks render with a `└─`
+    // glyph under their owning group's row. Each group emits one
+    // header row (no clip cells), followed by its member tracks
+    // indented; tracks not in any group render at the top level
+    // without a glyph.
+    let mut group_for_track: Vec<Option<usize>> = vec![None; session.tracks.len()];
+    for (gi, g) in session.groups.iter().enumerate() {
+        for member in &g.members {
+            if let Some(idx) = session.tracks.iter().position(|t| &t.name == member) {
+                group_for_track[idx] = Some(gi);
+            }
+        }
+    }
+
+    // First emit group header rows (one per group) — purely decorative
+    // strip; clip cells remain on the per-track rows below.
+    for g in &session.groups {
+        let tag = if g.submix { "submix" } else { "vca" };
+        let header = format!(
+            " {:>12} ",
+            short(&format!("{tag} {}", g.name), 12)
+        );
+        lines.push(Line::from(vec![Span::styled(
+            header,
+            theme.style(Role::Section),
+        )]));
+    }
+
     for (row, track) in session.tracks.iter().enumerate() {
+        let label_text = if group_for_track[row].is_some() {
+            format!(" {:>12} ", short(&format!("\u{2514}\u{2500} {}", track.name), 12))
+        } else {
+            format!(" {:>12} ", short(&track.name, 12))
+        };
         let mut spans = vec![Span::styled(
-            format!(" {:>12} ", short(&track.name, 12)),
+            label_text,
             theme.style(Role::Voice),
         )];
         for col in 0..session.scene_count() {

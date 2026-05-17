@@ -8,6 +8,7 @@
 
 pub mod composition;
 pub mod genres;
+pub mod group;
 pub mod improv;
 pub mod plugin;
 pub mod registry;

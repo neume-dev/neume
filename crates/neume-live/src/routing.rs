@@ -40,7 +40,7 @@ use neume_synth::DefaultSynth;
 
 use crate::effect::EffectChain;
 use crate::mixer::{db_to_gain, pan_law};
-use crate::session::Session;
+use crate::session::{Session, TrackGroupState};
 use crate::track::{SendMode, Track, TrackKind};
 
 /// Floor in dB below which a send level is treated as muted, so that
@@ -75,6 +75,15 @@ pub struct MixDown {
     master_limiter: neume_dsp::Limiter,
     /// Last-block peak per track, post-fader. Indexed by track index.
     pub track_peaks: Vec<(f32, f32)>,
+    /// One per-group summed-bus buffer, indexed by group index in
+    /// `Session.groups`. Empty for VCA groups; used by submix groups
+    /// to accumulate post-fader member signals.
+    group_bus: Vec<Vec<f32>>,
+    /// Resolved per-track VCA / submix state for the current
+    /// session, recomputed on every [`Self::rebuild`]. Indexed by
+    /// absolute track index. Falls back to neutral state on
+    /// resolution failure so audio keeps flowing.
+    group_state: Vec<TrackGroupState>,
 }
 
 impl MixDown {
@@ -101,6 +110,8 @@ impl MixDown {
             master: vec![0.0; stereo_len],
             master_limiter,
             track_peaks: Vec::new(),
+            group_bus: Vec::new(),
+            group_state: Vec::new(),
         }
     }
 
@@ -122,6 +133,25 @@ impl MixDown {
         }
         self.track_peaks.clear();
         self.track_peaks.resize(n, (0.0, 0.0));
+        let g = session.groups.len();
+        self.group_bus.clear();
+        self.group_bus.resize_with(g, || vec![0.0; stereo_len]);
+        // Resolve every group's contribution. On cycle / missing
+        // member, fall back to neutral state: the mixer keeps
+        // running, but the offending groups simply don't apply any
+        // VCA gain or submix routing this block. (`from_program`
+        // reports the same condition as a hard error so the user
+        // sees it in the source-level diagnostics, but the audio
+        // thread must never panic.)
+        self.group_state = session
+            .resolve_group_state()
+            .unwrap_or_else(|_| (0..n).map(|_| TrackGroupState {
+                vca_gain_db: 0.0,
+                vca_pan: 0.0,
+                ancestor_mute: false,
+                ancestor_solo: false,
+                submix_owner: None,
+            }).collect());
     }
 
     /// Render one audio block with optional per-track plugin-instrument
@@ -185,6 +215,11 @@ impl MixDown {
                 *s = 0.0;
             }
         }
+        for bus in &mut self.group_bus {
+            for s in bus.iter_mut().take(stereo_len) {
+                *s = 0.0;
+            }
+        }
 
         // 2. Synth: render each MIDI channel into its own buffer.
         //    When `synth` is `None`, the channel buffers retain
@@ -199,18 +234,21 @@ impl MixDown {
             s.render_block_per_channel(&mut channel_refs, frames);
         }
 
-        // 3. Determine solo state once.
-        let any_solo = session.tracks.iter().any(|t| t.solo);
+        // 3. Determine solo state once. A track is "solo-active" if
+        //    its own solo flag is set OR any of its ancestor groups
+        //    has solo set; the latter propagates through
+        //    [`Session::resolve_group_state`].
+        let any_solo = session.tracks.iter().any(|t| t.solo)
+            || session.groups.iter().any(|g| g.solo);
 
         // 4. First pass: process every non-Send, non-Master track,
         //    routing pre-fader sends from post-effect signal and
-        //    post-fader sends from post-fader signal.
+        //    post-fader sends from post-fader signal. Tracks that
+        //    belong to a submix group route their post-fader signal
+        //    into the group's bus instead of into the master.
         for (idx, track) in session.tracks.iter().enumerate() {
             match track.kind {
                 TrackKind::Midi => {
-                    // Plugin-instrument tracks supply their own
-                    // pre-rendered stereo buffer; otherwise pull from
-                    // the synth's per-channel mix.
                     if let Some(Some(buf)) = plugin_outputs.get(idx) {
                         copy_channel_into(buf, &mut self.track_bufs[idx], stereo_len);
                     } else {
@@ -222,43 +260,75 @@ impl MixDown {
                     }
                 }
                 TrackKind::Audio => {
-                    // Audio-clip playback is a future wiring point;
-                    // for now the buffer is silent and the routing
-                    // still works (gain/pan/sends/master pass zeros
-                    // through, which is harmless).
+                    // Audio-clip playback is wired through a future
+                    // ClipPlayer pass; the buffer is silent today and
+                    // the routing harmlessly passes zeros through.
                 }
                 TrackKind::Send | TrackKind::Master => {
                     continue;
                 }
             }
-            if is_silenced(track, any_solo) {
+            let gstate = self.group_state.get(idx).cloned().unwrap_or(TrackGroupState {
+                vca_gain_db: 0.0,
+                vca_pan: 0.0,
+                ancestor_mute: false,
+                ancestor_solo: false,
+                submix_owner: None,
+            });
+            // Solo-in-place: a non-solo track is silenced when any
+            // solo is active anywhere (track OR group).
+            let track_is_solo = track.solo || gstate.ancestor_solo;
+            let solo_suppresses = any_solo && !track_is_solo;
+            let mute_silences = (track.mute || gstate.ancestor_mute) && !track_is_solo;
+
+            // Always run the effects chain so pre-fader send taps
+            // see the post-effect signal.
+            self.chains[idx].process_buffer(&mut self.track_bufs[idx][..stereo_len]);
+
+            // Pre-fader sends tap *before* the fader / pan / mute, so
+            // they survive a fader cut and a channel mute. Solo-in-
+            // place still suppresses them (Live's default), matching
+            // the existing project convention.
+            if !solo_suppresses {
+                tap_sends(
+                    &track.sends,
+                    SendMode::Pre,
+                    &session.tracks,
+                    &self.track_bufs[idx][..stereo_len],
+                    &mut self.send_bus,
+                    stereo_len,
+                    1.0,
+                );
+            }
+
+            if mute_silences || solo_suppresses {
                 self.track_peaks[idx] = (0.0, 0.0);
                 continue;
             }
-            // Run the per-track effects chain over the raw input.
-            self.chains[idx].process_buffer(&mut self.track_bufs[idx][..stereo_len]);
-            // Pre-fader sends use the post-effect signal as-is.
-            tap_sends(
-                &track.sends,
-                SendMode::Pre,
-                &session.tracks,
+
+            // Apply fader + VCA + pan, routing the result into either
+            // the master or the owning submix bus.
+            let effective_db = track.volume_db + gstate.vca_gain_db;
+            let effective_pan = (track.pan + gstate.vca_pan).clamp(-1.0, 1.0);
+            let dest: &mut [f32] = if let Some(gi) = gstate.submix_owner {
+                &mut self.group_bus[gi][..stereo_len]
+            } else {
+                &mut self.master[..stereo_len]
+            };
+            let (peak_l, peak_r) = apply_fader_into_buffer(
+                effective_db,
+                effective_pan,
                 &self.track_bufs[idx][..stereo_len],
-                &mut self.send_bus,
-                stereo_len,
-                1.0,
-            );
-            // Apply fader + pan; also accumulates master peaks.
-            let (peak_l, peak_r) = apply_fader_into_master(
-                track,
-                &self.track_bufs[idx][..stereo_len],
-                &mut self.master[..stereo_len],
+                dest,
             );
             self.track_peaks[idx] = (peak_l, peak_r);
-            // Post-fader sends: take the gain-and-pan-scaled signal.
-            // We do not have it materialised, so re-tap with the
-            // fader/pan gains as a scalar applied per channel.
-            let (lpan, rpan) = pan_law(track.pan);
-            let g = db_to_gain(track.volume_db);
+
+            // Post-fader sends: tap the same gain-and-pan-scaled
+            // signal. A post-fader send with a `-inf` fader (or a
+            // muted channel) contributes zero because the scalar
+            // gain collapses to zero, matching the audible contract.
+            let (lpan, rpan) = pan_law(effective_pan);
+            let g = db_to_gain(effective_db);
             tap_sends_with_post_fader_gain(
                 &track.sends,
                 &session.tracks,
@@ -268,6 +338,71 @@ impl MixDown {
                 g * lpan,
                 g * rpan,
             );
+        }
+
+        // 4b. Process every submix group: take its summed bus, apply
+        //     the group's own fader / pan, write the result into the
+        //     master bus, and tap any [`SendRoute`] entries into the
+        //     send-return accumulators.
+        for (gi, group) in session.groups.iter().enumerate() {
+            if !group.submix {
+                continue;
+            }
+            // Group mute kills both the master contribution and the
+            // routed sends. Group solo, when no other solo source is
+            // active, behaves like an in-place solo: members route
+            // normally, the group itself routes normally.
+            if group.mute && !group.solo {
+                continue;
+            }
+            // Effects on the group bus are future wiring; for now the
+            // bus is the raw sum. Apply group fader + pan and mix
+            // into the master.
+            let lpan_rpan = pan_law(group.pan);
+            let g_db = db_to_gain(group.volume_db);
+            let l_gain = g_db * lpan_rpan.0;
+            let r_gain = g_db * lpan_rpan.1;
+            // Copy the bus into a scratch slice so we can apply the
+            // fader into master and also tap sends with the same
+            // post-fader signal. The bus itself is held in
+            // `self.group_bus[gi]`; we read it directly here.
+            let (gbus_lo, gbus_hi) = self.group_bus.split_at_mut(gi);
+            let _ = gbus_lo;
+            let bus = &gbus_hi[0][..stereo_len];
+            let mut i = 0;
+            while i + 1 < stereo_len {
+                self.master[i] += bus[i] * l_gain;
+                self.master[i + 1] += bus[i + 1] * r_gain;
+                i += 2;
+            }
+            // SendRoutes from this group go through the same per-
+            // channel post-fader gain we just applied to master.
+            for sr in &group.sends {
+                if sr.amount_db <= SEND_MUTE_FLOOR_DB {
+                    continue;
+                }
+                let Some(target_idx) = session
+                    .tracks
+                    .iter()
+                    .position(|t| t.name == sr.return_name && t.kind == TrackKind::Send)
+                else {
+                    continue;
+                };
+                let send_gain = db_to_gain(sr.amount_db);
+                // Pre vs post: pre taps the raw bus, post taps the
+                // bus through the group's own fader / pan.
+                let (s_l, s_r) = match sr.mode {
+                    SendMode::Pre => (send_gain, send_gain),
+                    SendMode::Post => (l_gain * send_gain, r_gain * send_gain),
+                };
+                let dest = &mut self.send_bus[target_idx];
+                let mut j = 0;
+                while j + 1 < stereo_len {
+                    dest[j] += bus[j] * s_l;
+                    dest[j + 1] += bus[j + 1] * s_r;
+                    j += 2;
+                }
+            }
         }
 
         // 5. Second pass: process Send (return) tracks in index order.
@@ -444,6 +579,31 @@ fn copy_channel_into(src: &[f32], dst: &mut [f32], stereo_len: usize) {
     {
         *d = *s;
     }
+}
+
+fn apply_fader_into_buffer(
+    volume_db: f32,
+    pan: f32,
+    src: &[f32],
+    dest: &mut [f32],
+) -> (f32, f32) {
+    let g = db_to_gain(volume_db);
+    let (lpan, rpan) = pan_law(pan);
+    let l_gain = g * lpan;
+    let r_gain = g * rpan;
+    let mut peak_l = 0.0_f32;
+    let mut peak_r = 0.0_f32;
+    let mut i = 0;
+    while i + 1 < src.len() && i + 1 < dest.len() {
+        let l = src[i] * l_gain;
+        let r = src[i + 1] * r_gain;
+        dest[i] += l;
+        dest[i + 1] += r;
+        peak_l = peak_l.max(l.abs());
+        peak_r = peak_r.max(r.abs());
+        i += 2;
+    }
+    (peak_l, peak_r)
 }
 
 fn apply_fader_into_master(
@@ -875,6 +1035,135 @@ mod tests {
         let mut out = vec![0.0_f32; 128];
         mix.render(&session, None, 64, &mut out);
         assert!(out.iter().all(|s| s.abs() < 1e-6));
+    }
+
+    #[test]
+    fn vca_group_halves_master_peak_at_minus_six_db() {
+        // Two tracks each contributing a steady 1.0 signal. Without
+        // any group, the master peak per channel would be
+        // `1.0 * 1/sqrt(2)` (equal-power pan). A VCA group at
+        // `-6 dB` scales every member's effective gain by ~0.501,
+        // so the per-track master contribution drops accordingly.
+        let mut session = Session::new("test");
+        session.tracks.push(track_midi("a", 0));
+        session.tracks.push(track_midi("b", 1));
+        let mut g = crate::session::Group::vca("drums", vec!["a".into(), "b".into()]);
+        g.volume_db = -6.0;
+        session.groups.push(g);
+        let mut mix = MixDown::new(48_000.0, 64);
+        mix.rebuild(&session);
+        seed_channel(&mut mix, 0, 1.0, 1.0, 64);
+        seed_channel(&mut mix, 1, 1.0, 1.0, 64);
+        let mut out = vec![0.0_f32; 128];
+        mix.render(&session, None, 64, &mut out);
+        let (pl, _) = peak(mix.master_buffer());
+        // Both tracks land on master at the VCA-attenuated gain.
+        let expected =
+            2.0 * db_to_gain(-6.0) * std::f32::consts::FRAC_1_SQRT_2;
+        assert!(
+            (pl - expected).abs() < 1e-3,
+            "VCA gain wrong: {pl}, expected ~{expected}"
+        );
+    }
+
+    #[test]
+    fn submix_group_routes_summed_bus_to_return() {
+        // Same fixture as the VCA test but the group is submix. We
+        // also add a send-return track and route the group's summed
+        // bus to it at 0 dB. The return bus should carry the
+        // combined energy of both members.
+        let mut session = Session::new("test");
+        session.tracks.push(track_midi("a", 0));
+        session.tracks.push(track_midi("b", 1));
+        session.tracks.push(Track::send_return("verb"));
+        let mut g = crate::session::Group::submix("drums", vec!["a".into(), "b".into()]);
+        g.sends.push(crate::session::SendRoute {
+            return_name: "verb".into(),
+            amount_db: 0.0,
+            mode: SendMode::Post,
+        });
+        session.groups.push(g);
+        let mut mix = MixDown::new(48_000.0, 64);
+        mix.rebuild(&session);
+        seed_channel(&mut mix, 0, 0.25, 0.25, 64);
+        seed_channel(&mut mix, 1, 0.25, 0.25, 64);
+        let mut out = vec![0.0_f32; 128];
+        mix.render(&session, None, 64, &mut out);
+        let (pl, _) = peak(mix.master_buffer());
+        // Master picks up: both members through the submix bus
+        // (each ~0.25 * 1/sqrt(2)) summed = `2 * 0.25 * 1/sqrt(2)`,
+        // then the return at 0 dB also contributes the same summed
+        // signal at the return's own pan = another
+        // `2 * 0.25 * 1/sqrt(2)`. So we expect more than just the
+        // single submix path -- the return *also* contributes.
+        let one = 2.0 * 0.25 * std::f32::consts::FRAC_1_SQRT_2;
+        assert!(pl >= one - 1e-3, "submix path too weak: {pl}");
+        // And the return bus should have carried the combined sum,
+        // which we observe by total master energy being roughly the
+        // sum of submix + return contributions (both nonzero).
+        assert!(pl > one + 0.05, "return bus carried no extra: {pl}");
+    }
+
+    #[test]
+    fn pre_fader_send_survives_channel_mute() {
+        // Pre-fader sends tap *before* the channel mute, per the
+        // documented contract. With the source muted, a pre-fader
+        // send should still deliver signal into the return bus.
+        let mut session = Session::new("test");
+        let mut a = track_midi("a", 0);
+        a.mute = true;
+        a.sends.push(SendSlot::new(1, 0.0, SendMode::Pre));
+        session.tracks.push(a);
+        session.tracks.push(Track::send_return("r"));
+        let mut mix = MixDown::new(48_000.0, 64);
+        mix.rebuild(&session);
+        seed_channel(&mut mix, 0, 1.0, 1.0, 64);
+        let mut out = vec![0.0_f32; 128];
+        mix.render(&session, None, 64, &mut out);
+        let (pl, _) = peak(mix.master_buffer());
+        let expected = std::f32::consts::FRAC_1_SQRT_2;
+        assert!((pl - expected).abs() < 1e-3, "pre-fader silenced: {pl}");
+    }
+
+    #[test]
+    fn post_fader_send_silenced_at_neg_inf_fader() {
+        // The audible contract: a `-inf dB` fader silences the dry
+        // channel AND any post-fader send. This is the exact
+        // negative case to the `pre_fader_send_ignores_fader` test.
+        let mut session = Session::new("test");
+        let mut a = track_midi("a", 0);
+        a.volume_db = f32::NEG_INFINITY;
+        a.sends.push(SendSlot::new(1, 0.0, SendMode::Post));
+        session.tracks.push(a);
+        session.tracks.push(Track::send_return("r"));
+        let mut mix = MixDown::new(48_000.0, 64);
+        mix.rebuild(&session);
+        seed_channel(&mut mix, 0, 1.0, 1.0, 64);
+        let mut out = vec![0.0_f32; 128];
+        mix.render(&session, None, 64, &mut out);
+        let (pl, _) = peak(mix.master_buffer());
+        assert!(pl < 1e-5, "post-fader send leaked at -inf: {pl}");
+    }
+
+    #[test]
+    fn pre_fader_send_audible_at_neg_inf_fader_paired_test() {
+        // The exact audible-contract pair to the test above: with a
+        // pre-fader send, dropping the fader to `-inf` silences the
+        // dry channel but the send bus still carries signal.
+        let mut session = Session::new("test");
+        let mut a = track_midi("a", 0);
+        a.volume_db = f32::NEG_INFINITY;
+        a.sends.push(SendSlot::new(1, 0.0, SendMode::Pre));
+        session.tracks.push(a);
+        session.tracks.push(Track::send_return("r"));
+        let mut mix = MixDown::new(48_000.0, 64);
+        mix.rebuild(&session);
+        seed_channel(&mut mix, 0, 1.0, 1.0, 64);
+        let mut out = vec![0.0_f32; 128];
+        mix.render(&session, None, 64, &mut out);
+        let (pl, _) = peak(mix.master_buffer());
+        let expected = std::f32::consts::FRAC_1_SQRT_2;
+        assert!((pl - expected).abs() < 1e-3, "pre-fader muted: {pl}");
     }
 
     #[test]

@@ -299,6 +299,41 @@ pub enum Command {
         /// Plugin-stable parameter id.
         param_id: u32,
     },
+    /// Append a new group to the session. After insertion the audio
+    /// thread re-resolves group state on its next block.
+    AddGroup {
+        /// Group descriptor (members + fader / pan / mute / solo).
+        group: Box<crate::session::Group>,
+    },
+    /// Remove the group at `index`. Higher-indexed groups shift down.
+    RemoveGroup {
+        /// Group index in `Session.groups`.
+        index: usize,
+    },
+    /// Set the group's fader in dB.
+    SetGroupVolume {
+        /// Group index.
+        index: usize,
+        /// New fader in dB.
+        db: f32,
+    },
+    /// Set the group's pan, `-1.0` left to `1.0` right.
+    SetGroupPan {
+        /// Group index.
+        index: usize,
+        /// Pan in `[-1, 1]`.
+        pan: f32,
+    },
+    /// Toggle the group's mute flag.
+    ToggleGroupMute {
+        /// Group index.
+        index: usize,
+    },
+    /// Toggle the group's solo flag.
+    ToggleGroupSolo {
+        /// Group index.
+        index: usize,
+    },
 }
 
 /// Read-only snapshot of runtime telemetry. Fields are sampled
@@ -775,6 +810,38 @@ impl LiveRuntime {
         });
     }
 
+    /// Append a new VCA / submix group to the live session.
+    pub fn add_group(&self, group: crate::session::Group) {
+        let _ = self.cmd_tx.try_send(Command::AddGroup {
+            group: Box::new(group),
+        });
+    }
+
+    /// Remove the group at `index`.
+    pub fn remove_group(&self, index: usize) {
+        let _ = self.cmd_tx.try_send(Command::RemoveGroup { index });
+    }
+
+    /// Set the group's fader.
+    pub fn set_group_volume(&self, index: usize, db: f32) {
+        let _ = self.cmd_tx.try_send(Command::SetGroupVolume { index, db });
+    }
+
+    /// Set the group's pan.
+    pub fn set_group_pan(&self, index: usize, pan: f32) {
+        let _ = self.cmd_tx.try_send(Command::SetGroupPan { index, pan });
+    }
+
+    /// Toggle the group's mute flag.
+    pub fn toggle_group_mute(&self, index: usize) {
+        let _ = self.cmd_tx.try_send(Command::ToggleGroupMute { index });
+    }
+
+    /// Toggle the group's solo flag.
+    pub fn toggle_group_solo(&self, index: usize) {
+        let _ = self.cmd_tx.try_send(Command::ToggleGroupSolo { index });
+    }
+
     /// Adopt a new session on the audio thread.
     pub fn load_session(&self, session: Session) {
         let _ = self
@@ -1237,6 +1304,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
     // are threaded through `apply_command` so the ToggleArm branch
     // can start / stop recording in lock step with the flag flip.
     let track_count_before = world.session.tracks.len();
+    let group_count_before = world.session.groups.len();
     while let Ok(cmd) = cmd_rx.try_recv() {
         // Plugin-host mutations need a mutable borrow into
         // `world.plugins`, which would clash with `apply_command`'s
@@ -1324,7 +1392,9 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
             ),
         }
     }
-    if world.session.tracks.len() != track_count_before {
+    if world.session.tracks.len() != track_count_before
+        || world.session.groups.len() != group_count_before
+    {
         world.mixdown.rebuild(&world.session);
     }
 
@@ -2064,6 +2134,32 @@ fn apply_command(
             // before calling here; the arm exists so future direct
             // callers get a clear no-op rather than a misleading
             // match-all branch.
+        }
+        Command::AddGroup { group } => {
+            session.groups.push(*group);
+        }
+        Command::RemoveGroup { index } => {
+            session.remove_group(index);
+        }
+        Command::SetGroupVolume { index, db } => {
+            if let Some(g) = session.groups.get_mut(index) {
+                g.volume_db = db;
+            }
+        }
+        Command::SetGroupPan { index, pan } => {
+            if let Some(g) = session.groups.get_mut(index) {
+                g.pan = pan.clamp(-1.0, 1.0);
+            }
+        }
+        Command::ToggleGroupMute { index } => {
+            if let Some(g) = session.groups.get_mut(index) {
+                g.mute = !g.mute;
+            }
+        }
+        Command::ToggleGroupSolo { index } => {
+            if let Some(g) = session.groups.get_mut(index) {
+                g.solo = !g.solo;
+            }
         }
         Command::LoadSession(new_session) => {
             // Drop the launcher's pending queue and silence held notes

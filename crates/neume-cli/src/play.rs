@@ -121,6 +121,7 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         .to_owned();
     let mut session = from_program(&program, &session_name).map_err(|e| match e {
         neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
+        other => CliError::Io(std::io::Error::other(other.to_string())),
     })?;
 
     let mode = resolve_mode(&session, args)?;

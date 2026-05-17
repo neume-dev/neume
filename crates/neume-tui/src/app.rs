@@ -1870,6 +1870,12 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
             // which drops LiveRuntime and stops the audio stream.
             // Nothing to forward.
         }
+        Command::AddGroup { group } => runtime.add_group(group),
+        Command::RemoveGroup { index } => runtime.remove_group(index),
+        Command::SetGroupVolume { index, db } => runtime.set_group_volume(index, db),
+        Command::SetGroupPan { index, pan } => runtime.set_group_pan(index, pan),
+        Command::ToggleGroupMute { index } => runtime.toggle_group_mute(index),
+        Command::ToggleGroupSolo { index } => runtime.toggle_group_solo(index),
     }
 }
 

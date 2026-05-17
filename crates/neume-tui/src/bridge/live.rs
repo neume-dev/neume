@@ -170,6 +170,40 @@ pub enum Command {
     SwitchAudioDevice(String),
     /// Quit the run-loop: the audio thread will release its sinks.
     Quit,
+    /// Append a new VCA or submix group to the live session.
+    AddGroup {
+        /// Group descriptor.
+        group: neume_live::session::Group,
+    },
+    /// Remove the group at `index`.
+    RemoveGroup {
+        /// Group index in `Session.groups`.
+        index: usize,
+    },
+    /// Set the group's fader.
+    SetGroupVolume {
+        /// Group index.
+        index: usize,
+        /// New fader in dB.
+        db: f32,
+    },
+    /// Set the group's pan.
+    SetGroupPan {
+        /// Group index.
+        index: usize,
+        /// Pan in `[-1, 1]`.
+        pan: f32,
+    },
+    /// Toggle the group's mute flag.
+    ToggleGroupMute {
+        /// Group index.
+        index: usize,
+    },
+    /// Toggle the group's solo flag.
+    ToggleGroupSolo {
+        /// Group index.
+        index: usize,
+    },
 }
 
 /// Sender half of the command channel.

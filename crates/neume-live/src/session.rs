@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::clip::Clip;
 use crate::kernel_runtime::RuntimeKernel;
-use crate::track::Track;
+use crate::track::{SendMode, Track};
 
 /// One row in the session matrix maps to one Scene name. Scenes are
 /// columns of clips; launching a scene fires every non-empty clip in
@@ -98,6 +98,121 @@ pub struct ArrangementSection {
     pub intensity: Option<f64>,
 }
 
+/// One track / submix group: a VCA (default) or submix bus aggregating
+/// any number of member tracks or sub-groups.
+///
+/// - **VCA semantics** (default, `submix == false`): the group's
+///   fader / pan multiply through every member's signal on its way
+///   to the master bus. Mute / solo propagate to every member.
+///   The group does not occupy a routable bus.
+/// - **Submix semantics** (`submix == true`): the group's members'
+///   post-fader signals are summed into a private group bus; the
+///   group's fader / pan apply to that sum, and the result both
+///   replaces the members' direct-to-master contribution AND becomes
+///   a routable source for [`SendRoute`] entries.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    /// Group identifier (unique within the session).
+    pub name: String,
+    /// Member names: either a track's `name` or another group's `name`.
+    pub members: Vec<String>,
+    /// `true` for submix semantics; `false` for pure VCA.
+    pub submix: bool,
+    /// Group fader in dB. Multiplied through every member (VCA) or
+    /// applied to the summed bus (submix).
+    pub volume_db: f32,
+    /// Group pan in `[-1, 1]`. Multiplied through every member (VCA)
+    /// or applied to the summed bus (submix).
+    pub pan: f32,
+    /// Group mute. Mutes every member transitively.
+    pub mute: bool,
+    /// Group solo. Solos every member transitively.
+    pub solo: bool,
+    /// Submix-only: sends from the group bus to return tracks. The
+    /// names in each `SendRoute` are resolved to track indices when
+    /// the mix-down engine rebuilds.
+    #[serde(default)]
+    pub sends: Vec<SendRoute>,
+}
+
+/// One submix-group → return-bus route. Mirrors a per-track
+/// [`SendSlot`] but the source is a submix group rather than a track.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SendRoute {
+    /// Name of the target return track (a `TrackKind::Send`).
+    pub return_name: String,
+    /// Send level in dB.
+    pub amount_db: f32,
+    /// Tap point in the group's signal chain.
+    pub mode: SendMode,
+}
+
+impl Group {
+    /// Construct a VCA group with default fader / pan / mute / solo.
+    #[must_use]
+    pub fn vca(name: impl Into<String>, members: Vec<String>) -> Self {
+        Self {
+            name: name.into(),
+            members,
+            submix: false,
+            volume_db: 0.0,
+            pan: 0.0,
+            mute: false,
+            solo: false,
+            sends: Vec::new(),
+        }
+    }
+
+    /// Construct a submix group with default fader / pan / mute / solo.
+    #[must_use]
+    pub fn submix(name: impl Into<String>, members: Vec<String>) -> Self {
+        let mut g = Self::vca(name, members);
+        g.submix = true;
+        g
+    }
+}
+
+/// Per-track resolved group state computed by
+/// [`Session::resolve_group_state`]. Indexed by absolute track index.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrackGroupState {
+    /// Cumulative VCA gain in dB contributed by every ancestor VCA
+    /// group of this track (already excludes submix groups, whose
+    /// fader applies at the summed-bus stage instead).
+    pub vca_gain_db: f32,
+    /// Cumulative VCA pan from ancestor VCA groups (clamped to
+    /// `[-1, 1]` after summation).
+    pub vca_pan: f32,
+    /// `true` if any ancestor group has `mute = true`.
+    pub ancestor_mute: bool,
+    /// `true` if any ancestor group has `solo = true`.
+    pub ancestor_solo: bool,
+    /// `Some(group_index)` if the track is a direct or transitive
+    /// member of a submix group; the group's index in
+    /// [`Session::groups`]. `None` if the track does not belong to
+    /// any submix group (it then routes direct-to-master as usual).
+    pub submix_owner: Option<usize>,
+}
+
+/// Group-resolution failures.
+#[derive(Debug, thiserror::Error)]
+pub enum GroupError {
+    /// A group's member name does not match any track or group.
+    #[error("group `{group}` references unknown member `{member}`")]
+    UnknownMember {
+        /// Group that named the missing member.
+        group: String,
+        /// Missing member name.
+        member: String,
+    },
+    /// A cycle was detected in the group membership graph.
+    #[error("circular group membership starting at `{start}`")]
+    CircularGroup {
+        /// First group in the detected cycle.
+        start: String,
+    },
+}
+
 /// The full session model. One `Session` corresponds to one Ableton
 /// `.als` project (without the audio engine state).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -144,6 +259,9 @@ pub struct Session {
     /// the parsed program at session-load time.
     #[serde(default, skip)]
     pub kernels: Vec<RuntimeKernel>,
+    /// VCA and submix groups, in declaration order.
+    #[serde(default)]
+    pub groups: Vec<Group>,
     /// Global launch quantization.
     pub launch_quantize: LaunchQuantize,
     /// Default loop length (ticks) used when creating new MIDI clips.
@@ -168,6 +286,7 @@ impl Session {
             cue_triggers: std::collections::BTreeMap::new(),
             modulations: std::collections::BTreeMap::new(),
             kernels: Vec::new(),
+            groups: Vec::new(),
             launch_quantize: LaunchQuantize::Bar,
             default_loop_ticks: BAR,
         }
@@ -225,6 +344,139 @@ impl Session {
             .get(track)
             .and_then(|t| t.clip_slots.get(scene))
             .and_then(Option::as_ref)
+    }
+
+    /// Append a group, returning its index in [`Self::groups`].
+    pub fn add_group(&mut self, group: Group) -> usize {
+        let idx = self.groups.len();
+        self.groups.push(group);
+        idx
+    }
+
+    /// Remove the group at `index`. Higher-indexed groups shift down.
+    /// No-op when `index` is out of range.
+    pub fn remove_group(&mut self, index: usize) {
+        if index < self.groups.len() {
+            self.groups.remove(index);
+        }
+    }
+
+    /// Find a group by name.
+    #[must_use]
+    pub fn group_index_by_name(&self, name: &str) -> Option<usize> {
+        self.groups.iter().position(|g| g.name == name)
+    }
+
+    /// Resolve every group's transitive track membership and any
+    /// per-track VCA / submix state. Returns one entry per track, in
+    /// session-track order. Fails with `GroupError::CircularGroup` on
+    /// a cycle and `GroupError::UnknownMember` on a dangling name.
+    ///
+    /// The audio thread calls this on every [`crate::runtime::Command::AddGroup`]
+    /// / [`crate::runtime::Command::RemoveGroup`] (and on session load).
+    pub fn resolve_group_state(&self) -> Result<Vec<TrackGroupState>, GroupError> {
+        let mut state: Vec<TrackGroupState> = (0..self.tracks.len())
+            .map(|_| TrackGroupState {
+                vca_gain_db: 0.0,
+                vca_pan: 0.0,
+                ancestor_mute: false,
+                ancestor_solo: false,
+                submix_owner: None,
+            })
+            .collect();
+        // Walk every group; for each, recursively enumerate the
+        // tracks it transitively contains, accumulating VCA fader /
+        // pan / mute / solo as we go. Detect cycles with a visited
+        // set per traversal.
+        for (gi, g) in self.groups.iter().enumerate() {
+            let mut stack: Vec<String> = Vec::new();
+            self.collect_group_tracks(
+                gi,
+                g,
+                0.0,
+                0.0,
+                false,
+                false,
+                &mut state,
+                &mut stack,
+            )?;
+        }
+        Ok(state)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn collect_group_tracks(
+        &self,
+        group_index: usize,
+        group: &Group,
+        ancestor_gain_db: f32,
+        ancestor_pan: f32,
+        ancestor_mute: bool,
+        ancestor_solo: bool,
+        state: &mut [TrackGroupState],
+        path: &mut Vec<String>,
+    ) -> Result<(), GroupError> {
+        if path.iter().any(|n| n == &group.name) {
+            return Err(GroupError::CircularGroup {
+                start: group.name.clone(),
+            });
+        }
+        path.push(group.name.clone());
+        // For VCA groups, accumulate gain/pan into the descent.
+        // For submix groups, the group's fader / pan apply once at
+        // the summed-bus stage, not to each member individually --
+        // so we do NOT add them to the ancestor accumulation here.
+        let (next_gain, next_pan) = if group.submix {
+            (ancestor_gain_db, ancestor_pan)
+        } else {
+            (
+                ancestor_gain_db + group.volume_db,
+                (ancestor_pan + group.pan).clamp(-1.0, 1.0),
+            )
+        };
+        let next_mute = ancestor_mute || group.mute;
+        let next_solo = ancestor_solo || group.solo;
+        for member in &group.members {
+            if let Some(track_idx) = self.tracks.iter().position(|t| &t.name == member) {
+                if let Some(st) = state.get_mut(track_idx) {
+                    // For VCA chains, take the maximum (most restrictive)
+                    // gain reduction? No: VCA gains *multiply*. We
+                    // accumulate additively in dB (== multiplicatively
+                    // in linear). Since a track may be reached via
+                    // multiple group paths in pathological setups, we
+                    // sum the contributions (Ableton's behavior is
+                    // single-ownership: a track belongs to one group
+                    // at most). We pick "last writer wins" to model
+                    // single ownership while still being deterministic.
+                    st.vca_gain_db = next_gain;
+                    st.vca_pan = next_pan;
+                    st.ancestor_mute = st.ancestor_mute || next_mute;
+                    st.ancestor_solo = st.ancestor_solo || next_solo;
+                    if group.submix {
+                        st.submix_owner = Some(group_index);
+                    }
+                }
+            } else if let Some(child_index) = self.group_index_by_name(member) {
+                let child = &self.groups[child_index];
+                self.collect_group_tracks(
+                    child_index,
+                    child,
+                    next_gain,
+                    next_pan,
+                    next_mute,
+                    next_solo,
+                    state,
+                    path,
+                )?;
+            } else {
+                return Err(GroupError::UnknownMember {
+                    group: group.name.clone(),
+                    member: member.clone(),
+                });
+            }
+        }
+        path.pop();
+        Ok(())
     }
 
     /// Convenience: count non-empty clip slots.
