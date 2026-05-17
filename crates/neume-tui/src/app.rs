@@ -326,6 +326,12 @@ impl App {
                 self.plugin_cache = plugins;
                 self.plugin_cache_loaded = true;
                 self.plugin_discovery_rx = None;
+                // Mirror the freshly-loaded cache into the instrument
+                // picker so it doesn't spawn its own background scan
+                // on first open. The three plugin pickers (instrument,
+                // effect, preset) all draw from `App::plugin_cache` as
+                // the canonical source.
+                self.instrument_picker.set_cache(self.plugin_cache.clone());
                 self.snapshot.push_message(
                     format!("plugin scan: {} plugin(s) found", self.plugin_cache.len()),
                     false,
@@ -1857,6 +1863,14 @@ impl App {
         if self.instrument_picker.open {
             self.instrument_picker.close();
         } else {
+            // Seed the picker from the canonical `App::plugin_cache`
+            // before opening so it never spawns its own background
+            // scan (the App-level scan is the only one allowed).
+            if self.plugin_cache_loaded && self.instrument_picker.cache.is_none() {
+                self.instrument_picker.set_cache(self.plugin_cache.clone());
+            } else {
+                self.ensure_plugin_cache();
+            }
             self.instrument_picker.open();
         }
     }
