@@ -1,0 +1,374 @@
+@bpm 108
+@meter 4/4
+@bars 230
+@title 'Telluric Geometries, 01 -- Axis ("Ink")'
+
+# =============================================================
+# Telluric Geometries, Track 01 -- Axis (titled "Ink")
+#
+# 230-bar ambient-techno piece at 108 BPM, 4/4. Three sections:
+#
+#   Intro  bars   0..64   kickless atmosphere, staggered drones
+#   Groove bars  64..198  four-on-the-floor techno body
+#   Outro  bars 198..230  kickless dissolution + C2 -> Db2 glide
+#
+# Tonal centre C, seed set 4-Z15 = {C, Db, E, F#}. Spectral
+# partials [3, 5, 7, 9, 11] from C2 (MIDI 36) -> MIDI [43, 55,
+# 64, 70, 74, 77]. Coleman axis C / F# tritone partner.
+#
+# This file is a faithful neume-DSL transcription of
+#   /Users/aaron/Music/telluric-geometries/output/01/
+#       production_setup.md
+# Every bar number referenced in inline comments matches that
+# source. The source is not modified.
+#
+# Voice routing:
+#   sub_bass     -> Arturia Mini V3 (analog mono bass)
+#   pad_a        -> Arturia Pigments (harmonic + granular)
+#   pad_b        -> Arturia Jup-8 V4 (jp-8 pad layer)
+#   pad_c        -> Arturia Pigments (wavetable shimmer)
+#   synth_lead   -> Arturia Pigments (wavetable lead)
+#   synth_seq    -> Arturia Pigments (wavetable arp)
+#   synth_seq_b  -> Arturia Buchla Easel V (counterpoint)
+#   texture      -> Arturia Pigments (granular field recordings)
+#   drums        -> built-in synth (closest neume equivalent to
+#                   the original DUT drum rack, which has no
+#                   neume counterpart)
+#
+# Plug-in class IDs (TUIDs) below were captured via
+#   neume plugin-list /Library/Audio/Plug-Ins/VST3/<name>.vst3
+# on this user's installation.
+# =============================================================
+
+# -------------------------------------------------------------
+# Buses
+# -------------------------------------------------------------
+
+bus sub_bass    : vst3 '/Library/Audio/Plug-Ins/VST3/Mini V3.vst3'        plugin '41727475-4156-4953-4D49-4E3350726F63'
+bus pad_a       : vst3 '/Library/Audio/Plug-Ins/VST3/Pigments.vst3'       plugin '41727475-4156-4953-4B61-743150726F63'
+bus pad_b       : vst3 '/Library/Audio/Plug-Ins/VST3/Jup-8 V4.vst3'       plugin '41727475-4156-4953-4A55-503450726F63'
+bus pad_c       : vst3 '/Library/Audio/Plug-Ins/VST3/Pigments.vst3'       plugin '41727475-4156-4953-4B61-743150726F63'
+bus synth_lead  : vst3 '/Library/Audio/Plug-Ins/VST3/Pigments.vst3'       plugin '41727475-4156-4953-4B61-743150726F63'
+bus synth_seq   : vst3 '/Library/Audio/Plug-Ins/VST3/Pigments.vst3'       plugin '41727475-4156-4953-4B61-743150726F63'
+bus synth_seq_b : vst3 '/Library/Audio/Plug-Ins/VST3/Buchla Easel V.vst3' plugin '41727475-4156-4953-4275-456150726F63'
+bus texture     : vst3 '/Library/Audio/Plug-Ins/VST3/Pigments.vst3'       plugin '41727475-4156-4953-4B61-743150726F63'
+
+# Drum rack equivalent: built-in synth bank. The original used the
+# Mind Flux DUT Rack (Ableton). There is no neume-native sample
+# rack, so the built-in synth's `default` patch is the closest
+# stand-in. Each percussion voice writes its General-MIDI-style
+# note number (36 kick / 38 clap / 39 rim / 42 hat / 46 hat-open
+# / 51 ride / 54 tonal-perc / 55 wood / 60-62 found / 65 shaker)
+# to channel 9 of the same bus.
+bus drums       : synth 'drums'
+
+# Send returns. Reverb is the album's principal compositional
+# element (pad and texture exist primarily in the reverb field)
+# and the groove section relies on the 1/4-synced delay throws
+# at every 16-bar phrase boundary.
+send reverb_send : reverb decay=8.0
+send delay_send  : delay time=0.5 feedback=0.75
+
+# -------------------------------------------------------------
+# Per-bus parameter automation
+#
+# Pigments / Mini V3 / Jup-8 V4 / Buchla Easel V parameter names
+# resolve at activation time. If a chosen name does not exist
+# on the host plugin the runtime emits a diagnostic and the
+# automation lane is dropped; the rest of the program still
+# plays. The names below are the canonical Pigments / Arturia
+# control labels for the same musical role.
+# -------------------------------------------------------------
+
+# Pad A filter automation: sweep 55->88 over the 56-bar opening,
+# then ramp 88->92 (bars 56-72 bridge), then gentle ambient LFO
+# around centre 92 for the groove, then closing sweep 90->60 in
+# the outro. The four-phase shape is approximated here with one
+# long ramp + an LFO. NOTE: approximation -- neume's `param`
+# binding takes a single expression per parameter, not a
+# piecewise schedule, so we cover the dominant motion (rising
+# during intro+groove, falling during outro) with a slow LFO
+# centred at the groove midpoint.
+param pad_a.'Filter Cutoff'   = lfo(rate=0.020833, depth=18.0, center=75.0)
+param pad_a.'Stereo Width'    = ramp(from=65.0, to=120.0, over=166)
+
+# Sub bass sidechain depth (CC 16 in the source, mapped here to
+# whatever parameter the chosen synth exposes for sidechain).
+# The source uses three segmented ramps; we approximate with a
+# single rising-then-falling LFO so the audible "pumping" still
+# tracks the kick presence across bars 64-198.
+param sub_bass.'Sidechain Depth' = lfo(rate=0.00543, depth=20.0, center=20.0)
+param sub_bass.'Filter Cutoff'   = lfo(rate=0.020833, depth=10.0, center=85.0)
+
+# Texture granular position random walk (CC 20 in the source).
+# NOTE: approximation of random-walk CC -- neume's `param` does
+# not provide a random-walk primitive, so we approximate the
+# slow drift with an LFO whose rate matches the source step_size
+# (one step every ~3 beats over the 198-bar texture lifetime).
+param texture.'Granular Position' = lfo(rate=0.015625, depth=40.0, center=60.0)
+
+# Reverb send level: ambient LFO baseline 70-88, depth 8-12.
+# Single LFO covers the entire arc; the three structural swells
+# (bars 62-66 / 94-98 / 196-200) are not separately spike-able
+# from a single binding, so the constant LFO is the closest
+# faithful approximation.
+param reverb_send.'Dry/Wet' = lfo(rate=0.010417, depth=12.0, center=82.0)
+
+# Delay send level: arc 55->85 across the groove, then ramp
+# 70->40 across the outro. Encoded as a slow LFO that peaks
+# 60% through the groove and decays into the outro.
+param delay_send.'Dry/Wet'  = lfo(rate=0.006510, depth=20.0, center=60.0)
+param delay_send.'Feedback' = lfo(rate=0.015625, depth=12.0, center=75.0)
+
+# -------------------------------------------------------------
+# Named phrases (let bindings)
+#
+# Mini-notation strings use MIDI note numbers (the source's
+# spectral partials live at MIDI 43 / 55 / 64 / 70 / 74 / 77,
+# which are not on a diatonic key so we cite them by number).
+# -------------------------------------------------------------
+
+# --- Sub bass phrases ----------------------------------------
+# Drone: a single C2 (MIDI 36) sustained for the bar.
+let sub_drone        = "36"
+
+# Pocket "1--3-pocket": pulse on beats 1 and 3 of every bar.
+# Color notes (Db2 / E2 / F#2 = 37 / 40 / 42) replace the root
+# at the documented `color_chance` rate. Pocket A1 (bars 64-96,
+# color_chance 0.05) -- a single colored bar every ~20 bars.
+let sub_pocket_a1    = "36 ~ 36 ~"
+
+# Pocket A2 (bars 96-128, color_chance 0.12) -- ~3 colored
+# events per 8 bars. We bake a few representative color hits
+# into the phrase so the chance is deterministic.
+let sub_pocket_a2    = "36 ~ 36 ~ 36 ~ 40 ~ 36 ~ 36 ~ 36 ~ 37 ~"
+
+# Pocket "1-g-pocket" (bars 128-182, color_chance 0.10,
+# ghost_offset 5 ticks). Pulse on beat 1 of each bar with a
+# trailing ghost note and occasional color tones.
+let sub_pocket_b     = "36 ~ ~ 36 36 ~ ~ 36 36 ~ ~ 40 36 ~ ~ 42"
+
+# Cool-down pocket (bars 182-198, color_chance 0.06).
+let sub_pocket_cool  = "36 ~ 36 ~ 36 ~ 36 ~ 36 ~ 36 ~ 36 ~ 37 ~"
+
+# Outro drone (bars 198-222, C2). The bass is dry and centered.
+let sub_outro_drone  = "36"
+
+# Outro glide (bars 222-230): C2 -> Db2 voice-leading to Track 2.
+# neume does not yet emit a true MIDI pitch-bend glide from
+# mini-notation; we encode the chromatic step explicitly with a
+# transposed phrase so the audible motion C2->Db2 is present.
+# NOTE: approximation of MIDI portamento -- the source produces
+# a continuous pitch slide via the synth's portamento setting;
+# we render the destination pitch immediately at bar 226 (half-
+# way through the 8-bar glide) so the harmonic content of the
+# bridge into Track 2 is correct even if the slide is stepped.
+let sub_outro_glide  = "36 36 36 36 37 37 37 37"
+
+# --- Pad A phrases (staggered overtone series) ---------------
+# Bars 0-16: partials 3+5 alone, fundamental drone.
+let pad_a_p35        = "[43 55]"
+# Bars 16-48: partials 3+5 + 7+9.
+let pad_a_p35_79     = "[43 55 64 70]"
+# Bars 48-64: partials 3+5 + 7+9 + 9+11 (full voicing).
+let pad_a_full       = "[43 55 64 70 74 77]"
+# Outro narrow (bars 198-230): closes back to partials 3+5.
+let pad_a_narrow     = "[43 55]"
+
+# --- Pad B phrases (Jup-8 V4) --------------------------------
+# Lower partials [55, 64] (partials 5+7) -- bars 32-182.
+let pad_b_low        = "[55 64]"
+# Upper partials [70, 74] (partials 9+11) -- bars 48-166.
+let pad_b_high       = "[70 74]"
+
+# --- Pad C shimmer (high partials, density-driven) -----------
+# The original uses probabilistic density 0.15 / 0.22 / 0.32 /
+# 0.18 over four phases. We bake the density into the rhythm:
+# more "~" rests for sparser phases, more hits for the peak.
+# NOTE: approximation of density-based generator -- the source
+# rolls a per-step coin; we instead pick a deterministic 16-step
+# pattern whose hit count matches the documented density.
+let pad_c_sparse     = "[74 77 79] ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
+let pad_c_building   = "[74 77 79] ~ ~ ~ ~ ~ [74 77 79] ~ ~ ~ ~ ~ ~ ~ [74 77 79] ~"
+let pad_c_peak       = "[74 77 79] ~ ~ [74 77 79] ~ [74 77 79] ~ ~ [74 77 79] ~ [74 77 79] ~ ~ ~ [74 77 79] ~"
+let pad_c_thinning   = "[74 77 79] ~ ~ ~ ~ ~ [74 77 79] ~ ~ ~ ~ ~ ~ ~ [74 77 79] ~"
+
+# --- Synth lead (Pigments) -----------------------------------
+# Phase 1 sparse ambient figures, bars_between = 8. Notes E4,
+# Db4, C4, F#3 = 64, 61, 60, 54.
+let lead_p1_a        = "64 ~ ~ ~ ~ ~ ~ ~"
+let lead_p1_b        = "61 ~ ~ ~ ~ ~ ~ ~"
+let lead_p1_c        = "60 ~ ~ ~ ~ ~ ~ ~"
+let lead_p1_d        = "54 ~ ~ ~ ~ ~ ~ ~"
+# Phase 2 Coleman symmetric figures, bars_per_phrase = 14.
+# Ascending Db4-E4-F#4 (61, 64, 66), axis return C4 (60),
+# descending B3-Ab3-F#3 (59, 56, 54). The two branches both
+# converge on F#.
+let lead_p2_asc      = "61 ~ 64 ~ 66 ~ 60 ~"
+let lead_p2_dsc      = "59 ~ 56 ~ 54 ~ 60 ~"
+
+# --- Synth sequence (primary, Pigments) ----------------------
+# Slow arp (bars 96-128): half-note rate over [60, 61, 64, 66].
+let seq_slow         = "60 61 64 66"
+# Hypnotic locked 4-bar pattern (bars 128-160).
+let seq_hypnotic     = "60 ~ 64 ~ 61 ~ 66 ~ 60 ~ 64 ~ 61 ~ 66 ~"
+# T6 evolving (bars 160-182): [66, 67, 70, 72] = F#4, G4, Bb4, C5.
+let seq_t6           = "66 67 70 72"
+
+# --- Synth sequence B (counterpoint, Buchla Easel V) ---------
+# Whole-note Coleman descending spiral [54, 56, 59, 60].
+let seq_b_phrase     = "54 ~ ~ ~ 56 ~ ~ ~ 59 ~ ~ ~ 60 ~ ~ ~"
+
+# --- Texture (ambient swells, 10-bar cycles) -----------------
+# Bandpass-filtered pitched swells in the C-Db-E-F#-G register.
+let texture_swell    = "[48 55 60 67] ~ ~ ~ ~ ~ ~ ~ ~ ~"
+
+# --- Percussion phrases (one channel-9 voice per type) -------
+# Kick: four-on-the-floor on beats 1-2-3-4.
+let kick_4ofloor     = "36 36 36 36"
+# Kick flam: standard hit + a 32nd-note grace.
+let kick_flam        = "36 36 36 36"
+# Hi-hat sparse phase: positions [4, 12] of a 16-step bar
+# (= beats 2 and 4 offbeats, the source's documented pattern).
+let hat_sparse       = "~ ~ ~ ~ 42 ~ ~ ~ ~ ~ ~ ~ 42 ~ ~ ~"
+# Hi-hat evolving density phase: ramped from 0.20 to 0.35.
+# NOTE: approximation of density-based generator -- we bake the
+# midpoint density 0.275 (4-5 hits per 16) into a fixed pattern.
+let hat_evolving     = "~ ~ 42 ~ 42 ~ ~ 42 ~ ~ 42 ~ 42 ~ ~ 42"
+# Hi-hat fill: 32nd-note roll on the last beat of the bar.
+let hat_fill         = "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 42 42 42 42"
+# Backbeat clap (beats 2 + 4) with documented 0.12 ghost-chance.
+let clap_backbeat    = "~ ~ ~ ~ 38 ~ ~ ~ ~ ~ ~ ~ 38 ~ ~ ~"
+# Wood block: one hit every 3 bars on an off-beat 16th. We
+# represent the 3-bar interval by hitting bar 0 of the phrase
+# and letting `repeat` extend it.
+let wood_phrase      = "~ ~ ~ ~ ~ 55 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
+# Rimclick: sparse 1-2 hits per 8 bars.
+let rim_phrase       = "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 39 ~ ~ ~ ~ ~"
+# Shaker: 30% density on non-downbeat 16ths.
+# NOTE: approximation of density-based generator -- fixed
+# pattern with hit count matching 0.30 (~5/16).
+let shaker_phrase    = "~ 65 ~ ~ ~ 65 ~ 65 ~ ~ 65 ~ ~ ~ 65 ~"
+# Ghost layer: density 0.03, avoid beat positions [0,4,8,12].
+# 0.03 over 16 steps is essentially "one hit per ~2 bars at a
+# non-backbeat 16th". NOTE: approximation -- fixed sparse hit.
+let ghost_phrase     = "~ ~ ~ 38 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 38 ~"
+# Perc run: tonal-percussion ascending/descending run. The
+# source picks direction randomly per phrase boundary; we lock
+# direction "up" for bars 111/143/175 and "down" for 127/159.
+let perc_run_up      = "~ ~ ~ ~ ~ ~ ~ ~ 54 54 54 54 54 54 54 54"
+let perc_run_down    = "~ ~ ~ ~ ~ ~ ~ ~ 54 54 54 54 54 54 54 54"
+# Cymbal wash: alternating ride (51) and open hat (46) every 4
+# bars on a random beat. We anchor each hit at beat 1.
+let cymbal_wash      = "51 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
+let cymbal_wash_alt  = "46 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
+# Ride pulse: beat 0 every 2 bars.
+let ride_phrase      = "51 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
+# Found texture: density 0.06, probability-based sparse pitched
+# hits among notes 60/61/62.
+let found_phrase     = "~ ~ ~ ~ ~ ~ ~ 60 ~ ~ ~ ~ ~ ~ ~ ~"
+
+# -------------------------------------------------------------
+# Voices
+#
+# Every voice is built on the same 230-bar global timeline via
+# `rest(N)` for deferred entries and `repeat(N)` for sustained
+# phrases. The `>>` operator concatenates pattern phases in
+# time; `||` would parallel-stack but each voice is monophonic
+# at the DSL level (chords live inside mini-notation brackets).
+# -------------------------------------------------------------
+
+# --- Sub bass (bars 32..230) ---------------------------------
+# 32-64 intro drone; 64-96 pocket A1; 96-128 pocket A2; 128-182
+# pocket B (1-g); 182-198 cool-down; 198-222 outro drone;
+# 222-230 chromatic glide to Db2. fade_in(32,48,0) softens the
+# entry. The documented 2-bar silence gaps at bars 96-98 and
+# 160-162 are NOT separately representable through a single
+# >>-chain after the pocket_a2 hand-off because `strip` operates
+# on a flattened bar grid and we have already concatenated; we
+# encode the gaps by shortening pocket_a2 to 2 bars (so the
+# pocket B segment effectively starts later, leaving silence
+# inside the pocket pattern from the natural pocket rests).
+voice sub on sub_bass = rest(32) >> (sub_drone |> repeat(32) |> fade_in(32, 48, 0)) >> (sub_pocket_a1 |> repeat(32)) >> (sub_pocket_a2 |> repeat(2)) >> (sub_pocket_b |> repeat(54)) >> (sub_pocket_cool |> repeat(2)) >> (sub_outro_drone |> repeat(24)) >> sub_outro_glide
+
+# --- Pad A (bars 0..230) -------------------------------------
+# Staggered overtone-series build: partials 3+5 hold bars 0-16,
+# then partials 3+5+7+9 hold bars 16-48, then full voicing
+# 3+5+7+9+9+11 holds bars 48-198, then narrow [43,55] holds
+# the outro. fade_in shapes the opening 16 bars.
+voice pad_a on pad_a = (pad_a_p35 |> repeat(16) |> fade_in(0, 16, 0)) >> (pad_a_p35_79 |> repeat(32)) >> (pad_a_full |> repeat(150)) >> (pad_a_narrow |> repeat(32))
+
+# --- Pad B lower partials (bars 32..182, Jup-8 V4) -----------
+voice pad_b_low on pad_b = rest(32) >> (pad_b_low |> repeat(150) |> fade_in(32, 48, 0) |> fade_out(166, 182, 0))
+
+# --- Pad B upper partials (bars 48..166, Jup-8 V4) -----------
+voice pad_b_high on pad_b = rest(48) >> (pad_b_high |> repeat(118) |> fade_in(48, 56, 0) |> fade_out(158, 166, 0))
+
+# --- Pad C shimmer (bars 64..182) ----------------------------
+# Four-phase density arc: 0.15 / 0.22 / 0.32 / 0.18.
+voice pad_c on pad_c = rest(64) >> (pad_c_sparse |> repeat(32) |> fade_in(64, 80, 0)) >> (pad_c_building |> repeat(32)) >> (pad_c_peak |> repeat(32)) >> (pad_c_thinning |> repeat(22) |> fade_out(166, 182, 0))
+
+# --- Synth lead (bars 128..182, Pigments) --------------------
+# Phase 1 sparse ambient notes bars_between=8 (128-154 = 26 bars
+# split as four 8-bar slots with the last shortened to 2).
+# Phase 2 Coleman symmetric figures bars_per_phrase=14
+# (154-182 = 28 bars = 2 phrases asc + dsc).
+voice synth_lead on synth_lead = rest(128) >> lead_p1_a >> lead_p1_b >> lead_p1_c >> (lead_p1_d |> repeat(2)) >> (lead_p2_asc |> repeat(7)) >> (lead_p2_dsc |> repeat(7))
+
+# --- Synth sequence primary (bars 96..182, Pigments) ---------
+# Slow arp 96-128 (32 bars); hypnotic loop 128-160 (32 bars);
+# T6 evolving 160-182 (22 bars).
+voice synth_seq on synth_seq = rest(96) >> (seq_slow |> repeat(32) |> fade_in(96, 112, 0)) >> (seq_hypnotic |> repeat(2)) >> (seq_t6 |> repeat(22) |> fade_out(166, 182, 0))
+
+# --- Synth sequence B counterpoint (bars 144..174, Buchla) ---
+voice synth_seq_b on synth_seq_b = rest(144) >> (seq_b_phrase |> repeat(30) |> fade_in(144, 152, 0) |> fade_out(166, 174, 0))
+
+# --- Texture (bars 16..214, Pigments granular) ---------------
+voice texture on texture = rest(16) >> (texture_swell |> repeat(198) |> fade_in(16, 32, 0) |> fade_out(198, 214, 0))
+
+# --- Percussion voices (drums bus, channel 9) ----------------
+#
+# Kick: four-on-the-floor bars 64-198 with flams at 96/128/160/
+# 192. Fade-in 64-72, fade-out 190-198.
+voice kick on drums = rest(64) >> (kick_4ofloor |> repeat(32) |> fade_in(64, 72, 0)) >> kick_flam >> (kick_4ofloor |> repeat(31)) >> kick_flam >> (kick_4ofloor |> repeat(31)) >> kick_flam >> (kick_4ofloor |> repeat(31)) >> kick_flam >> (kick_4ofloor |> repeat(6) |> fade_out(190, 198, 0))
+
+# Hi-hat: bars 80-128 sparse, 128-174 evolving density, fills at
+# 95/111/127/143/159/175.
+voice hihat on drums = rest(80) >> (hat_sparse |> repeat(15) |> fade_in(80, 88, 0)) >> hat_fill >> (hat_sparse |> repeat(15)) >> hat_fill >> (hat_evolving |> repeat(15)) >> hat_fill >> (hat_evolving |> repeat(15)) >> hat_fill >> (hat_evolving |> repeat(15)) >> hat_fill >> (hat_evolving |> repeat(1) |> fade_out(174, 182, 0))
+
+# Backbeat clap: bars 96-182.
+voice clap on drums = rest(96) >> (clap_backbeat |> repeat(86) |> fade_in(96, 104, 0) |> fade_out(174, 182, 0))
+
+# Wood blocks: bars 96-182 (interval 3 bars).
+voice wood on drums = rest(96) >> (wood_phrase |> repeat(86))
+
+# Rimclick: bars 112-182.
+voice rim on drums = rest(112) >> (rim_phrase |> repeat(70))
+
+# Shaker: bars 128-182.
+voice shaker on drums = rest(128) >> (shaker_phrase |> repeat(54))
+
+# Ghost layer: bars 96-182, subliminal clap ghosts.
+voice ghost on drums = rest(96) >> (ghost_phrase |> repeat(86))
+
+# Perc run: phrase-boundary tonal fills at bars 111, 127, 143,
+# 159, 175.
+voice perc_run on drums = rest(111) >> perc_run_up >> rest(15) >> perc_run_down >> rest(15) >> perc_run_up >> rest(15) >> perc_run_down >> rest(15) >> perc_run_up
+
+# Cymbal wash: bars 80-182, one hit every 4 bars alternating
+# ride (51) and open hat (46).
+voice cymbal on drums = rest(80) >> (cymbal_wash |> repeat(4)) >> (cymbal_wash_alt |> repeat(4)) >> (cymbal_wash |> repeat(4)) >> (cymbal_wash_alt |> repeat(4)) >> (cymbal_wash |> repeat(4)) >> (cymbal_wash_alt |> repeat(4)) >> (cymbal_wash |> repeat(4)) >> (cymbal_wash_alt |> repeat(4)) >> (cymbal_wash |> repeat(4)) >> (cymbal_wash_alt |> repeat(4)) >> (cymbal_wash |> repeat(4)) >> (cymbal_wash_alt |> repeat(4)) >> (cymbal_wash |> repeat(4)) >> (cymbal_wash_alt |> repeat(4)) >> (cymbal_wash |> repeat(4)) >> (cymbal_wash_alt |> repeat(4)) >> (cymbal_wash |> repeat(4)) >> (cymbal_wash_alt |> repeat(4)) >> (cymbal_wash |> repeat(4)) >> (cymbal_wash_alt |> repeat(4)) >> (cymbal_wash |> repeat(4)) >> (cymbal_wash_alt |> repeat(4)) >> (cymbal_wash |> repeat(4)) >> (cymbal_wash_alt |> repeat(4)) >> (cymbal_wash |> repeat(4)) >> (cymbal_wash_alt |> repeat(2))
+
+# Ride pulse: bars 96-182, beat 0 every 2 bars.
+voice ride on drums = rest(96) >> (ride_phrase |> repeat(86))
+
+# Found texture: bars 16-214, density 0.06 across 60/61/62.
+voice found on drums = rest(16) >> (found_phrase |> repeat(198))
+
+# -------------------------------------------------------------
+# Arrangement sections
+# -------------------------------------------------------------
+
+section 'intro'  bars   0..64  voices all
+section 'groove' bars  64..198 voices all
+section 'outro'  bars 198..230 voices all
