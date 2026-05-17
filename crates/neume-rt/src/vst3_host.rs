@@ -29,6 +29,8 @@
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use vst3::Steinberg::Vst::{
     AudioBusBuffers, AudioBusBuffers__type0, BusDirections_, BusInfo, ControllerNumbers_,
@@ -40,8 +42,10 @@ use vst3::Steinberg::Vst::{
     SpeakerArrangement,
 };
 use vst3::Steinberg::{
-    FUnknown, FUnknownVtbl, IBStream, IBStreamVtbl, IPluginFactory, PClassInfo, TUID, int16,
-    int32, int64, kResultOk, tresult, uint32,
+    FUnknown, FUnknown_iid, FUnknownVtbl, IBStream, IBStreamVtbl, IPlugFrame,
+    IPlugFrameVtbl, IPlugFrame_iid, IPlugView, IPlugViewContentScaleSupport,
+    IPlugViewContentScaleSupport_iid, IPluginFactory, PClassInfo, TUID, ViewRect, int16, int32,
+    int64, kNoInterface, kPlatformTypeNSView, kResultOk, kResultTrue, tresult, uint32,
 };
 use vst3::Steinberg::IBStream_::IStreamSeekMode_;
 
@@ -50,7 +54,7 @@ use crate::vst3_preset::Vst3Preset;
 use crate::plugin::vst3_bundle_binary;
 use crate::plugin_host::{
     MidiMappingEntry, MidiMappingSource, MidiMappingSummary, PluginEvent, PluginHost,
-    PluginHostError, PluginParam, PluginParamFlags,
+    PluginHostError, PluginParam, PluginParamFlags, PluginWindowHandle,
 };
 
 // VST3 process-mode and sample-size constants (from
@@ -102,6 +106,29 @@ pub struct Vst3Host {
     /// Host-side COM objects driven from the audio thread.
     param_changes: Box<HostParameterChanges>,
     event_list: Box<HostEventList>,
+    /// Live `IPlugView` pointer returned by
+    /// `IEditController::createView("editor")`. `None` until
+    /// [`Self::open_gui`] (or [`Self::has_gui`]) lazily creates the
+    /// view; cleared by [`Self::close_gui`].
+    plug_view: Option<*mut IPlugView>,
+    /// Host-side `IPlugFrame` COM object handed to the plugin's view
+    /// via `IPlugView::setFrame`. The `Box` keeps the heap allocation
+    /// alive at a stable address; the plugin stores its raw pointer
+    /// across the lifetime of the view.
+    plug_frame: Option<Box<HostPlugFrame>>,
+    /// Last `(width, height)` reported by `IPlugView::getSize`. Set
+    /// the first time the view is created and refreshed whenever the
+    /// plugin requests a resize.
+    gui_size: Option<(u32, u32)>,
+    /// `true` while a view has been `attached`. Cleared by
+    /// `close_gui` / `Drop`.
+    gui_open: bool,
+    /// Callback invoked by the host-side `IPlugFrame::resizeView`. The
+    /// runtime installs a closure that posts the new size to the main-
+    /// thread window manager so the NSWindow grows / shrinks to match
+    /// the plugin's request. Defaults to a no-op so the host works in
+    /// isolation (e.g. unit tests).
+    resize_callback: Arc<dyn Fn(u32, u32) + Send + Sync>,
 }
 
 /// Plugin parameter-id lookup table populated from
@@ -256,6 +283,11 @@ impl Vst3Host {
             midi_mapping: MidiMappingTable::empty(),
             param_changes: Box::new(HostParameterChanges::new()),
             event_list: Box::new(HostEventList::new()),
+            plug_view: None,
+            plug_frame: None,
+            gui_size: None,
+            gui_open: false,
+            resize_callback: Arc::new(|_, _| {}),
         })
     }
 
@@ -282,7 +314,31 @@ impl Vst3Host {
             midi_mapping: MidiMappingTable::empty(),
             param_changes: Box::new(HostParameterChanges::new()),
             event_list: Box::new(HostEventList::new()),
+            plug_view: None,
+            plug_frame: None,
+            gui_size: None,
+            gui_open: false,
+            resize_callback: Arc::new(|_, _| {}),
         }
+    }
+
+    /// Install a closure that is invoked when the plugin requests a
+    /// view resize via `IPlugFrame::resizeView`. The runtime wires this
+    /// to a [`crate::plugin_window::WindowManagerHandle::post`] call so
+    /// the parent `NSWindow` grows / shrinks to match. The default is a
+    /// no-op so the host functions in tests and other harnesses that
+    /// have no main-thread window loop.
+    pub fn set_resize_callback<F>(&mut self, cb: F)
+    where
+        F: Fn(u32, u32) + Send + Sync + 'static,
+    {
+        let cb: Arc<dyn Fn(u32, u32) + Send + Sync> = Arc::new(cb);
+        // Update both the field (used the next time a frame is built)
+        // and the live frame's callback (if a view is already open).
+        if let Some(frame) = self.plug_frame.as_mut() {
+            frame.on_resize = Arc::clone(&cb);
+        }
+        self.resize_callback = cb;
     }
 
     /// Path the host was opened from.
@@ -604,6 +660,10 @@ impl PluginHost for Vst3Host {
     }
 
     fn deactivate(&mut self) {
+        // Tear down any open GUI first; the view's `removed` callback
+        // expects a live controller, so we must release it before the
+        // controller pointer is gone.
+        let _ = self.close_gui();
         let prior = std::mem::replace(&mut self.state, State::Passthrough);
         if let State::Live {
             component_ptr,
@@ -746,6 +806,267 @@ impl PluginHost for Vst3Host {
         } else {
             Some(summary)
         }
+    }
+
+    fn has_gui(&self) -> bool {
+        // Honest answer requires the plugin to have been activated and
+        // its controller asked for an "editor" view. We answer "yes"
+        // when a live view either exists already (from a prior call)
+        // or can be created and reports NSView support. The check is
+        // const w.r.t. the plugin (`createView` allocates inside the
+        // plugin), so this method must remain non-realtime: callers
+        // drive it from the same coordination thread as `activate`.
+        if self.plug_view.is_some() {
+            return true;
+        }
+        let State::Live { controller_ptr, .. } = self.state else {
+            return false;
+        };
+        if controller_ptr.is_null() {
+            return false;
+        }
+        // SAFETY: `controller_ptr` is a live `IEditController`. The
+        // call is invoked on the same thread that activated the host,
+        // satisfying the VST3 main-thread contract for `createView`.
+        unsafe {
+            let view = create_editor_view(controller_ptr);
+            if view.is_null() {
+                return false;
+            }
+            let supported = view_supports_nsview(view);
+            // Release the probe view; the real one is allocated again
+            // inside `open_gui`. Plugins are required to handle this
+            // gracefully (createView is allowed to be called many times).
+            release_funknown(view.cast());
+            supported
+        }
+    }
+
+    fn gui_size(&self) -> Option<(u32, u32)> {
+        if let Some(size) = self.gui_size {
+            return Some(size);
+        }
+        // If the view has not been created yet, peek by creating one,
+        // querying its size, and releasing it. The first real open
+        // recreates it. This is the same lazy strategy `has_gui`
+        // uses.
+        let State::Live { controller_ptr, .. } = self.state else {
+            return None;
+        };
+        if controller_ptr.is_null() {
+            return None;
+        }
+        // SAFETY: `controller_ptr` is a live `IEditController`; this
+        // function runs on the activation thread, satisfying the VST3
+        // main-thread contract.
+        unsafe {
+            let view = create_editor_view(controller_ptr);
+            if view.is_null() {
+                return None;
+            }
+            let size = view_get_size(view);
+            release_funknown(view.cast());
+            size
+        }
+    }
+
+    fn open_gui(&mut self, parent: PluginWindowHandle) -> Result<(), PluginHostError> {
+        if self.gui_open {
+            return Ok(());
+        }
+        // Unwrap the platform handle. Only the Cocoa variant carries a
+        // pointer the VST3 view can attach to; X11 / Win32 are not
+        // supported by this build (they would require kPlatformTypeX11
+        // / kPlatformTypeHWND wiring and are out of scope here).
+        #[cfg(target_os = "macos")]
+        let PluginWindowHandle::Cocoa(parent_view) = parent;
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = parent;
+            return Err(PluginHostError::NotSupported(
+                "VST3 plugin GUI embedding is only implemented on macOS in this build".into(),
+            ));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            if parent_view.is_null() {
+                return Err(PluginHostError::HostFailure(
+                    "open_gui called with a null parent NSView".into(),
+                ));
+            }
+            let State::Live { controller_ptr, .. } = self.state else {
+                return Err(PluginHostError::HostFailure(
+                    "open_gui called before activate".into(),
+                ));
+            };
+            if controller_ptr.is_null() {
+                return Err(PluginHostError::NotSupported(
+                    "plugin does not expose IEditController; no GUI to embed".into(),
+                ));
+            }
+            // SAFETY: `controller_ptr` is a live `IEditController`. All
+            // IPlugView calls below run on the macOS main thread (the
+            // window manager only invokes `on_attach` from the main
+            // thread) per the VST3 threading contract.
+            let view = if let Some(v) = self.plug_view {
+                v
+            } else {
+                let v = unsafe { create_editor_view(controller_ptr) };
+                if v.is_null() {
+                    return Err(PluginHostError::HostFailure(
+                        "IEditController::createView returned null".into(),
+                    ));
+                }
+                v
+            };
+            // Refuse to attach unless the plugin advertises NSView
+            // support. Plugins that report a different platform type
+            // would corrupt memory if we pointed an NSView at them.
+            let supports_nsview = unsafe { view_supports_nsview(view) };
+            if !supports_nsview {
+                unsafe { release_funknown(view.cast()) };
+                return Err(PluginHostError::NotSupported(
+                    "plugin view does not support kPlatformTypeNSView".into(),
+                ));
+            }
+            // Build the host-side frame. Box gives us a stable heap
+            // address; the plugin stores the raw pointer across the
+            // view's lifetime.
+            let mut frame: Box<HostPlugFrame> =
+                Box::new(HostPlugFrame::new(Arc::clone(&self.resize_callback)));
+            let frame_ptr: *mut IPlugFrame = frame.as_mut().as_ptr();
+            // setFrame BEFORE attached, per the VST3 SDK Programmer's
+            // Guide: the plugin captures the frame and may call back
+            // into it during attach.
+            unsafe {
+                let vt = (*view).vtbl;
+                let r = ((*vt).setFrame)(view, frame_ptr);
+                // setFrame returning non-Ok is non-fatal in the SDK
+                // (some plugins do not implement it); we only abort on
+                // the actual attach call below.
+                let _ = r;
+            }
+            let attach_res = unsafe {
+                let vt = (*view).vtbl;
+                ((*vt).attached)(view, parent_view, kPlatformTypeNSView)
+            };
+            if attach_res != kResultOk {
+                // Roll back: drop the frame, release the view.
+                unsafe {
+                    let vt = (*view).vtbl;
+                    let _ = ((*vt).setFrame)(view, ptr::null_mut());
+                    release_funknown(view.cast());
+                }
+                return Err(PluginHostError::HostFailure(format!(
+                    "IPlugView::attached returned {attach_res}"
+                )));
+            }
+            // Cache size + remember the live view + frame so a later
+            // resize / close can find them. The Box keeps the same
+            // heap allocation that `frame_ptr` points at, so the
+            // pointer the plugin captured stays valid.
+            let size = unsafe { view_get_size(view) };
+            self.gui_size = size;
+            self.plug_view = Some(view);
+            self.plug_frame = Some(frame);
+            self.gui_open = true;
+            Ok(())
+        }
+    }
+
+    fn close_gui(&mut self) -> Result<(), PluginHostError> {
+        if !self.gui_open {
+            return Ok(());
+        }
+        if let Some(view) = self.plug_view.take() {
+            // SAFETY: view came from `IEditController::createView`; we
+            // are still on the activation (main) thread.
+            unsafe {
+                let vt = (*view).vtbl;
+                let _ = ((*vt).removed)(view);
+                // Detach the frame so the plugin drops its pointer to
+                // our host-side COM object before we drop it.
+                let _ = ((*vt).setFrame)(view, ptr::null_mut());
+                release_funknown(view.cast());
+            }
+        }
+        // Drop the host-side frame after the plugin has released its
+        // reference. The plugin is required to forget the pointer by
+        // the time `removed()` returns; dropping the Box now reclaims
+        // the heap allocation.
+        self.plug_frame = None;
+        self.gui_open = false;
+        Ok(())
+    }
+
+    fn gui_is_open(&self) -> bool {
+        self.gui_open
+    }
+
+    fn gui_set_scale(&mut self, scale: f32) -> Result<(), PluginHostError> {
+        let Some(view) = self.plug_view else {
+            // No view => nothing to scale. The trait contract is
+            // permissive here: callers fire this unconditionally after
+            // open_gui succeeds.
+            return Ok(());
+        };
+        // queryInterface(IPlugViewContentScaleSupport). Plugins that
+        // do not implement this extension return non-Ok; we treat the
+        // miss as "no scaling needed" (the host cannot enforce a scale
+        // on a plugin that lacks the extension).
+        let iid: TUID = IPlugViewContentScaleSupport_iid;
+        let mut obj: *mut c_void = ptr::null_mut();
+        // SAFETY: `view` is a live `IPlugView`; FUnknown is its base.
+        let r = unsafe {
+            let f = view.cast::<FUnknown>();
+            let vt = (*f).vtbl;
+            ((*vt).queryInterface)(f, &raw const iid, &raw mut obj)
+        };
+        if r != kResultOk || obj.is_null() {
+            return Ok(());
+        }
+        let scale_iface = obj.cast::<IPlugViewContentScaleSupport>();
+        // SAFETY: queryInterface returned a valid IPlugViewContentScaleSupport.
+        let res = unsafe {
+            let vt = (*scale_iface).vtbl;
+            ((*vt).setContentScaleFactor)(scale_iface, scale)
+        };
+        // Release our queryInterface refcount regardless of the call's
+        // outcome.
+        unsafe { release_funknown(scale_iface.cast()) };
+        if res != kResultOk && res != kResultTrue {
+            return Err(PluginHostError::HostFailure(format!(
+                "IPlugViewContentScaleSupport::setContentScaleFactor returned {res}"
+            )));
+        }
+        Ok(())
+    }
+
+    fn gui_request_resize(&mut self, w: u32, h: u32) -> Result<(), PluginHostError> {
+        let Some(view) = self.plug_view else {
+            return Err(PluginHostError::HostFailure(
+                "gui_request_resize called with no open view".into(),
+            ));
+        };
+        let mut rect = ViewRect {
+            left: 0,
+            top: 0,
+            right: w as i32,
+            bottom: h as i32,
+        };
+        // SAFETY: `view` is a live `IPlugView`; called on the main
+        // thread per the VST3 contract.
+        let r = unsafe {
+            let vt = (*view).vtbl;
+            ((*vt).onSize)(view, &raw mut rect)
+        };
+        if r != kResultOk && r != kResultTrue {
+            return Err(PluginHostError::NotSupported(format!(
+                "IPlugView::onSize returned {r}"
+            )));
+        }
+        self.gui_size = Some((w, h));
+        Ok(())
     }
 }
 
@@ -2048,6 +2369,204 @@ unsafe extern "system" fn stream_tell(this: *mut IBStream, pos: *mut int64) -> t
     kResultOk
 }
 
+// ----------------------------------------------------------------------
+// Host-side IPlugFrame + IPlugView helpers.
+//
+// VST3 plugins call back into the host through `IPlugFrame`: the
+// plugin's view requests a resize, the host re-shapes the parent
+// window, and the host then calls `IPlugView::onSize` to confirm. We
+// vend a host-side `IPlugFrame` whose v-table forwards `resizeView`
+// to a stored callback (the runtime installs a closure that posts
+// back into the main-thread window manager). The other helpers are
+// thin wrappers over `IPlugView` v-table slots so the trait impl above
+// reads cleanly.
+// ----------------------------------------------------------------------
+
+/// Open an "editor" view on the given controller. Returns null when
+/// the plugin does not vend one. The caller takes ownership of the
+/// returned pointer; release it with [`release_funknown`].
+unsafe fn create_editor_view(controller_ptr: *mut IEditController) -> *mut IPlugView {
+    // SAFETY: `controller_ptr` is a live `IEditController`.
+    unsafe {
+        let vt = (*controller_ptr).vtbl;
+        let name = c"editor".as_ptr();
+        ((*vt).createView)(controller_ptr, name)
+    }
+}
+
+/// `true` when the plugin view advertises NSView embedding.
+unsafe fn view_supports_nsview(view: *mut IPlugView) -> bool {
+    // SAFETY: `view` is a live `IPlugView`.
+    let r = unsafe {
+        let vt = (*view).vtbl;
+        ((*vt).isPlatformTypeSupported)(view, kPlatformTypeNSView)
+    };
+    r == kResultOk || r == kResultTrue
+}
+
+/// Query the plugin view's preferred size. Returns `None` when the
+/// plugin's getSize call returns a non-Ok result.
+unsafe fn view_get_size(view: *mut IPlugView) -> Option<(u32, u32)> {
+    let mut rect = ViewRect {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: `view` is a live `IPlugView`.
+    let r = unsafe {
+        let vt = (*view).vtbl;
+        ((*vt).getSize)(view, &raw mut rect)
+    };
+    if r != kResultOk && r != kResultTrue {
+        return None;
+    }
+    let w = (rect.right - rect.left).max(0) as u32;
+    let h = (rect.bottom - rect.top).max(0) as u32;
+    if w == 0 || h == 0 {
+        return None;
+    }
+    Some((w, h))
+}
+
+/// Host-side `IPlugFrame` COM object. The plugin calls `resizeView`
+/// when it wants the host to grow / shrink the parent window; we
+/// forward that to a stored callback that posts back into the main-
+/// thread window manager.
+///
+/// Reference counting is real here: the plugin is allowed to hold the
+/// pointer across calls, and well-behaved plugins balance `addRef` /
+/// `release` even if we structurally own the object via `Box`. The
+/// `release` v-table entry deliberately never frees the box: the Rust
+/// host owns the lifetime through the `Box<HostPlugFrame>` field on
+/// `Vst3Host`, and double-free through both `Box::drop` and a stray
+/// plugin `release` would be UB. The atomic count is still useful for
+/// diagnostics and matches Steinberg's COM contract.
+#[repr(C)]
+struct HostPlugFrame {
+    iface: IPlugFrame,
+    ref_count: AtomicU32,
+    on_resize: Arc<dyn Fn(u32, u32) + Send + Sync>,
+}
+
+// SAFETY: `HostPlugFrame` is only touched on the main thread (the
+// macOS window-manager loop) and through pointer dereferences inside
+// the v-table thunks. The `Arc<dyn Fn>` is already `Send + Sync`.
+unsafe impl Send for HostPlugFrame {}
+unsafe impl Sync for HostPlugFrame {}
+
+static PLUG_FRAME_VTBL: IPlugFrameVtbl = IPlugFrameVtbl {
+    base: FUnknownVtbl {
+        queryInterface: plug_frame_query_interface,
+        addRef: plug_frame_add_ref,
+        release: plug_frame_release,
+    },
+    resizeView: plug_frame_resize_view,
+};
+
+unsafe extern "system" fn plug_frame_query_interface(
+    this: *mut FUnknown,
+    iid: *const TUID,
+    obj: *mut *mut c_void,
+) -> tresult {
+    if this.is_null() || iid.is_null() || obj.is_null() {
+        return kNoInterface;
+    }
+    // SAFETY: caller passes a valid 16-byte TUID through `iid`.
+    let want = unsafe { *iid };
+    let is_funknown = tuid_eq(&want, &FUnknown_iid);
+    let is_plug_frame = tuid_eq(&want, &IPlugFrame_iid);
+    if is_funknown || is_plug_frame {
+        unsafe {
+            *obj = this.cast::<c_void>();
+        }
+        // Per the COM contract, addRef before returning the pointer.
+        // SAFETY: `this` is the same valid pointer we just checked.
+        let _ = unsafe { plug_frame_add_ref(this) };
+        return kResultOk;
+    }
+    unsafe { *obj = ptr::null_mut() };
+    kNoInterface
+}
+
+unsafe extern "system" fn plug_frame_add_ref(this: *mut FUnknown) -> uint32 {
+    if this.is_null() {
+        return 0;
+    }
+    let frame = this.cast::<HostPlugFrame>();
+    // SAFETY: `this` came from a `Box<HostPlugFrame>` owned by `Vst3Host`.
+    let prior = unsafe { (*frame).ref_count.fetch_add(1, Ordering::AcqRel) };
+    prior + 1
+}
+
+unsafe extern "system" fn plug_frame_release(this: *mut FUnknown) -> uint32 {
+    if this.is_null() {
+        return 0;
+    }
+    let frame = this.cast::<HostPlugFrame>();
+    // SAFETY: `this` came from a `Box<HostPlugFrame>` owned by `Vst3Host`.
+    let prior = unsafe { (*frame).ref_count.fetch_sub(1, Ordering::AcqRel) };
+    // Never free here: the host owns the Box.
+    prior.saturating_sub(1)
+}
+
+unsafe extern "system" fn plug_frame_resize_view(
+    this: *mut IPlugFrame,
+    view: *mut IPlugView,
+    new_size: *mut ViewRect,
+) -> tresult {
+    if this.is_null() || new_size.is_null() {
+        return kNoInterface;
+    }
+    let frame = this.cast::<HostPlugFrame>();
+    // SAFETY: caller hands us a valid `ViewRect` for the duration of
+    // this call (the plugin owns the storage and only reads back the
+    // outcome through `IPlugView::onSize` below).
+    let rect = unsafe { *new_size };
+    let w = (rect.right - rect.left).max(0) as u32;
+    let h = (rect.bottom - rect.top).max(0) as u32;
+    // SAFETY: frame's lifetime is anchored by the host's Box.
+    let cb = unsafe { Arc::clone(&(*frame).on_resize) };
+    (cb)(w, h);
+    // Confirm the new size back to the plugin per the SDK contract.
+    // The plugin will not redraw at the new size until we call
+    // onSize; many plugins (Arturia included) actively require it.
+    if !view.is_null() {
+        // SAFETY: `view` is a live `IPlugView` for the duration of the
+        // callback (the plugin retains it).
+        unsafe {
+            let vt = (*view).vtbl;
+            let _ = ((*vt).onSize)(view, new_size);
+        }
+    }
+    kResultOk
+}
+
+impl HostPlugFrame {
+    fn new(on_resize: Arc<dyn Fn(u32, u32) + Send + Sync>) -> Self {
+        Self {
+            iface: IPlugFrame {
+                vtbl: &raw const PLUG_FRAME_VTBL,
+            },
+            ref_count: AtomicU32::new(1),
+            on_resize,
+        }
+    }
+
+    fn as_ptr(&mut self) -> *mut IPlugFrame {
+        let p: *mut HostPlugFrame = self;
+        p.cast::<IPlugFrame>()
+    }
+}
+
+/// Bytewise TUID equality. The 16-byte arrays may carry differing
+/// byte ordering across DLL boundaries, but the wire format Steinberg
+/// publishes (and com-scrape-types serialises) is canonical, so a
+/// plain element-wise comparison is correct.
+fn tuid_eq(a: &TUID, b: &TUID) -> bool {
+    a.iter().zip(b.iter()).all(|(x, y)| *x == *y)
+}
+
 impl HostBStream {
     fn new(bytes: &[u8]) -> Self {
         Self {
@@ -2712,6 +3231,134 @@ mod tests {
             assert_ne!(res, kResultOk);
             assert_eq!(written, 0);
         }
+    }
+
+    #[test]
+    fn passthrough_open_gui_reports_not_supported() {
+        let mut host = Vst3Host::passthrough();
+        host.activate(48_000.0, 64).unwrap();
+        assert!(!host.has_gui());
+        assert!(host.gui_size().is_none());
+        #[cfg(target_os = "macos")]
+        let handle = PluginWindowHandle::Cocoa(std::ptr::null_mut());
+        #[cfg(target_os = "linux")]
+        let handle = PluginWindowHandle::X11 {
+            display: std::ptr::null_mut(),
+            window: 0,
+        };
+        #[cfg(target_os = "windows")]
+        let handle = PluginWindowHandle::Win32(std::ptr::null_mut());
+        let err = host
+            .open_gui(handle)
+            .expect_err("passthrough has no controller, cannot open a view");
+        // On macOS the null parent surfaces as HostFailure; on other
+        // platforms the surface itself is NotSupported. Either is
+        // acceptable; we just demand a clear error rather than silent
+        // success.
+        assert!(matches!(
+            err,
+            PluginHostError::NotSupported(_) | PluginHostError::HostFailure(_)
+        ));
+        assert!(!host.gui_is_open());
+        host.close_gui().unwrap();
+        host.deactivate();
+    }
+
+    #[test]
+    fn host_plug_frame_query_interface_returns_self_for_known_iids() {
+        let arc: Arc<dyn Fn(u32, u32) + Send + Sync> = Arc::new(|_, _| {});
+        let mut frame = Box::new(HostPlugFrame::new(arc));
+        let frame_ptr: *mut IPlugFrame = frame.as_mut().as_ptr();
+        let funknown_ptr = frame_ptr.cast::<FUnknown>();
+        unsafe {
+            // IPlugFrame_iid -> same object.
+            let iid: TUID = IPlugFrame_iid;
+            let mut obj: *mut c_void = ptr::null_mut();
+            let r = plug_frame_query_interface(funknown_ptr, &raw const iid, &raw mut obj);
+            assert_eq!(r, kResultOk);
+            assert_eq!(obj, funknown_ptr.cast::<c_void>());
+            // FUnknown_iid -> same object.
+            let iid: TUID = FUnknown_iid;
+            let mut obj: *mut c_void = ptr::null_mut();
+            let r = plug_frame_query_interface(funknown_ptr, &raw const iid, &raw mut obj);
+            assert_eq!(r, kResultOk);
+            assert_eq!(obj, funknown_ptr.cast::<c_void>());
+            // Random IID -> kNoInterface, obj cleared to null.
+            let iid: TUID = [
+                0xDEu8 as i8, 0xADu8 as i8, 0xBEu8 as i8, 0xEFu8 as i8,
+                0xDEu8 as i8, 0xADu8 as i8, 0xBEu8 as i8, 0xEFu8 as i8,
+                0xDEu8 as i8, 0xADu8 as i8, 0xBEu8 as i8, 0xEFu8 as i8,
+                0xDEu8 as i8, 0xADu8 as i8, 0xBEu8 as i8, 0xEFu8 as i8,
+            ];
+            let mut obj: *mut c_void = (-1isize as *mut c_void).cast();
+            let r = plug_frame_query_interface(funknown_ptr, &raw const iid, &raw mut obj);
+            assert_eq!(r, kNoInterface);
+            assert!(obj.is_null());
+        }
+    }
+
+    #[test]
+    fn host_plug_frame_resize_view_fires_callback() {
+        use std::sync::Mutex;
+        let captured: Arc<Mutex<Option<(u32, u32)>>> = Arc::new(Mutex::new(None));
+        let cb_captured = Arc::clone(&captured);
+        let cb: Arc<dyn Fn(u32, u32) + Send + Sync> =
+            Arc::new(move |w, h| {
+                *cb_captured.lock().unwrap() = Some((w, h));
+            });
+        let mut frame = Box::new(HostPlugFrame::new(cb));
+        let frame_ptr: *mut IPlugFrame = frame.as_mut().as_ptr();
+        let mut rect = ViewRect { left: 0, top: 0, right: 800, bottom: 600 };
+        unsafe {
+            // Pass a null view pointer: resizeView must still invoke
+            // the callback (the SDK contract is that the host always
+            // sees the size request) and skip the confirm-back call.
+            let r = plug_frame_resize_view(frame_ptr, ptr::null_mut(), &raw mut rect);
+            assert_eq!(r, kResultOk);
+        }
+        assert_eq!(*captured.lock().unwrap(), Some((800, 600)));
+    }
+
+    #[test]
+    fn host_plug_frame_addref_release_track_refcount() {
+        let arc: Arc<dyn Fn(u32, u32) + Send + Sync> = Arc::new(|_, _| {});
+        let mut frame = Box::new(HostPlugFrame::new(arc));
+        let funknown_ptr: *mut FUnknown = frame.as_mut().as_ptr().cast();
+        unsafe {
+            assert_eq!(plug_frame_add_ref(funknown_ptr), 2);
+            assert_eq!(plug_frame_add_ref(funknown_ptr), 3);
+            assert_eq!(plug_frame_release(funknown_ptr), 2);
+            assert_eq!(plug_frame_release(funknown_ptr), 1);
+            // Another release would balance the host's initial count;
+            // never frees because the host owns the Box.
+            assert_eq!(plug_frame_release(funknown_ptr), 0);
+        }
+    }
+
+    /// Real-plugin smoke test guarded by env vars: verify that a VST3
+    /// instrument exposes an embeddable view (`has_gui` true) and
+    /// reports a non-zero `(width, height)` before any window is
+    /// attached. The actual `attached` call requires a real NSView
+    /// from the main-thread window manager and is verified manually
+    /// via the `neume gui` CLI subcommand.
+    #[test]
+    #[ignore = "requires NEUME_TEST_VST3_PATH + NEUME_TEST_VST3_CLASS_ID"]
+    fn real_vst3_advertises_gui_and_size() {
+        let Ok(path) = std::env::var("NEUME_TEST_VST3_PATH") else {
+            return;
+        };
+        let Ok(id) = std::env::var("NEUME_TEST_VST3_CLASS_ID") else {
+            return;
+        };
+        let mut host = Vst3Host::open(path, id).unwrap();
+        host.activate(48_000.0, 256).unwrap();
+        // Plugins that advertise a GUI are required to report a
+        // positive size before attach.
+        if host.has_gui() {
+            let (w, h) = host.gui_size().expect("GUI plugin reports size");
+            assert!(w > 0 && h > 0, "expected positive size, got {w}x{h}");
+        }
+        host.deactivate();
     }
 
     /// Real-plugin preset-load smoke test guarded by env vars.
