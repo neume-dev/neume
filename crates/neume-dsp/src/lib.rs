@@ -27,12 +27,16 @@ pub mod compressor;
 pub mod delay;
 pub mod eq;
 pub mod limiter;
+pub mod lufs;
 pub mod reverb;
 pub mod saturator;
+pub mod spectrum;
 
 pub use compressor::{Compressor, CompressorParams, DetectorMode};
 pub use delay::{Delay, DelayParams, MAX_DELAY_SECONDS};
 pub use eq::{BandMode, BandParams, EqEight, EqEightParams, BANDS};
 pub use limiter::{Limiter, LimiterParams};
+pub use lufs::{LoudnessMeter, LUFS_FLOOR};
 pub use reverb::{Reverb, ReverbParams};
 pub use saturator::{Curve, Saturator, SaturatorParams};
+pub use spectrum::{Spectrum, SpectrumFrame, SpectrumParams, Weighting};

@@ -1,7 +1,7 @@
 //! Improv mode: Ableton-style clip grid + meters + handler / lens.
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Direction, Layout};
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
 
 use neume_live::LaunchQuantize;
 
@@ -164,10 +164,24 @@ pub fn render(frame: &mut Frame<'_>, app: &mut App) {
     if app.show_plugin_pane {
         widgets::plugin_pane::draw(frame, area, app);
     }
+    if app.show_spectrum {
+        widgets::spectrum::draw(frame, centered_overlay(area, 80, 60), app);
+    }
+    if app.show_lufs {
+        widgets::lufs::draw(frame, centered_overlay(area, 60, 60), app);
+    }
     if app.instrument_picker.open {
         widgets::instrument_picker::draw(frame, area, app);
     }
     if app.tutorial_step.is_some() {
         widgets::tutorial_overlay::draw(frame, area, app);
     }
+}
+
+fn centered_overlay(area: Rect, pct_w: u16, pct_h: u16) -> Rect {
+    let w = (u32::from(area.width) * u32::from(pct_w) / 100).max(20) as u16;
+    let h = (u32::from(area.height) * u32::from(pct_h) / 100).max(8) as u16;
+    let x = area.x + (area.width.saturating_sub(w)) / 2;
+    let y = area.y + (area.height.saturating_sub(h)) / 2;
+    Rect::new(x, y, w.min(area.width), h.min(area.height))
 }

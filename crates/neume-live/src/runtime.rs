@@ -324,6 +324,27 @@ pub struct RuntimeSnapshot {
     pub track_count: usize,
     /// Bit `i` set iff track `i` currently has a playing scene.
     pub tracks_playing: u64,
+    /// Master momentary loudness in LUFS (BS.1770-4 / EBU R128).
+    pub master_lufs_momentary: f32,
+    /// Master short-term loudness (3 s window) in LUFS.
+    pub master_lufs_short_term: f32,
+    /// Master gated integrated loudness in LUFS.
+    pub master_lufs_integrated: f32,
+    /// Master true-peak on the left channel, in dBTP.
+    pub master_true_peak_l: f32,
+    /// Master true-peak on the right channel, in dBTP.
+    pub master_true_peak_r: f32,
+    /// Most-recent master spectrum frame; `None` until the analyser
+    /// produces its first hop.
+    pub master_spectrum: Option<std::sync::Arc<neume_dsp::SpectrumFrame>>,
+    /// Per-track short-term LUFS, indexed by track position.
+    pub track_lufs_short_term: Vec<f32>,
+    /// Per-track true-peak `(left_dbtp, right_dbtp)`, indexed by track
+    /// position.
+    pub track_true_peak: Vec<(f32, f32)>,
+    /// Per-track latest spectrum frame; `None` until a hop fires on
+    /// that track.
+    pub track_spectrum: Vec<Option<std::sync::Arc<neume_dsp::SpectrumFrame>>>,
 }
 
 struct Metrics {
@@ -336,10 +357,31 @@ struct Metrics {
     block_count: AtomicUsize,
     track_count: AtomicUsize,
     tracks_playing: AtomicU64,
+    /// Master EBU R128 loudness + true-peak (bits-encoded f32).
+    master_lufs_momentary_bits: AtomicU32,
+    master_lufs_short_term_bits: AtomicU32,
+    master_lufs_integrated_bits: AtomicU32,
+    master_true_peak_l_bits: AtomicU32,
+    master_true_peak_r_bits: AtomicU32,
+    /// Master spectrum frame swapped on every hop.
+    master_spectrum: arc_swap::ArcSwapOption<neume_dsp::SpectrumFrame>,
+    /// Per-track LUFS / true-peak / spectrum. Indexed in lock-step with
+    /// `Session.tracks`.
+    track_meters: std::sync::Mutex<TrackMeters>,
+}
+
+/// Snapshot-side per-track meter buffer. Locked only when the audio
+/// thread refreshes the values and when the UI thread copies them out.
+#[derive(Default)]
+struct TrackMeters {
+    short_term_lufs: Vec<f32>,
+    true_peak: Vec<(f32, f32)>,
+    spectrum: Vec<Option<std::sync::Arc<neume_dsp::SpectrumFrame>>>,
 }
 
 impl Metrics {
     fn new() -> Self {
+        let floor = neume_dsp::LUFS_FLOOR.to_bits();
         Self {
             playing: AtomicBool::new(false),
             transport_tick: AtomicI64::new(0),
@@ -350,10 +392,21 @@ impl Metrics {
             block_count: AtomicUsize::new(0),
             track_count: AtomicUsize::new(0),
             tracks_playing: AtomicU64::new(0),
+            master_lufs_momentary_bits: AtomicU32::new(floor),
+            master_lufs_short_term_bits: AtomicU32::new(floor),
+            master_lufs_integrated_bits: AtomicU32::new(floor),
+            master_true_peak_l_bits: AtomicU32::new((-200.0_f32).to_bits()),
+            master_true_peak_r_bits: AtomicU32::new((-200.0_f32).to_bits()),
+            master_spectrum: arc_swap::ArcSwapOption::from(None),
+            track_meters: std::sync::Mutex::new(TrackMeters::default()),
         }
     }
 
     fn snapshot(&self) -> RuntimeSnapshot {
+        let (st_lufs, tp, spec) = match self.track_meters.lock() {
+            Ok(g) => (g.short_term_lufs.clone(), g.true_peak.clone(), g.spectrum.clone()),
+            Err(_) => (Vec::new(), Vec::new(), Vec::new()),
+        };
         RuntimeSnapshot {
             playing: self.playing.load(Ordering::Relaxed),
             transport_tick: self.transport_tick.load(Ordering::Relaxed),
@@ -364,6 +417,25 @@ impl Metrics {
             block_count: self.block_count.load(Ordering::Relaxed),
             track_count: self.track_count.load(Ordering::Relaxed),
             tracks_playing: self.tracks_playing.load(Ordering::Relaxed),
+            master_lufs_momentary: f32::from_bits(
+                self.master_lufs_momentary_bits.load(Ordering::Relaxed),
+            ),
+            master_lufs_short_term: f32::from_bits(
+                self.master_lufs_short_term_bits.load(Ordering::Relaxed),
+            ),
+            master_lufs_integrated: f32::from_bits(
+                self.master_lufs_integrated_bits.load(Ordering::Relaxed),
+            ),
+            master_true_peak_l: f32::from_bits(
+                self.master_true_peak_l_bits.load(Ordering::Relaxed),
+            ),
+            master_true_peak_r: f32::from_bits(
+                self.master_true_peak_r_bits.load(Ordering::Relaxed),
+            ),
+            master_spectrum: self.master_spectrum.load_full(),
+            track_lufs_short_term: st_lufs,
+            track_true_peak: tp,
+            track_spectrum: spec,
         }
     }
 }
@@ -1703,6 +1775,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
         metrics_for_audio
             .peak_r_bits
             .store(mpr.to_bits(), Ordering::Relaxed);
+        publish_meters(metrics_for_audio, &world.mixdown);
     } else if plugin_active {
         // Synth disabled but plugin instruments live: mix the
         // plugin buffers through the routing engine directly.
@@ -1738,6 +1811,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
         metrics_for_audio
             .peak_r_bits
             .store(mpr.to_bits(), Ordering::Relaxed);
+        publish_meters(metrics_for_audio, &world.mixdown);
     }
 
     metrics_for_audio
@@ -2141,6 +2215,45 @@ pub fn apply_plugin_command(cmd: Command, plugins: &mut LivePlugins) -> bool {
             true
         }
         _ => false,
+    }
+}
+
+/// Copy the latest LUFS / true-peak / spectrum readings out of the
+/// `MixDown` into the `Metrics` so the UI snapshot can read them
+/// without touching the audio thread's `MixDown`.
+fn publish_meters(metrics: &Metrics, mix: &MixDown) {
+    metrics
+        .master_lufs_momentary_bits
+        .store(mix.master_loudness.momentary_lufs().to_bits(), Ordering::Relaxed);
+    metrics
+        .master_lufs_short_term_bits
+        .store(mix.master_loudness.short_term_lufs().to_bits(), Ordering::Relaxed);
+    metrics
+        .master_lufs_integrated_bits
+        .store(mix.master_loudness.integrated_lufs().to_bits(), Ordering::Relaxed);
+    metrics
+        .master_true_peak_l_bits
+        .store(mix.master_loudness.true_peak_l_db().to_bits(), Ordering::Relaxed);
+    metrics
+        .master_true_peak_r_bits
+        .store(mix.master_loudness.true_peak_r_db().to_bits(), Ordering::Relaxed);
+    metrics.master_spectrum.store(mix.latest_master_spectrum());
+    if let Ok(mut g) = metrics.track_meters.lock() {
+        let n = mix.track_loudness.len();
+        g.short_term_lufs.clear();
+        g.true_peak.clear();
+        g.spectrum.clear();
+        g.short_term_lufs.reserve(n);
+        g.true_peak.reserve(n);
+        g.spectrum.reserve(n);
+        for i in 0..n {
+            g.short_term_lufs.push(mix.track_loudness[i].short_term_lufs());
+            g.true_peak.push((
+                mix.track_loudness[i].true_peak_l_db(),
+                mix.track_loudness[i].true_peak_r_db(),
+            ));
+            g.spectrum.push(mix.latest_track_spectrum(i));
+        }
     }
 }
 

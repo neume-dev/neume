@@ -8,6 +8,7 @@
 
 pub mod export;
 pub mod genres;
+pub mod meter;
 pub mod parse;
 pub mod play;
 pub mod plugin;
@@ -47,6 +48,10 @@ pub enum Command {
     PluginList(plugin::PluginListArgs),
     /// List parameters exposed by a plugin class.
     PluginParams(plugin::PluginParamsArgs),
+    /// Offline LUFS / true-peak analysis of a WAV file, or one-line
+    /// realtime meter readouts streamed to stderr during a live
+    /// session.
+    Meter(meter::MeterArgs),
 }
 
 /// Errors surfaced by the CLI library.
@@ -118,5 +123,6 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::Play(args) => play::run(args),
         Command::PluginList(args) => plugin::run_list(args),
         Command::PluginParams(args) => plugin::run_params(args),
+        Command::Meter(args) => meter::run(args),
     }
 }
