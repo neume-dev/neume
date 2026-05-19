@@ -197,14 +197,27 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
         .map(|(i, t)| (t.name.clone(), i))
         .collect();
 
-    // bus name -> resolved (format, path, selector). Mirrors the
-    // encoding `from_program::collect_buses` baked into `track.output`.
-    let mut bus_targets: HashMap<String, (PortKind, String, String, Option<String>)> =
-        HashMap::new();
+    // bus name -> resolved (format, path, selector, optional preset,
+    // optional explicit MIDI channel index 0..=15). Mirrors the
+    // encoding `from_program::collect_buses` bakes into `track.output`.
+    let mut bus_targets: HashMap<
+        String,
+        (PortKind, String, String, Option<String>, Option<u8>),
+    > = HashMap::new();
     for stmt in &program.statements {
-        if let Stmt::BusDecl { name, body: BusBody::Target(t), .. } = stmt
-            && matches!(t.kind, PortKind::Vst3 | PortKind::Clap)
+        if let Stmt::BusDecl { name, body: BusBody::Target(t), attrs } = stmt
+            && matches!(t.kind, PortKind::Vst3 | PortKind::Clap | PortKind::Synth)
         {
+            let mut channel: Option<u8> = None;
+            for entry in attrs {
+                if entry.key == "ch" {
+                    if let neume_dsl::ast::AttrValue::Integer(n) = &entry.value {
+                        if (1..=16).contains(n) {
+                            channel = Some((*n - 1) as u8);
+                        }
+                    }
+                }
+            }
             bus_targets.insert(
                 name.clone(),
                 (
@@ -212,6 +225,7 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
                     t.value.clone(),
                     t.plugin.clone().unwrap_or_default(),
                     t.preset.clone(),
+                    channel,
                 ),
             );
         }
@@ -237,7 +251,7 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
         .enumerate()
         .filter_map(|(idx, track)| {
             let bus_name = voice_bus.get(&track.name)?.clone();
-            let (kind, path, selector, preset) = bus_targets.get(&bus_name)?.clone();
+            let (kind, path, selector, preset, channel) = bus_targets.get(&bus_name)?.clone();
             Some(WorkItem {
                 idx,
                 track_name: track.name.clone(),
@@ -246,6 +260,7 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
                 path,
                 selector,
                 preset,
+                channel,
             })
         })
         .collect();
@@ -257,12 +272,14 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
         path,
         selector,
         preset,
+        channel,
     } in work
     {
         if bus_hosts.contains_key(&bus_name) {
             continue;
         }
-        match open_host(kind.clone(), &path, &selector) {
+        let resolved_channel = channel.unwrap_or(0);
+        match open_host(kind.clone(), &path, &selector, resolved_channel) {
             Ok(mut opened) => {
                 // Pre-activate so `host.params()` reports the real
                 // parameter list. See module-level docs on
@@ -275,6 +292,7 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
                         bus: bus_name,
                         format: match kind {
                             PortKind::Clap => PluginFormat::Clap,
+                            PortKind::Synth => PluginFormat::Vst3,
                             _ => PluginFormat::Vst3,
                         },
                         path,
@@ -301,6 +319,11 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
                                 path: preset_str.to_owned(),
                                 reason: "CLAP preset loading is not implemented".to_owned(),
                             });
+                        }
+                        OpenedHost::Synth(_) => {
+                            // The built-in synth preset is the bus's
+                            // `path` value already; no per-host preset
+                            // file applies.
                         }
                     }
                 }
@@ -386,6 +409,7 @@ struct WorkItem {
     path: String,
     selector: String,
     preset: Option<String>,
+    channel: Option<u8>,
 }
 
 /// Opened plugin host. Carries the concrete `Vst3Host` separately
@@ -394,6 +418,7 @@ struct WorkItem {
 enum OpenedHost {
     Vst3(Box<Vst3Host>),
     Clap(Box<ClapHost>),
+    Synth(Box<crate::builtin_synth_host::BuiltinSynthHost>),
 }
 
 impl OpenedHost {
@@ -401,6 +426,7 @@ impl OpenedHost {
         match self {
             Self::Vst3(h) => h.as_mut(),
             Self::Clap(h) => h.as_mut(),
+            Self::Synth(h) => h.as_mut(),
         }
     }
 
@@ -408,6 +434,7 @@ impl OpenedHost {
         match self {
             Self::Vst3(h) => h,
             Self::Clap(h) => h,
+            Self::Synth(h) => h,
         }
     }
 }
@@ -416,6 +443,7 @@ fn open_host(
     kind: PortKind,
     path: &str,
     selector: &str,
+    channel: u8,
 ) -> Result<OpenedHost, PluginHostError> {
     match kind {
         PortKind::Vst3 => {
@@ -427,6 +455,19 @@ fn open_host(
             let plugin_id = resolve_clap_plugin_id(path, selector)?;
             let host = ClapHost::open(path, plugin_id)?;
             Ok(OpenedHost::Clap(Box::new(host)))
+        }
+        PortKind::Synth => {
+            let preset_name = if path.is_empty() { "default" } else { path };
+            let host = crate::builtin_synth_host::BuiltinSynthHost::new(
+                preset_name,
+                channel,
+            )
+            .map_err(|unknown| {
+                PluginHostError::InstantiationFailed(format!(
+                    "unknown built-in synth preset `{unknown}`"
+                ))
+            })?;
+            Ok(OpenedHost::Synth(Box::new(host)))
         }
         other => Err(PluginHostError::InstantiationFailed(format!(
             "bus target kind {other:?} is not a plugin instrument"

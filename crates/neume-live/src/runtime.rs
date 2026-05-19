@@ -3091,14 +3091,15 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
         }
 
         // Route each MIDI-ish dispatched event whose destination
-        // resolves to a plugin track into that track's event scratch.
+        // resolves to a track with an installed plugin host into that
+        // track's event scratch. The routing is data-driven (does the
+        // track have a host installed?) rather than string-prefix-
+        // driven, so VST3, CLAP, and built-in synth tracks all dispatch
+        // through the same path.
         for ev in &batch {
             let Some((dest, channel)) = sched_event_destination(&ev.event) else {
                 continue;
             };
-            if !is_plugin_destination(dest) {
-                continue;
-            }
             let Some(track_idx) = find_track_for_output(&world.session, dest) else {
                 continue;
             };
@@ -3163,6 +3164,23 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
     if let Some(synth) = world.synth_opt.as_mut() {
         for ev in &batch {
             if !event_goes_to_synth(&ev.event, external_midi_open) {
+                continue;
+            }
+            // Skip the central synth path when the event's destination
+            // is a track with a dedicated plugin host (VST3, CLAP, or
+            // built-in synth via BuiltinSynthHost): the host already
+            // received the event in the routing pass above. Without
+            // this skip, both the host and the central synth would
+            // double-trigger the note.
+            if let Some(dest) = sched_event_destination(&ev.event).map(|p| p.0)
+                && let Some(idx) = find_track_for_output(&world.session, dest)
+                && world
+                    .plugins
+                    .instruments
+                    .get(idx)
+                    .and_then(Option::as_ref)
+                    .is_some()
+            {
                 continue;
             }
             match &ev.event {
@@ -4034,10 +4052,6 @@ fn sched_event_destination(ev: &SchedEvent) -> Option<(&str, u8)> {
         SchedEvent::ParamValue { destination, .. } => Some((destination.as_str(), 0)),
         SchedEvent::Osc { .. } => None,
     }
-}
-
-fn is_plugin_destination(dest: &str) -> bool {
-    dest.starts_with("vst3:") || dest.starts_with("clap:")
 }
 
 fn find_track_for_output(session: &Session, dest: &str) -> Option<usize> {
