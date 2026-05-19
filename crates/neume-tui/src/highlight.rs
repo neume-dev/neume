@@ -160,20 +160,26 @@ fn capture_to_style(name: &str, theme: &Theme) -> Style {
 }
 
 fn capture_to_style_exact(name: &str, theme: &Theme) -> Option<Style> {
+    // Modifier-rich variants so token categories visually pop even
+    // on low-contrast displays: keywords bold, types bold-italic,
+    // strings italic, comments italic dim. Each modifier change is
+    // additionally visible to monochrome terminals that ignore RGB.
     let style = match name {
         "comment" => theme
             .style(Role::ForegroundDim)
             .add_modifier(Modifier::ITALIC),
         "keyword" => theme.style(Role::Motif).add_modifier(Modifier::BOLD),
-        "string" => theme.style(Role::Section),
-        "number" => theme.style(Role::Clock),
+        "string" => theme.style(Role::Section).add_modifier(Modifier::ITALIC),
+        "number" => theme.style(Role::Clock).add_modifier(Modifier::BOLD),
         "operator" | "punctuation" => theme.style(Role::ForegroundDim),
         "attribute" => theme.style(Role::Clock).add_modifier(Modifier::BOLD),
-        "function" => theme.style(Role::Voice),
-        "type" => theme.style(Role::Device),
+        "function" => theme.style(Role::Voice).add_modifier(Modifier::BOLD),
+        "type" => theme
+            .style(Role::Device)
+            .add_modifier(Modifier::BOLD | Modifier::ITALIC),
         "property" => theme.style(Role::Lens),
         "variable" => theme.style(Role::Foreground),
-        "constant" => theme.style(Role::Kernel),
+        "constant" => theme.style(Role::Kernel).add_modifier(Modifier::BOLD),
         _ => return None,
     };
     Some(style)

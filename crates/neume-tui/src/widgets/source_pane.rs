@@ -18,7 +18,6 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
-use ratatui::style::Style;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::app::{App, Focus};
@@ -56,8 +55,10 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
     let scroll_row = compute_scroll_row(line_count, cursor_row, inner.height as usize);
     let scroll_col = compute_scroll_col(cursor_col, inner.width as usize);
 
+    // No base `.style()` — every Span carries its own foreground, and
+    // setting a base would patch over those spans on terminals that
+    // resolve `Style::default()` to a concrete reset code.
     let paragraph = Paragraph::new(lines)
-        .style(Style::default())
         .scroll((scroll_row as u16, scroll_col as u16));
     frame.render_widget(paragraph, inner);
 
