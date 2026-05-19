@@ -512,7 +512,7 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
             let mut route = match body {
                 BusBody::Target(t) => match &t.kind {
                     PortKind::Synth => BusRoute {
-                        output: synth_output(&t.value),
+                        output: synth_output_for(name, &t.value),
                         midi_channel: 0,
                     },
                     PortKind::Midi => BusRoute {
@@ -566,13 +566,13 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
                             existing.clone()
                         } else {
                             BusRoute {
-                                output: synth_output(""),
+                                output: synth_output_default_for(name),
                                 midi_channel: 0,
                             }
                         }
                     } else {
                         BusRoute {
-                            output: synth_output(""),
+                            output: synth_output_default_for(name),
                             midi_channel: 0,
                         }
                     }
@@ -692,11 +692,13 @@ fn resolve_route(bus_name: &str, registry: &HashMap<String, BusRoute>) -> BusRou
         return route.clone();
     }
     // Auto-created buses (a voice references an undeclared bus name)
-    // route to `synth:default` on channel 0. To opt in to GM drum
-    // dispatch, declare the bus explicitly: `bus drums : synth
-    // 'default' @ ch=10`.
+    // route to `synth:default#<bus>` on channel 0. The bus-name
+    // suffix keeps two undeclared buses with the same default
+    // preset on distinct tracks. To opt in to GM drum dispatch,
+    // declare the bus explicitly: `bus drums : synth 'default' @
+    // ch=10`.
     BusRoute {
-        output: synth_output(""),
+        output: synth_output_default_for(bus_name),
         midi_channel: 0,
     }
 }
@@ -767,17 +769,28 @@ fn validate_synth_presets(prog: &Program) -> Result<(), FromProgramError> {
     Ok(())
 }
 
-/// Build the `synth:<preset>` output string for a tonal bus.
+/// Build the `synth:<preset>#<bus>` output string for a tonal bus.
 ///
-/// Empty preset selects `default`; that's the only convention. No
-/// name-based magic: a bus declared `bus drum : synth 'default'`
-/// routes to `synth:default` on channel 0, just like every other
-/// tonal bus. Drum-kit dispatch is opted in via the explicit `@ ch=10`
-/// attribute on the bus declaration, never inferred from the bus
-/// name or the preset name.
-fn synth_output(preset: &str) -> String {
+/// Empty preset selects `default`. The bus name is included as a
+/// `#<bus>` suffix so two buses that share a preset (`bus pad : synth
+/// 'pluck'` and `bus stab : synth 'pluck'`) still route to distinct
+/// tracks. Without the suffix `find_track_for_output` would funnel
+/// every `synth:pluck` event onto the first matching track and the
+/// other buses would lose their notes while the winning host
+/// processed two voicings into one synth instance.
+fn synth_output_for(bus_name: &str, preset: &str) -> String {
     let resolved = if preset.is_empty() { "default" } else { preset };
-    format!("synth:{resolved}")
+    format!("synth:{resolved}#{bus_name}")
+}
+
+/// Backward-compatible build with no bus name; used by auto-created
+/// buses (a voice references an undeclared bus, so the only handle
+/// is the preset). Such routes will collide when two voices use
+/// undeclared buses with the same preset, which is the user-error
+/// path the new `synth_output_for` is designed to make impossible
+/// at declaration time.
+fn synth_output_default_for(bus_name: &str) -> String {
+    synth_output_for(bus_name, "default")
 }
 
 fn ceil_bar(ticks: Ticks) -> Ticks {
@@ -902,13 +915,15 @@ mod tests {
     fn auto_created_bus_routes_to_synth_default_on_channel_zero() {
         // The percussion-name magic is gone: any auto-created bus
         // (a voice references an undeclared bus name) routes to
-        // `synth:default` on channel 0. Drum dispatch is opted in
-        // by declaring `bus drums : synth 'default' @ ch=10`.
+        // `synth:default#drums` on channel 0; the bus-name suffix
+        // keeps every auto-created bus on a distinct route. Drum
+        // dispatch is opted in by declaring `bus drums : synth
+        // 'default' @ ch=10`.
         let src = "voice kick on drums = \"bd ~ bd ~\"\n";
         let prog = neume_dsl::parse(src).unwrap();
         let s = from_program(&prog, "test").unwrap();
         let t = &s.tracks[0];
-        assert_eq!(t.output, "synth:default");
+        assert_eq!(t.output, "synth:default#drums");
         assert_eq!(t.midi_channel, 0);
     }
 
@@ -918,7 +933,7 @@ mod tests {
         let prog = neume_dsl::parse(src).unwrap();
         let s = from_program(&prog, "test").unwrap();
         let t = &s.tracks[0];
-        assert_eq!(t.output, "synth:default");
+        assert_eq!(t.output, "synth:default#keys");
         assert_eq!(t.midi_channel, 0);
     }
 
@@ -977,7 +992,7 @@ mod tests {
         let prog = neume_dsl::parse(src).unwrap();
         let s = from_program(&prog, "test").unwrap();
         let t = &s.tracks[0];
-        assert_eq!(t.output, "synth:default");
+        assert_eq!(t.output, "synth:default#drums");
         assert_eq!(t.midi_channel, 9);
     }
 
@@ -1001,7 +1016,7 @@ mod tests {
         );
         let prog = neume_dsl::parse(src).unwrap();
         let s = from_program(&prog, "test").unwrap();
-        assert_eq!(s.tracks[0].output, "synth:epiano");
+        assert_eq!(s.tracks[0].output, "synth:epiano#piano");
     }
 
     #[test]
@@ -1057,7 +1072,7 @@ mod tests {
         );
         let prog = neume_dsl::parse(src).unwrap();
         let s = from_program(&prog, "test").unwrap();
-        assert_eq!(s.tracks[0].output, "synth:piano");
+        assert_eq!(s.tracks[0].output, "synth:piano#a");
     }
 
     #[test]
@@ -1065,7 +1080,29 @@ mod tests {
         let src = "voice v on missing = \"60\"\n";
         let prog = neume_dsl::parse(src).unwrap();
         let s = from_program(&prog, "test").unwrap();
-        assert_eq!(s.tracks[0].output, "synth:default");
+        assert_eq!(s.tracks[0].output, "synth:default#missing");
+    }
+
+    #[test]
+    fn two_buses_sharing_a_preset_get_distinct_outputs() {
+        // Two buses on the same `synth 'pluck'` preset must produce
+        // distinct route strings so the audio thread's
+        // find_track_for_output returns each bus's own host.
+        // Without the `#<bus>` suffix every event funnelled onto
+        // the first matching track and the other host went silent.
+        let src = concat!(
+            "bus pad  : synth 'pluck'\n",
+            "bus stab : synth 'pluck'\n",
+            "voice p on pad  = \"60\"\n",
+            "voice s on stab = \"72\"\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let session = from_program(&prog, "test").unwrap();
+        let pad = session.tracks.iter().find(|t| t.name == "p").unwrap();
+        let stab = session.tracks.iter().find(|t| t.name == "s").unwrap();
+        assert_eq!(pad.output, "synth:pluck#pad");
+        assert_eq!(stab.output, "synth:pluck#stab");
+        assert_ne!(pad.output, stab.output);
     }
 
     #[test]

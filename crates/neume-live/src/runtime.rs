@@ -2051,7 +2051,12 @@ pub fn render_offline(
 
     let (cmd_tx, cmd_rx) = bounded::<Command>(256);
     for track in &session.tracks {
-        if let Some(preset) = track.output.strip_prefix("synth:") {
+        if let Some(rest) = track.output.strip_prefix("synth:") {
+            // `synth:<preset>` or `synth:<preset>#<bus>` (the bus-name
+            // suffix makes per-bus output strings unique even when
+            // they share a preset); the central synth only cares
+            // about the preset portion.
+            let preset = rest.split('#').next().unwrap_or(rest);
             let _ = cmd_tx.try_send(Command::SetSynthProgram {
                 channel: track.midi_channel,
                 preset: preset.to_owned(),
