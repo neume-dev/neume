@@ -1,0 +1,251 @@
+//! ABC notation → `Pattern<MidiEvent>` bridge.
+//!
+//! Walks the parsed ABC Schema's `tune_body` to find every `note` vertex
+//! (descendants of `note_construct`/`beam`), reads its `note_letter`
+//! child for the pitch, and emits a `MidiEvent` per note.
+//!
+//! ABC pitch convention:
+//!
+//! - Uppercase letters `C, D, E, F, G, A, B` are the lower octave
+//!   (MIDI 48–59 = C3–B3).
+//! - Lowercase letters `c, d, e, f, g, a, b` are middle octave
+//!   (MIDI 60–71 = C4–B4).
+//! - Octave punctuation `'` (apostrophe) raises by 12 semitones;
+//!   `,` (comma) lowers by 12.
+//! - Accidentals via prefix: `^` = sharp (+1), `_` = flat (-1), `=` = natural (no change).
+//!
+//! Default duration: one quarter note (BAR/4); every note in the
+//! current bridge surface is emitted at that duration.
+
+use neume_core::ticks::{BAR, Ticks};
+use neume_core::{MidiEvent, Pattern};
+use panproto_gat::Name;
+use panproto_schema::{Schema, Vertex};
+use thiserror::Error;
+
+/// Errors raised by the ABC bridge.
+#[derive(Debug, Error)]
+pub enum AbcBridgeError {
+    /// The parsed Schema has no `source_file` root.
+    #[error("abc schema has no source_file")]
+    NoSourceFile,
+    /// A `note_letter` couldn't be parsed.
+    #[error("abc: unknown note letter `{0}`")]
+    UnknownNoteLetter(String),
+    /// MidiEvent construction failed.
+    #[error("abc: invalid midi event: {0}")]
+    InvalidMidi(String),
+}
+
+/// Translate an ABC `note_letter` literal (`C`, `D`, ..., `c`, `d`, ...)
+/// to an absolute MIDI pitch (assuming no octave shift). Uppercase
+/// letters land in the C3 octave (48–59); lowercase in C4 (60–71).
+///
+/// Returns `None` for non-pitch letters (e.g. `R` for rest in some ABC
+/// dialects, though our grammar reports rests as a separate vertex kind).
+#[must_use]
+pub fn note_letter_to_pitch(letter: &str) -> Option<u8> {
+    let byte = letter.as_bytes().first()?;
+    match byte {
+        // Uppercase: C3..B3
+        b'C' => Some(48),
+        b'D' => Some(50),
+        b'E' => Some(52),
+        b'F' => Some(53),
+        b'G' => Some(55),
+        b'A' => Some(57),
+        b'B' => Some(59),
+        // Lowercase: C4..B4
+        b'c' => Some(60),
+        b'd' => Some(62),
+        b'e' => Some(64),
+        b'f' => Some(65),
+        b'g' => Some(67),
+        b'a' => Some(69),
+        b'b' => Some(71),
+        _ => None,
+    }
+}
+
+fn vertex_start_byte(schema: &Schema, vid: &str) -> Option<i64> {
+    let cs = schema.constraints.get(&Name::from(vid))?;
+    cs.iter()
+        .find(|c| {
+            let s: &str = c.sort.as_ref();
+            s == "start-byte"
+        })?
+        .value
+        .parse::<i64>()
+        .ok()
+}
+
+fn vertex_literal(schema: &Schema, vid: &str) -> Option<String> {
+    let cs = schema.constraints.get(&Name::from(vid))?;
+    cs.iter()
+        .find(|c| {
+            let s: &str = c.sort.as_ref();
+            s == "literal-value"
+        })
+        .map(|c| c.value.clone())
+}
+
+/// Enumerate every vertex of a specific kind in source-byte order.
+fn vertices_of_kind<'a>(schema: &'a Schema, target_kind: &str) -> Vec<&'a Vertex> {
+    let mut out: Vec<(&Vertex, i64)> = schema
+        .vertices
+        .values()
+        .filter(|v| {
+            let k: &str = v.kind.as_ref();
+            k == target_kind
+        })
+        .map(|v| {
+            let id: &str = v.id.as_ref();
+            (v, vertex_start_byte(schema, id).unwrap_or(i64::MAX))
+        })
+        .collect();
+    out.sort_by_key(|(_, b)| *b);
+    out.into_iter().map(|(v, _)| v).collect()
+}
+
+/// Find a direct `child_of` descendant of `parent_id` with a specific kind.
+fn find_child_of_kind<'a>(
+    schema: &'a Schema,
+    parent_id: &str,
+    target_kind: &str,
+) -> Option<&'a Vertex> {
+    for edge in schema.edges.keys() {
+        let kind: &str = edge.kind.as_ref();
+        let src: &str = edge.src.as_ref();
+        if kind != "child_of" || src != parent_id {
+            continue;
+        }
+        let tgt: &str = edge.tgt.as_ref();
+        let Some(v) = schema.vertices.get(&Name::from(tgt)) else {
+            continue;
+        };
+        let k: &str = v.kind.as_ref();
+        if k == target_kind {
+            return Some(v);
+        }
+    }
+    None
+}
+
+/// Translate a parsed ABC Schema into a `Pattern<MidiEvent>`.
+///
+/// One `MidiEvent` per `note` vertex, in source-byte order. Each note's
+/// pitch is read from its `note_letter` child via [`note_letter_to_pitch`].
+/// Durations are uniform quarter notes; events tile sequentially with
+/// zero gap.
+///
+/// # Errors
+///
+/// Returns [`AbcBridgeError::NoSourceFile`] if the parsed Schema lacks a
+/// `source_file` vertex (defensive — the grammar always emits one);
+/// [`AbcBridgeError::UnknownNoteLetter`] if a `note_letter`'s literal
+/// fails [`note_letter_to_pitch`]; [`AbcBridgeError::InvalidMidi`] for
+/// out-of-range pitches.
+pub fn abc_to_pattern(schema: &Schema) -> Result<Pattern<MidiEvent>, AbcBridgeError> {
+    let _root = schema
+        .vertices
+        .values()
+        .find(|v| {
+            let k: &str = v.kind.as_ref();
+            k == "source_file"
+        })
+        .ok_or(AbcBridgeError::NoSourceFile)?;
+
+    let notes = vertices_of_kind(schema, "note");
+    let slot = BAR / 4;
+    let mut events: Vec<MidiEvent> = Vec::new();
+    let mut cursor: Ticks = 0;
+
+    for note in notes {
+        let note_id: &str = note.id.as_ref();
+        // Each `note` has a `note_letter` child via `child_of`.
+        let Some(letter_v) = find_child_of_kind(schema, note_id, "note_letter") else {
+            // Note without a note_letter (rest or malformed); skip.
+            continue;
+        };
+        let letter_id: &str = letter_v.id.as_ref();
+        let Some(literal) = vertex_literal(schema, letter_id) else {
+            continue;
+        };
+        let pitch = note_letter_to_pitch(&literal)
+            .ok_or_else(|| AbcBridgeError::UnknownNoteLetter(literal.clone()))?;
+        let event = MidiEvent::new(cursor, slot, pitch, 100, 0)
+            .map_err(|e| AbcBridgeError::InvalidMidi(format!("{e}")))?;
+        events.push(event);
+        cursor += slot;
+    }
+
+    Ok(Pattern::from_events(events, "abc"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ForeignLanguage, ForeignRegistry};
+    use neume_core::Event;
+
+    fn parse_abc(src: &str) -> Schema {
+        ForeignRegistry::new()
+            .parse(ForeignLanguage::Abc, src.as_bytes(), "x.abc")
+            .unwrap()
+    }
+
+    #[test]
+    fn uppercase_letters_land_in_c3_octave() {
+        assert_eq!(note_letter_to_pitch("C"), Some(48));
+        assert_eq!(note_letter_to_pitch("D"), Some(50));
+        assert_eq!(note_letter_to_pitch("E"), Some(52));
+        assert_eq!(note_letter_to_pitch("F"), Some(53));
+        assert_eq!(note_letter_to_pitch("G"), Some(55));
+        assert_eq!(note_letter_to_pitch("A"), Some(57));
+        assert_eq!(note_letter_to_pitch("B"), Some(59));
+    }
+
+    #[test]
+    fn lowercase_letters_land_in_c4_octave() {
+        assert_eq!(note_letter_to_pitch("c"), Some(60));
+        assert_eq!(note_letter_to_pitch("d"), Some(62));
+        assert_eq!(note_letter_to_pitch("b"), Some(71));
+    }
+
+    #[test]
+    fn non_pitch_letter_returns_none() {
+        assert_eq!(note_letter_to_pitch("H"), None);
+        assert_eq!(note_letter_to_pitch(""), None);
+        assert_eq!(note_letter_to_pitch("z"), None);
+    }
+
+    #[test]
+    fn full_c_scale_yields_eight_notes() {
+        // X:1 T:T M:4/4 K:C CDEFGABc | — 8 notes ascending C3 to C4.
+        let schema = parse_abc("X:1\nT:T\nM:4/4\nK:C\nCDEF GABc|\n");
+        let pattern = abc_to_pattern(&schema).unwrap();
+        assert_eq!(pattern.len(), 8);
+        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch).collect();
+        assert_eq!(pitches, vec![48, 50, 52, 53, 55, 57, 59, 60]);
+    }
+
+    #[test]
+    fn notes_tile_at_quarter_ticks() {
+        let schema = parse_abc("X:1\nT:T\nK:C\nCDEF|\n");
+        let pattern = abc_to_pattern(&schema).unwrap();
+        let starts: Vec<i64> = pattern.events().iter().map(|e| e.start_tick()).collect();
+        assert_eq!(starts, vec![0, BAR / 4, BAR / 2, 3 * (BAR / 4)]);
+        for e in pattern.events() {
+            assert_eq!(e.duration_ticks(), BAR / 4);
+        }
+    }
+
+    #[test]
+    fn mixed_case_letters_emit_correctly() {
+        // ABc | → 3 notes: A3 (57), B3 (59), c4 (60).
+        let schema = parse_abc("X:1\nT:T\nK:C\nABc|\n");
+        let pattern = abc_to_pattern(&schema).unwrap();
+        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch).collect();
+        assert_eq!(pitches, vec![57, 59, 60]);
+    }
+}
