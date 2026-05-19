@@ -1,0 +1,465 @@
+//! Piecewise-constant timelines for meter and tempo.
+//!
+//! `TimelineMeter` generalises the workspace's previously-global tempo
+//! and time-signature into a piecewise-constant function over
+//! `Range<Ticks>`. Every foreign DSL with mid-piece meter or tempo
+//! changes (Lilypond `\time 6/8`, ABC `M:`, MusicXML `<time>`,
+//! MIDI tempo metas) now has a first-class neume target, so the
+//! round-trip law `parse → neume → emit ≡ id` can hold for these
+//! constructs without a lens complement.
+//!
+//! ## Algebra (RFC: `notes/neume-homogenization-rfc.md`)
+//!
+//! A [`TimelineMeter`] is a finite list of [`TimelineSegment`]s whose
+//! `range` fields are pairwise disjoint. Operations:
+//!
+//! * [`TimelineMeter::at`] — point query, the partial denotation
+//!   `Tick → Option<(Meter, BPM)>`.
+//! * [`TimelineMeter::push`] — extend with a non-overlapping segment.
+//!   Rejects overlaps; the partition invariant is enforced.
+//! * [`TimelineMeter::shift`] — translate every segment by a constant
+//!   tick offset.
+//! * [`TimelineMeter::restrict`] — clip every segment to an enclosing
+//!   range (intersection on each entry, drops empties).
+//! * [`TimelineMeter::compose`] — left-biased disjoint union; the
+//!   right argument's segments must not overlap any segment in the
+//!   left argument. (Total-cover is not required; gaps mean "ambient
+//!   default applies", in keeping with how Lilypond `\tempo` and
+//!   MusicXML `<sound tempo>` work — a piece without an explicit mark
+//!   defaults to the parent or the session ambient.)
+//!
+//! ## Theory
+//!
+//! [`neume_cat::theories::timeline`](https://docs.rs/neume-cat) declares
+//! the panproto-gat Theory with sorts `Tick`, `Meter`, `BPM`, `Segment`,
+//! `Timeline` and equations enforcing pairwise-disjoint segments and
+//! identity / associativity of `compose`.
+
+use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
+
+use crate::ticks::{Meter, Ticks};
+
+/// Tempo in beats per minute. Carried as `f64` so non-integer tempi
+/// (e.g. `120.5`) round-trip without quantisation.
+pub type Bpm = f64;
+
+/// A half-open tick range `[start, end)`. End-exclusive, matching the
+/// convention used by [`crate::section::Section`].
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TickRange {
+    /// Inclusive start tick.
+    pub start: Ticks,
+    /// Exclusive end tick.
+    pub end: Ticks,
+}
+
+impl TickRange {
+    /// Construct a range, normalising swapped endpoints so `start <= end`.
+    #[must_use]
+    pub const fn new(start: Ticks, end: Ticks) -> Self {
+        if start <= end {
+            Self { start, end }
+        } else {
+            Self {
+                start: end,
+                end: start,
+            }
+        }
+    }
+
+    /// Length of the range in ticks; always non-negative.
+    #[must_use]
+    pub const fn length(self) -> Ticks {
+        self.end - self.start
+    }
+
+    /// Whether the range contains `tick`.
+    #[must_use]
+    pub const fn contains(self, tick: Ticks) -> bool {
+        self.start <= tick && tick < self.end
+    }
+
+    /// Whether two ranges share any tick. Disjoint ranges allow
+    /// `a.end == b.start` (the half-open convention; touching ranges
+    /// are not overlapping).
+    #[must_use]
+    pub const fn overlaps(self, other: Self) -> bool {
+        self.start < other.end && other.start < self.end
+    }
+
+    /// Intersection of two ranges; `None` if disjoint.
+    #[must_use]
+    pub const fn intersect(self, other: Self) -> Option<Self> {
+        let s = if self.start > other.start {
+            self.start
+        } else {
+            other.start
+        };
+        let e = if self.end < other.end {
+            self.end
+        } else {
+            other.end
+        };
+        if s < e {
+            Some(Self { start: s, end: e })
+        } else {
+            None
+        }
+    }
+}
+
+/// One labelled segment in a timeline: a tick range with an attached
+/// `(meter, bpm)` pair.
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TimelineSegment {
+    /// Tick range the segment covers.
+    pub range: TickRange,
+    /// Time signature in force during the segment.
+    pub meter: Meter,
+    /// Tempo in BPM during the segment.
+    pub bpm: Bpm,
+}
+
+impl TimelineSegment {
+    /// Construct a segment.
+    #[must_use]
+    pub const fn new(range: TickRange, meter: Meter, bpm: Bpm) -> Self {
+        Self { range, meter, bpm }
+    }
+}
+
+/// Errors produced when building or composing timelines.
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum TimelineError {
+    /// Two segments overlap. The partition invariant requires
+    /// pairwise-disjoint ranges.
+    #[error("timeline segments overlap: [{a_start}..{a_end}) and [{b_start}..{b_end})")]
+    Overlap {
+        /// First segment's start tick.
+        a_start: Ticks,
+        /// First segment's end tick.
+        a_end: Ticks,
+        /// Second segment's start tick.
+        b_start: Ticks,
+        /// Second segment's end tick.
+        b_end: Ticks,
+    },
+    /// A segment has zero or negative length, which is meaningless.
+    #[error("empty timeline segment at tick {at}")]
+    Empty {
+        /// The offending segment's start (== end) tick.
+        at: Ticks,
+    },
+}
+
+/// Piecewise-constant timeline of meter and tempo.
+///
+/// Invariant: `segments` is sorted by `range.start` and every pair of
+/// segments is range-disjoint. Constructors enforce both; mutator
+/// methods preserve them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TimelineMeter {
+    segments: Vec<TimelineSegment>,
+}
+
+impl TimelineMeter {
+    /// Empty timeline. Every point query returns `None`; callers
+    /// substitute their ambient default at the boundary.
+    #[must_use]
+    pub const fn empty() -> Self {
+        Self {
+            segments: Vec::new(),
+        }
+    }
+
+    /// Build from an iterable of segments, validating the partition
+    /// invariant and sorting by start tick.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TimelineError::Overlap`] if any two segments share a
+    /// tick, or [`TimelineError::Empty`] for zero-length segments.
+    pub fn from_segments<I>(segments: I) -> Result<Self, TimelineError>
+    where
+        I: IntoIterator<Item = TimelineSegment>,
+    {
+        let mut sorted: Vec<TimelineSegment> = segments.into_iter().collect();
+        for s in &sorted {
+            if s.range.length() <= 0 {
+                return Err(TimelineError::Empty {
+                    at: s.range.start,
+                });
+            }
+        }
+        sorted.sort_by(|a, b| a.range.start.cmp(&b.range.start));
+        for win in sorted.windows(2) {
+            if win[0].range.overlaps(win[1].range) {
+                return Err(TimelineError::Overlap {
+                    a_start: win[0].range.start,
+                    a_end: win[0].range.end,
+                    b_start: win[1].range.start,
+                    b_end: win[1].range.end,
+                });
+            }
+        }
+        Ok(Self { segments: sorted })
+    }
+
+    /// Read-only view of the underlying segments, in tick order.
+    #[must_use]
+    pub fn segments(&self) -> &[TimelineSegment] {
+        &self.segments
+    }
+
+    /// Point query: which segment is active at `tick`, if any.
+    #[must_use]
+    pub fn at(&self, tick: Ticks) -> Option<&TimelineSegment> {
+        // Binary search by start; the index returned is where `tick`
+        // would be inserted, so the *preceding* segment is the
+        // candidate.
+        let idx = self
+            .segments
+            .binary_search_by(|s| {
+                if s.range.start <= tick {
+                    Ordering::Less
+                } else {
+                    Ordering::Greater
+                }
+            })
+            .err()?;
+        if idx == 0 {
+            return None;
+        }
+        let s = &self.segments[idx - 1];
+        if s.range.contains(tick) { Some(s) } else { None }
+    }
+
+    /// Push a new segment, preserving the partition invariant.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TimelineError::Overlap`] if `seg` overlaps an existing
+    /// segment, [`TimelineError::Empty`] if `seg` has zero length.
+    pub fn push(&mut self, seg: TimelineSegment) -> Result<(), TimelineError> {
+        if seg.range.length() <= 0 {
+            return Err(TimelineError::Empty {
+                at: seg.range.start,
+            });
+        }
+        for existing in &self.segments {
+            if existing.range.overlaps(seg.range) {
+                return Err(TimelineError::Overlap {
+                    a_start: existing.range.start,
+                    a_end: existing.range.end,
+                    b_start: seg.range.start,
+                    b_end: seg.range.end,
+                });
+            }
+        }
+        // Maintain sort.
+        let idx = self
+            .segments
+            .partition_point(|s| s.range.start < seg.range.start);
+        self.segments.insert(idx, seg);
+        Ok(())
+    }
+
+    /// Shift every segment's range by `delta` ticks.
+    #[must_use]
+    pub fn shift(&self, delta: Ticks) -> Self {
+        let segments = self
+            .segments
+            .iter()
+            .map(|s| TimelineSegment {
+                range: TickRange::new(s.range.start + delta, s.range.end + delta),
+                ..*s
+            })
+            .collect();
+        Self { segments }
+    }
+
+    /// Clip every segment to `window`. Segments with empty intersection
+    /// are dropped.
+    #[must_use]
+    pub fn restrict(&self, window: TickRange) -> Self {
+        let segments = self
+            .segments
+            .iter()
+            .filter_map(|s| {
+                s.range.intersect(window).map(|r| TimelineSegment {
+                    range: r,
+                    meter: s.meter,
+                    bpm: s.bpm,
+                })
+            })
+            .collect();
+        Self { segments }
+    }
+
+    /// Left-biased disjoint composition: `self ⊕ other`. The right
+    /// argument's segments must not overlap any segment in `self`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TimelineError::Overlap`] on any cross-argument overlap.
+    pub fn compose(&self, other: &Self) -> Result<Self, TimelineError> {
+        let mut out = self.clone();
+        for s in &other.segments {
+            out.push(*s)?;
+        }
+        Ok(out)
+    }
+
+    /// Total tick span covered by the union of segments (sum of
+    /// individual lengths since segments are disjoint).
+    #[must_use]
+    pub fn covered_ticks(&self) -> Ticks {
+        self.segments.iter().map(|s| s.range.length()).sum()
+    }
+
+    /// Number of segments.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.segments.len()
+    }
+
+    /// Whether the timeline has no segments.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.segments.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ticks::{BAR, QUARTER};
+
+    fn seg(s: Ticks, e: Ticks, num: u32, den: u32, bpm: Bpm) -> TimelineSegment {
+        TimelineSegment::new(TickRange::new(s, e), Meter::new(num, den), bpm)
+    }
+
+    #[test]
+    fn tick_range_overlap_respects_half_open_convention() {
+        let a = TickRange::new(0, 100);
+        let b = TickRange::new(100, 200);
+        let c = TickRange::new(50, 150);
+        assert!(!a.overlaps(b), "touching ranges are disjoint");
+        assert!(a.overlaps(c));
+        assert!(b.overlaps(c));
+    }
+
+    #[test]
+    fn intersect_handles_disjoint_and_nested() {
+        let a = TickRange::new(0, 100);
+        assert_eq!(a.intersect(TickRange::new(200, 300)), None);
+        assert_eq!(
+            a.intersect(TickRange::new(50, 150)),
+            Some(TickRange::new(50, 100))
+        );
+        assert_eq!(
+            a.intersect(TickRange::new(25, 75)),
+            Some(TickRange::new(25, 75))
+        );
+    }
+
+    #[test]
+    fn from_segments_rejects_overlap() {
+        let s1 = seg(0, BAR, 4, 4, 120.0);
+        let s2 = seg(BAR / 2, 2 * BAR, 6, 8, 96.0);
+        let result = TimelineMeter::from_segments([s1, s2]);
+        assert!(matches!(result, Err(TimelineError::Overlap { .. })));
+    }
+
+    #[test]
+    fn from_segments_rejects_empty() {
+        let s = TimelineSegment::new(TickRange::new(100, 100), Meter::standard(), 120.0);
+        let result = TimelineMeter::from_segments([s]);
+        assert!(matches!(result, Err(TimelineError::Empty { at: 100 })));
+    }
+
+    #[test]
+    fn from_segments_sorts_by_start_tick() {
+        let s_late = seg(2 * BAR, 3 * BAR, 4, 4, 120.0);
+        let s_early = seg(0, BAR, 4, 4, 120.0);
+        let t = TimelineMeter::from_segments([s_late, s_early]).unwrap();
+        assert_eq!(t.segments()[0].range.start, 0);
+        assert_eq!(t.segments()[1].range.start, 2 * BAR);
+    }
+
+    #[test]
+    fn at_returns_active_segment_or_none() {
+        let t = TimelineMeter::from_segments([
+            seg(0, BAR, 4, 4, 120.0),
+            seg(BAR, 2 * BAR, 6, 8, 132.0),
+            seg(3 * BAR, 4 * BAR, 4, 4, 96.0),
+        ])
+        .unwrap();
+        assert_eq!(t.at(0).map(|s| s.bpm), Some(120.0));
+        assert_eq!(t.at(BAR - 1).map(|s| s.bpm), Some(120.0));
+        assert_eq!(t.at(BAR).map(|s| s.bpm), Some(132.0));
+        assert_eq!(t.at(2 * BAR - 1).map(|s| s.bpm), Some(132.0));
+        // Gap between 2*BAR and 3*BAR: no segment.
+        assert!(t.at(2 * BAR).is_none());
+        assert!(t.at(3 * BAR - 1).is_none());
+        // Beyond last segment.
+        assert!(t.at(5 * BAR).is_none());
+    }
+
+    #[test]
+    fn push_rejects_overlap() {
+        let mut t = TimelineMeter::from_segments([seg(0, BAR, 4, 4, 120.0)]).unwrap();
+        let result = t.push(seg(BAR / 2, 2 * BAR, 6, 8, 96.0));
+        assert!(matches!(result, Err(TimelineError::Overlap { .. })));
+    }
+
+    #[test]
+    fn shift_translates_every_segment() {
+        let t = TimelineMeter::from_segments([seg(0, BAR, 4, 4, 120.0)]).unwrap();
+        let shifted = t.shift(QUARTER);
+        assert_eq!(shifted.segments()[0].range.start, QUARTER);
+        assert_eq!(shifted.segments()[0].range.end, BAR + QUARTER);
+    }
+
+    #[test]
+    fn restrict_clips_segments_and_drops_disjoint() {
+        let t = TimelineMeter::from_segments([
+            seg(0, BAR, 4, 4, 120.0),
+            seg(2 * BAR, 3 * BAR, 6, 8, 132.0),
+        ])
+        .unwrap();
+        let window = TickRange::new(QUARTER, BAR + QUARTER);
+        let clipped = t.restrict(window);
+        // Only first segment intersects; clipped to [QUARTER, BAR).
+        assert_eq!(clipped.len(), 1);
+        assert_eq!(clipped.segments()[0].range, TickRange::new(QUARTER, BAR));
+    }
+
+    #[test]
+    fn compose_is_associative_for_disjoint_arguments() {
+        let a = TimelineMeter::from_segments([seg(0, BAR, 4, 4, 120.0)]).unwrap();
+        let b = TimelineMeter::from_segments([seg(BAR, 2 * BAR, 6, 8, 132.0)]).unwrap();
+        let c = TimelineMeter::from_segments([seg(2 * BAR, 3 * BAR, 4, 4, 96.0)]).unwrap();
+        let ab_then_c = a.compose(&b).unwrap().compose(&c).unwrap();
+        let a_then_bc = a.compose(&b.compose(&c).unwrap()).unwrap();
+        assert_eq!(ab_then_c, a_then_bc);
+    }
+
+    #[test]
+    fn compose_fails_on_overlap() {
+        let a = TimelineMeter::from_segments([seg(0, 2 * BAR, 4, 4, 120.0)]).unwrap();
+        let b = TimelineMeter::from_segments([seg(BAR, 3 * BAR, 6, 8, 96.0)]).unwrap();
+        assert!(matches!(a.compose(&b), Err(TimelineError::Overlap { .. })));
+    }
+
+    #[test]
+    fn covered_ticks_sums_segment_lengths() {
+        let t = TimelineMeter::from_segments([
+            seg(0, BAR, 4, 4, 120.0),
+            seg(2 * BAR, 3 * BAR, 6, 8, 132.0),
+        ])
+        .unwrap();
+        assert_eq!(t.covered_ticks(), 2 * BAR);
+    }
+}

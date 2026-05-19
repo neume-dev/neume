@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::event::Event;
+use crate::section_metadata::SectionMetadata;
 use crate::ticks::Ticks;
 use crate::voice::Voice;
 
@@ -12,8 +14,16 @@ use crate::voice::Voice;
 /// authored relative to `start_tick = 0`; the [`Section::voices`] vector
 /// is the authoritative ordering when that ordering matters (mixer
 /// stack, constraint evaluation, render order).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Section {
+///
+/// `metadata` carries free-form per-section header data (composer,
+/// performer, instrument hint, copyright) used by foreign-DSL bridges
+/// that emit section-scoped headers — Lilypond `\header { }` in a
+/// `\score { }`, ABC `T:`/`C:`/`O:` per tune, MusicXML `<work>` /
+/// `<identification>`. Defaults to the empty record so existing
+/// serialised fixtures deserialise unchanged.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(bound(serialize = "E: Event", deserialize = "E: Event"))]
+pub struct Section<E: Event> {
     /// Display name for diagnostics and arrangement views.
     pub name: String,
     /// Absolute tick where the section begins.
@@ -21,23 +31,46 @@ pub struct Section {
     /// Length of the section in ticks.
     pub duration_ticks: Ticks,
     /// Voices playing within the section.
-    pub voices: Vec<Voice>,
+    pub voices: Vec<Voice<E>>,
+    /// Free-form section-scoped header / engraving metadata.
+    #[serde(default, skip_serializing_if = "SectionMetadata::is_empty")]
+    pub metadata: SectionMetadata,
 }
 
-impl Section {
-    /// Construct a named section.
+impl<E: Event> Default for Section<E> {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            start_tick: 0,
+            duration_ticks: 0,
+            voices: Vec::new(),
+            metadata: SectionMetadata::empty(),
+        }
+    }
+}
+
+impl<E: Event> Section<E> {
+    /// Construct a named section with no metadata.
     pub fn new(
         name: impl Into<String>,
         start_tick: Ticks,
         duration_ticks: Ticks,
-        voices: Vec<Voice>,
+        voices: Vec<Voice<E>>,
     ) -> Self {
         Self {
             name: name.into(),
             start_tick,
             duration_ticks,
             voices,
+            metadata: SectionMetadata::empty(),
         }
+    }
+
+    /// Builder-style metadata setter; returns a copy with metadata replaced.
+    #[must_use]
+    pub fn with_metadata(mut self, metadata: SectionMetadata) -> Self {
+        self.metadata = metadata;
+        self
     }
 
     /// Tick position immediately after the section ends.
@@ -46,7 +79,7 @@ impl Section {
     }
 
     /// Look up a voice by name.
-    pub fn voice(&self, name: &str) -> Option<&Voice> {
+    pub fn voice(&self, name: &str) -> Option<&Voice<E>> {
         self.voices.iter().find(|v| v.name == name)
     }
 }
@@ -54,10 +87,35 @@ impl Section {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::event::MidiEvent;
 
     #[test]
     fn end_tick_is_start_plus_duration() {
-        let s = Section::new("A", 100, 1920, Vec::new());
+        let s: Section<MidiEvent> = Section::new("A", 100, 1920, Vec::new());
         assert_eq!(s.end_tick(), 2020);
+    }
+
+    #[test]
+    fn new_starts_with_empty_metadata() {
+        let s: Section<MidiEvent> = Section::new("A", 0, 1920, Vec::new());
+        assert!(s.metadata.is_empty());
+    }
+
+    #[test]
+    fn with_metadata_replaces_field() {
+        let m = SectionMetadata::empty().with_title("Etude");
+        let s: Section<MidiEvent> = Section::new("A", 0, 1920, Vec::new()).with_metadata(m.clone());
+        assert_eq!(s.metadata, m);
+    }
+
+    #[test]
+    fn legacy_json_without_metadata_deserialises_via_default() {
+        // Older snapshots predate the metadata field; serde-default
+        // ensures they still parse.
+        let j = r#"{
+            "name":"A","start_tick":0,"duration_ticks":1920,"voices":[]
+        }"#;
+        let s: Section<MidiEvent> = serde_json::from_str(j).unwrap();
+        assert!(s.metadata.is_empty());
     }
 }

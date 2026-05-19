@@ -3,19 +3,30 @@
 use serde::{Deserialize, Serialize};
 
 use crate::composition::Composition;
+use crate::event::Event;
 
 /// A named ordered set of compositions.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Album {
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(bound(serialize = "E: Event", deserialize = "E: Event"))]
+pub struct Album<E: Event> {
     /// Album title.
     pub title: String,
     /// Tracks in playback order.
-    pub tracks: Vec<Composition>,
+    pub tracks: Vec<Composition<E>>,
 }
 
-impl Album {
+impl<E: Event> Default for Album<E> {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            tracks: Vec::new(),
+        }
+    }
+}
+
+impl<E: Event> Album<E> {
     /// Construct an album.
-    pub fn new(title: impl Into<String>, tracks: Vec<Composition>) -> Self {
+    pub fn new(title: impl Into<String>, tracks: Vec<Composition<E>>) -> Self {
         Self {
             title: title.into(),
             tracks,
