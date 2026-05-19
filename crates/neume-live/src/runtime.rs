@@ -654,6 +654,9 @@ struct AudioWorld {
     /// Per-track silent input scratch (instruments don't take audio
     /// input). Sized to `2 * max_frames`; allocated lazily.
     plugin_silent_input: Vec<f32>,
+    /// Scratch buffer the send-effect host hook borrows from to keep
+    /// a copy of the work buffer while the host writes back in place.
+    send_effect_scratch: Vec<f32>,
     /// One-shot flag set by Command::Stop / Command::Rewind to inject
     /// an Elektron-style soft all-notes-off (CC#123 on every channel)
     /// into each plugin's next block. Plugins receive the events
@@ -1057,6 +1060,7 @@ impl LiveRuntime {
             plugin_track_bufs: Vec::new(),
             plugin_event_scratch: Vec::new(),
             plugin_silent_input: Vec::new(),
+            send_effect_scratch: Vec::new(),
             pending_plugin_silence: false,
             monitor_taps: None,
             extra_routes: options.extra_midi_routes.clone(),
@@ -2117,6 +2121,7 @@ pub fn render_offline(
         plugin_track_bufs: Vec::new(),
         plugin_event_scratch: Vec::new(),
         plugin_silent_input: Vec::new(),
+            send_effect_scratch: Vec::new(),
         pending_plugin_silence: false,
         monitor_taps: None,
         extra_routes: Vec::new(),
@@ -3133,9 +3138,22 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
             });
         }
 
-        // Drive each live plugin host.
+        // Drive each live plugin host. Send-return tracks (kind ==
+        // Send) are skipped here: their host is invoked inside the
+        // mixdown's send-return loop where the actual summed bus
+        // audio is the input, not the empty silent buffer. They
+        // still receive their per-block ParamValue events through
+        // the standard plugin pipeline because those events were
+        // queued in plugin_event_scratch above and we hand the
+        // hosts (with their event queues) to mixdown.
         for idx in 0..track_count {
             if world.plugins.instruments[idx].is_none() {
+                continue;
+            }
+            if matches!(
+                world.session.tracks.get(idx).map(|t| t.kind),
+                Some(crate::track::TrackKind::Send),
+            ) {
                 continue;
             }
             // Sort events by frame offset so the host receives a
@@ -3210,11 +3228,16 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
         let track_count = world.session.tracks.len();
         let plugin_outputs: Vec<Option<&[f32]>> = (0..track_count)
             .map(|idx| {
-                if world
-                    .plugins
-                    .instruments
-                    .get(idx)
-                    .is_some_and(Option::is_some)
+                let is_send = matches!(
+                    world.session.tracks.get(idx).map(|t| t.kind),
+                    Some(crate::track::TrackKind::Send),
+                );
+                if !is_send
+                    && world
+                        .plugins
+                        .instruments
+                        .get(idx)
+                        .is_some_and(Option::is_some)
                 {
                     world
                         .plugin_track_bufs
@@ -3225,10 +3248,53 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
                 }
             })
             .collect();
-        world.mixdown.render_with_plugin_buffers(
+        let send_kinds: Vec<bool> = (0..track_count)
+            .map(|idx| {
+                matches!(
+                    world.session.tracks.get(idx).map(|t| t.kind),
+                    Some(crate::track::TrackKind::Send),
+                )
+            })
+            .collect();
+        // Drain ParamValue events queued in plugin_event_scratch
+        // through each send-return host's set_param so the effect
+        // sees this block's automation value before processing.
+        // Drum, tonal, and effect hosts use the same set_param shape
+        // (VST3 / CLAP / BuiltinSynthHost / DspEffectHost), so the
+        // dispatch is uniform.
+        for idx in 0..track_count {
+            if !send_kinds.get(idx).copied().unwrap_or(false) {
+                continue;
+            }
+            let Some(host) = world.plugins.instruments[idx].as_deref_mut() else { continue };
+            for ev in &world.plugin_event_scratch[idx] {
+                if let PluginEvent::ParamValue { id, value, .. } = *ev {
+                    let _ = host.set_param(id, value);
+                }
+            }
+        }
+        // Reserve scratch big enough for one block of stereo audio so
+        // the send-effect hook can keep an input copy while writing
+        // back to the work buffer in place.
+        if world.send_effect_scratch.len() < stereo_len {
+            world.send_effect_scratch.resize(stereo_len, 0.0);
+        }
+        let instruments = &mut world.plugins.instruments;
+        let scratch = &mut world.send_effect_scratch[..stereo_len];
+        world.mixdown.render_with_send_effect_hook(
             &world.session,
             Some(synth),
             &plugin_outputs,
+            |idx, work_buf| {
+                if !send_kinds.get(idx).copied().unwrap_or(false) {
+                    return false;
+                }
+                let Some(slot) = instruments.get_mut(idx) else { return false };
+                let Some(host) = slot.as_deref_mut() else { return false };
+                scratch[..work_buf.len()].copy_from_slice(work_buf);
+                let res = host.process(&scratch[..work_buf.len()], work_buf, &[]);
+                res.is_ok()
+            },
             frames,
             &mut world.out_buf[..stereo_len],
         );
@@ -5598,6 +5664,7 @@ mod tests {
             plugin_track_bufs: Vec::new(),
             plugin_event_scratch: Vec::new(),
             plugin_silent_input: Vec::new(),
+            send_effect_scratch: Vec::new(),
             pending_plugin_silence: false,
             monitor_taps: None,
             extra_routes: Vec::new(),

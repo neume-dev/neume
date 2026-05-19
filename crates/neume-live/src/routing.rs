@@ -207,7 +207,50 @@ impl MixDown {
         frames: u32,
         out: &mut [f32],
     ) {
-        self.render_inner(session, synth, plugin_outputs, frames, out);
+        self.render_inner(
+            session,
+            synth,
+            plugin_outputs,
+            &mut |_: usize, _: &mut [f32]| false,
+            frames,
+            out,
+        );
+    }
+
+    /// Variant of [`Self::render_with_plugin_buffers`] that also lets
+    /// the caller hook into the send-return processing pass. For
+    /// every send-return track index the mixdown computes a stereo
+    /// summed-bus buffer; the closure receives that buffer in place
+    /// and can mutate it (for example by routing the audio through a
+    /// [`PluginHost::process`] call wrapping a built-in DSP effect).
+    /// When the closure leaves the buffer untouched (returning
+    /// `false`) the mixdown falls back to running the per-track
+    /// `EffectChain` as it would on the standard path.
+    ///
+    /// `param send.field = lfo(...)` parameter automation reaches the
+    /// audio thread through the standard plugin pipeline; the caller
+    /// is responsible for posting any per-block ParamValue events to
+    /// the host before invoking this method.
+    pub fn render_with_send_effect_hook<F>(
+        &mut self,
+        session: &Session,
+        synth: Option<&mut DefaultSynth>,
+        plugin_outputs: &[Option<&[f32]>],
+        mut send_effect_hook: F,
+        frames: u32,
+        out: &mut [f32],
+    )
+    where
+        F: FnMut(usize, &mut [f32]) -> bool,
+    {
+        self.render_inner(
+            session,
+            synth,
+            plugin_outputs,
+            &mut send_effect_hook,
+            frames,
+            out,
+        );
     }
 
     /// Render one audio block. Drains `synth` into per-channel
@@ -220,17 +263,28 @@ impl MixDown {
         frames: u32,
         out: &mut [f32],
     ) {
-        self.render_inner(session, synth, &[], frames, out);
+        self.render_inner(
+            session,
+            synth,
+            &[],
+            &mut |_: usize, _: &mut [f32]| false,
+            frames,
+            out,
+        );
     }
 
-    fn render_inner(
+    fn render_inner<F>(
         &mut self,
         session: &Session,
         synth: Option<&mut DefaultSynth>,
         plugin_outputs: &[Option<&[f32]>],
+        send_effect_hook: &mut F,
         frames: u32,
         out: &mut [f32],
-    ) {
+    )
+    where
+        F: FnMut(usize, &mut [f32]) -> bool,
+    {
         let frames_usize = frames as usize;
         let stereo_len = frames_usize * 2;
         debug_assert!(stereo_len <= self.master.len());
@@ -469,7 +523,18 @@ impl MixDown {
                 *w = *b;
                 *b = 0.0;
             }
-            self.chains[idx].process_buffer(&mut self.track_bufs[idx][..stereo_len]);
+            // Send-return hook: the caller can route the summed bus
+            // audio through a `DspEffectHost::process` (or any other
+            // PluginHost wrapping a Reverb / Delay / Compressor / ...
+            // and addressed by `param send.field = lfo(...)`). When
+            // the hook returns `true` the audio has already been
+            // effected in place and the local effect chain is
+            // bypassed; otherwise the chain runs as on the standard
+            // path.
+            let work_buf = &mut self.track_bufs[idx][..stereo_len];
+            if !send_effect_hook(idx, work_buf) {
+                self.chains[idx].process_buffer(work_buf);
+            }
             // Return-to-return: only sends to *higher-indexed* return
             // tracks are honored, matching Live's rule. A backward
             // send would create a feedback loop.
