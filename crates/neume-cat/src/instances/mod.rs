@@ -1,0 +1,21 @@
+//! Bundled mathematical instances of the categorical theories.
+//!
+//! These are mathematical objects, not cultural artifacts. `Z12` is the cyclic
+//! group of order 12 (the chromatic interval group of 12-TET); `Zn<N>` generalizes
+//! to any finite cyclic group. Specific musical conventions are user-authored
+//! `.neu` genres that bind to these instances by name through the recipe
+//! fibration exposed by `neume-recipe`.
+
+pub mod zn;
+pub mod n_edo;
+pub mod twelve_tet;
+pub mod free_abelian;
+pub mod indiscrete_groupoid;
+pub mod plr_groupoid;
+pub mod cyclic_tower2;
+pub mod option_pushout;
+pub mod temporal_media;
+pub mod option_monad;
+pub mod cyclic_list_comonad;
+pub mod z3_coalgebra;
+pub mod option_applicative;

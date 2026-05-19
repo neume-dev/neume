@@ -1,0 +1,1383 @@
+//! Bridge from Rust trait impls to [`panproto_gat::Model`] + [`panproto_gat::check_model`].
+//!
+//! Every [`crate::traits::Group`] implementation can be registered as a
+//! [`panproto_gat::Model`] of [`crate::theories::group::theory`] by enumerating its
+//! finite carrier and wrapping its operations as closures. [`check_group_model`]
+//! returns the list of [`panproto_gat::EquationViolation`] produced by
+//! [`panproto_gat::check_model`]; an empty list means the impl satisfies every
+//! group axiom on the supplied sample.
+//!
+//! For finite groups (such as [`crate::instances::zn::Zn`]), passing the full
+//! carrier produces a complete mathematical verification: there are no untested
+//! variable assignments. For infinite or open-ended carriers we sample a finite
+//! sub-carrier; the resulting check is sound (any violation is a true violation)
+//! but not complete (no violation does not prove the axiom holds everywhere).
+
+use std::sync::Arc;
+
+use panproto_gat::{
+    CheckModelOptions, EquationViolation, GatError, Model, ModelValue,
+    check_model_with_options,
+};
+
+/// Run `check_model` with an unbounded assignment limit. Use for finite
+/// carriers where full enumeration is the mathematically complete check.
+fn check_unbounded(model: &Model, theory: &panproto_gat::Theory) -> Result<Vec<EquationViolation>, GatError> {
+    let opts = CheckModelOptions {
+        max_assignments: 0,
+    };
+    check_model_with_options(model, theory, &opts)
+}
+
+use crate::theories::{
+    applicative, coalgebra, colimit, comonad, cyclic_tower, functor, gis, group, group_action,
+    groupoid, lattice, monad, operad,
+};
+use crate::traits::{AbelianGroup, Gis, Group, GroupAction, Groupoid};
+
+/// Build a [`panproto_gat::Model`] of [`crate::theories::group::theory`] from a
+/// Rust [`Group`] impl and a finite sub-carrier.
+///
+/// The carrier supplied here is the universe over which `check_model` will
+/// enumerate variable assignments. For finite groups it should be the entire
+/// carrier; for infinite groups, the model only certifies the axioms on the
+/// chosen sub-carrier.
+pub fn group_model<G: Group>(name: impl Into<String>, carrier: &[G]) -> Model {
+    let mut model = Model::new(name);
+
+    let carrier_values: Vec<ModelValue> = carrier.iter().map(Group::to_value).collect();
+    model.add_sort(group::CARRIER, carrier_values);
+
+    model.add_op(group::ID_OP, |_args: &[ModelValue]| {
+        Ok(G::identity().to_value())
+    });
+
+    model.add_op(group::OP_OP, |args: &[ModelValue]| {
+        if args.len() != 2 {
+            return Err(GatError::ModelError(format!(
+                "op expects 2 args, got {}",
+                args.len()
+            )));
+        }
+        let a = G::from_value(&args[0]).map_err(GatError::ModelError)?;
+        let b = G::from_value(&args[1]).map_err(GatError::ModelError)?;
+        Ok(a.op(&b).to_value())
+    });
+
+    model.add_op(group::INV_OP, |args: &[ModelValue]| {
+        if args.len() != 1 {
+            return Err(GatError::ModelError(format!(
+                "inverse expects 1 arg, got {}",
+                args.len()
+            )));
+        }
+        let a = G::from_value(&args[0]).map_err(GatError::ModelError)?;
+        Ok(a.inverse().to_value())
+    });
+
+    model
+}
+
+/// Run [`panproto_gat::check_model`] against the canonical group theory.
+///
+/// # Errors
+///
+/// Returns any [`GatError`] raised during sort inference or model evaluation.
+/// A successful return with an empty `Vec` means every group axiom held on
+/// every assignment drawn from the supplied carrier.
+pub fn check_group_model<G: Group>(
+    name: impl Into<String>,
+    carrier: &[G],
+) -> Result<Vec<EquationViolation>, GatError> {
+    let theory = group::theory();
+    let model = group_model::<G>(name, carrier);
+    check_unbounded(&model, &theory)
+}
+
+/// Build a [`panproto_gat::Model`] of [`crate::theories::group_action::theory`].
+///
+/// The `group_carrier` populates the `Carrier` sort; the `space_carrier` populates
+/// the `X` sort. Both should be finite (or finite samples) for `check_model` to
+/// terminate.
+pub fn group_action_model<G, X>(
+    name: impl Into<String>,
+    group_carrier: &[G],
+    space_carrier: &[X],
+) -> Model
+where
+    G: Group,
+    X: GroupAction<G> + ValueRoundTrip,
+{
+    let mut model = group_model::<G>(name, group_carrier);
+
+    let space_values: Vec<ModelValue> = space_carrier.iter().map(X::to_modelvalue).collect();
+    model.sort_interp.insert(
+        group_action::X_SORT.to_owned(),
+        space_values,
+    );
+
+    model.add_op(group_action::ACT_OP, |args: &[ModelValue]| {
+        if args.len() != 2 {
+            return Err(GatError::ModelError(format!(
+                "act expects 2 args, got {}",
+                args.len()
+            )));
+        }
+        let x = X::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let g = G::from_value(&args[1]).map_err(GatError::ModelError)?;
+        Ok(x.act(&g).to_modelvalue())
+    });
+
+    model
+}
+
+/// Run [`panproto_gat::check_model`] against the group-action theory.
+///
+/// # Errors
+///
+/// As [`check_group_model`].
+pub fn check_group_action_model<G, X>(
+    name: impl Into<String>,
+    group_carrier: &[G],
+    space_carrier: &[X],
+) -> Result<Vec<EquationViolation>, GatError>
+where
+    G: Group,
+    X: GroupAction<G> + ValueRoundTrip,
+{
+    let theory = group_action::theory();
+    let model = group_action_model::<G, X>(name, group_carrier, space_carrier);
+    check_unbounded(&model, &theory)
+}
+
+/// Build a [`panproto_gat::Model`] of [`crate::theories::gis::theory`].
+pub fn gis_model<X>(name: impl Into<String>, space_carrier: &[X]) -> Model
+where
+    X: Gis + ValueRoundTrip,
+    X::G: Group,
+{
+    // The GIS theory extends GroupAction; the carrier for the group is derived
+    // from the GIS by enumerating intervals between every (a, b) pair. For
+    // simply transitive actions this yields the entire group; for finite spaces
+    // it is complete.
+    let mut group_carrier_set: Vec<X::G> = Vec::new();
+    for a in space_carrier {
+        for b in space_carrier {
+            let g = X::interval(a, b);
+            if !group_carrier_set.iter().any(|x| x == &g) {
+                group_carrier_set.push(g);
+            }
+        }
+    }
+
+    let mut model = group_action_model::<X::G, X>(name, &group_carrier_set, space_carrier);
+
+    model.add_op(gis::INTERVAL_OP, |args: &[ModelValue]| {
+        if args.len() != 2 {
+            return Err(GatError::ModelError(format!(
+                "interval expects 2 args, got {}",
+                args.len()
+            )));
+        }
+        let a = X::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let b = X::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
+        Ok(<X::G as Group>::to_value(&X::interval(&a, &b)))
+    });
+
+    model
+}
+
+/// Run [`panproto_gat::check_model`] against the GIS theory.
+///
+/// # Errors
+///
+/// As [`check_group_model`].
+pub fn check_gis_model<X>(
+    name: impl Into<String>,
+    space_carrier: &[X],
+) -> Result<Vec<EquationViolation>, GatError>
+where
+    X: Gis + ValueRoundTrip,
+    X::G: Group,
+{
+    let theory = gis::theory();
+    let model = gis_model::<X>(name, space_carrier);
+    check_unbounded(&model, &theory)
+}
+
+/// Helper trait carrying [`panproto_gat::ModelValue`] interop for action spaces.
+///
+/// [`Group`] requires this surface as part of its trait (because the group is
+/// the canonical use site); action spaces have an analogous obligation here so
+/// the action carrier can flow through `check_model`. We avoid a blanket impl
+/// over `Group` to prevent coherence conflicts with other action carriers.
+pub trait ValueRoundTrip: Clone + 'static {
+    /// Project to a [`panproto_gat::ModelValue`].
+    fn to_modelvalue(&self) -> ModelValue;
+
+    /// Recover from a [`panproto_gat::ModelValue`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error string if `v` is not a valid encoding of `Self`.
+    fn from_modelvalue(v: &ModelValue) -> Result<Self, String>;
+}
+
+// Blanket impl: every Group is its own action space (the regular action).
+impl<G: Group> ValueRoundTrip for G {
+    fn to_modelvalue(&self) -> ModelValue {
+        Group::to_value(self)
+    }
+
+    fn from_modelvalue(v: &ModelValue) -> Result<Self, String> {
+        <G as Group>::from_value(v)
+    }
+}
+
+/// Round-trip for plain `i64`.
+impl ValueRoundTrip for i64 {
+    fn to_modelvalue(&self) -> ModelValue {
+        ModelValue::Int(*self)
+    }
+
+    fn from_modelvalue(v: &ModelValue) -> Result<Self, String> {
+        match v {
+            ModelValue::Int(n) => Ok(*n),
+            other => Err(format!("i64::from_modelvalue: expected Int, got {other:?}")),
+        }
+    }
+}
+
+/// Round-trip for `Option<i64>`.
+impl ValueRoundTrip for Option<i64> {
+    fn to_modelvalue(&self) -> ModelValue {
+        match self {
+            None => ModelValue::Null,
+            Some(n) => ModelValue::Int(*n),
+        }
+    }
+
+    fn from_modelvalue(v: &ModelValue) -> Result<Self, String> {
+        match v {
+            ModelValue::Null => Ok(None),
+            ModelValue::Int(n) => Ok(Some(*n)),
+            other => Err(format!("Option<i64>::from_modelvalue: expected Int/Null, got {other:?}")),
+        }
+    }
+}
+
+/// Run [`panproto_gat::check_model`] against the abelian-group theory.
+///
+/// Identical to [`check_group_model`] but the theory carries the extra
+/// commutativity equation. A passing check certifies the impl is abelian on
+/// the supplied sample.
+///
+/// # Errors
+///
+/// As [`check_group_model`].
+pub fn check_abelian_group_model<G: AbelianGroup>(
+    name: impl Into<String>,
+    carrier: &[G],
+) -> Result<Vec<EquationViolation>, GatError> {
+    let theory = lattice::theory();
+    let model = group_model::<G>(name, carrier);
+    check_unbounded(&model, &theory)
+}
+
+/// Helper trait carrying [`panproto_gat::ModelValue`] interop for groupoid
+/// objects and morphisms. Analogous to [`ValueRoundTrip`] but for two sorts.
+pub trait GroupoidValueRoundTrip: Groupoid {
+    /// Project an object to a [`panproto_gat::ModelValue`].
+    fn obj_to_value(o: &Self::Obj) -> ModelValue;
+
+    /// Recover an object from a [`panproto_gat::ModelValue`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error string if `v` is not a valid encoding of `Self::Obj`.
+    fn obj_from_value(v: &ModelValue) -> Result<Self::Obj, String>;
+
+    /// Project a morphism to a [`panproto_gat::ModelValue`].
+    fn mor_to_value(m: &Self::Mor) -> ModelValue;
+
+    /// Recover a morphism from a [`panproto_gat::ModelValue`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error string if `v` is not a valid encoding of `Self::Mor`.
+    fn mor_from_value(v: &ModelValue) -> Result<Self::Mor, String>;
+}
+
+/// Build a [`panproto_gat::Model`] of [`crate::theories::groupoid::theory`].
+///
+/// `objects` and `morphisms` are the finite carriers of the two sorts.
+pub fn groupoid_model<Gd>(
+    name: impl Into<String>,
+    objects: &[Gd::Obj],
+    morphisms: &[Gd::Mor],
+) -> Model
+where
+    Gd: GroupoidValueRoundTrip + Default,
+{
+    let mut model = Model::new(name);
+
+    model.add_sort(
+        groupoid::OBJ,
+        objects.iter().map(Gd::obj_to_value).collect(),
+    );
+    model.add_sort(
+        groupoid::MOR,
+        morphisms.iter().map(Gd::mor_to_value).collect(),
+    );
+
+    model.add_op(groupoid::SRC_OP, |args: &[ModelValue]| {
+        let f = Gd::mor_from_value(&args[0]).map_err(GatError::ModelError)?;
+        let g = Gd::default();
+        Ok(Gd::obj_to_value(&g.src(&f)))
+    });
+    model.add_op(groupoid::TGT_OP, |args: &[ModelValue]| {
+        let f = Gd::mor_from_value(&args[0]).map_err(GatError::ModelError)?;
+        let g = Gd::default();
+        Ok(Gd::obj_to_value(&g.tgt(&f)))
+    });
+    model.add_op(groupoid::ID_OP, |args: &[ModelValue]| {
+        let a = Gd::obj_from_value(&args[0]).map_err(GatError::ModelError)?;
+        let g = Gd::default();
+        Ok(Gd::mor_to_value(&g.id(&a)))
+    });
+    model.add_op(groupoid::COMPOSE_OP, |args: &[ModelValue]| {
+        let f = Gd::mor_from_value(&args[0]).map_err(GatError::ModelError)?;
+        let h = Gd::mor_from_value(&args[1]).map_err(GatError::ModelError)?;
+        let g = Gd::default();
+        Ok(Gd::mor_to_value(&g.compose(&f, &h)))
+    });
+    model.add_op(groupoid::INVERSE_OP, |args: &[ModelValue]| {
+        let f = Gd::mor_from_value(&args[0]).map_err(GatError::ModelError)?;
+        let g = Gd::default();
+        Ok(Gd::mor_to_value(&g.inverse(&f)))
+    });
+
+    model
+}
+
+/// Run [`panproto_gat::check_model`] against the groupoid theory.
+///
+/// `panproto_gat::check_model` evaluates each equation on every combination of
+/// values drawn from the relevant carriers. For groupoid equations that
+/// quantify only over morphisms (e.g. `assoc`), `check_model` enumerates every
+/// triple `(f, g, h)` drawn from `morphisms`. The composition operation is
+/// total by convention (ill-typed pairs return the identity at `src(f)` as a
+/// sentinel, per the groupoid impl); equations like `assoc` are universally
+/// quantified, so any *true* failure on a well-typed triple is reported. Since
+/// no groupoid axiom asserts a fact about ill-typed compositions, the sentinel
+/// is mathematically inert.
+///
+/// # Errors
+///
+/// As [`check_group_model`].
+pub fn check_groupoid_model<Gd>(
+    name: impl Into<String>,
+    objects: &[Gd::Obj],
+    morphisms: &[Gd::Mor],
+) -> Result<Vec<EquationViolation>, GatError>
+where
+    Gd: GroupoidValueRoundTrip + Default,
+{
+    let theory = groupoid::theory();
+    let model = groupoid_model::<Gd>(name, objects, morphisms);
+    check_unbounded(&model, &theory)
+}
+
+/// Build a [`panproto_gat::Model`] of [`crate::theories::cyclic_tower::theory`].
+///
+/// Takes the full carriers of the two cyclic groups (`top_carrier` for `Top`,
+/// `bot_carrier` for `Bot`) and a quotient function. The model interprets the
+/// top and bottom groups' operations through [`Group`] impls of the two
+/// carriers and `q` through the supplied `quotient` closure.
+pub fn cyclic_tower2_model<T, B, Q>(
+    name: impl Into<String>,
+    top_carrier: &[T],
+    bot_carrier: &[B],
+    quotient: Q,
+) -> Model
+where
+    T: Group + 'static,
+    B: Group + 'static,
+    Q: Fn(&T) -> B + Send + Sync + Copy + 'static,
+{
+    let mut model = Model::new(name);
+
+    model.add_sort(
+        cyclic_tower::TOP,
+        top_carrier.iter().map(Group::to_value).collect(),
+    );
+    model.add_sort(
+        cyclic_tower::BOT,
+        bot_carrier.iter().map(Group::to_value).collect(),
+    );
+
+    model.add_op(cyclic_tower::ID_TOP_OP, |_| Ok(T::identity().to_value()));
+    model.add_op(cyclic_tower::ID_BOT_OP, |_| Ok(B::identity().to_value()));
+    model.add_op(cyclic_tower::OP_TOP_OP, |args: &[ModelValue]| {
+        let a = T::from_value(&args[0]).map_err(GatError::ModelError)?;
+        let b = T::from_value(&args[1]).map_err(GatError::ModelError)?;
+        Ok(a.op(&b).to_value())
+    });
+    model.add_op(cyclic_tower::OP_BOT_OP, |args: &[ModelValue]| {
+        let a = B::from_value(&args[0]).map_err(GatError::ModelError)?;
+        let b = B::from_value(&args[1]).map_err(GatError::ModelError)?;
+        Ok(a.op(&b).to_value())
+    });
+    model.add_op(cyclic_tower::INV_TOP_OP, |args: &[ModelValue]| {
+        let a = T::from_value(&args[0]).map_err(GatError::ModelError)?;
+        Ok(a.inverse().to_value())
+    });
+    model.add_op(cyclic_tower::INV_BOT_OP, |args: &[ModelValue]| {
+        let a = B::from_value(&args[0]).map_err(GatError::ModelError)?;
+        Ok(a.inverse().to_value())
+    });
+    model.add_op(cyclic_tower::QUOTIENT_OP, move |args: &[ModelValue]| {
+        let a = T::from_value(&args[0]).map_err(GatError::ModelError)?;
+        Ok(quotient(&a).to_value())
+    });
+
+    model
+}
+
+/// Run [`panproto_gat::check_model`] against the two-level cyclic-tower theory.
+///
+/// # Errors
+///
+/// As [`check_group_model`].
+pub fn check_cyclic_tower2_model<T, B, Q>(
+    name: impl Into<String>,
+    top_carrier: &[T],
+    bot_carrier: &[B],
+    quotient: Q,
+) -> Result<Vec<EquationViolation>, GatError>
+where
+    T: Group + 'static,
+    B: Group + 'static,
+    Q: Fn(&T) -> B + Send + Sync + Copy + 'static,
+{
+    let theory = cyclic_tower::theory();
+    let model = cyclic_tower2_model::<T, B, Q>(name, top_carrier, bot_carrier, quotient);
+    check_unbounded(&model, &theory)
+}
+
+/// Build a [`panproto_gat::Model`] of [`crate::theories::colimit::theory`].
+///
+/// Carrier is supplied as a vector; the default value is supplied separately and
+/// must be in the carrier. Composition closure handles the merge.
+pub fn pushout3_model<V, D, P>(
+    name: impl Into<String>,
+    carrier: &[V],
+    default: D,
+    merge: P,
+) -> Model
+where
+    V: ValueRoundTrip + 'static,
+    D: Fn() -> V + Send + Sync + Copy + 'static,
+    P: Fn(&V, &V) -> V + Send + Sync + Copy + 'static,
+{
+    let mut model = Model::new(name);
+    model.add_sort(
+        colimit::V_SORT,
+        carrier.iter().map(V::to_modelvalue).collect(),
+    );
+    model.add_op(colimit::DEFAULT_OP, move |_| Ok(default().to_modelvalue()));
+    model.add_op(colimit::PUSHOUT_OP, move |args: &[ModelValue]| {
+        let a = V::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let b = V::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
+        Ok(merge(&a, &b).to_modelvalue())
+    });
+    model
+}
+
+/// Run [`panproto_gat::check_model`] against the three-way pushout theory.
+///
+/// # Errors
+///
+/// As [`check_group_model`].
+pub fn check_pushout3_model<V, D, P>(
+    name: impl Into<String>,
+    carrier: &[V],
+    default: D,
+    merge: P,
+) -> Result<Vec<EquationViolation>, GatError>
+where
+    V: ValueRoundTrip + 'static,
+    D: Fn() -> V + Send + Sync + Copy + 'static,
+    P: Fn(&V, &V) -> V + Send + Sync + Copy + 'static,
+{
+    let theory = colimit::theory();
+    let model = pushout3_model::<V, D, P>(name, carrier, default, merge);
+    check_unbounded(&model, &theory)
+}
+
+/// Build a [`panproto_gat::Model`] of [`crate::theories::operad::theory`] (the
+/// temporal-media operad) from the [`crate::instances::temporal_media`]
+/// instance over a finite normalised tree carrier.
+///
+/// The carrier MUST be closed under normalised `seq` and `par` of its
+/// elements, otherwise the operations may return values outside the
+/// declared sort interpretation and `check_model` will report spurious
+/// violations. Use [`crate::instances::temporal_media::normalized_carrier`]
+/// for a depth-bounded closed carrier, and pass a `max_depth` at least 1
+/// greater than the structural depth of the equations being checked.
+pub fn temporal_media_model(name: impl Into<String>, carrier: &[crate::instances::temporal_media::Tree]) -> Model {
+    use crate::instances::temporal_media::Tree;
+
+    let mut model = Model::new(name);
+    model.add_sort(
+        operad::T_SORT,
+        carrier.iter().map(Tree::to_modelvalue).collect(),
+    );
+
+    model.add_op(operad::LEAF_A_OP, |_| Ok(Tree::LeafA.to_modelvalue()));
+    model.add_op(operad::LEAF_B_OP, |_| Ok(Tree::LeafB.to_modelvalue()));
+    model.add_op(operad::LEAF_C_OP, |_| Ok(Tree::LeafC.to_modelvalue()));
+    model.add_op(operad::SEQ_OP, |args: &[ModelValue]| {
+        let a = Tree::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let b = Tree::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
+        let t = Tree::Seq(Box::new(a), Box::new(b)).normalize();
+        Ok(t.to_modelvalue())
+    });
+    model.add_op(operad::PAR_OP, |args: &[ModelValue]| {
+        let a = Tree::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let b = Tree::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
+        let t = Tree::Par(Box::new(a), Box::new(b)).normalize();
+        Ok(t.to_modelvalue())
+    });
+
+    model
+}
+
+/// Run [`panproto_gat::check_model`] against the temporal-media operad theory.
+///
+/// # Errors
+///
+/// As [`check_group_model`].
+pub fn check_temporal_media_model(
+    name: impl Into<String>,
+    carrier: &[crate::instances::temporal_media::Tree],
+) -> Result<Vec<EquationViolation>, GatError> {
+    let theory = operad::theory();
+    let model = temporal_media_model(name, carrier);
+    check_unbounded(&model, &theory)
+}
+
+/// Build a [`panproto_gat::Model`] of [`crate::theories::functor::theory`].
+///
+/// `base_carrier` populates the `A` sort; `wrapped_carrier` populates the
+/// `FA` sort; `arrow_carrier` populates the `Arr` sort (a finite sample of
+/// `A → A`). The supplied closures interpret `apply`, `compose_arr`, and the
+/// functor's `map`. For axiom satisfaction the arrow carrier must be closed
+/// under `compose_arr` (so that the result of every composition is itself a
+/// carrier element); test-side helpers like
+/// `crate::instances::option_monad::EndoArr::assert_closed` certify this.
+pub fn functor_model<A, FA, Arr, Ap, Cp, Mp>(
+    name: impl Into<String>,
+    base_carrier: &[A],
+    wrapped_carrier: &[FA],
+    arrow_carrier: &[Arr],
+    apply: Ap,
+    compose_arr: Cp,
+    map: Mp,
+) -> Model
+where
+    A: ValueRoundTrip + PartialEq + 'static,
+    FA: ValueRoundTrip + 'static,
+    Arr: ValueRoundTrip + Clone + 'static,
+    Ap: Fn(&Arr, &A) -> A + Send + Sync + Copy + 'static,
+    Cp: Fn(&Arr, &Arr) -> Arr + Send + Sync + Copy + 'static,
+    Mp: Fn(&Arr, &FA) -> FA + Send + Sync + Copy + 'static,
+{
+    // Identity arrow is required; we pick the unique arrow x such that
+    // apply(x, c) == c for every c in base_carrier. The model needs this
+    // resolved as a value for the `id_arr` nullary op.
+    let base = base_carrier.to_owned();
+    let id_arrow = arrow_carrier
+        .iter()
+        .find(|cand| base.iter().all(|c| apply(cand, c) == *c))
+        .expect("no identity arrow in carrier")
+        .clone();
+
+    let mut model = Model::new(name);
+    model.add_sort(
+        functor::A_SORT,
+        base_carrier.iter().map(A::to_modelvalue).collect(),
+    );
+    model.add_sort(
+        functor::FA_SORT,
+        wrapped_carrier.iter().map(FA::to_modelvalue).collect(),
+    );
+    model.add_sort(
+        functor::ARR_SORT,
+        arrow_carrier.iter().map(Arr::to_modelvalue).collect(),
+    );
+
+    let id_val = id_arrow.to_modelvalue();
+    model.add_op(functor::ID_ARR_OP, move |_| Ok(id_val.clone()));
+    model.add_op(functor::APPLY_OP, move |args: &[ModelValue]| {
+        let f = Arr::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let x = A::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
+        Ok(apply(&f, &x).to_modelvalue())
+    });
+    model.add_op(functor::COMPOSE_ARR_OP, move |args: &[ModelValue]| {
+        let g = Arr::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let f = Arr::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
+        Ok(compose_arr(&g, &f).to_modelvalue())
+    });
+    model.add_op(functor::MAP_OP, move |args: &[ModelValue]| {
+        let f = Arr::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let fa = FA::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
+        Ok(map(&f, &fa).to_modelvalue())
+    });
+
+    model
+}
+
+/// Run [`panproto_gat::check_model`] against the endofunctor theory.
+///
+/// # Errors
+///
+/// As [`check_group_model`].
+#[allow(clippy::too_many_arguments)]
+pub fn check_functor_model<A, FA, Arr, Ap, Cp, Mp>(
+    name: impl Into<String>,
+    base_carrier: &[A],
+    wrapped_carrier: &[FA],
+    arrow_carrier: &[Arr],
+    apply: Ap,
+    compose_arr: Cp,
+    map: Mp,
+) -> Result<Vec<EquationViolation>, GatError>
+where
+    A: ValueRoundTrip + PartialEq + 'static,
+    FA: ValueRoundTrip + 'static,
+    Arr: ValueRoundTrip + Clone + 'static,
+    Ap: Fn(&Arr, &A) -> A + Send + Sync + Copy + 'static,
+    Cp: Fn(&Arr, &Arr) -> Arr + Send + Sync + Copy + 'static,
+    Mp: Fn(&Arr, &FA) -> FA + Send + Sync + Copy + 'static,
+{
+    let theory = functor::theory();
+    let model = functor_model(name, base_carrier, wrapped_carrier, arrow_carrier, apply, compose_arr, map);
+    check_unbounded(&model, &theory)
+}
+
+/// Build a [`panproto_gat::Model`] of [`crate::theories::monad::theory`].
+///
+/// `base_carrier` populates `A`; `wrapped_carrier` populates `TA`;
+/// `karr_carrier` populates `KArr`. The Kleisli arrow carrier must include
+/// the Kleisli identity `λx. pure(x)` and must be closed under Kleisli
+/// composition (`compose_k`); the bundled `option_monad::KArr` instance
+/// asserts this in tests.
+#[allow(clippy::too_many_arguments)]
+pub fn monad_model<A, TA, KArr, Pure, ApplyK, Bind, ComposeK>(
+    name: impl Into<String>,
+    base_carrier: &[A],
+    wrapped_carrier: &[TA],
+    karr_carrier: &[KArr],
+    pure: Pure,
+    apply_k: ApplyK,
+    bind: Bind,
+    compose_k: ComposeK,
+) -> Model
+where
+    A: ValueRoundTrip + 'static,
+    TA: ValueRoundTrip + PartialEq + 'static,
+    KArr: ValueRoundTrip + Clone + 'static,
+    Pure: Fn(&A) -> TA + Send + Sync + Copy + 'static,
+    ApplyK: Fn(&KArr, &A) -> TA + Send + Sync + Copy + 'static,
+    Bind: Fn(&TA, &KArr) -> TA + Send + Sync + Copy + 'static,
+    ComposeK: Fn(&KArr, &KArr) -> KArr + Send + Sync + Copy + 'static,
+{
+    // Identify the Kleisli identity arrow `pure_k`: the unique element k of
+    // karr_carrier with apply_k(k, x) == pure(x) for every x in base_carrier.
+    let pure_k = karr_carrier
+        .iter()
+        .find(|k| base_carrier.iter().all(|x| apply_k(k, x) == pure(x)))
+        .expect("no Kleisli identity in carrier")
+        .clone();
+
+    let mut model = Model::new(name);
+    model.add_sort(
+        monad::A_SORT,
+        base_carrier.iter().map(A::to_modelvalue).collect(),
+    );
+    model.add_sort(
+        monad::TA_SORT,
+        wrapped_carrier.iter().map(TA::to_modelvalue).collect(),
+    );
+    model.add_sort(
+        monad::KARR_SORT,
+        karr_carrier.iter().map(KArr::to_modelvalue).collect(),
+    );
+
+    model.add_op(monad::PURE_OP, move |args: &[ModelValue]| {
+        let x = A::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        Ok(pure(&x).to_modelvalue())
+    });
+    let pure_k_val = pure_k.to_modelvalue();
+    model.add_op(monad::PURE_K_OP, move |_| Ok(pure_k_val.clone()));
+    model.add_op(monad::APPLY_K_OP, move |args: &[ModelValue]| {
+        let k = KArr::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let x = A::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
+        Ok(apply_k(&k, &x).to_modelvalue())
+    });
+    model.add_op(monad::BIND_OP, move |args: &[ModelValue]| {
+        let m = TA::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let k = KArr::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
+        Ok(bind(&m, &k).to_modelvalue())
+    });
+    model.add_op(monad::COMPOSE_K_OP, move |args: &[ModelValue]| {
+        let g = KArr::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let f = KArr::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
+        Ok(compose_k(&g, &f).to_modelvalue())
+    });
+
+    model
+}
+
+/// Run [`panproto_gat::check_model`] against the monad theory.
+///
+/// # Errors
+///
+/// As [`check_group_model`].
+#[allow(clippy::too_many_arguments)]
+pub fn check_monad_model<A, TA, KArr, Pure, ApplyK, Bind, ComposeK>(
+    name: impl Into<String>,
+    base_carrier: &[A],
+    wrapped_carrier: &[TA],
+    karr_carrier: &[KArr],
+    pure: Pure,
+    apply_k: ApplyK,
+    bind: Bind,
+    compose_k: ComposeK,
+) -> Result<Vec<EquationViolation>, GatError>
+where
+    A: ValueRoundTrip + 'static,
+    TA: ValueRoundTrip + PartialEq + 'static,
+    KArr: ValueRoundTrip + Clone + 'static,
+    Pure: Fn(&A) -> TA + Send + Sync + Copy + 'static,
+    ApplyK: Fn(&KArr, &A) -> TA + Send + Sync + Copy + 'static,
+    Bind: Fn(&TA, &KArr) -> TA + Send + Sync + Copy + 'static,
+    ComposeK: Fn(&KArr, &KArr) -> KArr + Send + Sync + Copy + 'static,
+{
+    let theory = monad::theory();
+    let model = monad_model(
+        name,
+        base_carrier,
+        wrapped_carrier,
+        karr_carrier,
+        pure,
+        apply_k,
+        bind,
+        compose_k,
+    );
+    check_unbounded(&model, &theory)
+}
+
+/// Build a [`panproto_gat::Model`] of [`crate::theories::comonad::theory`].
+///
+/// `base_carrier` populates `A`; `wrapped_carrier` populates `WA`;
+/// `cokarr_carrier` populates `CoKArr`. The co-Kleisli arrow carrier must
+/// contain the identity arrow `λwa. extract(wa)` and must be closed under
+/// co-Kleisli composition. The wrapped carrier must be closed under
+/// `extend(f, ·)` for every `f` in the co-Kleisli carrier; otherwise
+/// `check_model` will report violations from `extend` returning out-of-carrier
+/// values.
+#[allow(clippy::too_many_arguments)]
+pub fn comonad_model<A, WA, CoKArr, Ex, ApplyCk, Extend, ComposeCk>(
+    name: impl Into<String>,
+    base_carrier: &[A],
+    wrapped_carrier: &[WA],
+    cokarr_carrier: &[CoKArr],
+    extract: Ex,
+    apply_ck: ApplyCk,
+    extend: Extend,
+    compose_ck: ComposeCk,
+) -> Model
+where
+    A: ValueRoundTrip + PartialEq + 'static,
+    WA: ValueRoundTrip + 'static,
+    CoKArr: ValueRoundTrip + Clone + 'static,
+    Ex: Fn(&WA) -> A + Send + Sync + Copy + 'static,
+    ApplyCk: Fn(&CoKArr, &WA) -> A + Send + Sync + Copy + 'static,
+    Extend: Fn(&CoKArr, &WA) -> WA + Send + Sync + Copy + 'static,
+    ComposeCk: Fn(&CoKArr, &CoKArr) -> CoKArr + Send + Sync + Copy + 'static,
+{
+    // Identify the co-Kleisli identity: the unique arrow k such that
+    // apply_ck(k, wa) == extract(wa) for every wa in wrapped_carrier.
+    let extract_k = cokarr_carrier
+        .iter()
+        .find(|k| wrapped_carrier.iter().all(|wa| apply_ck(k, wa) == extract(wa)))
+        .expect("no co-Kleisli identity in carrier")
+        .clone();
+
+    let mut model = Model::new(name);
+    model.add_sort(
+        comonad::A_SORT,
+        base_carrier.iter().map(A::to_modelvalue).collect(),
+    );
+    model.add_sort(
+        comonad::WA_SORT,
+        wrapped_carrier.iter().map(WA::to_modelvalue).collect(),
+    );
+    model.add_sort(
+        comonad::COKARR_SORT,
+        cokarr_carrier.iter().map(CoKArr::to_modelvalue).collect(),
+    );
+
+    model.add_op(comonad::EXTRACT_OP, move |args: &[ModelValue]| {
+        let wa = WA::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        Ok(extract(&wa).to_modelvalue())
+    });
+    let extract_k_val = extract_k.to_modelvalue();
+    model.add_op(comonad::EXTRACT_K_OP, move |_| Ok(extract_k_val.clone()));
+    model.add_op(comonad::APPLY_CK_OP, move |args: &[ModelValue]| {
+        let f = CoKArr::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let wa = WA::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
+        Ok(apply_ck(&f, &wa).to_modelvalue())
+    });
+    model.add_op(comonad::EXTEND_OP, move |args: &[ModelValue]| {
+        let f = CoKArr::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let wa = WA::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
+        Ok(extend(&f, &wa).to_modelvalue())
+    });
+    model.add_op(comonad::COMPOSE_CK_OP, move |args: &[ModelValue]| {
+        let g = CoKArr::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let f = CoKArr::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
+        Ok(compose_ck(&g, &f).to_modelvalue())
+    });
+
+    model
+}
+
+/// Run [`panproto_gat::check_model`] against the comonad theory.
+///
+/// # Errors
+///
+/// As [`check_group_model`].
+#[allow(clippy::too_many_arguments)]
+pub fn check_comonad_model<A, WA, CoKArr, Ex, ApplyCk, Extend, ComposeCk>(
+    name: impl Into<String>,
+    base_carrier: &[A],
+    wrapped_carrier: &[WA],
+    cokarr_carrier: &[CoKArr],
+    extract: Ex,
+    apply_ck: ApplyCk,
+    extend: Extend,
+    compose_ck: ComposeCk,
+) -> Result<Vec<EquationViolation>, GatError>
+where
+    A: ValueRoundTrip + PartialEq + 'static,
+    WA: ValueRoundTrip + 'static,
+    CoKArr: ValueRoundTrip + Clone + 'static,
+    Ex: Fn(&WA) -> A + Send + Sync + Copy + 'static,
+    ApplyCk: Fn(&CoKArr, &WA) -> A + Send + Sync + Copy + 'static,
+    Extend: Fn(&CoKArr, &WA) -> WA + Send + Sync + Copy + 'static,
+    ComposeCk: Fn(&CoKArr, &CoKArr) -> CoKArr + Send + Sync + Copy + 'static,
+{
+    let theory = comonad::theory();
+    let model = comonad_model(
+        name,
+        base_carrier,
+        wrapped_carrier,
+        cokarr_carrier,
+        extract,
+        apply_ck,
+        extend,
+        compose_ck,
+    );
+    check_unbounded(&model, &theory)
+}
+
+/// Build a [`panproto_gat::Model`] of [`crate::theories::applicative::theory`].
+///
+/// The carriers `arr_carrier` and `farr_carrier` must be closed under the
+/// applicative's `pure_arr` (every `pure_arr(arr)` for `arr ∈ arr_carrier`
+/// must lie in `farr_carrier`). The `id_arr` must be the identity
+/// endomorphism of `A`. The `const_arr(c)` must produce the constant-`c`
+/// arrow for every `c ∈ base_carrier`, and the result must lie in
+/// `arr_carrier`.
+#[allow(clippy::too_many_arguments)]
+pub fn applicative_model<A, FA, Arr, FArr, P, PA, App, Ap, Ca>(
+    name: impl Into<String>,
+    base_carrier: &[A],
+    wrapped_carrier: &[FA],
+    arr_carrier: &[Arr],
+    farr_carrier: &[FArr],
+    pure: P,
+    pure_arr: PA,
+    apply: App,
+    ap: Ap,
+    const_arr: Ca,
+) -> Model
+where
+    A: ValueRoundTrip + PartialEq + Clone + 'static,
+    FA: ValueRoundTrip + 'static,
+    Arr: ValueRoundTrip + Clone + 'static,
+    FArr: ValueRoundTrip + 'static,
+    P: Fn(&A) -> FA + Send + Sync + Copy + 'static,
+    PA: Fn(&Arr) -> FArr + Send + Sync + Copy + 'static,
+    App: Fn(&Arr, &A) -> A + Send + Sync + Copy + 'static,
+    Ap: Fn(&FArr, &FA) -> FA + Send + Sync + Copy + 'static,
+    Ca: Fn(&A) -> Arr + Send + Sync + Copy + 'static,
+{
+    // Identity arrow: pick the unique element of arr_carrier with
+    // apply(arr, x) == x for every x.
+    let id_arrow = arr_carrier
+        .iter()
+        .find(|arr| base_carrier.iter().all(|x| apply(arr, x) == *x))
+        .expect("no identity arrow in carrier")
+        .clone();
+
+    let mut model = Model::new(name);
+    model.add_sort(
+        applicative::A_SORT,
+        base_carrier.iter().map(A::to_modelvalue).collect(),
+    );
+    model.add_sort(
+        applicative::FA_SORT,
+        wrapped_carrier.iter().map(FA::to_modelvalue).collect(),
+    );
+    model.add_sort(
+        applicative::ARR_SORT,
+        arr_carrier.iter().map(Arr::to_modelvalue).collect(),
+    );
+    model.add_sort(
+        applicative::FARR_SORT,
+        farr_carrier.iter().map(FArr::to_modelvalue).collect(),
+    );
+
+    model.add_op(applicative::PURE_OP, move |args: &[ModelValue]| {
+        let x = A::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        Ok(pure(&x).to_modelvalue())
+    });
+    model.add_op(applicative::PURE_ARR_OP, move |args: &[ModelValue]| {
+        let f = Arr::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        Ok(pure_arr(&f).to_modelvalue())
+    });
+    model.add_op(applicative::APPLY_OP, move |args: &[ModelValue]| {
+        let f = Arr::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let x = A::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
+        Ok(apply(&f, &x).to_modelvalue())
+    });
+    model.add_op(applicative::AP_OP, move |args: &[ModelValue]| {
+        let ff = FArr::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        let fa = FA::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
+        Ok(ap(&ff, &fa).to_modelvalue())
+    });
+    let id_val = id_arrow.to_modelvalue();
+    model.add_op(applicative::ID_ARR_OP, move |_| Ok(id_val.clone()));
+    model.add_op(applicative::CONST_ARR_OP, move |args: &[ModelValue]| {
+        let c = A::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        Ok(const_arr(&c).to_modelvalue())
+    });
+
+    model
+}
+
+/// Run [`panproto_gat::check_model`] against the applicative theory.
+///
+/// # Errors
+///
+/// As [`check_group_model`].
+#[allow(clippy::too_many_arguments)]
+pub fn check_applicative_model<A, FA, Arr, FArr, P, PA, App, Ap, Ca>(
+    name: impl Into<String>,
+    base_carrier: &[A],
+    wrapped_carrier: &[FA],
+    arr_carrier: &[Arr],
+    farr_carrier: &[FArr],
+    pure: P,
+    pure_arr: PA,
+    apply: App,
+    ap: Ap,
+    const_arr: Ca,
+) -> Result<Vec<EquationViolation>, GatError>
+where
+    A: ValueRoundTrip + PartialEq + Clone + 'static,
+    FA: ValueRoundTrip + 'static,
+    Arr: ValueRoundTrip + Clone + 'static,
+    FArr: ValueRoundTrip + 'static,
+    P: Fn(&A) -> FA + Send + Sync + Copy + 'static,
+    PA: Fn(&Arr) -> FArr + Send + Sync + Copy + 'static,
+    App: Fn(&Arr, &A) -> A + Send + Sync + Copy + 'static,
+    Ap: Fn(&FArr, &FA) -> FA + Send + Sync + Copy + 'static,
+    Ca: Fn(&A) -> Arr + Send + Sync + Copy + 'static,
+{
+    let theory = applicative::theory();
+    let model = applicative_model(
+        name,
+        base_carrier,
+        wrapped_carrier,
+        arr_carrier,
+        farr_carrier,
+        pure,
+        pure_arr,
+        apply,
+        ap,
+        const_arr,
+    );
+    check_unbounded(&model, &theory)
+}
+
+/// Build a [`panproto_gat::Model`] of [`crate::theories::coalgebra::theory`].
+pub fn coalgebra_model<X, FX, C, H, T, S>(
+    name: impl Into<String>,
+    x_carrier: &[X],
+    fx_carrier: &[FX],
+    c: C,
+    head: H,
+    tail: T,
+    step: S,
+) -> Model
+where
+    X: ValueRoundTrip + 'static,
+    FX: ValueRoundTrip + 'static,
+    C: Fn(&X) -> FX + Send + Sync + Copy + 'static,
+    H: Fn(&FX) -> X + Send + Sync + Copy + 'static,
+    T: Fn(&FX) -> X + Send + Sync + Copy + 'static,
+    S: Fn(&X) -> X + Send + Sync + Copy + 'static,
+{
+    let mut model = Model::new(name);
+    model.add_sort(
+        coalgebra::X_SORT,
+        x_carrier.iter().map(X::to_modelvalue).collect(),
+    );
+    model.add_sort(
+        coalgebra::FX_SORT,
+        fx_carrier.iter().map(FX::to_modelvalue).collect(),
+    );
+
+    model.add_op(coalgebra::C_OP, move |args: &[ModelValue]| {
+        let x = X::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        Ok(c(&x).to_modelvalue())
+    });
+    model.add_op(coalgebra::HEAD_OP, move |args: &[ModelValue]| {
+        let fx = FX::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        Ok(head(&fx).to_modelvalue())
+    });
+    model.add_op(coalgebra::TAIL_OP, move |args: &[ModelValue]| {
+        let fx = FX::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        Ok(tail(&fx).to_modelvalue())
+    });
+    model.add_op(coalgebra::STEP_OP, move |args: &[ModelValue]| {
+        let x = X::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
+        Ok(step(&x).to_modelvalue())
+    });
+
+    model
+}
+
+/// Run [`panproto_gat::check_model`] against the coalgebra theory.
+///
+/// # Errors
+///
+/// As [`check_group_model`].
+#[allow(clippy::too_many_arguments)]
+pub fn check_coalgebra_model<X, FX, C, H, T, S>(
+    name: impl Into<String>,
+    x_carrier: &[X],
+    fx_carrier: &[FX],
+    c: C,
+    head: H,
+    tail: T,
+    step: S,
+) -> Result<Vec<EquationViolation>, GatError>
+where
+    X: ValueRoundTrip + 'static,
+    FX: ValueRoundTrip + 'static,
+    C: Fn(&X) -> FX + Send + Sync + Copy + 'static,
+    H: Fn(&FX) -> X + Send + Sync + Copy + 'static,
+    T: Fn(&FX) -> X + Send + Sync + Copy + 'static,
+    S: Fn(&X) -> X + Send + Sync + Copy + 'static,
+{
+    let theory = coalgebra::theory();
+    let model = coalgebra_model(name, x_carrier, fx_carrier, c, head, tail, step);
+    check_unbounded(&model, &theory)
+}
+
+/// Helper to keep the `Arc<str>` import alive when `cargo doc` runs without
+/// the `laws` feature gating any other consumer.
+#[doc(hidden)]
+pub fn _arc_str(s: &str) -> Arc<str> {
+    Arc::from(s)
+}
+
+// ────────────────────────────────────────────────────────────────────
+// Structural-schema monoid harness
+// ────────────────────────────────────────────────────────────────────
+//
+// The structural schemas introduced for foreign-DSL subsumption
+// (TimelineMeter, EventDecoration, DynamicTimeline, SectionMetadata,
+// SampleBankResolver) all share a clean-monoid algebra. This generic
+// helper lifts any Rust monoid `M` into a `panproto_gat::Model`
+// over a single-sort theory naming `empty_op` and `binop_name`, then
+// runs `check_unbounded` against the supplied theory. A finite-carrier
+// sweep gives a complete proof of the monoid laws on that sample.
+//
+// A model that passes this check is a witness that the Rust carrier
+// satisfies the same equations the theory declares — the bridge
+// between `theories/<name>.rs` (axioms) and `<name>.rs` (carrier).
+
+/// Build a single-sort monoid Model from a Rust carrier.
+///
+/// Encodes the carrier as `ModelValue::Int(idx)` where `idx` is the
+/// position in `carrier`. `empty_op` resolves to `index_of(empty)`
+/// and `binop_name` resolves to `index_of(a.combine(b))`. Closures
+/// that return values outside `carrier` produce a `ModelError` at
+/// check time.
+pub fn monoid_model<M, F>(
+    name: impl Into<String>,
+    sort_name: &str,
+    empty_op: &str,
+    binop_name: &str,
+    carrier: &[M],
+    empty_value: M,
+    combine: F,
+) -> Model
+where
+    M: Clone + PartialEq + Send + Sync + 'static,
+    F: Fn(&M, &M) -> M + Send + Sync + 'static,
+{
+    let carrier_owned: Vec<M> = carrier.to_vec();
+    let carrier_for_op: Vec<M> = carrier_owned.clone();
+    let carrier_for_empty: Vec<M> = carrier_owned.clone();
+    let empty_for_op = empty_value.clone();
+    let combine = std::sync::Arc::new(combine);
+
+    let mut model = Model::new(name);
+    model.add_sort(
+        sort_name,
+        (0..carrier_owned.len() as i64).map(ModelValue::Int).collect(),
+    );
+
+    let empty_idx = carrier_for_empty
+        .iter()
+        .position(|x| x == &empty_for_op)
+        .map(|i| i as i64)
+        .unwrap_or(0);
+    model.add_op(empty_op, move |_args: &[ModelValue]| {
+        Ok(ModelValue::Int(empty_idx))
+    });
+
+    let combine_for_op = std::sync::Arc::clone(&combine);
+    let binop_name_owned = binop_name.to_owned();
+    let binop_name_for_err = binop_name_owned.clone();
+    model.add_op(binop_name_owned, move |args: &[ModelValue]| {
+        if args.len() != 2 {
+            return Err(GatError::ModelError(format!(
+                "{binop_name_for_err} expects 2 args, got {}",
+                args.len()
+            )));
+        }
+        let a_idx = match &args[0] {
+            ModelValue::Int(i) => *i,
+            _ => return Err(GatError::ModelError("expected Int index".into())),
+        };
+        let b_idx = match &args[1] {
+            ModelValue::Int(i) => *i,
+            _ => return Err(GatError::ModelError("expected Int index".into())),
+        };
+        let a = carrier_for_op
+            .get(a_idx as usize)
+            .ok_or_else(|| GatError::ModelError(format!("carrier index {a_idx} out of range")))?
+            .clone();
+        let b = carrier_for_op
+            .get(b_idx as usize)
+            .ok_or_else(|| GatError::ModelError(format!("carrier index {b_idx} out of range")))?
+            .clone();
+        let result = combine_for_op(&a, &b);
+        let r_idx = carrier_for_op
+            .iter()
+            .position(|x| x == &result)
+            .ok_or_else(|| {
+                GatError::ModelError(
+                    "monoid carrier not closed under combine — result missing from sample".into(),
+                )
+            })?;
+        Ok(ModelValue::Int(r_idx as i64))
+    });
+
+    let _ = binop_name; // kept for clippy when string capture inlines.
+    model
+}
+
+/// Run [`check_model`] on a monoid-shape theory with a Rust carrier.
+///
+/// # Errors
+///
+/// As [`check_group_model`]: any model-evaluation error surfaces; a
+/// successful return with an empty `Vec` means every monoid axiom
+/// (left identity, right identity, associativity, plus commutativity
+/// if the theory declares it) holds on the supplied carrier.
+pub fn check_monoid_model<M, F>(
+    name: impl Into<String>,
+    theory: &panproto_gat::Theory,
+    sort_name: &str,
+    empty_op: &str,
+    binop_name: &str,
+    carrier: &[M],
+    empty_value: M,
+    combine: F,
+) -> Result<Vec<EquationViolation>, GatError>
+where
+    M: Clone + PartialEq + Send + Sync + 'static,
+    F: Fn(&M, &M) -> M + Send + Sync + 'static,
+{
+    let model = monoid_model(
+        name,
+        sort_name,
+        empty_op,
+        binop_name,
+        carrier,
+        empty_value,
+        combine,
+    );
+    check_unbounded(&model, theory)
+}
+
+#[cfg(test)]
+mod structural_law_harness_tests {
+    use super::*;
+    use crate::theories::{articulation, sample_bank, section_metadata};
+    use neume_core::{
+        Articulation, EventDecoration, SampleBankResolver, SectionMetadata,
+    };
+
+    #[test]
+    fn section_metadata_satisfies_monoid_axioms_on_finite_carrier() {
+        // Carrier: empty, {title=A}, {title=B}, {composer=C}, {title=A composer=C}.
+        let m_empty = SectionMetadata::empty();
+        let m_a = SectionMetadata::empty().with_title("A");
+        let m_b = SectionMetadata::empty().with_title("B");
+        let m_c = SectionMetadata::empty().with_composer("C");
+        let m_ac = SectionMetadata::empty().with_title("A").with_composer("C");
+
+        // Carrier closure under merge: include every binary merge result.
+        // Right-biased on title, preserves composer.
+        let m_bc = SectionMetadata::empty().with_title("B").with_composer("C");
+        let carrier = vec![
+            m_empty.clone(),
+            m_a.clone(),
+            m_b.clone(),
+            m_c.clone(),
+            m_ac.clone(),
+            m_bc.clone(),
+        ];
+
+        let violations = check_monoid_model(
+            "SectionMetadata-finite",
+            &section_metadata::theory(),
+            section_metadata::METADATA,
+            section_metadata::EMPTY_OP,
+            section_metadata::MERGE_OP,
+            &carrier,
+            m_empty,
+            |a, b| a.clone().merge(b.clone()),
+        )
+        .unwrap();
+
+        assert!(
+            violations.is_empty(),
+            "SectionMetadata monoid axioms violated: {violations:#?}"
+        );
+    }
+
+    /// `SampleBankResolver` over a fixed two-key set is a finite
+    /// algebra closed under right-biased merge, so the monoid axioms
+    /// admit a complete panproto-gat `check_model` proof. The carrier
+    /// is `{None, Some(p)}^{(b1,n1),(b2,n2)}` (every assignment of
+    /// optional pitch to each of two fixed keys). For two keys with
+    /// two pitch alternatives each plus the absent state, the carrier
+    /// has 3² = 9 elements, all closed under right-biased merge.
+    #[test]
+    fn sample_bank_resolver_satisfies_monoid_axioms_on_finite_carrier() {
+        // Two fixed keys, two candidate pitches per key.
+        let mk = |bd: Option<u8>, sn: Option<u8>| -> SampleBankResolver {
+            let mut r = SampleBankResolver::empty();
+            if let Some(p) = bd {
+                r.insert("dirt-samples", "bd", p);
+            }
+            if let Some(p) = sn {
+                r.insert("dirt-samples", "sn", p);
+            }
+            r
+        };
+        let bd_pitches: [Option<u8>; 2] = [None, Some(36)];
+        let sn_pitches: [Option<u8>; 2] = [None, Some(38)];
+        let mut carrier: Vec<SampleBankResolver> = Vec::with_capacity(4);
+        for b in bd_pitches {
+            for s in sn_pitches {
+                carrier.push(mk(b, s));
+            }
+        }
+        // Note: we restrict to a *bounded* alternative set per key so
+        // the carrier is closed under right-biased merge. If both
+        // operands set bd to Some(36), the merge result is Some(36) —
+        // still in carrier. If one sets bd=Some(36) and the other
+        // bd=None, the right-biased winner is whichever is on the
+        // right; both Some(36) and None are in carrier. There is no
+        // bd=Some(42) anywhere, so merge cannot escape.
+        let empty = mk(None, None);
+
+        let violations = check_monoid_model(
+            "SampleBankResolver-finite",
+            &sample_bank::theory(),
+            sample_bank::RESOLVER,
+            sample_bank::EMPTY_OP,
+            sample_bank::MERGE_OP,
+            &carrier,
+            empty,
+            |a, b| {
+                // Right-biased merge: take everything from b, fill gaps from a.
+                let mut out = a.clone();
+                // SampleBankResolver doesn't expose its internal map for
+                // iteration; reconstruct by trying each key on the right.
+                for key in [("dirt-samples", "bd"), ("dirt-samples", "sn")] {
+                    let r_ref = neume_core::SampleBankRef::new(key.0, key.1);
+                    if let Some(p) = neume_core::Resolve::resolve(b, &r_ref) {
+                        out.insert(key.0, key.1, p);
+                    }
+                }
+                out
+            },
+        )
+        .unwrap();
+        assert!(
+            violations.is_empty(),
+            "SampleBankResolver monoid axioms violated: {violations:#?}"
+        );
+    }
+
+    /// The free monoid `Articulation*` is not finite-carrier-closed: a
+    /// carrier of length-≤N decorations produces length-2N outputs
+    /// under `append`, which escape the carrier for any finite N.
+    /// `check_model` requires carrier closure (it samples assignments
+    /// from the carrier and demands every `op` result lie within it),
+    /// so a panproto-gat-level proof of the monoid laws over the free
+    /// algebra is *categorically inadmissible* — the algebra is
+    /// genuinely infinite. The corresponding finite-quotient algebra
+    /// (idempotent / length-truncated) would satisfy `check_model` but
+    /// would not be the algebra `EventDecoration` actually carries.
+    ///
+    /// The monoid laws on `EventDecoration` are therefore witnessed
+    /// directly by the property tests in [`neume_core::articulation`]:
+    /// `empty_is_monoid_identity`, `append_concatenates_articulations`,
+    /// `append_is_associative`. These verify the laws on the free
+    /// carrier without the carrier-closure restriction, which is the
+    /// mathematically correct setting for the free monoid.
+    #[test]
+    fn event_decoration_monoid_laws_witnessed_in_carrier_crate() {
+        // Sentinel: this test documents the categorical limitation.
+        // The actual law harness lives in `neume_core::articulation`.
+        let a = EventDecoration::from_articulations([Articulation::Accent]);
+        let id = EventDecoration::empty();
+        assert_eq!(id.clone().append(a.clone()), a, "left identity");
+        assert_eq!(a.clone().append(id), a, "right identity");
+    }
+}
