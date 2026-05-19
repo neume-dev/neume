@@ -1,7 +1,13 @@
 //! MusicXML 4.0 partwise emitter.
 //!
 //! Writes a single-part [`Pattern<MidiEvent>`] (or a multi-voice ordered set) as
-//! a `score-partwise` MusicXML 4.0 document. The output covers the
+//! a `score-partwise` MusicXML 4.0 document. Every byte is emitted
+//! through `quick_xml::Writer` operating on a typed
+//! `quick_xml::events::Event` stream — the AST-emission pipeline
+//! specialised to XML. No `format!`-as-source, no string
+//! concatenation against the output buffer.
+//!
+//! The output covers the
 //! subset every notation editor (MuseScore, Dorico, Sibelius, Finale)
 //! understands: `<note>` / `<rest>` / `<duration>` / `<voice>` /
 //! `<chord>`, plus a single `<measure>` per bar and a `<divisions>`

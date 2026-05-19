@@ -8,12 +8,19 @@
 //!
 //! Device chains, automation, and routing are out of scope. The goal
 //! is round-trip of the note data into Reaper for further editing.
+//!
+//! # Structured emission
+//!
+//! Every byte written goes through a typed `RppNode` ADT.
+//! [`build_project`] folds the voices into a single `RppNode` tree;
+//! [`emit_node`] writes that tree to a byte buffer via a single
+//! recursive traversal. No `format!`-as-source, no scattered
+//! `writeln!` against an output buffer outside the emit traversal.
 
-use std::io::Write;
 use std::path::Path;
 
-use neume_core::{MidiEvent, Pattern};
 use neume_core::ticks::{BAR, Ticks};
+use neume_core::{MidiEvent, Pattern};
 
 const REAPER_PPQ: u32 = 960;
 
@@ -49,7 +56,28 @@ impl Default for RppOptions<'_> {
     }
 }
 
-fn pattern_to_midi_events(pat: &Pattern<MidiEvent>, ppq: u32) -> Vec<String> {
+/// One element of the Reaper-project tree. Either a leaf scalar
+/// expression (a single line beginning with an UPPERCASE tag) or a
+/// container `<TAG ...>` block holding child nodes.
+#[derive(Clone, Debug)]
+enum RppNode {
+    /// A scalar `TAG arg1 arg2 ...` line.
+    Scalar { tag: &'static str, args: Vec<String> },
+    /// A `<TAG arg1 ...>` block with children, terminated by `>`.
+    Block {
+        tag: &'static str,
+        args: Vec<String>,
+        children: Vec<RppNode>,
+    },
+}
+
+/// Convert a value into the wire representation Reaper expects.
+/// Strings get double-quoted; everything else passes through.
+fn rpp_str(s: &str) -> String {
+    format!("\"{s}\"")
+}
+
+fn pattern_to_event_nodes(pat: &Pattern<MidiEvent>, ppq: u32) -> Vec<RppNode> {
     #[derive(Copy, Clone)]
     struct Msg {
         tick: i64,
@@ -78,16 +106,26 @@ fn pattern_to_midi_events(pat: &Pattern<MidiEvent>, ppq: u32) -> Vec<String> {
         });
     }
     msgs.sort_by_key(|m| (m.tick, m.priority));
-    let mut out: Vec<String> = Vec::with_capacity(msgs.len());
+    let mut out: Vec<RppNode> = Vec::with_capacity(msgs.len());
     let mut cursor: i64 = 0;
     for m in msgs {
         let delta = (m.tick - cursor).max(0);
-        out.push(format!(
-            "        E {delta} {:02x} {:02x} {:02x}",
-            m.status, m.data1, m.data2
-        ));
+        out.push(RppNode::Scalar {
+            tag: "E",
+            args: vec![
+                delta.to_string(),
+                format!("{:02x}", m.status),
+                format!("{:02x}", m.data1),
+                format!("{:02x}", m.data2),
+            ],
+        });
         cursor = m.tick;
     }
+    // Reaper's End-of-Track meta event.
+    out.push(RppNode::Scalar {
+        tag: "E",
+        args: vec!["0".into(), "b0".into(), "7b".into(), "00".into()],
+    });
     out
 }
 
@@ -99,11 +137,243 @@ fn end_ticks(pat: &Pattern<MidiEvent>, fallback: Ticks) -> Ticks {
         .unwrap_or(fallback)
 }
 
+fn build_project(voices: &[(&str, &Pattern<MidiEvent>)], opts: &RppOptions<'_>) -> RppNode {
+    let header_children = vec![
+        RppNode::Scalar { tag: "RIPPLE", args: vec!["0".into()] },
+        RppNode::Scalar { tag: "GROUPOVERRIDE", args: vec!["0".into(), "0".into(), "0".into()] },
+        RppNode::Scalar {
+            tag: "TEMPO",
+            args: vec![format!("{:.6}", opts.bpm), "4".into(), "4".into()],
+        },
+        RppNode::Scalar { tag: "PROJTITLE", args: vec![rpp_str(opts.project_title)] },
+        RppNode::Scalar { tag: "PROJOFFS", args: vec!["0".into(), "0".into()] },
+    ];
+
+    let mut children = header_children;
+    for (name, pat) in voices {
+        children.push(build_track(name, pat, opts));
+    }
+
+    RppNode::Block {
+        tag: "REAPER_PROJECT",
+        args: vec!["0.1".into(), rpp_str("7.0/neume"), "1700000000".into()],
+        children,
+    }
+}
+
+fn build_track(name: &str, pat: &Pattern<MidiEvent>, opts: &RppOptions<'_>) -> RppNode {
+    let item_end_ticks = end_ticks(pat, opts.bar_ticks);
+    let item_end_seconds = ticks_to_seconds(item_end_ticks, opts.ppq, opts.bpm);
+
+    let track_children = vec![
+        RppNode::Scalar { tag: "NAME", args: vec![rpp_str(name)] },
+        RppNode::Scalar { tag: "PEAKCOL", args: vec!["16576".into(), "1".into()] },
+        RppNode::Scalar { tag: "BEAT", args: vec!["-1".into()] },
+        RppNode::Scalar { tag: "AUTOMODE", args: vec!["0".into()] },
+        RppNode::Scalar {
+            tag: "VOLPAN",
+            args: vec!["1".into(), "0".into(), "-1".into(), "-1".into(), "1".into()],
+        },
+        RppNode::Scalar { tag: "MUTESOLO", args: vec!["0".into(), "0".into(), "0".into()] },
+        RppNode::Scalar { tag: "IPHASE", args: vec!["0".into()] },
+        RppNode::Scalar { tag: "ISBUS", args: vec!["0".into(), "0".into()] },
+        RppNode::Scalar {
+            tag: "BUSCOMP",
+            args: vec!["0".into(), "0".into(), "0".into(), "0".into(), "0".into()],
+        },
+        RppNode::Scalar {
+            tag: "SHOWINMIX",
+            args: vec![
+                "1".into(),
+                "0.6667".into(),
+                "0.5".into(),
+                "1".into(),
+                "0.5".into(),
+                "0".into(),
+                "-1".into(),
+            ],
+        },
+        RppNode::Scalar { tag: "FREEMODE", args: vec!["0".into()] },
+        RppNode::Scalar {
+            tag: "REC",
+            args: vec![
+                "0".into(),
+                "0".into(),
+                "1".into(),
+                "0".into(),
+                "0".into(),
+                "0".into(),
+                "0".into(),
+                "0".into(),
+            ],
+        },
+        RppNode::Scalar { tag: "VU", args: vec!["2".into()] },
+        RppNode::Scalar {
+            tag: "TRACKHEIGHT",
+            args: vec!["0".into(); 7],
+        },
+        RppNode::Scalar {
+            tag: "INQ",
+            args: vec![
+                "0".into(),
+                "0".into(),
+                "0".into(),
+                "0.5".into(),
+                "100".into(),
+                "0".into(),
+                "0".into(),
+                "100".into(),
+            ],
+        },
+        RppNode::Scalar { tag: "NCHAN", args: vec!["2".into()] },
+        RppNode::Scalar { tag: "FX", args: vec!["1".into()] },
+        RppNode::Scalar {
+            tag: "TRACKID",
+            args: vec![format!("{{{}}}", name.to_uppercase())],
+        },
+        RppNode::Scalar { tag: "PERF", args: vec!["0".into()] },
+        RppNode::Scalar { tag: "MIDIOUT", args: vec!["-1".into()] },
+        RppNode::Scalar { tag: "MAINSEND", args: vec!["1".into(), "0".into()] },
+        build_item(name, pat, item_end_seconds, opts),
+    ];
+
+    RppNode::Block {
+        tag: "TRACK",
+        args: Vec::new(),
+        children: track_children,
+    }
+}
+
+fn build_item(
+    name: &str,
+    pat: &Pattern<MidiEvent>,
+    item_end_seconds: f64,
+    opts: &RppOptions<'_>,
+) -> RppNode {
+    let source = RppNode::Block {
+        tag: "SOURCE",
+        args: vec!["MIDI".into()],
+        children: {
+            let mut c = vec![RppNode::Scalar {
+                tag: "HASDATA",
+                args: vec!["1".into(), REAPER_PPQ.to_string(), "QN".into()],
+            }];
+            c.extend(pattern_to_event_nodes(pat, opts.ppq));
+            c
+        },
+    };
+
+    let item_children = vec![
+        RppNode::Scalar { tag: "POSITION", args: vec!["0".into()] },
+        RppNode::Scalar { tag: "LENGTH", args: vec![format!("{item_end_seconds:.10}")] },
+        RppNode::Scalar { tag: "LOOP", args: vec!["1".into()] },
+        RppNode::Scalar { tag: "ALLTAKES", args: vec!["0".into()] },
+        RppNode::Scalar {
+            tag: "FADEIN",
+            args: vec![
+                "1".into(),
+                "0".into(),
+                "0".into(),
+                "1".into(),
+                "0".into(),
+                "0".into(),
+                "0".into(),
+            ],
+        },
+        RppNode::Scalar {
+            tag: "FADEOUT",
+            args: vec![
+                "1".into(),
+                "0".into(),
+                "0".into(),
+                "1".into(),
+                "0".into(),
+                "0".into(),
+                "0".into(),
+            ],
+        },
+        RppNode::Scalar { tag: "MUTE", args: vec!["0".into(), "0".into()] },
+        RppNode::Scalar { tag: "SEL", args: vec!["0".into()] },
+        RppNode::Scalar {
+            tag: "IGUID",
+            args: vec![format!("{{{}-ITEM}}", name.to_uppercase())],
+        },
+        RppNode::Scalar { tag: "IID", args: vec!["1".into()] },
+        RppNode::Scalar { tag: "NAME", args: vec![rpp_str(name)] },
+        RppNode::Scalar {
+            tag: "VOLPAN",
+            args: vec!["1".into(), "0".into(), "1".into(), "-1".into()],
+        },
+        RppNode::Scalar { tag: "SOFFS", args: vec!["0".into()] },
+        RppNode::Scalar {
+            tag: "PLAYRATE",
+            args: vec![
+                "1".into(),
+                "1".into(),
+                "0".into(),
+                "-1".into(),
+                "0".into(),
+                "0.0025".into(),
+            ],
+        },
+        RppNode::Scalar { tag: "CHANMODE", args: vec!["0".into()] },
+        RppNode::Scalar {
+            tag: "GUID",
+            args: vec![format!("{{{}-GUID}}", name.to_uppercase())],
+        },
+        source,
+    ];
+
+    RppNode::Block {
+        tag: "ITEM",
+        args: Vec::new(),
+        children: item_children,
+    }
+}
+
+/// Deterministic AST → bytes serializer. `depth` controls indentation.
+fn emit_node(node: &RppNode, depth: usize, out: &mut Vec<u8>) -> std::io::Result<()> {
+    let indent = "  ".repeat(depth);
+    match node {
+        RppNode::Scalar { tag, args } => {
+            out.extend_from_slice(indent.as_bytes());
+            out.extend_from_slice(tag.as_bytes());
+            for a in args {
+                out.push(b' ');
+                out.extend_from_slice(a.as_bytes());
+            }
+            out.push(b'\n');
+        }
+        RppNode::Block { tag, args, children } => {
+            out.extend_from_slice(indent.as_bytes());
+            out.push(b'<');
+            out.extend_from_slice(tag.as_bytes());
+            for a in args {
+                out.push(b' ');
+                out.extend_from_slice(a.as_bytes());
+            }
+            out.push(b'\n');
+            for child in children {
+                emit_node(child, depth + 1, out)?;
+            }
+            out.extend_from_slice(indent.as_bytes());
+            out.push(b'>');
+            out.push(b'\n');
+        }
+    }
+    Ok(())
+}
+
 /// Write `voices` as a single Reaper `.rpp` project file.
 ///
 /// Each `(name, pattern)` becomes one `TRACK` with a single MIDI
 /// item starting at project time 0. The item's length is the
 /// pattern's last event-end converted to seconds at `bpm`.
+///
+/// Internally builds an [`RppNode`] tree and serialises it through
+/// a single recursive `emit_node` traversal; the public function
+/// performs no string-formatting against the output buffer
+/// directly.
 pub fn write_rpp(
     voices: &[(&str, &Pattern<MidiEvent>)],
     path: impl AsRef<Path>,
@@ -116,70 +386,9 @@ pub fn write_rpp(
         }
     }
 
+    let project = build_project(voices, opts);
     let mut out: Vec<u8> = Vec::new();
-    writeln!(out, "<REAPER_PROJECT 0.1 \"7.0/neume\" 1700000000")?;
-    writeln!(out, "  RIPPLE 0")?;
-    writeln!(out, "  GROUPOVERRIDE 0 0 0")?;
-    writeln!(out, "  TEMPO {:.6} 4 4", opts.bpm)?;
-    writeln!(out, "  PROJTITLE \"{}\"", opts.project_title)?;
-    writeln!(out, "  PROJOFFS 0 0")?;
-
-    for (name, pat) in voices {
-        writeln!(out, "  <TRACK")?;
-        writeln!(out, "    NAME \"{name}\"")?;
-        writeln!(out, "    PEAKCOL 16576 1")?;
-        writeln!(out, "    BEAT -1")?;
-        writeln!(out, "    AUTOMODE 0")?;
-        writeln!(out, "    VOLPAN 1 0 -1 -1 1")?;
-        writeln!(out, "    MUTESOLO 0 0 0")?;
-        writeln!(out, "    IPHASE 0")?;
-        writeln!(out, "    ISBUS 0 0")?;
-        writeln!(out, "    BUSCOMP 0 0 0 0 0")?;
-        writeln!(out, "    SHOWINMIX 1 0.6667 0.5 1 0.5 0 -1")?;
-        writeln!(out, "    FREEMODE 0")?;
-        writeln!(out, "    REC 0 0 1 0 0 0 0 0")?;
-        writeln!(out, "    VU 2")?;
-        writeln!(out, "    TRACKHEIGHT 0 0 0 0 0 0 0")?;
-        writeln!(out, "    INQ 0 0 0 0.5 100 0 0 100")?;
-        writeln!(out, "    NCHAN 2")?;
-        writeln!(out, "    FX 1")?;
-        writeln!(out, "    TRACKID {{{}}}", name.to_uppercase())?;
-        writeln!(out, "    PERF 0")?;
-        writeln!(out, "    MIDIOUT -1")?;
-        writeln!(out, "    MAINSEND 1 0")?;
-
-        let item_end_ticks = end_ticks(pat, opts.bar_ticks);
-        let item_end_seconds = ticks_to_seconds(item_end_ticks, opts.ppq, opts.bpm);
-
-        writeln!(out, "    <ITEM")?;
-        writeln!(out, "      POSITION 0")?;
-        writeln!(out, "      LENGTH {item_end_seconds:.10}")?;
-        writeln!(out, "      LOOP 1")?;
-        writeln!(out, "      ALLTAKES 0")?;
-        writeln!(out, "      FADEIN 1 0 0 1 0 0 0")?;
-        writeln!(out, "      FADEOUT 1 0 0 1 0 0 0")?;
-        writeln!(out, "      MUTE 0 0")?;
-        writeln!(out, "      SEL 0")?;
-        writeln!(out, "      IGUID {{{}-ITEM}}", name.to_uppercase())?;
-        writeln!(out, "      IID 1")?;
-        writeln!(out, "      NAME \"{name}\"")?;
-        writeln!(out, "      VOLPAN 1 0 1 -1")?;
-        writeln!(out, "      SOFFS 0")?;
-        writeln!(out, "      PLAYRATE 1 1 0 -1 0 0.0025")?;
-        writeln!(out, "      CHANMODE 0")?;
-        writeln!(out, "      GUID {{{}-GUID}}", name.to_uppercase())?;
-        writeln!(out, "      <SOURCE MIDI")?;
-        writeln!(out, "        HASDATA 1 {REAPER_PPQ} QN")?;
-        for line in pattern_to_midi_events(pat, opts.ppq) {
-            writeln!(out, "{line}")?;
-        }
-        writeln!(out, "        E 0 b0 7b 00")?;
-        writeln!(out, "      >")?;
-        writeln!(out, "    >")?;
-        writeln!(out, "  >")?;
-    }
-
-    writeln!(out, ">")?;
+    emit_node(&project, 0, &mut out)?;
     std::fs::write(path_ref, out)
 }
 
@@ -216,5 +425,31 @@ mod tests {
         assert_eq!(body.matches("<TRACK").count(), 2);
         assert!(body.contains("NAME \"alpha\""));
         assert!(body.contains("NAME \"beta\""));
+    }
+
+    #[test]
+    fn emit_node_is_deterministic_under_repetition() {
+        // Same input → byte-identical output (no HashMap iteration
+        // order leaking through the serializer).
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "p");
+        let dir = tempfile::tempdir().unwrap();
+        let path1 = dir.path().join("a.rpp");
+        let path2 = dir.path().join("b.rpp");
+        write_rpp(&[("voice", &p)], &path1, &RppOptions::default()).unwrap();
+        write_rpp(&[("voice", &p)], &path2, &RppOptions::default()).unwrap();
+        assert_eq!(
+            std::fs::read(&path1).unwrap(),
+            std::fs::read(&path2).unwrap()
+        );
+    }
+
+    #[test]
+    fn end_of_track_event_is_always_emitted() {
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "p");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("eot.rpp");
+        write_rpp(&[("voice", &p)], &path, &RppOptions::default()).unwrap();
+        let body = std::fs::read_to_string(&path).unwrap();
+        assert!(body.contains("E 0 b0 7b 00"), "End-of-Track marker missing");
     }
 }
