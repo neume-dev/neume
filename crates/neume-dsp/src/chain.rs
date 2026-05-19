@@ -383,7 +383,7 @@ mod tests {
         let mut chain = EffectChain::new(48_000.0);
         for v in 0..5 {
             chain.set_param(ChainTarget::FormantVowel, v as f64);
-            chain.process_stereo(0.3, 0.3);
+            let _ = chain.process_stereo(0.3, 0.3);
         }
     }
 
@@ -436,7 +436,7 @@ mod tests {
         let mut chain = EffectChain::new(48_000.0);
         chain.set_param(ChainTarget::HpfCutoff, 500.0);
         for _ in 0..500 {
-            chain.process_stereo(1.0, 1.0);
+            let _ = chain.process_stereo(1.0, 1.0);
         }
         chain.reset();
         assert_eq!(chain.hpf.xl1, 0.0);

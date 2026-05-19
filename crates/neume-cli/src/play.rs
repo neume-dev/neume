@@ -792,7 +792,7 @@ fn peak_and_rms(samples: &[f32]) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neume_core::{MidiEvent, Pattern};
+    use neume_core::Pattern;
     use neume_live::track::Track;
     use neume_live::{ArrangementSection, Clip, Scene, Session};
 

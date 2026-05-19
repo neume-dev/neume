@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn pattern_schedules_note_on_and_off() {
-        use neume_core::{MidiEvent, Pattern};
+        use neume_core::Pattern;
         let t = Transport::new();
         t.play();
         let engine = Engine::new(t);
@@ -431,7 +431,7 @@ mod tests {
 
     #[test]
     fn empty_pattern_schedules_nothing() {
-        use neume_core::{MidiEvent, Pattern};
+        use neume_core::Pattern;
         let engine = Engine::new(transport_playing());
         let p = Pattern::from_events(std::iter::empty::<neume_core::MidiEvent>(), "empty");
         engine.schedule_pattern(&p, 0, "synth:default");

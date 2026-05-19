@@ -197,7 +197,7 @@ mod tests {
             bits: 24,
             decim_rate: 100.0,
         });
-        bc.process_stereo(0.5, 0.5);
+        let _ = bc.process_stereo(0.5, 0.5);
         bc.reset();
         assert_eq!(bc.held_l, 0.0);
         assert_eq!(bc.held_r, 0.0);

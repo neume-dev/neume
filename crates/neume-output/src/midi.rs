@@ -175,7 +175,7 @@ pub fn write_midi(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neume_core::{Event, MidiEvent, Pattern};
+    use neume_core::{MidiEvent, Pattern};
 
     #[test]
     fn ppq_out_of_range_is_rejected() {

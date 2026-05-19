@@ -255,7 +255,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn coKarr_carrier_is_closed() {
+    fn cokarr_carrier_is_closed() {
         CoKArr::assert_closed();
     }
 

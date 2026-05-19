@@ -213,7 +213,7 @@ mod tests {
         let mut cp = CoarsePitch::new(48_000.0);
         cp.set_params(CoarsePitchParams { semitones: 7.0 });
         for _ in 0..100 {
-            cp.process_stereo(0.5, 0.5);
+            let _ = cp.process_stereo(0.5, 0.5);
         }
         cp.reset();
         assert_eq!(cp.write_idx, 0);

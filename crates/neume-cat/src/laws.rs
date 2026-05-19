@@ -1244,7 +1244,7 @@ where
 #[cfg(test)]
 mod structural_law_harness_tests {
     use super::*;
-    use crate::theories::{articulation, sample_bank, section_metadata};
+    use crate::theories::{sample_bank, section_metadata};
     use neume_core::{
         Articulation, EventDecoration, SampleBankResolver, SectionMetadata,
     };

@@ -445,7 +445,7 @@ mod dyn_others_tests {
     use neume_cat::instances::indiscrete_groupoid::{IndiscreteGroupoid, Mor as IndMor, Obj as IndObj};
     use neume_cat::instances::temporal_media::{Tree, TemporalMedia};
     use neume_cat::laws::ValueRoundTrip;
-    use neume_cat::traits::Group;
+
 
     #[test]
     fn cyclic_tower_adapter_exposes_depth_and_periods() {

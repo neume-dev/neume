@@ -989,7 +989,7 @@ fn emit_cc_events(
 mod tests {
     use super::*;
     use neume_core::ticks::{BAR, QUARTER};
-    use neume_core::Event;
+
 
     fn mk_event(start: Ticks, pitch: u8, vel: u8) -> AnnotatedMidiEvent {
         AnnotatedMidiEvent::from_midi(MidiEvent::new(start, QUARTER, pitch, vel, 0).unwrap())

@@ -203,7 +203,7 @@ fn parse_constraint_i64(constraints: &[Constraint], sort: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neume_core::Event;
+
 
     #[test]
     fn full_tidal_d1_with_one_pattern_extracts_one_pattern() {

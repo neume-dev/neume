@@ -728,7 +728,7 @@ pub fn tidal_mini_to_annotated_pattern(
 mod tests {
     use super::*;
     use crate::{ForeignLanguage, ForeignRegistry};
-    use neume_core::Event;
+
 
     fn parse_tidal(src: &str) -> Schema {
         ForeignRegistry::new()

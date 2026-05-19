@@ -294,7 +294,7 @@ mod tests {
     fn reset_clears_filter_state() {
         let mut f = FormantFilter::new(48_000.0);
         for _ in 0..100 {
-            f.process_stereo(0.5, 0.5);
+            let _ = f.process_stereo(0.5, 0.5);
         }
         f.reset();
         // After reset, internal states are zero.

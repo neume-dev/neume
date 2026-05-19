@@ -28,7 +28,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use neume_core::{Event, MidiEvent, Pattern};
+use neume_core::Pattern;
 use neume_core::ticks::Ticks;
 
 use neume_live::clip::Clip;

@@ -203,7 +203,7 @@ fn path_diffs_decompose_the_composite_diff() {
     let r1 = h
         .commit_schema(&midi_event_schema().unwrap(), "c1", "a")
         .expect("c1");
-    let r2 = h
+    let _r2 = h
         .commit_schema(&pattern_schema().unwrap(), "c2", "a")
         .expect("c2");
     let r3 = h
