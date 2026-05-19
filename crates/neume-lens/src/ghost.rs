@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use neume_core::ticks::{BAR, SIXTEENTH, Ticks};
-use neume_core::{Event, Pattern};
+use neume_core::{MidiEvent, Pattern};
 
 /// Add ghost notes at `positions` (indices in `grid`-tick units) within
 /// each bar.
@@ -13,12 +13,12 @@ use neume_core::{Event, Pattern};
 /// is empty). Ghost duration defaults to one `grid` cell.
 #[must_use]
 pub fn ghost(
-    pattern: &Pattern,
+    pattern: &Pattern<MidiEvent>,
     positions: &[i64],
     velocity: u8,
     grid: Ticks,
     duration_ticks: Option<Ticks>,
-) -> Pattern {
+) -> Pattern<MidiEvent> {
     let grid = if grid == 0 { SIXTEENTH } else { grid };
     let dur = duration_ticks.unwrap_or(grid);
 
@@ -26,7 +26,7 @@ pub fn ghost(
         return Pattern::empty(pattern.name.clone());
     }
 
-    let mut by_bar: HashMap<i64, Vec<Event>> = HashMap::new();
+    let mut by_bar: HashMap<i64, Vec<MidiEvent>> = HashMap::new();
     for ev in pattern.events() {
         let bar = ev.start_tick.div_euclid(BAR);
         by_bar.entry(bar).or_default().push(*ev);
@@ -35,7 +35,7 @@ pub fn ghost(
     let primary_channel = pattern.events()[0].channel;
     let primary_pitch = pattern.events()[0].pitch;
 
-    let mut out: Vec<Event> = pattern.events().to_vec();
+    let mut out: Vec<MidiEvent> = pattern.events().to_vec();
     for bar in 0..=last_bar {
         let bar_events = by_bar.get(&bar).cloned().unwrap_or_default();
         let (pitch, channel) = if bar_events.is_empty() {
@@ -54,7 +54,7 @@ pub fn ghost(
         let bar_offset = bar * BAR;
         for &pos in positions {
             let tick = bar_offset + pos * grid;
-            if let Ok(ev) = Event::new(tick, dur, pitch, velocity.max(1), channel) {
+            if let Ok(ev) = MidiEvent::new(tick, dur, pitch, velocity.max(1), channel) {
                 out.push(ev);
             }
         }
@@ -78,9 +78,9 @@ mod tests {
     fn ghosts_inherit_modal_pitch_per_bar() {
         let p = Pattern::from_events(
             [
-                Event::new(0, 240, 60, 100, 0).unwrap(),
-                Event::new(BAR / 2, 240, 60, 100, 0).unwrap(),
-                Event::new(BAR + 240, 240, 64, 100, 0).unwrap(),
+                MidiEvent::new(0, 240, 60, 100, 0).unwrap(),
+                MidiEvent::new(BAR / 2, 240, 60, 100, 0).unwrap(),
+                MidiEvent::new(BAR + 240, 240, 64, 100, 0).unwrap(),
             ],
             "p",
         );
@@ -98,10 +98,10 @@ mod tests {
         // 4 events spread across 2 bars; bar 0 and bar 1.
         let p = Pattern::from_events(
             [
-                Event::new(0, 240, 60, 100, 0).unwrap(),
-                Event::new(BAR / 2, 240, 60, 100, 0).unwrap(),
-                Event::new(BAR, 240, 60, 100, 0).unwrap(),
-                Event::new(BAR + BAR / 2, 240, 60, 100, 0).unwrap(),
+                MidiEvent::new(0, 240, 60, 100, 0).unwrap(),
+                MidiEvent::new(BAR / 2, 240, 60, 100, 0).unwrap(),
+                MidiEvent::new(BAR, 240, 60, 100, 0).unwrap(),
+                MidiEvent::new(BAR + BAR / 2, 240, 60, 100, 0).unwrap(),
             ],
             "p",
         );
@@ -115,11 +115,11 @@ mod tests {
     #[test]
     fn ghost_velocity_not_exceeding_configured() {
         let p = Pattern::from_events(
-            [Event::new(0, 240, 60, 100, 0).unwrap()],
+            [MidiEvent::new(0, 240, 60, 100, 0).unwrap()],
             "p",
         );
         let q = ghost(&p, &[2, 6, 10, 14], 20, SIXTEENTH, None);
-        let ghosts: Vec<&Event> = q
+        let ghosts: Vec<&MidiEvent> = q
             .events()
             .iter()
             .filter(|e| e.start_tick != 0)
@@ -133,8 +133,8 @@ mod tests {
     fn ghost_originals_untouched() {
         let p = Pattern::from_events(
             [
-                Event::new(0, 240, 60, 100, 0).unwrap(),
-                Event::new(BAR / 2, 240, 60, 100, 0).unwrap(),
+                MidiEvent::new(0, 240, 60, 100, 0).unwrap(),
+                MidiEvent::new(BAR / 2, 240, 60, 100, 0).unwrap(),
             ],
             "p",
         );

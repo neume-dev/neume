@@ -1,7 +1,7 @@
 //! Per-grid-position velocity-accent modifier.
 
 use neume_core::ticks::{BAR, SIXTEENTH, Ticks};
-use neume_core::{Event, Pattern};
+use neume_core::{MidiEvent, Pattern};
 
 use crate::common::clamp_velocity;
 
@@ -13,22 +13,22 @@ use crate::common::clamp_velocity;
 /// and full application (1.0).
 #[must_use]
 pub fn apply_accent_pattern(
-    pattern: &Pattern,
+    pattern: &Pattern<MidiEvent>,
     accents: &[i32],
     grid: Ticks,
     strength: f64,
-) -> Pattern {
+) -> Pattern<MidiEvent> {
     if accents.is_empty() {
         return pattern.clone();
     }
     let grid = if grid == 0 { SIXTEENTH } else { grid };
     let n = accents.len() as i64;
-    let mut out: Vec<Event> = Vec::with_capacity(pattern.len());
+    let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
         let idx = (ev.start_tick.rem_euclid(BAR).div_euclid(grid)).rem_euclid(n) as usize;
         let offset = (f64::from(accents[idx]) * strength) as i32;
         let new_v = clamp_velocity(f64::from(ev.velocity) + f64::from(offset));
-        out.push(Event {
+        out.push(MidiEvent {
             velocity: new_v,
             ..*ev
         });
@@ -42,14 +42,14 @@ mod tests {
 
     #[test]
     fn empty_accents_returns_clone() {
-        let p = Pattern::from_events([Event::new(0, 240, 60, 80, 0).unwrap()], "p");
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 80, 0).unwrap()], "p");
         let q = apply_accent_pattern(&p, &[], SIXTEENTH, 1.0);
         assert_eq!(p.events(), q.events());
     }
 
     #[test]
     fn first_position_gets_first_accent_offset() {
-        let p = Pattern::from_events([Event::new(0, 240, 60, 80, 0).unwrap()], "p");
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 80, 0).unwrap()], "p");
         let q = apply_accent_pattern(&p, &[10, -5, 0, 5], SIXTEENTH, 1.0);
         assert_eq!(q.events()[0].velocity, 90);
     }
@@ -57,7 +57,7 @@ mod tests {
     #[test]
     fn accent_preserves_event_count() {
         let p = Pattern::from_events(
-            (0..8).map(|i| Event::new(i * SIXTEENTH, 240, 60, 80, 0).unwrap()),
+            (0..8).map(|i| MidiEvent::new(i * SIXTEENTH, 240, 60, 80, 0).unwrap()),
             "p",
         );
         let q = apply_accent_pattern(&p, &[10, -5, 0, 5], SIXTEENTH, 1.0);
@@ -70,10 +70,10 @@ mod tests {
         // end up higher velocity than grid 1 events.
         let p = Pattern::from_events(
             [
-                Event::new(0, 240, 60, 80, 0).unwrap(),
-                Event::new(SIXTEENTH, 240, 60, 80, 0).unwrap(),
-                Event::new(SIXTEENTH * 2, 240, 60, 80, 0).unwrap(),
-                Event::new(SIXTEENTH * 3, 240, 60, 80, 0).unwrap(),
+                MidiEvent::new(0, 240, 60, 80, 0).unwrap(),
+                MidiEvent::new(SIXTEENTH, 240, 60, 80, 0).unwrap(),
+                MidiEvent::new(SIXTEENTH * 2, 240, 60, 80, 0).unwrap(),
+                MidiEvent::new(SIXTEENTH * 3, 240, 60, 80, 0).unwrap(),
             ],
             "p",
         );

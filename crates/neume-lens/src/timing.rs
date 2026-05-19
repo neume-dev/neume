@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::hash::BuildHasher;
 
 use neume_core::Pattern;
-use neume_core::event::Event;
+use neume_core::event::MidiEvent;
 use neume_core::ticks::{BAR, QUARTER, Ticks};
 
 use crate::common::LensTarget;
@@ -18,19 +18,19 @@ use crate::noise::uniform_noise;
 /// `QUARTER` so the keys read as beat indices.
 #[must_use]
 pub fn push_pull_beats<S: BuildHasher>(
-    pattern: &Pattern,
+    pattern: &Pattern<MidiEvent>,
     beat_offsets: &HashMap<i64, i64, S>,
     grid: Ticks,
-) -> Pattern {
+) -> Pattern<MidiEvent> {
     let grid = if grid == 0 { QUARTER } else { grid };
-    let mut out: Vec<Event> = Vec::with_capacity(pattern.len());
+    let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
         let beat_idx = ev.start_tick.rem_euclid(BAR).div_euclid(grid);
         let offset = beat_offsets.get(&beat_idx).copied().unwrap_or(0);
         if offset == 0 {
             out.push(*ev);
         } else {
-            out.push(Event {
+            out.push(MidiEvent {
                 start_tick: (ev.start_tick + offset).max(0),
                 ..*ev
             });
@@ -42,7 +42,7 @@ pub fn push_pull_beats<S: BuildHasher>(
 /// Add small random timing jitter; thin wrapper over
 /// [`uniform_noise`] on the onset axis.
 #[must_use]
-pub fn apply_vinyl_drift(pattern: &Pattern, jitter: u32, seed: Option<u64>) -> Pattern {
+pub fn apply_vinyl_drift(pattern: &Pattern<MidiEvent>, jitter: u32, seed: Option<u64>) -> Pattern<MidiEvent> {
     if jitter == 0 {
         return pattern.clone();
     }
@@ -55,7 +55,7 @@ mod tests {
 
     #[test]
     fn empty_offsets_is_identity() {
-        let p = Pattern::from_events([Event::new(0, 240, 60, 80, 0).unwrap()], "p");
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 80, 0).unwrap()], "p");
         let q = push_pull_beats(&p, &HashMap::new(), QUARTER);
         assert_eq!(p.events(), q.events());
     }
@@ -64,8 +64,8 @@ mod tests {
     fn beat_offset_pushes_only_matching_beat() {
         let p = Pattern::from_events(
             [
-                Event::new(0, 240, 60, 80, 0).unwrap(),
-                Event::new(QUARTER, 240, 60, 80, 0).unwrap(),
+                MidiEvent::new(0, 240, 60, 80, 0).unwrap(),
+                MidiEvent::new(QUARTER, 240, 60, 80, 0).unwrap(),
             ],
             "p",
         );
@@ -78,18 +78,18 @@ mod tests {
 
     #[test]
     fn vinyl_drift_zero_jitter_is_identity() {
-        let p = Pattern::from_events([Event::new(0, 240, 60, 80, 0).unwrap()], "p");
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 80, 0).unwrap()], "p");
         let q = apply_vinyl_drift(&p, 0, Some(7));
         assert_eq!(p.events(), q.events());
     }
 
-    fn fixture() -> Pattern {
+    fn fixture() -> Pattern<MidiEvent> {
         Pattern::from_events(
             [
-                Event::new(0, 240, 60, 80, 0).unwrap(),
-                Event::new(480, 240, 62, 80, 0).unwrap(),
-                Event::new(960, 240, 64, 80, 0).unwrap(),
-                Event::new(1440, 240, 65, 80, 0).unwrap(),
+                MidiEvent::new(0, 240, 60, 80, 0).unwrap(),
+                MidiEvent::new(480, 240, 62, 80, 0).unwrap(),
+                MidiEvent::new(960, 240, 64, 80, 0).unwrap(),
+                MidiEvent::new(1440, 240, 65, 80, 0).unwrap(),
             ],
             "p",
         )
@@ -136,7 +136,7 @@ mod tests {
     fn push_pull_shifts_only_matching_beats() {
         // 4 events on each quarter of bar 0.
         let p = Pattern::from_events(
-            (0..4).map(|i| Event::new(i * QUARTER, 240, 60 + i as u8, 80, 0).unwrap()),
+            (0..4).map(|i| MidiEvent::new(i * QUARTER, 240, 60 + i as u8, 80, 0).unwrap()),
             "p",
         );
         let mut offsets = HashMap::new();

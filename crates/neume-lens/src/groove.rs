@@ -1,7 +1,7 @@
 //! Per-grid-position timing-and-velocity offset lens.
 
 use neume_core::ticks::{BAR, SIXTEENTH, Ticks};
-use neume_core::{Event, Pattern};
+use neume_core::{MidiEvent, Pattern};
 use serde::{Deserialize, Serialize};
 
 use crate::common::clamp_velocity;
@@ -75,25 +75,25 @@ impl std::error::Error for GrooveError {}
 /// `strength` (0.0 leaves the pattern unchanged, 1.0 applies fully).
 #[must_use]
 pub fn apply_groove(
-    pattern: &Pattern,
+    pattern: &Pattern<MidiEvent>,
     timing_offsets: &[i32],
     velocity_offsets: &[i32],
     grid: Ticks,
     strength: f64,
-) -> Pattern {
+) -> Pattern<MidiEvent> {
     if timing_offsets.is_empty() || velocity_offsets.is_empty() {
         return pattern.clone();
     }
     let grid = if grid == 0 { SIXTEENTH } else { grid };
     let positions = timing_offsets.len().min(velocity_offsets.len()) as i64;
-    let mut out: Vec<Event> = Vec::with_capacity(pattern.len());
+    let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
         let idx = (ev.start_tick.rem_euclid(BAR).div_euclid(grid)).rem_euclid(positions) as usize;
         let t_off = (f64::from(timing_offsets[idx]) * strength) as i64;
         let v_off = (f64::from(velocity_offsets[idx]) * strength) as i32;
         let new_start = (ev.start_tick + t_off).max(0);
         let new_v = clamp_velocity(f64::from(ev.velocity) + f64::from(v_off));
-        out.push(Event {
+        out.push(MidiEvent {
             start_tick: new_start,
             velocity: new_v,
             ..*ev
@@ -106,11 +106,11 @@ pub fn apply_groove(
 /// [`apply_groove`].
 #[must_use]
 pub fn apply_groove_template(
-    pattern: &Pattern,
+    pattern: &Pattern<MidiEvent>,
     template: &GrooveTemplate,
     grid: Ticks,
     strength: f64,
-) -> Pattern {
+) -> Pattern<MidiEvent> {
     apply_groove(
         pattern,
         &template.timing,
@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn zero_strength_is_identity() {
-        let p = Pattern::from_events([Event::new(0, 240, 60, 80, 0).unwrap()], "p");
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 80, 0).unwrap()], "p");
         let q = apply_groove(&p, &[10, -5, 0, 5], &[5, -5, 0, 5], SIXTEENTH, 0.0);
         assert_eq!(p.events()[0].start_tick, q.events()[0].start_tick);
         assert_eq!(p.events()[0].velocity, q.events()[0].velocity);
@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn full_strength_applies_first_position_offset() {
-        let p = Pattern::from_events([Event::new(0, 240, 60, 80, 0).unwrap()], "p");
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 80, 0).unwrap()], "p");
         let q = apply_groove(&p, &[10, -5, 0, 5], &[5, -5, 0, 5], SIXTEENTH, 1.0);
         assert_eq!(q.events()[0].start_tick, 10);
         assert_eq!(q.events()[0].velocity, 85);
@@ -148,7 +148,7 @@ mod tests {
     #[test]
     fn groove_preserves_event_count() {
         let p = Pattern::from_events(
-            (0..8).map(|i| Event::new(i * SIXTEENTH, 240, 60, 80, 0).unwrap()),
+            (0..8).map(|i| MidiEvent::new(i * SIXTEENTH, 240, 60, 80, 0).unwrap()),
             "p",
         );
         let q = apply_groove(&p, &[10, -5, 0, 5], &[5, -5, 0, 5], SIXTEENTH, 1.0);
@@ -160,7 +160,7 @@ mod tests {
         // 4 events on consecutive sixteenths; expect timing offsets
         // [10, -5, 0, 5] applied in order.
         let p = Pattern::from_events(
-            (0..4).map(|i| Event::new(i * SIXTEENTH, 240, 60 + i as u8, 80, 0).unwrap()),
+            (0..4).map(|i| MidiEvent::new(i * SIXTEENTH, 240, 60 + i as u8, 80, 0).unwrap()),
             "p",
         );
         let q = apply_groove(&p, &[10, -5, 0, 5], &[0, 0, 0, 0], SIXTEENTH, 1.0);

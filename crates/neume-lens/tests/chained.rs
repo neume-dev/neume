@@ -1,13 +1,13 @@
 //! Cross-lens identity and composition invariants.
 //!
 //! These integration tests exercise sequences of public lens operations
-//! plus a few `neume_core::Pattern` ops to validate algebraic identities
+//! plus a few `neume_core::Pattern<MidiEvent>` ops to validate algebraic identities
 //! that the per-module unit tests can't see in isolation.
 
 use std::collections::HashMap;
 
 use neume_core::ticks::{BAR, QUARTER, SIXTEENTH};
-use neume_core::{Event, Pattern};
+use neume_core::{MidiEvent, Pattern};
 
 use neume_lens::{
     apply_accent_pattern, apply_groove, apply_phrase_contour, apply_vinyl_drift, fade_in, ghost,
@@ -16,13 +16,13 @@ use neume_lens::{
 
 const SEED: u64 = 42;
 
-fn fixture() -> Pattern {
+fn fixture() -> Pattern<MidiEvent> {
     Pattern::from_events(
         [
-            Event::new(0, 240, 60, 80, 0).unwrap(),
-            Event::new(480, 240, 62, 80, 0).unwrap(),
-            Event::new(960, 240, 64, 80, 0).unwrap(),
-            Event::new(1440, 240, 65, 80, 0).unwrap(),
+            MidiEvent::new(0, 240, 60, 80, 0).unwrap(),
+            MidiEvent::new(480, 240, 62, 80, 0).unwrap(),
+            MidiEvent::new(960, 240, 64, 80, 0).unwrap(),
+            MidiEvent::new(1440, 240, 65, 80, 0).unwrap(),
         ],
         "test",
     )
@@ -45,9 +45,9 @@ fn transpose_up_then_down_is_identity() {
 
 #[test]
 fn strip_then_repeat_produces_empty_first_bar_in_each_repeat() {
-    // Pattern spans bars 0..=3 with events on quarter notes.
+    // Pattern<MidiEvent> spans bars 0..=3 with events on quarter notes.
     let p = Pattern::from_events(
-        (0..16).map(|i| Event::new(i * QUARTER, 240, 60, 80, 0).unwrap()),
+        (0..16).map(|i| MidiEvent::new(i * QUARTER, 240, 60, 80, 0).unwrap()),
         "p",
     );
     // Strip bar 0; pattern now has only bars 1..=3 (12 events).
@@ -85,7 +85,7 @@ fn vinyl_drift_same_seed_idempotent_in_event_count() {
 #[test]
 fn fade_in_then_fade_in_preserves_count() {
     let p = Pattern::from_events(
-        (0..16).map(|i| Event::new(i * (BAR / 4), 240, 60, 100, 0).unwrap()),
+        (0..16).map(|i| MidiEvent::new(i * (BAR / 4), 240, 60, 100, 0).unwrap()),
         "p",
     );
     let q = fade_in(&fade_in(&p, 0, 4, 1), 0, 4, 1);

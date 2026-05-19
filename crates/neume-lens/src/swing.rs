@@ -1,7 +1,7 @@
 //! Swing: delay every other grid position to add shuffle feel.
 
 use neume_core::ticks::{BAR, SIXTEENTH, Ticks};
-use neume_core::{Event, Pattern};
+use neume_core::{MidiEvent, Pattern};
 
 /// Delay odd-numbered grid positions by `swing_ticks`.
 ///
@@ -9,14 +9,14 @@ use neume_core::{Event, Pattern};
 /// feel. The `grid` argument selects the grid resolution; the
 /// default is a sixteenth note.
 #[must_use]
-pub fn swing(pattern: &Pattern, swing_ticks: Ticks, grid: Ticks) -> Pattern {
+pub fn swing(pattern: &Pattern<MidiEvent>, swing_ticks: Ticks, grid: Ticks) -> Pattern<MidiEvent> {
     let g = if grid == 0 { SIXTEENTH } else { grid };
-    let mut out: Vec<Event> = Vec::with_capacity(pattern.len());
+    let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
         let pos_in_bar = ev.start_tick.rem_euclid(BAR);
         let grid_index = pos_in_bar.div_euclid(g);
         if grid_index % 2 == 1 {
-            out.push(Event {
+            out.push(MidiEvent {
                 start_tick: ev.start_tick + swing_ticks,
                 ..*ev
             });
@@ -31,8 +31,8 @@ pub fn swing(pattern: &Pattern, swing_ticks: Ticks, grid: Ticks) -> Pattern {
 mod tests {
     use super::*;
 
-    fn ev(t: Ticks) -> Event {
-        Event::new(t, 240, 60, 100, 0).unwrap()
+    fn ev(t: Ticks) -> MidiEvent {
+        MidiEvent::new(t, 240, 60, 100, 0).unwrap()
     }
 
     #[test]
@@ -57,7 +57,7 @@ mod tests {
         );
     }
 
-    fn fixture() -> Pattern {
+    fn fixture() -> Pattern<MidiEvent> {
         Pattern::from_events(
             [ev(0), ev(480), ev(960), ev(1440)],
             "p",

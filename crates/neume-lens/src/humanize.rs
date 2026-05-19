@@ -1,6 +1,6 @@
 //! Humanization: random timing and velocity jitter.
 
-use neume_core::Pattern;
+use neume_core::{MidiEvent, Pattern};
 
 use crate::common::LensTarget;
 use crate::noise::uniform_noise;
@@ -13,7 +13,7 @@ use crate::noise::uniform_noise;
 /// passes are driven by derived sub-seeds so the combined gesture is
 /// deterministic under the single seed argument.
 #[must_use]
-pub fn humanize(pattern: &Pattern, timing_ticks: u32, velocity: u32, seed: Option<u64>) -> Pattern {
+pub fn humanize(pattern: &Pattern<MidiEvent>, timing_ticks: u32, velocity: u32, seed: Option<u64>) -> Pattern<MidiEvent> {
     if timing_ticks == 0 && velocity == 0 {
         return pattern.clone();
     }
@@ -33,11 +33,11 @@ pub fn humanize(pattern: &Pattern, timing_ticks: u32, velocity: u32, seed: Optio
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neume_core::{Event, Pattern};
+    use neume_core::{MidiEvent, Pattern};
 
     #[test]
     fn zero_amplitude_is_identity() {
-        let p = Pattern::from_events([Event::new(0, 240, 60, 100, 0).unwrap()], "p");
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "p");
         let q = humanize(&p, 0, 0, Some(99));
         assert_eq!(p.events(), q.events());
     }
@@ -45,7 +45,7 @@ mod tests {
     #[test]
     fn seeded_humanize_is_reproducible() {
         let p = Pattern::from_events(
-            (0..8).map(|i| Event::new(i * 240, 240, 60, 80, 0).unwrap()),
+            (0..8).map(|i| MidiEvent::new(i * 240, 240, 60, 80, 0).unwrap()),
             "p",
         );
         let a = humanize(&p, 10, 10, Some(7));
@@ -53,13 +53,13 @@ mod tests {
         assert_eq!(a.events(), b.events());
     }
 
-    fn fixture() -> Pattern {
+    fn fixture() -> Pattern<MidiEvent> {
         Pattern::from_events(
             [
-                Event::new(0, 240, 60, 80, 0).unwrap(),
-                Event::new(480, 240, 62, 80, 0).unwrap(),
-                Event::new(960, 240, 64, 80, 0).unwrap(),
-                Event::new(1440, 240, 65, 80, 0).unwrap(),
+                MidiEvent::new(0, 240, 60, 80, 0).unwrap(),
+                MidiEvent::new(480, 240, 62, 80, 0).unwrap(),
+                MidiEvent::new(960, 240, 64, 80, 0).unwrap(),
+                MidiEvent::new(1440, 240, 65, 80, 0).unwrap(),
             ],
             "p",
         )

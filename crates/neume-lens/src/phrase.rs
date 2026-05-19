@@ -3,7 +3,7 @@
 use std::f64::consts::PI;
 
 use neume_core::ticks::BAR;
-use neume_core::{Event, Pattern};
+use neume_core::{MidiEvent, Pattern};
 
 use crate::common::clamp_velocity;
 
@@ -24,16 +24,16 @@ pub enum PhraseContour {
 /// interpretation; here passing 0 returns the input unchanged.
 #[must_use]
 pub fn apply_phrase_contour(
-    pattern: &Pattern,
+    pattern: &Pattern<MidiEvent>,
     phrase_bars: u32,
     contour: PhraseContour,
     strength: f64,
-) -> Pattern {
+) -> Pattern<MidiEvent> {
     if phrase_bars == 0 {
         return pattern.clone();
     }
     let phrase_ticks = i64::from(phrase_bars) * BAR;
-    let mut out: Vec<Event> = Vec::with_capacity(pattern.len());
+    let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
         let pos_in_phrase = ev.start_tick.rem_euclid(phrase_ticks);
         let progress = pos_in_phrase as f64 / phrase_ticks as f64;
@@ -49,7 +49,7 @@ pub fn apply_phrase_contour(
             }
         };
         let new_v = clamp_velocity(f64::from(ev.velocity) * scale);
-        out.push(Event {
+        out.push(MidiEvent {
             velocity: new_v,
             ..*ev
         });
@@ -63,7 +63,7 @@ mod tests {
 
     #[test]
     fn zero_phrase_returns_clone() {
-        let p = Pattern::from_events([Event::new(0, 240, 60, 80, 0).unwrap()], "p");
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 80, 0).unwrap()], "p");
         let q = apply_phrase_contour(&p, 0, PhraseContour::Breathe, 0.3);
         assert_eq!(p.events(), q.events());
     }
@@ -71,7 +71,7 @@ mod tests {
     #[test]
     fn phrase_preserves_event_count() {
         let p = Pattern::from_events(
-            (0..8).map(|i| Event::new(i * (BAR / 4), 240, 60, 80, 0).unwrap()),
+            (0..8).map(|i| MidiEvent::new(i * (BAR / 4), 240, 60, 80, 0).unwrap()),
             "p",
         );
         let q = apply_phrase_contour(&p, 2, PhraseContour::Breathe, 0.5);
@@ -83,9 +83,9 @@ mod tests {
         // Phrase = 4 bars. Events at start, mid, near-end.
         let p = Pattern::from_events(
             [
-                Event::new(0, 240, 60, 80, 0).unwrap(),
-                Event::new(2 * BAR, 240, 60, 80, 0).unwrap(),
-                Event::new(4 * BAR - BAR / 4, 240, 60, 80, 0).unwrap(),
+                MidiEvent::new(0, 240, 60, 80, 0).unwrap(),
+                MidiEvent::new(2 * BAR, 240, 60, 80, 0).unwrap(),
+                MidiEvent::new(4 * BAR - BAR / 4, 240, 60, 80, 0).unwrap(),
             ],
             "p",
         );
@@ -99,8 +99,8 @@ mod tests {
     fn accent_one_boosts_only_first_quarter() {
         let p = Pattern::from_events(
             [
-                Event::new(0, 240, 60, 80, 0).unwrap(),
-                Event::new(BAR / 2, 240, 60, 80, 0).unwrap(),
+                MidiEvent::new(0, 240, 60, 80, 0).unwrap(),
+                MidiEvent::new(BAR / 2, 240, 60, 80, 0).unwrap(),
             ],
             "p",
         );

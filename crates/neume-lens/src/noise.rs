@@ -1,6 +1,6 @@
 //! Uniform-noise lens: deterministic per-event jitter on one axis.
 
-use neume_core::{Event, Pattern};
+use neume_core::{MidiEvent, Pattern};
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
@@ -16,11 +16,11 @@ use crate::common::{LensTarget, clamp_velocity};
 /// only the targeted axis changes.
 #[must_use]
 pub fn uniform_noise(
-    pattern: &Pattern,
+    pattern: &Pattern<MidiEvent>,
     target: LensTarget,
     amplitude: f64,
     seed: Option<u64>,
-) -> Pattern {
+) -> Pattern<MidiEvent> {
     if amplitude <= 0.0 || pattern.is_empty() {
         return pattern.clone();
     }
@@ -30,23 +30,23 @@ pub fn uniform_noise(
         None => Box::new(ThreadRng(rand::rng())),
     };
 
-    let mut out: Vec<Event> = Vec::with_capacity(pattern.len());
+    let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
         let jitter = rng.uniform(-amplitude, amplitude);
         let new_event = match target {
-            LensTarget::Onset => Event {
+            LensTarget::Onset => MidiEvent {
                 start_tick: (ev.start_tick + jitter.round() as i64).max(0),
                 ..*ev
             },
-            LensTarget::Velocity => Event {
+            LensTarget::Velocity => MidiEvent {
                 velocity: clamp_velocity(f64::from(ev.velocity) + jitter),
                 ..*ev
             },
-            LensTarget::Pitch => Event {
+            LensTarget::Pitch => MidiEvent {
                 pitch: (i32::from(ev.pitch) + jitter.round() as i32).clamp(0, 127) as u8,
                 ..*ev
             },
-            LensTarget::Duration => Event {
+            LensTarget::Duration => MidiEvent {
                 duration_ticks: ((ev.duration_ticks as f64) + jitter).max(0.0).round() as i64,
                 ..*ev
             },
@@ -78,10 +78,10 @@ impl RngLike for ThreadRng {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neume_core::{Event, Pattern};
+    use neume_core::{MidiEvent, Pattern};
 
-    fn ev(t: i64, p: u8) -> Event {
-        Event::new(t, 240, p, 64, 0).unwrap()
+    fn ev(t: i64, p: u8) -> MidiEvent {
+        MidiEvent::new(t, 240, p, 64, 0).unwrap()
     }
 
     #[test]

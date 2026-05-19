@@ -11,30 +11,46 @@
 
 pub mod accent;
 pub mod approach;
+pub mod choice;
+pub mod color;
 pub mod common;
+pub mod density;
 pub mod dynamic;
 pub mod fade;
 pub mod ghost;
+pub mod glide;
 pub mod grace;
 pub mod groove;
 pub mod humanize;
 pub mod noise;
 pub mod phrase;
+pub mod random_walk;
 pub mod strip;
 pub mod swing;
 pub mod timing;
 
+pub mod registry;
+pub mod instances;
+
+pub use crate::instances::default_registry;
+pub use crate::registry::{expect_f64, expect_i32, expect_u32, opt_u64, Lens, LensArg, LensCtx, LensError, LensRegistry};
+
 pub use crate::accent::apply_accent_pattern;
 pub use crate::approach::chromatic_approach;
+pub use crate::choice::{choose, WeightedVariant};
+pub use crate::color::color;
 pub use crate::common::{LensTarget, clamp_velocity};
+pub use crate::density::density;
 pub use crate::dynamic::{DynamicShape, velocity_at_position};
 pub use crate::fade::{fade_in, fade_out, velocity_arc};
 pub use crate::ghost::ghost;
+pub use crate::glide::glide;
 pub use crate::grace::{GraceDirection, add_grace_notes};
 pub use crate::groove::{GrooveTemplate, apply_groove, apply_groove_template};
 pub use crate::humanize::humanize;
 pub use crate::noise::uniform_noise;
 pub use crate::phrase::{PhraseContour, apply_phrase_contour};
+pub use crate::random_walk::{random_walk, RandomWalkPoint};
 pub use crate::strip::strip;
 pub use crate::swing::swing;
 pub use crate::timing::{apply_vinyl_drift, push_pull_beats};

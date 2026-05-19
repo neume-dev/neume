@@ -1,7 +1,7 @@
 //! Velocity fade-in, fade-out, and arc shaping over a bar window.
 
 use neume_core::ticks::BAR;
-use neume_core::{Event, Pattern};
+use neume_core::{MidiEvent, Pattern};
 
 fn clamp_vel_signed(v: i64, floor: u8) -> u8 {
     v.max(i64::from(floor)).min(127) as u8
@@ -13,11 +13,11 @@ fn clamp_vel_signed(v: i64, floor: u8) -> u8 {
 /// inside the window scale linearly from `min_velocity` up to their
 /// own velocity; events at or beyond `end_bar` keep their velocity.
 #[must_use]
-pub fn fade_in(pattern: &Pattern, start_bar: i64, end_bar: i64, min_velocity: u8) -> Pattern {
+pub fn fade_in(pattern: &Pattern<MidiEvent>, start_bar: i64, end_bar: i64, min_velocity: u8) -> Pattern<MidiEvent> {
     let start_tick = start_bar * BAR;
     let end_tick = end_bar * BAR;
     let span = (end_tick - start_tick).max(1);
-    let mut out: Vec<Event> = Vec::with_capacity(pattern.len());
+    let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
         let new_vel = if ev.start_tick < start_tick {
             min_velocity
@@ -28,7 +28,7 @@ pub fn fade_in(pattern: &Pattern, start_bar: i64, end_bar: i64, min_velocity: u8
             let v = (f64::from(ev.velocity) * progress) as i64;
             clamp_vel_signed(v, min_velocity.max(1))
         };
-        out.push(Event {
+        out.push(MidiEvent {
             velocity: new_vel.max(1),
             ..*ev
         });
@@ -38,11 +38,11 @@ pub fn fade_in(pattern: &Pattern, start_bar: i64, end_bar: i64, min_velocity: u8
 
 /// Linear velocity fade-out across `[start_bar, end_bar)`.
 #[must_use]
-pub fn fade_out(pattern: &Pattern, start_bar: i64, end_bar: i64, min_velocity: u8) -> Pattern {
+pub fn fade_out(pattern: &Pattern<MidiEvent>, start_bar: i64, end_bar: i64, min_velocity: u8) -> Pattern<MidiEvent> {
     let start_tick = start_bar * BAR;
     let end_tick = end_bar * BAR;
     let span = (end_tick - start_tick).max(1);
-    let mut out: Vec<Event> = Vec::with_capacity(pattern.len());
+    let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
         let new_vel = if ev.start_tick < start_tick {
             ev.velocity
@@ -53,7 +53,7 @@ pub fn fade_out(pattern: &Pattern, start_bar: i64, end_bar: i64, min_velocity: u
             let v = (f64::from(ev.velocity) * (1.0 - progress)) as i64;
             clamp_vel_signed(v, min_velocity.max(1))
         };
-        out.push(Event {
+        out.push(MidiEvent {
             velocity: new_vel.max(1),
             ..*ev
         });
@@ -68,14 +68,14 @@ pub fn fade_out(pattern: &Pattern, start_bar: i64, end_bar: i64, min_velocity: u
 /// and `min_scale` <= 1.0 is the floor.
 #[must_use]
 pub fn velocity_arc(
-    pattern: &Pattern,
+    pattern: &Pattern<MidiEvent>,
     start_bar: i64,
     end_bar: i64,
     peak_bar: Option<i64>,
     min_scale: f64,
-) -> Pattern {
+) -> Pattern<MidiEvent> {
     let peak = peak_bar.unwrap_or_else(|| start_bar + ((end_bar - start_bar) as f64 * 0.6) as i64);
-    let mut out: Vec<Event> = Vec::with_capacity(pattern.len());
+    let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
         let bar = ev.start_tick.div_euclid(BAR);
         if start_bar <= bar && bar < end_bar {
@@ -86,7 +86,7 @@ pub fn velocity_arc(
             };
             let scale = min_scale + (1.0 - min_scale) * progress;
             let v = ((f64::from(ev.velocity) * scale) as i64).clamp(1, 127) as u8;
-            out.push(Event { velocity: v, ..*ev });
+            out.push(MidiEvent { velocity: v, ..*ev });
         } else {
             out.push(*ev);
         }
@@ -98,9 +98,9 @@ pub fn velocity_arc(
 mod tests {
     use super::*;
 
-    fn p_4_events_one_per_bar() -> Pattern {
+    fn p_4_events_one_per_bar() -> Pattern<MidiEvent> {
         Pattern::from_events(
-            (0..4).map(|i| Event::new(i * BAR, 240, 60, 100, 0).unwrap()),
+            (0..4).map(|i| MidiEvent::new(i * BAR, 240, 60, 100, 0).unwrap()),
             "p",
         )
     }
@@ -129,10 +129,10 @@ mod tests {
         assert_eq!(q.events()[3].velocity, 100);
     }
 
-    fn many_events_in_window() -> Pattern {
+    fn many_events_in_window() -> Pattern<MidiEvent> {
         // 8 events across bars 0..4 at quarter-note spacing.
         Pattern::from_events(
-            (0..16).map(|i| Event::new(i * (BAR / 4), 240, 60, 100, 0).unwrap()),
+            (0..16).map(|i| MidiEvent::new(i * (BAR / 4), 240, 60, 100, 0).unwrap()),
             "p",
         )
     }
