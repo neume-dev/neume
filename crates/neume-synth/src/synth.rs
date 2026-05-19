@@ -198,6 +198,40 @@ impl DefaultSynth {
         &self.channels[idx].preset.name
     }
 
+    /// Write a single patch field on channel `channel` (0-based) to
+    /// `value`. The value is clamped to the field's natural range
+    /// (see [`crate::patch::PatchField::range`]). Use this for
+    /// real-time parameter automation: it touches one float, never
+    /// re-allocates, and never re-initialises the channel's running
+    /// envelopes or LFOs.
+    pub fn set_patch_field(
+        &mut self,
+        channel: u8,
+        field: crate::patch::PatchField,
+        value: f32,
+    ) {
+        let idx = channel.min(15) as usize;
+        self.channels[idx].preset.set_field(field, value);
+        if matches!(field, crate::patch::PatchField::ReverbSend) {
+            self.channels[idx].reverb_send = self.channels[idx].preset.reverb_send;
+        }
+        if matches!(field, crate::patch::PatchField::Pan) {
+            self.channels[idx].pan = self.channels[idx].preset.pan;
+        }
+    }
+
+    /// Read a single patch field on channel `channel`. Mirror of
+    /// [`Self::set_patch_field`].
+    #[must_use]
+    pub fn patch_field(
+        &self,
+        channel: u8,
+        field: crate::patch::PatchField,
+    ) -> f32 {
+        let idx = channel.min(15) as usize;
+        self.channels[idx].preset.field(field)
+    }
+
     /// Queue a note-on for the next `render_block` to apply at
     /// `frame_offset` within the block.
     pub fn note_on(&mut self, channel: u8, key: u8, vel: u8, frame_offset: u32) {

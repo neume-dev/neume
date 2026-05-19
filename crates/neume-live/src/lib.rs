@@ -31,6 +31,7 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-live/0.1.0")]
 
+pub mod builtin_synth_host;
 pub mod clip;
 pub mod effect;
 pub mod from_program;
