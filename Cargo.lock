@@ -2251,6 +2251,7 @@ dependencies = [
  "neume-dsp",
  "neume-foreign",
  "neume-genres",
+ "neume-grammar",
  "neume-lens",
  "neume-live",
  "neume-output",
@@ -2264,6 +2265,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "toml 1.1.2+spec-1.1.0",
+ "tree-sitter",
  "tui-logger",
  "tui-textarea",
 ]

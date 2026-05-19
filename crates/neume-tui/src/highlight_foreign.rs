@@ -68,6 +68,11 @@ struct LanguageSpec {
     /// Operator characters that should render as
     /// [`Token::Operator`].
     operator_chars: &'static [char],
+    /// Prefix characters that introduce an identifier-shaped keyword
+    /// (e.g. `\foo` in Lilypond, `\sine` in SuperCollider). The
+    /// tokeniser eats `prefix + identifier` as a single Keyword
+    /// span.
+    keyword_prefix: &'static [char],
 }
 
 const LILYPOND: LanguageSpec = LanguageSpec {
@@ -75,29 +80,25 @@ const LILYPOND: LanguageSpec = LanguageSpec {
     block_comment: Some(("%{", "%}")),
     string_delims: &['"'],
     keywords: &[
-        "version", "header", "score", "book", "paper", "layout", "midi",
-        "new", "Staff", "Voice", "Score", "PianoStaff", "ChoirStaff",
+        "Staff", "Voice", "Score", "PianoStaff", "ChoirStaff",
         "RhythmicStaff", "DrumStaff", "GrandStaff", "TabStaff", "Lyrics",
-        "ChordNames", "FiguredBass", "clef", "key", "time", "tempo",
-        "partial", "bar", "breathe", "set", "unset", "override", "revert",
-        "with", "context", "repeat", "alternative", "tuplet", "times",
-        "grace", "appoggiatura", "acciaccatura", "transpose", "relative",
-        "absolute", "chordmode", "drummode", "lyricmode", "markup",
-        "include", "language",
+        "ChordNames", "FiguredBass",
     ],
-    operator_chars: &['{', '}', '[', ']', '<', '>', '=', '\\', '\''],
+    operator_chars: &['{', '}', '[', ']', '<', '>', '=', '\''],
+    // Lilypond's primary syntax: every `\foo` token is a keyword.
+    keyword_prefix: &['\\'],
 };
 
 const ABC: LanguageSpec = LanguageSpec {
     line_comment: Some("%"),
     block_comment: None,
     string_delims: &['"'],
-    // ABC header field names; rendered as keywords when followed by `:`.
     keywords: &[
         "X", "T", "C", "O", "A", "M", "L", "Q", "P", "Z", "N", "G", "H",
-        "R", "B", "D", "F", "S", "I", "K", "W", "w", "V",
+        "R", "B", "D", "F", "S", "I", "K", "W", "w", "V", "bus", "pattern",
     ],
-    operator_chars: &['|', ':', '[', ']', '(', ')', '<', '>', '/'],
+    operator_chars: &['|', ':', '[', ']', '(', ')', '<', '>', '/', '=', ','],
+    keyword_prefix: &[],
 };
 
 const SUPERCOLLIDER: LanguageSpec = LanguageSpec {
@@ -114,9 +115,12 @@ const SUPERCOLLIDER: LanguageSpec = LanguageSpec {
         "Saw", "Pulse", "LFNoise0", "LFNoise1", "LFNoise2", "WhiteNoise",
         "Out", "In", "Mix", "Pan2", "Splay", "DelayN", "DelayL", "DelayC",
         "FreeVerb", "BPF", "LPF", "HPF", "RLPF", "RHPF", "MIDIIn", "MIDIOut",
-        "OSCdef", "OSCFunc", "play", "free", "fork", "yield",
+        "OSCdef", "OSCFunc", "play", "free", "fork", "yield", "default",
+        "tempo",
     ],
     operator_chars: &['{', '}', '[', ']', '(', ')', '|', '=', ',', ';', '.'],
+    // SC symbols like `\sine`, `\bus` are highlighted as keywords.
+    keyword_prefix: &['\\'],
 };
 
 const CSOUND: LanguageSpec = LanguageSpec {
@@ -132,20 +136,21 @@ const CSOUND: LanguageSpec = LanguageSpec {
         "linseg", "expseg", "linsegr", "expsegr", "linen", "linenr", "adsr",
         "madsr", "out", "outs", "in", "ins", "diskin", "soundin", "fout",
         "fin", "ftload", "ftsave", "ftlen", "ftlptim", "tablexkt", "table",
-        "tablei", "tablexseg",
+        "tablei", "tablexseg", "bus", "pattern",
     ],
     operator_chars: &['=', '+', '-', '*', '/', '(', ')', ',', '<', '>'],
+    keyword_prefix: &[],
 };
 
 const TIDAL_MINI: LanguageSpec = LanguageSpec {
-    line_comment: None,
+    // The view module emits `-- voice ... on ...` and `-- bpm ...`
+    // headers as comment lines; recognising `--` keeps them dim.
+    line_comment: Some("--"),
     block_comment: None,
     string_delims: &[],
-    // Mini-notation has no keywords per se; operators carry the
-    // structure. We still tag the rest pattern `~` as a keyword
-    // because it is the only reserved atom.
-    keywords: &["~"],
+    keywords: &["~", "voice", "on", "bus", "bpm"],
     operator_chars: &['[', ']', '<', '>', '{', '}', '(', ')', '*', '/', ',', '|', '?', '@', '!', '.', ':'],
+    keyword_prefix: &[],
 };
 
 const TIDAL: LanguageSpec = LanguageSpec {
@@ -171,9 +176,10 @@ const TIDAL: LanguageSpec = LanguageSpec {
         "delayfb", "room", "size", "lpf", "hpf", "bpf", "cutoff", "resonance",
         "attack", "release", "decay", "sustain", "begin", "end", "loop",
         "crush", "coarse", "hresonance", "bandq", "djf", "phaserrate",
-        "phaserdepth",
+        "phaserdepth", "setcps", "bus",
     ],
     operator_chars: &['$', '#', '<', '>', '|', '.', '+', '-', '*', '/', '=', ',', '@'],
+    keyword_prefix: &[],
 };
 
 fn spec_for(lang: ForeignLanguage) -> &'static LanguageSpec {
@@ -302,6 +308,27 @@ fn highlight_line(
             }
         }
         if consumed_string {
+            continue;
+        }
+
+        // Keyword-prefixed identifiers: `\foo` in Lilypond / SC, etc.
+        // Consume `prefix + identifier` as one Keyword span.
+        let mut consumed_prefix = false;
+        if let Some(first) = rest.chars().next() {
+            if spec.keyword_prefix.contains(&first) {
+                let after = &rest[first.len_utf8()..];
+                if let Some(m) = ident_re().find(after) {
+                    let total = first.len_utf8() + m.end();
+                    spans.push(Span::styled(
+                        rest[..total].to_owned(),
+                        Token::Keyword.style(theme),
+                    ));
+                    rest = &rest[total..];
+                    consumed_prefix = true;
+                }
+            }
+        }
+        if consumed_prefix {
             continue;
         }
 

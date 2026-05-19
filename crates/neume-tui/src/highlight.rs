@@ -1,18 +1,29 @@
-//! Syntax highlighter for `.neu` source. Produces `Line<'static>`
-//! values that mirror the `editors/vscode/syntaxes/neume.tmLanguage.json`
-//! TextMate grammar, so VSCode and the TUI render the same tokens
-//! the same colour.
+//! Syntax highlighter for `.neu` source, driven by the tree-sitter
+//! grammar and its `queries/highlights.scm` capture set.
 //!
-//! The implementation uses regex-based tokenisation rather than the
-//! tree-sitter parser. The regex approach is appropriate here because
-//! the highlighter does not need to enforce grammatical structure;
-//! it just needs to colour tokens. Using the regexes lets us match
-//! the VSCode extension scope-for-scope without forking the
-//! tree-sitter highlights.scm output.
+//! Every styled run comes from a real tree-sitter capture against the
+//! grammar in [`neume_grammar`]. There is no hand-rolled keyword
+//! list: when the grammar gains a new construct, adding it to
+//! `highlights.scm` makes the TUI highlighter pick it up
+//! automatically. The highlighter therefore cannot drift away from
+//! the grammar.
+//!
+//! ## Pipeline
+//!
+//! 1. Concatenate the buffer's lines with `\n` separators.
+//! 2. Parse the source with [`neume_grammar::LANGUAGE`].
+//! 3. Run the canonical [`neume_grammar::HIGHLIGHTS_QUERY`] against
+//!    the parse tree. Every match carries a byte range and a capture
+//!    name (`@comment`, `@keyword`, `@function`, ...).
+//! 4. Materialise the byte ranges into a flat `byte -> Style` table.
+//! 5. Partition each source line into maximal runs of identical
+//!    style and emit one `Span<'static>` per run.
+
+use std::sync::OnceLock;
 
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use regex::Regex;
+use tree_sitter::{Parser, Query, QueryCursor, StreamingIterator};
 
 use crate::theme::{Role, Theme};
 
@@ -20,455 +31,152 @@ use crate::theme::{Role, Theme};
 /// `Vec<Line<'static>>` ready to feed into a `Paragraph`.
 #[must_use]
 pub fn highlight_source(lines: &[String], theme: &Theme) -> Vec<Line<'static>> {
-    let tokenizer = Tokenizer::new();
-    let mut in_block_comment = false;
-    lines
-        .iter()
-        .map(|src| tokenizer.tokenize_line(src.as_str(), theme, &mut in_block_comment))
-        .collect()
-}
+    // Re-build the source string with explicit `\n` joins so byte
+    // offsets line up with what tree-sitter sees.
+    let source = lines.join("\n");
+    let bytes = source.as_bytes();
 
-/// Token category. Each maps to a `Role` from the TUI theme, which
-/// the theme then resolves to a `Style`.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Token {
-    Comment,
-    Directive,
-    DeclarationKeyword,
-    ControlKeyword,
-    DeviceKeyword,
-    BusName,
-    VoiceName,
-    SectionName,
-    LensName,
-    KernelName,
-    ModuleName,
-    LetName,
-    CompositionOperator,
-    ArithmeticOperator,
-    ComparisonOperator,
-    StructuralOperator,
-    PitchAtom,
-    Symbol,
-    String,
-    MiniString,
-    Number,
-    Identifier,
-}
+    let Some(tree) = parse_neume(bytes) else {
+        return lines
+            .iter()
+            .map(|l| Line::from(Span::styled(l.clone(), theme.style(Role::Foreground))))
+            .collect();
+    };
 
-impl Token {
-    fn style(self, theme: &Theme) -> Style {
-        match self {
-            Token::Comment => theme
-                .style(Role::ForegroundDim)
-                .add_modifier(Modifier::ITALIC),
-            Token::Directive => theme.style(Role::Clock).add_modifier(Modifier::BOLD),
-            Token::DeclarationKeyword | Token::ControlKeyword => {
-                theme.style(Role::Motif).add_modifier(Modifier::BOLD)
-            }
-            Token::DeviceKeyword | Token::BusName | Token::ModuleName => {
-                theme.style(Role::Device)
-            }
-            Token::VoiceName | Token::LetName => theme.style(Role::Voice),
-            Token::SectionName | Token::String | Token::MiniString => {
-                theme.style(Role::Section)
-            }
-            Token::LensName | Token::CompositionOperator => theme.style(Role::Lens),
-            Token::KernelName | Token::PitchAtom => theme.style(Role::Kernel),
-            Token::Symbol | Token::Number => theme.style(Role::Clock),
-            Token::ArithmeticOperator | Token::ComparisonOperator | Token::Identifier => {
-                theme.style(Role::Foreground)
-            }
-            Token::StructuralOperator => theme.style(Role::ForegroundDim),
-        }
-    }
-}
+    let query = neume_query();
+    let capture_names = query.capture_names();
 
-struct Tokenizer {
-    block_open: Regex,
-    block_close: Regex,
-    line_comment: Regex,
-    directive: Regex,
-    bus_decl: Regex,
-    voice_decl: Regex,
-    section_decl: Regex,
-    loop_decl: Regex,
-    let_decl: Regex,
-    lens_decl: Regex,
-    improv_decl: Regex,
-    module_decl: Regex,
-    on_cue_decl: Regex,
-    cue_decl: Regex,
-    import_decl: Regex,
-    declaration_keyword: Regex,
-    control_keyword: Regex,
-    device_keyword: Regex,
-    composition_operator: Regex,
-    comparison_operator: Regex,
-    arithmetic_operator: Regex,
-    structural_operator: Regex,
-    pitch_atom: Regex,
-    symbol: Regex,
-    mini_string: Regex,
-    string: Regex,
-    number: Regex,
-    identifier: Regex,
-    whitespace: Regex,
-}
-
-impl Tokenizer {
-    fn new() -> Self {
-        // Patterns mirror editors/vscode/syntaxes/neume.tmLanguage.json
-        // for token-by-token consistency.
-        Self {
-            block_open: Regex::new(r"^/\*").unwrap(),
-            block_close: Regex::new(r"^[^*]*(\*+[^/*][^*]*)*\*+/").unwrap(),
-            line_comment: Regex::new(r"^#[^\n]*").unwrap(),
-            directive: Regex::new(
-                r"^@(bpm|ppq|bars|key|scale|meter|swing|root|title|composer|album|on_load|on_save|on_export|on_compile)\b",
-            )
-            .unwrap(),
-            bus_decl: Regex::new(r"^(bus)(\s+)([A-Za-z_][A-Za-z0-9_]*)").unwrap(),
-            voice_decl: Regex::new(
-                r"^(voice)(\s+)([A-Za-z_][A-Za-z0-9_]*)(\s+)(on)(\s+)([A-Za-z_][A-Za-z0-9_]*)",
-            )
-            .unwrap(),
-            section_decl: Regex::new(r"^(section)(\s+)('[^']*')").unwrap(),
-            loop_decl: Regex::new(r"^(loop)(\s+)('[^']*')").unwrap(),
-            let_decl: Regex::new(r"^(let)(\s+)([A-Za-z_][A-Za-z0-9_]*)").unwrap(),
-            lens_decl: Regex::new(r"^(lens)(\s+)([A-Za-z_][A-Za-z0-9_]*)").unwrap(),
-            improv_decl: Regex::new(
-                r"^(improv)(\s+)(kernel)(\s+)([A-Za-z_][A-Za-z0-9_]*)",
-            )
-            .unwrap(),
-            module_decl: Regex::new(r"^(module)(\s+)([A-Za-z_][A-Za-z0-9_]*)").unwrap(),
-            on_cue_decl: Regex::new(r"^(on)(\s+)(cue)(\s+)('[^']*')").unwrap(),
-            cue_decl: Regex::new(r"^(cue)(\s+)('[^']*')").unwrap(),
-            import_decl: Regex::new(
-                r"^(import)(\s+)('[^']*')(?:(\s+)(as)(\s+)([A-Za-z_][A-Za-z0-9_]*))?",
-            )
-            .unwrap(),
-            declaration_keyword: Regex::new(
-                r"^(theory|macro|mod|send|scene|device|surface|mapping|constraint|zoom|hook|album|record|export)\b",
-            )
-            .unwrap(),
-            control_keyword: Regex::new(
-                r"^(if|then|else|match|with|do|end|yield|perform|branch|commit|quote|arc|automate|cycle|forever|weighted_choice|where|as|at|free|all|mute|unmute|in|bars|cycles|gongans|voices|strategy|seed|intensity|on)\b",
-            )
-            .unwrap(),
-            device_keyword: Regex::new(
-                r"^(lfo|env|follow|cc|trigger|osc|cv|midi|synth|preset|press|release|hold)\b",
-            )
-            .unwrap(),
-            composition_operator: Regex::new(r"^(\|>|>>|\|\|)").unwrap(),
-            comparison_operator: Regex::new(r"^(==|!=|<=|>=|<|>)").unwrap(),
-            arithmetic_operator: Regex::new(r"^[+\-*/]").unwrap(),
-            structural_operator: Regex::new(r"^(\.\.|->|↦|:=|=|:|\.|@|,|\[|\]|\(|\)|\{|\})")
-                .unwrap(),
-            pitch_atom: Regex::new(r"^[A-Ga-g][#bs]?-?[0-9]+\b").unwrap(),
-            symbol: Regex::new(r"^:[A-Za-z_][A-Za-z0-9_]*").unwrap(),
-            mini_string: Regex::new(r#"^"[^"]*""#).unwrap(),
-            string: Regex::new(r"^'[^']*'").unwrap(),
-            number: Regex::new(r"^[0-9]+(\.[0-9]+([eE][+\-]?[0-9]+)?|/[0-9]+)?").unwrap(),
-            identifier: Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*").unwrap(),
-            whitespace: Regex::new(r"^[ \t]+").unwrap(),
+    // Two passes:
+    //   (a) flat byte->Style table seeded with the default fg, then
+    //       overwritten by every capture span (later wins to handle
+    //       nested captures: tree-sitter sorts matches root-first so
+    //       inner ranges layer on top of outer ones).
+    //   (b) per-line walk emitting Spans for maximal style runs.
+    let mut byte_style: Vec<Style> = vec![theme.style(Role::Foreground); bytes.len()];
+    let mut cursor = QueryCursor::new();
+    let mut matches = cursor.matches(query, tree.root_node(), bytes);
+    while let Some(m) = matches.next() {
+        for cap in m.captures {
+            let name = capture_names
+                .get(cap.index as usize)
+                .copied()
+                .unwrap_or("");
+            let style = capture_to_style(name, theme);
+            let node = cap.node;
+            let start = node.start_byte();
+            let end = node.end_byte().min(byte_style.len());
+            for slot in &mut byte_style[start..end] {
+                *slot = style;
+            }
         }
     }
 
-    fn tokenize_line(
-        &self,
-        line: &str,
-        theme: &Theme,
-        in_block_comment: &mut bool,
-    ) -> Line<'static> {
+    let mut out = Vec::with_capacity(lines.len());
+    let mut byte_idx = 0usize;
+    for line in lines {
+        let bs = line.as_bytes();
         let mut spans: Vec<Span<'static>> = Vec::new();
-        let mut rest = line;
-
-        while !rest.is_empty() {
-            // Multi-line block comment continuation.
-            if *in_block_comment {
-                if let Some(m) = self.block_close.find(rest) {
-                    let head = &rest[..m.end()];
-                    spans.push(Span::styled(
-                        head.to_owned(),
-                        Token::Comment.style(theme),
-                    ));
-                    rest = &rest[m.end()..];
-                    *in_block_comment = false;
-                } else {
-                    spans.push(Span::styled(rest.to_owned(), Token::Comment.style(theme)));
-                    rest = "";
-                }
-                continue;
-            }
-            if self.block_open.is_match(rest) {
-                *in_block_comment = true;
-                // Consume the block-open and let the loop handle the
-                // rest as if we are inside the comment.
-                spans.push(Span::styled("/*".to_owned(), Token::Comment.style(theme)));
-                rest = &rest[2..];
-                continue;
-            }
-
-            // Compound forms first (multi-token patterns).
-            if let Some((len, captured)) = self.match_voice_decl(rest, theme) {
-                spans.extend(captured);
-                rest = &rest[len..];
-                continue;
-            }
-            if let Some((len, captured)) = self.match_improv_decl(rest, theme) {
-                spans.extend(captured);
-                rest = &rest[len..];
-                continue;
-            }
-            if let Some((len, captured)) = self.match_on_cue_decl(rest, theme) {
-                spans.extend(captured);
-                rest = &rest[len..];
-                continue;
-            }
-            if let Some((len, captured)) = self.match_import_decl(rest, theme) {
-                spans.extend(captured);
-                rest = &rest[len..];
-                continue;
-            }
-            let simple_decls: [(&Regex, Token); 7] = [
-                (&self.bus_decl, Token::BusName),
-                (&self.section_decl, Token::SectionName),
-                (&self.loop_decl, Token::SectionName),
-                (&self.let_decl, Token::LetName),
-                (&self.lens_decl, Token::LensName),
-                (&self.module_decl, Token::ModuleName),
-                (&self.cue_decl, Token::SectionName),
-            ];
-            let mut matched_decl = false;
-            for (regex, name_tok) in &simple_decls {
-                if let Some(caps) = regex.captures(rest) {
-                    let kw_match = caps.get(1).unwrap();
-                    let ws = caps.get(2).unwrap();
-                    let name = caps.get(3).unwrap();
-                    spans.push(Span::styled(
-                        kw_match.as_str().to_owned(),
-                        Token::DeclarationKeyword.style(theme),
-                    ));
-                    spans.push(Span::raw(ws.as_str().to_owned()));
-                    spans.push(Span::styled(name.as_str().to_owned(), name_tok.style(theme)));
-                    rest = &rest[name.end()..];
-                    matched_decl = true;
+        let mut i = 0usize;
+        while i < bs.len() {
+            let style_i = byte_style
+                .get(byte_idx + i)
+                .copied()
+                .unwrap_or_else(|| theme.style(Role::Foreground));
+            let mut j = next_char_boundary(line, i);
+            while j < bs.len() {
+                let style_j = byte_style
+                    .get(byte_idx + j)
+                    .copied()
+                    .unwrap_or_else(|| theme.style(Role::Foreground));
+                if style_j != style_i {
                     break;
                 }
+                j = next_char_boundary(line, j);
             }
-            if matched_decl {
-                continue;
-            }
-
-            if let Some(m) = self.line_comment.find(rest) {
-                spans.push(Span::styled(
-                    m.as_str().to_owned(),
-                    Token::Comment.style(theme),
-                ));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            if let Some(m) = self.directive.find(rest) {
-                spans.push(Span::styled(
-                    m.as_str().to_owned(),
-                    Token::Directive.style(theme),
-                ));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            if let Some(m) = self.declaration_keyword.find(rest) {
-                spans.push(Span::styled(
-                    m.as_str().to_owned(),
-                    Token::DeclarationKeyword.style(theme),
-                ));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            if let Some(m) = self.control_keyword.find(rest) {
-                spans.push(Span::styled(
-                    m.as_str().to_owned(),
-                    Token::ControlKeyword.style(theme),
-                ));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            if let Some(m) = self.device_keyword.find(rest) {
-                spans.push(Span::styled(
-                    m.as_str().to_owned(),
-                    Token::DeviceKeyword.style(theme),
-                ));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            if let Some(m) = self.composition_operator.find(rest) {
-                spans.push(Span::styled(
-                    m.as_str().to_owned(),
-                    Token::CompositionOperator.style(theme),
-                ));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            if let Some(m) = self.comparison_operator.find(rest) {
-                spans.push(Span::styled(
-                    m.as_str().to_owned(),
-                    Token::ComparisonOperator.style(theme),
-                ));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            if let Some(m) = self.arithmetic_operator.find(rest) {
-                spans.push(Span::styled(
-                    m.as_str().to_owned(),
-                    Token::ArithmeticOperator.style(theme),
-                ));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            if let Some(m) = self.structural_operator.find(rest) {
-                spans.push(Span::styled(
-                    m.as_str().to_owned(),
-                    Token::StructuralOperator.style(theme),
-                ));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            if let Some(m) = self.pitch_atom.find(rest) {
-                spans.push(Span::styled(
-                    m.as_str().to_owned(),
-                    Token::PitchAtom.style(theme),
-                ));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            if let Some(m) = self.symbol.find(rest) {
-                spans.push(Span::styled(
-                    m.as_str().to_owned(),
-                    Token::Symbol.style(theme),
-                ));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            if let Some(m) = self.mini_string.find(rest) {
-                spans.push(Span::styled(
-                    m.as_str().to_owned(),
-                    Token::MiniString.style(theme),
-                ));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            if let Some(m) = self.string.find(rest) {
-                spans.push(Span::styled(
-                    m.as_str().to_owned(),
-                    Token::String.style(theme),
-                ));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            if let Some(m) = self.number.find(rest) {
-                spans.push(Span::styled(
-                    m.as_str().to_owned(),
-                    Token::Number.style(theme),
-                ));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            if let Some(m) = self.identifier.find(rest) {
-                spans.push(Span::styled(
-                    m.as_str().to_owned(),
-                    Token::Identifier.style(theme),
-                ));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            if let Some(m) = self.whitespace.find(rest) {
-                spans.push(Span::raw(m.as_str().to_owned()));
-                rest = &rest[m.end()..];
-                continue;
-            }
-            // Fallback: consume one byte so we never loop forever.
-            let mut bytes = rest.bytes();
-            let _ = bytes.next();
-            let advance = rest
-                .char_indices()
-                .nth(1)
-                .map_or(rest.len(), |(i, _)| i);
-            spans.push(Span::raw(rest[..advance].to_owned()));
-            rest = &rest[advance..];
+            let chunk = line[i..j].to_owned();
+            spans.push(Span::styled(chunk, style_i));
+            i = j;
         }
-
-        Line::from(spans)
+        out.push(Line::from(spans));
+        // `+ 1` for the `\n` separator. The final line has no
+        // separator; the saturating arithmetic below tolerates that.
+        byte_idx = byte_idx.saturating_add(bs.len() + 1);
     }
+    out
+}
 
-    fn match_voice_decl(&self, rest: &str, theme: &Theme) -> Option<(usize, Vec<Span<'static>>)> {
-        let caps = self.voice_decl.captures(rest)?;
-        let total = caps.get(0).unwrap().end();
-        let spans = vec![
-            Span::styled(caps[1].to_owned(), Token::DeclarationKeyword.style(theme)),
-            Span::raw(caps[2].to_owned()),
-            Span::styled(caps[3].to_owned(), Token::VoiceName.style(theme)),
-            Span::raw(caps[4].to_owned()),
-            Span::styled(caps[5].to_owned(), Token::DeclarationKeyword.style(theme)),
-            Span::raw(caps[6].to_owned()),
-            Span::styled(caps[7].to_owned(), Token::BusName.style(theme)),
-        ];
-        Some((total, spans))
+fn next_char_boundary(s: &str, i: usize) -> usize {
+    let mut j = i + 1;
+    while !s.is_char_boundary(j) && j < s.len() {
+        j += 1;
     }
+    j.min(s.len())
+}
 
-    fn match_improv_decl(&self, rest: &str, theme: &Theme) -> Option<(usize, Vec<Span<'static>>)> {
-        let caps = self.improv_decl.captures(rest)?;
-        let total = caps.get(0).unwrap().end();
-        let spans = vec![
-            Span::styled(caps[1].to_owned(), Token::DeclarationKeyword.style(theme)),
-            Span::raw(caps[2].to_owned()),
-            Span::styled(caps[3].to_owned(), Token::DeclarationKeyword.style(theme)),
-            Span::raw(caps[4].to_owned()),
-            Span::styled(caps[5].to_owned(), Token::KernelName.style(theme)),
-        ];
-        Some((total, spans))
+fn parse_neume(bytes: &[u8]) -> Option<tree_sitter::Tree> {
+    thread_local! {
+        static PARSER: std::cell::RefCell<Parser> = {
+            let mut p = Parser::new();
+            p.set_language(&neume_grammar::LANGUAGE.into())
+                .expect("install neume language");
+            std::cell::RefCell::new(p)
+        };
     }
+    PARSER.with(|p| p.borrow_mut().parse(bytes, None))
+}
 
-    fn match_on_cue_decl(&self, rest: &str, theme: &Theme) -> Option<(usize, Vec<Span<'static>>)> {
-        let caps = self.on_cue_decl.captures(rest)?;
-        let total = caps.get(0).unwrap().end();
-        let spans = vec![
-            Span::styled(caps[1].to_owned(), Token::DeclarationKeyword.style(theme)),
-            Span::raw(caps[2].to_owned()),
-            Span::styled(caps[3].to_owned(), Token::DeclarationKeyword.style(theme)),
-            Span::raw(caps[4].to_owned()),
-            Span::styled(caps[5].to_owned(), Token::SectionName.style(theme)),
-        ];
-        Some((total, spans))
-    }
+fn neume_query() -> &'static Query {
+    static Q: OnceLock<Query> = OnceLock::new();
+    Q.get_or_init(|| {
+        Query::new(
+            &neume_grammar::LANGUAGE.into(),
+            neume_grammar::HIGHLIGHTS_QUERY,
+        )
+        .expect("neume highlights query is well-formed")
+    })
+}
 
-    fn match_import_decl(&self, rest: &str, theme: &Theme) -> Option<(usize, Vec<Span<'static>>)> {
-        let caps = self.import_decl.captures(rest)?;
-        let total = caps.get(0).unwrap().end();
-        let mut spans = vec![
-            Span::styled(caps[1].to_owned(), Token::DeclarationKeyword.style(theme)),
-            Span::raw(caps[2].to_owned()),
-            Span::styled(caps[3].to_owned(), Token::String.style(theme)),
-        ];
-        if let Some(ws) = caps.get(4) {
-            spans.push(Span::raw(ws.as_str().to_owned()));
+/// Map a tree-sitter capture name (the `@foo.bar` token in
+/// `highlights.scm`) onto a concrete [`Style`].
+///
+/// The mapping follows the standard tree-sitter capture vocabulary
+/// (the same names every editor with tree-sitter integration reads)
+/// so adding a new capture in the grammar's `highlights.scm` is
+/// enough to give it a sensible default colour here.
+fn capture_to_style(name: &str, theme: &Theme) -> Style {
+    // Walk dotted capture names from most-specific to least-specific
+    // (`string.special` then `string`) so a generic match always wins
+    // when a specialised match isn't recognised.
+    let mut buf = name;
+    loop {
+        if let Some(style) = capture_to_style_exact(buf, theme) {
+            return style;
         }
-        if let Some(kw) = caps.get(5) {
-            spans.push(Span::styled(
-                kw.as_str().to_owned(),
-                Token::DeclarationKeyword.style(theme),
-            ));
+        match buf.rfind('.') {
+            Some(i) => buf = &buf[..i],
+            None => return theme.style(Role::Foreground),
         }
-        if let Some(ws) = caps.get(6) {
-            spans.push(Span::raw(ws.as_str().to_owned()));
-        }
-        if let Some(name) = caps.get(7) {
-            spans.push(Span::styled(
-                name.as_str().to_owned(),
-                Token::ModuleName.style(theme),
-            ));
-        }
-        Some((total, spans))
     }
+}
+
+fn capture_to_style_exact(name: &str, theme: &Theme) -> Option<Style> {
+    let style = match name {
+        "comment" => theme
+            .style(Role::ForegroundDim)
+            .add_modifier(Modifier::ITALIC),
+        "keyword" => theme.style(Role::Motif).add_modifier(Modifier::BOLD),
+        "string" => theme.style(Role::Section),
+        "number" => theme.style(Role::Clock),
+        "operator" | "punctuation" => theme.style(Role::ForegroundDim),
+        "attribute" => theme.style(Role::Clock).add_modifier(Modifier::BOLD),
+        "function" => theme.style(Role::Voice),
+        "type" => theme.style(Role::Device),
+        "property" => theme.style(Role::Lens),
+        "variable" => theme.style(Role::Foreground),
+        "constant" => theme.style(Role::Kernel),
+        _ => return None,
+    };
+    Some(style)
 }
 
 #[cfg(test)]
@@ -484,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn round_trips_directive_and_keywords() {
+    fn highlighter_preserves_source_text() {
         let src = "@bpm 92\nvoice kick on drums = \"bd ~ bd ~\"\n";
         let lines: Vec<String> = src.lines().map(str::to_owned).collect();
         let highlighted = highlight_source(&lines, &theme());
@@ -493,15 +201,47 @@ mod tests {
     }
 
     #[test]
-    fn block_comment_spans_multiple_lines() {
-        let lines: Vec<String> = vec![
-            "/* opening".to_owned(),
-            "still inside".to_owned(),
-            "closing */ after".to_owned(),
-        ];
+    fn highlighter_produces_multiple_distinct_styles() {
+        let src = "# a comment\n\
+@bpm 110\n\
+bus drums : synth 'kick'\n\
+voice kick on drums = \"bd ~ bd ~\"\n\
+section 'A' bars 0..4 voices [kick]\n";
+        let lines: Vec<String> = src.lines().map(str::to_owned).collect();
         let highlighted = highlight_source(&lines, &theme());
-        assert!(line_text(&highlighted[0]).starts_with("/* opening"));
-        assert_eq!(line_text(&highlighted[1]), "still inside");
-        assert!(line_text(&highlighted[2]).ends_with(" after"));
+        let mut styles: std::collections::BTreeSet<String> = Default::default();
+        for line in &highlighted {
+            for span in &line.spans {
+                styles.insert(format!("{:?}", span.style));
+            }
+        }
+        assert!(
+            styles.len() >= 4,
+            "expected the grammar to produce >=4 distinct styles; got {styles:?}",
+        );
+    }
+
+    #[test]
+    fn highlighter_tolerates_partial_source() {
+        // tree-sitter is error-recovering: a half-typed voice
+        // declaration must still produce a non-empty highlight
+        // without panicking.
+        let lines = vec!["voice kick on".to_owned()];
+        let highlighted = highlight_source(&lines, &theme());
+        assert_eq!(highlighted.len(), 1);
+        assert_eq!(line_text(&highlighted[0]), "voice kick on");
+    }
+
+    #[test]
+    fn highlighter_handles_empty_buffer() {
+        let highlighted = highlight_source(&[], &theme());
+        assert!(highlighted.is_empty());
+    }
+
+    #[test]
+    fn highlighter_preserves_multibyte_characters() {
+        let lines = vec!["# comment with snowman \u{2603}".to_owned()];
+        let highlighted = highlight_source(&lines, &theme());
+        assert_eq!(line_text(&highlighted[0]), lines[0]);
     }
 }

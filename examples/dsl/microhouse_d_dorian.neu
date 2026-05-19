@@ -1,0 +1,165 @@
+@bpm 122
+@meter 4/4
+@bars 128
+@key 'D dorian'
+@title 'Microhouse, D Dorian'
+
+# =============================================================
+# Microhouse, D Dorian
+#
+# A 128-measure (4 min 12 sec) microhouse track at 122 BPM, built
+# as a demonstration of the neume DSL's compositional algebra.
+# The piece is the audible output of a small algebra of lenses
+# applied to a few seed phrases.
+#
+# Categorical content:
+#
+#   pattern category
+#     objects        = let-bound phrases / voices
+#     >>             = monoidal product on time
+#     ||             = parallel monoid (layered events)
+#
+#   lens monoid
+#     generators     = sh, ji, br, gb, el, dr (declared below)
+#     identity       = __in__
+#     multiplication = chained |> inside a lens body
+#     right action   = pat |> lens
+#
+#   harmony as functor
+#     i_to_VI        = __in__ |> transpose(-4)
+#     pad_vamp       = seed >> (seed |> i_to_VI)
+#
+#   parameter automation
+#     lfo / ramp     = time -> param natural transformations
+#
+#   routing
+#     send / group submix = coslice / colimit on voices
+#
+# Microhouse targets: 122 BPM, dry kick, click hat, elastic
+# sub, slow filter breath on pad, dotted-8th dub-style slap
+# delay, subliminal shuffle (about 53 percent), triplet ghost
+# hat layered against the straight 16ths, one chord vamp
+# (no progression), every 8-16 measures one element joins or
+# leaves.
+# =============================================================
+
+theory pitch  : dorian
+theory rhythm : four_on_floor
+
+# --- Buses ---------------------------------------------------
+bus kit  : synth 'drums'
+bus sub  : synth 'bass'
+bus pad  : synth 'pad'
+bus stab : synth 'square_lead'
+bus air  : synth 'pad'
+
+# --- FX returns (sends and the glue compressor) --------------
+# slap = dotted-8th at 122 BPM = 60/122 * 0.75 = 0.369 s
+send room     : reverb decay=3.5 damping=0.55 width=0.95 predelay_ms=22 mix=1.0
+send slap     : delay  time=0.369 feedback=0.55 cross_feed=0.25 lp_hz=6500 hp_hz=120 mix=1.0
+send bus_comp : compressor threshold=-14 ratio=2.5 knee=6 attack=8 release=140
+
+# --- Groove algebra (the central categorical content) --------
+# Generators: each lens is defined point-free as a pipeline
+# over the input pattern __in__. Composite "feels" are built
+# from generators by further piping inside a lens body. Every
+# voice asks for a feel rather than configuring its own jitter,
+# so changing the groove of the whole track is one edit.
+
+lens sh = __in__ |> swing(7, 16)
+lens ji = __in__ |> humanize(4, 3, 17)
+lens br = __in__ |> velocity_arc(0, 16, 10, 0.82)
+lens gb = __in__ |> ghost([3, 11], 28, 16, 1)
+lens el = __in__ |> push_pull([(0, -2), (2, -1)], 4)
+lens dr = __in__ |> vinyl_drift(2, 31)
+
+lens micropocket = __in__ |> sh |> ji |> br
+lens backbeat    = __in__ |> ji |> gb
+lens sub_groove  = __in__ |> el |> ji
+lens dubby       = __in__ |> micropocket |> dr
+
+# Harmonic functor: i -> VI in D Dorian (major-3rd descent).
+lens i_to_VI = __in__ |> transpose(-4)
+
+# Articulation lenses (phrase-contour natural transformations).
+lens pad_breath = __in__ |> phrase(:breathe, 16, 0.18)
+lens stab_swell = __in__ |> phrase(:swell, 8, 0.3)
+
+# --- Phrase atoms --------------------------------------------
+let kick_4ofloor   = "bd bd bd bd"
+let hat_sparse     = "~ hh ~ hh ~ hh ~ hh"
+let hat_16         = "hh*16"
+let hat_triplet    = "~ [hh hh hh] ~ ~ ~ ~ ~"
+let hat_open_4     = "~ ~ ~ oh ~ ~ ~ ~"
+let clap_24        = "~ ~ cp ~ ~ ~ cp ~"
+let shaker_offgrid = "~ 65 ~ 65 ~ 65 ~ 65 ~ 65 ~ 65 ~ 65 ~ 65"
+let wood_3bar      = "~ ~ ~ ~ ~ 55 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
+let rim_phrase     = "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 39 ~ ~ ~ ~ ~"
+let cowbell_ph     = "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 56 ~"
+let ride_2bar      = "51 ~ ~ ~ ~ ~ ~ ~"
+
+# Sub-bass: D2 pulses, occasional chromatic colour. Rhythmic
+# skeleton parallels the kick (1 and "and of 3").
+let sub_a    = "38 ~ ~ ~ ~ ~ 38 ~"
+let sub_b    = "38 ~ ~ ~ ~ ~ 41 ~"
+
+# Pad: D-Dorian Dm7 seed, vamp derived by i_to_VI lens. One
+# chord declared, two voicings derived functorially as
+# Dm7 -> BbMaj7.
+let pad_seed = "[50 53 57 60]"
+let pad_vamp = pad_seed >> (pad_seed |> i_to_VI)
+
+# Air drone: open fifth low in the register.
+let air_drone = "[38 45]"
+
+# Stab: upper-structure chord (A C F) on "and of 2" / "and of 4".
+let stab_chord = "~ ~ ~ [57 60 65] ~ ~ ~ [57 60 65]"
+
+# --- Voices (single-line; the parser requires this) ----------
+voice pad_air on air = air_drone |> repeat(64) |> fade_in(0, 8, 0) |> fade_out(120, 128, 0)
+voice ride on kit = ride_2bar |> repeat(64) |> velocity_arc(0, 128, 64, 0.78)
+voice kick on kit = rest(8) >> (kick_4ofloor |> repeat(72) |> fade_in(8, 16, 0) |> strip(80, 88) |> velocity_arc(8, 80, 48, 0.9))
+voice hat_closed on kit = rest(8) >> (hat_sparse |> repeat(24)) >> ((hat_16 || hat_triplet) |> repeat(96) |> micropocket |> fade_out(120, 128, 0))
+voice hat_open on kit = rest(16) >> (hat_open_4 |> repeat(112) |> humanize(6, 5, 41))
+voice clap on kit = rest(16) >> (clap_24 |> repeat(104) |> backbeat |> fade_in(16, 24, 0) |> fade_out(112, 120, 0))
+voice shaker on kit = rest(32) >> (shaker_offgrid |> repeat(80) |> micropocket |> fade_in(32, 40, 0) |> fade_out(104, 112, 0))
+voice perc_wood_dub on kit = rest(32) >> (wood_3bar |> repeat(88) |> dubby)
+voice perc_rim on kit = rest(32) >> (rim_phrase |> repeat(88) |> humanize(6, 6, 67))
+voice cowbell on kit = rest(96) >> (cowbell_ph |> repeat(16))
+voice sub on sub = (rest(16) >> (sub_a |> repeat(3)) >> sub_b >> (sub_a |> repeat(3)) >> sub_b |> sub_groove |> fade_in(16, 24, 0) |> fade_out(104, 112, 0))
+voice pad on pad = rest(48) >> (pad_vamp |> repeat(20) |> pad_breath |> fade_in(48, 56, 0) |> fade_out(120, 128, 0))
+voice stab on stab = rest(64) >> (stab_chord |> repeat(16)) >> rest(16) >> (stab_chord |> repeat(16) |> stab_swell)
+
+# --- Submixes and FX routing (colimits + coslice arrows) -----
+group drums_mix submix { kick hat_closed hat_open clap shaker perc_wood_dub perc_rim cowbell ride } volume -2 pan 0.0
+group keys      submix { pad pad_air stab sub } volume -3 pan 0.0
+
+send drums_mix     -> bus_comp amount=0
+send keys          -> bus_comp amount=0
+send drums_mix     -> room     amount=-18
+send keys          -> room     amount=-7
+send stab          -> slap     amount=-6
+send hat_open      -> slap     amount=-12
+send perc_wood_dub -> room     amount=-9
+send perc_wood_dub -> slap     amount=-10
+
+# --- Parameter automation (time -> param natural transforms) -
+param pad.'Cutoff'     = lfo(rate=0.015625, depth=0.22, center=0.55)
+param pad.'Resonance'  = 0.28
+param air.'Cutoff'     = lfo(rate=0.0078125, depth=0.12, center=0.38)
+param sub.'Cutoff'     = lfo(rate=0.03125, depth=0.10, center=0.42)
+param stab.'Cutoff'    = ramp(from=0.60, to=0.78, over=128)
+param stab.'Resonance' = 0.42
+param room.'Dry/Wet'   = lfo(rate=0.0117, depth=0.08, center=0.32)
+param slap.'Feedback'  = lfo(rate=0.0078, depth=0.12, center=0.58)
+
+# --- Arrangement ---------------------------------------------
+section 'air'      bars   0..8   voices [pad_air, ride]
+section 'pulse'    bars   8..16  voices [pad_air, ride, kick, hat_closed]
+section 'settle'   bars  16..32  voices [pad_air, ride, kick, hat_closed, hat_open, clap, sub]
+section 'broaden'  bars  32..48  voices all
+section 'lift'     bars  48..64  voices all
+section 'peakA'    bars  64..80  voices all
+section 'breath'   bars  80..96  voices all
+section 'peakB'    bars  96..112 voices all
+section 'dissolve' bars 112..128 voices all
