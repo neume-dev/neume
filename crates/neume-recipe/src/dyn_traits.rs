@@ -1,0 +1,529 @@
+//! Object-safe adapter traits over `neume-cat`'s categorical primitives.
+//!
+//! `neume_cat::Gis` (and friends) have associated types that prevent direct
+//! use as `dyn` trait objects. The adapters in this module erase the
+//! associated types to [`panproto_gat::ModelValue`] so the per-axis bundle
+//! fields of a fibration's total category (`Arc<dyn DynGis>` etc.) are
+//! well-defined.
+//!
+//! Every adapter trait has a `Trait`-suffixed wrapper struct that pairs a
+//! concrete generic impl with a name and a carrier enumeration; the wrapper
+//! satisfies the object-safe adapter trait by delegating through the
+//! [`neume_cat::laws::ValueRoundTrip`] pair (`to_modelvalue` / `from_modelvalue`).
+//!
+//! The adapter traits are object-safe (no `Self`-typed arguments, no
+//! generic methods, no associated types). The wrapper structs are the
+//! canonical bridge from the generic `neume-cat` surface to the
+//! type-erased fibration bundle.
+
+use std::marker::PhantomData;
+use std::sync::Arc;
+
+use neume_cat::laws::{GroupoidValueRoundTrip, ValueRoundTrip};
+use neume_cat::traits::{AbelianGroup, CyclicTower, Gis, Group, Groupoid, Operad};
+use panproto_gat::ModelValue;
+
+/// Object-safe view of a [`neume_cat::traits::Gis`] instance.
+///
+/// `name()` is the registered recipe name; `interval` and `translate` are
+/// `Gis::interval` / `Gis::translate` erased to `ModelValue`. `carrier` and
+/// `group_carrier` enumerate the finite carriers used by `check_model`
+/// certifications and by neume's recipe-bridge synthesis.
+pub trait DynGis: Send + Sync {
+    /// Registered recipe name (e.g. `"twelve_tet"`, `"n_shruti:22"`).
+    fn name(&self) -> &str;
+
+    /// The unique group element `g` such that `translate(a, g) = b`.
+    /// Encoded as a [`panproto_gat::ModelValue`].
+    fn interval(&self, a: &ModelValue, b: &ModelValue) -> Result<ModelValue, String>;
+
+    /// Translate `a` by `g` (the group action).
+    fn translate(&self, a: &ModelValue, g: &ModelValue) -> Result<ModelValue, String>;
+
+    /// The finite carrier of the `X` (pitch / pitch-class) sort, as
+    /// `ModelValue`s.
+    fn carrier(&self) -> Vec<ModelValue>;
+
+    /// The finite carrier of the `G` (interval group) sort.
+    fn group_carrier(&self) -> Vec<ModelValue>;
+}
+
+/// Wrapper bridging a generic [`Gis`] impl into the object-safe [`DynGis`].
+///
+/// The two function pointers (`xs` and `gs`) supply the carriers; this
+/// keeps `GisAdapter` cheap to clone and avoids re-running the carrier
+/// builders on every call.
+pub struct GisAdapter<X, G>
+where
+    X: Gis<G = G> + ValueRoundTrip,
+    G: Group + ValueRoundTrip,
+{
+    name: String,
+    x_carrier: Arc<dyn Fn() -> Vec<X> + Send + Sync>,
+    g_carrier: Arc<dyn Fn() -> Vec<G> + Send + Sync>,
+    _phantom: PhantomData<fn() -> (X, G)>,
+}
+
+impl<X, G> GisAdapter<X, G>
+where
+    X: Gis<G = G> + ValueRoundTrip,
+    G: Group + ValueRoundTrip,
+{
+    /// Build an adapter from explicit carrier producers.
+    pub fn new<XF, GF>(name: impl Into<String>, xs: XF, gs: GF) -> Self
+    where
+        XF: Fn() -> Vec<X> + Send + Sync + 'static,
+        GF: Fn() -> Vec<G> + Send + Sync + 'static,
+    {
+        Self {
+            name: name.into(),
+            x_carrier: Arc::new(xs),
+            g_carrier: Arc::new(gs),
+            _phantom: PhantomData,
+        }
+    }
+}
+
+impl<X, G> DynGis for GisAdapter<X, G>
+where
+    X: Gis<G = G> + ValueRoundTrip,
+    G: Group + ValueRoundTrip,
+{
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn interval(&self, a: &ModelValue, b: &ModelValue) -> Result<ModelValue, String> {
+        let av = X::from_modelvalue(a)?;
+        let bv = X::from_modelvalue(b)?;
+        Ok(<G as ValueRoundTrip>::to_modelvalue(&X::interval(&av, &bv)))
+    }
+
+    fn translate(&self, a: &ModelValue, g: &ModelValue) -> Result<ModelValue, String> {
+        let av = X::from_modelvalue(a)?;
+        let gv = G::from_modelvalue(g)?;
+        Ok(X::to_modelvalue(&X::translate(&av, &gv)))
+    }
+
+    fn carrier(&self) -> Vec<ModelValue> {
+        (self.x_carrier)()
+            .iter()
+            .map(X::to_modelvalue)
+            .collect()
+    }
+
+    fn group_carrier(&self) -> Vec<ModelValue> {
+        (self.g_carrier)()
+            .iter()
+            .map(<G as ValueRoundTrip>::to_modelvalue)
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use neume_cat::instances::n_edo::PitchClassN;
+    use neume_cat::instances::twelve_tet::Z12;
+
+    #[test]
+    fn twelve_tet_adapter_round_trips_interval_and_translate() {
+        let adapter: Arc<dyn DynGis> = Arc::new(GisAdapter::<PitchClassN<12>, Z12>::new(
+            "twelve_tet",
+            PitchClassN::<12>::carrier,
+            Z12::carrier,
+        ));
+
+        assert_eq!(adapter.name(), "twelve_tet");
+        assert_eq!(adapter.carrier().len(), 12);
+        assert_eq!(adapter.group_carrier().len(), 12);
+
+        // interval round-trip: translate(a, interval(a, b)) == b, for every
+        // (a, b) on the pitch-class carrier.
+        for a in PitchClassN::<12>::carrier() {
+            for b in PitchClassN::<12>::carrier() {
+                let av = PitchClassN::<12>::to_modelvalue(&a);
+                let bv = PitchClassN::<12>::to_modelvalue(&b);
+                let g = adapter.interval(&av, &bv).unwrap();
+                let translated = adapter.translate(&av, &g).unwrap();
+                assert_eq!(translated, bv);
+            }
+        }
+    }
+
+    #[test]
+    fn twelve_tet_adapter_translate_then_interval_round_trips() {
+        let adapter: Arc<dyn DynGis> = Arc::new(GisAdapter::<PitchClassN<12>, Z12>::new(
+            "twelve_tet",
+            PitchClassN::<12>::carrier,
+            Z12::carrier,
+        ));
+
+        // interval(a, translate(a, g)) == g, for every (a, g).
+        for a in PitchClassN::<12>::carrier() {
+            for g in Z12::carrier() {
+                let av = PitchClassN::<12>::to_modelvalue(&a);
+                let gv = <Z12 as ValueRoundTrip>::to_modelvalue(&g);
+                let b = adapter.translate(&av, &gv).unwrap();
+                let recovered = adapter.interval(&av, &b).unwrap();
+                assert_eq!(recovered, gv);
+            }
+        }
+    }
+
+    // (Additional DynGis tests above; the modules below define and test
+    // DynCyclicTower / DynOperad / DynGroupoid / DynAbelianGroup.)
+
+    #[test]
+    fn sruti_22_adapter_works_with_arbitrary_n() {
+        let adapter: Arc<dyn DynGis> = Arc::new(GisAdapter::<PitchClassN<22>, neume_cat::instances::zn::Zn<22>>::new(
+            "n_shruti:22",
+            PitchClassN::<22>::carrier,
+            neume_cat::instances::zn::Zn::<22>::carrier,
+        ));
+        assert_eq!(adapter.name(), "n_shruti:22");
+        assert_eq!(adapter.carrier().len(), 22);
+        // Quick spot-check of one (a, b) round trip.
+        let av = PitchClassN::<22>::to_modelvalue(&PitchClassN::<22>::new(3));
+        let bv = PitchClassN::<22>::to_modelvalue(&PitchClassN::<22>::new(17));
+        let g = adapter.interval(&av, &bv).unwrap();
+        let bv2 = adapter.translate(&av, &g).unwrap();
+        assert_eq!(bv2, bv);
+    }
+}
+
+// ============================================================================
+// DynCyclicTower
+// ============================================================================
+
+/// Object-safe view of a [`neume_cat::traits::CyclicTower`] instance.
+///
+/// The `CyclicTower` trait is already object-safe (no associated types, no
+/// `Self` arguments other than `&self`), so the adapter is mostly a pass-
+/// through. We supply a name and a default-projection function.
+pub trait DynCyclicTower: Send + Sync {
+    /// Registered recipe name (e.g. `"teental_16"`, `"gamelan_128_32_8"`).
+    fn name(&self) -> &str;
+    /// Number of levels in the tower (>= 1).
+    fn depth(&self) -> usize;
+    /// The period `n_i` at level `i`.
+    fn period(&self, level: usize) -> u32;
+    /// Project a tick from the top level down to `level` (reduces mod
+    /// `period(level)`).
+    fn project(&self, top_tick: u64, level: usize) -> u32;
+}
+
+/// Wrapper bridging a generic [`CyclicTower`] impl into [`DynCyclicTower`].
+pub struct CyclicTowerAdapter<T: CyclicTower> {
+    name: String,
+    inner: T,
+}
+
+impl<T: CyclicTower> CyclicTowerAdapter<T> {
+    /// Build an adapter from an already-constructed tower.
+    pub fn new(name: impl Into<String>, inner: T) -> Self {
+        Self {
+            name: name.into(),
+            inner,
+        }
+    }
+}
+
+impl<T: CyclicTower> DynCyclicTower for CyclicTowerAdapter<T> {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn depth(&self) -> usize {
+        self.inner.depth()
+    }
+    fn period(&self, level: usize) -> u32 {
+        self.inner.period(level)
+    }
+    fn project(&self, top_tick: u64, level: usize) -> u32 {
+        self.inner.project(top_tick, level)
+    }
+}
+
+// ============================================================================
+// DynAbelianGroup (covers DynLattice — the JI lattice is a free abelian group)
+// ============================================================================
+
+/// Object-safe view of a [`neume_cat::traits::AbelianGroup`] instance.
+pub trait DynAbelianGroup: Send + Sync {
+    /// Registered recipe name.
+    fn name(&self) -> &str;
+    /// Identity element as a [`ModelValue`].
+    fn identity(&self) -> ModelValue;
+    /// Binary operation.
+    fn op(&self, a: &ModelValue, b: &ModelValue) -> Result<ModelValue, String>;
+    /// Inverse.
+    fn inverse(&self, a: &ModelValue) -> Result<ModelValue, String>;
+    /// Canonical generators as `ModelValue`s.
+    fn generators(&self) -> Vec<ModelValue>;
+}
+
+/// Wrapper bridging a generic [`AbelianGroup`] impl into [`DynAbelianGroup`].
+pub struct AbelianGroupAdapter<G: AbelianGroup + ValueRoundTrip> {
+    name: String,
+    _phantom: PhantomData<fn() -> G>,
+}
+
+impl<G: AbelianGroup + ValueRoundTrip> AbelianGroupAdapter<G> {
+    /// Build an adapter.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            _phantom: PhantomData,
+        }
+    }
+}
+
+impl<G: AbelianGroup + ValueRoundTrip> DynAbelianGroup for AbelianGroupAdapter<G> {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn identity(&self) -> ModelValue {
+        <G as Group>::to_value(&G::identity())
+    }
+    fn op(&self, a: &ModelValue, b: &ModelValue) -> Result<ModelValue, String> {
+        let av = <G as Group>::from_value(a)?;
+        let bv = <G as Group>::from_value(b)?;
+        Ok(<G as Group>::to_value(&av.op(&bv)))
+    }
+    fn inverse(&self, a: &ModelValue) -> Result<ModelValue, String> {
+        let av = <G as Group>::from_value(a)?;
+        Ok(<G as Group>::to_value(&av.inverse()))
+    }
+    fn generators(&self) -> Vec<ModelValue> {
+        G::generators()
+            .iter()
+            .map(<G as Group>::to_value)
+            .collect()
+    }
+}
+
+// ============================================================================
+// DynOperad
+// ============================================================================
+
+/// Object-safe view of a [`neume_cat::traits::Operad`] instance.
+///
+/// The associated `Op` type is erased to [`ModelValue`]. Erasure requires
+/// that the operad's `Op` carrier implement [`ValueRoundTrip`] (see the
+/// generic `OperadAdapter`); without it we couldn't shuttle ops through the
+/// `&ModelValue` boundary.
+pub trait DynOperad: Send + Sync {
+    /// Registered operad name (e.g. `"temporal_media"`).
+    fn name(&self) -> &str;
+    /// Arity of an operation.
+    fn arity(&self, op: &ModelValue) -> Result<usize, String>;
+    /// The identity operation (arity 1).
+    fn id(&self) -> ModelValue;
+    /// Parallel substitution.
+    fn compose(&self, outer: &ModelValue, inners: &[ModelValue]) -> Result<ModelValue, String>;
+}
+
+/// Wrapper bridging a generic [`Operad`] impl into [`DynOperad`], requiring
+/// the `Op` carrier to round-trip through `ModelValue`.
+pub struct OperadAdapter<O: Operad>
+where
+    O::Op: ValueRoundTrip,
+{
+    name: String,
+    _phantom: PhantomData<fn() -> O>,
+}
+
+impl<O: Operad> OperadAdapter<O>
+where
+    O::Op: ValueRoundTrip,
+{
+    /// Build an adapter.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            _phantom: PhantomData,
+        }
+    }
+}
+
+impl<O: Operad> DynOperad for OperadAdapter<O>
+where
+    O::Op: ValueRoundTrip,
+{
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn arity(&self, op: &ModelValue) -> Result<usize, String> {
+        let v = O::Op::from_modelvalue(op)?;
+        Ok(O::arity(&v))
+    }
+    fn id(&self) -> ModelValue {
+        O::Op::to_modelvalue(&O::id())
+    }
+    fn compose(&self, outer: &ModelValue, inners: &[ModelValue]) -> Result<ModelValue, String> {
+        let outer_v = O::Op::from_modelvalue(outer)?;
+        let mut inner_vs: Vec<O::Op> = Vec::with_capacity(inners.len());
+        for v in inners {
+            inner_vs.push(O::Op::from_modelvalue(v)?);
+        }
+        Ok(O::Op::to_modelvalue(&O::compose(&outer_v, &inner_vs)))
+    }
+}
+
+// ============================================================================
+// DynGroupoid
+// ============================================================================
+
+/// Object-safe view of a [`neume_cat::traits::Groupoid`] instance.
+///
+/// Both `Obj` and `Mor` associated types are erased to `ModelValue` via the
+/// neume-cat `GroupoidValueRoundTrip` helper trait.
+pub trait DynGroupoid: Send + Sync {
+    /// Registered groupoid name (e.g. `"plr"`, `"indiscrete:24"`).
+    fn name(&self) -> &str;
+    /// Source object of a morphism.
+    fn src(&self, f: &ModelValue) -> Result<ModelValue, String>;
+    /// Target object of a morphism.
+    fn tgt(&self, f: &ModelValue) -> Result<ModelValue, String>;
+    /// Identity morphism at an object.
+    fn id(&self, a: &ModelValue) -> Result<ModelValue, String>;
+    /// Composition of two morphisms.
+    fn compose(&self, f: &ModelValue, g: &ModelValue) -> Result<ModelValue, String>;
+    /// Inverse of a morphism.
+    fn inverse(&self, f: &ModelValue) -> Result<ModelValue, String>;
+}
+
+/// Wrapper bridging a generic [`Groupoid`] impl into [`DynGroupoid`],
+/// requiring [`GroupoidValueRoundTrip`].
+pub struct GroupoidAdapter<G: Groupoid + GroupoidValueRoundTrip + Default> {
+    name: String,
+    inner: G,
+}
+
+impl<G: Groupoid + GroupoidValueRoundTrip + Default> GroupoidAdapter<G> {
+    /// Build an adapter.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            inner: G::default(),
+        }
+    }
+}
+
+impl<G: Groupoid + GroupoidValueRoundTrip + Default> DynGroupoid for GroupoidAdapter<G> {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn src(&self, f: &ModelValue) -> Result<ModelValue, String> {
+        let fv = G::mor_from_value(f)?;
+        Ok(G::obj_to_value(&self.inner.src(&fv)))
+    }
+    fn tgt(&self, f: &ModelValue) -> Result<ModelValue, String> {
+        let fv = G::mor_from_value(f)?;
+        Ok(G::obj_to_value(&self.inner.tgt(&fv)))
+    }
+    fn id(&self, a: &ModelValue) -> Result<ModelValue, String> {
+        let av = G::obj_from_value(a)?;
+        Ok(G::mor_to_value(&self.inner.id(&av)))
+    }
+    fn compose(&self, f: &ModelValue, g: &ModelValue) -> Result<ModelValue, String> {
+        let fv = G::mor_from_value(f)?;
+        let gv = G::mor_from_value(g)?;
+        Ok(G::mor_to_value(&self.inner.compose(&fv, &gv)))
+    }
+    fn inverse(&self, f: &ModelValue) -> Result<ModelValue, String> {
+        let fv = G::mor_from_value(f)?;
+        Ok(G::mor_to_value(&self.inner.inverse(&fv)))
+    }
+}
+
+#[cfg(test)]
+mod dyn_others_tests {
+    use super::*;
+    use neume_cat::instances::cyclic_tower2::CyclicTower2;
+    use neume_cat::instances::free_abelian::FreeAbelian;
+    use neume_cat::instances::indiscrete_groupoid::{IndiscreteGroupoid, Mor as IndMor, Obj as IndObj};
+    use neume_cat::instances::temporal_media::{Tree, TemporalMedia};
+    use neume_cat::laws::ValueRoundTrip;
+    use neume_cat::traits::Group;
+
+    #[test]
+    fn cyclic_tower_adapter_exposes_depth_and_periods() {
+        let adapter: Arc<dyn DynCyclicTower> = Arc::new(CyclicTowerAdapter::new(
+            "z24_to_z8",
+            CyclicTower2::<24, 8>,
+        ));
+        assert_eq!(adapter.name(), "z24_to_z8");
+        assert_eq!(adapter.depth(), 2);
+        assert_eq!(adapter.period(0), 24);
+        assert_eq!(adapter.period(1), 8);
+        assert_eq!(adapter.project(25, 0), 1);
+        assert_eq!(adapter.project(25, 1), 1);
+    }
+
+    #[test]
+    fn abelian_group_adapter_obeys_op_and_inverse() {
+        let adapter: Arc<dyn DynAbelianGroup> =
+            Arc::new(AbelianGroupAdapter::<FreeAbelian<3>>::new("z3_lattice"));
+        let id = adapter.identity();
+        let basis: Vec<ModelValue> = adapter.generators();
+        assert_eq!(basis.len(), 3);
+        // op(id, gen[0]) == gen[0]
+        let lhs = adapter.op(&id, &basis[0]).unwrap();
+        assert_eq!(lhs, basis[0]);
+        // op(gen[0], inverse(gen[0])) == id
+        let inv = adapter.inverse(&basis[0]).unwrap();
+        let lhs = adapter.op(&basis[0], &inv).unwrap();
+        assert_eq!(lhs, id);
+    }
+
+    #[test]
+    fn operad_adapter_normalizes_seq_compose() {
+        let adapter: Arc<dyn DynOperad> =
+            Arc::new(OperadAdapter::<TemporalMedia>::new("temporal_media"));
+        assert_eq!(adapter.name(), "temporal_media");
+
+        // id has arity 1.
+        let id = adapter.id();
+        assert_eq!(adapter.arity(&id).unwrap(), 1);
+
+        // compose(seq(Hole, Hole), [LeafA, LeafB]) = Seq(LeafA, LeafB) normalised.
+        let outer = Tree::Seq(Box::new(Tree::Hole), Box::new(Tree::Hole));
+        let inners = vec![
+            Tree::to_modelvalue(&Tree::LeafA),
+            Tree::to_modelvalue(&Tree::LeafB),
+        ];
+        let composed = adapter
+            .compose(&Tree::to_modelvalue(&outer), &inners)
+            .unwrap();
+        let expected = Tree::to_modelvalue(&Tree::Seq(
+            Box::new(Tree::LeafA),
+            Box::new(Tree::LeafB),
+        ));
+        assert_eq!(composed, expected);
+        // Arity of the result is 0 (no holes).
+        assert_eq!(adapter.arity(&composed).unwrap(), 0);
+    }
+
+    #[test]
+    fn groupoid_adapter_round_trips_source_and_target() {
+        let adapter: Arc<dyn DynGroupoid> =
+            Arc::new(GroupoidAdapter::<IndiscreteGroupoid<4>>::new("indiscrete_4"));
+        let f = IndMor::<4>::new(1, 3);
+        let fv = IndiscreteGroupoid::<4>::mor_to_value(&f);
+        let src = adapter.src(&fv).unwrap();
+        let tgt = adapter.tgt(&fv).unwrap();
+        assert_eq!(src, IndiscreteGroupoid::<4>::obj_to_value(&IndObj::<4>::new(1)));
+        assert_eq!(tgt, IndiscreteGroupoid::<4>::obj_to_value(&IndObj::<4>::new(3)));
+
+        // inverse(f) has swapped endpoints.
+        let inv = adapter.inverse(&fv).unwrap();
+        assert_eq!(adapter.src(&inv).unwrap(), tgt);
+        assert_eq!(adapter.tgt(&inv).unwrap(), src);
+
+        // compose(f, inverse(f)) is the identity at src(f).
+        let composed = adapter.compose(&fv, &inv).unwrap();
+        let expected = adapter.id(&src).unwrap();
+        assert_eq!(composed, expected);
+    }
+}

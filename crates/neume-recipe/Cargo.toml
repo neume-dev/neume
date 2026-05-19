@@ -1,0 +1,25 @@
+[package]
+name         = "neume-recipe"
+version      = { workspace = true }
+edition      = { workspace = true }
+rust-version = { workspace = true }
+license      = { workspace = true }
+authors      = { workspace = true }
+repository   = { workspace = true }
+homepage     = { workspace = true }
+description  = "Grothendieck fibration over neume Genre as a panproto-gat Theory: lift, project, and pushout with check_model-certified round-trip and colimit-preservation axioms."
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-cat          = { path = "../neume-cat" }
+panproto-gat       = { workspace = true }
+panproto-schema    = { workspace = true }
+panproto-lens      = { workspace = true }
+panproto-mig       = { workspace = true }
+serde              = { workspace = true }
+thiserror          = { workspace = true }
+
+[dev-dependencies]
+proptest = "1"

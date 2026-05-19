@@ -1,0 +1,46 @@
+//! # neume-effect
+//!
+//! Effect Theory + free-monad Term + Handler trait for neume's DSL.
+//!
+//! Replaces the historical four interpreters (kernel free-monad in
+//! `neume-dsl/src/kernel.rs`, schedule evaluator in
+//! `neume-dsl/src/schedule.rs`, bridge interpreter in
+//! `neume-dsl/src/bridge.rs`, denote-to-schema in
+//! `neume-dsl/src/denote.rs`) with one panproto-expr-driven evaluator
+//! parameterized by [`Handler`]. Each historical interpreter becomes a
+//! `Handler` implementation that interprets the relevant subset of the
+//! effect signature.
+//!
+//! The Effect signature has seven families:
+//!
+//! - `sched` — scheduling operations (advance tick, emit event).
+//! - `lens` — lens application.
+//! - `bridge` — recipe-bridge application.
+//! - `schema` — denote-to-schema (panproto Schema emission).
+//! - `kernel` — improv kernel evaluation (free-monad bookkeeping).
+//! - `recipe` — recipe-registry lookup.
+//! - `bus` — bus routing.
+//!
+//! Each effect family is a sort in the [`effect_theory`]; the free-monad
+//! `pure` / `bind` are operations satisfying the standard monad laws (left
+//! identity, right identity, associativity — already certified by
+//! `neume_cat::theories::monad::theory`). The Effect Theory adds the
+//! per-family signature without re-deriving the monad laws.
+
+#![warn(missing_docs)]
+#![forbid(unsafe_code)]
+
+pub mod effect;
+pub mod handler;
+pub mod param;
+pub mod param_handler;
+pub mod term;
+
+pub use effect::{Effect, EffectFamily, EffectKind, effect_theory};
+pub use handler::{Handler, HandlerError, run};
+pub use param::{
+    neume_effect_protocol, param_automation_schema, param_segment_schema, param_theory,
+    tick_range_schema, ParamAutomation, ParamError, ParamSegment, TickRange as ParamTickRange,
+};
+pub use param_handler::{ParamHandler, ParamValue};
+pub use term::Term;

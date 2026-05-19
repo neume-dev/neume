@@ -1,0 +1,753 @@
+//! The multi-axis neume-Genre fibration.
+//!
+//! Three axes wired end-to-end:
+//!
+//! | Axis  | Bundle field type           | Registered recipes                                                        |
+//! |-------|-----------------------------|---------------------------------------------------------------------------|
+//! | pitch | `Arc<dyn DynGis>`           | `twelve_tet`, `nineteen_edo`, `twenty_two_edo`, `twenty_four_edo`         |
+//! | rhythm| `Arc<dyn DynCyclicTower>`   | `teental`, `jhaptaal`, `gamelan_kenong`, `common_4_4`                    |
+//! | space | `Arc<dyn DynAbelianGroup>`  | `ji_3_limit`, `ji_5_limit`                                                |
+//!
+//! Genre is a triple of optional recipe names; `None` denotes an
+//! unconstrained axis. The pushout is componentwise lex-max with `None`
+//! as the two-sided identity (`None ∨ x = x ∨ None = x`,
+//! `Some(a) ∨ Some(b) = Some(max(a, b))`), which makes the per-axis
+//! algebra a `Pushout3` instance: idempotent, identity-respecting,
+//! commutative.
+//!
+//! The bundle is the componentwise lift: `lift(g).pitch = g.pitch.map(lift_pitch)`,
+//! `lift(g).rhythm = g.rhythm.map(lift_rhythm)`, etc. Project is the
+//! componentwise inverse. `colimit_preservation` holds because lift
+//! commutes with the per-axis pushout (each axis is independently a
+//! `StringModulusFibration`-style instance), and the multi-axis Genre
+//! pushout is the product of the per-axis pushouts.
+//!
+//! Additional axes (form, motif, interaction, timbre, control, groove)
+//! follow the same template once their bundled `neume-cat` instances
+//! grow beyond a single recipe each.
+
+use std::sync::Arc;
+
+use crate::bridge::{BridgeRegistry, RecipeBridge};
+use crate::dyn_traits::{
+    AbelianGroupAdapter, CyclicTowerAdapter, DynAbelianGroup, DynCyclicTower, DynGis,
+    GisAdapter,
+};
+use crate::laws::FibrationValueRoundTrip;
+use neume_cat::instances::cyclic_tower2::CyclicTower2;
+use neume_cat::instances::free_abelian::FreeAbelian;
+use neume_cat::instances::n_edo::PitchClassN;
+use neume_cat::instances::zn::Zn;
+
+/// A multi-axis Genre: a triple of optional recipe names, one per axis.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct NeumeGenre {
+    /// Pitch axis recipe name, or `None` for unconstrained.
+    pub pitch: Option<String>,
+    /// Rhythm axis recipe name.
+    pub rhythm: Option<String>,
+    /// Space axis recipe name (the just-intonation lattice rank).
+    pub space: Option<String>,
+}
+
+/// A multi-axis Bundle: one resolved `Arc<dyn DynTrait>` per axis.
+#[derive(Clone)]
+pub struct NeumeBundle {
+    /// Originating Genre (for `project`).
+    pub genre: NeumeGenre,
+    /// Resolved pitch instance.
+    pub pitch: Option<Arc<dyn DynGis>>,
+    /// Resolved rhythm instance.
+    pub rhythm: Option<Arc<dyn DynCyclicTower>>,
+    /// Resolved space instance.
+    pub space: Option<Arc<dyn DynAbelianGroup>>,
+}
+
+impl std::fmt::Debug for NeumeBundle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NeumeBundle")
+            .field("genre", &self.genre)
+            .field("pitch", &self.pitch.as_ref().map(|p| p.name().to_owned()))
+            .field("rhythm", &self.rhythm.as_ref().map(|r| r.name().to_owned()))
+            .field("space", &self.space.as_ref().map(|s| s.name().to_owned()))
+            .finish()
+    }
+}
+
+impl PartialEq for NeumeBundle {
+    /// Bundle equality is Genre equality (lift is a pure function of Genre).
+    fn eq(&self, other: &Self) -> bool {
+        self.genre == other.genre
+    }
+}
+
+impl Eq for NeumeBundle {}
+
+// -- Per-axis lift functions --------------------------------------------------
+
+fn lift_pitch(name: &str) -> Arc<dyn DynGis> {
+    match name {
+        "twelve_tet" => Arc::new(GisAdapter::<PitchClassN<12>, Zn<12>>::new(
+            "twelve_tet",
+            PitchClassN::<12>::carrier,
+            Zn::<12>::carrier,
+        )),
+        "nineteen_edo" => Arc::new(GisAdapter::<PitchClassN<19>, Zn<19>>::new(
+            "nineteen_edo",
+            PitchClassN::<19>::carrier,
+            Zn::<19>::carrier,
+        )),
+        "twenty_two_edo" => Arc::new(GisAdapter::<PitchClassN<22>, Zn<22>>::new(
+            "twenty_two_edo",
+            PitchClassN::<22>::carrier,
+            Zn::<22>::carrier,
+        )),
+        "twenty_four_edo" => Arc::new(GisAdapter::<PitchClassN<24>, Zn<24>>::new(
+            "twenty_four_edo",
+            PitchClassN::<24>::carrier,
+            Zn::<24>::carrier,
+        )),
+        other => panic!("NeumeGenreFibration: unknown pitch recipe `{other}`"),
+    }
+}
+
+fn lift_rhythm(name: &str) -> Arc<dyn DynCyclicTower> {
+    match name {
+        "teental" => Arc::new(CyclicTowerAdapter::new("teental", CyclicTower2::<16, 4>)),
+        "jhaptaal" => Arc::new(CyclicTowerAdapter::new("jhaptaal", CyclicTower2::<10, 5>)),
+        "gamelan_kenong" => Arc::new(CyclicTowerAdapter::new(
+            "gamelan_kenong",
+            CyclicTower2::<32, 8>,
+        )),
+        "common_4_4" => Arc::new(CyclicTowerAdapter::new(
+            "common_4_4",
+            CyclicTower2::<48, 4>,
+        )),
+        other => panic!("NeumeGenreFibration: unknown rhythm recipe `{other}`"),
+    }
+}
+
+fn lift_space(name: &str) -> Arc<dyn DynAbelianGroup> {
+    match name {
+        "ji_3_limit" => Arc::new(AbelianGroupAdapter::<FreeAbelian<2>>::new("ji_3_limit")),
+        "ji_5_limit" => Arc::new(AbelianGroupAdapter::<FreeAbelian<3>>::new("ji_5_limit")),
+        other => panic!("NeumeGenreFibration: unknown space recipe `{other}`"),
+    }
+}
+
+// -- Per-axis pushout (axiomatised as Pushout3 with None as identity) --------
+
+fn pushout_opt<T: Ord + Clone>(a: &Option<T>, b: &Option<T>) -> Option<T> {
+    match (a, b) {
+        (None, x) | (x, None) => x.clone(),
+        (Some(x), Some(y)) => Some(if x >= y { x.clone() } else { y.clone() }),
+    }
+}
+
+// -- Registered carriers -----------------------------------------------------
+
+/// All registered pitch recipe names plus `None`.
+fn pitch_options() -> Vec<Option<String>> {
+    let mut out: Vec<Option<String>> = vec![None];
+    for name in ["twelve_tet", "nineteen_edo", "twenty_two_edo", "twenty_four_edo"] {
+        out.push(Some(name.into()));
+    }
+    out
+}
+
+fn rhythm_options() -> Vec<Option<String>> {
+    let mut out: Vec<Option<String>> = vec![None];
+    for name in ["teental", "jhaptaal", "gamelan_kenong", "common_4_4"] {
+        out.push(Some(name.into()));
+    }
+    out
+}
+
+fn space_options() -> Vec<Option<String>> {
+    let mut out: Vec<Option<String>> = vec![None];
+    for name in ["ji_3_limit", "ji_5_limit"] {
+        out.push(Some(name.into()));
+    }
+    out
+}
+
+/// All combinations of registered recipes across the three wired axes.
+/// 5 * 5 * 3 = 75 Genres.
+#[must_use]
+pub fn registered_genres() -> Vec<NeumeGenre> {
+    let mut out = Vec::new();
+    for p in pitch_options() {
+        for r in rhythm_options() {
+            for s in space_options() {
+                out.push(NeumeGenre {
+                    pitch: p.clone(),
+                    rhythm: r.clone(),
+                    space: s.clone(),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// All corresponding bundles.
+#[must_use]
+pub fn registered_bundles() -> Vec<NeumeBundle> {
+    registered_genres()
+        .into_iter()
+        .map(|g| NeumeGenreFibration::lift(&g))
+        .collect()
+}
+
+/// Marker for the multi-axis neume Genre fibration.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NeumeGenreFibration;
+
+impl FibrationValueRoundTrip for NeumeGenreFibration {
+    type Genre = NeumeGenre;
+    type Bundle = NeumeBundle;
+
+    fn genre_to_value(g: &Self::Genre) -> panproto_gat::ModelValue {
+        fn opt_to_value(opt: &Option<String>) -> panproto_gat::ModelValue {
+            match opt {
+                None => panproto_gat::ModelValue::Null,
+                Some(s) => panproto_gat::ModelValue::Str(s.clone()),
+            }
+        }
+        panproto_gat::ModelValue::List(vec![
+            opt_to_value(&g.pitch),
+            opt_to_value(&g.rhythm),
+            opt_to_value(&g.space),
+        ])
+    }
+
+    fn genre_from_value(v: &panproto_gat::ModelValue) -> Result<Self::Genre, String> {
+        fn opt_from_value(v: &panproto_gat::ModelValue) -> Result<Option<String>, String> {
+            match v {
+                panproto_gat::ModelValue::Null => Ok(None),
+                panproto_gat::ModelValue::Str(s) => Ok(Some(s.clone())),
+                other => Err(format!("expected Str or Null, got {other:?}")),
+            }
+        }
+        match v {
+            panproto_gat::ModelValue::List(items) if items.len() == 3 => Ok(NeumeGenre {
+                pitch: opt_from_value(&items[0])?,
+                rhythm: opt_from_value(&items[1])?,
+                space: opt_from_value(&items[2])?,
+            }),
+            other => Err(format!(
+                "NeumeGenre: expected List of 3, got {other:?}"
+            )),
+        }
+    }
+
+    fn bundle_to_value(b: &Self::Bundle) -> panproto_gat::ModelValue {
+        // Encode by the underlying Genre; the lift is a pure function so two
+        // bundles agree iff their Genres agree.
+        Self::genre_to_value(&b.genre)
+    }
+
+    fn bundle_from_value(v: &panproto_gat::ModelValue) -> Result<Self::Bundle, String> {
+        let g = Self::genre_from_value(v)?;
+        Ok(Self::lift(&g))
+    }
+
+    fn lift(g: &Self::Genre) -> Self::Bundle {
+        NeumeBundle {
+            genre: g.clone(),
+            pitch: g.pitch.as_deref().map(lift_pitch),
+            rhythm: g.rhythm.as_deref().map(lift_rhythm),
+            space: g.space.as_deref().map(lift_space),
+        }
+    }
+
+    fn project(b: &Self::Bundle) -> Self::Genre {
+        b.genre.clone()
+    }
+
+    fn pushout_genre(a: &Self::Genre, b: &Self::Genre) -> Self::Genre {
+        NeumeGenre {
+            pitch: pushout_opt(&a.pitch, &b.pitch),
+            rhythm: pushout_opt(&a.rhythm, &b.rhythm),
+            space: pushout_opt(&a.space, &b.space),
+        }
+    }
+
+    fn pushout_bundle(a: &Self::Bundle, b: &Self::Bundle) -> Self::Bundle {
+        Self::lift(&Self::pushout_genre(&a.genre, &b.genre))
+    }
+}
+
+// ============================================================================
+// Bridge integration: surface the cross-recipe translations the pushout
+// implicitly chooses.
+// ============================================================================
+
+/// One axis's worth of cross-recipe translation information.
+///
+/// `Identity` denotes no translation needed (the two recipes agree, or one
+/// is unconstrained); `Bridge` carries the registered translation along with
+/// the complement size (zero for exact bridges).
+#[derive(Clone)]
+pub enum AxisBridge {
+    /// No translation needed — the two recipes are equal or one is `None`.
+    Identity {
+        /// Axis name (`"pitch"` / `"rhythm"` / `"space"`).
+        axis: &'static str,
+    },
+    /// A registered translation from `src_recipe` to `dst_recipe`.
+    Bridge {
+        /// Axis name.
+        axis: &'static str,
+        /// Source recipe name (the one being translated).
+        src_recipe: String,
+        /// Destination recipe name (the pushout winner).
+        dst_recipe: String,
+        /// The registered bridge.
+        bridge: Arc<RecipeBridge>,
+    },
+    /// The two recipes differ but no bridge is registered between them;
+    /// the caller must either install a bridge or accept the translation
+    /// gap explicitly.
+    Missing {
+        /// Axis name.
+        axis: &'static str,
+        /// Source recipe name.
+        src_recipe: String,
+        /// Destination recipe name.
+        dst_recipe: String,
+    },
+}
+
+impl std::fmt::Debug for AxisBridge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Identity { axis } => f.debug_struct("AxisBridge::Identity").field("axis", axis).finish(),
+            Self::Bridge {
+                axis,
+                src_recipe,
+                dst_recipe,
+                bridge,
+            } => f
+                .debug_struct("AxisBridge::Bridge")
+                .field("axis", axis)
+                .field("src_recipe", src_recipe)
+                .field("dst_recipe", dst_recipe)
+                .field("bridge", &bridge.name)
+                .field("complement_size", &bridge.complement.len())
+                .finish(),
+            Self::Missing {
+                axis,
+                src_recipe,
+                dst_recipe,
+            } => f
+                .debug_struct("AxisBridge::Missing")
+                .field("axis", axis)
+                .field("src_recipe", src_recipe)
+                .field("dst_recipe", dst_recipe)
+                .finish(),
+        }
+    }
+}
+
+impl AxisBridge {
+    /// True if no translation is required.
+    #[must_use]
+    pub fn is_identity(&self) -> bool {
+        matches!(self, Self::Identity { .. })
+    }
+
+    /// True if the translation is exact (empty complement).
+    #[must_use]
+    pub fn is_exact(&self) -> bool {
+        match self {
+            Self::Identity { .. } => true,
+            Self::Bridge { bridge, .. } => bridge.complement.is_empty(),
+            Self::Missing { .. } => false,
+        }
+    }
+
+    /// Number of source elements on which the translation is lossy; 0 for
+    /// exact or identity. For `Missing` we return `usize::MAX` as a sentinel
+    /// (the caller hasn't installed a bridge yet).
+    #[must_use]
+    pub fn complement_size(&self) -> usize {
+        match self {
+            Self::Identity { .. } => 0,
+            Self::Bridge { bridge, .. } => bridge.complement.len(),
+            Self::Missing { .. } => usize::MAX,
+        }
+    }
+}
+
+/// The full per-axis cross-recipe translation set for a pushout.
+#[derive(Debug, Clone)]
+pub struct NeumeAxisBridges {
+    /// Pitch-axis bridge.
+    pub pitch: AxisBridge,
+    /// Rhythm-axis bridge.
+    pub rhythm: AxisBridge,
+    /// Space-axis bridge.
+    pub space: AxisBridge,
+}
+
+impl NeumeAxisBridges {
+    /// True if every axis bridge is identity.
+    #[must_use]
+    pub fn is_identity(&self) -> bool {
+        self.pitch.is_identity() && self.rhythm.is_identity() && self.space.is_identity()
+    }
+
+    /// True if every axis translation is exact (no complement loss).
+    #[must_use]
+    pub fn is_exact(&self) -> bool {
+        self.pitch.is_exact() && self.rhythm.is_exact() && self.space.is_exact()
+    }
+
+    /// Total complement size across all axes; `usize::MAX` if any axis is
+    /// `Missing`.
+    #[must_use]
+    pub fn total_complement(&self) -> usize {
+        let bridges = [&self.pitch, &self.rhythm, &self.space];
+        let mut total: usize = 0;
+        for b in bridges {
+            let c = b.complement_size();
+            if c == usize::MAX {
+                return usize::MAX;
+            }
+            total = total.saturating_add(c);
+        }
+        total
+    }
+}
+
+fn axis_bridge(
+    axis: &'static str,
+    src_opt: &Option<String>,
+    dst_opt: &Option<String>,
+    registry: &BridgeRegistry,
+) -> AxisBridge {
+    match (src_opt.as_deref(), dst_opt.as_deref()) {
+        (None, _) | (_, None) => AxisBridge::Identity { axis },
+        (Some(s), Some(d)) if s == d => AxisBridge::Identity { axis },
+        (Some(s), Some(d)) => match registry.get(s, d) {
+            Some(b) => AxisBridge::Bridge {
+                axis,
+                src_recipe: s.to_owned(),
+                dst_recipe: d.to_owned(),
+                bridge: b.clone(),
+            },
+            None => AxisBridge::Missing {
+                axis,
+                src_recipe: s.to_owned(),
+                dst_recipe: d.to_owned(),
+            },
+        },
+    }
+}
+
+impl NeumeGenreFibration {
+    /// Return the per-axis cross-recipe bridges needed to translate `src`'s
+    /// content into the recipe that wins the pushout with `dst`. Calls
+    /// `axis_bridge` per axis; each entry is `Identity`, `Bridge`, or
+    /// `Missing`.
+    ///
+    /// `Missing` indicates the caller composes two Genres with different
+    /// recipes on an axis but has not registered a bridge; consumers should
+    /// either install a bridge or accept the gap.
+    #[must_use]
+    pub fn axis_bridges(
+        src: &NeumeGenre,
+        dst: &NeumeGenre,
+        registry: &BridgeRegistry,
+    ) -> NeumeAxisBridges {
+        // The pushout winner per axis dictates the dst we bridge to.
+        let pushout = Self::pushout_genre(src, dst);
+        NeumeAxisBridges {
+            pitch: axis_bridge("pitch", &src.pitch, &pushout.pitch, registry),
+            rhythm: axis_bridge("rhythm", &src.rhythm, &pushout.rhythm, registry),
+            space: axis_bridge("space", &src.space, &pushout.space, registry),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registered_genres_has_expected_cardinality() {
+        // 5 pitch options × 5 rhythm options × 3 space options.
+        assert_eq!(registered_genres().len(), 75);
+    }
+
+    #[test]
+    fn lift_then_project_is_identity_for_every_registered_genre() {
+        for g in registered_genres() {
+            let bundle = NeumeGenreFibration::lift(&g);
+            assert_eq!(NeumeGenreFibration::project(&bundle), g);
+        }
+    }
+
+    #[test]
+    fn pushout_is_componentwise_and_axis_independent() {
+        let g_pitch_only = NeumeGenre {
+            pitch: Some("twelve_tet".into()),
+            rhythm: None,
+            space: None,
+        };
+        let g_rhythm_only = NeumeGenre {
+            pitch: None,
+            rhythm: Some("teental".into()),
+            space: None,
+        };
+        let g_space_only = NeumeGenre {
+            pitch: None,
+            rhythm: None,
+            space: Some("ji_5_limit".into()),
+        };
+        let combined = NeumeGenreFibration::pushout_genre(
+            &NeumeGenreFibration::pushout_genre(&g_pitch_only, &g_rhythm_only),
+            &g_space_only,
+        );
+        assert_eq!(combined.pitch.as_deref(), Some("twelve_tet"));
+        assert_eq!(combined.rhythm.as_deref(), Some("teental"));
+        assert_eq!(combined.space.as_deref(), Some("ji_5_limit"));
+    }
+
+    #[test]
+    fn pushout_bundle_is_lift_of_genre_pushout() {
+        let genres = registered_genres();
+        // Spot-check a representative sample (full carrier is 75 × 75 = 5625
+        // pairs; check_model_with_options handles the full enumeration in the
+        // integration test).
+        let sample = [
+            &genres[0],
+            &genres[1],
+            &genres[10],
+            &genres[37],
+            &genres[74],
+        ];
+        for a in sample {
+            for b in sample {
+                let bundle_pushout = NeumeGenreFibration::pushout_bundle(
+                    &NeumeGenreFibration::lift(a),
+                    &NeumeGenreFibration::lift(b),
+                );
+                let genre_pushout =
+                    NeumeGenreFibration::lift(&NeumeGenreFibration::pushout_genre(a, b));
+                assert_eq!(bundle_pushout, genre_pushout);
+            }
+        }
+    }
+
+    #[test]
+    fn resolved_pitch_dyn_gis_works_per_recipe() {
+        for name in ["twelve_tet", "nineteen_edo", "twenty_two_edo", "twenty_four_edo"] {
+            let g = NeumeGenre {
+                pitch: Some(name.into()),
+                rhythm: None,
+                space: None,
+            };
+            let b = NeumeGenreFibration::lift(&g);
+            let pitch = b.pitch.as_ref().expect("pitch resolved");
+            assert_eq!(pitch.name(), name);
+            // Round-trip on a sample pair.
+            let carrier = pitch.carrier();
+            let a = &carrier[0];
+            let bp = &carrier[carrier.len() / 2];
+            let g_val = pitch.interval(a, bp).unwrap();
+            assert_eq!(pitch.translate(a, &g_val).unwrap(), *bp);
+        }
+    }
+
+    #[test]
+    fn resolved_rhythm_dyn_cyclic_tower_works_per_recipe() {
+        let expected: &[(&str, u32, u32)] = &[
+            ("teental", 16, 4),
+            ("jhaptaal", 10, 5),
+            ("gamelan_kenong", 32, 8),
+            ("common_4_4", 48, 4),
+        ];
+        for (name, top, bot) in expected {
+            let g = NeumeGenre {
+                pitch: None,
+                rhythm: Some((*name).into()),
+                space: None,
+            };
+            let b = NeumeGenreFibration::lift(&g);
+            let rhythm = b.rhythm.as_ref().expect("rhythm resolved");
+            assert_eq!(rhythm.name(), *name);
+            assert_eq!(rhythm.depth(), 2);
+            assert_eq!(rhythm.period(0), *top);
+            assert_eq!(rhythm.period(1), *bot);
+        }
+    }
+
+    #[test]
+    fn axis_bridges_identify_no_translation_when_recipes_agree() {
+        let registry = crate::bridge::default_registry();
+        let g = NeumeGenre {
+            pitch: Some("twelve_tet".into()),
+            rhythm: Some("teental".into()),
+            space: None,
+        };
+        let bridges = NeumeGenreFibration::axis_bridges(&g, &g, &registry);
+        assert!(bridges.is_identity());
+        assert!(bridges.is_exact());
+        assert_eq!(bridges.total_complement(), 0);
+    }
+
+    #[test]
+    fn axis_bridges_invoke_exact_bridge_when_winner_differs_with_no_loss() {
+        let registry = crate::bridge::default_registry();
+        // src is twelve_tet on pitch; dst is twenty_four_edo. lex-max picks
+        // "twenty_four_edo" (since "tw...y" > "tw...e"). The bridge from
+        // src "twelve_tet" to dst "twenty_four_edo" is exact (doubling).
+        let src = NeumeGenre {
+            pitch: Some("twelve_tet".into()),
+            rhythm: None,
+            space: None,
+        };
+        let dst = NeumeGenre {
+            pitch: Some("twenty_four_edo".into()),
+            rhythm: None,
+            space: None,
+        };
+        let bridges = NeumeGenreFibration::axis_bridges(&src, &dst, &registry);
+        match &bridges.pitch {
+            AxisBridge::Bridge {
+                src_recipe,
+                dst_recipe,
+                bridge,
+                ..
+            } => {
+                assert_eq!(src_recipe, "twelve_tet");
+                assert_eq!(dst_recipe, "twenty_four_edo");
+                assert!(bridge.complement.is_empty(), "exact bridge");
+            }
+            other => panic!("expected exact Bridge, got {other:?}"),
+        }
+        assert!(bridges.is_exact());
+        assert_eq!(bridges.total_complement(), 0);
+    }
+
+    #[test]
+    fn axis_bridges_surface_lossy_translation_when_winner_loses_information() {
+        let registry = crate::bridge::default_registry();
+        // src is twenty_four_edo on pitch; dst is twelve_tet (lex-min wins
+        // depends on string order — but the winner is whichever string is
+        // greater lex). We test the inverse direction: src 24, dst 12.
+        // Pushout("twenty_four_edo", "twelve_tet") = "twenty_four_edo"
+        // (since "twen" > "twel" lexicographically by the second-shared
+        // prefix). So actually the winner is 24-edo and the BACKWARD
+        // direction isn't triggered here. Construct the case explicitly
+        // by using src="twenty_four_edo", dst="some_lex_higher_recipe"...
+        // We instead use 19-edo as src and 12-tet as dst because lex
+        // "twelve_tet" > "nineteen_edo" (t > n).
+        let src = NeumeGenre {
+            pitch: Some("nineteen_edo".into()),
+            rhythm: None,
+            space: None,
+        };
+        let dst = NeumeGenre {
+            pitch: Some("twelve_tet".into()),
+            rhythm: None,
+            space: None,
+        };
+        let bridges = NeumeGenreFibration::axis_bridges(&src, &dst, &registry);
+        match &bridges.pitch {
+            AxisBridge::Bridge {
+                src_recipe,
+                dst_recipe,
+                bridge,
+                ..
+            } => {
+                assert_eq!(src_recipe, "nineteen_edo");
+                assert_eq!(dst_recipe, "twelve_tet");
+                assert!(
+                    !bridge.complement.is_empty(),
+                    "lossy bridge has non-empty complement"
+                );
+            }
+            other => panic!("expected lossy Bridge, got {other:?}"),
+        }
+        assert!(!bridges.is_exact());
+        assert!(bridges.total_complement() > 0);
+        assert_ne!(bridges.total_complement(), usize::MAX);
+    }
+
+    #[test]
+    fn axis_bridges_report_missing_when_no_bridge_is_registered() {
+        let registry = crate::bridge::default_registry();
+        // No bridge registered between 19-edo and 24-edo directly.
+        let src = NeumeGenre {
+            pitch: Some("nineteen_edo".into()),
+            rhythm: None,
+            space: None,
+        };
+        let dst = NeumeGenre {
+            pitch: Some("twenty_four_edo".into()),
+            rhythm: None,
+            space: None,
+        };
+        let bridges = NeumeGenreFibration::axis_bridges(&src, &dst, &registry);
+        // Winner is "twenty_four_edo" (lex). src "nineteen_edo" needs to
+        // bridge to "twenty_four_edo", and no such bridge is registered.
+        assert!(matches!(bridges.pitch, AxisBridge::Missing { .. }));
+        assert!(!bridges.is_exact());
+        assert_eq!(bridges.total_complement(), usize::MAX);
+    }
+
+    #[test]
+    fn axis_bridges_handle_unconstrained_axes_as_identity() {
+        let registry = crate::bridge::default_registry();
+        let src = NeumeGenre {
+            pitch: Some("twelve_tet".into()),
+            rhythm: None,
+            space: None,
+        };
+        let dst = NeumeGenre {
+            pitch: None,
+            rhythm: Some("teental".into()),
+            space: None,
+        };
+        let bridges = NeumeGenreFibration::axis_bridges(&src, &dst, &registry);
+        // Pushout: pitch="twelve_tet", rhythm="teental", space=None.
+        // src.pitch matches winner ⇒ Identity. src.rhythm None ⇒ Identity.
+        // src.space None ⇒ Identity.
+        assert!(bridges.is_identity());
+    }
+
+    #[test]
+    fn resolved_space_dyn_abelian_group_works_per_recipe() {
+        // JI 3-limit: rank 2 (primes 2 and 3) ⇒ 2 generators.
+        let g = NeumeGenre {
+            pitch: None,
+            rhythm: None,
+            space: Some("ji_3_limit".into()),
+        };
+        let b = NeumeGenreFibration::lift(&g);
+        let space = b.space.as_ref().expect("space resolved");
+        assert_eq!(space.name(), "ji_3_limit");
+        assert_eq!(space.generators().len(), 2);
+
+        // JI 5-limit: rank 3.
+        let g = NeumeGenre {
+            pitch: None,
+            rhythm: None,
+            space: Some("ji_5_limit".into()),
+        };
+        let b = NeumeGenreFibration::lift(&g);
+        let space = b.space.as_ref().expect("space resolved");
+        assert_eq!(space.generators().len(), 3);
+
+        // op(g, inverse(g)) = identity for each generator.
+        let id = space.identity();
+        for generator in space.generators() {
+            let inv = space.inverse(&generator).unwrap();
+            let sum = space.op(&generator, &inv).unwrap();
+            assert_eq!(sum, id);
+        }
+    }
+}

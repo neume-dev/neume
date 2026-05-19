@@ -1,0 +1,431 @@
+//! The `TypedBus` operad: typed wiring-diagram routing.
+//!
+//! Algebraic content (identical to [`neume_cat::instances::temporal_media`]
+//! by labelled variants):
+//!
+//! - `Hole` is the unit-arity placeholder (gets substituted at compose).
+//! - `Sink { name, kind }` is a 0-arity leaf — a routing endpoint.
+//! - `Series(a, b)` connects `a`'s output to `b`'s input.
+//! - `Parallel(a, b)` runs `a` and `b` together.
+//!
+//! Operad axioms `seq_assoc`, `par_assoc`, `par_comm` hold by the same
+//! right-associate + lex-sort normalisation as the temporal-media operad.
+//! Type-checking is a separate validation layered on top
+//! ([`TypedBus::type_check`]) and is not part of the operad axioms.
+
+use std::cmp::Ordering;
+
+use neume_cat::traits::Operad;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::port::PortKind;
+
+/// A typed wiring-diagram bus.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "form", rename_all = "snake_case")]
+pub enum TypedBus {
+    /// A placeholder awaiting substitution; carries its expected port kind
+    /// so type-checking can flow through.
+    Hole {
+        /// The port kind expected at this hole.
+        kind: PortKind,
+    },
+    /// A 0-arity routing endpoint.
+    Sink {
+        /// Sink identifier (e.g. `"midi:port_a"`, `"audio:speakers"`).
+        name: String,
+        /// Event kind the sink accepts.
+        kind: PortKind,
+    },
+    /// Series composition: route `left`'s output into `right`'s input.
+    Series {
+        /// Upstream sub-bus.
+        left: Box<TypedBus>,
+        /// Downstream sub-bus.
+        right: Box<TypedBus>,
+    },
+    /// Parallel composition: run both sub-buses to a common sink.
+    Parallel {
+        /// First parallel branch.
+        left: Box<TypedBus>,
+        /// Second parallel branch.
+        right: Box<TypedBus>,
+    },
+}
+
+/// Errors raised by [`TypedBus::type_check`].
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum TypeError {
+    /// Series composition where downstream port kind doesn't match the
+    /// upstream output kind.
+    #[error("series type mismatch: {upstream:?} -> {downstream:?}")]
+    SeriesMismatch {
+        /// Output kind of the upstream sub-bus.
+        upstream: PortKind,
+        /// Input kind expected by the downstream sub-bus.
+        downstream: PortKind,
+    },
+    /// Parallel composition where the two branches carry incompatible kinds.
+    #[error("parallel type mismatch: {left:?} vs {right:?}")]
+    ParallelMismatch {
+        /// Left branch kind.
+        left: PortKind,
+        /// Right branch kind.
+        right: PortKind,
+    },
+}
+
+impl TypedBus {
+    /// Number of `Hole` leaves (the operad arity).
+    #[must_use]
+    pub fn arity(&self) -> usize {
+        match self {
+            Self::Hole { .. } => 1,
+            Self::Sink { .. } => 0,
+            Self::Series { left, right } | Self::Parallel { left, right } => {
+                left.arity() + right.arity()
+            }
+        }
+    }
+
+    /// The output port kind this bus produces. For a `Hole`, it's the
+    /// expected kind. For a `Sink`, it's the sink's kind. For series, it's
+    /// the downstream sub-bus's output kind. For parallel, it's the (shared)
+    /// branch kind.
+    #[must_use]
+    pub fn output_kind(&self) -> &PortKind {
+        match self {
+            Self::Hole { kind } | Self::Sink { kind, .. } => kind,
+            Self::Series { right, .. } => right.output_kind(),
+            Self::Parallel { left, .. } => left.output_kind(),
+        }
+    }
+
+    /// The input port kind this bus expects. For `Series`, it's the
+    /// upstream's input kind; for `Parallel`, it's the (shared) branch
+    /// input kind. For leaves and holes, the input kind equals the output
+    /// kind (they have no internal flow).
+    #[must_use]
+    pub fn input_kind(&self) -> &PortKind {
+        match self {
+            Self::Hole { kind } | Self::Sink { kind, .. } => kind,
+            Self::Series { left, .. } => left.input_kind(),
+            Self::Parallel { left, .. } => left.input_kind(),
+        }
+    }
+
+    /// Type-check the bus: series requires `left.output_kind() ==
+    /// right.input_kind()`; parallel requires both branches to carry the
+    /// same kind.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TypeError`] at the first incompatible junction.
+    pub fn type_check(&self) -> Result<(), TypeError> {
+        match self {
+            Self::Hole { .. } | Self::Sink { .. } => Ok(()),
+            Self::Series { left, right } => {
+                left.type_check()?;
+                right.type_check()?;
+                if !left.output_kind().compatible_with(right.input_kind()) {
+                    return Err(TypeError::SeriesMismatch {
+                        upstream: left.output_kind().clone(),
+                        downstream: right.input_kind().clone(),
+                    });
+                }
+                Ok(())
+            }
+            Self::Parallel { left, right } => {
+                left.type_check()?;
+                right.type_check()?;
+                if !left.output_kind().compatible_with(right.output_kind()) {
+                    return Err(TypeError::ParallelMismatch {
+                        left: left.output_kind().clone(),
+                        right: right.output_kind().clone(),
+                    });
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Canonical ordering for normalising `Parallel` operands. Total order
+    /// across all variants (tag-then-content), matches the discipline in
+    /// [`neume_cat::instances::temporal_media`].
+    fn cmp_canonical(&self, other: &Self) -> Ordering {
+        let ta = self.tag();
+        let tb = other.tag();
+        match ta.cmp(&tb) {
+            Ordering::Equal => match (self, other) {
+                (
+                    Self::Hole { kind: k1 },
+                    Self::Hole { kind: k2 },
+                ) => format!("{k1:?}").cmp(&format!("{k2:?}")),
+                (
+                    Self::Sink { name: n1, kind: k1 },
+                    Self::Sink { name: n2, kind: k2 },
+                ) => match format!("{k1:?}").cmp(&format!("{k2:?}")) {
+                    Ordering::Equal => n1.cmp(n2),
+                    o => o,
+                },
+                (
+                    Self::Series { left: l1, right: r1 },
+                    Self::Series { left: l2, right: r2 },
+                )
+                | (
+                    Self::Parallel { left: l1, right: r1 },
+                    Self::Parallel { left: l2, right: r2 },
+                ) => match l1.cmp_canonical(l2) {
+                    Ordering::Equal => r1.cmp_canonical(r2),
+                    o => o,
+                },
+                _ => Ordering::Equal,
+            },
+            o => o,
+        }
+    }
+
+    fn tag(&self) -> u8 {
+        match self {
+            Self::Hole { .. } => 0,
+            Self::Sink { .. } => 1,
+            Self::Series { .. } => 2,
+            Self::Parallel { .. } => 3,
+        }
+    }
+
+    /// Reduce to normal form: right-associate `Series` chains;
+    /// right-associate + lex-sort `Parallel` chains.
+    #[must_use]
+    pub fn normalize(self) -> Self {
+        match self {
+            Self::Hole { .. } | Self::Sink { .. } => self,
+            Self::Series { left, right } => {
+                let l = left.normalize();
+                let r = right.normalize();
+                Self::series_right_assoc(l, r)
+            }
+            Self::Parallel { left, right } => {
+                let l = left.normalize();
+                let r = right.normalize();
+                Self::parallel_right_assoc_sorted(l, r)
+            }
+        }
+    }
+
+    fn series_right_assoc(l: Self, r: Self) -> Self {
+        let mut chain = Vec::new();
+        Self::collect_series(l, &mut chain);
+        Self::collect_series(r, &mut chain);
+        chain
+            .into_iter()
+            .rev()
+            .reduce(|right, left| Self::Series {
+                left: Box::new(left),
+                right: Box::new(right),
+            })
+            .unwrap()
+    }
+
+    fn collect_series(t: Self, into: &mut Vec<Self>) {
+        if let Self::Series { left, right } = t {
+            Self::collect_series(*left, into);
+            Self::collect_series(*right, into);
+        } else {
+            into.push(t);
+        }
+    }
+
+    fn parallel_right_assoc_sorted(l: Self, r: Self) -> Self {
+        let mut chain = Vec::new();
+        Self::collect_parallel(l, &mut chain);
+        Self::collect_parallel(r, &mut chain);
+        chain.sort_by(Self::cmp_canonical);
+        chain
+            .into_iter()
+            .rev()
+            .reduce(|right, left| Self::Parallel {
+                left: Box::new(left),
+                right: Box::new(right),
+            })
+            .unwrap()
+    }
+
+    fn collect_parallel(t: Self, into: &mut Vec<Self>) {
+        if let Self::Parallel { left, right } = t {
+            Self::collect_parallel(*left, into);
+            Self::collect_parallel(*right, into);
+        } else {
+            into.push(t);
+        }
+    }
+
+    /// Substitute `inners[i]` for the `i`-th `Hole` (left-to-right traversal).
+    /// Requires `inners.len() == self.arity()`.
+    #[must_use]
+    pub fn substitute(self, inners: &[Self]) -> Self {
+        let mut iter = inners.iter().cloned();
+        let out = self.substitute_inner(&mut iter);
+        debug_assert!(iter.next().is_none(), "leftover substitutes");
+        out
+    }
+
+    fn substitute_inner<I: Iterator<Item = Self>>(self, iter: &mut I) -> Self {
+        match self {
+            Self::Hole { .. } => iter.next().expect("not enough substitutes"),
+            Self::Sink { .. } => self,
+            Self::Series { left, right } => Self::Series {
+                left: Box::new(left.substitute_inner(iter)),
+                right: Box::new(right.substitute_inner(iter)),
+            },
+            Self::Parallel { left, right } => Self::Parallel {
+                left: Box::new(left.substitute_inner(iter)),
+                right: Box::new(right.substitute_inner(iter)),
+            },
+        }
+    }
+}
+
+/// The `TypedBus` operad as a unit struct.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct TypedBusOperad;
+
+impl Operad for TypedBusOperad {
+    type Op = TypedBus;
+
+    fn arity(op: &Self::Op) -> usize {
+        op.arity()
+    }
+
+    /// The identity bus: a Hole expecting a MIDI port. This is one of
+    /// infinitely many "identity at port kind k" buses; we pick MIDI as
+    /// the canonical instance because it's the most common bus kind in
+    /// neume. Different-typed identities are constructible directly via
+    /// `TypedBus::Hole { kind: ... }`.
+    fn id() -> Self::Op {
+        TypedBus::Hole {
+            kind: PortKind::Midi,
+        }
+    }
+
+    fn compose(outer: &Self::Op, inners: &[Self::Op]) -> Self::Op {
+        debug_assert_eq!(outer.arity(), inners.len(), "compose arity mismatch");
+        outer.clone().substitute(inners).normalize()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn midi_hole() -> TypedBus {
+        TypedBus::Hole {
+            kind: PortKind::Midi,
+        }
+    }
+
+    fn midi_sink(name: &str) -> TypedBus {
+        TypedBus::Sink {
+            name: name.into(),
+            kind: PortKind::Midi,
+        }
+    }
+
+    fn audio_sink(name: &str) -> TypedBus {
+        TypedBus::Sink {
+            name: name.into(),
+            kind: PortKind::Audio,
+        }
+    }
+
+    fn series(a: TypedBus, b: TypedBus) -> TypedBus {
+        TypedBus::Series {
+            left: Box::new(a),
+            right: Box::new(b),
+        }
+    }
+
+    fn parallel(a: TypedBus, b: TypedBus) -> TypedBus {
+        TypedBus::Parallel {
+            left: Box::new(a),
+            right: Box::new(b),
+        }
+    }
+
+    #[test]
+    fn arity_counts_holes() {
+        assert_eq!(midi_sink("s").arity(), 0);
+        assert_eq!(midi_hole().arity(), 1);
+        assert_eq!(series(midi_hole(), midi_hole()).arity(), 2);
+        assert_eq!(
+            parallel(midi_hole(), midi_sink("s")).arity(),
+            1
+        );
+    }
+
+    #[test]
+    fn series_associativity_normalises_to_right_associated() {
+        let left_heavy = series(series(midi_sink("a"), midi_sink("b")), midi_sink("c"));
+        let right_heavy = series(midi_sink("a"), series(midi_sink("b"), midi_sink("c")));
+        assert_eq!(left_heavy.normalize(), right_heavy.clone().normalize());
+        assert_eq!(right_heavy.clone().normalize(), right_heavy);
+    }
+
+    #[test]
+    fn parallel_commutativity_normalises_to_sorted() {
+        let ab = parallel(midi_sink("a"), midi_sink("b"));
+        let ba = parallel(midi_sink("b"), midi_sink("a"));
+        assert_eq!(ab.clone().normalize(), ba.normalize());
+    }
+
+    #[test]
+    fn type_check_passes_on_compatible_series() {
+        let bus = series(midi_sink("a"), midi_sink("b"));
+        assert!(bus.type_check().is_ok());
+    }
+
+    #[test]
+    fn type_check_errors_on_midi_to_audio_series() {
+        let bus = series(midi_sink("a"), audio_sink("b"));
+        assert!(matches!(
+            bus.type_check(),
+            Err(TypeError::SeriesMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn type_check_errors_on_parallel_with_mismatched_kinds() {
+        let bus = parallel(midi_sink("a"), audio_sink("b"));
+        assert!(matches!(
+            bus.type_check(),
+            Err(TypeError::ParallelMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn operad_compose_left_unit() {
+        let s = midi_sink("a");
+        let id = TypedBusOperad::id();
+        assert_eq!(TypedBusOperad::compose(&id, &[s.clone()]), s);
+    }
+
+    #[test]
+    fn operad_compose_right_unit() {
+        let outer = series(midi_hole(), midi_hole());
+        let id = TypedBusOperad::id();
+        assert_eq!(
+            TypedBusOperad::compose(&outer, &[id.clone(), id]),
+            outer
+        );
+    }
+
+    #[test]
+    fn substitute_replaces_holes_left_to_right() {
+        let outer = series(midi_hole(), midi_hole());
+        let inners = [midi_sink("a"), midi_sink("b")];
+        let result = TypedBusOperad::compose(&outer, &inners);
+        let expected = series(midi_sink("a"), midi_sink("b"));
+        assert_eq!(result, expected);
+    }
+}
