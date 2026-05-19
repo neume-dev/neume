@@ -51,18 +51,16 @@ theory pitch  : dorian
 theory rhythm : four_on_floor
 
 # --- Buses ---------------------------------------------------
-# IMPORTANT: do NOT declare the `drums` bus explicitly. The
-# runtime auto-creates `bus drums : synth 'drums'` on channel 9
-# when the bus name is exactly `drums` and no bus decl is given.
-# An explicit `bus drum : synth 'default'` forces channel 9 but
-# leaves the output route on the tonal voice pool, which has no
-# drum dispatch - all events silently fall on the floor.
+# GM drum dispatch is opted into explicitly with `@ ch=10`. The
+# bus's preset is `'default'`; channel 10 routes drum-mini tokens
+# (bd, sn, hh, cp, ...) through the engine's GM drum bank.
 # 'bass_pluck' (sample-based, ~300ms decay, no sustain plateau)
-# instead of 'bass' so adjacent 16ths don't overlap into a drone.
-bus sub  : synth 'bass_pluck'
-bus pad  : synth 'sawtooth_pad'
-bus stab : synth 'square_lead'
-bus air  : synth 'strings'
+# keeps adjacent 16ths from overlapping into a drone.
+bus drums @ ch=10 : synth 'default'
+bus sub           : synth 'bass_pluck'
+bus pad           : synth 'sawtooth_pad'
+bus stab          : synth 'square_lead'
+bus air           : synth 'strings'
 
 # --- FX returns (sends and the glue compressor) --------------
 # slap = dotted-8th at 122 BPM = 60/122 * 0.75 = 0.369 s

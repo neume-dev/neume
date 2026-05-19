@@ -230,23 +230,39 @@ impl Diagnostic {
                 d
             }
             ScheduleError::UnknownFunction { name } => {
+                let is_lens = KNOWN_LENSES.iter().any(|l| *l == name)
+                    || neume_lens::default_registry().get(name).is_some();
+                let title = if is_lens {
+                    format!("`{name}` is a lens, not a pattern function")
+                } else {
+                    format!("unknown pattern function `{name}`")
+                };
                 let mut d = Self::scaffold(
                     DiagnosticCode("E_UNKNOWN_FUNCTION"),
-                    format!("unknown pattern function `{name}`"),
+                    title,
                     path,
                 );
                 d.set_byte(find_name_byte(name, source), source);
-                let candidates: Vec<String> = KNOWN_FUNCTIONS
-                    .iter()
-                    .map(std::string::ToString::to_string)
-                    .collect();
-                if let Some(close) = closest(name, &candidates) {
-                    d.hints.push(format!("did you mean `{close}`?"));
-                } else {
+                if is_lens {
+                    // Issue 10: tell the user *how* to use a lens
+                    // rather than dumping the pattern-function list.
                     d.hints.push(format!(
-                        "known functions: {}",
-                        KNOWN_FUNCTIONS.join(", ")
+                        "apply it to a pattern with the pipe operator: `pat |> {name}(...)`, \
+                         or wrap in a lens body: `lens my_lens = __in__ |> {name}(...)`",
                     ));
+                } else {
+                    let candidates: Vec<String> = KNOWN_FUNCTIONS
+                        .iter()
+                        .map(std::string::ToString::to_string)
+                        .collect();
+                    if let Some(close) = closest(name, &candidates) {
+                        d.hints.push(format!("did you mean `{close}`?"));
+                    } else {
+                        d.hints.push(format!(
+                            "known functions: {}",
+                            KNOWN_FUNCTIONS.join(", ")
+                        ));
+                    }
                 }
                 d
             }
@@ -511,6 +527,13 @@ fn trim_snippet(s: &str) -> String {
 /// Best-effort search for the byte at which `name` first appears as a
 /// stand-alone identifier in `source`. Returns `None` when the name
 /// is not found verbatim (an inlined expression may obscure it).
+///
+/// Skips `# line comments`, `/* block comments */`, and string
+/// literals (`'...'`, `"..."`) so a substring match inside narrative
+/// text doesn't shadow the real declaration (Issue 8 in the DSL
+/// handoff: an `UnknownFunction("swing")` diagnostic landed on a
+/// comment line containing the word "swing" instead of the
+/// `lens shuffle = swing(...)` declaration).
 fn find_name_byte(name: &str, source: &str) -> Option<usize> {
     if name.is_empty() {
         return None;
@@ -518,8 +541,39 @@ fn find_name_byte(name: &str, source: &str) -> Option<usize> {
     let bytes = source.as_bytes();
     let target = name.as_bytes();
     let mut i = 0;
-    while i + target.len() <= bytes.len() {
-        if &bytes[i..i + target.len()] == target {
+    while i < bytes.len() {
+        // Skip line comments: `# ... \n`.
+        if bytes[i] == b'#' {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        // Skip block comments: `/* ... */`.
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        // Skip string literals: `"..."` and `'...'`. Escapes are
+        // a `\` followed by any byte; we eat them as a pair.
+        if bytes[i] == b'"' || bytes[i] == b'\'' {
+            let quote = bytes[i];
+            i += 1;
+            while i < bytes.len() && bytes[i] != quote {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            i = (i + 1).min(bytes.len());
+            continue;
+        }
+        if i + target.len() <= bytes.len() && &bytes[i..i + target.len()] == target {
             let before = if i == 0 { 0 } else { bytes[i - 1] };
             let after = bytes.get(i + target.len()).copied().unwrap_or(0);
             if !is_ident_char(before) && !is_ident_char(after) {

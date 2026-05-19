@@ -331,6 +331,10 @@ impl PatternEnv<'_> {
     fn bar_ticks(&self) -> Ticks {
         Ticks::from(self.ppq) * Ticks::from(BEATS_PER_BAR)
     }
+
+    fn beat_ticks(&self) -> Ticks {
+        Ticks::from(self.ppq)
+    }
 }
 
 /// Evaluate a voice / let body to a `(Pattern<MidiEvent>, span)` pair. `span` is
@@ -496,6 +500,21 @@ fn apply_lens(
             });
         }
     };
+
+    // `compose(l1, l2, ..., lN)` is the lens-of-lenses combinator
+    // documented in the categorical-content header of the example
+    // programs. Apply each lens in left-to-right order, threading the
+    // pattern through. Empty `compose()` is the identity lens.
+    if func == "compose" {
+        let mut out = p.clone();
+        let mut cur_span = span;
+        for arg in args {
+            let (next, next_span) = apply_lens(&out, cur_span, arg, env)?;
+            out = next;
+            cur_span = next_span;
+        }
+        return Ok((out, cur_span));
+    }
 
     // Dispatch through the panproto-vcs-friendly lens registry.
     // Built-in lens names live in `neume_lens::default_registry()`; the
@@ -675,6 +694,29 @@ fn apply_function(
                 Pattern::empty(""),
                 Ticks::from(env.bars) * env.bar_ticks(),
             ))
+        }
+        "bar" | "beat" | "tick" => {
+            // Trigger-source constructors. Used as cue-trigger
+            // bodies: `cue 'A' = bar(64)` fires the cue at the
+            // start of bar 64. The constructed pattern is a single
+            // tick-zero MidiEvent placed at the requested tick;
+            // the audio thread's cue watcher dispatches the
+            // matching `on cue 'A'` handler when the event fires.
+            let n = expect_i32(args.first(), name)? as i64;
+            let tick = match name {
+                "bar" => Ticks::from(n as i32) * env.bar_ticks(),
+                "beat" => Ticks::from(n as i32) * env.beat_ticks(),
+                "tick" => Ticks::from(n as i32),
+                _ => unreachable!(),
+            };
+            let ev = MidiEvent::new(tick, Ticks::from(1), 60, 100, env.channel)
+                .map_err(|_| ScheduleError::BadArg {
+                    func: name.to_owned(),
+                    expected: "non-negative tick / bar / beat",
+                    got: n.to_string(),
+                })?;
+            let span = (tick + Ticks::from(1)).max(env.bar_ticks());
+            Ok((Pattern::from_events(std::iter::once(ev), name.to_owned()), span))
         }
         "probability" => {
             // `probability(p, body)` evaluates `body` with probability
