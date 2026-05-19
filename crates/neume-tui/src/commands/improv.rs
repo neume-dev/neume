@@ -22,41 +22,74 @@ pub fn install(r: &mut CommandRegistry) {
         ctx.app.snapshot.push_message("stop", false);
         Ok(())
     }));
-    r.register("rewind", &[], Arc::new(|ctx, args| {
-        // Bare `:rewind` resets to bar 0 (the historical behaviour
-        // and the default for the bound key in the keymap). An
-        // optional positive argument `:rewind N` rewinds by N bars
-        // from the current position, clamped at 0.
-        if let Some(arg) = args.first() {
-            let n: u32 = arg.parse().map_err(|e| anyhow!("rewind bars parse: {e}"))?;
-            let bar_ticks = neume_core::ticks::BAR;
-            let current_tick = ctx.app.snapshot.transport.tick.max(0);
-            let current_bar = (current_tick / bar_ticks) as u32;
-            let target_bar = current_bar.saturating_sub(n);
-            ctx.app.snapshot.transport.tick =
-                neume_core::ticks::Ticks::from(target_bar) * bar_ticks;
-            ctx.app.push_command(Command::SeekToBar { bar: target_bar });
-            ctx.app
-                .snapshot
-                .push_message(format!("rewind to bar {target_bar}"), false);
-            return Ok(());
-        }
-        ctx.app.snapshot.transport.tick = 0;
-        ctx.app.push_command(Command::Rewind);
-        Ok(())
-    }));
+    // `:rewind`, `:rew`, `:re` -- all aliases for the same handler.
+    // Bare form resets to bar 0; `:rewind N` rewinds by N bars from
+    // the current position (whichever is later between the audio
+    // thread's transport tick and the editor cursor), clamped at 0.
+    for alias in ["rewind", "rew", "re"] {
+        r.register(alias, &[], Arc::new(|ctx, args| {
+            if let Some(arg) = args.first() {
+                let n: u32 = arg.parse().map_err(|e| anyhow!("rewind bars parse: {e}"))?;
+                let bar_ticks = neume_core::ticks::BAR;
+                let transport_bar =
+                    (ctx.app.snapshot.transport.tick.max(0) / bar_ticks) as u32;
+                let editor_bar = ctx.app.composition.current_bar;
+                let current_bar = transport_bar.max(editor_bar);
+                let target_bar = current_bar.saturating_sub(n);
+                ctx.app.snapshot.transport.tick =
+                    neume_core::ticks::Ticks::from(target_bar) * bar_ticks;
+                ctx.app.composition.current_bar = target_bar;
+                ctx.app.push_command(Command::SeekToBar { bar: target_bar });
+                ctx.app
+                    .snapshot
+                    .push_message(format!("rewind to bar {target_bar}"), false);
+                return Ok(());
+            }
+            ctx.app.snapshot.transport.tick = 0;
+            ctx.app.composition.current_bar = 0;
+            ctx.app.push_command(Command::Rewind);
+            Ok(())
+        }));
+    }
     r.register("seek", &[], Arc::new(|ctx, args| {
         let arg = args.first().ok_or_else(|| anyhow!("usage: :seek BAR"))?;
         let bar: u32 = arg.parse().map_err(|e| anyhow!("bar parse: {e}"))?;
         let bar_ticks = neume_core::ticks::BAR;
         ctx.app.snapshot.transport.tick =
             neume_core::ticks::Ticks::from(bar) * bar_ticks;
+        ctx.app.composition.current_bar = bar;
         ctx.app.push_command(Command::SeekToBar { bar });
         ctx.app
             .snapshot
             .push_message(format!("seek to bar {bar}"), false);
         Ok(())
     }));
+    // `:ff N` -- fast-forward by N bars. Mirrors `:rewind N` going
+    // forward. `:ff` with no argument is invalid (no "all the way
+    // to the end" default, since arrangement end depends on the
+    // program); the user supplies an explicit count.
+    for alias in ["ff", "fast-forward", "forward"] {
+        r.register(alias, &[], Arc::new(|ctx, args| {
+            let arg = args
+                .first()
+                .ok_or_else(|| anyhow!("usage: :ff N   (fast-forward by N bars)"))?;
+            let n: u32 = arg.parse().map_err(|e| anyhow!("ff bars parse: {e}"))?;
+            let bar_ticks = neume_core::ticks::BAR;
+            let transport_bar =
+                (ctx.app.snapshot.transport.tick.max(0) / bar_ticks) as u32;
+            let editor_bar = ctx.app.composition.current_bar;
+            let current_bar = transport_bar.max(editor_bar);
+            let target_bar = current_bar.saturating_add(n);
+            ctx.app.snapshot.transport.tick =
+                neume_core::ticks::Ticks::from(target_bar) * bar_ticks;
+            ctx.app.composition.current_bar = target_bar;
+            ctx.app.push_command(Command::SeekToBar { bar: target_bar });
+            ctx.app
+                .snapshot
+                .push_message(format!("fast-forward to bar {target_bar}"), false);
+            Ok(())
+        }));
+    }
     r.register("bpm", &[], Arc::new(|ctx, args| {
         let bpm: f64 = args
             .first()
