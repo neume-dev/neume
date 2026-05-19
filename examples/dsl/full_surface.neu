@@ -4,8 +4,8 @@
 import 'tradition/carnatic' as carnatic
 import 'genres/techno'
 
-theory pitch : carnatic_22sruti
-theory rhythm : adi_tala
+theory pitch : sruti_22
+theory rhythm : carnatic_adi
 
 bus drums : midi 'Drum Bus'
 bus master = drums |> compressor(ratio=4) |> limiter

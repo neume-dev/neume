@@ -1305,18 +1305,40 @@ impl App {
                 self.show_log = !self.show_log;
                 return;
             }
-            // Ctrl-Shift-L opens the Language View picker. Plain
-            // Ctrl-L is reserved for recenter-top-bottom by the
-            // emacs-aligned keymap; the Shift modifier disambiguates.
-            // Some terminals report Ctrl-Shift-L as KeyCode::Char('L')
-            // (uppercase) with KeyModifiers::CONTROL, others as
-            // KeyCode::Char('l') with CONTROL|SHIFT; accept both.
+            // Language View picker. The primary chord is M-S-v (V
+            // for "View"), matching the existing M-S-<letter> family
+            // used by other overlay toggles (M-S-s spectrum, M-S-l
+            // LUFS, M-S-w scope, M-S-m MIDI monitor, M-S-p preset
+            // picker). This chord is reliable on every terminal that
+            // supports the Alt modifier.
+            //
+            // Ctrl-Shift-L is accepted as a secondary chord on
+            // terminals that speak the kitty keyboard protocol
+            // (which disambiguates Ctrl-Shift-<letter>). Legacy
+            // xterm-protocol terminals collapse Shift into the
+            // character, so this chord is fragile there — the
+            // Alt-Shift-V primary always works, and the `:language`
+            // ex-command is the keyboard-free fallback for terminals
+            // that intercept the M-S-v chord at the OS level.
+            (KeyCode::Char('V'), m)
+                if m.contains(KeyModifiers::ALT) && m.contains(KeyModifiers::SHIFT) =>
+            {
+                self.toggle_language_view_menu();
+                return;
+            }
+            // Kitty-protocol form 1: terminal disambiguates the
+            // chord and reports `KeyCode::Char('L')` with the
+            // CONTROL modifier alone (the uppercase letter already
+            // encodes the shift).
             (KeyCode::Char('L'), m)
                 if m.contains(KeyModifiers::CONTROL) =>
             {
                 self.toggle_language_view_menu();
                 return;
             }
+            // Kitty-protocol form 2: terminal reports
+            // `KeyCode::Char('l')` with CONTROL|SHIFT (lowercase
+            // letter + both modifier flags).
             (KeyCode::Char('l'), m)
                 if m.contains(KeyModifiers::CONTROL) && m.contains(KeyModifiers::SHIFT) =>
             {

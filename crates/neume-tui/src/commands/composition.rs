@@ -41,6 +41,14 @@ pub fn install(r: &mut CommandRegistry) {
         ctx.app.show_help = !ctx.app.show_help;
         Ok(())
     }));
+    // `:language` (alias `:lang`, `:view`) opens the Ctrl-Shift-L
+    // language-view picker. This is the keyboard-free fallback for
+    // terminals (Terminal.app, VSCode terminal) that intercept the
+    // chord at the OS level.
+    r.register("language", &["lang", "view"], Arc::new(|ctx, _args| {
+        ctx.app.toggle_language_view_menu();
+        Ok(())
+    }));
     r.register("quit", &["q"], Arc::new(|ctx, _args| {
         ctx.app.should_quit = true;
         Ok(())
