@@ -120,30 +120,34 @@ pub struct Palette {
 
 impl Palette {
     /// The default dark palette specified by the design document.
+    ///
+    /// Built on ANSI 256-colour indexed entries rather than 24-bit
+    /// RGB so the palette renders correctly on every modern terminal
+    /// (Terminal.app, iTerm2, kitty, Alacritty, ghostty, ...).
+    /// Several common macOS terminals silently drop true-colour SGR
+    /// sequences while honouring 256-colour indexed sequences, so
+    /// indexed is the right default. Themes that want true-colour
+    /// can override via TOML.
     #[must_use]
     pub fn default_dark() -> Self {
         Self {
-            bg: rgb(0x0e, 0x10, 0x14),
-            bg_panel: rgb(0x14, 0x18, 0x21),
-            bg_panel_focus: rgb(0x1c, 0x22, 0x30),
-            fg: rgb(0xcd, 0xd6, 0xe0),
-            fg_dim: rgb(0x7a, 0x82, 0x90),
-            accent_voice: rgb(0x7a, 0xa2, 0xf7),
-            accent_section: rgb(0x9e, 0xce, 0x6a),
-            accent_motif: rgb(0xf7, 0x76, 0x8e),
-            accent_lens: rgb(0xe0, 0xaf, 0x68),
-            accent_kernel: rgb(0xbb, 0x9a, 0xf7),
-            accent_device: rgb(0x7d, 0xcf, 0xff),
-            accent_clock: rgb(0xe0, 0xd9, 0x7a),
-            accent_alert: rgb(0xff, 0x5f, 0x6f),
-            accent_section_soft: rgb(0x24, 0x36, 0x1f),
-            accent_alert_soft: rgb(0x46, 0x1d, 0x22),
+            bg: Color::Indexed(234),            // near-black
+            bg_panel: Color::Indexed(235),
+            bg_panel_focus: Color::Indexed(236),
+            fg: Color::Indexed(252),            // light grey
+            fg_dim: Color::Indexed(244),        // medium grey
+            accent_voice: Color::Indexed(111),  // soft blue
+            accent_section: Color::Indexed(150), // soft green
+            accent_motif: Color::Indexed(211),  // pink
+            accent_lens: Color::Indexed(215),   // orange
+            accent_kernel: Color::Indexed(141), // lavender
+            accent_device: Color::Indexed(117), // cyan
+            accent_clock: Color::Indexed(222),  // yellow
+            accent_alert: Color::Indexed(203),  // red
+            accent_section_soft: Color::Indexed(22),
+            accent_alert_soft: Color::Indexed(52),
         }
     }
-}
-
-const fn rgb(r: u8, g: u8, b: u8) -> Color {
-    Color::Rgb(r, g, b)
 }
 
 /// A fully-resolved theme: every [`Role`] points to a concrete
