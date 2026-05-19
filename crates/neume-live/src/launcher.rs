@@ -207,6 +207,16 @@ impl Launcher {
         self.queue.len()
     }
 
+    /// Drop every pending launch and clear the "currently-playing"
+    /// state. Used by transport seek / rewind to reset the launcher
+    /// to a clean slate; the caller is responsible for re-arming
+    /// any arrangement scenes whose start point covers the new
+    /// transport position.
+    pub fn clear(&mut self) {
+        self.queue.clear();
+        self.playing.clear();
+    }
+
     /// Which scene is currently playing on `track`, if any.
     #[must_use]
     pub fn playing_scene(&self, track: usize) -> Option<usize> {

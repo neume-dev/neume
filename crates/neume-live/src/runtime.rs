@@ -159,6 +159,20 @@ pub enum Command {
     Stop,
     /// Stop and reset transport to tick 0.
     Rewind,
+    /// Stop and move the transport to the start of `bar` (0-indexed).
+    /// Re-arms any arrangement scenes whose `[start_bar..end_bar)`
+    /// range covers or follows `bar`, so a `Play` after this command
+    /// resumes auto-firing the arrangement.
+    SeekToBar {
+        /// 0-indexed bar number.
+        bar: u32,
+    },
+    /// Stop and move the transport to absolute `tick`. Otherwise
+    /// identical to [`Command::SeekToBar`].
+    SeekToTick {
+        /// Absolute tick position.
+        tick: Ticks,
+    },
     /// Set BPM. Collapses any active tempo automation map to a constant.
     SetBpm(f64),
     /// Replace the active tempo automation map. Lock-free on the
@@ -1278,6 +1292,19 @@ impl LiveRuntime {
     /// Stop and rewind to tick 0.
     pub fn rewind(&self) {
         let _ = self.cmd_tx.try_send(Command::Rewind);
+    }
+
+    /// Stop and jump the transport to the start of `bar`. Re-arms
+    /// every arrangement scene at or after that bar so a subsequent
+    /// `play` resumes the arrangement from that position.
+    pub fn seek_to_bar(&self, bar: u32) {
+        let _ = self.cmd_tx.try_send(Command::SeekToBar { bar });
+    }
+
+    /// Stop and jump the transport to absolute `tick`. Otherwise
+    /// identical to [`Self::seek_to_bar`].
+    pub fn seek_to_tick(&self, tick: Ticks) {
+        let _ = self.cmd_tx.try_send(Command::SeekToTick { tick });
     }
 
     /// Set BPM. Collapses the active tempo map to a constant.
@@ -2681,7 +2708,10 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
             Command::ClosePluginGui { track_idx } => {
                 dispatch_close_plugin_gui(track_idx, world, deps);
             }
-            Command::Stop | Command::Rewind => {
+            Command::Stop
+            | Command::Rewind
+            | Command::SeekToBar { .. }
+            | Command::SeekToTick { .. } => {
                 // Run the synth-side handler as usual (halts the
                 // transport, sends NoteOff to every held built-in
                 // synth voice so envelopes enter their release
@@ -3580,6 +3610,57 @@ fn apply_command(
             transport.rewind();
             if let Some(s) = synth {
                 s.all_notes_off();
+            }
+            // Re-arm the arrangement: every scene the auto-launcher
+            // would have fired at session start is requeued so a
+            // subsequent Play actually plays again. Without this, a
+            // user who rewinds after the arrangement has fully
+            // played gets silence: the launcher queue drained as
+            // the playhead moved through the timeline, and the
+            // transport rewinding past those positions doesn't
+            // restore them.
+            launcher.clear();
+            let bar_ticks = neume_core::ticks::BAR;
+            for sect in session.arrangement.clone() {
+                let _ = launcher.launch_scene_at(
+                    session,
+                    sect.scene_index,
+                    Ticks::from(sect.start_bar) * bar_ticks,
+                );
+            }
+        }
+        Command::SeekToBar { bar } => {
+            let bar_ticks = neume_core::ticks::BAR;
+            let tick = Ticks::from(bar) * bar_ticks;
+            transport.stop();
+            transport.set_tick(tick);
+            if let Some(s) = synth {
+                s.all_notes_off();
+            }
+            launcher.clear();
+            for sect in session.arrangement.clone() {
+                if sect.end_bar <= bar {
+                    continue;
+                }
+                let fire_at = Ticks::from(sect.start_bar.max(bar)) * bar_ticks;
+                let _ = launcher.launch_scene_at(session, sect.scene_index, fire_at);
+            }
+        }
+        Command::SeekToTick { tick } => {
+            let bar_ticks = neume_core::ticks::BAR;
+            let bar = (tick.max(0) / bar_ticks) as u32;
+            transport.stop();
+            transport.set_tick(tick);
+            if let Some(s) = synth {
+                s.all_notes_off();
+            }
+            launcher.clear();
+            for sect in session.arrangement.clone() {
+                if sect.end_bar <= bar {
+                    continue;
+                }
+                let fire_at = Ticks::from(sect.start_bar.max(bar)) * bar_ticks;
+                let _ = launcher.launch_scene_at(session, sect.scene_index, fire_at);
             }
         }
         Command::SetBpm(bpm) => transport.set_bpm(bpm),

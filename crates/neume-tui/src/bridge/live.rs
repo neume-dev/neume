@@ -22,6 +22,12 @@ pub enum Command {
     Stop,
     /// Rewind to bar 0.
     Rewind,
+    /// Stop and jump to bar `bar` (0-indexed). Re-arms the
+    /// arrangement so a subsequent `Play` resumes from there.
+    SeekToBar {
+        /// 0-indexed bar number.
+        bar: u32,
+    },
     /// Set tempo in BPM. Collapses any active tempo map to a constant.
     SetBpm(f64),
     /// Replace the active tempo automation map. Routed to
@@ -306,6 +312,7 @@ pub fn classify_command(cmd: &Command) -> CommandClass {
         Command::Play => CommandClass::Visibility(VisibilityCommand::Play),
         Command::Stop => CommandClass::Visibility(VisibilityCommand::Stop),
         Command::Rewind => CommandClass::Visibility(VisibilityCommand::Rewind),
+        Command::SeekToBar { .. } => CommandClass::Visibility(VisibilityCommand::Rewind),
         Command::SetBpm(bpm) => CommandClass::Visibility(VisibilityCommand::SetBpm(*bpm)),
         Command::SetMeter(beats_per_bar, beat_unit) => {
             CommandClass::Visibility(VisibilityCommand::SetMeter {
@@ -453,6 +460,7 @@ pub fn command_label(cmd: &Command) -> String {
         Command::Play => "play".into(),
         Command::Stop => "stop".into(),
         Command::Rewind => "rewind".into(),
+        Command::SeekToBar { bar } => format!("seek bar {bar}"),
         Command::SetBpm(bpm) => format!("bpm {bpm:.2}"),
         Command::SetMeter(n, d) => format!("meter {n}/{d}"),
         Command::SetLaunchQuantize(q) => format!("quantize {q:?}"),

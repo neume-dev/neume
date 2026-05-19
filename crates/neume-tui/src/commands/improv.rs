@@ -22,9 +22,39 @@ pub fn install(r: &mut CommandRegistry) {
         ctx.app.snapshot.push_message("stop", false);
         Ok(())
     }));
-    r.register("rewind", &[], Arc::new(|ctx, _| {
+    r.register("rewind", &[], Arc::new(|ctx, args| {
+        // Bare `:rewind` resets to bar 0 (the historical behaviour
+        // and the default for the bound key in the keymap). An
+        // optional positive argument `:rewind N` rewinds by N bars
+        // from the current position, clamped at 0.
+        if let Some(arg) = args.first() {
+            let n: u32 = arg.parse().map_err(|e| anyhow!("rewind bars parse: {e}"))?;
+            let bar_ticks = neume_core::ticks::BAR;
+            let current_tick = ctx.app.snapshot.transport.tick.max(0);
+            let current_bar = (current_tick / bar_ticks) as u32;
+            let target_bar = current_bar.saturating_sub(n);
+            ctx.app.snapshot.transport.tick =
+                neume_core::ticks::Ticks::from(target_bar) * bar_ticks;
+            ctx.app.push_command(Command::SeekToBar { bar: target_bar });
+            ctx.app
+                .snapshot
+                .push_message(format!("rewind to bar {target_bar}"), false);
+            return Ok(());
+        }
         ctx.app.snapshot.transport.tick = 0;
         ctx.app.push_command(Command::Rewind);
+        Ok(())
+    }));
+    r.register("seek", &[], Arc::new(|ctx, args| {
+        let arg = args.first().ok_or_else(|| anyhow!("usage: :seek BAR"))?;
+        let bar: u32 = arg.parse().map_err(|e| anyhow!("bar parse: {e}"))?;
+        let bar_ticks = neume_core::ticks::BAR;
+        ctx.app.snapshot.transport.tick =
+            neume_core::ticks::Ticks::from(bar) * bar_ticks;
+        ctx.app.push_command(Command::SeekToBar { bar });
+        ctx.app
+            .snapshot
+            .push_message(format!("seek to bar {bar}"), false);
         Ok(())
     }));
     r.register("bpm", &[], Arc::new(|ctx, args| {

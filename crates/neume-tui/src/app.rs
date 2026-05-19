@@ -2461,6 +2461,7 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
         Command::Play => runtime.play(),
         Command::Stop => runtime.stop(),
         Command::Rewind => runtime.rewind(),
+        Command::SeekToBar { bar } => runtime.seek_to_bar(bar),
         Command::SetBpm(bpm) => runtime.set_bpm(bpm),
         Command::SetTempoMap(map) => runtime.set_tempo_map(map),
         Command::SetMeter(beats_per_bar, beat_unit) => {
