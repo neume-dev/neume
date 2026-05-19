@@ -1,6 +1,11 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/neume-cat",
+    "crates/neume-recipe",
+    "crates/neume-bus",
+    "crates/neume-effect",
+    "crates/neume-foreign",
     "crates/neume-cli",
     "crates/neume-core",
     "crates/neume-devices",
@@ -9,7 +14,10 @@ members = [
     "crates/neume-features",
     "crates/neume-genres",
     "crates/neume-grammar",
+    "crates/neume-hierarchy",
+    "crates/neume-history",
     "crates/neume-lens",
+    "crates/neume-olog",
     "crates/neume-live",
     "crates/neume-output",
     "crates/neume-rt",
@@ -57,15 +65,22 @@ format_push_string       = "allow"
 
 [workspace.dependencies]
 # panproto stack (pinned to a single minor; bump in lockstep)
-panproto-core     = "0.46"
-panproto-schema   = "0.46"
-panproto-gat      = "0.46"
-panproto-vcs      = "0.46"
-panproto-mig      = "0.46"
-panproto-lens     = "0.46"
-panproto-parse    = "0.46"
-panproto-grammars = "0.46"
-panproto-expr     = "0.46"
+panproto-core        = "0.48.1"
+panproto-schema      = "0.48.1"
+panproto-gat         = "0.48.1"
+panproto-vcs         = "0.48.1"
+panproto-mig         = "0.48.1"
+panproto-lens        = "0.48.1"
+panproto-lens-dsl    = "0.48.1"
+panproto-parse       = "0.48.1"
+panproto-grammars    = "0.48.1"
+panproto-expr        = "0.48.1"
+panproto-inst        = "0.48.1"
+panproto-io          = "0.48.1"
+panproto-project     = "0.48.1"
+panproto-theory-dsl  = "0.48.1"
+panproto-check       = "0.48.1"
+panproto-protocols   = "0.48.1"
 
 # core ecosystem
 serde      = { version = "1", features = ["derive"] }
@@ -75,7 +90,7 @@ thiserror  = "2"
 once_cell  = "1"
 
 # parsing / IO
-tree-sitter = "0.26"
+tree-sitter = "0.25"
 quick-xml   = "0.39"
 midly       = "0.5"
 sha2        = "0.10"
