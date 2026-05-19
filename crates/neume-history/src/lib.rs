@@ -1,0 +1,501 @@
+//! Composition history facade over `panproto-vcs`.
+//!
+//! Composition revisions are commits, alternative arrangements are
+//! branches, collaborative integrations are three-way Schema merges,
+//! and schema-element provenance is recovered by blame walking the
+//! commit DAG.
+//!
+//! The underlying storage is `panproto_vcs::Repository` (FsStore on
+//! disk); this crate adds neume-shaped vocabulary (`Revision`,
+//! `RevisionRecord`, `MergeOutcome`, `Attribution`) so downstream
+//! crates do not import the panproto-vcs types directly.
+//!
+//! # Mathematical structure
+//!
+//! Revisions form a directed acyclic graph: each commit has zero or
+//! more parents. The graph is content-addressed (each `Revision` is
+//! the SHA-256 of the CommitObject), so equal-content revisions are
+//! the same revision. Branches are named pointers (refs) into this
+//! DAG; merging two branches forms a three-way Schema merge with the
+//! merge base as the common ancestor.
+
+#![doc(html_root_url = "https://docs.rs/neume-history/0.1.0")]
+
+use std::path::Path;
+
+use neume_olog::{Olog, olog_union};
+use panproto_check::classify::{CompatReport, classify as schema_classify};
+use panproto_check::diff::{SchemaDiff, diff as schema_diff};
+use panproto_schema::{Edge, Schema};
+use panproto_vcs::{
+    CommitObject, ObjectId, Repository, Store, bisect as vcs_bisect, blame as vcs_blame,
+    dag as vcs_dag, object::Object, refs as vcs_refs, tree as vcs_tree,
+};
+use thiserror::Error;
+
+/// Errors raised by the history facade. All variants carry the
+/// originating `panproto_vcs::VcsError` for downstream diagnostics.
+#[derive(Debug, Error)]
+pub enum HistoryError {
+    /// A panproto-vcs operation failed.
+    #[error("vcs error: {0}")]
+    Vcs(#[from] panproto_vcs::VcsError),
+}
+
+/// Result alias used throughout the crate.
+pub type Result<T> = std::result::Result<T, HistoryError>;
+
+/// A content-addressed pointer to a single revision.
+///
+/// Two revisions are equal iff their underlying `CommitObject`s
+/// hash identically; equality is the DAG-node identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Revision(ObjectId);
+
+impl Revision {
+    /// Construct a `Revision` from a raw `panproto-vcs` object id.
+    #[must_use]
+    pub const fn from_object_id(id: ObjectId) -> Self {
+        Self(id)
+    }
+
+    /// Return the underlying `panproto-vcs` object id.
+    #[must_use]
+    pub const fn object_id(self) -> ObjectId {
+        self.0
+    }
+}
+
+/// One revision in the log: a structural snapshot of the commit.
+#[derive(Debug, Clone)]
+pub struct RevisionRecord {
+    /// Content-addressed identifier of this revision.
+    pub revision: Revision,
+    /// Author string supplied at commit time.
+    pub author: String,
+    /// Commit message supplied at commit time.
+    pub message: String,
+    /// Unix timestamp (seconds) recorded at commit time.
+    pub timestamp: u64,
+    /// Parent revisions. Genesis commits have zero parents; ordinary
+    /// commits have one; merge commits have two or more.
+    pub parents: Vec<Revision>,
+}
+
+impl RevisionRecord {
+    fn from_commit(id: ObjectId, commit: &CommitObject) -> Self {
+        Self {
+            revision: Revision(id),
+            author: commit.author.clone(),
+            message: commit.message.clone(),
+            timestamp: commit.timestamp,
+            parents: commit.parents.iter().copied().map(Revision).collect(),
+        }
+    }
+
+    /// `true` iff this revision is a merge commit (>= 2 parents).
+    #[must_use]
+    pub fn is_merge(&self) -> bool {
+        self.parents.len() >= 2
+    }
+
+    /// `true` iff this revision is a genesis commit (no parents).
+    #[must_use]
+    pub fn is_genesis(&self) -> bool {
+        self.parents.is_empty()
+    }
+}
+
+/// Outcome of a `History::merge` call.
+#[derive(Debug, Clone)]
+pub struct MergeOutcome {
+    /// The Schema produced by the three-way merge. For a fast-forward
+    /// merge this is the target branch's tip schema; for a true
+    /// three-way merge it is the pushout of the two divergent
+    /// schemas over the merge base.
+    pub merged_schema: Schema,
+    /// Conflicts surfaced by the three-way merge. Empty for
+    /// conflict-free merges (fast-forward or pushout-resolvable).
+    pub conflicts: Vec<panproto_vcs::merge::MergeConflict>,
+}
+
+impl MergeOutcome {
+    /// `true` iff the merge resolved cleanly with no conflicts.
+    #[must_use]
+    pub fn is_clean(&self) -> bool {
+        self.conflicts.is_empty()
+    }
+}
+
+/// Attribution metadata returned by the blame APIs.
+#[derive(Debug, Clone)]
+pub struct Attribution {
+    /// The revision in which the schema element was introduced or
+    /// last modified along the first-parent chain.
+    pub revision: Revision,
+    /// Author of that revision.
+    pub author: String,
+    /// Commit message of that revision.
+    pub message: String,
+    /// Unix timestamp (seconds) of that revision.
+    pub timestamp: u64,
+}
+
+impl Attribution {
+    fn from_entry(entry: vcs_blame::BlameEntry) -> Self {
+        Self {
+            revision: Revision(entry.commit_id),
+            author: entry.author,
+            message: entry.message,
+            timestamp: entry.timestamp,
+        }
+    }
+}
+
+/// A neume composition history.
+///
+/// Wraps `panproto_vcs::Repository`; the on-disk format is the
+/// panproto-vcs FsStore, so multiple processes (or the same process
+/// across restarts) can re-open the same history by path.
+pub struct History {
+    repo: Repository,
+}
+
+impl History {
+    /// Initialise a fresh history at `path` (the directory must
+    /// either not exist or be empty; panproto-vcs creates the
+    /// `.panproto/` layout on first call).
+    pub fn init(path: &Path) -> Result<Self> {
+        let repo = Repository::init(path)?;
+        Ok(Self { repo })
+    }
+
+    /// Open an existing history at `path`.
+    pub fn open(path: &Path) -> Result<Self> {
+        let repo = Repository::open(path)?;
+        Ok(Self { repo })
+    }
+
+    /// Stage a Schema and commit it to the active branch.
+    pub fn commit_schema(
+        &mut self,
+        schema: &Schema,
+        message: &str,
+        author: &str,
+    ) -> Result<Revision> {
+        self.repo.add(schema)?;
+        let id = self.repo.commit(message, author)?;
+        Ok(Revision(id))
+    }
+
+    /// Create a branch named `name` pointing at `at`.
+    ///
+    /// HEAD is not moved; the caller must `checkout` to switch.
+    pub fn branch(&mut self, name: &str, at: Revision) -> Result<()> {
+        vcs_refs::create_branch(self.repo.store_mut(), name, at.0)?;
+        Ok(())
+    }
+
+    /// Move HEAD to the named branch.
+    pub fn checkout(&mut self, branch: &str) -> Result<()> {
+        vcs_refs::checkout_branch(self.repo.store_mut(), branch)?;
+        Ok(())
+    }
+
+    /// Merge `branch` into the currently-checked-out branch using a
+    /// three-way Schema merge with the merge base as the common
+    /// ancestor.
+    pub fn merge(&mut self, branch: &str, author: &str) -> Result<MergeOutcome> {
+        let result = self.repo.merge(branch, author)?;
+        Ok(MergeOutcome {
+            merged_schema: result.merged_schema,
+            conflicts: result.conflicts,
+        })
+    }
+
+    /// Return the revisions reachable from HEAD in
+    /// reverse-chronological order (HEAD first, genesis last).
+    ///
+    /// Walks the commit DAG from HEAD breadth-first across all
+    /// parents, sorting by commit timestamp descending so merge
+    /// commits and their ancestors interleave correctly.
+    pub fn revisions(&self) -> Result<Vec<RevisionRecord>> {
+        let head = match panproto_vcs::store::resolve_head(self.repo.store())? {
+            Some(id) => id,
+            None => return Ok(Vec::new()),
+        };
+
+        let mut records: Vec<RevisionRecord> = Vec::new();
+        let mut visited = std::collections::HashSet::new();
+        let mut frontier = vec![head];
+        while let Some(id) = frontier.pop() {
+            if !visited.insert(id) {
+                continue;
+            }
+            let obj = self.repo.store().get(&id)?;
+            if let panproto_vcs::object::Object::Commit(c) = obj {
+                for &p in &c.parents {
+                    if !visited.contains(&p) {
+                        frontier.push(p);
+                    }
+                }
+                records.push(RevisionRecord::from_commit(id, &c));
+            }
+        }
+        records.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+        Ok(records)
+    }
+
+    /// Load the Schema committed at `rev`.
+    pub fn schema_at(&self, rev: Revision) -> Result<Schema> {
+        let store = self.repo.store();
+        let obj = store.get(&rev.0)?;
+        let commit = match obj {
+            Object::Commit(c) => c,
+            other => {
+                return Err(HistoryError::Vcs(panproto_vcs::VcsError::WrongObjectType {
+                    expected: "commit",
+                    found: other.type_name(),
+                }));
+            }
+        };
+        let proto = vcs_tree::project_coproduct_protocol();
+        let schema = vcs_tree::assemble_schema_dyn(store, &commit.schema_id, &proto)?;
+        Ok(schema)
+    }
+
+    /// The olog of the Schema committed at `rev`.
+    ///
+    /// Composition of [`Self::schema_at`] with `Olog::from_schema`.
+    /// Functorially, this is the action of `Olog::from_schema : Schema -> Olog`
+    /// on the schema-valued projection of the commit DAG.
+    pub fn olog_at(&self, rev: Revision) -> Result<Olog> {
+        let schema = self.schema_at(rev)?;
+        Ok(Olog::from_schema(schema))
+    }
+
+    /// The olog formed by unioning the Schemas at every revision
+    /// reachable from HEAD.
+    ///
+    /// Categorically: the colimit of the diagram
+    /// `Revisions -> Schema -> Olog` along the commit DAG, computed
+    /// concretely by repeated [`Olog::union`] (the coproduct in
+    /// `Olog`).
+    ///
+    /// Returns `Olog::empty()` when HEAD has no revisions.
+    pub fn olog_of_all_revisions(&self) -> Result<Olog> {
+        let revs = self.revisions()?;
+        let mut schemas: Vec<panproto_schema::Schema> = Vec::with_capacity(revs.len());
+        for r in &revs {
+            schemas.push(self.schema_at(r.revision)?);
+        }
+        olog_union(schemas).map_err(|e| {
+            HistoryError::Vcs(panproto_vcs::VcsError::Other(format!(
+                "olog union failed: {e}"
+            )))
+        })
+    }
+
+    /// Schema-level diff between two revisions, classifying every
+    /// added/removed/modified vertex, edge, constraint, hyper-edge,
+    /// variant, recursion point, span, and enrichment-map entry.
+    ///
+    /// The diff is the morphism witness `from -> to` exposed by
+    /// `panproto-check::diff`. Properties witnessed in
+    /// `tests/diff.rs`:
+    ///
+    /// - identity: `diff(r, r)` is empty on every field
+    /// - antisymmetry on add/remove: `diff(a, b).added_vertices`
+    ///   equals `diff(b, a).removed_vertices` (and similarly for
+    ///   edges, hyper-edges, variants, recursion points, spans)
+    pub fn diff(&self, from: Revision, to: Revision) -> Result<SchemaDiff> {
+        let old = self.schema_at(from)?;
+        let new = self.schema_at(to)?;
+        Ok(schema_diff(&old, &new))
+    }
+
+    /// Classify a Schema-level diff as breaking vs non-breaking
+    /// changes under the schema's protocol. Composes
+    /// [`Self::diff`] with `panproto_check::classify`.
+    ///
+    /// Properties witnessed in `tests/diff.rs`:
+    ///
+    /// - identity: `classify(r, r).compatible` is `true` and both
+    ///   change lists are empty
+    /// - removal-is-breaking: removing a vertex produces a
+    ///   `RemovedVertex` entry under `breaking`
+    pub fn classify(&self, from: Revision, to: Revision) -> Result<CompatReport> {
+        let d = self.diff(from, to)?;
+        let proto = vcs_tree::project_coproduct_protocol();
+        Ok(schema_classify(&d, &proto))
+    }
+
+    /// `true` iff revision `ancestor` is reachable from `descendant`
+    /// by following the parent links of the commit DAG (including
+    /// the reflexive case `a == b`).
+    ///
+    /// Equivalent to: a fast-forward merge of `ancestor` into
+    /// `descendant` is a no-op.
+    pub fn is_ancestor(&self, ancestor: Revision, descendant: Revision) -> Result<bool> {
+        Ok(vcs_dag::is_ancestor(self.repo.store(), ancestor.0, descendant.0)?)
+    }
+
+    /// Binary-search the commit DAG between `good` (where
+    /// `predicate` is `false`) and `bad` (where `predicate` is
+    /// `true`) to find the revision that *introduced* the property
+    /// the predicate detects.
+    ///
+    /// The predicate is evaluated on the Schema reconstructed at
+    /// each test commit. Convergence is `O(log n)` steps where `n`
+    /// is the length of the DAG path from `good` to `bad`.
+    ///
+    /// # Mathematical content
+    ///
+    /// Bisect realises the minimum element of the upward-closed set
+    /// `{r : predicate(schema_at(r))}` restricted to the unique
+    /// DAG path from `good` to `bad`. The path restriction makes
+    /// the set a totally-ordered chain, so binary search applies
+    /// and returns the minimum.
+    ///
+    /// Properties witnessed in `tests/bisect.rs`:
+    ///
+    /// - soundness: `predicate(schema_at(result)) == true`
+    /// - minimality: the result's parent on the bisect path does
+    ///   *not* satisfy the predicate (it is the *introducing*
+    ///   commit, not merely a commit where the property happens
+    ///   to hold)
+    /// - log-time: the number of predicate evaluations is at most
+    ///   `ceil(log2(path_length)) + 1`
+    pub fn bisect<P>(&self, good: Revision, bad: Revision, mut predicate: P) -> Result<Revision>
+    where
+        P: FnMut(&Schema) -> bool,
+    {
+        let (mut state, mut step) =
+            vcs_bisect::bisect_start(self.repo.store(), good.0, bad.0)?;
+        loop {
+            match step {
+                vcs_bisect::BisectStep::Found(id) => return Ok(Revision(id)),
+                vcs_bisect::BisectStep::Test(id) => {
+                    let schema = {
+                        let proto = vcs_tree::project_coproduct_protocol();
+                        let obj = self.repo.store().get(&id)?;
+                        let commit = match obj {
+                            Object::Commit(c) => c,
+                            other => {
+                                return Err(HistoryError::Vcs(
+                                    panproto_vcs::VcsError::WrongObjectType {
+                                        expected: "commit",
+                                        found: other.type_name(),
+                                    },
+                                ));
+                            }
+                        };
+                        vcs_tree::assemble_schema_dyn(self.repo.store(), &commit.schema_id, &proto)?
+                    };
+                    // is_good == predicate is false on this commit's
+                    // schema (the property hasn't been introduced yet).
+                    let is_good = !predicate(&schema);
+                    step = vcs_bisect::bisect_step(&mut state, is_good);
+                }
+            }
+        }
+    }
+
+    /// Find a directed path through the commit DAG from `from` (an
+    /// ancestor) to `to` (a descendant), in chronological order
+    /// (`from` first, `to` last).
+    ///
+    /// Returns an error if no path exists (the two revisions are on
+    /// disjoint histories or in the wrong order).
+    ///
+    /// Categorically: a path is a morphism `from → to` in the free
+    /// category generated by the parent relation. For linear
+    /// histories the path is unique; in DAGs with merges BFS picks
+    /// one path deterministically.
+    pub fn path(&self, from: Revision, to: Revision) -> Result<Vec<Revision>> {
+        let ids = vcs_dag::find_path(self.repo.store(), from.0, to.0)?;
+        Ok(ids.into_iter().map(Revision).collect())
+    }
+
+    /// One-step Schema diffs along the path from `from` to `to`.
+    ///
+    /// Returns `path.len() - 1` diffs: the i-th diff is
+    /// `diff(path[i], path[i+1])`. The path is computed via
+    /// [`Self::path`].
+    ///
+    /// Categorically: a *decomposition* of the composite morphism
+    /// `from → to` as a sequence of one-step morphisms in the
+    /// commit category. Witnessed in `tests/diff.rs`:
+    ///
+    /// - the first path element is `from`; the last is `to`
+    /// - every vertex added by `diff(from, to)` is added by at
+    ///   least one step diff in the decomposition (modulo additions
+    ///   later cancelled by removals further along the path)
+    pub fn path_diffs(&self, from: Revision, to: Revision) -> Result<Vec<SchemaDiff>> {
+        let path = self.path(from, to)?;
+        if path.len() < 2 {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::with_capacity(path.len() - 1);
+        for window in path.windows(2) {
+            out.push(self.diff(window[0], window[1])?);
+        }
+        Ok(out)
+    }
+
+    /// Lowest common ancestor of two revisions in the commit DAG —
+    /// the merge base used by three-way merges.
+    ///
+    /// Returns `None` iff the two revisions have disjoint histories
+    /// (no shared ancestor).
+    ///
+    /// Properties witnessed in `tests/diff.rs`:
+    ///
+    /// - idempotency: `merge_base(a, a) == Some(a)`
+    /// - symmetry: `merge_base(a, b) == merge_base(b, a)`
+    pub fn merge_base(&self, a: Revision, b: Revision) -> Result<Option<Revision>> {
+        Ok(vcs_dag::merge_base(self.repo.store(), a.0, b.0)?.map(Revision))
+    }
+
+    /// Attribute the introduction (or last modification) of a vertex
+    /// by walking first-parents from `head`.
+    pub fn blame_vertex(
+        &self,
+        head: Revision,
+        vertex_id: &str,
+    ) -> Result<Attribution> {
+        let entry = vcs_blame::blame_vertex(self.repo.store(), head.0, vertex_id)?;
+        Ok(Attribution::from_entry(entry))
+    }
+
+    /// Attribute the introduction of an edge.
+    pub fn blame_edge(&self, head: Revision, edge: &Edge) -> Result<Attribution> {
+        let entry = vcs_blame::blame_edge(self.repo.store(), head.0, edge)?;
+        Ok(Attribution::from_entry(entry))
+    }
+
+    /// Attribute the introduction (or last modification) of a
+    /// constraint on a vertex.
+    pub fn blame_constraint(
+        &self,
+        head: Revision,
+        vertex_id: &str,
+        sort: &str,
+    ) -> Result<Attribution> {
+        let entry =
+            vcs_blame::blame_constraint(self.repo.store(), head.0, vertex_id, sort)?;
+        Ok(Attribution::from_entry(entry))
+    }
+
+    /// Escape hatch: borrow the underlying `panproto_vcs::Repository`
+    /// for advanced operations not yet exposed by this facade. Use
+    /// sparingly — direct vcs calls bypass the neume vocabulary.
+    pub fn repository(&self) -> &Repository {
+        &self.repo
+    }
+
+    /// Mutable escape hatch. See `repository`.
+    pub fn repository_mut(&mut self) -> &mut Repository {
+        &mut self.repo
+    }
+}
