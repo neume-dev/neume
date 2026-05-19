@@ -13,6 +13,7 @@ pub mod genre_tree;
 pub mod handler_pane;
 pub mod help_overlay;
 pub mod instrument_picker;
+pub mod language_view_picker;
 pub mod lens_chain;
 pub mod log_pane;
 pub mod lufs;

@@ -112,6 +112,15 @@ pub struct App {
     pub help_scroll: u16,
     /// Log pane visibility.
     pub show_log: bool,
+    /// Language-view picker visibility (Ctrl-Shift-L toggles).
+    pub show_language_view: bool,
+    /// Language-view menu cursor + selection state.
+    pub language_view_menu: crate::language_view::LanguageMenu,
+    /// Currently-active editor view. The editor pane's text content
+    /// reflects the canonical neume AST rendered through the
+    /// matching foreign-DSL bridge; `Native` shows the unmodified
+    /// `.neu` source.
+    pub active_language_view: crate::language_view::LanguageView,
     /// Master spectrum widget visibility (F10 / M-S-s toggles).
     pub show_spectrum: bool,
     /// Master LUFS / true-peak widget visibility (F11 / M-S-l toggles).
@@ -260,6 +269,9 @@ impl App {
             help_tab: 0,
             help_scroll: 0,
             show_log: false,
+            show_language_view: false,
+            language_view_menu: crate::language_view::LanguageMenu::new(),
+            active_language_view: crate::language_view::LanguageView::Native,
             show_spectrum: false,
             show_lufs: false,
             show_plugin_pane: false,
@@ -1140,6 +1152,12 @@ impl App {
             self.handle_instrument_picker_key(key);
             return;
         }
+        // Language-view picker, when open, intercepts every key so
+        // the underlying composition / improv keymaps don't see them.
+        if self.show_language_view {
+            self.handle_language_view_key(key);
+            return;
+        }
         // Tutorial captures Enter / arrows / Esc when active.
         if self.tutorial_step.is_some() {
             match (key.code, key.modifiers) {
@@ -1285,6 +1303,24 @@ impl App {
             }
             (KeyCode::Char('l'), KeyModifiers::ALT) => {
                 self.show_log = !self.show_log;
+                return;
+            }
+            // Ctrl-Shift-L opens the Language View picker. Plain
+            // Ctrl-L is reserved for recenter-top-bottom by the
+            // emacs-aligned keymap; the Shift modifier disambiguates.
+            // Some terminals report Ctrl-Shift-L as KeyCode::Char('L')
+            // (uppercase) with KeyModifiers::CONTROL, others as
+            // KeyCode::Char('l') with CONTROL|SHIFT; accept both.
+            (KeyCode::Char('L'), m)
+                if m.contains(KeyModifiers::CONTROL) =>
+            {
+                self.toggle_language_view_menu();
+                return;
+            }
+            (KeyCode::Char('l'), m)
+                if m.contains(KeyModifiers::CONTROL) && m.contains(KeyModifiers::SHIFT) =>
+            {
+                self.toggle_language_view_menu();
                 return;
             }
             // M-z command-level undo; M-Z redo. Ctrl-_ (emacs canonical
@@ -1451,6 +1487,45 @@ impl App {
         match self.snapshot.mode {
             Mode::Composition => self.handle_composition_key(key),
             Mode::Improv => self.handle_improv_key(key),
+        }
+    }
+
+    /// Toggle the Ctrl-Shift-L language-view picker. Resets the
+    /// menu cursor to the entry matching the currently-active view
+    /// when opening.
+    pub fn toggle_language_view_menu(&mut self) {
+        if self.show_language_view {
+            self.show_language_view = false;
+            return;
+        }
+        // Position the cursor on the currently-active view so the
+        // user sees their selection highlighted by default.
+        let active = self.active_language_view;
+        let entries = crate::language_view::all_views();
+        let idx = entries.iter().position(|v| *v == active).unwrap_or(0);
+        self.language_view_menu = crate::language_view::LanguageMenu { selected: idx };
+        self.show_language_view = true;
+    }
+
+    fn handle_language_view_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => {
+                self.show_language_view = false;
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.language_view_menu.move_up();
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.language_view_menu.move_down();
+            }
+            KeyCode::Enter => {
+                self.active_language_view = self.language_view_menu.current();
+                self.show_language_view = false;
+                let label = self.active_language_view.label();
+                self.snapshot
+                    .push_message(format!("language view: {label}"), false);
+            }
+            _ => {}
         }
     }
 

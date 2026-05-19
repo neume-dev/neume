@@ -194,3 +194,85 @@ pub fn k(code: KeyCode) -> InputEvent {
 pub fn k_mod(code: KeyCode, mods: KeyModifiers) -> InputEvent {
     InputEvent::Key(KeyEvent::new(code, mods))
 }
+
+#[cfg(test)]
+mod language_view_tests {
+    use super::*;
+    use crossterm::event::{KeyCode, KeyModifiers};
+    use neume_tui::language_view::LanguageView;
+    use neume_foreign::ForeignLanguage;
+
+    #[test]
+    fn ctrl_shift_l_opens_the_picker() {
+        let mut h = E2eApp::new(120, 40);
+        assert!(!h.app_mut().show_language_view);
+        // Some terminals send uppercase 'L' with CONTROL; emulate that.
+        h.press(&k_mod(KeyCode::Char('L'), KeyModifiers::CONTROL));
+        assert!(h.app_mut().show_language_view);
+    }
+
+    #[test]
+    fn ctrl_shift_l_lowercase_form_also_opens() {
+        let mut h = E2eApp::new(120, 40);
+        h.press(&k_mod(
+            KeyCode::Char('l'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        ));
+        assert!(h.app_mut().show_language_view);
+    }
+
+    #[test]
+    fn picker_moves_down_with_arrow_keys() {
+        let mut h = E2eApp::new(120, 40);
+        h.press(&k_mod(KeyCode::Char('L'), KeyModifiers::CONTROL));
+        let start = h.app_mut().language_view_menu.selected;
+        h.press(&k(KeyCode::Down));
+        assert_eq!(h.app_mut().language_view_menu.selected, start + 1);
+    }
+
+    #[test]
+    fn enter_confirms_selection_and_closes_picker() {
+        let mut h = E2eApp::new(120, 40);
+        h.press(&k_mod(KeyCode::Char('L'), KeyModifiers::CONTROL));
+        h.press(&k(KeyCode::Down));
+        h.press(&k(KeyCode::Enter));
+        assert!(!h.app_mut().show_language_view);
+        assert_eq!(
+            h.app_mut().active_language_view,
+            LanguageView::Foreign(ForeignLanguage::Lilypond)
+        );
+    }
+
+    #[test]
+    fn esc_closes_picker_without_changing_active_view() {
+        let mut h = E2eApp::new(120, 40);
+        let before = h.app_mut().active_language_view;
+        h.press(&k_mod(KeyCode::Char('L'), KeyModifiers::CONTROL));
+        h.press(&k(KeyCode::Down));
+        h.press(&k(KeyCode::Down));
+        h.press(&k(KeyCode::Esc));
+        assert!(!h.app_mut().show_language_view);
+        assert_eq!(h.app_mut().active_language_view, before);
+    }
+
+    #[test]
+    fn picker_opens_with_cursor_on_active_view() {
+        let mut h = E2eApp::new(120, 40);
+        // First switch to Lilypond.
+        h.press(&k_mod(KeyCode::Char('L'), KeyModifiers::CONTROL));
+        h.press(&k(KeyCode::Down));
+        h.press(&k(KeyCode::Enter));
+        assert_eq!(
+            h.app_mut().active_language_view,
+            LanguageView::Foreign(ForeignLanguage::Lilypond)
+        );
+        // Now re-open the picker. The cursor should be on Lilypond.
+        h.press(&k_mod(KeyCode::Char('L'), KeyModifiers::CONTROL));
+        let entries = neume_tui::language_view::all_views();
+        let expected = entries
+            .iter()
+            .position(|v| *v == LanguageView::Foreign(ForeignLanguage::Lilypond))
+            .unwrap();
+        assert_eq!(h.app_mut().language_view_menu.selected, expected);
+    }
+}

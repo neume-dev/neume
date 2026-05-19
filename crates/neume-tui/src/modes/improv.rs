@@ -158,6 +158,9 @@ pub fn render(frame: &mut Frame<'_>, app: &mut App) {
     if app.show_help {
         widgets::help_overlay::draw(frame, area, app);
     }
+    if app.show_language_view {
+        widgets::language_view_picker::draw(frame, area, app);
+    }
     if app.show_log {
         widgets::log_pane::draw(frame, area, app);
     }
