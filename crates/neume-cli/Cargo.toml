@@ -18,12 +18,19 @@ name = "neume"
 path = "src/main.rs"
 
 [dependencies]
+neume-cat     = { path = "../neume-cat" }
 neume-core    = { path = "../neume-core" }
 neume-dsl     = { path = "../neume-dsl" }
+neume-foreign = { path = "../neume-foreign" }
 neume-dsp     = { path = "../neume-dsp" }
 neume-genres  = { path = "../neume-genres" }
 neume-grammar = { path = "../neume-grammar" }
+neume-history = { path = "../neume-history" }
+neume-lens    = { path = "../neume-lens" }
 neume-live    = { path = "../neume-live" }
+neume-olog    = { path = "../neume-olog" }
+panproto-gat  = { workspace = true }
+panproto-vcs  = { workspace = true }
 neume-output  = { path = "../neume-output" }
 neume-rt      = { path = "../neume-rt" }
 neume-synth   = { path = "../neume-synth" }

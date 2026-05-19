@@ -792,7 +792,7 @@ fn peak_and_rms(samples: &[f32]) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neume_core::Pattern;
+    use neume_core::{MidiEvent, Pattern};
     use neume_live::track::Track;
     use neume_live::{ArrangementSection, Clip, Scene, Session};
 
@@ -972,7 +972,7 @@ mod tests {
     #[test]
     fn apply_loop_override_midi_scene_loop_sets_loop_ticks() {
         let pattern =
-            Pattern::from_events([neume_core::Event::new(0, 240, 60, 100, 0).unwrap()], "v");
+            Pattern::from_events([neume_core::MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "v");
         let mut s = single_clip_session(Clip::Midi {
             name: "v".into(),
             pattern,
@@ -988,7 +988,7 @@ mod tests {
     #[test]
     fn apply_loop_override_midi_scene_once_clears_loop_ticks() {
         let pattern =
-            Pattern::from_events([neume_core::Event::new(0, 240, 60, 100, 0).unwrap()], "v");
+            Pattern::from_events([neume_core::MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "v");
         let mut s = single_clip_session(Clip::Midi {
             name: "v".into(),
             pattern,
@@ -1054,7 +1054,7 @@ mod tests {
     #[test]
     fn apply_loop_override_arrangement_mode_is_noop() {
         let pattern =
-            Pattern::from_events([neume_core::Event::new(0, 240, 60, 100, 0).unwrap()], "v");
+            Pattern::from_events([neume_core::MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "v");
         let mut s = single_clip_session(Clip::Midi {
             name: "v".into(),
             pattern,

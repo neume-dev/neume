@@ -66,8 +66,16 @@ fn export_lilypond_emits_score_and_notes() {
         .success();
 
     let body = std::fs::read_to_string(&output).unwrap();
-    assert!(body.contains("\\score"));
-    assert!(body.contains("\\fixed c''"));
+    // Grammar-driven Lilypond emission via panproto-parse produces a
+    // minimal `{ ... }` expression block holding symbol, octave, and
+    // duration tokens. The exact interleaving is up to the grammar's
+    // emit rules; we assert the structural envelope and that every
+    // fixture pitch letter is present.
+    assert!(body.contains('{') && body.contains('}'), "got: {body:?}");
+    for letter in ['c', 'd', 'e'] {
+        assert!(body.contains(letter), "missing `{letter}` in {body:?}");
+    }
+    assert!(body.contains('\''), "missing octave punctuation in {body:?}");
 }
 
 #[test]
@@ -243,4 +251,432 @@ fn unparse_emits_canonical_source() {
         .success()
         .stdout(predicate::str::contains("@bpm 128"))
         .stdout(predicate::str::contains("voice kick on drums = mid"));
+}
+
+#[test]
+fn olog_concepts_lists_neume_core_concepts() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["olog", "concepts"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("midi_event"))
+        .stdout(predicate::str::contains("pattern"))
+        .stdout(predicate::str::contains("voice"))
+        .stdout(predicate::str::contains("section"));
+}
+
+#[test]
+fn olog_concepts_with_theories_includes_categorical_sorts() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["olog", "concepts", "--theories"])
+        .assert()
+        .success()
+        // Group theory's Carrier sort and Functor's domain sorts
+        // come from the theory projections.
+        .stdout(predicate::str::contains("Carrier"));
+}
+
+#[test]
+fn olog_dot_emits_valid_digraph_envelope() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["olog", "dot"])
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("digraph olog {\n"))
+        .stdout(predicate::str::contains("midi_event"));
+}
+
+#[test]
+fn history_log_emits_one_line_per_revision() {
+    // Build a temp history with two commits using the library API,
+    // then exercise the CLI against it.
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut h = neume_history::History::init(dir.path()).expect("init");
+        h.commit_schema(
+            &neume_core::midi_event_schema().expect("midi"),
+            "first commit",
+            "alice",
+        )
+        .expect("c1");
+        h.commit_schema(
+            &neume_core::pattern_schema().expect("pattern"),
+            "second commit",
+            "bob",
+        )
+        .expect("c2");
+    }
+
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["history", "log", "--dir", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("first commit"))
+        .stdout(predicate::str::contains("second commit"))
+        .stdout(predicate::str::contains("alice"))
+        .stdout(predicate::str::contains("bob"))
+        .stdout(predicate::str::contains("genesis"));
+}
+
+#[test]
+fn history_concepts_lists_olog_at_head() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut h = neume_history::History::init(dir.path()).expect("init");
+        h.commit_schema(
+            &neume_core::voice_schema().expect("voice"),
+            "voice",
+            "alice",
+        )
+        .expect("commit");
+    }
+
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["history", "concepts", "--dir", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("voice"))
+        .stdout(predicate::str::contains("voice.name"));
+}
+
+#[test]
+fn history_concepts_rejects_invalid_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    neume_history::History::init(dir.path()).expect("init");
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "history",
+            "concepts",
+            "--dir",
+            dir.path().to_str().unwrap(),
+            "--rev",
+            "not-a-hex",
+        ])
+        .assert()
+        .failure();
+}
+
+#[test]
+fn history_diff_reports_added_vertices() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r1_hex, r2_hex) = {
+        let mut h = neume_history::History::init(dir.path()).expect("init");
+        let r1 = h
+            .commit_schema(
+                &neume_core::midi_event_schema().expect("midi"),
+                "midi",
+                "alice",
+            )
+            .expect("c1");
+        let r2 = h
+            .commit_schema(
+                &neume_core::voice_schema().expect("voice"),
+                "voice",
+                "bob",
+            )
+            .expect("c2");
+        (
+            format!("{}", r1.object_id()),
+            format!("{}", r2.object_id()),
+        )
+    };
+
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "history",
+            "diff",
+            "--dir",
+            dir.path().to_str().unwrap(),
+            "--from",
+            &r1_hex,
+            "--to",
+            &r2_hex,
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("+ vertex voice"));
+}
+
+#[test]
+fn history_blame_attributes_vertex_to_introducing_author() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut h = neume_history::History::init(dir.path()).expect("init");
+        h.commit_schema(
+            &neume_core::voice_schema().expect("voice"),
+            "introduce voice",
+            "alice",
+        )
+        .expect("commit");
+    }
+
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "history",
+            "blame",
+            "--dir",
+            dir.path().to_str().unwrap(),
+            "--vertex",
+            "voice",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("alice"))
+        .stdout(predicate::str::contains("introduce voice"));
+}
+
+#[test]
+fn olog_dot_with_root_restricts_to_slice() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["olog", "dot", "--root", "midi_event"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("midi_event"))
+        // Section vertex must NOT appear in the midi-event slice.
+        .stdout(predicate::str::contains("\"section\"").not());
+}
+
+#[test]
+fn olog_path_emits_a_directed_chain_or_empty() {
+    // voice -> voice.pattern -> pattern is a directed chain in the
+    // workspace olog: voice_schema cross-references pattern via a
+    // `type` edge from voice.pattern to pattern.
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["olog", "path", "--from", "voice", "--to", "pattern"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("voice"))
+        .stdout(predicate::str::contains("pattern"));
+}
+
+#[test]
+fn olog_path_returns_empty_when_no_directed_route_exists() {
+    // midi_event has no outgoing edges to album in the cross-ref
+    // graph; the directed path is empty (assert no album line).
+    let assertion = Command::cargo_bin("neume")
+        .unwrap()
+        .args(["olog", "path", "--from", "midi_event", "--to", "album"])
+        .assert()
+        .success();
+    let out = String::from_utf8(assertion.get_output().stdout.clone()).unwrap();
+    assert!(
+        !out.contains("album"),
+        "midi_event -> album should yield no directed path; got: {out}"
+    );
+}
+
+#[test]
+fn lenses_list_includes_well_known_built_ins() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["lenses", "list"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("humanize"))
+        .stdout(predicate::str::contains("swing"))
+        .stdout(predicate::str::contains("density"))
+        .stdout(predicate::str::contains("color"));
+}
+
+#[test]
+fn history_merge_base_finds_the_baseline_of_two_branches() {
+    let dir = tempfile::tempdir().unwrap();
+    let (baseline_hex, main_hex, alt_hex) = {
+        let mut h = neume_history::History::init(dir.path()).expect("init");
+        let baseline = h
+            .commit_schema(
+                &neume_core::midi_event_schema().expect("midi"),
+                "baseline",
+                "a",
+            )
+            .expect("baseline");
+        h.branch("alt", baseline).expect("branch");
+        let main_tip = h
+            .commit_schema(
+                &neume_core::pattern_schema().expect("pattern"),
+                "main",
+                "a",
+            )
+            .expect("main");
+        h.checkout("alt").expect("checkout alt");
+        let alt_tip = h
+            .commit_schema(
+                &neume_core::voice_schema().expect("voice"),
+                "alt",
+                "b",
+            )
+            .expect("alt");
+        (
+            format!("{}", baseline.object_id()),
+            format!("{}", main_tip.object_id()),
+            format!("{}", alt_tip.object_id()),
+        )
+    };
+
+    let assertion = Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "history",
+            "merge-base",
+            "--dir",
+            dir.path().to_str().unwrap(),
+            "--a",
+            &main_hex,
+            "--b",
+            &alt_hex,
+        ])
+        .assert()
+        .success();
+    let out = String::from_utf8(assertion.get_output().stdout.clone()).unwrap();
+    assert!(
+        out.trim() == baseline_hex,
+        "expected baseline `{baseline_hex}`, got `{}`",
+        out.trim()
+    );
+}
+
+#[test]
+fn history_is_ancestor_returns_zero_for_ancestor_relation() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r1_hex, r2_hex) = {
+        let mut h = neume_history::History::init(dir.path()).expect("init");
+        let r1 = h
+            .commit_schema(
+                &neume_core::midi_event_schema().expect("midi"),
+                "c1",
+                "a",
+            )
+            .expect("c1");
+        let r2 = h
+            .commit_schema(
+                &neume_core::pattern_schema().expect("pattern"),
+                "c2",
+                "a",
+            )
+            .expect("c2");
+        (
+            format!("{}", r1.object_id()),
+            format!("{}", r2.object_id()),
+        )
+    };
+
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "history",
+            "is-ancestor",
+            "--dir",
+            dir.path().to_str().unwrap(),
+            "--ancestor",
+            &r1_hex,
+            "--descendant",
+            &r2_hex,
+        ])
+        .assert()
+        .success();
+
+    // And the reverse direction must fail.
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "history",
+            "is-ancestor",
+            "--dir",
+            dir.path().to_str().unwrap(),
+            "--ancestor",
+            &r2_hex,
+            "--descendant",
+            &r1_hex,
+        ])
+        .assert()
+        .failure();
+}
+
+#[test]
+fn history_olog_at_head_lists_head_schema_concepts() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut h = neume_history::History::init(dir.path()).expect("init");
+        h.commit_schema(
+            &neume_core::voice_schema().expect("voice"),
+            "voice",
+            "a",
+        )
+        .expect("commit");
+    }
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["history", "olog", "--dir", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("voice"))
+        .stdout(predicate::str::contains("voice.pattern"));
+}
+
+#[test]
+fn history_olog_union_aggregates_concepts_across_revisions() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut h = neume_history::History::init(dir.path()).expect("init");
+        h.commit_schema(
+            &neume_core::midi_event_schema().expect("midi"),
+            "c1",
+            "a",
+        )
+        .expect("c1");
+        h.commit_schema(
+            &neume_core::voice_schema().expect("voice"),
+            "c2",
+            "a",
+        )
+        .expect("c2");
+    }
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "history", "olog", "--dir", dir.path().to_str().unwrap(), "--union",
+        ])
+        .assert()
+        .success()
+        // Both midi_event (from c1) and voice (from c2) appear in
+        // the union olog, even though only the latter is in HEAD.
+        .stdout(predicate::str::contains("midi_event"))
+        .stdout(predicate::str::contains("voice"));
+}
+
+#[test]
+fn history_olog_dot_format_emits_digraph_envelope() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut h = neume_history::History::init(dir.path()).expect("init");
+        h.commit_schema(
+            &neume_core::midi_event_schema().expect("midi"),
+            "c",
+            "a",
+        )
+        .expect("commit");
+    }
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "history",
+            "olog",
+            "--dir",
+            dir.path().to_str().unwrap(),
+            "--format",
+            "dot",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("digraph olog {\n"));
 }

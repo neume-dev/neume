@@ -13,7 +13,10 @@ pub mod gui;
 pub mod load_project;
 pub mod meter;
 pub mod meta;
+pub mod history;
+pub mod lenses;
 pub mod midi;
+pub mod olog;
 pub mod parse;
 pub mod play;
 pub mod plugin;
@@ -75,6 +78,12 @@ pub enum Command {
     /// the named track, and parks until the user closes the window
     /// or sends SIGINT.
     Gui(gui::GuiArgs),
+    /// Inspect the workspace olog: emit DOT or list concept names.
+    Olog(olog::OlogArgs),
+    /// Inspect a panproto-vcs-backed composition history.
+    History(history::HistoryArgs),
+    /// Enumerate the panproto-lens-backed lens registry.
+    Lenses(lenses::LensesArgs),
 }
 
 /// Errors surfaced by the CLI library.
@@ -138,6 +147,9 @@ pub enum CliError {
     /// group member).
     #[error("session build error: {0}")]
     FromProgram(String),
+    /// Generic foreign-DSL output error (currently used by Lilypond emission).
+    #[error("output error: {0}")]
+    Output(String),
 }
 
 /// Dispatch a parsed [`Cli`] to the appropriate subcommand handler.
@@ -158,5 +170,8 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::DiffProject(args) => diff_project::run(args),
         Command::Midi(args) => midi::run(args),
         Command::Gui(args) => gui::run(args),
+        Command::Olog(args) => olog::run(args),
+        Command::History(args) => history::run(args),
+        Command::Lenses(args) => lenses::run(args),
     }
 }
