@@ -5,8 +5,10 @@
 //! preserved; canonical output uses a four-space indent style and
 //! single-quoted strings.
 
+use neume_bus::PortKind;
+
 use crate::ast::{
-    AttrEntry, AttrValue, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt, EffectChain,
+    AttrEntry, AttrValue, BindingModifier, BusBody, BusTarget, DoStmt, EffectChain,
     EventKind, Expr, KwArg, LensBody, MacroBody, MacroControl, MacroParam, MappingRule,
     MatchPattern, MidiClockBody, MidiClockRole, ModSource, Program, RouteFilter, RouteTarget,
     SceneAction, SectionUnit, SectionVoices, SendRouteMode, SensorIndex, SensorPat, SortExpr, Stmt,
@@ -327,20 +329,22 @@ fn render_param_name(name: &str) -> String {
 }
 
 fn target(t: &BusTarget) -> String {
-    match t.kind {
-        BusTargetKind::Device => format!("device '{}'", t.value),
-        BusTargetKind::Osc => format!("osc '{}'", t.value),
-        BusTargetKind::Cv => format!("cv {}", t.value),
-        BusTargetKind::Midi => format!("midi '{}'", t.value),
-        BusTargetKind::Synth => {
+    match &t.kind {
+        PortKind::Device => format!("device '{}'", t.value),
+        PortKind::Osc => format!("osc '{}'", t.value),
+        PortKind::Cv => format!("cv {}", t.value),
+        PortKind::Midi => format!("midi '{}'", t.value),
+        PortKind::Synth => {
             if t.value.is_empty() {
                 "synth".to_owned()
             } else {
                 format!("synth '{}'", t.value)
             }
         }
-        BusTargetKind::Vst3 => plugin_target("vst3", t),
-        BusTargetKind::Clap => plugin_target("clap", t),
+        PortKind::Vst3 => plugin_target("vst3", t),
+        PortKind::Clap => plugin_target("clap", t),
+        PortKind::Audio => format!("audio '{}'", t.value),
+        PortKind::Custom(tag) => format!("{tag} '{}'", t.value),
     }
 }
 
@@ -1226,7 +1230,7 @@ mod tests {
         let s = Stmt::BusDecl {
             name: "drums".into(),
             body: BusBody::Target(BusTarget {
-                kind: BusTargetKind::Device,
+                kind: PortKind::Device,
                 value: "Elektron/Digitakt".into(),
                 plugin: None, preset: None,
             }),
@@ -1246,7 +1250,7 @@ mod tests {
         let s = Stmt::BusDecl {
             name: "piano".into(),
             body: BusBody::Target(BusTarget {
-                kind: BusTargetKind::Synth,
+                kind: PortKind::Synth,
                 value: "epiano".into(),
                 plugin: None, preset: None,
             }),
@@ -1260,7 +1264,7 @@ mod tests {
         let s = Stmt::BusDecl {
             name: "lead".into(),
             body: BusBody::Target(BusTarget {
-                kind: BusTargetKind::Synth,
+                kind: PortKind::Synth,
                 value: String::new(),
                 plugin: None, preset: None,
             }),
@@ -1274,7 +1278,7 @@ mod tests {
         let s = Stmt::BusDecl {
             name: "prophet".into(),
             body: BusBody::Target(BusTarget {
-                kind: BusTargetKind::Vst3,
+                kind: PortKind::Vst3,
                 value: "/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3".into(),
                 plugin: Some("Prophet-5 V".into()),
                 preset: Some("/tmp/x.vstpreset".into()),
@@ -1293,7 +1297,7 @@ mod tests {
         let s = Stmt::BusDecl {
             name: "c".into(),
             body: BusBody::Target(BusTarget {
-                kind: BusTargetKind::Clap,
+                kind: PortKind::Clap,
                 value: "c.clap".into(),
                 plugin: None,
                 preset: Some("patches/a.clap-preset".into()),

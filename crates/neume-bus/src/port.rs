@@ -17,6 +17,14 @@ pub enum PortKind {
     Cv,
     /// PCM audio.
     Audio,
+    /// Built-in software synth (the default sound source).
+    Synth,
+    /// Hardware device by configuration profile.
+    Device,
+    /// VST3 plugin instrument.
+    Vst3,
+    /// CLAP plugin instrument.
+    Clap,
     /// User-defined kind with an opaque tag.
     Custom(String),
 }
@@ -31,7 +39,11 @@ impl PortKind {
             (Self::Midi, Self::Midi)
             | (Self::Osc, Self::Osc)
             | (Self::Cv, Self::Cv)
-            | (Self::Audio, Self::Audio) => true,
+            | (Self::Audio, Self::Audio)
+            | (Self::Synth, Self::Synth)
+            | (Self::Device, Self::Device)
+            | (Self::Vst3, Self::Vst3)
+            | (Self::Clap, Self::Clap) => true,
             (Self::Custom(a), Self::Custom(b)) => a == b,
             _ => false,
         }

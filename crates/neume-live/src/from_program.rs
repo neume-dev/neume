@@ -24,8 +24,9 @@
 use std::collections::HashMap;
 
 use neume_core::ticks::{BAR, Ticks};
+use neume_bus::PortKind;
 use neume_dsl::ast::{
-    BusBody, BusTargetKind, MidiClockBody, MidiClockRole, SectionUnit, SectionVoices,
+    BusBody, MidiClockBody, MidiClockRole, SectionUnit, SectionVoices,
     SendRouteMode, TempoCurve, TempoKind,
 };
 use neume_dsl::{Program, Schedule, ScheduleError, Stmt, schedule};
@@ -496,28 +497,28 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
     for stmt in &prog.statements {
         if let Stmt::BusDecl { name, body, attrs } = stmt {
             let mut route = match body {
-                BusBody::Target(t) => match t.kind {
-                    BusTargetKind::Synth => BusRoute {
+                BusBody::Target(t) => match &t.kind {
+                    PortKind::Synth => BusRoute {
                         output: synth_output(&t.value, name),
                         midi_channel: synth_channel_for(name, &t.value),
                     },
-                    BusTargetKind::Midi => BusRoute {
+                    PortKind::Midi => BusRoute {
                         output: format!("midi:{}", t.value),
                         midi_channel: drum_channel_or_default(name),
                     },
-                    BusTargetKind::Osc => BusRoute {
+                    PortKind::Osc => BusRoute {
                         output: format!("osc:{}", t.value),
                         midi_channel: 0,
                     },
-                    BusTargetKind::Device => BusRoute {
+                    PortKind::Device => BusRoute {
                         output: format!("device:{}", t.value),
                         midi_channel: drum_channel_or_default(name),
                     },
-                    BusTargetKind::Cv => BusRoute {
+                    PortKind::Cv => BusRoute {
                         output: format!("cv:{}", t.value),
                         midi_channel: 0,
                     },
-                    BusTargetKind::Vst3 => BusRoute {
+                    PortKind::Vst3 => BusRoute {
                         output: format!(
                             "vst3:{}|{}",
                             t.value,
@@ -525,13 +526,21 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
                         ),
                         midi_channel: synth_channel_for(name, ""),
                     },
-                    BusTargetKind::Clap => BusRoute {
+                    PortKind::Clap => BusRoute {
                         output: format!(
                             "clap:{}|{}",
                             t.value,
                             t.plugin.as_deref().unwrap_or("")
                         ),
                         midi_channel: synth_channel_for(name, ""),
+                    },
+                    PortKind::Audio => BusRoute {
+                        output: format!("audio:{}", t.value),
+                        midi_channel: 0,
+                    },
+                    PortKind::Custom(tag) => BusRoute {
+                        output: format!("{tag}:{}", t.value),
+                        midi_channel: 0,
                     },
                 },
                 BusBody::Projection(expr) => {

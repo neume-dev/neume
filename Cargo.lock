@@ -2006,6 +2006,7 @@ dependencies = [
 name = "neume-dsl"
 version = "0.1.0"
 dependencies = [
+ "neume-bus",
  "neume-core",
  "neume-effect",
  "neume-features",
@@ -2148,6 +2149,7 @@ dependencies = [
  "crossbeam-channel",
  "hound",
  "midir",
+ "neume-bus",
  "neume-core",
  "neume-dsl",
  "neume-dsp",

@@ -8,7 +8,7 @@
 //! the plugin's parameters per block.
 //!
 //! [`from_program`] builds a [`LivePlugins`] for a parsed program.
-//! Bus declarations with `BusTargetKind::Vst3` / `BusTargetKind::Clap`
+//! Bus declarations with `PortKind::Vst3` / `PortKind::Clap`
 //! are resolved by enumerating the plugin factory and matching the
 //! `target.plugin` selector against a plugin name (VST3) or plugin id
 //! (CLAP). Missing plugins emit a [`Diagnostic`] but never abort the
@@ -24,7 +24,7 @@
 
 use std::collections::HashMap;
 
-use neume_dsl::ast::{BusBody, BusTargetKind, Stmt};
+use neume_dsl::ast::{BusBody, Stmt}; use neume_dsl::PortKind;
 use neume_rt::{
     ClapHost, PluginFormat, PluginHost, PluginHostError, Vst3Host, clap_load_entry,
     vst3_load_entry,
@@ -199,16 +199,16 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
 
     // bus name -> resolved (format, path, selector). Mirrors the
     // encoding `from_program::collect_buses` baked into `track.output`.
-    let mut bus_targets: HashMap<String, (BusTargetKind, String, String, Option<String>)> =
+    let mut bus_targets: HashMap<String, (PortKind, String, String, Option<String>)> =
         HashMap::new();
     for stmt in &program.statements {
         if let Stmt::BusDecl { name, body: BusBody::Target(t), .. } = stmt
-            && matches!(t.kind, BusTargetKind::Vst3 | BusTargetKind::Clap)
+            && matches!(t.kind, PortKind::Vst3 | PortKind::Clap)
         {
             bus_targets.insert(
                 name.clone(),
                 (
-                    t.kind,
+                    t.kind.clone(),
                     t.value.clone(),
                     t.plugin.clone().unwrap_or_default(),
                     t.preset.clone(),
@@ -262,7 +262,7 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
         if bus_hosts.contains_key(&bus_name) {
             continue;
         }
-        match open_host(kind, &path, &selector) {
+        match open_host(kind.clone(), &path, &selector) {
             Ok(mut opened) => {
                 // Pre-activate so `host.params()` reports the real
                 // parameter list. See module-level docs on
@@ -274,7 +274,7 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
                         track: track_name,
                         bus: bus_name,
                         format: match kind {
-                            BusTargetKind::Clap => PluginFormat::Clap,
+                            PortKind::Clap => PluginFormat::Clap,
                             _ => PluginFormat::Vst3,
                         },
                         path,
@@ -311,7 +311,7 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
                     track: track_name,
                     bus: bus_name,
                     format: match kind {
-                        BusTargetKind::Clap => PluginFormat::Clap,
+                        PortKind::Clap => PluginFormat::Clap,
                         _ => PluginFormat::Vst3,
                     },
                     path,
@@ -382,7 +382,7 @@ struct WorkItem {
     idx: usize,
     track_name: String,
     bus_name: String,
-    kind: BusTargetKind,
+    kind: PortKind,
     path: String,
     selector: String,
     preset: Option<String>,
@@ -413,17 +413,17 @@ impl OpenedHost {
 }
 
 fn open_host(
-    kind: BusTargetKind,
+    kind: PortKind,
     path: &str,
     selector: &str,
 ) -> Result<OpenedHost, PluginHostError> {
     match kind {
-        BusTargetKind::Vst3 => {
+        PortKind::Vst3 => {
             let class_id = resolve_vst3_class_id(path, selector)?;
             let host = Vst3Host::open(path, class_id)?;
             Ok(OpenedHost::Vst3(Box::new(host)))
         }
-        BusTargetKind::Clap => {
+        PortKind::Clap => {
             let plugin_id = resolve_clap_plugin_id(path, selector)?;
             let host = ClapHost::open(path, plugin_id)?;
             Ok(OpenedHost::Clap(Box::new(host)))

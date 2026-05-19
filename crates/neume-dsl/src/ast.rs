@@ -47,31 +47,15 @@ pub struct AttrEntry {
     pub value: AttrValue,
 }
 
-/// Bus-target discriminator.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BusTargetKind {
-    /// `device 'profile'`.
-    Device,
-    /// `osc 'addr'`.
-    Osc,
-    /// `cv pin`.
-    Cv,
-    /// `midi 'port'`.
-    Midi,
-    /// `synth 'preset'` - the built-in default sound source.
-    Synth,
-    /// `vst3 'path' [plugin 'name']` - VST3 plugin instrument.
-    Vst3,
-    /// `clap 'path' [plugin 'id']` - CLAP plugin instrument.
-    Clap,
-}
-
-/// A bus target: where a bus's events land.
+/// A bus target: where a bus's events land. The `kind` field is a
+/// [`neume_bus::PortKind`] — the same typed-port machinery the
+/// wiring-diagram operad uses. The `PortKind` enum that
+/// previously discriminated bus targets has been deleted; every
+/// call-site uses `PortKind` directly.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BusTarget {
-    /// Target discriminator.
-    pub kind: BusTargetKind,
+    /// Target discriminator (typed port kind).
+    pub kind: neume_bus::PortKind,
     /// Target value: profile name, OSC address, CV pin, MIDI port,
     /// synth preset, or plugin path (for `Vst3`/`Clap`).
     pub value: String,
@@ -1546,6 +1530,7 @@ mod tests {
     //! equality. This locks the tag strings and field names in place
     //! across releases.
     use super::*;
+    use neume_bus::PortKind;
 
     fn round_trip<T>(v: &T)
     where
@@ -1914,13 +1899,13 @@ mod tests {
     #[test]
     fn bus_body_target_round_trips() {
         round_trip(&BusBody::Target(BusTarget {
-            kind: BusTargetKind::Midi,
+            kind: PortKind::Midi,
             value: "IAC".into(),
             plugin: None,
             preset: None,
         }));
         round_trip(&BusBody::Target(BusTarget {
-            kind: BusTargetKind::Vst3,
+            kind: PortKind::Vst3,
             value: "p.vst3".into(),
             plugin: Some("Prophet-5 V".into()),
             preset: Some("/tmp/x.vstpreset".into()),
@@ -2002,7 +1987,7 @@ mod tests {
         round_trip(&Stmt::BusDecl {
             name: "drums".into(),
             body: BusBody::Target(BusTarget {
-                kind: BusTargetKind::Midi,
+                kind: PortKind::Midi,
                 value: "IAC".into(),
                 plugin: None,
                 preset: None,

@@ -3,8 +3,10 @@
 use thiserror::Error;
 use tree_sitter::{Node, Parser, Tree};
 
+use neume_bus::PortKind;
+
 use crate::ast::{
-    AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, BusTargetKind, DoStmt,
+    AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, DoStmt,
     EffectChain, EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody,
     MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, MidiClockBody,
     MidiClockRole, ModSource, ModuleParam, Program, RecordField, RouteFilter, RouteTarget,
@@ -657,7 +659,7 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
             "device_target" => {
                 let raw = text(child_field(target_node, "profile")?, source)?;
                 BusTarget {
-                    kind: BusTargetKind::Device,
+                    kind: PortKind::Device,
                     value: strip_quotes(raw).to_owned(),
                     plugin: None,
                     preset: None,
@@ -666,14 +668,14 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
             "osc_target" => {
                 let raw = text(child_field(target_node, "addr")?, source)?;
                 BusTarget {
-                    kind: BusTargetKind::Osc,
+                    kind: PortKind::Osc,
                     value: strip_quotes(raw).to_owned(),
                     plugin: None,
                     preset: None,
                 }
             }
             "cv_target" => BusTarget {
-                kind: BusTargetKind::Cv,
+                kind: PortKind::Cv,
                 value: text(child_field(target_node, "pin")?, source)?.to_owned(),
                 plugin: None,
                 preset: None,
@@ -681,7 +683,7 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
             "midi_target" => {
                 let raw = text(child_field(target_node, "port")?, source)?;
                 BusTarget {
-                    kind: BusTargetKind::Midi,
+                    kind: PortKind::Midi,
                     value: strip_quotes(raw).to_owned(),
                     plugin: None,
                     preset: None,
@@ -696,7 +698,7 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                     None => String::new(),
                 };
                 BusTarget {
-                    kind: BusTargetKind::Synth,
+                    kind: PortKind::Synth,
                     value,
                     plugin: None,
                     preset: None,
@@ -713,7 +715,7 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                     None => None,
                 };
                 BusTarget {
-                    kind: BusTargetKind::Vst3,
+                    kind: PortKind::Vst3,
                     value: path,
                     plugin,
                     preset,
@@ -730,7 +732,7 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                     None => None,
                 };
                 BusTarget {
-                    kind: BusTargetKind::Clap,
+                    kind: PortKind::Clap,
                     value: path,
                     plugin,
                     preset,
@@ -2138,9 +2140,10 @@ pub fn errors(tree: &Tree) -> Vec<Node<'_>> {
 mod tests {
     use super::*;
     use crate::ast::{
-        BusBody, BusTargetKind, DoStmt, Expr, LensBody, MacroBody, MatchPattern, ModSource,
+        BusBody, DoStmt, Expr, LensBody, MacroBody, MatchPattern, ModSource,
         SectionUnit, SectionVoices, Stmt, ZoomSelector,
     };
+    use neume_bus::PortKind;
 
     fn first_stmt(src: &str) -> Stmt {
         let prog = parse(src).unwrap_or_else(|e| panic!("parse failed for {src:?}: {e}"));
@@ -2325,7 +2328,7 @@ mod tests {
         ));
     }
 
-    // ===== Stmt::BusDecl (one per BusTargetKind, plus projection) =====
+    // ===== Stmt::BusDecl (one per PortKind, plus projection) =====
 
     #[test]
     fn bus_decl_midi() {
@@ -2335,7 +2338,7 @@ mod tests {
         };
         assert!(matches!(
             body,
-            BusBody::Target(t) if t.kind == BusTargetKind::Midi
+            BusBody::Target(t) if t.kind == PortKind::Midi
         ));
     }
 
@@ -2347,7 +2350,7 @@ mod tests {
         };
         assert!(matches!(
             body,
-            BusBody::Target(t) if t.kind == BusTargetKind::Osc
+            BusBody::Target(t) if t.kind == PortKind::Osc
         ));
     }
 
@@ -2359,7 +2362,7 @@ mod tests {
         };
         assert!(matches!(
             body,
-            BusBody::Target(t) if t.kind == BusTargetKind::Device
+            BusBody::Target(t) if t.kind == PortKind::Device
         ));
     }
 
@@ -2371,7 +2374,7 @@ mod tests {
         };
         assert!(matches!(
             body,
-            BusBody::Target(t) if t.kind == BusTargetKind::Cv
+            BusBody::Target(t) if t.kind == PortKind::Cv
         ));
     }
 
@@ -2383,7 +2386,7 @@ mod tests {
         };
         assert!(matches!(
             body,
-            BusBody::Target(t) if t.kind == BusTargetKind::Synth
+            BusBody::Target(t) if t.kind == PortKind::Synth
         ));
     }
 
@@ -2397,7 +2400,7 @@ mod tests {
         };
         match body {
             BusBody::Target(t) => {
-                assert_eq!(t.kind, BusTargetKind::Vst3);
+                assert_eq!(t.kind, PortKind::Vst3);
                 assert_eq!(t.value, "p.vst3");
                 assert_eq!(t.plugin.as_deref(), Some("Prophet-5 V"));
                 assert_eq!(t.preset.as_deref(), Some("/tmp/x.vstpreset"));
@@ -2414,7 +2417,7 @@ mod tests {
         };
         match body {
             BusBody::Target(t) => {
-                assert_eq!(t.kind, BusTargetKind::Clap);
+                assert_eq!(t.kind, PortKind::Clap);
                 assert!(t.plugin.is_none());
                 assert_eq!(t.preset.as_deref(), Some("patches/a.clap-preset"));
             }

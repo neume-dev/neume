@@ -44,7 +44,7 @@ use crate::widgets::instrument_picker::{
 use crate::widgets::preset_picker::{
     PresetPicker, bus_at_cursor, resolve_vst3_class_id, rewrite_bus_preset,
 };
-use neume_dsl::{BusBody, BusTargetKind, Stmt};
+use neume_dsl::{BusBody, PortKind, Stmt};
 use neume_rt::discovery::{PluginDescriptor, PresetDescriptor, enumerate_presets_for};
 
 /// Which pane currently owns focus.
@@ -2131,7 +2131,7 @@ impl App {
             );
             return;
         };
-        if !matches!(target.kind, BusTargetKind::Vst3) {
+        if !matches!(target.kind, PortKind::Vst3) {
             self.snapshot.push_message(
                 format!("bus `{bus_name}` is not a VST3 bus; preset picker is VST3-only"),
                 true,

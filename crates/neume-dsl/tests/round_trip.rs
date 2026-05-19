@@ -515,7 +515,7 @@ fn fixture_lens_pipeline_round_trips() {
 
 #[test]
 fn bus_vst3_with_plugin_round_trips() {
-    use neume_dsl::ast::{BusBody, BusTargetKind};
+    use neume_dsl::ast::BusBody; use neume_dsl::PortKind;
     let src = "bus prophet : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin 'Prophet-5 V'\n";
     let printed = round_trip(src);
     assert!(printed.contains("vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3'"));
@@ -526,7 +526,7 @@ fn bus_vst3_with_plugin_round_trips() {
             body: BusBody::Target(t),
             ..
         } => {
-            assert_eq!(t.kind, BusTargetKind::Vst3);
+            assert_eq!(t.kind, PortKind::Vst3);
             assert_eq!(t.value, "/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3");
             assert_eq!(t.plugin.as_deref(), Some("Prophet-5 V"));
         }
@@ -536,7 +536,7 @@ fn bus_vst3_with_plugin_round_trips() {
 
 #[test]
 fn bus_vst3_without_plugin_round_trips() {
-    use neume_dsl::ast::{BusBody, BusTargetKind};
+    use neume_dsl::ast::BusBody; use neume_dsl::PortKind;
     let src = "bus inst : vst3 '/x.vst3'\n";
     round_trip(src);
     let prog = neume_dsl::parse(src).unwrap();
@@ -545,7 +545,7 @@ fn bus_vst3_without_plugin_round_trips() {
             body: BusBody::Target(t),
             ..
         } => {
-            assert_eq!(t.kind, BusTargetKind::Vst3);
+            assert_eq!(t.kind, PortKind::Vst3);
             assert_eq!(t.value, "/x.vst3");
             assert!(t.plugin.is_none());
         }
@@ -555,7 +555,7 @@ fn bus_vst3_without_plugin_round_trips() {
 
 #[test]
 fn bus_clap_with_plugin_round_trips() {
-    use neume_dsl::ast::{BusBody, BusTargetKind};
+    use neume_dsl::ast::BusBody; use neume_dsl::PortKind;
     let src = "bus pad : clap '/Library/Audio/Plug-Ins/CLAP/Surge XT.clap' plugin 'org.surge-synth-team.surge-xt'\n";
     let printed = round_trip(src);
     assert!(printed.contains("clap '/Library/Audio/Plug-Ins/CLAP/Surge XT.clap'"));
@@ -566,7 +566,7 @@ fn bus_clap_with_plugin_round_trips() {
             body: BusBody::Target(t),
             ..
         } => {
-            assert_eq!(t.kind, BusTargetKind::Clap);
+            assert_eq!(t.kind, PortKind::Clap);
             assert_eq!(t.value, "/Library/Audio/Plug-Ins/CLAP/Surge XT.clap");
             assert_eq!(t.plugin.as_deref(), Some("org.surge-synth-team.surge-xt"));
         }
@@ -576,7 +576,7 @@ fn bus_clap_with_plugin_round_trips() {
 
 #[test]
 fn bus_clap_without_plugin_round_trips() {
-    use neume_dsl::ast::{BusBody, BusTargetKind};
+    use neume_dsl::ast::BusBody; use neume_dsl::PortKind;
     let src = "bus inst : clap '/y.clap'\n";
     round_trip(src);
     let prog = neume_dsl::parse(src).unwrap();
@@ -585,7 +585,7 @@ fn bus_clap_without_plugin_round_trips() {
             body: BusBody::Target(t),
             ..
         } => {
-            assert_eq!(t.kind, BusTargetKind::Clap);
+            assert_eq!(t.kind, PortKind::Clap);
             assert_eq!(t.value, "/y.clap");
             assert!(t.plugin.is_none());
         }

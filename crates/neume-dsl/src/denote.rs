@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 
 use panproto_schema::{EdgeRule, Protocol, Schema, SchemaBuilder, SchemaError};
 
-use crate::ast::{AttrEntry, AttrValue, BusBody, BusTargetKind, Expr, Program, SortExpr, Stmt};
+use crate::ast::{AttrEntry, AttrValue, BusBody, Expr, Program, SortExpr, Stmt}; use neume_bus::PortKind;
 use crate::unparse::{unparse_expr, unparse_sort_expr};
 
 /// Protocol identifier used for all neume schemas.
@@ -256,14 +256,16 @@ fn denote_stmt(
             b = b.vertex(&bid, "bus", None)?;
             match body {
                 BusBody::Target(t) => {
-                    let tag = match t.kind {
-                        BusTargetKind::Device => "device",
-                        BusTargetKind::Osc => "osc",
-                        BusTargetKind::Cv => "cv",
-                        BusTargetKind::Midi => "midi",
-                        BusTargetKind::Synth => "synth",
-                        BusTargetKind::Vst3 => "vst3",
-                        BusTargetKind::Clap => "clap",
+                    let tag: std::borrow::Cow<'_, str> = match &t.kind {
+                        PortKind::Device => "device".into(),
+                        PortKind::Osc => "osc".into(),
+                        PortKind::Cv => "cv".into(),
+                        PortKind::Midi => "midi".into(),
+                        PortKind::Synth => "synth".into(),
+                        PortKind::Vst3 => "vst3".into(),
+                        PortKind::Clap => "clap".into(),
+                        PortKind::Audio => "audio".into(),
+                        PortKind::Custom(s) => format!("custom-{s}").into(),
                     };
                     let tid = format!("{bid}.target.{tag}");
                     b = b.vertex(&tid, "primitive", None)?;
