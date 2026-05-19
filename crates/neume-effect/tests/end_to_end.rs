@@ -265,3 +265,77 @@ fn never_handler_alone_rejects_every_effect() {
     let effect = Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(1));
     assert!(h.handle(&effect).is_err());
 }
+
+#[test]
+fn all_four_production_handlers_compose_into_a_full_dispatch_stack() {
+    use neume_effect::{BridgeHandler, KernelHandler, LensHandler, SchedHandler};
+
+    // Build a Term that exercises every production family in order.
+    let term: Term<Vec<i64>> = Term::perform(
+        Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(10)),
+        |v| match v {
+            ModelValue::Int(n) => vec![n],
+            _ => panic!("expected Int"),
+        },
+    )
+    .bind(|prefix| {
+        Term::perform(
+            Effect::new(
+                EffectFamily::Lens,
+                "apply",
+                ModelValue::Str("transpose".into()),
+            ),
+            move |_| prefix,
+        )
+    })
+    .bind(|prefix| {
+        Term::perform(
+            Effect::new(
+                EffectFamily::Bridge,
+                "apply",
+                ModelValue::Str("a_to_b".into()),
+            ),
+            move |_| prefix,
+        )
+    })
+    .bind(|prefix| {
+        Term::perform(
+            Effect::new(EffectFamily::Kernel, "seed", ModelValue::Int(42)),
+            move |_| prefix,
+        )
+    })
+    .bind(|mut prefix| {
+        Term::perform(
+            Effect::new(EffectFamily::Kernel, "next", ModelValue::Null),
+            move |v| match v {
+                ModelValue::Int(n) => {
+                    prefix.push(n);
+                    prefix
+                }
+                _ => panic!("expected Int from next"),
+            },
+        )
+    });
+
+    // Chain all four production handlers; per-family dispatch is by
+    // the handler's own family check.
+    let mut chain = neume_effect::Chain::new(
+        SchedHandler::new(),
+        neume_effect::Chain::new(
+            LensHandler::new(),
+            neume_effect::Chain::new(BridgeHandler::new(), KernelHandler::new()),
+        ),
+    );
+
+    let result = run(term, &mut chain).expect("run ok");
+    // The result is [tick_after_advance=10, kernel_next_value].
+    assert_eq!(result.len(), 2);
+    assert_eq!(result[0], 10);
+    assert!(result[1] >= 0, "kernel next must be non-negative");
+
+    // Each handler's internal log reflects its single dispatch.
+    assert_eq!(chain.first.tick, 10);
+    assert_eq!(chain.second.first.applied, vec!["transpose"]);
+    assert_eq!(chain.second.second.first.applied, vec!["a_to_b"]);
+    assert_eq!(chain.second.second.second.seed, 42);
+}
