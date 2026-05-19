@@ -55,7 +55,9 @@ theory rhythm : four_on_floor
 # on channel 9 of any synth bus, so we set up an ordinary bus
 # and route every drum voice through `channel(9)` below.
 bus kit  : synth 'default'
-bus sub  : synth 'bass'
+# 'bass_pluck' (sample-based, ~300ms decay, no sustain plateau)
+# instead of 'bass' so adjacent 16ths don't overlap into a drone.
+bus sub  : synth 'bass_pluck'
 bus pad  : synth 'sawtooth_pad'
 bus stab : synth 'square_lead'
 bus air  : synth 'strings'
@@ -84,6 +86,11 @@ lens micropocket = __in__ |> sh |> ji |> br
 lens backbeat    = __in__ |> ji |> gb
 lens sub_groove  = __in__ |> el |> ji
 lens dubby       = __in__ |> micropocket |> dr
+
+# Drum routing functor: every kit voice must land on MIDI
+# channel 9 to dispatch to the GM drum voices in neume-synth.
+# Defined once and applied at the tail of every drum voice.
+lens drum_ch = __in__ |> channel(9)
 
 # Harmonic functor: i -> VI in D Dorian (major-3rd descent).
 lens i_to_VI = __in__ |> transpose(-4)
@@ -117,33 +124,35 @@ let sub_b    = "~ 38 38 ~ 38 ~ 38 38 ~ 38 ~ 38 38 ~ 38 41"
 let sub_c    = "~ 38 38 ~ 41 ~ 38 38 ~ 38 ~ 38 38 ~ 38 ~"
 let sub_d    = "~ 38 38 ~ 38 ~ 38 38 ~ 33 ~ 38 38 ~ 38 ~"
 
-# Pad: D-Dorian Dm7 seed, vamp derived by i_to_VI lens. One
-# chord declared, two voicings derived functorially as
-# Dm7 -> BbMaj7.
-let pad_seed = "[50 53 57 60]"
+# Pad: D-Dorian Dm7 seed (voiced A3-C4-F4-A4, the airy upper
+# structure that microhouse pads live in - low D-F-A would
+# fight the bass). Vamp derived by i_to_VI lens. One chord
+# declared, two voicings derived functorially as Dm7 -> BbMaj7.
+let pad_seed = "[57 60 65 69]"
 let pad_vamp = pad_seed >> (pad_seed |> i_to_VI)
 
-# Air drone: open fifth low in the register.
-let air_drone = "[38 45]"
+# Air drone: open fifth pad in the tenor register.
+let air_drone = "[50 57 62]"
 
-# Stab: upper-structure chord (A C F) on "and of 2" / "and of 4".
-let stab_chord = "~ ~ ~ [57 60 65] ~ ~ ~ [57 60 65]"
+# Stab: upper-structure chord (C#5 F5 A5) on "and of 2" / "and of 4".
+# Bright register so the stab cuts through the pad and bass.
+let stab_chord = "~ ~ ~ [69 72 77] ~ ~ ~ [69 72 77]"
 
 # --- Voices (single-line; the parser requires this) ----------
 # Arrangement principle: the kick + closed-hat groove is locked
 # in by bar 4; the sub bass enters by bar 8; the pad enters by
 # bar 16. Microhouse needs constant rhythmic motion from the
 # top; long ambient intros are for ambient, not for the dance.
-voice ride on kit = ride_2bar |> repeat(64) |> velocity_arc(0, 128, 64, 0.78)
+voice ride on kit = (ride_2bar |> repeat(64) |> velocity_arc(0, 128, 64, 0.78)) |> drum_ch
 voice pad_air on air = air_drone |> repeat(64) |> fade_in(0, 4, 0) |> fade_out(124, 128, 0)
-voice kick on kit = (kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0) |> strip(80, 84) |> velocity_arc(0, 80, 48, 0.9)) >> (kick_4ofloor |> repeat(44) |> fade_out(124, 128, 0))
-voice hat_closed on kit = (hat_sparse |> repeat(16)) >> ((hat_16 || hat_triplet) |> repeat(112) |> micropocket |> fade_out(124, 128, 0))
-voice hat_open on kit = rest(12) >> (hat_open_4 |> repeat(116) |> humanize(6, 5, 41))
-voice clap on kit = rest(8) >> (clap_24 |> repeat(112) |> backbeat |> fade_in(8, 16, 0) |> fade_out(116, 124, 0))
-voice shaker on kit = rest(16) >> (shaker_offgrid |> repeat(96) |> micropocket |> fade_in(16, 24, 0) |> fade_out(108, 116, 0))
-voice perc_wood_dub on kit = rest(24) >> (wood_3bar |> repeat(96) |> dubby)
-voice perc_rim on kit = rest(24) >> (rim_phrase |> repeat(96) |> humanize(6, 6, 67))
-voice cowbell on kit = rest(80) >> (cowbell_ph |> repeat(32))
+voice kick on kit = ((kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0) |> strip(80, 84) |> velocity_arc(0, 80, 48, 0.9)) >> (kick_4ofloor |> repeat(44) |> fade_out(124, 128, 0))) |> drum_ch
+voice hat_closed on kit = ((hat_sparse |> repeat(16)) >> ((hat_16 || hat_triplet) |> repeat(112) |> micropocket |> fade_out(124, 128, 0))) |> drum_ch
+voice hat_open on kit = (rest(12) >> (hat_open_4 |> repeat(116) |> humanize(6, 5, 41))) |> drum_ch
+voice clap on kit = (rest(8) >> (clap_24 |> repeat(112) |> backbeat |> fade_in(8, 16, 0) |> fade_out(116, 124, 0))) |> drum_ch
+voice shaker on kit = (rest(16) >> (shaker_offgrid |> repeat(96) |> micropocket |> fade_in(16, 24, 0) |> fade_out(108, 116, 0))) |> drum_ch
+voice perc_wood_dub on kit = (rest(24) >> (wood_3bar |> repeat(96) |> dubby)) |> drum_ch
+voice perc_rim on kit = (rest(24) >> (rim_phrase |> repeat(96) |> humanize(6, 6, 67))) |> drum_ch
+voice cowbell on kit = (rest(80) >> (cowbell_ph |> repeat(32))) |> drum_ch
 voice sub on sub = (rest(8) >> ((sub_a >> sub_a >> sub_a >> sub_b) |> repeat(15)) >> ((sub_a >> sub_a >> sub_c >> sub_d) |> repeat(15)) |> sub_groove |> fade_in(8, 12, 0) |> fade_out(120, 128, 0))
 voice pad on pad = rest(16) >> (pad_vamp |> repeat(54) |> pad_breath |> fade_in(16, 24, 0) |> fade_out(116, 124, 0))
 voice stab on stab = rest(48) >> (stab_chord |> repeat(16)) >> rest(8) >> (stab_chord |> repeat(40) |> stab_swell |> fade_out(120, 128, 0))
