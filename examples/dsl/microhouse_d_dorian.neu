@@ -1,8 +1,11 @@
 @bpm 122
 @meter 4/4
-@bars 128
 @key 'D dorian'
 @title 'Microhouse, D Dorian'
+# `@bars` is a per-voice unit-mini-string span multiplier (default 1
+# means a unit mini-string like "bd ~ bd ~" defines one bar). Each
+# voice below uses explicit `repeat(N)` to reach 128 bars; we do not
+# set `@bars` to 128 because that would multiply every unit pattern.
 
 # =============================================================
 # Microhouse, D Dorian
