@@ -103,6 +103,11 @@ impl PluginHost for BuiltinSynthHost {
                     "unknown synth preset `{unknown}`"
                 ))
             })?;
+        // Per-track hosts embed inside the engine's larger signal chain;
+        // the master reverb send and limiter live one layer up. Without
+        // this bypass each host runs its own reverb + limiter and the
+        // mix accumulates reverb tails across every bus.
+        synth.set_bypass_master_chain(true);
         self.synth = Some(synth);
         self.activated = true;
         Ok(())

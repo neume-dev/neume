@@ -87,6 +87,12 @@ pub struct DefaultSynth {
     peak_r: f32,
     wavetables: WavetableRegistry,
     samples: SampleRegistry,
+    /// When `true`, [`Self::render_block`] omits the synth's internal
+    /// reverb and master limiter so the caller can apply their own.
+    /// The legacy central-synth path keeps the chain on; per-track
+    /// hosts (one DefaultSynth per bus) set it off so the engine's
+    /// master / send-bus chain stays singular.
+    bypass_master_chain: bool,
 }
 
 impl DefaultSynth {
@@ -141,7 +147,23 @@ impl DefaultSynth {
             peak_r: 0.0,
             wavetables: WavetableRegistry::default_set(),
             samples: SampleRegistry::default_set(),
+            bypass_master_chain: false,
         }
+    }
+
+    /// When `true`, [`Self::render_block`] skips the synth's internal
+    /// reverb send and master limiter so the caller can apply their
+    /// own. Per-track hosts that embed a `DefaultSynth` inside a
+    /// larger signal chain set this on; the standalone audio engine
+    /// leaves it off.
+    pub fn set_bypass_master_chain(&mut self, bypass: bool) {
+        self.bypass_master_chain = bypass;
+    }
+
+    /// Read the current bypass flag (see [`Self::set_bypass_master_chain`]).
+    #[must_use]
+    pub fn bypass_master_chain(&self) -> bool {
+        self.bypass_master_chain
     }
 
     /// Borrow the wavetable registry (read-only).
@@ -368,19 +390,20 @@ impl DefaultSynth {
             }
         }
 
-        // Reverb the send bus and mix back to the master.
-        let mut i = 0;
-        while i + 1 < stereo_len {
-            let mut l = send_buf[i];
-            let mut r = send_buf[i + 1];
-            self.reverb.process_frame(&mut l, &mut r);
-            out[i] += l;
-            out[i + 1] += r;
-            i += 2;
+        if !self.bypass_master_chain {
+            // Reverb the send bus and mix back to the master.
+            let mut i = 0;
+            while i + 1 < stereo_len {
+                let mut l = send_buf[i];
+                let mut r = send_buf[i + 1];
+                self.reverb.process_frame(&mut l, &mut r);
+                out[i] += l;
+                out[i + 1] += r;
+                i += 2;
+            }
+            // Master limiter.
+            self.limiter.process_buffer(&mut out[..stereo_len]);
         }
-
-        // Master limiter.
-        self.limiter.process_buffer(&mut out[..stereo_len]);
 
         // Peak meters.
         let mut pl = 0.0_f32;

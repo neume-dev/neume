@@ -373,6 +373,62 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
         }
     }
 
+    // Install a DspEffectHost on every `send X : <kind> kw=v ...`
+    // return-bus track. The host wraps the built-in DSP effect
+    // (Reverb, Delay, Compressor, ...) and exposes its parameters
+    // through the same PluginHost surface VST3 / CLAP / built-in
+    // synth use, so `param send.<field> = lfo(...)` mappings reach
+    // the audio thread through the standard pipeline.
+    for stmt in &program.statements {
+        let Stmt::SendDecl { name, chain } = stmt else { continue };
+        let Some(&idx) = track_index.get(name) else { continue };
+        if plugins.instruments.get(idx).and_then(Option::as_ref).is_some() {
+            continue;
+        }
+        let kwargs: Vec<neume_dsp::automate::AutomatableKwarg<'_>> = chain
+            .kwargs
+            .iter()
+            .filter_map(|kw| {
+                let value = kwarg_to_f32(&kw.value)?;
+                Some(neume_dsp::automate::AutomatableKwarg {
+                    key: kw.key.as_str(),
+                    value,
+                })
+            })
+            .collect();
+        match crate::dsp_effect_host::DspEffectHost::build(
+            &chain.kind,
+            PROBE_SAMPLE_RATE,
+            &kwargs,
+        ) {
+            Ok(mut host) => {
+                if let Err(err) = host.activate(PROBE_SAMPLE_RATE, PROBE_BLOCK_SIZE) {
+                    plugins.diagnostics.push(Diagnostic::PluginLoadFailed {
+                        track: name.clone(),
+                        bus: name.clone(),
+                        format: PluginFormat::Vst3,
+                        path: chain.kind.clone(),
+                        selector: String::new(),
+                        reason: format!("dsp effect activate: {err}"),
+                    });
+                    continue;
+                }
+                plugins.instruments[idx] = Some(Box::new(host));
+                placed.insert(name.clone(), idx);
+            }
+            Err(err) => {
+                plugins.diagnostics.push(Diagnostic::PluginLoadFailed {
+                    track: name.clone(),
+                    bus: name.clone(),
+                    format: PluginFormat::Vst3,
+                    path: chain.kind.clone(),
+                    selector: String::new(),
+                    reason: format!("dsp effect build: {err}"),
+                });
+            }
+        }
+    }
+
     // Compile parameter mappings.
     let lookup_track = |bus_name: &str| -> Option<usize> {
         // `host` in `param <host>.<param>` is a bus name; resolve it
@@ -395,6 +451,24 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
         plugins.diagnostics.push(Diagnostic::ParamMappingFailed(e));
     }
     plugins
+}
+
+/// Coerce a DSL [`Expr`] to a plain `f32` for effect kwargs. Accepts
+/// numeric literals (with or without an `s` / `ms` / `dB` suffix) and
+/// unary-negated numerics; returns `None` for anything else.
+fn kwarg_to_f32(expr: &neume_dsl::ast::Expr) -> Option<f32> {
+    use neume_dsl::ast::Expr;
+    match expr {
+        Expr::Number { value, unit, .. } => {
+            let v = *value as f32;
+            Some(match unit.as_str() {
+                "ms" => v / 1000.0,
+                _ => v,
+            })
+        }
+        Expr::Unary { op, operand } if op == "-" => Some(-kwarg_to_f32(operand)?),
+        _ => None,
+    }
 }
 
 /// One unit of host-opening work for [`from_program`]: track index,

@@ -182,6 +182,25 @@ impl EqEight {
         self.sample_rate
     }
 
+    /// Current output makeup gain in dB.
+    #[must_use]
+    pub fn output_gain_db(&self) -> f32 {
+        // Inverse of `db_to_lin` so the value round-trips through
+        // `set_output_gain_db`.
+        let g = self.output_gain.max(1e-9);
+        20.0 * g.log10()
+    }
+
+    /// Snapshot the EQ's current parameter set into an owned
+    /// [`EqEightParams`].
+    #[must_use]
+    pub fn params_snapshot(&self) -> EqEightParams {
+        EqEightParams {
+            bands: self.params,
+            output_gain_db: self.output_gain_db(),
+        }
+    }
+
     /// Read-only per-band parameters.
     #[must_use]
     pub fn band(&self, index: usize) -> &BandParams {

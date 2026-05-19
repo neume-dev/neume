@@ -33,6 +33,7 @@
 
 pub mod builtin_synth_host;
 pub mod clip;
+pub mod dsp_effect_host;
 pub mod effect;
 pub mod from_program;
 pub mod kernel_runtime;

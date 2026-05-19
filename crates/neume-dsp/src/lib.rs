@@ -23,6 +23,7 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-dsp/0.1.0")]
 
+pub mod automate;
 pub mod bit_crush;
 pub mod chain;
 pub mod coarse_pitch;
