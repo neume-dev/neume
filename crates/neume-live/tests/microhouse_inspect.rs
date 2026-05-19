@@ -61,8 +61,17 @@ fn dump_microhouse_schedule_and_session() {
     eprintln!("\n== session.groups ==");
     for g in &session.groups {
         eprintln!(
-            "  {} submix={} vol={} members={:?}",
-            g.name, g.submix, g.volume_db, g.members
+            "  {} submix={} vol={} members={:?} sends={:?}",
+            g.name, g.submix, g.volume_db, g.members, g.sends
         );
+    }
+    eprintln!("\n== per-track sends ==");
+    for (i, t) in session.tracks.iter().enumerate() {
+        if !t.sends.is_empty() {
+            eprintln!("  [{i}] {} sends:", t.name);
+            for s in &t.sends {
+                eprintln!("    -> target={} amount_db={} mode={:?}", s.target, s.amount_db, s.mode);
+            }
+        }
     }
 }

@@ -171,12 +171,17 @@ group keys      submix { pad pad_air stab sub } volume -3 pan 0.0
 
 send drums_mix     -> bus_comp amount=0
 send keys          -> bus_comp amount=0
-send drums_mix     -> room     amount=-18
-send keys          -> room     amount=-7
-send stab          -> slap     amount=-6
-send hat_open      -> slap     amount=-12
-send perc_wood_dub -> room     amount=-9
-send perc_wood_dub -> slap     amount=-10
+# Reverb send amounts (dB). 0 = unity, -6 = half level, -18 = subtle
+# wash. Push these up if the mix sounds dry; back off for a drier
+# stage-monitor feel.
+send drums_mix     -> room     amount=-6
+send keys          -> room     amount=-3
+send perc_wood_dub -> room     amount=-2
+# Slap delay sends. The dotted-8th time is set on the return; per-
+# source amounts control how much of each layer feeds the delay tap.
+send stab          -> slap     amount=0
+send hat_open      -> slap     amount=-6
+send perc_wood_dub -> slap     amount=-4
 
 # --- Parameter automation (time -> param natural transforms) -
 param pad.'Cutoff'     = lfo(rate=0.015625, depth=0.22, center=0.55)
