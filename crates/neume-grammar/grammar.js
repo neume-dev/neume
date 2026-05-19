@@ -55,7 +55,16 @@ module.exports = grammar({
     // ─────────────────────────────────────────────────────────────────
     // top level
     // ─────────────────────────────────────────────────────────────────
-    source_file: $ => repeat($._statement),
+    //
+    // Allow leading blank lines / comment-only lines before the
+    // first statement. Comments are in `extras` but the trailing
+    // newline a comment-only line emits is a `_newline` token from
+    // the external scanner (newlines are not in extras because the
+    // layout rule needs them). Eating leading newlines here means a
+    // header comment block above the first `@bpm` does not fail
+    // with `syntax error near @bpm`. Mid-file blank lines work
+    // through the per-statement trailing newline already.
+    source_file: $ => seq(repeat($._newline), repeat($._statement)),
 
     // Simple statements consume their own trailing newline. Compound
     // statements (those that open an indented block) end with the
