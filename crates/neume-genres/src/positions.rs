@@ -3,7 +3,7 @@
 //! Each [`PositionPattern`] is a slice of bars, where each bar is a
 //! slice of step indices on the 16th-note grid that fire on that
 //! bar. Pass these to a position-realiser to materialise a
-//! [`neume_core::Pattern`].
+//! [`neume_core::Pattern<MidiEvent>`].
 
 use std::collections::HashMap;
 use std::sync::LazyLock;

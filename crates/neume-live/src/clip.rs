@@ -1,7 +1,7 @@
 //! Clip data: the contents of one slot in the session matrix or
 //! one cell in the arrangement timeline.
 
-use neume_core::Pattern;
+use neume_core::{MidiEvent, Pattern};
 use neume_core::ticks::Ticks;
 use neume_rt::clip_player::ClipSource;
 use serde::{Deserialize, Serialize};
@@ -14,12 +14,12 @@ use serde::{Deserialize, Serialize};
 /// the section's bar range.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Clip {
-    /// MIDI clip: an event-list `Pattern` plus an optional loop length.
+    /// MIDI clip: an event-list `Pattern<MidiEvent>` plus an optional loop length.
     Midi {
         /// Display name.
         name: String,
         /// Note pattern.
-        pattern: Pattern,
+        pattern: Pattern<MidiEvent>,
         /// Loop length in ticks. `Some(N)` means the launcher
         /// requeues this clip at `fire_at + N`; `None` means the
         /// clip plays once and stops.
@@ -132,12 +132,12 @@ impl Clip {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neume_core::Event;
+    use neume_core::MidiEvent;
 
     #[test]
     fn looping_midi_clip_reports_period() {
         let pattern =
-            Pattern::from_events([Event::new(0, 240, 60, 100, 0).unwrap()], "k");
+            Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "k");
         let c = Clip::Midi {
             name: "kick".into(),
             pattern,
@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn one_shot_midi_clip_reports_none() {
         let pattern =
-            Pattern::from_events([Event::new(0, 240, 60, 100, 0).unwrap()], "k");
+            Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "k");
         let c = Clip::Midi {
             name: "phrase".into(),
             pattern,
@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn midi_clip_serde_round_trip() {
         let pattern =
-            Pattern::from_events([Event::new(0, 240, 60, 100, 0).unwrap()], "k");
+            Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "k");
         let c = Clip::Midi {
             name: "kick".into(),
             pattern,
@@ -255,7 +255,7 @@ mod tests {
     fn name_accessor_returns_variant_name() {
         let midi = Clip::Midi {
             name: "kick".into(),
-            pattern: Pattern::from_events([Event::new(0, 240, 60, 100, 0).unwrap()], "k"),
+            pattern: Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "k"),
             loop_ticks: None,
         };
         let audio = Clip::Audio {
@@ -283,7 +283,7 @@ mod tests {
     fn is_midi_and_is_audio_predicates() {
         let midi = Clip::Midi {
             name: "k".into(),
-            pattern: Pattern::from_events([Event::new(0, 240, 60, 100, 0).unwrap()], "k"),
+            pattern: Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "k"),
             loop_ticks: None,
         };
         let audio = Clip::Audio {

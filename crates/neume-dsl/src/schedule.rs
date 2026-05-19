@@ -1,7 +1,7 @@
 //! Schedule a parsed `Program` into concrete MIDI patterns.
 //!
 //! This module materialises the subset of the DSL surface that
-//! resolves directly to `neume_core::Pattern` without a runtime
+//! resolves directly to `neume_core::Pattern<MidiEvent>` without a runtime
 //! evaluator: directives that bind project-wide tempo and ticks,
 //! voice declarations whose body is a mini-notation literal, and
 //! the section bindings that arrange voices over bar ranges.
@@ -14,12 +14,49 @@
 
 use std::collections::BTreeMap;
 
-use neume_core::Pattern;
+use neume_core::{MidiEvent, Pattern};
 use neume_core::ticks::Ticks;
+use neume_lens::registry::{LensArg, LensCtx};
 use thiserror::Error;
 
 use crate::ast::{BarRange, Expr, Program, SectionUnit, Stmt};
 use crate::mini::{MiniError, MiniOptions, parse_mini};
+
+/// Translate a DSL [`Expr`] argument to a [`neume_lens::LensArg`] for the
+/// registry dispatcher. Returns `LensArg::Expr` (encoding the expression's
+/// form tag) for shapes that don't fit the typed variants; the receiving
+/// lens may inspect this and either accept or error.
+fn expr_to_lens_arg(e: &Expr) -> LensArg {
+    match e {
+        Expr::Number {
+            value, is_float, ..
+        } => {
+            if *is_float || value.fract() != 0.0 {
+                LensArg::Float(*value)
+            } else {
+                LensArg::Int(*value as i32)
+            }
+        }
+        Expr::StringLit { value } => LensArg::Str(value.clone()),
+        Expr::Symbol { name } => LensArg::Symbol(name.clone()),
+        Expr::Identifier { name } => LensArg::Symbol(name.clone()),
+        Expr::ListExpr { items } => LensArg::List(items.iter().map(expr_to_lens_arg).collect()),
+        Expr::TupleExpr { items } => LensArg::Tuple(items.iter().map(expr_to_lens_arg).collect()),
+        _ => {
+            // Constant-fold arithmetic and unary-minus expressions where
+            // possible (the historical `eval_numeric_const` behaviour).
+            if let Some(v) = eval_numeric_const(e) {
+                if v.fract() == 0.0 && v.abs() < f64::from(i32::MAX) {
+                    LensArg::Int(v as i32)
+                } else {
+                    LensArg::Float(v)
+                }
+            } else {
+                LensArg::Expr(expr_form_tag(e).to_owned())
+            }
+        }
+    }
+}
 
 /// Default tempo, in beats per minute.
 pub const DEFAULT_BPM: f64 = 120.0;
@@ -109,8 +146,8 @@ pub struct Schedule {
     pub bpm: f64,
     /// Pulses per quarter, from `@ppq` or [`DEFAULT_PPQ`].
     pub ppq: u32,
-    /// Voice name -> rendered Pattern.
-    pub voices: BTreeMap<String, Pattern>,
+    /// Voice name -> rendered Pattern<MidiEvent>.
+    pub voices: BTreeMap<String, Pattern<MidiEvent>>,
     /// Section plans in source order.
     pub sections: Vec<SectionPlan>,
     /// `@key 'C minor'` (free-form string). Empty when absent.
@@ -127,14 +164,14 @@ pub struct Schedule {
     /// `on cue 'name': body` handlers. Each entry is the cue name
     /// mapped to the pre-evaluated handler pattern. Multiple
     /// handlers for the same cue merge into one pattern.
-    pub cues: BTreeMap<String, Pattern>,
+    pub cues: BTreeMap<String, Pattern<MidiEvent>>,
     /// `cue 'name' = trigger_expr` declarations. The pattern is the
     /// pre-evaluated trigger pattern; the live runtime fires the
     /// matching `on cue 'name'` handler whenever the trigger emits
     /// an event. Tooling that does not wish to auto-fire can ignore
     /// this map and continue to call `LiveRuntime::fire_cue`
     /// directly.
-    pub cue_triggers: BTreeMap<String, Pattern>,
+    pub cue_triggers: BTreeMap<String, Pattern<MidiEvent>>,
     /// Per-voice automation plans materialised from `Expr::Automate`
     /// inside voice bodies. Keyed by voice name. Each plan is a CC
     /// stream that the launcher converts to `SchedEvent::Cc` events
@@ -198,6 +235,15 @@ pub enum ScheduleError {
         /// The lens function name.
         name: String,
     },
+    /// A lens registered in the panproto-vcs lens registry raised an error
+    /// during application.
+    #[error("lens `{lens}`: {detail}")]
+    LensError {
+        /// The lens name.
+        lens: String,
+        /// Renderable detail string from [`neume_lens::LensError`].
+        detail: String,
+    },
     /// A call expression referenced an unknown pattern function.
     #[error("unknown pattern function `{name}`")]
     UnknownFunction {
@@ -256,7 +302,7 @@ pub enum ScheduleError {
 /// `let`-bound pattern that earlier statements have introduced plus
 /// the current bar / ppq / channel context.
 struct PatternEnv<'a> {
-    bindings: &'a BTreeMap<String, (Pattern, Ticks)>,
+    bindings: &'a BTreeMap<String, (Pattern<MidiEvent>, Ticks)>,
     /// User-defined lenses registered by `lens name = expr`. The
     /// expression's body is evaluated when the user pipes a pattern
     /// through the lens: `pat |> mylens` rebinds the pattern to a
@@ -279,14 +325,14 @@ impl PatternEnv<'_> {
     }
 }
 
-/// Evaluate a voice / let body to a `(Pattern, span)` pair. `span` is
+/// Evaluate a voice / let body to a `(Pattern<MidiEvent>, span)` pair. `span` is
 /// the *declared* length in ticks, which matters for sequential
 /// composition: a four-bar `rest(4)` pattern carries no events but
 /// still occupies four bars when concatenated with `>>`.
 fn eval_pattern_expr(
     expr: &Expr,
     env: &PatternEnv,
-) -> Result<(Pattern, Ticks), ScheduleError> {
+) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
     match expr {
         Expr::MiniString { source } => {
             let opts = MiniOptions {
@@ -352,7 +398,7 @@ fn eval_pattern_expr(
             // last yielded / evaluated pattern, or an empty pattern
             // of one bar when the block produces no yield.
             let mut local_bindings = env.bindings.clone();
-            let mut last: Option<(Pattern, Ticks)> = None;
+            let mut last: Option<(Pattern<MidiEvent>, Ticks)> = None;
             for step in body {
                 match step {
                     crate::ast::DoStmt::Let { name, value } => {
@@ -427,11 +473,11 @@ fn eval_pattern_expr(
 }
 
 fn apply_lens(
-    p: &Pattern,
+    p: &Pattern<MidiEvent>,
     span: Ticks,
     rhs: &Expr,
     env: &PatternEnv,
-) -> Result<(Pattern, Ticks), ScheduleError> {
+) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
     let (func, args) = match rhs {
         Expr::Call { func, args, .. } => (func.as_str(), args.as_slice()),
         Expr::Identifier { name } => (name.as_str(), &[][..]),
@@ -442,278 +488,41 @@ fn apply_lens(
             });
         }
     };
-    match func {
-        "transpose" => {
-            let n = expect_i32(args.first(), func)?;
-            Ok((p.transpose(n), span))
-        }
-        "octave" => {
-            let n = expect_i32(args.first(), func)?;
-            Ok((p.transpose(n * 12), span))
-        }
-        "delay" => {
-            let bars = expect_i32(args.first(), func)?;
-            let offset = Ticks::from(bars) * env.bar_ticks();
-            Ok((p.shift(offset), span + offset))
-        }
-        "repeat" => {
-            let n = expect_u32(args.first(), func)?;
-            let period = span.max(env.bar_ticks());
-            Ok((p.repeat(n, period), span * Ticks::from(n)))
-        }
-        "channel" => {
-            let n = expect_u32(args.first(), func)?;
-            Ok((p.with_channel((n & 0x0F) as u8), span))
-        }
-        "humanize" => {
-            let timing = expect_u32(args.first(), func)?;
-            let velocity = expect_u32(args.get(1), func)?;
-            let seed = args.get(2).and_then(eval_numeric_const).map(|v| v as u64);
-            Ok((neume_lens::humanize(p, timing, velocity, seed), span))
-        }
-        "swing" => {
-            let swing_ticks = i64::from(expect_i32(args.first(), func)?);
-            let grid = args
-                .get(1)
-                .and_then(eval_numeric_const)
-                .map_or_else(|| Ticks::from(env.ppq), |v| v as i64);
-            Ok((neume_lens::swing(p, swing_ticks, grid), span))
-        }
-        "fade_in" => {
-            let start_bar = i64::from(expect_i32(args.first(), func)?);
-            let end_bar = i64::from(expect_i32(args.get(1), func)?);
-            let min_velocity = expect_u32(args.get(2), func)? as u8;
-            Ok((
-                neume_lens::fade_in(p, start_bar, end_bar, min_velocity),
-                span,
-            ))
-        }
-        "fade_out" => {
-            let start_bar = i64::from(expect_i32(args.first(), func)?);
-            let end_bar = i64::from(expect_i32(args.get(1), func)?);
-            let min_velocity = expect_u32(args.get(2), func)? as u8;
-            Ok((
-                neume_lens::fade_out(p, start_bar, end_bar, min_velocity),
-                span,
-            ))
-        }
-        "strip" => {
-            let start_bar = i64::from(expect_i32(args.first(), func)?);
-            let end_bar = i64::from(expect_i32(args.get(1), func)?);
-            Ok((neume_lens::strip(p, start_bar, end_bar), span))
-        }
-        "vinyl_drift" => {
-            let jitter = expect_u32(args.first(), func)?;
-            let seed = args.get(1).and_then(eval_numeric_const).map(|v| v as u64);
-            Ok((neume_lens::apply_vinyl_drift(p, jitter, seed), span))
-        }
-        "accent" => {
-            let offsets: Vec<i32> = match args.first() {
-                Some(Expr::ListExpr { items }) => items
-                    .iter()
-                    .filter_map(eval_numeric_const)
-                    .map(|v| v as i32)
-                    .collect(),
-                _ => Vec::new(),
-            };
-            let grid = args
-                .get(1)
-                .and_then(eval_numeric_const)
-                .map_or_else(|| Ticks::from(env.ppq) / 4, |v| v as i64);
-            let strength = args
-                .get(2)
-                .and_then(eval_numeric_const)
-                .unwrap_or(1.0);
-            Ok((
-                neume_lens::apply_accent_pattern(p, &offsets, grid, strength),
-                span,
-            ))
-        }
-        "ghost" => {
-            let positions: Vec<i64> = match args.first() {
-                Some(Expr::ListExpr { items }) => items
-                    .iter()
-                    .filter_map(eval_numeric_const)
-                    .map(|v| v as i64)
-                    .collect(),
-                _ => Vec::new(),
-            };
-            let velocity = expect_u32(args.get(1), func)? as u8;
-            let grid = args
-                .get(2)
-                .and_then(eval_numeric_const)
-                .map_or_else(|| Ticks::from(env.ppq) / 4, |v| v as i64);
-            let duration = args.get(3).and_then(eval_numeric_const).map(|v| v as i64);
-            Ok((
-                neume_lens::ghost(p, &positions, velocity, grid, duration),
-                span,
-            ))
-        }
-        "grace" => {
-            // grace(probability, interval_semitones, [pre_ticks],
-            //       [velocity_drop], [:above|:below|:either], [seed])
-            let probability = args
-                .first()
-                .and_then(eval_numeric_const)
-                .unwrap_or(1.0)
-                .clamp(0.0, 1.0);
-            let interval = args
-                .get(1)
-                .and_then(eval_numeric_const)
-                .map_or(1, |v| v as i32);
-            let pre_ticks = args
-                .get(2)
-                .and_then(eval_numeric_const)
-                .map(|v| v as Ticks);
-            let velocity_drop = args
-                .get(3)
-                .and_then(eval_numeric_const)
-                .map_or(20, |v| v as i32);
-            let direction = args
-                .get(4)
-                .map_or(neume_lens::GraceDirection::Above, parse_grace_direction);
-            let seed = args.get(5).and_then(eval_numeric_const).map(|v| v as u64);
-            Ok((
-                neume_lens::add_grace_notes(
-                    p,
-                    probability,
-                    interval,
-                    pre_ticks,
-                    velocity_drop,
-                    direction,
-                    seed,
-                ),
-                span,
-            ))
-        }
-        "approach" => {
-            // approach(target_position, approach_offset_ticks, velocity,
-            //          duration_ticks, every_n_bars, direction_signum)
-            let target_pos = args
-                .first()
-                .and_then(eval_numeric_const)
-                .map_or(0, |v| v as i64);
-            let offset = args
-                .get(1)
-                .and_then(eval_numeric_const)
-                .map_or(Ticks::from(env.ppq) / 4, |v| v as Ticks);
-            let velocity = args
-                .get(2)
-                .and_then(eval_numeric_const)
-                .map_or(60, |v| v.clamp(0.0, 127.0) as u8);
-            let duration = args
-                .get(3)
-                .and_then(eval_numeric_const)
-                .map_or(Ticks::from(env.ppq) / 4, |v| v as Ticks);
-            let every = args
-                .get(4)
-                .and_then(eval_numeric_const)
-                .map_or(1, |v| v as i64);
-            let direction = args
-                .get(5)
-                .and_then(eval_numeric_const)
-                .map_or(-1, |v| v as i32);
-            Ok((
-                neume_lens::chromatic_approach(
-                    p, target_pos, offset, velocity, duration, every, direction,
-                ),
-                span,
-            ))
-        }
-        "phrase" => {
-            // phrase(:contour, phrase_bars, strength)
-            let contour = args
-                .first()
-                .map_or(neume_lens::PhraseContour::Breathe, parse_phrase_contour);
-            let phrase_bars = args
-                .get(1)
-                .and_then(eval_numeric_const)
-                .map_or(1, |v| v.max(1.0) as u32);
-            let strength = args
-                .get(2)
-                .and_then(eval_numeric_const)
-                .unwrap_or(0.5)
-                .clamp(0.0, 1.0);
-            Ok((
-                neume_lens::apply_phrase_contour(p, phrase_bars, contour, strength),
-                span,
-            ))
-        }
-        "noise" => {
-            // noise(:target, amplitude, [seed])
-            let target = args
-                .first()
-                .map_or(neume_lens::LensTarget::Velocity, parse_lens_target);
-            let amplitude = args
-                .get(1)
-                .and_then(eval_numeric_const)
-                .unwrap_or(1.0);
-            let seed = args.get(2).and_then(eval_numeric_const).map(|v| v as u64);
-            Ok((
-                neume_lens::uniform_noise(p, target, amplitude, seed),
-                span,
-            ))
-        }
-        "push_pull" => {
-            // push_pull([(beat_idx, offset), ...], [grid_ticks])
-            let offsets: std::collections::HashMap<i64, i64> = match args.first() {
-                Some(Expr::ListExpr { items }) => items
-                    .iter()
-                    .filter_map(|item| match item {
-                        Expr::TupleExpr { items: pair } if pair.len() == 2 => {
-                            let k = eval_numeric_const(&pair[0])? as i64;
-                            let v = eval_numeric_const(&pair[1])? as i64;
-                            Some((k, v))
-                        }
-                        _ => None,
-                    })
-                    .collect(),
-                _ => std::collections::HashMap::new(),
-            };
-            let grid = args
-                .get(1)
-                .and_then(eval_numeric_const)
-                .map_or(Ticks::from(env.ppq), |v| v as Ticks);
-            Ok((
-                neume_lens::push_pull_beats(p, &offsets, grid),
-                span,
-            ))
-        }
-        "velocity_arc" => {
-            // velocity_arc(start_bar, end_bar, [peak_bar], [min_scale])
-            let start_bar = args
-                .first()
-                .and_then(eval_numeric_const)
-                .map_or(0, |v| v as i64);
-            let end_bar = args
-                .get(1)
-                .and_then(eval_numeric_const)
-                .map_or(0, |v| v as i64);
-            let peak_bar = args.get(2).and_then(eval_numeric_const).map(|v| v as i64);
-            let min_scale = args
-                .get(3)
-                .and_then(eval_numeric_const)
-                .unwrap_or(0.5)
-                .clamp(0.0, 2.0);
-            Ok((
-                neume_lens::velocity_arc(p, start_bar, end_bar, peak_bar, min_scale),
-                span,
-            ))
-        }
-        other => {
-            // Fall back to user-defined lens bindings, short or long
-            // form.
-            if let Some(body) = env.lens_env.get(other).cloned() {
-                eval_pattern_expr_with_extra_bindings(&body, env, "__in__", p, span)
-            } else if let Some(rules) = env.long_lenses.get(other) {
-                Ok((apply_long_lens_rules(p, rules), span))
-            } else {
-                Err(ScheduleError::UnknownLens {
-                    name: other.to_owned(),
-                })
-            }
-        }
+
+    // Dispatch through the panproto-vcs-friendly lens registry.
+    // Built-in lens names live in `neume_lens::default_registry()`; the
+    // user-defined `lens_env` / `long_lenses` paths remain as fallback for
+    // short-form `let f = humanize(...)` lenses (which expand to expression
+    // bodies that re-enter the evaluator) and long-form `lens NAME : src -> tgt`
+    // rule tables (which apply pitch rewrites against a recipe domain).
+    let registry = neume_lens::default_registry();
+    let ctx = LensCtx {
+        span,
+        bar_ticks: env.bar_ticks(),
+        ppq: env.ppq,
+        channel: env.channel,
+        voice_name: env.voice_name.clone(),
+    };
+    let lens_args: Vec<LensArg> = args.iter().map(expr_to_lens_arg).collect();
+    if let Some(_lens) = registry.get(func) {
+        return registry
+            .apply(func, p, &lens_args, &ctx)
+            .map_err(|e| ScheduleError::LensError {
+                lens: func.to_owned(),
+                detail: e.to_string(),
+            });
     }
+    // Fallback: user-defined lenses (short form or long form).
+    if let Some(body) = env.lens_env.get(func).cloned() {
+        return eval_pattern_expr_with_extra_bindings(&body, env, "__in__", p, span);
+    }
+    if let Some(rules) = env.long_lenses.get(func) {
+        return Ok((apply_long_lens_rules(p, rules), span));
+    }
+    // No built-in registry hit and no user-defined fallback: unknown lens.
+    Err(ScheduleError::UnknownLens {
+        name: func.to_owned(),
+    })
 }
 
 /// Evaluate a `weighted_choice [(p1, x1), (p2, x2), ...]` expression.
@@ -724,7 +533,7 @@ fn apply_lens(
 fn eval_weighted_choice(
     items: &[Expr],
     env: &PatternEnv,
-) -> Result<(Pattern, Ticks), ScheduleError> {
+) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
     use rand::{RngExt, SeedableRng};
     use std::hash::{Hash, Hasher};
 
@@ -764,9 +573,9 @@ fn eval_pattern_expr_with_extra_bindings(
     expr: &Expr,
     base: &PatternEnv,
     extra_name: &str,
-    pattern: &Pattern,
+    pattern: &Pattern<MidiEvent>,
     span: Ticks,
-) -> Result<(Pattern, Ticks), ScheduleError> {
+) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
     let mut bindings = base.bindings.clone();
     bindings.insert(extra_name.to_owned(), (pattern.clone(), span));
     let env = PatternEnv {
@@ -785,7 +594,7 @@ fn apply_function(
     name: &str,
     args: &[Expr],
     env: &PatternEnv,
-) -> Result<(Pattern, Ticks), ScheduleError> {
+) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
     use rand::{RngExt, SeedableRng};
     use std::hash::{Hash, Hasher};
     match name {
@@ -914,24 +723,12 @@ fn expect_i32(arg: Option<&Expr>, func: &str) -> Result<i32, ScheduleError> {
     })
 }
 
-fn expect_u32(arg: Option<&Expr>, func: &str) -> Result<u32, ScheduleError> {
-    let n = expect_i32(arg, func)?;
-    if n < 0 {
-        return Err(ScheduleError::BadArg {
-            func: func.to_owned(),
-            expected: "non-negative integer",
-            got: n.to_string(),
-        });
-    }
-    Ok(n as u32)
-}
-
 fn render_expr_opt(arg: Option<&Expr>) -> String {
     arg.map_or_else(|| "<missing>".to_owned(), render_expr)
 }
 
 /// Walk a parsed Program and materialise every mini-string voice
-/// into a Pattern keyed by voice name; collect every section binding
+/// into a Pattern<MidiEvent> keyed by voice name; collect every section binding
 /// into a `SectionPlan`; pick up `@bpm` / `@ppq` directives along the
 /// way. Other top-level statements (theory, bus, device, surface,
 /// mapping, lens, let, import, export, module, cue, on_cue,
@@ -958,7 +755,7 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     let mut bpm = DEFAULT_BPM;
     let mut ppq = DEFAULT_PPQ;
     let mut bars_per_voice: u32 = 1;
-    let mut voices: BTreeMap<String, Pattern> = BTreeMap::new();
+    let mut voices: BTreeMap<String, Pattern<MidiEvent>> = BTreeMap::new();
     let mut sections: Vec<SectionPlan> = Vec::new();
     let mut key = String::new();
     let mut scale = String::new();
@@ -968,12 +765,12 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     let mut title = String::new();
     let mut composer = String::new();
     let mut album = String::new();
-    // Pattern environment: every `let` that evaluates to a pattern is
+    // Pattern<MidiEvent> environment: every `let` that evaluates to a pattern is
     // stored here together with its declared span (ticks). Voice
     // bodies look up these bindings, allowing the user to compose a
     // fugue (or any other multi-voice form) from named subjects and
     // countersubjects via `>>`, `||`, and `|>`.
-    let mut bindings: BTreeMap<String, (Pattern, Ticks)> = BTreeMap::new();
+    let mut bindings: BTreeMap<String, (Pattern<MidiEvent>, Ticks)> = BTreeMap::new();
     // User-defined lens bindings: every `lens name = body` registers
     // its body here. When `apply_lens` sees an unknown lens name, it
     // falls back to evaluating the stored body with `__in__` bound
@@ -987,11 +784,11 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     // `on cue 'name': body` handlers. Stored as merged patterns
     // keyed by cue name; firing a cue at runtime schedules the
     // pattern at the current transport tick.
-    let mut cues: BTreeMap<String, Pattern> = BTreeMap::new();
+    let mut cues: BTreeMap<String, Pattern<MidiEvent>> = BTreeMap::new();
     // `cue 'name' = trigger` declarations. Same pre-evaluation as
     // `on cue` handlers, but the resulting pattern is the *trigger*
     // (a clock-driven pulse stream) rather than the *response*.
-    let mut cue_triggers: BTreeMap<String, Pattern> = BTreeMap::new();
+    let mut cue_triggers: BTreeMap<String, Pattern<MidiEvent>> = BTreeMap::new();
     let mut automations: BTreeMap<String, AutomationPlan> = BTreeMap::new();
     let mut modulations: BTreeMap<String, ModulationPlan> = BTreeMap::new();
 
@@ -1212,7 +1009,7 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
 /// name) without a runtime mapping table are no-ops at the value
 /// level - they were already validated structurally by the
 /// `lens_laws` checker.
-fn apply_long_lens_rules(pattern: &Pattern, rules: &[(Expr, Expr)]) -> Pattern {
+fn apply_long_lens_rules(pattern: &Pattern<MidiEvent>, rules: &[(Expr, Expr)]) -> Pattern<MidiEvent> {
     let mut map: std::collections::HashMap<u8, u8> = std::collections::HashMap::new();
     for (lhs, rhs) in rules {
         let lhs_pitch = match lhs {
@@ -1245,48 +1042,6 @@ fn apply_long_lens_rules(pattern: &Pattern, rules: &[(Expr, Expr)]) -> Pattern {
     })
 }
 
-#[allow(clippy::match_same_arms)]
-fn parse_grace_direction(e: &Expr) -> neume_lens::GraceDirection {
-    match e {
-        Expr::Symbol { name } | Expr::Identifier { name } => match name.as_str() {
-            "above" => neume_lens::GraceDirection::Above,
-            "below" => neume_lens::GraceDirection::Below,
-            "either" => neume_lens::GraceDirection::Either,
-            _ => neume_lens::GraceDirection::Above,
-        },
-        _ => neume_lens::GraceDirection::Above,
-    }
-}
-
-#[allow(clippy::match_same_arms)]
-fn parse_phrase_contour(e: &Expr) -> neume_lens::PhraseContour {
-    match e {
-        Expr::Symbol { name } | Expr::Identifier { name } => match name.as_str() {
-            "breathe" => neume_lens::PhraseContour::Breathe,
-            "swell" => neume_lens::PhraseContour::Swell,
-            "accent_one" | "accent-one" | "accentone" => {
-                neume_lens::PhraseContour::AccentOne
-            }
-            _ => neume_lens::PhraseContour::Breathe,
-        },
-        _ => neume_lens::PhraseContour::Breathe,
-    }
-}
-
-#[allow(clippy::match_same_arms)]
-fn parse_lens_target(e: &Expr) -> neume_lens::LensTarget {
-    match e {
-        Expr::Symbol { name } | Expr::Identifier { name } => match name.as_str() {
-            "onset" | "timing" => neume_lens::LensTarget::Onset,
-            "velocity" | "vel" => neume_lens::LensTarget::Velocity,
-            "pitch" => neume_lens::LensTarget::Pitch,
-            "duration" | "dur" => neume_lens::LensTarget::Duration,
-            _ => neume_lens::LensTarget::Velocity,
-        },
-        _ => neume_lens::LensTarget::Velocity,
-    }
-}
-
 #[allow(clippy::too_many_arguments, clippy::unnecessary_wraps)]
 fn build_automation_plan(
     curve: &str,
@@ -1294,7 +1049,7 @@ fn build_automation_plan(
     to: &Expr,
     span: &Expr,
     unit: &str,
-    bindings: &BTreeMap<String, (Pattern, Ticks)>,
+    bindings: &BTreeMap<String, (Pattern<MidiEvent>, Ticks)>,
     ppq: u32,
     bar_ticks: Ticks,
 ) -> Result<AutomationPlan, ScheduleError> {
@@ -1439,7 +1194,7 @@ fn expect_meter(e: &Expr) -> Option<(u32, u32)> {
 /// binops. Returns `None` for anything richer than constant folding.
 fn eval_numeric_top(
     e: &Expr,
-    bindings: &BTreeMap<String, (Pattern, Ticks)>,
+    bindings: &BTreeMap<String, (Pattern<MidiEvent>, Ticks)>,
 ) -> Option<f64> {
     let _ = bindings; // Reserved for a future numeric-binding lookup.
     eval_numeric_const(e)
@@ -1817,6 +1572,55 @@ mod tests {
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         assert_eq!(pat.events().len(), 4);
+    }
+
+    #[test]
+    fn color_lens_substitutes_pitches_through_dsl() {
+        // `color([64, 67, 71], 1.0, 7)` replaces every pitch with one
+        // of [64, 67, 71]. The seed argument fixes determinism.
+        let prog = parse(
+            "voice v on drums = \"60 62 64 65\" |> color([64, 67, 71], 1.0, 7)\n",
+        )
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        let pat = s.voices.get("v").unwrap();
+        assert_eq!(pat.events().len(), 4);
+        for ev in pat.events() {
+            assert!(
+                matches!(ev.pitch, 64 | 67 | 71),
+                "pitch {} not in substitution set",
+                ev.pitch
+            );
+        }
+    }
+
+    #[test]
+    fn density_lens_emits_pattern_through_dsl() {
+        // `density([60], 8, 1.0, 100, 0)` emits 8 quarter-bar kicks.
+        // The input pattern is ignored (density is a generator).
+        let prog = parse(
+            "voice v on drums = \"~\" |> density([60], 8, 1.0, 100, 0)\n",
+        )
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        let pat = s.voices.get("v").unwrap();
+        assert_eq!(pat.events().len(), 8);
+        for ev in pat.events() {
+            assert_eq!(ev.pitch, 60);
+        }
+    }
+
+    #[test]
+    fn color_with_zero_chance_preserves_pattern() {
+        // Identity law on `color`: chance = 0.0 is the identity.
+        let prog = parse(
+            "voice v on drums = \"60 62 64 65\" |> color([99], 0.0, 0)\n",
+        )
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        let pat = s.voices.get("v").unwrap();
+        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
+        assert_eq!(pitches, vec![60, 62, 64, 65]);
     }
 
     #[test]

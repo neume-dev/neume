@@ -5,30 +5,29 @@
 use std::path::PathBuf;
 
 use neume_core::ticks::{BAR, QUARTER};
-use neume_core::{Event, Pattern};
+use neume_core::{MidiEvent, Pattern};
 use neume_output::{
-    LilyPondOptions, MusicXmlOptions, RppOptions, write_lilypond, write_midi,
-    write_multi_voice_musicxml, write_rpp,
+    MusicXmlOptions, RppOptions, write_midi, write_multi_voice_musicxml, write_rpp,
 };
 
-fn fixture_voices() -> [(&'static str, Pattern); 4] {
+fn fixture_voices() -> [(&'static str, Pattern<MidiEvent>); 4] {
     let soprano = Pattern::from_events(
         [
-            Event::new(0, QUARTER, 72, 100, 0).unwrap(),
-            Event::new(QUARTER, QUARTER, 74, 100, 0).unwrap(),
+            MidiEvent::new(0, QUARTER, 72, 100, 0).unwrap(),
+            MidiEvent::new(QUARTER, QUARTER, 74, 100, 0).unwrap(),
         ],
         "soprano",
     );
     let alto = Pattern::from_events(
-        [Event::new(0, 2 * QUARTER, 64, 90, 1).unwrap()],
+        [MidiEvent::new(0, 2 * QUARTER, 64, 90, 1).unwrap()],
         "alto",
     );
     let tenor = Pattern::from_events(
-        [Event::new(0, 2 * QUARTER, 55, 80, 2).unwrap()],
+        [MidiEvent::new(0, 2 * QUARTER, 55, 80, 2).unwrap()],
         "tenor",
     );
     let bass = Pattern::from_events(
-        [Event::new(0, 4 * QUARTER, 48, 70, 3).unwrap()],
+        [MidiEvent::new(0, 4 * QUARTER, 48, 70, 3).unwrap()],
         "bass",
     );
     [
@@ -39,7 +38,7 @@ fn fixture_voices() -> [(&'static str, Pattern); 4] {
     ]
 }
 
-fn fixture_merged() -> Pattern {
+fn fixture_merged() -> Pattern<MidiEvent> {
     let voices = fixture_voices();
     let mut out = Pattern::empty("fugue4");
     for (_, p) in &voices {
@@ -60,17 +59,8 @@ fn main() {
     let merged = fixture_merged();
     write_midi(&merged, dir.join("midi.mid"), 120.0, 480, "fugue4", &[]).unwrap();
 
-    let ly_opts = LilyPondOptions {
-        staff_name: "fugue4",
-        bpm: 120.0,
-        ppq: 480,
-        bar_ticks: BAR,
-        title: "Fugue Fixture",
-    };
-    write_lilypond(&merged, dir.join("lilypond.ly"), &ly_opts).unwrap();
-
     let voices = fixture_voices();
-    let refs: Vec<(&str, &Pattern)> = voices.iter().map(|(n, p)| (*n, p)).collect();
+    let refs: Vec<(&str, &Pattern<MidiEvent>)> = voices.iter().map(|(n, p)| (*n, p)).collect();
 
     let mxl_opts = MusicXmlOptions {
         part_name: "fugue4",

@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use neume_core::MidiEvent;
 use neume_core::ticks::Ticks;
 use neume_rt::Engine;
 use neume_rt::SchedEvent;
@@ -289,7 +290,7 @@ fn schedule_clip(
     }
 }
 
-fn scale_velocities(pattern: &neume_core::Pattern, factor: f64) -> neume_core::Pattern {
+fn scale_velocities(pattern: &neume_core::Pattern<MidiEvent>, factor: f64) -> neume_core::Pattern<MidiEvent> {
     let factor = factor.clamp(0.0, 2.0);
     pattern.map(|ev| {
         let mut e = ev;
@@ -325,7 +326,7 @@ mod tests {
     use crate::clip::Clip;
     use crate::session::LaunchQuantize;
     use crate::track::Track;
-    use neume_core::{Event, Pattern};
+    use neume_core::{MidiEvent, Pattern};
     use neume_rt::{Engine, SchedEvent, Transport};
 
     fn test_session() -> Session {
@@ -338,7 +339,7 @@ mod tests {
             Some(Clip::Midi {
                 name: "boom".into(),
                 pattern: Pattern::from_events(
-                    [Event::new(0, 240, 36, 100, 9).unwrap()],
+                    [MidiEvent::new(0, 240, 36, 100, 9).unwrap()],
                     "k",
                 ),
                 loop_ticks: Some(1920),
@@ -373,7 +374,7 @@ mod tests {
             Some(Clip::Midi {
                 name: "tick".into(),
                 pattern: Pattern::from_events(
-                    [Event::new(0, 120, 42, 60, 9).unwrap()],
+                    [MidiEvent::new(0, 120, 42, 60, 9).unwrap()],
                     "h",
                 ),
                 loop_ticks: Some(1920),
@@ -462,7 +463,7 @@ mod tests {
         s.tracks[0].clip_slots[0] = Some(Clip::Midi {
             name: "one".into(),
             pattern: Pattern::from_events(
-                [Event::new(0, 240, 60, 100, 0).unwrap()],
+                [MidiEvent::new(0, 240, 60, 100, 0).unwrap()],
                 "k",
             ),
             loop_ticks: None,
@@ -530,7 +531,7 @@ mod tests {
             Some(Clip::Midi {
                 name: "tick".into(),
                 pattern: Pattern::from_events(
-                    [Event::new(0, 120, 42, 60, 9).unwrap()],
+                    [MidiEvent::new(0, 120, 42, 60, 9).unwrap()],
                     "h",
                 ),
                 loop_ticks: Some(1920),
@@ -579,7 +580,7 @@ mod tests {
             Some(Clip::Midi {
                 name: "tick".into(),
                 pattern: Pattern::from_events(
-                    [Event::new(0, 120, 42, 60, 9).unwrap()],
+                    [MidiEvent::new(0, 120, 42, 60, 9).unwrap()],
                     "h",
                 ),
                 loop_ticks: Some(1920),

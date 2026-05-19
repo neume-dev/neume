@@ -26,8 +26,9 @@ neume-dsp    = { path = "../neume-dsp" }
 neume-genres = { path = "../neume-genres" }
 neume-lens   = { path = "../neume-lens" }
 neume-live   = { path = "../neume-live" }
-neume-output = { path = "../neume-output" }
-neume-rt     = { path = "../neume-rt" }
+neume-output  = { path = "../neume-output" }
+neume-foreign = { path = "../neume-foreign" }
+neume-rt      = { path = "../neume-rt" }
 neume-synth  = { path = "../neume-synth" }
 cpal         = { workspace = true }
 

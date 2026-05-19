@@ -440,7 +440,7 @@ fn tempo_binding(bpm: f64, beats_per_bar: i64) -> Parameters {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 3: world traditions (12+ macro-tradition roots)
+// : world traditions (12+ macro-tradition roots)
 // ---------------------------------------------------------------------------
 
 fn register_world_traditions(m: &mut HashMap<&'static str, Genre>) {
@@ -964,7 +964,7 @@ fn register_world_traditions(m: &mut HashMap<&'static str, Genre>) {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 4: mid-tree genres (anchors of major families)
+// : mid-tree genres (anchors of major families)
 // ---------------------------------------------------------------------------
 
 #[allow(clippy::too_many_lines)]
@@ -1606,7 +1606,7 @@ fn register_mid_tree_genres(m: &mut HashMap<&'static str, Genre>) {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 5: microgenres (fine-grained sub-styles, often multi-parent)
+// : microgenres (fine-grained sub-styles, often multi-parent)
 // ---------------------------------------------------------------------------
 
 #[allow(clippy::too_many_lines)]

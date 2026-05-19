@@ -13,9 +13,9 @@
 //!
 //! Parsing is hand-rolled (no tree-sitter dependency) and pure: a
 //! tokeniser feeds a recursive-descent parser into a small AST,
-//! which a walker materialises into a [`neume_core::Pattern`].
+//! which a walker materialises into a [`neume_core::Pattern<MidiEvent>`].
 
-use neume_core::{Event, Pattern};
+use neume_core::{MidiEvent, Pattern};
 use thiserror::Error;
 
 const TIDAL_DRUMS: &[(&str, u8)] = &[
@@ -394,7 +394,7 @@ pub struct MiniOptions<'a> {
     pub velocity: u8,
     /// MIDI channel (default 9 for General-MIDI percussion).
     pub channel: u8,
-    /// Pattern name.
+    /// Pattern<MidiEvent> name.
     pub name: &'a str,
 }
 
@@ -410,11 +410,11 @@ impl Default for MiniOptions<'_> {
     }
 }
 
-/// Parse mini-notation source into a [`Pattern`].
-pub fn parse_mini(source: &str, opts: &MiniOptions<'_>) -> Result<Pattern, MiniError> {
+/// Parse mini-notation source into a [`Pattern<MidiEvent>`].
+pub fn parse_mini(source: &str, opts: &MiniOptions<'_>) -> Result<Pattern<MidiEvent>, MiniError> {
     let ast = parse_mini_ast(source)?;
     let span = i64::from(opts.duration_bars) * 4 * i64::from(opts.ppq);
-    let mut events: Vec<Event> = Vec::new();
+    let mut events: Vec<MidiEvent> = Vec::new();
     emit_events(&ast, 0, span, opts.velocity, opts.channel, &mut events);
     Ok(Pattern::from_events(events, opts.name.to_owned()))
 }
@@ -425,13 +425,13 @@ fn emit_events(
     span_ticks: i64,
     velocity: u8,
     channel: u8,
-    out: &mut Vec<Event>,
+    out: &mut Vec<MidiEvent>,
 ) {
     match node {
         MiniNode::Rest => {}
         MiniNode::Token(text) => {
             if let Some(pitch) = resolve_token(text) {
-                if let Ok(ev) = Event::new(start_tick, span_ticks.max(1), pitch, velocity, channel)
+                if let Ok(ev) = MidiEvent::new(start_tick, span_ticks.max(1), pitch, velocity, channel)
                 {
                     out.push(ev);
                 }

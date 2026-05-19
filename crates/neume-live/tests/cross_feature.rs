@@ -28,7 +28,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use neume_core::Pattern;
+use neume_core::{Event, MidiEvent, Pattern};
 use neume_core::ticks::Ticks;
 
 use neume_live::clip::Clip;
@@ -177,10 +177,10 @@ fn drum_session() -> Session {
     t.output = String::new();
     let pattern = Pattern::from_events(
         [
-            neume_core::Event::new(0, 240, 36, 100, 9).unwrap(),
-            neume_core::Event::new(480, 240, 36, 100, 9).unwrap(),
-            neume_core::Event::new(960, 240, 36, 100, 9).unwrap(),
-            neume_core::Event::new(1440, 240, 36, 100, 9).unwrap(),
+            neume_core::MidiEvent::new(0, 240, 36, 100, 9).unwrap(),
+            neume_core::MidiEvent::new(480, 240, 36, 100, 9).unwrap(),
+            neume_core::MidiEvent::new(960, 240, 36, 100, 9).unwrap(),
+            neume_core::MidiEvent::new(1440, 240, 36, 100, 9).unwrap(),
         ],
         "kick",
     );

@@ -1,6 +1,6 @@
 //! MIDI continuous-controller event records.
 //!
-//! `ControlPattern` is the analogue of [`neume_core::Pattern`] for
+//! `ControlPattern` is the analogue of [`neume_core::Pattern<MidiEvent>`] for
 //! continuous controllers (CC) rather than note events. The MIDI
 //! writer accepts any iterable of these and merges their CC messages
 //! into the same track as the note events.

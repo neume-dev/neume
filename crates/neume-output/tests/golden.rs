@@ -8,10 +8,9 @@
 //! normalisation is required.
 
 use neume_core::ticks::{BAR, QUARTER};
-use neume_core::{Event, Pattern};
+use neume_core::{MidiEvent, Pattern};
 use neume_output::{
-    LilyPondOptions, MusicXmlOptions, RppOptions, write_lilypond, write_midi,
-    write_multi_voice_musicxml, write_musicxml, write_rpp,
+    MusicXmlOptions, RppOptions, write_midi, write_multi_voice_musicxml, write_musicxml, write_rpp,
 };
 
 /// Canonical four-voice fixture used by the golden tests.
@@ -23,24 +22,24 @@ use neume_output::{
 ///
 /// Each voice sits on its own MIDI channel so the multi-track
 /// behaviour can be verified.
-fn fixture_voices() -> [(&'static str, Pattern); 4] {
+fn fixture_voices() -> [(&'static str, Pattern<MidiEvent>); 4] {
     let soprano = Pattern::from_events(
         [
-            Event::new(0, QUARTER, 72, 100, 0).unwrap(),
-            Event::new(QUARTER, QUARTER, 74, 100, 0).unwrap(),
+            MidiEvent::new(0, QUARTER, 72, 100, 0).unwrap(),
+            MidiEvent::new(QUARTER, QUARTER, 74, 100, 0).unwrap(),
         ],
         "soprano",
     );
     let alto = Pattern::from_events(
-        [Event::new(0, 2 * QUARTER, 64, 90, 1).unwrap()],
+        [MidiEvent::new(0, 2 * QUARTER, 64, 90, 1).unwrap()],
         "alto",
     );
     let tenor = Pattern::from_events(
-        [Event::new(0, 2 * QUARTER, 55, 80, 2).unwrap()],
+        [MidiEvent::new(0, 2 * QUARTER, 55, 80, 2).unwrap()],
         "tenor",
     );
     let bass = Pattern::from_events(
-        [Event::new(0, 4 * QUARTER, 48, 70, 3).unwrap()],
+        [MidiEvent::new(0, 4 * QUARTER, 48, 70, 3).unwrap()],
         "bass",
     );
     [
@@ -51,9 +50,9 @@ fn fixture_voices() -> [(&'static str, Pattern); 4] {
     ]
 }
 
-/// Flatten the four-voice fixture into one Pattern (preserves
+/// Flatten the four-voice fixture into one Pattern<MidiEvent> (preserves
 /// per-voice channel assignments).
-fn fixture_merged() -> Pattern {
+fn fixture_merged() -> Pattern<MidiEvent> {
     let voices = fixture_voices();
     let mut out = Pattern::empty("fugue4");
     for (_, p) in &voices {
@@ -74,27 +73,9 @@ fn midi_golden_round_trip() {
 }
 
 #[test]
-fn lilypond_golden_round_trip() {
-    let pat = fixture_merged();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("out.ly");
-    let opts = LilyPondOptions {
-        staff_name: "fugue4",
-        bpm: 120.0,
-        ppq: 480,
-        bar_ticks: BAR,
-        title: "Fugue Fixture",
-    };
-    write_lilypond(&pat, &path, &opts).unwrap();
-    let actual = std::fs::read_to_string(&path).unwrap();
-    let expected: &str = include_str!("golden/lilypond.ly");
-    assert_eq!(actual, expected, "LilyPond golden mismatch");
-}
-
-#[test]
 fn musicxml_golden_round_trip() {
     let voices = fixture_voices();
-    let refs: Vec<(&str, &Pattern)> = voices.iter().map(|(n, p)| (*n, p)).collect();
+    let refs: Vec<(&str, &Pattern<MidiEvent>)> = voices.iter().map(|(n, p)| (*n, p)).collect();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("out.musicxml");
     let opts = MusicXmlOptions {
@@ -114,7 +95,7 @@ fn musicxml_golden_round_trip() {
 #[test]
 fn rpp_golden_round_trip() {
     let voices = fixture_voices();
-    let refs: Vec<(&str, &Pattern)> = voices.iter().map(|(n, p)| (*n, p)).collect();
+    let refs: Vec<(&str, &Pattern<MidiEvent>)> = voices.iter().map(|(n, p)| (*n, p)).collect();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("out.rpp");
     let opts = RppOptions {
@@ -145,21 +126,10 @@ fn empty_voice_midi_produces_meta_only_smf() {
 }
 
 #[test]
-fn empty_voice_lilypond_uses_whole_rest() {
-    let p = Pattern::empty("solo");
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("empty.ly");
-    write_lilypond(&p, &path, &LilyPondOptions::default()).unwrap();
-    let body = std::fs::read_to_string(&path).unwrap();
-    assert!(body.contains("r1"));
-    assert!(body.contains("\\score"));
-}
-
-#[test]
 fn multi_voice_midi_keeps_both_channels() {
     // Two-voice pattern: voice 0 on channel 0, voice 1 on channel 5.
-    let a = Pattern::from_events([Event::new(0, QUARTER, 60, 100, 0).unwrap()], "a");
-    let b = Pattern::from_events([Event::new(0, QUARTER, 64, 100, 5).unwrap()], "b");
+    let a = Pattern::from_events([MidiEvent::new(0, QUARTER, 60, 100, 0).unwrap()], "a");
+    let b = Pattern::from_events([MidiEvent::new(0, QUARTER, 64, 100, 5).unwrap()], "b");
     let merged = a.merge(&b);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("twovoice.mid");
@@ -174,23 +144,8 @@ fn multi_voice_midi_keeps_both_channels() {
 }
 
 #[test]
-fn lilypond_title_metadata_propagates() {
-    let p = Pattern::from_events([Event::new(0, QUARTER, 60, 100, 0).unwrap()], "p");
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("titled.ly");
-    let opts = LilyPondOptions {
-        title: "My Special Piece",
-        ..LilyPondOptions::default()
-    };
-    write_lilypond(&p, &path, &opts).unwrap();
-    let body = std::fs::read_to_string(&path).unwrap();
-    assert!(body.contains("\\header {"));
-    assert!(body.contains("title = \"My Special Piece\""));
-}
-
-#[test]
 fn musicxml_title_metadata_propagates() {
-    let p = Pattern::from_events([Event::new(0, QUARTER, 60, 100, 0).unwrap()], "p");
+    let p = Pattern::from_events([MidiEvent::new(0, QUARTER, 60, 100, 0).unwrap()], "p");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("titled.musicxml");
     let opts = MusicXmlOptions {

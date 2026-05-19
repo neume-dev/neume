@@ -1445,10 +1445,10 @@ fn walk_device(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
 fn walk_surface(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let name = text(child_field(node, "name")?, source)?.to_owned();
     let mut body = Vec::new();
-    let total = u32::try_from(node.child_count()).unwrap_or(u32::MAX);
+    let total = node.child_count();
     for i in 0..total {
         let Some(child) = node.child(i) else { continue };
-        let Some(field_name) = node.field_name_for_child(i) else {
+        let Some(field_name) = node.field_name_for_child(u32::try_from(i).unwrap_or(u32::MAX)) else {
             continue;
         };
         match field_name {

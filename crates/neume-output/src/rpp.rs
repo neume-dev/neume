@@ -12,7 +12,7 @@
 use std::io::Write;
 use std::path::Path;
 
-use neume_core::Pattern;
+use neume_core::{MidiEvent, Pattern};
 use neume_core::ticks::{BAR, Ticks};
 
 const REAPER_PPQ: u32 = 960;
@@ -49,7 +49,7 @@ impl Default for RppOptions<'_> {
     }
 }
 
-fn pattern_to_midi_events(pat: &Pattern, ppq: u32) -> Vec<String> {
+fn pattern_to_midi_events(pat: &Pattern<MidiEvent>, ppq: u32) -> Vec<String> {
     #[derive(Copy, Clone)]
     struct Msg {
         tick: i64,
@@ -91,7 +91,7 @@ fn pattern_to_midi_events(pat: &Pattern, ppq: u32) -> Vec<String> {
     out
 }
 
-fn end_ticks(pat: &Pattern, fallback: Ticks) -> Ticks {
+fn end_ticks(pat: &Pattern<MidiEvent>, fallback: Ticks) -> Ticks {
     pat.events()
         .iter()
         .map(|e| e.start_tick + e.duration_ticks)
@@ -105,7 +105,7 @@ fn end_ticks(pat: &Pattern, fallback: Ticks) -> Ticks {
 /// item starting at project time 0. The item's length is the
 /// pattern's last event-end converted to seconds at `bpm`.
 pub fn write_rpp(
-    voices: &[(&str, &Pattern)],
+    voices: &[(&str, &Pattern<MidiEvent>)],
     path: impl AsRef<Path>,
     opts: &RppOptions<'_>,
 ) -> std::io::Result<()> {
@@ -186,11 +186,11 @@ pub fn write_rpp(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neume_core::Event;
+    use neume_core::MidiEvent;
 
     #[test]
     fn writes_reaper_project_header() {
-        let p = Pattern::from_events([Event::new(0, 240, 60, 100, 0).unwrap()], "p");
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "p");
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("out.rpp");
         write_rpp(&[("voice", &p)], &path, &RppOptions::default()).unwrap();
@@ -202,8 +202,8 @@ mod tests {
 
     #[test]
     fn each_voice_gets_its_own_track_block() {
-        let a = Pattern::from_events([Event::new(0, 240, 60, 100, 0).unwrap()], "a");
-        let b = Pattern::from_events([Event::new(0, 240, 64, 100, 0).unwrap()], "b");
+        let a = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "a");
+        let b = Pattern::from_events([MidiEvent::new(0, 240, 64, 100, 0).unwrap()], "b");
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("multi.rpp");
         write_rpp(

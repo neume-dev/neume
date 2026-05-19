@@ -3,7 +3,7 @@
 //! returns the merged program. A `HashSet<PathBuf>` of visited
 //! files surfaces a clear error on circular imports.
 //!
-//! Phase 1 semantics:
+//! semantics:
 //!
 //! - Relative paths only (resolved against the importer's parent
 //!   directory).

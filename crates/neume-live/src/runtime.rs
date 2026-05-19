@@ -4144,14 +4144,14 @@ mod tests {
     use super::*;
     use crate::clip::Clip;
     use crate::track::Track;
-    use neume_core::{Event, Pattern};
+    use neume_core::{MidiEvent, Pattern};
 
     fn drum_session() -> Session {
         let mut s = Session::new("test");
         let mut t = Track::midi("kick", 1);
         t.output = "synth:drums".to_owned();
         t.midi_channel = 9;
-        let p = Pattern::from_events([Event::new(0, 240, 36, 100, 9).unwrap()], "kick");
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 36, 100, 9).unwrap()], "kick");
         t.set_clip(
             0,
             Clip::Midi {
@@ -4343,7 +4343,7 @@ mod tests {
         kick.output = "synth:drums".into();
         s.add_track(kick);
         let kp = Pattern::from_events(
-            [Event::new(0, 240, 36, 100, 9).unwrap()],
+            [MidiEvent::new(0, 240, 36, 100, 9).unwrap()],
             "kick",
         );
         s.set_clip(
@@ -4361,7 +4361,7 @@ mod tests {
         lead.output = "synth:default".into();
         s.add_track(lead);
         let lp = Pattern::from_events(
-            [Event::new(0, 240, 60, 90, 0).unwrap()],
+            [MidiEvent::new(0, 240, 60, 90, 0).unwrap()],
             "lead",
         );
         s.set_clip(
@@ -4941,7 +4941,7 @@ mod tests {
         let (transport, engine, mut launcher, metrics) = rig();
         let mut session = two_track_session();
         let cue_pattern = Pattern::from_events(
-            [Event::new(0, 240, 72, 110, 0).unwrap()],
+            [MidiEvent::new(0, 240, 72, 110, 0).unwrap()],
             "boop",
         );
         session.cues.insert("hit".into(), cue_pattern);
@@ -5508,7 +5508,7 @@ mod tests {
             crate::clip::Clip::Midi {
                 name: "k".into(),
                 pattern: neume_core::Pattern::from_events(
-                    [neume_core::Event::new(0, 240, 60, 100, 0).unwrap()],
+                    [neume_core::MidiEvent::new(0, 240, 60, 100, 0).unwrap()],
                     "k",
                 ),
                 loop_ticks: Some(1920),

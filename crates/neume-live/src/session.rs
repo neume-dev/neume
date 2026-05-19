@@ -1,5 +1,6 @@
 //! Session model: tracks + scenes + clip-slot matrix.
 
+use neume_core::MidiEvent;
 use neume_core::ticks::{BAR, Ticks};
 use serde::{Deserialize, Serialize};
 
@@ -272,7 +273,7 @@ pub struct Session {
     /// `on cue 'name': body` handlers, pre-evaluated. Firing a cue
     /// schedules the bound pattern at the current transport tick.
     #[serde(default)]
-    pub cues: std::collections::BTreeMap<String, neume_core::Pattern>,
+    pub cues: std::collections::BTreeMap<String, neume_core::Pattern<MidiEvent>>,
     /// `cue 'name' = trigger_expr` declarations, pre-evaluated. The
     /// runtime watches these for events on every block; when an
     /// event fires, the matching `on cue 'name'` handler is
@@ -280,7 +281,7 @@ pub struct Session {
     /// empty and use `LiveRuntime::fire_cue` for explicit
     /// triggering.
     #[serde(default)]
-    pub cue_triggers: std::collections::BTreeMap<String, neume_core::Pattern>,
+    pub cue_triggers: std::collections::BTreeMap<String, neume_core::Pattern<MidiEvent>>,
     /// `mod name = lfo ...` modulation plans. The live runtime
     /// samples each LFO once per audio block and emits CC events at
     /// the configured channel/CC.
@@ -717,7 +718,7 @@ mod tests {
         let clip = Clip::Midi {
             name: "k".into(),
             pattern: neume_core::Pattern::from_events(
-                [neume_core::Event::new(0, 240, 60, 100, 0).unwrap()],
+                [neume_core::MidiEvent::new(0, 240, 60, 100, 0).unwrap()],
                 "k",
             ),
             loop_ticks: Some(1920),
@@ -767,7 +768,7 @@ mod tests {
         let clip = Clip::Midi {
             name: "k".into(),
             pattern: neume_core::Pattern::from_events(
-                [neume_core::Event::new(0, 240, 60, 100, 0).unwrap()],
+                [neume_core::MidiEvent::new(0, 240, 60, 100, 0).unwrap()],
                 "k",
             ),
             loop_ticks: Some(1920),

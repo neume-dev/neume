@@ -234,7 +234,7 @@ impl Track {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neume_core::{Event, Pattern};
+    use neume_core::{MidiEvent, Pattern};
 
     #[test]
     fn midi_track_starts_empty() {
@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn set_clip_inserts_into_slot() {
         let mut t = Track::midi("kick", 4);
-        let p = Pattern::from_events([Event::new(0, 240, 36, 100, 9).unwrap()], "k");
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 36, 100, 9).unwrap()], "k");
         t.set_clip(
             2,
             Clip::Midi {

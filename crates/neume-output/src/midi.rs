@@ -6,7 +6,7 @@ use midly::num::{u4, u7, u15, u24, u28};
 use midly::{
     Format, Header, MetaMessage, MidiMessage, Smf, Timing, Track, TrackEvent, TrackEventKind,
 };
-use neume_core::Pattern;
+use neume_core::{Event, MidiEvent, Pattern};
 use neume_core::ticks::Ticks;
 
 use crate::control::ControlPattern;
@@ -63,7 +63,7 @@ fn bpm_to_tempo_us(bpm: f64) -> Result<u24, MidiWriteError> {
 /// embedded as a `MetaMessage::Tempo`; consumers that honour embedded
 /// tempo (most DAWs) will play the file back at `bpm`.
 pub fn write_midi(
-    pattern: &Pattern,
+    pattern: &Pattern<MidiEvent>,
     path: impl AsRef<Path>,
     bpm: f64,
     ppq: u32,
@@ -175,7 +175,7 @@ pub fn write_midi(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neume_core::{Event, Pattern};
+    use neume_core::{Event, MidiEvent, Pattern};
 
     #[test]
     fn ppq_out_of_range_is_rejected() {
@@ -208,7 +208,7 @@ mod tests {
     #[test]
     fn pattern_round_trips_note_count() {
         let pat = Pattern::from_events(
-            (0..4).map(|i| Event::new(i * 480, 240, 60 + i as u8, 100, 0).unwrap()),
+            (0..4).map(|i| MidiEvent::new(i * 480, 240, 60 + i as u8, 100, 0).unwrap()),
             "p",
         );
         let dir = tempfile::tempdir().unwrap();

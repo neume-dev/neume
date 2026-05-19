@@ -192,6 +192,19 @@ impl Diagnostic {
                 }
                 d
             }
+            ScheduleError::LensError { lens, detail } => {
+                let mut d = Self::scaffold(
+                    DiagnosticCode("E_LENS_APPLY"),
+                    format!("lens `{lens}` failed: {detail}"),
+                    path,
+                );
+                d.set_byte(find_name_byte(lens, source), source);
+                d.hints.push(format!(
+                    "check the argument types and arity expected by `{lens}` \
+                     (run `neume lenses show {lens}` to see its signature)",
+                ));
+                d
+            }
             ScheduleError::UnknownLens { name } => {
                 let mut d = Self::scaffold(
                     DiagnosticCode("E_UNKNOWN_LENS"),

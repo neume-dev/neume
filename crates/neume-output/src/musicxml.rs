@@ -1,6 +1,6 @@
 //! MusicXML 4.0 partwise emitter.
 //!
-//! Writes a single-part [`Pattern`] (or a multi-voice ordered set) as
+//! Writes a single-part [`Pattern<MidiEvent>`] (or a multi-voice ordered set) as
 //! a `score-partwise` MusicXML 4.0 document. The output covers the
 //! subset every notation editor (MuseScore, Dorico, Sibelius, Finale)
 //! understands: `<note>` / `<rest>` / `<duration>` / `<voice>` /
@@ -15,7 +15,7 @@ use std::io::Cursor;
 use std::path::Path;
 
 use neume_core::Pattern;
-use neume_core::event::Event;
+use neume_core::event::MidiEvent;
 use neume_core::ticks::{BAR, Ticks};
 use quick_xml::Writer;
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event as XmlEvent};
@@ -98,7 +98,7 @@ fn write_attributes_block<W: std::io::Write>(
 
 fn write_note<W: std::io::Write>(
     w: &mut Writer<W>,
-    ev: &Event,
+    ev: &MidiEvent,
     divisions: u32,
     ppq: u32,
 ) -> quick_xml::Result<()> {
@@ -143,7 +143,7 @@ fn ceil_div(a: Ticks, b: Ticks) -> i64 {
     if b == 0 { 1 } else { (a + b - 1).div_euclid(b) }
 }
 
-fn pattern_end(pattern: &Pattern, bar_ticks: Ticks) -> Ticks {
+fn pattern_end(pattern: &Pattern<MidiEvent>, bar_ticks: Ticks) -> Ticks {
     pattern
         .events()
         .iter()
@@ -152,8 +152,8 @@ fn pattern_end(pattern: &Pattern, bar_ticks: Ticks) -> Ticks {
         .unwrap_or(bar_ticks)
 }
 
-fn bucket_by_bar(pattern: &Pattern, bar_ticks: Ticks, bar_count: usize) -> Vec<Vec<&Event>> {
-    let mut buckets: Vec<Vec<&Event>> = (0..bar_count).map(|_| Vec::new()).collect();
+fn bucket_by_bar(pattern: &Pattern<MidiEvent>, bar_ticks: Ticks, bar_count: usize) -> Vec<Vec<&MidiEvent>> {
+    let mut buckets: Vec<Vec<&MidiEvent>> = (0..bar_count).map(|_| Vec::new()).collect();
     for ev in pattern.events() {
         let mut idx = ev.start_tick.div_euclid(bar_ticks) as usize;
         if idx >= bar_count {
@@ -170,7 +170,7 @@ fn bucket_by_bar(pattern: &Pattern, bar_ticks: Ticks, bar_count: usize) -> Vec<V
 fn write_part<W: std::io::Write>(
     w: &mut Writer<W>,
     part_id: &str,
-    pattern: &Pattern,
+    pattern: &Pattern<MidiEvent>,
     bar_count: usize,
     bar_ticks: Ticks,
     divisions: u32,
@@ -210,7 +210,7 @@ fn write_part<W: std::io::Write>(
 
 /// Write `pattern` as a single-part MusicXML 4.0 document.
 pub fn write_musicxml(
-    pattern: &Pattern,
+    pattern: &Pattern<MidiEvent>,
     path: impl AsRef<Path>,
     opts: &MusicXmlOptions<'_>,
 ) -> Result<(), MusicXmlError> {
@@ -265,7 +265,7 @@ pub fn write_musicxml(
 /// `(name, pattern)` becomes one `<part>` whose display name is
 /// `name`. The bar count is the maximum across all voices.
 pub fn write_multi_voice_musicxml(
-    voices: &[(&str, &Pattern)],
+    voices: &[(&str, &Pattern<MidiEvent>)],
     path: impl AsRef<Path>,
     opts: &MusicXmlOptions<'_>,
 ) -> Result<(), MusicXmlError> {
@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn writes_score_partwise_with_one_measure_per_bar() {
         let p = Pattern::from_events(
-            (0..4).map(|i| Event::new(i * 480, 240, 60 + i as u8, 100, 0).unwrap()),
+            (0..4).map(|i| MidiEvent::new(i * 480, 240, 60 + i as u8, 100, 0).unwrap()),
             "p",
         );
         let dir = tempfile::tempdir().unwrap();
@@ -367,8 +367,8 @@ mod tests {
 
     #[test]
     fn multi_voice_emits_one_part_per_voice() {
-        let a = Pattern::from_events([Event::new(0, 240, 60, 100, 0).unwrap()], "a");
-        let b = Pattern::from_events([Event::new(0, 240, 64, 100, 0).unwrap()], "b");
+        let a = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "a");
+        let b = Pattern::from_events([MidiEvent::new(0, 240, 64, 100, 0).unwrap()], "b");
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("multi.musicxml");
         write_multi_voice_musicxml(

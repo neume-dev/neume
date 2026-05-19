@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{anyhow, bail};
-use neume_core::Pattern;
+use neume_core::{MidiEvent, Pattern};
 use neume_dsl::Schedule;
+use neume_foreign::pattern_to_lilypond;
 use neume_output::{
-    LilyPondOptions, MusicXmlOptions, RppOptions, write_lilypond, write_midi,
-    write_multi_voice_musicxml, write_rpp,
+    MusicXmlOptions, RppOptions, write_midi, write_multi_voice_musicxml, write_rpp,
 };
 
 use crate::commands::registry::{CommandContext, CommandRegistry};
@@ -157,7 +157,7 @@ fn schedule_or_err<'a>(ctx: &'a CommandContext<'_>) -> Result<&'a Schedule, anyh
         .ok_or_else(|| anyhow!("no schedule available; run :parse"))
 }
 
-fn pick_pattern<'a>(sched: &'a Schedule, voice: Option<&str>) -> Result<(&'a str, &'a Pattern), anyhow::Error> {
+fn pick_pattern<'a>(sched: &'a Schedule, voice: Option<&str>) -> Result<(&'a str, &'a Pattern<MidiEvent>), anyhow::Error> {
     match voice {
         Some(name) => sched
             .voices
@@ -228,18 +228,16 @@ fn export(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::E
             write_midi(pat, &path, bpm, ppq, name, &[])?;
         }
         "lilypond" => {
-            let (name, pat) = pick_pattern(sched, kw.voice.as_deref())?;
-            let opts = LilyPondOptions {
-                staff_name: name,
-                bpm,
-                ppq,
-                bar_ticks: neume_core::ticks::BAR,
-                title: title.as_str(),
-            };
-            write_lilypond(pat, &path, &opts)?;
+            // Grammar-driven AST emission via panproto-parse.
+            // bpm / ppq / staff_name / title metadata are not currently
+            // surfaced by the AST emitter; structural pitch + duration
+            // emission is sufficient for the score-level round trip.
+            let (_name, pat) = pick_pattern(sched, kw.voice.as_deref())?;
+            let bytes = pattern_to_lilypond(pat).map_err(|e| anyhow::anyhow!("{e}"))?;
+            std::fs::write(&path, bytes)?;
         }
         "musicxml" => {
-            let voices: Vec<(&str, &Pattern)> = match kw.voice.as_deref() {
+            let voices: Vec<(&str, &Pattern<MidiEvent>)> = match kw.voice.as_deref() {
                 Some(v) => {
                     let (n, p) = pick_pattern(sched, Some(v))?;
                     vec![(n, p)]
@@ -261,7 +259,7 @@ fn export(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::E
             write_multi_voice_musicxml(&voices, &path, &opts)?;
         }
         "rpp" => {
-            let voices: Vec<(&str, &Pattern)> = match kw.voice.as_deref() {
+            let voices: Vec<(&str, &Pattern<MidiEvent>)> = match kw.voice.as_deref() {
                 Some(v) => {
                     let (n, p) = pick_pattern(sched, Some(v))?;
                     vec![(n, p)]
