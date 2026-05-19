@@ -57,13 +57,23 @@ theory rhythm : four_on_floor
 # GM drum dispatch is opted into explicitly with `@ ch=10`. The
 # bus's preset is `'default'`; channel 10 routes drum-mini tokens
 # (bd, sn, hh, cp, ...) through the engine's GM drum bank.
-# 'bass_pluck' (sample-based, ~300ms decay, no sustain plateau)
-# keeps adjacent 16ths from overlapping into a drone.
+# Every tonal bus uses a percussive preset (zero amp sustain, short
+# decay) so the texture is staccato hits rather than sustained
+# pads; the microhouse mix sits on top of the kick + closed hat
+# 16th-note grid without any drone running underneath.
+#   pluck         -- triangle / triangle-up-an-octave, 2 ms attack,
+#                    350 ms decay, sustain 0, filter envelope opens
+#                    2.5 octaves on the transient.
+#   bass_pluck    -- sample-based bass with ~300 ms decay; the sub
+#                    16ths never overlap into a continuous note.
+#   harmonic_bell -- wavetable bell, percussive attack with a
+#                    metallic harmonic tail. Sits above the pad
+#                    as the airy upper-octave layer.
 bus drums @ ch=10 : synth 'default'
 bus sub           : synth 'bass_pluck'
-bus pad           : synth 'sawtooth_pad'
-bus stab          : synth 'square_lead'
-bus air           : synth 'strings'
+bus pad           : synth 'pluck'
+bus stab          : synth 'pluck'
+bus air           : synth 'harmonic_bell'
 
 # --- FX returns (sends and the glue compressor) --------------
 # slap = dotted-8th at 122 BPM = 60/122 * 0.75 = 0.369 s
