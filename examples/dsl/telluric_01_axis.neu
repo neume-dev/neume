@@ -60,7 +60,7 @@ bus texture     : vst3 '/Library/Audio/Plug-Ins/VST3/Pigments.vst3'       plugin
 # note number (36 kick / 38 clap / 39 rim / 42 hat / 46 hat-open
 # / 51 ride / 54 tonal-perc / 55 wood / 60-62 found / 65 shaker)
 # to channel 9 of the same bus.
-bus drums       : synth 'drums'
+bus drums @ ch=10 : synth 'default'
 
 # Send returns. Reverb is the album's principal compositional
 # element (pad and texture exist primarily in the reverb field)

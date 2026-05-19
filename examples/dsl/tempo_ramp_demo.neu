@@ -5,5 +5,6 @@
 tempo at bar 24 = 100
 tempo at bar 24 ramp to 80 over 4 bars curve 'linear'
 
-bus drums : synth 'kit'
+bus drums @ ch=10 : synth 'default'
 voice kick on drums = "bd ~ bd ~"
+section 'main' bars 0..16 voices [kick]
