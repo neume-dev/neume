@@ -32,12 +32,16 @@
 
 pub mod effect;
 pub mod handler;
+pub mod lens_handler;
 pub mod param;
 pub mod param_handler;
+pub mod sched_handler;
 pub mod term;
 
 pub use effect::{Effect, EffectFamily, EffectKind, effect_theory};
 pub use handler::{Chain, FamilyHandler, Handler, HandlerError, NeverHandler, TracingHandler, run};
+pub use lens_handler::LensHandler;
+pub use sched_handler::SchedHandler;
 pub use param::{
     neume_effect_protocol, param_automation_schema, param_segment_schema, param_theory,
     tick_range_schema, ParamAutomation, ParamError, ParamSegment, TickRange as ParamTickRange,
