@@ -165,3 +165,103 @@ fn effect_theory_supplies_one_op_per_family() {
     // and the time-range-keyed param family added by the R8 extension.
     assert_eq!(th.ops.len(), 8);
 }
+
+// ---------------------------------------------------------------------------
+// Handler-composition monoid laws: NeverHandler is identity, Chain is
+// associative on observable traces.
+// ---------------------------------------------------------------------------
+
+/// A handler that records every effect it observes into a shared buffer
+/// and returns Null.
+struct LogHandler {
+    pub log: Vec<Effect>,
+}
+
+impl LogHandler {
+    fn new() -> Self {
+        Self { log: Vec::new() }
+    }
+}
+
+impl Handler for LogHandler {
+    fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
+        self.log.push(effect.clone());
+        Ok(ModelValue::Null)
+    }
+}
+
+fn sample_term() -> Term<()> {
+    let e1 = Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(1));
+    let e2 = Effect::new(EffectFamily::Lens, "transpose", ModelValue::Int(5));
+    let e3 = Effect::new(EffectFamily::Bus, "route", ModelValue::Null);
+    Term::perform(e1, |_| ())
+        .bind(move |_| Term::perform(e2, |_| ()))
+        .bind(move |_| Term::perform(e3, |_| ()))
+}
+
+#[test]
+fn never_handler_is_right_identity_of_chain() {
+    let log = LogHandler::new();
+    let mut h = neume_effect::Chain::new(log, neume_effect::NeverHandler);
+    run(sample_term(), &mut h).expect("run ok");
+    // The log handler observed all three effects; NeverHandler saw
+    // nothing because every effect was handled by the first branch.
+    assert_eq!(h.first.log.len(), 3);
+}
+
+#[test]
+fn never_handler_is_left_identity_of_chain() {
+    let log = LogHandler::new();
+    let mut h = neume_effect::Chain::new(neume_effect::NeverHandler, log);
+    run(sample_term(), &mut h).expect("run ok");
+    // Every effect bounced off NeverHandler and was delivered to the
+    // log handler unchanged.
+    assert_eq!(h.second.log.len(), 3);
+}
+
+#[test]
+fn chain_is_associative_on_trace() {
+    // Use three FamilyHandler-restricted log handlers; together they
+    // partition the effect families, and any associative regrouping
+    // must produce the same per-family observation counts.
+    let sched_inner = LogHandler::new();
+    let lens_inner = LogHandler::new();
+    let bus_inner = LogHandler::new();
+
+    let mut left = neume_effect::Chain::new(
+        neume_effect::Chain::new(
+            FamilyHandler::new(EffectFamily::Sched, sched_inner),
+            FamilyHandler::new(EffectFamily::Lens, lens_inner),
+        ),
+        FamilyHandler::new(EffectFamily::Bus, bus_inner),
+    );
+    run(sample_term(), &mut left).expect("left ok");
+
+    let sched_inner2 = LogHandler::new();
+    let lens_inner2 = LogHandler::new();
+    let bus_inner2 = LogHandler::new();
+
+    let mut right = neume_effect::Chain::new(
+        FamilyHandler::new(EffectFamily::Sched, sched_inner2),
+        neume_effect::Chain::new(
+            FamilyHandler::new(EffectFamily::Lens, lens_inner2),
+            FamilyHandler::new(EffectFamily::Bus, bus_inner2),
+        ),
+    );
+    run(sample_term(), &mut right).expect("right ok");
+
+    // Each side observed exactly one effect per family.
+    assert_eq!(left.first.first.inner.log.len(), 1);
+    assert_eq!(left.first.second.inner.log.len(), 1);
+    assert_eq!(left.second.inner.log.len(), 1);
+    assert_eq!(right.first.inner.log.len(), 1);
+    assert_eq!(right.second.first.inner.log.len(), 1);
+    assert_eq!(right.second.second.inner.log.len(), 1);
+}
+
+#[test]
+fn never_handler_alone_rejects_every_effect() {
+    let mut h = neume_effect::NeverHandler;
+    let effect = Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(1));
+    assert!(h.handle(&effect).is_err());
+}

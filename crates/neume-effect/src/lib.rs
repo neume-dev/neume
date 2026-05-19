@@ -37,7 +37,7 @@ pub mod param_handler;
 pub mod term;
 
 pub use effect::{Effect, EffectFamily, EffectKind, effect_theory};
-pub use handler::{Handler, HandlerError, run};
+pub use handler::{Chain, FamilyHandler, Handler, HandlerError, NeverHandler, TracingHandler, run};
 pub use param::{
     neume_effect_protocol, param_automation_schema, param_segment_schema, param_theory,
     tick_range_schema, ParamAutomation, ParamError, ParamSegment, TickRange as ParamTickRange,

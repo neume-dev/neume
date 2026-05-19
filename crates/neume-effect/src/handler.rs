@@ -102,6 +102,20 @@ impl Handler for TracingHandler {
     }
 }
 
+/// A handler that rejects every effect. The identity element for
+/// fall-through `Chain` composition: `Chain::new(h, NeverHandler) == h`
+/// and `Chain::new(NeverHandler, h) == h` on observable trace.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NeverHandler;
+
+impl Handler for NeverHandler {
+    fn handle(&mut self, _effect: &Effect) -> Result<ModelValue, HandlerError> {
+        Err(HandlerError::Rejected(
+            "NeverHandler rejects every effect".to_owned(),
+        ))
+    }
+}
+
 /// A family-filter handler that only accepts effects from a specific family
 /// and rejects all others; useful for composing per-family handlers via
 /// [`Chain`].
