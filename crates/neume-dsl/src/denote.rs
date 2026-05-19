@@ -88,6 +88,12 @@ pub enum DenoteError {
     /// `panproto_schema::SchemaBuilder` rejected a vertex or edge.
     #[error(transparent)]
     Schema(#[from] SchemaError),
+    /// Internal consistency violation in the Term/Handler pipeline.
+    #[error("denote: internal pipeline error: {detail}")]
+    Internal {
+        /// Human-readable description of the broken invariant.
+        detail: String,
+    },
 }
 
 /// Build the neume `Protocol` used by every denotation. Pure data;
@@ -130,7 +136,43 @@ pub fn neume_protocol() -> Protocol {
 /// as `code` vertices tagged with the unparsed source text; this is
 /// a faithful, not lossy, representation: round-tripping the schema
 /// through panproto-gat preserves the exact source.
+/// Materialise a `Program` into a panproto `Schema` via the unified
+/// Term/Handler pipeline.
+///
+/// Internally constructs a single `Term` perform of
+/// `EffectFamily::Schema / denote_program` and drives it through
+/// [`crate::handlers::DslSchemaHandler`]. The Handler is the
+/// canonical execution path; this function is its only entry
+/// point from outside `neume-dsl`.
 pub fn denote(prog: &Program) -> Result<Schema, DenoteError> {
+    use neume_effect::{Effect, EffectFamily, Term, run};
+    use panproto_gat::ModelValue;
+
+    let mut handler = crate::handlers::DslSchemaHandler::new(prog);
+    let term: Term<()> = Term::perform(
+        Effect::new(EffectFamily::Schema, "denote_program", ModelValue::Null),
+        |_| (),
+    );
+    match run(term, &mut handler) {
+        Ok(()) => handler.last_schema.take().ok_or_else(|| DenoteError::Internal {
+            detail: "DslSchemaHandler returned Ok but produced no schema".to_owned(),
+        }),
+        Err(_) => handler.last_error.take().map_or_else(
+            || {
+                Err(DenoteError::Internal {
+                    detail: "DslSchemaHandler returned Err with no captured DenoteError"
+                        .to_owned(),
+                })
+            },
+            Err,
+        ),
+    }
+}
+
+/// Direct interpreter for `denote`. Called by
+/// [`crate::handlers::DslSchemaHandler`]; never invoked directly
+/// from outside `neume-dsl` (use [`denote`] instead).
+pub(crate) fn denote_impl(prog: &Program) -> Result<Schema, DenoteError> {
     let protocol = neume_protocol();
     let mut builder = SchemaBuilder::new(&protocol);
     let mut counter: u64 = 0;

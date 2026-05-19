@@ -62,7 +62,34 @@ impl Bridge {
     /// Build a bridge from a `Stmt::LensDecl` whose body is
     /// `LensBody::Long`. Returns `NotLensLong` for short-form lens
     /// decls or other statements.
+    ///
+    /// This is the canonical entry point and routes the
+    /// compilation through the unified Term/Handler pipeline.
+    ///
+    /// Internally constructs a single `Term` perform of
+    /// `EffectFamily::Bridge / compile_stmt` and drives it through
+    /// [`crate::handlers::DslBridgeDirectHandler`]. The Handler is
+    /// the canonical execution path; this function is the only
+    /// entry point from outside `neume-dsl`.
     pub fn from_lens(stmt: &Stmt) -> Result<Self, BridgeError> {
+        use neume_effect::{Effect, EffectFamily, Term, run};
+        use panproto_gat::ModelValue;
+
+        let mut h = crate::handlers::DslBridgeDirectHandler::new(stmt.clone());
+        let term: Term<()> = Term::perform(
+            Effect::new(EffectFamily::Bridge, "compile_stmt", ModelValue::Null),
+            |_| (),
+        );
+        match run(term, &mut h) {
+            Ok(()) => h
+                .last_bridge
+                .take()
+                .ok_or(BridgeError::NotLensLong),
+            Err(_) => h.last_error.take().ok_or(BridgeError::NotLensLong).and_then(Err),
+        }
+    }
+
+    pub(crate) fn from_lens_impl(stmt: &Stmt) -> Result<Self, BridgeError> {
         let (name, body) = match stmt {
             Stmt::LensDecl { name, body } => (name.clone(), body),
             _ => return Err(BridgeError::NotLensLong),

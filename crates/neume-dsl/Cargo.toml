@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 neume-core      = { path = "../neume-core" }
+neume-effect    = { path = "../neume-effect" }
 neume-features  = { path = "../neume-features" }
 neume-genres    = { path = "../neume-genres" }
 neume-grammar   = { path = "../neume-grammar" }

@@ -194,6 +194,14 @@ pub struct Schedule {
 /// Errors raised by [`schedule`].
 #[derive(Debug, Error)]
 pub enum ScheduleError {
+    /// Internal consistency violation in the Term/Handler pipeline.
+    /// Surfaces when the canonical `schedule` wrapper observes an
+    /// invariant break in [`crate::handlers::DslSchedHandler`].
+    #[error("schedule: internal pipeline error: {detail}")]
+    Internal {
+        /// Human-readable description of the broken invariant.
+        detail: String,
+    },
     /// A voice body is not a mini-notation literal.
     #[error("voice `{voice}` has an unschedulable body: {form}")]
     UnschedulableVoiceBody {
@@ -735,7 +743,46 @@ fn render_expr_opt(arg: Option<&Expr>) -> String {
 /// constraint, zoom, hook, album, macro, mod, send, scene, improv)
 /// are recorded only insofar as they affect downstream voice/section
 /// rendering, which today means they are visible but skipped.
+/// Materialise a `Program` into a `Schedule` via the unified
+/// Term/Handler pipeline.
+///
+/// Internally constructs a single `Term` perform of
+/// `EffectFamily::Sched / schedule_program` and drives it through
+/// [`crate::handlers::DslSchedHandler`]. The Handler is the
+/// canonical execution path; this function is its only entry point
+/// from outside `neume-dsl`.
 pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
+    use neume_effect::{Effect, EffectFamily, Term, run};
+    use panproto_gat::ModelValue;
+
+    let mut handler = crate::handlers::DslSchedHandler::new(prog);
+    let term: Term<()> = Term::perform(
+        Effect::new(EffectFamily::Sched, "schedule_program", ModelValue::Null),
+        |_| (),
+    );
+    match run(term, &mut handler) {
+        Ok(()) => handler
+            .last_schedule
+            .take()
+            .ok_or_else(|| ScheduleError::Internal {
+                detail: "DslSchedHandler returned Ok but produced no schedule".to_owned(),
+            }),
+        Err(_) => handler
+            .last_error
+            .take()
+            .map_or_else(
+                || Err(ScheduleError::Internal {
+                    detail: "DslSchedHandler returned Err with no captured ScheduleError".into(),
+                }),
+                Err,
+            ),
+    }
+}
+
+/// Direct interpreter for `schedule`. Called by
+/// [`crate::handlers::DslSchedHandler`]; never invoked directly
+/// from outside `neume-dsl` (use [`schedule`] instead).
+pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
     crate::theory_check::check_theory_decls(prog)?;
     crate::theory_check::check_module_pushouts(prog)?;
     crate::theory_check::check_program_theory(prog, "schedule")?;

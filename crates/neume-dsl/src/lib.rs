@@ -17,6 +17,7 @@ pub mod constraint_check;
 pub mod denote;
 pub mod diagnostic;
 pub mod eval;
+pub mod handlers;
 pub mod kernel;
 pub mod lens_laws;
 pub mod macros;

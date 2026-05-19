@@ -293,6 +293,11 @@ impl Diagnostic {
                      (via the rhs or the `complement` list); see `explanation/semantics/07-lenses.md`",
                 )
             }
+            ScheduleError::Internal { detail } => Self::scaffold(
+                DiagnosticCode("E_INTERNAL"),
+                format!("schedule: internal pipeline error: {detail}"),
+                path,
+            ),
         };
         // If a byte was set, derive the row/col + snippet now.
         d.refresh_location(source);

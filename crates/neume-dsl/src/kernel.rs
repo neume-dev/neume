@@ -94,10 +94,53 @@ pub struct Kernel<'a> {
     pub handlers: BTreeMap<String, &'a HandlerClause>,
 }
 
-/// Drive the interpreter for one `Stmt::ImprovDecl`. Reduces every
-/// state initialiser and every handler-clause body to a [`Value`]
-/// under an initially-empty binding environment.
+/// Drive the interpreter for one `Stmt::ImprovDecl` via the unified
+/// Term/Handler pipeline.
+///
+/// Internally constructs a single `Term` perform of
+/// `EffectFamily::Kernel / interpret_direct` and drives it through
+/// [`crate::handlers::DslKernelDirectHandler`]. The Handler is the
+/// canonical execution path; this function is its only entry
+/// point from outside `neume-dsl`.
 pub fn interpret_kernel(
+    kind: &str,
+    state: &[ImprovState],
+    handler: &[HandlerClause],
+) -> Result<BTreeMap<String, Value>, KernelError> {
+    use neume_effect::{Effect, EffectFamily, Term, run};
+    use panproto_gat::ModelValue;
+
+    let mut h = crate::handlers::DslKernelDirectHandler::new(
+        kind.to_owned(),
+        state.to_vec(),
+        handler.to_vec(),
+    );
+    let term: Term<()> = Term::perform(
+        Effect::new(EffectFamily::Kernel, "interpret_direct", ModelValue::Null),
+        |_| (),
+    );
+    match run(term, &mut h) {
+        Ok(()) => h.last_state.take().ok_or_else(|| KernelError::Unsupported {
+            kernel: kind.to_owned(),
+            form: "DslKernelDirectHandler Ok without state",
+        }),
+        Err(_) => h.last_error.take().map_or_else(
+            || {
+                Err(KernelError::Unsupported {
+                    kernel: kind.to_owned(),
+                    form: "DslKernelDirectHandler Err without captured KernelError",
+                })
+            },
+            Err,
+        ),
+    }
+}
+
+/// Direct interpreter for `interpret_kernel`. Called by
+/// [`crate::handlers::DslKernelDirectHandler`]; never invoked
+/// directly from outside `neume-dsl` (use [`interpret_kernel`]
+/// instead).
+pub(crate) fn interpret_kernel_impl(
     kind: &str,
     state: &[ImprovState],
     handler: &[HandlerClause],
