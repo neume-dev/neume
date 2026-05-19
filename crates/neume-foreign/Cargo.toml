@@ -27,6 +27,7 @@ panproto-lens   = { git = "https://github.com/panproto/panproto.git", tag = "v0.
 panproto-mig    = { git = "https://github.com/panproto/panproto.git", tag = "v0.48.1" }
 panproto-parse  = { git = "https://github.com/panproto/panproto.git", tag = "v0.48.1", features = ["group-music", "lang-haskell"] }
 panproto-grammars = { git = "https://github.com/panproto/panproto.git", tag = "v0.48.1", features = ["group-music", "lang-haskell"] }
+regex           = "1"
 serde           = { workspace = true }
 thiserror       = { workspace = true }
 

@@ -1512,6 +1512,31 @@ impl App {
         }
     }
 
+    /// Re-emit the current source-pane text in `to` after parsing it
+    /// in `from`. Neume is the hub: every cross-view translation goes
+    /// through the canonical [`ProgramView`].
+    fn retranslate_source(
+        &mut self,
+        from: crate::language_view::LanguageView,
+        to: crate::language_view::LanguageView,
+    ) {
+        let current: String = self
+            .source
+            .lines()
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n");
+        let from_v = view_to_editor(from);
+        let to_v = view_to_editor(to);
+        let translated = neume_foreign::views::translate(from_v, to_v, &current);
+        let lines: Vec<String> = translated
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        self.source = tui_textarea::TextArea::from(lines);
+    }
+
     /// Toggle the Ctrl-Shift-L language-view picker. Resets the
     /// menu cursor to the entry matching the currently-active view
     /// when opening.
@@ -1541,9 +1566,14 @@ impl App {
                 self.language_view_menu.move_down();
             }
             KeyCode::Enter => {
-                self.active_language_view = self.language_view_menu.current();
+                let from = self.active_language_view;
+                let to = self.language_view_menu.current();
+                if from != to {
+                    self.retranslate_source(from, to);
+                }
+                self.active_language_view = to;
                 self.show_language_view = false;
-                let label = self.active_language_view.label();
+                let label = to.label();
                 self.snapshot
                     .push_message(format!("language view: {label}"), false);
             }
@@ -2480,6 +2510,20 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
         // the classifier above; any future variant added to Command
         // without a classification falls through here.
         _ => {}
+    }
+}
+
+/// Lift the TUI's [`crate::language_view::LanguageView`] into the
+/// neume-foreign [`neume_foreign::views::EditorView`] used by the
+/// bidirectional view translator.
+fn view_to_editor(
+    view: crate::language_view::LanguageView,
+) -> neume_foreign::views::EditorView {
+    use crate::language_view::LanguageView;
+    use neume_foreign::views::EditorView;
+    match view {
+        LanguageView::Native => EditorView::Native,
+        LanguageView::Foreign(lang) => EditorView::Foreign(lang),
     }
 }
 

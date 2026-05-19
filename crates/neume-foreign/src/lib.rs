@@ -25,6 +25,7 @@ pub mod registry;
 pub mod bridge;
 pub mod bridges;
 pub mod target_schemas;
+pub mod views;
 
 pub use bridges::{
     abc_to_pattern, csound_to_instruments, lilypond_to_pattern, pattern_to_lilypond,
