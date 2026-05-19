@@ -89,11 +89,6 @@ lens backbeat    = __in__ |> ji |> gb
 lens sub_groove  = __in__ |> el |> ji
 lens dubby       = __in__ |> micropocket |> dr
 
-# Drum routing functor: every kit voice must land on MIDI
-# channel 9 to dispatch to the GM drum voices in neume-synth.
-# Defined once and applied at the tail of every drum voice.
-lens drum_ch = __in__ |> channel(9)
-
 # Harmonic functor: i -> VI in D Dorian (major-3rd descent).
 lens i_to_VI = __in__ |> transpose(-4)
 

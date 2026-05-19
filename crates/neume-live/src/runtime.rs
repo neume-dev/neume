@@ -3688,7 +3688,12 @@ fn apply_command(
         }
         Command::SetSynthProgram { channel, preset } => {
             if let Some(s) = synth {
-                s.set_program(channel.min(15), &preset);
+                // The CLI / TUI validates preset names at load time via
+                // `from_program::validate_synth_presets`. This audio-
+                // thread branch is reachable only from direct
+                // programmatic commands (tests); we ignore unknown
+                // presets here rather than panicking.
+                let _ = s.set_program(channel.min(15), &preset);
             }
         }
         Command::SetClickEnabled(enabled) => engine.set_click_enabled(enabled),

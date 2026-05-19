@@ -180,7 +180,8 @@ mod tests {
     #[test]
     fn json_round_trip_for_every_preset() {
         for name in presets::names() {
-            let p = presets::lookup(name);
+            let p = presets::lookup(name)
+                .unwrap_or_else(|| panic!("preset `{name}` registered in names() but lookup returned None"));
             let json = serde_json::to_string(&p)
                 .unwrap_or_else(|e| panic!("serialise {name}: {e}"));
             let back: Patch = serde_json::from_str(&json)

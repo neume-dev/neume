@@ -6,11 +6,20 @@ use crate::filter::FilterMode;
 use crate::osc::Waveform;
 use crate::patch::{Patch, VoiceKindTag};
 
-/// Resolve a preset name to a [`Patch`]. Falls back to `default` on
-/// unknown names so a typo never goes silent.
+/// Resolve a preset name to a [`Patch`]. Returns `None` for unknown
+/// names so callers reject at the load boundary with an "available
+/// presets: ..." diagnostic instead of silently typo-promoting to
+/// the default patch.
+///
+/// GM drum dispatch is keyed on `midi_channel == 9` in the audio
+/// engine, not on preset. A bus that should play the drum kit is
+/// declared `bus drums : synth 'default' @ ch=10`, never via a
+/// magic preset name. There is no `'drums'` preset; the audio path
+/// uses [`crate::drums`] independently of preset selection.
 #[must_use]
-pub fn lookup(name: &str) -> Patch {
-    match name {
+pub fn lookup(name: &str) -> Option<Patch> {
+    let patch = match name {
+        "default" => default(),
         "piano" => piano(),
         "epiano" | "e_piano" | "rhodes" => epiano(),
         "organ" => organ(),
@@ -29,10 +38,9 @@ pub fn lookup(name: &str) -> Patch {
         "hollow_flute" => hollow_flute(),
         "piano_hit" => piano_hit(),
         "bass_pluck" => bass_pluck(),
-        // "default" and any unknown name fall through to the
-        // baseline patch so a typo is still audible.
-        _ => default(),
-    }
+        _ => return None,
+    };
+    Some(patch)
 }
 
 /// List every preset name shipped in this build.
@@ -748,18 +756,30 @@ fn bass_pluck() -> Patch {
 mod tests {
     use super::*;
 
+    fn unwrap_preset(name: &str) -> Patch {
+        lookup(name).unwrap_or_else(|| panic!("preset `{name}` must resolve"))
+    }
+
     #[test]
     fn all_named_presets_resolve() {
         for name in names() {
-            let p = lookup(name);
+            let p = unwrap_preset(name);
             assert_eq!(p.name, *name, "lookup({name}) returned {}", p.name);
         }
     }
 
     #[test]
-    fn unknown_falls_back_to_default() {
-        let p = lookup("nonexistent_preset");
-        assert_eq!(p.name, "default");
+    fn unknown_preset_returns_none() {
+        assert!(
+            lookup("nonexistent_preset").is_none(),
+            "lookup of unknown preset must return None so callers can reject at load time",
+        );
+        // Specifically: the fictional `drums` preset is removed and
+        // must surface as a load-time error (Issue 9 in the DSL
+        // handoff). Channel-9 drum dispatch is opted into via
+        // `bus drums : synth 'default' @ ch=10`, never via preset.
+        assert!(lookup("drums").is_none());
+        assert!(lookup("kit").is_none());
     }
 
     #[test]
@@ -786,7 +806,7 @@ mod tests {
             "bass_pluck",
         ];
         for name in documented {
-            let p = lookup(name);
+            let p = unwrap_preset(name);
             assert_eq!(p.name, name, "lookup({name}) returned {}", p.name);
         }
     }
@@ -794,7 +814,7 @@ mod tests {
     #[test]
     fn aliases_resolve_to_epiano() {
         for alias in ["epiano", "e_piano", "rhodes"] {
-            let p = lookup(alias);
+            let p = unwrap_preset(alias);
             assert_eq!(p.name, "epiano", "alias {alias}");
         }
     }
@@ -802,7 +822,7 @@ mod tests {
     #[test]
     fn every_preset_passes_sanity_ranges() {
         for name in names() {
-            let p = lookup(name);
+            let p = unwrap_preset(name);
             assert!(
                 (0.0..=1.5).contains(&p.osc1_level),
                 "{name}: osc1_level {} out of [0, 1.5]",
@@ -849,7 +869,7 @@ mod tests {
         let wt = WavetableRegistry::default_set();
         let smp = SampleRegistry::default_set();
         for name in names() {
-            let p = lookup(name);
+            let p = unwrap_preset(name);
             match p.voice_kind {
                 VoiceKindTag::Subtractive => {
                     // Subtractive presets ignore the ids; nothing to check.
@@ -875,12 +895,12 @@ mod tests {
     #[test]
     fn new_voice_kind_presets_resolve() {
         for name in ["sawtooth_pad", "harmonic_bell", "square_lead", "hollow_flute"] {
-            let p = lookup(name);
+            let p = unwrap_preset(name);
             assert_eq!(p.voice_kind, crate::patch::VoiceKindTag::Wavetable);
             assert_eq!(p.name, name);
         }
         for name in ["piano_hit", "bass_pluck"] {
-            let p = lookup(name);
+            let p = unwrap_preset(name);
             assert_eq!(p.voice_kind, crate::patch::VoiceKindTag::Sample);
             assert_eq!(p.name, name);
         }
@@ -889,7 +909,7 @@ mod tests {
     #[test]
     fn names_list_is_complete() {
         for name in names() {
-            let p = lookup(name);
+            let p = unwrap_preset(name);
             assert_eq!(p.name, *name);
         }
     }

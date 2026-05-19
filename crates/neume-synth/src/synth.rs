@@ -97,10 +97,17 @@ impl DefaultSynth {
         let sr = sample_rate.max(8_000.0);
         let voices = (0..VOICE_COUNT).map(|_| Voice::new(sr)).collect();
         let drums = (0..DRUM_VOICE_COUNT).map(|_| DrumVoice::new(sr)).collect();
-        let default_patch = presets::lookup("default");
+        // `default` and `synth` are both shipped presets; unwrap is
+        // load-time correct (the engine's own preset registry).
+        let default_patch = presets::lookup("default")
+            .expect("`default` preset is always registered");
+        let drum_meta_patch = presets::lookup("synth")
+            .expect("`synth` preset is always registered");
         let channels: [ChannelState; 16] = std::array::from_fn(|i| {
             if i as u8 == DRUM_CHANNEL {
-                ChannelState::new(presets::lookup("synth")) // drum channel preset metadata only
+                // Drum channel preset is metadata only: the audio path
+                // routes through `crate::drums`, not the tonal voicing.
+                ChannelState::new(drum_meta_patch.clone())
             } else {
                 ChannelState::new(default_patch.clone())
             }
@@ -167,13 +174,21 @@ impl DefaultSynth {
         self.sample_rate
     }
 
-    /// Assign a preset to a MIDI channel (1-based channels in user
-    /// space; the API expects 0-based here). Unknown names fall back
-    /// to `default`.
-    pub fn set_program(&mut self, channel: u8, preset_name: &str) {
+    /// Assign a preset to a MIDI channel (0-based). Returns `Err`
+    /// with the unknown name when the preset is not in the
+    /// registered set; the caller is responsible for surfacing a
+    /// user-facing diagnostic.
+    ///
+    /// # Errors
+    ///
+    /// Returns the unknown preset name. The available preset names
+    /// are exposed by [`presets::names`].
+    pub fn set_program(&mut self, channel: u8, preset_name: &str) -> Result<(), String> {
         let idx = channel.min(15) as usize;
-        let p = presets::lookup(preset_name);
+        let p = presets::lookup(preset_name)
+            .ok_or_else(|| preset_name.to_owned())?;
         self.channels[idx] = ChannelState::new(p);
+        Ok(())
     }
 
     /// Current preset name on channel `channel` (0-based).

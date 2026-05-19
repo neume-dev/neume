@@ -58,6 +58,18 @@ pub enum FromProgramError {
         /// Missing member name.
         member: String,
     },
+    /// A `bus X : synth 'NAME'` declaration named a preset that is
+    /// not in the built-in registry. The available preset names come
+    /// from [`neume_synth::presets::names`].
+    #[error("bus `{bus}` references unknown synth preset `{preset}`; available: {available}")]
+    UnknownPreset {
+        /// Bus that referenced the missing preset.
+        bus: String,
+        /// Missing preset name.
+        preset: String,
+        /// Comma-separated list of registered preset names.
+        available: String,
+    },
 }
 
 impl From<GroupError> for FromProgramError {
@@ -82,6 +94,7 @@ struct BusRoute {
 
 /// Build a `Session` from a parsed `Program`.
 pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramError> {
+    validate_synth_presets(prog)?;
     let sched: Schedule = schedule(prog)?;
     let mut session = Session::new(name);
     session.cues = sched.cues.clone();
@@ -499,12 +512,12 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
             let mut route = match body {
                 BusBody::Target(t) => match &t.kind {
                     PortKind::Synth => BusRoute {
-                        output: synth_output(&t.value, name),
-                        midi_channel: synth_channel_for(name, &t.value),
+                        output: synth_output(&t.value),
+                        midi_channel: 0,
                     },
                     PortKind::Midi => BusRoute {
                         output: format!("midi:{}", t.value),
-                        midi_channel: drum_channel_or_default(name),
+                        midi_channel: 0,
                     },
                     PortKind::Osc => BusRoute {
                         output: format!("osc:{}", t.value),
@@ -512,7 +525,7 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
                     },
                     PortKind::Device => BusRoute {
                         output: format!("device:{}", t.value),
-                        midi_channel: drum_channel_or_default(name),
+                        midi_channel: 0,
                     },
                     PortKind::Cv => BusRoute {
                         output: format!("cv:{}", t.value),
@@ -524,7 +537,7 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
                             t.value,
                             t.plugin.as_deref().unwrap_or("")
                         ),
-                        midi_channel: synth_channel_for(name, ""),
+                        midi_channel: 0,
                     },
                     PortKind::Clap => BusRoute {
                         output: format!(
@@ -532,7 +545,7 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
                             t.value,
                             t.plugin.as_deref().unwrap_or("")
                         ),
-                        midi_channel: synth_channel_for(name, ""),
+                        midi_channel: 0,
                     },
                     PortKind::Audio => BusRoute {
                         output: format!("audio:{}", t.value),
@@ -553,14 +566,14 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
                             existing.clone()
                         } else {
                             BusRoute {
-                                output: synth_output("", name),
-                                midi_channel: synth_channel_for(name, ""),
+                                output: synth_output(""),
+                                midi_channel: 0,
                             }
                         }
                     } else {
                         BusRoute {
-                            output: synth_output("", name),
-                            midi_channel: synth_channel_for(name, ""),
+                            output: synth_output(""),
+                            midi_channel: 0,
                         }
                     }
                 }
@@ -678,9 +691,13 @@ fn resolve_route(bus_name: &str, registry: &HashMap<String, BusRoute>) -> BusRou
     if let Some(route) = registry.get(bus_name) {
         return route.clone();
     }
+    // Auto-created buses (a voice references an undeclared bus name)
+    // route to `synth:default` on channel 0. To opt in to GM drum
+    // dispatch, declare the bus explicitly: `bus drums : synth
+    // 'default' @ ch=10`.
     BusRoute {
-        output: synth_output("", bus_name),
-        midi_channel: synth_channel_for(bus_name, ""),
+        output: synth_output(""),
+        midi_channel: 0,
     }
 }
 
@@ -724,46 +741,48 @@ fn device_attr_u8(attrs: &[neume_dsl::ast::AttrEntry], key: &str) -> Option<u8> 
     })
 }
 
-fn synth_output(preset: &str, bus_name: &str) -> String {
-    let resolved = if preset.is_empty() {
-        if is_percussion_name(bus_name) {
-            "drums"
-        } else {
-            "default"
+/// Walk every `bus X : synth 'NAME'` declaration and reject at load
+/// time if `NAME` is not in [`neume_synth::presets::names`]. Empty
+/// preset (`bus X : synth`) is allowed and resolves to `default`.
+fn validate_synth_presets(prog: &Program) -> Result<(), FromProgramError> {
+    for stmt in &prog.statements {
+        let Stmt::BusDecl { name, body, .. } = stmt else { continue };
+        let BusBody::Target(t) = body else { continue };
+        if !matches!(t.kind, PortKind::Synth) {
+            continue;
         }
-    } else {
-        preset
-    };
+        if t.value.is_empty() {
+            continue;
+        }
+        if neume_synth::presets::lookup(&t.value).is_none() {
+            let mut available: Vec<&str> = neume_synth::presets::names().iter().copied().collect();
+            available.sort_unstable();
+            return Err(FromProgramError::UnknownPreset {
+                bus: name.clone(),
+                preset: t.value.clone(),
+                available: available.join(", "),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Build the `synth:<preset>` output string for a tonal bus.
+///
+/// Empty preset selects `default`; that's the only convention. No
+/// name-based magic: a bus declared `bus drum : synth 'default'`
+/// routes to `synth:default` on channel 0, just like every other
+/// tonal bus. Drum-kit dispatch is opted in via the explicit `@ ch=10`
+/// attribute on the bus declaration, never inferred from the bus
+/// name or the preset name.
+fn synth_output(preset: &str) -> String {
+    let resolved = if preset.is_empty() { "default" } else { preset };
     format!("synth:{resolved}")
-}
-
-fn synth_channel_for(bus_name: &str, preset: &str) -> u8 {
-    if preset.eq_ignore_ascii_case("drums")
-        || preset.eq_ignore_ascii_case("kit")
-        || is_percussion_name(bus_name)
-    {
-        9
-    } else {
-        0
-    }
-}
-
-fn drum_channel_or_default(bus_name: &str) -> u8 {
-    if is_percussion_name(bus_name) {
-        9
-    } else {
-        0
-    }
 }
 
 fn ceil_bar(ticks: Ticks) -> Ticks {
     let bars = (ticks + BAR - 1) / BAR;
     bars * BAR
-}
-
-fn is_percussion_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower.contains("drum") || lower.contains("kit") || lower.contains("perc")
 }
 
 #[cfg(test)]
@@ -880,13 +899,17 @@ mod tests {
     }
 
     #[test]
-    fn drums_bus_without_decl_routes_to_synth_channel_10() {
+    fn auto_created_bus_routes_to_synth_default_on_channel_zero() {
+        // The percussion-name magic is gone: any auto-created bus
+        // (a voice references an undeclared bus name) routes to
+        // `synth:default` on channel 0. Drum dispatch is opted in
+        // by declaring `bus drums : synth 'default' @ ch=10`.
         let src = "voice kick on drums = \"bd ~ bd ~\"\n";
         let prog = neume_dsl::parse(src).unwrap();
         let s = from_program(&prog, "test").unwrap();
         let t = &s.tracks[0];
-        assert_eq!(t.output, "synth:drums");
-        assert_eq!(t.midi_channel, 9);
+        assert_eq!(t.output, "synth:default");
+        assert_eq!(t.midi_channel, 0);
     }
 
     #[test]
@@ -901,14 +924,60 @@ mod tests {
 
     #[test]
     fn midi_bus_decl_routes_to_external_port() {
+        // No more name-based channel inference: midi buses default
+        // to channel 0; the user opts in to GM drum dispatch via
+        // `@ ch=10`.
         let src = concat!(
-            "bus drums : midi 'IAC'\n",
+            "bus drums @ ch=10 : midi 'IAC'\n",
             "voice kick on drums = \"bd ~\"\n",
         );
         let prog = neume_dsl::parse(src).unwrap();
         let s = from_program(&prog, "test").unwrap();
         let t = &s.tracks[0];
         assert_eq!(t.output, "midi:IAC");
+        assert_eq!(t.midi_channel, 9);
+    }
+
+    #[test]
+    fn unknown_synth_preset_is_rejected_at_load_time() {
+        let src = concat!(
+            "bus pad : synth 'nonexistent_preset'\n",
+            "voice lead on pad = \"60\"\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let err = from_program(&prog, "test").unwrap_err();
+        match err {
+            FromProgramError::UnknownPreset { bus, preset, available } => {
+                assert_eq!(bus, "pad");
+                assert_eq!(preset, "nonexistent_preset");
+                assert!(available.contains("default"));
+                assert!(available.contains("piano"));
+            }
+            other => panic!("expected UnknownPreset, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn drums_preset_name_is_rejected_at_load_time() {
+        // Issue 9: there is no `'drums'` preset. Users must declare
+        // `bus drums : synth 'default' @ ch=10` instead.
+        let src = "bus drums : synth 'drums'\n";
+        let prog = neume_dsl::parse(src).unwrap();
+        let err = from_program(&prog, "test").unwrap_err();
+        assert!(matches!(err, FromProgramError::UnknownPreset { .. }));
+    }
+
+    #[test]
+    fn explicit_drum_bus_declaration_routes_to_channel_nine() {
+        // The blessed shape for GM drum dispatch: explicit `@ ch=10`.
+        let src = concat!(
+            "bus drums @ ch=10 : synth 'default'\n",
+            "voice kick on drums = \"bd ~\"\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let s = from_program(&prog, "test").unwrap();
+        let t = &s.tracks[0];
+        assert_eq!(t.output, "synth:default");
         assert_eq!(t.midi_channel, 9);
     }
 
