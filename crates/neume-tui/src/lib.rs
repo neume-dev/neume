@@ -22,6 +22,7 @@ pub mod bridge;
 pub mod commands;
 pub mod event;
 pub mod highlight;
+pub mod highlight_foreign;
 pub mod language_view;
 pub mod modes;
 pub mod theme;

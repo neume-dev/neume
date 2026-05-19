@@ -1,0 +1,30 @@
+
+
+
+
+
+
+
+
+
+                                    ┌ Language View — Ctrl-Shift-L ────────────────┐
+                                    │>  * Native (.neu)                            │
+                                    │     Lilypond                                 │
+                                    │     ABC notation                             │
+                                    │     SuperCollider                            │
+                                    │     Csound                                   │
+                                    │     Tidal mini-notation                      │
+                                    │     Tidal Cycles                             │
+                                    │                                              │
+                                    │                                              │
+                                    │                                              │
+                                    └──────────────────────────────────────────────┘
+
+
+
+
+
+
+
+
+

@@ -23,6 +23,8 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::app::{App, Focus};
 use crate::highlight;
+use crate::highlight_foreign;
+use crate::language_view::LanguageView;
 use crate::theme::Role;
 
 /// Render the source pane with syntax highlighting.
@@ -42,7 +44,12 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let lines = highlight::highlight_source(app.source.lines(), theme);
+    let lines = match app.active_language_view {
+        LanguageView::Native => highlight::highlight_source(app.source.lines(), theme),
+        LanguageView::Foreign(lang) => {
+            highlight_foreign::highlight_foreign(lang, app.source.lines(), theme)
+        }
+    };
     let (cursor_row, cursor_col) = app.source.cursor();
 
     let line_count = app.source.lines().len();
