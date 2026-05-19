@@ -2043,6 +2043,8 @@ dependencies = [
  "panproto-gat 0.48.3",
  "panproto-schema 0.48.3",
  "proptest",
+ "rand 0.10.1",
+ "rand_chacha 0.10.0",
  "serde",
  "serde_json",
  "thiserror 2.0.18",

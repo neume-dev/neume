@@ -30,8 +30,10 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod bridge_handler;
 pub mod effect;
 pub mod handler;
+pub mod kernel_handler;
 pub mod lens_handler;
 pub mod param;
 pub mod param_handler;
@@ -40,6 +42,8 @@ pub mod term;
 
 pub use effect::{Effect, EffectFamily, EffectKind, effect_theory};
 pub use handler::{Chain, FamilyHandler, Handler, HandlerError, NeverHandler, TracingHandler, run};
+pub use bridge_handler::BridgeHandler;
+pub use kernel_handler::KernelHandler;
 pub use lens_handler::LensHandler;
 pub use sched_handler::SchedHandler;
 pub use param::{
