@@ -14,6 +14,7 @@
 
 use std::sync::Mutex;
 
+use neume_core::MidiEvent;
 use neume_core::ticks::Ticks;
 use rosc::OscMessage;
 
@@ -311,10 +312,10 @@ impl Engine {
         }
     }
 
-    /// Schedule a neume_core::Pattern starting at `base_tick`.
+    /// Schedule a neume_core::Pattern<MidiEvent> starting at `base_tick`.
     pub fn schedule_pattern(
         &self,
-        pattern: &neume_core::Pattern,
+        pattern: &neume_core::Pattern<MidiEvent>,
         base_tick: Ticks,
         destination: &str,
     ) {
@@ -354,12 +355,12 @@ mod tests {
 
     #[test]
     fn pattern_schedules_note_on_and_off() {
-        use neume_core::{Event, Pattern};
+        use neume_core::{MidiEvent, Pattern};
         let t = Transport::new();
         t.play();
         let engine = Engine::new(t);
         let p = Pattern::from_events(
-            [Event::new(0, 240, 60, 100, 9).unwrap()],
+            [MidiEvent::new(0, 240, 60, 100, 9).unwrap()],
             "kick",
         );
         engine.schedule_pattern(&p, 0, "drums");
@@ -371,14 +372,14 @@ mod tests {
     /// Helper: build a 4-event pattern with the given start ticks and a
     /// uniform short duration. Each event has a unique pitch so the
     /// caller can confirm identity is preserved through dispatch.
-    fn four_event_pattern() -> neume_core::Pattern {
-        use neume_core::{Event, Pattern};
+    fn four_event_pattern() -> neume_core::Pattern<MidiEvent> {
+        use neume_core::{MidiEvent, Pattern};
         Pattern::from_events(
             [
-                Event::new(0, 120, 60, 100, 0).unwrap(),
-                Event::new(480, 120, 62, 100, 0).unwrap(),
-                Event::new(960, 120, 64, 100, 0).unwrap(),
-                Event::new(1440, 120, 65, 100, 0).unwrap(),
+                MidiEvent::new(0, 120, 60, 100, 0).unwrap(),
+                MidiEvent::new(480, 120, 62, 100, 0).unwrap(),
+                MidiEvent::new(960, 120, 64, 100, 0).unwrap(),
+                MidiEvent::new(1440, 120, 65, 100, 0).unwrap(),
             ],
             "four",
         )
@@ -430,9 +431,9 @@ mod tests {
 
     #[test]
     fn empty_pattern_schedules_nothing() {
-        use neume_core::Pattern;
+        use neume_core::{MidiEvent, Pattern};
         let engine = Engine::new(transport_playing());
-        let p = Pattern::from_events(std::iter::empty::<neume_core::Event>(), "empty");
+        let p = Pattern::from_events(std::iter::empty::<neume_core::MidiEvent>(), "empty");
         engine.schedule_pattern(&p, 0, "synth:default");
         let batch = engine.pump_block_window(0, 4000, 48_000);
         assert!(batch.is_empty());
@@ -440,19 +441,19 @@ mod tests {
 
     #[test]
     fn multiple_patterns_interleave_in_tick_order() {
-        use neume_core::{Event, Pattern};
+        use neume_core::{MidiEvent, Pattern};
         let engine = Engine::new(transport_playing());
         let p_a = Pattern::from_events(
             [
-                Event::new(0, 100, 60, 100, 0).unwrap(),
-                Event::new(480, 100, 61, 100, 0).unwrap(),
+                MidiEvent::new(0, 100, 60, 100, 0).unwrap(),
+                MidiEvent::new(480, 100, 61, 100, 0).unwrap(),
             ],
             "a",
         );
         let p_b = Pattern::from_events(
             [
-                Event::new(240, 100, 70, 100, 0).unwrap(),
-                Event::new(720, 100, 71, 100, 0).unwrap(),
+                MidiEvent::new(240, 100, 70, 100, 0).unwrap(),
+                MidiEvent::new(720, 100, 71, 100, 0).unwrap(),
             ],
             "b",
         );

@@ -79,12 +79,14 @@ fn piano() -> Patch {
         noise_level: 0.0,
         amp_env: AdsrParams {
             attack: 0.003,
+            hold: 0.0,
             decay: 1.2,
             sustain: 0.0,
             release: 0.35,
         },
         filt_env: AdsrParams {
             attack: 0.0,
+            hold: 0.0,
             decay: 0.6,
             sustain: 0.0,
             release: 0.3,
@@ -125,12 +127,14 @@ fn epiano() -> Patch {
         noise_level: 0.0,
         amp_env: AdsrParams {
             attack: 0.002,
+            hold: 0.0,
             decay: 0.9,
             sustain: 0.15,
             release: 0.45,
         },
         filt_env: AdsrParams {
             attack: 0.0,
+            hold: 0.0,
             decay: 0.5,
             sustain: 0.0,
             release: 0.3,
@@ -171,6 +175,7 @@ fn organ() -> Patch {
         noise_level: 0.0,
         amp_env: AdsrParams {
             attack: 0.005,
+            hold: 0.0,
             decay: 0.0,
             sustain: 1.0,
             release: 0.05,
@@ -212,12 +217,14 @@ fn strings() -> Patch {
         noise_level: 0.0,
         amp_env: AdsrParams {
             attack: 0.25,
+            hold: 0.0,
             decay: 0.3,
             sustain: 0.85,
             release: 0.6,
         },
         filt_env: AdsrParams {
             attack: 0.3,
+            hold: 0.0,
             decay: 0.4,
             sustain: 0.7,
             release: 0.4,
@@ -258,12 +265,14 @@ fn brass() -> Patch {
         noise_level: 0.0,
         amp_env: AdsrParams {
             attack: 0.04,
+            hold: 0.0,
             decay: 0.25,
             sustain: 0.75,
             release: 0.25,
         },
         filt_env: AdsrParams {
             attack: 0.03,
+            hold: 0.0,
             decay: 0.3,
             sustain: 0.5,
             release: 0.25,
@@ -304,12 +313,14 @@ fn pad() -> Patch {
         noise_level: 0.02,
         amp_env: AdsrParams {
             attack: 0.7,
+            hold: 0.0,
             decay: 0.5,
             sustain: 0.9,
             release: 1.2,
         },
         filt_env: AdsrParams {
             attack: 0.9,
+            hold: 0.0,
             decay: 0.6,
             sustain: 0.8,
             release: 1.0,
@@ -350,12 +361,14 @@ fn lead() -> Patch {
         noise_level: 0.0,
         amp_env: AdsrParams {
             attack: 0.005,
+            hold: 0.0,
             decay: 0.2,
             sustain: 0.7,
             release: 0.2,
         },
         filt_env: AdsrParams {
             attack: 0.01,
+            hold: 0.0,
             decay: 0.4,
             sustain: 0.4,
             release: 0.2,
@@ -396,12 +409,14 @@ fn bass() -> Patch {
         noise_level: 0.0,
         amp_env: AdsrParams {
             attack: 0.003,
+            hold: 0.0,
             decay: 0.3,
             sustain: 0.5,
             release: 0.2,
         },
         filt_env: AdsrParams {
             attack: 0.003,
+            hold: 0.0,
             decay: 0.18,
             sustain: 0.0,
             release: 0.2,
@@ -442,12 +457,14 @@ fn pluck() -> Patch {
         noise_level: 0.0,
         amp_env: AdsrParams {
             attack: 0.002,
+            hold: 0.0,
             decay: 0.35,
             sustain: 0.0,
             release: 0.2,
         },
         filt_env: AdsrParams {
             attack: 0.0,
+            hold: 0.0,
             decay: 0.25,
             sustain: 0.0,
             release: 0.1,
@@ -488,12 +505,14 @@ fn bell() -> Patch {
         noise_level: 0.0,
         amp_env: AdsrParams {
             attack: 0.0,
+            hold: 0.0,
             decay: 1.8,
             sustain: 0.0,
             release: 1.0,
         },
         filt_env: AdsrParams {
             attack: 0.0,
+            hold: 0.0,
             decay: 1.0,
             sustain: 0.0,
             release: 0.5,
@@ -534,12 +553,14 @@ fn choir() -> Patch {
         noise_level: 0.03,
         amp_env: AdsrParams {
             attack: 0.5,
+            hold: 0.0,
             decay: 0.4,
             sustain: 0.8,
             release: 0.8,
         },
         filt_env: AdsrParams {
             attack: 0.4,
+            hold: 0.0,
             decay: 0.5,
             sustain: 0.7,
             release: 0.6,
@@ -580,12 +601,14 @@ fn sawtooth_pad() -> Patch {
         wavetable_id: 1, // band-limited saw
         amp_env: AdsrParams {
             attack: 0.5,
+            hold: 0.0,
             decay: 0.4,
             sustain: 0.85,
             release: 0.9,
         },
         filt_env: AdsrParams {
             attack: 0.6,
+            hold: 0.0,
             decay: 0.5,
             sustain: 0.7,
             release: 0.7,
@@ -609,6 +632,7 @@ fn harmonic_bell() -> Patch {
         wavetable_id: 4, // harmonic-bell additive table
         amp_env: AdsrParams {
             attack: 0.0,
+            hold: 0.0,
             decay: 1.6,
             sustain: 0.0,
             release: 0.9,
@@ -633,12 +657,14 @@ fn square_lead() -> Patch {
         wavetable_id: 2, // band-limited square
         amp_env: AdsrParams {
             attack: 0.005,
+            hold: 0.0,
             decay: 0.25,
             sustain: 0.7,
             release: 0.2,
         },
         filt_env: AdsrParams {
             attack: 0.01,
+            hold: 0.0,
             decay: 0.3,
             sustain: 0.4,
             release: 0.2,
@@ -662,6 +688,7 @@ fn hollow_flute() -> Patch {
         wavetable_id: 6, // hollow odd-harmonic additive
         amp_env: AdsrParams {
             attack: 0.08,
+            hold: 0.0,
             decay: 0.2,
             sustain: 0.85,
             release: 0.3,
@@ -686,6 +713,7 @@ fn piano_hit() -> Patch {
         sample_clip_id: 0, // bundled sine pulse
         amp_env: AdsrParams {
             attack: 0.002,
+            hold: 0.0,
             decay: 0.4,
             sustain: 0.0,
             release: 0.25,
@@ -704,6 +732,7 @@ fn bass_pluck() -> Patch {
         sample_clip_id: 1, // bundled saw pulse
         amp_env: AdsrParams {
             attack: 0.002,
+            hold: 0.0,
             decay: 0.3,
             sustain: 0.0,
             release: 0.2,

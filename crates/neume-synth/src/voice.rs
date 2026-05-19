@@ -509,12 +509,14 @@ mod tests {
             key_track: 0.0,
             amp_env: AdsrParams {
                 attack: 0.001,
+                hold: 0.0,
                 decay: 0.0,
                 sustain: 1.0,
                 release: 0.1,
             },
             filt_env: AdsrParams {
                 attack: 0.0,
+                hold: 0.0,
                 decay: 0.0,
                 sustain: 1.0,
                 release: 0.1,

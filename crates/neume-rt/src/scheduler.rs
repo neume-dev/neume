@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use neume_core::MidiEvent;
 use neume_core::ticks::Ticks;
 use serde::{Deserialize, Serialize};
 
@@ -218,12 +219,12 @@ impl Scheduler {
         out
     }
 
-    /// Convert a `neume_core::Pattern` into scheduled NoteOn /
+    /// Convert a `neume_core::Pattern<MidiEvent>` into scheduled NoteOn /
     /// NoteOff events under `destination`. Offsets are added on top
     /// of `base_tick`.
     pub fn schedule_pattern(
         &mut self,
-        pattern: &neume_core::Pattern,
+        pattern: &neume_core::Pattern<MidiEvent>,
         base_tick: Ticks,
         destination: &str,
     ) {
@@ -320,9 +321,9 @@ mod tests {
 
     #[test]
     fn pattern_emits_note_on_and_note_off() {
-        use neume_core::{Event, Pattern};
+        use neume_core::{MidiEvent, Pattern};
         let p = Pattern::from_events(
-            [Event::new(0, 240, 60, 100, 9).unwrap()],
+            [MidiEvent::new(0, 240, 60, 100, 9).unwrap()],
             "kick",
         );
         let mut s = Scheduler::new();

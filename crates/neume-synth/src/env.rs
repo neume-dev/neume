@@ -7,12 +7,21 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Parameter snapshot for an ADSR. Seconds for time stages, level
-/// in `[0.0, 1.0]` for sustain.
+/// Parameter snapshot for an ADSR with an optional **hold** stage
+/// between attack and decay (AHDSR). Setting `hold = 0.0` keeps the
+/// envelope a plain ADSR — the hold stage transitions out
+/// immediately and the curve is byte-identical to the older
+/// no-hold envelope.
+///
+/// Times in seconds, level in `[0.0, 1.0]` for sustain.
 #[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AdsrParams {
     /// Attack time in seconds.
     pub attack: f32,
+    /// Hold time in seconds — duration the envelope stays at peak
+    /// level after attack completes before decay starts. Default 0.
+    #[serde(default)]
+    pub hold: f32,
     /// Decay time in seconds.
     pub decay: f32,
     /// Sustain level in `[0.0, 1.0]`.
@@ -22,11 +31,13 @@ pub struct AdsrParams {
 }
 
 impl AdsrParams {
-    /// A snappy short envelope: 5ms / 80ms / 0.5 / 200ms.
+    /// A snappy short envelope: 5ms attack, no hold, 80ms decay,
+    /// sustain 0.5, 200ms release.
     #[must_use]
     pub const fn snappy() -> Self {
         Self {
             attack: 0.005,
+            hold: 0.0,
             decay: 0.08,
             sustain: 0.5,
             release: 0.2,
@@ -44,12 +55,14 @@ impl Default for AdsrParams {
 enum Stage {
     Idle,
     Attack,
+    /// Hold-at-peak stage: level pinned at 1.0 for `hold` seconds.
+    Hold,
     Decay,
     Sustain,
     Release,
 }
 
-/// One ADSR envelope instance.
+/// One ADSR envelope instance (with optional hold stage).
 #[derive(Clone, Debug)]
 pub struct Adsr {
     sample_rate: f32,
@@ -58,6 +71,8 @@ pub struct Adsr {
     level: f32,
     target: f32,
     coef: f32,
+    /// Samples remaining in the Hold stage (counted down per tick).
+    hold_samples_left: u32,
 }
 
 impl Adsr {
@@ -72,6 +87,7 @@ impl Adsr {
             level: 0.0,
             target: 0.0,
             coef: 1.0,
+            hold_samples_left: 0,
         }
     }
 
@@ -92,10 +108,13 @@ impl Adsr {
         !matches!(self.stage, Stage::Idle)
     }
 
-    /// `true` while the gate is held (attack/decay/sustain).
+    /// `true` while the gate is held (attack/hold/decay/sustain).
     #[must_use]
     pub fn is_held(&self) -> bool {
-        matches!(self.stage, Stage::Attack | Stage::Decay | Stage::Sustain)
+        matches!(
+            self.stage,
+            Stage::Attack | Stage::Hold | Stage::Decay | Stage::Sustain
+        )
     }
 
     /// Current envelope value without advancing.
@@ -130,9 +149,27 @@ impl Adsr {
                 self.level += (self.target - self.level) * self.coef;
                 if self.level >= 1.0 {
                     self.level = 1.0;
+                    if self.params.hold > 0.0 {
+                        // Enter Hold stage: hold-at-peak for `hold`
+                        // seconds before decay begins.
+                        self.stage = Stage::Hold;
+                        self.hold_samples_left =
+                            (self.params.hold * self.sample_rate).round().max(0.0) as u32;
+                    } else {
+                        self.stage = Stage::Decay;
+                        self.target = self.params.sustain;
+                        self.coef = stage_coef(self.params.decay, self.sample_rate);
+                    }
+                }
+            }
+            Stage::Hold => {
+                self.level = 1.0;
+                if self.hold_samples_left == 0 {
                     self.stage = Stage::Decay;
                     self.target = self.params.sustain;
                     self.coef = stage_coef(self.params.decay, self.sample_rate);
+                } else {
+                    self.hold_samples_left -= 1;
                 }
             }
             Stage::Decay => {
@@ -173,10 +210,61 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hold_stage_pins_at_peak_for_configured_seconds() {
+        // 1 ms attack, 10 ms hold, 1 ms decay, 0 sustain.
+        let mut env = Adsr::new(48_000.0);
+        env.set_params(AdsrParams {
+            attack: 0.001,
+            hold: 0.010,
+            decay: 0.001,
+            sustain: 0.0,
+            release: 0.001,
+        });
+        env.gate_on();
+        // 1 ms = 48 samples to reach peak; then 10 ms hold = 480 samples.
+        // After 200 samples we should still be at 1.0 (in hold stage).
+        for _ in 0..200 {
+            env.tick();
+        }
+        assert!((env.level() - 1.0).abs() < 0.01, "hold should pin at 1.0; got {}", env.level());
+        // After 600 total samples (>10 ms past peak) we should be
+        // through hold and approaching/past decay.
+        for _ in 0..600 {
+            env.tick();
+        }
+        assert!(env.level() < 0.1, "after hold + decay should fall to ~0; got {}", env.level());
+    }
+
+    #[test]
+    fn hold_zero_keeps_legacy_adsr_curve() {
+        // hold=0 should match the no-hold path: attack peaks, decay
+        // starts immediately. Equivalent test to the snappy default.
+        let mut env = Adsr::new(48_000.0);
+        env.set_params(AdsrParams {
+            attack: 0.001,
+            hold: 0.0,
+            decay: 0.001,
+            sustain: 0.3,
+            release: 0.001,
+        });
+        env.gate_on();
+        for _ in 0..200 {
+            env.tick();
+        }
+        // After 200 samples (~4 ms), should be at or near sustain (0.3).
+        assert!(
+            (env.level() - 0.3).abs() < 0.05,
+            "no-hold envelope should reach sustain; got {}",
+            env.level()
+        );
+    }
+
+    #[test]
     fn full_envelope_runs_to_idle() {
         let mut env = Adsr::new(48_000.0);
         env.set_params(AdsrParams {
             attack: 0.001,
+            hold: 0.0,
             decay: 0.001,
             sustain: 0.5,
             release: 0.001,
@@ -206,6 +294,7 @@ mod tests {
         let mut env = Adsr::new(48_000.0);
         env.set_params(AdsrParams {
             attack: 0.001,
+            hold: 0.0,
             decay: 1.0,
             sustain: 0.0,
             release: 0.001,
@@ -224,6 +313,7 @@ mod tests {
         let mut env = Adsr::new(48_000.0);
         env.set_params(AdsrParams {
             attack: 0.0,
+            hold: 0.0,
             decay: 1.0,
             sustain: 1.0,
             release: 0.1,
@@ -243,6 +333,7 @@ mod tests {
         let mut env = Adsr::new(48_000.0);
         env.set_params(AdsrParams {
             attack: 0.0,
+            hold: 0.0,
             decay: 0.0,
             sustain: 0.8,
             release: 0.0,
@@ -269,6 +360,7 @@ mod tests {
         let mut env = Adsr::new(48_000.0);
         env.set_params(AdsrParams {
             attack: 0.010,
+            hold: 0.0,
             decay: 0.050,
             sustain: 0.7,
             release: 0.200,
@@ -297,6 +389,7 @@ mod tests {
         let mut env = Adsr::new(48_000.0);
         env.set_params(AdsrParams {
             attack: 0.100,
+            hold: 0.0,
             decay: 0.0,
             sustain: 1.0,
             release: 0.001,
@@ -334,6 +427,7 @@ mod tests {
         let mut env = Adsr::new(48_000.0);
         env.set_params(AdsrParams {
             attack: 0.050,
+            hold: 0.0,
             decay: 0.0,
             sustain: 1.0,
             release: 0.1,
@@ -361,6 +455,7 @@ mod tests {
         let mut env = Adsr::new(48_000.0);
         env.set_params(AdsrParams {
             attack: 0.100,
+            hold: 0.0,
             decay: 0.0,
             sustain: 1.0,
             release: 0.050,

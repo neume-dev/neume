@@ -23,18 +23,26 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-dsp/0.1.0")]
 
+pub mod bit_crush;
+pub mod chain;
+pub mod coarse_pitch;
 pub mod compressor;
 pub mod delay;
 pub mod eq;
+pub mod formant;
 pub mod limiter;
 pub mod lufs;
 pub mod reverb;
 pub mod saturator;
 pub mod spectrum;
 
+pub use bit_crush::{BitCrush, BitCrushParams};
+pub use chain::{ChainTarget, EffectChain};
+pub use coarse_pitch::{CoarsePitch, CoarsePitchParams};
 pub use compressor::{Compressor, CompressorParams, DetectorMode};
 pub use delay::{Delay, DelayParams, MAX_DELAY_SECONDS};
 pub use eq::{BandMode, BandParams, EqEight, EqEightParams, BANDS};
+pub use formant::{FormantFilter, FormantParams, Vowel};
 pub use limiter::{Limiter, LimiterParams};
 pub use lufs::{LoudnessMeter, LUFS_FLOOR};
 pub use reverb::{Reverb, ReverbParams};

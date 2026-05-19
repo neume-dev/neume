@@ -36,6 +36,7 @@ pub mod plugin;
 pub mod plugin_host;
 pub mod plugin_window;
 pub mod scheduler;
+pub mod stream_source;
 pub mod tempo_map;
 pub mod transport;
 pub mod vst3_host;
@@ -77,6 +78,7 @@ pub use plugin_window::{
 pub use vst3_host::Vst3Host;
 pub use vst3_preset::{PresetError, Vst3Preset, load_vst3_preset, parse_vst3_preset};
 pub use scheduler::{DispatchedEvent, SchedEvent, Scheduler};
+pub use stream_source::StreamSource;
 pub use tempo_map::{ActiveRamp, RampSegment, TempoCurve, TempoMap, TempoPoint};
 pub use transport::{
     DEFAULT_BPM, DEFAULT_PPQ, DEFAULT_SAMPLE_RATE, Transport, frames_to_ticks, ticks_to_frames,

@@ -111,12 +111,14 @@ impl Default for Patch {
             noise_level: 0.0,
             amp_env: AdsrParams {
                 attack: 0.005,
+                hold: 0.0,
                 decay: 0.15,
                 sustain: 0.7,
                 release: 0.25,
             },
             filt_env: AdsrParams {
                 attack: 0.01,
+                hold: 0.0,
                 decay: 0.4,
                 sustain: 0.3,
                 release: 0.3,
