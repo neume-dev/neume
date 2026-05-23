@@ -603,16 +603,71 @@ impl crate::registry::Lens for Density {
     }
 }
 
+/// `note_walk(step: i32, [lo: i32, hi: i32], [seed: u64])` — walk
+/// each event's pitch by `±step` semitones reflecting off `[lo, hi]`.
+///
+/// Use as a melodic-drift lens on a deterministic sequencer pattern,
+/// e.g. `burble |> note_walk(2, [60, 80], 19)` lets the sequence
+/// wander within a modal window without losing rhythmic identity.
+///
+/// Distinct from `random_walk`, which emits a continuous CV / pitch-
+/// bend sequence ignoring the input pattern's pitches.
+pub struct NoteWalk;
+impl crate::registry::Lens for NoteWalk {
+    fn name(&self) -> &str {
+        "note_walk"
+    }
+    fn apply(
+        &self,
+        p: &Pattern<MidiEvent>,
+        args: &[LensArg],
+        ctx: &LensCtx,
+    ) -> Result<(Pattern<MidiEvent>, Ticks), LensError> {
+        let step = expect_i32(args, 0, self.name())?;
+        let bounds = expect_list(args, 1, self.name())?;
+        if bounds.len() != 2 {
+            return Err(LensError::BadArg {
+                lens: self.name().to_owned(),
+                position: 1,
+                message: format!("expected [lo, hi] list of length 2, got {}", bounds.len()),
+            });
+        }
+        let pick_int = |i: usize| -> Result<i32, LensError> {
+            match &bounds[i] {
+                LensArg::Int(n) => Ok(*n),
+                LensArg::UInt(n) => i32::try_from(*n).map_err(|_| LensError::BadArg {
+                    lens: self.name().to_owned(),
+                    position: 1,
+                    message: format!("bound {i} does not fit in i32"),
+                }),
+                _ => Err(LensError::BadArg {
+                    lens: self.name().to_owned(),
+                    position: 1,
+                    message: format!("bound {i} must be an integer"),
+                }),
+            }
+        };
+        let lo = pick_int(0)?;
+        let hi = pick_int(1)?;
+        let seed = opt_u64(args, 2);
+        Ok((crate::note_walk::note_walk(p, step, lo, hi, seed), ctx.span))
+    }
+}
+
 /// Construct a `LensRegistry` populated with every built-in lens.
 ///
-/// The set spans the original 16 transformation lenses (transpose,
-/// octave, delay, accent, ghost, swing, humanize, ...), the
-/// motif-group action operators (retrograde, invert, augment,
-/// diminish, rotate, permute), the operad operators (seq, par,
-/// graft), the alignment lenses (inner/outer/squeeze), and the
-/// five telluric extensions (density, color, random_walk, glide,
-/// choice). Names are unique; later insertions override earlier
-/// ones with the same name.
+/// Currently registered: the 19 transformation lenses (transpose,
+/// octave, delay, repeat, channel, humanize, swing, fade_in,
+/// fade_out, velocity_arc, vinyl_drift, strip, accent, ghost, grace,
+/// approach, phrase, noise, push_pull), the two pattern-generation
+/// lenses (color, density), and the melodic-drift lens (note_walk).
+/// `random_walk`, `glide`, and `choice` exist as library functions
+/// in this crate but are not registered as DSL lenses: `random_walk`
+/// emits a CV sequence and `glide` emits pitch-bend events, neither
+/// of which compose with the `Pattern<MidiEvent>` pipeline; `choice`
+/// re-implements the existing `WeightedChoice` AST node and is
+/// surfaced through the parser, not the lens registry. Names are
+/// unique; later insertions override earlier ones with the same name.
 #[must_use]
 pub fn default_registry() -> LensRegistry {
     let mut reg = LensRegistry::new();
@@ -637,6 +692,7 @@ pub fn default_registry() -> LensRegistry {
     reg.insert(Arc::new(PushPull));
     reg.insert(Arc::new(Color));
     reg.insert(Arc::new(Density));
+    reg.insert(Arc::new(NoteWalk));
     reg
 }
 
