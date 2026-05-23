@@ -1,0 +1,148 @@
+@bpm 60
+@meter 4/4
+@key 'C dorian'
+@title 'Night Axis I: Z-cell'
+@composer 'Aaron Steven White'
+@album 'Night Axis'
+
+# =============================================================
+# Night Axis, Movement I: Z-cell (150 bars @ 60 BPM, ~10:00)
+#
+# A-frame of the ABCBA arch. Bartok "Night Music" texture
+# (Out of Doors mvt 4 / MSPC mvt 3) realised as Sam Prekop
+# warm-pad ambient with no pulse.
+#
+# Harmonic centre: Lendvai T-axis (C, Eb, F#, A) projected
+# through Antokoletz Z(0) = {C, Db, F#, G}. Z(0) is the Bartok
+# tetrachord with maximal inversional symmetry, containing the
+# T-axis pole/counterpole (C, F#) plus two leading tones. It
+# serves as the unifying drone for the whole 60-min piece.
+#
+# Sub-section grid (Fibonacci bars within 150):
+#   i.a   0..21    21 b   silence -> Z(0) cluster fade-in
+#   i.b   21..55   34 b   pad sustains; sub-bass C2 enters bar 34
+#   i.c   55..89   34 b   first "creature" bells (acoustic scale)
+#   i.d   89..144  55 b   X-cell mid pad enters; bells densify
+#   i.e   144..150 6 b    bells stop; pad + sub remain
+# =============================================================
+
+theory pitch  : dorian
+theory rhythm : four_on_floor
+
+# --- Buses ---------------------------------------------------
+bus pad_a  : synth 'warm_pad'
+bus pad_b  : synth 'ambient_drone'
+bus sub    : synth 'deep_bass'
+bus bells  : synth 'glass_bell'
+bus burble : synth 'fm_epiano'
+bus lead   : synth 'soft_lead'
+bus stack  : synth 'ambient_drone'
+
+bus kick    @ ch=11 : synth 'kick_acoustic_bus'
+bus snare   @ ch=12 : synth 'snare_acoustic_bus'
+bus hat     @ ch=13 : synth 'hat_closed_808_bus'
+bus drumkit @ ch=10 : synth 'default'
+
+# --- FX returns (Sam Prekop parallel-reverb architecture) ----
+send plate   : reverb decay=1.2 damping=0.40 width=0.95 predelay_ms=20 mix=1.0
+send hall    : reverb decay=6.5 damping=0.55 width=1.00 predelay_ms=45 mix=1.0
+send shimmer : reverb decay=12.0 damping=0.30 width=1.00 predelay_ms=80 mix=1.0
+send slap    : delay  time=0.450 feedback=0.55 cross_feed=0.80 lp_hz=4500 hp_hz=200 mix=1.0
+send tape    : delay  time=0.750 feedback=0.65 cross_feed=0.20 lp_hz=3200 hp_hz=150 mix=1.0
+send glue    : compressor threshold=-16 ratio=2.0 knee=8 attack=20 release=120
+
+# --- Groove / articulation lenses ----------------------------
+lens breathe    = __in__ |> phrase(:breathe, 32, 0.18)
+lens swell      = __in__ |> phrase(:swell, 64, 0.12)
+lens drift      = __in__ |> vinyl_drift(2, 31)
+lens humanize_l = __in__ |> humanize(8, 5, 17)
+lens humanize_m = __in__ |> humanize(4, 3, 23)
+lens bell_arc   = __in__ |> velocity_arc(0, 32, 28, 0.9) |> humanize_l
+
+# --- Pitch material ------------------------------------------
+# Z(0) = {C, Db, F#, G} stacked in octave 4 (MIDI 60, 61, 66, 67).
+# Antokoletz prime form (0,1,6,7). Two perfect fourths a tritone
+# apart; two semitones a tritone apart; double axis of inversional
+# symmetry. The signature Bartok ambient tetrachord.
+let z0_chord = ("60" || "61" || "66" || "67")
+
+# X-cell = (0,1,2,3) chromatic tetrachord in mid register.
+# Voiced as the "tightest cluster" Bartok uses in Night Music.
+let xcell_chord = ("60" || "61" || "62" || "63")
+
+# C2 pedal. Held under the Z-cell as the absolute pitch axis of
+# the entire 60-min piece.
+let c2_pedal = "36"
+
+# Acoustic-scale creature fragments (C D E F# G A Bb), scattered
+# in octave 5. Each 16-step bar carries 1-3 bell hits at Fibonacci-
+# adjacent positions; rest of the bar is silence. Pitches drawn
+# from the acoustic scale on C: MIDI 72, 74, 76, 78, 79, 81, 82.
+let bell_cell_a = "~ ~ ~ ~ 72 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
+let bell_cell_b = "~ ~ ~ ~ ~ ~ ~ ~ 74 ~ ~ ~ ~ ~ ~ ~"
+let bell_cell_c = "~ ~ ~ ~ 78 ~ ~ ~ ~ ~ ~ ~ ~ 81 ~ ~"
+let bell_cell_d = "~ ~ 82 ~ ~ ~ ~ 79 ~ ~ ~ 76 ~ ~ ~ ~"
+let bell_cell_e = "~ ~ ~ ~ ~ ~ ~ ~ 72 ~ ~ ~ ~ ~ ~ ~"
+
+# 34-bar bell phrase for i.c: mostly silence with sparse hits
+let bell_phrase_c = (bell_cell_a >> bell_cell_b >> bell_cell_a >> bell_cell_a) |> repeat(8)
+
+# 55-bar bell phrase for i.d: density rises toward bar 131 (8:45)
+let bell_phrase_d = (bell_cell_c >> bell_cell_d >> bell_cell_d >> bell_cell_c >> bell_cell_d) |> repeat(11)
+
+# --- Voices (each sums to 150 bars) --------------------------
+#
+# pad_z: Z(0) cluster sustained for the whole movement, fading
+# in over 21 bars (i.a) and held to the end. Breathe lens gives
+# the slow Prekop swell motion.
+voice pad_z on pad_a = (z0_chord |> repeat(150) |> breathe |> fade_in(0, 21, 0))
+
+# pad_x: X-cell enters at bar 89 (i.d boundary), continues to
+# end. Lower velocity than the Z-cell to sit underneath.
+voice pad_x on pad_b = (rest(89) >> (xcell_chord |> repeat(61) |> swell |> fade_in(89, 105, 0)))
+
+# sub: C2 pedal enters at bar 34, fades in over 21 bars.
+voice sub_drone on sub = (rest(34) >> (c2_pedal |> repeat(116) |> fade_in(34, 55, 0)))
+
+# bells: silent until bar 55, sparse acoustic-scale fragments
+# through i.c (34 bars), denser through i.d (55 bars), then
+# stop for i.e (6 bars of pad + sub only).
+voice bells on bells = (rest(55) >> bell_phrase_c >> bell_phrase_d |> bell_arc |> drift |> fade_out(140, 144, 0))
+
+# --- Parameter automation ------------------------------------
+# Very slow LFOs (sub-audio, period ~50 sec) on cutoff give the
+# imperceptible pad motion that defines the Prekop sound.
+param pad_a.'Cutoff'    = lfo(rate=0.018, depth=0.04, center=0.32)
+param pad_a.'Resonance' = 0.08
+param pad_b.'Cutoff'    = lfo(rate=0.013, depth=0.05, center=0.24)
+param pad_b.'Resonance' = 0.10
+param sub.'Cutoff'      = lfo(rate=0.022, depth=0.005, center=0.018)
+param sub.'Resonance'   = 0.06
+param bells.'Cutoff'    = lfo(rate=0.041, depth=0.08, center=0.55)
+
+# Reverb mix rises slightly across the movement, deepening
+# the bell-into-pad bloom toward i.d.
+param hall.'Dry/Wet'    = automate :ramp from 0.32 to 0.48 over 150 bars
+param shimmer.'Dry/Wet' = automate :ramp from 0.18 to 0.35 over 150 bars
+
+# --- Submix groups & routing ---------------------------------
+group pads   submix { pad_z pad_x } volume -4 pan 0.0
+group lead_b submix { bells }       volume -8 pan 0.0
+
+send pads   -> hall    amount=-6
+send pads   -> shimmer amount=-12
+send pads   -> glue    amount=0
+send sub    -> hall    amount=-18
+send sub    -> glue    amount=0
+send bells  -> hall    amount=-9
+send bells  -> shimmer amount=-9
+send bells  -> tape    amount=-12
+send lead_b -> hall    amount=-9
+send lead_b -> shimmer amount=-12
+
+# --- Arrangement ---------------------------------------------
+section 'i.a' bars   0..21  voices [pad_z]
+section 'i.b' bars  21..55  voices [pad_z, sub_drone]
+section 'i.c' bars  55..89  voices [pad_z, sub_drone, bells]
+section 'i.d' bars  89..144 voices [pad_z, pad_x, sub_drone, bells]
+section 'i.e' bars 144..150 voices [pad_z, pad_x, sub_drone]

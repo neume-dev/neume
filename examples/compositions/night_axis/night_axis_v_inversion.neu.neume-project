@@ -1,0 +1,1038 @@
+{
+  "version": 1,
+  "neume_version": "0.1.0",
+  "created_at": "2026-05-23T16:20:41Z",
+  "updated_at": "2026-05-23T16:20:41Z",
+  "source_file": "examples/compositions/night_axis/night_axis_v_inversion.neu",
+  "source_sha256": "35fd6bc3ec889acf58b63b02c48e3c7253d79aa92687e09c66643fae3ae3c8b8",
+  "transport": {
+    "bpm": null,
+    "launch_quantize": "bar"
+  },
+  "tracks": [
+    {
+      "name": "bells",
+      "volume_db": 0.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false,
+      "arm": false,
+      "sends": [
+        {
+          "target": "hall",
+          "amount_db": -9.0,
+          "mode": "post",
+          "enabled": true
+        },
+        {
+          "target": "shimmer",
+          "amount_db": -9.0,
+          "mode": "post",
+          "enabled": true
+        },
+        {
+          "target": "tape",
+          "amount_db": -12.0,
+          "mode": "post",
+          "enabled": true
+        }
+      ],
+      "plugin_param_overrides": [
+        {
+          "param_id": 0,
+          "param_name": "cutoff",
+          "value": 220.0
+        },
+        {
+          "param_id": 1,
+          "param_name": "resonance",
+          "value": 0.15
+        },
+        {
+          "param_id": 2,
+          "param_name": "gain",
+          "value": 0.5
+        },
+        {
+          "param_id": 3,
+          "param_name": "pan",
+          "value": 0.0
+        },
+        {
+          "param_id": 4,
+          "param_name": "reverb_send",
+          "value": 0.65
+        },
+        {
+          "param_id": 5,
+          "param_name": "osc1_level",
+          "value": 0.0
+        },
+        {
+          "param_id": 6,
+          "param_name": "osc2_level",
+          "value": 0.0
+        },
+        {
+          "param_id": 7,
+          "param_name": "osc2_detune",
+          "value": 7.0
+        },
+        {
+          "param_id": 8,
+          "param_name": "sub_level",
+          "value": 0.0
+        },
+        {
+          "param_id": 9,
+          "param_name": "noise_level",
+          "value": 0.0
+        },
+        {
+          "param_id": 10,
+          "param_name": "amp_attack",
+          "value": 0.001
+        },
+        {
+          "param_id": 11,
+          "param_name": "amp_decay",
+          "value": 1.4
+        },
+        {
+          "param_id": 12,
+          "param_name": "amp_sustain",
+          "value": 0.0
+        },
+        {
+          "param_id": 13,
+          "param_name": "amp_release",
+          "value": 0.9
+        },
+        {
+          "param_id": 14,
+          "param_name": "filt_attack",
+          "value": 0.005
+        },
+        {
+          "param_id": 15,
+          "param_name": "filt_decay",
+          "value": 0.08
+        },
+        {
+          "param_id": 16,
+          "param_name": "filt_sustain",
+          "value": 0.5
+        },
+        {
+          "param_id": 17,
+          "param_name": "filt_release",
+          "value": 0.2
+        },
+        {
+          "param_id": 18,
+          "param_name": "filt_env_amount",
+          "value": 0.0
+        },
+        {
+          "param_id": 19,
+          "param_name": "key_track",
+          "value": 0.0
+        },
+        {
+          "param_id": 20,
+          "param_name": "lfo_rate",
+          "value": 5.0
+        },
+        {
+          "param_id": 21,
+          "param_name": "lfo_to_pitch",
+          "value": 0.0
+        },
+        {
+          "param_id": 22,
+          "param_name": "lfo_to_cutoff",
+          "value": 0.0
+        },
+        {
+          "param_id": 23,
+          "param_name": "lfo_to_amp",
+          "value": 0.0
+        },
+        {
+          "param_id": 24,
+          "param_name": "mod_to_pitch",
+          "value": 0.0
+        },
+        {
+          "param_id": 25,
+          "param_name": "mod_to_cutoff",
+          "value": 1.0
+        },
+        {
+          "param_id": 26,
+          "param_name": "portamento",
+          "value": 0.0
+        },
+        {
+          "param_id": 27,
+          "param_name": "drum_tune",
+          "value": 0.0
+        },
+        {
+          "param_id": 28,
+          "param_name": "drum_brightness",
+          "value": 1.0
+        },
+        {
+          "param_id": 29,
+          "param_name": "drum_decay",
+          "value": 1.0
+        },
+        {
+          "param_id": 30,
+          "param_name": "drum_drive",
+          "value": 1.0
+        },
+        {
+          "param_id": 31,
+          "param_name": "drum_click",
+          "value": 1.0
+        },
+        {
+          "param_id": 32,
+          "param_name": "drum_noise",
+          "value": 1.0
+        },
+        {
+          "param_id": 33,
+          "param_name": "drum_gain",
+          "value": 1.0
+        },
+        {
+          "param_id": 34,
+          "param_name": "drum_pan",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "name": "pad_atmos",
+      "volume_db": 0.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false,
+      "arm": false,
+      "sends": [],
+      "plugin_param_overrides": [
+        {
+          "param_id": 0,
+          "param_name": "cutoff",
+          "value": 600.0
+        },
+        {
+          "param_id": 1,
+          "param_name": "resonance",
+          "value": 0.1
+        },
+        {
+          "param_id": 2,
+          "param_name": "gain",
+          "value": 0.28
+        },
+        {
+          "param_id": 3,
+          "param_name": "pan",
+          "value": 0.0
+        },
+        {
+          "param_id": 4,
+          "param_name": "reverb_send",
+          "value": 0.8
+        },
+        {
+          "param_id": 5,
+          "param_name": "osc1_level",
+          "value": 0.55
+        },
+        {
+          "param_id": 6,
+          "param_name": "osc2_level",
+          "value": 0.4
+        },
+        {
+          "param_id": 7,
+          "param_name": "osc2_detune",
+          "value": 11.0
+        },
+        {
+          "param_id": 8,
+          "param_name": "sub_level",
+          "value": 0.2
+        },
+        {
+          "param_id": 9,
+          "param_name": "noise_level",
+          "value": 0.06
+        },
+        {
+          "param_id": 10,
+          "param_name": "amp_attack",
+          "value": 1.8
+        },
+        {
+          "param_id": 11,
+          "param_name": "amp_decay",
+          "value": 3.0
+        },
+        {
+          "param_id": 12,
+          "param_name": "amp_sustain",
+          "value": 1.0
+        },
+        {
+          "param_id": 13,
+          "param_name": "amp_release",
+          "value": 3.5
+        },
+        {
+          "param_id": 14,
+          "param_name": "filt_attack",
+          "value": 2.0
+        },
+        {
+          "param_id": 15,
+          "param_name": "filt_decay",
+          "value": 3.0
+        },
+        {
+          "param_id": 16,
+          "param_name": "filt_sustain",
+          "value": 0.75
+        },
+        {
+          "param_id": 17,
+          "param_name": "filt_release",
+          "value": 2.5
+        },
+        {
+          "param_id": 18,
+          "param_name": "filt_env_amount",
+          "value": 1.0
+        },
+        {
+          "param_id": 19,
+          "param_name": "key_track",
+          "value": 0.2
+        },
+        {
+          "param_id": 20,
+          "param_name": "lfo_rate",
+          "value": 0.07
+        },
+        {
+          "param_id": 21,
+          "param_name": "lfo_to_pitch",
+          "value": 0.0
+        },
+        {
+          "param_id": 22,
+          "param_name": "lfo_to_cutoff",
+          "value": 0.5
+        },
+        {
+          "param_id": 23,
+          "param_name": "lfo_to_amp",
+          "value": 0.0
+        },
+        {
+          "param_id": 24,
+          "param_name": "mod_to_pitch",
+          "value": 0.0
+        },
+        {
+          "param_id": 25,
+          "param_name": "mod_to_cutoff",
+          "value": 1.0
+        },
+        {
+          "param_id": 26,
+          "param_name": "portamento",
+          "value": 0.0
+        },
+        {
+          "param_id": 27,
+          "param_name": "drum_tune",
+          "value": 0.0
+        },
+        {
+          "param_id": 28,
+          "param_name": "drum_brightness",
+          "value": 1.0
+        },
+        {
+          "param_id": 29,
+          "param_name": "drum_decay",
+          "value": 1.0
+        },
+        {
+          "param_id": 30,
+          "param_name": "drum_drive",
+          "value": 1.0
+        },
+        {
+          "param_id": 31,
+          "param_name": "drum_click",
+          "value": 1.0
+        },
+        {
+          "param_id": 32,
+          "param_name": "drum_noise",
+          "value": 1.0
+        },
+        {
+          "param_id": 33,
+          "param_name": "drum_gain",
+          "value": 1.0
+        },
+        {
+          "param_id": 34,
+          "param_name": "drum_pan",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "name": "pad_z5",
+      "volume_db": 0.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false,
+      "arm": false,
+      "sends": [],
+      "plugin_param_overrides": [
+        {
+          "param_id": 0,
+          "param_name": "cutoff",
+          "value": 600.0
+        },
+        {
+          "param_id": 1,
+          "param_name": "resonance",
+          "value": 0.15
+        },
+        {
+          "param_id": 2,
+          "param_name": "gain",
+          "value": 0.3
+        },
+        {
+          "param_id": 3,
+          "param_name": "pan",
+          "value": 0.0
+        },
+        {
+          "param_id": 4,
+          "param_name": "reverb_send",
+          "value": 0.55
+        },
+        {
+          "param_id": 5,
+          "param_name": "osc1_level",
+          "value": 0.55
+        },
+        {
+          "param_id": 6,
+          "param_name": "osc2_level",
+          "value": 0.45
+        },
+        {
+          "param_id": 7,
+          "param_name": "osc2_detune",
+          "value": 5.0
+        },
+        {
+          "param_id": 8,
+          "param_name": "sub_level",
+          "value": 0.2
+        },
+        {
+          "param_id": 9,
+          "param_name": "noise_level",
+          "value": 0.03
+        },
+        {
+          "param_id": 10,
+          "param_name": "amp_attack",
+          "value": 0.8
+        },
+        {
+          "param_id": 11,
+          "param_name": "amp_decay",
+          "value": 1.5
+        },
+        {
+          "param_id": 12,
+          "param_name": "amp_sustain",
+          "value": 0.85
+        },
+        {
+          "param_id": 13,
+          "param_name": "amp_release",
+          "value": 1.8
+        },
+        {
+          "param_id": 14,
+          "param_name": "filt_attack",
+          "value": 1.2
+        },
+        {
+          "param_id": 15,
+          "param_name": "filt_decay",
+          "value": 1.5
+        },
+        {
+          "param_id": 16,
+          "param_name": "filt_sustain",
+          "value": 0.75
+        },
+        {
+          "param_id": 17,
+          "param_name": "filt_release",
+          "value": 1.2
+        },
+        {
+          "param_id": 18,
+          "param_name": "filt_env_amount",
+          "value": 1.4
+        },
+        {
+          "param_id": 19,
+          "param_name": "key_track",
+          "value": 0.3
+        },
+        {
+          "param_id": 20,
+          "param_name": "lfo_rate",
+          "value": 0.22
+        },
+        {
+          "param_id": 21,
+          "param_name": "lfo_to_pitch",
+          "value": 0.0
+        },
+        {
+          "param_id": 22,
+          "param_name": "lfo_to_cutoff",
+          "value": 0.45
+        },
+        {
+          "param_id": 23,
+          "param_name": "lfo_to_amp",
+          "value": 0.0
+        },
+        {
+          "param_id": 24,
+          "param_name": "mod_to_pitch",
+          "value": 0.0
+        },
+        {
+          "param_id": 25,
+          "param_name": "mod_to_cutoff",
+          "value": 1.0
+        },
+        {
+          "param_id": 26,
+          "param_name": "portamento",
+          "value": 0.0
+        },
+        {
+          "param_id": 27,
+          "param_name": "drum_tune",
+          "value": 0.0
+        },
+        {
+          "param_id": 28,
+          "param_name": "drum_brightness",
+          "value": 1.0
+        },
+        {
+          "param_id": 29,
+          "param_name": "drum_decay",
+          "value": 1.0
+        },
+        {
+          "param_id": 30,
+          "param_name": "drum_drive",
+          "value": 1.0
+        },
+        {
+          "param_id": 31,
+          "param_name": "drum_click",
+          "value": 1.0
+        },
+        {
+          "param_id": 32,
+          "param_name": "drum_noise",
+          "value": 1.0
+        },
+        {
+          "param_id": 33,
+          "param_name": "drum_gain",
+          "value": 1.0
+        },
+        {
+          "param_id": 34,
+          "param_name": "drum_pan",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "name": "sub_pedal",
+      "volume_db": 0.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false,
+      "arm": false,
+      "sends": [],
+      "plugin_param_overrides": [
+        {
+          "param_id": 0,
+          "param_name": "cutoff",
+          "value": 320.0
+        },
+        {
+          "param_id": 1,
+          "param_name": "resonance",
+          "value": 0.15
+        },
+        {
+          "param_id": 2,
+          "param_name": "gain",
+          "value": 0.65
+        },
+        {
+          "param_id": 3,
+          "param_name": "pan",
+          "value": 0.0
+        },
+        {
+          "param_id": 4,
+          "param_name": "reverb_send",
+          "value": 0.0
+        },
+        {
+          "param_id": 5,
+          "param_name": "osc1_level",
+          "value": 1.0
+        },
+        {
+          "param_id": 6,
+          "param_name": "osc2_level",
+          "value": 0.55
+        },
+        {
+          "param_id": 7,
+          "param_name": "osc2_detune",
+          "value": 0.0
+        },
+        {
+          "param_id": 8,
+          "param_name": "sub_level",
+          "value": 0.3
+        },
+        {
+          "param_id": 9,
+          "param_name": "noise_level",
+          "value": 0.0
+        },
+        {
+          "param_id": 10,
+          "param_name": "amp_attack",
+          "value": 0.008
+        },
+        {
+          "param_id": 11,
+          "param_name": "amp_decay",
+          "value": 0.2
+        },
+        {
+          "param_id": 12,
+          "param_name": "amp_sustain",
+          "value": 0.85
+        },
+        {
+          "param_id": 13,
+          "param_name": "amp_release",
+          "value": 0.08
+        },
+        {
+          "param_id": 14,
+          "param_name": "filt_attack",
+          "value": 0.001
+        },
+        {
+          "param_id": 15,
+          "param_name": "filt_decay",
+          "value": 0.1
+        },
+        {
+          "param_id": 16,
+          "param_name": "filt_sustain",
+          "value": 0.0
+        },
+        {
+          "param_id": 17,
+          "param_name": "filt_release",
+          "value": 0.05
+        },
+        {
+          "param_id": 18,
+          "param_name": "filt_env_amount",
+          "value": 0.3
+        },
+        {
+          "param_id": 19,
+          "param_name": "key_track",
+          "value": 0.3
+        },
+        {
+          "param_id": 20,
+          "param_name": "lfo_rate",
+          "value": 0.0
+        },
+        {
+          "param_id": 21,
+          "param_name": "lfo_to_pitch",
+          "value": 0.0
+        },
+        {
+          "param_id": 22,
+          "param_name": "lfo_to_cutoff",
+          "value": 0.0
+        },
+        {
+          "param_id": 23,
+          "param_name": "lfo_to_amp",
+          "value": 0.0
+        },
+        {
+          "param_id": 24,
+          "param_name": "mod_to_pitch",
+          "value": 0.0
+        },
+        {
+          "param_id": 25,
+          "param_name": "mod_to_cutoff",
+          "value": 0.0
+        },
+        {
+          "param_id": 26,
+          "param_name": "portamento",
+          "value": 0.06
+        },
+        {
+          "param_id": 27,
+          "param_name": "drum_tune",
+          "value": 0.0
+        },
+        {
+          "param_id": 28,
+          "param_name": "drum_brightness",
+          "value": 1.0
+        },
+        {
+          "param_id": 29,
+          "param_name": "drum_decay",
+          "value": 1.0
+        },
+        {
+          "param_id": 30,
+          "param_name": "drum_drive",
+          "value": 1.0
+        },
+        {
+          "param_id": 31,
+          "param_name": "drum_click",
+          "value": 1.0
+        },
+        {
+          "param_id": 32,
+          "param_name": "drum_noise",
+          "value": 1.0
+        },
+        {
+          "param_id": 33,
+          "param_name": "drum_gain",
+          "value": 1.0
+        },
+        {
+          "param_id": 34,
+          "param_name": "drum_pan",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "name": "plate",
+      "volume_db": 0.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false,
+      "arm": false,
+      "sends": [],
+      "plugin_param_overrides": [
+        {
+          "param_id": 0,
+          "param_name": "predelay_ms",
+          "value": 20.0
+        },
+        {
+          "param_id": 1,
+          "param_name": "size",
+          "value": 0.65
+        },
+        {
+          "param_id": 2,
+          "param_name": "decay_s",
+          "value": 1.2
+        },
+        {
+          "param_id": 3,
+          "param_name": "damping",
+          "value": 0.4
+        },
+        {
+          "param_id": 4,
+          "param_name": "width",
+          "value": 0.95
+        },
+        {
+          "param_id": 5,
+          "param_name": "mix",
+          "value": 1.0
+        }
+      ]
+    },
+    {
+      "name": "hall",
+      "volume_db": 0.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false,
+      "arm": false,
+      "sends": [],
+      "plugin_param_overrides": [
+        {
+          "param_id": 0,
+          "param_name": "predelay_ms",
+          "value": 45.0
+        },
+        {
+          "param_id": 1,
+          "param_name": "size",
+          "value": 0.65
+        },
+        {
+          "param_id": 2,
+          "param_name": "decay_s",
+          "value": 6.5
+        },
+        {
+          "param_id": 3,
+          "param_name": "damping",
+          "value": 0.55
+        },
+        {
+          "param_id": 4,
+          "param_name": "width",
+          "value": 1.0
+        },
+        {
+          "param_id": 5,
+          "param_name": "mix",
+          "value": 1.0
+        }
+      ]
+    },
+    {
+      "name": "shimmer",
+      "volume_db": 0.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false,
+      "arm": false,
+      "sends": [],
+      "plugin_param_overrides": [
+        {
+          "param_id": 0,
+          "param_name": "predelay_ms",
+          "value": 80.0
+        },
+        {
+          "param_id": 1,
+          "param_name": "size",
+          "value": 0.65
+        },
+        {
+          "param_id": 2,
+          "param_name": "decay_s",
+          "value": 12.0
+        },
+        {
+          "param_id": 3,
+          "param_name": "damping",
+          "value": 0.3
+        },
+        {
+          "param_id": 4,
+          "param_name": "width",
+          "value": 1.0
+        },
+        {
+          "param_id": 5,
+          "param_name": "mix",
+          "value": 1.0
+        }
+      ]
+    },
+    {
+      "name": "slap",
+      "volume_db": 0.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false,
+      "arm": false,
+      "sends": [],
+      "plugin_param_overrides": [
+        {
+          "param_id": 0,
+          "param_name": "time_l_s",
+          "value": 0.45
+        },
+        {
+          "param_id": 1,
+          "param_name": "time_r_s",
+          "value": 0.5
+        },
+        {
+          "param_id": 2,
+          "param_name": "feedback",
+          "value": 0.55
+        },
+        {
+          "param_id": 3,
+          "param_name": "cross_feed",
+          "value": 0.8
+        },
+        {
+          "param_id": 4,
+          "param_name": "lp_hz",
+          "value": 4500.0
+        },
+        {
+          "param_id": 5,
+          "param_name": "hp_hz",
+          "value": 200.0
+        },
+        {
+          "param_id": 6,
+          "param_name": "mix",
+          "value": 1.0
+        }
+      ]
+    },
+    {
+      "name": "tape",
+      "volume_db": 0.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false,
+      "arm": false,
+      "sends": [],
+      "plugin_param_overrides": [
+        {
+          "param_id": 0,
+          "param_name": "time_l_s",
+          "value": 0.75
+        },
+        {
+          "param_id": 1,
+          "param_name": "time_r_s",
+          "value": 0.5
+        },
+        {
+          "param_id": 2,
+          "param_name": "feedback",
+          "value": 0.65
+        },
+        {
+          "param_id": 3,
+          "param_name": "cross_feed",
+          "value": 0.2
+        },
+        {
+          "param_id": 4,
+          "param_name": "lp_hz",
+          "value": 3200.0
+        },
+        {
+          "param_id": 5,
+          "param_name": "hp_hz",
+          "value": 150.0
+        },
+        {
+          "param_id": 6,
+          "param_name": "mix",
+          "value": 1.0
+        }
+      ]
+    },
+    {
+      "name": "glue",
+      "volume_db": 0.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false,
+      "arm": false,
+      "sends": [],
+      "plugin_param_overrides": [
+        {
+          "param_id": 0,
+          "param_name": "threshold_db",
+          "value": -16.0
+        },
+        {
+          "param_id": 1,
+          "param_name": "ratio",
+          "value": 2.0
+        },
+        {
+          "param_id": 2,
+          "param_name": "knee_db",
+          "value": 8.0
+        },
+        {
+          "param_id": 3,
+          "param_name": "attack_ms",
+          "value": 20.0
+        },
+        {
+          "param_id": 4,
+          "param_name": "release_ms",
+          "value": 120.0
+        },
+        {
+          "param_id": 5,
+          "param_name": "makeup_db",
+          "value": 0.0
+        },
+        {
+          "param_id": 6,
+          "param_name": "mix",
+          "value": 1.0
+        }
+      ]
+    }
+  ]
+}

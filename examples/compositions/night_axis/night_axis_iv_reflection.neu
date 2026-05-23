@@ -1,0 +1,167 @@
+@bpm 84
+@meter 4/4
+@key 'C dorian'
+@title 'Night Axis IV: Polymodal Reflection'
+@composer 'Aaron Steven White'
+@album 'Night Axis'
+
+# =============================================================
+# Night Axis, Movement IV: Polymodal Reflection (273 bars @ 84 BPM)
+#
+# B'-frame of the ABCBA arch. Returns to the polymodal pair of
+# mvt II but inverted: Phrygian now in the high register, Lydian
+# below. This is Bartok's "inversional recapitulation" (SQ5 mvt 1
+# recapitulates each theme inverted and in reverse order).
+#
+# Bulgarian additive grouping inverts from II's 4+2+3 to 3+2+4.
+# Bass walks S-axis pitches (F, Ab, B, D) rather than the T-axis.
+# Macro-phi "false return" peak lands at bar 89 (~45:50 of total).
+#
+# Sub-section grid (Fibonacci bars within 273):
+#   iv.a   0..21    21 b   ritardando 96->84; climax aftermath holds
+#   iv.b   21..55   34 b   Phrygian high / Lydian low (inverted pair)
+#   iv.c   55..110  55 b   false-return peak; bar 89 = phi (45:50)
+#   iv.d   110..199 89 b   decompression; Bulgarian 3+2+4 accent
+#   iv.e   199..273 74 b   drums reduce to rim + occasional kick
+# =============================================================
+
+theory pitch  : dorian
+theory rhythm : four_on_floor
+
+@tempo curve 'ease-in-out' from 96 to 84 over 21 bars
+
+bus pad_a  : synth 'warm_pad'
+bus pad_b  : synth 'ambient_drone'
+bus sub    : synth 'deep_bass'
+bus bells  : synth 'glass_bell'
+bus burble : synth 'fm_epiano'
+bus lead   : synth 'soft_lead'
+bus stack  : synth 'ambient_drone'
+
+bus kick    @ ch=11 : synth 'kick_acoustic_bus'
+bus snare   @ ch=12 : synth 'snare_acoustic_bus'
+bus hat     @ ch=13 : synth 'hat_closed_808_bus'
+bus drumkit @ ch=10 : synth 'default'
+
+send plate   : reverb decay=1.2 damping=0.40 width=0.95 predelay_ms=20 mix=1.0
+send hall    : reverb decay=6.5 damping=0.55 width=1.00 predelay_ms=45 mix=1.0
+send shimmer : reverb decay=12.0 damping=0.30 width=1.00 predelay_ms=80 mix=1.0
+send slap    : delay  time=0.450 feedback=0.55 cross_feed=0.80 lp_hz=4500 hp_hz=200 mix=1.0
+send tape    : delay  time=0.750 feedback=0.65 cross_feed=0.20 lp_hz=3200 hp_hz=150 mix=1.0
+send glue    : compressor threshold=-16 ratio=2.0 knee=8 attack=20 release=120
+
+lens breathe     = __in__ |> phrase(:breathe, 32, 0.18)
+lens swell       = __in__ |> phrase(:swell, 64, 0.12)
+lens drift       = __in__ |> vinyl_drift(2, 31)
+lens humanize_m  = __in__ |> humanize(4, 3, 23)
+lens jazz_pocket = __in__ |> swing(5, 16) |> humanize_m
+lens brush_arc   = __in__ |> velocity_arc(0, 89, 22, 0.85) |> humanize(6, 4, 47)
+lens bulg_inv    = __in__ |> accent([0, 3, 5], 9, 0.7)
+lens bell_arc    = __in__ |> velocity_arc(0, 32, 28, 0.9) |> humanize(8, 5, 17)
+
+# --- Inverted polymodal voicings -----------------------------
+# C Phrygian (1 b2 b3 4 5 b6 b7) now voiced HIGH (octave 5).
+# Movement II had this collection in octave 3; the register
+# inversion is Bartok's symmetric recap device.
+let pad_phr_hi = ("72" || "73" || "75" || "77")
+
+# C Lydian (1 2 3 #4 5 6 7) now voiced LOW (octave 3).
+let pad_lyd_lo = ("48" || "50" || "52" || "54")
+
+# --- Bass: S-axis walk ----------------------------------------
+# F2(29) Ab2(32) B2(35) D3(38). The subdominant axis substitutes
+# for the tonic motion of mvt II's bass, signalling departure.
+let sub_f  = "29"
+let sub_ab = "32"
+let sub_b  = "35"
+let sub_d  = "38"
+let sub_s_cycle = (sub_f >> sub_ab >> sub_b >> sub_d)
+
+# --- Burble: descending Mixolydian (inverted contour) --------
+# Mvt II ascended C->D->E->F->G->A->Bb->C. Inversion reverses:
+# C->Bb->A->G->F->E->D->C in MIDI 72 82 81 79 77 76 74 72.
+let burble_desc = "72 ~ 82 ~ 81 79 ~ 77 ~ 76 ~ 74 ~ 72 ~ 82"
+
+# --- Drum atoms ----------------------------------------------
+let kick_pulse = "36 ~ ~ ~ 36 ~ ~ ~"
+let kick_sparse = "36 ~ ~ ~ ~ ~ ~ ~"
+let rim_4      = "~ ~ ~ 37 ~ ~ ~ ~"
+let brush_8    = "38*8"
+let ride_2bar  = "51 ~ ~ ~ ~ ~ ~ ~"
+
+# --- Voices (each sums to 273 bars) --------------------------
+#
+# pad_phr_hi: inherits from iii.g's drone, swells into iv.b.
+voice pad_phr on pad_a = ((pad_phr_hi |> repeat(21)) >> ((pad_phr_hi |> repeat(252)) |> breathe |> fade_out(263, 273, 0)))
+
+# pad_lyd_lo: enters bar 21 (iv.b), continues to end.
+voice pad_lyd on pad_b = (rest(21) >> ((pad_lyd_lo |> repeat(252)) |> swell |> fade_in(21, 55, 0) |> fade_out(263, 273, 0)))
+
+# sub: S-axis cycle. Each pitch held 4 bars; 273 bars = 17 cycles
+# of 4 pitches (= 68 bars per pitch x 4 / ...). Simpler: cycle
+# 4-bar pattern (sub_s_cycle = 4 bars).
+voice sub_walk on sub = (((sub_s_cycle |> repeat(68)) >> sub_f) |> humanize_m |> fade_out(263, 273, 0))
+
+# burble: descending contour from iv.b onward, fades through end.
+voice burble on burble = (rest(21) >> ((burble_desc |> repeat(252)) |> humanize_m |> velocity_arc(21, 110, 20, 0.8) |> fade_out(240, 273, 0)))
+
+# kick: thinning through movement. iv.a-c full pulse, iv.d sparse,
+# iv.e even sparser.
+voice kick on kick = ((kick_pulse |> repeat(110) |> jazz_pocket) >> (kick_pulse |> repeat(89) |> jazz_pocket |> fade_out(180, 199, 36)) >> (kick_sparse |> repeat(74) |> jazz_pocket |> fade_out(263, 273, 0)))
+
+# brush: 8th-note brush swirl with INVERTED Bulgarian accent.
+voice brush on snare = ((brush_8 |> repeat(110) |> brush_arc |> bulg_inv) >> (brush_8 |> repeat(89) |> brush_arc |> bulg_inv |> fade_out(180, 199, 0)) >> rest(74))
+
+# rim: cross-stick on beat 4, continues until iv.e.
+voice rim on snare = ((rim_4 |> repeat(199) |> jazz_pocket) >> (rim_4 |> repeat(74) |> jazz_pocket |> fade_out(263, 273, 0)))
+
+# ride: sparse, only iv.a-c.
+voice ride on drumkit = ((ride_2bar |> repeat(110) |> jazz_pocket |> fade_out(100, 110, 0)) >> rest(163))
+
+# --- Parameter automation ------------------------------------
+param pad_a.'Cutoff'    = lfo(rate=0.022, depth=0.08, center=0.45)
+param pad_a.'Resonance' = 0.10
+param pad_b.'Cutoff'    = lfo(rate=0.013, depth=0.06, center=0.28)
+param pad_b.'Resonance' = 0.08
+param burble.'Cutoff'   = lfo(rate=0.055, depth=0.10, center=0.50)
+param sub.'Cutoff'      = lfo(rate=0.025, depth=0.008, center=0.022)
+param sub.'Resonance'   = 0.07
+
+# Sidechain at 84 BPM quarter (84/60 = 1.4 Hz). Receding pump
+# matches the receding drum density.
+param sub.gain    = lfo(rate=1.400, depth=0.10, center=0.72, shape=saw)
+param pad_a.gain  = lfo(rate=1.400, depth=0.06, center=0.62, shape=saw)
+param pad_b.gain  = lfo(rate=1.400, depth=0.04, center=0.58, shape=saw)
+param burble.gain = lfo(rate=1.400, depth=0.04, center=0.72, shape=saw)
+
+param hall.'Dry/Wet'    = automate :ramp from 0.50 to 0.42 over 273 bars
+param shimmer.'Dry/Wet' = automate :ramp from 0.45 to 0.32 over 273 bars
+
+# --- Submix groups & routing ---------------------------------
+group pads   submix { pad_phr pad_lyd }            volume -4  pan 0.0
+group drums  submix { kick brush rim ride }        volume -14 pan 0.0
+group lead_b submix { burble }                     volume -8  pan 0.0
+
+send pads    -> hall    amount=-6
+send pads    -> shimmer amount=-12
+send pads    -> glue    amount=0
+send sub     -> hall    amount=-18
+send sub     -> glue    amount=0
+send burble  -> tape    amount=-10
+send burble  -> hall    amount=-15
+send burble  -> slap    amount=-15
+send lead_b  -> hall    amount=-9
+send lead_b  -> shimmer amount=-12
+send snare   -> plate   amount=-9
+send snare   -> hall    amount=-18
+send drumkit -> plate   amount=-12
+send drumkit -> hall    amount=-18
+send kick    -> glue    amount=0
+send drums   -> glue    amount=0
+
+# --- Arrangement ---------------------------------------------
+section 'iv.a' bars   0..21  voices [pad_phr, sub_walk, kick, brush, rim, ride]
+section 'iv.b' bars  21..55  voices [pad_phr, pad_lyd, sub_walk, burble, kick, brush, rim, ride]
+section 'iv.c' bars  55..110 voices all
+section 'iv.d' bars 110..199 voices [pad_phr, pad_lyd, sub_walk, burble, kick, brush, rim]
+section 'iv.e' bars 199..273 voices [pad_phr, pad_lyd, sub_walk, burble, kick, rim]

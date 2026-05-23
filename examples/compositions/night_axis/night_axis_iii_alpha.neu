@@ -1,0 +1,206 @@
+@bpm 96
+@meter 4/4
+@key 'C dorian'
+@title 'Night Axis III: Octatonic Alpha'
+@composer 'Aaron Steven White'
+@album 'Night Axis'
+
+# =============================================================
+# Night Axis, Movement III: Octatonic/Alpha (336 bars @ 96 BPM)
+#
+# C-frame (centre of arch) and golden-section climax bay.
+# Octatonic field OCT(0,1) = Z(0) U Z(3) replaces the polymodal
+# field of II. The harmonic peak is the Bartok alpha chord
+# {C Eb E G} (Lendvai "mistuned major") stacked over a D-axis
+# G pedal at bar 240, which sits at 37:05 of the whole piece
+# (0.618 of 60:00).
+#
+# Sub-section grid (Fibonacci bars within 336):
+#   iii.a  0..34    34 b   tempo ramp 88->96; pad shifts Z(0)->Z(3)
+#   iii.b  34..89   55 b   burble re-pitched to octatonic; T-axis bass
+#   iii.c  89..144  55 b   pad cycles two Z-cells m3 apart; drums up
+#   iii.d  144..233 89 b   build to climax; alpha-chord swells at
+#                          bars 178, 199, 220 (Fibonacci-adjacent)
+#   iii.e  233..254 21 b   CLIMAX: four T-axis alpha chords stacked
+#                          over G pedal; drum density peak
+#   iii.f  254..321 67 b   decompression in reverse-Fibonacci
+#   iii.g  321..336 15 b   quiet aftermath; single C drone remains
+# =============================================================
+
+theory pitch  : dorian
+theory rhythm : four_on_floor
+
+@tempo curve 'ease-in-out' from 88 to 96 over 21 bars
+
+bus pad_a  : synth 'warm_pad'
+bus pad_b  : synth 'ambient_drone'
+bus sub    : synth 'deep_bass'
+bus bells  : synth 'glass_bell'
+bus burble : synth 'fm_epiano'
+bus lead   : synth 'soft_lead'
+bus stack  : synth 'ambient_drone'
+
+bus kick    @ ch=11 : synth 'kick_acoustic_bus'
+bus snare   @ ch=12 : synth 'snare_acoustic_bus'
+bus hat     @ ch=13 : synth 'hat_closed_808_bus'
+bus drumkit @ ch=10 : synth 'default'
+
+send plate   : reverb decay=1.2 damping=0.40 width=0.95 predelay_ms=20 mix=1.0
+send hall    : reverb decay=6.5 damping=0.55 width=1.00 predelay_ms=45 mix=1.0
+send shimmer : reverb decay=12.0 damping=0.30 width=1.00 predelay_ms=80 mix=1.0
+send slap    : delay  time=0.450 feedback=0.55 cross_feed=0.80 lp_hz=4500 hp_hz=200 mix=1.0
+send tape    : delay  time=0.750 feedback=0.65 cross_feed=0.20 lp_hz=3200 hp_hz=150 mix=1.0
+send glue    : compressor threshold=-16 ratio=2.0 knee=8 attack=20 release=120
+
+lens breathe     = __in__ |> phrase(:breathe, 32, 0.18)
+lens swell       = __in__ |> phrase(:swell, 64, 0.12)
+lens drift       = __in__ |> vinyl_drift(2, 31)
+lens humanize_m  = __in__ |> humanize(4, 3, 23)
+lens jazz_pocket = __in__ |> swing(5, 16) |> humanize_m
+lens brush_arc   = __in__ |> velocity_arc(0, 89, 22, 0.85) |> humanize(6, 4, 47)
+lens climax_arc  = __in__ |> velocity_arc(0, 89, 36, 0.95)
+lens bell_arc    = __in__ |> velocity_arc(0, 32, 28, 0.9) |> humanize(8, 5, 17)
+
+# --- Z-cell pad voicings -------------------------------------
+# Z(0) = {C, Db, F#, G} (T-axis pole+counterpole + leading tones)
+let z0_chord = ("60" || "61" || "66" || "67")
+# Z(3) = {Eb, E, A, Bb} (T-axis minor-third transposition)
+# Z(0) U Z(3) = OCT(0,1) octatonic collection.
+let z3_chord = ("63" || "64" || "69" || "70")
+
+# Alpha chord on C: {C Eb E G} = (0,3,4,7). Lendvai's "mistuned
+# major", interval array 3,1,3 (= Fibonacci 1,3,5).
+let alpha_c  = ("60" || "63" || "64" || "67")
+let alpha_eb = ("63" || "66" || "67" || "70")
+let alpha_fs = ("66" || "69" || "70" || "73")
+let alpha_a  = ("69" || "72" || "73" || "76")
+
+# Four T-axis alpha chords stacked at the climax. This is the
+# "saturated tonic" sonority Lendvai describes: the full T axis
+# expressed as four overlapping (0,3,4,7) tetrachords.
+let alpha_stack = (alpha_c || alpha_eb || alpha_fs || alpha_a)
+
+# --- Bass: T-axis cycle ---------------------------------------
+# C2 -> Eb2 -> F#2 -> A2 -> C2 cycle (MIDI 36, 39, 42, 45). Each
+# pitch held 13 bars in iii.b (Fibonacci), then 8 bars in iii.c,
+# then 5 bars in iii.d. At iii.e the bass drops to a sustained
+# G2 (43) = D-axis pedal under the alpha stack.
+let bass_c_13  = "36"
+let bass_eb_13 = "39"
+let bass_fs_13 = "42"
+let bass_a_13  = "45"
+let bass_g_clx = "43"
+let bass_phr_b = (bass_c_13 >> bass_c_13 >> bass_c_13 >> bass_eb_13 >> bass_fs_13 >> bass_a_13)
+
+# --- Octatonic burble -----------------------------------------
+# Re-pitched from movement II's Mixolydian into OCT(0,1).
+# Pitches: 60 63 64 66 67 69 70 72 (C Eb E F# G A Bb C).
+# 7-onset Euclidean over 16 steps.
+let burble_oct = "60 ~ 63 ~ 64 66 ~ 67 ~ 69 ~ 70 ~ 60 ~ 63"
+
+# --- Drum atoms ----------------------------------------------
+let kick_2of      = "36 ~ ~ ~ 36 ~ ~ ~"
+let kick_3of      = "36 ~ 36 ~ 36 ~ 36 ~"
+let kick_4of      = "36 36 36 36"
+let brush_16      = "38*16"
+let rim_offbeats  = "~ ~ ~ 37 ~ ~ ~ 37"
+let ride_dense    = "51 ~ ~ ~ 51 ~ ~ ~"
+let shaker_8th    = "70*8"
+
+# --- Voices (each sums to 336 bars) --------------------------
+#
+# pad_z0: Z(0) cluster for iii.a only, then crossfades to z3
+# via fade_out at bar 34.
+voice pad_z0 on pad_a = ((z0_chord |> repeat(34) |> breathe |> fade_out(28, 34, 0)) >> ((z3_chord |> repeat(302)) |> breathe))
+
+# pad_oct: ambient_drone holding the full Z(0) || Z(3) cluster
+# (= OCT(0,1)) from iii.b to end. Quieter than pad_a, lives in
+# the reverb tail.
+voice pad_oct on pad_b = (rest(34) >> ((z0_chord || z3_chord) |> repeat(302) |> swell |> fade_in(34, 89, 0) |> fade_out(321, 336, 0)))
+
+# sub: T-axis cycle. Bars 0-34 hold C; 34-144 cycle CEbF#A in
+# Fibonacci-spaced segments; 144-233 builds; 233-254 G pedal
+# (D-axis) under climax; 254-336 returns to C and fades.
+voice sub_axis on sub = ((bass_c_13 |> repeat(34)) >> (bass_phr_b |> repeat(18)) >> ((bass_c_13 || bass_eb_13) |> repeat(89)) >> (bass_g_clx |> repeat(21)) >> (bass_c_13 |> repeat(82) |> fade_out(326, 336, 0)))
+
+# burble: re-pitched to octatonic. Runs iii.b through iii.f,
+# fades in / out at the edges.
+voice burble on burble = (rest(34) >> (burble_oct |> repeat(287) |> humanize_m |> fade_in(34, 55, 18) |> fade_out(310, 321, 0)) >> rest(15))
+
+# alpha lead: silent until bar 144. Then three pre-climax swells
+# at bars 178, 199, 220 (each ~3 bars wide), full chord at 233-254
+# (climax), then silence.
+voice alpha_pre on lead = (rest(178) >> (alpha_c |> repeat(3) |> phrase(:swell, 3, 0.4)) >> rest(18) >> (alpha_c |> repeat(3) |> phrase(:swell, 3, 0.5)) >> rest(18) >> (alpha_c |> repeat(3) |> phrase(:swell, 3, 0.6)) >> rest(10) >> rest(103))
+
+# climax_stack: appears only for the 21-bar climax window.
+voice climax on stack = (rest(233) >> (alpha_stack |> repeat(21) |> phrase(:breathe, 21, 0.3) |> fade_in(233, 236, 0) |> fade_out(251, 254, 0)) >> rest(82))
+
+# kick: 4-on-floor build. iii.c kick_2of, iii.d kick_3of, iii.e
+# kick_4of, iii.f back down.
+voice kick on kick = (rest(89) >> (kick_2of |> repeat(55) |> jazz_pocket) >> (kick_3of |> repeat(89) |> jazz_pocket |> climax_arc) >> (kick_4of |> repeat(21) |> jazz_pocket) >> (kick_3of |> repeat(34) |> jazz_pocket |> fade_out(309, 321, 0)) >> rest(48))
+
+# brush: 16th brush swirl throughout iii.c-iii.f.
+voice brush on snare = (rest(89) >> (brush_16 |> repeat(232) |> brush_arc |> fade_out(311, 321, 0)) >> rest(15))
+
+# rim: offbeat cross-stick.
+voice rim on snare = (rest(89) >> (rim_offbeats |> repeat(232) |> jazz_pocket |> fade_out(311, 321, 0)) >> rest(15))
+
+# ride: enters iii.d, denser.
+voice ride on drumkit = (rest(144) >> (ride_dense |> repeat(177) |> jazz_pocket |> fade_out(311, 321, 0)) >> rest(15))
+
+# shaker: continuous through iii.d-iii.e for momentum.
+voice shaker on drumkit = (rest(144) >> (shaker_8th |> repeat(110) |> humanize_m |> fade_out(244, 254, 0)) >> rest(82))
+
+# --- Parameter automation ------------------------------------
+param pad_a.'Cutoff'    = lfo(rate=0.025, depth=0.10, center=0.45)
+param pad_a.'Resonance' = 0.10
+param pad_b.'Cutoff'    = lfo(rate=0.015, depth=0.08, center=0.32)
+param pad_b.'Resonance' = 0.12
+param burble.'Cutoff'   = lfo(rate=0.080, depth=0.15, center=0.62)
+param sub.'Cutoff'      = lfo(rate=0.030, depth=0.012, center=0.030)
+param sub.'Resonance'   = 0.08
+param lead.'Cutoff'     = lfo(rate=0.050, depth=0.12, center=0.55)
+param stack.'Cutoff'    = lfo(rate=0.045, depth=0.10, center=0.60)
+
+# Sidechain at 96 BPM quarter (96/60 = 1.6 Hz). Deeper than
+# movement II during the climax to read as compression.
+param sub.gain    = lfo(rate=1.600, depth=0.18, center=0.70, shape=saw)
+param pad_a.gain  = lfo(rate=1.600, depth=0.10, center=0.60, shape=saw)
+param pad_b.gain  = lfo(rate=1.600, depth=0.08, center=0.55, shape=saw)
+param stack.gain  = lfo(rate=1.600, depth=0.06, center=0.65, shape=saw)
+param burble.gain = lfo(rate=1.600, depth=0.05, center=0.75, shape=saw)
+
+# Reverb mix peaks at the climax and recedes for iii.g.
+param hall.'Dry/Wet'    = automate :ramp from 0.55 to 0.42 over 336 bars
+param shimmer.'Dry/Wet' = automate :ramp from 0.45 to 0.55 over 336 bars
+
+# --- Submix groups & routing ---------------------------------
+group pads   submix { pad_z0 pad_oct climax }                volume -4  pan 0.0
+group drums  submix { kick brush rim ride shaker }           volume -14 pan 0.0
+group lead_b submix { burble alpha_pre }                     volume -8  pan 0.0
+
+send pads    -> hall    amount=-6
+send pads    -> shimmer amount=-12
+send pads    -> glue    amount=0
+send sub     -> hall    amount=-18
+send sub     -> glue    amount=0
+send burble  -> tape    amount=-10
+send burble  -> hall    amount=-15
+send burble  -> slap    amount=-15
+send lead_b  -> hall    amount=-9
+send lead_b  -> shimmer amount=-12
+send snare   -> plate   amount=-9
+send snare   -> hall    amount=-18
+send drumkit -> plate   amount=-12
+send drumkit -> hall    amount=-18
+send kick    -> glue    amount=0
+send drums   -> glue    amount=0
+
+# --- Arrangement ---------------------------------------------
+section 'iii.a' bars   0..34  voices [pad_z0, sub_axis]
+section 'iii.b' bars  34..89  voices [pad_z0, pad_oct, sub_axis, burble]
+section 'iii.c' bars  89..144 voices [pad_z0, pad_oct, sub_axis, burble, kick, brush, rim]
+section 'iii.d' bars 144..233 voices [pad_z0, pad_oct, sub_axis, burble, alpha_pre, kick, brush, rim, ride, shaker]
+section 'iii.e' bars 233..254 voices all
+section 'iii.f' bars 254..321 voices [pad_z0, pad_oct, sub_axis, burble, kick, brush, rim, ride]
+section 'iii.g' bars 321..336 voices [pad_z0, pad_oct, sub_axis]

@@ -1,0 +1,187 @@
+@bpm 88
+@meter 4/4
+@key 'C dorian'
+@title 'Night Axis II: Polymodal Burble'
+@composer 'Aaron Steven White'
+@album 'Night Axis'
+
+# =============================================================
+# Night Axis, Movement II: Polymodal Burble (286 bars @ 88 BPM)
+#
+# B-frame of the ABCBA arch. Bartok polymodal chromaticism
+# (Mikrokosmos 80, MSPC mvt 3 fugue): C Lydian superimposed on
+# C Phrygian over a static C tonic. Pulse emerges gradually as
+# brushed-jazz drums per the Prekop/McEntire "Sons Of" aesthetic.
+#
+# Mixolydian burble sequencer (the "middle-bright neutral"
+# between Lydian and Phrygian) carries the melodic contour, in
+# the spirit of Prekop's ER-101 step sequences.
+#
+# Sub-section grid (Fibonacci bars within 286):
+#   ii.a   0..21    21 b   tempo ramp 60->88; pad bed from I sustains
+#   ii.b   21..55   34 b   C Lydian high pad enters
+#   ii.c   55..89   34 b   C Phrygian low pad enters (polymodal pair)
+#   ii.d   89..144  55 b   burble step sequence enters (Mixolydian E(7,16))
+#   ii.e   144..199 55 b   first brushed drums: kick on 1, rim cross 4
+#   ii.f   199..254 55 b   brushed-snare swirl + Bulgarian 4+2+3 accents
+#   ii.g   254..286 32 b   S-axis bell counter-melody (F, Ab, B, D)
+# =============================================================
+
+theory pitch  : dorian
+theory rhythm : four_on_floor
+
+@tempo curve 'ease-in-out' from 60 to 88 over 21 bars
+
+bus pad_a  : synth 'warm_pad'
+bus pad_b  : synth 'ambient_drone'
+bus sub    : synth 'deep_bass'
+bus bells  : synth 'glass_bell'
+bus burble : synth 'fm_epiano'
+bus lead   : synth 'soft_lead'
+bus stack  : synth 'ambient_drone'
+
+bus kick    @ ch=11 : synth 'kick_acoustic_bus'
+bus snare   @ ch=12 : synth 'snare_acoustic_bus'
+bus hat     @ ch=13 : synth 'hat_closed_808_bus'
+bus drumkit @ ch=10 : synth 'default'
+
+send plate   : reverb decay=1.2 damping=0.40 width=0.95 predelay_ms=20 mix=1.0
+send hall    : reverb decay=6.5 damping=0.55 width=1.00 predelay_ms=45 mix=1.0
+send shimmer : reverb decay=12.0 damping=0.30 width=1.00 predelay_ms=80 mix=1.0
+send slap    : delay  time=0.450 feedback=0.55 cross_feed=0.80 lp_hz=4500 hp_hz=200 mix=1.0
+send tape    : delay  time=0.750 feedback=0.65 cross_feed=0.20 lp_hz=3200 hp_hz=150 mix=1.0
+send glue    : compressor threshold=-16 ratio=2.0 knee=8 attack=20 release=120
+
+lens breathe     = __in__ |> phrase(:breathe, 32, 0.18)
+lens swell       = __in__ |> phrase(:swell, 64, 0.12)
+lens drift       = __in__ |> vinyl_drift(2, 31)
+lens humanize_m  = __in__ |> humanize(4, 3, 23)
+lens jazz_pocket = __in__ |> swing(5, 16) |> humanize_m
+lens brush_arc   = __in__ |> velocity_arc(0, 64, 18, 0.8) |> humanize(6, 4, 47)
+lens bell_arc    = __in__ |> velocity_arc(0, 32, 28, 0.9) |> humanize(8, 5, 17)
+lens bulg_accent = __in__ |> accent([0, 4, 6], 9, 0.7)
+
+# --- Polymodal pad voicings ----------------------------------
+# C Lydian (1 2 3 #4 5 6 7) voiced as a high cluster in octave 5:
+# MIDI 72 (C5), 74 (D5), 76 (E5), 78 (F#5) on top.
+let pad_lyd_chord = ("72" || "74" || "76" || "78")
+
+# C Phrygian (1 b2 b3 4 5 b6 b7) voiced as a low cluster in octave 3:
+# MIDI 48 (C3), 49 (Db3), 51 (Eb3), 53 (F3).
+let pad_phr_chord = ("48" || "49" || "51" || "53")
+
+# Sub pedal: alternates C2 and Ab2 (T-axis root and S-axis Ab) by
+# 21-bar Fibonacci cells.
+let sub_c    = "36"
+let sub_ab   = "32"
+let sub_cycle = (sub_c >> sub_c >> sub_ab >> sub_c) |> repeat(1)
+
+# --- Burble step sequencer (Mixolydian E(7,16)) --------------
+# C Mixolydian (C D E F G A Bb) projected as a 16-step Euclidean
+# pattern with 7 onsets distributed evenly: positions 0, 2, 4, 5,
+# 7, 9, 11, then a hold to position 14 = 7 onsets in 16 slots.
+# Pitches walk the Mixolydian collection: C5, D5, E5, F5, G5, A5,
+# Bb5, then back to C5 = MIDI 72 74 76 77 79 81 82.
+let burble_step = "72 ~ 74 ~ 76 77 ~ 79 ~ 81 ~ 82 ~ 72 ~ 74"
+
+# --- Drum atoms (each 1 bar at @ppq 480 in 4/4) --------------
+let kick_pulse  = "36 ~ ~ ~ 36 ~ ~ ~"
+let rim_4       = "~ ~ ~ 37 ~ ~ ~ ~"
+let brush_swirl = "38*16"
+let ride_2bar   = "51 ~ ~ ~ ~ ~ ~ ~"
+
+# --- S-axis bell counter-melody (ii.g) -----------------------
+# Pitches drawn from the subdominant axis {F, Ab, B, D} in
+# octave 5: MIDI 77 (F5), 80 (Ab5), 71 (B4), 74 (D5). Sparse,
+# 4 hits per 4-bar cell.
+let s_axis_bell = "~ ~ ~ ~ 77 ~ ~ ~ ~ ~ ~ 80 ~ ~ ~ ~"
+let s_axis_bell2 = "~ ~ 71 ~ ~ ~ ~ ~ ~ ~ 74 ~ ~ ~ ~ ~"
+let s_axis_phrase = (s_axis_bell >> s_axis_bell2 >> s_axis_bell >> s_axis_bell2) |> repeat(8)
+
+# --- Voices (each sums to 286 bars) --------------------------
+#
+# pad_lyd: enters bar 21 (ii.b), sustains to end. Slow breathe
+# lens for the Prekop swell.
+voice pad_lyd on pad_a = (rest(21) >> (pad_lyd_chord |> repeat(265) |> breathe |> fade_in(21, 55, 0)))
+
+# pad_phr: enters bar 55 (ii.c), sustains. Lower than the Lydian
+# layer so the two modes cohabit by register.
+voice pad_phr on pad_b = (rest(55) >> (pad_phr_chord |> repeat(231) |> swell |> fade_in(55, 89, 0)))
+
+# sub: enters at bar 0 (still ramping from I), alternates C/Ab.
+voice sub_walk on sub = ((((sub_cycle |> repeat(71)) >> sub_c) >> sub_c) |> humanize_m |> fade_in(0, 21, 0))
+
+# burble: enters bar 89 (ii.d), runs to end. Velocity arc means
+# it starts very quiet and reaches natural by the drum entry.
+voice burble on burble = (rest(89) >> (burble_step |> repeat(197) |> humanize_m |> velocity_arc(89, 286, 18, 0.7)))
+
+# kick: enters bar 144 (ii.e), soft jazz-pocket pulse.
+voice kick on kick = (rest(144) >> (kick_pulse |> repeat(142) |> jazz_pocket |> fade_in(144, 160, 36)))
+
+# rim cross-stick: enters bar 144, gentle 4-feel.
+voice rim on snare = (rest(144) >> (rim_4 |> repeat(142) |> jazz_pocket))
+
+# brush swirl: enters bar 199 (ii.f), Bulgarian 4+2+3 accent.
+voice brush on snare = (rest(199) >> (brush_swirl |> repeat(87) |> brush_arc |> bulg_accent))
+
+# ride bell: enters bar 199, one hit per 2 bars.
+voice ride on drumkit = (rest(199) >> (ride_2bar |> repeat(87) |> jazz_pocket))
+
+# S-axis bells: enter bar 254 (ii.g), 32 bars of sparse counter.
+voice bells on bells = (rest(254) >> s_axis_phrase |> bell_arc |> drift)
+
+# --- Parameter automation ------------------------------------
+# Crossfading mode brightness via mirrored cutoff envelopes:
+# the Lydian pad gets brighter while the Phrygian gets darker
+# across the movement, then they swap before ii.g.
+param pad_a.'Cutoff'    = lfo(rate=0.018, depth=0.06, center=0.45)
+param pad_a.'Resonance' = 0.08
+param pad_b.'Cutoff'    = lfo(rate=0.013, depth=0.05, center=0.28)
+param pad_b.'Resonance' = 0.10
+param burble.'Cutoff'   = lfo(rate=0.063, depth=0.10, center=0.55)
+param bells.'Cutoff'    = lfo(rate=0.041, depth=0.08, center=0.55)
+param sub.'Cutoff'      = lfo(rate=0.022, depth=0.005, center=0.020)
+param sub.'Resonance'   = 0.06
+
+# Gentle sidechain at 88 BPM quarter (88/60 = 1.467 Hz). Depths
+# kept modest so the pump is felt not foregrounded.
+param sub.gain   = lfo(rate=1.467, depth=0.12, center=0.70, shape=saw)
+param pad_a.gain = lfo(rate=1.467, depth=0.06, center=0.60, shape=saw)
+param pad_b.gain = lfo(rate=1.467, depth=0.04, center=0.55, shape=saw)
+
+param hall.'Dry/Wet'    = automate :ramp from 0.42 to 0.55 over 286 bars
+param shimmer.'Dry/Wet' = automate :ramp from 0.32 to 0.45 over 286 bars
+
+# --- Submix groups & routing ---------------------------------
+group pads   submix { pad_lyd pad_phr }            volume -4  pan 0.0
+group drums  submix { kick rim brush ride }        volume -14 pan 0.0
+group lead_b submix { burble bells }               volume -8  pan 0.0
+
+send pads    -> hall    amount=-6
+send pads    -> shimmer amount=-12
+send pads    -> glue    amount=0
+send sub     -> hall    amount=-18
+send sub     -> glue    amount=0
+send bells   -> hall    amount=-9
+send bells   -> shimmer amount=-9
+send bells   -> tape    amount=-12
+send burble  -> tape    amount=-10
+send burble  -> hall    amount=-15
+send burble  -> slap    amount=-15
+send lead_b  -> hall    amount=-9
+send lead_b  -> shimmer amount=-12
+send snare   -> plate   amount=-9
+send snare   -> hall    amount=-18
+send drumkit -> plate   amount=-12
+send drumkit -> hall    amount=-18
+send kick    -> glue    amount=0
+send drums   -> glue    amount=0
+
+# --- Arrangement ---------------------------------------------
+section 'ii.a' bars   0..21  voices [sub_walk]
+section 'ii.b' bars  21..55  voices [pad_lyd, sub_walk]
+section 'ii.c' bars  55..89  voices [pad_lyd, pad_phr, sub_walk]
+section 'ii.d' bars  89..144 voices [pad_lyd, pad_phr, sub_walk, burble]
+section 'ii.e' bars 144..199 voices [pad_lyd, pad_phr, sub_walk, burble, kick, rim]
+section 'ii.f' bars 199..254 voices [pad_lyd, pad_phr, sub_walk, burble, kick, rim, brush, ride]
+section 'ii.g' bars 254..286 voices all

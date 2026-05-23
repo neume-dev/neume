@@ -1,0 +1,264 @@
+@bpm 60
+@meter 4/4
+@key 'C dorian'
+@title 'Night Axis'
+@composer 'Aaron Steven White'
+@album 'Night Axis'
+
+# =============================================================
+# Night Axis: complete 60-min ABCBA arch (1195 bars).
+#
+# Movement layout (cumulative bar offsets):
+#   I    0..150    Z-cell Night Music                 (60 BPM)
+#   II   150..436  Polymodal Burble                   (88 BPM)
+#   III  436..772  Octatonic / Alpha Climax           (96 BPM)
+#   IV   772..1045 Polymodal Reflection (inverted)    (84 BPM)
+#   V    1045..1195 Z(5) Inversion -> single C        (60 BPM)
+#
+# Golden-section climax at master bar 676 ~= 37:05 wall-clock,
+# inside iii.e (alpha-chord stack over G-axis pedal).
+#
+# Tempo seams handled by `tempo at bar N ramp to X over Y bars`.
+# All bar coordinates inside `fade_in / fade_out / velocity_arc`
+# remain LOCAL to their per-movement let binding (the lens is
+# applied before the `>>` shifts the pattern into master time).
+# =============================================================
+
+theory pitch  : dorian
+theory rhythm : four_on_floor
+
+tempo at bar 150 ramp to 88 over 21 bars curve 'ease-in-out'
+tempo at bar 436 ramp to 96 over 21 bars curve 'ease-in-out'
+tempo at bar 772 ramp to 84 over 21 bars curve 'ease-in-out'
+tempo at bar 1045 ramp to 60 over 21 bars curve 'ease-in-out'
+
+# --- Buses ---------------------------------------------------
+bus pad_a  : synth 'warm_pad'
+bus pad_b  : synth 'ambient_drone'
+bus sub    : synth 'deep_bass'
+bus bells  : synth 'glass_bell'
+bus burble : synth 'fm_epiano'
+bus lead   : synth 'soft_lead'
+bus stack  : synth 'ambient_drone'
+
+bus kick    @ ch=11 : synth 'kick_acoustic_bus'
+bus snare   @ ch=12 : synth 'snare_acoustic_bus'
+bus hat     @ ch=13 : synth 'hat_closed_808_bus'
+bus drumkit @ ch=10 : synth 'default'
+
+# --- FX returns ---------------------------------------------
+send plate   : reverb decay=1.2 damping=0.40 width=0.95 predelay_ms=20 mix=1.0
+send hall    : reverb decay=6.5 damping=0.55 width=1.00 predelay_ms=45 mix=1.0
+send shimmer : reverb decay=12.0 damping=0.30 width=1.00 predelay_ms=80 mix=1.0
+send slap    : delay  time=0.450 feedback=0.55 cross_feed=0.80 lp_hz=4500 hp_hz=200 mix=1.0
+send tape    : delay  time=0.750 feedback=0.65 cross_feed=0.20 lp_hz=3200 hp_hz=150 mix=1.0
+send glue    : compressor threshold=-16 ratio=2.0 knee=8 attack=20 release=120
+
+# --- Lenses -------------------------------------------------
+lens breathe     = __in__ |> phrase(:breathe, 32, 0.18)
+lens swell       = __in__ |> phrase(:swell, 64, 0.12)
+lens drift       = __in__ |> vinyl_drift(2, 31)
+lens humanize_l  = __in__ |> humanize(8, 5, 17)
+lens humanize_m  = __in__ |> humanize(4, 3, 23)
+lens jazz_pocket = __in__ |> swing(5, 16) |> humanize_m
+lens brush_arc   = __in__ |> velocity_arc(0, 64, 18, 0.8) |> humanize(6, 4, 47)
+lens climax_arc  = __in__ |> velocity_arc(0, 89, 36, 0.95)
+lens bell_arc    = __in__ |> velocity_arc(0, 32, 28, 0.9) |> humanize_l
+lens bulg_accent = __in__ |> accent([0, 4, 6], 9, 0.7)
+lens bulg_inv    = __in__ |> accent([0, 3, 5], 9, 0.7)
+
+# --- Pitch material (axes, cells, chords) -------------------
+let z0_chord     = ("60" || "61" || "66" || "67")
+let z3_chord     = ("63" || "64" || "69" || "70")
+let z5_chord     = ("65" || "66" || "71" || "72")
+let xcell_chord  = ("60" || "61" || "62" || "63")
+let pad_lyd_hi   = ("72" || "74" || "76" || "78")
+let pad_phr_lo   = ("48" || "49" || "51" || "53")
+let pad_phr_hi   = ("72" || "73" || "75" || "77")
+let pad_lyd_lo   = ("48" || "50" || "52" || "54")
+let bc_dyad      = ("71" || "72")
+let c5_drone     = "72"
+
+let alpha_c      = ("60" || "63" || "64" || "67")
+let alpha_eb     = ("63" || "66" || "67" || "70")
+let alpha_fs     = ("66" || "69" || "70" || "73")
+let alpha_a      = ("69" || "72" || "73" || "76")
+let alpha_stack  = (alpha_c || alpha_eb || alpha_fs || alpha_a)
+
+let c2_pedal     = "36"
+let sub_c        = "36"
+let sub_ab       = "32"
+let sub_b        = "35"
+let sub_d        = "38"
+let sub_f        = "29"
+let sub_eb       = "39"
+let sub_fs       = "42"
+let sub_axis_a   = "45"
+let sub_g_clx    = "43"
+
+let sub_ii_cycle = (sub_c >> sub_c >> sub_ab >> sub_c)
+let sub_iv_cycle = (sub_f >> sub_ab >> sub_b >> sub_d)
+let sub_iii_phr  = (sub_c >> sub_c >> sub_c >> sub_eb >> sub_fs >> sub_axis_a)
+
+# --- Burble / sequencer cells -------------------------------
+let burble_mix   = "72 ~ 74 ~ 76 77 ~ 79 ~ 81 ~ 82 ~ 72 ~ 74"
+let burble_oct   = "60 ~ 63 ~ 64 66 ~ 67 ~ 69 ~ 70 ~ 60 ~ 63"
+let burble_desc  = "72 ~ 82 ~ 81 79 ~ 77 ~ 76 ~ 74 ~ 72 ~ 82"
+
+# --- Bell cells ---------------------------------------------
+let bell_cell_a   = "~ ~ ~ ~ 72 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
+let bell_cell_b   = "~ ~ ~ ~ ~ ~ ~ ~ 74 ~ ~ ~ ~ ~ ~ ~"
+let bell_cell_c   = "~ ~ ~ ~ 78 ~ ~ ~ ~ ~ ~ ~ ~ 81 ~ ~"
+let bell_cell_d   = "~ ~ 82 ~ ~ ~ ~ 79 ~ ~ ~ 76 ~ ~ ~ ~"
+let bell_phrase_c = (bell_cell_a >> bell_cell_b >> bell_cell_a >> bell_cell_a) |> repeat(8)
+let bell_phrase_d = (bell_cell_c >> bell_cell_d >> bell_cell_d >> bell_cell_c >> bell_cell_d) |> repeat(11)
+let s_axis_bell   = "~ ~ ~ ~ 77 ~ ~ ~ ~ ~ ~ 80 ~ ~ ~ ~"
+let s_axis_bell2  = "~ ~ 71 ~ ~ ~ ~ ~ ~ ~ 74 ~ ~ ~ ~ ~"
+let s_axis_phrase = (s_axis_bell >> s_axis_bell2 >> s_axis_bell >> s_axis_bell2) |> repeat(8)
+
+let bell_d1       = "~ ~ ~ ~ 82 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
+let bell_d2       = "~ ~ ~ ~ ~ ~ ~ ~ 81 ~ ~ ~ ~ ~ ~ ~"
+let bell_d3       = "~ ~ 79 ~ ~ ~ ~ ~ ~ ~ 78 ~ ~ ~ ~ ~"
+let bell_d4       = "~ ~ ~ ~ 76 ~ ~ ~ ~ ~ ~ ~ ~ 74 ~ ~"
+let bell_d5       = "~ ~ ~ ~ ~ ~ ~ ~ 72 ~ ~ ~ ~ ~ ~ ~"
+let bell_phrase_v = (bell_d1 >> bell_d2 >> bell_d3 >> bell_d4 >> bell_d5 >> bell_d2 >> bell_d4 >> bell_d5) |> repeat(8)
+let bell_final    = "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 72"
+
+# --- Drum cells ---------------------------------------------
+let kick_pulse  = "36 ~ ~ ~ 36 ~ ~ ~"
+let kick_sparse = "36 ~ ~ ~ ~ ~ ~ ~"
+let kick_2of    = "36 ~ ~ ~ 36 ~ ~ ~"
+let kick_3of    = "36 ~ 36 ~ 36 ~ 36 ~"
+let kick_4of    = "36 36 36 36"
+let rim_4       = "~ ~ ~ 37 ~ ~ ~ ~"
+let rim_offbeats= "~ ~ ~ 37 ~ ~ ~ 37"
+let brush_16    = "38*16"
+let brush_8     = "38*8"
+let ride_2bar   = "51 ~ ~ ~ ~ ~ ~ ~"
+let ride_dense  = "51 ~ ~ ~ 51 ~ ~ ~"
+let shaker_8th  = "70*8"
+
+# --- Per-movement per-voice segments (each spans the exact ---
+# --- bar length of its source movement)                    ---
+
+let m1_pad_z   = (z0_chord |> repeat(150) |> breathe |> fade_in(0, 21, 0))
+let m1_pad_x   = (rest(89) >> ((xcell_chord |> repeat(61)) |> swell |> fade_in(89, 105, 0)))
+let m1_sub     = (rest(34) >> ((c2_pedal |> repeat(116)) |> fade_in(34, 55, 0)))
+let m1_bells   = ((rest(55) >> bell_phrase_c >> bell_phrase_d) |> bell_arc |> drift |> fade_out(140, 144, 0))
+
+let m2_pad_lyd = (rest(21) >> ((pad_lyd_hi |> repeat(265)) |> breathe |> fade_in(21, 55, 0)))
+let m2_pad_phr = (rest(55) >> ((pad_phr_lo |> repeat(231)) |> swell |> fade_in(55, 89, 0)))
+let m2_sub     = ((((sub_ii_cycle |> repeat(71)) >> sub_c) >> sub_c) |> humanize_m |> fade_in(0, 21, 0))
+let m2_burble  = (rest(89) >> ((burble_mix |> repeat(197)) |> humanize_m |> velocity_arc(89, 286, 18, 0.7)))
+let m2_kick    = (rest(144) >> ((kick_pulse |> repeat(142)) |> jazz_pocket |> fade_in(144, 160, 36)))
+let m2_rim     = (rest(144) >> ((rim_4 |> repeat(142)) |> jazz_pocket))
+let m2_brush   = (rest(199) >> ((brush_16 |> repeat(87)) |> brush_arc |> bulg_accent))
+let m2_ride    = (rest(199) >> ((ride_2bar |> repeat(87)) |> jazz_pocket))
+let m2_bells   = (rest(254) >> (s_axis_phrase |> bell_arc |> drift))
+
+let m3_pad_a   = ((z0_chord |> repeat(34) |> breathe |> fade_out(28, 34, 0)) >> ((z3_chord |> repeat(302)) |> breathe))
+let m3_pad_b   = (rest(34) >> (((z0_chord || z3_chord) |> repeat(302)) |> swell |> fade_in(34, 89, 0) |> fade_out(321, 336, 0)))
+let m3_sub     = ((sub_c |> repeat(34)) >> (sub_iii_phr |> repeat(18)) >> ((sub_c || sub_eb) |> repeat(89)) >> (sub_g_clx |> repeat(21)) >> ((sub_c |> repeat(82)) |> fade_out(326, 336, 0)))
+let m3_burble  = ((rest(34) >> ((burble_oct |> repeat(287)) |> humanize_m |> fade_in(34, 55, 18) |> fade_out(310, 321, 0))) >> rest(15))
+let m3_alpha   = (rest(178) >> ((alpha_c |> repeat(3)) |> phrase(:swell, 3, 0.4)) >> rest(18) >> ((alpha_c |> repeat(3)) |> phrase(:swell, 3, 0.5)) >> rest(18) >> ((alpha_c |> repeat(3)) |> phrase(:swell, 3, 0.6)) >> rest(10) >> rest(103))
+let m3_climax  = ((rest(233) >> ((alpha_stack |> repeat(21)) |> phrase(:breathe, 21, 0.3) |> fade_in(233, 236, 0) |> fade_out(251, 254, 0))) >> rest(82))
+let m3_kick    = ((rest(89) >> ((kick_2of |> repeat(55)) |> jazz_pocket)) >> ((kick_3of |> repeat(89)) |> jazz_pocket |> climax_arc) >> ((kick_4of |> repeat(21)) |> jazz_pocket) >> ((kick_3of |> repeat(34)) |> jazz_pocket |> fade_out(309, 321, 0)) >> rest(48))
+let m3_brush   = ((rest(89) >> ((brush_16 |> repeat(232)) |> brush_arc |> fade_out(311, 321, 0))) >> rest(15))
+let m3_rim     = ((rest(89) >> ((rim_offbeats |> repeat(232)) |> jazz_pocket |> fade_out(311, 321, 0))) >> rest(15))
+let m3_ride    = ((rest(144) >> ((ride_dense |> repeat(177)) |> jazz_pocket |> fade_out(311, 321, 0))) >> rest(15))
+let m3_shaker  = ((rest(144) >> ((shaker_8th |> repeat(110)) |> humanize_m |> fade_out(244, 254, 0))) >> rest(82))
+
+let m4_pad_a   = ((pad_phr_hi |> repeat(21)) >> ((pad_phr_hi |> repeat(252)) |> breathe |> fade_out(263, 273, 0)))
+let m4_pad_b   = (rest(21) >> ((pad_lyd_lo |> repeat(252)) |> swell |> fade_in(21, 55, 0) |> fade_out(263, 273, 0)))
+let m4_sub     = ((((sub_iv_cycle |> repeat(68)) >> sub_f) |> humanize_m) |> fade_out(263, 273, 0))
+let m4_burble  = (rest(21) >> ((burble_desc |> repeat(252)) |> humanize_m |> velocity_arc(21, 110, 20, 0.8) |> fade_out(240, 273, 0)))
+let m4_kick    = (((kick_pulse |> repeat(110)) |> jazz_pocket) >> ((kick_pulse |> repeat(89)) |> jazz_pocket |> fade_out(180, 199, 36)) >> ((kick_sparse |> repeat(74)) |> jazz_pocket |> fade_out(263, 273, 0)))
+let m4_brush   = (((brush_8 |> repeat(110)) |> brush_arc |> bulg_inv) >> ((brush_8 |> repeat(89)) |> brush_arc |> bulg_inv |> fade_out(180, 199, 0)) >> rest(74))
+let m4_rim     = (((rim_4 |> repeat(199)) |> jazz_pocket) >> ((rim_4 |> repeat(74)) |> jazz_pocket |> fade_out(263, 273, 0)))
+let m4_ride    = (((ride_2bar |> repeat(110)) |> jazz_pocket |> fade_out(100, 110, 0)) >> rest(163))
+
+let m5_pad_a   = ((z5_chord |> repeat(89) |> breathe |> fade_out(85, 89, 24)) >> ((bc_dyad |> repeat(41)) |> breathe |> fade_out(126, 130, 16)) >> ((c5_drone |> repeat(20)) |> fade_out(140, 150, 0)))
+let m5_pad_b   = (rest(21) >> ((c5_drone |> repeat(129)) |> swell |> fade_in(21, 55, 0) |> fade_out(140, 150, 0)))
+let m5_sub     = ((c2_pedal |> repeat(150)) |> fade_out(140, 150, 0))
+let m5_bells   = ((rest(21) >> bell_phrase_v |> bell_arc |> drift) >> rest(40) >> bell_final)
+
+# --- Master voices (each sums to 1195 bars) -----------------
+#
+# Concatenation order: m1 (150) >> m2 (286) >> m3 (336) >> m4 (273) >> m5 (150)
+
+voice pad_a_arc on pad_a = (m1_pad_z >> m2_pad_lyd >> m3_pad_a >> m4_pad_a >> m5_pad_a)
+voice pad_b_arc on pad_b = (m1_pad_x >> m2_pad_phr >> m3_pad_b >> m4_pad_b >> m5_pad_b)
+voice sub_arc   on sub   = (m1_sub >> m2_sub >> m3_sub >> m4_sub >> m5_sub)
+voice bells_arc on bells = (m1_bells >> m2_bells >> rest(336) >> rest(273) >> m5_bells)
+voice burble_arc on burble = (rest(150) >> m2_burble >> m3_burble >> m4_burble >> rest(150))
+voice alpha_arc  on lead  = (rest(150) >> rest(286) >> m3_alpha >> rest(273) >> rest(150))
+voice climax_arc_v on stack = (rest(150) >> rest(286) >> m3_climax >> rest(273) >> rest(150))
+voice kick_arc  on kick   = (rest(150) >> m2_kick >> m3_kick >> m4_kick >> rest(150))
+voice brush_arc_v on snare = (rest(150) >> m2_brush >> m3_brush >> m4_brush >> rest(150))
+voice rim_arc   on snare  = (rest(150) >> m2_rim >> m3_rim >> m4_rim >> rest(150))
+voice ride_arc  on drumkit = (rest(150) >> m2_ride >> m3_ride >> m4_ride >> rest(150))
+voice shaker_arc on drumkit = (rest(150) >> rest(286) >> m3_shaker >> rest(273) >> rest(150))
+
+# --- Parameter automation -----------------------------------
+# Single-pass automation across the full 1195-bar arc. Cutoff
+# LFOs are slow enough that one rate suits the whole piece; the
+# more localised pumping is folded into the sidechain saws.
+param pad_a.'Cutoff'    = lfo(rate=0.020, depth=0.07, center=0.40)
+param pad_a.'Resonance' = 0.09
+param pad_b.'Cutoff'    = lfo(rate=0.014, depth=0.06, center=0.28)
+param pad_b.'Resonance' = 0.10
+param sub.'Cutoff'      = lfo(rate=0.025, depth=0.008, center=0.022)
+param sub.'Resonance'   = 0.07
+param burble.'Cutoff'   = lfo(rate=0.060, depth=0.10, center=0.55)
+param bells.'Cutoff'    = lfo(rate=0.040, depth=0.07, center=0.52)
+param lead.'Cutoff'     = lfo(rate=0.050, depth=0.10, center=0.55)
+param stack.'Cutoff'    = lfo(rate=0.045, depth=0.10, center=0.60)
+
+# Sidechain: a single rate cannot match all four tempos (60, 88,
+# 96, 84), so we pick the iii-mvt rate (96 BPM quarter = 1.6 Hz)
+# which is the climax tempo and the only place where sidechain
+# pumping is foregrounded. At the other tempos it just adds a
+# gentle wobble.
+param sub.gain    = lfo(rate=1.600, depth=0.12, center=0.72, shape=saw)
+param pad_a.gain  = lfo(rate=1.600, depth=0.07, center=0.62, shape=saw)
+param pad_b.gain  = lfo(rate=1.600, depth=0.05, center=0.58, shape=saw)
+param stack.gain  = lfo(rate=1.600, depth=0.06, center=0.65, shape=saw)
+param burble.gain = lfo(rate=1.600, depth=0.04, center=0.74, shape=saw)
+
+# Reverb mix: rises across the arc, peaks at iii.e climax, then
+# bleeds into the final dissolution where dry signal fades and
+# reverb tail carries the last notes.
+param hall.'Dry/Wet'    = automate :ramp from 0.32 to 0.85 over 1195 bars
+param shimmer.'Dry/Wet' = automate :ramp from 0.18 to 0.65 over 1195 bars
+
+# --- Submix groups & routing --------------------------------
+group pads   submix { pad_a_arc pad_b_arc climax_arc_v }                     volume -4  pan 0.0
+group drums  submix { kick_arc brush_arc_v rim_arc ride_arc shaker_arc }     volume -14 pan 0.0
+group lead_b submix { alpha_arc bells_arc burble_arc }                       volume -8  pan 0.0
+
+send pads    -> hall    amount=-6
+send pads    -> shimmer amount=-12
+send pads    -> glue    amount=0
+send sub     -> hall    amount=-18
+send sub     -> glue    amount=0
+send bells   -> hall    amount=-9
+send bells   -> shimmer amount=-9
+send bells   -> tape    amount=-12
+send burble  -> tape    amount=-10
+send burble  -> hall    amount=-15
+send burble  -> slap    amount=-15
+send lead_b  -> hall    amount=-9
+send lead_b  -> shimmer amount=-12
+send snare   -> plate   amount=-9
+send snare   -> hall    amount=-18
+send drumkit -> plate   amount=-12
+send drumkit -> hall    amount=-18
+send kick    -> glue    amount=0
+send drums   -> glue    amount=0
+
+# --- Arrangement --------------------------------------------
+section 'I'    bars    0..150  voices all
+section 'II'   bars  150..436  voices all
+section 'III'  bars  436..772  voices all
+section 'IV'   bars  772..1045 voices all
+section 'V'   bars 1045..1195 voices all
