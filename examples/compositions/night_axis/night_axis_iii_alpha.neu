@@ -36,24 +36,25 @@ bus pad_a  : synth 'warm_pad'
 bus pad_b  : synth 'ambient_drone'
 bus sub    : synth 'deep_bass'
 bus bells  : synth 'glass_bell'
-bus burble : synth 'fm_epiano'
+bus burble : synth 'evolving_bell'
 bus lead   : synth 'soft_lead'
 bus stack  : synth 'ambient_drone'
+bus wedge  : synth 'soft_lead'
 
 bus kick    @ ch=11 : synth 'kick_acoustic_bus'
 bus snare   @ ch=12 : synth 'snare_acoustic_bus'
 bus hat     @ ch=13 : synth 'hat_closed_808_bus'
 bus drumkit @ ch=10 : synth 'default'
 
-send plate   : reverb decay=1.2 damping=0.40 width=0.95 predelay_ms=20 mix=1.0
-send hall    : reverb decay=6.5 damping=0.55 width=1.00 predelay_ms=45 mix=1.0
+send plate   : reverb decay=2.5 damping=0.45 width=0.95 predelay_ms=25 mix=1.0
+send hall    : reverb decay=4.0 damping=0.55 width=1.00 predelay_ms=40 mix=1.0
 send shimmer : reverb decay=12.0 damping=0.30 width=1.00 predelay_ms=80 mix=1.0
 send slap    : delay  time=0.450 feedback=0.55 cross_feed=0.80 lp_hz=4500 hp_hz=200 mix=1.0
 send tape    : delay  time=0.750 feedback=0.65 cross_feed=0.20 lp_hz=3200 hp_hz=150 mix=1.0
 send glue    : compressor threshold=-16 ratio=2.0 knee=8 attack=20 release=120
 
-lens breathe     = __in__ |> phrase(:breathe, 32, 0.18)
-lens swell       = __in__ |> phrase(:swell, 64, 0.12)
+lens breathe     = __in__ |> phrase(:breathe, 64, 0.08)
+lens swell       = __in__ |> phrase(:swell, 128, 0.06)
 lens drift       = __in__ |> vinyl_drift(2, 31)
 lens humanize_m  = __in__ |> humanize(4, 3, 23)
 lens jazz_pocket = __in__ |> swing(5, 16) |> humanize_m
@@ -75,10 +76,11 @@ let alpha_eb = ("63" || "66" || "67" || "70")
 let alpha_fs = ("66" || "69" || "70" || "73")
 let alpha_a  = ("69" || "72" || "73" || "76")
 
-# Four T-axis alpha chords stacked at the climax. This is the
-# "saturated tonic" sonority Lendvai describes: the full T axis
-# expressed as four overlapping (0,3,4,7) tetrachords.
-let alpha_stack = (alpha_c || alpha_eb || alpha_fs || alpha_a)
+# Wedge expansion patterns for the climax (Bartok MSPC mvt 1
+# device: voices spiral outward from C in opposite directions).
+# Each step held ~3 bars over the 21-bar window.
+let wedge_high_pat = "72 ~ ~ 73 ~ ~ 74 ~ ~ 75 ~ ~ 76 ~ ~ 77 ~ ~ 78 ~ ~ 79 ~ ~"
+let wedge_low_pat  = "36 ~ ~ 35 ~ ~ 34 ~ ~ 33 ~ ~ 32 ~ ~ 31 ~ ~ 30 ~ ~ 31 ~ ~"
 
 # --- Bass: T-axis cycle ---------------------------------------
 # C2 -> Eb2 -> F#2 -> A2 -> C2 cycle (MIDI 36, 39, 42, 45). Each
@@ -132,15 +134,25 @@ voice burble on burble = (rest(34) >> (burble_oct |> repeat(287) |> humanize_m |
 # (climax), then silence.
 voice alpha_pre on lead = (rest(178) >> (alpha_c |> repeat(3) |> phrase(:swell, 3, 0.4)) >> rest(18) >> (alpha_c |> repeat(3) |> phrase(:swell, 3, 0.5)) >> rest(18) >> (alpha_c |> repeat(3) |> phrase(:swell, 3, 0.6)) >> rest(10) >> rest(103))
 
-# climax_stack: appears only for the 21-bar climax window.
-voice climax on stack = (rest(233) >> (alpha_stack |> repeat(21) |> phrase(:breathe, 21, 0.3) |> fade_in(233, 236, 0) |> fade_out(251, 254, 0)) >> rest(82))
+# Wedge climax (replaces the alpha-stack pile-up). Two soft_lead
+# voices spiral outward from C over 21 bars; the alpha {C Eb E G}
+# sustains in the middle as the texture base. This is the
+# Bartokian expansion gesture, not a vertical chord stack.
+voice wedge_high on wedge = (rest(233) >> (wedge_high_pat |> velocity_arc(0, 21, 18, 0.92) |> fade_in(233, 236, 0) |> fade_out(248, 254, 0)) >> rest(82))
+voice wedge_low  on wedge = (rest(233) >> (wedge_low_pat  |> velocity_arc(0, 21, 18, 0.92) |> fade_in(233, 236, 0) |> fade_out(248, 254, 0)) >> rest(82))
+voice alpha_sus  on stack = (rest(233) >> (alpha_c |> repeat(21) |> phrase(:breathe, 21, 0.18) |> fade_in(233, 236, 0) |> fade_out(248, 254, 0)) >> rest(82))
 
-# kick: 4-on-floor build. iii.c kick_2of, iii.d kick_3of, iii.e
-# kick_4of, iii.f back down.
-voice kick on kick = (rest(89) >> (kick_2of |> repeat(55) |> jazz_pocket) >> (kick_3of |> repeat(89) |> jazz_pocket |> climax_arc) >> (kick_4of |> repeat(21) |> jazz_pocket) >> (kick_3of |> repeat(34) |> jazz_pocket |> fade_out(309, 321, 0)) >> rest(48))
+# Quiet climax (Prekop inversion of the conventional climax):
+# the kick RECEDES through iii.d, drops to silence at the wedge
+# window, and only returns gently for iii.f. This makes the
+# climax the moment of greatest registral expansion AND greatest
+# rhythmic stillness.
+voice kick on kick = (rest(89) >> (kick_2of |> repeat(55) |> jazz_pocket) >> (kick_2of |> repeat(89) |> jazz_pocket |> fade_out(60, 89, 0)) >> rest(21) >> (kick_2of |> repeat(34) |> jazz_pocket |> fade_out(309, 321, 0)) >> rest(48))
 
-# brush: 16th brush swirl throughout iii.c-iii.f.
-voice brush on snare = (rest(89) >> (brush_16 |> repeat(232) |> brush_arc |> fade_out(311, 321, 0)) >> rest(15))
+# Brush as sparse Fibonacci punctuation (not a 16th-note swirl).
+# One swirl-bar followed by seven silent bars; silent through
+# the climax window.
+voice brush on snare = (rest(89) >> ("38 38 38 38 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~" |> repeat(55) |> brush_arc |> fade_out(133, 144, 0)) >> rest(192))
 
 # rim: offbeat cross-stick.
 voice rim on snare = (rest(89) >> (rim_offbeats |> repeat(232) |> jazz_pocket |> fade_out(311, 321, 0)) >> rest(15))
@@ -175,9 +187,9 @@ param hall.'Dry/Wet'    = automate :ramp from 0.55 to 0.42 over 336 bars
 param shimmer.'Dry/Wet' = automate :ramp from 0.45 to 0.55 over 336 bars
 
 # --- Submix groups & routing ---------------------------------
-group pads   submix { pad_z0 pad_oct climax }                volume -4  pan 0.0
-group drums  submix { kick brush rim ride shaker }           volume -14 pan 0.0
-group lead_b submix { burble alpha_pre }                     volume -8  pan 0.0
+group pads   submix { pad_z0 pad_oct alpha_sus }                       volume -4  pan 0.0
+group drums  submix { kick brush rim ride shaker }                     volume -14 pan 0.0
+group lead_b submix { burble alpha_pre wedge_high wedge_low }          volume -8  pan 0.0
 
 send pads    -> hall    amount=-6
 send pads    -> shimmer amount=-12

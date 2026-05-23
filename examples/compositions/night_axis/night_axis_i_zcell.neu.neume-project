@@ -1,10 +1,10 @@
 {
   "version": 1,
   "neume_version": "0.1.0",
-  "created_at": "2026-05-23T16:20:33Z",
-  "updated_at": "2026-05-23T16:20:33Z",
+  "created_at": "2026-05-23T18:12:12Z",
+  "updated_at": "2026-05-23T18:12:12Z",
   "source_file": "examples/compositions/night_axis/night_axis_i_zcell.neu",
-  "source_sha256": "c109ea347137590e95917ca92caf446f21a8439bf8a42e039d41bdfc98fdc9a1",
+  "source_sha256": "021d1e2547fadf624481ba161b8ef52bc4fc9085972fd4df1990c51af2a53afc",
   "transport": {
     "bpm": null,
     "launch_quantize": "bar"
@@ -216,7 +216,7 @@
       ]
     },
     {
-      "name": "pad_x",
+      "name": "pad_y",
       "volume_db": 0.0,
       "pan": 0.0,
       "mute": false,
@@ -785,7 +785,7 @@
         {
           "param_id": 0,
           "param_name": "predelay_ms",
-          "value": 20.0
+          "value": 25.0
         },
         {
           "param_id": 1,
@@ -795,12 +795,12 @@
         {
           "param_id": 2,
           "param_name": "decay_s",
-          "value": 1.2
+          "value": 2.5
         },
         {
           "param_id": 3,
           "param_name": "damping",
-          "value": 0.4
+          "value": 0.45
         },
         {
           "param_id": 4,
@@ -826,7 +826,7 @@
         {
           "param_id": 0,
           "param_name": "predelay_ms",
-          "value": 45.0
+          "value": 40.0
         },
         {
           "param_id": 1,
@@ -836,7 +836,7 @@
         {
           "param_id": 2,
           "param_name": "decay_s",
-          "value": 6.5
+          "value": 4.0
         },
         {
           "param_id": 3,

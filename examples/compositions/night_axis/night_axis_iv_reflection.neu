@@ -34,7 +34,7 @@ bus pad_a  : synth 'warm_pad'
 bus pad_b  : synth 'ambient_drone'
 bus sub    : synth 'deep_bass'
 bus bells  : synth 'glass_bell'
-bus burble : synth 'fm_epiano'
+bus burble : synth 'evolving_bell'
 bus lead   : synth 'soft_lead'
 bus stack  : synth 'ambient_drone'
 
@@ -43,15 +43,15 @@ bus snare   @ ch=12 : synth 'snare_acoustic_bus'
 bus hat     @ ch=13 : synth 'hat_closed_808_bus'
 bus drumkit @ ch=10 : synth 'default'
 
-send plate   : reverb decay=1.2 damping=0.40 width=0.95 predelay_ms=20 mix=1.0
-send hall    : reverb decay=6.5 damping=0.55 width=1.00 predelay_ms=45 mix=1.0
+send plate   : reverb decay=2.5 damping=0.45 width=0.95 predelay_ms=25 mix=1.0
+send hall    : reverb decay=4.0 damping=0.55 width=1.00 predelay_ms=40 mix=1.0
 send shimmer : reverb decay=12.0 damping=0.30 width=1.00 predelay_ms=80 mix=1.0
 send slap    : delay  time=0.450 feedback=0.55 cross_feed=0.80 lp_hz=4500 hp_hz=200 mix=1.0
 send tape    : delay  time=0.750 feedback=0.65 cross_feed=0.20 lp_hz=3200 hp_hz=150 mix=1.0
 send glue    : compressor threshold=-16 ratio=2.0 knee=8 attack=20 release=120
 
-lens breathe     = __in__ |> phrase(:breathe, 32, 0.18)
-lens swell       = __in__ |> phrase(:swell, 64, 0.12)
+lens breathe     = __in__ |> phrase(:breathe, 64, 0.08)
+lens swell       = __in__ |> phrase(:swell, 128, 0.06)
 lens drift       = __in__ |> vinyl_drift(2, 31)
 lens humanize_m  = __in__ |> humanize(4, 3, 23)
 lens jazz_pocket = __in__ |> swing(5, 16) |> humanize_m

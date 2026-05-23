@@ -40,7 +40,7 @@ bus pad_a  : synth 'warm_pad'
 bus pad_b  : synth 'ambient_drone'
 bus sub    : synth 'deep_bass'
 bus bells  : synth 'glass_bell'
-bus burble : synth 'fm_epiano'
+bus burble : synth 'evolving_bell'
 bus lead   : synth 'soft_lead'
 bus stack  : synth 'ambient_drone'
 
@@ -49,15 +49,15 @@ bus snare   @ ch=12 : synth 'snare_acoustic_bus'
 bus hat     @ ch=13 : synth 'hat_closed_808_bus'
 bus drumkit @ ch=10 : synth 'default'
 
-send plate   : reverb decay=1.2 damping=0.40 width=0.95 predelay_ms=20 mix=1.0
-send hall    : reverb decay=6.5 damping=0.55 width=1.00 predelay_ms=45 mix=1.0
+send plate   : reverb decay=2.5 damping=0.45 width=0.95 predelay_ms=25 mix=1.0
+send hall    : reverb decay=4.0 damping=0.55 width=1.00 predelay_ms=40 mix=1.0
 send shimmer : reverb decay=12.0 damping=0.30 width=1.00 predelay_ms=80 mix=1.0
 send slap    : delay  time=0.450 feedback=0.55 cross_feed=0.80 lp_hz=4500 hp_hz=200 mix=1.0
 send tape    : delay  time=0.750 feedback=0.65 cross_feed=0.20 lp_hz=3200 hp_hz=150 mix=1.0
 send glue    : compressor threshold=-16 ratio=2.0 knee=8 attack=20 release=120
 
-lens breathe    = __in__ |> phrase(:breathe, 32, 0.18)
-lens swell      = __in__ |> phrase(:swell, 64, 0.12)
+lens breathe    = __in__ |> phrase(:breathe, 64, 0.08)
+lens swell      = __in__ |> phrase(:swell, 128, 0.06)
 lens drift      = __in__ |> vinyl_drift(2, 31)
 lens humanize_l = __in__ |> humanize(8, 5, 17)
 lens bell_arc   = __in__ |> velocity_arc(0, 68, 24, 0.85) |> humanize_l
@@ -79,18 +79,20 @@ let c5_drone = "72"
 # whole 60-min piece, fixed under the V-mvt inversion).
 let c2_pedal = "36"
 
-# --- Descending acoustic-scale fragments ---------------------
-# Mvt I bells ascended through {72, 74, 76, 78, 79, 81, 82}.
-# Inverted contour reads them descending: 82, 81, 79, 78, 76, 74, 72.
-# Each cell is one bar (16 slots) with 1-2 sparse hits.
-let bell_d1 = "~ ~ ~ ~ 82 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
-let bell_d2 = "~ ~ ~ ~ ~ ~ ~ ~ 81 ~ ~ ~ ~ ~ ~ ~"
-let bell_d3 = "~ ~ 79 ~ ~ ~ ~ ~ ~ ~ 78 ~ ~ ~ ~ ~"
-let bell_d4 = "~ ~ ~ ~ 76 ~ ~ ~ ~ ~ ~ ~ ~ 74 ~ ~"
-let bell_d5 = "~ ~ ~ ~ ~ ~ ~ ~ 72 ~ ~ ~ ~ ~ ~ ~"
+# Exact contour-mirror of movement I's bell cells around C5(72).
+# I's m2_lo on Db(73) -> V's m2_lo on B(71) (semitone above C
+# instead of below). I's m2_hi on Bb/A(82,81) -> V's m2_hi on
+# D/Eb(62,63). I's Y-trill on E/F#(76,78) -> V's on Ab/F#(68,66).
+# I's repeated D(74) -> V's repeated Bb(70). The inversional
+# symmetry of the arch becomes audible at the cell level.
+let bell_v_m2_lo  = "71 ~ 71 ~ ~ ~ 71 ~ ~ ~ ~ ~ ~ ~ ~ ~"
+let bell_v_m2_hi  = "~ ~ ~ ~ 62 63 62 63 ~ ~ ~ ~ ~ ~ ~ ~"
+let bell_v_y_trill= "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 68 66 68 66"
+let bell_v_repeat = "~ ~ ~ ~ 70 ~ ~ 70 ~ ~ ~ ~ ~ ~ ~ ~"
 
-# 68-bar bell phrase for v.b: thinning density as we descend.
-let bell_phrase_v = (bell_d1 >> bell_d2 >> bell_d3 >> bell_d4 >> bell_d5 >> bell_d2 >> bell_d4 >> bell_d5) |> repeat(8)
+# 68-bar bell phrase for v.b: same cell ordering as I's phrase_c
+# but with mirror-inverted pitches. The arch closes audibly.
+let bell_phrase_v = (bell_v_m2_lo >> bell_v_repeat >> bell_v_y_trill >> bell_v_m2_hi >> bell_v_m2_lo >> bell_v_y_trill >> bell_v_repeat >> bell_v_m2_lo) |> repeat(8)
 
 # Final 4-bar tail of v.d: a single C5 bell at bar 149.
 let bell_final = "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 72"

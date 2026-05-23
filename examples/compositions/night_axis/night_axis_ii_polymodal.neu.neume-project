@@ -1,10 +1,10 @@
 {
   "version": 1,
   "neume_version": "0.1.0",
-  "created_at": "2026-05-23T16:20:35Z",
-  "updated_at": "2026-05-23T16:20:35Z",
+  "created_at": "2026-05-23T18:12:14Z",
+  "updated_at": "2026-05-23T18:12:14Z",
   "source_file": "examples/compositions/night_axis/night_axis_ii_polymodal.neu",
-  "source_sha256": "8345c7763414e9a019174ed2bfc50154c88d26f9f21f6d1a850d22638f5a4d81",
+  "source_sha256": "667bcd97827158720722a65ce0116fc43ad9f45c5aa6fb855275222de07f8de3",
   "transport": {
     "bpm": null,
     "launch_quantize": "bar"
@@ -432,17 +432,17 @@
         {
           "param_id": 0,
           "param_name": "cutoff",
-          "value": 1200.0
+          "value": 200.0
         },
         {
           "param_id": 1,
           "param_name": "resonance",
-          "value": 0.2
+          "value": 0.1
         },
         {
           "param_id": 2,
           "param_name": "gain",
-          "value": 0.55
+          "value": 0.5
         },
         {
           "param_id": 3,
@@ -452,7 +452,7 @@
         {
           "param_id": 4,
           "param_name": "reverb_send",
-          "value": 0.3
+          "value": 0.55
         },
         {
           "param_id": 5,
@@ -482,57 +482,57 @@
         {
           "param_id": 10,
           "param_name": "amp_attack",
-          "value": 0.005
+          "value": 0.001
         },
         {
           "param_id": 11,
           "param_name": "amp_decay",
-          "value": 0.15
+          "value": 2.5
         },
         {
           "param_id": 12,
           "param_name": "amp_sustain",
-          "value": 0.7
+          "value": 0.0
         },
         {
           "param_id": 13,
           "param_name": "amp_release",
-          "value": 0.25
+          "value": 1.2
         },
         {
           "param_id": 14,
           "param_name": "filt_attack",
-          "value": 0.01
+          "value": 0.005
         },
         {
           "param_id": 15,
           "param_name": "filt_decay",
-          "value": 0.4
+          "value": 0.08
         },
         {
           "param_id": 16,
           "param_name": "filt_sustain",
-          "value": 0.3
+          "value": 0.5
         },
         {
           "param_id": 17,
           "param_name": "filt_release",
-          "value": 0.3
+          "value": 0.2
         },
         {
           "param_id": 18,
           "param_name": "filt_env_amount",
-          "value": 2.0
+          "value": 0.0
         },
         {
           "param_id": 19,
           "param_name": "key_track",
-          "value": 0.4
+          "value": 0.0
         },
         {
           "param_id": 20,
           "param_name": "lfo_rate",
-          "value": 5.0
+          "value": 0.4
         },
         {
           "param_id": 21,
@@ -557,7 +557,7 @@
         {
           "param_id": 25,
           "param_name": "mod_to_cutoff",
-          "value": 1.0
+          "value": 0.0
         },
         {
           "param_id": 26,
@@ -1565,7 +1565,7 @@
         {
           "param_id": 0,
           "param_name": "predelay_ms",
-          "value": 20.0
+          "value": 25.0
         },
         {
           "param_id": 1,
@@ -1575,12 +1575,12 @@
         {
           "param_id": 2,
           "param_name": "decay_s",
-          "value": 1.2
+          "value": 2.5
         },
         {
           "param_id": 3,
           "param_name": "damping",
-          "value": 0.4
+          "value": 0.45
         },
         {
           "param_id": 4,
@@ -1606,7 +1606,7 @@
         {
           "param_id": 0,
           "param_name": "predelay_ms",
-          "value": 45.0
+          "value": 40.0
         },
         {
           "param_id": 1,
@@ -1616,7 +1616,7 @@
         {
           "param_id": 2,
           "param_name": "decay_s",
-          "value": 6.5
+          "value": 4.0
         },
         {
           "param_id": 3,

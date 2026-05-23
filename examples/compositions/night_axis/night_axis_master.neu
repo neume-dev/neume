@@ -37,9 +37,11 @@ bus pad_a  : synth 'warm_pad'
 bus pad_b  : synth 'ambient_drone'
 bus sub    : synth 'deep_bass'
 bus bells  : synth 'glass_bell'
-bus burble : synth 'fm_epiano'
+bus burble : synth 'evolving_bell'
 bus lead   : synth 'soft_lead'
 bus stack  : synth 'ambient_drone'
+bus wedge  : synth 'soft_lead'
+bus cantus : synth 'analog_strings'
 
 bus kick    @ ch=11 : synth 'kick_acoustic_bus'
 bus snare   @ ch=12 : synth 'snare_acoustic_bus'
@@ -47,27 +49,38 @@ bus hat     @ ch=13 : synth 'hat_closed_808_bus'
 bus drumkit @ ch=10 : synth 'default'
 
 # --- FX returns ---------------------------------------------
-send plate   : reverb decay=1.2 damping=0.40 width=0.95 predelay_ms=20 mix=1.0
-send hall    : reverb decay=6.5 damping=0.55 width=1.00 predelay_ms=45 mix=1.0
-send shimmer : reverb decay=12.0 damping=0.30 width=1.00 predelay_ms=80 mix=1.0
-send slap    : delay  time=0.450 feedback=0.55 cross_feed=0.80 lp_hz=4500 hp_hz=200 mix=1.0
-send tape    : delay  time=0.750 feedback=0.65 cross_feed=0.20 lp_hz=3200 hp_hz=150 mix=1.0
-send glue    : compressor threshold=-16 ratio=2.0 knee=8 attack=20 release=120
+send plate    : reverb decay=2.5 damping=0.45 width=0.95 predelay_ms=25 mix=1.0
+send hall     : reverb decay=4.0 damping=0.55 width=1.00 predelay_ms=40 mix=1.0
+send shimmer  : reverb decay=12.0 damping=0.30 width=1.00 predelay_ms=80 mix=1.0
+send slap     : delay  time=0.450 feedback=0.55 cross_feed=0.80 lp_hz=4500 hp_hz=200 mix=1.0
+send tape     : delay  time=0.750 feedback=0.65 cross_feed=0.20 lp_hz=3200 hp_hz=150 mix=1.0
+send bitcrush : delay  time=0.683 feedback=0.78 cross_feed=0.35 lp_hz=1800 hp_hz=120 mix=1.0
+send glue     : compressor threshold=-16 ratio=2.0 knee=8 attack=20 release=120
 
 # --- Lenses -------------------------------------------------
-lens breathe     = __in__ |> phrase(:breathe, 32, 0.18)
-lens swell       = __in__ |> phrase(:swell, 64, 0.12)
+lens breathe     = __in__ |> phrase(:breathe, 64, 0.08)
+lens swell       = __in__ |> phrase(:swell, 128, 0.06)
 lens drift       = __in__ |> vinyl_drift(2, 31)
 lens humanize_l  = __in__ |> humanize(8, 5, 17)
 lens humanize_m  = __in__ |> humanize(4, 3, 23)
-lens jazz_pocket = __in__ |> swing(5, 16) |> humanize_m
-lens brush_arc   = __in__ |> velocity_arc(0, 64, 18, 0.8) |> humanize(6, 4, 47)
-lens climax_arc  = __in__ |> velocity_arc(0, 89, 36, 0.95)
-lens bell_arc    = __in__ |> velocity_arc(0, 32, 28, 0.9) |> humanize_l
+lens humanize_h  = __in__ |> humanize(12, 8, 41)
+lens loose_pocket= __in__ |> humanize_h
+lens brush_arc   = __in__ |> velocity_arc(0, 64, 12, 0.7) |> humanize(10, 7, 47)
+lens wedge_swell = __in__ |> velocity_arc(0, 21, 18, 0.92)
+lens bell_arc    = __in__ |> velocity_arc(0, 32, 22, 0.85) |> humanize_l
+lens burble_walk = __in__ |> vinyl_drift(3, 19) |> humanize_h
 lens bulg_accent = __in__ |> accent([0, 4, 6], 9, 0.7)
 lens bulg_inv    = __in__ |> accent([0, 3, 5], 9, 0.7)
 
 # --- Pitch material (axes, cells, chords) -------------------
+#
+# Y-cell (0,2,4,6) = whole-tone tetrachord. Antokoletz identifies
+# this as the textural atom of Bartok's Night Music (MSPC mvt 3
+# celesta/timpani, Out of Doors mvt 4). Y on C = {C, D, E, F#}.
+let y_cell_lo    = ("48" || "50" || "52" || "54")
+let y_cell_mid   = ("60" || "62" || "64" || "66")
+
+# Z-cell (0,1,6,7). The signature inversional tetrachord.
 let z0_chord     = ("60" || "61" || "66" || "67")
 let z3_chord     = ("63" || "64" || "69" || "70")
 let z5_chord     = ("65" || "66" || "71" || "72")
@@ -105,23 +118,57 @@ let burble_mix   = "72 ~ 74 ~ 76 77 ~ 79 ~ 81 ~ 82 ~ 72 ~ 74"
 let burble_oct   = "60 ~ 63 ~ 64 66 ~ 67 ~ 69 ~ 70 ~ 60 ~ 63"
 let burble_desc  = "72 ~ 82 ~ 81 79 ~ 77 ~ 76 ~ 74 ~ 72 ~ 82"
 
-# --- Bell cells ---------------------------------------------
-let bell_cell_a   = "~ ~ ~ ~ 72 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
-let bell_cell_b   = "~ ~ ~ ~ ~ ~ ~ ~ 74 ~ ~ ~ ~ ~ ~ ~"
-let bell_cell_c   = "~ ~ ~ ~ 78 ~ ~ ~ ~ ~ ~ ~ ~ 81 ~ ~"
-let bell_cell_d   = "~ ~ 82 ~ ~ ~ ~ 79 ~ ~ ~ 76 ~ ~ ~ ~"
-let bell_phrase_c = (bell_cell_a >> bell_cell_b >> bell_cell_a >> bell_cell_a) |> repeat(8)
-let bell_phrase_d = (bell_cell_c >> bell_cell_d >> bell_cell_d >> bell_cell_c >> bell_cell_d) |> repeat(11)
-let s_axis_bell   = "~ ~ ~ ~ 77 ~ ~ ~ ~ ~ ~ 80 ~ ~ ~ ~"
-let s_axis_bell2  = "~ ~ 71 ~ ~ ~ ~ ~ ~ ~ 74 ~ ~ ~ ~ ~"
+# --- Contrapuntal counterline (the arch's fugue subject) ----
+# A single melodic line that ascends slowly through II and III,
+# peaks at the climax (bar 240 of mvt III = master bar 676 = phi),
+# then descends through IV. Each note is held many bars: this is
+# a Bartokian / Talk-Talk "Laughing Stock" cantus firmus, the
+# horizontal melodic argument of the polymodal middle.
+#
+# Pitch route (each held for many bars; one note = one bar):
+#   II:   C5(60) for 96 bars, D5(62) for 96 bars, E5(64) for 94 bars
+#   III:  F#5(66) for 89, G5(67) for 89, A5(69) for 55,
+#         Bb5(70) for 21 (climax window), A5(69) for 67, G5(67) for 15
+#   IV:   F#5(66) for 91, F5(65) for 91, Eb5(63) for 91
+let cl_60 = "60"
+let cl_62 = "62"
+let cl_64 = "64"
+let cl_66 = "66"
+let cl_67 = "67"
+let cl_69 = "69"
+let cl_70 = "70"
+let cl_65 = "65"
+let cl_63 = "63"
+
+# --- Bell cells (Bartokian gestures, not scale walks) -------
+#
+# Movement I: minor-second oscillations and Y-cell trills, the
+# "frog-croak / cricket-trill" night-music gestures from
+# Out of Doors mvt 4 and MSPC mvt 3. Each cell is one bar (16
+# slots). The repeated-Db cell is the literal frog quote.
+let bell_m2_lo    = "73 ~ 73 ~ ~ ~ 73 ~ ~ ~ ~ ~ ~ ~ ~ ~"
+let bell_m2_hi    = "~ ~ ~ ~ 82 81 82 81 ~ ~ ~ ~ ~ ~ ~ ~"
+let bell_y_trill  = "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 76 78 76 78"
+let bell_repeated = "~ ~ ~ ~ 74 ~ ~ 74 ~ ~ ~ ~ ~ ~ ~ ~"
+let bell_phrase_c = (bell_m2_lo >> bell_repeated >> bell_m2_lo >> bell_y_trill) |> repeat(8)
+let bell_phrase_d = (bell_m2_hi >> bell_y_trill >> bell_m2_lo >> bell_repeated >> bell_m2_hi) |> repeat(11)
+
+# Movement II S-axis bells: m2 oscillations on F-Gb and B-C
+# (S-axis pitches voiced as their own night-music figures).
+let s_axis_bell   = "~ ~ ~ ~ 77 78 77 78 ~ ~ ~ ~ ~ ~ ~ ~"
+let s_axis_bell2  = "~ ~ 71 72 71 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
 let s_axis_phrase = (s_axis_bell >> s_axis_bell2 >> s_axis_bell >> s_axis_bell2) |> repeat(8)
 
-let bell_d1       = "~ ~ ~ ~ 82 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
-let bell_d2       = "~ ~ ~ ~ ~ ~ ~ ~ 81 ~ ~ ~ ~ ~ ~ ~"
-let bell_d3       = "~ ~ 79 ~ ~ ~ ~ ~ ~ ~ 78 ~ ~ ~ ~ ~"
-let bell_d4       = "~ ~ ~ ~ 76 ~ ~ ~ ~ ~ ~ ~ ~ 74 ~ ~"
-let bell_d5       = "~ ~ ~ ~ ~ ~ ~ ~ 72 ~ ~ ~ ~ ~ ~ ~"
-let bell_phrase_v = (bell_d1 >> bell_d2 >> bell_d3 >> bell_d4 >> bell_d5 >> bell_d2 >> bell_d4 >> bell_d5) |> repeat(8)
+# Movement V: exact contour-mirror of mvt I bells around C5(72).
+# I's m2 was 73 below; V's is 71 above. I's y_trill was 76-78;
+# V's is 68-66. I's repeated was 74 (D); V's is 70 (Bb). The
+# inversional symmetry of the arch becomes audible at the cell
+# level, not just as a pitch-class claim.
+let bell_v_m2_lo  = "71 ~ 71 ~ ~ ~ 71 ~ ~ ~ ~ ~ ~ ~ ~ ~"
+let bell_v_m2_hi  = "~ ~ ~ ~ 62 63 62 63 ~ ~ ~ ~ ~ ~ ~ ~"
+let bell_v_y_trill= "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 68 66 68 66"
+let bell_v_repeat = "~ ~ ~ ~ 70 ~ ~ 70 ~ ~ ~ ~ ~ ~ ~ ~"
+let bell_phrase_v = (bell_v_m2_lo >> bell_v_repeat >> bell_v_y_trill >> bell_v_m2_hi >> bell_v_m2_lo >> bell_v_y_trill >> bell_v_repeat >> bell_v_m2_lo) |> repeat(8)
 let bell_final    = "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 72"
 
 # --- Drum cells ---------------------------------------------
@@ -138,44 +185,79 @@ let ride_2bar   = "51 ~ ~ ~ ~ ~ ~ ~"
 let ride_dense  = "51 ~ ~ ~ 51 ~ ~ ~"
 let shaker_8th  = "70*8"
 
+# Sparse brush "punctuation" cells (Prekop / Sons-Of phrasing):
+# the brushes don't pulse, they punctuate. One swirl per cell,
+# silence for the rest. Cells are 1 bar each.
+let brush_punct = "38 38 38 38 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
+let brush_silent = "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
+
 # --- Per-movement per-voice segments (each spans the exact ---
 # --- bar length of its source movement)                    ---
 
 let m1_pad_z   = (z0_chord |> repeat(150) |> breathe |> fade_in(0, 21, 0))
-let m1_pad_x   = (rest(89) >> ((xcell_chord |> repeat(61)) |> swell |> fade_in(89, 105, 0)))
+let m1_pad_y   = (rest(89) >> ((y_cell_mid |> repeat(61)) |> swell |> fade_in(89, 105, 0)))
+
+# Counterline segments per movement. Each segment is exactly
+# the bar-length of its host movement.
+let m1_cl   = rest(150)
+let m2_cl   = (((cl_60 |> repeat(96)) >> (cl_62 |> repeat(96)) >> (cl_64 |> repeat(94))) |> breathe |> fade_in(64, 96, 0))
+let m3_cl   = (((cl_66 |> repeat(89)) >> (cl_67 |> repeat(89)) >> (cl_69 |> repeat(55)) >> (cl_70 |> repeat(21)) >> (cl_69 |> repeat(67)) >> (cl_67 |> repeat(15))) |> breathe)
+let m4_cl   = (((cl_66 |> repeat(91)) >> (cl_65 |> repeat(91)) >> (cl_63 |> repeat(91))) |> breathe |> fade_out(240, 273, 0))
+let m5_cl   = rest(150)
+
+# Wedge expansion at the climax (Bartok MSPC mvt 1 device, not
+# the alpha pile-up). Two voices spiral outward from C in
+# opposite directions over 21 bars; alpha {C Eb E G} sustains
+# in the middle as the texture base. Each step ~3 bars.
+let wedge_high_pat = "72 ~ ~ 73 ~ ~ 74 ~ ~ 75 ~ ~ 76 ~ ~ 77 ~ ~ 78 ~ ~ 79 ~ ~"
+let wedge_low_pat  = "36 ~ ~ 35 ~ ~ 34 ~ ~ 33 ~ ~ 32 ~ ~ 31 ~ ~ 30 ~ ~ 31 ~ ~"
+let m3_wedge_high = (rest(233) >> ((wedge_high_pat |> repeat(1)) |> wedge_swell |> fade_in(233, 236, 0) |> fade_out(248, 254, 0)) >> rest(82))
+let m3_wedge_low  = (rest(233) >> ((wedge_low_pat  |> repeat(1)) |> wedge_swell |> fade_in(233, 236, 0) |> fade_out(248, 254, 0)) >> rest(82))
+let m3_alpha_sus  = (rest(233) >> ((alpha_c |> repeat(21)) |> phrase(:breathe, 21, 0.18) |> fade_in(233, 236, 0) |> fade_out(248, 254, 0)) >> rest(82))
 let m1_sub     = (rest(34) >> ((c2_pedal |> repeat(116)) |> fade_in(34, 55, 0)))
 let m1_bells   = ((rest(55) >> bell_phrase_c >> bell_phrase_d) |> bell_arc |> drift |> fade_out(140, 144, 0))
 
 let m2_pad_lyd = (rest(21) >> ((pad_lyd_hi |> repeat(265)) |> breathe |> fade_in(21, 55, 0)))
 let m2_pad_phr = (rest(55) >> ((pad_phr_lo |> repeat(231)) |> swell |> fade_in(55, 89, 0)))
 let m2_sub     = ((((sub_ii_cycle |> repeat(71)) >> sub_c) >> sub_c) |> humanize_m |> fade_in(0, 21, 0))
-let m2_burble  = (rest(89) >> ((burble_mix |> repeat(197)) |> humanize_m |> velocity_arc(89, 286, 18, 0.7)))
-let m2_kick    = (rest(144) >> ((kick_pulse |> repeat(142)) |> jazz_pocket |> fade_in(144, 160, 36)))
-let m2_rim     = (rest(144) >> ((rim_4 |> repeat(142)) |> jazz_pocket))
+let m2_burble  = (rest(89) >> ((burble_mix |> repeat(197)) |> burble_walk |> velocity_arc(89, 286, 18, 0.7)))
+let m2_kick    = (rest(144) >> ((kick_pulse |> repeat(142)) |> loose_pocket |> fade_in(144, 160, 36)))
+let m2_rim     = (rest(144) >> ((rim_4 |> repeat(142)) |> loose_pocket))
 let m2_brush   = (rest(199) >> ((brush_16 |> repeat(87)) |> brush_arc |> bulg_accent))
-let m2_ride    = (rest(199) >> ((ride_2bar |> repeat(87)) |> jazz_pocket))
+let m2_ride    = (rest(199) >> ((ride_2bar |> repeat(87)) |> loose_pocket))
 let m2_bells   = (rest(254) >> (s_axis_phrase |> bell_arc |> drift))
 
 let m3_pad_a   = ((z0_chord |> repeat(34) |> breathe |> fade_out(28, 34, 0)) >> ((z3_chord |> repeat(302)) |> breathe))
 let m3_pad_b   = (rest(34) >> (((z0_chord || z3_chord) |> repeat(302)) |> swell |> fade_in(34, 89, 0) |> fade_out(321, 336, 0)))
 let m3_sub     = ((sub_c |> repeat(34)) >> (sub_iii_phr |> repeat(18)) >> ((sub_c || sub_eb) |> repeat(89)) >> (sub_g_clx |> repeat(21)) >> ((sub_c |> repeat(82)) |> fade_out(326, 336, 0)))
-let m3_burble  = ((rest(34) >> ((burble_oct |> repeat(287)) |> humanize_m |> fade_in(34, 55, 18) |> fade_out(310, 321, 0))) >> rest(15))
+let m3_burble  = ((rest(34) >> ((burble_oct |> repeat(287)) |> burble_walk |> fade_in(34, 55, 18) |> fade_out(220, 254, 0))) >> rest(15))
 let m3_alpha   = (rest(178) >> ((alpha_c |> repeat(3)) |> phrase(:swell, 3, 0.4)) >> rest(18) >> ((alpha_c |> repeat(3)) |> phrase(:swell, 3, 0.5)) >> rest(18) >> ((alpha_c |> repeat(3)) |> phrase(:swell, 3, 0.6)) >> rest(10) >> rest(103))
-let m3_climax  = ((rest(233) >> ((alpha_stack |> repeat(21)) |> phrase(:breathe, 21, 0.3) |> fade_in(233, 236, 0) |> fade_out(251, 254, 0))) >> rest(82))
-let m3_kick    = ((rest(89) >> ((kick_2of |> repeat(55)) |> jazz_pocket)) >> ((kick_3of |> repeat(89)) |> jazz_pocket |> climax_arc) >> ((kick_4of |> repeat(21)) |> jazz_pocket) >> ((kick_3of |> repeat(34)) |> jazz_pocket |> fade_out(309, 321, 0)) >> rest(48))
-let m3_brush   = ((rest(89) >> ((brush_16 |> repeat(232)) |> brush_arc |> fade_out(311, 321, 0))) >> rest(15))
-let m3_rim     = ((rest(89) >> ((rim_offbeats |> repeat(232)) |> jazz_pocket |> fade_out(311, 321, 0))) >> rest(15))
-let m3_ride    = ((rest(144) >> ((ride_dense |> repeat(177)) |> jazz_pocket |> fade_out(311, 321, 0))) >> rest(15))
+# Wedge climax (Bartok's MSPC mvt 1 expansion device, not the
+# pile-up of stacked tetrachords). Two voices spiral outward
+# from C in opposite directions over 21 bars, sustaining the
+# alpha tetrachord {C Eb E G} as the textural middle.
+#   wedge_high: ascending semitones C5 -> G5 (T-axis arrival)
+#   wedge_low : descending semitones C2 -> G1 (T-axis-pole arrival)
+# Each step is held ~3 bars.
+# Quiet climax (Prekop inversion): drums RECEDE into the climax
+# window 233..254 rather than peak. Kick fades through iii.d and
+# is absent for the 21-bar wedge; one soft re-entry at iii.f.
+let m3_kick    = ((rest(89) >> ((kick_2of |> repeat(55)) |> loose_pocket)) >> ((kick_2of |> repeat(89)) |> loose_pocket |> fade_out(60, 89, 0)) >> rest(21) >> ((kick_sparse |> repeat(34)) |> loose_pocket |> fade_out(309, 321, 0)) >> rest(48))
+# Brush as sparse Fibonacci punctuation (one swirl per 8 bars,
+# silent during the climax window).
+let m3_brush   = ((rest(89) >> (((brush_punct >> brush_silent >> brush_silent >> brush_silent >> brush_silent >> brush_silent >> brush_silent >> brush_silent) |> repeat(18)) |> brush_arc |> fade_out(133, 144, 0))) >> rest(192))
+let m3_rim     = ((rest(89) >> ((rim_offbeats |> repeat(232)) |> loose_pocket |> fade_out(311, 321, 0))) >> rest(15))
+let m3_ride    = ((rest(144) >> ((ride_dense |> repeat(177)) |> loose_pocket |> fade_out(311, 321, 0))) >> rest(15))
 let m3_shaker  = ((rest(144) >> ((shaker_8th |> repeat(110)) |> humanize_m |> fade_out(244, 254, 0))) >> rest(82))
 
 let m4_pad_a   = ((pad_phr_hi |> repeat(21)) >> ((pad_phr_hi |> repeat(252)) |> breathe |> fade_out(263, 273, 0)))
 let m4_pad_b   = (rest(21) >> ((pad_lyd_lo |> repeat(252)) |> swell |> fade_in(21, 55, 0) |> fade_out(263, 273, 0)))
 let m4_sub     = ((((sub_iv_cycle |> repeat(68)) >> sub_f) |> humanize_m) |> fade_out(263, 273, 0))
-let m4_burble  = (rest(21) >> ((burble_desc |> repeat(252)) |> humanize_m |> velocity_arc(21, 110, 20, 0.8) |> fade_out(240, 273, 0)))
-let m4_kick    = (((kick_pulse |> repeat(110)) |> jazz_pocket) >> ((kick_pulse |> repeat(89)) |> jazz_pocket |> fade_out(180, 199, 36)) >> ((kick_sparse |> repeat(74)) |> jazz_pocket |> fade_out(263, 273, 0)))
+let m4_burble  = (rest(21) >> ((burble_desc |> repeat(252)) |> burble_walk |> velocity_arc(21, 110, 20, 0.8) |> fade_out(240, 273, 0)))
+let m4_kick    = (((kick_pulse |> repeat(110)) |> loose_pocket) >> ((kick_pulse |> repeat(89)) |> loose_pocket |> fade_out(180, 199, 36)) >> ((kick_sparse |> repeat(74)) |> loose_pocket |> fade_out(263, 273, 0)))
 let m4_brush   = (((brush_8 |> repeat(110)) |> brush_arc |> bulg_inv) >> ((brush_8 |> repeat(89)) |> brush_arc |> bulg_inv |> fade_out(180, 199, 0)) >> rest(74))
-let m4_rim     = (((rim_4 |> repeat(199)) |> jazz_pocket) >> ((rim_4 |> repeat(74)) |> jazz_pocket |> fade_out(263, 273, 0)))
-let m4_ride    = (((ride_2bar |> repeat(110)) |> jazz_pocket |> fade_out(100, 110, 0)) >> rest(163))
+let m4_rim     = (((rim_4 |> repeat(199)) |> loose_pocket) >> ((rim_4 |> repeat(74)) |> loose_pocket |> fade_out(263, 273, 0)))
+let m4_ride    = (((ride_2bar |> repeat(110)) |> loose_pocket |> fade_out(100, 110, 0)) >> rest(163))
 
 let m5_pad_a   = ((z5_chord |> repeat(89) |> breathe |> fade_out(85, 89, 24)) >> ((bc_dyad |> repeat(41)) |> breathe |> fade_out(126, 130, 16)) >> ((c5_drone |> repeat(20)) |> fade_out(140, 150, 0)))
 let m5_pad_b   = (rest(21) >> ((c5_drone |> repeat(129)) |> swell |> fade_in(21, 55, 0) |> fade_out(140, 150, 0)))
@@ -186,18 +268,21 @@ let m5_bells   = ((rest(21) >> bell_phrase_v |> bell_arc |> drift) >> rest(40) >
 #
 # Concatenation order: m1 (150) >> m2 (286) >> m3 (336) >> m4 (273) >> m5 (150)
 
-voice pad_a_arc on pad_a = (m1_pad_z >> m2_pad_lyd >> m3_pad_a >> m4_pad_a >> m5_pad_a)
-voice pad_b_arc on pad_b = (m1_pad_x >> m2_pad_phr >> m3_pad_b >> m4_pad_b >> m5_pad_b)
-voice sub_arc   on sub   = (m1_sub >> m2_sub >> m3_sub >> m4_sub >> m5_sub)
-voice bells_arc on bells = (m1_bells >> m2_bells >> rest(336) >> rest(273) >> m5_bells)
-voice burble_arc on burble = (rest(150) >> m2_burble >> m3_burble >> m4_burble >> rest(150))
-voice alpha_arc  on lead  = (rest(150) >> rest(286) >> m3_alpha >> rest(273) >> rest(150))
-voice climax_arc_v on stack = (rest(150) >> rest(286) >> m3_climax >> rest(273) >> rest(150))
-voice kick_arc  on kick   = (rest(150) >> m2_kick >> m3_kick >> m4_kick >> rest(150))
-voice brush_arc_v on snare = (rest(150) >> m2_brush >> m3_brush >> m4_brush >> rest(150))
-voice rim_arc   on snare  = (rest(150) >> m2_rim >> m3_rim >> m4_rim >> rest(150))
-voice ride_arc  on drumkit = (rest(150) >> m2_ride >> m3_ride >> m4_ride >> rest(150))
-voice shaker_arc on drumkit = (rest(150) >> rest(286) >> m3_shaker >> rest(273) >> rest(150))
+voice pad_a_arc     on pad_a   = (m1_pad_z >> m2_pad_lyd >> m3_pad_a >> m4_pad_a >> m5_pad_a)
+voice pad_b_arc     on pad_b   = (m1_pad_y >> m2_pad_phr >> m3_pad_b >> m4_pad_b >> m5_pad_b)
+voice sub_arc       on sub     = (m1_sub >> m2_sub >> m3_sub >> m4_sub >> m5_sub)
+voice bells_arc     on bells   = (m1_bells >> m2_bells >> rest(336) >> rest(273) >> m5_bells)
+voice burble_arc    on burble  = (rest(150) >> m2_burble >> m3_burble >> m4_burble >> rest(150))
+voice alpha_arc     on lead    = (rest(150) >> rest(286) >> m3_alpha >> rest(273) >> rest(150))
+voice wedge_high_v  on lead    = (rest(150) >> rest(286) >> m3_wedge_high >> rest(273) >> rest(150))
+voice wedge_low_v   on wedge   = (rest(150) >> rest(286) >> m3_wedge_low >> rest(273) >> rest(150))
+voice climax_arc_v  on stack   = (rest(150) >> rest(286) >> m3_alpha_sus >> rest(273) >> rest(150))
+voice counterline_v on cantus  = (m1_cl >> m2_cl >> m3_cl >> m4_cl >> m5_cl)
+voice kick_arc      on kick    = (rest(150) >> m2_kick >> m3_kick >> m4_kick >> rest(150))
+voice brush_arc_v   on snare   = (rest(150) >> m2_brush >> m3_brush >> m4_brush >> rest(150))
+voice rim_arc       on snare   = (rest(150) >> m2_rim >> m3_rim >> m4_rim >> rest(150))
+voice ride_arc      on drumkit = (rest(150) >> m2_ride >> m3_ride >> m4_ride >> rest(150))
+voice shaker_arc    on drumkit = (rest(150) >> rest(286) >> m3_shaker >> rest(273) >> rest(150))
 
 # --- Parameter automation -----------------------------------
 # Single-pass automation across the full 1195-bar arc. Cutoff
@@ -213,6 +298,15 @@ param burble.'Cutoff'   = lfo(rate=0.060, depth=0.10, center=0.55)
 param bells.'Cutoff'    = lfo(rate=0.040, depth=0.07, center=0.52)
 param lead.'Cutoff'     = lfo(rate=0.050, depth=0.10, center=0.55)
 param stack.'Cutoff'    = lfo(rate=0.045, depth=0.10, center=0.60)
+param wedge.'Cutoff'    = lfo(rate=0.045, depth=0.12, center=0.55)
+param cantus.'Cutoff'   = lfo(rate=0.011, depth=0.06, center=0.38)
+param cantus.'Resonance'= 0.07
+
+# Auto-pan (Prekop spatial movement): burble and bells walk
+# slowly across the stereo field at ~30 sec period.
+param burble.pan        = lfo(rate=0.033, depth=0.55, center=0.0)
+param bells.pan         = lfo(rate=0.028, depth=0.45, center=0.0, shape=triangle)
+param cantus.pan        = lfo(rate=0.019, depth=0.30, center=0.0)
 
 # Sidechain: a single rate cannot match all four tempos (60, 88,
 # 96, 84), so we pick the iii-mvt rate (96 BPM quarter = 1.6 Hz)
@@ -234,7 +328,7 @@ param shimmer.'Dry/Wet' = automate :ramp from 0.18 to 0.65 over 1195 bars
 # --- Submix groups & routing --------------------------------
 group pads   submix { pad_a_arc pad_b_arc climax_arc_v }                     volume -4  pan 0.0
 group drums  submix { kick_arc brush_arc_v rim_arc ride_arc shaker_arc }     volume -14 pan 0.0
-group lead_b submix { alpha_arc bells_arc burble_arc }                       volume -8  pan 0.0
+group lead_b submix { alpha_arc wedge_high_v wedge_low_v counterline_v bells_arc burble_arc } volume -8  pan 0.0
 
 send pads    -> hall    amount=-6
 send pads    -> shimmer amount=-12
@@ -247,6 +341,7 @@ send bells   -> tape    amount=-12
 send burble  -> tape    amount=-10
 send burble  -> hall    amount=-15
 send burble  -> slap    amount=-15
+send burble  -> bitcrush amount=-9
 send lead_b  -> hall    amount=-9
 send lead_b  -> shimmer amount=-12
 send snare   -> plate   amount=-9
