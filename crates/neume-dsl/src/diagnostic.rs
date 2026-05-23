@@ -144,11 +144,29 @@ impl Diagnostic {
                     path,
                 );
                 d.set_byte(find_voice_byte(voice, source), source);
-                d.hints.push(format!(
-                    "the form `{form}` is not yet evaluated by the schedule layer; \
-                     try wrapping it in a `let` or replacing it with a mini-string \
-                     literal like \"60 62 64 65\"",
-                ));
+                match *form {
+                    "compose" => d.hints.push(
+                        "a `>>` sequence appeared on the right-hand side of `|>`. \
+                         `|>` binds loosely, so `a |> lens >> b` parses as \
+                         `a |> (lens >> b)` and the lens slot receives a pattern \
+                         compose instead of a lens. Add explicit parentheses: \
+                         write `(a |> lens) >> b`, and/or wrap the full `>>` \
+                         sequence before piping it through subsequent lenses, e.g. \
+                         `((a >> b >> c) |> lens1 |> lens2)`."
+                            .to_string(),
+                    ),
+                    "stack" => d.hints.push(
+                        "a `||` stack appeared on the right-hand side of `|>`. \
+                         Add parentheses: `(a |> lens) || b`, or wrap the full \
+                         stack before piping: `((a || b) |> lens)`."
+                            .to_string(),
+                    ),
+                    _ => d.hints.push(format!(
+                        "the form `{form}` is not yet evaluated by the schedule layer; \
+                         try wrapping it in a `let` or replacing it with a mini-string \
+                         literal like \"60 62 64 65\"",
+                    )),
+                }
                 d
             }
             ScheduleError::Mini { voice, source: mini_err } => {
