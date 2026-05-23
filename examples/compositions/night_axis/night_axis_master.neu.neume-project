@@ -1,201 +1,15 @@
 {
   "version": 1,
   "neume_version": "0.1.0",
-  "created_at": "2026-05-23T18:12:22Z",
-  "updated_at": "2026-05-23T18:12:22Z",
+  "created_at": "2026-05-23T18:34:33Z",
+  "updated_at": "2026-05-23T18:34:33Z",
   "source_file": "examples/compositions/night_axis/night_axis_master.neu",
-  "source_sha256": "0038caf7aa1d0e67d22f3c95a8667ab735de9ed504715a66e9d291ed35f49039",
+  "source_sha256": "cd23b0f15f33c490329ebff0dfc953be5c2c24cf34c7c4588a60b1c6f2da87c0",
   "transport": {
     "bpm": null,
     "launch_quantize": "bar"
   },
   "tracks": [
-    {
-      "name": "alpha_arc",
-      "volume_db": 0.0,
-      "pan": 0.0,
-      "mute": false,
-      "solo": false,
-      "arm": false,
-      "sends": [],
-      "plugin_param_overrides": [
-        {
-          "param_id": 0,
-          "param_name": "cutoff",
-          "value": 1500.0
-        },
-        {
-          "param_id": 1,
-          "param_name": "resonance",
-          "value": 0.3
-        },
-        {
-          "param_id": 2,
-          "param_name": "gain",
-          "value": 0.48
-        },
-        {
-          "param_id": 3,
-          "param_name": "pan",
-          "value": 0.0
-        },
-        {
-          "param_id": 4,
-          "param_name": "reverb_send",
-          "value": 0.22
-        },
-        {
-          "param_id": 5,
-          "param_name": "osc1_level",
-          "value": 0.65
-        },
-        {
-          "param_id": 6,
-          "param_name": "osc2_level",
-          "value": 0.35
-        },
-        {
-          "param_id": 7,
-          "param_name": "osc2_detune",
-          "value": 7.0
-        },
-        {
-          "param_id": 8,
-          "param_name": "sub_level",
-          "value": 0.15
-        },
-        {
-          "param_id": 9,
-          "param_name": "noise_level",
-          "value": 0.0
-        },
-        {
-          "param_id": 10,
-          "param_name": "amp_attack",
-          "value": 0.015
-        },
-        {
-          "param_id": 11,
-          "param_name": "amp_decay",
-          "value": 0.25
-        },
-        {
-          "param_id": 12,
-          "param_name": "amp_sustain",
-          "value": 0.85
-        },
-        {
-          "param_id": 13,
-          "param_name": "amp_release",
-          "value": 0.22
-        },
-        {
-          "param_id": 14,
-          "param_name": "filt_attack",
-          "value": 0.01
-        },
-        {
-          "param_id": 15,
-          "param_name": "filt_decay",
-          "value": 0.35
-        },
-        {
-          "param_id": 16,
-          "param_name": "filt_sustain",
-          "value": 0.55
-        },
-        {
-          "param_id": 17,
-          "param_name": "filt_release",
-          "value": 0.2
-        },
-        {
-          "param_id": 18,
-          "param_name": "filt_env_amount",
-          "value": 2.0
-        },
-        {
-          "param_id": 19,
-          "param_name": "key_track",
-          "value": 0.55
-        },
-        {
-          "param_id": 20,
-          "param_name": "lfo_rate",
-          "value": 5.5
-        },
-        {
-          "param_id": 21,
-          "param_name": "lfo_to_pitch",
-          "value": 0.08
-        },
-        {
-          "param_id": 22,
-          "param_name": "lfo_to_cutoff",
-          "value": 0.0
-        },
-        {
-          "param_id": 23,
-          "param_name": "lfo_to_amp",
-          "value": 0.0
-        },
-        {
-          "param_id": 24,
-          "param_name": "mod_to_pitch",
-          "value": 0.15
-        },
-        {
-          "param_id": 25,
-          "param_name": "mod_to_cutoff",
-          "value": 1.2
-        },
-        {
-          "param_id": 26,
-          "param_name": "portamento",
-          "value": 0.04
-        },
-        {
-          "param_id": 27,
-          "param_name": "drum_tune",
-          "value": 0.0
-        },
-        {
-          "param_id": 28,
-          "param_name": "drum_brightness",
-          "value": 1.0
-        },
-        {
-          "param_id": 29,
-          "param_name": "drum_decay",
-          "value": 1.0
-        },
-        {
-          "param_id": 30,
-          "param_name": "drum_drive",
-          "value": 1.0
-        },
-        {
-          "param_id": 31,
-          "param_name": "drum_click",
-          "value": 1.0
-        },
-        {
-          "param_id": 32,
-          "param_name": "drum_noise",
-          "value": 1.0
-        },
-        {
-          "param_id": 33,
-          "param_name": "drum_gain",
-          "value": 1.0
-        },
-        {
-          "param_id": 34,
-          "param_name": "drum_pan",
-          "value": 0.0
-        }
-      ]
-    },
     {
       "name": "bells_arc",
       "volume_db": 0.0,
@@ -2084,16 +1898,6 @@
       "solo": false,
       "arm": false,
       "sends": [],
-      "plugin_param_overrides": []
-    },
-    {
-      "name": "wedge_low_v",
-      "volume_db": 0.0,
-      "pan": 0.0,
-      "mute": false,
-      "solo": false,
-      "arm": false,
-      "sends": [],
       "plugin_param_overrides": [
         {
           "param_id": 0,
@@ -2376,7 +2180,7 @@
         {
           "param_id": 2,
           "param_name": "decay_s",
-          "value": 12.0
+          "value": 8.0
         },
         {
           "param_id": 3,

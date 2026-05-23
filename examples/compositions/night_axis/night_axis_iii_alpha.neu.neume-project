@@ -1,8 +1,8 @@
 {
   "version": 1,
   "neume_version": "0.1.0",
-  "created_at": "2026-05-23T18:12:16Z",
-  "updated_at": "2026-05-23T18:12:16Z",
+  "created_at": "2026-05-23T18:34:27Z",
+  "updated_at": "2026-05-23T18:34:27Z",
   "source_file": "examples/compositions/night_axis/night_axis_iii_alpha.neu",
   "source_sha256": "f9e9860b902e6f6de280f7df94e48c38a44bb4d023dbd7bc7566d16cbc9f6b22",
   "transport": {

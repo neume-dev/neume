@@ -1,10 +1,10 @@
 {
   "version": 1,
   "neume_version": "0.1.0",
-  "created_at": "2026-05-23T18:12:18Z",
-  "updated_at": "2026-05-23T18:12:18Z",
+  "created_at": "2026-05-23T18:34:29Z",
+  "updated_at": "2026-05-23T18:34:29Z",
   "source_file": "examples/compositions/night_axis/night_axis_iv_reflection.neu",
-  "source_sha256": "3726dd2fa4a92b916942b62456e9ab1b8f76f23581105a2553c4342424317126",
+  "source_sha256": "4cabb574078f3ccbc75a7f84aa7089c7a9ef71400c275c6be878e1a3451a10fb",
   "transport": {
     "bpm": null,
     "launch_quantize": "bar"

@@ -44,10 +44,7 @@ bus burble : synth 'evolving_bell'
 bus lead   : synth 'soft_lead'
 bus stack  : synth 'ambient_drone'
 
-bus kick    @ ch=11 : synth 'kick_acoustic_bus'
-bus snare   @ ch=12 : synth 'snare_acoustic_bus'
-bus hat     @ ch=13 : synth 'hat_closed_808_bus'
-bus drumkit @ ch=10 : synth 'default'
+# No drum buses in mvt V: dissolution movement, no-pulse.
 
 send plate   : reverb decay=2.5 damping=0.45 width=0.95 predelay_ms=25 mix=1.0
 send hall    : reverb decay=4.0 damping=0.55 width=1.00 predelay_ms=40 mix=1.0

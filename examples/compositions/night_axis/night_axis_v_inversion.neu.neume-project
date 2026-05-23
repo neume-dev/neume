@@ -1,10 +1,10 @@
 {
   "version": 1,
   "neume_version": "0.1.0",
-  "created_at": "2026-05-23T18:12:19Z",
-  "updated_at": "2026-05-23T18:12:19Z",
+  "created_at": "2026-05-23T18:34:30Z",
+  "updated_at": "2026-05-23T18:34:30Z",
   "source_file": "examples/compositions/night_axis/night_axis_v_inversion.neu",
-  "source_sha256": "3068ec400d4644ddc9237081219deab875076b707a2537190fe185915c3c1a1b",
+  "source_sha256": "b4d7e8933046d8d599111a4d5fa5b5cc7ede596bf75ef96a488fc6c351d356c0",
   "transport": {
     "bpm": null,
     "launch_quantize": "bar"

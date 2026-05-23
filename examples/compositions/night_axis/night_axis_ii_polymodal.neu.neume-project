@@ -1,10 +1,10 @@
 {
   "version": 1,
   "neume_version": "0.1.0",
-  "created_at": "2026-05-23T18:12:14Z",
-  "updated_at": "2026-05-23T18:12:14Z",
+  "created_at": "2026-05-23T18:34:25Z",
+  "updated_at": "2026-05-23T18:34:25Z",
   "source_file": "examples/compositions/night_axis/night_axis_ii_polymodal.neu",
-  "source_sha256": "667bcd97827158720722a65ce0116fc43ad9f45c5aa6fb855275222de07f8de3",
+  "source_sha256": "fd30d503bbef27f5eea061d7b4a97523487628cf65a255d5a5aef83706c9d549",
   "transport": {
     "bpm": null,
     "launch_quantize": "bar"

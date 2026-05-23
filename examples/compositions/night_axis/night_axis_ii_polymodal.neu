@@ -62,13 +62,13 @@ lens bell_arc    = __in__ |> velocity_arc(0, 32, 28, 0.9) |> humanize(8, 5, 17)
 lens bulg_accent = __in__ |> accent([0, 4, 6], 9, 0.7)
 
 # --- Polymodal pad voicings ----------------------------------
-# C Lydian (1 2 3 #4 5 6 7) voiced as a high cluster in octave 5:
-# MIDI 72 (C5), 74 (D5), 76 (E5), 78 (F#5) on top.
-let pad_lyd_chord = ("72" || "74" || "76" || "78")
-
-# C Phrygian (1 b2 b3 4 5 b6 b7) voiced as a low cluster in octave 3:
-# MIDI 48 (C3), 49 (Db3), 51 (Eb3), 53 (F3).
-let pad_phr_chord = ("48" || "49" || "51" || "53")
+# Full 7-note modal voicings (round-2 musicology fix: a 4-note
+# tetrachord subset isn't a mode). C Lydian: C D E F# G A B
+# (the B is the major-7th that distinguishes Lydian from
+# Mixolydian). C Phrygian: C Db Eb F G Ab Bb (the Ab/Bb mark
+# Phrygian against Aeolian).
+let pad_lyd_chord = ("72" || "74" || "76" || "78" || "79" || "81" || "83")
+let pad_phr_chord = ("48" || "49" || "51" || "53" || "55" || "56" || "58")
 
 # Sub pedal: alternates C2 and Ab2 (T-axis root and S-axis Ab) by
 # 21-bar Fibonacci cells.

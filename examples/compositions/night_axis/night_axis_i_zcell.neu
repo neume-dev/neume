@@ -38,10 +38,9 @@ bus burble : synth 'evolving_bell'
 bus lead   : synth 'soft_lead'
 bus stack  : synth 'ambient_drone'
 
-bus kick    @ ch=11 : synth 'kick_acoustic_bus'
-bus snare   @ ch=12 : synth 'snare_acoustic_bus'
-bus hat     @ ch=13 : synth 'hat_closed_808_bus'
-bus drumkit @ ch=10 : synth 'default'
+# No drum buses in mvt I: the Night Music frame is no-pulse,
+# so even silent drum voices would invite the listener to
+# expect entry. Strip them entirely.
 
 # --- FX returns (Sam Prekop parallel-reverb architecture) ----
 send plate   : reverb decay=2.5 damping=0.45 width=0.95 predelay_ms=25 mix=1.0

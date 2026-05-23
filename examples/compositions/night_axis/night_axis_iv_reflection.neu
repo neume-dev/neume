@@ -60,13 +60,12 @@ lens bulg_inv    = __in__ |> accent([0, 3, 5], 9, 0.7)
 lens bell_arc    = __in__ |> velocity_arc(0, 32, 28, 0.9) |> humanize(8, 5, 17)
 
 # --- Inverted polymodal voicings -----------------------------
-# C Phrygian (1 b2 b3 4 5 b6 b7) now voiced HIGH (octave 5).
-# Movement II had this collection in octave 3; the register
-# inversion is Bartok's symmetric recap device.
-let pad_phr_hi = ("72" || "73" || "75" || "77")
-
-# C Lydian (1 2 3 #4 5 6 7) now voiced LOW (octave 3).
-let pad_lyd_lo = ("48" || "50" || "52" || "54")
+# Full 7-note Phrygian (1 b2 b3 4 5 b6 b7) HIGH, full 7-note
+# Lydian (1 2 3 #4 5 6 7) LOW. Register inversion of mvt II
+# (Bartok inversional recapitulation), with each mode now voiced
+# as its full diatonic collection.
+let pad_phr_hi = ("72" || "73" || "75" || "77" || "79" || "80" || "82")
+let pad_lyd_lo = ("48" || "50" || "52" || "54" || "55" || "57" || "59")
 
 # --- Bass: S-axis walk ----------------------------------------
 # F2(29) Ab2(32) B2(35) D3(38). The subdominant axis substitutes
