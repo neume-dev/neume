@@ -20,7 +20,7 @@ use crate::CliError;
 pub struct MeterArgs {
     /// Read a stereo WAV file end-to-end and print its EBU R128
     /// integrated LUFS, true-peak (dBTP), and the broadcast delivery
-    /// summary. Mutually exclusive with `--realtime`.
+    /// summary. Mutually exclusive with `--realtime` and `--analyze`.
     #[arg(long = "master", value_name = "WAV_PATH")]
     pub master: Option<PathBuf>,
     /// Run a live session (loading the given `.neu` file or audio
@@ -28,6 +28,18 @@ pub struct MeterArgs {
     /// exclusive with `--master`.
     #[arg(long = "realtime")]
     pub realtime: bool,
+    /// Render the given `.neu` file offline and print per-track LUFS,
+    /// short-term loudness, and true-peak for every voice / bus / send
+    /// in the session. Mutually exclusive with `--master` and
+    /// `--realtime`. Mix-balance tool: lets you see which buses are
+    /// dominating the master before reaching for the gain knob.
+    #[arg(long = "analyze", value_name = "FILE")]
+    pub analyze: Option<PathBuf>,
+    /// Render duration in seconds for `--analyze`. Defaults to the
+    /// arrangement's total bar length at the file's BPM, or 32 s if
+    /// the file declares no arrangement.
+    #[arg(long = "seconds")]
+    pub analyze_seconds: Option<f32>,
     /// `.neu` source file used by `--realtime` mode. Optional; without
     /// it `--realtime` opens the default device and prints meters off
     /// the silent / external-input signal.
@@ -37,22 +49,160 @@ pub struct MeterArgs {
 
 /// Dispatch.
 pub fn run(args: &MeterArgs) -> Result<(), CliError> {
-    if args.master.is_some() && args.realtime {
+    let mode_count = [args.master.is_some(), args.realtime, args.analyze.is_some()]
+        .iter()
+        .filter(|x| **x)
+        .count();
+    if mode_count > 1 {
         return Err(CliError::Io(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "--master and --realtime are mutually exclusive",
+            "--master, --realtime, and --analyze are mutually exclusive",
         )));
     }
     if let Some(path) = &args.master {
         return run_master(path);
+    }
+    if let Some(path) = &args.analyze {
+        return run_analyze(path, args.analyze_seconds);
     }
     if args.realtime {
         return run_realtime(args);
     }
     Err(CliError::Io(std::io::Error::new(
         std::io::ErrorKind::InvalidInput,
-        "specify either --master <wav> or --realtime",
+        "specify --master <wav>, --realtime, or --analyze <neu>",
     )))
+}
+
+/// Offline render a `.neu` file and print per-track loudness. Useful
+/// for diagnosing which bus is dominating the mix.
+fn run_analyze(path: &Path, user_seconds: Option<f32>) -> Result<(), CliError> {
+    const SAMPLE_RATE: u32 = 48_000;
+    const FRAMES_PER_BLOCK: u32 = 512;
+
+    let src = std::fs::read_to_string(path)?;
+    let program = neume_dsl::parse(&src).map_err(|_| CliError::ParseFailure)?;
+    let mut session = neume_live::from_program(&program, "analyze")
+        .map_err(|err| CliError::Io(std::io::Error::other(err.to_string())))?;
+    let plugins = neume_live::live_plugins::from_program(&program, &mut session);
+
+    // Compute render length from the arrangement or fall back to 32 s.
+    let bpm = neume_dsl::schedule(&program)
+        .map(|s| s.bpm)
+        .unwrap_or(120.0);
+    let seconds = if let Some(s) = user_seconds {
+        s.max(0.1)
+    } else if !session.arrangement.is_empty() {
+        let bars = session
+            .arrangement
+            .iter()
+            .map(|s| s.end_bar)
+            .max()
+            .unwrap_or(0);
+        (bars as f64 * 4.0 * 60.0 / bpm) as f32 + 1.0
+    } else {
+        32.0
+    };
+    let total_frames = (f64::from(seconds) * f64::from(SAMPLE_RATE)).ceil() as u64;
+
+    println!(
+        "analyzing {} ({:.2} s @ {} Hz, {} tracks)",
+        path.display(),
+        seconds,
+        SAMPLE_RATE,
+        session.tracks.len(),
+    );
+
+    let options = neume_live::RuntimeOptions {
+        initial_bpm: bpm,
+        auto_start_arrangement: true,
+        ..neume_live::RuntimeOptions::default()
+    };
+    let (samples, stats) = neume_live::runtime::render_offline_with_stats(
+        session,
+        plugins,
+        &options,
+        SAMPLE_RATE,
+        FRAMES_PER_BLOCK,
+        total_frames,
+    )
+    .map_err(|err| CliError::Io(std::io::Error::other(err.to_string())))?;
+
+    // Master loudness from the rendered samples.
+    let mut master_meter = neume_dsp::LoudnessMeter::new(SAMPLE_RATE as f32);
+    master_meter.push(&samples);
+    let master_int = master_meter.integrated_lufs();
+    let master_st = master_meter.short_term_lufs();
+    let master_tp_l = master_meter.true_peak_l_db();
+    let master_tp_r = master_meter.true_peak_r_db();
+
+    println!();
+    println!("master");
+    println!("  integrated LUFS  : {master_int:7.2}");
+    println!("  short-term LUFS  : {master_st:7.2}");
+    println!("  true peak L      : {master_tp_l:7.2} dBTP");
+    println!("  true peak R      : {master_tp_r:7.2} dBTP");
+    println!();
+    println!("per-track loudness (relative to master shown in column 1)");
+    println!(
+        "  {:<24} {:>5}  {:>9}  {:>9}  {:>9}  {:>9}",
+        "track", "kind", "int LUFS", "short LUFS", "TP L dBTP", "TP R dBTP"
+    );
+    println!("  {}", "-".repeat(78));
+    let mut entries: Vec<&neume_live::runtime::TrackStats> = stats.iter().collect();
+    // Sort by integrated LUFS descending (loudest first) so the mix
+    // picture is immediately readable.
+    entries.sort_by(|a, b| {
+        b.integrated_lufs
+            .partial_cmp(&a.integrated_lufs)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    for s in entries {
+        let int_str = if s.integrated_lufs.is_finite() {
+            format!("{:7.2}", s.integrated_lufs)
+        } else {
+            "  -inf".to_owned()
+        };
+        let st_str = if s.short_term_lufs.is_finite() {
+            format!("{:7.2}", s.short_term_lufs)
+        } else {
+            "  -inf".to_owned()
+        };
+        println!(
+            "  {:<24} {:>5}  {:>9}  {:>9}  {:>9.2}  {:>9.2}",
+            truncate(&s.name, 24),
+            short_kind(&s.kind),
+            int_str,
+            st_str,
+            s.true_peak_l_db,
+            s.true_peak_r_db,
+        );
+    }
+    println!();
+    println!("interpretation:");
+    println!("  - integrated LUFS is the gated EBU R128 average across the full render.");
+    println!("  - relative differences are the mix levels: a track 12 dB below the master");
+    println!("    sits at -12 LU which for microhouse is roughly the pad target.");
+    println!("  - tracks at -inf produced no audible signal during the render.");
+    Ok(())
+}
+
+fn truncate(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        s.to_owned()
+    } else {
+        format!("{}...", &s[..max.saturating_sub(3)])
+    }
+}
+
+fn short_kind(s: &str) -> &str {
+    match s {
+        "Midi" => "midi",
+        "Audio" => "audio",
+        "Send" => "send",
+        "Master" => "mst",
+        other => other,
+    }
 }
 
 fn run_master(path: &Path) -> Result<(), CliError> {
@@ -224,6 +374,8 @@ mod tests {
             master: Some(path),
             realtime: false,
             file: None,
+            analyze: None,
+            analyze_seconds: None,
         };
         run(&args).unwrap();
     }

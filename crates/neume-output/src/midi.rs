@@ -62,6 +62,15 @@ fn bpm_to_tempo_us(bpm: f64) -> Result<u24, MidiWriteError> {
 /// back to `pattern.name` and finally to `"neume"`. The tempo is
 /// embedded as a `MetaMessage::Tempo`; consumers that honour embedded
 /// tempo (most DAWs) will play the file back at `bpm`.
+///
+/// `min_end_tick` optionally pads the End-of-Track meta event to at
+/// least the given absolute tick. Without it, EOT lands at the last
+/// note-off, which means voices that finish early (e.g. one that
+/// plays only a 21-bar climax window inside a 1195-bar arrangement)
+/// produce SMF files of different lengths than peer voices in the
+/// same arrangement. Passing the arrangement's total tick count
+/// keeps every per-voice MIDI file the same length, which is what
+/// DAWs need when each voice is imported onto its own track.
 pub fn write_midi(
     pattern: &Pattern<MidiEvent>,
     path: impl AsRef<Path>,
@@ -69,6 +78,7 @@ pub fn write_midi(
     ppq: u32,
     track_name: &str,
     controls: &[ControlPattern],
+    min_end_tick: Option<Ticks>,
 ) -> Result<(), MidiWriteError> {
     if ppq == 0 || ppq > 0x7FFF {
         return Err(MidiWriteError::PpqOutOfRange { ppq });
@@ -159,8 +169,12 @@ pub fn write_midi(
         });
         current = ev.tick;
     }
+    let eot_delta = match min_end_tick {
+        Some(end) if end > current => (end - current) as u32,
+        _ => 0,
+    };
     track.push(TrackEvent {
-        delta: u28::from(0u32),
+        delta: u28::from(eot_delta),
         kind: TrackEventKind::Meta(MetaMessage::EndOfTrack),
     });
 
@@ -182,7 +196,7 @@ mod tests {
         let p = Pattern::empty("p");
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("out.mid");
-        let err = write_midi(&p, &path, 120.0, 0, "", &[]).unwrap_err();
+        let err = write_midi(&p, &path, 120.0, 0, "", &[], None).unwrap_err();
         assert!(matches!(err, MidiWriteError::PpqOutOfRange { .. }));
     }
 
@@ -191,7 +205,7 @@ mod tests {
         let p = Pattern::empty("p");
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("out.mid");
-        let err = write_midi(&p, &path, 0.0, 480, "", &[]).unwrap_err();
+        let err = write_midi(&p, &path, 0.0, 480, "", &[], None).unwrap_err();
         assert!(matches!(err, MidiWriteError::TempoOutOfRange { .. }));
     }
 
@@ -200,7 +214,7 @@ mod tests {
         let p = Pattern::empty("solo");
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("out.mid");
-        write_midi(&p, &path, 120.0, 480, "", &[]).unwrap();
+        write_midi(&p, &path, 120.0, 480, "", &[], None).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         assert!(bytes.starts_with(b"MThd"));
     }
@@ -213,8 +227,7 @@ mod tests {
         );
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("out.mid");
-        write_midi(&pat, &path, 120.0, 480, "p", &[]).unwrap();
-
+        write_midi(&pat, &path, 120.0, 480, "p", &[], None).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         let smf = Smf::parse(&bytes).unwrap();
         let track = &smf.tracks[0];
@@ -226,5 +239,28 @@ mod tests {
             ))
             .count();
         assert_eq!(note_ons, 4);
+    }
+
+    #[test]
+    fn min_end_tick_pads_eot_when_pattern_ends_early() {
+        let pat = Pattern::from_events(
+            [MidiEvent::new(0, 240, 60, 80, 0).unwrap()],
+            "short",
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let short_path = dir.path().join("short.mid");
+        let long_path = dir.path().join("long.mid");
+        write_midi(&pat, &short_path, 120.0, 480, "p", &[], None).unwrap();
+        write_midi(&pat, &long_path, 120.0, 480, "p", &[], Some(96_000)).unwrap();
+        let short_bytes = std::fs::read(&short_path).unwrap();
+        let long_bytes = std::fs::read(&long_path).unwrap();
+        let smf_short = midly::Smf::parse(&short_bytes).unwrap();
+        let smf_long = midly::Smf::parse(&long_bytes).unwrap();
+        let total = |trk: &midly::Track<'_>| -> u32 {
+            trk.iter().map(|te| u32::from(te.delta)).sum()
+        };
+        let s = total(&smf_short.tracks[0]);
+        let l = total(&smf_long.tracks[0]);
+        assert_eq!(l, s + (96_000 - 240) as u32);
     }
 }

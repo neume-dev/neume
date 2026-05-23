@@ -66,7 +66,7 @@ fn midi_golden_round_trip() {
     let pat = fixture_merged();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("out.mid");
-    write_midi(&pat, &path, 120.0, 480, "fugue4", &[]).unwrap();
+    write_midi(&pat, &path, 120.0, 480, "fugue4", &[], None).unwrap();
     let actual = std::fs::read(&path).unwrap();
     let expected: &[u8] = include_bytes!("golden/midi.mid");
     assert_eq!(actual, expected, "MIDI golden mismatch");
@@ -117,7 +117,7 @@ fn empty_voice_midi_produces_meta_only_smf() {
     let p = Pattern::empty("solo");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("empty.mid");
-    write_midi(&p, &path, 120.0, 480, "solo", &[]).unwrap();
+    write_midi(&p, &path, 120.0, 480, "solo", &[], None).unwrap();
     let bytes = std::fs::read(&path).unwrap();
     assert!(bytes.starts_with(b"MThd"));
     // Track name + tempo + EOT = 3 meta events; no NoteOn bytes (0x90..=0x9F).
@@ -133,7 +133,7 @@ fn multi_voice_midi_keeps_both_channels() {
     let merged = a.merge(&b);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("twovoice.mid");
-    write_midi(&merged, &path, 120.0, 480, "two", &[]).unwrap();
+    write_midi(&merged, &path, 120.0, 480, "two", &[], None).unwrap();
     let bytes = std::fs::read(&path).unwrap();
     // Single-track SMF embeds channel in the low nibble of the status byte.
     // Expect NoteOn on both channel 0 (0x90) and channel 5 (0x95).

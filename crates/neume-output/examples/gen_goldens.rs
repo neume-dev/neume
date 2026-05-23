@@ -57,7 +57,7 @@ fn main() {
     std::fs::create_dir_all(&dir).unwrap();
 
     let merged = fixture_merged();
-    write_midi(&merged, dir.join("midi.mid"), 120.0, 480, "fugue4", &[]).unwrap();
+    write_midi(&merged, dir.join("midi.mid"), 120.0, 480, "fugue4", &[], None).unwrap();
 
     let voices = fixture_voices();
     let refs: Vec<(&str, &Pattern<MidiEvent>)> = voices.iter().map(|(n, p)| (*n, p)).collect();

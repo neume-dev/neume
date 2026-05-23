@@ -70,7 +70,7 @@ pub fn run(args: &ExportArgs) -> Result<(), CliError> {
     };
     let is_neu = path.is_some_and(|p| p.extension().is_some_and(|e| e == "neu"));
 
-    let (pattern, bpm, ppq, track_name) = if is_neu {
+    let (pattern, bpm, ppq, track_name, min_end_tick) = if is_neu {
         load_from_neu(&source, args)?
     } else {
         let pat: Pattern<MidiEvent> = serde_json::from_str(&source)?;
@@ -81,13 +81,16 @@ pub fn run(args: &ExportArgs) -> Result<(), CliError> {
         } else {
             args.track_name.clone()
         };
-        (pat, bpm, ppq, name)
+        (pat, bpm, ppq, name, None)
     };
 
-    emit(&pattern, args, bpm, ppq, &track_name)
+    emit(&pattern, args, bpm, ppq, &track_name, min_end_tick)
 }
 
-fn load_from_neu(source: &str, args: &ExportArgs) -> Result<(Pattern<MidiEvent>, f64, u32, String), CliError> {
+fn load_from_neu(
+    source: &str,
+    args: &ExportArgs,
+) -> Result<(Pattern<MidiEvent>, f64, u32, String, Option<neume_core::ticks::Ticks>), CliError> {
     let prog = neume_dsl::parse(source).map_err(|_| CliError::ParseFailure)?;
     let sched = neume_dsl::schedule(&prog).map_err(CliError::Schedule)?;
     let bpm = args.bpm.unwrap_or(sched.bpm);
@@ -114,7 +117,25 @@ fn load_from_neu(source: &str, args: &ExportArgs) -> Result<(Pattern<MidiEvent>,
         .ok_or_else(|| CliError::UnknownVoice {
             name: chosen.to_owned(),
         })?;
-    Ok((pattern, bpm, ppq, chosen.to_owned()))
+    let total = arrangement_total_ticks(&sched);
+    let end_tick = if total > 0 { Some(total) } else { None };
+    Ok((pattern, bpm, ppq, chosen.to_owned(), end_tick))
+}
+
+/// Compute the arrangement's total tick count from its section plans.
+/// Returns the rightmost section's end-bar times the bar tick count,
+/// or 0 if no sections have an explicit bar range. This is the SMF
+/// EOT target so every per-voice export ends at the same tick.
+fn arrangement_total_ticks(sched: &neume_dsl::Schedule) -> neume_core::ticks::Ticks {
+    let beats_per_bar = sched.meter.map(|(num, _)| num).unwrap_or(4);
+    let bar_ticks = i64::from(beats_per_bar) * i64::from(sched.ppq);
+    let mut max_end_bar: i64 = 0;
+    for section in &sched.sections {
+        if let Some(range) = &section.range {
+            max_end_bar = max_end_bar.max(range.end);
+        }
+    }
+    max_end_bar * bar_ticks
 }
 
 fn emit(
@@ -123,10 +144,11 @@ fn emit(
     bpm: f64,
     ppq: u32,
     track_name: &str,
+    min_end_tick: Option<neume_core::ticks::Ticks>,
 ) -> Result<(), CliError> {
     match args.format {
         Format::Midi => {
-            neume_output::write_midi(pattern, &args.output, bpm, ppq, track_name, &[])?;
+            neume_output::write_midi(pattern, &args.output, bpm, ppq, track_name, &[], min_end_tick)?;
         }
         Format::Lilypond => {
             let _ = (bpm, ppq, track_name);
@@ -217,11 +239,11 @@ mod tests {
         // so we verify the semantic round-trip (parse back, recover the
         // four scale pitches) rather than pinning whitespace-sensitive
         // bytes.
-        use neume_foreign::{ForeignLanguage, ForeignRegistry, lilypond_to_pattern};
+        use neume_foreign::{Language, Registry, lilypond_to_pattern};
         let bytes = run_export_to_temp(Format::Lilypond, "ly");
-        let reg = ForeignRegistry::new();
+        let reg = Registry::new();
         let schema = reg
-            .parse(ForeignLanguage::Lilypond, &bytes, "x.ly")
+            .parse(Language::Lilypond, &bytes, "x.ly")
             .expect("parse roundtrip");
         let pat = lilypond_to_pattern(&schema).expect("schema->pattern");
         let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
