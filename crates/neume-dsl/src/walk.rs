@@ -1,7 +1,7 @@
 //! Walk a tree-sitter parse tree into the neume DSL AST.
 
 use thiserror::Error;
-use tree_sitter::{Node, Parser, Tree};
+use tree_sitter::{Node, ParseOptions, Parser, Tree};
 
 use neume_bus::PortKind;
 
@@ -2089,11 +2089,33 @@ pub fn walk(tree: &Tree, source: &[u8]) -> Result<Program, WalkError> {
 /// Errors with [`WalkError::SyntaxError`] if tree-sitter recovered from
 /// a syntax error but left an `ERROR` or `MISSING` node in the tree.
 pub fn parse(source: &str) -> Result<Program, WalkError> {
+    // Empty / whitespace-only sources are syntactically the empty
+    // program. The neume tree-sitter grammar's external scanner
+    // currently has a pathology on truly-empty input that the
+    // wall-clock watchdog below would catch, but at the cost of a
+    // 500ms stall on every empty buffer the TUI hands the editor
+    // mid-edit. Short-circuit the obvious case.
+    if source.trim().is_empty() {
+        return Ok(Program::default());
+    }
     let mut parser = Parser::new();
     parser
         .set_language(&neume_grammar::LANGUAGE.into())
         .map_err(|_| WalkError::LanguageInstall)?;
-    let tree = parser.parse(source, None).ok_or(WalkError::ParseFailed)?;
+    // Cap tree-sitter's exploration: certain malformed inputs (e.g.
+    // `route blah blah blah blah` without a `->`) put the LR parser
+    // into an error-recovery state that fans out across hundreds of
+    // alternatives per byte and leaks gigabytes before terminating.
+    // A wall-clock budget cancels any single parse that exceeds the
+    // budget; well-formed sources finish in microseconds.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    let mut watchdog = move |_state: &tree_sitter::ParseState| -> bool {
+        std::time::Instant::now() >= deadline
+    };
+    let opts = ParseOptions::new().progress_callback(&mut watchdog);
+    let tree = parser
+        .parse_with_options(&mut |off, _pos| &source.as_bytes()[off..], None, Some(opts))
+        .ok_or(WalkError::ParseFailed)?;
     if let Some(err) = first_error(tree.root_node()) {
         let start = err.start_byte();
         let end = err.end_byte().min(start + 60).min(source.len());
