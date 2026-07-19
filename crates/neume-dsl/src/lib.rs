@@ -29,6 +29,7 @@ pub mod theory;
 pub mod theory_check;
 pub mod to_panproto;
 pub mod unparse;
+pub mod voice_spans;
 pub mod walk;
 
 pub use crate::ast::{

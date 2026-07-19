@@ -283,6 +283,61 @@ fn tokenise(source: &str) -> Vec<Token> {
     out
 }
 
+/// Per-event byte ranges (relative to the mini-notation source) for
+/// the *linear-sequence* subset of mini-notation: a top-level
+/// sequence of `Word` and `Tilde` tokens, no brackets, no
+/// multipliers, no slowdowns.
+///
+/// Returns `None` when the source contains any of those non-linear
+/// constructs (`[`, `]`, `*`, `/`). The caller falls back to a
+/// coarser highlight in that case.
+///
+/// Returns a [`Vec`] whose i-th entry is the `(start, end)` byte
+/// range of the i-th *event-emitting* token within `source`. `~`
+/// rests do not contribute entries: they advance the playback time
+/// cursor but emit no event, so they map to no highlight.
+///
+/// ## Why a separate entry point
+///
+/// The materialising parser in [`parse_mini`] returns a
+/// [`Pattern<MidiEvent>`] whose events are sorted by `start_tick`
+/// — for a linear sequence the order matches the order of Word
+/// tokens in `source`. Callers can therefore zip the
+/// [`Pattern`]'s events with this function's output 1-to-1 and
+/// know the byte range each event came from. The fine-grained
+/// strudel-style highlight in the TUI uses exactly that pairing.
+///
+/// Non-linear mini-notation (`[bd sn]*4`, `bd/2`, etc.) emits
+/// events whose count and order are derived non-trivially from the
+/// source tokens; the mapping to source bytes is many-to-one or
+/// many-to-many. Until the AST carries per-event provenance,
+/// [`linear_event_token_offsets`] declines to compute the mapping
+/// and the caller falls back to the voice-level highlight.
+#[must_use]
+pub fn linear_event_token_offsets(source: &str) -> Option<Vec<(usize, usize)>> {
+    let toks = tokenise(source);
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for t in &toks {
+        match t.kind {
+            TokenKind::Word => {
+                let len = t.text.len();
+                out.push((t.byte, t.byte + len));
+            }
+            TokenKind::Tilde => {
+                // Rest: no event emitted, no entry contributed.
+            }
+            TokenKind::OpenBracket
+            | TokenKind::CloseBracket
+            | TokenKind::Star
+            | TokenKind::Slash => {
+                // Non-linear construct → decline.
+                return None;
+            }
+        }
+    }
+    Some(out)
+}
+
 fn parse_sequence(tokens: &[Token], cursor: &mut usize) -> Result<Vec<MiniNode>, MiniError> {
     let mut out = Vec::new();
     while *cursor < tokens.len() {

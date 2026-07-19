@@ -44,6 +44,7 @@ use crate::articulation::{decoration_duration_factor, decoration_velocity_bump, 
 use crate::event::{Event, MidiEvent};
 use crate::pitch_bend::PitchBendEvent;
 use crate::sample_bank::{Resolve, SampleBankRef};
+use crate::source_span::SourceSpan;
 use crate::ticks::Ticks;
 
 /// MidiEvent + optional decoration + optional sample-bank reference
@@ -74,6 +75,12 @@ pub struct AnnotatedMidiEvent {
     /// time. Empty by default.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bends: Vec<PitchBendEvent>,
+    /// Optional source-byte span pointing at the `.neu` text that
+    /// produced this event. The runtime publishes the spans of
+    /// currently-firing events into its snapshot so the TUI can paint
+    /// a strudel-style "now playing" highlight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_span: Option<SourceSpan>,
 }
 
 impl AnnotatedMidiEvent {
@@ -86,11 +93,14 @@ impl AnnotatedMidiEvent {
             decoration: EventDecoration::empty(),
             sample: None,
             bends: Vec::new(),
+            source_span: None,
         }
     }
 
     /// Construct from carrier, decoration, and sample fields. `bends`
-    /// initialises empty; attach via [`Self::with_bends`].
+    /// initialises empty; attach via [`Self::with_bends`]. The
+    /// source-span field defaults to `None`; attach via
+    /// [`Self::with_source_span`].
     #[must_use]
     pub const fn new(
         event: MidiEvent,
@@ -102,7 +112,15 @@ impl AnnotatedMidiEvent {
             decoration,
             sample,
             bends: Vec::new(),
+            source_span: None,
         }
+    }
+
+    /// Builder: attach a source-byte span.
+    #[must_use]
+    pub fn with_source_span(mut self, span: SourceSpan) -> Self {
+        self.source_span = Some(span);
+        self
     }
 
     /// Builder: attach a decoration.
@@ -207,6 +225,7 @@ impl Event for AnnotatedMidiEvent {
                 .iter()
                 .map(|b| Event::shift(b, ticks))
                 .collect(),
+            source_span: self.source_span,
         }
     }
 

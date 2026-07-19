@@ -28,6 +28,7 @@ pub mod sample_bank;
 pub mod schema;
 pub mod section;
 pub mod section_metadata;
+pub mod source_span;
 pub mod ticks;
 pub mod time_pattern;
 pub mod timeline;
@@ -51,6 +52,7 @@ pub use crate::migrations::{
 };
 pub use crate::pattern::Pattern;
 pub use crate::pitch_bend::PitchBendEvent;
+pub use crate::source_span::SourceSpan;
 pub use crate::sample_bank::{
     GeneralMidiDrumResolver, Resolve, SampleBankRef, SampleBankResolver,
 };
