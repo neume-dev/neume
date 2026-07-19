@@ -1,0 +1,8 @@
+
+# `record NAME where` opens an indented block of `name : sort`
+# fields. The sort can be a plain ident, a qualified ident, or a
+# parametric `Base[args]` sort.
+record Tone where
+    pitch : Pitch
+    dur   : Duration
+    vel   : Int

@@ -1,0 +1,6 @@
+
+# `arc [items] curve :<name>` traces a curve over a list of items.
+@bpm 120
+
+bus pad : synth 'default'
+param pad.cutoff = arc [0.0, 0.5, 1.0] curve :ease

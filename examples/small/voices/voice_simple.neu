@@ -1,0 +1,8 @@
+
+# Minimal voice declaration: `voice NAME on BUS = <expr>`. The body
+# expression here is a mini-string single MIDI note.
+@bpm 120
+
+bus drums : synth 'default'
+voice tone on drums = "60"
+section 'A' bars 0..4 voices [tone]

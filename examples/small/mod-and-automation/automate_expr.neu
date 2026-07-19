@@ -1,0 +1,7 @@
+
+# `automate :<curve> from <a> to <b> over <n> <unit>` is the
+# parameter-automation expression form.
+@bpm 120
+
+bus pad : synth 'default'
+param pad.cutoff = automate :ramp from 0.1 to 0.8 over 8 bars

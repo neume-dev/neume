@@ -1,0 +1,7 @@
+
+# `midi 'Port Name'` targets a system MIDI output port.
+@bpm 120
+
+bus ext : midi 'IAC Driver Bus 1'
+voice kick on ext = "bd ~ bd ~"
+section 'A' bars 0..4 voices [kick]

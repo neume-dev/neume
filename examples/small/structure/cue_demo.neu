@@ -1,0 +1,12 @@
+
+# `cue 'name' = <trigger>` names a moment; `on cue 'name' : <body>`
+# binds an action that fires when the cue triggers.
+@bpm 120
+
+bus drums : synth 'default'
+voice kick on drums = "bd ~ bd ~"
+
+cue 'verse' = bar(0)
+on cue 'verse' : crossfade(target=kick, ms=500)
+
+section 'A' bars 0..4 voices [kick]

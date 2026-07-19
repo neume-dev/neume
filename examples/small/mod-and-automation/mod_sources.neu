@@ -1,0 +1,9 @@
+
+# `mod NAME = <source>`. Four canonical sources: `lfo`, `env`,
+# `env.follow`, `cc`.
+@bpm 120
+
+mod wobble = lfo rate=0.5 depth=0.3 center=0.5
+mod swell  = env attack=0.1 decay=0.4
+mod amp_fl = env.follow drums attack=0.01 release=0.2
+mod wheel  = cc 1

@@ -1,0 +1,31 @@
+@bpm 110
+@meter 4/4
+@title 'Acoustic kit demo'
+
+# Modal-synthesis acoustic kit: every membrane drum is a sum of damped
+# sinusoids at Bessel-zero ratios. Cymbals are inharmonic resonator
+# banks with a long high-passed tail.
+#
+# Notes routed via the General-MIDI map:
+#   35 -> KickAcoustic        38 -> SnareAcoustic
+#   41 -> TomFloor            43 -> TomLowAc
+#   47 -> TomMidAc            50 -> TomHighAc
+#   42 -> HatAcousticClosed   46 -> HatAcousticOpen   44 -> HatAcousticPedal
+#   49 -> Crash18             51 -> Ride22Bow         53 -> Ride22Bell
+#   55 -> Splash10            57 -> Crash18
+#   103 (extended) -> SnareBrush
+
+bus drums @ ch=10 : synth 'default'
+
+voice kick    on drums = "35 ~ 35 ~"
+voice snare   on drums = "~ 38 ~ 38"
+voice hatcl   on drums = "42*8"
+voice hatop   on drums = "~ ~ ~ 46 ~ ~ ~ 46"
+voice ride    on drums = "51 ~ 51 ~ 51 ~ 51 ~"
+voice crash   on drums = "49 ~ ~ ~ ~ ~ ~ ~"
+voice toms    on drums = "~ ~ ~ ~ 41 43 47 50"
+
+section 'main' bars 0..8 voices [kick, snare, hatcl, hatop, ride, crash, toms]
+
+loop 'A' voices [kick, snare, hatcl]
+loop 'B' voices all

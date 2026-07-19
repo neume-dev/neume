@@ -1,0 +1,4 @@
+
+# `album NAME = <expr>`. Binds an album-level value (typically a
+# list of track refs or a structured record).
+album debut = ["track_1", "track_2", "track_3"]

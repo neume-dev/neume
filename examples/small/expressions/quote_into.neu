@@ -1,0 +1,10 @@
+
+# `quote <qualified.name> into <lens>` re-uses a named pattern
+# pushed through a lens.
+@bpm 120
+
+lens swung = __in__ |> swing(7, 16)
+
+bus drums : synth 'default'
+voice kick on drums = quote drums.kick into swung
+section 'A' bars 0..4 voices [kick]

@@ -1,0 +1,24 @@
+@bpm 84
+@meter 4/4
+@title 'East Asian / Celtic frame drum demo'
+
+# Taiko: very low modal fundamental (~70 Hz) with long sustain, body
+# weight from a sine sweep, and beater click. Taiko Shime: smaller,
+# higher modal bank for the tight-skinned counterpart. Korean Buk:
+# similar membrane sum tuned to ~160 Hz. Bodhran: large frame drum
+# with a sparse mode set and a soft brush of pink noise inside the
+# shell.
+#
+# Extended-range notes:
+#   122 Taiko    123 TaikoShime    124 Bodhran
+
+bus drums @ ch=10 : synth 'default'
+
+voice taiko   on drums = "122 ~ ~ ~  ~ ~ 122 ~"
+voice shime   on drums = "~ 123 123 ~  123 ~ ~ 123"
+voice bodhran on drums = "124 124 ~ 124  124 ~ 124 124"
+
+section 'main' bars 0..8 voices [taiko, shime, bodhran]
+
+loop 'A' voices [taiko, shime]
+loop 'B' voices all

@@ -1,0 +1,9 @@
+
+# `macro NAME = <expr>` is the short macro form. `macro NAME
+# controls` opens an indented block listing parameter targets and
+# their ranges (mapped over a 0..1 macro input).
+macro stab = "60 ~ 64 ~"
+
+macro brightness 0..1 controls
+    pad.cutoff 0.1..0.9
+    pad.resonance 0.0..0.5

@@ -1,0 +1,8 @@
+
+# Number atoms can carry a unit suffix immediately after the
+# digits, e.g. `120bpm`, `2.5s`, `440hz`.
+@bpm 120
+
+let tempo = 120bpm
+let dur   = 2.5s
+let freq  = 440hz

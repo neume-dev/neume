@@ -1,0 +1,8 @@
+
+# `theory <axis> : <value>` inhabits a theory axis. Axes are
+# arbitrary identifiers (pitch, rhythm, …) the loaded tradition
+# modules know about.
+@bpm 120
+
+theory pitch  : dorian
+theory rhythm : four_on_floor

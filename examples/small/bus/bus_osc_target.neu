@@ -1,0 +1,7 @@
+
+# `osc '/addr'` targets an OSC address as the bus sink.
+@bpm 120
+
+bus osc_out : osc '/synth/cutoff'
+voice ctrl on osc_out = "60 64 67 72"
+section 'A' bars 0..4 voices [ctrl]

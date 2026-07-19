@@ -1,0 +1,8 @@
+
+# `cycles N..M` instead of `bars`: useful for cycle-counted
+# traditions where each cycle is one structural unit.
+@bpm 120
+
+bus drums : synth 'default'
+voice kick on drums = "bd ~ bd ~"
+section 'X' cycles 0..4 voices all

@@ -1,0 +1,27 @@
+@bpm 95
+@meter 4/4
+@title 'Tabla and Doumbek demo'
+
+# Tabla: paste-loaded membrane with near-harmonic overtones (modal
+# bank). The dayan ("Na", "Tin") emphasises different mode subsets;
+# the bayan applies a strong upward pitch glissando via per-mode
+# rotation-angle bend.
+# Doumbek: the Dum (center), Tek (rim), Ka (finger) strokes selectively
+# excite low / mid / high modes.
+#
+# Extended-range notes:
+#   113 TablaDayanNa   114 TablaDayanTin   115 TablaBayan
+#   116 DoumbekDum     117 DoumbekTek
+
+bus drums @ ch=10 : synth 'default'
+
+voice bayan    on drums = "115 ~ ~ ~  115 ~ ~ ~"
+voice dayan_na on drums = "113 ~ 113 ~  ~ 113 ~ 113"
+voice dayan_ti on drums = "~ 114 ~ ~  ~ ~ 114 ~"
+voice dum      on drums = "116 ~ ~ 116  ~ ~ 116 ~"
+voice tek      on drums = "~ 117 ~ ~  117 ~ ~ 117"
+
+section 'main' bars 0..8 voices [bayan, dayan_na, dayan_ti, dum, tek]
+
+loop 'A' voices [bayan, dayan_na, dayan_ti]
+loop 'B' voices all

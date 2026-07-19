@@ -1,0 +1,7 @@
+
+# `import` pulls in a tradition/genre/etc. module. Optional `as`
+# binds an alias.
+@bpm 120
+
+import 'genres/techno'
+import 'genres/dub' as dub

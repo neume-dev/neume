@@ -1,0 +1,8 @@
+
+# Pitch atoms inside mini-strings: scientific pitch notation such
+# as `c5`, `Bb-1`, `g#3`. The atom regex is `[A-G][#b]?-?[0-9]+`.
+@bpm 120
+
+bus keys : synth 'default'
+voice melody on keys = "c5 Bb-1 g#3 d4"
+section 'A' bars 0..4 voices [melody]

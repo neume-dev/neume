@@ -1,0 +1,9 @@
+
+# Arithmetic, comparison, equality, and logical operators are
+# spelled `+ - * /`, `< <= > >=`, `== !=`, `&&`. (`||` is parallel
+# stack, not logical-or; see `stack_parallel.neu`.)
+@bpm 120
+
+let a = 1 + 2 * 3
+let b = (a > 5) && (a != 10)
+let c = a - 1

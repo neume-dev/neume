@@ -1,0 +1,8 @@
+
+# `bus NAME @ key=val, key=val : <target>` attaches an attribute
+# block (mostly used for MIDI channel routing).
+@bpm 120
+
+bus kit @ ch=10 : synth 'default'
+voice kick on kit = "bd ~ bd ~"
+section 'A' bars 0..4 voices [kick]

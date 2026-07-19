@@ -1,0 +1,139 @@
+# neume examples
+
+A scannable index of every `.neu` (and supporting) file under
+`examples/`. Each `small/` example is a complete, parseable
+program demonstrating one feature in the smallest enclosing
+context; `compositions/` are full worked pieces; `smoke/` and
+`golden/` are tooling fixtures.
+
+Every file here is verified to parse with
+`cargo run -p neume-cli -- parse <file>`.
+
+## `small/` - one feature per file
+
+### `small/directives/` - composition-level `@`-prefixed metadata
+
+- `bpm_key_meter.neu` - the minimal four-line composition: `@bpm`, `@key`, one bus, one voice
+- `directives_metadata.neu` - every metadata directive (`@title`, `@composer`, `@album`, `@scale`, `@root`, `@swing`, `@ppq`, `@bars`)
+- `hooks_demo.neu` - lifecycle hooks (`@on_load`, `@on_save`, `@on_export`, `@on_compile`)
+- `click_count_in.neu` - `@click on ...` and `@count-in N bars`
+- `midi_clock.neu` - `@midi-clock master/slave` and clock-tuning settings
+- `tempo_ramp.neu` - `@tempo from .. to .. over .. bars curve '...'` and `tempo at bar N ramp to ...`
+
+### `small/bus/` - bus declarations and device profiles
+
+- `bus_synth.neu` - `bus NAME : synth 'preset'`
+- `bus_projection.neu` - `bus NAME = <expr>` projection form
+- `bus_attrs.neu` - `bus NAME @ ch=10 : ...` attribute block
+- `bus_midi.neu` - `: midi 'Port Name'` target
+- `bus_osc_target.neu` - `: osc '/addr'` target
+- `bus_cv_target.neu` - `: cv <pin>` target
+- `bus_device_target.neu` - `device ... { ... }` + `bus ... : device 'profile'`
+- `bus_vst3_clap.neu` - `: vst3 '/path' plugin '...'` and `: clap '/path' plugin '...'`
+- `device_decl.neu` - standalone `device NAME = profile { ... }` declarations
+
+### `small/voices/` - voice declarations and pattern atoms
+
+- `voice_simple.neu` - minimal `voice NAME on BUS = <expr>`
+- `pitch_atoms.neu` - scientific-pitch atoms inside mini-strings
+
+### `small/sections/` - arrangement and session views
+
+- `section_bars.neu` - multi-section `bars N..M` arrangement
+- `section_cycles.neu` - `cycles N..M` ranges for cycle-counted traditions
+- `section_free.neu` - `free` sections without a fixed range
+- `section_modifiers.neu` - `strategy`, `scene`, `intensity` modifiers
+- `section_theory_override.neu` - per-section `theory <axis> : <value>` override
+- `section_and_loops.neu` - mixing arrangement sections with session loops
+- `loops_session.neu` - session-view `loop 'X' voices ...`
+
+### `small/lenses/` - groove lenses and cross-tradition bridges
+
+- `lens_short_in.neu` - short-form `lens NAME = __in__ |> ...`
+- `lens_long_bridge.neu` - long-form `lens NAME : src -> tgt where ... complement ...`
+- `lens_pipeline.neu` - layered lens pipeline over a tradition import
+
+### `small/routing/` - groups, sends, surfaces, MIDI input
+
+- `send_decl_route.neu` - `send NAME : <chain>` return + `send src -> ret amount=...`
+- `group_vca_submix.neu` - VCA `group { ... }` and `submix` form
+- `mapping_surface.neu` - `surface` declaration plus `mapping :=` with binding and event rules
+- `midi_input_route.neu` - `input NAME : midi '...'` and `route` to bus / param / command / scene / launch
+
+### `small/theory/` - theory axis inhabitations and imports
+
+- `theory_decl.neu` - `theory pitch : ...`, `theory rhythm : ...`
+- `imports_demo.neu` - `import 'genres/...'` with optional `as` alias
+
+### `small/mod-and-automation/` - modulation sources and parameter automation
+
+- `mod_sources.neu` - the four canonical sources: `lfo`, `env`, `env.follow`, `cc`
+- `automate_expr.neu` - `automate :ramp from .. to .. over .. bars`
+- `arc_curve.neu` - `arc [..] curve :ease`
+
+### `small/expressions/` - expression-language forms
+
+- `let_in_expr.neu` - `let NAME = .. in ..`
+- `if_expr.neu` - `if .. then .. else ..`
+- `match_expr.neu` - `match .. with` indented patterns
+- `do_block.neu` - `do` block with let / yield
+- `binops_demo.neu` - arithmetic, comparison, equality, logical operators
+- `tuples_lists.neu` - `(a, b, c)` and `[a, b, c]`
+- `units_suffix.neu` - number literals with unit suffixes (`120bpm`, `2.5s`, `440hz`)
+- `stack_parallel.neu` - `||` parallel stacking of expressions
+- `weighted_choice.neu` - `weighted_choice [...]` stochastic pick
+- `loop_cycle_exprs.neu` - `loop forever <e>` and `cycle <e>`
+- `quote_into.neu` - `quote name.ref into <lens>`
+- `at_selector.neu` - `<expr> at <zoom-selector>` region constraint
+
+### `small/effects/` - algebraic effects and improv kernels
+
+- `effects_branch_commit.neu` - `perform`, `branch :tag`, `commit :tag`
+- `improv_kernel.neu` - `improv kernel KIND on V1, V2 where state ... handler ...`
+
+### `small/structure/` - declarations that introduce new names or scopes
+
+- `record_decl.neu` - `record NAME where` field block
+- `module_decl.neu` - `module NAME(...) extends ... exports ... where ...`
+- `macro_decl.neu` - short macro and macro-with-controls forms
+- `constraint_decl.neu` - `constraint NAME(params) = <body>`
+- `cue_demo.neu` - `cue 'name' = <trigger>` + `on cue 'name' : <body>`
+- `scene_decl.neu` - `scene 'name' = mute/unmute/set` actions
+- `zoom_block.neu` - `zoom <selector> where` scoped block
+- `album_decl.neu` - `album NAME = <expr>`
+
+### `small/drums/` - drum-kit recipe demos
+
+Drum-machine and acoustic-kit recipe coverage. One file per
+lineage; each is a small parseable composition that targets the
+voices the corresponding drum recipe exposes.
+
+- `drums_808.neu` - TR-808 lineage (bridged-T resonators + 6-osc FM)
+- `drums_909.neu` - TR-909 lineage
+- `drums_acoustic.neu` - sampled acoustic kit
+- `drums_african.neu` - djembe / dundun / shekere family
+- `drums_asian.neu` - taiko / gong / temple-block family
+- `drums_tabla_doumbek.neu` - tabla and doumbek
+- `drums_latin.neu` - conga / bongo / timbales family
+- `drums_genre_modern.neu` - modern genre presets
+- `drums_tuned.neu` - tuned-percussion variant
+- `drums_vintage.neu` - vintage-lineage presets
+- `drums_pair_test.neu` - two-voice pair sanity check
+- `drums_solo_test.neu` - solo-voice sanity check
+- `drums_per_voice_mods.neu` - per-voice `param` mod coverage
+
+## `compositions/` - full worked pieces
+
+- `fugue_a_minor.neu` (99 lines) - four-voice fugue in A minor
+- `fugue_a_minor_prophet5.neu` (92 lines) - the same fugue routed to a Prophet-5 V VST3
+- `fugue_a_minor_prophet5_params.txt` - the Prophet-5 param map referenced by the fugue
+- `microhouse_d_dorian.neu` (382 lines) - 128-bar microhouse piece in D Dorian
+- `telluric_01_axis.neu` (374 lines) - telluric-tradition piece, axis 01
+
+## `smoke/`
+
+- `full_surface.neu` - intentionally exercises the broadest cross-section of the DSL surface in one file; used as a parser/lowerer smoke test.
+
+## `golden/`
+
+Renderer golden masters: each `.neu` paired with a `.wav` produced by the audio backend, kept in lockstep so regressions in the rendering pipeline produce a binary diff.

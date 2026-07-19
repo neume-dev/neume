@@ -1,0 +1,16 @@
+
+# Lifecycle hooks: `@on_load`, `@on_save`, `@on_export`,
+# `@on_compile`. Each opens an indented block of statements.
+@bpm 120
+
+@on_load
+    let warmed = true
+
+@on_save
+    let saved = 1
+
+@on_export
+    let exported = 1
+
+@on_compile
+    let compiled = 1
