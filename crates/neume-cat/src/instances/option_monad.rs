@@ -56,10 +56,7 @@ impl Monad for OptionFm {
         Some(a)
     }
 
-    fn bind<A, B, K: Fn(&A) -> Self::Wrapped<B>>(
-        m: &Self::Wrapped<A>,
-        k: K,
-    ) -> Self::Wrapped<B> {
+    fn bind<A, B, K: Fn(&A) -> Self::Wrapped<B>>(m: &Self::Wrapped<A>, k: K) -> Self::Wrapped<B> {
         m.as_ref().and_then(k)
     }
 }

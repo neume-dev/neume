@@ -7,9 +7,9 @@
 //! The live-runtime apply path is exercised by the CLI's
 //! `load-project` integration tests under `crates/neume-cli`.
 
-use neume_live::project::{ApplyDiagnostic, Project, PluginParamOverride, SendState, TrackState};
-use neume_live::{LivePlugins, Session, SendMode, SendSlot};
+use neume_live::project::{ApplyDiagnostic, PluginParamOverride, Project, SendState, TrackState};
 use neume_live::track::Track;
+use neume_live::{LivePlugins, SendMode, SendSlot, Session};
 
 fn fixture_session() -> Session {
     let mut s = Session::new("piece");
@@ -27,7 +27,9 @@ fn mutated_session_round_trips_through_json() {
     session.tracks[0].mute = true;
     session.tracks[0].solo = false;
     session.tracks[0].armed = true;
-    session.tracks[0].sends.push(SendSlot::new(2, -9.0, SendMode::Post));
+    session.tracks[0]
+        .sends
+        .push(SendSlot::new(2, -9.0, SendMode::Post));
     session.tracks[1].volume_db = -1.5;
     session.tracks[1].sends.push(SendSlot {
         target: 2,
@@ -64,7 +66,10 @@ fn newer_version_project_refuses_to_load() {
     let path = dir.path().join("p.neume-project");
     p.save(&path).unwrap();
     let err = Project::load(&path).unwrap_err();
-    assert!(matches!(err, neume_live::ProjectError::VersionTooNew { .. }));
+    assert!(matches!(
+        err,
+        neume_live::ProjectError::VersionTooNew { .. }
+    ));
 }
 
 #[test]
@@ -123,7 +128,9 @@ fn project_capture_includes_send_target_by_name_not_index() {
     // bus to a different index in a fresh session and assert the
     // captured target name still names it.
     let mut session = fixture_session();
-    session.tracks[1].sends.push(SendSlot::new(2, -12.0, SendMode::Post));
+    session.tracks[1]
+        .sends
+        .push(SendSlot::new(2, -12.0, SendMode::Post));
     let plugins = LivePlugins::empty();
     let project = Project::from_session(&session, &plugins, "piece.neu", "abc");
     let bass = project.tracks.iter().find(|t| t.name == "bass").unwrap();

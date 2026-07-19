@@ -207,10 +207,7 @@ impl ParamAutomation {
     ///   ticks (the resulting segments would overlap).
     /// * [`ParamError::Empty`] if `end_tick <= last_sample_tick`
     ///   (the final segment would have non-positive length).
-    pub fn from_samples(
-        samples: &[(Ticks, f64)],
-        end_tick: Ticks,
-    ) -> Result<Self, ParamError> {
+    pub fn from_samples(samples: &[(Ticks, f64)], end_tick: Ticks) -> Result<Self, ParamError> {
         if samples.is_empty() {
             return Ok(Self::empty());
         }
@@ -256,9 +253,7 @@ impl ParamAutomation {
         let mut sorted: Vec<ParamSegment> = segments.into_iter().collect();
         for s in &sorted {
             if s.range.length() <= 0 {
-                return Err(ParamError::Empty {
-                    at: s.range.start,
-                });
+                return Err(ParamError::Empty { at: s.range.start });
             }
         }
         sorted.sort_by(|a, b| a.range.start.cmp(&b.range.start));
@@ -542,10 +537,7 @@ pub fn param_theory() -> Theory {
         Operation::nullary(EMPTY_OP, param.clone()),
         Operation::new(
             COMPOSE_OP,
-            vec![
-                ("a".into(), param.clone()),
-                ("b".into(), param.clone()),
-            ],
+            vec![("a".into(), param.clone()), ("b".into(), param.clone())],
             param.clone(),
         ),
     ];
@@ -640,11 +632,8 @@ mod tests {
     #[test]
     fn at_holds_last_value_outside_segment() {
         // Ableton-style: outside any segment, hold the last value.
-        let auto = ParamAutomation::from_segments([
-            seg(0, BAR, 0.3),
-            seg(2 * BAR, 3 * BAR, 0.9),
-        ])
-        .unwrap();
+        let auto =
+            ParamAutomation::from_segments([seg(0, BAR, 0.3), seg(2 * BAR, 3 * BAR, 0.9)]).unwrap();
         // Gap [BAR, 2*BAR): hold 0.3.
         assert_eq!(auto.at(BAR), 0.3);
         assert_eq!(auto.at(BAR + QUARTER), 0.3);
@@ -680,11 +669,8 @@ mod tests {
 
     #[test]
     fn restrict_clips_segments_and_drops_disjoint() {
-        let a = ParamAutomation::from_segments([
-            seg(0, BAR, 0.3),
-            seg(2 * BAR, 3 * BAR, 0.9),
-        ])
-        .unwrap();
+        let a =
+            ParamAutomation::from_segments([seg(0, BAR, 0.3), seg(2 * BAR, 3 * BAR, 0.9)]).unwrap();
         let win = TickRange::new(QUARTER, BAR + QUARTER);
         let c = a.restrict(win);
         assert_eq!(c.len(), 1);
@@ -710,11 +696,8 @@ mod tests {
 
     #[test]
     fn covered_ticks_sums_segment_lengths() {
-        let a = ParamAutomation::from_segments([
-            seg(0, BAR, 0.1),
-            seg(2 * BAR, 3 * BAR, 0.5),
-        ])
-        .unwrap();
+        let a =
+            ParamAutomation::from_segments([seg(0, BAR, 0.1), seg(2 * BAR, 3 * BAR, 0.5)]).unwrap();
         assert_eq!(a.covered_ticks(), 2 * BAR);
     }
 
@@ -793,12 +776,7 @@ mod tests {
     /// at tick `t_i`.
     #[test]
     fn from_samples_preserves_values_at_sample_ticks() {
-        let samples = vec![
-            (0, 0.1),
-            (BAR / 4, 0.5),
-            (BAR / 2, 0.9),
-            (3 * BAR / 4, 0.3),
-        ];
+        let samples = vec![(0, 0.1), (BAR / 4, 0.5), (BAR / 2, 0.9), (3 * BAR / 4, 0.3)];
         let auto = ParamAutomation::from_samples(&samples, BAR).unwrap();
         for (t, v) in &samples {
             assert!(
@@ -877,16 +855,10 @@ mod tests {
     /// inputs give identical at-curves.
     #[test]
     fn at_is_deterministic_for_identical_inputs() {
-        let a = ParamAutomation::from_segments([
-            seg(0, BAR, 0.1),
-            seg(2 * BAR, 3 * BAR, 0.5),
-        ])
-        .unwrap();
-        let b = ParamAutomation::from_segments([
-            seg(0, BAR, 0.1),
-            seg(2 * BAR, 3 * BAR, 0.5),
-        ])
-        .unwrap();
+        let a =
+            ParamAutomation::from_segments([seg(0, BAR, 0.1), seg(2 * BAR, 3 * BAR, 0.5)]).unwrap();
+        let b =
+            ParamAutomation::from_segments([seg(0, BAR, 0.1), seg(2 * BAR, 3 * BAR, 0.5)]).unwrap();
         for t in [0, BAR / 2, BAR, 3 * BAR / 2, 2 * BAR, 5 * BAR] {
             assert_eq!(a.at(t), b.at(t));
         }

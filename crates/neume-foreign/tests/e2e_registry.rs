@@ -98,7 +98,10 @@ fn neume_grammar_walks_voice_decl_with_name_bus_and_body_fields() {
         .expect("voice_decl has outgoing edges");
     let kinds: std::collections::BTreeSet<String> = outs
         .iter()
-        .map(|e| { let s: &str = e.kind.as_ref(); s.to_string() })
+        .map(|e| {
+            let s: &str = e.kind.as_ref();
+            s.to_string()
+        })
         .collect();
     for required in &["name", "bus", "body"] {
         assert!(
@@ -111,12 +114,11 @@ fn neume_grammar_walks_voice_decl_with_name_bus_and_body_fields() {
 #[test]
 fn unknown_language_via_protocol_name_returns_unknownlanguage_error() {
     let reg = Registry::global();
-    let res = reg.inner().parse_with_protocol("definitely-not-a-language", b"", "probe");
+    let res = reg
+        .inner()
+        .parse_with_protocol("definitely-not-a-language", b"", "probe");
     assert!(
-        matches!(
-            res,
-            Err(panproto_parse::ParseError::UnknownLanguage { .. })
-        ),
+        matches!(res, Err(panproto_parse::ParseError::UnknownLanguage { .. })),
         "expected UnknownLanguage for bogus protocol name; got {res:?}",
     );
 }

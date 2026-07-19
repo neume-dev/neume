@@ -29,8 +29,8 @@ use panproto_schema::Schema;
 
 use crate::registry::{Language, Registry};
 
-use super::neume_view;
 use super::ProgramView;
+use super::neume_view;
 
 /// Per-language description of which Schema vertex kinds carry
 /// canonical neume markers and which textual prefixes (if any) those
@@ -79,10 +79,9 @@ pub(super) fn parse_foreign_view(spec: &ForeignViewSpec, src: &str) -> ProgramVi
         if let Some(rest) = body.strip_prefix(NEUME_COMPLEMENT_MARKER) {
             complements.push(rest.to_owned());
         } else if body.starts_with(NEUME_VOICE_MARKER) || body.starts_with(NEUME_BPM_MARKER) {
-            let line = body.strip_prefix(NEUME_VOICE_MARKER).map_or_else(
-                || body.clone(),
-                |rest| format!("voice {rest}"),
-            );
+            let line = body
+                .strip_prefix(NEUME_VOICE_MARKER)
+                .map_or_else(|| body.clone(), |rest| format!("voice {rest}"));
             neume_lines.push(line);
         }
     }
@@ -92,11 +91,7 @@ pub(super) fn parse_foreign_view(spec: &ForeignViewSpec, src: &str) -> ProgramVi
     pv
 }
 
-fn collect_comment_bodies(
-    schema: &Schema,
-    src: &[u8],
-    spec: &ForeignViewSpec,
-) -> Vec<String> {
+fn collect_comment_bodies(schema: &Schema, src: &[u8], spec: &ForeignViewSpec) -> Vec<String> {
     let mut hits: Vec<(i64, String)> = Vec::new();
     for (id, v) in schema.vertices.iter() {
         let k: &str = v.kind.as_ref();
@@ -147,13 +142,13 @@ fn strip_comment_prefix(raw: &str, prefixes: &[&str]) -> String {
     trimmed.trim().to_owned()
 }
 
-fn i64_constraint(
-    schema: &Schema,
-    vid: &panproto_gat::Name,
-    sort: &str,
-) -> Option<i64> {
+fn i64_constraint(schema: &Schema, vid: &panproto_gat::Name, sort: &str) -> Option<i64> {
     schema.constraints.get(vid)?.iter().find_map(|c| {
         let s: &str = c.sort.as_ref();
-        if s == sort { c.value.parse::<i64>().ok() } else { None }
+        if s == sort {
+            c.value.parse::<i64>().ok()
+        } else {
+            None
+        }
     })
 }

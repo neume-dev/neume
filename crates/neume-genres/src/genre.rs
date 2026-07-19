@@ -567,10 +567,7 @@ fn register_world_traditions(m: &mut HashMap<&'static str, Genre>) {
             motif: axis("formula", motif_recipe),
             interaction: axis("call_response", interaction_recipe),
             refines: names(&["western_12tet"]),
-            references: names(&[
-                "Charry 2000, Mande Music",
-                "Knight 1973, Mandinka Jaliya",
-            ]),
+            references: names(&["Charry 2000, Mande Music", "Knight 1973, Mandinka Jaliya"]),
             ..Genre::default()
         },
     );
@@ -2596,11 +2593,7 @@ mod tests {
         use crate::compose::compose_genres;
         for name in GENRES.keys() {
             let res = compose_genres(&[*name], None, None);
-            assert!(
-                res.is_ok(),
-                "compose failed for `{name}`: {:?}",
-                res.err()
-            );
+            assert!(res.is_ok(), "compose failed for `{name}`: {:?}", res.err());
         }
     }
 

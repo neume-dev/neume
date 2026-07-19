@@ -37,10 +37,9 @@ pub fn check_lens_laws(prog: &Program) -> Result<(), ScheduleError> {
     for stmt in &prog.statements {
         if let Stmt::LensDecl {
             name,
-            body:
-                LensBody::Long {
-                    rules, complement, ..
-                },
+            body: LensBody::Long {
+                rules, complement, ..
+            },
         } = stmt
         {
             check_long_form(name, rules, complement)?;
@@ -199,9 +198,7 @@ fn expr_children(e: &Expr) -> Vec<&Expr> {
             }
         }
         Expr::Branch { body, .. } => out.push(body),
-        Expr::Automate {
-            from, to, span, ..
-        } => {
+        Expr::Automate { from, to, span, .. } => {
             out.push(from);
             out.push(to);
             out.push(span);
@@ -239,8 +236,7 @@ mod tests {
 
     #[test]
     fn dropped_lhs_var_with_complement_passes() {
-        let src =
-            "lens proj : raga -> diatonic where\n    x \u{21A6} C\n    complement x\n";
+        let src = "lens proj : raga -> diatonic where\n    x \u{21A6} C\n    complement x\n";
         let prog = parse(src);
         check_lens_laws(&prog).expect("complement carries dropped var");
     }

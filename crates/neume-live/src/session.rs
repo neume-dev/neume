@@ -557,16 +557,7 @@ impl Session {
         // set per traversal.
         for (gi, g) in self.groups.iter().enumerate() {
             let mut stack: Vec<String> = Vec::new();
-            self.collect_group_tracks(
-                gi,
-                g,
-                0.0,
-                0.0,
-                false,
-                false,
-                &mut state,
-                &mut stack,
-            )?;
+            self.collect_group_tracks(gi, g, 0.0, 0.0, false, false, &mut state, &mut stack)?;
         }
         Ok(state)
     }

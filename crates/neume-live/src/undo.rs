@@ -483,11 +483,7 @@ impl UndoManager {
     /// Record a visibility-only command (transport, cue, synth
     /// program) in the edit log. Does not touch the redo stack: the
     /// operator can still `undo` past a transport event.
-    pub fn push_visibility(
-        &mut self,
-        command: VisibilityCommand,
-        label: impl Into<String>,
-    ) {
+    pub fn push_visibility(&mut self, command: VisibilityCommand, label: impl Into<String>) {
         self.done.push_back(EditRecord::Visibility {
             command,
             label: label.into(),
@@ -506,10 +502,7 @@ impl UndoManager {
     ///
     /// Returns `None` when there are no undoable records left.
     pub fn undo(&mut self) -> Option<Command> {
-        let idx = self
-            .done
-            .iter()
-            .rposition(EditRecord::is_undoable)?;
+        let idx = self.done.iter().rposition(EditRecord::is_undoable)?;
         let record = self.done.remove(idx)?;
         let EditRecord::Undoable { inverse, .. } = &record else {
             return None;
@@ -579,14 +572,16 @@ pub fn inverse_against_session(
         UndoableCommand::SetLaunchQuantize(_) => {
             Some(UndoableCommand::SetLaunchQuantize(prior.launch_quantize))
         }
-        UndoableCommand::LaunchClip { track, .. } => {
-            Some(launch_inverse(*track, launcher_state))
-        }
+        UndoableCommand::LaunchClip { track, .. } => Some(launch_inverse(*track, launcher_state)),
         UndoableCommand::LaunchScene { .. } | UndoableCommand::StopTrack { .. } => Some(
             launch_inverse(launcher_state.map_or(0, |s| s.track), launcher_state),
         ),
-        UndoableCommand::ToggleMute { track } => Some(UndoableCommand::ToggleMute { track: *track }),
-        UndoableCommand::ToggleSolo { track } => Some(UndoableCommand::ToggleSolo { track: *track }),
+        UndoableCommand::ToggleMute { track } => {
+            Some(UndoableCommand::ToggleMute { track: *track })
+        }
+        UndoableCommand::ToggleSolo { track } => {
+            Some(UndoableCommand::ToggleSolo { track: *track })
+        }
         UndoableCommand::ToggleArm { track } => Some(UndoableCommand::ToggleArm { track: *track }),
         UndoableCommand::SetVolume { track, .. } => {
             let t = prior.tracks.get(*track)?;
@@ -628,9 +623,7 @@ pub fn inverse_against_session(
             })
         }
         UndoableCommand::SetSendAmount {
-            track,
-            send_index,
-            ..
+            track, send_index, ..
         } => {
             let slot = prior.tracks.get(*track)?.sends.get(*send_index)?;
             Some(UndoableCommand::SetSendAmount {
@@ -640,9 +633,7 @@ pub fn inverse_against_session(
             })
         }
         UndoableCommand::SetSendMode {
-            track,
-            send_index,
-            ..
+            track, send_index, ..
         } => {
             let slot = prior.tracks.get(*track)?.sends.get(*send_index)?;
             Some(UndoableCommand::SetSendMode {
@@ -652,9 +643,7 @@ pub fn inverse_against_session(
             })
         }
         UndoableCommand::SetSendEnabled {
-            track,
-            send_index,
-            ..
+            track, send_index, ..
         } => {
             let slot = prior.tracks.get(*track)?.sends.get(*send_index)?;
             Some(UndoableCommand::SetSendEnabled {
@@ -663,7 +652,9 @@ pub fn inverse_against_session(
                 enabled: slot.enabled,
             })
         }
-        UndoableCommand::LoadSession(_) => Some(UndoableCommand::LoadSession(Box::new(prior.clone()))),
+        UndoableCommand::LoadSession(_) => {
+            Some(UndoableCommand::LoadSession(Box::new(prior.clone())))
+        }
         // Plugin-host inverses are composed by the runtime which has
         // direct access to the host; this helper sticks to session
         // state.
@@ -683,11 +674,7 @@ fn launch_inverse(track: usize, state: Option<&LauncherTrackState>) -> UndoableC
 /// Build the matching inverse for a plugin-parameter mutation given
 /// the prior plain value read from the live host.
 #[must_use]
-pub fn plugin_param_inverse(
-    track_idx: usize,
-    param_id: u32,
-    prior_value: f32,
-) -> UndoableCommand {
+pub fn plugin_param_inverse(track_idx: usize, param_id: u32, prior_value: f32) -> UndoableCommand {
     UndoableCommand::SetPluginParam {
         track_idx,
         param_id,
@@ -756,7 +743,10 @@ mod tests {
     #[test]
     fn set_pan_inverse_uses_prior_pan() {
         let prior = session_with_two_tracks();
-        let fwd = UndoableCommand::SetPan { track: 0, pan: -0.5 };
+        let fwd = UndoableCommand::SetPan {
+            track: 0,
+            pan: -0.5,
+        };
         let inv = inverse_against_session(&fwd, &prior, None).expect("inverse");
         match inv {
             UndoableCommand::SetPan { track, pan } => {
@@ -779,10 +769,7 @@ mod tests {
             // Both serialise to the same Command discriminant.
             let f: Command = fwd.clone().into();
             let i: Command = inv.into();
-            assert_eq!(
-                std::mem::discriminant(&f),
-                std::mem::discriminant(&i)
-            );
+            assert_eq!(std::mem::discriminant(&f), std::mem::discriminant(&i));
         }
     }
 
@@ -1036,7 +1023,10 @@ mod tests {
         for i in 0..200 {
             let track = i % 4;
             m.push_undoable(
-                UndoableCommand::SetVolume { track, db: i as f32 },
+                UndoableCommand::SetVolume {
+                    track,
+                    db: i as f32,
+                },
                 UndoableCommand::SetVolume { track, db: 0.0 },
                 format!("vol{i}"),
             );

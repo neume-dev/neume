@@ -9,8 +9,8 @@
 //! long-form lenses are registered into the same registry at parse time;
 //! the DSL evaluator no longer needs to know about specific lens names.
 
-use neume_core::{MidiEvent, Pattern};
 use neume_core::ticks::Ticks;
+use neume_core::{MidiEvent, Pattern};
 use std::collections::HashMap;
 use std::sync::Arc;
 use thiserror::Error;
@@ -287,7 +287,11 @@ pub fn opt_f64(args: &[LensArg], pos: usize) -> Option<f64> {
 /// # Errors
 ///
 /// Returns `LensError::BadArg` when the argument is missing or not a symbol.
-pub fn expect_symbol<'a>(args: &'a [LensArg], pos: usize, lens: &str) -> Result<&'a str, LensError> {
+pub fn expect_symbol<'a>(
+    args: &'a [LensArg],
+    pos: usize,
+    lens: &str,
+) -> Result<&'a str, LensError> {
     match args.get(pos) {
         Some(LensArg::Symbol(s)) => Ok(s.as_str()),
         Some(LensArg::Str(s)) => Ok(s.as_str()),
@@ -315,7 +319,11 @@ pub fn opt_symbol<'a>(args: &'a [LensArg], pos: usize) -> Option<&'a str> {
 /// # Errors
 ///
 /// Returns `LensError::BadArg` when the argument is missing or not a list.
-pub fn expect_list<'a>(args: &'a [LensArg], pos: usize, lens: &str) -> Result<&'a [LensArg], LensError> {
+pub fn expect_list<'a>(
+    args: &'a [LensArg],
+    pos: usize,
+    lens: &str,
+) -> Result<&'a [LensArg], LensError> {
     match args.get(pos) {
         Some(LensArg::List(items)) => Ok(items.as_slice()),
         other => Err(LensError::BadArg {

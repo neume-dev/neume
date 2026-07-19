@@ -228,9 +228,7 @@ const MAX_FDN_LEN: usize = 1 << 15;
 fn fdn_delay(i: usize) -> usize {
     // Prime numbers chosen so all eight are distinct primes in the
     // range 800..3000 samples (~17..63 ms @ 48 kHz).
-    const DELAYS: [usize; FDN_N] = [
-        821, 991, 1163, 1289, 1483, 1801, 2027, 2333,
-    ];
+    const DELAYS: [usize; FDN_N] = [821, 991, 1163, 1289, 1483, 1801, 2027, 2333];
     DELAYS[i]
 }
 
@@ -393,8 +391,10 @@ mod tests {
             }
         }
         // RT60 = 1 s should have the second half noticeably quieter.
-        assert!(peak_second_half < peak_first_half * 0.5,
-            "first={peak_first_half}, second={peak_second_half}");
+        assert!(
+            peak_second_half < peak_first_half * 0.5,
+            "first={peak_first_half}, second={peak_second_half}"
+        );
     }
 
     #[test]
@@ -431,7 +431,12 @@ mod tests {
         hadamard8_in_place(&mut v);
         hadamard8_in_place(&mut v);
         for i in 0..8 {
-            assert!((v[i] - v0[i]).abs() < 1e-5, "i={i}: got {} expected {}", v[i], v0[i]);
+            assert!(
+                (v[i] - v0[i]).abs() < 1e-5,
+                "i={i}: got {} expected {}",
+                v[i],
+                v0[i]
+            );
         }
     }
 

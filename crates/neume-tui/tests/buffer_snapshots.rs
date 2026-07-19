@@ -21,12 +21,8 @@ use ringbuf::HeapRb;
 use ringbuf::traits::{Producer, Split};
 
 use neume_core::ticks::Ticks;
-use neume_live::{
-    EditRecord, MonitorEvent, UndoableCommand, VisibilityCommand,
-};
-use neume_rt::discovery::{
-    PluginCategory, PluginDescriptor, PluginFormat, PresetDescriptor,
-};
+use neume_live::{EditRecord, MonitorEvent, UndoableCommand, VisibilityCommand};
+use neume_rt::discovery::{PluginCategory, PluginDescriptor, PluginFormat, PresetDescriptor};
 use neume_rt::scheduler::SchedEvent;
 use neume_tui::App;
 use neume_tui::bridge::snapshot::{RampSnapshot, StatusMessage};
@@ -41,11 +37,7 @@ use neume_tui::widgets;
 /// grid as a `\n`-separated `String`. Only the symbol layer is
 /// captured; style is intentionally elided so snapshots are
 /// theme-independent.
-fn render_to_string<F: FnOnce(&mut ratatui::Frame<'_>)>(
-    w: u16,
-    h: u16,
-    draw: F,
-) -> String {
+fn render_to_string<F: FnOnce(&mut ratatui::Frame<'_>)>(w: u16, h: u16, draw: F) -> String {
     let backend = TestBackend::new(w, h);
     let mut terminal = Terminal::new(backend).unwrap();
     terminal.draw(draw).unwrap();
@@ -297,8 +289,7 @@ section 'B' bars 2..4 voices [kick, snare, hat]\n";
     // track 1 has scene 1 pending.
     if let Some(session) = app.snapshot.session.as_ref() {
         let n = session.tracks.len();
-        let mut states =
-            vec![neume_tui::bridge::snapshot::TrackPlayState::default(); n];
+        let mut states = vec![neume_tui::bridge::snapshot::TrackPlayState::default(); n];
         if n > 0 {
             states[0].playing = Some(0);
         }
@@ -324,11 +315,7 @@ section 'A' bars 0..2 voices [kick, snare, hat]\n";
     let mut app = App::new();
     app.load_buffer("scratch", source).unwrap();
     deterministic_scrub(&mut app);
-    let n = app
-        .snapshot
-        .session
-        .as_ref()
-        .map_or(0, |s| s.tracks.len());
+    let n = app.snapshot.session.as_ref().map_or(0, |s| s.tracks.len());
     // Distinct peak levels (low / mid / hot) and LUFS readings.
     let mut peaks = Vec::with_capacity(n);
     let mut lufs = Vec::with_capacity(n);
@@ -356,9 +343,8 @@ fn snapshot_timeline_four_bars_one_section() {
     let mut app = drum_app();
     // Position the head inside section A so the rendered marker is
     // highlighted.
-    app.snapshot.transport.tick = i64::from(app.snapshot.transport.ppq)
-        * i64::from(app.snapshot.transport.beats_per_bar)
-        * 2;
+    app.snapshot.transport.tick =
+        i64::from(app.snapshot.transport.ppq) * i64::from(app.snapshot.transport.beats_per_bar) * 2;
     let s = render_to_string(120, 3, |f| widgets::timeline::draw(f, f.area(), &app));
     assert_snapshot("timeline_four_bars_one_section", &s);
 }
@@ -398,7 +384,8 @@ fn snapshot_handler_pane_one_kernel() {
 #[test]
 fn snapshot_ast_inspector_fugue_prophet5() {
     let mut app = App::new();
-    app.load_buffer("fugue.neu", FIXTURE_FUGUE_PROPHET5).unwrap();
+    app.load_buffer("fugue.neu", FIXTURE_FUGUE_PROPHET5)
+        .unwrap();
     deterministic_scrub(&mut app);
     let s = render_to_string(120, 40, |f| {
         widgets::ast_inspector::draw(f, f.area(), &mut app);
@@ -616,8 +603,18 @@ fn snapshot_plugin_pane_no_runtime_focus_track() {
 
 fn fixture_instrument_cache() -> Vec<PluginDescriptor> {
     vec![
-        plugin_descriptor("Arturia", "Prophet-5 V", "ARTURIA-PROPHET5-001", PluginCategory::Instrument),
-        plugin_descriptor("Arturia", "Mini V", "ARTURIA-MINIV-002", PluginCategory::Instrument),
+        plugin_descriptor(
+            "Arturia",
+            "Prophet-5 V",
+            "ARTURIA-PROPHET5-001",
+            PluginCategory::Instrument,
+        ),
+        plugin_descriptor(
+            "Arturia",
+            "Mini V",
+            "ARTURIA-MINIV-002",
+            PluginCategory::Instrument,
+        ),
         plugin_descriptor("u-he", "Diva", "UHE-DIVA-001", PluginCategory::Instrument),
         plugin_descriptor("u-he", "Hive", "UHE-HIVE-002", PluginCategory::Instrument),
     ]
@@ -657,10 +654,30 @@ fn snapshot_effect_picker_collapsed_root() {
     let mut app = App::new();
     app.effect_picker.open = true;
     app.plugin_cache = vec![
-        plugin_descriptor("Valhalla", "VintageVerb", "VALHALLA-VV-001", PluginCategory::Effect),
-        plugin_descriptor("Valhalla", "Delay", "VALHALLA-DL-002", PluginCategory::Effect),
-        plugin_descriptor("FabFilter", "Pro-Q 3", "FABFILTER-Q3-001", PluginCategory::Effect),
-        plugin_descriptor("FabFilter", "Pro-L 2", "FABFILTER-L2-002", PluginCategory::Effect),
+        plugin_descriptor(
+            "Valhalla",
+            "VintageVerb",
+            "VALHALLA-VV-001",
+            PluginCategory::Effect,
+        ),
+        plugin_descriptor(
+            "Valhalla",
+            "Delay",
+            "VALHALLA-DL-002",
+            PluginCategory::Effect,
+        ),
+        plugin_descriptor(
+            "FabFilter",
+            "Pro-Q 3",
+            "FABFILTER-Q3-001",
+            PluginCategory::Effect,
+        ),
+        plugin_descriptor(
+            "FabFilter",
+            "Pro-L 2",
+            "FABFILTER-L2-002",
+            PluginCategory::Effect,
+        ),
     ];
     // Collapse all vendors so the snapshot shows the root view.
     app.effect_picker
@@ -679,11 +696,7 @@ fn snapshot_effect_picker_collapsed_root() {
 
 fn preset_descriptor(name: &str, class_id: &str, cat: &[&str]) -> PresetDescriptor {
     PresetDescriptor {
-        path: PathBuf::from(format!(
-            "/presets/{}/{}.vstpreset",
-            cat.join("/"),
-            name
-        )),
+        path: PathBuf::from(format!("/presets/{}/{}.vstpreset", cat.join("/"), name)),
         class_id_hex: class_id.to_owned(),
         name: name.to_owned(),
         category_path: cat.iter().map(|s| (*s).to_owned()).collect(),
@@ -693,9 +706,21 @@ fn preset_descriptor(name: &str, class_id: &str, cat: &[&str]) -> PresetDescript
 #[test]
 fn snapshot_preset_picker_three_presets() {
     let presets = vec![
-        preset_descriptor("Soft Pad", "ARTURIA-PROPHET5-001", &["Arturia", "Prophet-5 V", "Pad"]),
-        preset_descriptor("Glassy Lead", "ARTURIA-PROPHET5-001", &["Arturia", "Prophet-5 V", "Lead"]),
-        preset_descriptor("Sub Bass", "ARTURIA-PROPHET5-001", &["Arturia", "Prophet-5 V", "Bass"]),
+        preset_descriptor(
+            "Soft Pad",
+            "ARTURIA-PROPHET5-001",
+            &["Arturia", "Prophet-5 V", "Pad"],
+        ),
+        preset_descriptor(
+            "Glassy Lead",
+            "ARTURIA-PROPHET5-001",
+            &["Arturia", "Prophet-5 V", "Lead"],
+        ),
+        preset_descriptor(
+            "Sub Bass",
+            "ARTURIA-PROPHET5-001",
+            &["Arturia", "Prophet-5 V", "Bass"],
+        ),
     ];
     let picker = widgets::preset_picker::PresetPicker::new(
         "prophet_alto".into(),

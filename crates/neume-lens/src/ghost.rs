@@ -114,16 +114,9 @@ mod tests {
 
     #[test]
     fn ghost_velocity_not_exceeding_configured() {
-        let p = Pattern::from_events(
-            [MidiEvent::new(0, 240, 60, 100, 0).unwrap()],
-            "p",
-        );
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "p");
         let q = ghost(&p, &[2, 6, 10, 14], 20, SIXTEENTH, None);
-        let ghosts: Vec<&MidiEvent> = q
-            .events()
-            .iter()
-            .filter(|e| e.start_tick != 0)
-            .collect();
+        let ghosts: Vec<&MidiEvent> = q.events().iter().filter(|e| e.start_tick != 0).collect();
         for g in &ghosts {
             assert!(g.velocity <= 20, "ghost velocity {} > 20", g.velocity);
         }
@@ -140,7 +133,10 @@ mod tests {
         );
         let q = ghost(&p, &[2, 6, 10, 14], 20, SIXTEENTH, None);
         for orig in p.events() {
-            assert!(q.events().iter().any(|e| e == orig), "orig {orig:?} missing");
+            assert!(
+                q.events().iter().any(|e| e == orig),
+                "orig {orig:?} missing"
+            );
         }
     }
 }

@@ -34,12 +34,17 @@ fn schedule_command_mentions_voice_name_in_output() {
     let mut h = fresh_with_program();
     h.run_command("schedule");
     let combined = h.app_mut().snapshot.popup.clone().unwrap_or_default()
-        + &h.app_mut().snapshot.messages.iter().map(|m| {
-            // SnapshotMessage / status-bar message has a `text`
-            // or similar field. Concatenate via Debug as a
-            // type-agnostic fallback.
-            format!("{m:?}")
-        }).collect::<String>();
+        + &h.app_mut()
+            .snapshot
+            .messages
+            .iter()
+            .map(|m| {
+                // SnapshotMessage / status-bar message has a `text`
+                // or similar field. Concatenate via Debug as a
+                // type-agnostic fallback.
+                format!("{m:?}")
+            })
+            .collect::<String>();
     assert!(
         combined.contains("v") || combined.contains("voice") || combined.contains("60"),
         "expected voice metadata in schedule output; got: {combined}"
@@ -115,6 +120,8 @@ fn parse_command_on_clean_source_does_not_panic() {
 fn parse_command_after_modification_re_parses() {
     let mut h = fresh_with_program();
     // load_buffer with new content + parse.
-    h.app_mut().load_buffer("scratch", "voice w on drums = \"62\"\n").unwrap();
+    h.app_mut()
+        .load_buffer("scratch", "voice w on drums = \"62\"\n")
+        .unwrap();
     h.run_command("parse");
 }

@@ -169,15 +169,17 @@ impl MixDown {
         // reports the same condition as a hard error so the user
         // sees it in the source-level diagnostics, but the audio
         // thread must never panic.)
-        self.group_state = session
-            .resolve_group_state()
-            .unwrap_or_else(|_| (0..n).map(|_| TrackGroupState {
-                vca_gain_db: 0.0,
-                vca_pan: 0.0,
-                ancestor_mute: false,
-                ancestor_solo: false,
-                submix_owner: None,
-            }).collect());
+        self.group_state = session.resolve_group_state().unwrap_or_else(|_| {
+            (0..n)
+                .map(|_| TrackGroupState {
+                    vca_gain_db: 0.0,
+                    vca_pan: 0.0,
+                    ancestor_mute: false,
+                    ancestor_solo: false,
+                    submix_owner: None,
+                })
+                .collect()
+        });
         self.track_loudness.clear();
         self.track_loudness
             .resize_with(n, || neume_dsp::LoudnessMeter::new(self.sample_rate));
@@ -239,8 +241,7 @@ impl MixDown {
         mut send_effect_hook: F,
         frames: u32,
         out: &mut [f32],
-    )
-    where
+    ) where
         F: FnMut(usize, &mut [f32]) -> bool,
     {
         self.render_inner(
@@ -281,8 +282,7 @@ impl MixDown {
         send_effect_hook: &mut F,
         frames: u32,
         out: &mut [f32],
-    )
-    where
+    ) where
         F: FnMut(usize, &mut [f32]) -> bool,
     {
         let frames_usize = frames as usize;
@@ -327,8 +327,8 @@ impl MixDown {
         //    its own solo flag is set OR any of its ancestor groups
         //    has solo set; the latter propagates through
         //    [`Session::resolve_group_state`].
-        let any_solo = session.tracks.iter().any(|t| t.solo)
-            || session.groups.iter().any(|g| g.solo);
+        let any_solo =
+            session.tracks.iter().any(|t| t.solo) || session.groups.iter().any(|g| g.solo);
 
         // 4. First pass: process every non-Send, non-Master track,
         //    routing pre-fader sends from post-effect signal and
@@ -378,13 +378,17 @@ impl MixDown {
                     continue;
                 }
             }
-            let gstate = self.group_state.get(idx).cloned().unwrap_or(TrackGroupState {
-                vca_gain_db: 0.0,
-                vca_pan: 0.0,
-                ancestor_mute: false,
-                ancestor_solo: false,
-                submix_owner: None,
-            });
+            let gstate = self
+                .group_state
+                .get(idx)
+                .cloned()
+                .unwrap_or(TrackGroupState {
+                    vca_gain_db: 0.0,
+                    vca_pan: 0.0,
+                    ancestor_mute: false,
+                    ancestor_solo: false,
+                    submix_owner: None,
+                });
             // Solo-in-place: a non-solo track is silenced when any
             // solo is active anywhere (track OR group).
             let track_is_solo = track.solo || gstate.ancestor_solo;
@@ -675,9 +679,7 @@ impl MixDown {
     /// Most-recent master spectrum frame, if any hop completed since
     /// the analyser was last reset. Cheap to clone (Arc).
     #[must_use]
-    pub fn latest_master_spectrum(
-        &self,
-    ) -> Option<std::sync::Arc<neume_dsp::SpectrumFrame>> {
+    pub fn latest_master_spectrum(&self) -> Option<std::sync::Arc<neume_dsp::SpectrumFrame>> {
         self.latest_master_spectrum.clone()
     }
 
@@ -716,8 +718,7 @@ impl MixDown {
             lookahead_ms: 2.0,
         });
         self.master_loudness = neume_dsp::LoudnessMeter::new(sr);
-        self.master_spectrum =
-            neume_dsp::Spectrum::new(sr, neume_dsp::SpectrumParams::default());
+        self.master_spectrum = neume_dsp::Spectrum::new(sr, neume_dsp::SpectrumParams::default());
         self.latest_master_spectrum = None;
         for m in &mut self.track_loudness {
             *m = neume_dsp::LoudnessMeter::new(sr);
@@ -758,12 +759,7 @@ fn copy_channel_into(src: &[f32], dst: &mut [f32], stereo_len: usize) {
     }
 }
 
-fn apply_fader_into_buffer(
-    volume_db: f32,
-    pan: f32,
-    src: &[f32],
-    dest: &mut [f32],
-) -> (f32, f32) {
+fn apply_fader_into_buffer(volume_db: f32, pan: f32, src: &[f32], dest: &mut [f32]) -> (f32, f32) {
     let g = db_to_gain(volume_db);
     let (lpan, rpan) = pan_law(pan);
     let l_gain = g * lpan;
@@ -783,11 +779,7 @@ fn apply_fader_into_buffer(
     (peak_l, peak_r)
 }
 
-fn apply_fader_into_master(
-    track: &Track,
-    src: &[f32],
-    master: &mut [f32],
-) -> (f32, f32) {
+fn apply_fader_into_master(track: &Track, src: &[f32], master: &mut [f32]) -> (f32, f32) {
     let g = db_to_gain(track.volume_db);
     let (lpan, rpan) = pan_law(track.pan);
     let l_gain = g * lpan;
@@ -1078,9 +1070,8 @@ mod tests {
         // is 0.501 * 0.707 (source side) * 0.707 (return side) =
         // 0.354 * 0.707 = 0.250.
         let dry = db_to_gain(-6.0) * std::f32::consts::FRAC_1_SQRT_2;
-        let send = db_to_gain(-6.0)
-            * std::f32::consts::FRAC_1_SQRT_2
-            * std::f32::consts::FRAC_1_SQRT_2;
+        let send =
+            db_to_gain(-6.0) * std::f32::consts::FRAC_1_SQRT_2 * std::f32::consts::FRAC_1_SQRT_2;
         let expected = dry + send;
         assert!(
             (pl - expected).abs() < 5e-3,
@@ -1158,9 +1149,8 @@ mod tests {
         let (pl, _) = peak(mix.master_buffer());
         // Track sums to master at unity-pan ~ 1/sqrt(2); master
         // applies its own -6 dB and another 1/sqrt(2) pan.
-        let expected = std::f32::consts::FRAC_1_SQRT_2
-            * db_to_gain(-6.0)
-            * std::f32::consts::FRAC_1_SQRT_2;
+        let expected =
+            std::f32::consts::FRAC_1_SQRT_2 * db_to_gain(-6.0) * std::f32::consts::FRAC_1_SQRT_2;
         assert!((pl - expected).abs() < 1e-3, "left {pl}");
     }
 
@@ -1235,8 +1225,7 @@ mod tests {
         mix.render(&session, None, 64, &mut out);
         let (pl, _) = peak(mix.master_buffer());
         // Both tracks land on master at the VCA-attenuated gain.
-        let expected =
-            2.0 * db_to_gain(-6.0) * std::f32::consts::FRAC_1_SQRT_2;
+        let expected = 2.0 * db_to_gain(-6.0) * std::f32::consts::FRAC_1_SQRT_2;
         assert!(
             (pl - expected).abs() < 1e-3,
             "VCA gain wrong: {pl}, expected ~{expected}"
@@ -1363,4 +1352,3 @@ mod tests {
         assert!((pl - expected).abs() < 1e-3, "left {pl}");
     }
 }
-

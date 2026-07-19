@@ -93,10 +93,8 @@ pub fn run(args: &OlogArgs) -> Result<(), CliError> {
         }
         OlogAction::Concepts(scope) => {
             let olog = build_workspace_olog(scope.theories)?;
-            let mut names: Vec<String> = olog
-                .concepts()
-                .map(|v| v.id.as_str().to_owned())
-                .collect();
+            let mut names: Vec<String> =
+                olog.concepts().map(|v| v.id.as_str().to_owned()).collect();
             names.sort();
             for n in names {
                 println!("{n}");
@@ -142,8 +140,7 @@ fn build_workspace_olog(include_theories: bool) -> Result<Olog, CliError> {
         let s = f().map_err(|e| CliError::Output(format!("schema build: {e}")))?;
         schemas.push(s);
     }
-    let mut olog =
-        olog_union(schemas).map_err(|e| CliError::Output(format!("olog union: {e}")))?;
+    let mut olog = olog_union(schemas).map_err(|e| CliError::Output(format!("olog union: {e}")))?;
 
     if include_theories {
         use neume_cat::theories;

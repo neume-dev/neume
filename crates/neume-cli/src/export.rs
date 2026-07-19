@@ -90,7 +90,16 @@ pub fn run(args: &ExportArgs) -> Result<(), CliError> {
 fn load_from_neu(
     source: &str,
     args: &ExportArgs,
-) -> Result<(Pattern<MidiEvent>, f64, u32, String, Option<neume_core::ticks::Ticks>), CliError> {
+) -> Result<
+    (
+        Pattern<MidiEvent>,
+        f64,
+        u32,
+        String,
+        Option<neume_core::ticks::Ticks>,
+    ),
+    CliError,
+> {
     let prog = neume_dsl::parse(source).map_err(|_| CliError::ParseFailure)?;
     let sched = neume_dsl::schedule(&prog).map_err(CliError::Schedule)?;
     let bpm = args.bpm.unwrap_or(sched.bpm);
@@ -148,7 +157,15 @@ fn emit(
 ) -> Result<(), CliError> {
     match args.format {
         Format::Midi => {
-            neume_output::write_midi(pattern, &args.output, bpm, ppq, track_name, &[], min_end_tick)?;
+            neume_output::write_midi(
+                pattern,
+                &args.output,
+                bpm,
+                ppq,
+                track_name,
+                &[],
+                min_end_tick,
+            )?;
         }
         Format::Lilypond => {
             let _ = (bpm, ppq, track_name);

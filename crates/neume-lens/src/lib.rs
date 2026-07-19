@@ -30,15 +30,17 @@ pub mod strip;
 pub mod swing;
 pub mod timing;
 
-pub mod registry;
 pub mod instances;
+pub mod registry;
 
 pub use crate::instances::default_registry;
-pub use crate::registry::{expect_f64, expect_i32, expect_u32, opt_u64, Lens, LensArg, LensCtx, LensError, LensRegistry};
+pub use crate::registry::{
+    Lens, LensArg, LensCtx, LensError, LensRegistry, expect_f64, expect_i32, expect_u32, opt_u64,
+};
 
 pub use crate::accent::apply_accent_pattern;
 pub use crate::approach::chromatic_approach;
-pub use crate::choice::{choose, WeightedVariant};
+pub use crate::choice::{WeightedVariant, choose};
 pub use crate::color::color;
 pub use crate::common::{LensTarget, clamp_velocity};
 pub use crate::density::density;
@@ -52,7 +54,7 @@ pub use crate::humanize::humanize;
 pub use crate::noise::uniform_noise;
 pub use crate::note_walk::note_walk;
 pub use crate::phrase::{PhraseContour, apply_phrase_contour};
-pub use crate::random_walk::{random_walk, RandomWalkPoint};
+pub use crate::random_walk::{RandomWalkPoint, random_walk};
 pub use crate::strip::strip;
 pub use crate::swing::swing;
 pub use crate::timing::{apply_vinyl_drift, push_pull_beats};

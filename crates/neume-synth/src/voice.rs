@@ -484,8 +484,7 @@ impl SubtractiveVoice {
 
         // Seed per-voice PRNG from (note, age) so each trigger has
         // an independent random stream for drift and unison phase.
-        self.rng_state = (u32::from(note)
-            .wrapping_mul(0x9E37_79B9))
+        self.rng_state = (u32::from(note).wrapping_mul(0x9E37_79B9))
             .wrapping_add(age as u32)
             .wrapping_add(0x12345);
         if self.rng_state == 0 {
@@ -677,14 +676,14 @@ impl SubtractiveVoice {
         let lfo_freq = p.lfo_freq_hz;
         let lfo2_shape = p.lfo2_shape;
         let lfo2_freq = p.lfo2_freq_hz;
-        let lfo2_active = lfo2_freq > 0.0 || p.lfo2_to_pitch != 0.0
-            || p.lfo2_to_cutoff != 0.0 || p.lfo2_to_amp != 0.0;
+        let lfo2_active = lfo2_freq > 0.0
+            || p.lfo2_to_pitch != 0.0
+            || p.lfo2_to_cutoff != 0.0
+            || p.lfo2_to_amp != 0.0;
 
         for f in 0..frames {
             self.current_freq += (self.target_freq - self.current_freq) * self.porta_coef;
-            let bent = self.current_freq
-                * 2.0_f32.powf(pitch_bend_semi / 12.0)
-                * drift_pitch_ratio;
+            let bent = self.current_freq * 2.0_f32.powf(pitch_bend_semi / 12.0) * drift_pitch_ratio;
 
             // LFO1 with fade-in.
             let lfo_raw = self.lfo.tick(lfo_freq, lfo_shape);
@@ -706,9 +705,8 @@ impl SubtractiveVoice {
                 0.0
             };
 
-            let pitch_mod = 2.0_f32.powf(
-                (lfo_val * lfo_amount_pitch + lfo2_val * p.lfo2_to_pitch) / 12.0,
-            );
+            let pitch_mod =
+                2.0_f32.powf((lfo_val * lfo_amount_pitch + lfo2_val * p.lfo2_to_pitch) / 12.0);
             let freq1 = bent * pitch_mod;
             let freq2_base = freq1 * detune_ratio;
             let freq_sub = freq1 * sub_ratio;
@@ -779,9 +777,7 @@ impl SubtractiveVoice {
             }
 
             let env_a = self.amp_env.tick();
-            let amp_lfo = 1.0
-                + lfo_val * p.lfo_to_amp
-                + lfo2_val * p.lfo2_to_amp;
+            let amp_lfo = 1.0 + lfo_val * p.lfo_to_amp + lfo2_val * p.lfo2_to_amp;
             let amp = env_a * self.velocity * p.gain * channel_gain * amp_lfo;
             out[2 * f] += left * amp * self.pan_l;
             out[2 * f + 1] += right * amp * self.pan_r;
@@ -816,10 +812,7 @@ impl SubtractiveVoice {
         let s1 = self.ladder[s_base + 1];
         let s2 = self.ladder_state[s_base];
         let s3 = self.ladder_state[s_base + 1];
-        let s_acc = g_norm * g_norm * g_norm * s0
-            + g_norm * g_norm * s1
-            + g_norm * s2
-            + s3;
+        let s_acc = g_norm * g_norm * g_norm * s0 + g_norm * g_norm * s1 + g_norm * s2 + s3;
         let denom = 1.0 + k * g4;
         // Implicit feedback solution.
         let u = (x - k * (s_acc / denom)).tanh();

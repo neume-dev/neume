@@ -8,21 +8,21 @@
 //! by each Rust impl and run `check_model` on a finite sub-carrier; a passing
 //! check is the mathematical contract that the trait satisfies the theory.
 
-pub mod group;
-pub mod group_action;
-pub mod gis;
-pub mod groupoid;
-pub mod lattice;
-pub mod cyclic_tower;
-pub mod colimit;
-pub mod operad;
-pub mod functor;
-pub mod monad;
-pub mod comonad;
 pub mod applicative;
 pub mod articulation;
 pub mod coalgebra;
+pub mod colimit;
+pub mod comonad;
+pub mod cyclic_tower;
 pub mod dynamics;
+pub mod functor;
+pub mod gis;
+pub mod group;
+pub mod group_action;
+pub mod groupoid;
+pub mod lattice;
+pub mod monad;
+pub mod operad;
 pub mod sample_bank;
 pub mod section_metadata;
 pub mod time_pattern;

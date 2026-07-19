@@ -23,7 +23,7 @@
 //! Every emitted value lies in `[0, range]`. Verified by
 //! `values_stay_in_range`.
 
-use neume_core::ticks::{Ticks, BAR};
+use neume_core::ticks::{BAR, Ticks};
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
@@ -117,11 +117,7 @@ mod tests {
         let walk = random_walk(0.5, 1.0, BAR / 16, Some(42));
         assert!(!walk.is_empty());
         for p in &walk {
-            assert!(
-                (0.0..=1.0).contains(&p.value),
-                "out of range: {}",
-                p.value
-            );
+            assert!((0.0..=1.0).contains(&p.value), "out of range: {}", p.value);
         }
     }
 

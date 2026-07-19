@@ -32,7 +32,12 @@ pub fn pan_law(pan: f32) -> (f32, f32) {
 /// Muted tracks are skipped. Solo tracks are mixed regardless of
 /// mute; non-solo tracks are skipped if any solo flag is set in
 /// `any_solo`.
-pub fn mix_block(track: &Track, track_buf: &[f32], master: &mut [f32], any_solo: bool) -> (f32, f32) {
+pub fn mix_block(
+    track: &Track,
+    track_buf: &[f32],
+    master: &mut [f32],
+    any_solo: bool,
+) -> (f32, f32) {
     debug_assert_eq!(track_buf.len(), master.len());
     debug_assert_eq!(track_buf.len() % 2, 0);
 
@@ -42,7 +47,10 @@ pub fn mix_block(track: &Track, track_buf: &[f32], master: &mut [f32], any_solo:
     if any_solo && !track.solo {
         return (0.0, 0.0);
     }
-    if !matches!(track.kind, TrackKind::Audio | TrackKind::Send | TrackKind::Master) {
+    if !matches!(
+        track.kind,
+        TrackKind::Audio | TrackKind::Send | TrackKind::Master
+    ) {
         return (0.0, 0.0);
     }
 

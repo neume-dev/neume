@@ -66,11 +66,7 @@ pub fn theory(prog: &Program, theory_name: &str) -> Theory {
                 }
             }
             Stmt::LensDecl { name, body } => match body {
-                LensBody::Long {
-                    source,
-                    target,
-                    ..
-                } => {
+                LensBody::Long { source, target, .. } => {
                     if !sorts.iter().any(|s| s.name.as_ref() == source.as_str()) {
                         sorts.push(Sort::simple(source.as_str()));
                     }
@@ -80,11 +76,7 @@ pub fn theory(prog: &Program, theory_name: &str) -> Theory {
                     // The lens itself is an operation source -> target.
                     ops.push(Operation {
                         name: Arc::from(name.as_str()),
-                        inputs: vec![(
-                            Arc::from("x"),
-                            sort_atom(source.as_str()),
-                            Implicit::No,
-                        )],
+                        inputs: vec![(Arc::from("x"), sort_atom(source.as_str()), Implicit::No)],
                         output: sort_atom(target.as_str()),
                     });
                 }
@@ -100,11 +92,7 @@ pub fn theory(prog: &Program, theory_name: &str) -> Theory {
 fn field_to_op(record_name: &str, f: &RecordField) -> Operation {
     Operation {
         name: Arc::from(format!("{record_name}.{}", f.name)),
-        inputs: vec![(
-            Arc::from("self"),
-            sort_atom(record_name),
-            Implicit::No,
-        )],
+        inputs: vec![(Arc::from("self"), sort_atom(record_name), Implicit::No)],
         output: lower_sort(&f.sort),
     }
 }
@@ -117,11 +105,7 @@ fn module_param_to_op(module_name: &str, p: &ModuleParam) -> Operation {
     };
     Operation {
         name: Arc::from(format!("{module_name}.param.{}", p.name)),
-        inputs: vec![(
-            Arc::from("module"),
-            sort_atom(module_name),
-            Implicit::No,
-        )],
+        inputs: vec![(Arc::from("module"), sort_atom(module_name), Implicit::No)],
         output: sort,
     }
 }
@@ -178,10 +162,8 @@ mod tests {
 
     #[test]
     fn record_decl_emits_sort_and_field_ops() {
-        let prog = parse(
-            "record Event where\n    t : Tick\n    d : Duration\n    p : Pitch\n",
-        )
-        .unwrap();
+        let prog =
+            parse("record Event where\n    t : Tick\n    d : Duration\n    p : Pitch\n").unwrap();
         let th = theory(&prog, "TestTheory");
         assert!(th.has_sort("Event"));
         assert!(th.has_op("Event.t"));
@@ -194,10 +176,8 @@ mod tests {
 
     #[test]
     fn lens_long_form_emits_named_operation() {
-        let prog = parse(
-            "lens carnatic_to_western : raga -> diatonic where\n    ra1 \u{21A6} C\n",
-        )
-        .unwrap();
+        let prog = parse("lens carnatic_to_western : raga -> diatonic where\n    ra1 \u{21A6} C\n")
+            .unwrap();
         let th = theory(&prog, "Bridges");
         assert!(th.has_sort("raga"));
         assert!(th.has_sort("diatonic"));

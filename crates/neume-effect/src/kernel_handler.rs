@@ -87,9 +87,7 @@ impl Handler for KernelHandler {
                 let n = match effect.args {
                     ModelValue::Int(n) => n,
                     _ => {
-                        return Err(HandlerError::Rejected(
-                            "seed: expected Int".into(),
-                        ));
+                        return Err(HandlerError::Rejected("seed: expected Int".into()));
                     }
                 };
                 self.reseed(n as u64);
@@ -117,7 +115,11 @@ mod tests {
     fn seed_returns_the_seed_value() {
         let mut h = KernelHandler::new();
         let r = h
-            .handle(&Effect::new(EffectFamily::Kernel, "seed", ModelValue::Int(42)))
+            .handle(&Effect::new(
+                EffectFamily::Kernel,
+                "seed",
+                ModelValue::Int(42),
+            ))
             .unwrap();
         assert_eq!(r, ModelValue::Int(42));
         assert_eq!(h.seed, 42);
@@ -157,29 +159,29 @@ mod tests {
         // seed(s); next; next; ... ; seed(s); next; ... yields the
         // same suffix as the first block.
         let mut h = KernelHandler::new();
-        h.handle(&Effect::new(EffectFamily::Kernel, "seed", ModelValue::Int(7)))
-            .unwrap();
+        h.handle(&Effect::new(
+            EffectFamily::Kernel,
+            "seed",
+            ModelValue::Int(7),
+        ))
+        .unwrap();
         let first: Vec<_> = (0..5)
             .map(|_| {
-                h.handle(&Effect::new(
-                    EffectFamily::Kernel,
-                    "next",
-                    ModelValue::Null,
-                ))
-                .unwrap()
+                h.handle(&Effect::new(EffectFamily::Kernel, "next", ModelValue::Null))
+                    .unwrap()
             })
             .collect();
         // Re-seed with the same value.
-        h.handle(&Effect::new(EffectFamily::Kernel, "seed", ModelValue::Int(7)))
-            .unwrap();
+        h.handle(&Effect::new(
+            EffectFamily::Kernel,
+            "seed",
+            ModelValue::Int(7),
+        ))
+        .unwrap();
         let second: Vec<_> = (0..5)
             .map(|_| {
-                h.handle(&Effect::new(
-                    EffectFamily::Kernel,
-                    "next",
-                    ModelValue::Null,
-                ))
-                .unwrap()
+                h.handle(&Effect::new(EffectFamily::Kernel, "next", ModelValue::Null))
+                    .unwrap()
             })
             .collect();
         assert_eq!(first, second);
@@ -230,7 +232,11 @@ mod tests {
     fn wrong_family_is_rejected() {
         let mut h = KernelHandler::new();
         let err = h
-            .handle(&Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(1)))
+            .handle(&Effect::new(
+                EffectFamily::Sched,
+                "advance",
+                ModelValue::Int(1),
+            ))
             .unwrap_err();
         assert!(matches!(err, HandlerError::Rejected(_)));
     }

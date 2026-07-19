@@ -165,13 +165,17 @@ mod tests {
 
     #[test]
     fn active_voice_names_at_a_tick_inside_an_event() {
-        let src = "@bpm 120\nvoice kick on drums = \"bd ~ bd ~\"\nvoice snare on drums = \"~ sn ~ sn\"\n";
+        let src =
+            "@bpm 120\nvoice kick on drums = \"bd ~ bd ~\"\nvoice snare on drums = \"~ sn ~ sn\"\n";
         let sched = schedule_from(src);
         // bd is at slots 0 and 2 of a quarter-of-BAR slotted pattern;
         // sn is at slots 1 and 3. So tick 0 should be inside kick's
         // first event; the snare's first event starts later.
         let active = active_voice_names(&sched, 0);
-        assert!(active.contains("kick"), "tick 0 should be inside kick; got {active:?}");
+        assert!(
+            active.contains("kick"),
+            "tick 0 should be inside kick; got {active:?}"
+        );
     }
 
     #[test]
@@ -180,7 +184,10 @@ mod tests {
         let sched = schedule_from(src);
         // A tick way past the pattern's end has no overlapping events.
         let active = active_voice_names(&sched, 100_000_000);
-        assert!(active.is_empty(), "expected no active voices way past end; got {active:?}");
+        assert!(
+            active.is_empty(),
+            "expected no active voices way past end; got {active:?}"
+        );
     }
 
     #[test]
@@ -195,7 +202,11 @@ mod tests {
         let event_spans = neume_dsl::voice_spans::voice_event_spans(src);
         let voice_spans = neume_dsl::voice_spans::voice_spans(src);
         let active = active_event_spans(&sched, &event_spans, &voice_spans, 0);
-        assert_eq!(active.len(), 1, "exactly one fine-grained span at tick 0; got {active:?}");
+        assert_eq!(
+            active.len(),
+            1,
+            "exactly one fine-grained span at tick 0; got {active:?}"
+        );
         let span = active[0];
         let slice = &src[span.byte_start as usize..span.byte_end as usize];
         assert_eq!(slice, "bd", "first bd token should be the only active span");
@@ -218,12 +229,16 @@ mod tests {
         // expression (`kick_pat`), not a mini-string literal.
         assert_eq!(active.len(), 1);
         let slice = &src[active[0].byte_start as usize..active[0].byte_end as usize];
-        assert!(slice.starts_with("voice kick"), "fallback should be voice-level; got {slice:?}");
+        assert!(
+            slice.starts_with("voice kick"),
+            "fallback should be voice-level; got {slice:?}"
+        );
     }
 
     #[test]
     fn active_source_spans_filters_voice_spans_by_active_set() {
-        let src = "@bpm 120\nvoice kick on drums = \"bd ~ bd ~\"\nvoice snare on drums = \"~ sn ~ sn\"\n";
+        let src =
+            "@bpm 120\nvoice kick on drums = \"bd ~ bd ~\"\nvoice snare on drums = \"~ sn ~ sn\"\n";
         let sched = schedule_from(src);
         let voice_spans = vec![
             ("kick".to_owned(), SourceSpan::new(10, 30).unwrap()),

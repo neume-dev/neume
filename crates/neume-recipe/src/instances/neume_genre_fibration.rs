@@ -30,8 +30,7 @@ use std::sync::Arc;
 
 use crate::bridge::{BridgeRegistry, RecipeBridge};
 use crate::dyn_traits::{
-    AbelianGroupAdapter, CyclicTowerAdapter, DynAbelianGroup, DynCyclicTower, DynGis,
-    GisAdapter,
+    AbelianGroupAdapter, CyclicTowerAdapter, DynAbelianGroup, DynCyclicTower, DynGis, GisAdapter,
 };
 use crate::laws::FibrationValueRoundTrip;
 use neume_cat::instances::cyclic_tower2::CyclicTower2;
@@ -119,10 +118,7 @@ fn lift_rhythm(name: &str) -> Arc<dyn DynCyclicTower> {
             "gamelan_kenong",
             CyclicTower2::<32, 8>,
         )),
-        "common_4_4" => Arc::new(CyclicTowerAdapter::new(
-            "common_4_4",
-            CyclicTower2::<48, 4>,
-        )),
+        "common_4_4" => Arc::new(CyclicTowerAdapter::new("common_4_4", CyclicTower2::<48, 4>)),
         other => panic!("NeumeGenreFibration: unknown rhythm recipe `{other}`"),
     }
 }
@@ -149,7 +145,12 @@ fn pushout_opt<T: Ord + Clone>(a: &Option<T>, b: &Option<T>) -> Option<T> {
 /// All registered pitch recipe names plus `None`.
 fn pitch_options() -> Vec<Option<String>> {
     let mut out: Vec<Option<String>> = vec![None];
-    for name in ["twelve_tet", "nineteen_edo", "twenty_two_edo", "twenty_four_edo"] {
+    for name in [
+        "twelve_tet",
+        "nineteen_edo",
+        "twenty_two_edo",
+        "twenty_four_edo",
+    ] {
         out.push(Some(name.into()));
     }
     out
@@ -235,9 +236,7 @@ impl FibrationValueRoundTrip for NeumeGenreFibration {
                 rhythm: opt_from_value(&items[1])?,
                 space: opt_from_value(&items[2])?,
             }),
-            other => Err(format!(
-                "NeumeGenre: expected List of 3, got {other:?}"
-            )),
+            other => Err(format!("NeumeGenre: expected List of 3, got {other:?}")),
         }
     }
 
@@ -322,7 +321,10 @@ pub enum AxisBridge {
 impl std::fmt::Debug for AxisBridge {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Identity { axis } => f.debug_struct("AxisBridge::Identity").field("axis", axis).finish(),
+            Self::Identity { axis } => f
+                .debug_struct("AxisBridge::Identity")
+                .field("axis", axis)
+                .finish(),
             Self::Bridge {
                 axis,
                 src_recipe,
@@ -543,7 +545,12 @@ mod tests {
 
     #[test]
     fn resolved_pitch_dyn_gis_works_per_recipe() {
-        for name in ["twelve_tet", "nineteen_edo", "twenty_two_edo", "twenty_four_edo"] {
+        for name in [
+            "twelve_tet",
+            "nineteen_edo",
+            "twenty_two_edo",
+            "twenty_four_edo",
+        ] {
             let g = NeumeGenre {
                 pitch: Some(name.into()),
                 rhythm: None,

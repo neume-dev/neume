@@ -33,7 +33,10 @@ fn schedule_via_handler_matches_public_api() {
         |_| (),
     );
     run(term, &mut handler).expect("handler run");
-    let via_handler = handler.last_schedule.take().expect("handler produced schedule");
+    let via_handler = handler
+        .last_schedule
+        .take()
+        .expect("handler produced schedule");
 
     // `Schedule` derives `PartialEq`; full structural equality holds
     // between the canonical and handler-driven results.

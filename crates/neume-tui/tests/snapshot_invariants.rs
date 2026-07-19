@@ -104,10 +104,7 @@ fn snapshot_messages_bounded() {
     let n = h.app_mut().snapshot.messages.len();
     // We don't know the exact cap, but it should be far below
     // 2000 (typical caps are 64-256).
-    assert!(
-        n < 1000,
-        "message ring should bound history; got {n}"
-    );
+    assert!(n < 1000, "message ring should bound history; got {n}");
 }
 
 #[test]

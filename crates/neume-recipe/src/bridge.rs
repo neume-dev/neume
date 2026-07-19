@@ -427,9 +427,14 @@ mod tests {
     #[test]
     fn doubling_bridge_round_trips_on_full_carrier() {
         let bridge = twelve_to_twenty_four_edo();
-        assert!(bridge.complement.is_empty(), "exact bridge has no complement");
+        assert!(
+            bridge.complement.is_empty(),
+            "exact bridge has no complement"
+        );
         bridge.check_round_trip().expect("forward then backward");
-        bridge.check_dual_round_trip().expect("backward then forward");
+        bridge
+            .check_dual_round_trip()
+            .expect("backward then forward");
     }
 
     #[test]
@@ -450,7 +455,9 @@ mod tests {
         // Non-empty complement is expected: the 12 ↔ 19 rounding has
         // a few exceptional inputs where consecutive sources collapse
         // to a single target.
-        bridge.check_round_trip().expect("non-complement round-trip");
+        bridge
+            .check_round_trip()
+            .expect("non-complement round-trip");
         bridge.check_dual_round_trip().expect("non-complement dual");
         // Complement is non-trivial (the approximation is genuinely lossy).
         // We don't pin the exact size — it depends on rounding direction
@@ -466,14 +473,22 @@ mod tests {
         // even class as their predecessor, so backward returns the
         // predecessor (e.g. 5 → 2 → 4 ≠ 5).
         assert_eq!(b24_to_12.complement.len(), 12);
-        b24_to_12.check_round_trip().expect("non-complement round-trip");
-        b24_to_12.check_dual_round_trip().expect("non-complement dual");
+        b24_to_12
+            .check_round_trip()
+            .expect("non-complement round-trip");
+        b24_to_12
+            .check_dual_round_trip()
+            .expect("non-complement dual");
 
         let b19_to_12 = nineteen_edo_to_twelve_tet();
         // Complement is non-trivial.
         assert!(!b19_to_12.complement.is_empty());
-        b19_to_12.check_round_trip().expect("non-complement round-trip");
-        b19_to_12.check_dual_round_trip().expect("non-complement dual");
+        b19_to_12
+            .check_round_trip()
+            .expect("non-complement round-trip");
+        b19_to_12
+            .check_dual_round_trip()
+            .expect("non-complement dual");
     }
 
     #[test]

@@ -15,7 +15,8 @@ pub struct CommandContext<'a> {
 }
 
 /// Signature shared by every textual command.
-pub type CommandFn = Arc<dyn Fn(&mut CommandContext<'_>, &[String]) -> Result<(), anyhow::Error> + Send + Sync>;
+pub type CommandFn =
+    Arc<dyn Fn(&mut CommandContext<'_>, &[String]) -> Result<(), anyhow::Error> + Send + Sync>;
 
 /// A registered command: name + handler.
 #[derive(Clone)]
@@ -63,11 +64,7 @@ impl CommandRegistry {
     /// Dispatch a single command line. The line is tokenised by
     /// whitespace; the leading token is the command name and the
     /// remainder become positional arguments.
-    pub fn dispatch(
-        &self,
-        line: &str,
-        ctx: &mut CommandContext<'_>,
-    ) -> Result<(), anyhow::Error> {
+    pub fn dispatch(&self, line: &str, ctx: &mut CommandContext<'_>) -> Result<(), anyhow::Error> {
         let mut tokens = tokenize(line);
         if tokens.is_empty() {
             return Ok(());

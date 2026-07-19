@@ -36,7 +36,9 @@ fn repository_accepts_neume_core_midi_event_schema() {
 
     let schema = midi_event_schema().expect("midi_event_schema");
     repo.add(&schema).expect("add");
-    let commit_id = repo.commit("add midi_event schema", "neume-test").expect("commit");
+    let commit_id = repo
+        .commit("add midi_event schema", "neume-test")
+        .expect("commit");
 
     let log = repo.log(None).expect("log");
     assert_eq!(log.len(), 1);
@@ -63,7 +65,10 @@ fn repository_tracks_every_neume_core_schema() {
     repo.add_protocol(&proto).expect("add_protocol");
 
     // Sequence of schema factories paired with commit messages.
-    let entries: Vec<(&str, fn() -> Result<panproto_schema::Schema, panproto_schema::SchemaError>)> = vec![
+    let entries: Vec<(
+        &str,
+        fn() -> Result<panproto_schema::Schema, panproto_schema::SchemaError>,
+    )> = vec![
         ("midi_event", midi_event_schema),
         ("pitch_bend_event", pitch_bend_event_schema),
         ("annotated_midi_event", annotated_midi_event_schema),
@@ -131,7 +136,8 @@ fn repository_commits_form_a_linear_chain() {
     for (name, factory) in [
         (
             "midi_event",
-            midi_event_schema as fn() -> Result<panproto_schema::Schema, panproto_schema::SchemaError>,
+            midi_event_schema
+                as fn() -> Result<panproto_schema::Schema, panproto_schema::SchemaError>,
         ),
         ("pitch_bend_event", pitch_bend_event_schema),
         ("annotated_midi_event", annotated_midi_event_schema),
@@ -212,8 +218,7 @@ fn repository_branches_diverge_and_merge() {
         .expect("commit pattern");
 
     // Switch to `arrangement-b` and add the voice schema.
-    refs::checkout_branch(repo.store_mut(), "arrangement-b")
-        .expect("checkout arrangement-b");
+    refs::checkout_branch(repo.store_mut(), "arrangement-b").expect("checkout arrangement-b");
     let voice = voice_schema().expect("voice_schema");
     repo.add(&voice).expect("add voice on arrangement-b");
     let branch_tip = repo
@@ -268,9 +273,7 @@ fn repository_stores_schema_objects_retrievably() {
 
     let schema = midi_event_schema().expect("schema");
     repo.add(&schema).expect("add");
-    let commit_id: ObjectId = repo
-        .commit("add midi_event", "neume-test")
-        .expect("commit");
+    let commit_id: ObjectId = repo.commit("add midi_event", "neume-test").expect("commit");
 
     // Re-open the repo and confirm log still shows the commit.
     drop(repo);

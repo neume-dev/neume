@@ -50,10 +50,12 @@ pub fn note_walk(
     let lo = lo.clamp(0, 127);
     let hi = hi.clamp(0, 127);
     let step = step.unsigned_abs() as i32;
-    if step == 0 && pattern.events().iter().all(|e| {
-        let p = i32::from(e.pitch);
-        p >= lo && p <= hi
-    }) {
+    if step == 0
+        && pattern.events().iter().all(|e| {
+            let p = i32::from(e.pitch);
+            p >= lo && p <= hi
+        })
+    {
         return pattern.clone();
     }
 
@@ -121,20 +123,14 @@ mod tests {
 
     #[test]
     fn zero_step_is_identity_when_in_bounds() {
-        let p = Pattern::from_events(
-            [ev(0, 60), ev(240, 62), ev(480, 64)],
-            "p",
-        );
+        let p = Pattern::from_events([ev(0, 60), ev(240, 62), ev(480, 64)], "p");
         let q = note_walk(&p, 0, 0, 127, Some(7));
         assert_eq!(p.events(), q.events());
     }
 
     #[test]
     fn seeded_is_reproducible() {
-        let p = Pattern::from_events(
-            (0..16).map(|i| ev(i * 240, 60)),
-            "p",
-        );
+        let p = Pattern::from_events((0..16).map(|i| ev(i * 240, 60)), "p");
         let a = note_walk(&p, 3, 48, 84, Some(42));
         let b = note_walk(&p, 3, 48, 84, Some(42));
         assert_eq!(a.events(), b.events());
@@ -142,10 +138,7 @@ mod tests {
 
     #[test]
     fn pitches_stay_in_bounds() {
-        let p = Pattern::from_events(
-            (0..64).map(|i| ev(i * 120, 60)),
-            "p",
-        );
+        let p = Pattern::from_events((0..64).map(|i| ev(i * 120, 60)), "p");
         let q = note_walk(&p, 7, 55, 70, Some(13));
         for e in q.events() {
             assert!(

@@ -60,8 +60,7 @@ fn program_to_lines(prog: &Program, theme: &crate::theme::Theme) -> Vec<Line<'st
             bus_order.push(name.clone());
         }
     }
-    let bus_set: std::collections::HashSet<&str> =
-        bus_order.iter().map(String::as_str).collect();
+    let bus_set: std::collections::HashSet<&str> = bus_order.iter().map(String::as_str).collect();
 
     for bus_name in &bus_order {
         if let Some(bus_stmt) = prog
@@ -94,9 +93,7 @@ fn program_to_lines(prog: &Program, theme: &crate::theme::Theme) -> Vec<Line<'st
     // isn't a directive or already accounted for under a bus.
     for stmt in &prog.statements {
         match stmt {
-            Stmt::Directive { .. }
-            | Stmt::TheoryDecl { .. }
-            | Stmt::BusDecl { .. } => {}
+            Stmt::Directive { .. } | Stmt::TheoryDecl { .. } | Stmt::BusDecl { .. } => {}
             Stmt::ParamMapping { host, .. } if bus_set.contains(host.as_str()) => {}
             Stmt::VoiceDecl { bus, .. } if bus_set.contains(bus.as_str()) => {}
             other => push_tree_line(&mut lines, 0, other, theme),

@@ -35,10 +35,9 @@ pub enum ReductionError {
 /// `events_commutes_with_map_leaves`.
 #[must_use]
 pub fn events<E: Clone>(h: &FreeHierarchy<E>) -> Vec<E> {
-    h.fold(
-        &|e: &E| vec![e.clone()],
-        &|_lbl, kids: Vec<Vec<E>>| kids.into_iter().flatten().collect(),
-    )
+    h.fold(&|e: &E| vec![e.clone()], &|_lbl, kids: Vec<Vec<E>>| {
+        kids.into_iter().flatten().collect()
+    })
 }
 
 /// Count the leaves of a hierarchy.

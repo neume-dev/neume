@@ -68,7 +68,12 @@ mod tests {
         assert!(th.has_op(EMPTY_OP));
         assert!(th.has_op(UNION_OP));
         let names: Vec<&str> = th.eqs.iter().map(|e| e.name.as_ref()).collect();
-        for ax in ["left_identity", "right_identity", "associativity", "commutativity"] {
+        for ax in [
+            "left_identity",
+            "right_identity",
+            "associativity",
+            "commutativity",
+        ] {
             assert!(names.contains(&ax), "missing axiom: {ax}");
         }
     }

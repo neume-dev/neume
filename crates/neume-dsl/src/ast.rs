@@ -1542,9 +1542,7 @@ mod tests {
     }
 
     fn ident(name: &str) -> Expr {
-        Expr::Identifier {
-            name: name.into(),
-        }
+        Expr::Identifier { name: name.into() }
     }
 
     // ===== Expr variants =====

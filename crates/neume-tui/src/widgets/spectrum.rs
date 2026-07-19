@@ -20,8 +20,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .title_style(theme.style(Role::Device));
     let inner = block.inner(area);
     let Some(spec) = app.snapshot.master_spectrum.as_ref() else {
-        let body = Paragraph::new("waiting for audio...")
-            .style(theme.style(Role::ForegroundDim));
+        let body = Paragraph::new("waiting for audio...").style(theme.style(Role::ForegroundDim));
         frame.render_widget(body.block(block), area);
         return;
     };

@@ -136,7 +136,10 @@ pub static SPACE_RECIPES: LazyLock<HashMap<&'static str, SpaceFeatures>> = LazyL
         s.channel_count = Some(2);
         let mut params = Parameters::new();
         params.insert("rt60_s".into(), serde_json::json!(2.5));
-        params.insert("style".into(), serde_json::Value::String("plate_spring".into()));
+        params.insert(
+            "style".into(),
+            serde_json::Value::String("plate_spring".into()),
+        );
         s.parameters = params;
         s.notes = "King Tubby / Lee Perry plate-spring tail; ~2.5s decay.".into();
         m.insert("dub_plate_reverb", s);

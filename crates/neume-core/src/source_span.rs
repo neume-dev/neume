@@ -37,7 +37,10 @@ impl SourceSpan {
         if byte_end <= byte_start {
             None
         } else {
-            Some(Self { byte_start, byte_end })
+            Some(Self {
+                byte_start,
+                byte_end,
+            })
         }
     }
 

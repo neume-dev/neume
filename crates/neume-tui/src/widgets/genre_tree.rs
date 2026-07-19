@@ -26,10 +26,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let theme = &app.theme;
     let inner = centred(area, 0.85, 0.8);
     // Background clear so the popup feels solid.
-    frame.render_widget(
-        Block::default().style(theme.style(Role::Panel)),
-        inner,
-    );
+    frame.render_widget(Block::default().style(theme.style(Role::Panel)), inner);
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(theme.style(Role::BorderActive))
@@ -37,15 +34,20 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .title_style(theme.style(Role::Section));
     let lines: Vec<Line<'static>> = body
         .lines()
-        .map(|l| Line::from(ratatui::text::Span::styled(
-            l.to_owned(),
-            theme.style(Role::Foreground),
-        )))
+        .map(|l| {
+            Line::from(ratatui::text::Span::styled(
+                l.to_owned(),
+                theme.style(Role::Foreground),
+            ))
+        })
         .collect();
     let para = Paragraph::new(lines)
         .block(block)
         .wrap(Wrap { trim: false });
-    let body_area = inner.inner(Margin { horizontal: 0, vertical: 0 });
+    let body_area = inner.inner(Margin {
+        horizontal: 0,
+        vertical: 0,
+    });
     frame.render_widget(para, body_area);
 }
 
@@ -54,7 +56,12 @@ fn centred(outer: Rect, w_ratio: f32, h_ratio: f32) -> Rect {
     let h = (f32::from(outer.height) * h_ratio).round() as u16;
     let x = outer.x + (outer.width.saturating_sub(w)) / 2;
     let y = outer.y + (outer.height.saturating_sub(h)) / 2;
-    Rect { x, y, width: w, height: h }
+    Rect {
+        x,
+        y,
+        width: w,
+        height: h,
+    }
 }
 
 #[cfg(test)]
@@ -107,7 +114,12 @@ mod tests {
 
     #[test]
     fn centred_rect_inside_outer() {
-        let outer = Rect { x: 0, y: 0, width: 100, height: 40 };
+        let outer = Rect {
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 40,
+        };
         let inner = centred(outer, 0.5, 0.5);
         assert!(inner.width <= outer.width);
         assert!(inner.height <= outer.height);

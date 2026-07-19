@@ -129,7 +129,10 @@ impl ApplyDiagnostic {
     #[must_use]
     pub fn summary(&self) -> String {
         match self {
-            Self::OlderVersion { file_version, build_version } => format!(
+            Self::OlderVersion {
+                file_version,
+                build_version,
+            } => format!(
                 "project file version {file_version} is older than build version \
                  {build_version}; missing fields were defaulted"
             ),
@@ -352,9 +355,10 @@ impl Project {
         text.push('\n');
         let path = path.as_ref();
         let parent = path.parent().unwrap_or_else(|| Path::new("."));
-        let file_name = path
-            .file_name()
-            .map_or_else(|| "project".to_owned(), |n| n.to_string_lossy().into_owned());
+        let file_name = path.file_name().map_or_else(
+            || "project".to_owned(),
+            |n| n.to_string_lossy().into_owned(),
+        );
         // Uniquify the temp name so two concurrent saves do not stomp
         // each other's in-flight bytes. `pid + nanos + counter` is more
         // than enough entropy for an interactive `:save` storm.
@@ -419,9 +423,8 @@ impl Project {
         // Snapshot the runtime's current track names (and per-name send
         // targets / plugin parameter ids) once, under one lock, so the
         // remainder of apply runs without locking.
-        let view = runtime.with_world(|session, plugins| {
-            TrackResolverView::from_session(session, plugins)
-        });
+        let view = runtime
+            .with_world(|session, plugins| TrackResolverView::from_session(session, plugins));
         let Some(view) = view else {
             return diagnostics;
         };
@@ -495,9 +498,7 @@ impl Project {
                             // Trust the captured id when source matches
                             // and the live host exposes it.
                             plugin_lookup
-                                .and_then(|m| {
-                                    m.values().find(|&&id| id == ov.param_id).copied()
-                                })
+                                .and_then(|m| m.values().find(|&&id| id == ov.param_id).copied())
                         } else {
                             None
                         }
@@ -576,10 +577,7 @@ impl TrackResolverView {
 pub fn diff(before: &Project, after: &Project) -> Vec<String> {
     let mut lines = Vec::new();
     if before.version != after.version {
-        lines.push(format!(
-            "version: {} -> {}",
-            before.version, after.version
-        ));
+        lines.push(format!("version: {} -> {}", before.version, after.version));
     }
     if before.source_file != after.source_file {
         lines.push(format!(
@@ -744,9 +742,7 @@ fn format_unix_seconds_utc(secs: i64) -> String {
     let hour = time / 3600;
     let minute = (time % 3600) / 60;
     let second = time % 60;
-    format!(
-        "{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z"
-    )
+    format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
 #[cfg(test)]
@@ -767,11 +763,9 @@ mod tests {
         session.tracks[0].volume_db = -3.0;
         session.tracks[0].pan = 0.25;
         session.tracks[0].mute = true;
-        session.tracks[0].sends.push(crate::track::SendSlot::new(
-            1,
-            -12.0,
-            SendMode::Post,
-        ));
+        session.tracks[0]
+            .sends
+            .push(crate::track::SendSlot::new(1, -12.0, SendMode::Post));
         let plugins = LivePlugins::empty_for(session.tracks.len());
         let project = Project::from_session(&session, &plugins, "piece.neu", "abc");
         let lead = &project.tracks[0];
@@ -793,12 +787,8 @@ mod tests {
     fn refuse_to_load_newer_version() {
         let dir = tempdir();
         let path = dir.join("p.neume-project");
-        let mut p = Project::from_session(
-            &small_session(),
-            &LivePlugins::empty(),
-            "piece.neu",
-            "abc",
-        );
+        let mut p =
+            Project::from_session(&small_session(), &LivePlugins::empty(), "piece.neu", "abc");
         p.version = CURRENT_VERSION + 1;
         p.save(&path).unwrap();
         let err = Project::load(&path).unwrap_err();
@@ -807,12 +797,8 @@ mod tests {
 
     #[test]
     fn older_version_warns_but_loads() {
-        let mut p = Project::from_session(
-            &small_session(),
-            &LivePlugins::empty(),
-            "piece.neu",
-            "abc",
-        );
+        let mut p =
+            Project::from_session(&small_session(), &LivePlugins::empty(), "piece.neu", "abc");
         p.version = 0;
         // We don't apply against a runtime here (no audio device in
         // tests); but the per-version logic is exercised by checking
@@ -836,7 +822,9 @@ mod tests {
         let lines = diff(&before, &after);
         assert!(lines.iter().any(|l| l.contains("volume_db")), "{lines:?}");
         assert!(
-            lines.iter().any(|l| l.contains("mute") && l.contains("false -> true")),
+            lines
+                .iter()
+                .any(|l| l.contains("mute") && l.contains("false -> true")),
             "{lines:?}"
         );
     }
@@ -924,7 +912,11 @@ mod tests {
             plugin_param_overrides: Vec::new(),
         });
         let lines = diff(&before, &after);
-        assert!(lines.iter().any(|l| l.contains("new_track") && l.contains("added")));
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("new_track") && l.contains("added"))
+        );
         // And removal.
         before.tracks.push(TrackState {
             name: "gone".into(),
@@ -937,7 +929,11 @@ mod tests {
             plugin_param_overrides: Vec::new(),
         });
         let lines = diff(&before, &after);
-        assert!(lines.iter().any(|l| l.contains("gone") && l.contains("removed")));
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("gone") && l.contains("removed"))
+        );
     }
 
     fn tempdir() -> std::path::PathBuf {
@@ -949,5 +945,4 @@ mod tests {
         std::fs::create_dir_all(&p).unwrap();
         p
     }
-
 }

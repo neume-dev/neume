@@ -63,7 +63,12 @@ pub fn midi_event_schema() -> Result<Schema, SchemaError> {
         .vertex("midi_event.pitch", "primitive", None)?
         .vertex("midi_event.velocity", "primitive", None)?
         .vertex("midi_event.channel", "primitive", None)?
-        .edge("midi_event", "midi_event.start_tick", "prop", Some("start_tick"))?
+        .edge(
+            "midi_event",
+            "midi_event.start_tick",
+            "prop",
+            Some("start_tick"),
+        )?
         .edge(
             "midi_event",
             "midi_event.duration_ticks",
@@ -71,7 +76,12 @@ pub fn midi_event_schema() -> Result<Schema, SchemaError> {
             Some("duration_ticks"),
         )?
         .edge("midi_event", "midi_event.pitch", "prop", Some("pitch"))?
-        .edge("midi_event", "midi_event.velocity", "prop", Some("velocity"))?
+        .edge(
+            "midi_event",
+            "midi_event.velocity",
+            "prop",
+            Some("velocity"),
+        )?
         .edge("midi_event", "midi_event.channel", "prop", Some("channel"))?
         .build()
 }
@@ -105,7 +115,12 @@ pub fn pitch_bend_event_schema() -> Result<Schema, SchemaError> {
             "prop",
             Some("duration_ticks"),
         )?
-        .edge("pitch_bend_event", "pitch_bend_event.value", "prop", Some("value"))?
+        .edge(
+            "pitch_bend_event",
+            "pitch_bend_event.value",
+            "prop",
+            Some("value"),
+        )?
         .edge(
             "pitch_bend_event",
             "pitch_bend_event.channel",
@@ -367,12 +382,7 @@ pub fn album_schema() -> Result<Schema, SchemaError> {
         .vertex("album.compositions", "primitive", None)?
         .vertex("composition", "record", None)?
         .edge("album", "album.title", "prop", Some("title"))?
-        .edge(
-            "album",
-            "album.compositions",
-            "prop",
-            Some("compositions"),
-        )?
+        .edge("album", "album.compositions", "prop", Some("compositions"))?
         .edge(
             "album.compositions",
             "composition",
@@ -443,7 +453,12 @@ pub fn timeline_meter_schema() -> Result<Schema, SchemaError> {
             "prop",
             Some("meter_den"),
         )?
-        .edge("timeline_segment", "timeline_segment.bpm", "prop", Some("bpm"))?
+        .edge(
+            "timeline_segment",
+            "timeline_segment.bpm",
+            "prop",
+            Some("bpm"),
+        )?
         .build()
 }
 
@@ -490,7 +505,12 @@ pub fn articulation_schema() -> Result<Schema, SchemaError> {
         .vertex("articulation.mordent", "enum_variant", None)?
         .vertex("articulation.fermata", "enum_variant", None)?
         .vertex("articulation.glissando", "enum_variant", None)?
-        .edge("articulation", "articulation.accent", "variant", Some("accent"))?
+        .edge(
+            "articulation",
+            "articulation.accent",
+            "variant",
+            Some("accent"),
+        )?
         .edge(
             "articulation",
             "articulation.marcato",
@@ -529,7 +549,12 @@ pub fn articulation_schema() -> Result<Schema, SchemaError> {
             "prop",
             Some("pitch"),
         )?
-        .edge("articulation", "articulation.trill", "variant", Some("trill"))?
+        .edge(
+            "articulation",
+            "articulation.trill",
+            "variant",
+            Some("trill"),
+        )?
         .edge("articulation", "articulation.turn", "variant", Some("turn"))?
         .edge(
             "articulation",
@@ -744,7 +769,12 @@ pub fn dynamic_timeline_schema() -> Result<Schema, SchemaError> {
             "prop",
             Some("dynamic"),
         )?
-        .edge("dynamic_mark.dynamic", "dynamic", "type", Some("dynamic_type"))?
+        .edge(
+            "dynamic_mark.dynamic",
+            "dynamic",
+            "type",
+            Some("dynamic_type"),
+        )?
         .build()
 }
 
@@ -929,7 +959,10 @@ mod tests {
         for (name, schema) in [
             ("midi_event", midi_event_schema().unwrap()),
             ("pitch_bend_event", pitch_bend_event_schema().unwrap()),
-            ("annotated_midi_event", annotated_midi_event_schema().unwrap()),
+            (
+                "annotated_midi_event",
+                annotated_midi_event_schema().unwrap(),
+            ),
             ("pattern", pattern_schema().unwrap()),
             ("voice", voice_schema().unwrap()),
             ("section", section_schema().unwrap()),

@@ -42,14 +42,14 @@
 
 use std::collections::BTreeMap;
 
-use neume_core::ticks::Ticks;
 #[cfg(test)]
 use neume_core::MidiEvent;
+use neume_core::ticks::Ticks;
 use neume_core::{AnnotatedMidiEvent, Pattern};
 use thiserror::Error;
 
-use crate::bridges::tidal_mini_full::{schema_to_ast, MiniNode, TidalMiniFullError};
-use crate::registry::{LanguageError, Language, Registry};
+use crate::bridges::tidal_mini_full::{MiniNode, TidalMiniFullError, schema_to_ast};
+use crate::registry::{Language, LanguageError, Registry};
 
 /// The 24 recognised Tidal / SuperDirt control names plus an
 /// `Unknown` catch-all for forward compatibility.
@@ -711,16 +711,12 @@ pub fn apply_controls_to_pattern(
         // MIDI CC fallback (gain/lpf/etc.); the DSP path takes
         // precedence when a target exists.
         if let Some(target) = control_dsp_target(&ctrl) {
-            let values = parse_dsp_control_values(&ctrl, mini, bar_ticks).map_err(|e| {
-                match e {
-                    TidalControlError::MiniParse { detail, .. } => {
-                        TidalControlError::MiniParse {
-                            control: name.clone(),
-                            detail,
-                        }
-                    }
-                    other => other,
-                }
+            let values = parse_dsp_control_values(&ctrl, mini, bar_ticks).map_err(|e| match e {
+                TidalControlError::MiniParse { detail, .. } => TidalControlError::MiniParse {
+                    control: name.clone(),
+                    detail,
+                },
+                other => other,
             })?;
             for (tick, value) in values {
                 dsp_events.push(DspParameterEvent {
@@ -752,10 +748,8 @@ pub fn apply_controls_to_pattern(
                     .iter()
                     .map(|ev| {
                         if let Some(g) = nearest_value_at(&values, ev.event.start_tick) {
-                            let new_vel = (f64::from(ev.event.velocity) * g)
-                                .round()
-                                .clamp(1.0, 127.0)
-                                as u8;
+                            let new_vel =
+                                (f64::from(ev.event.velocity) * g).round().clamp(1.0, 127.0) as u8;
                             let mut new_midi = ev.event;
                             new_midi.velocity = new_vel;
                             AnnotatedMidiEvent::new(
@@ -778,10 +772,9 @@ pub fn apply_controls_to_pattern(
                     .map(|ev| {
                         if let Some(rate) = nearest_value_at(&values, ev.event.start_tick) {
                             if rate > 0.0 {
-                                let semis =
-                                    (12.0 * rate.log2()).round() as i32;
-                                let new_pitch = (i32::from(ev.event.pitch) + semis).clamp(0, 127)
-                                    as u8;
+                                let semis = (12.0 * rate.log2()).round() as i32;
+                                let new_pitch =
+                                    (i32::from(ev.event.pitch) + semis).clamp(0, 127) as u8;
                                 let mut new_midi = ev.event;
                                 new_midi.pitch = new_pitch;
                                 AnnotatedMidiEvent::new(
@@ -990,7 +983,6 @@ mod tests {
     use super::*;
     use neume_core::ticks::{BAR, QUARTER};
 
-
     fn mk_event(start: Ticks, pitch: u8, vel: u8) -> AnnotatedMidiEvent {
         AnnotatedMidiEvent::from_midi(MidiEvent::new(start, QUARTER, pitch, vel, 0).unwrap())
     }
@@ -1085,10 +1077,7 @@ mod tests {
 
     #[test]
     fn apply_gain_scales_event_velocity() {
-        let base = Pattern::from_events(
-            [mk_event(0, 60, 80), mk_event(QUARTER, 62, 80)],
-            "p",
-        );
+        let base = Pattern::from_events([mk_event(0, 60, 80), mk_event(QUARTER, 62, 80)], "p");
         let mut ctrls = BTreeMap::new();
         ctrls.insert("gain".to_owned(), "0.5".to_owned());
         let (scaled, ccs, _dsps) = apply_controls_to_pattern(&base, &ctrls, BAR).unwrap();
@@ -1106,8 +1095,7 @@ mod tests {
         let mut ctrls = BTreeMap::new();
         ctrls.insert("pan".to_owned(), "0.0 1.0".to_owned());
         let (_, ccs, _dsps) = apply_controls_to_pattern(&base, &ctrls, BAR).unwrap();
-        let pan_events: Vec<&TidalControlEvent> =
-            ccs.iter().filter(|e| e.cc == 10).collect();
+        let pan_events: Vec<&TidalControlEvent> = ccs.iter().filter(|e| e.cc == 10).collect();
         assert_eq!(pan_events.len(), 2);
         assert_eq!(pan_events[0].value, 0);
         assert_eq!(pan_events[1].value, 127);
@@ -1140,7 +1128,7 @@ mod tests {
         let (_, ccs, _dsps) = apply_controls_to_pattern(&base, &ctrls, BAR).unwrap();
         let lpf: Vec<&TidalControlEvent> = ccs.iter().filter(|e| e.cc == 74).collect();
         assert_eq!(lpf.len(), 2);
-        assert_eq!(lpf[0].value, 0);   // 20 Hz → 0
+        assert_eq!(lpf[0].value, 0); // 20 Hz → 0
         assert_eq!(lpf[1].value, 127); // 20 kHz → 127
     }
 
@@ -1156,7 +1144,7 @@ mod tests {
         assert_eq!(scaled.events()[0].event.velocity, 50);
         // CC events for each emitting control.
         let unique_ccs: std::collections::HashSet<u8> = ccs.iter().map(|e| e.cc).collect();
-        assert!(unique_ccs.contains(&7));  // gain
+        assert!(unique_ccs.contains(&7)); // gain
         assert!(unique_ccs.contains(&10)); // pan
         assert!(unique_ccs.contains(&74)); // lpf
     }
@@ -1177,10 +1165,7 @@ mod tests {
     fn pattern_control_evolves_velocity_over_time() {
         // gain "0.5 1.0" — half-volume on the first half-bar event,
         // full-volume on the second.
-        let base = Pattern::from_events(
-            [mk_event(0, 60, 100), mk_event(BAR / 2, 62, 100)],
-            "p",
-        );
+        let base = Pattern::from_events([mk_event(0, 60, 100), mk_event(BAR / 2, 62, 100)], "p");
         let mut ctrls = BTreeMap::new();
         ctrls.insert("gain".to_owned(), "0.5 1.0".to_owned());
         let (scaled, _, _dsps) = apply_controls_to_pattern(&base, &ctrls, BAR).unwrap();
@@ -1369,7 +1354,9 @@ mod tests {
         ctrls.insert("orbit".to_owned(), "0".to_owned());
         let (_, _, dsps) = apply_controls_to_pattern(&base, &ctrls, BAR).unwrap();
         assert_eq!(
-            dsps.iter().filter(|e| e.target == DspTarget::VoiceCutGroup).count(),
+            dsps.iter()
+                .filter(|e| e.target == DspTarget::VoiceCutGroup)
+                .count(),
             3
         );
         assert_eq!(
@@ -1559,7 +1546,7 @@ mod tests {
     /// composition produces finite, parameter-modulated audio.
     #[test]
     fn full_term_handler_pipeline_from_tidal_to_audio() {
-        use neume_effect::{run, Effect, ParamHandler, Term};
+        use neume_effect::{Effect, ParamHandler, Term, run};
 
         // Step 1: lift two Tidal control patterns to ParamAutomation.
         let hpf_auto = control_to_param_automation_named("hpf", "200 800 2000", BAR).unwrap();
@@ -1570,8 +1557,8 @@ mod tests {
         let vowel_eff = Effect::param_automation("vowel", &vowel_auto);
 
         // Step 3: build a Term threading both Effects via bind.
-        let term: Term<()> = Term::perform(hpf_eff, |_| ())
-            .bind(move |_| Term::perform(vowel_eff, |_| ()));
+        let term: Term<()> =
+            Term::perform(hpf_eff, |_| ()).bind(move |_| Term::perform(vowel_eff, |_| ()));
 
         // Step 4: run the Term through ParamHandler.
         let mut handler = ParamHandler::new();

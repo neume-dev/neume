@@ -251,13 +251,23 @@ impl Evaluator {
         let span = f64::from(max - min);
         match *self {
             Self::Constant(v) => v.clamp(min, max),
-            Self::Lfo { rate_hz, depth, center, shape } => {
+            Self::Lfo {
+                rate_hz,
+                depth,
+                center,
+                shape,
+            } => {
                 let phase = t_seconds * rate_hz;
                 let raw = shape.sample(phase);
                 let normalized = (center + raw * depth).clamp(0.0, 1.0);
                 (f64::from(min) + normalized * span) as f32
             }
-            Self::Ramp { from, to, over_seconds, repeat } => {
+            Self::Ramp {
+                from,
+                to,
+                over_seconds,
+                repeat,
+            } => {
                 let dur = over_seconds.max(1e-9);
                 let raw_pos = t_seconds / dur;
                 let pos = if repeat {
@@ -301,7 +311,11 @@ pub fn compile_split<'a, F, G, D>(
     lookup_track: F,
     lookup_plugin: G,
     is_drum_track: D,
-) -> (Vec<ParamMapping>, Vec<DrumModMapping>, Vec<ParamRuntimeError>)
+) -> (
+    Vec<ParamMapping>,
+    Vec<DrumModMapping>,
+    Vec<ParamRuntimeError>,
+)
 where
     F: Fn(&str) -> Option<usize>,
     G: Fn(usize) -> Option<&'a dyn PluginHost>,
@@ -397,7 +411,9 @@ fn compile_expr(expr: &Expr, range: (f32, f32)) -> Result<Evaluator, String> {
             Expr::Identifier { name } if name == "automate" => Err(format!(
                 "`automate.{field_name}` must be applied as a call, e.g. `automate.{field_name}(...)`"
             )),
-            _ => Err("only `automate.lfo` / `automate.ramp` qualified calls are supported".to_owned()),
+            _ => Err(
+                "only `automate.lfo` / `automate.ramp` qualified calls are supported".to_owned(),
+            ),
         },
         Expr::QualifiedIdent { parts } => {
             // `automate.lfo` as bare ident without call is also rejected.
@@ -456,9 +472,7 @@ fn compile_call(
         }
         "ramp" => {
             if !args.is_empty() {
-                return Err(
-                    "`ramp` takes keyword args only (from, to, over, repeat)".to_owned(),
-                );
+                return Err("`ramp` takes keyword args only (from, to, over, repeat)".to_owned());
             }
             let mut from = 0.0_f32;
             let mut to = 1.0_f32;
@@ -491,9 +505,7 @@ fn compile_call(
 fn extract_number(expr: &Expr, name: &str) -> Result<f64, String> {
     match expr {
         Expr::Number { value, .. } => Ok(*value),
-        Expr::Unary { op, operand } if op == "-" => {
-            extract_number(operand, name).map(|v| -v)
-        }
+        Expr::Unary { op, operand } if op == "-" => extract_number(operand, name).map(|v| -v),
         _ => Err(format!("`{name}` must be a numeric literal")),
     }
 }
@@ -628,8 +640,15 @@ mod tests {
 
     #[test]
     fn compile_number_yields_constant() {
-        let e = compile_expr(&Expr::Number { value: 0.25, is_float: true, unit: String::new() }, (0.0, 1.0))
-            .unwrap();
+        let e = compile_expr(
+            &Expr::Number {
+                value: 0.25,
+                is_float: true,
+                unit: String::new(),
+            },
+            (0.0, 1.0),
+        )
+        .unwrap();
         match e {
             Evaluator::Constant(v) => assert!((v - 0.25).abs() < 1e-6),
             other => panic!("expected Constant, got {other:?}"),

@@ -41,8 +41,7 @@ pub fn merge_modules(prog: &Program) -> Program {
     for stmt in &prog.statements {
         out.push(stmt.clone());
         if let Stmt::ModuleDecl { body, exports, .. } = stmt {
-            let exports_set: BTreeSet<&str> =
-                exports.iter().map(String::as_str).collect();
+            let exports_set: BTreeSet<&str> = exports.iter().map(String::as_str).collect();
             for inner in body {
                 if let Some(name) = decl_name(inner) {
                     if exports_set.is_empty() || exports_set.contains(name) {
@@ -80,8 +79,7 @@ fn merge_one_pass(prog: &Program) -> Program {
     for stmt in &prog.statements {
         out.push(stmt.clone());
         if let Stmt::ModuleDecl { body, exports, .. } = stmt {
-            let exports_set: BTreeSet<&str> =
-                exports.iter().map(String::as_str).collect();
+            let exports_set: BTreeSet<&str> = exports.iter().map(String::as_str).collect();
             for inner in body {
                 if let Some(name) = decl_name(inner) {
                     if exports_set.is_empty() || exports_set.contains(name) {

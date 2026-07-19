@@ -337,7 +337,11 @@ impl History {
     /// Equivalent to: a fast-forward merge of `ancestor` into
     /// `descendant` is a no-op.
     pub fn is_ancestor(&self, ancestor: Revision, descendant: Revision) -> Result<bool> {
-        Ok(vcs_dag::is_ancestor(self.repo.store(), ancestor.0, descendant.0)?)
+        Ok(vcs_dag::is_ancestor(
+            self.repo.store(),
+            ancestor.0,
+            descendant.0,
+        )?)
     }
 
     /// Binary-search the commit DAG between `good` (where
@@ -370,8 +374,7 @@ impl History {
     where
         P: FnMut(&Schema) -> bool,
     {
-        let (mut state, mut step) =
-            vcs_bisect::bisect_start(self.repo.store(), good.0, bad.0)?;
+        let (mut state, mut step) = vcs_bisect::bisect_start(self.repo.store(), good.0, bad.0)?;
         loop {
             match step {
                 vcs_bisect::BisectStep::Found(id) => return Ok(Revision(id)),
@@ -459,11 +462,7 @@ impl History {
 
     /// Attribute the introduction (or last modification) of a vertex
     /// by walking first-parents from `head`.
-    pub fn blame_vertex(
-        &self,
-        head: Revision,
-        vertex_id: &str,
-    ) -> Result<Attribution> {
+    pub fn blame_vertex(&self, head: Revision, vertex_id: &str) -> Result<Attribution> {
         let entry = vcs_blame::blame_vertex(self.repo.store(), head.0, vertex_id)?;
         Ok(Attribution::from_entry(entry))
     }
@@ -482,8 +481,7 @@ impl History {
         vertex_id: &str,
         sort: &str,
     ) -> Result<Attribution> {
-        let entry =
-            vcs_blame::blame_constraint(self.repo.store(), head.0, vertex_id, sort)?;
+        let entry = vcs_blame::blame_constraint(self.repo.store(), head.0, vertex_id, sort)?;
         Ok(Attribution::from_entry(entry))
     }
 

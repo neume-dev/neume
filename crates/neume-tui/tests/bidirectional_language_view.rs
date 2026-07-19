@@ -139,29 +139,17 @@ fn edit_through_lilypond_view_round_trips_to_neume() {
 
 #[test]
 fn edit_through_abc_view_round_trips_to_neume() {
-    assert_edit_round_trips_through(
-        Language::Abc,
-        "= \"bd ~ bd ~\"",
-        "= \"bd bd bd bd\"",
-    );
+    assert_edit_round_trips_through(Language::Abc, "= \"bd ~ bd ~\"", "= \"bd bd bd bd\"");
 }
 
 #[test]
 fn edit_through_supercollider_view_round_trips_to_neume() {
-    assert_edit_round_trips_through(
-        Language::SuperCollider,
-        "\"bd ~ bd ~\"",
-        "\"bd bd bd bd\"",
-    );
+    assert_edit_round_trips_through(Language::SuperCollider, "\"bd ~ bd ~\"", "\"bd bd bd bd\"");
 }
 
 #[test]
 fn edit_through_csound_view_round_trips_to_neume() {
-    assert_edit_round_trips_through(
-        Language::Csound,
-        "= \"bd ~ bd ~\"",
-        "= \"bd bd bd bd\"",
-    );
+    assert_edit_round_trips_through(Language::Csound, "= \"bd ~ bd ~\"", "= \"bd bd bd bd\"");
 }
 
 #[test]
@@ -192,11 +180,7 @@ fn edit_through_tidal_mini_view_round_trips_to_neume() {
 
 #[test]
 fn edit_through_tidal_view_round_trips_to_neume() {
-    assert_edit_round_trips_through(
-        Language::Tidal,
-        "s \"bd ~ bd ~\"",
-        "s \"bd bd bd bd\"",
-    );
+    assert_edit_round_trips_through(Language::Tidal, "s \"bd ~ bd ~\"", "s \"bd bd bd bd\"");
 }
 
 // ---------------------------------------------------------------------------

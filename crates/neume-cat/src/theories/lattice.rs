@@ -35,7 +35,12 @@ pub fn theory() -> Theory {
     let mut eqs = parent.eqs.clone();
     eqs.push(Equation::new("commutativity", op(a(), b()), op(b(), a())));
 
-    Theory::new("AbelianGroup", parent.sorts.clone(), parent.ops.clone(), eqs)
+    Theory::new(
+        "AbelianGroup",
+        parent.sorts.clone(),
+        parent.ops.clone(),
+        eqs,
+    )
 }
 
 #[cfg(test)]

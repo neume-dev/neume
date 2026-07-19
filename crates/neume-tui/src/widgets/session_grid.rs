@@ -42,7 +42,10 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let mut lines: Vec<Line<'static>> = Vec::with_capacity(session.tracks.len() + 1);
 
     // Header row.
-    let mut header = vec![Span::styled(format!(" {:>12} ", ""), theme.style(Role::ForegroundDim))];
+    let mut header = vec![Span::styled(
+        format!(" {:>12} ", ""),
+        theme.style(Role::ForegroundDim),
+    )];
     for scene in &session.scenes {
         header.push(Span::styled(
             format!(" {:<3} ", short(&scene.name, 3)),
@@ -69,10 +72,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     // strip; clip cells remain on the per-track rows below.
     for g in &session.groups {
         let tag = if g.submix { "submix" } else { "vca" };
-        let header = format!(
-            " {:>12} ",
-            short(&format!("{tag} {}", g.name), 12)
-        );
+        let header = format!(" {:>12} ", short(&format!("{tag} {}", g.name), 12));
         lines.push(Line::from(vec![Span::styled(
             header,
             theme.style(Role::Section),
@@ -81,14 +81,14 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
 
     for (row, track) in session.tracks.iter().enumerate() {
         let label_text = if group_for_track[row].is_some() {
-            format!(" {:>12} ", short(&format!("\u{2514}\u{2500} {}", track.name), 12))
+            format!(
+                " {:>12} ",
+                short(&format!("\u{2514}\u{2500} {}", track.name), 12)
+            )
         } else {
             format!(" {:>12} ", short(&track.name, 12))
         };
-        let mut spans = vec![Span::styled(
-            label_text,
-            theme.style(Role::Voice),
-        )];
+        let mut spans = vec![Span::styled(label_text, theme.style(Role::Voice))];
         for col in 0..session.scene_count() {
             let filled = track.has_clip(col);
             let state = app.snapshot.track_states.get(row);
@@ -115,7 +115,12 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-fn pick_cell_style(theme: &crate::theme::Theme, filled: bool, playing: bool, pending: bool) -> Style {
+fn pick_cell_style(
+    theme: &crate::theme::Theme,
+    filled: bool,
+    playing: bool,
+    pending: bool,
+) -> Style {
     if playing {
         theme.style(Role::Playing)
     } else if pending {

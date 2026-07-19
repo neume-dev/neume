@@ -140,12 +140,7 @@ mod tests {
 
     #[test]
     fn meter_bpm_at_falls_back_to_ambient_outside_timeline() {
-        let c: Composition<MidiEvent> = Composition::new(
-            "U",
-            120.0,
-            Meter::standard(),
-            Vec::new(),
-        );
+        let c: Composition<MidiEvent> = Composition::new("U", 120.0, Meter::standard(), Vec::new());
         let (m, b) = c.meter_bpm_at(0);
         assert_eq!(m, Meter::standard());
         assert_eq!(b, 120.0);
@@ -159,13 +154,8 @@ mod tests {
             132.0,
         )])
         .unwrap();
-        let c: Composition<MidiEvent> = Composition::new(
-            "U",
-            120.0,
-            Meter::standard(),
-            Vec::new(),
-        )
-        .with_timeline(timeline);
+        let c: Composition<MidiEvent> =
+            Composition::new("U", 120.0, Meter::standard(), Vec::new()).with_timeline(timeline);
         // Outside segment: ambient.
         assert_eq!(c.meter_bpm_at(0), (Meter::standard(), 120.0));
         // Inside segment: timeline override.

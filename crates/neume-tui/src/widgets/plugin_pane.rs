@@ -207,11 +207,7 @@ mod tests {
             flags: PluginParamFlags::default(),
         };
         let line = format_row(&p, Style::default());
-        let rendered: String = line
-            .spans
-            .iter()
-            .map(|s| s.content.as_ref())
-            .collect();
+        let rendered: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(rendered.contains("cutoff"));
         assert!(rendered.contains("0.642"));
         assert!(rendered.contains("0.00"));

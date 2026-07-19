@@ -60,8 +60,8 @@ fn render_fixture(fixture: &str, total_seconds: f64) -> Vec<f32> {
     let neu_path = fixture_path(fixture);
     let source = std::fs::read_to_string(&neu_path)
         .unwrap_or_else(|e| panic!("read {}: {e}", neu_path.display()));
-    let program = neume_dsl::parse(&source)
-        .unwrap_or_else(|e| panic!("parse {}: {e:?}", neu_path.display()));
+    let program =
+        neume_dsl::parse(&source).unwrap_or_else(|e| panic!("parse {}: {e:?}", neu_path.display()));
     let stem = neu_path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -131,11 +131,12 @@ fn write_golden_wav(path: &Path, samples: &[f32]) {
 /// golden; mismatches are a hard assertion failure rather than a soft
 /// resample.
 fn read_golden_wav(path: &Path) -> (WavSpec, Vec<f32>) {
-    let mut r = WavReader::open(path)
-        .unwrap_or_else(|e| panic!("hound open {}: {e}", path.display()));
+    let mut r =
+        WavReader::open(path).unwrap_or_else(|e| panic!("hound open {}: {e}", path.display()));
     let spec = r.spec();
     assert_eq!(
-        spec.channels, 2,
+        spec.channels,
+        2,
         "golden {} must be stereo, got {} channels",
         path.display(),
         spec.channels,
@@ -149,7 +150,8 @@ fn read_golden_wav(path: &Path) -> (WavSpec, Vec<f32>) {
         spec.sample_rate,
     );
     assert_eq!(
-        spec.bits_per_sample, 16,
+        spec.bits_per_sample,
+        16,
         "golden {} must be 16-bit PCM, got {} bits",
         path.display(),
         spec.bits_per_sample,
@@ -232,8 +234,8 @@ fn assert_render_matches_golden(
     }
 
     let golden_path = fixture_path(golden);
-    let regen = std::env::var("WRITE_GOLDEN")
-        .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    let regen =
+        std::env::var("WRITE_GOLDEN").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
     if regen {
         eprintln!(
             "WRITE_GOLDEN: regenerating {} ({} samples)",

@@ -68,10 +68,7 @@ impl StreamSource {
     /// Construct directly from a stream query closure.
     pub fn from_query<F>(query: F, destination: &str) -> Self
     where
-        F: Fn(Ticks) -> neume_core::time_pattern::StreamStep<MidiEvent>
-            + Send
-            + Sync
-            + 'static,
+        F: Fn(Ticks) -> neume_core::time_pattern::StreamStep<MidiEvent> + Send + Sync + 'static,
     {
         Self {
             query: std::sync::Arc::new(query),
@@ -158,15 +155,14 @@ impl StreamSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neume_core::time_pattern::StreamStep;
     use neume_core::ticks::QUARTER;
+    use neume_core::time_pattern::StreamStep;
 
     /// A stream that emits one C4 quarter-note every QUARTER ticks.
     fn quarter_pulse() -> StreamSource {
         StreamSource::from_query(
             move |cursor: Ticks| -> StreamStep<MidiEvent> {
-                let ev = MidiEvent::new(cursor, QUARTER, 60, 100, 0)
-                    .expect("valid midi event");
+                let ev = MidiEvent::new(cursor, QUARTER, 60, 100, 0).expect("valid midi event");
                 StreamStep {
                     events: vec![ev],
                     step_ticks: QUARTER,
@@ -261,17 +257,16 @@ mod tests {
 
     #[test]
     fn from_time_pattern_stream_round_trips_advance() {
-        let tp: TimePattern<MidiEvent> = TimePattern::stream(
-            move |cursor: Ticks| -> StreamStep<MidiEvent> {
+        let tp: TimePattern<MidiEvent> =
+            TimePattern::stream(move |cursor: Ticks| -> StreamStep<MidiEvent> {
                 let ev = MidiEvent::new(cursor, QUARTER, 64, 90, 1).expect("ev");
                 StreamStep {
                     events: vec![ev],
                     step_ticks: QUARTER,
                 }
-            },
-        );
-        let mut src = StreamSource::from_time_pattern(&tp, "lead")
-            .expect("stream variant yields adapter");
+            });
+        let mut src =
+            StreamSource::from_time_pattern(&tp, "lead").expect("stream variant yields adapter");
         let mut sched = Scheduler::new();
         let n = src.advance(&mut sched, QUARTER * 2);
         assert_eq!(n, 2);

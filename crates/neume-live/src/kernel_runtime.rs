@@ -132,7 +132,9 @@ impl RuntimeKernel {
         if let Some(h) = self.handlers.get("tick") {
             return Some(h);
         }
-        self.handler_order.first().and_then(|k| self.handlers.get(k))
+        self.handler_order
+            .first()
+            .and_then(|k| self.handlers.get(k))
     }
 
     /// Run one window of evaluation. For every beat boundary in
@@ -186,11 +188,7 @@ impl RuntimeKernel {
         let kernel_view = Kernel {
             name: self.kind.clone(),
             state: BTreeMap::new(),
-            handlers: self
-                .handlers
-                .iter()
-                .map(|(k, v)| (k.clone(), v))
-                .collect(),
+            handlers: self.handlers.iter().map(|(k, v)| (k.clone(), v)).collect(),
         };
         let Ok(result) = eval_value(&handler.body, &mut working, &kernel_view) else {
             return;
@@ -276,8 +274,7 @@ mod tests {
 
     #[test]
     fn tick_handler_emits_one_note_per_beat() {
-        let src =
-            "improv kernel motivic on lead seed 7 where\n    handler\n        tick() -> 60\n";
+        let src = "improv kernel motivic on lead seed 7 where\n    handler\n        tick() -> 60\n";
         let (kind, voices, state, handler) = improv_decl_from(src);
         let mut rk = RuntimeKernel::new(kind, voices, &state, &handler);
         // Step across exactly one beat: [0, QUARTER). One fire at 0.

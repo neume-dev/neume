@@ -407,9 +407,7 @@ pub fn lilypond_to_annotated_pattern(
         while i < children.len() {
             // `\grace <note>` prefix: capture grace pitch, attach on
             // the next host note.
-            if let Some((after_grace, grace_pitch)) =
-                consume_grace_prefix(&children, i, schema)
-            {
+            if let Some((after_grace, grace_pitch)) = consume_grace_prefix(&children, i, schema) {
                 pending_grace = Some(grace_pitch);
                 i = after_grace;
                 continue;
@@ -699,11 +697,11 @@ mod tests {
 
     #[test]
     fn duration_n_to_ticks_inverts_lilypond_convention() {
-        assert_eq!(duration_n_to_ticks(1), BAR);        // whole
-        assert_eq!(duration_n_to_ticks(2), BAR / 2);    // half
-        assert_eq!(duration_n_to_ticks(4), BAR / 4);    // quarter
-        assert_eq!(duration_n_to_ticks(8), BAR / 8);    // eighth
-        assert_eq!(duration_n_to_ticks(16), BAR / 16);  // sixteenth
+        assert_eq!(duration_n_to_ticks(1), BAR); // whole
+        assert_eq!(duration_n_to_ticks(2), BAR / 2); // half
+        assert_eq!(duration_n_to_ticks(4), BAR / 4); // quarter
+        assert_eq!(duration_n_to_ticks(8), BAR / 8); // eighth
+        assert_eq!(duration_n_to_ticks(16), BAR / 16); // sixteenth
     }
 
     #[test]
@@ -734,7 +732,11 @@ mod tests {
         let schema = parse_ly("{ c'2 d'4 e'8 }");
         let pattern = lilypond_to_pattern(&schema).unwrap();
         let starts: Vec<i64> = pattern.events().iter().map(|e| e.start_tick()).collect();
-        let durs: Vec<i64> = pattern.events().iter().map(|e| e.duration_ticks()).collect();
+        let durs: Vec<i64> = pattern
+            .events()
+            .iter()
+            .map(|e| e.duration_ticks())
+            .collect();
         assert_eq!(starts, vec![0, BAR / 2, BAR / 2 + BAR / 4]);
         assert_eq!(durs, vec![BAR / 2, BAR / 4, BAR / 8]);
     }
@@ -774,10 +776,22 @@ mod tests {
     #[test]
     fn articulation_mark_table_covers_canonical_set() {
         use neume_core::Articulation;
-        assert_eq!(articulation_from_lilypond_mark(">"), Some(Articulation::Accent));
-        assert_eq!(articulation_from_lilypond_mark("^"), Some(Articulation::Marcato));
-        assert_eq!(articulation_from_lilypond_mark("."), Some(Articulation::Staccato));
-        assert_eq!(articulation_from_lilypond_mark("_"), Some(Articulation::Tenuto));
+        assert_eq!(
+            articulation_from_lilypond_mark(">"),
+            Some(Articulation::Accent)
+        );
+        assert_eq!(
+            articulation_from_lilypond_mark("^"),
+            Some(Articulation::Marcato)
+        );
+        assert_eq!(
+            articulation_from_lilypond_mark("."),
+            Some(Articulation::Staccato)
+        );
+        assert_eq!(
+            articulation_from_lilypond_mark("_"),
+            Some(Articulation::Tenuto)
+        );
         assert!(articulation_from_lilypond_mark("?").is_none());
     }
 
@@ -912,7 +926,10 @@ mod tests {
             .map(|e| e.decoration.articulations().to_vec())
             .collect();
         assert_eq!(arts[0], vec![Articulation::Glissando]);
-        assert!(arts[1].is_empty(), "second note should have no articulation");
+        assert!(
+            arts[1].is_empty(),
+            "second note should have no articulation"
+        );
     }
 
     #[test]

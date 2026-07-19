@@ -6,8 +6,8 @@ use midly::num::{u4, u7, u15, u24, u28};
 use midly::{
     Format, Header, MetaMessage, MidiMessage, Smf, Timing, Track, TrackEvent, TrackEventKind,
 };
-use neume_core::{Event, MidiEvent, Pattern};
 use neume_core::ticks::Ticks;
+use neume_core::{Event, MidiEvent, Pattern};
 
 use crate::control::ControlPattern;
 
@@ -243,10 +243,7 @@ mod tests {
 
     #[test]
     fn min_end_tick_pads_eot_when_pattern_ends_early() {
-        let pat = Pattern::from_events(
-            [MidiEvent::new(0, 240, 60, 80, 0).unwrap()],
-            "short",
-        );
+        let pat = Pattern::from_events([MidiEvent::new(0, 240, 60, 80, 0).unwrap()], "short");
         let dir = tempfile::tempdir().unwrap();
         let short_path = dir.path().join("short.mid");
         let long_path = dir.path().join("long.mid");
@@ -256,9 +253,8 @@ mod tests {
         let long_bytes = std::fs::read(&long_path).unwrap();
         let smf_short = midly::Smf::parse(&short_bytes).unwrap();
         let smf_long = midly::Smf::parse(&long_bytes).unwrap();
-        let total = |trk: &midly::Track<'_>| -> u32 {
-            trk.iter().map(|te| u32::from(te.delta)).sum()
-        };
+        let total =
+            |trk: &midly::Track<'_>| -> u32 { trk.iter().map(|te| u32::from(te.delta)).sum() };
         let s = total(&smf_short.tracks[0]);
         let l = total(&smf_long.tracks[0]);
         assert_eq!(l, s + (96_000 - 240) as u32);

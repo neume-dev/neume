@@ -99,9 +99,7 @@ impl PluginHost for BuiltinSynthHost {
         synth
             .set_program(self.channel, &self.preset_name)
             .map_err(|unknown| {
-                PluginHostError::ActivationFailed(format!(
-                    "unknown synth preset `{unknown}`"
-                ))
+                PluginHostError::ActivationFailed(format!("unknown synth preset `{unknown}`"))
             })?;
         // Per-track hosts embed inside the engine's larger signal chain;
         // the master reverb send and limiter live one layer up. Without
@@ -128,20 +126,37 @@ impl PluginHost for BuiltinSynthHost {
         let frames = (output.len() / 2) as u32;
         for ev in events {
             match *ev {
-                PluginEvent::NoteOn { channel, key, velocity, frame } => {
+                PluginEvent::NoteOn {
+                    channel,
+                    key,
+                    velocity,
+                    frame,
+                } => {
                     synth.note_on(channel, key, velocity, frame);
                 }
-                PluginEvent::NoteOff { channel, key, frame } => {
+                PluginEvent::NoteOff {
+                    channel,
+                    key,
+                    frame,
+                } => {
                     synth.note_off(channel, key, frame);
                 }
-                PluginEvent::Cc { channel, cc, value, frame } => {
+                PluginEvent::Cc {
+                    channel,
+                    cc,
+                    value,
+                    frame,
+                } => {
                     synth.cc(channel, cc, value, frame);
                 }
-                PluginEvent::PitchBend { channel, value, frame } => {
+                PluginEvent::PitchBend {
+                    channel,
+                    value,
+                    frame,
+                } => {
                     synth.pitch_bend(channel, value, frame);
                 }
-                PluginEvent::ChannelPressure { .. }
-                | PluginEvent::PolyAftertouch { .. } => {
+                PluginEvent::ChannelPressure { .. } | PluginEvent::PolyAftertouch { .. } => {
                     // The built-in synth does not respond to aftertouch.
                 }
                 PluginEvent::ParamValue { id, value, .. } => {

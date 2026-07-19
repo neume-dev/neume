@@ -397,7 +397,10 @@ mod tests {
         let peak = run_sine_peak_tail(&mut c, 1_000.0, amp, 8_192, 2_048);
         // input peak = amp; tolerance within +/- 0.05 dB
         let diff_db = db_of(peak) - db_of(amp);
-        assert!(diff_db.abs() < 0.05, "leaked GR below threshold: {diff_db} dB");
+        assert!(
+            diff_db.abs() < 0.05,
+            "leaked GR below threshold: {diff_db} dB"
+        );
     }
 
     #[test]
@@ -596,7 +599,11 @@ mod tests {
         let mut l = 0.05_f32;
         let mut r = 0.05_f32;
         c.process_frame_with_sidechain(&mut l, &mut r, 0.8, 0.8);
-        assert!(c.gain_reduction_db() < -1.0, "got gr {}", c.gain_reduction_db());
+        assert!(
+            c.gain_reduction_db() < -1.0,
+            "got gr {}",
+            c.gain_reduction_db()
+        );
         assert!(l.abs() < 0.05, "main reduced but output positive: {l}");
     }
 }

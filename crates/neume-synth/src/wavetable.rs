@@ -106,14 +106,12 @@ impl WavetableFrame {
     pub fn from_partials(frame_len: usize, partials: &[(f32, f32)]) -> Self {
         let mut mipmaps = Vec::with_capacity(N_MIPMAP_LEVELS);
         for level in 0..N_MIPMAP_LEVELS {
-            let max_harmonic = (frame_len as f32 / 2.0)
-                / 2.0_f32.powi(level as i32);
+            let max_harmonic = (frame_len as f32 / 2.0) / 2.0_f32.powi(level as i32);
             let mut buf = vec![0.0_f32; frame_len];
             for &(harmonic, amp) in partials {
                 if harmonic <= max_harmonic {
                     for (i, slot) in buf.iter_mut().enumerate() {
-                        let phase = (i as f32 / frame_len as f32)
-                            * std::f32::consts::TAU;
+                        let phase = (i as f32 / frame_len as f32) * std::f32::consts::TAU;
                         *slot += amp * (phase * harmonic).sin();
                     }
                 }
@@ -251,8 +249,7 @@ impl WavetableRegistry {
     pub fn insert(&mut self, id: u32, samples: Vec<f32>) {
         let frame_len = samples.len();
         let frame = WavetableFrame::from_samples(samples);
-        self.tables
-            .insert(id, Wavetable::single(frame, frame_len));
+        self.tables.insert(id, Wavetable::single(frame, frame_len));
     }
 
     /// Insert (or replace) a multi-frame morphing table.
@@ -297,68 +294,84 @@ impl WavetableRegistry {
 
         // ---- Multi-frame morphing wavetables ----
         // 8: sine -> saw morph (8 frames)
-        r.insert_multi(8, morph_table(8, |z| {
-            // Crossfade between sine and full-bandwidth saw.
-            blend_partials(&[(1.0, 1.0)], &saw_partials(32), z)
-        }));
+        r.insert_multi(
+            8,
+            morph_table(8, |z| {
+                // Crossfade between sine and full-bandwidth saw.
+                blend_partials(&[(1.0, 1.0)], &saw_partials(32), z)
+            }),
+        );
         // 9: sine -> square morph (8 frames)
-        r.insert_multi(9, morph_table(8, |z| {
-            blend_partials(&[(1.0, 1.0)], &square_partials(31), z)
-        }));
+        r.insert_multi(
+            9,
+            morph_table(8, |z| {
+                blend_partials(&[(1.0, 1.0)], &square_partials(31), z)
+            }),
+        );
         // 10: harmonic sweep - the harmonic spectrum shifts
         //     progressively brighter (good for filter-style sweeps
         //     without an actual filter)
-        r.insert_multi(10, morph_table(16, |z| {
-            let mut partials = Vec::new();
-            for h in 1..=20 {
-                // Each harmonic's amplitude bell-curves around a
-                // moving centre point.
-                let center = 1.0 + z * 19.0;
-                let dist = (h as f32 - center).abs();
-                let amp = (1.0 - dist / 10.0).max(0.0).powf(2.0);
-                if amp > 0.001 {
-                    partials.push((h as f32, amp));
+        r.insert_multi(
+            10,
+            morph_table(16, |z| {
+                let mut partials = Vec::new();
+                for h in 1..=20 {
+                    // Each harmonic's amplitude bell-curves around a
+                    // moving centre point.
+                    let center = 1.0 + z * 19.0;
+                    let dist = (h as f32 - center).abs();
+                    let amp = (1.0 - dist / 10.0).max(0.0).powf(2.0);
+                    if amp > 0.001 {
+                        partials.push((h as f32, amp));
+                    }
                 }
-            }
-            if partials.is_empty() {
-                partials.push((1.0, 1.0));
-            }
-            partials
-        }));
+                if partials.is_empty() {
+                    partials.push((1.0, 1.0));
+                }
+                partials
+            }),
+        );
         // 11: vowel formant morph (A -> E -> I -> O -> U)
         r.insert_multi(11, morph_table(5, vowel_partials));
         // 12: bell evolution (bright FM-like attack -> warm body)
-        r.insert_multi(12, morph_table(8, |z| {
-            // Frame 0: sharp inharmonic bell. Frame n: warm sine
-            // with body.
-            let mut p = Vec::new();
-            p.push((1.0, 1.0));
-            p.push((2.0, 0.6 + 0.3 * (1.0 - z)));
-            p.push((3.0, 0.3 + 0.4 * (1.0 - z)));
-            p.push((4.2, 0.2 * (1.0 - z)));
-            p.push((5.4, 0.12 * (1.0 - z)));
-            p.push((6.8, 0.08 * (1.0 - z)));
-            p
-        }));
+        r.insert_multi(
+            12,
+            morph_table(8, |z| {
+                // Frame 0: sharp inharmonic bell. Frame n: warm sine
+                // with body.
+                let mut p = Vec::new();
+                p.push((1.0, 1.0));
+                p.push((2.0, 0.6 + 0.3 * (1.0 - z)));
+                p.push((3.0, 0.3 + 0.4 * (1.0 - z)));
+                p.push((4.2, 0.2 * (1.0 - z)));
+                p.push((5.4, 0.12 * (1.0 - z)));
+                p.push((6.8, 0.08 * (1.0 - z)));
+                p
+            }),
+        );
         // 13: PWM morph (sine -> square, in Z direction equivalent
         // to pulse-width modulation from 50% duty to ~0%)
-        r.insert_multi(13, morph_table(8, |z| {
-            // Pulse-width: at z=0 it's a square (PW=50%), at z=1
-            // it's narrow (PW=5%). Equivalent harmonic spectrum:
-            // amplitude of harmonic n is sin(n*pi*PW) / (n*pi).
-            let pw = 0.5 - 0.45 * z;
-            let mut p = Vec::new();
-            for n in 1..=32 {
-                let nf = n as f32;
-                let amp = ((nf * std::f32::consts::PI * pw).sin()
-                    / (nf * std::f32::consts::PI)).abs()
-                    * 4.0;
-                if amp > 0.001 {
-                    p.push((nf, amp));
+        r.insert_multi(
+            13,
+            morph_table(8, |z| {
+                // Pulse-width: at z=0 it's a square (PW=50%), at z=1
+                // it's narrow (PW=5%). Equivalent harmonic spectrum:
+                // amplitude of harmonic n is sin(n*pi*PW) / (n*pi).
+                let pw = 0.5 - 0.45 * z;
+                let mut p = Vec::new();
+                for n in 1..=32 {
+                    let nf = n as f32;
+                    let amp = ((nf * std::f32::consts::PI * pw).sin()
+                        / (nf * std::f32::consts::PI))
+                        .abs()
+                        * 4.0;
+                    if amp > 0.001 {
+                        p.push((nf, amp));
+                    }
                 }
-            }
-            p
-        }));
+                p
+            }),
+        );
         r
     }
 
@@ -367,8 +380,7 @@ impl WavetableRegistry {
     /// regenerating the additive sum.
     fn insert_partials(&mut self, id: u32, partials: &[(f32, f32)]) {
         let frame = WavetableFrame::from_partials(TABLE_LEN, partials);
-        self.tables
-            .insert(id, Wavetable::single(frame, TABLE_LEN));
+        self.tables.insert(id, Wavetable::single(frame, TABLE_LEN));
     }
 }
 
@@ -412,10 +424,7 @@ impl WavetableVoice {
         let sr = sample_rate.max(1.0);
         // Default to a single-zero table so an idle voice has a
         // legitimate (silent) frame to read from.
-        let dummy = Wavetable::single(
-            WavetableFrame::from_samples(vec![0.0; 4]),
-            4,
-        );
+        let dummy = Wavetable::single(WavetableFrame::from_samples(vec![0.0; 4]), 4);
         Self {
             sample_rate: sr,
             table: dummy,
@@ -523,8 +532,7 @@ impl WavetableVoice {
         let wheel = mod_wheel.clamp(0.0, 1.0);
         let lfo_amount_pitch = p.lfo_to_pitch + wheel * p.mod_to_pitch;
         let lfo_amount_cut = p.lfo_to_cutoff + wheel * p.mod_to_cutoff;
-        let z_base = p.wavetable_pos.clamp(0.0, 1.0)
-            + wheel * p.mod_to_wavetable_pos;
+        let z_base = p.wavetable_pos.clamp(0.0, 1.0) + wheel * p.mod_to_wavetable_pos;
         let z_base = z_base.clamp(0.0, 1.0);
         let fade_in_samples = (p.lfo_fade_in_s.max(0.0) * self.sample_rate) as u32;
         let drive_pre_g = 1.0 + p.drive_pre.max(0.0) * 5.0;
@@ -543,8 +551,7 @@ impl WavetableVoice {
         for f in 0..frames {
             let bent = self.current_freq * 2.0_f32.powf(pitch_bend_semi / 12.0);
             let lfo_raw = self.lfo.tick(p.lfo_freq_hz, p.lfo_shape);
-            let lfo_fade = if fade_in_samples == 0
-                || self.samples_since_trigger >= fade_in_samples
+            let lfo_fade = if fade_in_samples == 0 || self.samples_since_trigger >= fade_in_samples
             {
                 1.0
             } else {
@@ -562,8 +569,7 @@ impl WavetableVoice {
 
             // Z position with LFO movement (modest amplitude so it
             // breathes rather than animates frantically).
-            let z = (z_base + lfo_val * p.lfo_to_wavetable_pos)
-                .clamp(0.0, 1.0);
+            let z = (z_base + lfo_val * p.lfo_to_wavetable_pos).clamp(0.0, 1.0);
 
             let mut s = self.table.read(self.phase, z, mipmap);
 
@@ -575,7 +581,7 @@ impl WavetableVoice {
             let cutoff = (p.cutoff_hz
                 * 2.0_f32.powf(env_f * p.filt_env_amount + lfo_val * lfo_amount_cut)
                 * key_track_ratio(p.key_track, self.note))
-                .clamp(20.0, 0.45 * self.sample_rate);
+            .clamp(20.0, 0.45 * self.sample_rate);
             self.filter.set(cutoff, p.resonance);
             s = self.filter.process_mono(s, p.filter_mode);
 
@@ -624,9 +630,7 @@ fn key_track_ratio(amount: f32, note: u8) -> f32 {
 // ============================================================
 
 fn saw_partials(n: usize) -> Vec<(f32, f32)> {
-    (1..=n)
-        .map(|k| (k as f32, 1.0 / k as f32))
-        .collect()
+    (1..=n).map(|k| (k as f32, 1.0 / k as f32)).collect()
 }
 
 fn square_partials(n: usize) -> Vec<(f32, f32)> {
@@ -672,13 +676,7 @@ fn glassy_bell_partials() -> Vec<(f32, f32)> {
 }
 
 fn hollow_partials() -> Vec<(f32, f32)> {
-    vec![
-        (1.0, 1.0),
-        (3.0, 1.0),
-        (5.0, 1.0),
-        (7.0, 1.0),
-        (9.0, 1.0),
-    ]
+    vec![(1.0, 1.0), (3.0, 1.0), (5.0, 1.0), (7.0, 1.0), (9.0, 1.0)]
 }
 
 fn warm_additive_partials() -> Vec<(f32, f32)> {
@@ -765,7 +763,11 @@ mod tests {
     #[test]
     fn default_set_has_all_tables() {
         let r = WavetableRegistry::default_set();
-        assert!(r.len() >= 14, "expected at least 14 default tables, got {}", r.len());
+        assert!(
+            r.len() >= 14,
+            "expected at least 14 default tables, got {}",
+            r.len()
+        );
         for id in 0..14 {
             assert!(r.get(id).is_some(), "missing table {id}");
         }
@@ -882,7 +884,10 @@ mod tests {
         let crossings = count_zero_crossings(&mono);
         let cycles = crossings as f32 / 2.0;
         let est_hz = cycles * 48_000.0 / mono.len() as f32;
-        assert!((est_hz - 440.0).abs() < 5.0, "expected ~440 Hz, got {est_hz}");
+        assert!(
+            (est_hz - 440.0).abs() < 5.0,
+            "expected ~440 Hz, got {est_hz}"
+        );
     }
 }
 

@@ -130,12 +130,9 @@ impl Effect {
     /// Panics if `serde_json::to_string` fails on the automation
     /// (cannot happen for a well-formed `ParamAutomation`).
     #[must_use]
-    pub fn param_automation(
-        name: impl Into<String>,
-        automation: &crate::ParamAutomation,
-    ) -> Self {
-        let payload = serde_json::to_string(automation)
-            .expect("ParamAutomation serialises cleanly");
+    pub fn param_automation(name: impl Into<String>, automation: &crate::ParamAutomation) -> Self {
+        let payload =
+            serde_json::to_string(automation).expect("ParamAutomation serialises cleanly");
         Self {
             family: EffectFamily::Param,
             kind: name.into(),
@@ -235,12 +232,7 @@ pub fn effect_theory() -> Theory {
                 EffectFamily::Param => "Param",
             };
             let input = SortExpr::app(sort_name, Vec::new());
-            Operation::unary(
-                format!("perform_{}", f.tag()),
-                "e",
-                input,
-                result.clone(),
-            )
+            Operation::unary(format!("perform_{}", f.tag()), "e", input, result.clone())
         })
         .collect();
 

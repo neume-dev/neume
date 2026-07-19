@@ -119,7 +119,10 @@ pub fn voice_spans(source: &str) -> Vec<(String, SourceSpan)> {
 /// indicate misconfiguration, not user input we should crash on.
 fn parse_to_tree(source: &str) -> Option<Tree> {
     let mut parser = Parser::new();
-    if parser.set_language(&neume_grammar::LANGUAGE.into()).is_err() {
+    if parser
+        .set_language(&neume_grammar::LANGUAGE.into())
+        .is_err()
+    {
         return None;
     }
     // Cap tree-sitter exploration with a wall-clock deadline. Error
@@ -128,9 +131,8 @@ fn parse_to_tree(source: &str) -> Option<Tree> {
     // leak gigabytes. Well-formed parses finish in microseconds.
     let bytes = source.as_bytes();
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
-    let mut watchdog = move |_state: &tree_sitter::ParseState| -> bool {
-        std::time::Instant::now() >= deadline
-    };
+    let mut watchdog =
+        move |_state: &tree_sitter::ParseState| -> bool { std::time::Instant::now() >= deadline };
     let opts = ParseOptions::new().progress_callback(&mut watchdog);
     parser.parse_with_options(&mut |off, _pos| &bytes[off..], None, Some(opts))
 }
@@ -148,11 +150,7 @@ fn parse_to_tree(source: &str) -> Option<Tree> {
 /// when the user is editing native `.neu` source; in practice it's
 /// well under a millisecond for the microhouse-scale fixtures the
 /// TUI exercises.
-fn walk_for_voice_decls(
-    node: Node<'_>,
-    src_bytes: &[u8],
-    out: &mut Vec<(String, SourceSpan)>,
-) {
+fn walk_for_voice_decls(node: Node<'_>, src_bytes: &[u8], out: &mut Vec<(String, SourceSpan)>) {
     if node.kind() == "voice_decl" {
         if let Some(entry) = voice_decl_entry(node, src_bytes) {
             out.push(entry);
@@ -179,10 +177,7 @@ fn walk_for_voice_decls(
 /// voice name to look up the schedule entry, and the span to know
 /// what to paint. The `bus` and `body` are reachable from the
 /// declaration's other fields when downstream consumers need them.
-fn voice_decl_entry(
-    node: Node<'_>,
-    src_bytes: &[u8],
-) -> Option<(String, SourceSpan)> {
+fn voice_decl_entry(node: Node<'_>, src_bytes: &[u8]) -> Option<(String, SourceSpan)> {
     let name_node = node.child_by_field_name("name")?;
     let name_bytes = src_bytes.get(name_node.start_byte()..name_node.end_byte())?;
     let name = std::str::from_utf8(name_bytes).ok()?.to_owned();
@@ -260,11 +255,7 @@ pub fn voice_event_spans(source: &str) -> VoiceEventSpans {
     out
 }
 
-fn collect_voice_event_spans(
-    node: Node<'_>,
-    src_bytes: &[u8],
-    out: &mut VoiceEventSpans,
-) {
+fn collect_voice_event_spans(node: Node<'_>, src_bytes: &[u8], out: &mut VoiceEventSpans) {
     if node.kind() == "voice_decl" {
         if let Some((name, spans)) = voice_decl_event_spans(node, src_bytes) {
             if !spans.is_empty() {
@@ -286,10 +277,7 @@ fn collect_voice_event_spans(
 /// resolve. Returns `None` for voices whose body is not a
 /// `mini_string` (let-reference, lens chain, etc.) and for voices
 /// whose mini-string uses non-linear constructs.
-fn voice_decl_event_spans(
-    node: Node<'_>,
-    src_bytes: &[u8],
-) -> Option<(String, Vec<SourceSpan>)> {
+fn voice_decl_event_spans(node: Node<'_>, src_bytes: &[u8]) -> Option<(String, Vec<SourceSpan>)> {
     // Same name extraction as the coarse walker.
     let name_node = node.child_by_field_name("name")?;
     let name_bytes = src_bytes.get(name_node.start_byte()..name_node.end_byte())?;
@@ -326,10 +314,7 @@ fn voice_decl_event_spans(
         // The cast-and-construct is fallible only at extreme source
         // sizes (>4 GiB); we skip malformed entries rather than
         // panic so a pathological input degrades gracefully.
-        let span = SourceSpan::new(
-            u32::try_from(abs_start).ok()?,
-            u32::try_from(abs_end).ok()?,
-        )?;
+        let span = SourceSpan::new(u32::try_from(abs_start).ok()?, u32::try_from(abs_end).ok()?)?;
         spans.push(span);
     }
     Some((name, spans))
@@ -396,10 +381,17 @@ mod tests {
         let src = "voice kick on drums = \"bd ~ bd ~\"\n";
         let map = voice_event_spans(src);
         let spans = map.get("kick").expect("kick voice present");
-        assert_eq!(spans.len(), 2, "two events from two bd tokens; got {spans:?}");
+        assert_eq!(
+            spans.len(),
+            2,
+            "two events from two bd tokens; got {spans:?}"
+        );
         for span in spans {
             let s = &src[span.byte_start as usize..span.byte_end as usize];
-            assert_eq!(s, "bd", "each event span should slice exactly the bd token; got {s:?}");
+            assert_eq!(
+                s, "bd",
+                "each event span should slice exactly the bd token; got {s:?}"
+            );
         }
         // Spans should be source-order monotone.
         assert!(spans[0].byte_end <= spans[1].byte_start);
@@ -426,7 +418,10 @@ mod tests {
                    voice b on drums = \"bd*4\"\n\
                    voice c on drums = \"bd/2\"\n";
         let map = voice_event_spans(src);
-        assert!(map.is_empty(), "non-linear mini should not populate per-event spans; got {map:?}");
+        assert!(
+            map.is_empty(),
+            "non-linear mini should not populate per-event spans; got {map:?}"
+        );
     }
 
     #[test]
@@ -436,7 +431,10 @@ mod tests {
         let src = "let kick_pat = \"bd ~ bd ~\"\n\
                    voice kick on drums = kick_pat\n";
         let map = voice_event_spans(src);
-        assert!(map.is_empty(), "expression body should not populate per-event spans; got {map:?}");
+        assert!(
+            map.is_empty(),
+            "expression body should not populate per-event spans; got {map:?}"
+        );
     }
 
     #[test]

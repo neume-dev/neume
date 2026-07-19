@@ -551,8 +551,10 @@ impl ClockInSnapshot {
     /// Write a fresh PLL state. Cheap; safe to call from any thread.
     pub fn update(&self, locked: bool, bpm: f64, samples: u64) {
         self.locked.store(locked, Ordering::Relaxed);
-        self.estimated_bpm_micro
-            .store((bpm * 1_000_000.0).round().max(0.0) as u64, Ordering::Relaxed);
+        self.estimated_bpm_micro.store(
+            (bpm * 1_000_000.0).round().max(0.0) as u64,
+            Ordering::Relaxed,
+        );
         self.samples_consumed.store(samples, Ordering::Relaxed);
     }
 
@@ -657,7 +659,10 @@ mod tests {
                 }
             }
         }
-        assert!(start_seen, "Start byte should be emitted on the first block");
+        assert!(
+            start_seen,
+            "Start byte should be emitted on the first block"
+        );
         // Allow a small rounding tolerance for clocks landing on the
         // block boundary.
         assert!(
@@ -813,7 +818,10 @@ mod tests {
             DriftAction::Snap { new_bpm: 130.0 }
         );
         assert_eq!(drift_decision(120.0, 122.0), DriftAction::Track);
-        assert_eq!(drift_decision(0.0, 120.0), DriftAction::Snap { new_bpm: 120.0 });
+        assert_eq!(
+            drift_decision(0.0, 120.0),
+            DriftAction::Snap { new_bpm: 120.0 }
+        );
     }
 
     #[test]

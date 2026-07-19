@@ -357,15 +357,11 @@ pub static FORM_RECIPES: LazyLock<HashMap<&'static str, FormFeatures>> = LazyLoc
             name: "dastgah_form".into(),
             order: order(OrderKind::Linear, false),
             discipline: FormDiscipline::CyclicExposition,
-            section_kinds: sections(&[
-                "daramad",
-                "gusheh",
-                "owj",
-                "forud",
-            ]),
+            section_kinds: sections(&["daramad", "gusheh", "owj", "forud"]),
             is_hierarchical: true,
             has_explicit_climax: true,
-            notes: "Persian dastgah radif: ordered gusheh suite climbing to owj and returning.".into(),
+            notes: "Persian dastgah radif: ordered gusheh suite climbing to owj and returning."
+                .into(),
             ..FormFeatures::new()
         },
     );

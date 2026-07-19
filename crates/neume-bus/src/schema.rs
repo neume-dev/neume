@@ -71,7 +71,12 @@ pub fn port_schema() -> Result<Schema, SchemaError> {
         .edge("port_kind", "port_kind.cv", "variant", Some("cv"))?
         .edge("port_kind", "port_kind.audio", "variant", Some("audio"))?
         .edge("port_kind", "port_kind.custom", "variant", Some("custom"))?
-        .edge("port_kind.custom", "port_kind.custom.tag", "prop", Some("tag"))?
+        .edge(
+            "port_kind.custom",
+            "port_kind.custom.tag",
+            "prop",
+            Some("tag"),
+        )?
         .build()
 }
 
@@ -102,22 +107,82 @@ pub fn typed_bus_schema() -> Result<Schema, SchemaError> {
         .edge("typed_bus", "typed_bus.hole", "variant", Some("hole"))?
         .edge("typed_bus", "typed_bus.sink", "variant", Some("sink"))?
         .edge("typed_bus", "typed_bus.series", "variant", Some("series"))?
-        .edge("typed_bus", "typed_bus.parallel", "variant", Some("parallel"))?
+        .edge(
+            "typed_bus",
+            "typed_bus.parallel",
+            "variant",
+            Some("parallel"),
+        )?
         // Per-variant field edges.
-        .edge("typed_bus.hole", "typed_bus.hole.kind", "prop", Some("kind"))?
-        .edge("typed_bus.sink", "typed_bus.sink.name", "prop", Some("name"))?
-        .edge("typed_bus.sink", "typed_bus.sink.kind", "prop", Some("kind"))?
-        .edge("typed_bus.series", "typed_bus.series.left", "prop", Some("left"))?
-        .edge("typed_bus.series", "typed_bus.series.right", "prop", Some("right"))?
-        .edge("typed_bus.parallel", "typed_bus.parallel.left", "prop", Some("left"))?
-        .edge("typed_bus.parallel", "typed_bus.parallel.right", "prop", Some("right"))?
+        .edge(
+            "typed_bus.hole",
+            "typed_bus.hole.kind",
+            "prop",
+            Some("kind"),
+        )?
+        .edge(
+            "typed_bus.sink",
+            "typed_bus.sink.name",
+            "prop",
+            Some("name"),
+        )?
+        .edge(
+            "typed_bus.sink",
+            "typed_bus.sink.kind",
+            "prop",
+            Some("kind"),
+        )?
+        .edge(
+            "typed_bus.series",
+            "typed_bus.series.left",
+            "prop",
+            Some("left"),
+        )?
+        .edge(
+            "typed_bus.series",
+            "typed_bus.series.right",
+            "prop",
+            Some("right"),
+        )?
+        .edge(
+            "typed_bus.parallel",
+            "typed_bus.parallel.left",
+            "prop",
+            Some("left"),
+        )?
+        .edge(
+            "typed_bus.parallel",
+            "typed_bus.parallel.right",
+            "prop",
+            Some("right"),
+        )?
         // Recursive type-edges: series/parallel.left/right reference the
         // typed_bus union (the recursion). We use a "type" edge to
         // express the typing relation.
-        .edge("typed_bus.series.left", "typed_bus", "type", Some("typed_bus"))?
-        .edge("typed_bus.series.right", "typed_bus", "type", Some("typed_bus"))?
-        .edge("typed_bus.parallel.left", "typed_bus", "type", Some("typed_bus"))?
-        .edge("typed_bus.parallel.right", "typed_bus", "type", Some("typed_bus"))?
+        .edge(
+            "typed_bus.series.left",
+            "typed_bus",
+            "type",
+            Some("typed_bus"),
+        )?
+        .edge(
+            "typed_bus.series.right",
+            "typed_bus",
+            "type",
+            Some("typed_bus"),
+        )?
+        .edge(
+            "typed_bus.parallel.left",
+            "typed_bus",
+            "type",
+            Some("typed_bus"),
+        )?
+        .edge(
+            "typed_bus.parallel.right",
+            "typed_bus",
+            "type",
+            Some("typed_bus"),
+        )?
         .build()
 }
 

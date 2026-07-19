@@ -56,9 +56,7 @@ impl Handler for LensHandler {
         let name = match &effect.args {
             ModelValue::Str(s) => s.clone(),
             _ => {
-                return Err(HandlerError::Rejected(
-                    "lens apply: expected Str".into(),
-                ));
+                return Err(HandlerError::Rejected("lens apply: expected Str".into()));
             }
         };
         self.applied.push(name.clone());
@@ -130,7 +128,11 @@ mod tests {
     fn non_str_args_are_rejected() {
         let mut h = LensHandler::new();
         let err = h
-            .handle(&Effect::new(EffectFamily::Lens, "apply", ModelValue::Int(1)))
+            .handle(&Effect::new(
+                EffectFamily::Lens,
+                "apply",
+                ModelValue::Int(1),
+            ))
             .unwrap_err();
         assert!(matches!(err, HandlerError::Rejected(_)));
     }

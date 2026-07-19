@@ -57,10 +57,25 @@ pub fn midi_event_schema() -> Result<Schema, SchemaError> {
         .vertex("midi_event.pitch", "primitive", None)?
         .vertex("midi_event.velocity", "primitive", None)?
         .vertex("midi_event.channel", "primitive", None)?
-        .edge("midi_event", "midi_event.start_tick", "prop", Some("start_tick"))?
-        .edge("midi_event", "midi_event.duration_ticks", "prop", Some("duration_ticks"))?
+        .edge(
+            "midi_event",
+            "midi_event.start_tick",
+            "prop",
+            Some("start_tick"),
+        )?
+        .edge(
+            "midi_event",
+            "midi_event.duration_ticks",
+            "prop",
+            Some("duration_ticks"),
+        )?
         .edge("midi_event", "midi_event.pitch", "prop", Some("pitch"))?
-        .edge("midi_event", "midi_event.velocity", "prop", Some("velocity"))?
+        .edge(
+            "midi_event",
+            "midi_event.velocity",
+            "prop",
+            Some("velocity"),
+        )?
         .edge("midi_event", "midi_event.channel", "prop", Some("channel"))?
         .build()
 }
@@ -92,10 +107,25 @@ pub fn pattern_schema() -> Result<Schema, SchemaError> {
         .edge("pattern.events", "midi_event", "item", Some("item"))?
         // MidiEvent prop edges (same as in midi_event_schema, replicated for
         // the self-contained presentation).
-        .edge("midi_event", "midi_event.start_tick", "prop", Some("start_tick"))?
-        .edge("midi_event", "midi_event.duration_ticks", "prop", Some("duration_ticks"))?
+        .edge(
+            "midi_event",
+            "midi_event.start_tick",
+            "prop",
+            Some("start_tick"),
+        )?
+        .edge(
+            "midi_event",
+            "midi_event.duration_ticks",
+            "prop",
+            Some("duration_ticks"),
+        )?
         .edge("midi_event", "midi_event.pitch", "prop", Some("pitch"))?
-        .edge("midi_event", "midi_event.velocity", "prop", Some("velocity"))?
+        .edge(
+            "midi_event",
+            "midi_event.velocity",
+            "prop",
+            Some("velocity"),
+        )?
         .edge("midi_event", "midi_event.channel", "prop", Some("channel"))?
         .build()
 }
@@ -143,7 +173,12 @@ pub fn section_schema() -> Result<Schema, SchemaError> {
         .vertex("voice", "record", None)?
         .edge("section", "section.name", "prop", Some("name"))?
         .edge("section", "section.start_tick", "prop", Some("start_tick"))?
-        .edge("section", "section.duration_ticks", "prop", Some("duration_ticks"))?
+        .edge(
+            "section",
+            "section.duration_ticks",
+            "prop",
+            Some("duration_ticks"),
+        )?
         .edge("section", "section.voices", "prop", Some("voices"))?
         .edge("section.voices", "voice", "item", Some("item"))?
         .build()

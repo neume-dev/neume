@@ -177,7 +177,11 @@ fn cross_bus_voices_preserve_bus_assignment_through_every_lossless_view() {
                 .iter()
                 .find(|v| v.name == orig.name)
                 .expect("voice present after round-trip");
-            assert_eq!(matched.bus, orig.bus, "{lang:?}: bus for {} drifted", orig.name);
+            assert_eq!(
+                matched.bus, orig.bus,
+                "{lang:?}: bus for {} drifted",
+                orig.name
+            );
         }
     }
 }
@@ -333,7 +337,10 @@ fn editing_voice_body_in_one_view_propagates_through_hub() {
     let neume_src = emit_view(Language::Neume, &pv);
     let tidal_src = translate(Language::Neume, Language::Tidal, &neume_src);
     let edited_tidal = tidal_src.replace(r#"s "bd ~ bd ~""#, r#"s "bd bd bd bd""#);
-    assert_ne!(edited_tidal, tidal_src, "the edit replacement must change the source");
+    assert_ne!(
+        edited_tidal, tidal_src,
+        "the edit replacement must change the source"
+    );
     let back_to_neume = translate(Language::Tidal, Language::Neume, &edited_tidal);
     assert!(
         back_to_neume.contains(r#"voice kick on drums = "bd bd bd bd""#),
@@ -414,7 +421,10 @@ fn tidal_mini_lossy_projection_survives_self_loop() {
     };
     let emitted = emit_view(Language::TidalMini, &pv);
     let recovered = parse_view(Language::TidalMini, &emitted);
-    assert_eq!(recovered, pv, "TidalMini self-loop should be identity for canonical single-voice");
+    assert_eq!(
+        recovered, pv,
+        "TidalMini self-loop should be identity for canonical single-voice"
+    );
 }
 
 #[test]

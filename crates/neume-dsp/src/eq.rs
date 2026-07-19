@@ -326,7 +326,9 @@ fn step_band(state: &mut BandState, x: f32) -> f32 {
 #[must_use]
 fn default_band_frequency(index: usize) -> f32 {
     // Ableton's EQ Eight default frequencies (Hz), approximate.
-    [80.0, 120.0, 300.0, 800.0, 2_500.0, 5_000.0, 9_000.0, 14_000.0][index.min(BANDS - 1)]
+    [
+        80.0, 120.0, 300.0, 800.0, 2_500.0, 5_000.0, 9_000.0, 14_000.0,
+    ][index.min(BANDS - 1)]
 }
 
 #[inline]

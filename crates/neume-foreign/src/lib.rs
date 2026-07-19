@@ -49,9 +49,9 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
-pub mod registry;
 pub mod bridge;
 pub mod bridges;
+pub mod registry;
 pub mod target_schemas;
 pub mod views;
 

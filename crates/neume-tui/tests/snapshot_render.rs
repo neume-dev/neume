@@ -31,7 +31,8 @@ fn render(app: &mut App, w: u16, h: u16) -> String {
 #[test]
 fn composition_layout_shows_title_and_help_hint() {
     let mut app = App::new();
-    app.load_buffer("scratch", "voice kick on drums = \"bd ~ bd ~\"\n").unwrap();
+    app.load_buffer("scratch", "voice kick on drums = \"bd ~ bd ~\"\n")
+        .unwrap();
     let buffer = render(&mut app, 100, 24);
     assert!(buffer.contains("neume composition"));
     assert!(buffer.contains("F1 help"));

@@ -33,8 +33,8 @@ use std::path::PathBuf;
 
 use clap::Args;
 use neume_rt::{
-    ClapHost, PluginFormat, PluginHost, PluginParam, PluginParamFlags, Vst3Host,
-    clap_load_entry, vst3_load_entry,
+    ClapHost, PluginFormat, PluginHost, PluginParam, PluginParamFlags, Vst3Host, clap_load_entry,
+    vst3_load_entry,
 };
 
 use crate::CliError;
@@ -185,10 +185,7 @@ fn format_flags(flags: PluginParamFlags) -> String {
     parts.join(",")
 }
 
-fn resolve_vst3_selector(
-    path: &std::path::Path,
-    selector: &str,
-) -> Result<String, CliError> {
+fn resolve_vst3_selector(path: &std::path::Path, selector: &str) -> Result<String, CliError> {
     // SAFETY: see `run_list`.
     let descs = unsafe { vst3_load_entry(path) }
         .map_err(|e| CliError::Io(std::io::Error::other(e.to_string())))?;
@@ -215,10 +212,7 @@ fn resolve_vst3_selector(
     ))))
 }
 
-fn resolve_clap_selector(
-    path: &std::path::Path,
-    selector: &str,
-) -> Result<String, CliError> {
+fn resolve_clap_selector(path: &std::path::Path, selector: &str) -> Result<String, CliError> {
     // SAFETY: see `run_list`.
     let descs = unsafe { clap_load_entry(path) }
         .map_err(|e| CliError::Io(std::io::Error::other(e.to_string())))?;

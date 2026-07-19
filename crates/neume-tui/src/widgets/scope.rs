@@ -34,7 +34,9 @@ use ringbuf::traits::Consumer;
 use crate::theme::{Role, Theme};
 
 /// Block-character ramp (8 vertical bins).
-const VERTICAL_RAMP: [char; 8] = ['\u{2581}', '\u{2582}', '\u{2583}', '\u{2584}', '\u{2585}', '\u{2586}', '\u{2587}', '\u{2588}'];
+const VERTICAL_RAMP: [char; 8] = [
+    '\u{2581}', '\u{2582}', '\u{2583}', '\u{2584}', '\u{2585}', '\u{2586}', '\u{2587}', '\u{2588}',
+];
 
 /// Time window the scope renders.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -398,7 +400,11 @@ fn apply_trigger(
     match crossing {
         Some(idx) if idx < left.len() => {
             let l = left[idx..].to_vec();
-            let r = if right.len() > idx { right[idx..].to_vec() } else { right };
+            let r = if right.len() > idx {
+                right[idx..].to_vec()
+            } else {
+                right
+            };
             (l, r)
         }
         _ => (left, right),
@@ -519,7 +525,12 @@ fn render_lines(frame: &mut Frame<'_>, area: Rect, plot: &[String], theme: &Them
     for (i, row) in plot.iter().enumerate() {
         let mut spans: Vec<Span<'static>> = Vec::with_capacity(2);
         if i == 0 {
-            spans.push(Span::styled(label.to_owned(), theme.style(Role::ForegroundDim).add_modifier(Modifier::BOLD)));
+            spans.push(Span::styled(
+                label.to_owned(),
+                theme
+                    .style(Role::ForegroundDim)
+                    .add_modifier(Modifier::BOLD),
+            ));
         } else {
             spans.push(Span::raw("   "));
         }
@@ -622,7 +633,8 @@ mod tests {
         // column.
         let top = &lp[0];
         assert!(
-            top.chars().any(|c| c == VERTICAL_RAMP[VERTICAL_RAMP.len() - 1]),
+            top.chars()
+                .any(|c| c == VERTICAL_RAMP[VERTICAL_RAMP.len() - 1]),
             "expected saturated column at top, got `{top}`",
         );
     }

@@ -63,9 +63,7 @@ impl Handler for SchedHandler {
                 let n = match effect.args {
                     ModelValue::Int(n) => n,
                     _ => {
-                        return Err(HandlerError::Rejected(
-                            "advance: expected Int".into(),
-                        ));
+                        return Err(HandlerError::Rejected("advance: expected Int".into()));
                     }
                 };
                 self.tick = self.tick.saturating_add(n);
@@ -90,7 +88,11 @@ mod tests {
     fn advance_returns_new_cursor() {
         let mut h = SchedHandler::new();
         let r = h
-            .handle(&Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(7)))
+            .handle(&Effect::new(
+                EffectFamily::Sched,
+                "advance",
+                ModelValue::Int(7),
+            ))
             .unwrap();
         assert_eq!(r, ModelValue::Int(7));
         assert_eq!(h.tick, 7);
@@ -102,10 +104,18 @@ mod tests {
         for (a, b) in [(0, 0), (3, 5), (10, 100), (1, 1)] {
             let mut split = SchedHandler::new();
             split
-                .handle(&Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(a)))
+                .handle(&Effect::new(
+                    EffectFamily::Sched,
+                    "advance",
+                    ModelValue::Int(a),
+                ))
                 .unwrap();
             split
-                .handle(&Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(b)))
+                .handle(&Effect::new(
+                    EffectFamily::Sched,
+                    "advance",
+                    ModelValue::Int(b),
+                ))
                 .unwrap();
 
             let mut combined = SchedHandler::new();
@@ -129,8 +139,12 @@ mod tests {
         let mut h = SchedHandler::new();
         let mut prev = 0i64;
         for n in [0i64, 1, 2, 5, 10, 0, 100] {
-            h.handle(&Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(n)))
-                .unwrap();
+            h.handle(&Effect::new(
+                EffectFamily::Sched,
+                "advance",
+                ModelValue::Int(n),
+            ))
+            .unwrap();
             assert!(
                 h.tick >= prev,
                 "tick must be monotone non-decreasing under advance({n})"
@@ -142,14 +156,30 @@ mod tests {
     #[test]
     fn emit_records_event_at_current_cursor() {
         let mut h = SchedHandler::new();
-        h.handle(&Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(48)))
-            .unwrap();
-        h.handle(&Effect::new(EffectFamily::Sched, "emit", ModelValue::Int(60)))
-            .unwrap();
-        h.handle(&Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(48)))
-            .unwrap();
-        h.handle(&Effect::new(EffectFamily::Sched, "emit", ModelValue::Int(62)))
-            .unwrap();
+        h.handle(&Effect::new(
+            EffectFamily::Sched,
+            "advance",
+            ModelValue::Int(48),
+        ))
+        .unwrap();
+        h.handle(&Effect::new(
+            EffectFamily::Sched,
+            "emit",
+            ModelValue::Int(60),
+        ))
+        .unwrap();
+        h.handle(&Effect::new(
+            EffectFamily::Sched,
+            "advance",
+            ModelValue::Int(48),
+        ))
+        .unwrap();
+        h.handle(&Effect::new(
+            EffectFamily::Sched,
+            "emit",
+            ModelValue::Int(62),
+        ))
+        .unwrap();
         assert_eq!(h.emitted.len(), 2);
         assert_eq!(h.emitted[0], (48, ModelValue::Int(60)));
         assert_eq!(h.emitted[1], (96, ModelValue::Int(62)));
@@ -159,7 +189,11 @@ mod tests {
     fn unknown_kind_is_rejected() {
         let mut h = SchedHandler::new();
         let err = h
-            .handle(&Effect::new(EffectFamily::Sched, "no_such_op", ModelValue::Null))
+            .handle(&Effect::new(
+                EffectFamily::Sched,
+                "no_such_op",
+                ModelValue::Null,
+            ))
             .unwrap_err();
         assert!(matches!(err, HandlerError::Rejected(_)));
     }
@@ -168,7 +202,11 @@ mod tests {
     fn wrong_family_is_rejected() {
         let mut h = SchedHandler::new();
         let err = h
-            .handle(&Effect::new(EffectFamily::Lens, "transpose", ModelValue::Null))
+            .handle(&Effect::new(
+                EffectFamily::Lens,
+                "transpose",
+                ModelValue::Null,
+            ))
             .unwrap_err();
         assert!(matches!(err, HandlerError::Rejected(_)));
     }

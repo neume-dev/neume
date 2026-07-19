@@ -10,8 +10,8 @@ use neume_core::ticks::{BAR, QUARTER, SIXTEENTH};
 use neume_core::{MidiEvent, Pattern};
 
 use neume_lens::{
-    apply_accent_pattern, apply_groove, apply_phrase_contour, apply_vinyl_drift, fade_in, ghost,
-    humanize, push_pull_beats, strip, swing, uniform_noise, LensTarget, PhraseContour,
+    LensTarget, PhraseContour, apply_accent_pattern, apply_groove, apply_phrase_contour,
+    apply_vinyl_drift, fade_in, ghost, humanize, push_pull_beats, strip, swing, uniform_noise,
 };
 
 const SEED: u64 = 42;

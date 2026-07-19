@@ -228,7 +228,8 @@ fn capstone_composition_lifecycle_through_history_and_olog() {
             }
             if head_olog.has_directed_path(v, w) {
                 assert!(
-                    tc.relations().any(|(e, _)| e.src.as_str() == v && e.tgt.as_str() == w),
+                    tc.relations()
+                        .any(|(e, _)| e.src.as_str() == v && e.tgt.as_str() == w),
                     "tc(HEAD olog) must carry direct edge {v}->{w}"
                 );
             }

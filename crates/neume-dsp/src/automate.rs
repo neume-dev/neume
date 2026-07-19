@@ -11,9 +11,9 @@
 //! built-in synth tracks.
 
 use crate::{
-    BitCrush, BitCrushParams, CoarsePitch, CoarsePitchParams, Compressor, CompressorParams,
-    Delay, DelayParams, EqEight, EqEightParams, FormantFilter, FormantParams, Limiter,
-    LimiterParams, Reverb, ReverbParams, Saturator, SaturatorParams,
+    BitCrush, BitCrushParams, CoarsePitch, CoarsePitchParams, Compressor, CompressorParams, Delay,
+    DelayParams, EqEight, EqEightParams, FormantFilter, FormantParams, Limiter, LimiterParams,
+    Reverb, ReverbParams, Saturator, SaturatorParams,
 };
 
 /// One addressable field on an automatable effect: its canonical
@@ -83,12 +83,36 @@ fn normalise(name: &str) -> String {
 // ---------------------------------------------------------------------------
 
 const REVERB_FIELDS: &[AutomatableField] = &[
-    AutomatableField { name: "predelay_ms", range: (0.0, 250.0), default: 12.0 },
-    AutomatableField { name: "size",        range: (0.0, 1.0),   default: 0.65 },
-    AutomatableField { name: "decay_s",     range: (0.05, 30.0), default: 1.8 },
-    AutomatableField { name: "damping",     range: (0.0, 1.0),   default: 0.45 },
-    AutomatableField { name: "width",       range: (0.0, 1.0),   default: 1.0 },
-    AutomatableField { name: "mix",         range: (0.0, 1.0),   default: 1.0 },
+    AutomatableField {
+        name: "predelay_ms",
+        range: (0.0, 250.0),
+        default: 12.0,
+    },
+    AutomatableField {
+        name: "size",
+        range: (0.0, 1.0),
+        default: 0.65,
+    },
+    AutomatableField {
+        name: "decay_s",
+        range: (0.05, 30.0),
+        default: 1.8,
+    },
+    AutomatableField {
+        name: "damping",
+        range: (0.0, 1.0),
+        default: 0.45,
+    },
+    AutomatableField {
+        name: "width",
+        range: (0.0, 1.0),
+        default: 1.0,
+    },
+    AutomatableField {
+        name: "mix",
+        range: (0.0, 1.0),
+        default: 1.0,
+    },
 ];
 
 fn reverb_canonical(name: &str) -> Option<&'static str> {
@@ -104,8 +128,12 @@ fn reverb_canonical(name: &str) -> Option<&'static str> {
 }
 
 impl Automatable for Reverb {
-    fn kind_name(&self) -> &'static str { "reverb" }
-    fn field_descriptors(&self) -> &'static [AutomatableField] { REVERB_FIELDS }
+    fn kind_name(&self) -> &'static str {
+        "reverb"
+    }
+    fn field_descriptors(&self) -> &'static [AutomatableField] {
+        REVERB_FIELDS
+    }
 
     fn resolve_field_name(&self, name: &str) -> Option<&'static str> {
         reverb_canonical(name)
@@ -125,7 +153,9 @@ impl Automatable for Reverb {
     }
 
     fn set_field(&mut self, name: &str, value: f32) -> bool {
-        let Some(canonical) = reverb_canonical(name) else { return false };
+        let Some(canonical) = reverb_canonical(name) else {
+            return false;
+        };
         let descriptor = REVERB_FIELDS.iter().find(|f| f.name == canonical).unwrap();
         let v = value.clamp(descriptor.range.0, descriptor.range.1);
         let mut p = *self.params();
@@ -158,13 +188,41 @@ impl Automatable for Reverb {
 // ---------------------------------------------------------------------------
 
 const DELAY_FIELDS: &[AutomatableField] = &[
-    AutomatableField { name: "time_l_s",  range: (0.001, 5.0), default: 0.375 },
-    AutomatableField { name: "time_r_s",  range: (0.001, 5.0), default: 0.500 },
-    AutomatableField { name: "feedback",  range: (0.0, 0.99),  default: 0.4 },
-    AutomatableField { name: "cross_feed",range: (0.0, 0.99),  default: 0.15 },
-    AutomatableField { name: "lp_hz",     range: (200.0, 20_000.0), default: 8_000.0 },
-    AutomatableField { name: "hp_hz",     range: (10.0, 5_000.0),   default: 80.0 },
-    AutomatableField { name: "mix",       range: (0.0, 1.0),   default: 0.5 },
+    AutomatableField {
+        name: "time_l_s",
+        range: (0.001, 5.0),
+        default: 0.375,
+    },
+    AutomatableField {
+        name: "time_r_s",
+        range: (0.001, 5.0),
+        default: 0.500,
+    },
+    AutomatableField {
+        name: "feedback",
+        range: (0.0, 0.99),
+        default: 0.4,
+    },
+    AutomatableField {
+        name: "cross_feed",
+        range: (0.0, 0.99),
+        default: 0.15,
+    },
+    AutomatableField {
+        name: "lp_hz",
+        range: (200.0, 20_000.0),
+        default: 8_000.0,
+    },
+    AutomatableField {
+        name: "hp_hz",
+        range: (10.0, 5_000.0),
+        default: 80.0,
+    },
+    AutomatableField {
+        name: "mix",
+        range: (0.0, 1.0),
+        default: 0.5,
+    },
 ];
 
 fn delay_canonical(name: &str) -> Option<&'static str> {
@@ -182,10 +240,16 @@ fn delay_canonical(name: &str) -> Option<&'static str> {
 }
 
 impl Automatable for Delay {
-    fn kind_name(&self) -> &'static str { "delay" }
-    fn field_descriptors(&self) -> &'static [AutomatableField] { DELAY_FIELDS }
+    fn kind_name(&self) -> &'static str {
+        "delay"
+    }
+    fn field_descriptors(&self) -> &'static [AutomatableField] {
+        DELAY_FIELDS
+    }
 
-    fn resolve_field_name(&self, name: &str) -> Option<&'static str> { delay_canonical(name) }
+    fn resolve_field_name(&self, name: &str) -> Option<&'static str> {
+        delay_canonical(name)
+    }
 
     fn get_field(&self, name: &str) -> Option<f32> {
         let p = *self.params();
@@ -202,7 +266,9 @@ impl Automatable for Delay {
     }
 
     fn set_field(&mut self, name: &str, value: f32) -> bool {
-        let Some(canonical) = delay_canonical(name) else { return false };
+        let Some(canonical) = delay_canonical(name) else {
+            return false;
+        };
         let descriptor = DELAY_FIELDS.iter().find(|f| f.name == canonical).unwrap();
         let v = value.clamp(descriptor.range.0, descriptor.range.1);
         let mut p = *self.params();
@@ -236,13 +302,41 @@ impl Automatable for Delay {
 // ---------------------------------------------------------------------------
 
 const COMPRESSOR_FIELDS: &[AutomatableField] = &[
-    AutomatableField { name: "threshold_db", range: (-60.0, 0.0), default: -18.0 },
-    AutomatableField { name: "ratio",        range: (1.0, 20.0),  default: 4.0 },
-    AutomatableField { name: "knee_db",      range: (0.0, 24.0),  default: 6.0 },
-    AutomatableField { name: "attack_ms",    range: (0.1, 200.0), default: 10.0 },
-    AutomatableField { name: "release_ms",   range: (1.0, 2000.0),default: 150.0 },
-    AutomatableField { name: "makeup_db",    range: (-24.0, 24.0),default: 0.0 },
-    AutomatableField { name: "mix",          range: (0.0, 1.0),   default: 1.0 },
+    AutomatableField {
+        name: "threshold_db",
+        range: (-60.0, 0.0),
+        default: -18.0,
+    },
+    AutomatableField {
+        name: "ratio",
+        range: (1.0, 20.0),
+        default: 4.0,
+    },
+    AutomatableField {
+        name: "knee_db",
+        range: (0.0, 24.0),
+        default: 6.0,
+    },
+    AutomatableField {
+        name: "attack_ms",
+        range: (0.1, 200.0),
+        default: 10.0,
+    },
+    AutomatableField {
+        name: "release_ms",
+        range: (1.0, 2000.0),
+        default: 150.0,
+    },
+    AutomatableField {
+        name: "makeup_db",
+        range: (-24.0, 24.0),
+        default: 0.0,
+    },
+    AutomatableField {
+        name: "mix",
+        range: (0.0, 1.0),
+        default: 1.0,
+    },
 ];
 
 fn compressor_canonical(name: &str) -> Option<&'static str> {
@@ -259,10 +353,16 @@ fn compressor_canonical(name: &str) -> Option<&'static str> {
 }
 
 impl Automatable for Compressor {
-    fn kind_name(&self) -> &'static str { "compressor" }
-    fn field_descriptors(&self) -> &'static [AutomatableField] { COMPRESSOR_FIELDS }
+    fn kind_name(&self) -> &'static str {
+        "compressor"
+    }
+    fn field_descriptors(&self) -> &'static [AutomatableField] {
+        COMPRESSOR_FIELDS
+    }
 
-    fn resolve_field_name(&self, name: &str) -> Option<&'static str> { compressor_canonical(name) }
+    fn resolve_field_name(&self, name: &str) -> Option<&'static str> {
+        compressor_canonical(name)
+    }
 
     fn get_field(&self, name: &str) -> Option<f32> {
         let p = *self.params();
@@ -279,8 +379,13 @@ impl Automatable for Compressor {
     }
 
     fn set_field(&mut self, name: &str, value: f32) -> bool {
-        let Some(canonical) = compressor_canonical(name) else { return false };
-        let descriptor = COMPRESSOR_FIELDS.iter().find(|f| f.name == canonical).unwrap();
+        let Some(canonical) = compressor_canonical(name) else {
+            return false;
+        };
+        let descriptor = COMPRESSOR_FIELDS
+            .iter()
+            .find(|f| f.name == canonical)
+            .unwrap();
         let v = value.clamp(descriptor.range.0, descriptor.range.1);
         let mut p = *self.params();
         match canonical {
@@ -313,9 +418,21 @@ impl Automatable for Compressor {
 // ---------------------------------------------------------------------------
 
 const LIMITER_FIELDS: &[AutomatableField] = &[
-    AutomatableField { name: "ceiling_db",   range: (-24.0, 0.0), default: -1.0 },
-    AutomatableField { name: "lookahead_ms", range: (0.0, 20.0),  default: 2.0 },
-    AutomatableField { name: "release_ms",   range: (1.0, 1000.0),default: 80.0 },
+    AutomatableField {
+        name: "ceiling_db",
+        range: (-24.0, 0.0),
+        default: -1.0,
+    },
+    AutomatableField {
+        name: "lookahead_ms",
+        range: (0.0, 20.0),
+        default: 2.0,
+    },
+    AutomatableField {
+        name: "release_ms",
+        range: (1.0, 1000.0),
+        default: 80.0,
+    },
 ];
 
 fn limiter_canonical(name: &str) -> Option<&'static str> {
@@ -328,10 +445,16 @@ fn limiter_canonical(name: &str) -> Option<&'static str> {
 }
 
 impl Automatable for Limiter {
-    fn kind_name(&self) -> &'static str { "limiter" }
-    fn field_descriptors(&self) -> &'static [AutomatableField] { LIMITER_FIELDS }
+    fn kind_name(&self) -> &'static str {
+        "limiter"
+    }
+    fn field_descriptors(&self) -> &'static [AutomatableField] {
+        LIMITER_FIELDS
+    }
 
-    fn resolve_field_name(&self, name: &str) -> Option<&'static str> { limiter_canonical(name) }
+    fn resolve_field_name(&self, name: &str) -> Option<&'static str> {
+        limiter_canonical(name)
+    }
 
     fn get_field(&self, name: &str) -> Option<f32> {
         let p = *self.params();
@@ -344,7 +467,9 @@ impl Automatable for Limiter {
     }
 
     fn set_field(&mut self, name: &str, value: f32) -> bool {
-        let Some(canonical) = limiter_canonical(name) else { return false };
+        let Some(canonical) = limiter_canonical(name) else {
+            return false;
+        };
         let descriptor = LIMITER_FIELDS.iter().find(|f| f.name == canonical).unwrap();
         let v = value.clamp(descriptor.range.0, descriptor.range.1);
         let mut p = *self.params();
@@ -374,9 +499,21 @@ impl Automatable for Limiter {
 // ---------------------------------------------------------------------------
 
 const SATURATOR_FIELDS: &[AutomatableField] = &[
-    AutomatableField { name: "drive_db",  range: (0.0, 24.0),  default: 6.0 },
-    AutomatableField { name: "output_db", range: (-24.0, 12.0),default: 0.0 },
-    AutomatableField { name: "mix",       range: (0.0, 1.0),   default: 1.0 },
+    AutomatableField {
+        name: "drive_db",
+        range: (0.0, 24.0),
+        default: 6.0,
+    },
+    AutomatableField {
+        name: "output_db",
+        range: (-24.0, 12.0),
+        default: 0.0,
+    },
+    AutomatableField {
+        name: "mix",
+        range: (0.0, 1.0),
+        default: 1.0,
+    },
 ];
 
 fn saturator_canonical(name: &str) -> Option<&'static str> {
@@ -389,10 +526,16 @@ fn saturator_canonical(name: &str) -> Option<&'static str> {
 }
 
 impl Automatable for Saturator {
-    fn kind_name(&self) -> &'static str { "saturator" }
-    fn field_descriptors(&self) -> &'static [AutomatableField] { SATURATOR_FIELDS }
+    fn kind_name(&self) -> &'static str {
+        "saturator"
+    }
+    fn field_descriptors(&self) -> &'static [AutomatableField] {
+        SATURATOR_FIELDS
+    }
 
-    fn resolve_field_name(&self, name: &str) -> Option<&'static str> { saturator_canonical(name) }
+    fn resolve_field_name(&self, name: &str) -> Option<&'static str> {
+        saturator_canonical(name)
+    }
 
     fn get_field(&self, name: &str) -> Option<f32> {
         let p = *self.params();
@@ -405,8 +548,13 @@ impl Automatable for Saturator {
     }
 
     fn set_field(&mut self, name: &str, value: f32) -> bool {
-        let Some(canonical) = saturator_canonical(name) else { return false };
-        let descriptor = SATURATOR_FIELDS.iter().find(|f| f.name == canonical).unwrap();
+        let Some(canonical) = saturator_canonical(name) else {
+            return false;
+        };
+        let descriptor = SATURATOR_FIELDS
+            .iter()
+            .find(|f| f.name == canonical)
+            .unwrap();
         let v = value.clamp(descriptor.range.0, descriptor.range.1);
         let mut p = *self.params();
         match canonical {
@@ -429,31 +577,131 @@ impl Automatable for Saturator {
 // ---------------------------------------------------------------------------
 
 const EQ_EIGHT_FIELDS: &[AutomatableField] = &[
-    AutomatableField { name: "band1_freq_hz", range: (10.0, 20_000.0), default: 80.0 },
-    AutomatableField { name: "band1_q",       range: (0.05, 18.0),     default: 0.71 },
-    AutomatableField { name: "band1_gain_db", range: (-24.0, 24.0),    default: 0.0 },
-    AutomatableField { name: "band2_freq_hz", range: (10.0, 20_000.0), default: 200.0 },
-    AutomatableField { name: "band2_q",       range: (0.05, 18.0),     default: 0.71 },
-    AutomatableField { name: "band2_gain_db", range: (-24.0, 24.0),    default: 0.0 },
-    AutomatableField { name: "band3_freq_hz", range: (10.0, 20_000.0), default: 500.0 },
-    AutomatableField { name: "band3_q",       range: (0.05, 18.0),     default: 0.71 },
-    AutomatableField { name: "band3_gain_db", range: (-24.0, 24.0),    default: 0.0 },
-    AutomatableField { name: "band4_freq_hz", range: (10.0, 20_000.0), default: 1_000.0 },
-    AutomatableField { name: "band4_q",       range: (0.05, 18.0),     default: 0.71 },
-    AutomatableField { name: "band4_gain_db", range: (-24.0, 24.0),    default: 0.0 },
-    AutomatableField { name: "band5_freq_hz", range: (10.0, 20_000.0), default: 2_000.0 },
-    AutomatableField { name: "band5_q",       range: (0.05, 18.0),     default: 0.71 },
-    AutomatableField { name: "band5_gain_db", range: (-24.0, 24.0),    default: 0.0 },
-    AutomatableField { name: "band6_freq_hz", range: (10.0, 20_000.0), default: 4_000.0 },
-    AutomatableField { name: "band6_q",       range: (0.05, 18.0),     default: 0.71 },
-    AutomatableField { name: "band6_gain_db", range: (-24.0, 24.0),    default: 0.0 },
-    AutomatableField { name: "band7_freq_hz", range: (10.0, 20_000.0), default: 8_000.0 },
-    AutomatableField { name: "band7_q",       range: (0.05, 18.0),     default: 0.71 },
-    AutomatableField { name: "band7_gain_db", range: (-24.0, 24.0),    default: 0.0 },
-    AutomatableField { name: "band8_freq_hz", range: (10.0, 20_000.0), default: 16_000.0 },
-    AutomatableField { name: "band8_q",       range: (0.05, 18.0),     default: 0.71 },
-    AutomatableField { name: "band8_gain_db", range: (-24.0, 24.0),    default: 0.0 },
-    AutomatableField { name: "output_gain_db", range: (-24.0, 24.0),   default: 0.0 },
+    AutomatableField {
+        name: "band1_freq_hz",
+        range: (10.0, 20_000.0),
+        default: 80.0,
+    },
+    AutomatableField {
+        name: "band1_q",
+        range: (0.05, 18.0),
+        default: 0.71,
+    },
+    AutomatableField {
+        name: "band1_gain_db",
+        range: (-24.0, 24.0),
+        default: 0.0,
+    },
+    AutomatableField {
+        name: "band2_freq_hz",
+        range: (10.0, 20_000.0),
+        default: 200.0,
+    },
+    AutomatableField {
+        name: "band2_q",
+        range: (0.05, 18.0),
+        default: 0.71,
+    },
+    AutomatableField {
+        name: "band2_gain_db",
+        range: (-24.0, 24.0),
+        default: 0.0,
+    },
+    AutomatableField {
+        name: "band3_freq_hz",
+        range: (10.0, 20_000.0),
+        default: 500.0,
+    },
+    AutomatableField {
+        name: "band3_q",
+        range: (0.05, 18.0),
+        default: 0.71,
+    },
+    AutomatableField {
+        name: "band3_gain_db",
+        range: (-24.0, 24.0),
+        default: 0.0,
+    },
+    AutomatableField {
+        name: "band4_freq_hz",
+        range: (10.0, 20_000.0),
+        default: 1_000.0,
+    },
+    AutomatableField {
+        name: "band4_q",
+        range: (0.05, 18.0),
+        default: 0.71,
+    },
+    AutomatableField {
+        name: "band4_gain_db",
+        range: (-24.0, 24.0),
+        default: 0.0,
+    },
+    AutomatableField {
+        name: "band5_freq_hz",
+        range: (10.0, 20_000.0),
+        default: 2_000.0,
+    },
+    AutomatableField {
+        name: "band5_q",
+        range: (0.05, 18.0),
+        default: 0.71,
+    },
+    AutomatableField {
+        name: "band5_gain_db",
+        range: (-24.0, 24.0),
+        default: 0.0,
+    },
+    AutomatableField {
+        name: "band6_freq_hz",
+        range: (10.0, 20_000.0),
+        default: 4_000.0,
+    },
+    AutomatableField {
+        name: "band6_q",
+        range: (0.05, 18.0),
+        default: 0.71,
+    },
+    AutomatableField {
+        name: "band6_gain_db",
+        range: (-24.0, 24.0),
+        default: 0.0,
+    },
+    AutomatableField {
+        name: "band7_freq_hz",
+        range: (10.0, 20_000.0),
+        default: 8_000.0,
+    },
+    AutomatableField {
+        name: "band7_q",
+        range: (0.05, 18.0),
+        default: 0.71,
+    },
+    AutomatableField {
+        name: "band7_gain_db",
+        range: (-24.0, 24.0),
+        default: 0.0,
+    },
+    AutomatableField {
+        name: "band8_freq_hz",
+        range: (10.0, 20_000.0),
+        default: 16_000.0,
+    },
+    AutomatableField {
+        name: "band8_q",
+        range: (0.05, 18.0),
+        default: 0.71,
+    },
+    AutomatableField {
+        name: "band8_gain_db",
+        range: (-24.0, 24.0),
+        default: 0.0,
+    },
+    AutomatableField {
+        name: "output_gain_db",
+        range: (-24.0, 24.0),
+        default: 0.0,
+    },
 ];
 
 fn eq_canonical(name: &str) -> Option<&'static str> {
@@ -514,18 +762,30 @@ fn eq_canonical(name: &str) -> Option<&'static str> {
 fn eq_index(canonical: &str) -> Option<(usize, &'static str)> {
     for band in 0..8usize {
         let n = band + 1;
-        if canonical == format!("band{n}_freq_hz") { return Some((band, "freq_hz")); }
-        if canonical == format!("band{n}_q") { return Some((band, "q")); }
-        if canonical == format!("band{n}_gain_db") { return Some((band, "gain_db")); }
+        if canonical == format!("band{n}_freq_hz") {
+            return Some((band, "freq_hz"));
+        }
+        if canonical == format!("band{n}_q") {
+            return Some((band, "q"));
+        }
+        if canonical == format!("band{n}_gain_db") {
+            return Some((band, "gain_db"));
+        }
     }
     None
 }
 
 impl Automatable for EqEight {
-    fn kind_name(&self) -> &'static str { "eq_eight" }
-    fn field_descriptors(&self) -> &'static [AutomatableField] { EQ_EIGHT_FIELDS }
+    fn kind_name(&self) -> &'static str {
+        "eq_eight"
+    }
+    fn field_descriptors(&self) -> &'static [AutomatableField] {
+        EQ_EIGHT_FIELDS
+    }
 
-    fn resolve_field_name(&self, name: &str) -> Option<&'static str> { eq_canonical(name) }
+    fn resolve_field_name(&self, name: &str) -> Option<&'static str> {
+        eq_canonical(name)
+    }
 
     fn get_field(&self, name: &str) -> Option<f32> {
         let canonical = eq_canonical(name)?;
@@ -543,8 +803,13 @@ impl Automatable for EqEight {
     }
 
     fn set_field(&mut self, name: &str, value: f32) -> bool {
-        let Some(canonical) = eq_canonical(name) else { return false };
-        let descriptor = EQ_EIGHT_FIELDS.iter().find(|f| f.name == canonical).unwrap();
+        let Some(canonical) = eq_canonical(name) else {
+            return false;
+        };
+        let descriptor = EQ_EIGHT_FIELDS
+            .iter()
+            .find(|f| f.name == canonical)
+            .unwrap();
         let v = value.clamp(descriptor.range.0, descriptor.range.1);
         if canonical == "output_gain_db" {
             self.set_output_gain_db(v);
@@ -580,8 +845,16 @@ impl Automatable for EqEight {
 // ---------------------------------------------------------------------------
 
 const BIT_CRUSH_FIELDS: &[AutomatableField] = &[
-    AutomatableField { name: "bits",       range: (1.0, 24.0),  default: 12.0 },
-    AutomatableField { name: "decim_rate", range: (1.0, 64.0),  default: 1.0 },
+    AutomatableField {
+        name: "bits",
+        range: (1.0, 24.0),
+        default: 12.0,
+    },
+    AutomatableField {
+        name: "decim_rate",
+        range: (1.0, 64.0),
+        default: 1.0,
+    },
 ];
 
 fn bit_crush_canonical(name: &str) -> Option<&'static str> {
@@ -593,10 +866,16 @@ fn bit_crush_canonical(name: &str) -> Option<&'static str> {
 }
 
 impl Automatable for BitCrush {
-    fn kind_name(&self) -> &'static str { "bit_crush" }
-    fn field_descriptors(&self) -> &'static [AutomatableField] { BIT_CRUSH_FIELDS }
+    fn kind_name(&self) -> &'static str {
+        "bit_crush"
+    }
+    fn field_descriptors(&self) -> &'static [AutomatableField] {
+        BIT_CRUSH_FIELDS
+    }
 
-    fn resolve_field_name(&self, name: &str) -> Option<&'static str> { bit_crush_canonical(name) }
+    fn resolve_field_name(&self, name: &str) -> Option<&'static str> {
+        bit_crush_canonical(name)
+    }
 
     fn get_field(&self, name: &str) -> Option<f32> {
         let p = *self.params();
@@ -608,8 +887,13 @@ impl Automatable for BitCrush {
     }
 
     fn set_field(&mut self, name: &str, value: f32) -> bool {
-        let Some(canonical) = bit_crush_canonical(name) else { return false };
-        let descriptor = BIT_CRUSH_FIELDS.iter().find(|f| f.name == canonical).unwrap();
+        let Some(canonical) = bit_crush_canonical(name) else {
+            return false;
+        };
+        let descriptor = BIT_CRUSH_FIELDS
+            .iter()
+            .find(|f| f.name == canonical)
+            .unwrap();
         let v = value.clamp(descriptor.range.0, descriptor.range.1);
         let mut p = *self.params();
         match canonical {
@@ -630,9 +914,11 @@ impl Automatable for BitCrush {
 // CoarsePitch
 // ---------------------------------------------------------------------------
 
-const COARSE_PITCH_FIELDS: &[AutomatableField] = &[
-    AutomatableField { name: "semitones", range: (-24.0, 24.0), default: 0.0 },
-];
+const COARSE_PITCH_FIELDS: &[AutomatableField] = &[AutomatableField {
+    name: "semitones",
+    range: (-24.0, 24.0),
+    default: 0.0,
+}];
 
 fn coarse_pitch_canonical(name: &str) -> Option<&'static str> {
     match normalise(name).as_str() {
@@ -642,10 +928,16 @@ fn coarse_pitch_canonical(name: &str) -> Option<&'static str> {
 }
 
 impl Automatable for CoarsePitch {
-    fn kind_name(&self) -> &'static str { "coarse_pitch" }
-    fn field_descriptors(&self) -> &'static [AutomatableField] { COARSE_PITCH_FIELDS }
+    fn kind_name(&self) -> &'static str {
+        "coarse_pitch"
+    }
+    fn field_descriptors(&self) -> &'static [AutomatableField] {
+        COARSE_PITCH_FIELDS
+    }
 
-    fn resolve_field_name(&self, name: &str) -> Option<&'static str> { coarse_pitch_canonical(name) }
+    fn resolve_field_name(&self, name: &str) -> Option<&'static str> {
+        coarse_pitch_canonical(name)
+    }
 
     fn get_field(&self, name: &str) -> Option<f32> {
         let p = *self.params();
@@ -656,8 +948,13 @@ impl Automatable for CoarsePitch {
     }
 
     fn set_field(&mut self, name: &str, value: f32) -> bool {
-        let Some(canonical) = coarse_pitch_canonical(name) else { return false };
-        let descriptor = COARSE_PITCH_FIELDS.iter().find(|f| f.name == canonical).unwrap();
+        let Some(canonical) = coarse_pitch_canonical(name) else {
+            return false;
+        };
+        let descriptor = COARSE_PITCH_FIELDS
+            .iter()
+            .find(|f| f.name == canonical)
+            .unwrap();
         let v = value.clamp(descriptor.range.0, descriptor.range.1);
         let mut p = *self.params();
         match canonical {
@@ -677,9 +974,11 @@ impl Automatable for CoarsePitch {
 // Formant
 // ---------------------------------------------------------------------------
 
-const FORMANT_FIELDS: &[AutomatableField] = &[
-    AutomatableField { name: "q", range: (0.1, 24.0), default: 8.0 },
-];
+const FORMANT_FIELDS: &[AutomatableField] = &[AutomatableField {
+    name: "q",
+    range: (0.1, 24.0),
+    default: 8.0,
+}];
 
 fn formant_canonical(name: &str) -> Option<&'static str> {
     match normalise(name).as_str() {
@@ -689,10 +988,16 @@ fn formant_canonical(name: &str) -> Option<&'static str> {
 }
 
 impl Automatable for FormantFilter {
-    fn kind_name(&self) -> &'static str { "formant" }
-    fn field_descriptors(&self) -> &'static [AutomatableField] { FORMANT_FIELDS }
+    fn kind_name(&self) -> &'static str {
+        "formant"
+    }
+    fn field_descriptors(&self) -> &'static [AutomatableField] {
+        FORMANT_FIELDS
+    }
 
-    fn resolve_field_name(&self, name: &str) -> Option<&'static str> { formant_canonical(name) }
+    fn resolve_field_name(&self, name: &str) -> Option<&'static str> {
+        formant_canonical(name)
+    }
 
     fn get_field(&self, name: &str) -> Option<f32> {
         let p = *self.params();
@@ -703,7 +1008,9 @@ impl Automatable for FormantFilter {
     }
 
     fn set_field(&mut self, name: &str, value: f32) -> bool {
-        let Some(canonical) = formant_canonical(name) else { return false };
+        let Some(canonical) = formant_canonical(name) else {
+            return false;
+        };
         let descriptor = FORMANT_FIELDS.iter().find(|f| f.name == canonical).unwrap();
         let v = value.clamp(descriptor.range.0, descriptor.range.1);
         let mut p = *self.params();
@@ -912,11 +1219,26 @@ mod tests {
             "reverb",
             48_000.0,
             &[
-                AutomatableKwarg { key: "decay", value: 3.5 },
-                AutomatableKwarg { key: "damping", value: 0.55 },
-                AutomatableKwarg { key: "width", value: 0.95 },
-                AutomatableKwarg { key: "predelay_ms", value: 22.0 },
-                AutomatableKwarg { key: "mix", value: 1.0 },
+                AutomatableKwarg {
+                    key: "decay",
+                    value: 3.5,
+                },
+                AutomatableKwarg {
+                    key: "damping",
+                    value: 0.55,
+                },
+                AutomatableKwarg {
+                    key: "width",
+                    value: 0.95,
+                },
+                AutomatableKwarg {
+                    key: "predelay_ms",
+                    value: 22.0,
+                },
+                AutomatableKwarg {
+                    key: "mix",
+                    value: 1.0,
+                },
             ],
         )
         .unwrap();
@@ -936,7 +1258,10 @@ mod tests {
         match build_automatable(
             "reverb",
             48_000.0,
-            &[AutomatableKwarg { key: "wobble", value: 1.0 }],
+            &[AutomatableKwarg {
+                key: "wobble",
+                value: 1.0,
+            }],
         ) {
             Ok(_) => panic!("expected unknown-param rejection"),
             Err(BuildAutomatableError::UnknownParam { kind, param }) => {

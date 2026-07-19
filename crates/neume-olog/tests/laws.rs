@@ -1,10 +1,8 @@
 //! Algebraic laws for ologs: identity, associativity, and root
 //! reachability soundness witnessed on neume-core Schemas.
 
-use neume_core::{
-    midi_event_schema, pattern_schema, section_schema, voice_schema,
-};
-use neume_olog::{Olog, OLOG_PROTOCOL, olog_union};
+use neume_core::{midi_event_schema, pattern_schema, section_schema, voice_schema};
+use neume_olog::{OLOG_PROTOCOL, Olog, olog_union};
 use panproto_gat::Name;
 
 fn midi() -> Olog {
@@ -24,10 +22,7 @@ fn section() -> Olog {
 #[test]
 fn empty_is_left_identity_of_union() {
     let m = midi();
-    let m_concepts: Vec<_> = m
-        .concepts()
-        .map(|v| v.id.as_str().to_owned())
-        .collect();
+    let m_concepts: Vec<_> = m.concepts().map(|v| v.id.as_str().to_owned()).collect();
     let merged = Olog::empty().union(m).expect("union with empty");
     let merged_concepts: Vec<_> = merged
         .concepts()
@@ -43,9 +38,7 @@ fn empty_is_left_identity_of_union() {
 #[test]
 fn empty_is_right_identity_of_union() {
     let m = midi();
-    let m_concepts = sorted(
-        m.concepts().map(|v| v.id.as_str().to_owned()).collect(),
-    );
+    let m_concepts = sorted(m.concepts().map(|v| v.id.as_str().to_owned()).collect());
     let merged = m.union(Olog::empty()).expect("union with empty");
     let merged_concepts = sorted(
         merged
@@ -125,7 +118,10 @@ fn rooting_at_a_concept_includes_that_concept() {
         .as_str()
         .to_owned();
     let rooted = merged.rooted_at(&any).expect("rooted_at");
-    assert!(rooted.contains_concept(&any), "rooted olog must contain the root concept");
+    assert!(
+        rooted.contains_concept(&any),
+        "rooted olog must contain the root concept"
+    );
 }
 
 #[test]
@@ -230,8 +226,7 @@ fn rooting_distributes_over_union() {
         .concepts()
         .map(|v| v.id.as_str().to_owned())
         .collect();
-    let rhs: std::collections::HashSet<String> =
-        a_root.union(&b_root).cloned().collect();
+    let rhs: std::collections::HashSet<String> = a_root.union(&b_root).cloned().collect();
     assert_eq!(
         lhs, rhs,
         "(a U b).rooted_at(v) must equal a.rooted_at(v) U b.rooted_at(v)"
@@ -291,10 +286,12 @@ fn absorption_law_intersect_over_union() {
 #[test]
 fn distributivity_of_intersect_over_union() {
     // a n (b U c) = (a n b) U (a n c) on concept sets
-    let a = section();  // contains many vertices: section, voice, plus subparts
+    let a = section(); // contains many vertices: section, voice, plus subparts
     let b = pat();
     let c = voice();
-    let lhs = a.clone().intersect(b.clone().union(c.clone()).expect("b U c"));
+    let lhs = a
+        .clone()
+        .intersect(b.clone().union(c.clone()).expect("b U c"));
     let rhs = a
         .clone()
         .intersect(b)
@@ -402,7 +399,11 @@ fn rename_naturality_with_union_on_disjoint_renames() {
     // sets, rename(f_a U f_b)(a U b) = rename(f_a)(a) U rename(f_b)(b).
     let f_a = rename_map(&[("midi_event", "M")]);
     let f_b = rename_map(&[("pattern", "P")]);
-    let merged: BTreeMap<_, _> = f_a.iter().chain(f_b.iter()).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let merged: BTreeMap<_, _> = f_a
+        .iter()
+        .chain(f_b.iter())
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
 
     let a = midi();
     let b = pat();
@@ -427,11 +428,19 @@ fn rename_into_conflicting_kind_errors() {
     let mut schema = Olog::empty().into_schema();
     schema.vertices.insert(
         Name::from("a"),
-        Vertex { id: Name::from("a"), kind: Name::from("record"), nsid: None },
+        Vertex {
+            id: Name::from("a"),
+            kind: Name::from("record"),
+            nsid: None,
+        },
     );
     schema.vertices.insert(
         Name::from("b"),
-        Vertex { id: Name::from("b"), kind: Name::from("primitive"), nsid: None },
+        Vertex {
+            id: Name::from("b"),
+            kind: Name::from("primitive"),
+            nsid: None,
+        },
     );
     let o = Olog::from_schema(schema);
     // Map both `a` and `b` to the same name; they have different
@@ -470,7 +479,11 @@ fn direct_edges_yield_length_2_paths() {
 
 #[test]
 fn has_directed_path_agrees_with_shortest_directed_path() {
-    let merged = midi().union(pat()).expect("merge").union(voice()).expect("merge");
+    let merged = midi()
+        .union(pat())
+        .expect("merge")
+        .union(voice())
+        .expect("merge");
     let names: Vec<_> = merged
         .concepts()
         .map(|v| v.id.as_str().to_owned())
@@ -496,9 +509,7 @@ fn shortest_path_is_minimal_under_bfs() {
                 for w in path.windows(2) {
                     let src = &w[0];
                     let tgt = &w[1];
-                    let has_edge = s
-                        .relations()
-                        .any(|(e, _)| e.src == *src && e.tgt == *tgt);
+                    let has_edge = s.relations().any(|(e, _)| e.src == *src && e.tgt == *tgt);
                     assert!(
                         has_edge || src == tgt,
                         "consecutive path pair ({src:?} -> {tgt:?}) must be a real edge",
@@ -523,7 +534,11 @@ fn no_path_to_an_unknown_concept() {
 #[test]
 fn transitive_closure_is_extensive() {
     // Every edge in the original olog survives in the closure.
-    let merged = midi().union(pat()).expect("merge").union(voice()).expect("merge");
+    let merged = midi()
+        .union(pat())
+        .expect("merge")
+        .union(voice())
+        .expect("merge");
     let original_edges: std::collections::BTreeSet<(String, String)> = merged
         .relations()
         .map(|(e, _)| (e.src.as_str().to_owned(), e.tgt.as_str().to_owned()))
@@ -562,7 +577,11 @@ fn transitive_closure_is_idempotent() {
 fn transitive_closure_encodes_reachability_as_edges() {
     // For every pair (v, w) with v != w, v reaches w in o iff
     // tc(o) has a direct edge v -> w.
-    let merged = midi().union(pat()).expect("merge").union(voice()).expect("merge");
+    let merged = midi()
+        .union(pat())
+        .expect("merge")
+        .union(voice())
+        .expect("merge");
     let tc = merged.clone().transitive_closure();
     let ids: Vec<String> = merged
         .concepts()
@@ -574,9 +593,9 @@ fn transitive_closure_encodes_reachability_as_edges() {
                 continue;
             }
             let reaches = merged.has_directed_path(v, w);
-            let has_edge = tc.relations().any(|(e, _)| {
-                e.src.as_str() == v && e.tgt.as_str() == w
-            });
+            let has_edge = tc
+                .relations()
+                .any(|(e, _)| e.src.as_str() == v && e.tgt.as_str() == w);
             assert_eq!(
                 reaches, has_edge,
                 "reachability {v}->{w} must match an edge in tc(o)"
@@ -662,17 +681,30 @@ fn intersect_excludes_kind_conflicting_vertices() {
     use panproto_schema::Vertex;
 
     let mut a_schema = Olog::empty().into_schema();
-    a_schema
-        .vertices
-        .insert(Name::from("c"), Vertex { id: Name::from("c"), kind: Name::from("record"), nsid: None });
+    a_schema.vertices.insert(
+        Name::from("c"),
+        Vertex {
+            id: Name::from("c"),
+            kind: Name::from("record"),
+            nsid: None,
+        },
+    );
     let mut b_schema = Olog::empty().into_schema();
-    b_schema
-        .vertices
-        .insert(Name::from("c"), Vertex { id: Name::from("c"), kind: Name::from("primitive"), nsid: None });
+    b_schema.vertices.insert(
+        Name::from("c"),
+        Vertex {
+            id: Name::from("c"),
+            kind: Name::from("primitive"),
+            nsid: None,
+        },
+    );
     let a = Olog::from_schema(a_schema);
     let b = Olog::from_schema(b_schema);
     let r = a.intersect(b);
-    assert!(!r.contains_concept("c"), "conflicting-kind vertex must be excluded");
+    assert!(
+        !r.contains_concept("c"),
+        "conflicting-kind vertex must be excluded"
+    );
 }
 
 #[test]
@@ -685,8 +717,7 @@ fn annotate_adds_a_constraint_to_a_concept() {
         .id
         .as_str()
         .to_owned();
-    neume_olog::annotate(&mut m, &concept, "doc", "the midi event")
-        .expect("annotate");
+    neume_olog::annotate(&mut m, &concept, "doc", "the midi event").expect("annotate");
     let cs = m
         .schema()
         .constraints

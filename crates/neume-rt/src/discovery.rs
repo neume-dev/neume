@@ -611,7 +611,9 @@ fn read_preset_descriptor(base: &Path, path: &Path) -> Option<PresetDescriptor> 
     if !class_id_hex_bytes.iter().all(u8::is_ascii_hexdigit) {
         return None;
     }
-    let class_id_hex = std::str::from_utf8(class_id_hex_bytes).ok()?.to_ascii_uppercase();
+    let class_id_hex = std::str::from_utf8(class_id_hex_bytes)
+        .ok()?
+        .to_ascii_uppercase();
 
     let name = path.file_stem()?.to_string_lossy().into_owned();
     let rel = path.strip_prefix(base).ok()?;

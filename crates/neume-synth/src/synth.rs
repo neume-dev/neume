@@ -32,17 +32,38 @@ pub const DRUM_CHANNEL: u8 = 9;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 enum PendingKind {
-    NoteOn { channel: u8, key: u8, vel: u8 },
+    NoteOn {
+        channel: u8,
+        key: u8,
+        vel: u8,
+    },
     /// Note-on for the drum channel carrying per-trigger modifier
     /// overrides (tune, brightness, decay, etc.) sourced from the
     /// originating track. The runtime emits this variant for drum
     /// voices that have non-identity modifiers; the synth applies
     /// them on top of the recipe.
-    NoteOnDrum { channel: u8, kind: DrumKind, vel: u8, mods: DrumModifiers },
-    NoteOff { channel: u8, key: u8 },
-    Cc { channel: u8, num: u8, val: u8 },
-    PitchBend { channel: u8, value: i16 },
-    AllNotesOff { channel: u8 },
+    NoteOnDrum {
+        channel: u8,
+        kind: DrumKind,
+        vel: u8,
+        mods: DrumModifiers,
+    },
+    NoteOff {
+        channel: u8,
+        key: u8,
+    },
+    Cc {
+        channel: u8,
+        num: u8,
+        val: u8,
+    },
+    PitchBend {
+        channel: u8,
+        value: i16,
+    },
+    AllNotesOff {
+        channel: u8,
+    },
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -111,10 +132,10 @@ impl DefaultSynth {
         let drums = (0..DRUM_VOICE_COUNT).map(|_| DrumVoice::new(sr)).collect();
         // `default` and `synth` are both shipped presets; unwrap is
         // load-time correct (the engine's own preset registry).
-        let default_patch = presets::lookup("default")
-            .expect("`default` preset is always registered");
-        let drum_meta_patch = presets::lookup("synth")
-            .expect("`synth` preset is always registered");
+        let default_patch =
+            presets::lookup("default").expect("`default` preset is always registered");
+        let drum_meta_patch =
+            presets::lookup("synth").expect("`synth` preset is always registered");
         let channels: [ChannelState; 16] = std::array::from_fn(|i| {
             if i as u8 == DRUM_CHANNEL {
                 // Drum channel preset is metadata only: the audio path
@@ -219,8 +240,8 @@ impl DefaultSynth {
         } else {
             // Unknown preset name -> fall back to the `default`
             // preset so the channel keeps producing audible output.
-            let default_patch = presets::lookup("default")
-                .expect("`default` preset is always registered");
+            let default_patch =
+                presets::lookup("default").expect("`default` preset is always registered");
             self.channels[idx] = ChannelState::new(default_patch);
             Err(preset_name.to_owned())
         }
@@ -239,12 +260,7 @@ impl DefaultSynth {
     /// real-time parameter automation: it touches one float, never
     /// re-allocates, and never re-initialises the channel's running
     /// envelopes or LFOs.
-    pub fn set_patch_field(
-        &mut self,
-        channel: u8,
-        field: crate::patch::PatchField,
-        value: f32,
-    ) {
+    pub fn set_patch_field(&mut self, channel: u8, field: crate::patch::PatchField, value: f32) {
         let idx = channel.min(15) as usize;
         self.channels[idx].preset.set_field(field, value);
         if matches!(field, crate::patch::PatchField::ReverbSend) {
@@ -258,11 +274,7 @@ impl DefaultSynth {
     /// Read a single patch field on channel `channel`. Mirror of
     /// [`Self::set_patch_field`].
     #[must_use]
-    pub fn patch_field(
-        &self,
-        channel: u8,
-        field: crate::patch::PatchField,
-    ) -> f32 {
+    pub fn patch_field(&self, channel: u8, field: crate::patch::PatchField) -> f32 {
         let idx = channel.min(15) as usize;
         self.channels[idx].preset.field(field)
     }
@@ -285,7 +297,12 @@ impl DefaultSynth {
         let kind = gm_map(key);
         self.push_event(PendingEvent {
             frame_offset,
-            kind: PendingKind::NoteOnDrum { channel, kind, vel, mods },
+            kind: PendingKind::NoteOnDrum {
+                channel,
+                kind,
+                vel,
+                mods,
+            },
         });
     }
 
@@ -402,7 +419,14 @@ impl DefaultSynth {
             for s in voice_buf.iter_mut() {
                 *s = 0.0;
             }
-            v.process_block(voice_buf, frames, ch.pitch_bend_semi, ch.mod_wheel, ch.volume, ch.pan);
+            v.process_block(
+                voice_buf,
+                frames,
+                ch.pitch_bend_semi,
+                ch.mod_wheel,
+                ch.volume,
+                ch.pan,
+            );
             mix_into(out, voice_buf, 1.0);
             if send > 0.0 {
                 mix_into(send_buf, voice_buf, send);
@@ -472,11 +496,7 @@ impl DefaultSynth {
     /// likewise applied per voice (the live runtime stacks its own
     /// `Track.pan` on top, exactly as Ableton's channel strip stacks
     /// on top of any built-in instrument panning).
-    pub fn render_block_per_channel(
-        &mut self,
-        channel_outs: &mut [&mut [f32]],
-        frames: u32,
-    ) {
+    pub fn render_block_per_channel(&mut self, channel_outs: &mut [&mut [f32]], frames: u32) {
         let frames = frames as usize;
         let stereo_len = frames * 2;
         debug_assert!(channel_outs.len() >= 16);
@@ -525,7 +545,14 @@ impl DefaultSynth {
             for s in voice_buf.iter_mut() {
                 *s = 0.0;
             }
-            v.process_block(voice_buf, frames, ch.pitch_bend_semi, ch.mod_wheel, ch.volume, ch.pan);
+            v.process_block(
+                voice_buf,
+                frames,
+                ch.pitch_bend_semi,
+                ch.mod_wheel,
+                ch.volume,
+                ch.pan,
+            );
             let dst = &mut channel_outs[ch_idx][..stereo_len];
             for (d, s) in dst.iter_mut().zip(voice_buf.iter()) {
                 *d += *s;
@@ -611,15 +638,14 @@ fn apply_event(
                 voices[idx].note_on(channel, key, vel, &ch.preset, age, wavetables, samples);
             }
         }
-        PendingKind::NoteOnDrum { channel, kind, vel, mods } => {
+        PendingKind::NoteOnDrum {
+            channel,
+            kind,
+            vel,
+            mods,
+        } => {
             let idx = pick_drum_voice(drums);
-            drums[idx].trigger(
-                kind,
-                vel,
-                channels[channel as usize & 0x0F].pan,
-                age,
-                mods,
-            );
+            drums[idx].trigger(kind, vel, channels[channel as usize & 0x0F].pan, age, mods);
         }
         PendingKind::NoteOff { channel, key } => {
             if channel == DRUM_CHANNEL {
@@ -911,7 +937,10 @@ mod tests {
         synth.cc(0, 91, 127, 0);
         synth.render_block(&mut buf, 128);
         let high = synth.channels[0].reverb_send;
-        assert!(low < high, "CC#91 should update reverb_send: {low} -> {high}");
+        assert!(
+            low < high,
+            "CC#91 should update reverb_send: {low} -> {high}"
+        );
         assert!((low - 0.0).abs() < 1e-6);
         assert!((high - 1.0).abs() < 1e-6);
     }
@@ -1005,10 +1034,7 @@ mod tests {
         // Render a very short block so the short sample clip has not yet
         // exhausted; the slot must now hold the sample-kind note.
         synth.render_block(&mut buf, 8);
-        let found = synth
-            .voices
-            .iter()
-            .any(|v| v.note == 70 && v.channel == 2);
+        let found = synth.voices.iter().any(|v| v.note == 70 && v.channel == 2);
         assert!(found, "stolen slot should now hold the sample-kind note");
     }
 

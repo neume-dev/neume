@@ -6,9 +6,7 @@
 //! at 60 BPM, ramps linearly to 120 BPM over 4 bars, then holds at
 //! 120 BPM.
 
-use neume_live::session::{
-    SessionTempoMap, SessionTempoPoint, SessionTempoRamp,
-};
+use neume_live::session::{SessionTempoMap, SessionTempoPoint, SessionTempoRamp};
 use neume_live::{Session, Track};
 use neume_rt::tempo_map::{TempoCurve, TempoMap, TempoPoint};
 
@@ -90,8 +88,8 @@ fn render_offline_advances_play_head_by_tempo_map() {
     );
     // The integral of 1/bpm over [0, 8 bars] under this map:
     // ramp_seconds = (4*BAR/PPQ) * ln(2) = 16 * ln(2).
-    let ramp_seconds = (4 * BAR_TICKS) as f64 * 60.0 / f64::from(PPQ) / 60.0
-        * (120.0_f64 / 60.0).ln();
+    let ramp_seconds =
+        (4 * BAR_TICKS) as f64 * 60.0 / f64::from(PPQ) / 60.0 * (120.0_f64 / 60.0).ln();
     let hold_seconds = (4 * BAR_TICKS) as f64 * 60.0 / (120.0 * f64::from(PPQ));
     let expected = ramp_seconds + hold_seconds;
     let actual = rt_map.seconds_for_ticks(0, 8 * BAR_TICKS);

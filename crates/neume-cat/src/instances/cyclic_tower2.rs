@@ -5,9 +5,9 @@
 //! [`crate::theories::cyclic_tower::theory`] for `check_model` certification.
 
 use crate::instances::zn::Zn;
+use crate::traits::CyclicTower;
 #[cfg(test)]
 use crate::traits::Group;
-use crate::traits::CyclicTower;
 
 /// Marker carrying the two periods. Provides a static `MultiCyclicTower`-style
 /// witness without needing trait dispatch.
@@ -71,7 +71,13 @@ mod tests {
             for b in &m_carrier {
                 let lhs = q(&a.op(b));
                 let rhs = q(a).op(&q(b));
-                assert_eq!(lhs, rhs, "q homomorphism failed at a={}, b={}", a.value(), b.value());
+                assert_eq!(
+                    lhs,
+                    rhs,
+                    "q homomorphism failed at a={}, b={}",
+                    a.value(),
+                    b.value()
+                );
             }
         }
     }

@@ -323,10 +323,12 @@ pub fn classify_command(cmd: &Command) -> CommandClass {
         Command::SetLaunchQuantize(q) => {
             CommandClass::Undoable(UndoableCommand::SetLaunchQuantize(*q))
         }
-        Command::LaunchClip { track, scene } => CommandClass::Undoable(UndoableCommand::LaunchClip {
-            track: *track,
-            scene: *scene,
-        }),
+        Command::LaunchClip { track, scene } => {
+            CommandClass::Undoable(UndoableCommand::LaunchClip {
+                track: *track,
+                scene: *scene,
+            })
+        }
         Command::LaunchScene { scene } => {
             CommandClass::Undoable(UndoableCommand::LaunchScene { scene: *scene })
         }

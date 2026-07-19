@@ -286,8 +286,7 @@ mod tests {
     #[test]
     fn duration_factor_accumulates_multiplicatively() {
         // staccato (0.5) * tenuto (1.05) = 0.525.
-        let d =
-            EventDecoration::from_articulations([Articulation::Staccato, Articulation::Tenuto]);
+        let d = EventDecoration::from_articulations([Articulation::Staccato, Articulation::Tenuto]);
         let f = decoration_duration_factor(&d);
         assert!((f - 0.525).abs() < 1e-9, "got {f}");
     }

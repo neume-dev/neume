@@ -13,10 +13,9 @@ fn workspace_root() -> PathBuf {
 
 #[test]
 fn dump_microhouse_translation() {
-    let src = std::fs::read_to_string(
-        workspace_root().join("examples/dsl/microhouse_d_dorian.neu"),
-    )
-    .unwrap();
+    let src =
+        std::fs::read_to_string(workspace_root().join("examples/dsl/microhouse_d_dorian.neu"))
+            .unwrap();
     let pv = parse_view(Language::Neume, &src);
     eprintln!("== ProgramView ==");
     eprintln!("bpm: {:?}", pv.bpm);

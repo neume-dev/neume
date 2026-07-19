@@ -71,10 +71,7 @@ mod tests {
     #[test]
     fn round_trip_is_identity() {
         for g in -2..=2_i64 {
-            assert_eq!(
-                IdentityFibration::project(&IdentityFibration::lift(&g)),
-                g
-            );
+            assert_eq!(IdentityFibration::project(&IdentityFibration::lift(&g)), g);
         }
     }
 

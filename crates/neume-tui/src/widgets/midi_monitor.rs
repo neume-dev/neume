@@ -267,7 +267,10 @@ pub fn format_event_payload(event: &SchedEvent) -> String {
             value = value,
         ),
         SchedEvent::PolyAftertouch {
-            channel, key, value, ..
+            channel,
+            key,
+            value,
+            ..
         } => format!(
             "PolyAft ch{ch:<2} {name}({key})  v={value}",
             ch = channel + 1,
@@ -301,7 +304,14 @@ pub fn format_row(ev: &MonitorEvent, ppq: u32, beats_per_bar: u32) -> String {
         wall = format_wall_clock(ev.wall_clock),
         bbt = format_bar_beat(ev.tick, ppq, beats_per_bar),
         src = truncate(&ev.source_name, 14),
-        dst = truncate(if ev.destination.is_empty() { "-" } else { &ev.destination }, 18),
+        dst = truncate(
+            if ev.destination.is_empty() {
+                "-"
+            } else {
+                &ev.destination
+            },
+            18
+        ),
         payload = format_event_payload(&ev.event),
     )
 }
@@ -344,8 +354,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, monitor: &MidiMonitor, theme: &Th
         return;
     }
     let header = Line::from(Span::styled(
-        "HH:MM:SS.mmm  bar.beat.tick  track          dest               event"
-            .to_owned(),
+        "HH:MM:SS.mmm  bar.beat.tick  track          dest               event".to_owned(),
         theme.style(Role::ForegroundDim),
     ));
     let mut lines: Vec<Line<'static>> = vec![header];

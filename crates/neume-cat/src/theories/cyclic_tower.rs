@@ -145,17 +145,18 @@ mod tests {
             assert!(th.has_sort(s));
         }
         for o in [
-            ID_TOP_OP, ID_BOT_OP, OP_TOP_OP, OP_BOT_OP, INV_TOP_OP, INV_BOT_OP, QUOTIENT_OP,
+            ID_TOP_OP,
+            ID_BOT_OP,
+            OP_TOP_OP,
+            OP_BOT_OP,
+            INV_TOP_OP,
+            INV_BOT_OP,
+            QUOTIENT_OP,
         ] {
             assert!(th.has_op(o), "missing op {o}");
         }
         let eq_names: Vec<&str> = th.eqs.iter().map(|e| e.name.as_ref()).collect();
-        for name in [
-            "top_assoc",
-            "bot_assoc",
-            "q_preserves_id",
-            "q_preserves_op",
-        ] {
+        for name in ["top_assoc", "bot_assoc", "q_preserves_id", "q_preserves_op"] {
             assert!(eq_names.contains(&name));
         }
     }

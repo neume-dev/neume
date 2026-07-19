@@ -101,12 +101,11 @@ pub fn csound_to_instruments(schema: &Schema) -> Result<Vec<CsoundInstr>, Csound
         let Some(num) = num_v else {
             return Err(CsoundBridgeError::NoInstrNumber(def_id.to_owned()));
         };
-        let lit = vertex_literal(schema, num.id.as_ref()).ok_or_else(|| {
-            CsoundBridgeError::NoInstrNumber(def_id.to_owned())
-        })?;
-        let n = lit.parse::<u32>().map_err(|_| {
-            CsoundBridgeError::NoInstrNumber(def_id.to_owned())
-        })?;
+        let lit = vertex_literal(schema, num.id.as_ref())
+            .ok_or_else(|| CsoundBridgeError::NoInstrNumber(def_id.to_owned()))?;
+        let n = lit
+            .parse::<u32>()
+            .map_err(|_| CsoundBridgeError::NoInstrNumber(def_id.to_owned()))?;
         let start = vertex_start_byte(schema, def_id).unwrap_or(i64::MAX);
         instrs.push((CsoundInstr { number: n }, start));
     }
@@ -171,8 +170,9 @@ endin
 
     #[test]
     fn empty_csd_yields_zero_instruments() {
-        let schema =
-            parse_csd("<CsoundSynthesizer>\n<CsInstruments>\n</CsInstruments>\n</CsoundSynthesizer>\n");
+        let schema = parse_csd(
+            "<CsoundSynthesizer>\n<CsInstruments>\n</CsInstruments>\n</CsoundSynthesizer>\n",
+        );
         let instrs = csound_to_instruments(&schema).unwrap();
         assert!(instrs.is_empty());
     }

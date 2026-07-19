@@ -25,7 +25,10 @@ impl<const N: u32> Obj<N> {
     /// Construct from a `u32`, panicking if `>= N`.
     #[must_use]
     pub fn new(i: u32) -> Self {
-        assert!(i < N, "object index {i} out of bounds for IndiscreteGroupoid<{N}>");
+        assert!(
+            i < N,
+            "object index {i} out of bounds for IndiscreteGroupoid<{N}>"
+        );
         Self(i)
     }
 
@@ -136,7 +139,9 @@ impl<const N: u32> GroupoidValueRoundTrip for IndiscreteGroupoid<N> {
                 };
                 Ok(Mor::new(s, t))
             }
-            other => Err(format!("Mor::from_value: expected List of length 2, got {other:?}")),
+            other => Err(format!(
+                "Mor::from_value: expected List of length 2, got {other:?}"
+            )),
         }
     }
 }

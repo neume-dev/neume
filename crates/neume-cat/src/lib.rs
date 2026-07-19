@@ -23,10 +23,10 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
-pub mod theories;
-pub mod traits;
 pub mod instances;
 pub mod laws;
+pub mod theories;
+pub mod traits;
 
 pub use traits::{
     AbelianGroup, Applicative, Coalgebra, Comonad, CyclicTower, Functor, Gis, Group, GroupAction,

@@ -234,7 +234,12 @@ pub fn db_to_linear(db: f32) -> f32 {
 mod tests {
     use super::*;
 
-    fn render_seconds(synth: &mut ClickSynth, beats: &[(u32, u32, u32)], total_frames: u32, sr: u32) -> Vec<f32> {
+    fn render_seconds(
+        synth: &mut ClickSynth,
+        beats: &[(u32, u32, u32)],
+        total_frames: u32,
+        sr: u32,
+    ) -> Vec<f32> {
         // `beats` is `(frame_offset_in_buffer, beat_one_based_in_bar, _)`.
         let mut buf = vec![0.0_f32; (total_frames as usize) * 2];
         let block = 256_u32;
@@ -344,7 +349,12 @@ mod tests {
         let mut s = ClickSynth::new(sr as f32);
         s.set_enabled(true);
         s.set_accent_on(1);
-        let beats = vec![(0_u32, 1_u32, 0), (sr, 2, 0), (2 * sr, 3, 0), (3 * sr, 4, 0)];
+        let beats = vec![
+            (0_u32, 1_u32, 0),
+            (sr, 2, 0),
+            (2 * sr, 3, 0),
+            (3 * sr, 4, 0),
+        ];
         let buf = render_seconds(&mut s, &beats, 4 * sr, sr);
         // Detect transients by looking at energy windows around each
         // beat boundary.
@@ -366,13 +376,19 @@ mod tests {
         let e3 = energy((3 * sr) as usize);
         assert!(e0 > 0.0 && e1 > 0.0 && e2 > 0.0 && e3 > 0.0);
         // Beat 1 (accent) should be visibly louder than the others.
-        assert!(e0 > e1 * 1.3, "accent energy {e0} not louder than regular {e1}");
+        assert!(
+            e0 > e1 * 1.3,
+            "accent energy {e0} not louder than regular {e1}"
+        );
         assert!(e0 > e2 * 1.3);
         assert!(e0 > e3 * 1.3);
         // Mid-beat gaps (e.g. 0.5 s) should be quiescent because the
         // 30 ms envelope decays well before the next beat.
         let mid = energy((sr / 2) as usize);
-        assert!(mid < e1 * 0.05, "mid-beat energy {mid} not quiet enough vs {e1}");
+        assert!(
+            mid < e1 * 0.05,
+            "mid-beat energy {mid} not quiet enough vs {e1}"
+        );
     }
 
     #[test]
@@ -419,7 +435,10 @@ mod tests {
         let peak = buf.iter().copied().fold(0.0_f32, |a, b| a.max(b.abs()));
         let last = buf[buf.len() - 2].abs();
         assert!(peak > 0.0);
-        assert!(last < peak * 0.05, "envelope not decayed enough by 4×ENV: peak {peak}, tail {last}");
+        assert!(
+            last < peak * 0.05,
+            "envelope not decayed enough by 4×ENV: peak {peak}, tail {last}"
+        );
     }
 
     #[test]

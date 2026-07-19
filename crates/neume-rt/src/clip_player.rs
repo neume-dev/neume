@@ -22,7 +22,7 @@
 //! future addition; today the resampler is rate-coupled.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 
 /// Errors raised by [`ClipPlayer`].
 #[derive(Debug, thiserror::Error)]
@@ -243,13 +243,8 @@ impl ClipPlayer {
                 break;
             }
 
-            let (l, r) = interpolate_stereo(
-                &self.source.samples,
-                channels,
-                frame_count,
-                int_pos,
-                frac,
-            );
+            let (l, r) =
+                interpolate_stereo(&self.source.samples, channels, frame_count, int_pos, frac);
             *l_slot += l;
             *r_slot += r;
             consumed = consumed.saturating_add(1);
@@ -260,7 +255,8 @@ impl ClipPlayer {
                 let new_int = (pos_q20 >> 20) as usize;
                 if new_int >= loop_end {
                     let overshoot_q20 = pos_q20 - ((loop_end as u64) << 20);
-                    pos_q20 = ((loop_start as u64) << 20) + overshoot_q20 % ((loop_len as u64) << 20);
+                    pos_q20 =
+                        ((loop_start as u64) << 20) + overshoot_q20 % ((loop_len as u64) << 20);
                 }
             }
         }
@@ -437,7 +433,10 @@ mod tests {
         let _ = p.render(&mut l, &mut r);
         // Last frames should be silent (we ran out of source).
         let trailing_zeros = l.iter().rev().take_while(|s| s.abs() < 0.001).count();
-        assert!(trailing_zeros >= 4, "expected trailing silence, got {trailing_zeros}");
+        assert!(
+            trailing_zeros >= 4,
+            "expected trailing silence, got {trailing_zeros}"
+        );
     }
 
     #[test]
@@ -508,10 +507,7 @@ mod tests {
 
         // Now drive a non-integer step: rate 1.5 -> frac advances
         // by 0.5 each step. Hand-compute the second sample.
-        let p = ClipPlayer::new(
-            ClipSource::new(samples.clone(), 1, 48_000).unwrap(),
-            48_000,
-        );
+        let p = ClipPlayer::new(ClipSource::new(samples.clone(), 1, 48_000).unwrap(), 48_000);
         p.set_playback_rate(1.5);
         p.start();
         let mut out_l = vec![0.0f32; 4];
@@ -566,7 +562,10 @@ mod tests {
         let mut out_r = vec![0.0f32; 16];
         let _ = p.render(&mut out_l, &mut out_r);
         for i in 0..16 {
-            assert!((out_l[i] - out_r[i]).abs() < 1e-9, "mono upmix mismatch at {i}");
+            assert!(
+                (out_l[i] - out_r[i]).abs() < 1e-9,
+                "mono upmix mismatch at {i}"
+            );
         }
     }
 

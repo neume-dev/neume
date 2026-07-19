@@ -1,8 +1,6 @@
 //! Integration tests for the `neume-history` facade over panproto-vcs.
 
-use neume_core::{
-    midi_event_schema, pattern_schema, section_schema, voice_schema,
-};
+use neume_core::{midi_event_schema, pattern_schema, section_schema, voice_schema};
 use neume_history::History;
 use panproto_schema::Edge;
 
@@ -66,7 +64,11 @@ fn branches_diverge_and_merge_cleanly() {
     // Back to `main`, merge.
     h.checkout("main").expect("checkout main");
     let outcome = h.merge("arrangement-b", "neume-test").expect("merge");
-    assert!(outcome.is_clean(), "expected clean merge, got conflicts: {:?}", outcome.conflicts);
+    assert!(
+        outcome.is_clean(),
+        "expected clean merge, got conflicts: {:?}",
+        outcome.conflicts
+    );
 
     let revs = h.revisions().expect("revisions");
     let merges = revs.iter().filter(|r| r.is_merge()).count();
@@ -91,9 +93,7 @@ fn blame_attributes_a_vertex_to_its_introducing_commit() {
 
     // Commit pattern under author "bob".
     let pat = pattern_schema().expect("pattern");
-    let bob_rev = h
-        .commit_schema(&pat, "bob's commit", "bob")
-        .expect("c2");
+    let bob_rev = h.commit_schema(&pat, "bob's commit", "bob").expect("c2");
 
     // The vertex "pattern" is the root of pattern_schema and first
     // appears in bob's commit; blame from bob's tip attributes it
@@ -119,7 +119,8 @@ fn open_recovers_a_persisted_history() {
     {
         let mut h = History::init(dir.path()).expect("init");
         let s = midi_event_schema().expect("midi");
-        h.commit_schema(&s, "persisted", "neume-test").expect("commit");
+        h.commit_schema(&s, "persisted", "neume-test")
+            .expect("commit");
     }
     let h = History::open(dir.path()).expect("open");
     let revs = h.revisions().expect("revisions");

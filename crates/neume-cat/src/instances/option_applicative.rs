@@ -150,10 +150,7 @@ impl Applicative for OptionAp {
         Some(a)
     }
 
-    fn ap<A, B, F: Fn(&A) -> B>(
-        ff: &Self::Wrapped<F>,
-        fa: &Self::Wrapped<A>,
-    ) -> Self::Wrapped<B> {
+    fn ap<A, B, F: Fn(&A) -> B>(ff: &Self::Wrapped<F>, fa: &Self::Wrapped<A>) -> Self::Wrapped<B> {
         match (ff, fa) {
             (Some(f), Some(a)) => Some(f(a)),
             _ => None,

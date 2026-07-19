@@ -10,270 +10,347 @@ use crate::commands::registry::{CommandContext, CommandRegistry};
 
 /// Install every improv command into `r`.
 pub fn install(r: &mut CommandRegistry) {
-    r.register("play", &[], Arc::new(|ctx, _| {
-        ctx.app.snapshot.transport.playing = true;
-        ctx.app.push_command(Command::Play);
-        ctx.app.snapshot.push_message("play", false);
-        Ok(())
-    }));
-    r.register("stop", &[], Arc::new(|ctx, _| {
-        ctx.app.snapshot.transport.playing = false;
-        ctx.app.push_command(Command::Stop);
-        ctx.app.snapshot.push_message("stop", false);
-        Ok(())
-    }));
+    r.register(
+        "play",
+        &[],
+        Arc::new(|ctx, _| {
+            ctx.app.snapshot.transport.playing = true;
+            ctx.app.push_command(Command::Play);
+            ctx.app.snapshot.push_message("play", false);
+            Ok(())
+        }),
+    );
+    r.register(
+        "stop",
+        &[],
+        Arc::new(|ctx, _| {
+            ctx.app.snapshot.transport.playing = false;
+            ctx.app.push_command(Command::Stop);
+            ctx.app.snapshot.push_message("stop", false);
+            Ok(())
+        }),
+    );
     // `:rewind`, `:rew`, `:re` -- all aliases for the same handler.
     // Bare form resets to bar 0; `:rewind N` rewinds by N bars from
     // the current position (whichever is later between the audio
     // thread's transport tick and the editor cursor), clamped at 0.
     for alias in ["rewind", "rew", "re"] {
-        r.register(alias, &[], Arc::new(|ctx, args| {
-            if let Some(arg) = args.first() {
-                let n: u32 = arg.parse().map_err(|e| anyhow!("rewind bars parse: {e}"))?;
+        r.register(
+            alias,
+            &[],
+            Arc::new(|ctx, args| {
+                if let Some(arg) = args.first() {
+                    let n: u32 = arg.parse().map_err(|e| anyhow!("rewind bars parse: {e}"))?;
+                    let bar_ticks = neume_core::ticks::BAR;
+                    let transport_bar = (ctx.app.snapshot.transport.tick.max(0) / bar_ticks) as u32;
+                    let editor_bar = ctx.app.composition.current_bar;
+                    let current_bar = transport_bar.max(editor_bar);
+                    let target_bar = current_bar.saturating_sub(n);
+                    ctx.app.snapshot.transport.tick =
+                        neume_core::ticks::Ticks::from(target_bar) * bar_ticks;
+                    ctx.app.composition.current_bar = target_bar;
+                    ctx.app.push_command(Command::SeekToBar { bar: target_bar });
+                    ctx.app
+                        .snapshot
+                        .push_message(format!("rewind to bar {target_bar}"), false);
+                    return Ok(());
+                }
+                ctx.app.snapshot.transport.tick = 0;
+                ctx.app.composition.current_bar = 0;
+                ctx.app.push_command(Command::Rewind);
+                Ok(())
+            }),
+        );
+    }
+    r.register(
+        "seek",
+        &[],
+        Arc::new(|ctx, args| {
+            let arg = args.first().ok_or_else(|| anyhow!("usage: :seek BAR"))?;
+            let bar: u32 = arg.parse().map_err(|e| anyhow!("bar parse: {e}"))?;
+            let bar_ticks = neume_core::ticks::BAR;
+            ctx.app.snapshot.transport.tick = neume_core::ticks::Ticks::from(bar) * bar_ticks;
+            ctx.app.composition.current_bar = bar;
+            ctx.app.push_command(Command::SeekToBar { bar });
+            ctx.app
+                .snapshot
+                .push_message(format!("seek to bar {bar}"), false);
+            Ok(())
+        }),
+    );
+    // `:ff N` -- fast-forward by N bars. Mirrors `:rewind N` going
+    // forward. `:ff` with no argument is invalid (no "all the way
+    // to the end" default, since arrangement end depends on the
+    // program); the user supplies an explicit count.
+    for alias in ["ff", "fast-forward", "forward"] {
+        r.register(
+            alias,
+            &[],
+            Arc::new(|ctx, args| {
+                let arg = args
+                    .first()
+                    .ok_or_else(|| anyhow!("usage: :ff N   (fast-forward by N bars)"))?;
+                let n: u32 = arg.parse().map_err(|e| anyhow!("ff bars parse: {e}"))?;
                 let bar_ticks = neume_core::ticks::BAR;
-                let transport_bar =
-                    (ctx.app.snapshot.transport.tick.max(0) / bar_ticks) as u32;
+                let transport_bar = (ctx.app.snapshot.transport.tick.max(0) / bar_ticks) as u32;
                 let editor_bar = ctx.app.composition.current_bar;
                 let current_bar = transport_bar.max(editor_bar);
-                let target_bar = current_bar.saturating_sub(n);
+                let target_bar = current_bar.saturating_add(n);
                 ctx.app.snapshot.transport.tick =
                     neume_core::ticks::Ticks::from(target_bar) * bar_ticks;
                 ctx.app.composition.current_bar = target_bar;
                 ctx.app.push_command(Command::SeekToBar { bar: target_bar });
                 ctx.app
                     .snapshot
-                    .push_message(format!("rewind to bar {target_bar}"), false);
-                return Ok(());
-            }
-            ctx.app.snapshot.transport.tick = 0;
-            ctx.app.composition.current_bar = 0;
-            ctx.app.push_command(Command::Rewind);
-            Ok(())
-        }));
+                    .push_message(format!("fast-forward to bar {target_bar}"), false);
+                Ok(())
+            }),
+        );
     }
-    r.register("seek", &[], Arc::new(|ctx, args| {
-        let arg = args.first().ok_or_else(|| anyhow!("usage: :seek BAR"))?;
-        let bar: u32 = arg.parse().map_err(|e| anyhow!("bar parse: {e}"))?;
-        let bar_ticks = neume_core::ticks::BAR;
-        ctx.app.snapshot.transport.tick =
-            neume_core::ticks::Ticks::from(bar) * bar_ticks;
-        ctx.app.composition.current_bar = bar;
-        ctx.app.push_command(Command::SeekToBar { bar });
-        ctx.app
-            .snapshot
-            .push_message(format!("seek to bar {bar}"), false);
-        Ok(())
-    }));
-    // `:ff N` -- fast-forward by N bars. Mirrors `:rewind N` going
-    // forward. `:ff` with no argument is invalid (no "all the way
-    // to the end" default, since arrangement end depends on the
-    // program); the user supplies an explicit count.
-    for alias in ["ff", "fast-forward", "forward"] {
-        r.register(alias, &[], Arc::new(|ctx, args| {
-            let arg = args
+    r.register(
+        "bpm",
+        &[],
+        Arc::new(|ctx, args| {
+            let bpm: f64 = args
                 .first()
-                .ok_or_else(|| anyhow!("usage: :ff N   (fast-forward by N bars)"))?;
-            let n: u32 = arg.parse().map_err(|e| anyhow!("ff bars parse: {e}"))?;
-            let bar_ticks = neume_core::ticks::BAR;
-            let transport_bar =
-                (ctx.app.snapshot.transport.tick.max(0) / bar_ticks) as u32;
-            let editor_bar = ctx.app.composition.current_bar;
-            let current_bar = transport_bar.max(editor_bar);
-            let target_bar = current_bar.saturating_add(n);
-            ctx.app.snapshot.transport.tick =
-                neume_core::ticks::Ticks::from(target_bar) * bar_ticks;
-            ctx.app.composition.current_bar = target_bar;
-            ctx.app.push_command(Command::SeekToBar { bar: target_bar });
-            ctx.app
-                .snapshot
-                .push_message(format!("fast-forward to bar {target_bar}"), false);
-            Ok(())
-        }));
-    }
-    r.register("bpm", &[], Arc::new(|ctx, args| {
-        let bpm: f64 = args
-            .first()
-            .ok_or_else(|| anyhow!("usage: :bpm N"))?
-            .parse()
-            .map_err(|e| anyhow!("bpm parse: {e}"))?;
-        ctx.app.snapshot.transport.bpm = bpm;
-        ctx.app.push_command(Command::SetBpm(bpm));
-        Ok(())
-    }));
-    r.register("meter", &[], Arc::new(|ctx, args| {
-        let spec = args.first().ok_or_else(|| anyhow!("usage: :meter N/M"))?;
-        let (n, d) = spec
-            .split_once('/')
-            .ok_or_else(|| anyhow!("meter must be like 4/4"))?;
-        let n: u32 = n.parse().map_err(|e| anyhow!("meter parse: {e}"))?;
-        let d: u32 = d.parse().map_err(|e| anyhow!("meter parse: {e}"))?;
-        ctx.app.snapshot.transport.beats_per_bar = n;
-        ctx.app.snapshot.transport.beat_unit = d;
-        ctx.app.push_command(Command::SetMeter(n, d));
-        Ok(())
-    }));
-    r.register("quantize", &[], Arc::new(|ctx, args| {
-        let raw = args
-            .first()
-            .ok_or_else(|| anyhow!("usage: :quantize none|1/16|1/4|1/2|1"))?;
-        let q = parse_quantize(raw)?;
-        ctx.app.improv.quantize = q;
-        ctx.app.push_command(Command::SetLaunchQuantize(q));
-        Ok(())
-    }));
-    r.register("launch", &[], Arc::new(launch));
-    r.register("rec", &[], Arc::new(rec));
-    r.register("mute", &[], Arc::new(|ctx, args| {
-        let track = parse_track(args, ctx)?;
-        ctx.app.push_command(Command::ToggleMute { track });
-        Ok(())
-    }));
-    r.register("solo", &[], Arc::new(|ctx, args| {
-        let track = parse_track(args, ctx)?;
-        ctx.app.push_command(Command::ToggleSolo { track });
-        Ok(())
-    }));
-    r.register("vol", &[], Arc::new(|ctx, args| {
-        if args.len() < 2 {
-            bail!("usage: :vol TRACK DB");
-        }
-        let track = parse_track(&args[..1], ctx)?;
-        let db: f32 = args[1].parse().map_err(|e| anyhow!("db parse: {e}"))?;
-        ctx.app.push_command(Command::SetVolume { track, db });
-        Ok(())
-    }));
-    r.register("pan", &[], Arc::new(|ctx, args| {
-        if args.len() < 2 {
-            bail!("usage: :pan TRACK PAN");
-        }
-        let track = parse_track(&args[..1], ctx)?;
-        let pan: f32 = args[1].parse().map_err(|e| anyhow!("pan parse: {e}"))?;
-        ctx.app.push_command(Command::SetPan {
-            track,
-            pan: pan.clamp(-1.0, 1.0),
-        });
-        Ok(())
-    }));
-    r.register("send", &[], Arc::new(|ctx, args| {
-        // Three forms:
-        //   :send TRACK SEND_INDEX AMOUNT_DB           (adjust)
-        //   :send-add TRACK TARGET AMOUNT_DB [pre|post] (insert)
-        //   :send-mode TRACK SEND_INDEX pre|post
-        //   :send-enable TRACK SEND_INDEX on|off
-        //   :send-remove TRACK SEND_INDEX
-        // This single registration handles the "adjust" form.
-        if args.len() < 3 {
-            bail!("usage: :send TRACK SEND_INDEX AMOUNT_DB");
-        }
-        let track = parse_track(&args[..1], ctx)?;
-        let send_index: usize = args[1]
-            .parse()
-            .map_err(|e| anyhow!("send index parse: {e}"))?;
-        let amount_db: f32 = if args[2].eq_ignore_ascii_case("off")
-            || args[2].eq_ignore_ascii_case("-inf")
-        {
-            f32::NEG_INFINITY
-        } else {
-            args[2].parse().map_err(|e| anyhow!("dB parse: {e}"))?
-        };
-        ctx.app.push_command(Command::SetSendAmount {
-            track,
-            send_index,
-            amount_db,
-        });
-        Ok(())
-    }));
-    r.register("send-add", &[], Arc::new(|ctx, args| {
-        if args.len() < 3 {
-            bail!("usage: :send-add TRACK TARGET AMOUNT_DB [pre|post]");
-        }
-        let track = parse_track(&args[..1], ctx)?;
-        let target = parse_track(&args[1..2], ctx)?;
-        let amount_db: f32 = args[2].parse().map_err(|e| anyhow!("dB parse: {e}"))?;
-        let mode = if args.len() >= 4 {
-            parse_send_mode(&args[3])?
-        } else {
-            neume_live::SendMode::Post
-        };
-        ctx.app.push_command(Command::AddSend {
-            track,
-            target,
-            amount_db,
-            mode,
-        });
-        Ok(())
-    }));
-    r.register("send-remove", &[], Arc::new(|ctx, args| {
-        if args.len() < 2 {
-            bail!("usage: :send-remove TRACK SEND_INDEX");
-        }
-        let track = parse_track(&args[..1], ctx)?;
-        let send_index: usize = args[1]
-            .parse()
-            .map_err(|e| anyhow!("send index parse: {e}"))?;
-        ctx.app.push_command(Command::RemoveSend { track, send_index });
-        Ok(())
-    }));
-    r.register("send-mode", &[], Arc::new(|ctx, args| {
-        if args.len() < 3 {
-            bail!("usage: :send-mode TRACK SEND_INDEX pre|post");
-        }
-        let track = parse_track(&args[..1], ctx)?;
-        let send_index: usize = args[1]
-            .parse()
-            .map_err(|e| anyhow!("send index parse: {e}"))?;
-        let mode = parse_send_mode(&args[2])?;
-        ctx.app.push_command(Command::SetSendMode {
-            track,
-            send_index,
-            mode,
-        });
-        Ok(())
-    }));
-    r.register("send-enable", &[], Arc::new(|ctx, args| {
-        if args.len() < 3 {
-            bail!("usage: :send-enable TRACK SEND_INDEX on|off");
-        }
-        let track = parse_track(&args[..1], ctx)?;
-        let send_index: usize = args[1]
-            .parse()
-            .map_err(|e| anyhow!("send index parse: {e}"))?;
-        let enabled = match args[2].to_ascii_lowercase().as_str() {
-            "on" | "true" | "1" => true,
-            "off" | "false" | "0" => false,
-            other => bail!("expected on|off, got `{other}`"),
-        };
-        ctx.app.push_command(Command::SetSendEnabled {
-            track,
-            send_index,
-            enabled,
-        });
-        Ok(())
-    }));
-    r.register("stop-track", &[], Arc::new(|ctx, args| {
-        let track = parse_track(args, ctx)?;
-        ctx.app.push_command(Command::StopTrack { track });
-        Ok(())
-    }));
-    r.register("tap", &[], Arc::new(|ctx, _| {
-        let now = elapsed_seconds();
-        if let Some(bpm) = ctx.app.improv.record_tap(now) {
+                .ok_or_else(|| anyhow!("usage: :bpm N"))?
+                .parse()
+                .map_err(|e| anyhow!("bpm parse: {e}"))?;
             ctx.app.snapshot.transport.bpm = bpm;
             ctx.app.push_command(Command::SetBpm(bpm));
+            Ok(())
+        }),
+    );
+    r.register(
+        "meter",
+        &[],
+        Arc::new(|ctx, args| {
+            let spec = args.first().ok_or_else(|| anyhow!("usage: :meter N/M"))?;
+            let (n, d) = spec
+                .split_once('/')
+                .ok_or_else(|| anyhow!("meter must be like 4/4"))?;
+            let n: u32 = n.parse().map_err(|e| anyhow!("meter parse: {e}"))?;
+            let d: u32 = d.parse().map_err(|e| anyhow!("meter parse: {e}"))?;
+            ctx.app.snapshot.transport.beats_per_bar = n;
+            ctx.app.snapshot.transport.beat_unit = d;
+            ctx.app.push_command(Command::SetMeter(n, d));
+            Ok(())
+        }),
+    );
+    r.register(
+        "quantize",
+        &[],
+        Arc::new(|ctx, args| {
+            let raw = args
+                .first()
+                .ok_or_else(|| anyhow!("usage: :quantize none|1/16|1/4|1/2|1"))?;
+            let q = parse_quantize(raw)?;
+            ctx.app.improv.quantize = q;
+            ctx.app.push_command(Command::SetLaunchQuantize(q));
+            Ok(())
+        }),
+    );
+    r.register("launch", &[], Arc::new(launch));
+    r.register("rec", &[], Arc::new(rec));
+    r.register(
+        "mute",
+        &[],
+        Arc::new(|ctx, args| {
+            let track = parse_track(args, ctx)?;
+            ctx.app.push_command(Command::ToggleMute { track });
+            Ok(())
+        }),
+    );
+    r.register(
+        "solo",
+        &[],
+        Arc::new(|ctx, args| {
+            let track = parse_track(args, ctx)?;
+            ctx.app.push_command(Command::ToggleSolo { track });
+            Ok(())
+        }),
+    );
+    r.register(
+        "vol",
+        &[],
+        Arc::new(|ctx, args| {
+            if args.len() < 2 {
+                bail!("usage: :vol TRACK DB");
+            }
+            let track = parse_track(&args[..1], ctx)?;
+            let db: f32 = args[1].parse().map_err(|e| anyhow!("db parse: {e}"))?;
+            ctx.app.push_command(Command::SetVolume { track, db });
+            Ok(())
+        }),
+    );
+    r.register(
+        "pan",
+        &[],
+        Arc::new(|ctx, args| {
+            if args.len() < 2 {
+                bail!("usage: :pan TRACK PAN");
+            }
+            let track = parse_track(&args[..1], ctx)?;
+            let pan: f32 = args[1].parse().map_err(|e| anyhow!("pan parse: {e}"))?;
+            ctx.app.push_command(Command::SetPan {
+                track,
+                pan: pan.clamp(-1.0, 1.0),
+            });
+            Ok(())
+        }),
+    );
+    r.register(
+        "send",
+        &[],
+        Arc::new(|ctx, args| {
+            // Three forms:
+            //   :send TRACK SEND_INDEX AMOUNT_DB           (adjust)
+            //   :send-add TRACK TARGET AMOUNT_DB [pre|post] (insert)
+            //   :send-mode TRACK SEND_INDEX pre|post
+            //   :send-enable TRACK SEND_INDEX on|off
+            //   :send-remove TRACK SEND_INDEX
+            // This single registration handles the "adjust" form.
+            if args.len() < 3 {
+                bail!("usage: :send TRACK SEND_INDEX AMOUNT_DB");
+            }
+            let track = parse_track(&args[..1], ctx)?;
+            let send_index: usize = args[1]
+                .parse()
+                .map_err(|e| anyhow!("send index parse: {e}"))?;
+            let amount_db: f32 =
+                if args[2].eq_ignore_ascii_case("off") || args[2].eq_ignore_ascii_case("-inf") {
+                    f32::NEG_INFINITY
+                } else {
+                    args[2].parse().map_err(|e| anyhow!("dB parse: {e}"))?
+                };
+            ctx.app.push_command(Command::SetSendAmount {
+                track,
+                send_index,
+                amount_db,
+            });
+            Ok(())
+        }),
+    );
+    r.register(
+        "send-add",
+        &[],
+        Arc::new(|ctx, args| {
+            if args.len() < 3 {
+                bail!("usage: :send-add TRACK TARGET AMOUNT_DB [pre|post]");
+            }
+            let track = parse_track(&args[..1], ctx)?;
+            let target = parse_track(&args[1..2], ctx)?;
+            let amount_db: f32 = args[2].parse().map_err(|e| anyhow!("dB parse: {e}"))?;
+            let mode = if args.len() >= 4 {
+                parse_send_mode(&args[3])?
+            } else {
+                neume_live::SendMode::Post
+            };
+            ctx.app.push_command(Command::AddSend {
+                track,
+                target,
+                amount_db,
+                mode,
+            });
+            Ok(())
+        }),
+    );
+    r.register(
+        "send-remove",
+        &[],
+        Arc::new(|ctx, args| {
+            if args.len() < 2 {
+                bail!("usage: :send-remove TRACK SEND_INDEX");
+            }
+            let track = parse_track(&args[..1], ctx)?;
+            let send_index: usize = args[1]
+                .parse()
+                .map_err(|e| anyhow!("send index parse: {e}"))?;
             ctx.app
-                .snapshot
-                .push_message(format!("tap: {bpm:.2} BPM"), false);
-        } else {
-            ctx.app.snapshot.push_message("tap recorded", false);
-        }
-        Ok(())
-    }));
-    r.register("save-snapshot", &[], Arc::new(|ctx, args| {
-        save_snapshot(ctx, args)
-    }));
-    r.register("load-snapshot", &[], Arc::new(|ctx, args| {
-        load_snapshot(ctx, args)
-    }));
+                .push_command(Command::RemoveSend { track, send_index });
+            Ok(())
+        }),
+    );
+    r.register(
+        "send-mode",
+        &[],
+        Arc::new(|ctx, args| {
+            if args.len() < 3 {
+                bail!("usage: :send-mode TRACK SEND_INDEX pre|post");
+            }
+            let track = parse_track(&args[..1], ctx)?;
+            let send_index: usize = args[1]
+                .parse()
+                .map_err(|e| anyhow!("send index parse: {e}"))?;
+            let mode = parse_send_mode(&args[2])?;
+            ctx.app.push_command(Command::SetSendMode {
+                track,
+                send_index,
+                mode,
+            });
+            Ok(())
+        }),
+    );
+    r.register(
+        "send-enable",
+        &[],
+        Arc::new(|ctx, args| {
+            if args.len() < 3 {
+                bail!("usage: :send-enable TRACK SEND_INDEX on|off");
+            }
+            let track = parse_track(&args[..1], ctx)?;
+            let send_index: usize = args[1]
+                .parse()
+                .map_err(|e| anyhow!("send index parse: {e}"))?;
+            let enabled = match args[2].to_ascii_lowercase().as_str() {
+                "on" | "true" | "1" => true,
+                "off" | "false" | "0" => false,
+                other => bail!("expected on|off, got `{other}`"),
+            };
+            ctx.app.push_command(Command::SetSendEnabled {
+                track,
+                send_index,
+                enabled,
+            });
+            Ok(())
+        }),
+    );
+    r.register(
+        "stop-track",
+        &[],
+        Arc::new(|ctx, args| {
+            let track = parse_track(args, ctx)?;
+            ctx.app.push_command(Command::StopTrack { track });
+            Ok(())
+        }),
+    );
+    r.register(
+        "tap",
+        &[],
+        Arc::new(|ctx, _| {
+            let now = elapsed_seconds();
+            if let Some(bpm) = ctx.app.improv.record_tap(now) {
+                ctx.app.snapshot.transport.bpm = bpm;
+                ctx.app.push_command(Command::SetBpm(bpm));
+                ctx.app
+                    .snapshot
+                    .push_message(format!("tap: {bpm:.2} BPM"), false);
+            } else {
+                ctx.app.snapshot.push_message("tap recorded", false);
+            }
+            Ok(())
+        }),
+    );
+    r.register(
+        "save-snapshot",
+        &[],
+        Arc::new(|ctx, args| save_snapshot(ctx, args)),
+    );
+    r.register(
+        "load-snapshot",
+        &[],
+        Arc::new(|ctx, args| load_snapshot(ctx, args)),
+    );
     r.register("audio-device", &["dev"], Arc::new(audio_device));
     r.register("synth-program", &["prog"], Arc::new(synth_program));
     r.register("cue", &[], Arc::new(fire_cue));
@@ -397,16 +474,18 @@ fn monitor_cmd(
     match args.first().map(String::as_str) {
         Some("clear") => {
             ctx.app.midi_monitor.clear();
-            ctx.app
-                .snapshot
-                .push_message("monitor: cleared", false);
+            ctx.app.snapshot.push_message("monitor: cleared", false);
         }
         Some("pause") => {
             ctx.app.midi_monitor.toggle_pause();
             ctx.app.snapshot.push_message(
                 format!(
                     "monitor: {}",
-                    if ctx.app.midi_monitor.paused { "paused" } else { "running" }
+                    if ctx.app.midi_monitor.paused {
+                        "paused"
+                    } else {
+                        "running"
+                    }
                 ),
                 false,
             );
@@ -424,9 +503,7 @@ fn monitor_cmd(
             ));
         }
         None => {
-            ctx.app
-                .snapshot
-                .push_message("monitor: visible", false);
+            ctx.app.snapshot.push_message("monitor: visible", false);
         }
     }
     Ok(())
@@ -517,9 +594,7 @@ fn show_cues(
         return Ok(());
     };
     if sched.cues.is_empty() && sched.cue_triggers.is_empty() {
-        ctx.app
-            .snapshot
-            .push_message("no cues declared", false);
+        ctx.app.snapshot.push_message("no cues declared", false);
         return Ok(());
     }
     let mut names: Vec<String> = Vec::new();
@@ -583,9 +658,7 @@ fn show_automations(
         return Ok(());
     };
     if sched.automations.is_empty() {
-        ctx.app
-            .snapshot
-            .push_message("no `automate` voices", false);
+        ctx.app.snapshot.push_message("no `automate` voices", false);
         return Ok(());
     }
     let descs: Vec<String> = sched
@@ -789,9 +862,7 @@ fn show_tracks(
         })
         .collect();
     if descs.is_empty() {
-        ctx.app
-            .snapshot
-            .push_message("no tracks", false);
+        ctx.app.snapshot.push_message("no tracks", false);
     } else {
         ctx.app
             .snapshot
@@ -852,16 +923,18 @@ fn audio_device(
             Err(e) => lines.push(format!("  (error listing: {e})")),
         }
         ctx.app.snapshot.popup = Some(lines.join("\n"));
-        ctx.app
-            .snapshot
-            .push_message(format!("audio devices ({} entries)", lines.len() - 3), false);
+        ctx.app.snapshot.push_message(
+            format!("audio devices ({} entries)", lines.len() - 3),
+            false,
+        );
         return Ok(());
     }
     // `:audio-device <name>` -> live switch via the UI->runtime
     // command channel; the dispatcher calls
     // `LiveRuntime::switch_audio_device` on the control thread.
     let name = args.to_vec().join(" ");
-    ctx.app.push_command(Command::SwitchAudioDevice(name.clone()));
+    ctx.app
+        .push_command(Command::SwitchAudioDevice(name.clone()));
     ctx.app
         .snapshot
         .push_message(format!("audio device -> '{name}'"), false);
@@ -987,7 +1060,9 @@ fn elapsed_seconds() -> f64 {
 }
 
 fn save_snapshot(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
-    let path = args.first().ok_or_else(|| anyhow!("usage: :save-snapshot PATH"))?;
+    let path = args
+        .first()
+        .ok_or_else(|| anyhow!("usage: :save-snapshot PATH"))?;
     let snap = crate::commands::improv::SnapshotFile {
         bpm: ctx.app.snapshot.transport.bpm,
         beats_per_bar: ctx.app.snapshot.transport.beats_per_bar,
@@ -1003,7 +1078,9 @@ fn save_snapshot(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), an
 }
 
 fn load_snapshot(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
-    let path = args.first().ok_or_else(|| anyhow!("usage: :load-snapshot PATH"))?;
+    let path = args
+        .first()
+        .ok_or_else(|| anyhow!("usage: :load-snapshot PATH"))?;
     let raw = std::fs::read_to_string(path)?;
     let snap: SnapshotFile = toml::from_str(&raw).map_err(|e| anyhow!("toml parse: {e}"))?;
     ctx.app.snapshot.transport.bpm = snap.bpm;
@@ -1013,7 +1090,8 @@ fn load_snapshot(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), an
     ctx.app.push_command(Command::SetBpm(snap.bpm));
     ctx.app
         .push_command(Command::SetMeter(snap.beats_per_bar, snap.beat_unit));
-    ctx.app.push_command(Command::SetLaunchQuantize(snap.quantize));
+    ctx.app
+        .push_command(Command::SetLaunchQuantize(snap.quantize));
     ctx.app
         .snapshot
         .push_message(format!("loaded snapshot {path}"), false);

@@ -30,18 +30,12 @@ fn fixture_voices() -> [(&'static str, Pattern<MidiEvent>); 4] {
         ],
         "soprano",
     );
-    let alto = Pattern::from_events(
-        [MidiEvent::new(0, 2 * QUARTER, 64, 90, 1).unwrap()],
-        "alto",
-    );
+    let alto = Pattern::from_events([MidiEvent::new(0, 2 * QUARTER, 64, 90, 1).unwrap()], "alto");
     let tenor = Pattern::from_events(
         [MidiEvent::new(0, 2 * QUARTER, 55, 80, 2).unwrap()],
         "tenor",
     );
-    let bass = Pattern::from_events(
-        [MidiEvent::new(0, 4 * QUARTER, 48, 70, 3).unwrap()],
-        "bass",
-    );
+    let bass = Pattern::from_events([MidiEvent::new(0, 4 * QUARTER, 48, 70, 3).unwrap()], "bass");
     [
         ("soprano", soprano),
         ("alto", alto),

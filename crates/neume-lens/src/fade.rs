@@ -13,7 +13,12 @@ fn clamp_vel_signed(v: i64, floor: u8) -> u8 {
 /// inside the window scale linearly from `min_velocity` up to their
 /// own velocity; events at or beyond `end_bar` keep their velocity.
 #[must_use]
-pub fn fade_in(pattern: &Pattern<MidiEvent>, start_bar: i64, end_bar: i64, min_velocity: u8) -> Pattern<MidiEvent> {
+pub fn fade_in(
+    pattern: &Pattern<MidiEvent>,
+    start_bar: i64,
+    end_bar: i64,
+    min_velocity: u8,
+) -> Pattern<MidiEvent> {
     let start_tick = start_bar * BAR;
     let end_tick = end_bar * BAR;
     let span = (end_tick - start_tick).max(1);
@@ -38,7 +43,12 @@ pub fn fade_in(pattern: &Pattern<MidiEvent>, start_bar: i64, end_bar: i64, min_v
 
 /// Linear velocity fade-out across `[start_bar, end_bar)`.
 #[must_use]
-pub fn fade_out(pattern: &Pattern<MidiEvent>, start_bar: i64, end_bar: i64, min_velocity: u8) -> Pattern<MidiEvent> {
+pub fn fade_out(
+    pattern: &Pattern<MidiEvent>,
+    start_bar: i64,
+    end_bar: i64,
+    min_velocity: u8,
+) -> Pattern<MidiEvent> {
     let start_tick = start_bar * BAR;
     let end_tick = end_bar * BAR;
     let span = (end_tick - start_tick).max(1);

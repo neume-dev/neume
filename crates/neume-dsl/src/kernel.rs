@@ -66,9 +66,7 @@ pub enum KernelError {
     #[error("kernel `{kernel}`: unbound identifier `{name}`")]
     UnboundIdent { kernel: String, name: String },
     /// A handler clause was called with the wrong number of arguments.
-    #[error(
-        "kernel `{kernel}`: op `{op}` expects {expected} param(s), got {got}"
-    )]
+    #[error("kernel `{kernel}`: op `{op}` expects {expected} param(s), got {got}")]
     ArityMismatch {
         kernel: String,
         op: String,
@@ -429,9 +427,7 @@ fn check_expr(
         Expr::Commit { tag } => {
             if !branch_stack.iter().any(|t| t == tag) {
                 return Err(ScheduleError::TheoryCheckFailed {
-                    message: format!(
-                        "kernel `{kernel}`: commit `:{tag}` has no enclosing branch",
-                    ),
+                    message: format!("kernel `{kernel}`: commit `:{tag}` has no enclosing branch",),
                 });
             }
             Ok(())

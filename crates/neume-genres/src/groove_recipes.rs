@@ -167,13 +167,18 @@ pub static GROOVE_RECIPES: LazyLock<HashMap<&'static str, GrooveFeatures>> = Laz
     // Dub-techno tape-machine micro-drift behind the grid.
     m.insert(
         "dub_techno_drift",
-        build("dub_techno_drift", LowFreqTempoModulation, Stochastic, |g| {
-            g.has_low_freq_drift = true;
-            g.drift_period_seconds = Some(16.0);
-            g.drift_depth_pct = Some(0.15);
-            g.has_lag = true;
-            g.offset_ms = Some(4.0);
-        }),
+        build(
+            "dub_techno_drift",
+            LowFreqTempoModulation,
+            Stochastic,
+            |g| {
+                g.has_low_freq_drift = true;
+                g.drift_period_seconds = Some(16.0);
+                g.drift_depth_pct = Some(0.15);
+                g.has_lag = true;
+                g.offset_ms = Some(4.0);
+            },
+        ),
     );
     // Samba bateria swing: backbeat-anticipated micro-push.
     m.insert(

@@ -146,7 +146,14 @@ mod tests {
         for s in [A_SORT, FA_SORT, ARR_SORT, FARR_SORT] {
             assert!(th.has_sort(s));
         }
-        for op in [PURE_OP, PURE_ARR_OP, APPLY_OP, AP_OP, ID_ARR_OP, CONST_ARR_OP] {
+        for op in [
+            PURE_OP,
+            PURE_ARR_OP,
+            APPLY_OP,
+            AP_OP,
+            ID_ARR_OP,
+            CONST_ARR_OP,
+        ] {
             assert!(th.has_op(op));
         }
         let eq_names: Vec<&str> = th.eqs.iter().map(|e| e.name.as_ref()).collect();

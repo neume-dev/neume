@@ -40,12 +40,18 @@ pub fn extract_voice_spans(src: &str) -> Vec<(String, SourceSpan)> {
         let Some(name) = field_literal(&schema, &vid, "name", src.as_bytes()) else {
             continue;
         };
-        let Some(start) = byte_of(&schema, &vid, "start-byte") else { continue };
-        let Some(end) = byte_of(&schema, &vid, "end-byte") else { continue };
+        let Some(start) = byte_of(&schema, &vid, "start-byte") else {
+            continue;
+        };
+        let Some(end) = byte_of(&schema, &vid, "end-byte") else {
+            continue;
+        };
         if end <= start || start < 0 {
             continue;
         }
-        let Some(span) = SourceSpan::new(start as u32, end as u32) else { continue };
+        let Some(span) = SourceSpan::new(start as u32, end as u32) else {
+            continue;
+        };
         out.push((start, name, span));
     }
     out.sort_by_key(|(s, _, _)| *s);
@@ -126,14 +132,7 @@ pub fn schema_to_program_view(schema: &Schema, src: &[u8]) -> ProgramView {
             continue;
         };
         let start = byte_of(schema, vid, "start-byte").unwrap_or(0);
-        voices_by_start.push((
-            start,
-            VoiceView {
-                name,
-                bus,
-                body,
-            },
-        ));
+        voices_by_start.push((start, VoiceView { name, bus, body }));
     }
     voices_by_start.sort_by_key(|(s, _)| *s);
     pv.voices = voices_by_start.into_iter().map(|(_, v)| v).collect();
@@ -189,10 +188,7 @@ pub fn schema_to_program_view(schema: &Schema, src: &[u8]) -> ProgramView {
     pv
 }
 
-fn collect_vertices_of_kind(
-    schema: &Schema,
-    kind: &str,
-) -> Vec<panproto_gat::Name> {
+fn collect_vertices_of_kind(schema: &Schema, kind: &str) -> Vec<panproto_gat::Name> {
     schema
         .vertices
         .iter()
@@ -210,7 +206,11 @@ fn field_target(
 ) -> Option<panproto_gat::Name> {
     schema.outgoing.get(parent)?.iter().find_map(|e: &Edge| {
         let k: &str = e.kind.as_ref();
-        if k == field { Some(e.tgt.clone()) } else { None }
+        if k == field {
+            Some(e.tgt.clone())
+        } else {
+            None
+        }
     })
 }
 
@@ -237,11 +237,7 @@ fn field_source_slice(
     field_source_slice_for(schema, &tgt, src)
 }
 
-fn field_source_slice_for(
-    schema: &Schema,
-    vid: &panproto_gat::Name,
-    src: &[u8],
-) -> Option<String> {
+fn field_source_slice_for(schema: &Schema, vid: &panproto_gat::Name, src: &[u8]) -> Option<String> {
     let s = byte_of(schema, vid, "start-byte")? as usize;
     let e = byte_of(schema, vid, "end-byte")? as usize;
     if e <= s || e > src.len() {
@@ -261,14 +257,14 @@ fn literal_value(schema: &Schema, vid: &panproto_gat::Name) -> Option<String> {
     })
 }
 
-fn byte_of(
-    schema: &Schema,
-    vid: &panproto_gat::Name,
-    sort: &str,
-) -> Option<i64> {
+fn byte_of(schema: &Schema, vid: &panproto_gat::Name, sort: &str) -> Option<i64> {
     schema.constraints.get(vid)?.iter().find_map(|c| {
         let s: &str = c.sort.as_ref();
-        if s == sort { c.value.parse::<i64>().ok() } else { None }
+        if s == sort {
+            c.value.parse::<i64>().ok()
+        } else {
+            None
+        }
     })
 }
 
@@ -312,7 +308,11 @@ mod tests {
         let v = &parsed.voices[0];
         assert_eq!(v.name, "kick");
         assert_eq!(v.bus, "drums");
-        assert!(v.body.starts_with("((kick_4ofloor"), "body was {:?}", v.body);
+        assert!(
+            v.body.starts_with("((kick_4ofloor"),
+            "body was {:?}",
+            v.body
+        );
         assert!(v.body.ends_with("repeat(44)))"), "body was {:?}", v.body);
     }
 

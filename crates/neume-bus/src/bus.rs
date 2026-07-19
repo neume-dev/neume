@@ -158,24 +158,34 @@ impl TypedBus {
         let tb = other.tag();
         match ta.cmp(&tb) {
             Ordering::Equal => match (self, other) {
+                (Self::Hole { kind: k1 }, Self::Hole { kind: k2 }) => {
+                    format!("{k1:?}").cmp(&format!("{k2:?}"))
+                }
+                (Self::Sink { name: n1, kind: k1 }, Self::Sink { name: n2, kind: k2 }) => {
+                    match format!("{k1:?}").cmp(&format!("{k2:?}")) {
+                        Ordering::Equal => n1.cmp(n2),
+                        o => o,
+                    }
+                }
                 (
-                    Self::Hole { kind: k1 },
-                    Self::Hole { kind: k2 },
-                ) => format!("{k1:?}").cmp(&format!("{k2:?}")),
-                (
-                    Self::Sink { name: n1, kind: k1 },
-                    Self::Sink { name: n2, kind: k2 },
-                ) => match format!("{k1:?}").cmp(&format!("{k2:?}")) {
-                    Ordering::Equal => n1.cmp(n2),
-                    o => o,
-                },
-                (
-                    Self::Series { left: l1, right: r1 },
-                    Self::Series { left: l2, right: r2 },
+                    Self::Series {
+                        left: l1,
+                        right: r1,
+                    },
+                    Self::Series {
+                        left: l2,
+                        right: r2,
+                    },
                 )
                 | (
-                    Self::Parallel { left: l1, right: r1 },
-                    Self::Parallel { left: l2, right: r2 },
+                    Self::Parallel {
+                        left: l1,
+                        right: r1,
+                    },
+                    Self::Parallel {
+                        left: l2,
+                        right: r2,
+                    },
                 ) => match l1.cmp_canonical(l2) {
                     Ordering::Equal => r1.cmp_canonical(r2),
                     o => o,
@@ -358,10 +368,7 @@ mod tests {
         assert_eq!(midi_sink("s").arity(), 0);
         assert_eq!(midi_hole().arity(), 1);
         assert_eq!(series(midi_hole(), midi_hole()).arity(), 2);
-        assert_eq!(
-            parallel(midi_hole(), midi_sink("s")).arity(),
-            1
-        );
+        assert_eq!(parallel(midi_hole(), midi_sink("s")).arity(), 1);
     }
 
     #[test]
@@ -414,10 +421,7 @@ mod tests {
     fn operad_compose_right_unit() {
         let outer = series(midi_hole(), midi_hole());
         let id = TypedBusOperad::id();
-        assert_eq!(
-            TypedBusOperad::compose(&outer, &[id.clone(), id]),
-            outer
-        );
+        assert_eq!(TypedBusOperad::compose(&outer, &[id.clone(), id]), outer);
     }
 
     #[test]

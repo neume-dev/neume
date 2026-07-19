@@ -121,14 +121,16 @@ impl StereoBiquad {
         if !self.enabled {
             return (l, r);
         }
-        let yl =
-            self.b0 * l + self.b1 * self.xl1 + self.b2 * self.xl2 - self.a1 * self.yl1 - self.a2 * self.yl2;
+        let yl = self.b0 * l + self.b1 * self.xl1 + self.b2 * self.xl2
+            - self.a1 * self.yl1
+            - self.a2 * self.yl2;
         self.xl2 = self.xl1;
         self.xl1 = l;
         self.yl2 = self.yl1;
         self.yl1 = yl;
-        let yr =
-            self.b0 * r + self.b1 * self.xr1 + self.b2 * self.xr2 - self.a1 * self.yr1 - self.a2 * self.yr2;
+        let yr = self.b0 * r + self.b1 * self.xr1 + self.b2 * self.xr2
+            - self.a1 * self.yr1
+            - self.a2 * self.yr2;
         self.xr2 = self.xr1;
         self.xr1 = r;
         self.yr2 = self.yr1;

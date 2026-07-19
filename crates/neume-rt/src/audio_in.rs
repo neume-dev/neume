@@ -283,7 +283,13 @@ mod tests {
     fn fake_ring(channels: u16) -> (HeapProd<f32>, RingConsumer) {
         let ring = HeapRb::<f32>::new(2048);
         let (prod, cons) = ring.split();
-        (prod, RingConsumer { inner: cons, channels })
+        (
+            prod,
+            RingConsumer {
+                inner: cons,
+                channels,
+            },
+        )
     }
 
     #[test]

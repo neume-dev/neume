@@ -37,11 +37,11 @@ pub fn render(frame: &mut Frame<'_>, app: &mut App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(1),     // title
-            Constraint::Min(8),        // top split (source / ast)
-            Constraint::Length(3),     // timeline
-            Constraint::Length(3),     // command bar
-            Constraint::Length(1),     // status
+            Constraint::Length(1), // title
+            Constraint::Min(8),    // top split (source / ast)
+            Constraint::Length(3), // timeline
+            Constraint::Length(3), // command bar
+            Constraint::Length(1), // status
         ])
         .split(area);
 

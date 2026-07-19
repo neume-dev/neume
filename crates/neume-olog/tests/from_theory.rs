@@ -32,8 +32,7 @@ fn group_theory_projects_to_one_sort_and_three_morphism_classes() {
 fn group_theory_each_operation_contributes_one_edge_per_input() {
     let th = neume_cat::theories::group::theory();
     let olog = Olog::from_theory(&th);
-    let mut by_kind: std::collections::HashMap<String, usize> =
-        std::collections::HashMap::new();
+    let mut by_kind: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for (_, k) in olog.relations() {
         *by_kind.entry(k.as_str().to_owned()).or_default() += 1;
     }

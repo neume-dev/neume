@@ -18,10 +18,10 @@ use panproto_schema::{Protocol, SchemaBuilder};
 
 use crate::registry::{Language, Registry};
 
-use super::foreign_common::{ForeignViewSpec, parse_foreign_view};
 use super::ProgramView;
 #[cfg(test)]
 use super::VoiceView;
+use super::foreign_common::{ForeignViewSpec, parse_foreign_view};
 
 const SPEC: ForeignViewSpec = ForeignViewSpec {
     language: Language::Csound,
@@ -74,9 +74,7 @@ fn emit_inner(pv: &ProgramView) -> Result<String, String> {
             .map_err(|e| format!("schema: {e}"))?
             .constraint(&id, "literal-value", line);
     }
-    let schema = b
-        .build_abstract()
-        .map_err(|e| format!("build: {e}"))?;
+    let schema = b.build_abstract().map_err(|e| format!("build: {e}"))?;
     let reg = Registry::global();
     let bytes = reg
         .inner()

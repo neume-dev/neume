@@ -18,8 +18,8 @@
 //! No locks live on the audio path: state is moved into the closure
 //! at start, and metrics flow back through atomics.
 
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crossbeam_channel::{Receiver, Sender, bounded};
 
@@ -31,10 +31,8 @@ use neume_rt::tempo_map::{
 use neume_rt::{
     AudioError, AudioInError, AudioInput, AudioSink, BlockFn, ClockOutScheduler, Engine,
     LoopRecorder, MidiError, MidiInError, MidiInput, MidiInputEvent, MidiInputMessage, MidiSink,
-    PluginEvent, Transport, WindowId, WindowManagerHandle, WindowRequest,
-    clip_player::ClipSource,
-    midi_clock::ClockInSnapshot,
-    scheduler::SchedEvent,
+    PluginEvent, Transport, WindowId, WindowManagerHandle, WindowRequest, clip_player::ClipSource,
+    midi_clock::ClockInSnapshot, scheduler::SchedEvent,
 };
 use neume_synth::DefaultSynth;
 
@@ -905,7 +903,9 @@ impl LiveRuntime {
         let engine: Arc<Engine> = Arc::new(engine_builder);
 
         let metrics = Arc::new(Metrics::new());
-        metrics.track_count.store(session.tracks.len(), Ordering::Relaxed);
+        metrics
+            .track_count
+            .store(session.tracks.len(), Ordering::Relaxed);
 
         let (cmd_tx, cmd_rx) = bounded::<Command>(256);
 
@@ -1030,9 +1030,7 @@ impl LiveRuntime {
                     offset_ms: 0.0,
                 })
         });
-        let clock_out: Option<MasterClockState> = master_cfg
-            .as_ref()
-            .and_then(open_master_clock);
+        let clock_out: Option<MasterClockState> = master_cfg.as_ref().and_then(open_master_clock);
 
         // Resolve slave-side MIDI-clock similarly. The actual
         // connection is opened after the world is constructed so
@@ -1160,9 +1158,7 @@ impl LiveRuntime {
     /// than walking the session map repeatedly.
     #[must_use]
     pub fn has_clock_master(&self) -> bool {
-        self.world
-            .lock()
-            .is_ok_and(|g| g.clock_out.is_some())
+        self.world.lock().is_ok_and(|g| g.clock_out.is_some())
     }
 
     /// Build and start a runtime wired to a main-thread window manager
@@ -1198,10 +1194,7 @@ impl LiveRuntime {
         guard
             .iter()
             .map(|b| {
-                let connected = b
-                    .input
-                    .as_ref()
-                    .is_some_and(|i| !i.open_ports().is_empty());
+                let connected = b.input.as_ref().is_some_and(|i| !i.open_ports().is_empty());
                 if connected {
                     let real = b
                         .input
@@ -1643,12 +1636,10 @@ impl LiveRuntime {
     /// Remove the parameter mapping on `(track_idx, param_id)`. No-op
     /// when nothing is bound.
     pub fn remove_plugin_param_mapping(&self, track_idx: usize, param_id: u32) {
-        let _ = self
-            .cmd_tx
-            .try_send(Command::RemovePluginParamMapping {
-                track_idx,
-                param_id,
-            });
+        let _ = self.cmd_tx.try_send(Command::RemovePluginParamMapping {
+            track_idx,
+            param_id,
+        });
     }
 
     /// Open the plugin GUI for the plugin instrument on `track_idx`.
@@ -1662,9 +1653,7 @@ impl LiveRuntime {
     /// Close the plugin GUI on `track_idx`. No-op when no window is
     /// open.
     pub fn close_plugin_gui(&self, track_idx: usize) {
-        let _ = self
-            .cmd_tx
-            .try_send(Command::ClosePluginGui { track_idx });
+        let _ = self.cmd_tx.try_send(Command::ClosePluginGui { track_idx });
     }
 
     /// Count of currently-open plugin GUI windows across every track.
@@ -1717,9 +1706,12 @@ impl LiveRuntime {
     pub fn plugin_info(&self, track_idx: usize) -> Option<(String, String)> {
         let world = self.world.lock().ok()?;
         let slot = world.plugins.instruments.get(track_idx)?;
-        slot
-            .as_ref()
-            .map(|host| (host.plugin_name().to_owned(), host.plugin_vendor().to_owned()))
+        slot.as_ref().map(|host| {
+            (
+                host.plugin_name().to_owned(),
+                host.plugin_vendor().to_owned(),
+            )
+        })
     }
 
     /// Resolve a parameter name to its plugin-stable id on
@@ -1805,11 +1797,7 @@ impl LiveRuntime {
     /// out of range or to a launcher state that cannot be captured;
     /// the forward command is still dispatched in that case so the
     /// user-visible effect matches the non-undoable path.
-    pub fn push_command_undoable(
-        &self,
-        cmd: UndoableCommand,
-        label: impl Into<String>,
-    ) -> bool {
+    pub fn push_command_undoable(&self, cmd: UndoableCommand, label: impl Into<String>) -> bool {
         let label = label.into();
         // Capture the inverse on the control side. Holding the world
         // lock here is fine because the audio thread only locks it for
@@ -1896,10 +1884,7 @@ impl LiveRuntime {
         }
     }
 
-    fn compute_inverse(
-        cmd: &UndoableCommand,
-        world: &AudioWorld,
-    ) -> Option<UndoableCommand> {
+    fn compute_inverse(cmd: &UndoableCommand, world: &AudioWorld) -> Option<UndoableCommand> {
         match cmd {
             UndoableCommand::SetPluginParam {
                 track_idx,
@@ -2444,14 +2429,13 @@ fn dispatch_routed_event(
             // Locate the track + plugin slot for `host`, then look up
             // the parameter id by name and push a ParamValue event into
             // the plugin's event scratch.
-            let Some(track_idx) = session
-                .tracks
-                .iter()
-                .position(|t| &t.name == host)
-            else {
+            let Some(track_idx) = session.tracks.iter().position(|t| &t.name == host) else {
                 return;
             };
-            let Some(slot) = plugins.instruments.get_mut(track_idx).and_then(|s| s.as_mut())
+            let Some(slot) = plugins
+                .instruments
+                .get_mut(track_idx)
+                .and_then(|s| s.as_mut())
             else {
                 return;
             };
@@ -2466,9 +2450,7 @@ fn dispatch_routed_event(
             let value = match msg {
                 MidiInputMessage::Cc { value, .. }
                 | MidiInputMessage::ChannelPressure { value, .. } => f32::from(*value) / 127.0,
-                MidiInputMessage::PitchBend { value, .. } => {
-                    (f32::from(*value) + 8192.0) / 16383.0
-                }
+                MidiInputMessage::PitchBend { value, .. } => (f32::from(*value) + 8192.0) / 16383.0,
                 MidiInputMessage::NoteOn { velocity, .. } => f32::from(*velocity) / 127.0,
                 _ => return,
             };
@@ -2533,10 +2515,7 @@ fn open_slave_clock(
     cfg: &MidiClockSessionConfig,
     transport: &Transport,
     cmd_tx: &Sender<Command>,
-) -> (
-    Option<Arc<ClockInSnapshot>>,
-    Option<SlaveClockHandle>,
-) {
+) -> (Option<Arc<ClockInSnapshot>>, Option<SlaveClockHandle>) {
     use midir::{Ignore, MidiInput};
     use neume_rt::midi_clock::{
         ClockInPll, DriftAction, MIDI_CLOCK, MIDI_CONTINUE, MIDI_SPP, MIDI_START, MIDI_STOP,
@@ -2566,9 +2545,7 @@ fn open_slave_clock(
             .is_ok_and(|n| n.to_lowercase().contains(&port_query.to_lowercase()))
     });
     let Some(port) = matched.cloned() else {
-        eprintln!(
-            "neume: midi-clock slave: no MIDI input port matched `{port_query}`",
-        );
+        eprintln!("neume: midi-clock slave: no MIDI input port matched `{port_query}`",);
         return (None, None);
     };
 
@@ -2602,8 +2579,7 @@ fn open_slave_clock(
             // operates in the same units the master uses.
             let elapsed = start_instant.elapsed();
             let elapsed_frames = ((elapsed.as_secs_f64()) * f64::from(sr)) as i64;
-            let arrival = elapsed_frames
-                - ((f64::from(offset_ms) / 1000.0) * f64::from(sr)) as i64;
+            let arrival = elapsed_frames - ((f64::from(offset_ms) / 1000.0) * f64::from(sr)) as i64;
             match status {
                 MIDI_CLOCK => {
                     pll.process_clock(arrival);
@@ -2711,9 +2687,7 @@ fn route_matches(
         }
         RouteFilter::Cc { number, channel } => {
             let (cc, msg_ch) = match msg {
-                MidiInputMessage::Cc {
-                    cc, channel: c, ..
-                } => (*cc, *c),
+                MidiInputMessage::Cc { cc, channel: c, .. } => (*cc, *c),
                 _ => return false,
             };
             if cc != *number {
@@ -2735,13 +2709,8 @@ fn route_matches(
 fn pump_master_clock(state: &mut MasterClockState, transport: &Transport, frames: u32) {
     let start = transport.frame() as i64;
     state.block_frame = start;
-    let _ = neume_rt::pump_master_block(
-        &mut state.scheduler,
-        &state.sink,
-        start,
-        frames,
-        transport,
-    );
+    let _ =
+        neume_rt::pump_master_block(&mut state.scheduler, &state.sink, start, frames, transport);
 }
 
 fn make_block_fn(world: Arc<Mutex<AudioWorld>>, deps: AudioDeps) -> BlockFn {
@@ -2861,12 +2830,16 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
                     // Best-effort all-notes-off via CC#123 on channel
                     // 0; plugins that don't honor it will quiesce when
                     // we deactivate below.
-                    let _ = slot.process(&[], &mut [], &[PluginEvent::Cc {
-                        channel: 0,
-                        cc: 123,
-                        value: 0,
-                        frame: 0,
-                    }]);
+                    let _ = slot.process(
+                        &[],
+                        &mut [],
+                        &[PluginEvent::Cc {
+                            channel: 0,
+                            cc: 123,
+                            value: 0,
+                            frame: 0,
+                        }],
+                    );
                     slot.deactivate();
                 }
                 world.session = *new_session;
@@ -3068,11 +3041,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
                     let ev_tick = Ticks::from(ev.start_tick);
                     if ev_tick >= phase && ev_tick < (phase + window) {
                         let offset = ev_tick - phase;
-                        engine_for_audio.schedule_pattern(
-                            response,
-                            t + offset,
-                            "synth:default",
-                        );
+                        engine_for_audio.schedule_pattern(response, t + offset, "synth:default");
                     }
                 }
                 t = block_end;
@@ -3181,9 +3150,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
         let track_count = world.session.tracks.len();
         // Lazy-resize scratch buffers.
         if world.plugin_track_bufs.len() < track_count {
-            world
-                .plugin_track_bufs
-                .resize_with(track_count, Vec::new);
+            world.plugin_track_bufs.resize_with(track_count, Vec::new);
         }
         if world.plugin_event_scratch.len() < track_count {
             world
@@ -3265,16 +3232,10 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
             // any other channel would either silence (no preset on
             // that channel) or dispatch to the wrong preset (the
             // `default` saw-based patch is on channel 0).
-            let track_channel = world
-                .session
-                .tracks
-                .get(track_idx)
-                .map(|t| t.midi_channel);
-            if let Some(pe) = sched_event_to_plugin_event_on_channel(
-                &ev.event,
-                ev.frame_offset,
-                track_channel,
-            ) {
+            let track_channel = world.session.tracks.get(track_idx).map(|t| t.midi_channel);
+            if let Some(pe) =
+                sched_event_to_plugin_event_on_channel(&ev.event, ev.frame_offset, track_channel)
+            {
                 world.plugin_event_scratch[track_idx].push(pe);
             }
         }
@@ -3284,9 +3245,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
         // One sample-per-block is sufficient for parameter smoothing
         // since CLAP / VST3 hosts interpolate downstream.
         for mapping in &world.plugins.param_mappings {
-            let value = mapping
-                .evaluator
-                .sample(plugins_now_seconds, mapping.range);
+            let value = mapping.evaluator.sample(plugins_now_seconds, mapping.range);
             world.plugin_event_scratch[mapping.track_idx].push(PluginEvent::ParamValue {
                 id: mapping.param_id,
                 value,
@@ -3298,9 +3257,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
         // directly into Track::drum_modifiers, which the synth's
         // drum-trigger path reads at note-on time.
         for mapping in &world.plugins.drum_mod_mappings {
-            let value = mapping
-                .evaluator
-                .sample(plugins_now_seconds, mapping.range);
+            let value = mapping.evaluator.sample(plugins_now_seconds, mapping.range);
             if let Some(track) = world.session.tracks.get_mut(mapping.track_idx) {
                 use crate::param_runtime::DrumModField;
                 match mapping.field {
@@ -3340,7 +3297,9 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
             // require this).
             world.plugin_event_scratch[idx].sort_by_key(plugin_event_frame);
             let events_len = world.plugin_event_scratch[idx].len();
-            let host = world.plugins.instruments[idx].as_mut().expect("checked above");
+            let host = world.plugins.instruments[idx]
+                .as_mut()
+                .expect("checked above");
             let res = host.process(
                 &world.plugin_silent_input[..stereo_len],
                 &mut world.plugin_track_bufs[idx][..stereo_len],
@@ -3460,7 +3419,9 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
             if !send_kinds.get(idx).copied().unwrap_or(false) {
                 continue;
             }
-            let Some(host) = world.plugins.instruments[idx].as_deref_mut() else { continue };
+            let Some(host) = world.plugins.instruments[idx].as_deref_mut() else {
+                continue;
+            };
             for ev in &world.plugin_event_scratch[idx] {
                 if let PluginEvent::ParamValue { id, value, .. } = *ev {
                     let _ = host.set_param(id, value);
@@ -3483,8 +3444,12 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
                 if !send_kinds.get(idx).copied().unwrap_or(false) {
                     return false;
                 }
-                let Some(slot) = instruments.get_mut(idx) else { return false };
-                let Some(host) = slot.as_deref_mut() else { return false };
+                let Some(slot) = instruments.get_mut(idx) else {
+                    return false;
+                };
+                let Some(host) = slot.as_deref_mut() else {
+                    return false;
+                };
                 scratch[..work_buf.len()].copy_from_slice(work_buf);
                 let res = host.process(&scratch[..work_buf.len()], work_buf, &[]);
                 res.is_ok()
@@ -3736,15 +3701,7 @@ fn apply_command_with_recording(
         }
         return;
     }
-    apply_command(
-        cmd,
-        transport,
-        engine,
-        launcher,
-        session,
-        synth,
-        metrics,
-    );
+    apply_command(cmd, transport, engine, launcher, session, synth, metrics);
 }
 
 fn apply_command(
@@ -3972,7 +3929,8 @@ fn apply_command(
                 return;
             }
             if let Some(t) = session.tracks.get_mut(track) {
-                t.sends.push(crate::track::SendSlot::new(target, amount_db, mode));
+                t.sends
+                    .push(crate::track::SendSlot::new(target, amount_db, mode));
             }
         }
         Command::RemoveSend { track, send_index } => {
@@ -4178,21 +4136,26 @@ pub fn apply_plugin_command(cmd: Command, plugins: &mut LivePlugins) -> bool {
 /// `MixDown` into the `Metrics` so the UI snapshot can read them
 /// without touching the audio thread's `MixDown`.
 fn publish_meters(metrics: &Metrics, mix: &MixDown) {
-    metrics
-        .master_lufs_momentary_bits
-        .store(mix.master_loudness.momentary_lufs().to_bits(), Ordering::Relaxed);
-    metrics
-        .master_lufs_short_term_bits
-        .store(mix.master_loudness.short_term_lufs().to_bits(), Ordering::Relaxed);
-    metrics
-        .master_lufs_integrated_bits
-        .store(mix.master_loudness.integrated_lufs().to_bits(), Ordering::Relaxed);
-    metrics
-        .master_true_peak_l_bits
-        .store(mix.master_loudness.true_peak_l_db().to_bits(), Ordering::Relaxed);
-    metrics
-        .master_true_peak_r_bits
-        .store(mix.master_loudness.true_peak_r_db().to_bits(), Ordering::Relaxed);
+    metrics.master_lufs_momentary_bits.store(
+        mix.master_loudness.momentary_lufs().to_bits(),
+        Ordering::Relaxed,
+    );
+    metrics.master_lufs_short_term_bits.store(
+        mix.master_loudness.short_term_lufs().to_bits(),
+        Ordering::Relaxed,
+    );
+    metrics.master_lufs_integrated_bits.store(
+        mix.master_loudness.integrated_lufs().to_bits(),
+        Ordering::Relaxed,
+    );
+    metrics.master_true_peak_l_bits.store(
+        mix.master_loudness.true_peak_l_db().to_bits(),
+        Ordering::Relaxed,
+    );
+    metrics.master_true_peak_r_bits.store(
+        mix.master_loudness.true_peak_r_db().to_bits(),
+        Ordering::Relaxed,
+    );
     metrics.master_spectrum.store(mix.latest_master_spectrum());
     if let Ok(mut g) = metrics.track_meters.lock() {
         let n = mix.track_loudness.len();
@@ -4203,7 +4166,8 @@ fn publish_meters(metrics: &Metrics, mix: &MixDown) {
         g.true_peak.reserve(n);
         g.spectrum.reserve(n);
         for i in 0..n {
-            g.short_term_lufs.push(mix.track_loudness[i].short_term_lufs());
+            g.short_term_lufs
+                .push(mix.track_loudness[i].short_term_lufs());
             g.true_peak.push((
                 mix.track_loudness[i].true_peak_l_db(),
                 mix.track_loudness[i].true_peak_r_db(),
@@ -4258,27 +4222,29 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
     let size = host.gui_size().unwrap_or((640, 480));
     let id = WindowId::next();
     let world_for_callback = world_arc.clone();
-    let on_attach = Box::new(move |parent: neume_rt::PluginWindowHandle| -> Result<(), String> {
-        let mut guard = match world_for_callback.lock() {
-            Ok(g) => g,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        let slot = guard
-            .plugins
-            .instruments
-            .get_mut(track_idx)
-            .ok_or_else(|| format!("track {track_idx} disappeared before GUI attach"))?;
-        let host = slot
-            .as_mut()
-            .ok_or_else(|| format!("track {track_idx} lost its plugin instrument"))?;
-        match host.open_gui(parent) {
-            Ok(()) => {
-                guard.plugin_gui_windows.insert(track_idx, id);
-                Ok(())
+    let on_attach = Box::new(
+        move |parent: neume_rt::PluginWindowHandle| -> Result<(), String> {
+            let mut guard = match world_for_callback.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            let slot = guard
+                .plugins
+                .instruments
+                .get_mut(track_idx)
+                .ok_or_else(|| format!("track {track_idx} disappeared before GUI attach"))?;
+            let host = slot
+                .as_mut()
+                .ok_or_else(|| format!("track {track_idx} lost its plugin instrument"))?;
+            match host.open_gui(parent) {
+                Ok(()) => {
+                    guard.plugin_gui_windows.insert(track_idx, id);
+                    Ok(())
+                }
+                Err(err) => Err(format!("open_gui failed: {err}")),
             }
-            Err(err) => Err(format!("open_gui failed: {err}")),
-        }
-    });
+        },
+    );
     if let Err(err) = handle.post(WindowRequest::OpenForHost {
         id,
         title,
@@ -4299,9 +4265,7 @@ fn dispatch_close_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Au
     if let Some(slot) = world.plugins.instruments.get_mut(track_idx) {
         if let Some(host) = slot.as_mut() {
             if let Err(err) = host.close_gui() {
-                eprintln!(
-                    "neume: close_gui failed on track {track_idx}: {err}",
-                );
+                eprintln!("neume: close_gui failed on track {track_idx}: {err}",);
             }
         }
     }
@@ -4343,22 +4307,34 @@ fn pan_to_cc(pan: f32) -> u8 {
 fn sched_event_destination(ev: &SchedEvent) -> Option<(&str, u8)> {
     match ev {
         SchedEvent::NoteOn {
-            destination, channel, ..
+            destination,
+            channel,
+            ..
         }
         | SchedEvent::NoteOff {
-            destination, channel, ..
+            destination,
+            channel,
+            ..
         }
         | SchedEvent::Cc {
-            destination, channel, ..
+            destination,
+            channel,
+            ..
         }
         | SchedEvent::PitchBend {
-            destination, channel, ..
+            destination,
+            channel,
+            ..
         }
         | SchedEvent::ChannelPressure {
-            destination, channel, ..
+            destination,
+            channel,
+            ..
         }
         | SchedEvent::PolyAftertouch {
-            destination, channel, ..
+            destination,
+            channel,
+            ..
         } => Some((destination.as_str(), *channel)),
         SchedEvent::ParamValue { destination, .. } => Some((destination.as_str(), 0)),
         SchedEvent::Osc { .. } => None,
@@ -4373,10 +4349,7 @@ fn find_track_for_output(session: &Session, dest: &str) -> Option<usize> {
 /// for handing to [`neume_rt::PluginHost::process`]. Returns `None`
 /// for events that don't map (`Osc` carries audio-channel routing,
 /// not plugin control).
-pub fn sched_event_to_plugin_event(
-    event: &SchedEvent,
-    frame_offset: u32,
-) -> Option<PluginEvent> {
+pub fn sched_event_to_plugin_event(event: &SchedEvent, frame_offset: u32) -> Option<PluginEvent> {
     sched_event_to_plugin_event_on_channel(event, frame_offset, None)
 }
 
@@ -4516,8 +4489,8 @@ mod tests {
             velocity: 100,
             destination: "synth:kick909_bus#kick_bus".into(),
         };
-        let pe = sched_event_to_plugin_event_on_channel(&ev, 0, Some(10))
-            .expect("note_on translates");
+        let pe =
+            sched_event_to_plugin_event_on_channel(&ev, 0, Some(10)).expect("note_on translates");
         match pe {
             PluginEvent::NoteOn { channel, .. } => {
                 assert_eq!(channel, 10, "channel must be the override (10)");
@@ -4536,8 +4509,8 @@ mod tests {
             velocity: 80,
             destination: "synth:default".into(),
         };
-        let pe = sched_event_to_plugin_event_on_channel(&ev, 0, Some(99))
-            .expect("note_on translates");
+        let pe =
+            sched_event_to_plugin_event_on_channel(&ev, 0, Some(99)).expect("note_on translates");
         match pe {
             PluginEvent::NoteOn { channel, .. } => {
                 assert_eq!(channel, 99 & 0x0F);
@@ -4556,8 +4529,7 @@ mod tests {
             value: 100,
             destination: "synth:default".into(),
         };
-        let pe = sched_event_to_plugin_event_on_channel(&ev, 0, None)
-            .expect("cc translates");
+        let pe = sched_event_to_plugin_event_on_channel(&ev, 0, None).expect("cc translates");
         match pe {
             PluginEvent::Cc { channel, .. } => {
                 assert_eq!(channel, 5);
@@ -4659,7 +4631,10 @@ mod tests {
             .iter()
             .copied()
             .fold(0.0_f32, |a, b| a.max(b.abs()));
-        assert!(second_peak < 1e-3, "click-off section not silent: peak {second_peak}");
+        assert!(
+            second_peak < 1e-3,
+            "click-off section not silent: peak {second_peak}"
+        );
     }
 
     #[test]
@@ -4762,10 +4737,7 @@ mod tests {
         kick.midi_channel = 9;
         kick.output = "synth:drums".into();
         s.add_track(kick);
-        let kp = Pattern::from_events(
-            [MidiEvent::new(0, 240, 36, 100, 9).unwrap()],
-            "kick",
-        );
+        let kp = Pattern::from_events([MidiEvent::new(0, 240, 36, 100, 9).unwrap()], "kick");
         s.set_clip(
             0,
             0,
@@ -4780,10 +4752,7 @@ mod tests {
         lead.midi_channel = 0;
         lead.output = "synth:default".into();
         s.add_track(lead);
-        let lp = Pattern::from_events(
-            [MidiEvent::new(0, 240, 60, 90, 0).unwrap()],
-            "lead",
-        );
+        let lp = Pattern::from_events([MidiEvent::new(0, 240, 60, 90, 0).unwrap()], "lead");
         s.set_clip(
             1,
             0,
@@ -5106,7 +5075,10 @@ mod tests {
         let mut session = two_track_session();
         let mut s = synth();
         apply_command(
-            Command::SetPan { track: 0, pan: -1.0 },
+            Command::SetPan {
+                track: 0,
+                pan: -1.0,
+            },
             &transport,
             &engine,
             &mut launcher,
@@ -5360,10 +5332,8 @@ mod tests {
     fn fire_cue_schedules_pattern_when_cue_exists() {
         let (transport, engine, mut launcher, metrics) = rig();
         let mut session = two_track_session();
-        let cue_pattern = Pattern::from_events(
-            [MidiEvent::new(0, 240, 72, 110, 0).unwrap()],
-            "boop",
-        );
+        let cue_pattern =
+            Pattern::from_events([MidiEvent::new(0, 240, 72, 110, 0).unwrap()], "boop");
         session.cues.insert("hit".into(), cue_pattern);
         transport.play();
 
@@ -6050,8 +6020,7 @@ mod tests {
                     window: 0,
                 };
                 #[cfg(target_os = "windows")]
-                let handle =
-                    neume_rt::PluginWindowHandle::Win32(std::ptr::null_mut());
+                let handle = neume_rt::PluginWindowHandle::Win32(std::ptr::null_mut());
                 let result = (on_attach)(handle);
                 assert!(
                     result.is_err(),
@@ -6067,10 +6036,7 @@ mod tests {
         let mut world = empty_world();
         let (tx, _rx) = bounded::<WindowRequest>(4);
         let handle = neume_rt::WindowManagerHandle::for_sender(tx);
-        let deps = deps_with_window_handle(
-            Some(handle),
-            Some(Arc::new(Mutex::new(empty_world()))),
-        );
+        let deps = deps_with_window_handle(Some(handle), Some(Arc::new(Mutex::new(empty_world()))));
         dispatch_open_plugin_gui(0, &mut world, &deps);
         assert!(world.plugin_gui_windows.is_empty());
     }

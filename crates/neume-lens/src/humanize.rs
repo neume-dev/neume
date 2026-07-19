@@ -13,7 +13,12 @@ use crate::noise::uniform_noise;
 /// passes are driven by derived sub-seeds so the combined gesture is
 /// deterministic under the single seed argument.
 #[must_use]
-pub fn humanize(pattern: &Pattern<MidiEvent>, timing_ticks: u32, velocity: u32, seed: Option<u64>) -> Pattern<MidiEvent> {
+pub fn humanize(
+    pattern: &Pattern<MidiEvent>,
+    timing_ticks: u32,
+    velocity: u32,
+    seed: Option<u64>,
+) -> Pattern<MidiEvent> {
     if timing_ticks == 0 && velocity == 0 {
         return pattern.clone();
     }

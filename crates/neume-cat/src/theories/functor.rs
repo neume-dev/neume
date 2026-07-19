@@ -65,7 +65,11 @@ pub fn theory() -> Theory {
     let fa = SortExpr::app(FA_SORT, Vec::new());
     let arr = SortExpr::app(ARR_SORT, Vec::new());
 
-    let sorts = vec![Sort::simple(A_SORT), Sort::simple(FA_SORT), Sort::simple(ARR_SORT)];
+    let sorts = vec![
+        Sort::simple(A_SORT),
+        Sort::simple(FA_SORT),
+        Sort::simple(ARR_SORT),
+    ];
 
     let ops = vec![
         Operation::new(

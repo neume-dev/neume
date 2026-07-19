@@ -225,8 +225,8 @@ fn small_terminal_renders_without_panic() {
 #[test]
 fn extreme_aspect_ratio_renders_without_panic() {
     let mut app = App::new();
-    let _ = render(&mut app, 250, 8);  // very wide
-    let _ = render(&mut app, 30, 80);   // very tall
+    let _ = render(&mut app, 250, 8); // very wide
+    let _ = render(&mut app, 30, 80); // very tall
 }
 
 #[test]

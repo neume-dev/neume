@@ -231,10 +231,7 @@ mod tests {
     fn sine_fundamental_frequency() {
         let samples = render(Waveform::Sine, 440.0, 4_800);
         let est = estimate_frequency(&samples, 48_000.0);
-        assert!(
-            (est - 440.0).abs() < 5.0,
-            "expected ~440 Hz, got {est} Hz"
-        );
+        assert!((est - 440.0).abs() < 5.0, "expected ~440 Hz, got {est} Hz");
     }
 
     /// A saw at 110 Hz: its harmonics live at 110, 220, 330, ...

@@ -79,9 +79,7 @@ fn resolve_recursive(
     for stmt in &prog.statements {
         if let Stmt::ImportDecl { source, .. } = stmt {
             let resolved = base.join(source);
-            let canonical = resolved
-                .canonicalize()
-                .unwrap_or_else(|_| resolved.clone());
+            let canonical = resolved.canonicalize().unwrap_or_else(|_| resolved.clone());
             if chain.contains(&canonical) {
                 let mut cycle = chain.clone();
                 cycle.push(canonical);
@@ -97,10 +95,9 @@ fn resolve_recursive(
                     path: canonical.clone(),
                     source: e,
                 })?;
-            let imported_prog = parse(&imported_source)
-                .map_err(|_| ResolverError::Parse {
-                    path: canonical.clone(),
-                })?;
+            let imported_prog = parse(&imported_source).map_err(|_| ResolverError::Parse {
+                path: canonical.clone(),
+            })?;
             let nested_base = canonical
                 .parent()
                 .map_or_else(|| base.to_path_buf(), Path::to_path_buf);
@@ -148,10 +145,7 @@ fn collect_exports(prog: &Program) -> std::collections::BTreeSet<String> {
 /// are *always* re-exported because they don't have a single owning
 /// name; an import that wants to suppress them should not pull them
 /// in to begin with.
-fn stmt_is_exported(
-    stmt: &Stmt,
-    exports: &std::collections::BTreeSet<String>,
-) -> bool {
+fn stmt_is_exported(stmt: &Stmt, exports: &std::collections::BTreeSet<String>) -> bool {
     match stmt {
         Stmt::LetDecl { name, .. }
         | Stmt::LensDecl { name, .. }
@@ -258,11 +252,7 @@ mod tests {
     #[test]
     fn no_export_list_imports_everything() {
         let dir = temp_dir();
-        write_file(
-            dir.path(),
-            "lib.neu",
-            "let a = \"60\"\nlet b = \"64\"\n",
-        );
+        write_file(dir.path(), "lib.neu", "let a = \"60\"\nlet b = \"64\"\n");
         let main = "import 'lib.neu'\n";
         let prog = parse(main).expect("parse");
         let merged = resolve_imports(&prog, dir.path()).expect("resolve");

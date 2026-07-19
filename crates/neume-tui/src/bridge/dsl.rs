@@ -46,8 +46,7 @@ pub fn load_source(path: &str, source: &str) -> Result<LoadedProgram, anyhow::Er
             // the rendered diagnostic. The TUI bridges from anyhow
             // errors to status messages already; this keeps the
             // pretty form available for hosts that introspect.
-            return Err(anyhow::anyhow!("{}", diag.render())
-                .context(LoadDiagnostic(diag)));
+            return Err(anyhow::anyhow!("{}", diag.render()).context(LoadDiagnostic(diag)));
         }
     };
     let (sched, sched_err, sched_diag) = match schedule(&program) {

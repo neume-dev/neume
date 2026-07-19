@@ -3,8 +3,9 @@
 //! handler chain, and verify the result + the per-handler traces.
 
 use neume_effect::{
-    Effect, EffectFamily, Handler, HandlerError, Term, effect_theory, run,
+    Effect, EffectFamily, Handler, HandlerError, Term, effect_theory,
     handler::{Chain, FamilyHandler, TracingHandler},
+    run,
 };
 use panproto_gat::ModelValue;
 
@@ -93,7 +94,11 @@ fn unified_evaluator_drives_multi_family_term_through_chain() {
     })
     .bind(|tick| {
         Term::perform(
-            Effect::new(EffectFamily::Lens, "apply", ModelValue::Str("transpose".into())),
+            Effect::new(
+                EffectFamily::Lens,
+                "apply",
+                ModelValue::Str("transpose".into()),
+            ),
             move |_| tick,
         )
     });

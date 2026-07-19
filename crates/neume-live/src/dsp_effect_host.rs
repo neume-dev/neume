@@ -8,7 +8,9 @@
 //! built-in synth. `param send.field = lfo(...)` mappings reach the
 //! audio thread as standard `PluginEvent::ParamValue` records.
 
-use neume_dsp::automate::{Automatable, AutomatableKwarg, BuildAutomatableError, build_automatable};
+use neume_dsp::automate::{
+    Automatable, AutomatableKwarg, BuildAutomatableError, build_automatable,
+};
 use neume_rt::plugin_host::{
     MidiMappingSummary, PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
 };
@@ -186,10 +188,7 @@ mod tests {
 
     #[test]
     fn delay_aliases_resolve_identically() {
-        let h = host(
-            "delay",
-            &[("time", 0.25), ("feedback", 0.6), ("mix", 0.5)],
-        );
+        let h = host("delay", &[("time", 0.25), ("feedback", 0.6), ("mix", 0.5)]);
         let canonical = h.lookup_param_id("feedback").unwrap();
         let alias = h.lookup_param_id("Feedback").unwrap();
         assert_eq!(canonical, alias);
@@ -224,14 +223,24 @@ mod tests {
         let mut output = vec![0.0f32; 512];
         h.process(&input, &mut output, &[]).unwrap();
         let energy: f32 = output.iter().map(|s| s * s).sum();
-        assert!(energy > 0.01, "saturator should pass the sine through; energy was {energy}");
+        assert!(
+            energy > 0.01,
+            "saturator should pass the sine through; energy was {energy}"
+        );
     }
 
     #[test]
     fn every_kind_constructs_with_defaults_and_lists_params() {
         for kind in [
-            "reverb", "delay", "compressor", "limiter", "saturator",
-            "eq", "bit_crush", "coarse_pitch", "formant",
+            "reverb",
+            "delay",
+            "compressor",
+            "limiter",
+            "saturator",
+            "eq",
+            "bit_crush",
+            "coarse_pitch",
+            "formant",
         ] {
             let h = host(kind, &[]);
             let params = h.params();

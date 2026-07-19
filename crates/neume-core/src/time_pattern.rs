@@ -274,8 +274,7 @@ mod tests {
         let pat: Pattern<MidiEvent> =
             Pattern::from_events([MidiEvent::new(0, QUARTER, 60, 100, 0).unwrap()], "p");
         let tp = TimePattern::finite(pat);
-        let r =
-            <TimePattern<MidiEvent> as Patternable<MidiEvent>>::realise(&tp, BAR).unwrap();
+        let r = <TimePattern<MidiEvent> as Patternable<MidiEvent>>::realise(&tp, BAR).unwrap();
         assert_eq!(r.len(), 1);
     }
 

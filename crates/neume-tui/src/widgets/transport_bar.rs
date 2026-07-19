@@ -41,7 +41,10 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             theme.style(Role::Clock),
         ),
         Span::raw("  "),
-        Span::styled(format!("bar {bar}.{beat}.{sub:03}"), theme.style(Role::Clock)),
+        Span::styled(
+            format!("bar {bar}.{beat}.{sub:03}"),
+            theme.style(Role::Clock),
+        ),
         Span::raw("   "),
         Span::styled("F2 compose", theme.style(Role::ForegroundDim)),
     ]);

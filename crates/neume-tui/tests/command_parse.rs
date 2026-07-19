@@ -6,7 +6,8 @@ use neume_tui::commands::registry::{CommandContext, CommandRegistry};
 #[test]
 fn parse_alias_runs_reparse() {
     let mut app = App::new();
-    app.load_buffer("scratch", "voice k on drums = \"bd ~\"\n").unwrap();
+    app.load_buffer("scratch", "voice k on drums = \"bd ~\"\n")
+        .unwrap();
     app.run_command_line("parse");
     // No error message expected; the most recent message should be the
     // post-load "reparsed" notice or the load message.
@@ -26,7 +27,8 @@ fn unknown_command_pushes_error() {
 #[test]
 fn export_requires_arguments() {
     let mut app = App::new();
-    app.load_buffer("scratch", "voice k on drums = \"bd ~\"\n").unwrap();
+    app.load_buffer("scratch", "voice k on drums = \"bd ~\"\n")
+        .unwrap();
     app.run_command_line("export midi");
     let msg = app.snapshot.last_message().unwrap();
     assert!(msg.error);

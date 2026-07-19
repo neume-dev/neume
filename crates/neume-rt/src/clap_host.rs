@@ -189,17 +189,13 @@ impl ClapHost {
             ))
         })?;
         let id_cstr = CString::new(id.clone()).map_err(|_| {
-            PluginHostError::InstantiationFailed(
-                "plugin id contained a nul byte".to_owned(),
-            )
+            PluginHostError::InstantiationFailed("plugin id contained a nul byte".to_owned())
         })?;
         let mut plugin_name = id.clone();
         let mut plugin_vendor = String::new();
         let mut known = false;
         for d in factory.plugin_descriptors() {
-            let matches = d
-                .id()
-                .is_some_and(|c| c.to_bytes() == id_cstr.as_bytes());
+            let matches = d.id().is_some_and(|c| c.to_bytes() == id_cstr.as_bytes());
             if matches {
                 known = true;
                 if let Some(n) = d.name()
@@ -316,11 +312,7 @@ impl ClapHost {
 }
 
 impl PluginHost for ClapHost {
-    fn activate(
-        &mut self,
-        sample_rate: f32,
-        max_block_size: usize,
-    ) -> Result<(), PluginHostError> {
+    fn activate(&mut self, sample_rate: f32, max_block_size: usize) -> Result<(), PluginHostError> {
         if !(sample_rate.is_finite() && sample_rate > 0.0) {
             return Err(PluginHostError::ActivationFailed(format!(
                 "non-positive sample rate {sample_rate}"
@@ -463,10 +455,7 @@ impl PluginHost for ClapHost {
     }
 
     fn lookup_param_id(&self, name: &str) -> Option<u32> {
-        self.params
-            .iter()
-            .find(|p| p.name == name)
-            .map(|p| p.id)
+        self.params.iter().find(|p| p.name == name).map(|p| p.id)
     }
 
     fn plugin_name(&self) -> &str {
@@ -497,7 +486,10 @@ impl PluginHost for ClapHost {
         let api = preferred_gui_api();
         gui.is_api_supported(
             &mut handle,
-            GuiConfiguration { api_type: api, is_floating: self.gui_is_floating },
+            GuiConfiguration {
+                api_type: api,
+                is_floating: self.gui_is_floating,
+            },
         )
     }
 
@@ -528,14 +520,10 @@ impl PluginHost for ClapHost {
     /// `open_gui` from any other thread is a contract violation.
     fn open_gui(&mut self, parent: PluginWindowHandle) -> Result<(), PluginHostError> {
         let gui = self.gui_ext.ok_or_else(|| {
-            PluginHostError::NotSupported(
-                "plugin does not implement clap_plugin_gui".to_owned(),
-            )
+            PluginHostError::NotSupported("plugin does not implement clap_plugin_gui".to_owned())
         })?;
         let instance_ptr = self.gui_instance.ok_or_else(|| {
-            PluginHostError::NotSupported(
-                "CLAP plugin not activated; cannot open GUI".to_owned(),
-            )
+            PluginHostError::NotSupported("CLAP plugin not activated; cannot open GUI".to_owned())
         })?;
         // Match the host parent against the negotiated API. Only the
         // current platform's variant is acceptable; anything else is
@@ -546,8 +534,7 @@ impl PluginHost for ClapHost {
             PluginWindowHandle::Cocoa(ns_view) => {
                 if api != GuiApiType::COCOA {
                     return Err(PluginHostError::HostFailure(
-                        "Cocoa parent supplied but host platform is not macOS"
-                            .to_owned(),
+                        "Cocoa parent supplied but host platform is not macOS".to_owned(),
                     ));
                 }
                 Window::from_cocoa_nsview(ns_view)
@@ -556,8 +543,7 @@ impl PluginHost for ClapHost {
             PluginWindowHandle::Win32(hwnd) => {
                 if api != GuiApiType::WIN32 {
                     return Err(PluginHostError::HostFailure(
-                        "Win32 parent supplied but host platform is not Windows"
-                            .to_owned(),
+                        "Win32 parent supplied but host platform is not Windows".to_owned(),
                     ));
                 }
                 Window::from_win32_hwnd(hwnd)
@@ -583,7 +569,10 @@ impl PluginHost for ClapHost {
 
         if !gui.is_api_supported(
             &mut handle,
-            GuiConfiguration { api_type: api, is_floating: self.gui_is_floating },
+            GuiConfiguration {
+                api_type: api,
+                is_floating: self.gui_is_floating,
+            },
         ) {
             return Err(PluginHostError::NotSupported(format!(
                 "plugin does not support {api:?} (floating={})",
@@ -593,7 +582,10 @@ impl PluginHost for ClapHost {
 
         gui.create(
             &mut handle,
-            GuiConfiguration { api_type: api, is_floating: self.gui_is_floating },
+            GuiConfiguration {
+                api_type: api,
+                is_floating: self.gui_is_floating,
+            },
         )
         .map_err(|e| PluginHostError::HostFailure(format!("gui::create: {e}")))?;
 
@@ -621,9 +613,8 @@ impl PluginHost for ClapHost {
             // SAFETY: the parent window remains valid until
             // `close_gui` per the WindowManager contract.
             unsafe {
-                gui.set_parent(&mut handle, window).map_err(|e| {
-                    PluginHostError::HostFailure(format!("gui::set_parent: {e}"))
-                })?;
+                gui.set_parent(&mut handle, window)
+                    .map_err(|e| PluginHostError::HostFailure(format!("gui::set_parent: {e}")))?;
             }
         }
 
@@ -714,11 +705,13 @@ impl PluginHost for ClapHost {
                 "plugin GUI is not resizable".to_owned(),
             ));
         }
-        let requested = GuiSize { width: w, height: h };
+        let requested = GuiSize {
+            width: w,
+            height: h,
+        };
         let adjusted = gui.adjust_size(&mut handle, requested).unwrap_or(requested);
-        gui.set_size(&mut handle, adjusted).map_err(|e| {
-            PluginHostError::HostFailure(format!("gui::set_size: {e}"))
-        })
+        gui.set_size(&mut handle, adjusted)
+            .map_err(|e| PluginHostError::HostFailure(format!("gui::set_size: {e}")))
     }
 }
 
@@ -754,14 +747,12 @@ fn activate_pending(
     // Reload the entry. We leaked the previous one in `open`; the
     // re-load is cheap (dlopen-ref-count-bumped) and gives us a fresh
     // reference we can borrow from.
-    let entry = unsafe { PluginEntry::load(&host.path) }.map_err(|e| {
-        PluginHostError::ActivationFailed(format!("re-load entry: {e}"))
-    })?;
+    let entry = unsafe { PluginEntry::load(&host.path) }
+        .map_err(|e| PluginHostError::ActivationFailed(format!("re-load entry: {e}")))?;
     let info = HostInfo::new("neume", "neume", "https://neume.example", "0.1.0")
         .map_err(|e| PluginHostError::ActivationFailed(format!("HostInfo: {e}")))?;
-    let id_cstr = CString::new(host.plugin_id.clone()).map_err(|_| {
-        PluginHostError::ActivationFailed("plugin id has nul byte".to_owned())
-    })?;
+    let id_cstr = CString::new(host.plugin_id.clone())
+        .map_err(|_| PluginHostError::ActivationFailed("plugin id has nul byte".to_owned()))?;
     // Leak the freshly-loaded entry so the instance can borrow from
     // 'static. Box::leak returns `&'static mut T` which we coerce.
     let entry_ref: &'static PluginEntry = Box::leak(Box::new(entry));
@@ -772,9 +763,7 @@ fn activate_pending(
         id_cstr.as_c_str(),
         &info,
     )
-    .map_err(|e| {
-        PluginHostError::ActivationFailed(format!("PluginInstance::new: {e}"))
-    })?;
+    .map_err(|e| PluginHostError::ActivationFailed(format!("PluginInstance::new: {e}")))?;
 
     // Query the plugin's audio-ports extension to figure out the
     // real channel topology before activation. Mono / stereo / N
@@ -865,13 +854,9 @@ fn activate_pending(
     let stopped = instance
         .activate(|_, ()| (), audio_config)
         .map_err(|e| PluginHostError::ActivationFailed(format!("activate: {e}")))?;
-    let started = stopped
-        .start_processing()
-        .map_err(|_| {
-            PluginHostError::ActivationFailed(
-                "start_processing returned an error".to_owned(),
-            )
-        })?;
+    let started = stopped.start_processing().map_err(|_| {
+        PluginHostError::ActivationFailed("start_processing returned an error".to_owned())
+    })?;
     // Leak the instance: the audio thread carries only the Send-able
     // started processor. The instance lives in static memory for the
     // duration of the runtime. We retain a raw pointer to the leaked
@@ -894,10 +879,16 @@ fn activate_pending(
         let preferred_api = preferred_gui_api();
         if !gui.is_api_supported(
             &mut handle,
-            GuiConfiguration { api_type: preferred_api, is_floating: false },
+            GuiConfiguration {
+                api_type: preferred_api,
+                is_floating: false,
+            },
         ) && gui.is_api_supported(
             &mut handle,
-            GuiConfiguration { api_type: preferred_api, is_floating: true },
+            GuiConfiguration {
+                api_type: preferred_api,
+                is_floating: true,
+            },
         ) {
             gui_is_floating = true;
         }
@@ -913,8 +904,7 @@ fn activate_pending(
 /// `GuiApiType::default_for_current_platform` but with a deterministic
 /// fallback for builds where that returns `None`.
 fn preferred_gui_api() -> GuiApiType<'static> {
-    GuiApiType::default_for_current_platform()
-        .unwrap_or(GuiApiType::COCOA)
+    GuiApiType::default_for_current_platform().unwrap_or(GuiApiType::COCOA)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -986,39 +976,60 @@ fn process_live(
     // append the per-block events behind them.
     for ev in events {
         match *ev {
-            PluginEvent::NoteOn { channel, key, velocity, frame } => {
+            PluginEvent::NoteOn {
+                channel,
+                key,
+                velocity,
+                frame,
+            } => {
                 let status = 0x90 | (channel & 0x0F);
-                input_events
-                    .push(&MidiEvent::new(frame, 0, [status, key, velocity]));
+                input_events.push(&MidiEvent::new(frame, 0, [status, key, velocity]));
             }
-            PluginEvent::NoteOff { channel, key, frame } => {
+            PluginEvent::NoteOff {
+                channel,
+                key,
+                frame,
+            } => {
                 let status = 0x80 | (channel & 0x0F);
-                input_events
-                    .push(&MidiEvent::new(frame, 0, [status, key, 0]));
+                input_events.push(&MidiEvent::new(frame, 0, [status, key, 0]));
             }
-            PluginEvent::Cc { channel, cc, value, frame } => {
+            PluginEvent::Cc {
+                channel,
+                cc,
+                value,
+                frame,
+            } => {
                 let status = 0xB0 | (channel & 0x0F);
-                input_events
-                    .push(&MidiEvent::new(frame, 0, [status, cc, value]));
+                input_events.push(&MidiEvent::new(frame, 0, [status, cc, value]));
             }
-            PluginEvent::PitchBend { channel, value, frame } => {
+            PluginEvent::PitchBend {
+                channel,
+                value,
+                frame,
+            } => {
                 // Map -8192..=8191 to MIDI 14-bit unsigned 0..=16383.
                 let unsigned = (i32::from(value) + 8192).clamp(0, 16383) as u16;
                 let lsb = (unsigned & 0x7F) as u8;
                 let msb = ((unsigned >> 7) & 0x7F) as u8;
                 let status = 0xE0 | (channel & 0x0F);
-                input_events
-                    .push(&MidiEvent::new(frame, 0, [status, lsb, msb]));
+                input_events.push(&MidiEvent::new(frame, 0, [status, lsb, msb]));
             }
-            PluginEvent::ChannelPressure { channel, value, frame } => {
+            PluginEvent::ChannelPressure {
+                channel,
+                value,
+                frame,
+            } => {
                 let status = 0xD0 | (channel & 0x0F);
-                input_events
-                    .push(&MidiEvent::new(frame, 0, [status, value, 0]));
+                input_events.push(&MidiEvent::new(frame, 0, [status, value, 0]));
             }
-            PluginEvent::PolyAftertouch { channel, key, value, frame } => {
+            PluginEvent::PolyAftertouch {
+                channel,
+                key,
+                value,
+                frame,
+            } => {
                 let status = 0xA0 | (channel & 0x0F);
-                input_events
-                    .push(&MidiEvent::new(frame, 0, [status, key, value]));
+                input_events.push(&MidiEvent::new(frame, 0, [status, key, value]));
             }
             PluginEvent::ParamValue { id, value, frame } => {
                 push_param_value(input_events, id, f64::from(value), frame);
@@ -1033,21 +1044,20 @@ fn process_live(
     // ignore it, and the clack_host AudioPorts type is parameterised
     // over a non-empty const array.
     {
-        let mut in_slices: Vec<&mut [f32]> =
-            in_bufs.iter_mut().map(|b| &mut b[..frames]).collect();
+        let mut in_slices: Vec<&mut [f32]> = in_bufs.iter_mut().map(|b| &mut b[..frames]).collect();
         let in_buffers = input_ports.with_input_buffers([AudioPortBuffer {
             latency: 0,
             channels: AudioPortBufferType::f32_input_only(
-                in_slices.iter_mut().map(|b| InputChannel::variable(&mut **b)),
+                in_slices
+                    .iter_mut()
+                    .map(|b| InputChannel::variable(&mut **b)),
             ),
         }]);
         let mut out_slices: Vec<&mut [f32]> =
             out_bufs.iter_mut().map(|b| &mut b[..frames]).collect();
         let mut output_buffers = output_ports.with_output_buffers([AudioPortBuffer {
             latency: 0,
-            channels: AudioPortBufferType::f32_output_only(
-                out_slices.iter_mut().map(|b| &mut **b),
-            ),
+            channels: AudioPortBufferType::f32_output_only(out_slices.iter_mut().map(|b| &mut **b)),
         }]);
 
         let in_events_ref = InputEvents::from_buffer(input_events);
@@ -1191,7 +1201,11 @@ mod tests {
         host.process(
             &input,
             &mut output,
-            &[PluginEvent::ParamValue { id: 1, value: 0.25, frame: 0 }],
+            &[PluginEvent::ParamValue {
+                id: 1,
+                value: 0.25,
+                frame: 0,
+            }],
         )
         .unwrap();
         assert!((host.get_param(1).unwrap() - 0.25).abs() < 1e-6);
@@ -1223,9 +1237,22 @@ mod tests {
         let input = vec![0.0f32; 128];
         let mut output = vec![0.0f32; 128];
         let events = [
-            PluginEvent::PitchBend { channel: 0, value: 0, frame: 0 },
-            PluginEvent::ChannelPressure { channel: 0, value: 64, frame: 0 },
-            PluginEvent::PolyAftertouch { channel: 0, key: 60, value: 64, frame: 0 },
+            PluginEvent::PitchBend {
+                channel: 0,
+                value: 0,
+                frame: 0,
+            },
+            PluginEvent::ChannelPressure {
+                channel: 0,
+                value: 64,
+                frame: 0,
+            },
+            PluginEvent::PolyAftertouch {
+                channel: 0,
+                key: 60,
+                value: 64,
+                frame: 0,
+            },
         ];
         host.process(&input, &mut output, &events).unwrap();
     }
@@ -1417,7 +1444,11 @@ mod tests {
         host.process(
             &input,
             &mut output,
-            &[PluginEvent::NoteOff { channel: 0, key: 72, frame: 0 }],
+            &[PluginEvent::NoteOff {
+                channel: 0,
+                key: 72,
+                frame: 0,
+            }],
         )
         .expect("unmatched NoteOff must be a no-op");
     }

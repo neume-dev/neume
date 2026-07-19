@@ -107,7 +107,11 @@ fn voice_declarations_round_trip_into_voice_decls() {
             ));
         }
     }
-    assert!(failed.is_empty(), "voice-decl drift:\n{}", failed.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "voice-decl drift:\n{}",
+        failed.join("\n")
+    );
 }
 
 #[test]
@@ -221,7 +225,11 @@ fn no_example_parses_to_empty_program() {
             ));
         }
     }
-    assert!(failed.is_empty(), "empty-program drift:\n{}", failed.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "empty-program drift:\n{}",
+        failed.join("\n")
+    );
 }
 
 #[test]

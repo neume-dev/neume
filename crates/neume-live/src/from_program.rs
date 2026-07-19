@@ -23,11 +23,11 @@
 
 use std::collections::HashMap;
 
-use neume_core::ticks::{BAR, Ticks};
 use neume_bus::PortKind;
+use neume_core::ticks::{BAR, Ticks};
 use neume_dsl::ast::{
-    BusBody, MidiClockBody, MidiClockRole, SectionUnit, SectionVoices,
-    SendRouteMode, TempoCurve, TempoKind,
+    BusBody, MidiClockBody, MidiClockRole, SectionUnit, SectionVoices, SendRouteMode, TempoCurve,
+    TempoKind,
 };
 use neume_dsl::{Program, Schedule, ScheduleError, Stmt, schedule};
 
@@ -436,9 +436,7 @@ fn expr_as_constant(expr: &neume_dsl::ast::Expr) -> Option<f32> {
     use neume_dsl::ast::Expr;
     match expr {
         Expr::Number { value, .. } => Some(*value as f32),
-        Expr::Unary { op, operand } if op == "-" => {
-            expr_as_constant(operand).map(|v| -v)
-        }
+        Expr::Unary { op, operand } if op == "-" => expr_as_constant(operand).map(|v| -v),
         _ => None,
     }
 }
@@ -610,19 +608,11 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
                         midi_channel: 0,
                     },
                     PortKind::Vst3 => BusRoute {
-                        output: format!(
-                            "vst3:{}|{}",
-                            t.value,
-                            t.plugin.as_deref().unwrap_or("")
-                        ),
+                        output: format!("vst3:{}|{}", t.value, t.plugin.as_deref().unwrap_or("")),
                         midi_channel: 0,
                     },
                     PortKind::Clap => BusRoute {
-                        output: format!(
-                            "clap:{}|{}",
-                            t.value,
-                            t.plugin.as_deref().unwrap_or("")
-                        ),
+                        output: format!("clap:{}|{}", t.value, t.plugin.as_deref().unwrap_or("")),
                         midi_channel: 0,
                     },
                     PortKind::Audio => BusRoute {
@@ -675,9 +665,9 @@ fn first_identifier(expr: &neume_dsl::ast::Expr) -> Option<String> {
     use neume_dsl::ast::Expr;
     match expr {
         Expr::Identifier { name } => Some(name.clone()),
-        Expr::Pipe { left, .. }
-        | Expr::Compose { left, .. }
-        | Expr::Stack { left, .. } => first_identifier(left),
+        Expr::Pipe { left, .. } | Expr::Compose { left, .. } | Expr::Stack { left, .. } => {
+            first_identifier(left)
+        }
         Expr::Call { args, .. } => args.iter().find_map(first_identifier),
         Expr::FieldAccess { obj, .. } => first_identifier(obj),
         _ => None,
@@ -826,7 +816,9 @@ fn device_attr_u8(attrs: &[neume_dsl::ast::AttrEntry], key: &str) -> Option<u8> 
 /// preset (`bus X : synth`) is allowed and resolves to `default`.
 fn validate_synth_presets(prog: &Program) -> Result<(), FromProgramError> {
     for stmt in &prog.statements {
-        let Stmt::BusDecl { name, body, .. } = stmt else { continue };
+        let Stmt::BusDecl { name, body, .. } = stmt else {
+            continue;
+        };
         let BusBody::Target(t) = body else { continue };
         if !matches!(t.kind, PortKind::Synth) {
             continue;
@@ -1040,7 +1032,11 @@ mod tests {
         let prog = neume_dsl::parse(src).unwrap();
         let err = from_program(&prog, "test").unwrap_err();
         match err {
-            FromProgramError::UnknownPreset { bus, preset, available } => {
+            FromProgramError::UnknownPreset {
+                bus,
+                preset,
+                available,
+            } => {
                 assert_eq!(bus, "pad");
                 assert_eq!(preset, "nonexistent_preset");
                 assert!(available.contains("default"));
@@ -1099,10 +1095,7 @@ mod tests {
 
     #[test]
     fn bus_target_midi_routes_to_midi_port() {
-        let src = concat!(
-            "bus out : midi 'IAC'\n",
-            "voice lead on out = \"60 62\"\n",
-        );
+        let src = concat!("bus out : midi 'IAC'\n", "voice lead on out = \"60 62\"\n",);
         let prog = neume_dsl::parse(src).unwrap();
         let s = from_program(&prog, "test").unwrap();
         assert_eq!(s.tracks[0].output, "midi:IAC");
@@ -1110,10 +1103,7 @@ mod tests {
 
     #[test]
     fn bus_target_osc_routes_to_osc_address() {
-        let src = concat!(
-            "bus sc : osc '/synth'\n",
-            "voice lead on sc = \"60 62\"\n",
-        );
+        let src = concat!("bus sc : osc '/synth'\n", "voice lead on sc = \"60 62\"\n",);
         let prog = neume_dsl::parse(src).unwrap();
         let s = from_program(&prog, "test").unwrap();
         assert_eq!(s.tracks[0].output, "osc:/synth");

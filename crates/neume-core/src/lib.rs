@@ -45,17 +45,13 @@ pub use crate::context::{HarmonicContext, RhythmicContext};
 pub use crate::dynamics::{Direction, Dynamic, DynamicMark, DynamicTimeline};
 pub use crate::event::{Event, MidiEvent};
 pub use crate::migrations::{
-    album_to_composition_migration, annotated_to_midi_migration,
-    composition_to_album_migration, composition_to_section_migration,
-    midi_to_annotated_migration, pattern_to_voice_migration,
+    album_to_composition_migration, annotated_to_midi_migration, composition_to_album_migration,
+    composition_to_section_migration, midi_to_annotated_migration, pattern_to_voice_migration,
     section_to_composition_migration, voice_to_pattern_migration,
 };
 pub use crate::pattern::Pattern;
 pub use crate::pitch_bend::PitchBendEvent;
-pub use crate::source_span::SourceSpan;
-pub use crate::sample_bank::{
-    GeneralMidiDrumResolver, Resolve, SampleBankRef, SampleBankResolver,
-};
+pub use crate::sample_bank::{GeneralMidiDrumResolver, Resolve, SampleBankRef, SampleBankResolver};
 pub use crate::schema::{
     album_schema, annotated_midi_event_schema, articulation_schema, composition_schema,
     direction_schema, dynamic_schema, dynamic_timeline_schema, event_decoration_schema,
@@ -65,11 +61,10 @@ pub use crate::schema::{
 };
 pub use crate::section::Section;
 pub use crate::section_metadata::SectionMetadata;
+pub use crate::source_span::SourceSpan;
 pub use crate::ticks::{BAR, EIGHTH, HALF, Meter, PPQ, QUARTER, SIXTEENTH, Ticks, WHOLE};
 pub use crate::time_pattern::{Patternable, StreamQuery, StreamStep, TimePattern};
-pub use crate::timeline::{
-    Bpm, TickRange, TimelineError, TimelineMeter, TimelineSegment,
-};
+pub use crate::timeline::{Bpm, TickRange, TimelineError, TimelineMeter, TimelineSegment};
 pub use crate::voice::Voice;
 
 /// Errors produced by `neume-core` constructors.

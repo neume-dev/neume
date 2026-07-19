@@ -28,7 +28,9 @@ fn genres(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::E
         "tree" => tree_subcmd(ctx, rest),
         "compose" => compose_subcmd(ctx, rest),
         "path" => path_subcmd(ctx, rest),
-        other => bail!("unknown :genres subcommand `{other}` (try list / show / tree / compose / path)"),
+        other => {
+            bail!("unknown :genres subcommand `{other}` (try list / show / tree / compose / path)")
+        }
     }
 }
 
@@ -57,10 +59,9 @@ fn recipes(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::
         }
         let json = recipe_json(&axis, &want)?;
         ctx.app.snapshot.popup = Some(format!("recipe {axis}::{want}\n\n{json}"));
-        ctx.app.snapshot.push_message(
-            format!("recipe {axis}::{want}: see popup"),
-            false,
-        );
+        ctx.app
+            .snapshot
+            .push_message(format!("recipe {axis}::{want}: see popup"), false);
     } else {
         let summary = format!(
             "axis `{axis}` has {} recipes: {}",
@@ -104,7 +105,9 @@ fn list_subcmd(ctx: &mut CommandContext<'_>, args: &[String]) {
 }
 
 fn show_subcmd(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
-    let name = args.first().ok_or_else(|| anyhow!("usage: :genres show NAME"))?;
+    let name = args
+        .first()
+        .ok_or_else(|| anyhow!("usage: :genres show NAME"))?;
     let g = genre(name).ok_or_else(|| anyhow!("unknown genre `{name}`"))?;
     let json = serde_json::to_string_pretty(g).map_err(|e| anyhow!("serde: {e}"))?;
     ctx.app.snapshot.popup = Some(format!("genre {name}\n\n{json}"));
@@ -115,7 +118,9 @@ fn show_subcmd(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyh
 }
 
 fn tree_subcmd(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
-    let name = args.first().ok_or_else(|| anyhow!("usage: :genres tree NAME"))?;
+    let name = args
+        .first()
+        .ok_or_else(|| anyhow!("usage: :genres tree NAME"))?;
     let g = genre(name).ok_or_else(|| anyhow!("unknown genre `{name}`"))?;
     let mut out = String::new();
     render_tree(g, 0, &mut out);
@@ -131,8 +136,7 @@ fn compose_subcmd(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), a
         bail!("usage: :genres compose NAME1 NAME2 [NAME...]");
     }
     let names: Vec<&str> = args.iter().map(String::as_str).collect();
-    let composed = compose_genres(&names, None, None)
-        .map_err(|e| anyhow!("compose: {e}"))?;
+    let composed = compose_genres(&names, None, None).map_err(|e| anyhow!("compose: {e}"))?;
     let json = serde_json::to_string_pretty(&composed).map_err(|e| anyhow!("serde: {e}"))?;
     let title = format!("compose {}", names.join(" + "));
     ctx.app.snapshot.popup = Some(format!("{title}\n\n{json}"));
@@ -207,15 +211,42 @@ fn render_tree(g: &Genre, depth: usize, out: &mut String) {
 
 fn recipe_names(axis: &str) -> Result<Vec<String>, anyhow::Error> {
     let mut v: Vec<String> = match axis {
-        "pitch" => neume_genres::PITCH_RECIPES.keys().map(|s| (*s).to_owned()).collect(),
-        "rhythm" => neume_genres::RHYTHM_RECIPES.keys().map(|s| (*s).to_owned()).collect(),
-        "form" => neume_genres::FORM_RECIPES.keys().map(|s| (*s).to_owned()).collect(),
-        "motif" => neume_genres::MOTIF_RECIPES.keys().map(|s| (*s).to_owned()).collect(),
-        "interaction" => neume_genres::INTERACTION_RECIPES.keys().map(|s| (*s).to_owned()).collect(),
-        "timbre" => neume_genres::TIMBRE_RECIPES.keys().map(|s| (*s).to_owned()).collect(),
-        "space" => neume_genres::SPACE_RECIPES.keys().map(|s| (*s).to_owned()).collect(),
-        "control" => neume_genres::CONTROL_RECIPES.keys().map(|s| (*s).to_owned()).collect(),
-        "groove" => neume_genres::GROOVE_RECIPES.keys().map(|s| (*s).to_owned()).collect(),
+        "pitch" => neume_genres::PITCH_RECIPES
+            .keys()
+            .map(|s| (*s).to_owned())
+            .collect(),
+        "rhythm" => neume_genres::RHYTHM_RECIPES
+            .keys()
+            .map(|s| (*s).to_owned())
+            .collect(),
+        "form" => neume_genres::FORM_RECIPES
+            .keys()
+            .map(|s| (*s).to_owned())
+            .collect(),
+        "motif" => neume_genres::MOTIF_RECIPES
+            .keys()
+            .map(|s| (*s).to_owned())
+            .collect(),
+        "interaction" => neume_genres::INTERACTION_RECIPES
+            .keys()
+            .map(|s| (*s).to_owned())
+            .collect(),
+        "timbre" => neume_genres::TIMBRE_RECIPES
+            .keys()
+            .map(|s| (*s).to_owned())
+            .collect(),
+        "space" => neume_genres::SPACE_RECIPES
+            .keys()
+            .map(|s| (*s).to_owned())
+            .collect(),
+        "control" => neume_genres::CONTROL_RECIPES
+            .keys()
+            .map(|s| (*s).to_owned())
+            .collect(),
+        "groove" => neume_genres::GROOVE_RECIPES
+            .keys()
+            .map(|s| (*s).to_owned())
+            .collect(),
         other => bail!(
             "unknown axis `{other}` (pitch | rhythm | form | motif | interaction | timbre | space | control | groove)"
         ),

@@ -16,16 +16,16 @@
 use std::sync::Arc;
 
 use panproto_gat::{
-    CheckModelOptions, EquationViolation, GatError, Model, ModelValue,
-    check_model_with_options,
+    CheckModelOptions, EquationViolation, GatError, Model, ModelValue, check_model_with_options,
 };
 
 /// Run `check_model` with an unbounded assignment limit. Use for finite
 /// carriers where full enumeration is the mathematically complete check.
-fn check_unbounded(model: &Model, theory: &panproto_gat::Theory) -> Result<Vec<EquationViolation>, GatError> {
-    let opts = CheckModelOptions {
-        max_assignments: 0,
-    };
+fn check_unbounded(
+    model: &Model,
+    theory: &panproto_gat::Theory,
+) -> Result<Vec<EquationViolation>, GatError> {
+    let opts = CheckModelOptions { max_assignments: 0 };
     check_model_with_options(model, theory, &opts)
 }
 
@@ -111,10 +111,9 @@ where
     let mut model = group_model::<G>(name, group_carrier);
 
     let space_values: Vec<ModelValue> = space_carrier.iter().map(X::to_modelvalue).collect();
-    model.sort_interp.insert(
-        group_action::X_SORT.to_owned(),
-        space_values,
-    );
+    model
+        .sort_interp
+        .insert(group_action::X_SORT.to_owned(), space_values);
 
     model.add_op(group_action::ACT_OP, |args: &[ModelValue]| {
         if args.len() != 2 {
@@ -261,7 +260,9 @@ impl ValueRoundTrip for Option<i64> {
         match v {
             ModelValue::Null => Ok(None),
             ModelValue::Int(n) => Ok(Some(*n)),
-            other => Err(format!("Option<i64>::from_modelvalue: expected Int/Null, got {other:?}")),
+            other => Err(format!(
+                "Option<i64>::from_modelvalue: expected Int/Null, got {other:?}"
+            )),
         }
     }
 }
@@ -525,7 +526,10 @@ where
 /// violations. Use [`crate::instances::temporal_media::normalized_carrier`]
 /// for a depth-bounded closed carrier, and pass a `max_depth` at least 1
 /// greater than the structural depth of the equations being checked.
-pub fn temporal_media_model(name: impl Into<String>, carrier: &[crate::instances::temporal_media::Tree]) -> Model {
+pub fn temporal_media_model(
+    name: impl Into<String>,
+    carrier: &[crate::instances::temporal_media::Tree],
+) -> Model {
     use crate::instances::temporal_media::Tree;
 
     let mut model = Model::new(name);
@@ -662,7 +666,15 @@ where
     Mp: Fn(&Arr, &FA) -> FA + Send + Sync + Copy + 'static,
 {
     let theory = functor::theory();
-    let model = functor_model(name, base_carrier, wrapped_carrier, arrow_carrier, apply, compose_arr, map);
+    let model = functor_model(
+        name,
+        base_carrier,
+        wrapped_carrier,
+        arrow_carrier,
+        apply,
+        compose_arr,
+        map,
+    );
     check_unbounded(&model, &theory)
 }
 
@@ -812,7 +824,11 @@ where
     // apply_ck(k, wa) == extract(wa) for every wa in wrapped_carrier.
     let extract_k = cokarr_carrier
         .iter()
-        .find(|k| wrapped_carrier.iter().all(|wa| apply_ck(k, wa) == extract(wa)))
+        .find(|k| {
+            wrapped_carrier
+                .iter()
+                .all(|wa| apply_ck(k, wa) == extract(wa))
+        })
         .expect("no co-Kleisli identity in carrier")
         .clone();
 
@@ -1153,7 +1169,9 @@ where
     let mut model = Model::new(name);
     model.add_sort(
         sort_name,
-        (0..carrier_owned.len() as i64).map(ModelValue::Int).collect(),
+        (0..carrier_owned.len() as i64)
+            .map(ModelValue::Int)
+            .collect(),
     );
 
     let empty_idx = carrier_for_empty
@@ -1245,9 +1263,7 @@ where
 mod structural_law_harness_tests {
     use super::*;
     use crate::theories::{sample_bank, section_metadata};
-    use neume_core::{
-        Articulation, EventDecoration, SampleBankResolver, SectionMetadata,
-    };
+    use neume_core::{Articulation, EventDecoration, SampleBankResolver, SectionMetadata};
 
     #[test]
     fn section_metadata_satisfies_monoid_axioms_on_finite_carrier() {

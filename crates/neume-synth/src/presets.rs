@@ -1747,7 +1747,12 @@ fn fm_epiano() -> Patch {
         operators: [FmOperator::default(); 6],
     };
     // Op1 (carrier 1): body sine, full sustain decay
-    config.operators[0] = FmOperator { ratio: 1.0, level: 1.0, env: body_env, ..FmOperator::default() };
+    config.operators[0] = FmOperator {
+        ratio: 1.0,
+        level: 1.0,
+        env: body_env,
+        ..FmOperator::default()
+    };
     // Op2 (modulator 1, bell tine): ratio 14, velocity-scaled
     config.operators[1] = FmOperator {
         ratio: 14.0,
@@ -1758,7 +1763,11 @@ fn fm_epiano() -> Patch {
     };
     // Op3 (carrier 2): body sine, slightly detuned
     config.operators[2] = FmOperator {
-        ratio: 1.0, detune_cents: 7.0, level: 0.8, env: body_env, ..FmOperator::default()
+        ratio: 1.0,
+        detune_cents: 7.0,
+        level: 0.8,
+        env: body_env,
+        ..FmOperator::default()
     };
     // Op4 (modulator 2, body warmth): ratio 1, slow modulator
     config.operators[3] = FmOperator {
@@ -1770,7 +1779,10 @@ fn fm_epiano() -> Patch {
     };
     // Op5 (carrier 3): sub thump
     config.operators[4] = FmOperator {
-        ratio: 0.5, level: 0.5, env: body_env, ..FmOperator::default()
+        ratio: 0.5,
+        level: 0.5,
+        env: body_env,
+        ..FmOperator::default()
     };
     // Op6 (modulator 3, with self-feedback): noise spice
     config.operators[5] = FmOperator {
@@ -1821,13 +1833,24 @@ fn fm_bell() -> Patch {
         operators: [FmOperator::default(); 6],
     };
     config.operators[0] = FmOperator {
-        ratio: 1.0, level: 1.0, env: carrier_env, ..FmOperator::default()
+        ratio: 1.0,
+        level: 1.0,
+        env: carrier_env,
+        ..FmOperator::default()
     };
     config.operators[1] = FmOperator {
-        ratio: 3.5, level: 2.0, velocity_sens: 0.6, env: mod_env, ..FmOperator::default()
+        ratio: 3.5,
+        level: 2.0,
+        velocity_sens: 0.6,
+        env: mod_env,
+        ..FmOperator::default()
     };
     config.operators[2] = FmOperator {
-        ratio: 7.0, level: 1.4, velocity_sens: 0.5, env: mod_env, ..FmOperator::default()
+        ratio: 7.0,
+        level: 1.4,
+        velocity_sens: 0.5,
+        env: mod_env,
+        ..FmOperator::default()
     };
     Patch {
         name: "fm_bell".into(),
@@ -1869,22 +1892,41 @@ fn fm_brass() -> Patch {
         operators: [FmOperator::default(); 6],
     };
     config.operators[0] = FmOperator {
-        ratio: 1.0, level: 1.0, env: carrier_env, ..FmOperator::default()
+        ratio: 1.0,
+        level: 1.0,
+        env: carrier_env,
+        ..FmOperator::default()
     };
     // Three modulators of the carrier: ratios 2, 3, 4 give brass-y
     // even harmonic dominance.
     config.operators[1] = FmOperator {
-        ratio: 2.0, level: 1.3, velocity_sens: 0.5, env: mod_env, ..FmOperator::default()
+        ratio: 2.0,
+        level: 1.3,
+        velocity_sens: 0.5,
+        env: mod_env,
+        ..FmOperator::default()
     };
     config.operators[2] = FmOperator {
-        ratio: 3.0, level: 1.1, velocity_sens: 0.4, env: mod_env, ..FmOperator::default()
+        ratio: 3.0,
+        level: 1.1,
+        velocity_sens: 0.4,
+        env: mod_env,
+        ..FmOperator::default()
     };
     config.operators[3] = FmOperator {
-        ratio: 4.0, level: 0.9, velocity_sens: 0.4, env: mod_env, ..FmOperator::default()
+        ratio: 4.0,
+        level: 0.9,
+        velocity_sens: 0.4,
+        env: mod_env,
+        ..FmOperator::default()
     };
     // Chain Op6 -> Op5 -> Op3
     config.operators[4] = FmOperator {
-        ratio: 5.0, level: 0.7, velocity_sens: 0.3, env: mod_env, ..FmOperator::default()
+        ratio: 5.0,
+        level: 0.7,
+        velocity_sens: 0.3,
+        env: mod_env,
+        ..FmOperator::default()
     };
     config.operators[5] = FmOperator {
         ratio: 7.0,
@@ -1934,7 +1976,10 @@ fn fm_bass() -> Patch {
         operators: [FmOperator::default(); 6],
     };
     config.operators[0] = FmOperator {
-        ratio: 1.0, level: 1.0, env: carrier_env, ..FmOperator::default()
+        ratio: 1.0,
+        level: 1.0,
+        env: carrier_env,
+        ..FmOperator::default()
     };
     config.operators[1] = FmOperator {
         ratio: 2.0,
@@ -1984,10 +2029,17 @@ fn fm_marimba() -> Patch {
         operators: [FmOperator::default(); 6],
     };
     config.operators[0] = FmOperator {
-        ratio: 1.0, level: 1.0, env: carrier_env, ..FmOperator::default()
+        ratio: 1.0,
+        level: 1.0,
+        env: carrier_env,
+        ..FmOperator::default()
     };
     config.operators[1] = FmOperator {
-        ratio: 3.5, level: 1.8, velocity_sens: 0.5, env: mod_env, ..FmOperator::default()
+        ratio: 3.5,
+        level: 1.8,
+        velocity_sens: 0.5,
+        env: mod_env,
+        ..FmOperator::default()
     };
     Patch {
         name: "fm_marimba".into(),
@@ -2091,20 +2143,38 @@ fn fm_bell_chain() -> Patch {
     };
     // Carrier 1 (Op1) and its modulator Op2.
     config.operators[0] = FmOperator {
-        ratio: 1.0, level: 1.0, env: carrier_env, ..FmOperator::default()
+        ratio: 1.0,
+        level: 1.0,
+        env: carrier_env,
+        ..FmOperator::default()
     };
     config.operators[1] = FmOperator {
-        ratio: 3.5, level: 1.2, velocity_sens: 0.5, env: mod_env_fast, ..FmOperator::default()
+        ratio: 3.5,
+        level: 1.2,
+        velocity_sens: 0.5,
+        env: mod_env_fast,
+        ..FmOperator::default()
     };
     // Carrier 2 (Op3) — Op4 -> Op5 -> Op6 chain modulates this carrier.
     config.operators[2] = FmOperator {
-        ratio: 2.01, level: 0.7, env: carrier_env, ..FmOperator::default()
+        ratio: 2.01,
+        level: 0.7,
+        env: carrier_env,
+        ..FmOperator::default()
     };
     config.operators[3] = FmOperator {
-        ratio: 7.0, level: 1.0, velocity_sens: 0.4, env: mod_env_fast, ..FmOperator::default()
+        ratio: 7.0,
+        level: 1.0,
+        velocity_sens: 0.4,
+        env: mod_env_fast,
+        ..FmOperator::default()
     };
     config.operators[4] = FmOperator {
-        ratio: 11.0, level: 0.7, velocity_sens: 0.3, env: mod_env_slow, ..FmOperator::default()
+        ratio: 11.0,
+        level: 0.7,
+        velocity_sens: 0.3,
+        env: mod_env_slow,
+        ..FmOperator::default()
     };
     config.operators[5] = FmOperator {
         ratio: 1.0,
@@ -2506,14 +2576,30 @@ mod tests {
         // or FM voice kind) so a future refactor cannot accidentally
         // strip the upgrades.
         let flagships = [
-            "supersaw", "deep_bass", "warm_pad", "analog_strings",
-            "acid_bass", "soft_lead", "micro_pluck", "glass_bell",
-            "reese_bass", "vocal_stab", "ambient_drone",
+            "supersaw",
+            "deep_bass",
+            "warm_pad",
+            "analog_strings",
+            "acid_bass",
+            "soft_lead",
+            "micro_pluck",
+            "glass_bell",
+            "reese_bass",
+            "vocal_stab",
+            "ambient_drone",
             // FM-engine flagships:
-            "fm_epiano", "fm_bell", "fm_brass", "fm_bass",
-            "fm_marimba", "fm_organ", "fm_bell_chain",
+            "fm_epiano",
+            "fm_bell",
+            "fm_brass",
+            "fm_bass",
+            "fm_marimba",
+            "fm_organ",
+            "fm_bell_chain",
             // Multi-frame morphing wavetable flagships:
-            "morph_pad", "morph_lead", "vowel_pad", "pwm_bass",
+            "morph_pad",
+            "morph_lead",
+            "vowel_pad",
+            "pwm_bass",
             "evolving_bell",
         ];
         for name in flagships {
@@ -2529,8 +2615,14 @@ mod tests {
             let uses_morph = matches!(p.voice_kind, VoiceKindTag::Wavetable)
                 && (p.lfo_to_wavetable_pos > 0.0 || p.mod_to_wavetable_pos > 0.0);
             assert!(
-                uses_unison || uses_drift || uses_drive || uses_ladder
-                    || uses_pink || uses_lfo2 || uses_fm || uses_morph,
+                uses_unison
+                    || uses_drift
+                    || uses_drive
+                    || uses_ladder
+                    || uses_pink
+                    || uses_lfo2
+                    || uses_fm
+                    || uses_morph,
                 "{name}: should engage at least one flagship feature",
             );
         }
@@ -2650,7 +2742,12 @@ mod tests {
 
     #[test]
     fn new_voice_kind_presets_resolve() {
-        for name in ["sawtooth_pad", "harmonic_bell", "square_lead", "hollow_flute"] {
+        for name in [
+            "sawtooth_pad",
+            "harmonic_bell",
+            "square_lead",
+            "hollow_flute",
+        ] {
             let p = unwrap_preset(name);
             assert_eq!(p.voice_kind, crate::patch::VoiceKindTag::Wavetable);
             assert_eq!(p.name, name);

@@ -16,15 +16,8 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .program
         .as_ref()
         .map_or(0, |p| p.statements.len());
-    let voices = app
-        .snapshot
-        .schedule
-        .as_ref()
-        .map_or(0, |s| s.voices.len());
-    let msg = app
-        .snapshot
-        .last_message()
-        .cloned();
+    let voices = app.snapshot.schedule.as_ref().map_or(0, |s| s.voices.len());
+    let msg = app.snapshot.last_message().cloned();
     let mut spans = vec![
         Span::styled(format!(" {stmts} stmts "), theme.style(Role::ForegroundDim)),
         Span::styled(format!(" {voices} voices "), theme.style(Role::Voice)),
@@ -45,11 +38,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         }
         if !s.cues.is_empty() || !s.cue_triggers.is_empty() {
             spans.push(Span::styled(
-                format!(
-                    " {} cues ({} auto) ",
-                    s.cues.len(),
-                    s.cue_triggers.len()
-                ),
+                format!(" {} cues ({} auto) ", s.cues.len(), s.cue_triggers.len()),
                 theme.style(Role::Section),
             ));
         }
@@ -158,7 +147,9 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     };
     spans.push(Span::styled(
         prompt,
-        theme.style(Role::Section).add_modifier(ratatui::style::Modifier::BOLD),
+        theme
+            .style(Role::Section)
+            .add_modifier(ratatui::style::Modifier::BOLD),
     ));
     if let Some(m) = msg {
         let style = if m.error {

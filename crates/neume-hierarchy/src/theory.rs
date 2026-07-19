@@ -159,10 +159,7 @@ mod tests {
     #[test]
     fn schema_node_variant_has_label_and_children_fields() {
         let schema = free_hierarchy_schema().unwrap();
-        for field in [
-            "free_hierarchy.node.label",
-            "free_hierarchy.node.children",
-        ] {
+        for field in ["free_hierarchy.node.label", "free_hierarchy.node.children"] {
             assert!(
                 schema.vertices.values().any(|v| {
                     let id: &str = v.id.as_ref();

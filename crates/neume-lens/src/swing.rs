@@ -58,10 +58,7 @@ mod tests {
     }
 
     fn fixture() -> Pattern<MidiEvent> {
-        Pattern::from_events(
-            [ev(0), ev(480), ev(960), ev(1440)],
-            "p",
-        )
+        Pattern::from_events([ev(0), ev(480), ev(960), ev(1440)], "p")
     }
 
     #[test]
@@ -80,10 +77,7 @@ mod tests {
 
     #[test]
     fn swing_shifts_only_odd_grid_indices() {
-        let p = Pattern::from_events(
-            (0..8).map(|i| ev(i * SIXTEENTH)),
-            "p",
-        );
+        let p = Pattern::from_events((0..8).map(|i| ev(i * SIXTEENTH)), "p");
         let q = swing(&p, 15, SIXTEENTH);
         for (i, e) in q.events().iter().enumerate() {
             let expected = i as i64 * SIXTEENTH + if i % 2 == 1 { 15 } else { 0 };

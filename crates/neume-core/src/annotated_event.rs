@@ -40,7 +40,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::articulation::{decoration_duration_factor, decoration_velocity_bump, EventDecoration};
+use crate::articulation::{EventDecoration, decoration_duration_factor, decoration_velocity_bump};
 use crate::event::{Event, MidiEvent};
 use crate::pitch_bend::PitchBendEvent;
 use crate::sample_bank::{Resolve, SampleBankRef};
@@ -220,11 +220,7 @@ impl Event for AnnotatedMidiEvent {
             event: Event::shift(&self.event, ticks),
             decoration: self.decoration.clone(),
             sample: self.sample.clone(),
-            bends: self
-                .bends
-                .iter()
-                .map(|b| Event::shift(b, ticks))
-                .collect(),
+            bends: self.bends.iter().map(|b| Event::shift(b, ticks)).collect(),
             source_span: self.source_span,
         }
     }
@@ -274,8 +270,9 @@ mod tests {
     #[test]
     fn staccato_halves_duration() {
         let e = base_event();
-        let a = AnnotatedMidiEvent::from_midi(e)
-            .with_decoration(EventDecoration::from_articulations([Articulation::Staccato]));
+        let a = AnnotatedMidiEvent::from_midi(e).with_decoration(
+            EventDecoration::from_articulations([Articulation::Staccato]),
+        );
         let rendered = a.render_to_midi(&GeneralMidiDrumResolver);
         assert_eq!(rendered.duration_ticks, e.duration_ticks / 2);
     }
@@ -294,8 +291,8 @@ mod tests {
     #[test]
     fn sample_ref_resolves_to_drum_pitch() {
         let e = base_event(); // pitch 60
-        let a = AnnotatedMidiEvent::from_midi(e)
-            .with_sample(SampleBankRef::new("dirt-samples", "bd"));
+        let a =
+            AnnotatedMidiEvent::from_midi(e).with_sample(SampleBankRef::new("dirt-samples", "bd"));
         let rendered = a.render_to_midi(&GeneralMidiDrumResolver);
         // GM Channel-10 kick = 36.
         assert_eq!(rendered.pitch, 36);

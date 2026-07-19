@@ -151,7 +151,9 @@ impl Olog {
                     kind: Name::from(op.name.as_ref()),
                     name: Some(Name::from(param_name.as_ref())),
                 };
-                out.edges.entry(edge).or_insert_with(|| Name::from(op.name.as_ref()));
+                out.edges
+                    .entry(edge)
+                    .or_insert_with(|| Name::from(op.name.as_ref()));
             }
         }
         out.protocol = OLOG_PROTOCOL.to_owned();
@@ -251,9 +253,10 @@ impl Olog {
         for (vid, mut cs) in other.schema.constraints {
             let entry = out.constraints.entry(vid).or_default();
             for c in cs.drain(..) {
-                if !entry.iter().any(|existing| {
-                    existing.sort == c.sort && existing.value == c.value
-                }) {
+                if !entry
+                    .iter()
+                    .any(|existing| existing.sort == c.sort && existing.value == c.value)
+                {
                     entry.push(c);
                 }
             }
@@ -291,9 +294,7 @@ impl Olog {
     /// `Set^N` is the category of finite functions between name
     /// sets.)
     pub fn rename(self, f: &BTreeMap<Name, Name>) -> Result<Olog> {
-        let apply = |n: &Name| -> Name {
-            f.get(n).cloned().unwrap_or_else(|| n.clone())
-        };
+        let apply = |n: &Name| -> Name { f.get(n).cloned().unwrap_or_else(|| n.clone()) };
         let mut out = Self::empty().schema;
 
         for (id, v) in &self.schema.vertices {
@@ -607,8 +608,7 @@ impl Olog {
     pub fn shortest_directed_path(&self, src: &str, tgt: &str) -> Option<Vec<Name>> {
         let src_n = Name::from(src);
         let tgt_n = Name::from(tgt);
-        if !self.schema.vertices.contains_key(&src_n)
-            || !self.schema.vertices.contains_key(&tgt_n)
+        if !self.schema.vertices.contains_key(&src_n) || !self.schema.vertices.contains_key(&tgt_n)
         {
             return None;
         }
@@ -616,8 +616,7 @@ impl Olog {
             return Some(vec![src_n]);
         }
         use std::collections::VecDeque;
-        let mut parent: std::collections::HashMap<Name, Name> =
-            std::collections::HashMap::new();
+        let mut parent: std::collections::HashMap<Name, Name> = std::collections::HashMap::new();
         parent.insert(src_n.clone(), src_n.clone());
         let mut frontier: VecDeque<Name> = VecDeque::new();
         frontier.push_back(src_n.clone());
@@ -670,8 +669,18 @@ pub fn to_dot(olog: &Olog) -> String {
 
     let mut edges: Vec<(&Edge, &Name)> = olog.schema.edges.iter().collect();
     edges.sort_by(|(a, _), (b, _)| {
-        (a.src.as_str(), a.tgt.as_str(), a.kind.as_str(), a.name.as_ref().map(Name::as_str))
-            .cmp(&(b.src.as_str(), b.tgt.as_str(), b.kind.as_str(), b.name.as_ref().map(Name::as_str)))
+        (
+            a.src.as_str(),
+            a.tgt.as_str(),
+            a.kind.as_str(),
+            a.name.as_ref().map(Name::as_str),
+        )
+            .cmp(&(
+                b.src.as_str(),
+                b.tgt.as_str(),
+                b.kind.as_str(),
+                b.name.as_ref().map(Name::as_str),
+            ))
     });
     for (e, kind) in edges {
         out.push_str("  ");
@@ -728,9 +737,10 @@ pub fn annotate(olog: &mut Olog, concept: &str, sort: &str, value: &str) -> Resu
         sort: Name::from(sort),
         value: value.to_owned(),
     };
-    if !entry.iter().any(|existing| {
-        existing.sort == c.sort && existing.value == c.value
-    }) {
+    if !entry
+        .iter()
+        .any(|existing| existing.sort == c.sort && existing.value == c.value)
+    {
         entry.push(c);
     }
     Ok(())

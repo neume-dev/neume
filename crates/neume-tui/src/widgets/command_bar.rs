@@ -57,9 +57,11 @@ mod tests {
         let mut terminal = Terminal::new(backend).unwrap();
         let app = App::new();
         terminal.draw(|f| draw(f, f.area(), &app)).unwrap();
-        assert!(row_strings(terminal.backend().buffer())
-            .iter()
-            .any(|r| r.contains("command")));
+        assert!(
+            row_strings(terminal.backend().buffer())
+                .iter()
+                .any(|r| r.contains("command"))
+        );
     }
 
     #[test]

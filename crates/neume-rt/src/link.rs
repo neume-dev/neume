@@ -225,10 +225,7 @@ impl LinkSync {
                     };
                     state_thread.store(&snap);
 
-                    if enabled
-                        && num_peers > 0
-                        && (transport.bpm() - session_tempo).abs() > 0.001
-                    {
+                    if enabled && num_peers > 0 && (transport.bpm() - session_tempo).abs() > 0.001 {
                         transport.set_bpm(session_tempo);
                     }
 
@@ -270,7 +267,9 @@ impl LinkSync {
 
     /// Set the quantum (beats per bar) used for beat / phase math.
     pub fn set_quantum(&self, quantum: f64) {
-        let _ = self.cmd_tx.send(LinkCommand::SetQuantum(quantum.max(0.0625)));
+        let _ = self
+            .cmd_tx
+            .send(LinkCommand::SetQuantum(quantum.max(0.0625)));
     }
 
     /// `true` when Link is currently enabled.
@@ -297,7 +296,6 @@ impl Drop for LinkSync {
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {

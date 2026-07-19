@@ -21,7 +21,7 @@
 //! picks the simplest mathematically-clean version and documents
 //! the choice per function.
 
-use neume_core::ticks::{Ticks, BAR};
+use neume_core::ticks::{BAR, Ticks};
 use neume_core::{MidiEvent, Pattern};
 
 use crate::free::FreeHierarchy;
@@ -182,10 +182,7 @@ pub fn gttm_time_span(pattern: &Pattern<MidiEvent>) -> FreeHierarchy<MidiEvent> 
         let (left_tree, left_head) = subtrees.remove(best_idx);
         let (right_tree, right_head) = subtrees.remove(best_idx);
         let merged_head = head_of(left_head, right_head);
-        let label = format!(
-            "ts({:03}@{})",
-            merged_head.pitch, merged_head.start_tick
-        );
+        let label = format!("ts({:03}@{})", merged_head.pitch, merged_head.start_tick);
         let merged_tree = FreeHierarchy::node(label, vec![left_tree, right_tree]);
         subtrees.insert(best_idx, (merged_tree, merged_head));
     }
@@ -287,9 +284,7 @@ fn nearest_to_target(children: &[FreeHierarchy<MidiEvent>], target: u8) -> Optio
 fn leftmost_leaf(h: &FreeHierarchy<MidiEvent>) -> Option<MidiEvent> {
     match h {
         FreeHierarchy::Leaf(e) => Some(*e),
-        FreeHierarchy::Node { children, .. } => {
-            children.iter().find_map(leftmost_leaf)
-        }
+        FreeHierarchy::Node { children, .. } => children.iter().find_map(leftmost_leaf),
     }
 }
 
@@ -621,10 +616,7 @@ mod tests {
     #[test]
     fn schenker_removes_passing_tone() {
         // C → D → E: D is a passing tone (steps of 2, outer = 4).
-        let p = Pattern::from_events(
-            [ev(0, 60), ev(QUARTER, 62), ev(2 * QUARTER, 64)],
-            "p",
-        );
+        let p = Pattern::from_events([ev(0, 60), ev(QUARTER, 62), ev(2 * QUARTER, 64)], "p");
         let h = schenker(&p);
         let out = events(&h);
         // D removed; left with C and E.
@@ -637,10 +629,7 @@ mod tests {
     fn schenker_keeps_arpeggiation() {
         // C → E → G: E is NOT a passing tone (steps of 4 and 3
         // — neither is stepwise).
-        let p = Pattern::from_events(
-            [ev(0, 60), ev(QUARTER, 64), ev(2 * QUARTER, 67)],
-            "p",
-        );
+        let p = Pattern::from_events([ev(0, 60), ev(QUARTER, 64), ev(2 * QUARTER, 67)], "p");
         let h = schenker(&p);
         let out = events(&h);
         assert_eq!(out.len(), 3);
@@ -662,11 +651,8 @@ mod tests {
         let p = fourbar_pat();
         let h = schenker(&p);
         let out = events(&h);
-        let in_set: std::collections::HashSet<(Ticks, u8)> = p
-            .events()
-            .iter()
-            .map(|e| (e.start_tick, e.pitch))
-            .collect();
+        let in_set: std::collections::HashSet<(Ticks, u8)> =
+            p.events().iter().map(|e| (e.start_tick, e.pitch)).collect();
         for e in &out {
             assert!(
                 in_set.contains(&(e.start_tick, e.pitch)),
@@ -684,7 +670,9 @@ mod tests {
             assert!(
                 !is_passing_tone(win[0], win[1], win[2]),
                 "passing tone survived: {:?}, {:?}, {:?}",
-                win[0], win[1], win[2]
+                win[0],
+                win[1],
+                win[2]
             );
         }
     }
@@ -694,7 +682,9 @@ mod tests {
     #[test]
     fn narmour_emits_n_minus_two_triples() {
         let p = Pattern::from_events(
-            (0..6).map(|i| ev(i64::from(i) * QUARTER, 60 + i as u8)).collect::<Vec<_>>(),
+            (0..6)
+                .map(|i| ev(i64::from(i) * QUARTER, 60 + i as u8))
+                .collect::<Vec<_>>(),
             "p",
         );
         let h = narmour(&p);

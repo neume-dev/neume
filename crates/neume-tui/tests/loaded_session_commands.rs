@@ -95,7 +95,8 @@ fn mute_with_track_name_enqueues_toggle_mute_for_that_track() {
     h.run_command("mute kick");
     let cmds = drain(&mut h);
     assert!(
-        cmds.iter().any(|c| matches!(c, Command::ToggleMute { track } if *track == kick)),
+        cmds.iter()
+            .any(|c| matches!(c, Command::ToggleMute { track } if *track == kick)),
         "expected ToggleMute {{ track: {kick} }}; got: {cmds:?}",
     );
 }
@@ -107,7 +108,8 @@ fn solo_with_track_index_enqueues_toggle_solo() {
     h.run_command("solo 1");
     let cmds = drain(&mut h);
     assert!(
-        cmds.iter().any(|c| matches!(c, Command::ToggleSolo { track: 1 })),
+        cmds.iter()
+            .any(|c| matches!(c, Command::ToggleSolo { track: 1 })),
         "expected ToggleSolo {{ track: 1 }}; got: {cmds:?}",
     );
 }
@@ -278,7 +280,11 @@ fn send_enable_on_enqueues_enabled_true() {
     assert!(
         cmds.iter().any(|c| matches!(
             c,
-            Command::SetSendEnabled { send_index: 0, enabled: true, .. },
+            Command::SetSendEnabled {
+                send_index: 0,
+                enabled: true,
+                ..
+            },
         )),
         "expected SetSendEnabled enabled=true; got: {cmds:?}",
     );
@@ -293,7 +299,11 @@ fn send_enable_off_enqueues_enabled_false() {
     assert!(
         cmds.iter().any(|c| matches!(
             c,
-            Command::SetSendEnabled { send_index: 0, enabled: false, .. },
+            Command::SetSendEnabled {
+                send_index: 0,
+                enabled: false,
+                ..
+            },
         )),
         "expected SetSendEnabled enabled=false; got: {cmds:?}",
     );
@@ -355,7 +365,8 @@ fn group_mute_enqueues_toggle_group_mute() {
     h.run_command("group mute drums");
     let cmds = drain(&mut h);
     assert!(
-        cmds.iter().any(|c| matches!(c, Command::ToggleGroupMute { .. })),
+        cmds.iter()
+            .any(|c| matches!(c, Command::ToggleGroupMute { .. })),
         "expected ToggleGroupMute; got: {cmds:?}",
     );
 }
@@ -368,7 +379,8 @@ fn group_solo_enqueues_toggle_group_solo() {
     h.run_command("group solo drums");
     let cmds = drain(&mut h);
     assert!(
-        cmds.iter().any(|c| matches!(c, Command::ToggleGroupSolo { .. })),
+        cmds.iter()
+            .any(|c| matches!(c, Command::ToggleGroupSolo { .. })),
         "expected ToggleGroupSolo; got: {cmds:?}",
     );
 }
@@ -381,7 +393,8 @@ fn group_remove_enqueues_remove_group() {
     h.run_command("group rm drums");
     let cmds = drain(&mut h);
     assert!(
-        cmds.iter().any(|c| matches!(c, Command::RemoveGroup { .. })),
+        cmds.iter()
+            .any(|c| matches!(c, Command::RemoveGroup { .. })),
         "expected RemoveGroup; got: {cmds:?}",
     );
 }

@@ -59,9 +59,8 @@ mod tests {
     fn parse_with_watchdog(p: &mut tree_sitter::Parser, src: &str) -> Option<tree_sitter::Tree> {
         let bytes = src.as_bytes();
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
-        let mut watchdog = move |_s: &tree_sitter::ParseState| -> bool {
-            std::time::Instant::now() >= deadline
-        };
+        let mut watchdog =
+            move |_s: &tree_sitter::ParseState| -> bool { std::time::Instant::now() >= deadline };
         let opts = tree_sitter::ParseOptions::new().progress_callback(&mut watchdog);
         p.parse_with_options(&mut |off, _pos| &bytes[off..], None, Some(opts))
     }

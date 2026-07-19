@@ -505,9 +505,7 @@ pub fn annotated_pattern_to_lilypond(
                 continue;
             }
             let toks = articulation_to_lilypond_tokens(*art).ok_or_else(|| {
-                LilypondEmitError::Emit(format!(
-                    "articulation {art:?} has no Lilypond encoding"
-                ))
+                LilypondEmitError::Emit(format!("articulation {art:?} has no Lilypond encoding"))
             })?;
             for tok in &toks {
                 builder = emit_token(builder, tok, &mut tok_counter)?;
@@ -613,9 +611,7 @@ mod tests {
         let bytes = pattern_to_lilypond(&pattern).unwrap();
 
         let reg = Registry::global();
-        let reparsed = reg
-            .parse(Language::Lilypond, &bytes, "rt.ly")
-            .unwrap();
+        let reparsed = reg.parse(Language::Lilypond, &bytes, "rt.ly").unwrap();
         let recovered = crate::bridges::lilypond::lilypond_to_pattern(&reparsed).unwrap();
         let pitches: Vec<u8> = recovered.events().iter().map(|e| e.pitch).collect();
         assert_eq!(
@@ -691,8 +687,7 @@ mod tests {
         let reparsed = reg
             .parse(crate::Language::Lilypond, &bytes, "rt.ly")
             .unwrap();
-        let recovered =
-            crate::bridges::lilypond::lilypond_to_annotated_pattern(&reparsed).unwrap();
+        let recovered = crate::bridges::lilypond::lilypond_to_annotated_pattern(&reparsed).unwrap();
         let arts: Vec<Vec<Articulation>> = recovered
             .events()
             .iter()
@@ -711,16 +706,16 @@ mod tests {
         use neume_core::EventDecoration;
         // Host = d' (62); grace = c' (60).
         let ev = MidiEvent::new(0, BAR / 4, 62, 100, 0).unwrap();
-        let a = AnnotatedMidiEvent::from_midi(ev)
-            .with_decoration(EventDecoration::from_articulations([Articulation::Grace(60)]));
+        let a = AnnotatedMidiEvent::from_midi(ev).with_decoration(
+            EventDecoration::from_articulations([Articulation::Grace(60)]),
+        );
         let pat: Pattern<AnnotatedMidiEvent> = Pattern::from_events([a], "g");
         let bytes = annotated_pattern_to_lilypond(&pat).unwrap();
         let reg = crate::Registry::global();
         let reparsed = reg
             .parse(crate::Language::Lilypond, &bytes, "rt.ly")
             .unwrap();
-        let recovered =
-            crate::bridges::lilypond::lilypond_to_annotated_pattern(&reparsed).unwrap();
+        let recovered = crate::bridges::lilypond::lilypond_to_annotated_pattern(&reparsed).unwrap();
         assert_eq!(recovered.len(), 1);
         let arts = recovered.events()[0].decoration.articulations().to_vec();
         assert_eq!(arts, vec![Articulation::Grace(60)]);
@@ -755,10 +750,14 @@ mod tests {
         let reparsed = reg
             .parse(crate::Language::Lilypond, &bytes, "rt.ly")
             .unwrap();
-        let recovered =
-            crate::bridges::lilypond::lilypond_to_annotated_pattern(&reparsed).unwrap();
+        let recovered = crate::bridges::lilypond::lilypond_to_annotated_pattern(&reparsed).unwrap();
 
-        assert_eq!(recovered.len(), 4, "events lost; bytes: {:?}", String::from_utf8_lossy(&bytes));
+        assert_eq!(
+            recovered.len(),
+            4,
+            "events lost; bytes: {:?}",
+            String::from_utf8_lossy(&bytes)
+        );
         let pitches: Vec<u8> = recovered.events().iter().map(|e| e.event.pitch).collect();
         assert_eq!(pitches, vec![60, 62, 64, 65], "pitches lost");
 
@@ -779,18 +778,15 @@ mod tests {
     #[test]
     fn round_trip_annotated_emit_parse_preserves_slurs() {
         use neume_core::EventDecoration;
-        let ev0 = AnnotatedMidiEvent::from_midi(
-            MidiEvent::new(0, BAR / 4, 60, 100, 0).unwrap(),
-        )
-        .with_decoration(EventDecoration::from_articulations([Articulation::Slur(
-            Side::Start,
-        )]));
-        let ev1 = AnnotatedMidiEvent::from_midi(
-            MidiEvent::new(BAR / 4, BAR / 4, 62, 100, 0).unwrap(),
-        )
-        .with_decoration(EventDecoration::from_articulations([Articulation::Slur(
-            Side::End,
-        )]));
+        let ev0 = AnnotatedMidiEvent::from_midi(MidiEvent::new(0, BAR / 4, 60, 100, 0).unwrap())
+            .with_decoration(EventDecoration::from_articulations([Articulation::Slur(
+                Side::Start,
+            )]));
+        let ev1 =
+            AnnotatedMidiEvent::from_midi(MidiEvent::new(BAR / 4, BAR / 4, 62, 100, 0).unwrap())
+                .with_decoration(EventDecoration::from_articulations([Articulation::Slur(
+                    Side::End,
+                )]));
         let pat: Pattern<AnnotatedMidiEvent> = Pattern::from_events([ev0, ev1], "slur");
         let bytes = annotated_pattern_to_lilypond(&pat).unwrap();
 
@@ -798,8 +794,7 @@ mod tests {
         let reparsed = reg
             .parse(crate::Language::Lilypond, &bytes, "rt.ly")
             .unwrap();
-        let recovered =
-            crate::bridges::lilypond::lilypond_to_annotated_pattern(&reparsed).unwrap();
+        let recovered = crate::bridges::lilypond::lilypond_to_annotated_pattern(&reparsed).unwrap();
         let arts: Vec<Vec<Articulation>> = recovered
             .events()
             .iter()

@@ -137,7 +137,11 @@ impl Tree {
         let mut chain: Vec<Self> = Vec::new();
         Self::collect_seq_chain(a, &mut chain);
         Self::collect_seq_chain(b, &mut chain);
-        chain.into_iter().rev().reduce(|right, left| Self::Seq(Box::new(left), Box::new(right))).unwrap()
+        chain
+            .into_iter()
+            .rev()
+            .reduce(|right, left| Self::Seq(Box::new(left), Box::new(right)))
+            .unwrap()
     }
 
     fn collect_seq_chain(t: Self, into: &mut Vec<Self>) {
@@ -154,7 +158,11 @@ impl Tree {
         Self::collect_par_chain(a, &mut chain);
         Self::collect_par_chain(b, &mut chain);
         chain.sort_by(Self::cmp_canonical);
-        chain.into_iter().rev().reduce(|right, left| Self::Par(Box::new(left), Box::new(right))).unwrap()
+        chain
+            .into_iter()
+            .rev()
+            .reduce(|right, left| Self::Par(Box::new(left), Box::new(right)))
+            .unwrap()
     }
 
     fn collect_par_chain(t: Self, into: &mut Vec<Self>) {
@@ -324,18 +332,12 @@ mod tests {
     #[test]
     fn seq_assoc_normalises_to_right_associated() {
         let left = Tree::Seq(
-            Box::new(Tree::Seq(
-                Box::new(Tree::LeafA),
-                Box::new(Tree::LeafB),
-            )),
+            Box::new(Tree::Seq(Box::new(Tree::LeafA), Box::new(Tree::LeafB))),
             Box::new(Tree::LeafC),
         );
         let right = Tree::Seq(
             Box::new(Tree::LeafA),
-            Box::new(Tree::Seq(
-                Box::new(Tree::LeafB),
-                Box::new(Tree::LeafC),
-            )),
+            Box::new(Tree::Seq(Box::new(Tree::LeafB), Box::new(Tree::LeafC))),
         );
         assert_eq!(left.normalize(), right.clone().normalize());
         assert_eq!(right.clone().normalize(), right);
@@ -352,18 +354,12 @@ mod tests {
     #[test]
     fn par_assoc_and_comm_combine() {
         let t = Tree::Par(
-            Box::new(Tree::Par(
-                Box::new(Tree::LeafC),
-                Box::new(Tree::LeafA),
-            )),
+            Box::new(Tree::Par(Box::new(Tree::LeafC), Box::new(Tree::LeafA))),
             Box::new(Tree::LeafB),
         );
         let expected = Tree::Par(
             Box::new(Tree::LeafA),
-            Box::new(Tree::Par(
-                Box::new(Tree::LeafB),
-                Box::new(Tree::LeafC),
-            )),
+            Box::new(Tree::Par(Box::new(Tree::LeafB), Box::new(Tree::LeafC))),
         );
         assert_eq!(t.normalize(), expected);
     }
@@ -371,7 +367,10 @@ mod tests {
     #[test]
     fn compose_left_unit() {
         let t = Tree::Seq(Box::new(Tree::LeafA), Box::new(Tree::LeafB));
-        assert_eq!(TemporalMedia::compose(&TemporalMedia::id(), &[t.clone()]), t);
+        assert_eq!(
+            TemporalMedia::compose(&TemporalMedia::id(), &[t.clone()]),
+            t
+        );
     }
 
     #[test]
@@ -391,9 +390,9 @@ mod tests {
             Box::new(Tree::Par(Box::new(Tree::Hole), Box::new(Tree::Hole))),
         );
         let inners = [
-            Tree::LeafA, // arity 0
+            Tree::LeafA,                                            // arity 0
             Tree::Seq(Box::new(Tree::Hole), Box::new(Tree::LeafB)), // arity 1
-            Tree::Hole, // arity 1
+            Tree::Hole,                                             // arity 1
         ];
         let total_arity: usize = inners.iter().map(Tree::arity).sum();
         let result = TemporalMedia::compose(&outer, &inners);

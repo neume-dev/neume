@@ -46,7 +46,10 @@ pub fn run<R: 'static + Send, H: Handler>(
     loop {
         match term {
             Term::Pure(r) => return Ok(r),
-            Term::Impure { effect, continuation } => {
+            Term::Impure {
+                effect,
+                continuation,
+            } => {
                 let result = handler.handle(&effect)?;
                 term = continuation(result);
             }
@@ -163,8 +166,7 @@ mod tests {
     #[test]
     fn run_drives_one_impure_step() {
         let eff = Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(10));
-        let term: Term<i32> =
-            Term::perform(eff.clone(), |_| 7);
+        let term: Term<i32> = Term::perform(eff.clone(), |_| 7);
         let mut h = TracingHandler::new();
         let r = run(term, &mut h).unwrap();
         assert_eq!(r, 7);
@@ -175,8 +177,8 @@ mod tests {
     fn run_drives_chained_impure_steps() {
         let e1 = Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(1));
         let e2 = Effect::new(EffectFamily::Lens, "transpose", ModelValue::Int(5));
-        let term: Term<i32> = Term::perform(e1.clone(), |_| 0)
-            .bind(move |_| Term::perform(e2.clone(), |_| 99));
+        let term: Term<i32> =
+            Term::perform(e1.clone(), |_| 0).bind(move |_| Term::perform(e2.clone(), |_| 99));
         let mut h = TracingHandler::new();
         let r = run(term, &mut h).unwrap();
         assert_eq!(r, 99);

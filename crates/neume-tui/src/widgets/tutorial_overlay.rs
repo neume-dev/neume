@@ -40,32 +40,28 @@ pub fn steps() -> Vec<TutorialStep> {
     vec![
         TutorialStep {
             title: "Welcome to neume",
-            body:
-                "neume is a live-coding environment with a typed DSL on the left and a real-time \
+            body: "neume is a live-coding environment with a typed DSL on the left and a real-time \
                  audio session on the right. This walkthrough takes about a minute. Press Enter \
                  to advance, Backspace to go back, or Esc to dismiss.",
             action: Some("Press Enter to begin."),
         },
         TutorialStep {
             title: "1 of 7 - Two modes",
-            body:
-                "neume-tui has two modes: Composition (source editor) and Improv (session grid + \
+            body: "neume-tui has two modes: Composition (source editor) and Improv (session grid + \
                  transport). Press F2 to toggle between them. Try it now: you'll see the layout \
                  swap. The current mode is shown in the status bar.",
             action: Some("Press F2 to switch modes. Press Enter to continue."),
         },
         TutorialStep {
             title: "2 of 7 - The command bar",
-            body:
-                "Almost every action is reachable from a Vim-style command bar. Press `:` to open \
+            body: "Almost every action is reachable from a Vim-style command bar. Press `:` to open \
                  it, type a command, then Enter. Pressing Escape closes the bar without running \
                  anything.",
             action: Some("Try `:help` then Enter. Press Enter here to continue."),
         },
         TutorialStep {
             title: "3 of 7 - Playing a program",
-            body:
-                "Press F5 to start the transport from any mode and any focus. (In Improv mode, \
+            body: "Press F5 to start the transport from any mode and any focus. (In Improv mode, \
                  Space also works.) For session-view files (those with `loop` declarations), \
                  scene 0 auto-launches on the first play so you hear sound immediately. F6 \
                  rewinds the play head to tick 0.",
@@ -73,24 +69,21 @@ pub fn steps() -> Vec<TutorialStep> {
         },
         TutorialStep {
             title: "4 of 7 - The mixer",
-            body:
-                "Each track has a fader, pan, mute, solo, and a per-track effect chain. From the \
+            body: "Each track has a fader, pan, mute, solo, and a per-track effect chain. From the \
                  command bar: `:vol kick -3`  lowers track `kick` by 3 dB; `:pan hat 0.5` pans \
                  right; `:mute kick` toggles mute. Use the track name or 0-based index.",
             action: Some("Try `:tracks` to list every track. Enter to continue."),
         },
         TutorialStep {
             title: "5 of 7 - Sends and returns",
-            body:
-                "Add a return track to your source with `bus rev : synth 'reverb'`. Then route a \
+            body: "Add a return track to your source with `bus rev : synth 'reverb'`. Then route a \
                  send from the TUI: `:send-add kick rev -12`. Pre/post-fader is selectable with \
                  `:send-mode kick 0 pre`. `:sends` shows the matrix.",
             action: Some("Run `:sends` to see the current matrix. Enter to continue."),
         },
         TutorialStep {
             title: "6 of 7 - Inspecting the program",
-            body:
-                "neume tells you exactly what it sees: `:meta` shows title/composer/album, \
+            body: "neume tells you exactly what it sees: `:meta` shows title/composer/album, \
                  `:cues` lists auto-fire triggers, `:mods` lists LFOs, `:automation` lists \
                  automation voices, `:constraints` and `:macros` list those decls, \
                  `:theory-overrides` lists section axis overrides.",
@@ -98,8 +91,7 @@ pub fn steps() -> Vec<TutorialStep> {
         },
         TutorialStep {
             title: "7 of 7 - Errors are friendly",
-            body:
-                "When a .neu source has a parse or schedule error, neume shows a Rust-style \
+            body: "When a .neu source has a parse or schedule error, neume shows a Rust-style \
                  diagnostic with the offending line, a caret marker, and (where it can) a \
                  \"did you mean …?\" hint. `Ctrl-R` re-parses; `:parse` does the same from the \
                  command bar.",
@@ -124,11 +116,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .borders(Borders::ALL)
         .border_style(theme.style(Role::BorderActive))
         .title(format!(" tutorial - {} ", step.title))
-        .title_style(
-            theme
-                .style(Role::Kernel)
-                .add_modifier(Modifier::BOLD),
-        );
+        .title_style(theme.style(Role::Kernel).add_modifier(Modifier::BOLD));
     let inner = block.inner(centred);
     frame.render_widget(block, centred);
 

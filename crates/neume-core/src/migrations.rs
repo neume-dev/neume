@@ -433,7 +433,13 @@ mod tests {
     #[test]
     fn voice_to_pattern_drops_voice_wrapper_fields() {
         let project = voice_to_pattern_migration().unwrap();
-        for dropped in ["voice", "voice.name", "voice.pattern", "voice.channel", "voice.role"] {
+        for dropped in [
+            "voice",
+            "voice.name",
+            "voice.pattern",
+            "voice.channel",
+            "voice.role",
+        ] {
             let key: Name = Name::from(dropped);
             assert!(
                 !project.vertex_map.contains_key(&key),

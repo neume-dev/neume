@@ -53,11 +53,11 @@ pub fn sample_name_to_drum_pitch(name: &str) -> Option<u8> {
         "bd" | "kick" => Some(36),
         "sn" | "snare" => Some(38),
         "cp" | "clap" => Some(39),
-        "lt" => Some(43),  // low tom
-        "mt" => Some(47),  // mid tom
-        "ht" => Some(50),  // high tom
+        "lt" => Some(43),        // low tom
+        "mt" => Some(47),        // mid tom
+        "ht" => Some(50),        // high tom
         "ch" | "hh" => Some(42), // closed hi-hat
-        "oh" => Some(46),  // open hi-hat
+        "oh" => Some(46),        // open hi-hat
         "cr" | "crash" => Some(49),
         "rd" | "ride" => Some(51),
         "cb" | "cowbell" => Some(56),
@@ -104,10 +104,7 @@ pub fn resolve_sample_fields(name: &str, suffix: Option<&str>) -> ResolvedSample
     // numeric `:N` suffix selects a slot relative to middle C.
     let offset: i32 = suffix.and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
     let pitch = (60 + offset).clamp(0, 127) as u8;
-    ResolvedSample {
-        pitch,
-        channel: 0,
-    }
+    ResolvedSample { pitch, channel: 0 }
 }
 
 /// Find the literal-value of a named child (e.g. the identifier vertex
@@ -158,7 +155,9 @@ fn ordered_children_of<'a>(schema: &'a Schema, root_id: &str) -> Vec<&'a Vertex>
 /// integer value if present.
 fn vertex_start_byte(schema: &Schema, vertex_id: &str) -> Option<i64> {
     let constraints = schema.constraints.get(&Name::from(vertex_id))?;
-    extract_constraint(constraints, "start-byte")?.parse::<i64>().ok()
+    extract_constraint(constraints, "start-byte")?
+        .parse::<i64>()
+        .ok()
 }
 
 /// Extract a named constraint's string value from a constraint list.
@@ -222,19 +221,12 @@ pub fn tidal_mini_to_pattern(schema: &Schema) -> Result<Pattern<MidiEvent>, Tida
                 //   - `name` → identifier (the sample name string)
                 //   - `sample` → number (the colon-suffix offset/index)
                 // We read both fields structurally.
-                let name = find_named_child_literal(schema, child_id, "name").ok_or_else(
-                    || TidalMiniBridgeError::UnresolvableEvent(child_id.to_owned()),
-                )?;
+                let name = find_named_child_literal(schema, child_id, "name")
+                    .ok_or_else(|| TidalMiniBridgeError::UnresolvableEvent(child_id.to_owned()))?;
                 let suffix = find_named_child_literal(schema, child_id, "sample");
                 let resolved = resolve_sample_fields(&name, suffix.as_deref());
-                let event = MidiEvent::new(
-                    tick,
-                    slot_ticks,
-                    resolved.pitch,
-                    100,
-                    resolved.channel,
-                )
-                .map_err(|e| TidalMiniBridgeError::InvalidMidi(format!("{e}")))?;
+                let event = MidiEvent::new(tick, slot_ticks, resolved.pitch, 100, resolved.channel)
+                    .map_err(|e| TidalMiniBridgeError::InvalidMidi(format!("{e}")))?;
                 events.push(event);
             }
             _ => {
@@ -286,10 +278,7 @@ pub fn pattern_to_mini_string(pattern: &Pattern<MidiEvent>) -> String {
 ///
 /// Pitches outside both tables fall back to `?`.
 #[must_use]
-pub fn pattern_to_mini_string_for_bus(
-    pattern: &Pattern<MidiEvent>,
-    bus: &str,
-) -> String {
+pub fn pattern_to_mini_string_for_bus(pattern: &Pattern<MidiEvent>, bus: &str) -> String {
     let events = pattern.events();
     if events.is_empty() {
         return String::new();
@@ -493,13 +482,20 @@ mod tests {
     #[test]
     fn melodic_sample_with_colon_offset_pitches_correctly() {
         // arpy:7 → middle C + 7 = 67. arpy:0 → 60. arpy (no colon) → 60.
-        for (src, expected_pitch) in
-            &[("arpy:0", 60), ("arpy:7", 67), ("arpy", 60), ("arpy:12", 72)]
-        {
+        for (src, expected_pitch) in &[
+            ("arpy:0", 60),
+            ("arpy:7", 67),
+            ("arpy", 60),
+            ("arpy:12", 72),
+        ] {
             let schema = parse_tidal(src);
             let pattern = tidal_mini_to_pattern(&schema).unwrap();
             assert_eq!(pattern.len(), 1, "for src `{src}`");
-            assert_eq!(pattern.events()[0].pitch, *expected_pitch, "for src `{src}`");
+            assert_eq!(
+                pattern.events()[0].pitch,
+                *expected_pitch,
+                "for src `{src}`"
+            );
             assert_eq!(pattern.events()[0].channel, 0);
         }
     }

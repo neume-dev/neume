@@ -5,8 +5,8 @@
 //! (mini-notation cannot carry voice / bus / bpm metadata; see
 //! [`super::tidal_mini_view`]).
 
-use crate::registry::Language;
 use super::*;
+use crate::registry::Language;
 
 fn lossless_views() -> Vec<Language> {
     Language::all()
@@ -80,5 +80,8 @@ fn edits_within_a_view_propagate_through_hub() {
         "edit did not propagate; got:\n{back_to_neume}",
     );
     assert!(back_to_neume.contains("voice snare on drums = (snare_2bar |> repeat(64))"));
-    assert!(back_to_neume.contains("voice bass on synth = (bass_line |> repeat(32) |> fade_in(0, 4, 0))"));
+    assert!(
+        back_to_neume
+            .contains("voice bass on synth = (bass_line |> repeat(32) |> fade_in(0, 4, 0))")
+    );
 }

@@ -62,7 +62,10 @@ impl<R: 'static + Send> Term<R> {
     pub fn bind<S: 'static + Send>(self, k: impl FnOnce(R) -> Term<S> + Send + 'static) -> Term<S> {
         match self {
             Self::Pure(r) => k(r),
-            Self::Impure { effect, continuation } => Term::Impure {
+            Self::Impure {
+                effect,
+                continuation,
+            } => Term::Impure {
                 effect,
                 continuation: Box::new(move |v| continuation(v).bind(k)),
             },
@@ -98,11 +101,7 @@ mod tests {
 
     #[test]
     fn impure_carries_effect_through() {
-        let eff = Effect::new(
-            EffectFamily::Lens,
-            "transpose",
-            ModelValue::Int(5),
-        );
+        let eff = Effect::new(EffectFamily::Lens, "transpose", ModelValue::Int(5));
         let term: Term<i32> = Term::perform(eff.clone(), |v| match v {
             ModelValue::Int(n) => n as i32,
             _ => 0,
@@ -115,11 +114,7 @@ mod tests {
 
     #[test]
     fn bind_chains_impure_continuations() {
-        let eff = Effect::new(
-            EffectFamily::Sched,
-            "advance",
-            ModelValue::Int(10),
-        );
+        let eff = Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(10));
         // perform(eff, identity) then bind(_, k) should still be Impure
         // carrying the same effect at the head — the bind just composes
         // the continuations.

@@ -131,19 +131,19 @@ impl Palette {
     #[must_use]
     pub fn default_dark() -> Self {
         Self {
-            bg: Color::Indexed(234),            // near-black
+            bg: Color::Indexed(234), // near-black
             bg_panel: Color::Indexed(235),
             bg_panel_focus: Color::Indexed(236),
-            fg: Color::Indexed(252),            // light grey
-            fg_dim: Color::Indexed(244),        // medium grey
-            accent_voice: Color::Indexed(111),  // soft blue
+            fg: Color::Indexed(252),             // light grey
+            fg_dim: Color::Indexed(244),         // medium grey
+            accent_voice: Color::Indexed(111),   // soft blue
             accent_section: Color::Indexed(150), // soft green
-            accent_motif: Color::Indexed(211),  // pink
-            accent_lens: Color::Indexed(215),   // orange
-            accent_kernel: Color::Indexed(141), // lavender
-            accent_device: Color::Indexed(117), // cyan
-            accent_clock: Color::Indexed(222),  // yellow
-            accent_alert: Color::Indexed(203),  // red
+            accent_motif: Color::Indexed(211),   // pink
+            accent_lens: Color::Indexed(215),    // orange
+            accent_kernel: Color::Indexed(141),  // lavender
+            accent_device: Color::Indexed(117),  // cyan
+            accent_clock: Color::Indexed(222),   // yellow
+            accent_alert: Color::Indexed(203),   // red
             accent_section_soft: Color::Indexed(22),
             accent_alert_soft: Color::Indexed(52),
         }
@@ -170,8 +170,14 @@ impl Theme {
     #[must_use]
     pub fn from_palette(palette: Palette) -> Self {
         let mut styles: HashMap<Role, Style> = HashMap::new();
-        styles.insert(Role::Background, Style::default().bg(palette.bg).fg(palette.fg));
-        styles.insert(Role::Panel, Style::default().bg(palette.bg_panel).fg(palette.fg));
+        styles.insert(
+            Role::Background,
+            Style::default().bg(palette.bg).fg(palette.fg),
+        );
+        styles.insert(
+            Role::Panel,
+            Style::default().bg(palette.bg_panel).fg(palette.fg),
+        );
         styles.insert(
             Role::PanelFocus,
             Style::default().bg(palette.bg_panel_focus).fg(palette.fg),
@@ -188,7 +194,9 @@ impl Theme {
         styles.insert(Role::Alert, Style::default().fg(palette.accent_alert));
         styles.insert(
             Role::BorderActive,
-            Style::default().fg(palette.accent_voice).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(palette.accent_voice)
+                .add_modifier(Modifier::BOLD),
         );
         styles.insert(Role::BorderInactive, Style::default().fg(palette.fg_dim));
         styles.insert(
@@ -246,11 +254,17 @@ impl Theme {
         if let Some(colors) = parsed.colors {
             apply_color(&mut palette.bg, colors.bg.as_deref())?;
             apply_color(&mut palette.bg_panel, colors.bg_panel.as_deref())?;
-            apply_color(&mut palette.bg_panel_focus, colors.bg_panel_focus.as_deref())?;
+            apply_color(
+                &mut palette.bg_panel_focus,
+                colors.bg_panel_focus.as_deref(),
+            )?;
             apply_color(&mut palette.fg, colors.fg.as_deref())?;
             apply_color(&mut palette.fg_dim, colors.fg_dim.as_deref())?;
             apply_color(&mut palette.accent_voice, colors.accent_voice.as_deref())?;
-            apply_color(&mut palette.accent_section, colors.accent_section.as_deref())?;
+            apply_color(
+                &mut palette.accent_section,
+                colors.accent_section.as_deref(),
+            )?;
             apply_color(&mut palette.accent_motif, colors.accent_motif.as_deref())?;
             apply_color(&mut palette.accent_lens, colors.accent_lens.as_deref())?;
             apply_color(&mut palette.accent_kernel, colors.accent_kernel.as_deref())?;
@@ -277,7 +291,9 @@ fn apply_color(target: &mut Color, raw: Option<&str>) -> Result<(), ThemeError> 
 fn parse_hex(s: &str) -> Result<Color, ThemeError> {
     let trimmed = s.trim().trim_start_matches('#');
     if trimmed.len() != 6 {
-        return Err(ThemeError::BadColor { token: s.to_owned() });
+        return Err(ThemeError::BadColor {
+            token: s.to_owned(),
+        });
     }
     let r = u8::from_str_radix(&trimmed[0..2], 16).map_err(|_| ThemeError::BadColor {
         token: s.to_owned(),
@@ -365,7 +381,10 @@ mod tests {
             Role::MeterHot,
         ] {
             let s = theme.style(role);
-            assert!(s.fg.is_some() || s.bg.is_some(), "role {role:?} has empty style");
+            assert!(
+                s.fg.is_some() || s.bg.is_some(),
+                "role {role:?} has empty style"
+            );
         }
     }
 
@@ -376,7 +395,10 @@ mod tests {
         assert_eq!(theme.palette().bg, Color::Rgb(0, 0, 0));
         assert_eq!(theme.palette().accent_voice, Color::Rgb(0x11, 0x22, 0x33));
         // Unrelated palette entries retain their defaults.
-        assert_eq!(theme.palette().accent_section, Palette::default_dark().accent_section);
+        assert_eq!(
+            theme.palette().accent_section,
+            Palette::default_dark().accent_section
+        );
     }
 
     #[test]

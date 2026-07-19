@@ -65,9 +65,10 @@ fn gui(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Erro
         _ => unreachable!(),
     };
     ctx.app.push_command(cmd);
-    ctx.app
-        .snapshot
-        .push_message(format!("gui: {verb} plugin GUI on track {track_idx}"), false);
+    ctx.app.snapshot.push_message(
+        format!("gui: {verb} plugin GUI on track {track_idx}"),
+        false,
+    );
     Ok(())
 }
 
@@ -77,34 +78,32 @@ fn plugin_list(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyh
         None => ctx.app.focused_plugin_track(),
     };
     let Some(params) = ctx.app.plugin_params(track_idx) else {
-        ctx.app.snapshot.push_message(
-            format!("track {track_idx} has no plugin instrument"),
-            true,
-        );
+        ctx.app
+            .snapshot
+            .push_message(format!("track {track_idx} has no plugin instrument"), true);
         return Ok(());
     };
     if params.is_empty() {
-        ctx.app
-            .snapshot
-            .push_message(format!("track {track_idx}: plugin exposes no params"), false);
+        ctx.app.snapshot.push_message(
+            format!("track {track_idx}: plugin exposes no params"),
+            false,
+        );
         return Ok(());
     }
     let info = ctx.app.plugin_info(track_idx);
     let header = match info {
         Some((name, vendor)) => {
-            format!("track {track_idx} -- {name} ({vendor}), {} params", params.len())
+            format!(
+                "track {track_idx} -- {name} ({vendor}), {} params",
+                params.len()
+            )
         }
         None => format!("track {track_idx} -- {} params", params.len()),
     };
     let rows: Vec<String> = params
         .iter()
         .take(64)
-        .map(|p| {
-            format!(
-                "{}={:.3} [{:.2}..{:.2}]",
-                p.name, p.value, p.min, p.max
-            )
-        })
+        .map(|p| format!("{}={:.3} [{:.2}..{:.2}]", p.name, p.value, p.min, p.max))
         .collect();
     let msg = format!("{header} | {}", rows.join(", "));
     ctx.app.snapshot.push_message(msg, false);
@@ -167,8 +166,8 @@ fn plugin_map(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyho
         .and_then(|s| s.tracks.get(track_idx).map(|t| t.name.clone()))
         .unwrap_or_else(|| format!("track-{track_idx}"));
     let expr = parse_param_expr(&host_name, &param_name, &expr_src)?;
-    let evaluator = Evaluator::from_expr(&expr, range)
-        .map_err(|e| anyhow!("compile error: {e}"))?;
+    let evaluator =
+        Evaluator::from_expr(&expr, range).map_err(|e| anyhow!("compile error: {e}"))?;
     ctx.app.push_command(Command::SetPluginParamMapping {
         track: track_idx,
         param_id,
@@ -207,10 +206,7 @@ fn plugin_unmap(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), any
     Ok(())
 }
 
-fn plugin_midi_map(
-    ctx: &mut CommandContext<'_>,
-    args: &[String],
-) -> Result<(), anyhow::Error> {
+fn plugin_midi_map(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
     let track_idx = match args.first() {
         Some(tok) => resolve_track_arg(ctx, tok)?,
         None => ctx.app.focused_plugin_track(),
@@ -284,11 +280,7 @@ fn resolve_track_arg(ctx: &CommandContext<'_>, token: &str) -> Result<usize, any
 /// literals, `lfo(...)`, `ramp(...)`, `automate.lfo(...)`, ...)
 /// without requiring a separate single-expression entry point on
 /// the parser.
-fn parse_param_expr(
-    host: &str,
-    param: &str,
-    expr_src: &str,
-) -> Result<Expr, anyhow::Error> {
+fn parse_param_expr(host: &str, param: &str, expr_src: &str) -> Result<Expr, anyhow::Error> {
     let src = format!("param {host}.{param} = {expr_src}\n");
     let program = neume_dsl::parse(&src)
         .map_err(|e| anyhow!("parse error in expression `{expr_src}`: {e:?}"))?;
@@ -332,9 +324,7 @@ mod tests {
         let registry = registry_with_plugin();
         let mut app = App::new();
         let mut ctx = CommandContext { app: &mut app };
-        let err = registry
-            .dispatch("plugin-param", &mut ctx)
-            .unwrap_err();
+        let err = registry.dispatch("plugin-param", &mut ctx).unwrap_err();
         assert!(err.to_string().contains("usage"));
     }
 

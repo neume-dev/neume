@@ -49,8 +49,8 @@ pub struct DelayParams {
 impl Default for DelayParams {
     fn default() -> Self {
         Self {
-            time_l_s: 0.375,  // dotted eighth at 120 BPM.
-            time_r_s: 0.500,  // quarter at 120 BPM.
+            time_l_s: 0.375, // dotted eighth at 120 BPM.
+            time_r_s: 0.500, // quarter at 120 BPM.
             feedback: 0.45,
             cross_feed: 0.5,
             lp_hz: 6_000.0,
@@ -80,7 +80,9 @@ impl Delay {
     /// Construct a delay tuned for `sample_rate`.
     pub fn new(sample_rate: f32) -> Self {
         let fs = sample_rate.max(1.0);
-        let cap = ((MAX_DELAY_SECONDS * fs) as usize).next_power_of_two().max(2);
+        let cap = ((MAX_DELAY_SECONDS * fs) as usize)
+            .next_power_of_two()
+            .max(2);
         let mut d = Self {
             sample_rate: fs,
             params: DelayParams::default(),
@@ -155,8 +157,7 @@ impl Delay {
 
     fn read(&self, left: bool, delay_samples: f32) -> f32 {
         let buf = if left { &self.buf_l } else { &self.buf_r };
-        let delay = delay_samples
-            .clamp(1.0, MAX_DELAY_SECONDS * self.sample_rate - 4.0);
+        let delay = delay_samples.clamp(1.0, MAX_DELAY_SECONDS * self.sample_rate - 4.0);
         let read_f = self.write as f32 - delay;
         let read_i = read_f.floor() as isize;
         let frac = read_f - read_i as f32;
@@ -174,10 +175,8 @@ impl Delay {
     fn recompute(&mut self) {
         let lowpass_cutoff = self.params.lp_hz.clamp(20.0, self.sample_rate * 0.49);
         let highpass_cutoff = self.params.hp_hz.clamp(1.0, self.sample_rate * 0.49);
-        self.lp_coef =
-            (-2.0 * std::f32::consts::PI * lowpass_cutoff / self.sample_rate).exp();
-        self.hp_coef =
-            (-2.0 * std::f32::consts::PI * highpass_cutoff / self.sample_rate).exp();
+        self.lp_coef = (-2.0 * std::f32::consts::PI * lowpass_cutoff / self.sample_rate).exp();
+        self.hp_coef = (-2.0 * std::f32::consts::PI * highpass_cutoff / self.sample_rate).exp();
     }
 }
 
@@ -241,8 +240,10 @@ mod tests {
         }
         // 10 ms = 480 samples. Allow a couple-sample slop for the
         // interpolator's group delay.
-        assert!((peak_idx as i64 - 480).abs() < 5,
-            "peak at {peak_idx}, expected ~480");
+        assert!(
+            (peak_idx as i64 - 480).abs() < 5,
+            "peak at {peak_idx}, expected ~480"
+        );
     }
 
     #[test]
@@ -275,8 +276,13 @@ mod tests {
         }
         // Successive peaks should decrease.
         for i in 1..peaks.len() {
-            assert!(peaks[i] <= peaks[i - 1] + 1e-3,
-                "peak {i} = {} > peak {} = {}", peaks[i], i - 1, peaks[i - 1]);
+            assert!(
+                peaks[i] <= peaks[i - 1] + 1e-3,
+                "peak {i} = {} > peak {} = {}",
+                peaks[i],
+                i - 1,
+                peaks[i - 1]
+            );
         }
     }
 
@@ -316,8 +322,14 @@ mod tests {
         }
         // First echo on L (the impulse's own delay), second echo on
         // R (after the cross-feed).
-        assert!(first_echo_l > first_echo_r, "first echo L>R: {first_echo_l} vs {first_echo_r}");
-        assert!(second_echo_r > 0.05, "second echo R should be present: {second_echo_r}");
+        assert!(
+            first_echo_l > first_echo_r,
+            "first echo L>R: {first_echo_l} vs {first_echo_r}"
+        );
+        assert!(
+            second_echo_r > 0.05,
+            "second echo R should be present: {second_echo_r}"
+        );
     }
 
     /// Drive an impulse through with `feedback = 0`, `mix = 1` at
@@ -353,10 +365,14 @@ mod tests {
             }
         }
         let expected = 24_000_i64;
-        assert!((peak_idx as i64 - expected).abs() <= 3,
-            "peak position {peak_idx} too far from {expected}");
-        assert!((peak - 1.0).abs() <= 0.05,
-            "impulse peak amplitude {peak} not near 1.0");
+        assert!(
+            (peak_idx as i64 - expected).abs() <= 3,
+            "peak position {peak_idx} too far from {expected}"
+        );
+        assert!(
+            (peak - 1.0).abs() <= 0.05,
+            "impulse peak amplitude {peak} not near 1.0"
+        );
     }
 
     /// At `feedback = 0.5`, repeated echoes should follow the
@@ -389,16 +405,16 @@ mod tests {
             let mut rc = 0.0_f32;
             d.process_frame(&mut lc, &mut rc);
             for (slot, &center) in centers.iter().enumerate() {
-                if i + 1 >= center.saturating_sub(20) && i < center + 20
-                    && lc.abs() > peaks[slot]
-                {
+                if i + 1 >= center.saturating_sub(20) && i < center + 20 && lc.abs() > peaks[slot] {
                     peaks[slot] = lc.abs();
                 }
             }
         }
         for (i, (got, want)) in peaks.iter().zip(expected.iter()).enumerate() {
-            assert!((got - want).abs() <= 0.05,
-                "echo {i}: got {got}, want {want}");
+            assert!(
+                (got - want).abs() <= 0.05,
+                "echo {i}: got {got}, want {want}"
+            );
         }
     }
 
@@ -493,10 +509,14 @@ mod tests {
                 second_echo_r = second_echo_r.max(rc.abs());
             }
         }
-        assert!(first_echo_r > first_echo_l,
-            "first echo R>L: {first_echo_r} vs {first_echo_l}");
-        assert!(second_echo_l > 0.05,
-            "second echo L should be present (cross-fed): {second_echo_l}");
+        assert!(
+            first_echo_r > first_echo_l,
+            "first echo R>L: {first_echo_r} vs {first_echo_l}"
+        );
+        assert!(
+            second_echo_l > 0.05,
+            "second echo L should be present (cross-fed): {second_echo_l}"
+        );
     }
 
     /// The feedback path runs through an LP filter. A high-frequency
@@ -549,7 +569,9 @@ mod tests {
         };
         let low = measure(200.0);
         let high = measure(8_000.0);
-        assert!(low > high * 4.0,
-            "low ({low}) should outlast high ({high}) through the LP feedback");
+        assert!(
+            low > high * 4.0,
+            "low ({low}) should outlast high ({high}) through the LP feedback"
+        );
     }
 }

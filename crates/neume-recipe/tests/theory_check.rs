@@ -3,13 +3,13 @@
 
 use neume_recipe::instances::identity_fibration::IdentityFibration;
 use neume_recipe::instances::neume_genre_fibration::{
-    registered_bundles as neume_bundles, registered_genres as neume_genres, NeumeGenreFibration,
+    NeumeGenreFibration, registered_bundles as neume_bundles, registered_genres as neume_genres,
 };
 use neume_recipe::instances::pitch_axis_fibration::{
-    registered_bundles as pitch_bundles, registered_recipes as pitch_recipes, PitchAxisFibration,
+    PitchAxisFibration, registered_bundles as pitch_bundles, registered_recipes as pitch_recipes,
 };
 use neume_recipe::instances::string_modulus::{
-    registered_bundles, registered_names, StringModulusFibration,
+    StringModulusFibration, registered_bundles, registered_names,
 };
 use neume_recipe::laws::check_fibration_model;
 
@@ -18,12 +18,9 @@ fn identity_fibration_satisfies_fibration_axioms() {
     // Small genre carrier; bundle carrier matches since lift is identity.
     let genres: Vec<i64> = (-2..=2).collect();
     let bundles: Vec<i64> = genres.clone();
-    let violations = check_fibration_model::<IdentityFibration>(
-        "IdentityFibration",
-        &genres,
-        &bundles,
-    )
-    .expect("check_model");
+    let violations =
+        check_fibration_model::<IdentityFibration>("IdentityFibration", &genres, &bundles)
+            .expect("check_model");
     assert!(
         violations.is_empty(),
         "IdentityFibration violates fibration axioms: {violations:#?}"
@@ -61,12 +58,9 @@ fn pitch_axis_fibration_satisfies_axioms() {
     // real recipe registry.
     let genres = pitch_recipes();
     let bundles = pitch_bundles();
-    let violations = check_fibration_model::<PitchAxisFibration>(
-        "PitchAxisFibration",
-        &genres,
-        &bundles,
-    )
-    .expect("check_model");
+    let violations =
+        check_fibration_model::<PitchAxisFibration>("PitchAxisFibration", &genres, &bundles)
+            .expect("check_model");
     assert!(
         violations.is_empty(),
         "PitchAxisFibration violates fibration axioms: {violations:#?}"
@@ -82,12 +76,9 @@ fn neume_genre_fibration_satisfies_axioms() {
     // options.
     let genres = neume_genres();
     let bundles = neume_bundles();
-    let violations = check_fibration_model::<NeumeGenreFibration>(
-        "NeumeGenreFibration",
-        &genres,
-        &bundles,
-    )
-    .expect("check_model");
+    let violations =
+        check_fibration_model::<NeumeGenreFibration>("NeumeGenreFibration", &genres, &bundles)
+            .expect("check_model");
     assert!(
         violations.is_empty(),
         "NeumeGenreFibration violates fibration axioms: {violations:#?}"
@@ -100,12 +91,9 @@ fn identity_fibration_works_on_larger_carrier() {
     // assignments and 11^3 = 1331 colimit_preservation triples.
     let genres: Vec<i64> = (-5..=5).collect();
     let bundles: Vec<i64> = genres.clone();
-    let violations = check_fibration_model::<IdentityFibration>(
-        "IdentityFibration-large",
-        &genres,
-        &bundles,
-    )
-    .expect("check_model");
+    let violations =
+        check_fibration_model::<IdentityFibration>("IdentityFibration-large", &genres, &bundles)
+            .expect("check_model");
     assert!(
         violations.is_empty(),
         "IdentityFibration violates fibration axioms on larger carrier: {violations:#?}"

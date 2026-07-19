@@ -137,10 +137,7 @@ impl Scheduler {
     /// Schedule `event` at `tick`. Ticks may be inserted in any
     /// order; the queue keeps them sorted.
     pub fn schedule(&mut self, tick: Ticks, event: SchedEvent) {
-        self.events
-            .entry(tick.max(0))
-            .or_default()
-            .push(event);
+        self.events.entry(tick.max(0)).or_default().push(event);
     }
 
     /// Schedule a batch in one call.
@@ -190,11 +187,7 @@ impl Scheduler {
         let span_frames = u64::from(block_size);
         let mut out = Vec::new();
         // Range is exclusive at the high end.
-        let keys: Vec<Ticks> = self
-            .events
-            .range(start..end)
-            .map(|(k, _)| *k)
-            .collect();
+        let keys: Vec<Ticks> = self.events.range(start..end).map(|(k, _)| *k).collect();
         for tick in keys {
             let bucket = self.events.remove(&tick).unwrap_or_default();
             // Linear interpolation; matches the transport's own
@@ -322,10 +315,7 @@ mod tests {
     #[test]
     fn pattern_emits_note_on_and_note_off() {
         use neume_core::{MidiEvent, Pattern};
-        let p = Pattern::from_events(
-            [MidiEvent::new(0, 240, 60, 100, 9).unwrap()],
-            "kick",
-        );
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 9).unwrap()], "kick");
         let mut s = Scheduler::new();
         s.schedule_pattern(&p, 0, "drums");
         // NoteOn @ 0, NoteOff @ 240.

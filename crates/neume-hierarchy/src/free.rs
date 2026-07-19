@@ -105,10 +105,7 @@ mod tests {
         FreeHierarchy::node(
             "Composition",
             vec![
-                FreeHierarchy::node(
-                    "A",
-                    vec![FreeHierarchy::leaf(1), FreeHierarchy::leaf(2)],
-                ),
+                FreeHierarchy::node("A", vec![FreeHierarchy::leaf(1), FreeHierarchy::leaf(2)]),
                 FreeHierarchy::node(
                     "B",
                     vec![
@@ -136,16 +133,14 @@ mod tests {
     #[test]
     fn fold_collects_labels() {
         let h = sample();
-        let labels: Vec<String> = h.fold(
-            &|_| Vec::new(),
-            &|lbl, mut children: Vec<Vec<String>>| {
+        let labels: Vec<String> =
+            h.fold(&|_| Vec::new(), &|lbl, mut children: Vec<Vec<String>>| {
                 let mut out = vec![lbl.to_owned()];
                 for c in children.drain(..) {
                     out.extend(c);
                 }
                 out
-            },
-        );
+            });
         assert_eq!(labels, vec!["Composition", "A", "B", "C"]);
     }
 

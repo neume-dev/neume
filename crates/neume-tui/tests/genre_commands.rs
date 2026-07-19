@@ -81,10 +81,7 @@ fn genres_tree_lists_inheritance_chain() {
     let mut h = fresh();
     h.run_command("genres tree ambient");
     // tree subcmd posts the chain in a popup or message.
-    assert!(
-        last_popup(&mut h).is_some()
-            || !h.app_mut().snapshot.messages.is_empty()
-    );
+    assert!(last_popup(&mut h).is_some() || !h.app_mut().snapshot.messages.is_empty());
 }
 
 #[test]

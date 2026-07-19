@@ -97,7 +97,10 @@ fn f5_starts_playback_status_bar_updates() {
     // pumping so the status bar reflects the user-visible "playing"
     // immediately after the keystroke.
     app.render();
-    assert!(app.app().snapshot.transport.playing, "F5 should toggle to playing");
+    assert!(
+        app.app().snapshot.transport.playing,
+        "F5 should toggle to playing"
+    );
     app.assert_screen_contains("F5 stop");
 }
 
@@ -109,7 +112,10 @@ fn f5_again_stops_playback() {
         .press(&k(KeyCode::F(5)))
         .press(&k(KeyCode::F(5)));
     app.render();
-    assert!(!app.app().snapshot.transport.playing, "second F5 should stop");
+    assert!(
+        !app.app().snapshot.transport.playing,
+        "second F5 should stop"
+    );
     app.assert_screen_contains("F5 play");
 }
 
@@ -135,17 +141,22 @@ fn space_in_source_inserts_literal_space() {
     // Focus is on Source by default in composition mode.
     app.press(&k(KeyCode::Char(' ')));
     let after_text = app.app().source.lines().join("\n");
-    assert_ne!(before_text, after_text, "Space in source must insert a literal space");
+    assert_ne!(
+        before_text, after_text,
+        "Space in source must insert a literal space"
+    );
     assert_eq!(app.app().source.lines().len(), before_lines);
-    assert!(!app.app().snapshot.transport.playing, "Space in source must not toggle playback");
+    assert!(
+        !app.app().snapshot.transport.playing,
+        "Space in source must not toggle playback"
+    );
 }
 
 // 8.
 #[test]
 fn space_in_improv_toggles_play() {
     let mut app = E2eApp::new(140, 30);
-    app.load_source(SIMPLE_FIXTURE)
-        .press(&k(KeyCode::F(2))); // switch to improv (focus jumps off Source)
+    app.load_source(SIMPLE_FIXTURE).press(&k(KeyCode::F(2))); // switch to improv (focus jumps off Source)
     assert!(!app.app().snapshot.transport.playing);
     app.press(&k(KeyCode::Char(' ')));
     assert!(app.app().snapshot.transport.playing);
@@ -172,7 +183,10 @@ fn tab_cycles_focus_forward() {
 fn colon_opens_command_bar() {
     let mut app = E2eApp::new(120, 30);
     app.press(&k(KeyCode::Char(':'))).render();
-    assert!(app.app().command_bar_open(), "':' must open the command bar");
+    assert!(
+        app.app().command_bar_open(),
+        "':' must open the command bar"
+    );
     app.assert_screen_contains(":");
 }
 
@@ -181,7 +195,10 @@ fn colon_opens_command_bar() {
 fn m_x_opens_command_bar_emacs_alias() {
     let mut app = E2eApp::new(120, 30);
     app.press(&k_mod(KeyCode::Char('x'), KeyModifiers::ALT));
-    assert!(app.app().command_bar_open(), "M-x must open the command bar");
+    assert!(
+        app.app().command_bar_open(),
+        "M-x must open the command bar"
+    );
 }
 
 // 12.
@@ -284,7 +301,10 @@ fn f8_opens_preset_picker_for_vst3_bus_at_cursor() {
         .move_cursor(tui_textarea::CursorMove::Down);
     app.app_mut().plugin_cache_loaded = true;
     app.press(&k(KeyCode::F(8)));
-    assert!(app.app().preset_picker.is_some(), "F8 should open the preset picker");
+    assert!(
+        app.app().preset_picker.is_some(),
+        "F8 should open the preset picker"
+    );
 }
 
 // 19.
@@ -309,7 +329,10 @@ fn m_g_pushes_open_plugin_gui_command_with_handle_present() {
     app.app_mut().window_manager = Some(WindowManagerHandle::for_sender(tx));
     let before = app.app().snapshot.messages.len();
     app.press(&k_mod(KeyCode::Char('g'), KeyModifiers::ALT));
-    assert!(app.app().snapshot.messages.len() > before, "M-g should push a status");
+    assert!(
+        app.app().snapshot.messages.len() > before,
+        "M-g should push a status"
+    );
     let last = app.app().snapshot.last_message().unwrap();
     assert!(
         last.text.contains("plugin GUI"),
@@ -365,7 +388,10 @@ fn f2_toggles_mode_between_composition_and_improv() {
     };
     assert_eq!(app.app().snapshot.mode, Mode::Improv);
     assert!(improv_screen.contains("neume improv"));
-    assert_ne!(composition_screen, improv_screen, "mode toggle must change render");
+    assert_ne!(
+        composition_screen, improv_screen,
+        "mode toggle must change render"
+    );
 }
 
 // 24.
@@ -396,7 +422,8 @@ fn m_r_reparses_buffer() {
     app.load_source(SIMPLE_FIXTURE);
     // Mutate then reparse via M-r.
     app.press(&k(KeyCode::End));
-    app.press(&k(KeyCode::Char('\n'))).press(&k(KeyCode::Char(' ')));
+    app.press(&k(KeyCode::Char('\n')))
+        .press(&k(KeyCode::Char(' ')));
     app.press(&k_mod(KeyCode::Char('r'), KeyModifiers::ALT));
     app.assert_status(false, "reparsed");
 }

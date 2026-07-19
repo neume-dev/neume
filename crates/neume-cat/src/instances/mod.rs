@@ -6,16 +6,16 @@
 //! `.neu` genres that bind to these instances by name through the recipe
 //! fibration exposed by `neume-recipe`.
 
-pub mod zn;
-pub mod n_edo;
-pub mod twelve_tet;
+pub mod cyclic_list_comonad;
+pub mod cyclic_tower2;
 pub mod free_abelian;
 pub mod indiscrete_groupoid;
-pub mod plr_groupoid;
-pub mod cyclic_tower2;
-pub mod option_pushout;
-pub mod temporal_media;
-pub mod option_monad;
-pub mod cyclic_list_comonad;
-pub mod z3_coalgebra;
+pub mod n_edo;
 pub mod option_applicative;
+pub mod option_monad;
+pub mod option_pushout;
+pub mod plr_groupoid;
+pub mod temporal_media;
+pub mod twelve_tet;
+pub mod z3_coalgebra;
+pub mod zn;

@@ -19,8 +19,9 @@ use std::collections::BTreeSet;
 
 use panproto_schema::{EdgeRule, Protocol, Schema, SchemaBuilder, SchemaError};
 
-use crate::ast::{AttrEntry, AttrValue, BusBody, Expr, Program, SortExpr, Stmt}; use neume_bus::PortKind;
+use crate::ast::{AttrEntry, AttrValue, BusBody, Expr, Program, SortExpr, Stmt};
 use crate::unparse::{unparse_expr, unparse_sort_expr};
+use neume_bus::PortKind;
 
 /// Protocol identifier used for all neume schemas.
 pub const NEUME_PROTOCOL: &str = "neume";
@@ -154,14 +155,16 @@ pub fn denote(prog: &Program) -> Result<Schema, DenoteError> {
         |_| (),
     );
     match run(term, &mut handler) {
-        Ok(()) => handler.last_schema.take().ok_or_else(|| DenoteError::Internal {
-            detail: "DslSchemaHandler returned Ok but produced no schema".to_owned(),
-        }),
+        Ok(()) => handler
+            .last_schema
+            .take()
+            .ok_or_else(|| DenoteError::Internal {
+                detail: "DslSchemaHandler returned Ok but produced no schema".to_owned(),
+            }),
         Err(_) => handler.last_error.take().map_or_else(
             || {
                 Err(DenoteError::Internal {
-                    detail: "DslSchemaHandler returned Err with no captured DenoteError"
-                        .to_owned(),
+                    detail: "DslSchemaHandler returned Err with no captured DenoteError".to_owned(),
                 })
             },
             Err,
@@ -227,7 +230,9 @@ fn denote_stmt(
                 if !p.sort.is_empty() {
                     let (nb, sid) = ensure_sort(
                         b,
-                        &SortExpr::Identifier { name: p.sort.clone() },
+                        &SortExpr::Identifier {
+                            name: p.sort.clone(),
+                        },
                         sort_ids,
                         counter,
                     )?;
@@ -656,11 +661,9 @@ fn denote_stmt(
             // edge labels stable so downstream lensings can pattern-
             // match on them.
             let (target_label, target_id, edge_label) = match target {
-                crate::ast::RouteTarget::Bus { name } => (
-                    "bus".to_owned(),
-                    vertex_id_for_named("bus", name),
-                    "bus",
-                ),
+                crate::ast::RouteTarget::Bus { name } => {
+                    ("bus".to_owned(), vertex_id_for_named("bus", name), "bus")
+                }
                 crate::ast::RouteTarget::Param { host, name } => (
                     "param".to_owned(),
                     vertex_id_for_named("param", &format!("{host}.{name}")),
@@ -671,11 +674,9 @@ fn denote_stmt(
                     format!("command.{name}"),
                     "command",
                 ),
-                crate::ast::RouteTarget::Scene { index } => (
-                    format!("scene:{index}"),
-                    format!("scene.{index}"),
-                    "scene",
-                ),
+                crate::ast::RouteTarget::Scene { index } => {
+                    (format!("scene:{index}"), format!("scene.{index}"), "scene")
+                }
                 crate::ast::RouteTarget::LaunchClip { track, scene } => (
                     format!("launch:{track}:{scene}"),
                     format!("launch.{track}.{scene}"),
@@ -704,7 +705,12 @@ fn denote_field_sort(
 ) -> Result<SchemaBuilder, DenoteError> {
     let (nb, sid) = ensure_sort(b, sort, sort_ids, counter)?;
     b = nb;
-    b = b.edge(field_id, &sid, "of-sort", Some(unparse_sort_expr(sort).as_str()))?;
+    b = b.edge(
+        field_id,
+        &sid,
+        "of-sort",
+        Some(unparse_sort_expr(sort).as_str()),
+    )?;
     Ok(b)
 }
 
@@ -789,7 +795,13 @@ fn surface_clause_label(clause: &crate::ast::SurfaceClause) -> &'static str {
 fn vertex_id(kind: &str, name: &str, counter: &mut u64) -> String {
     let cleaned: String = name
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '_' || c == '.' { c } else { '_' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == '_' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let _ = counter; // names are unique enough today; the counter is reserved for synthetics
     format!("{kind}.{cleaned}")
@@ -798,7 +810,13 @@ fn vertex_id(kind: &str, name: &str, counter: &mut u64) -> String {
 fn vertex_id_for_named(kind: &str, name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '_' || c == '.' { c } else { '_' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == '_' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     format!("{kind}.{cleaned}")
 }
@@ -842,10 +860,8 @@ mod tests {
 
     #[test]
     fn record_decl_becomes_record_vertex_with_prop_edges() {
-        let prog = parse(
-            "record Event where\n    t : Tick\n    d : Duration\n    p : Pitch\n",
-        )
-        .unwrap();
+        let prog =
+            parse("record Event where\n    t : Tick\n    d : Duration\n    p : Pitch\n").unwrap();
         let s = denote(&prog).unwrap();
         assert!(s.has_vertex("record.Event"));
         assert!(s.has_vertex("record.Event.t"));
@@ -857,8 +873,7 @@ mod tests {
 
     #[test]
     fn module_decl_with_extends_emits_extends_edge() {
-        let prog =
-            parse("module Mode extends Base exports a where\n    let x = 1\n").unwrap();
+        let prog = parse("module Mode extends Base exports a where\n    let x = 1\n").unwrap();
         let s = denote(&prog).unwrap();
         assert!(s.has_vertex("module.Mode"));
         assert!(s.has_vertex("sort.Base"));
@@ -875,9 +890,9 @@ mod tests {
         let prog = parse("bus drums : midi 'Drum Bus'\n").unwrap();
         let s = denote(&prog).unwrap();
         let edges = s.outgoing_edges("bus.drums");
-        let has_target = edges.iter().any(|e| {
-            e.kind == "target" && e.name.as_deref() == Some("Drum Bus")
-        });
+        let has_target = edges
+            .iter()
+            .any(|e| e.kind == "target" && e.name.as_deref() == Some("Drum Bus"));
         assert!(has_target, "target edge to Drum Bus missing");
     }
 
@@ -897,10 +912,7 @@ mod tests {
 
     #[test]
     fn module_body_contains_its_inner_statements() {
-        let prog = parse(
-            "module M where\n    let x = 1\n    let y = 2\n",
-        )
-        .unwrap();
+        let prog = parse("module M where\n    let x = 1\n    let y = 2\n").unwrap();
         let s = denote(&prog).unwrap();
         let outgoing = s.outgoing_edges("module.M");
         let body_targets: Vec<&str> = outgoing
@@ -908,20 +920,27 @@ mod tests {
             .filter(|e| e.kind == "body")
             .map(|e| e.tgt.as_ref())
             .collect();
-        assert!(body_targets.contains(&"let.x"), "let.x missing from body: {body_targets:?}");
-        assert!(body_targets.contains(&"let.y"), "let.y missing from body: {body_targets:?}");
+        assert!(
+            body_targets.contains(&"let.x"),
+            "let.x missing from body: {body_targets:?}"
+        );
+        assert!(
+            body_targets.contains(&"let.y"),
+            "let.y missing from body: {body_targets:?}"
+        );
     }
 
     #[test]
     fn sort_index_chain_creates_param_edges() {
-        let prog =
-            parse("record Box where\n    held : Pattern[Pitch]\n").unwrap();
+        let prog = parse("record Box where\n    held : Pattern[Pitch]\n").unwrap();
         let s = denote(&prog).unwrap();
         let pid = "sort.Pattern[Pitch]";
         assert!(s.has_vertex(pid), "indexed sort vertex missing");
         let edges = s.outgoing_edges(pid);
         assert!(
-            edges.iter().any(|e| e.kind == "param" && e.tgt.as_ref() == "sort.Pitch"),
+            edges
+                .iter()
+                .any(|e| e.kind == "param" && e.tgt.as_ref() == "sort.Pitch"),
             "param edge to inner sort missing"
         );
     }

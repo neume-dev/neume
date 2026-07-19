@@ -60,10 +60,7 @@ pub fn highlight_source(lines: &[String], theme: &Theme) -> Vec<Line<'static>> {
     let mut matches = cursor.matches(query, tree.root_node(), bytes);
     while let Some(m) = matches.next() {
         for cap in m.captures {
-            let name = capture_names
-                .get(cap.index as usize)
-                .copied()
-                .unwrap_or("");
+            let name = capture_names.get(cap.index as usize).copied().unwrap_or("");
             let style = capture_to_style(name, theme);
             let node = cap.node;
             let start = node.start_byte();
@@ -134,9 +131,8 @@ fn parse_neume(bytes: &[u8]) -> Option<tree_sitter::Tree> {
     // hundreds of alternatives per byte and leak gigabytes before
     // terminating. Well-formed source highlights in microseconds.
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
-    let mut watchdog = move |_state: &tree_sitter::ParseState| -> bool {
-        std::time::Instant::now() >= deadline
-    };
+    let mut watchdog =
+        move |_state: &tree_sitter::ParseState| -> bool { std::time::Instant::now() >= deadline };
     let opts = ParseOptions::new().progress_callback(&mut watchdog);
     parser.parse_with_options(&mut |off, _pos| &bytes[off..], None, Some(opts))
 }
@@ -219,7 +215,10 @@ mod tests {
         let lines: Vec<String> = src.lines().map(str::to_owned).collect();
         let highlighted = highlight_source(&lines, &theme());
         assert_eq!(line_text(&highlighted[0]), "@bpm 92");
-        assert_eq!(line_text(&highlighted[1]), "voice kick on drums = \"bd ~ bd ~\"");
+        assert_eq!(
+            line_text(&highlighted[1]),
+            "voice kick on drums = \"bd ~ bd ~\""
+        );
     }
 
     #[test]

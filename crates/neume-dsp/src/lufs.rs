@@ -381,11 +381,7 @@ impl LoudnessMeter {
 }
 
 fn amp_to_db(a: f32) -> f32 {
-    if a <= 1e-12 {
-        -200.0
-    } else {
-        20.0 * a.log10()
-    }
+    if a <= 1e-12 { -200.0 } else { 20.0 * a.log10() }
 }
 
 fn lufs_from_mean_square(ms: f64) -> f32 {
@@ -625,10 +621,7 @@ mod tests {
             buf.push(s);
         }
         meter.push(&buf);
-        let sample_peak = buf
-            .iter()
-            .copied()
-            .fold(0.0_f32, |acc, x| acc.max(x.abs()));
+        let sample_peak = buf.iter().copied().fold(0.0_f32, |acc, x| acc.max(x.abs()));
         let tp = meter.true_peak_l().max(meter.true_peak_r());
         assert!(
             tp > sample_peak,

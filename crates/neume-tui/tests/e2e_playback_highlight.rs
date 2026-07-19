@@ -24,9 +24,7 @@
 use neume_core::SourceSpan;
 use neume_dsl::voice_spans::{voice_event_spans, voice_spans};
 use neume_tui::app::App;
-use neume_tui::playback_highlight::{
-    active_event_spans, active_source_spans, active_voice_names,
-};
+use neume_tui::playback_highlight::{active_event_spans, active_source_spans, active_voice_names};
 
 fn schedule_for(src: &str) -> neume_dsl::Schedule {
     let prog = neume_dsl::parse(src).expect("parse");
@@ -102,7 +100,10 @@ fn voice_event_spans_omits_expression_body_voices() {
     let src = "let kick_pat = \"bd ~\"\n\
                voice kick on drums = kick_pat\n";
     let map = voice_event_spans(src);
-    assert!(map.is_empty(), "expression body should not have per-event spans");
+    assert!(
+        map.is_empty(),
+        "expression body should not have per-event spans"
+    );
 }
 
 #[test]
@@ -128,8 +129,14 @@ fn active_voice_names_at_tick_zero_includes_voices_with_first_slot_event() {
                voice snare on drums = \"~ sn ~ sn\"\n";
     let sched = schedule_for(src);
     let active = active_voice_names(&sched, 0);
-    assert!(active.contains("kick"), "kick should fire at tick 0; got {active:?}");
-    assert!(!active.contains("snare"), "snare's first slot is a rest; got {active:?}");
+    assert!(
+        active.contains("kick"),
+        "kick should fire at tick 0; got {active:?}"
+    );
+    assert!(
+        !active.contains("snare"),
+        "snare's first slot is a rest; got {active:?}"
+    );
 }
 
 #[test]
@@ -137,7 +144,10 @@ fn active_voice_names_at_far_future_tick_is_empty() {
     let src = "voice kick on drums = \"bd ~ bd ~\"\n";
     let sched = schedule_for(src);
     let active = active_voice_names(&sched, 1_000_000_000);
-    assert!(active.is_empty(), "no voice should be active far past pattern end");
+    assert!(
+        active.is_empty(),
+        "no voice should be active far past pattern end"
+    );
 }
 
 #[test]
@@ -373,7 +383,10 @@ fn event_firing_window_is_half_open_start_inclusive_end_exclusive() {
     let at_start = active_event_spans(&sched, &event_spans, &voice_spans, start);
     assert!(!at_start.is_empty(), "event should fire at start tick");
     let one_before = active_event_spans(&sched, &event_spans, &voice_spans, end_exclusive - 1);
-    assert!(!one_before.is_empty(), "event should still fire one tick before end");
+    assert!(
+        !one_before.is_empty(),
+        "event should still fire one tick before end"
+    );
     let at_end = active_event_spans(&sched, &event_spans, &voice_spans, end_exclusive);
     // At end_exclusive the kick event no longer fires; but no other
     // event has fired in the kick voice yet (next bd is at BAR/2).
@@ -426,8 +439,7 @@ fn app_voice_spans_index_into_supercollider_source_after_view_switch() {
     let spans = &app.voice_spans;
     assert_eq!(spans.len(), 2, "expected one span per voice; got {spans:?}");
     let kick = spans.iter().find(|(n, _)| n == "kick").expect("kick span");
-    let kick_slice = &displayed
-        [kick.1.byte_start as usize..kick.1.byte_end as usize];
+    let kick_slice = &displayed[kick.1.byte_start as usize..kick.1.byte_end as usize];
     assert!(
         kick_slice.contains("@neume voice kick"),
         "kick span should slice the SC marker line; got {kick_slice:?}",
@@ -473,7 +485,10 @@ fn app_voice_event_spans_index_into_tidal_mini_tokens_after_view_switch() {
     let _ = app.reparse();
     switch_view(&mut app, Language::Tidal);
     let displayed = app.current_source();
-    assert!(displayed.contains("p \"kick\" $ s \"bd ~ bd ~\""), "{displayed}");
+    assert!(
+        displayed.contains("p \"kick\" $ s \"bd ~ bd ~\""),
+        "{displayed}"
+    );
     let kick_spans = app
         .voice_event_spans
         .get("kick")
@@ -504,5 +519,8 @@ fn app_voice_spans_index_into_tidal_source_after_view_switch() {
         .find(|(n, _)| n == "kick")
         .expect("kick span");
     let slice = &displayed[kick.1.byte_start as usize..kick.1.byte_end as usize];
-    assert!(slice.contains("p \"kick\""), "kick span should slice the binding; got {slice:?}");
+    assert!(
+        slice.contains("p \"kick\""),
+        "kick span should slice the binding; got {slice:?}"
+    );
 }

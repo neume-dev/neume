@@ -334,7 +334,14 @@ impl FmVoice {
     /// Trigger the voice with the given pitch, velocity, and FM
     /// configuration. `pan` is in `[-1, 1]`. `gain` scales the
     /// final summed-carriers output.
-    pub fn note_on(&mut self, base_freq: f32, velocity: u8, config: &FmConfig, pan: f32, gain: f32) {
+    pub fn note_on(
+        &mut self,
+        base_freq: f32,
+        velocity: u8,
+        config: &FmConfig,
+        pan: f32,
+        gain: f32,
+    ) {
         self.config = config.clone();
         self.base_freq = base_freq.max(1.0);
         self.velocity = (f32::from(velocity) / 127.0).clamp(0.0, 1.0);
@@ -469,9 +476,8 @@ impl FmVoice {
                 }
                 if feedback_op == Some(i) && feedback_amt > 0.0 {
                     // 2-sample feedback average (DX7 stability trick).
-                    mod_input += feedback_amt
-                        * 0.5
-                        * (self.ops[i].last_out + self.ops[i].last_last_out);
+                    mod_input +=
+                        feedback_amt * 0.5 * (self.ops[i].last_out + self.ops[i].last_last_out);
                 }
                 let env_v = self.ops[i].env.tick();
                 let level = self.ops[i].effective_level * mod_index_scale;
@@ -481,8 +487,7 @@ impl FmVoice {
                 // levels typically 0..5 cycle-units this gives
                 // the full FM modulation-index range. Vibrato
                 // multiplies the per-sample phase advance.
-                self.ops[i].phase =
-                    (self.ops[i].phase + phase_inc[i] * vib_mult).rem_euclid(1.0);
+                self.ops[i].phase = (self.ops[i].phase + phase_inc[i] * vib_mult).rem_euclid(1.0);
                 let phase = self.ops[i].phase + mod_input;
                 let y = (phase * std::f32::consts::TAU).sin() * level * env_v;
                 self.ops[i].last_last_out = self.ops[i].last_out;
@@ -610,7 +615,10 @@ mod tests {
         }
         let soft = render_vel(20);
         let hard = render_vel(127);
-        assert!(hard > soft, "hard velocity should be louder/brighter: {soft} vs {hard}");
+        assert!(
+            hard > soft,
+            "hard velocity should be louder/brighter: {soft} vs {hard}"
+        );
     }
 
     #[test]

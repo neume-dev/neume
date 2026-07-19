@@ -185,10 +185,7 @@ pub trait Applicative: Functor {
     /// `<*> : F(A → B) × F(A) → F(B)`. Encoded with a function-value form;
     /// the wrapped continuation is supplied as a `Fn` closure.
     #[must_use]
-    fn ap<A, B, F: Fn(&A) -> B>(
-        ff: &Self::Wrapped<F>,
-        fa: &Self::Wrapped<A>,
-    ) -> Self::Wrapped<B>;
+    fn ap<A, B, F: Fn(&A) -> B>(ff: &Self::Wrapped<F>, fa: &Self::Wrapped<A>) -> Self::Wrapped<B>;
 }
 
 /// An `F`-coalgebra `(X, c : X → F(X))` for a chosen endofunctor `F`. The
@@ -233,10 +230,7 @@ pub trait Monad: Functor {
 
     /// Monad bind `bind : T(A) × (A → T(B)) → T(B)`.
     #[must_use]
-    fn bind<A, B, K: Fn(&A) -> Self::Wrapped<B>>(
-        m: &Self::Wrapped<A>,
-        k: K,
-    ) -> Self::Wrapped<B>;
+    fn bind<A, B, K: Fn(&A) -> Self::Wrapped<B>>(m: &Self::Wrapped<A>, k: K) -> Self::Wrapped<B>;
 }
 
 /// A comonad on Set: the categorical dual of [`Monad`].

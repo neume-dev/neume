@@ -47,18 +47,13 @@ fn loaded(view: LanguageView, src: &str) -> App {
     app.active_language_view = view;
     // Bypass keymap so `:` / `#` / quoted strings land verbatim in the
     // source buffer instead of triggering ex-command mode.
-    app.source = tui_textarea::TextArea::from(
-        src.lines().map(str::to_owned).collect::<Vec<_>>(),
-    );
+    app.source = tui_textarea::TextArea::from(src.lines().map(str::to_owned).collect::<Vec<_>>());
     app
 }
 
 #[test]
 fn lilypond_view_renders_lilypond_source() {
-    let mut app = loaded(
-        LanguageView::Lilypond,
-        "\\version \"2.24.0\"",
-    );
+    let mut app = loaded(LanguageView::Lilypond, "\\version \"2.24.0\"");
     let screen = render(&mut app, 120, 6);
     assert!(
         screen.contains("\\version"),
@@ -75,10 +70,7 @@ fn abc_view_renders_abc_header() {
 
 #[test]
 fn supercollider_view_renders_synthdef() {
-    let mut app = loaded(
-        LanguageView::SuperCollider,
-        "SynthDef",
-    );
+    let mut app = loaded(LanguageView::SuperCollider, "SynthDef");
     let screen = render(&mut app, 120, 6);
     assert!(
         screen.contains("SynthDef"),
@@ -98,10 +90,7 @@ fn csound_view_renders_instr_block() {
 
 #[test]
 fn tidal_mini_view_renders_mini_notation() {
-    let mut app = loaded(
-        LanguageView::TidalMini,
-        "bd [sn cp]*2 ~",
-    );
+    let mut app = loaded(LanguageView::TidalMini, "bd [sn cp]*2 ~");
     let screen = render(&mut app, 120, 6);
     assert!(
         screen.contains("bd"),
@@ -111,10 +100,7 @@ fn tidal_mini_view_renders_mini_notation() {
 
 #[test]
 fn tidal_view_renders_haskell_host() {
-    let mut app = loaded(
-        LanguageView::Tidal,
-        "d1 $ s \"bd cp\"",
-    );
+    let mut app = loaded(LanguageView::Tidal, "d1 $ s \"bd cp\"");
     let screen = render(&mut app, 120, 6);
     assert!(
         screen.contains("d1 $ s"),

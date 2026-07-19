@@ -58,10 +58,8 @@ fn worker(handle: WindowManagerHandle, file: &PathBuf, track: &str) -> Result<()
         auto_start_arrangement: !session.arrangement.is_empty(),
         ..RuntimeOptions::default()
     };
-    let runtime = LiveRuntime::start_with_plugins_and_windows(
-        session, plugins, &options, handle,
-    )
-    .map_err(|e| CliError::Io(std::io::Error::other(e.to_string())))?;
+    let runtime = LiveRuntime::start_with_plugins_and_windows(session, plugins, &options, handle)
+        .map_err(|e| CliError::Io(std::io::Error::other(e.to_string())))?;
 
     println!(
         "neume gui: audio at {} Hz, opening plugin GUI on track `{track}` (#{track_idx})",

@@ -230,8 +230,7 @@ pub fn build_tree(descriptors: &[PluginDescriptor]) -> Vec<Node<'_>> {
                 } else {
                     // Multiple classes ship under the same display name;
                     // expose each as a sibling leaf labelled by class id.
-                    let leaves: Vec<Node<'_>> =
-                        group.into_iter().map(Node::Leaf).collect();
+                    let leaves: Vec<Node<'_>> = group.into_iter().map(Node::Leaf).collect();
                     name_children.push(Node::Group {
                         label: name,
                         children: leaves,
@@ -252,7 +251,10 @@ pub fn build_tree(descriptors: &[PluginDescriptor]) -> Vec<Node<'_>> {
 }
 
 fn is_instrument(d: &PluginDescriptor) -> bool {
-    matches!(d.category, PluginCategory::Instrument | PluginCategory::Both)
+    matches!(
+        d.category,
+        PluginCategory::Instrument | PluginCategory::Both
+    )
 }
 
 fn first_subcategory(d: &PluginDescriptor) -> String {
@@ -275,8 +277,7 @@ pub fn descriptor_matches(d: &PluginDescriptor, needle: &str) -> bool {
         return true;
     }
     let n = needle.to_ascii_lowercase();
-    d.name.to_ascii_lowercase().contains(&n)
-        || d.vendor.to_ascii_lowercase().contains(&n)
+    d.name.to_ascii_lowercase().contains(&n) || d.vendor.to_ascii_lowercase().contains(&n)
 }
 
 /// Walk the tree, recursively retaining any branch that has at least
@@ -409,7 +410,13 @@ pub fn derive_unique_bus_name<S: std::hash::BuildHasher>(
 ) -> String {
     let mut base: String = plugin_name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
         .collect();
     // Collapse runs of `_` and trim leading / trailing underscores.
     let mut collapsed = String::with_capacity(base.len());
@@ -428,11 +435,7 @@ pub fn derive_unique_bus_name<S: std::hash::BuildHasher>(
     let trimmed = collapsed.trim_matches('_').to_owned();
     let base = if trimmed.is_empty() {
         "bus".to_owned()
-    } else if trimmed
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_digit())
-    {
+    } else if trimmed.chars().next().is_some_and(|c| c.is_ascii_digit()) {
         format!("b_{trimmed}")
     } else {
         trimmed
@@ -502,17 +505,17 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
-fn body_lines(
-    state: &InstrumentPickerState,
-    theme: &Theme,
-    max_rows: usize,
-) -> Vec<Line<'static>> {
+fn body_lines(state: &InstrumentPickerState, theme: &Theme, max_rows: usize) -> Vec<Line<'static>> {
     let dim = theme.style(Role::ForegroundDim);
     let fg = theme.style(Role::Foreground);
     let highlight = fg.add_modifier(Modifier::REVERSED);
 
     let mut lines: Vec<Line<'static>> = Vec::new();
-    let filter_prefix = if state.filter_focused { "Filter> " } else { "Filter: " };
+    let filter_prefix = if state.filter_focused {
+        "Filter> "
+    } else {
+        "Filter: "
+    };
     lines.push(Line::from(Span::styled(
         format!("{filter_prefix}{}", state.filter),
         fg,
@@ -814,7 +817,10 @@ mod tests {
     fn existing_bus_names_ignores_bus_inside_words() {
         let src = "busload of stuff\n# bus commented\n";
         let names = existing_bus_names(src);
-        assert!(names.is_empty(), "should not match `busload` or comment line");
+        assert!(
+            names.is_empty(),
+            "should not match `busload` or comment line"
+        );
     }
 
     #[test]
@@ -826,9 +832,7 @@ mod tests {
         app.instrument_picker.open = true;
         let backend = TestBackend::new(100, 30);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal
-            .draw(|f| draw(f, f.area(), &app))
-            .unwrap();
+        terminal.draw(|f| draw(f, f.area(), &app)).unwrap();
         let buf = terminal.backend().buffer();
         let mut text = String::new();
         for y in 0..buf.area().height {

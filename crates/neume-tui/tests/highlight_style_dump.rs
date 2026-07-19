@@ -19,7 +19,8 @@ fn dump_distinct_foregrounds() {
     app.load_buffer("scratch.neu", SRC).unwrap();
     let backend = TestBackend::new(120, 10);
     let mut term = Terminal::new(backend).unwrap();
-    term.draw(|f| source_pane::draw(f, f.area(), &mut app)).unwrap();
+    term.draw(|f| source_pane::draw(f, f.area(), &mut app))
+        .unwrap();
     let buf = term.backend().buffer().clone();
     let mut colors: std::collections::BTreeSet<String> = Default::default();
     for y in 0..buf.area.height {
@@ -31,5 +32,8 @@ fn dump_distinct_foregrounds() {
         }
     }
     eprintln!("distinct fgs: {colors:#?}");
-    assert!(colors.len() >= 3, "expected >=3 distinct fg colors; got {colors:?}");
+    assert!(
+        colors.len() >= 3,
+        "expected >=3 distinct fg colors; got {colors:?}"
+    );
 }

@@ -32,7 +32,10 @@ fn down_arrow_moves_cursor_to_next_line() {
     }
     h.press(&k(KeyCode::Down));
     let (row, _col) = h.app_mut().source.cursor();
-    assert!(row >= 1, "cursor should advance at least one row; got {row}");
+    assert!(
+        row >= 1,
+        "cursor should advance at least one row; got {row}"
+    );
 }
 
 #[test]

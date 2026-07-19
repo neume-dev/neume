@@ -107,10 +107,9 @@ record Pad { name: string }\n";
         .map(|s| s.content.as_ref())
         .collect();
     for kw in [
-        "@bpm", "@key", "@scale", "@meter",
-        "import", "bus", "voice", "section", "loop", "lens",
-        "improv", "module", "on", "cue", "theory", "record",
-        "where", "state", "handler", "do", "end",
+        "@bpm", "@key", "@scale", "@meter", "import", "bus", "voice", "section", "loop", "lens",
+        "improv", "module", "on", "cue", "theory", "record", "where", "state", "handler", "do",
+        "end",
     ] {
         assert!(
             flat.contains(kw),
@@ -126,11 +125,7 @@ fn pitch_atoms_are_recognised_as_pitches() {
     // itself is one token so individual pitches don't surface as
     // separate spans. Smoke-test: the line tokenises and renders.
     assert_eq!(lines.len(), 1);
-    let flat: String = lines[0]
-        .spans
-        .iter()
-        .map(|s| s.content.as_ref())
-        .collect();
+    let flat: String = lines[0].spans.iter().map(|s| s.content.as_ref()).collect();
     assert!(flat.contains("\"C4 D#4 F-2 a3\""));
 }
 
@@ -148,11 +143,7 @@ fn composition_operators_are_tokenised() {
 #[test]
 fn comments_are_tokenised() {
     let lines = highlight_text("# this is a comment\nvoice v on drums = \"60\"\n");
-    let flat_first: String = lines[0]
-        .spans
-        .iter()
-        .map(|s| s.content.as_ref())
-        .collect();
+    let flat_first: String = lines[0].spans.iter().map(|s| s.content.as_ref()).collect();
     assert!(flat_first.contains("# this is a comment"));
 }
 

@@ -226,13 +226,21 @@ mod tests {
         for _ in 0..200 {
             env.tick();
         }
-        assert!((env.level() - 1.0).abs() < 0.01, "hold should pin at 1.0; got {}", env.level());
+        assert!(
+            (env.level() - 1.0).abs() < 0.01,
+            "hold should pin at 1.0; got {}",
+            env.level()
+        );
         // After 600 total samples (>10 ms past peak) we should be
         // through hold and approaching/past decay.
         for _ in 0..600 {
             env.tick();
         }
-        assert!(env.level() < 0.1, "after hold + decay should fall to ~0; got {}", env.level());
+        assert!(
+            env.level() < 0.1,
+            "after hold + decay should fall to ~0; got {}",
+            env.level()
+        );
     }
 
     #[test]

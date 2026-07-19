@@ -193,8 +193,7 @@ fn full_surface_example_round_trips() {
 
 #[test]
 fn parametric_module_round_trips() {
-    let source =
-        "module Pelog(root : Pitch, transpose : Number = 0) where\n    let scale = 1\n";
+    let source = "module Pelog(root : Pitch, transpose : Number = 0) where\n    let scale = 1\n";
     let printed = round_trip(source);
     assert!(printed.contains("module Pelog(root : Pitch, transpose : Number = 0)"));
 }
@@ -245,9 +244,7 @@ fn cycle_expr_round_trips() {
 
 #[test]
 fn weighted_choice_expr_round_trips() {
-    let printed = round_trip(
-        "let r = weighted_choice [(0.7, \"a\"), (0.3, \"b\")]\n",
-    );
+    let printed = round_trip("let r = weighted_choice [(0.7, \"a\"), (0.3, \"b\")]\n");
     assert!(printed.contains("weighted_choice [(0.7, \"a\"), (0.3, \"b\")]"));
 }
 
@@ -271,9 +268,7 @@ fn tuple_expr_round_trips() {
 
 #[test]
 fn weighted_choice_tuple_list_round_trips() {
-    let printed = round_trip(
-        "let probs = [(0.7, \"a\"), (0.2, \"b\"), (0.1, \"c\")]\n",
-    );
+    let printed = round_trip("let probs = [(0.7, \"a\"), (0.2, \"b\"), (0.1, \"c\")]\n");
     assert!(printed.contains("(0.7, \"a\")"));
     assert!(printed.contains("(0.2, \"b\")"));
     assert!(printed.contains("(0.1, \"c\")"));
@@ -341,7 +336,8 @@ fn mapping_event_rule_with_duration_round_trips() {
 
 #[test]
 fn surface_decl_preserves_clause_order() {
-    let source = "surface ctrl\n    control_protocol 'launchpad_pro'\n    layout grid_8x8\n    caps rgb\n";
+    let source =
+        "surface ctrl\n    control_protocol 'launchpad_pro'\n    layout grid_8x8\n    caps rgb\n";
     let printed = round_trip(source);
     let cp = printed.find("control_protocol").unwrap();
     let lo = printed.find("layout").unwrap();
@@ -375,7 +371,10 @@ fn section_decl_cycles_unit_round_trips() {
 #[test]
 fn section_decl_gongans_unit_round_trips() {
     let printed = round_trip("section 'gendhing' gongans 0..2 voices [bonang]\n");
-    assert_eq!(printed.trim(), "section 'gendhing' gongans 0..2 voices [bonang]");
+    assert_eq!(
+        printed.trim(),
+        "section 'gendhing' gongans 0..2 voices [bonang]"
+    );
 }
 
 #[test]
@@ -515,8 +514,10 @@ fn fixture_lens_pipeline_round_trips() {
 
 #[test]
 fn bus_vst3_with_plugin_round_trips() {
-    use neume_dsl::ast::BusBody; use neume_dsl::PortKind;
-    let src = "bus prophet : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin 'Prophet-5 V'\n";
+    use neume_dsl::PortKind;
+    use neume_dsl::ast::BusBody;
+    let src =
+        "bus prophet : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin 'Prophet-5 V'\n";
     let printed = round_trip(src);
     assert!(printed.contains("vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3'"));
     assert!(printed.contains("plugin 'Prophet-5 V'"));
@@ -536,7 +537,8 @@ fn bus_vst3_with_plugin_round_trips() {
 
 #[test]
 fn bus_vst3_without_plugin_round_trips() {
-    use neume_dsl::ast::BusBody; use neume_dsl::PortKind;
+    use neume_dsl::PortKind;
+    use neume_dsl::ast::BusBody;
     let src = "bus inst : vst3 '/x.vst3'\n";
     round_trip(src);
     let prog = neume_dsl::parse(src).unwrap();
@@ -555,7 +557,8 @@ fn bus_vst3_without_plugin_round_trips() {
 
 #[test]
 fn bus_clap_with_plugin_round_trips() {
-    use neume_dsl::ast::BusBody; use neume_dsl::PortKind;
+    use neume_dsl::PortKind;
+    use neume_dsl::ast::BusBody;
     let src = "bus pad : clap '/Library/Audio/Plug-Ins/CLAP/Surge XT.clap' plugin 'org.surge-synth-team.surge-xt'\n";
     let printed = round_trip(src);
     assert!(printed.contains("clap '/Library/Audio/Plug-Ins/CLAP/Surge XT.clap'"));
@@ -576,7 +579,8 @@ fn bus_clap_with_plugin_round_trips() {
 
 #[test]
 fn bus_clap_without_plugin_round_trips() {
-    use neume_dsl::ast::BusBody; use neume_dsl::PortKind;
+    use neume_dsl::PortKind;
+    use neume_dsl::ast::BusBody;
     let src = "bus inst : clap '/y.clap'\n";
     round_trip(src);
     let prog = neume_dsl::parse(src).unwrap();
@@ -694,5 +698,7 @@ fn bus_vst3_serde_round_trips() {
 
 #[test]
 fn fixture_plugin_mapping_demo_round_trips() {
-    round_trip_fixture(include_str!("../../../examples/dsl/plugin_mapping_demo.neu"));
+    round_trip_fixture(include_str!(
+        "../../../examples/dsl/plugin_mapping_demo.neu"
+    ));
 }

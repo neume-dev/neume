@@ -91,7 +91,11 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, state: &UndoListState, theme: &
                 .fg(theme.palette().fg)
                 .add_modifier(Modifier::BOLD),
         ))
-        .style(Style::default().bg(theme.palette().bg).fg(theme.palette().fg));
+        .style(
+            Style::default()
+                .bg(theme.palette().bg)
+                .fg(theme.palette().fg),
+        );
     let items: Vec<ListItem<'_>> = state
         .records
         .iter()
@@ -99,7 +103,9 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, state: &UndoListState, theme: &
         .map(|(idx, rec)| record_line(idx, rec, theme))
         .collect();
     let mut list_state = ListState::default();
-    list_state.select(Some(state.cursor.min(state.records.len().saturating_sub(1))));
+    list_state.select(Some(
+        state.cursor.min(state.records.len().saturating_sub(1)),
+    ));
     let list = List::new(items)
         .block(block)
         .highlight_style(
@@ -155,8 +161,8 @@ fn format_timestamp(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neume_live::{UndoableCommand, VisibilityCommand};
     use neume_live::EditRecord;
+    use neume_live::{UndoableCommand, VisibilityCommand};
 
     fn undoable(label: &str) -> EditRecord {
         EditRecord::Undoable {

@@ -251,10 +251,22 @@ fn run_master(path: &Path) -> Result<(), CliError> {
     println!("  true peak R        : {tp_r:7.2} dBTP");
     println!();
     println!("  broadcast deliveries");
-    println!("    EBU R128         (-23 LUFS, -1 dBTP)  : {}", delivery(integrated, tp_l.max(tp_r), -23.0, -1.0));
-    println!("    streaming        (-14 LUFS, -1 dBTP)  : {}", delivery(integrated, tp_l.max(tp_r), -14.0, -1.0));
-    println!("    ATSC A/85        (-24 LUFS, -2 dBTP)  : {}", delivery(integrated, tp_l.max(tp_r), -24.0, -2.0));
-    println!("    podcast          (-16 LUFS, -1 dBTP)  : {}", delivery(integrated, tp_l.max(tp_r), -16.0, -1.0));
+    println!(
+        "    EBU R128         (-23 LUFS, -1 dBTP)  : {}",
+        delivery(integrated, tp_l.max(tp_r), -23.0, -1.0)
+    );
+    println!(
+        "    streaming        (-14 LUFS, -1 dBTP)  : {}",
+        delivery(integrated, tp_l.max(tp_r), -14.0, -1.0)
+    );
+    println!(
+        "    ATSC A/85        (-24 LUFS, -2 dBTP)  : {}",
+        delivery(integrated, tp_l.max(tp_r), -24.0, -2.0)
+    );
+    println!(
+        "    podcast          (-16 LUFS, -1 dBTP)  : {}",
+        delivery(integrated, tp_l.max(tp_r), -16.0, -1.0)
+    );
     Ok(())
 }
 
@@ -290,8 +302,8 @@ fn delivery(integrated: f32, max_tp: f32, target_lufs: f32, target_tp: f32) -> S
 }
 
 fn run_realtime(args: &MeterArgs) -> Result<(), CliError> {
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     let stop = Arc::new(AtomicBool::new(false));
     let stop_handler = stop.clone();
     let _ = ctrlc::set_handler(move || {

@@ -13,7 +13,9 @@ use std::sync::{Arc, Mutex};
 
 use neume_live::param_runtime::{Evaluator, LfoShape};
 use neume_live::runtime::sched_event_to_plugin_event;
-use neume_rt::plugin_host::{PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags};
+use neume_rt::plugin_host::{
+    PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
+};
 use neume_rt::scheduler::SchedEvent;
 
 /// Plugin host stand-in that captures everything it sees so tests can
@@ -118,7 +120,12 @@ fn sched_event_note_on_translates_to_plugin_note_on() {
     };
     let pe = sched_event_to_plugin_event(&ev, 32).unwrap();
     match pe {
-        PluginEvent::NoteOn { channel, key, velocity, frame } => {
+        PluginEvent::NoteOn {
+            channel,
+            key,
+            velocity,
+            frame,
+        } => {
             assert_eq!(channel, 1);
             assert_eq!(key, 60);
             assert_eq!(velocity, 100);
@@ -137,7 +144,11 @@ fn sched_event_pitch_bend_round_trips() {
     };
     let pe = sched_event_to_plugin_event(&ev, 4).unwrap();
     match pe {
-        PluginEvent::PitchBend { channel, value, frame } => {
+        PluginEvent::PitchBend {
+            channel,
+            value,
+            frame,
+        } => {
             assert_eq!(channel, 3);
             assert_eq!(value, -2048);
             assert_eq!(frame, 4);
@@ -180,11 +191,26 @@ fn mock_plugin_records_events_in_process_call() {
     let frames = 256_usize;
     let mut out = vec![0.0_f32; frames * 2];
     let events = vec![
-        PluginEvent::NoteOn { channel: 0, key: 60, velocity: 100, frame: 0 },
-        PluginEvent::Cc { channel: 0, cc: 74, value: 64, frame: 32 },
-        PluginEvent::NoteOff { channel: 0, key: 60, frame: 128 },
+        PluginEvent::NoteOn {
+            channel: 0,
+            key: 60,
+            velocity: 100,
+            frame: 0,
+        },
+        PluginEvent::Cc {
+            channel: 0,
+            cc: 74,
+            value: 64,
+            frame: 32,
+        },
+        PluginEvent::NoteOff {
+            channel: 0,
+            key: 60,
+            frame: 128,
+        },
     ];
-    host.process(&vec![0.0_f32; frames * 2], &mut out, &events).unwrap();
+    host.process(&vec![0.0_f32; frames * 2], &mut out, &events)
+        .unwrap();
     let captured = recorded.lock().unwrap();
     assert_eq!(captured.len(), 3);
     assert!(matches!(captured[0], PluginEvent::NoteOn { key: 60, .. }));
@@ -245,7 +271,8 @@ fn param_value_events_reach_mock_host_when_evaluator_pumped() {
             frame: 0,
         }];
         let mut out = vec![0.0_f32; 256 * 2];
-        host.process(&vec![0.0_f32; 256 * 2], &mut out, &events).unwrap();
+        host.process(&vec![0.0_f32; 256 * 2], &mut out, &events)
+            .unwrap();
     }
     let captured = recorded.lock().unwrap();
     assert_eq!(captured.len(), 256);
@@ -278,12 +305,39 @@ fn full_event_sequence_routed_to_mock_host_arrives_sorted() {
     // events are merged with frame-zero parameter automation, then
     // sorted ascending by frame offset before the plugin sees them.
     let mut events = vec![
-        PluginEvent::ParamValue { id: 9, value: 0.5, frame: 0 },
-        PluginEvent::NoteOn { channel: 0, key: 60, velocity: 100, frame: 0 },
-        PluginEvent::Cc { channel: 0, cc: 74, value: 64, frame: 64 },
-        PluginEvent::PitchBend { channel: 0, value: 2048, frame: 32 },
-        PluginEvent::PolyAftertouch { channel: 0, key: 60, value: 80, frame: 96 },
-        PluginEvent::NoteOff { channel: 0, key: 60, frame: 128 },
+        PluginEvent::ParamValue {
+            id: 9,
+            value: 0.5,
+            frame: 0,
+        },
+        PluginEvent::NoteOn {
+            channel: 0,
+            key: 60,
+            velocity: 100,
+            frame: 0,
+        },
+        PluginEvent::Cc {
+            channel: 0,
+            cc: 74,
+            value: 64,
+            frame: 64,
+        },
+        PluginEvent::PitchBend {
+            channel: 0,
+            value: 2048,
+            frame: 32,
+        },
+        PluginEvent::PolyAftertouch {
+            channel: 0,
+            key: 60,
+            value: 80,
+            frame: 96,
+        },
+        PluginEvent::NoteOff {
+            channel: 0,
+            key: 60,
+            frame: 128,
+        },
     ];
     events.sort_by_key(|e| match *e {
         PluginEvent::NoteOn { frame, .. }
@@ -311,7 +365,8 @@ fn full_event_sequence_routed_to_mock_host_arrives_sorted() {
     let (mut host, recorded) = MockPluginHost::new(Vec::new());
     host.activate(48_000.0, 256).unwrap();
     let mut out = vec![0.0_f32; 512];
-    host.process(&vec![0.0_f32; 512], &mut out, &events).unwrap();
+    host.process(&vec![0.0_f32; 512], &mut out, &events)
+        .unwrap();
     let captured = recorded.lock().unwrap();
     assert_eq!(captured.len(), 6);
 }
@@ -336,17 +391,22 @@ fn real_vst3_plugin_renders_audio_for_a_scheduled_note() {
         velocity: 100,
         frame: 0,
     }];
-    host.process(&vec![0.0_f32; 512 * 2], &mut out, &events).expect("process");
+    host.process(&vec![0.0_f32; 512 * 2], &mut out, &events)
+        .expect("process");
     // Pump several blocks so the plugin's envelope has time to ramp.
     let silent: [PluginEvent; 0] = [];
     let mut peak = 0.0_f32;
     for _ in 0..16 {
-        host.process(&vec![0.0_f32; 512 * 2], &mut out, &silent).expect("process");
+        host.process(&vec![0.0_f32; 512 * 2], &mut out, &silent)
+            .expect("process");
         for s in &out {
             peak = peak.max(s.abs());
         }
     }
-    assert!(peak > 1e-6, "expected non-zero audio peak from VST3 plugin, got {peak}");
+    assert!(
+        peak > 1e-6,
+        "expected non-zero audio peak from VST3 plugin, got {peak}"
+    );
 }
 
 #[test]
@@ -365,14 +425,19 @@ fn real_clap_plugin_renders_audio_for_a_scheduled_note() {
         velocity: 100,
         frame: 0,
     }];
-    host.process(&vec![0.0_f32; 512 * 2], &mut out, &events).expect("process");
+    host.process(&vec![0.0_f32; 512 * 2], &mut out, &events)
+        .expect("process");
     let silent: [PluginEvent; 0] = [];
     let mut peak = 0.0_f32;
     for _ in 0..16 {
-        host.process(&vec![0.0_f32; 512 * 2], &mut out, &silent).expect("process");
+        host.process(&vec![0.0_f32; 512 * 2], &mut out, &silent)
+            .expect("process");
         for s in &out {
             peak = peak.max(s.abs());
         }
     }
-    assert!(peak > 1e-6, "expected non-zero audio peak from CLAP plugin, got {peak}");
+    assert!(
+        peak > 1e-6,
+        "expected non-zero audio peak from CLAP plugin, got {peak}"
+    );
 }

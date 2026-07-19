@@ -62,14 +62,8 @@ pub fn density(
         let r: f64 = rng.random_range(0.0..1.0);
         if r < density {
             let pitch = notes[(i as usize) % notes.len()];
-            let ev = MidiEvent::new(
-                i64::from(i) * slot_ticks,
-                slot_ticks,
-                pitch,
-                velocity,
-                0,
-            )
-            .expect("slot params are in range by construction");
+            let ev = MidiEvent::new(i64::from(i) * slot_ticks, slot_ticks, pitch, velocity, 0)
+                .expect("slot params are in range by construction");
             events.push(ev);
         }
     }

@@ -122,7 +122,11 @@ mod tests {
         let s = samples_at_quarter_phases(Waveform::Saw);
         // Tolerance accommodates float-accumulation drift in phase.
         assert!((s[0] - -1.0).abs() < 5e-3, "phase 0 -> -1, got {}", s[0]);
-        assert!((s[1] - -0.5).abs() < 5e-3, "phase 1/4 -> -0.5, got {}", s[1]);
+        assert!(
+            (s[1] - -0.5).abs() < 5e-3,
+            "phase 1/4 -> -0.5, got {}",
+            s[1]
+        );
         assert!(s[2].abs() < 5e-3, "phase 1/2 -> 0, got {}", s[2]);
         assert!((s[3] - 0.5).abs() < 5e-3, "phase 3/4 -> 0.5, got {}", s[3]);
     }

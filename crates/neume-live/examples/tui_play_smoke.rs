@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 fn main() {
-    let path = std::env::args().nth(1).expect("usage: tui_play_smoke <path>");
+    let path = std::env::args()
+        .nth(1)
+        .expect("usage: tui_play_smoke <path>");
     let src = std::fs::read_to_string(&path).expect("read");
     let prog = neume_dsl::parse(&src).expect("parse");
     let mut session = neume_live::from_program(&prog, "smoke").expect("from_program");
@@ -17,16 +19,27 @@ fn main() {
     let mut any_plugin = false;
     for (i, slot) in plugins.instruments.iter().enumerate() {
         if let Some(host) = slot.as_ref() {
-            eprintln!("  track {i}: {} ({})", host.plugin_name(), host.plugin_vendor());
+            eprintln!(
+                "  track {i}: {} ({})",
+                host.plugin_name(),
+                host.plugin_vendor()
+            );
             any_plugin = true;
         }
     }
     if !any_plugin {
         eprintln!("  (none)");
     }
-    eprintln!("--- session: {} tracks, arrangement {} sections ---", session.tracks.len(), session.arrangement.len());
+    eprintln!(
+        "--- session: {} tracks, arrangement {} sections ---",
+        session.tracks.len(),
+        session.arrangement.len()
+    );
     for (i, t) in session.tracks.iter().enumerate() {
-        eprintln!("  track {i}: name={} output={} mute={}", t.name, t.output, t.mute);
+        eprintln!(
+            "  track {i}: name={} output={} mute={}",
+            t.name, t.output, t.mute
+        );
     }
 
     let options = neume_live::RuntimeOptions {

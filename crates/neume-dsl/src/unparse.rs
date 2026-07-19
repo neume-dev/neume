@@ -8,10 +8,10 @@
 use neume_bus::PortKind;
 
 use crate::ast::{
-    AttrEntry, AttrValue, BindingModifier, BusBody, BusTarget, DoStmt, EffectChain,
-    EventKind, Expr, KwArg, LensBody, MacroBody, MacroControl, MacroParam, MappingRule,
-    MatchPattern, MidiClockBody, MidiClockRole, ModSource, Program, RouteFilter, RouteTarget,
-    SceneAction, SectionUnit, SectionVoices, SendRouteMode, SensorIndex, SensorPat, SortExpr, Stmt,
+    AttrEntry, AttrValue, BindingModifier, BusBody, BusTarget, DoStmt, EffectChain, EventKind,
+    Expr, KwArg, LensBody, MacroBody, MacroControl, MacroParam, MappingRule, MatchPattern,
+    MidiClockBody, MidiClockRole, ModSource, Program, RouteFilter, RouteTarget, SceneAction,
+    SectionUnit, SectionVoices, SendRouteMode, SensorIndex, SensorPat, SortExpr, Stmt,
     SurfaceClause, TempoKind, ZoomSelector,
 };
 
@@ -79,9 +79,15 @@ const PREC_PIPE: u8 = 2;
 const PREC_COMPOSE: u8 = 3;
 const PREC_ATOM: u8 = 100;
 
-fn op_prec_pipe() -> u8 { PREC_PIPE }
-fn op_prec_compose() -> u8 { PREC_COMPOSE }
-fn op_prec_stack() -> u8 { PREC_STACK }
+fn op_prec_pipe() -> u8 {
+    PREC_PIPE
+}
+fn op_prec_compose() -> u8 {
+    PREC_COMPOSE
+}
+fn op_prec_stack() -> u8 {
+    PREC_STACK
+}
 
 fn expr_prec(e: &Expr) -> u8 {
     match e {
@@ -318,9 +324,7 @@ fn render_param_name(name: &str) -> String {
             .chars()
             .next()
             .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_');
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
     if is_ident {
         name.to_owned()
     } else {
@@ -486,11 +490,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
                 format!("bus {name}{} : {}", attrs_block(attrs), target(t))
             }
             BusBody::Projection(expr) => {
-                format!(
-                    "bus {name}{} = {}",
-                    attrs_block(attrs),
-                    unparse_expr(expr)
-                )
+                format!("bus {name}{} = {}", attrs_block(attrs), unparse_expr(expr))
             }
         },
         Stmt::VoiceDecl { name, bus, body } => {
@@ -567,8 +567,10 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             handler,
         } => {
             let voice_list = voices.join(", ");
-            let mut head =
-                format!("improv kernel {kind} on {voice_list}{}", kwargs_block(options));
+            let mut head = format!(
+                "improv kernel {kind} on {voice_list}{}",
+                kwargs_block(options)
+            );
             if let Some(seed_expr) = seed {
                 head.push_str(&format!(" seed {}", unparse_expr(seed_expr)));
             }
@@ -610,13 +612,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
                 let mut out = format!("lens {name} : {source} -> {target} where");
                 let mut body: Vec<String> = rules
                     .iter()
-                    .map(|r| {
-                        format!(
-                            "{} \u{21A6} {}",
-                            unparse_expr(&r.lhs),
-                            unparse_expr(&r.rhs)
-                        )
-                    })
+                    .map(|r| format!("{} \u{21A6} {}", unparse_expr(&r.lhs), unparse_expr(&r.rhs)))
                     .collect();
                 if !complement.is_empty() {
                     body.push(format!("complement {}", complement.join(", ")));
@@ -769,7 +765,11 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             out
         }
         Stmt::ParamMapping { host, param, expr } => {
-            format!("param {host}.{} = {}", render_param_name(param), unparse_expr(expr))
+            format!(
+                "param {host}.{} = {}",
+                render_param_name(param),
+                unparse_expr(expr)
+            )
         }
         Stmt::GroupDecl {
             name,
@@ -1232,7 +1232,8 @@ mod tests {
             body: BusBody::Target(BusTarget {
                 kind: PortKind::Device,
                 value: "Elektron/Digitakt".into(),
-                plugin: None, preset: None,
+                plugin: None,
+                preset: None,
             }),
             attrs: vec![AttrEntry {
                 key: "ch".into(),
@@ -1252,7 +1253,8 @@ mod tests {
             body: BusBody::Target(BusTarget {
                 kind: PortKind::Synth,
                 value: "epiano".into(),
-                plugin: None, preset: None,
+                plugin: None,
+                preset: None,
             }),
             attrs: vec![],
         };
@@ -1266,7 +1268,8 @@ mod tests {
             body: BusBody::Target(BusTarget {
                 kind: PortKind::Synth,
                 value: String::new(),
-                plugin: None, preset: None,
+                plugin: None,
+                preset: None,
             }),
             attrs: vec![],
         };
@@ -1357,7 +1360,9 @@ mod tests {
                     key: "attack".into(),
                     value: Expr::Identifier { name: "ten".into() },
                 }],
-                trigger: Some(Expr::Identifier { name: "gate".into() }),
+                trigger: Some(Expr::Identifier {
+                    name: "gate".into(),
+                }),
             },
         };
         let out = unparse_stmt(&s);
@@ -1389,7 +1394,9 @@ mod tests {
                     value: Expr::Identifier { name: "x".into() },
                 },
                 DoStmt::Expr {
-                    value: Expr::Identifier { name: "side".into() },
+                    value: Expr::Identifier {
+                        name: "side".into(),
+                    },
                 },
             ],
         };
@@ -1551,7 +1558,10 @@ mod tests {
                 name: "Filter Frequency".into(),
             },
         };
-        assert_eq!(unparse_stmt(&cc), "route keys cc 1 -> lead.'Filter Frequency'");
+        assert_eq!(
+            unparse_stmt(&cc),
+            "route keys cc 1 -> lead.'Filter Frequency'"
+        );
         let cmd = Stmt::RouteDecl {
             source: "pads".into(),
             filter: RouteFilter::Cc {
@@ -1571,7 +1581,10 @@ mod tests {
             },
             target: RouteTarget::Scene { index: 0 },
         };
-        assert_eq!(unparse_stmt(&scene), "route pads note 36 channel 16 -> scene 0");
+        assert_eq!(
+            unparse_stmt(&scene),
+            "route pads note 36 channel 16 -> scene 0"
+        );
         let launch = Stmt::RouteDecl {
             source: "pads".into(),
             filter: RouteFilter::Note {
@@ -1627,7 +1640,9 @@ mod tests {
     fn loop_forever_and_cycle_unparse() {
         assert_eq!(
             unparse_expr(&Expr::LoopForever {
-                body: Box::new(Expr::Identifier { name: "step".into() }),
+                body: Box::new(Expr::Identifier {
+                    name: "step".into()
+                }),
             }),
             "loop forever step"
         );

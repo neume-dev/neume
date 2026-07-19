@@ -286,8 +286,7 @@ mod tests {
 
     #[test]
     fn shift_translates_uniformly() {
-        let p: Pattern<MidiEvent> =
-            Pattern::from_events([ev(0, 60), ev(100, 62)], "p").shift(50);
+        let p: Pattern<MidiEvent> = Pattern::from_events([ev(0, 60), ev(100, 62)], "p").shift(50);
         assert_eq!(p.events()[0].start_tick, 50);
         assert_eq!(p.events()[1].start_tick, 150);
     }

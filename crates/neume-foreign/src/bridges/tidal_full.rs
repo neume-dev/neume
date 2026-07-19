@@ -35,10 +35,8 @@ use panproto_gat::Name;
 use panproto_schema::{Constraint, Schema};
 use thiserror::Error;
 
-use crate::bridges::tidal_mini_full::{
-    tidal_mini_to_annotated_pattern, TidalMiniFullError,
-};
-use crate::registry::{LanguageError, Language, Registry};
+use crate::bridges::tidal_mini_full::{TidalMiniFullError, tidal_mini_to_annotated_pattern};
+use crate::registry::{Language, LanguageError, Registry};
 
 /// Errors raised by the complete Tidal bridge.
 #[derive(Debug, Error)]
@@ -214,9 +212,29 @@ const TRANSFORM_FNS: &[&str] = &[
 /// `# bus "<name>"` control merge so the full round-trip preserves
 /// neume's bus topology through the Tidal surface.
 const CONTROL_FNS: &[&str] = &[
-    "gain", "pan", "room", "dry", "lpf", "hpf", "bpf", "resonance", "attack", "release",
-    "sustain", "hold", "speed", "vowel", "cut", "shape", "crush", "coarse", "delay",
-    "delaytime", "delayfeedback", "orbit", "bus",
+    "gain",
+    "pan",
+    "room",
+    "dry",
+    "lpf",
+    "hpf",
+    "bpf",
+    "resonance",
+    "attack",
+    "release",
+    "sustain",
+    "hold",
+    "speed",
+    "vowel",
+    "cut",
+    "shape",
+    "crush",
+    "coarse",
+    "delay",
+    "delaytime",
+    "delayfeedback",
+    "orbit",
+    "bus",
 ];
 
 /// Top-level entry: parse Tidal source, extract every channel binding,
@@ -265,11 +283,7 @@ fn discover_channel_bindings(schema: &Schema) -> Vec<(String, i64)> {
 /// next binding anchor (or end of source). Tidal newline-separates
 /// `d1` blocks; we use the next `d?`/`p` literal (or EOF) as the
 /// terminator.
-fn binding_range(
-    schema: &Schema,
-    anchor_byte: i64,
-    source: &[u8],
-) -> (i64, i64) {
+fn binding_range(schema: &Schema, anchor_byte: i64, source: &[u8]) -> (i64, i64) {
     // The end byte is the start of the NEXT channel binding (if any)
     // — or EOF.
     let mut next_start: Option<i64> = None;
@@ -297,11 +311,7 @@ fn binding_range(
 /// Find every `string` vertex whose byte-range lies inside `range`.
 /// Returns them as `(start, end, string-body-bytes)` triples sorted
 /// by start.
-fn strings_in_range(
-    schema: &Schema,
-    source: &[u8],
-    range: (i64, i64),
-) -> Vec<(i64, i64, String)> {
+fn strings_in_range(schema: &Schema, source: &[u8], range: (i64, i64)) -> Vec<(i64, i64, String)> {
     let mut out: Vec<(i64, i64, String)> = Vec::new();
     let mut seen: HashSet<(i64, i64)> = HashSet::new();
     for (vid, constraints) in &schema.constraints {
@@ -331,7 +341,11 @@ fn strings_in_range(
         // Strip enclosing quotes.
         let su = s as usize;
         let eu = e as usize;
-        let inner_start = if source.get(su) == Some(&b'"') { su + 1 } else { su };
+        let inner_start = if source.get(su) == Some(&b'"') {
+            su + 1
+        } else {
+            su
+        };
         let inner_end = if eu > 0 && source.get(eu - 1) == Some(&b'"') {
             eu - 1
         } else {
@@ -349,11 +363,7 @@ fn strings_in_range(
 
 /// Find every literal-value occurrence of `name` inside the byte range.
 /// Returns the start byte of each occurrence.
-fn name_occurrences_in_range(
-    schema: &Schema,
-    name: &str,
-    range: (i64, i64),
-) -> Vec<i64> {
+fn name_occurrences_in_range(schema: &Schema, name: &str, range: (i64, i64)) -> Vec<i64> {
     let mut out: Vec<i64> = Vec::new();
     for (_, constraints) in &schema.constraints {
         let Some(lit) = literal_value(constraints) else {
@@ -375,11 +385,7 @@ fn name_occurrences_in_range(
 
 /// Resolve the immediately-following numeric literal after `anchor_byte`
 /// (within the binding's range). Returns its parsed `f64` if found.
-fn nearest_number_after(
-    schema: &Schema,
-    anchor_byte: i64,
-    range: (i64, i64),
-) -> Option<f64> {
+fn nearest_number_after(schema: &Schema, anchor_byte: i64, range: (i64, i64)) -> Option<f64> {
     let mut best: Option<(i64, String)> = None;
     for (vid, constraints) in &schema.constraints {
         let kind_is_num = schema
@@ -422,10 +428,12 @@ fn parse_transform_at(
         "degrade" => Some(PatternTransform::Degrade),
         "fast" => nearest_number_after(schema, name_byte, range).map(PatternTransform::Fast),
         "slow" => nearest_number_after(schema, name_byte, range).map(PatternTransform::Slow),
-        "ply" => nearest_number_after(schema, name_byte, range)
-            .map(|n| PatternTransform::Ply(n as u32)),
-        "chop" => nearest_number_after(schema, name_byte, range)
-            .map(|n| PatternTransform::Chop(n as u32)),
+        "ply" => {
+            nearest_number_after(schema, name_byte, range).map(|n| PatternTransform::Ply(n as u32))
+        }
+        "chop" => {
+            nearest_number_after(schema, name_byte, range).map(|n| PatternTransform::Chop(n as u32))
+        }
         "striate" => nearest_number_after(schema, name_byte, range)
             .map(|n| PatternTransform::Striate(n as u32)),
         "degradeBy" => {
@@ -505,10 +513,7 @@ fn first_transform_after(
 /// Duplicate transforms at the same byte position are deduplicated;
 /// inners consumed by `every`/`jux`/`sometimes`/etc. wrappers are
 /// suppressed from sibling positions.
-fn collect_transforms(
-    schema: &Schema,
-    range: (i64, i64),
-) -> Vec<PatternTransform> {
+fn collect_transforms(schema: &Schema, range: (i64, i64)) -> Vec<PatternTransform> {
     let mut occurrences: Vec<(i64, String)> = Vec::new();
     for name in TRANSFORM_FNS {
         for s in name_occurrences_in_range(schema, name, range) {
@@ -667,11 +672,7 @@ fn mark_inner_consumed(
 /// `name → mini-notation` map. The map is keyed by control name; if
 /// the same control appears more than once, the later one wins
 /// (Tidal's left-to-right `#` chain follows the same convention).
-fn collect_controls(
-    schema: &Schema,
-    source: &[u8],
-    range: (i64, i64),
-) -> BTreeMap<String, String> {
+fn collect_controls(schema: &Schema, source: &[u8], range: (i64, i64)) -> BTreeMap<String, String> {
     let mut out: BTreeMap<String, String> = BTreeMap::new();
     for name in CONTROL_FNS {
         let occurrences = name_occurrences_in_range(schema, name, range);
@@ -714,9 +715,7 @@ fn locate_base_pattern(
             if let Some((s, _e, body)) = strs.into_iter().next() {
                 match &best {
                     None => best = Some((s, (*fname).to_owned(), body)),
-                    Some((bs, _, _)) if s < *bs => {
-                        best = Some((s, (*fname).to_owned(), body))
-                    }
+                    Some((bs, _, _)) if s < *bs => best = Some((s, (*fname).to_owned(), body)),
                     _ => {}
                 }
             }
@@ -1058,8 +1057,7 @@ mod tests {
 
     #[test]
     fn two_independent_bindings_each_have_their_own_pattern() {
-        let src =
-            b"d1 $ s \"bd ~ bd ~\"\nd2 $ s \"hh hh hh hh\"\n";
+        let src = b"d1 $ s \"bd ~ bd ~\"\nd2 $ s \"hh hh hh hh\"\n";
         let conns = tidal_to_connections(src).unwrap();
         assert_eq!(conns.len(), 2);
         assert_eq!(conns[0].channel, "d1");
@@ -1239,8 +1237,7 @@ mod tests {
 
     #[test]
     fn round_trip_multiple_connections() {
-        let original =
-            b"d1 $ s \"bd ~ bd ~\"\nd2 $ fast 2 $ s \"hh*4\" # gain \"0.6\"\n";
+        let original = b"d1 $ s \"bd ~ bd ~\"\nd2 $ fast 2 $ s \"hh*4\" # gain \"0.6\"\n";
         let c1 = tidal_to_connections(original).unwrap();
         let emitted = connections_to_tidal_source(&c1);
         let c2 = tidal_to_connections(emitted.as_bytes()).unwrap();
@@ -1265,10 +1262,7 @@ mod tests {
         let emit1 = connections_to_tidal_source(&c1);
         let c2 = tidal_to_connections(emit1.as_bytes()).unwrap();
         let emit2 = connections_to_tidal_source(&c2);
-        assert_eq!(
-            emit1, emit2,
-            "emit must be idempotent after one round trip"
-        );
+        assert_eq!(emit1, emit2, "emit must be idempotent after one round trip");
     }
 
     #[test]

@@ -14,8 +14,8 @@
 
 use std::collections::BTreeMap;
 
-use neume_core::{MidiEvent, Pattern};
 use neume_core::ticks::Ticks;
+use neume_core::{MidiEvent, Pattern};
 use neume_lens::registry::{LensArg, LensCtx};
 use thiserror::Error;
 
@@ -426,8 +426,7 @@ fn eval_pattern_expr(
                         let (pat, span) = eval_pattern_expr(value, &inner_env)?;
                         local_bindings.insert(name.clone(), (pat, span));
                     }
-                    crate::ast::DoStmt::Yield { value }
-                    | crate::ast::DoStmt::Expr { value } => {
+                    crate::ast::DoStmt::Yield { value } | crate::ast::DoStmt::Expr { value } => {
                         let inner_env = PatternEnv {
                             bindings: &local_bindings,
                             lens_env: env.lens_env,
@@ -441,12 +440,8 @@ fn eval_pattern_expr(
                     }
                 }
             }
-            Ok(last.unwrap_or_else(|| {
-                (
-                    Pattern::empty(""),
-                    Ticks::from(env.bars) * env.bar_ticks(),
-                )
-            }))
+            Ok(last
+                .unwrap_or_else(|| (Pattern::empty(""), Ticks::from(env.bars) * env.bar_ticks())))
         }
         Expr::Branch { tag: _, body } => {
             // Pure-evaluation policy: take the branch's body. The
@@ -462,20 +457,14 @@ fn eval_pattern_expr(
             // kernel-level evaluator surfaces unmatched commits as
             // hard errors; here we treat it as a benign no-op since
             // pattern context has no notion of branch selection.
-            Ok((
-                Pattern::empty(""),
-                Ticks::from(env.bars) * env.bar_ticks(),
-            ))
+            Ok((Pattern::empty(""), Ticks::from(env.bars) * env.bar_ticks()))
         }
         Expr::Perform { .. } => {
             // `perform :op(args)` outside an improv kernel evaluates
             // to silence: the schedule layer has no effect handlers
             // to dispatch to. The kernel module's interpreter
             // dispatches inside `improv kernel ... handler do ...`.
-            Ok((
-                Pattern::empty(""),
-                Ticks::from(env.bars) * env.bar_ticks(),
-            ))
+            Ok((Pattern::empty(""), Ticks::from(env.bars) * env.bar_ticks()))
         }
         other => Err(ScheduleError::UnschedulableVoiceBody {
             voice: env.voice_name.clone(),
@@ -690,10 +679,7 @@ fn apply_function(
                 let pick = pick.min(args.len() - 1);
                 return eval_pattern_expr(&args[pick], env);
             }
-            Ok((
-                Pattern::empty(""),
-                Ticks::from(env.bars) * env.bar_ticks(),
-            ))
+            Ok((Pattern::empty(""), Ticks::from(env.bars) * env.bar_ticks()))
         }
         "bar" | "beat" | "tick" => {
             // Trigger-source constructors. Used as cue-trigger
@@ -709,14 +695,18 @@ fn apply_function(
                 "tick" => Ticks::from(n as i32),
                 _ => unreachable!(),
             };
-            let ev = MidiEvent::new(tick, Ticks::from(1), 60, 100, env.channel)
-                .map_err(|_| ScheduleError::BadArg {
+            let ev = MidiEvent::new(tick, Ticks::from(1), 60, 100, env.channel).map_err(|_| {
+                ScheduleError::BadArg {
                     func: name.to_owned(),
                     expected: "non-negative tick / bar / beat",
                     got: n.to_string(),
-                })?;
+                }
+            })?;
             let span = (tick + Ticks::from(1)).max(env.bar_ticks());
-            Ok((Pattern::from_events(std::iter::once(ev), name.to_owned()), span))
+            Ok((
+                Pattern::from_events(std::iter::once(ev), name.to_owned()),
+                span,
+            ))
         }
         "probability" => {
             // `probability(p, body)` evaluates `body` with probability
@@ -731,9 +721,7 @@ fn apply_function(
                     got: format!("{} args", args.len()),
                 });
             }
-            let p = eval_numeric_const(&args[0])
-                .unwrap_or(0.0)
-                .clamp(0.0, 1.0);
+            let p = eval_numeric_const(&args[0]).unwrap_or(0.0).clamp(0.0, 1.0);
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             env.voice_name.hash(&mut hasher);
             "probability".hash(&mut hasher);
@@ -809,15 +797,14 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
             .ok_or_else(|| ScheduleError::Internal {
                 detail: "DslSchedHandler returned Ok but produced no schedule".to_owned(),
             }),
-        Err(_) => handler
-            .last_error
-            .take()
-            .map_or_else(
-                || Err(ScheduleError::Internal {
+        Err(_) => handler.last_error.take().map_or_else(
+            || {
+                Err(ScheduleError::Internal {
                     detail: "DslSchedHandler returned Err with no captured ScheduleError".into(),
-                }),
-                Err,
-            ),
+                })
+            },
+            Err,
+        ),
     }
 }
 
@@ -884,24 +871,21 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
     for stmt in &prog.statements {
         match stmt {
             Stmt::Directive { name, value } => match name.as_str() {
-                "@bpm" => bpm = expect_positive_f64(value).ok_or_else(|| {
-                    ScheduleError::BadBpm {
+                "@bpm" => {
+                    bpm = expect_positive_f64(value).ok_or_else(|| ScheduleError::BadBpm {
                         got: render_expr(value),
-                    }
-                })?,
+                    })?
+                }
                 "@ppq" => {
-                    ppq = expect_positive_u32(value).ok_or_else(|| {
-                        ScheduleError::BadPpq {
-                            got: render_expr(value),
-                        }
+                    ppq = expect_positive_u32(value).ok_or_else(|| ScheduleError::BadPpq {
+                        got: render_expr(value),
                     })?;
                 }
                 "@bars" => {
-                    bars_per_voice = expect_positive_u32(value).ok_or_else(|| {
-                        ScheduleError::BadPpq {
+                    bars_per_voice =
+                        expect_positive_u32(value).ok_or_else(|| ScheduleError::BadPpq {
                             got: render_expr(value),
-                        }
-                    })?;
+                        })?;
                 }
                 "@key" => key = expect_string(value).unwrap_or_default(),
                 "@scale" => scale = expect_string(value).unwrap_or_default(),
@@ -979,8 +963,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     voice_name: format!("cue:{name}"),
                 };
                 let (pattern, _span) = eval_pattern_expr(body, &env)?;
-                cues
-                    .entry(name.clone())
+                cues.entry(name.clone())
                     .and_modify(|existing| *existing = existing.merge(&pattern))
                     .or_insert(pattern);
             }
@@ -998,11 +981,11 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     unit,
                 } = body
                 {
-                    let bar_t = Ticks::from(bars_per_voice.max(1)) * Ticks::from(ppq)
+                    let bar_t = Ticks::from(bars_per_voice.max(1))
+                        * Ticks::from(ppq)
                         * Ticks::from(BEATS_PER_BAR);
-                    let plan = build_automation_plan(
-                        curve, from, to, span, unit, &bindings, ppq, bar_t,
-                    )?;
+                    let plan =
+                        build_automation_plan(curve, from, to, span, unit, &bindings, ppq, bar_t)?;
                     automations.insert(name.clone(), plan);
                     voices.insert(name.clone(), Pattern::empty(""));
                     continue;
@@ -1098,7 +1081,10 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
 /// name) without a runtime mapping table are no-ops at the value
 /// level - they were already validated structurally by the
 /// `lens_laws` checker.
-fn apply_long_lens_rules(pattern: &Pattern<MidiEvent>, rules: &[(Expr, Expr)]) -> Pattern<MidiEvent> {
+fn apply_long_lens_rules(
+    pattern: &Pattern<MidiEvent>,
+    rules: &[(Expr, Expr)],
+) -> Pattern<MidiEvent> {
     let mut map: std::collections::HashMap<u8, u8> = std::collections::HashMap::new();
     for (lhs, rhs) in rules {
         let lhs_pitch = match lhs {
@@ -1529,10 +1515,8 @@ mod tests {
         // assert which arm is picked without committing to a seed
         // implementation, but we can assert the result is non-empty
         // and matches one of the alternatives.
-        let prog = parse(
-            "voice v on drums = weighted_choice [(1, \"60 62\"), (1, \"64 65\")]\n",
-        )
-        .unwrap();
+        let prog =
+            parse("voice v on drums = weighted_choice [(1, \"60 62\"), (1, \"64 65\")]\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
@@ -1541,10 +1525,7 @@ mod tests {
 
     #[test]
     fn random_picks_one_alternative_deterministically() {
-        let prog = parse(
-            "voice v on drums = random([\"60 62\", \"64 65\", \"67 69\"])\n",
-        )
-        .unwrap();
+        let prog = parse("voice v on drums = random([\"60 62\", \"64 65\", \"67 69\"])\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
@@ -1553,19 +1534,24 @@ mod tests {
             "got {pitches:?}"
         );
         // Re-parse and re-schedule: same program → same pattern.
-        let s2 = schedule(&parse(
-            "voice v on drums = random([\"60 62\", \"64 65\", \"67 69\"])\n",
-        ).unwrap()).unwrap();
-        let p2: Vec<u8> = s2.voices.get("v").unwrap().events().iter().map(|e| e.pitch).collect();
+        let s2 = schedule(
+            &parse("voice v on drums = random([\"60 62\", \"64 65\", \"67 69\"])\n").unwrap(),
+        )
+        .unwrap();
+        let p2: Vec<u8> = s2
+            .voices
+            .get("v")
+            .unwrap()
+            .events()
+            .iter()
+            .map(|e| e.pitch)
+            .collect();
         assert_eq!(pitches, p2);
     }
 
     #[test]
     fn probability_zero_yields_empty_pattern() {
-        let prog = parse(
-            "voice v on drums = probability(0.0, \"60 62 64 65\")\n",
-        )
-        .unwrap();
+        let prog = parse("voice v on drums = probability(0.0, \"60 62 64 65\")\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         assert!(pat.events().is_empty(), "p=0 should drop the pattern");
@@ -1573,10 +1559,7 @@ mod tests {
 
     #[test]
     fn probability_one_yields_full_pattern() {
-        let prog = parse(
-            "voice v on drums = probability(1.0, \"60 62 64 65\")\n",
-        )
-        .unwrap();
+        let prog = parse("voice v on drums = probability(1.0, \"60 62 64 65\")\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         assert_eq!(pat.events().len(), 4);
@@ -1584,10 +1567,9 @@ mod tests {
 
     #[test]
     fn grace_lens_runs_through_neume_lens() {
-        let prog = parse(
-            "voice v on drums = \"60 62 64 65\" |> grace(1.0, 1, 30, 20, :above, 42)\n",
-        )
-        .unwrap();
+        let prog =
+            parse("voice v on drums = \"60 62 64 65\" |> grace(1.0, 1, 30, 20, :above, 42)\n")
+                .unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         // probability 1.0 should add a grace note before each event.
@@ -1596,10 +1578,8 @@ mod tests {
 
     #[test]
     fn phrase_lens_runs_through_neume_lens() {
-        let prog = parse(
-            "voice v on drums = \"60 62 64 65\" |> phrase(:breathe, 1, 0.5)\n",
-        )
-        .unwrap();
+        let prog =
+            parse("voice v on drums = \"60 62 64 65\" |> phrase(:breathe, 1, 0.5)\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         assert_eq!(pat.events().len(), 4);
@@ -1607,10 +1587,7 @@ mod tests {
 
     #[test]
     fn noise_lens_runs_through_neume_lens() {
-        let prog = parse(
-            "voice v on drums = \"60 62 64 65\" |> noise(:velocity, 8, 7)\n",
-        )
-        .unwrap();
+        let prog = parse("voice v on drums = \"60 62 64 65\" |> noise(:velocity, 8, 7)\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         assert_eq!(pat.events().len(), 4);
@@ -1618,10 +1595,8 @@ mod tests {
 
     #[test]
     fn push_pull_lens_runs_through_neume_lens() {
-        let prog = parse(
-            "voice v on drums = \"60 62 64 65\" |> push_pull([(0, 10), (2, -5)])\n",
-        )
-        .unwrap();
+        let prog =
+            parse("voice v on drums = \"60 62 64 65\" |> push_pull([(0, 10), (2, -5)])\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         assert_eq!(pat.events().len(), 4);
@@ -1629,10 +1604,8 @@ mod tests {
 
     #[test]
     fn velocity_arc_lens_runs_through_neume_lens() {
-        let prog = parse(
-            "voice v on drums = \"60 62 64 65\" |> velocity_arc(0, 1, 0, 0.3)\n",
-        )
-        .unwrap();
+        let prog =
+            parse("voice v on drums = \"60 62 64 65\" |> velocity_arc(0, 1, 0, 0.3)\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         assert_eq!(pat.events().len(), 4);
@@ -1654,10 +1627,7 @@ mod tests {
 
     #[test]
     fn humanize_lens_runs_through_neume_lens() {
-        let prog = parse(
-            "voice v on drums = \"60 62 64 65\" |> humanize(10, 5)\n",
-        )
-        .unwrap();
+        let prog = parse("voice v on drums = \"60 62 64 65\" |> humanize(10, 5)\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         assert_eq!(pat.events().len(), 4);
@@ -1667,10 +1637,8 @@ mod tests {
     fn color_lens_substitutes_pitches_through_dsl() {
         // `color([64, 67, 71], 1.0, 7)` replaces every pitch with one
         // of [64, 67, 71]. The seed argument fixes determinism.
-        let prog = parse(
-            "voice v on drums = \"60 62 64 65\" |> color([64, 67, 71], 1.0, 7)\n",
-        )
-        .unwrap();
+        let prog =
+            parse("voice v on drums = \"60 62 64 65\" |> color([64, 67, 71], 1.0, 7)\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         assert_eq!(pat.events().len(), 4);
@@ -1687,10 +1655,7 @@ mod tests {
     fn density_lens_emits_pattern_through_dsl() {
         // `density([60], 8, 1.0, 100, 0)` emits 8 quarter-bar kicks.
         // The input pattern is ignored (density is a generator).
-        let prog = parse(
-            "voice v on drums = \"~\" |> density([60], 8, 1.0, 100, 0)\n",
-        )
-        .unwrap();
+        let prog = parse("voice v on drums = \"~\" |> density([60], 8, 1.0, 100, 0)\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         assert_eq!(pat.events().len(), 8);
@@ -1702,10 +1667,7 @@ mod tests {
     #[test]
     fn color_with_zero_chance_preserves_pattern() {
         // Identity law on `color`: chance = 0.0 is the identity.
-        let prog = parse(
-            "voice v on drums = \"60 62 64 65\" |> color([99], 0.0, 0)\n",
-        )
-        .unwrap();
+        let prog = parse("voice v on drums = \"60 62 64 65\" |> color([99], 0.0, 0)\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();

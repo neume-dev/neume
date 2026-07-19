@@ -68,11 +68,11 @@ pub mod reductions;
 pub mod theory;
 
 pub use analytical::{
-    classify_narmour, gttm_prolongational, gttm_time_span, metric_weight, narmour,
-    nested_cyclic, schenker, NarmourCategory,
+    NarmourCategory, classify_narmour, gttm_prolongational, gttm_time_span, metric_weight, narmour,
+    nested_cyclic, schenker,
 };
 pub use free::FreeHierarchy;
 pub use reductions::{
-    collapse_unary_chains, depth, events, leaf_count, prune_to_depth, ReductionError,
+    ReductionError, collapse_unary_chains, depth, events, leaf_count, prune_to_depth,
 };
 pub use theory::{free_hierarchy_schema, free_hierarchy_theory, neume_hierarchy_protocol};

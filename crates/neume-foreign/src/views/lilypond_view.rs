@@ -158,8 +158,7 @@ fn emit_escaped_word(
     counter: &mut usize,
 ) -> Result<SchemaBuilder, String> {
     let id = next_id(counter);
-    Ok(b
-        .vertex(&id, "escaped_word", None)
+    Ok(b.vertex(&id, "escaped_word", None)
         .map_err(|e| format!("schema: {e}"))?
         .edge(parent, &id, "child_of", None)
         .map_err(|e| format!("schema: {e}"))?
@@ -173,8 +172,7 @@ fn emit_symbol(
     counter: &mut usize,
 ) -> Result<SchemaBuilder, String> {
     let id = next_id(counter);
-    Ok(b
-        .vertex(&id, "symbol", None)
+    Ok(b.vertex(&id, "symbol", None)
         .map_err(|e| format!("schema: {e}"))?
         .edge(parent, &id, "child_of", None)
         .map_err(|e| format!("schema: {e}"))?
@@ -188,8 +186,7 @@ fn emit_punctuation(
     counter: &mut usize,
 ) -> Result<SchemaBuilder, String> {
     let id = next_id(counter);
-    Ok(b
-        .vertex(&id, "punctuation", None)
+    Ok(b.vertex(&id, "punctuation", None)
         .map_err(|e| format!("schema: {e}"))?
         .edge(parent, &id, "child_of", None)
         .map_err(|e| format!("schema: {e}"))?
@@ -203,8 +200,7 @@ fn emit_unsigned_integer(
     counter: &mut usize,
 ) -> Result<SchemaBuilder, String> {
     let id = next_id(counter);
-    Ok(b
-        .vertex(&id, "unsigned_integer", None)
+    Ok(b.vertex(&id, "unsigned_integer", None)
         .map_err(|e| format!("schema: {e}"))?
         .edge(parent, &id, "child_of", None)
         .map_err(|e| format!("schema: {e}"))?
@@ -219,8 +215,7 @@ fn emit_quoted_string(
 ) -> Result<SchemaBuilder, String> {
     let str_id = next_id(counter);
     let frag_id = next_id(counter);
-    Ok(b
-        .vertex(&str_id, "string", None)
+    Ok(b.vertex(&str_id, "string", None)
         .map_err(|e| format!("schema: {e}"))?
         .edge(parent, &str_id, "child_of", None)
         .map_err(|e| format!("schema: {e}"))?
@@ -323,9 +318,7 @@ fn decompose_to_lilypond_durations(gap_ticks: neume_core::ticks::Ticks) -> Vec<u
     out
 }
 
-fn mini_string_to_pattern(
-    mini: &str,
-) -> Result<Pattern<neume_core::MidiEvent>, String> {
+fn mini_string_to_pattern(mini: &str) -> Result<Pattern<neume_core::MidiEvent>, String> {
     let schema = Registry::global()
         .parse(Language::TidalMini, mini.as_bytes(), "voice.mini")
         .map_err(|e| format!("parse: {e}"))?;
@@ -370,7 +363,8 @@ fn extract_tempo_bpm(schema: &Schema) -> Option<u32> {
     for e in edges {
         let v = schema.vertices.get(&e.tgt)?;
         let k: &str = v.kind.as_ref();
-        if k == "escaped_word" && literal_value(schema, v.id.as_ref()).as_deref() == Some("\\tempo") {
+        if k == "escaped_word" && literal_value(schema, v.id.as_ref()).as_deref() == Some("\\tempo")
+        {
             found_tempo = true;
             continue;
         }
@@ -483,10 +477,7 @@ fn block_to_voice_body(
     }
 }
 
-fn neume_expression_body(
-    schema: &Schema,
-    block: &panproto_schema::Vertex,
-) -> Option<String> {
+fn neume_expression_body(schema: &Schema, block: &panproto_schema::Vertex) -> Option<String> {
     let bid = panproto_gat::Name::from(block.id.as_ref());
     let kids = schema.outgoing.get(&bid)?;
     let mut saw_marker = false;
@@ -593,15 +584,33 @@ fn start_byte(schema: &Schema, vid: &str) -> Option<i64> {
     let id = panproto_gat::Name::from(vid);
     schema.constraints.get(&id)?.iter().find_map(|c| {
         let s: &str = c.sort.as_ref();
-        if s == "start-byte" { c.value.parse::<i64>().ok() } else { None }
+        if s == "start-byte" {
+            c.value.parse::<i64>().ok()
+        } else {
+            None
+        }
     })
 }
 
 fn source_slice(src: &[u8], schema: &Schema, vid: &str) -> Option<String> {
     let id = panproto_gat::Name::from(vid);
     let cs = schema.constraints.get(&id)?;
-    let s = cs.iter().find_map(|c| { let n:&str=c.sort.as_ref(); if n=="start-byte" {c.value.parse::<usize>().ok()} else {None} })?;
-    let e = cs.iter().find_map(|c| { let n:&str=c.sort.as_ref(); if n=="end-byte" {c.value.parse::<usize>().ok()} else {None} })?;
+    let s = cs.iter().find_map(|c| {
+        let n: &str = c.sort.as_ref();
+        if n == "start-byte" {
+            c.value.parse::<usize>().ok()
+        } else {
+            None
+        }
+    })?;
+    let e = cs.iter().find_map(|c| {
+        let n: &str = c.sort.as_ref();
+        if n == "end-byte" {
+            c.value.parse::<usize>().ok()
+        } else {
+            None
+        }
+    })?;
     if e <= src.len() && s < e {
         return Some(String::from_utf8_lossy(&src[s..e]).into_owned());
     }

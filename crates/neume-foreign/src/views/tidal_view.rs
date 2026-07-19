@@ -40,7 +40,7 @@ use std::collections::BTreeMap;
 use panproto_parse::LayoutPolicy;
 use panproto_schema::{Protocol, Schema, SchemaBuilder};
 
-use crate::bridges::tidal_full::{tidal_to_connections, ChannelKind, TidalConnection};
+use crate::bridges::tidal_full::{ChannelKind, TidalConnection, tidal_to_connections};
 use crate::registry::{Language, Registry};
 
 use super::{ProgramView, VoiceView};
@@ -182,8 +182,7 @@ fn build_apply(
 ) -> Result<String, String> {
     let apply_id = next_id(counter);
     take_mut(b, |bld| {
-        bld.vertex(&apply_id, "apply", None)
-            .expect("apply vertex")
+        bld.vertex(&apply_id, "apply", None).expect("apply vertex")
     });
 
     // function
@@ -347,12 +346,7 @@ fn build_voice_expr(
     // Build the source `#`-chain right-to-left.
     let mut right_side = source_apply;
     for (name, mini) in &controls {
-        let ctrl_apply = build_apply_owned(
-            b,
-            counter,
-            name,
-            AppArg::StringLit(quote(mini)),
-        )?;
+        let ctrl_apply = build_apply_owned(b, counter, name, AppArg::StringLit(quote(mini)))?;
         right_side = build_hash_infix(b, counter, right_side, ctrl_apply)?;
     }
 
@@ -511,16 +505,24 @@ fn mini_string_inner(body: &str) -> Option<String> {
         .ok()?;
     let voice_decl = schema.vertices.iter().find_map(|(id, v)| {
         let k: &str = v.kind.as_ref();
-        if k == "voice_decl" { Some(id.clone()) } else { None }
+        if k == "voice_decl" {
+            Some(id.clone())
+        } else {
+            None
+        }
     })?;
     let body_id = schema.outgoing.get(&voice_decl)?.iter().find_map(|e| {
         let k: &str = e.kind.as_ref();
-        if k == "body" { Some(e.tgt.clone()) } else { None }
+        if k == "body" {
+            Some(e.tgt.clone())
+        } else {
+            None
+        }
     })?;
-    let body_kind = schema
-        .vertices
-        .get(&body_id)
-        .map(|v| { let k: &str = v.kind.as_ref(); k.to_owned() })?;
+    let body_kind = schema.vertices.get(&body_id).map(|v| {
+        let k: &str = v.kind.as_ref();
+        k.to_owned()
+    })?;
     if body_kind != "mini_string" {
         return None;
     }
@@ -531,11 +533,19 @@ fn mini_string_inner(body: &str) -> Option<String> {
     let cs = schema.constraints.get(&body_id)?;
     let start = cs.iter().find_map(|c| {
         let s: &str = c.sort.as_ref();
-        if s == "start-byte" { c.value.parse::<usize>().ok() } else { None }
+        if s == "start-byte" {
+            c.value.parse::<usize>().ok()
+        } else {
+            None
+        }
     })?;
     let end = cs.iter().find_map(|c| {
         let s: &str = c.sort.as_ref();
-        if s == "end-byte" { c.value.parse::<usize>().ok() } else { None }
+        if s == "end-byte" {
+            c.value.parse::<usize>().ok()
+        } else {
+            None
+        }
     })?;
     if end < start + 2 {
         return None;
@@ -570,16 +580,24 @@ fn neume_probe(body: &str) -> String {
 fn voice_body_kind(schema: &panproto_schema::Schema) -> Option<String> {
     let voice_decl = schema.vertices.iter().find_map(|(id, v)| {
         let k: &str = v.kind.as_ref();
-        if k == "voice_decl" { Some(id.clone()) } else { None }
+        if k == "voice_decl" {
+            Some(id.clone())
+        } else {
+            None
+        }
     })?;
     let body_id = schema.outgoing.get(&voice_decl)?.iter().find_map(|e| {
         let k: &str = e.kind.as_ref();
-        if k == "body" { Some(e.tgt.clone()) } else { None }
+        if k == "body" {
+            Some(e.tgt.clone())
+        } else {
+            None
+        }
     })?;
-    schema
-        .vertices
-        .get(&body_id)
-        .map(|v| { let k: &str = v.kind.as_ref(); k.to_owned() })
+    schema.vertices.get(&body_id).map(|v| {
+        let k: &str = v.kind.as_ref();
+        k.to_owned()
+    })
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -653,7 +671,11 @@ fn extract_setcps_bpm(schema: &Schema) -> Option<u32> {
     fn child(schema: &Schema, parent: &Name, edge_kind: &str) -> Option<Name> {
         schema.outgoing.get(parent)?.iter().find_map(|e| {
             let k: &str = e.kind.as_ref();
-            if k == edge_kind { Some(e.tgt.clone()) } else { None }
+            if k == edge_kind {
+                Some(e.tgt.clone())
+            } else {
+                None
+            }
         })
     }
 
@@ -717,7 +739,11 @@ fn extract_setcps_bpm(schema: &Schema) -> Option<u32> {
         let Some(outer_id) = schema.outgoing.get(vid).and_then(|edges| {
             edges.iter().find_map(|e| {
                 let ek: &str = e.kind.as_ref();
-                if ek == "child_of" { Some(e.tgt.clone()) } else { None }
+                if ek == "child_of" {
+                    Some(e.tgt.clone())
+                } else {
+                    None
+                }
             })
         }) else {
             continue;
@@ -729,30 +755,40 @@ fn extract_setcps_bpm(schema: &Schema) -> Option<u32> {
         match outer_kind {
             // `setcps $ <chain>` shape
             "infix" => {
-                let Some(op) = child(schema, &outer_id, "operator") else { continue };
+                let Some(op) = child(schema, &outer_id, "operator") else {
+                    continue;
+                };
                 if literal(schema, &op).as_deref() != Some("$") {
                     continue;
                 }
-                let Some(left) = child(schema, &outer_id, "left_operand") else { continue };
+                let Some(left) = child(schema, &outer_id, "left_operand") else {
+                    continue;
+                };
                 if vkind(schema, &left) != Some("variable")
                     || literal(schema, &left).as_deref() != Some("setcps")
                 {
                     continue;
                 }
-                let Some(right) = child(schema, &outer_id, "right_operand") else { continue };
+                let Some(right) = child(schema, &outer_id, "right_operand") else {
+                    continue;
+                };
                 if let Some(bpm) = leftmost_integer(schema, &right) {
                     return Some(bpm);
                 }
             }
             // `setcps (<chain>)` shape
             "apply" => {
-                let Some(func) = child(schema, &outer_id, "function") else { continue };
+                let Some(func) = child(schema, &outer_id, "function") else {
+                    continue;
+                };
                 if vkind(schema, &func) != Some("variable")
                     || literal(schema, &func).as_deref() != Some("setcps")
                 {
                     continue;
                 }
-                let Some(arg) = child(schema, &outer_id, "argument") else { continue };
+                let Some(arg) = child(schema, &outer_id, "argument") else {
+                    continue;
+                };
                 if let Some(bpm) = leftmost_integer(schema, &arg) {
                     return Some(bpm);
                 }
@@ -792,10 +828,7 @@ mod tests {
         let text = emit(&pv());
         eprintln!("EMITTED:\n{text}");
         // setcps tempo preamble.
-        assert!(
-            text.contains("setcps"),
-            "expected setcps in:\n{text}",
-        );
+        assert!(text.contains("setcps"), "expected setcps in:\n{text}",);
         // Real Tidal channel-binding shape.
         assert!(
             text.contains(r#"p "kick""#),
@@ -817,7 +850,10 @@ mod tests {
             let k: &str = v.kind.as_ref();
             k == "apply"
         });
-        assert!(saw_apply, "expected `apply` vertex in re-parsed output:\n{text}");
+        assert!(
+            saw_apply,
+            "expected `apply` vertex in re-parsed output:\n{text}"
+        );
     }
 
     #[test]

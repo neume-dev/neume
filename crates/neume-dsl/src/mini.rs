@@ -486,7 +486,8 @@ fn emit_events(
         MiniNode::Rest => {}
         MiniNode::Token(text) => {
             if let Some(pitch) = resolve_token(text) {
-                if let Ok(ev) = MidiEvent::new(start_tick, span_ticks.max(1), pitch, velocity, channel)
+                if let Ok(ev) =
+                    MidiEvent::new(start_tick, span_ticks.max(1), pitch, velocity, channel)
                 {
                     out.push(ev);
                 }

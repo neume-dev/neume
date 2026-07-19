@@ -118,7 +118,14 @@ mod tests {
         }
         let eq_names: Vec<&str> = th.eqs.iter().map(|e| e.name.as_ref()).collect();
         for name in [
-            "id_src", "id_tgt", "left_id", "right_id", "assoc", "inv_src", "inv_tgt", "left_inv",
+            "id_src",
+            "id_tgt",
+            "left_id",
+            "right_id",
+            "assoc",
+            "inv_src",
+            "inv_tgt",
+            "left_inv",
             "right_inv",
         ] {
             assert!(eq_names.contains(&name), "missing equation: {name}");

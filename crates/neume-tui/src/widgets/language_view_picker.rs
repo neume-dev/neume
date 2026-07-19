@@ -18,12 +18,10 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let centred = centre(area, 48, 12);
     frame.render_widget(Clear, centred);
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(Span::styled(
-            " Language View — Ctrl-Shift-L ",
-            theme.style(Role::BorderActive),
-        ));
+    let block = Block::default().borders(Borders::ALL).title(Span::styled(
+        " Language View — Ctrl-Shift-L ",
+        theme.style(Role::BorderActive),
+    ));
 
     let entries = all_views();
     let active = app.active_language_view;
@@ -37,11 +35,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .collect();
     let list = List::new(items)
         .block(block)
-        .highlight_style(
-            theme
-                .style(Role::Playing)
-                .add_modifier(Modifier::REVERSED),
-        )
+        .highlight_style(theme.style(Role::Playing).add_modifier(Modifier::REVERSED))
         .highlight_symbol("> ");
     let mut state = ListState::default();
     state.select(Some(app.language_view_menu.selected));

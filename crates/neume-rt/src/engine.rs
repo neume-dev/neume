@@ -274,7 +274,11 @@ impl Engine {
                     );
                 }
             }
-            SchedEvent::PitchBend { channel, value, destination } => {
+            SchedEvent::PitchBend {
+                channel,
+                value,
+                destination,
+            } => {
                 if let Some(midi) = &self.midi {
                     let _ = midi.send(
                         MidiMessage::pitch_bend(*channel, *value, destination)
@@ -282,7 +286,11 @@ impl Engine {
                     );
                 }
             }
-            SchedEvent::ChannelPressure { channel, value, destination } => {
+            SchedEvent::ChannelPressure {
+                channel,
+                value,
+                destination,
+            } => {
                 if let Some(midi) = &self.midi {
                     let _ = midi.send(
                         MidiMessage::channel_pressure(*channel, *value, destination)
@@ -290,7 +298,12 @@ impl Engine {
                     );
                 }
             }
-            SchedEvent::PolyAftertouch { channel, key, value, destination } => {
+            SchedEvent::PolyAftertouch {
+                channel,
+                key,
+                value,
+                destination,
+            } => {
                 if let Some(midi) = &self.midi {
                     let _ = midi.send(
                         MidiMessage::poly_aftertouch(*channel, *key, *value, destination)
@@ -359,14 +372,19 @@ mod tests {
         let t = Transport::new();
         t.play();
         let engine = Engine::new(t);
-        let p = Pattern::from_events(
-            [MidiEvent::new(0, 240, 60, 100, 9).unwrap()],
-            "kick",
-        );
+        let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 9).unwrap()], "kick");
         engine.schedule_pattern(&p, 0, "drums");
         let batch = engine.pump_block(48_000);
-        assert!(batch.iter().any(|e| matches!(e.event, SchedEvent::NoteOn { .. })));
-        assert!(batch.iter().any(|e| matches!(e.event, SchedEvent::NoteOff { .. })));
+        assert!(
+            batch
+                .iter()
+                .any(|e| matches!(e.event, SchedEvent::NoteOn { .. }))
+        );
+        assert!(
+            batch
+                .iter()
+                .any(|e| matches!(e.event, SchedEvent::NoteOff { .. }))
+        );
     }
 
     /// Helper: build a 4-event pattern with the given start ticks and a
@@ -642,13 +660,19 @@ mod tests {
         let accent_peak = peak_starts[0].1;
         let regular_peak = peak_starts[1].1;
         let ratio_db = 20.0 * (accent_peak / regular_peak).log10();
-        assert!(ratio_db > 3.0, "accent not louder than regular: {ratio_db} dB");
+        assert!(
+            ratio_db > 3.0,
+            "accent not louder than regular: {ratio_db} dB"
+        );
         // Each click should land near its nominal beat time within a
         // block-rounding tolerance (≈ 50 ms = 2400 frames).
         let nominal = [0_usize, sr as usize, 2 * sr as usize, 3 * sr as usize];
         for (i, (start, _)) in peak_starts.iter().enumerate() {
             let drift = (*start as i64 - nominal[i] as i64).abs();
-            assert!(drift < 4_800, "click {i} drifted {drift} frames from nominal");
+            assert!(
+                drift < 4_800,
+                "click {i} drifted {drift} frames from nominal"
+            );
         }
     }
 
@@ -666,12 +690,15 @@ mod tests {
         let engine = Engine::new(t.clone());
         // Schedule a NoteOn at tick 0; it must not dispatch until
         // the count-in elapses.
-        engine.schedule(0, SchedEvent::NoteOn {
-            channel: 0,
-            key: 60,
-            velocity: 100,
-            destination: "d".into(),
-        });
+        engine.schedule(
+            0,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100,
+                destination: "d".into(),
+            },
+        );
         // Pump exactly 192_000 frames; no event should fire because
         // the play-head stays at tick 0 and the [start, end) window
         // is empty.

@@ -442,7 +442,8 @@ pub static PITCH_RECIPES: LazyLock<HashMap<&'static str, PitchFeatures>> = LazyL
             interval_group: group_abelian(&[]),
             is_spectral: true,
             is_continuous: true,
-            notes: "Mongolian / Tuvan khoomei: overtone-singing partial-emphasis pitch domain.".into(),
+            notes: "Mongolian / Tuvan khoomei: overtone-singing partial-emphasis pitch domain."
+                .into(),
             ..PitchFeatures::new()
         },
     );

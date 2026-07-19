@@ -60,8 +60,8 @@ fn midi_route(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyho
     }
     let expr = args.join(" ");
     let src = format!("route {expr}\n");
-    let program = neume_dsl::parse(&src)
-        .map_err(|e| anyhow!("could not parse route `{expr}`: {e:?}"))?;
+    let program =
+        neume_dsl::parse(&src).map_err(|e| anyhow!("could not parse route `{expr}`: {e:?}"))?;
     let mut count = 0_usize;
     for stmt in program.statements {
         if let neume_dsl::Stmt::RouteDecl {

@@ -18,8 +18,8 @@ use panproto_gat::Name;
 use panproto_schema::{Constraint, Schema};
 use thiserror::Error;
 
-use crate::bridges::tidal_mini::{tidal_mini_to_pattern, TidalMiniBridgeError};
-use crate::registry::{LanguageError, Language, Registry};
+use crate::bridges::tidal_mini::{TidalMiniBridgeError, tidal_mini_to_pattern};
+use crate::registry::{Language, LanguageError, Registry};
 
 /// Errors raised by the full-Tidal bridge.
 #[derive(Debug, Error)]
@@ -156,7 +156,11 @@ pub fn extract_mini_patterns(
         }
         // Strip the surrounding quotes if present (tree-sitter haskell's
         // `string` vertex spans the quote characters too).
-        let inner_start = if source.get(s) == Some(&b'"') { s + 1 } else { s };
+        let inner_start = if source.get(s) == Some(&b'"') {
+            s + 1
+        } else {
+            s
+        };
         let inner_end = if source.get(e.saturating_sub(1)) == Some(&b'"') {
             e - 1
         } else {
@@ -203,7 +207,6 @@ fn parse_constraint_i64(constraints: &[Constraint], sort: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn full_tidal_d1_with_one_pattern_extracts_one_pattern() {

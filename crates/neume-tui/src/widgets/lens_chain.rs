@@ -44,8 +44,10 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
 
     let line: Line<'static> = if chain.is_empty() {
         Line::from(Span::styled(
-            voice
-                .as_ref().map_or_else(|| " (no voice under cursor) ".to_owned(), |n| format!(" {n}: (no lens chain) ")),
+            voice.as_ref().map_or_else(
+                || " (no voice under cursor) ".to_owned(),
+                |n| format!(" {n}: (no lens chain) "),
+            ),
             theme.style(Role::ForegroundDim),
         ))
     } else {

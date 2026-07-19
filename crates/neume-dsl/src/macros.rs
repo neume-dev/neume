@@ -321,10 +321,12 @@ mod tests {
         let prog = parse(src);
         let expanded = expand_macros(&prog).expect("expand");
         // After expansion the program has no MacroDecl.
-        assert!(!expanded
-            .statements
-            .iter()
-            .any(|s| matches!(s, Stmt::MacroDecl { .. })));
+        assert!(
+            !expanded
+                .statements
+                .iter()
+                .any(|s| matches!(s, Stmt::MacroDecl { .. }))
+        );
         // The voice body is now `"60 62" >> "60 62"`.
         let voice = expanded
             .statements

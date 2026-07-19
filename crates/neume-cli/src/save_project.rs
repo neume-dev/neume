@@ -47,17 +47,10 @@ pub fn run(args: &SaveProjectArgs) -> Result<(), CliError> {
     })?;
     let plugins = neume_live::live_plugins::from_program(&program, &mut session);
 
-    let source_file = args
-        .file
-        .to_string_lossy()
-        .to_string();
+    let source_file = args.file.to_string_lossy().to_string();
     let source_sha = neume_live::sha256_hex(&source_bytes);
-    let mut project = neume_live::Project::from_session(
-        &session,
-        &plugins,
-        &source_file,
-        &source_sha,
-    );
+    let mut project =
+        neume_live::Project::from_session(&session, &plugins, &source_file, &source_sha);
     let out_path = args.out.clone().unwrap_or_else(|| {
         let mut p = args.file.clone();
         let new_name = match p.file_name().and_then(|s| s.to_str()) {
@@ -67,9 +60,7 @@ pub fn run(args: &SaveProjectArgs) -> Result<(), CliError> {
         p.set_file_name(new_name);
         p
     });
-    project
-        .save(&out_path)
-        .map_err(map_project_err)?;
+    project.save(&out_path).map_err(map_project_err)?;
     println!(
         "neume save-project: wrote {} ({} track state(s))",
         out_path.display(),

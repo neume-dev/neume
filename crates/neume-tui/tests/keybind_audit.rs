@@ -21,8 +21,8 @@ mod harness;
 
 use crossterm::event::{KeyCode, KeyModifiers};
 use harness::{E2eApp, k, k_mod};
-use neume_tui::language_view::LanguageView;
 use neume_foreign::Language;
+use neume_tui::language_view::LanguageView;
 
 fn fresh() -> E2eApp {
     E2eApp::new(120, 40)
@@ -198,10 +198,7 @@ fn alt_shift_p_attempts_preset_picker_open() {
     ));
     // Either the picker opened (`is_some`) or a "no bus at cursor"
     // message was posted. Both prove the binding routed.
-    assert!(
-        h.app_mut().preset_picker.is_some()
-            || h.app_mut().snapshot.messages.len() > before
-    );
+    assert!(h.app_mut().preset_picker.is_some() || h.app_mut().snapshot.messages.len() > before);
 }
 
 // ---------------------------------------------------------------------------
@@ -267,10 +264,7 @@ fn language_picker_navigation_then_enter_switches_view() {
     h.press(&k(KeyCode::Down));
     h.press(&k(KeyCode::Enter));
     assert!(!h.app_mut().show_language_view);
-    assert_eq!(
-        h.app_mut().active_language_view,
-        LanguageView::Lilypond
-    );
+    assert_eq!(h.app_mut().active_language_view, LanguageView::Lilypond);
 }
 
 #[test]
@@ -358,18 +352,18 @@ fn every_overlay_renders_without_panic() {
     // each press. A panic in any draw function would surface
     // here as a test failure.
     for chord in [
-        k(KeyCode::F(1)),    // help
-        k(KeyCode::F(1)),    // help off
-        k(KeyCode::F(3)),    // diagnostic
-        k(KeyCode::F(3)),    // diagnostic off
-        k(KeyCode::F(9)),    // log
-        k(KeyCode::F(9)),    // log off
-        k(KeyCode::F(10)),   // spectrum
-        k(KeyCode::F(10)),   // spectrum off
-        k(KeyCode::F(11)),   // lufs
-        k(KeyCode::F(11)),   // lufs off
-        k(KeyCode::F(12)),   // scope
-        k(KeyCode::F(12)),   // scope off
+        k(KeyCode::F(1)),  // help
+        k(KeyCode::F(1)),  // help off
+        k(KeyCode::F(3)),  // diagnostic
+        k(KeyCode::F(3)),  // diagnostic off
+        k(KeyCode::F(9)),  // log
+        k(KeyCode::F(9)),  // log off
+        k(KeyCode::F(10)), // spectrum
+        k(KeyCode::F(10)), // spectrum off
+        k(KeyCode::F(11)), // lufs
+        k(KeyCode::F(11)), // lufs off
+        k(KeyCode::F(12)), // scope
+        k(KeyCode::F(12)), // scope off
     ] {
         h.press(&chord);
         h.render();

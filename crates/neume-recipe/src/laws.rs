@@ -105,8 +105,6 @@ pub fn check_fibration_model<F: FibrationValueRoundTrip>(
 ) -> Result<Vec<EquationViolation>, GatError> {
     let theory = fibration::theory();
     let model = fibration_model::<F>(name, genre_carrier, bundle_carrier);
-    let opts = CheckModelOptions {
-        max_assignments: 0,
-    };
+    let opts = CheckModelOptions { max_assignments: 0 };
     check_model_with_options(&model, &theory, &opts)
 }

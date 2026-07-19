@@ -285,11 +285,7 @@ pub trait PluginHost: Send {
     /// Must be called before [`process`](PluginHost::process).
     ///
     /// Not audio-thread safe.
-    fn activate(
-        &mut self,
-        sample_rate: f32,
-        max_block_size: usize,
-    ) -> Result<(), PluginHostError>;
+    fn activate(&mut self, sample_rate: f32, max_block_size: usize) -> Result<(), PluginHostError>;
 
     /// Process one stereo block. `input` and `output` are
     /// interleaved stereo buffers of length `2 * frames`. Events are
@@ -446,15 +442,36 @@ mod tests {
     /// requiring this fake to know about GUIs.
     struct FoundationOnlyHost;
     impl PluginHost for FoundationOnlyHost {
-        fn activate(&mut self, _sr: f32, _b: usize) -> Result<(), PluginHostError> { Ok(()) }
-        fn process(&mut self, _i: &[f32], _o: &mut [f32], _e: &[PluginEvent]) -> Result<(), PluginHostError> { Ok(()) }
+        fn activate(&mut self, _sr: f32, _b: usize) -> Result<(), PluginHostError> {
+            Ok(())
+        }
+        fn process(
+            &mut self,
+            _i: &[f32],
+            _o: &mut [f32],
+            _e: &[PluginEvent],
+        ) -> Result<(), PluginHostError> {
+            Ok(())
+        }
         fn deactivate(&mut self) {}
-        fn params(&self) -> Vec<PluginParam> { Vec::new() }
-        fn set_param(&mut self, _id: u32, _v: f32) -> Result<(), PluginHostError> { Ok(()) }
-        fn get_param(&self, _id: u32) -> Option<f32> { None }
-        fn lookup_param_id(&self, _n: &str) -> Option<u32> { None }
-        fn plugin_name(&self) -> &'static str { "foundation" }
-        fn plugin_vendor(&self) -> &'static str { "neume" }
+        fn params(&self) -> Vec<PluginParam> {
+            Vec::new()
+        }
+        fn set_param(&mut self, _id: u32, _v: f32) -> Result<(), PluginHostError> {
+            Ok(())
+        }
+        fn get_param(&self, _id: u32) -> Option<f32> {
+            None
+        }
+        fn lookup_param_id(&self, _n: &str) -> Option<u32> {
+            None
+        }
+        fn plugin_name(&self) -> &'static str {
+            "foundation"
+        }
+        fn plugin_vendor(&self) -> &'static str {
+            "neume"
+        }
     }
 
     #[test]
@@ -468,15 +485,22 @@ mod tests {
         #[cfg(target_os = "macos")]
         let handle = PluginWindowHandle::Cocoa(std::ptr::null_mut());
         #[cfg(target_os = "linux")]
-        let handle = PluginWindowHandle::X11 { display: std::ptr::null_mut(), window: 0 };
+        let handle = PluginWindowHandle::X11 {
+            display: std::ptr::null_mut(),
+            window: 0,
+        };
         #[cfg(target_os = "windows")]
         let handle = PluginWindowHandle::Win32(std::ptr::null_mut());
         #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
         {
-            let err = h.open_gui(handle).expect_err("default returns NotSupported");
+            let err = h
+                .open_gui(handle)
+                .expect_err("default returns NotSupported");
             assert!(matches!(err, PluginHostError::NotSupported(_)));
         }
-        let err = h.gui_request_resize(800, 600).expect_err("default returns NotSupported");
+        let err = h
+            .gui_request_resize(800, 600)
+            .expect_err("default returns NotSupported");
         assert!(matches!(err, PluginHostError::NotSupported(_)));
     }
 
@@ -498,9 +522,17 @@ mod tests {
 
     #[test]
     fn pitch_bend_round_trip() {
-        let e = PluginEvent::PitchBend { channel: 2, value: -4096, frame: 12 };
+        let e = PluginEvent::PitchBend {
+            channel: 2,
+            value: -4096,
+            frame: 12,
+        };
         match e {
-            PluginEvent::PitchBend { channel, value, frame } => {
+            PluginEvent::PitchBend {
+                channel,
+                value,
+                frame,
+            } => {
                 assert_eq!(channel, 2);
                 assert_eq!(value, -4096);
                 assert_eq!(frame, 12);
@@ -511,9 +543,17 @@ mod tests {
 
     #[test]
     fn channel_pressure_round_trip() {
-        let e = PluginEvent::ChannelPressure { channel: 5, value: 100, frame: 4 };
+        let e = PluginEvent::ChannelPressure {
+            channel: 5,
+            value: 100,
+            frame: 4,
+        };
         match e {
-            PluginEvent::ChannelPressure { channel, value, frame } => {
+            PluginEvent::ChannelPressure {
+                channel,
+                value,
+                frame,
+            } => {
                 assert_eq!(channel, 5);
                 assert_eq!(value, 100);
                 assert_eq!(frame, 4);
@@ -524,9 +564,19 @@ mod tests {
 
     #[test]
     fn poly_aftertouch_round_trip() {
-        let e = PluginEvent::PolyAftertouch { channel: 1, key: 60, value: 90, frame: 8 };
+        let e = PluginEvent::PolyAftertouch {
+            channel: 1,
+            key: 60,
+            value: 90,
+            frame: 8,
+        };
         match e {
-            PluginEvent::PolyAftertouch { channel, key, value, frame } => {
+            PluginEvent::PolyAftertouch {
+                channel,
+                key,
+                value,
+                frame,
+            } => {
                 assert_eq!(channel, 1);
                 assert_eq!(key, 60);
                 assert_eq!(value, 90);
@@ -538,7 +588,11 @@ mod tests {
 
     #[test]
     fn param_value_round_trip() {
-        let e = PluginEvent::ParamValue { id: 0xDEAD_BEEF, value: 0.75, frame: 16 };
+        let e = PluginEvent::ParamValue {
+            id: 0xDEAD_BEEF,
+            value: 0.75,
+            frame: 16,
+        };
         match e {
             PluginEvent::ParamValue { id, value, frame } => {
                 assert_eq!(id, 0xDEAD_BEEF);
@@ -580,12 +634,24 @@ mod tests {
         fn deactivate(&mut self) {
             self.activated = false;
         }
-        fn params(&self) -> Vec<PluginParam> { Vec::new() }
-        fn set_param(&mut self, _id: u32, _v: f32) -> Result<(), PluginHostError> { Ok(()) }
-        fn get_param(&self, _id: u32) -> Option<f32> { None }
-        fn lookup_param_id(&self, _n: &str) -> Option<u32> { None }
-        fn plugin_name(&self) -> &'static str { "foundation-tracked" }
-        fn plugin_vendor(&self) -> &'static str { "neume" }
+        fn params(&self) -> Vec<PluginParam> {
+            Vec::new()
+        }
+        fn set_param(&mut self, _id: u32, _v: f32) -> Result<(), PluginHostError> {
+            Ok(())
+        }
+        fn get_param(&self, _id: u32) -> Option<f32> {
+            None
+        }
+        fn lookup_param_id(&self, _n: &str) -> Option<u32> {
+            None
+        }
+        fn plugin_name(&self) -> &'static str {
+            "foundation-tracked"
+        }
+        fn plugin_vendor(&self) -> &'static str {
+            "neume"
+        }
     }
 
     #[test]
@@ -599,7 +665,10 @@ mod tests {
         assert!(h.gui_size().is_none(), "default gui_size must be None");
         assert!(!h.gui_is_open(), "default gui_is_open must be false");
         assert!(h.close_gui().is_ok(), "default close_gui must be Ok");
-        assert!(h.gui_set_scale(1.5).is_ok(), "default gui_set_scale must be Ok");
+        assert!(
+            h.gui_set_scale(1.5).is_ok(),
+            "default gui_set_scale must be Ok"
+        );
         assert!(
             h.midi_mapping_summary().is_none(),
             "default midi_mapping_summary must be None"
@@ -620,10 +689,15 @@ mod tests {
         #[cfg(target_os = "macos")]
         let handle = PluginWindowHandle::Cocoa(std::ptr::null_mut());
         #[cfg(target_os = "linux")]
-        let handle = PluginWindowHandle::X11 { display: std::ptr::null_mut(), window: 0 };
+        let handle = PluginWindowHandle::X11 {
+            display: std::ptr::null_mut(),
+            window: 0,
+        };
         #[cfg(target_os = "windows")]
         let handle = PluginWindowHandle::Win32(std::ptr::null_mut());
-        let err = h.open_gui(handle).expect_err("default open_gui returns NotSupported");
+        let err = h
+            .open_gui(handle)
+            .expect_err("default open_gui returns NotSupported");
         assert!(
             matches!(err, PluginHostError::NotSupported(_)),
             "expected NotSupported, got {err:?}"
@@ -638,7 +712,10 @@ mod tests {
         #[cfg(target_os = "macos")]
         let handle = PluginWindowHandle::Cocoa(std::ptr::null_mut());
         #[cfg(target_os = "linux")]
-        let handle = PluginWindowHandle::X11 { display: std::ptr::null_mut(), window: 0 };
+        let handle = PluginWindowHandle::X11 {
+            display: std::ptr::null_mut(),
+            window: 0,
+        };
         #[cfg(target_os = "windows")]
         let handle = PluginWindowHandle::Win32(std::ptr::null_mut());
         match h.open_gui(handle) {
@@ -656,13 +733,17 @@ mod tests {
     /// `param_range` walks the snapshot.
     struct OneParamHost;
     impl PluginHost for OneParamHost {
-        fn activate(&mut self, _sr: f32, _b: usize) -> Result<(), PluginHostError> { Ok(()) }
+        fn activate(&mut self, _sr: f32, _b: usize) -> Result<(), PluginHostError> {
+            Ok(())
+        }
         fn process(
             &mut self,
             _i: &[f32],
             _o: &mut [f32],
             _e: &[PluginEvent],
-        ) -> Result<(), PluginHostError> { Ok(()) }
+        ) -> Result<(), PluginHostError> {
+            Ok(())
+        }
         fn deactivate(&mut self) {}
         fn params(&self) -> Vec<PluginParam> {
             vec![PluginParam {
@@ -675,11 +756,21 @@ mod tests {
                 flags: PluginParamFlags::default(),
             }]
         }
-        fn set_param(&mut self, _id: u32, _v: f32) -> Result<(), PluginHostError> { Ok(()) }
-        fn get_param(&self, _id: u32) -> Option<f32> { None }
-        fn lookup_param_id(&self, _n: &str) -> Option<u32> { None }
-        fn plugin_name(&self) -> &'static str { "one-param" }
-        fn plugin_vendor(&self) -> &'static str { "neume" }
+        fn set_param(&mut self, _id: u32, _v: f32) -> Result<(), PluginHostError> {
+            Ok(())
+        }
+        fn get_param(&self, _id: u32) -> Option<f32> {
+            None
+        }
+        fn lookup_param_id(&self, _n: &str) -> Option<u32> {
+            None
+        }
+        fn plugin_name(&self) -> &'static str {
+            "one-param"
+        }
+        fn plugin_vendor(&self) -> &'static str {
+            "neume"
+        }
     }
 
     #[test]

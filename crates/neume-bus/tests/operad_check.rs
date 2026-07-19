@@ -100,10 +100,7 @@ fn parallel_commutativity_holds_on_full_pair_sample() {
         for y in sample() {
             let lhs = parallel(x.clone(), y.clone()).normalize();
             let rhs = parallel(y.clone(), x.clone()).normalize();
-            assert_eq!(
-                lhs, rhs,
-                "parallel_comm failed at\n  x={x:?}\n  y={y:?}"
-            );
+            assert_eq!(lhs, rhs, "parallel_comm failed at\n  x={x:?}\n  y={y:?}");
         }
     }
 }

@@ -226,10 +226,7 @@ impl TempoMap {
             // Synthesise a leading constant equal to the first explicit
             // point so the runtime has a defined BPM from tick 0.
             let head = self.points[0].clone();
-            self.points.insert(
-                0,
-                TempoPoint::constant(0, head.bpm),
-            );
+            self.points.insert(0, TempoPoint::constant(0, head.bpm));
         }
         // 3. Clamp ramps so each ramp ends at or before the next point.
         let len = self.points.len();
@@ -357,10 +354,7 @@ impl TempoMap {
             // the next point. When the ramp is None this is just
             // `point.bpm`; when the ramp ends before the next point we
             // hold at `ramp.target_bpm`.
-            let post_ramp_bpm = point
-                .ramp
-                .as_ref()
-                .map_or(point.bpm, |r| r.target_bpm);
+            let post_ramp_bpm = point.ramp.as_ref().map_or(point.bpm, |r| r.target_bpm);
             // Inside-ramp window cap.
             let active_ramp_end = ramp_target.unwrap_or(cursor);
             if cursor < active_ramp_end {
@@ -378,9 +372,7 @@ impl TempoMap {
                         segment_end,
                         ppq_f,
                     ),
-                    TempoCurve::Hold => {
-                        constant_seconds(point.bpm, cursor, segment_end, ppq_f)
-                    }
+                    TempoCurve::Hold => constant_seconds(point.bpm, cursor, segment_end, ppq_f),
                     _ => seconds_eased_ramp(
                         point.bpm,
                         ramp.target_bpm,
@@ -437,7 +429,12 @@ impl TempoMap {
                     let segment_seconds = self.seconds_for_ticks(cursor, segment_end);
                     if segment_seconds >= remaining {
                         return ticks_for_seconds_in_segment(
-                            self, point, cursor, segment_end, remaining, ppq_f,
+                            self,
+                            point,
+                            cursor,
+                            segment_end,
+                            remaining,
+                            ppq_f,
                         );
                     }
                     remaining -= segment_seconds;
@@ -448,26 +445,16 @@ impl TempoMap {
             // Past the ramp / no ramp: constant hold up to the next
             // point or, when no next point exists, integrate the
             // remainder using the closed-form constant.
-            let post_ramp_bpm = point
-                .ramp
-                .as_ref()
-                .map_or(point.bpm, |r| r.target_bpm);
+            let post_ramp_bpm = point.ramp.as_ref().map_or(point.bpm, |r| r.target_bpm);
             match next_tick_opt {
                 None => {
-                    let dticks =
-                        (remaining * post_ramp_bpm * ppq_f / 60.0).round() as Ticks;
+                    let dticks = (remaining * post_ramp_bpm * ppq_f / 60.0).round() as Ticks;
                     return cursor + dticks.max(0);
                 }
                 Some(next_tick) => {
-                    let segment_seconds = constant_seconds(
-                        post_ramp_bpm,
-                        cursor,
-                        next_tick,
-                        ppq_f,
-                    );
+                    let segment_seconds = constant_seconds(post_ramp_bpm, cursor, next_tick, ppq_f);
                     if segment_seconds >= remaining {
-                        let dticks =
-                            (remaining * post_ramp_bpm * ppq_f / 60.0).round() as Ticks;
+                        let dticks = (remaining * post_ramp_bpm * ppq_f / 60.0).round() as Ticks;
                         return (cursor + dticks.max(0)).min(next_tick);
                     }
                     remaining -= segment_seconds;
@@ -541,8 +528,7 @@ fn seconds_eased_ramp(
     // tick), fall back to a midpoint-rule evaluation.
     let span_ticks = (end - start) as f64;
     if span_ticks <= 1.0 {
-        let mid_u = (((start as f64) + span_ticks * 0.5) - t0 as f64)
-            / ((t1 - t0).max(1) as f64);
+        let mid_u = (((start as f64) + span_ticks * 0.5) - t0 as f64) / ((t1 - t0).max(1) as f64);
         let e = curve.ease(mid_u.clamp(0.0, 1.0));
         let bpm = (b0 + (b1 - b0) * e).max(1e-6);
         return span_ticks * 60.0 / (bpm * ppq_f);
@@ -655,7 +641,13 @@ mod tests {
         // 60 -> 120 BPM over 4 bars at PPQ 480.
         let m = map_with_ppq(
             480,
-            vec![TempoPoint::ramp(0, 60.0, 4 * BAR_TICKS, 120.0, TempoCurve::Linear)],
+            vec![TempoPoint::ramp(
+                0,
+                60.0,
+                4 * BAR_TICKS,
+                120.0,
+                TempoCurve::Linear,
+            )],
         );
         let mid = m.bpm_at(2 * BAR_TICKS);
         assert!((mid - 90.0).abs() < 1e-6, "midpoint bpm = {mid}");
@@ -667,7 +659,13 @@ mod tests {
         // seconds = span_ticks * 60 / ppq / (b1-b0) * ln(b1/b0)
         let m = map_with_ppq(
             480,
-            vec![TempoPoint::ramp(0, 60.0, 4 * BAR_TICKS, 120.0, TempoCurve::Linear)],
+            vec![TempoPoint::ramp(
+                0,
+                60.0,
+                4 * BAR_TICKS,
+                120.0,
+                TempoCurve::Linear,
+            )],
         );
         // Integrate across 8 bars: 4 bars of ramp + 4 bars at 120 BPM.
         let seconds = m.seconds_for_ticks(0, 8 * BAR_TICKS);
@@ -746,11 +744,23 @@ mod tests {
         // of the linear one - it never blows up.
         let lin = map_with_ppq(
             480,
-            vec![TempoPoint::ramp(0, 60.0, 4 * BAR_TICKS, 120.0, TempoCurve::Linear)],
+            vec![TempoPoint::ramp(
+                0,
+                60.0,
+                4 * BAR_TICKS,
+                120.0,
+                TempoCurve::Linear,
+            )],
         );
         let ein = map_with_ppq(
             480,
-            vec![TempoPoint::ramp(0, 60.0, 4 * BAR_TICKS, 120.0, TempoCurve::EaseIn)],
+            vec![TempoPoint::ramp(
+                0,
+                60.0,
+                4 * BAR_TICKS,
+                120.0,
+                TempoCurve::EaseIn,
+            )],
         );
         let lin_s = lin.seconds_for_ticks(0, 4 * BAR_TICKS);
         let ein_s = ein.seconds_for_ticks(0, 4 * BAR_TICKS);

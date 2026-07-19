@@ -443,9 +443,7 @@ impl PatchField {
             "filt_decay" | "filter_decay" => Some(Self::FiltDecay),
             "filt_sustain" | "filter_sustain" => Some(Self::FiltSustain),
             "filt_release" | "filter_release" => Some(Self::FiltRelease),
-            "filt_env_amount" | "filter_env_amount" | "env_amount" => {
-                Some(Self::FiltEnvAmount)
-            }
+            "filt_env_amount" | "filter_env_amount" | "env_amount" => Some(Self::FiltEnvAmount),
             "key_track" | "keytrack" => Some(Self::KeyTrack),
             "lfo_rate" | "lfo_freq" | "lfo_freq_hz" | "lfo_frequency" => Some(Self::LfoRate),
             "lfo_to_pitch" | "lfo_pitch" => Some(Self::LfoToPitch),
@@ -487,10 +485,7 @@ impl PatchField {
             Self::Gain => (0.0, 1.5),
             Self::Pan => (-1.0, 1.0),
             Self::ReverbSend => (0.0, 1.0),
-            Self::Osc1Level
-            | Self::Osc2Level
-            | Self::SubLevel
-            | Self::NoiseLevel => (0.0, 1.5),
+            Self::Osc1Level | Self::Osc2Level | Self::SubLevel | Self::NoiseLevel => (0.0, 1.5),
             Self::Osc2Detune => (-100.0, 100.0),
             Self::AmpAttack
             | Self::AmpDecay
@@ -713,12 +708,13 @@ mod tests {
     #[test]
     fn json_round_trip_for_every_preset() {
         for name in presets::names() {
-            let p = presets::lookup(name)
-                .unwrap_or_else(|| panic!("preset `{name}` registered in names() but lookup returned None"));
-            let json = serde_json::to_string(&p)
-                .unwrap_or_else(|e| panic!("serialise {name}: {e}"));
-            let back: Patch = serde_json::from_str(&json)
-                .unwrap_or_else(|e| panic!("deserialise {name}: {e}"));
+            let p = presets::lookup(name).unwrap_or_else(|| {
+                panic!("preset `{name}` registered in names() but lookup returned None")
+            });
+            let json =
+                serde_json::to_string(&p).unwrap_or_else(|e| panic!("serialise {name}: {e}"));
+            let back: Patch =
+                serde_json::from_str(&json).unwrap_or_else(|e| panic!("deserialise {name}: {e}"));
             assert_eq!(p, back, "round-trip mismatch for preset {name}");
         }
     }

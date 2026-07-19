@@ -110,7 +110,12 @@ fn classify_a_to_b_then_b_to_a_inverts_breaking_kinds() {
     let backward_removed = backward
         .breaking
         .iter()
-        .filter(|c| matches!(c, panproto_check::classify::BreakingChange::RemovedVertex { .. }))
+        .filter(|c| {
+            matches!(
+                c,
+                panproto_check::classify::BreakingChange::RemovedVertex { .. }
+            )
+        })
         .count();
     assert_eq!(
         forward_added, backward_removed,
@@ -218,12 +223,9 @@ fn path_diffs_decompose_the_composite_diff() {
     // least one step diff (modulo cancellation: schemas replace
     // entirely between commits, so a vertex present in r3 but
     // absent from r1 must have appeared at exactly one of the steps).
-    let added_composite: std::collections::BTreeSet<_> =
-        composite.added_vertices.iter().collect();
-    let added_any_step: std::collections::BTreeSet<_> = steps
-        .iter()
-        .flat_map(|s| s.added_vertices.iter())
-        .collect();
+    let added_composite: std::collections::BTreeSet<_> = composite.added_vertices.iter().collect();
+    let added_any_step: std::collections::BTreeSet<_> =
+        steps.iter().flat_map(|s| s.added_vertices.iter()).collect();
     for v in &added_composite {
         assert!(
             added_any_step.contains(*v),
@@ -253,8 +255,5 @@ fn schema_at_loads_the_committed_schema() {
     let rev = h.commit_schema(&s, "p", "alice").expect("commit");
     let loaded = h.schema_at(rev).expect("schema_at");
     // The vertex `pattern` is present in the loaded schema.
-    assert!(loaded
-        .vertices
-        .keys()
-        .any(|n| n.as_str() == "pattern"));
+    assert!(loaded.vertices.keys().any(|n| n.as_str() == "pattern"));
 }

@@ -106,6 +106,9 @@ mod tests {
             ],
         };
         let s = render_tempo_map(&map);
-        assert!(s.contains("ramp -> 140 at tick 30720 (curve ease-in-out)"), "{s}");
+        assert!(
+            s.contains("ramp -> 140 at tick 30720 (curve ease-in-out)"),
+            "{s}"
+        );
     }
 }

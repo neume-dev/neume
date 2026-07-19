@@ -15,78 +15,111 @@ use crate::commands::registry::{CommandContext, CommandRegistry};
 
 /// Install every composition command into `r`.
 pub fn install(r: &mut CommandRegistry) {
-    r.register("parse", &[], Arc::new(|ctx, _args| {
-        ctx.app.reparse()?;
-        Ok(())
-    }));
-    r.register("save", &["w"], Arc::new(|ctx, args| {
-        let path = args.first().map(PathBuf::from);
-        ctx.app.save(path.as_deref())?;
-        Ok(())
-    }));
-    r.register("open", &["e"], Arc::new(|ctx, args| {
-        let path = args
-            .first()
-            .ok_or_else(|| anyhow!("usage: :open <path>"))?;
-        ctx.app.open(path)?;
-        Ok(())
-    }));
+    r.register(
+        "parse",
+        &[],
+        Arc::new(|ctx, _args| {
+            ctx.app.reparse()?;
+            Ok(())
+        }),
+    );
+    r.register(
+        "save",
+        &["w"],
+        Arc::new(|ctx, args| {
+            let path = args.first().map(PathBuf::from);
+            ctx.app.save(path.as_deref())?;
+            Ok(())
+        }),
+    );
+    r.register(
+        "open",
+        &["e"],
+        Arc::new(|ctx, args| {
+            let path = args.first().ok_or_else(|| anyhow!("usage: :open <path>"))?;
+            ctx.app.open(path)?;
+            Ok(())
+        }),
+    );
     r.register("export", &[], Arc::new(export));
     r.register("schedule", &[], Arc::new(schedule_print));
     r.register("denote", &[], Arc::new(denote_dump));
     r.register("theory", &[], Arc::new(theory_print));
     r.register("eval", &[], Arc::new(eval_expr));
     r.register("goto", &[], Arc::new(goto));
-    r.register("help", &["h"], Arc::new(|ctx, _args| {
-        ctx.app.show_help = !ctx.app.show_help;
-        Ok(())
-    }));
+    r.register(
+        "help",
+        &["h"],
+        Arc::new(|ctx, _args| {
+            ctx.app.show_help = !ctx.app.show_help;
+            Ok(())
+        }),
+    );
     // `:language` (alias `:lang`, `:view`) opens the Ctrl-Shift-L
     // language-view picker. This is the keyboard-free fallback for
     // terminals (Terminal.app, VSCode terminal) that intercept the
     // chord at the OS level.
-    r.register("language", &["lang", "view"], Arc::new(|ctx, _args| {
-        ctx.app.toggle_language_view_menu();
-        Ok(())
-    }));
-    r.register("quit", &["q"], Arc::new(|ctx, _args| {
-        ctx.app.should_quit = true;
-        Ok(())
-    }));
-    r.register("run", &[], Arc::new(|ctx, _args| {
-        ctx.app.toggle_mode();
-        Ok(())
-    }));
-    r.register("save-project", &[], Arc::new(|ctx, args| {
-        let path = args.first().map(PathBuf::from);
-        ctx.app.save_project(path.as_deref())?;
-        Ok(())
-    }));
-    r.register("load-project", &[], Arc::new(|ctx, args| {
-        let path = args
-            .first()
-            .ok_or_else(|| anyhow!("usage: :load-project <path>"))?;
-        ctx.app.load_project(&PathBuf::from(path))?;
-        Ok(())
-    }));
+    r.register(
+        "language",
+        &["lang", "view"],
+        Arc::new(|ctx, _args| {
+            ctx.app.toggle_language_view_menu();
+            Ok(())
+        }),
+    );
+    r.register(
+        "quit",
+        &["q"],
+        Arc::new(|ctx, _args| {
+            ctx.app.should_quit = true;
+            Ok(())
+        }),
+    );
+    r.register(
+        "run",
+        &[],
+        Arc::new(|ctx, _args| {
+            ctx.app.toggle_mode();
+            Ok(())
+        }),
+    );
+    r.register(
+        "save-project",
+        &[],
+        Arc::new(|ctx, args| {
+            let path = args.first().map(PathBuf::from);
+            ctx.app.save_project(path.as_deref())?;
+            Ok(())
+        }),
+    );
+    r.register(
+        "load-project",
+        &[],
+        Arc::new(|ctx, args| {
+            let path = args
+                .first()
+                .ok_or_else(|| anyhow!("usage: :load-project <path>"))?;
+            ctx.app.load_project(&PathBuf::from(path))?;
+            Ok(())
+        }),
+    );
     r.register("click", &[], Arc::new(click_command));
     r.register("count-in", &[], Arc::new(count_in_command));
 }
 
-fn click_command(
-    ctx: &mut CommandContext<'_>,
-    args: &[String],
-) -> Result<(), anyhow::Error> {
+fn click_command(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
     let sub = args
         .first()
         .ok_or_else(|| anyhow!("usage: :click on|off|vol DB|freq HZ|accent HZ|accent-on BEAT"))?;
     match sub.as_str() {
         "on" => {
-            ctx.app.push_command(crate::bridge::live::Command::SetClickEnabled(true));
+            ctx.app
+                .push_command(crate::bridge::live::Command::SetClickEnabled(true));
             ctx.app.snapshot.click_enabled = true;
         }
         "off" => {
-            ctx.app.push_command(crate::bridge::live::Command::SetClickEnabled(false));
+            ctx.app
+                .push_command(crate::bridge::live::Command::SetClickEnabled(false));
             ctx.app.snapshot.click_enabled = false;
         }
         "vol" | "volume" => {
@@ -96,7 +129,8 @@ fn click_command(
             let db: f32 = raw
                 .parse()
                 .map_err(|_| anyhow!("invalid dB value `{raw}`"))?;
-            ctx.app.push_command(crate::bridge::live::Command::SetClickVolume(db));
+            ctx.app
+                .push_command(crate::bridge::live::Command::SetClickVolume(db));
         }
         "freq" | "frequency" => {
             let raw = args
@@ -131,9 +165,7 @@ fn click_command(
             let raw = args
                 .get(1)
                 .ok_or_else(|| anyhow!("usage: :click accent-on <beat>"))?;
-            let beat: u32 = raw
-                .parse()
-                .map_err(|_| anyhow!("invalid beat `{raw}`"))?;
+            let beat: u32 = raw.parse().map_err(|_| anyhow!("invalid beat `{raw}`"))?;
             ctx.app
                 .push_command(crate::bridge::live::Command::SetClickAccentOn(beat));
         }
@@ -142,10 +174,7 @@ fn click_command(
     Ok(())
 }
 
-fn count_in_command(
-    ctx: &mut CommandContext<'_>,
-    args: &[String],
-) -> Result<(), anyhow::Error> {
+fn count_in_command(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
     let raw = args
         .first()
         .ok_or_else(|| anyhow!("usage: :count-in <bars>"))?;
@@ -165,7 +194,10 @@ fn schedule_or_err<'a>(ctx: &'a CommandContext<'_>) -> Result<&'a Schedule, anyh
         .ok_or_else(|| anyhow!("no schedule available; run :parse"))
 }
 
-fn pick_pattern<'a>(sched: &'a Schedule, voice: Option<&str>) -> Result<(&'a str, &'a Pattern<MidiEvent>), anyhow::Error> {
+fn pick_pattern<'a>(
+    sched: &'a Schedule,
+    voice: Option<&str>,
+) -> Result<(&'a str, &'a Pattern<MidiEvent>), anyhow::Error> {
     match voice {
         Some(name) => sched
             .voices
@@ -221,7 +253,9 @@ struct KwArgs {
 
 fn export(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
     if args.len() < 2 {
-        bail!("usage: :export <midi|lilypond|musicxml|rpp> <path> [--voice NAME] [--bpm N] [--ppq N]");
+        bail!(
+            "usage: :export <midi|lilypond|musicxml|rpp> <path> [--voice NAME] [--bpm N] [--ppq N]"
+        );
     }
     let fmt = args[0].as_str();
     let path = PathBuf::from(&args[1]);
@@ -250,11 +284,7 @@ fn export(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::E
                     let (n, p) = pick_pattern(sched, Some(v))?;
                     vec![(n, p)]
                 }
-                None => sched
-                    .voices
-                    .iter()
-                    .map(|(k, v)| (k.as_str(), v))
-                    .collect(),
+                None => sched.voices.iter().map(|(k, v)| (k.as_str(), v)).collect(),
             };
             let opts = MusicXmlOptions {
                 part_name: title.as_str(),
@@ -272,11 +302,7 @@ fn export(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::E
                     let (n, p) = pick_pattern(sched, Some(v))?;
                     vec![(n, p)]
                 }
-                None => sched
-                    .voices
-                    .iter()
-                    .map(|(k, v)| (k.as_str(), v))
-                    .collect(),
+                None => sched.voices.iter().map(|(k, v)| (k.as_str(), v)).collect(),
             };
             let opts = RppOptions {
                 bpm,
@@ -301,7 +327,11 @@ fn schedule_print(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), a
         let (_, pat) = pick_pattern(sched, Some(&name))?;
         format!("voice {name}: {} events", pat.events().len())
     } else {
-        format!("{} voices, {} sections", sched.voices.len(), sched.sections.len())
+        format!(
+            "{} voices, {} sections",
+            sched.voices.len(),
+            sched.sections.len()
+        )
     };
     ctx.app.snapshot.push_message(summary, false);
     Ok(())
@@ -315,8 +345,8 @@ fn denote_dump(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyh
         .as_deref()
         .ok_or_else(|| anyhow!("no program loaded"))?;
     let schema = neume_dsl::denote::denote(prog)?;
-    let json = serde_json::to_string_pretty(&schema)
-        .map_err(|e| anyhow!("denote JSON error: {e}"))?;
+    let json =
+        serde_json::to_string_pretty(&schema).map_err(|e| anyhow!("denote JSON error: {e}"))?;
     let mut out_path: Option<PathBuf> = None;
     let mut iter = args.iter();
     while let Some(tok) = iter.next() {
@@ -375,7 +405,9 @@ fn eval_expr(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow
 }
 
 fn goto(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
-    let target = args.first().ok_or_else(|| anyhow!("usage: :goto BAR | VOICE"))?;
+    let target = args
+        .first()
+        .ok_or_else(|| anyhow!("usage: :goto BAR | VOICE"))?;
     if let Ok(bar) = target.parse::<u32>() {
         ctx.app.composition.current_bar = bar;
         ctx.app

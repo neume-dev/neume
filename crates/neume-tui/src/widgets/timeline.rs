@@ -38,8 +38,14 @@ fn collect_sections(app: &App) -> Vec<(String, Option<BarRange>)> {
     };
     let mut out = Vec::new();
     for stmt in &prog.statements {
-        if let Stmt::SectionDecl { name, unit, range, .. } = stmt {
-            if matches!(unit, SectionUnit::Bars | SectionUnit::Cycles | SectionUnit::Gongans) {
+        if let Stmt::SectionDecl {
+            name, unit, range, ..
+        } = stmt
+        {
+            if matches!(
+                unit,
+                SectionUnit::Bars | SectionUnit::Cycles | SectionUnit::Gongans
+            ) {
                 out.push((name.clone(), *range));
             } else {
                 out.push((name.clone(), None));
@@ -66,9 +72,10 @@ fn render_line(app: &App, sections: &[(String, Option<BarRange>)], head_bar: u32
     }
     let mut spans = Vec::new();
     for (name, range) in sections {
-        let range_text = range.map_or_else(|| "free".to_owned(), |r| format!("{}..{}", r.start, r.end));
-        let highlight = range
-            .is_some_and(|r| i64::from(head_bar) >= r.start && i64::from(head_bar) < r.end);
+        let range_text =
+            range.map_or_else(|| "free".to_owned(), |r| format!("{}..{}", r.start, r.end));
+        let highlight =
+            range.is_some_and(|r| i64::from(head_bar) >= r.start && i64::from(head_bar) < r.end);
         let style = if highlight {
             app.theme.style(Role::Playing)
         } else {

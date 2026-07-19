@@ -262,14 +262,7 @@ impl PresetPicker {
         let force_open = !self.filter.is_empty();
         let mut out: Vec<PickerRow> = Vec::new();
         let mut prefix: Vec<String> = Vec::new();
-        walk_category_tree(
-            &root,
-            &mut prefix,
-            0,
-            &self.expanded,
-            force_open,
-            &mut out,
-        );
+        walk_category_tree(&root, &mut prefix, 0, &self.expanded, force_open, &mut out);
         out
     }
 }
@@ -303,10 +296,7 @@ pub fn resolve_vst3_class_id(
     }
     // Look up the bundle in the cache.
     let bundle = Path::new(bundle_path);
-    let matches: Vec<&PluginDescriptor> = cache
-        .iter()
-        .filter(|d| d.path == bundle)
-        .collect();
+    let matches: Vec<&PluginDescriptor> = cache.iter().filter(|d| d.path == bundle).collect();
     match (plugin_selector, matches.as_slice()) {
         // One class in the bundle and no selector: take it.
         (None, [only]) => Some(normalised(&only.class_id)),
@@ -335,9 +325,27 @@ pub fn resolve_vst3_class_id(
 #[must_use]
 pub fn bus_at_cursor(lines: &[String], cursor_row: usize) -> Option<(String, usize)> {
     let top_level_starters = [
-        "bus ", "voice ", "loop ", "section ", "scene ", "let ", "theory ",
-        "macro ", "lens ", "kernel ", "import ", "module ", "mod ", "handler ",
-        "improv ", "use ", "directive ", "match ", "do ", "at ", "zoom ",
+        "bus ",
+        "voice ",
+        "loop ",
+        "section ",
+        "scene ",
+        "let ",
+        "theory ",
+        "macro ",
+        "lens ",
+        "kernel ",
+        "import ",
+        "module ",
+        "mod ",
+        "handler ",
+        "improv ",
+        "use ",
+        "directive ",
+        "match ",
+        "do ",
+        "at ",
+        "zoom ",
     ];
     // Find the nearest preceding `bus` row.
     let mut bus_row: Option<usize> = None;
@@ -357,9 +365,7 @@ pub fn bus_at_cursor(lines: &[String], cursor_row: usize) -> Option<(String, usi
         } else if i > bus_row.unwrap_or(usize::MAX) {
             // Walk continuation lines: a top-level declaration on any
             // row after the bus header closes the bus scope.
-            let starts_decl = top_level_starters
-                .iter()
-                .any(|s| trimmed.starts_with(s));
+            let starts_decl = top_level_starters.iter().any(|s| trimmed.starts_with(s));
             if starts_decl {
                 bus_row = None;
                 bus_name = None;
@@ -379,11 +385,7 @@ pub fn bus_at_cursor(lines: &[String], cursor_row: usize) -> Option<(String, usi
 /// the header. Returns the rewritten line list. If `bus_row` is out
 /// of range the input is returned unchanged.
 #[must_use]
-pub fn rewrite_bus_preset(
-    lines: &[String],
-    bus_row: usize,
-    preset_path: &str,
-) -> Vec<String> {
+pub fn rewrite_bus_preset(lines: &[String], bus_row: usize, preset_path: &str) -> Vec<String> {
     let mut out: Vec<String> = lines.to_vec();
     let Some(line) = out.get_mut(bus_row) else {
         return out;
@@ -424,10 +426,7 @@ fn find_preset_clause(line: &str) -> Option<usize> {
             i += 1;
             continue;
         }
-        if !in_quote
-            && i + needle.len() <= bytes.len()
-            && &bytes[i..i + needle.len()] == needle
-        {
+        if !in_quote && i + needle.len() <= bytes.len() && &bytes[i..i + needle.len()] == needle {
             // Word boundary checks: preceded by whitespace or start of
             // string, followed by whitespace or quote.
             let prev_ok = i == 0 || bytes[i - 1].is_ascii_whitespace();
@@ -444,18 +443,14 @@ fn find_preset_clause(line: &str) -> Option<usize> {
 }
 
 /// Render the picker over `area`.
-pub fn draw(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    picker: &PresetPicker,
-    theme: &Theme,
-) {
-    let centred = centre(area, area.width.saturating_sub(8).min(96), area.height.saturating_sub(4).min(28));
-    frame.render_widget(Clear, centred);
-    frame.render_widget(
-        Block::default().style(theme.style(Role::Panel)),
-        centred,
+pub fn draw(frame: &mut Frame<'_>, area: Rect, picker: &PresetPicker, theme: &Theme) {
+    let centred = centre(
+        area,
+        area.width.saturating_sub(8).min(96),
+        area.height.saturating_sub(4).min(28),
     );
+    frame.render_widget(Clear, centred);
+    frame.render_widget(Block::default().style(theme.style(Role::Panel)), centred);
     let title_label = picker
         .plugin_label
         .clone()
@@ -475,15 +470,20 @@ pub fn draw(
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(1),     // filter line
-            Constraint::Min(3),        // tree body
-            Constraint::Length(1),     // footer
+            Constraint::Length(1), // filter line
+            Constraint::Min(3),    // tree body
+            Constraint::Length(1), // footer
         ])
-        .split(inner.inner(Margin { horizontal: 1, vertical: 0 }));
+        .split(inner.inner(Margin {
+            horizontal: 1,
+            vertical: 0,
+        }));
 
     // Filter line.
     let filter_style = if picker.filtering {
-        theme.style(Role::Foreground).add_modifier(Modifier::REVERSED)
+        theme
+            .style(Role::Foreground)
+            .add_modifier(Modifier::REVERSED)
     } else {
         theme.style(Role::ForegroundDim)
     };
@@ -501,7 +501,9 @@ pub fn draw(
     for (vi, row) in rows.iter().enumerate().skip(scroll).take(body_height) {
         let highlight = vi == picker.cursor;
         let style = if highlight {
-            theme.style(Role::Foreground).add_modifier(Modifier::REVERSED)
+            theme
+                .style(Role::Foreground)
+                .add_modifier(Modifier::REVERSED)
         } else {
             theme.style(Role::Foreground)
         };
@@ -535,12 +537,15 @@ fn render_row(
     theme: &Theme,
 ) -> Line<'static> {
     match row {
-        PickerRow::Category { depth, label, open, .. } => {
+        PickerRow::Category {
+            depth, label, open, ..
+        } => {
             let indent = "  ".repeat(*depth);
             let marker = if *open { "▼ " } else { "▶ " };
-            Line::from(vec![
-                Span::styled(format!("{indent}{marker}{label}"), style.add_modifier(Modifier::BOLD)),
-            ])
+            Line::from(vec![Span::styled(
+                format!("{indent}{marker}{label}"),
+                style.add_modifier(Modifier::BOLD),
+            )])
         }
         PickerRow::Preset { depth, index } => {
             let indent = "  ".repeat(*depth + 1);
@@ -659,9 +664,7 @@ mod tests {
 
     #[test]
     fn rewrite_appends_preset_clause_when_absent() {
-        let lines: Vec<String> = vec![
-            "bus p : vst3 '/x.vst3' plugin 'Prophet-5 V'".into(),
-        ];
+        let lines: Vec<String> = vec!["bus p : vst3 '/x.vst3' plugin 'Prophet-5 V'".into()];
         let out = rewrite_bus_preset(&lines, 0, "/tmp/Lead.vstpreset");
         assert_eq!(
             out[0],
@@ -671,10 +674,8 @@ mod tests {
 
     #[test]
     fn rewrite_replaces_existing_preset_clause() {
-        let lines: Vec<String> = vec![
-            "bus p : vst3 '/x.vst3' plugin 'Prophet-5 V' preset '/tmp/Old.vstpreset'"
-                .into(),
-        ];
+        let lines: Vec<String> =
+            vec!["bus p : vst3 '/x.vst3' plugin 'Prophet-5 V' preset '/tmp/Old.vstpreset'".into()];
         let out = rewrite_bus_preset(&lines, 0, "/tmp/New.vstpreset");
         assert_eq!(
             out[0],
@@ -713,18 +714,31 @@ mod tests {
         );
         let rows = picker.visible_rows();
         // Expect one folder + one preset.
-        assert!(rows.iter().any(|r| matches!(r, PickerRow::Category { label, .. } if label == "Arturia")));
+        assert!(
+            rows.iter()
+                .any(|r| matches!(r, PickerRow::Category { label, .. } if label == "Arturia"))
+        );
         assert!(rows.iter().any(|r| matches!(r, PickerRow::Preset { .. })));
-        assert!(!rows.iter().any(|r|
-            matches!(r, PickerRow::Category { label, .. } if label == "Surge")
-        ));
+        assert!(
+            !rows
+                .iter()
+                .any(|r| matches!(r, PickerRow::Category { label, .. } if label == "Surge"))
+        );
     }
 
     #[test]
     fn filter_string_narrows_visible_rows() {
         let presets = vec![
-            preset("lead-core", "AAAA0000000000000000000000000000", &["Arturia", "P5"]),
-            preset("bass-thump", "AAAA0000000000000000000000000000", &["Arturia", "P5"]),
+            preset(
+                "lead-core",
+                "AAAA0000000000000000000000000000",
+                &["Arturia", "P5"],
+            ),
+            preset(
+                "bass-thump",
+                "AAAA0000000000000000000000000000",
+                &["Arturia", "P5"],
+            ),
         ];
         let mut picker = PresetPicker::new(
             "x".into(),
@@ -745,11 +759,7 @@ mod tests {
 
     #[test]
     fn cursor_clamps_to_visible_rows() {
-        let presets = vec![preset(
-            "a",
-            "AAAA0000000000000000000000000000",
-            &["Cat"],
-        )];
+        let presets = vec![preset("a", "AAAA0000000000000000000000000000", &["Cat"])];
         let mut picker = PresetPicker::new(
             "x".into(),
             0,

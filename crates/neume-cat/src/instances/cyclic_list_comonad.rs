@@ -60,12 +60,16 @@ impl ValueRoundTrip for CycList3 {
                 for (i, item) in items.iter().enumerate() {
                     match item {
                         panproto_gat::ModelValue::Int(n) => elems[i] = *n,
-                        other => return Err(format!("CycList3: expected Int at {i}, got {other:?}")),
+                        other => {
+                            return Err(format!("CycList3: expected Int at {i}, got {other:?}"));
+                        }
                     }
                 }
                 Ok(Self { elems })
             }
-            other => Err(format!("CycList3: expected List of length 3, got {other:?}")),
+            other => Err(format!(
+                "CycList3: expected List of length 3, got {other:?}"
+            )),
         }
     }
 }
@@ -190,9 +194,7 @@ impl CoKArr {
                 return candidate;
             }
         }
-        panic!(
-            "CoKArr::compose({g:?}, {f:?}): result {composed} not in sampled carrier"
-        );
+        panic!("CoKArr::compose({g:?}, {f:?}): result {composed} not in sampled carrier");
     }
 
     /// Assert that the sampled carrier is closed under composition.

@@ -22,10 +22,10 @@ use panproto_schema::{Protocol, SchemaBuilder};
 
 use crate::registry::{Language, Registry};
 
-use super::foreign_common::{ForeignViewSpec, parse_foreign_view};
 use super::ProgramView;
 #[cfg(test)]
 use super::VoiceView;
+use super::foreign_common::{ForeignViewSpec, parse_foreign_view};
 
 /// The marker-carrier kind ABC uses is `noCommentText` (the body
 /// child of an `N:` tune-header line). `parse_foreign_view` will
@@ -127,9 +127,7 @@ fn emit_inner(pv: &ProgramView) -> Result<String, String> {
         .edge("kl", "kx", "child_of", None)
         .map_err(|e| format!("schema: {e}"))?
         .constraint("kx", "literal-value", "C");
-    let schema = b
-        .build_abstract()
-        .map_err(|e| format!("build: {e}"))?;
+    let schema = b.build_abstract().map_err(|e| format!("build: {e}"))?;
     let reg = Registry::global();
     let bytes = reg
         .inner()

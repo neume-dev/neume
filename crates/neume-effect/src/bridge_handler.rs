@@ -56,9 +56,7 @@ impl Handler for BridgeHandler {
         let name = match &effect.args {
             ModelValue::Str(s) => s.clone(),
             _ => {
-                return Err(HandlerError::Rejected(
-                    "bridge apply: expected Str".into(),
-                ));
+                return Err(HandlerError::Rejected("bridge apply: expected Str".into()));
             }
         };
         self.applied.push(name.clone());
@@ -80,10 +78,7 @@ mod tests {
                 ModelValue::Str("western_to_carnatic".into()),
             ))
             .unwrap();
-        assert_eq!(
-            r,
-            ModelValue::Str("bridged:western_to_carnatic".into())
-        );
+        assert_eq!(r, ModelValue::Str("bridged:western_to_carnatic".into()));
     }
 
     #[test]

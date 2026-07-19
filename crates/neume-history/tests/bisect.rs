@@ -1,9 +1,7 @@
 //! Predicate-driven bisect over the commit DAG: soundness,
 //! minimality, and log-time properties.
 
-use neume_core::{
-    midi_event_schema, pattern_schema, section_schema, voice_schema,
-};
+use neume_core::{midi_event_schema, pattern_schema, section_schema, voice_schema};
 use neume_history::History;
 use panproto_gat::Name;
 
@@ -65,7 +63,11 @@ fn bisect_finds_the_introducing_commit_of_a_vertex() {
         .find(|r| r.revision == result)
         .expect("result in revisions")
         .parents;
-    assert_eq!(parents.len(), 1, "linear chain; result should have one parent");
+    assert_eq!(
+        parents.len(),
+        1,
+        "linear chain; result should have one parent"
+    );
     let parent_schema = h.schema_at(parents[0]).expect("parent schema");
     assert!(
         !parent_schema.vertices.contains_key(&Name::from("voice")),
@@ -80,9 +82,7 @@ fn bisect_with_adjacent_good_bad_returns_bad() {
     let good = h
         .commit_schema(&midi_event_schema().unwrap(), "g", "a")
         .unwrap();
-    let bad = h
-        .commit_schema(&voice_schema().unwrap(), "b", "a")
-        .unwrap();
+    let bad = h.commit_schema(&voice_schema().unwrap(), "b", "a").unwrap();
 
     let result = h
         .bisect(good, bad, |s| s.vertices.contains_key(&Name::from("voice")))
@@ -116,7 +116,9 @@ fn bisect_log_time_step_bound() {
     // between section and voice, so each is a real diff against
     // the previous one, while the vertex `section` first appears
     // at index 8 (when section is staged).
-    let bad_seq = [&section, &voice, &section, &voice, &section, &voice, &section, &voice];
+    let bad_seq = [
+        &section, &voice, &section, &voice, &section, &voice, &section, &voice,
+    ];
     for (i, s) in bad_seq.iter().enumerate() {
         revs.push(
             h.commit_schema(s, &format!("bad {i}"), "a")

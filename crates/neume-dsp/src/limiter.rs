@@ -225,8 +225,10 @@ mod tests {
             max_out = max_out.max(lch.abs()).max(rch.abs());
         }
         // Allow a tiny tolerance for the trailing forward smoother.
-        assert!(max_out <= ceiling_lin * 1.05,
-            "exceeded ceiling: {max_out} > {ceiling_lin}");
+        assert!(
+            max_out <= ceiling_lin * 1.05,
+            "exceeded ceiling: {max_out} > {ceiling_lin}"
+        );
     }
 
     #[test]
@@ -240,8 +242,11 @@ mod tests {
             let mut rch = x;
             l.process_frame(&mut lch, &mut rch);
         }
-        assert!(l.gain_reduction_db().abs() < 0.1,
-            "quiet input should not trigger reduction: {}", l.gain_reduction_db());
+        assert!(
+            l.gain_reduction_db().abs() < 0.1,
+            "quiet input should not trigger reduction: {}",
+            l.gain_reduction_db()
+        );
     }
 
     #[test]
@@ -271,8 +276,11 @@ mod tests {
             let mut rch = 0.0;
             l.process_frame(&mut lch, &mut rch);
         }
-        assert!(l.gain_reduction_db().abs() < 0.1,
-            "release didn't recover: {}", l.gain_reduction_db());
+        assert!(
+            l.gain_reduction_db().abs() < 0.1,
+            "release didn't recover: {}",
+            l.gain_reduction_db()
+        );
     }
 
     /// With ceiling at 0 dBFS and the input well below it (-6 dBFS
@@ -307,8 +315,10 @@ mod tests {
         }
         let want_db = 20.0 * amp.log10();
         let got_db = 20.0 * peak.max(1e-12).log10();
-        assert!((got_db - want_db).abs() < 0.05,
-            "below-ceiling peak: got {got_db} dB, want {want_db} dB");
+        assert!(
+            (got_db - want_db).abs() < 0.05,
+            "below-ceiling peak: got {got_db} dB, want {want_db} dB"
+        );
     }
 
     /// Impulse fed at frame 0 with default 5 ms / 48 kHz lookahead
@@ -342,8 +352,10 @@ mod tests {
                 peak_idx = i;
             }
         }
-        assert!((peak_idx as i64 - 240).abs() <= 2,
-            "impulse peak at frame {peak_idx}, expected ~240");
+        assert!(
+            (peak_idx as i64 - 240).abs() <= 2,
+            "impulse peak at frame {peak_idx}, expected ~240"
+        );
     }
 
     /// Stereo linkage: when one channel is loud and the other is
@@ -386,7 +398,9 @@ mod tests {
         let gr_r = peak_r / amp_quiet;
         // Both channels should see the same gain factor (peak L is
         // driven by ceiling, peak R should equal amp_quiet * same).
-        assert!((gr_l - gr_r).abs() < 0.02,
-            "channels not linked: gr_l={gr_l}, gr_r={gr_r}");
+        assert!(
+            (gr_l - gr_r).abs() < 0.02,
+            "channels not linked: gr_l={gr_l}, gr_r={gr_r}"
+        );
     }
 }

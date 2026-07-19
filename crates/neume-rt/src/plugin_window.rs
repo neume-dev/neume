@@ -74,9 +74,7 @@ pub enum WindowRequest {
         /// Callback fired on the main thread after the parent window
         /// is created. Receives the platform-tagged parent handle and
         /// returns an error string when the attach fails.
-        on_attach: Box<
-            dyn FnOnce(PluginWindowHandle) -> Result<(), String> + Send + 'static,
-        >,
+        on_attach: Box<dyn FnOnce(PluginWindowHandle) -> Result<(), String> + Send + 'static>,
     },
     /// Close a previously-opened window. No-op for unknown ids.
     Close {
@@ -91,7 +89,9 @@ pub enum WindowRequest {
 impl std::fmt::Debug for WindowRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::OpenForHost { id, title, size, .. } => f
+            Self::OpenForHost {
+                id, title, size, ..
+            } => f
                 .debug_struct("OpenForHost")
                 .field("id", id)
                 .field("title", title)
@@ -269,7 +269,9 @@ mod macos {
                         let parent_view: *mut std::ffi::c_void = {
                             let view = window.contentView();
                             match view {
-                                Some(v) => Retained::as_ptr(&v).cast::<std::ffi::c_void>().cast_mut(),
+                                Some(v) => {
+                                    Retained::as_ptr(&v).cast::<std::ffi::c_void>().cast_mut()
+                                }
                                 None => std::ptr::null_mut(),
                             }
                         };
@@ -316,11 +318,7 @@ mod macos {
             .expect("worker thread dropped its return value")
     }
 
-    fn open_window(
-        mtm: MainThreadMarker,
-        title: &str,
-        size: (u32, u32),
-    ) -> Retained<NSWindow> {
+    fn open_window(mtm: MainThreadMarker, title: &str, size: (u32, u32)) -> Retained<NSWindow> {
         let content_rect = NSRect::new(
             NSPoint::new(100.0, 100.0),
             NSSize::new(f64::from(size.0), f64::from(size.1)),
@@ -443,7 +441,12 @@ mod tests {
             })
             .expect("post succeeds");
         match rx.try_recv().expect("request lands") {
-            WindowRequest::OpenForHost { id: got, title, size, .. } => {
+            WindowRequest::OpenForHost {
+                id: got,
+                title,
+                size,
+                ..
+            } => {
                 assert_eq!(got, id);
                 assert_eq!(title, "test");
                 assert_eq!(size, (640, 480));
@@ -458,7 +461,9 @@ mod tests {
         let handle = WindowManagerHandle::for_sender(tx);
         drop(rx);
         let err = handle
-            .post(WindowRequest::Close { id: WindowId::next() })
+            .post(WindowRequest::Close {
+                id: WindowId::next(),
+            })
             .expect_err("disconnected");
         assert!(matches!(err, WindowManagerSendError::Disconnected));
     }
@@ -472,7 +477,9 @@ mod tests {
     #[test]
     fn fallback_run_main_thread_returns_worker_value() {
         let v = run_main_thread(|handle| {
-            let _ = handle.post(WindowRequest::Close { id: WindowId::next() });
+            let _ = handle.post(WindowRequest::Close {
+                id: WindowId::next(),
+            });
             42_u32
         });
         assert_eq!(v, 42);
@@ -485,7 +492,9 @@ mod tests {
         let cloned = handle.clone();
         drop(rx);
         let err = cloned
-            .post(WindowRequest::Close { id: WindowId::next() })
+            .post(WindowRequest::Close {
+                id: WindowId::next(),
+            })
             .expect_err("clone of disconnected handle must also report Disconnected");
         assert!(
             matches!(err, WindowManagerSendError::Disconnected),
@@ -517,10 +526,9 @@ mod tests {
         }
         for expected in ids {
             match rx.try_recv().expect("request lands") {
-                WindowRequest::OpenForHost { id, .. } => assert_eq!(
-                    id, expected,
-                    "request order broken: expected {expected:?}"
-                ),
+                WindowRequest::OpenForHost { id, .. } => {
+                    assert_eq!(id, expected, "request order broken: expected {expected:?}")
+                }
                 other => panic!("unexpected request: {other:?}"),
             }
         }
@@ -536,7 +544,9 @@ mod tests {
         let (tx, rx) = bounded::<WindowRequest>(2);
         let handle = WindowManagerHandle::for_sender(tx);
         handle
-            .post(WindowRequest::Close { id: WindowId(12345) })
+            .post(WindowRequest::Close {
+                id: WindowId(12345),
+            })
             .expect("post succeeds");
         // The request must arrive cleanly; no panic, no error.
         match rx.try_recv().expect("close request lands") {

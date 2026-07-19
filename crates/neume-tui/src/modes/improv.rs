@@ -129,12 +129,12 @@ pub fn render(frame: &mut Frame<'_>, app: &mut App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(1),     // transport bar
-            Constraint::Min(8),        // grid + mixer
-            Constraint::Length(5),     // handler pane
-            Constraint::Length(3),     // lens chain
-            Constraint::Length(3),     // command bar
-            Constraint::Length(1),     // status
+            Constraint::Length(1), // transport bar
+            Constraint::Min(8),    // grid + mixer
+            Constraint::Length(5), // handler pane
+            Constraint::Length(3), // lens chain
+            Constraint::Length(3), // command bar
+            Constraint::Length(1), // status
         ])
         .split(area);
 

@@ -92,10 +92,8 @@ pub enum LanguageError {
 /// `include_bytes!` materialises file contents into rodata at compile
 /// time, so the slices have a `'static` lifetime, which is what
 /// [`ParserRegistry::register_external_grammar`] requires.
-const NEUME_GRAMMAR_JSON: &[u8] =
-    include_bytes!("../../neume-grammar/src/grammar.json");
-const NEUME_NODE_TYPES_JSON: &[u8] =
-    include_bytes!("../../neume-grammar/src/node-types.json");
+const NEUME_GRAMMAR_JSON: &[u8] = include_bytes!("../../neume-grammar/src/grammar.json");
+const NEUME_NODE_TYPES_JSON: &[u8] = include_bytes!("../../neume-grammar/src/node-types.json");
 
 /// A registry wrapping [`panproto_parse::ParserRegistry`] with every
 /// music DSL parser (including native neume) preselected.
@@ -233,11 +231,7 @@ impl Registry {
     /// # Errors
     ///
     /// As [`parse`](Self::parse).
-    pub fn emit(
-        &self,
-        language: Language,
-        schema: &Schema,
-    ) -> Result<Vec<u8>, LanguageError> {
+    pub fn emit(&self, language: Language, schema: &Schema) -> Result<Vec<u8>, LanguageError> {
         self.inner
             .emit_with_protocol(language.protocol_name(), schema)
             .map_err(|e| LanguageError::Parse(format!("{e}")))

@@ -61,8 +61,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
     // No base `.style()` — every Span carries its own foreground, and
     // setting a base would patch over those spans on terminals that
     // resolve `Style::default()` to a concrete reset code.
-    let paragraph = Paragraph::new(lines)
-        .scroll((scroll_row as u16, scroll_col as u16));
+    let paragraph = Paragraph::new(lines).scroll((scroll_row as u16, scroll_col as u16));
     frame.render_widget(paragraph, inner);
 
     if focused {
@@ -118,12 +117,7 @@ fn overlay_playing_spans(lines: &mut [Line<'static>], app: &App, theme: &Theme) 
         return;
     }
     let tick = app.snapshot.transport.tick;
-    let active = active_event_spans(
-        schedule,
-        &app.voice_event_spans,
-        &app.voice_spans,
-        tick,
-    );
+    let active = active_event_spans(schedule, &app.voice_event_spans, &app.voice_spans, tick);
     if active.is_empty() {
         return;
     }
@@ -209,8 +203,14 @@ mod tests {
         let _ = app.load_buffer("test", src);
         // Reparse fills app.voice_spans + app.snapshot.schedule.
         app.reparse().unwrap();
-        assert!(!app.voice_spans.is_empty(), "voice_spans should be populated after reparse");
-        assert!(app.snapshot.schedule.is_some(), "schedule should be populated after reparse");
+        assert!(
+            !app.voice_spans.is_empty(),
+            "voice_spans should be populated after reparse"
+        );
+        assert!(
+            app.snapshot.schedule.is_some(),
+            "schedule should be populated after reparse"
+        );
         // Tick 0: kick's first slot should be firing.
         app.snapshot.transport.tick = 0;
 

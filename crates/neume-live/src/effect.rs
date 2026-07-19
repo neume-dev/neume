@@ -113,9 +113,10 @@ impl EffectChain {
     /// Append a slot to the chain.
     pub fn push(&mut self, slot: &EffectSlot) {
         let instance = match &slot.kind {
-            EffectKind::Eq(p) => {
-                EffectInstance::Eq(Box::new(neume_dsp::EqEight::from_params(self.sample_rate, p)))
-            }
+            EffectKind::Eq(p) => EffectInstance::Eq(Box::new(neume_dsp::EqEight::from_params(
+                self.sample_rate,
+                p,
+            ))),
             EffectKind::Compressor(p) => {
                 let mut c = neume_dsp::Compressor::new(self.sample_rate);
                 c.set_params(*p);

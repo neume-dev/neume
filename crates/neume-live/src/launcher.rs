@@ -81,7 +81,10 @@ impl Launcher {
         scene: usize,
         now: Ticks,
     ) -> Result<Ticks, LaunchError> {
-        let t = session.tracks.get(track).ok_or(LaunchError::NoTrack(track))?;
+        let t = session
+            .tracks
+            .get(track)
+            .ok_or(LaunchError::NoTrack(track))?;
         if scene >= session.scenes.len() {
             return Err(LaunchError::NoScene(scene));
         }
@@ -93,7 +96,9 @@ impl Launcher {
             // contract so a re-entrant caller does not double-gate.
             return Ok(now);
         }
-        let fire_at = session.launch_quantize.next_boundary(now, default_ppq(session));
+        let fire_at = session
+            .launch_quantize
+            .next_boundary(now, default_ppq(session));
         self.queue.push(PendingLaunch {
             track,
             scene,
@@ -115,7 +120,9 @@ impl Launcher {
         if scene >= session.scenes.len() {
             return Err(LaunchError::NoScene(scene));
         }
-        let fire_at = session.launch_quantize.next_boundary(now, default_ppq(session));
+        let fire_at = session
+            .launch_quantize
+            .next_boundary(now, default_ppq(session));
         for (track_idx, t) in session.tracks.iter().enumerate() {
             if t.has_clip(scene) && !t.mute {
                 self.queue.push(PendingLaunch {
@@ -173,13 +180,18 @@ impl Launcher {
                 continue;
             }
             self.playing.insert(launch.track, launch.scene);
-            schedule_clip(session, engine, launch.track, launch.scene, launch.fire_at, ppq);
+            schedule_clip(
+                session,
+                engine,
+                launch.track,
+                launch.scene,
+                launch.fire_at,
+                ppq,
+            );
             // Clips with a positive `loop_ticks` self-requeue at
             // `fire_at + loop_ticks` (session-view behaviour).
             // Clips with `None` play once (arrangement behaviour).
-            if let Some(loop_len) =
-                clip_loop_ticks(session, launch.track, launch.scene, bpm, ppq)
-            {
+            if let Some(loop_len) = clip_loop_ticks(session, launch.track, launch.scene, bpm, ppq) {
                 if loop_len > 0 {
                     still_pending.push(PendingLaunch {
                         track: launch.track,
@@ -300,7 +312,10 @@ fn schedule_clip(
     }
 }
 
-fn scale_velocities(pattern: &neume_core::Pattern<MidiEvent>, factor: f64) -> neume_core::Pattern<MidiEvent> {
+fn scale_velocities(
+    pattern: &neume_core::Pattern<MidiEvent>,
+    factor: f64,
+) -> neume_core::Pattern<MidiEvent> {
     let factor = factor.clamp(0.0, 2.0);
     pattern.map(|ev| {
         let mut e = ev;
@@ -348,10 +363,7 @@ mod tests {
         t.clip_slots = vec![
             Some(Clip::Midi {
                 name: "boom".into(),
-                pattern: Pattern::from_events(
-                    [MidiEvent::new(0, 240, 36, 100, 9).unwrap()],
-                    "k",
-                ),
+                pattern: Pattern::from_events([MidiEvent::new(0, 240, 36, 100, 9).unwrap()], "k"),
                 loop_ticks: Some(1920),
             }),
             None,
@@ -372,7 +384,11 @@ mod tests {
         // After flush, the clip's note-on/note-off should be in the
         // scheduler; pump a block and confirm.
         let batch = engine.pump_block(48_000);
-        assert!(batch.iter().any(|e| matches!(e.event, SchedEvent::NoteOn { .. })));
+        assert!(
+            batch
+                .iter()
+                .any(|e| matches!(e.event, SchedEvent::NoteOn { .. }))
+        );
         assert_eq!(launcher.playing_scene(0), Some(0));
     }
 
@@ -383,10 +399,7 @@ mod tests {
         t2.clip_slots = vec![
             Some(Clip::Midi {
                 name: "tick".into(),
-                pattern: Pattern::from_events(
-                    [MidiEvent::new(0, 120, 42, 60, 9).unwrap()],
-                    "h",
-                ),
+                pattern: Pattern::from_events([MidiEvent::new(0, 120, 42, 60, 9).unwrap()], "h"),
                 loop_ticks: Some(1920),
             }),
             None,
@@ -444,7 +457,10 @@ mod tests {
         // First fire.
         launcher.flush(&s, &engine, fire_at);
         let pending_after_first = launcher.pending_count();
-        assert_eq!(pending_after_first, 1, "clip should self-requeue for the next loop");
+        assert_eq!(
+            pending_after_first, 1,
+            "clip should self-requeue for the next loop"
+        );
         // Second fire one loop later.
         launcher.flush(&s, &engine, fire_at + 1920);
         assert_eq!(launcher.pending_count(), 1);
@@ -472,10 +488,7 @@ mod tests {
         // flush rather than self-requeuing.
         s.tracks[0].clip_slots[0] = Some(Clip::Midi {
             name: "one".into(),
-            pattern: Pattern::from_events(
-                [MidiEvent::new(0, 240, 60, 100, 0).unwrap()],
-                "k",
-            ),
+            pattern: Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "k"),
             loop_ticks: None,
         });
         let transport = Transport::new();
@@ -540,10 +553,7 @@ mod tests {
         hat.clip_slots = vec![
             Some(Clip::Midi {
                 name: "tick".into(),
-                pattern: Pattern::from_events(
-                    [MidiEvent::new(0, 120, 42, 60, 9).unwrap()],
-                    "h",
-                ),
+                pattern: Pattern::from_events([MidiEvent::new(0, 120, 42, 60, 9).unwrap()], "h"),
                 loop_ticks: Some(1920),
             }),
             None,
@@ -589,10 +599,7 @@ mod tests {
         hat.clip_slots = vec![
             Some(Clip::Midi {
                 name: "tick".into(),
-                pattern: Pattern::from_events(
-                    [MidiEvent::new(0, 120, 42, 60, 9).unwrap()],
-                    "h",
-                ),
+                pattern: Pattern::from_events([MidiEvent::new(0, 120, 42, 60, 9).unwrap()], "h"),
                 loop_ticks: Some(1920),
             }),
             None,

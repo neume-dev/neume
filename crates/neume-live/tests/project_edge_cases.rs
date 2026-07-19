@@ -20,10 +20,10 @@ use neume_live::project::{
     ApplyDiagnostic, CURRENT_VERSION, PluginParamOverride, Project, ProjectError, SendState,
     TrackState, diff,
 };
+use neume_live::track::Track;
 use neume_live::{
     LaunchQuantize, LivePlugins, RuntimeOptions, SendMode, SendSlot, Session, sha256_hex,
 };
-use neume_live::track::Track;
 
 // ---------- Fixtures ----------
 
@@ -55,7 +55,9 @@ fn maximal_project() -> Project {
     s.tracks[0].mute = true;
     s.tracks[0].solo = false;
     s.tracks[0].armed = true;
-    s.tracks[0].sends.push(SendSlot::new(2, -9.0, SendMode::Post));
+    s.tracks[0]
+        .sends
+        .push(SendSlot::new(2, -9.0, SendMode::Post));
     s.tracks[1].volume_db = -2.0;
     s.tracks[1].pan = 0.25;
     s.tracks[1].sends.push(SendSlot {
@@ -70,11 +72,13 @@ fn maximal_project() -> Project {
     p.transport.bpm = Some(132.0);
     // Inject a plugin parameter override so the parameter-section
     // serialisation gets exercised even without a live host.
-    p.tracks[0].plugin_param_overrides.push(PluginParamOverride {
-        param_id: 7,
-        param_name: "cutoff".into(),
-        value: 0.42,
-    });
+    p.tracks[0]
+        .plugin_param_overrides
+        .push(PluginParamOverride {
+            param_id: 7,
+            param_name: "cutoff".into(),
+            value: 0.42,
+        });
     p
 }
 
@@ -203,11 +207,13 @@ fn source_sha256_mismatch_skips_param_id_overrides() {
     // integration tests where a real runtime is available.
     let mut p = baseline_project();
     p.tracks[0].volume_db = -6.0;
-    p.tracks[0].plugin_param_overrides.push(PluginParamOverride {
-        param_id: 7, // id-only fallback would resolve this when SHA matches
-        param_name: "cutoff".into(),
-        value: 0.5,
-    });
+    p.tracks[0]
+        .plugin_param_overrides
+        .push(PluginParamOverride {
+            param_id: 7, // id-only fallback would resolve this when SHA matches
+            param_name: "cutoff".into(),
+            value: 0.5,
+        });
     let actual_sha = "ffffff";
     assert_ne!(p.source_sha256, actual_sha);
     let diag = ApplyDiagnostic::SourceMismatch {
@@ -298,11 +304,13 @@ fn apply_with_unknown_plugin_param_name_pushes_diagnostic() {
     let mut p = baseline_project();
     // No plugin host is mounted on the lead track, so any param
     // override fails to resolve.
-    p.tracks[0].plugin_param_overrides.push(PluginParamOverride {
-        param_id: 0,
-        param_name: "nonexistent".into(),
-        value: 0.0,
-    });
+    p.tracks[0]
+        .plugin_param_overrides
+        .push(PluginParamOverride {
+            param_id: 0,
+            param_name: "nonexistent".into(),
+            value: 0.0,
+        });
     let diags = p.apply(&runtime);
     assert!(
         diags.iter().any(|d| matches!(
@@ -381,19 +389,27 @@ fn diff_finds_added_removed_modified() {
     });
     let lines = diff(&before, &after);
     assert!(
-        lines.iter().any(|l| l.contains("lead") && l.contains("volume_db")),
+        lines
+            .iter()
+            .any(|l| l.contains("lead") && l.contains("volume_db")),
         "modified missing: {lines:?}"
     );
     assert!(
-        lines.iter().any(|l| l.contains("lead") && l.contains("mute")),
+        lines
+            .iter()
+            .any(|l| l.contains("lead") && l.contains("mute")),
         "mute missing: {lines:?}"
     );
     assert!(
-        lines.iter().any(|l| l.contains("bass") && l.contains("removed")),
+        lines
+            .iter()
+            .any(|l| l.contains("bass") && l.contains("removed")),
         "removed missing: {lines:?}"
     );
     assert!(
-        lines.iter().any(|l| l.contains("new_pad") && l.contains("added")),
+        lines
+            .iter()
+            .any(|l| l.contains("new_pad") && l.contains("added")),
         "added missing: {lines:?}"
     );
 }
@@ -493,11 +509,7 @@ fn concurrent_save_does_not_corrupt() {
     let stray: Vec<_> = std::fs::read_dir(dir.path())
         .unwrap()
         .filter_map(Result::ok)
-        .filter(|e| {
-            e.file_name()
-                .to_string_lossy()
-                .contains(".tmp-")
-        })
+        .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
         .collect();
     assert!(stray.is_empty(), "stray temp files: {stray:?}");
 }

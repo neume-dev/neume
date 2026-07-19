@@ -190,9 +190,7 @@ pub fn parse_vst3_preset(bytes: &[u8]) -> Result<Vst3Preset, PresetError> {
     let list_offset = read_u64(&bytes[40..48]);
 
     let list_offset_usize = usize::try_from(list_offset).map_err(|_| {
-        PresetError::BadChunkList(format!(
-            "list offset {list_offset} does not fit in usize"
-        ))
+        PresetError::BadChunkList(format!("list offset {list_offset} does not fit in usize"))
     })?;
     if list_offset_usize > bytes.len() {
         return Err(PresetError::BadChunkList(format!(
@@ -201,7 +199,9 @@ pub fn parse_vst3_preset(bytes: &[u8]) -> Result<Vst3Preset, PresetError> {
         )));
     }
     if bytes.len() < list_offset_usize + 8 {
-        return Err(PresetError::Truncated { at: "chunk list header" });
+        return Err(PresetError::Truncated {
+            at: "chunk list header",
+        });
     }
     let list_id: [u8; 4] = bytes[list_offset_usize..list_offset_usize + 4]
         .try_into()
@@ -226,7 +226,9 @@ pub fn parse_vst3_preset(bytes: &[u8]) -> Result<Vst3Preset, PresetError> {
             ))
         })?;
     if entries_end > bytes.len() {
-        return Err(PresetError::Truncated { at: "chunk entry table" });
+        return Err(PresetError::Truncated {
+            at: "chunk entry table",
+        });
     }
 
     let mut component_state: Option<Vec<u8>> = None;
@@ -238,9 +240,7 @@ pub fn parse_vst3_preset(bytes: &[u8]) -> Result<Vst3Preset, PresetError> {
         let offset = read_u64(&bytes[base + 4..base + 12]);
         let size = read_u64(&bytes[base + 12..base + 20]);
         let off = usize::try_from(offset).map_err(|_| {
-            PresetError::BadChunkList(format!(
-                "chunk {i} offset {offset} does not fit in usize"
-            ))
+            PresetError::BadChunkList(format!("chunk {i} offset {offset} does not fit in usize"))
         })?;
         let sz = usize::try_from(size).map_err(|_| {
             PresetError::BadChunkList(format!("chunk {i} size {size} does not fit in usize"))
@@ -367,8 +367,7 @@ mod tests {
         }
 
         // Patch list_offset in the header.
-        buf[list_offset_field..list_offset_field + 8]
-            .copy_from_slice(&list_offset.to_le_bytes());
+        buf[list_offset_field..list_offset_field + 8].copy_from_slice(&list_offset.to_le_bytes());
         buf
     }
 
@@ -419,11 +418,7 @@ mod tests {
 
     #[test]
     fn rejects_bad_magic() {
-        let mut bytes = build_preset(
-            "abcdef0123456789abcdef0123456789",
-            Some(b"x"),
-            None,
-        );
+        let mut bytes = build_preset("abcdef0123456789abcdef0123456789", Some(b"x"), None);
         bytes[0] = b'X';
         let err = parse_vst3_preset(&bytes).expect_err("bad magic");
         assert!(matches!(err, PresetError::BadMagic { .. }));
@@ -431,14 +426,13 @@ mod tests {
 
     #[test]
     fn rejects_unsupported_version() {
-        let mut bytes = build_preset(
-            "abcdef0123456789abcdef0123456789",
-            Some(b"x"),
-            None,
-        );
+        let mut bytes = build_preset("abcdef0123456789abcdef0123456789", Some(b"x"), None);
         bytes[4..8].copy_from_slice(&7u32.to_le_bytes());
         let err = parse_vst3_preset(&bytes).expect_err("bad version");
-        assert!(matches!(err, PresetError::UnsupportedVersion { version: 7 }));
+        assert!(matches!(
+            err,
+            PresetError::UnsupportedVersion { version: 7 }
+        ));
     }
 
     #[test]
@@ -450,11 +444,7 @@ mod tests {
 
     #[test]
     fn rejects_list_offset_past_eof() {
-        let mut bytes = build_preset(
-            "abcdef0123456789abcdef0123456789",
-            Some(b"x"),
-            None,
-        );
+        let mut bytes = build_preset("abcdef0123456789abcdef0123456789", Some(b"x"), None);
         // Patch list_offset to a wild value.
         bytes[40..48].copy_from_slice(&u64::MAX.to_le_bytes());
         let err = parse_vst3_preset(&bytes).expect_err("bad list offset");

@@ -43,11 +43,8 @@ fn tab_cycles_focus_through_composition_panes() {
 #[test]
 fn improv_space_toggles_transport() {
     let mut app = App::new();
-    app.load_buffer(
-        "scratch",
-        "voice kick on drums = \"bd ~ bd ~\"\n",
-    )
-    .unwrap();
+    app.load_buffer("scratch", "voice kick on drums = \"bd ~ bd ~\"\n")
+        .unwrap();
     app.handle_event(&key(KeyCode::F(2)));
     assert!(!app.snapshot.transport.playing);
     app.handle_event(&key(KeyCode::Char(' ')));

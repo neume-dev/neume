@@ -341,11 +341,7 @@ fn decode_message(bytes: &[u8]) -> Option<MidiMessage> {
         0xB0 => {
             let cc = *bytes.get(1)? & 0x7F;
             let value = *bytes.get(2)? & 0x7F;
-            Some(MidiMessage::Cc {
-                channel,
-                cc,
-                value,
-            })
+            Some(MidiMessage::Cc { channel, cc, value })
         }
         0xC0 => {
             let program = *bytes.get(1)? & 0x7F;
@@ -560,10 +556,7 @@ mod tests {
 
     #[test]
     fn channel_accessor_matches_decoded() {
-        assert_eq!(
-            decode_message(&[0x95, 60, 100]).unwrap().channel(),
-            Some(5)
-        );
+        assert_eq!(decode_message(&[0x95, 60, 100]).unwrap().channel(), Some(5));
         assert_eq!(decode_message(&[0xF8]).unwrap().channel(), None);
     }
 

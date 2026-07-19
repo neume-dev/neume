@@ -18,7 +18,7 @@
 
 use panproto_schema::Schema;
 
-use crate::registry::{LanguageError, Language, Registry};
+use crate::registry::{Language, LanguageError, Registry};
 
 /// Summary of a parsed foreign Schema. Mathematically: a *projection* of
 /// the Schema down to a pair of cardinality invariants (vertex count, edge

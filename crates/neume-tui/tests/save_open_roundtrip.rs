@@ -20,7 +20,10 @@ fn save_then_open_round_trips_buffer() {
     // Source file written. The textarea normalises trailing
     // newlines, so compare content modulo trailing whitespace.
     let disk = std::fs::read_to_string(&path).expect("read back");
-    assert_eq!(disk.trim_end_matches('\n'), SAMPLE_SRC.trim_end_matches('\n'));
+    assert_eq!(
+        disk.trim_end_matches('\n'),
+        SAMPLE_SRC.trim_end_matches('\n')
+    );
 
     // Open into a fresh app and confirm the source pane carries
     // the same content.
@@ -52,7 +55,10 @@ fn save_without_path_uses_loaded_buffer_path() {
     // path. The save should land back at the original file.
     h.app_mut().save(None).expect("save");
     let disk = std::fs::read_to_string(&path).expect("read");
-    assert_eq!(disk.trim_end_matches('\n'), SAMPLE_SRC.trim_end_matches('\n'));
+    assert_eq!(
+        disk.trim_end_matches('\n'),
+        SAMPLE_SRC.trim_end_matches('\n')
+    );
 }
 
 #[test]

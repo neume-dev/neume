@@ -69,9 +69,7 @@ fn collect_free_vars(e: &Expr, out: &mut BTreeSet<String>) {
             collect_free_vars(left, out);
             collect_free_vars(right, out);
         }
-        Expr::ListExpr { items }
-        | Expr::TupleExpr { items }
-        | Expr::WeightedChoice { items } => {
+        Expr::ListExpr { items } | Expr::TupleExpr { items } | Expr::WeightedChoice { items } => {
             for it in items {
                 collect_free_vars(it, out);
             }

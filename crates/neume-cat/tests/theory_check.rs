@@ -1,28 +1,29 @@
 //! Integration tests asserting that the bundled mathematical instances satisfy
 //! the bundled categorical theories under [`panproto_gat::check_model`].
 
+use neume_cat::instances::cyclic_list_comonad::{
+    CoKArr, CycList3, base as cyclic_base, small_carrier as cyclic_carrier,
+};
 use neume_cat::instances::cyclic_tower2::CyclicTower2;
 use neume_cat::instances::free_abelian::FreeAbelian;
 use neume_cat::instances::indiscrete_groupoid::{IndiscreteGroupoid, Mor as IndMor, Obj as IndObj};
 use neume_cat::instances::n_edo::PitchClassN;
-use neume_cat::instances::cyclic_list_comonad::{
-    base as cyclic_base, small_carrier as cyclic_carrier, CoKArr, CycList3,
-};
 use neume_cat::instances::option_applicative::{
-    ap_concrete, base_carrier as ap_base, farr_carrier, pure_arr_concrete, wrapped_carrier as ap_wrapped, AppArr,
+    AppArr, ap_concrete, base_carrier as ap_base, farr_carrier, pure_arr_concrete,
+    wrapped_carrier as ap_wrapped,
 };
-use neume_cat::instances::option_monad::{option_carrier, EndoArr, KArr, OptionFm};
-use neume_cat::instances::z3_coalgebra::{Z3FX, Z3StepCoalgebra, Z3X};
+use neume_cat::instances::option_monad::{EndoArr, KArr, OptionFm, option_carrier};
 use neume_cat::instances::option_pushout::OptionPushout;
-use neume_cat::instances::temporal_media::{normalized_carrier, TemporalMedia, Tree};
 use neume_cat::instances::plr_groupoid::{PlrGroupoid, PlrMor, Quality, Triad};
+use neume_cat::instances::temporal_media::{TemporalMedia, Tree, normalized_carrier};
 use neume_cat::instances::twelve_tet::{PitchClass12, Z12};
+use neume_cat::instances::z3_coalgebra::{Z3FX, Z3StepCoalgebra, Z3X};
 use neume_cat::instances::zn::Zn;
 use neume_cat::laws::{
-    check_abelian_group_model, check_applicative_model, check_coalgebra_model,
-    check_comonad_model, check_cyclic_tower2_model, check_functor_model, check_gis_model,
-    check_group_action_model, check_group_model, check_groupoid_model, check_monad_model,
-    check_pushout3_model, check_temporal_media_model,
+    check_abelian_group_model, check_applicative_model, check_coalgebra_model, check_comonad_model,
+    check_cyclic_tower2_model, check_functor_model, check_gis_model, check_group_action_model,
+    check_group_model, check_groupoid_model, check_monad_model, check_pushout3_model,
+    check_temporal_media_model,
 };
 use neume_cat::traits::{Coalgebra, Functor, Gis, GroupAction, Groupoid, Monad, Operad};
 
@@ -65,8 +66,8 @@ fn pitch_class_12_action_is_compatible() {
 #[test]
 fn pitch_class_12_is_a_gis() {
     let space_carrier = PitchClass12::carrier();
-    let violations = check_gis_model::<PitchClass12>("PitchClass12-gis", &space_carrier)
-        .expect("check_model");
+    let violations =
+        check_gis_model::<PitchClass12>("PitchClass12-gis", &space_carrier).expect("check_model");
     assert!(
         violations.is_empty(),
         "PitchClass12 violates GIS axioms: {violations:#?}"
@@ -87,8 +88,8 @@ fn pitch_class_12_interval_round_trip() {
 #[test]
 fn n_edo_19_is_a_gis() {
     let carrier = PitchClassN::<19>::carrier();
-    let violations = check_gis_model::<PitchClassN<19>>("PitchClassN<19>", &carrier)
-        .expect("check_model");
+    let violations =
+        check_gis_model::<PitchClassN<19>>("PitchClassN<19>", &carrier).expect("check_model");
     assert!(
         violations.is_empty(),
         "PitchClassN<19> violates GIS axioms: {violations:#?}"
@@ -98,8 +99,8 @@ fn n_edo_19_is_a_gis() {
 #[test]
 fn n_edo_22_is_a_gis() {
     let carrier = PitchClassN::<22>::carrier();
-    let violations = check_gis_model::<PitchClassN<22>>("PitchClassN<22>", &carrier)
-        .expect("check_model");
+    let violations =
+        check_gis_model::<PitchClassN<22>>("PitchClassN<22>", &carrier).expect("check_model");
     assert!(
         violations.is_empty(),
         "PitchClassN<22> violates GIS axioms: {violations:#?}"
@@ -109,8 +110,8 @@ fn n_edo_22_is_a_gis() {
 #[test]
 fn free_abelian_rank_2_satisfies_abelian_axioms() {
     let carrier = FreeAbelian::<2>::box_carrier(2);
-    let violations = check_abelian_group_model::<FreeAbelian<2>>("Z2", &carrier)
-        .expect("check_model");
+    let violations =
+        check_abelian_group_model::<FreeAbelian<2>>("Z2", &carrier).expect("check_model");
     assert!(
         violations.is_empty(),
         "FreeAbelian<2> violates abelian-group axioms: {violations:#?}"
@@ -120,8 +121,8 @@ fn free_abelian_rank_2_satisfies_abelian_axioms() {
 #[test]
 fn free_abelian_rank_3_satisfies_abelian_axioms() {
     let carrier = FreeAbelian::<3>::box_carrier(1);
-    let violations = check_abelian_group_model::<FreeAbelian<3>>("Z3-lattice", &carrier)
-        .expect("check_model");
+    let violations =
+        check_abelian_group_model::<FreeAbelian<3>>("Z3-lattice", &carrier).expect("check_model");
     assert!(
         violations.is_empty(),
         "FreeAbelian<3> violates abelian-group axioms: {violations:#?}"
@@ -137,12 +138,9 @@ fn indiscrete_groupoid_satisfies_groupoid_axioms() {
     // certifies every groupoid axiom universally.
     let objects = IndObj::<4>::carrier();
     let morphisms = IndMor::<4>::carrier();
-    let violations = check_groupoid_model::<IndiscreteGroupoid<4>>(
-        "Indiscrete<4>",
-        &objects,
-        &morphisms,
-    )
-    .expect("check_model");
+    let violations =
+        check_groupoid_model::<IndiscreteGroupoid<4>>("Indiscrete<4>", &objects, &morphisms)
+            .expect("check_model");
     assert!(
         violations.is_empty(),
         "IndiscreteGroupoid<4> violates groupoid axioms: {violations:#?}"
@@ -203,8 +201,7 @@ fn temporal_media_operad_satisfies_seq_par_axioms() {
     // sufficient because the equations are stable under sub-tree truncation:
     // a depth-1 violation would be visible at depth 1.
     let carrier = normalized_carrier(1);
-    let violations = check_temporal_media_model("TemporalMedia", &carrier)
-        .expect("check_model");
+    let violations = check_temporal_media_model("TemporalMedia", &carrier).expect("check_model");
     assert!(
         violations.is_empty(),
         "TemporalMedia violates operad axioms ({} violations): {:#?}",

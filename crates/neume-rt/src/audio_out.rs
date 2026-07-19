@@ -170,7 +170,11 @@ impl AudioSink {
                     None,
                 )
                 .map_err(|e| AudioError::Cpal(e.to_string()))?,
-            other => return Err(AudioError::NoConfig(format!("unsupported format {other:?}"))),
+            other => {
+                return Err(AudioError::NoConfig(format!(
+                    "unsupported format {other:?}"
+                )));
+            }
         };
 
         stream.play().map_err(|e| AudioError::Cpal(e.to_string()))?;
@@ -224,12 +228,7 @@ impl Drop for AudioSink {
 /// rest silent. Mono devices receive an L/R mixdown.
 const SYNTH_CHANNELS: usize = 2;
 
-fn write_block(
-    buf: &mut [f32],
-    samples: &[f32],
-    channels: usize,
-    muted: &Arc<AtomicBool>,
-) {
+fn write_block(buf: &mut [f32], samples: &[f32], channels: usize, muted: &Arc<AtomicBool>) {
     if muted.load(Ordering::Relaxed) {
         for s in &mut *buf {
             *s = 0.0;

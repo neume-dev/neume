@@ -28,23 +28,23 @@ use crate::bridge::live::{
     session_and_plugins_from_program, session_from_program, try_send,
 };
 use crate::bridge::snapshot::{Mode, Snapshot, TrackPlayState};
-use neume_live::{LiveRuntime, RuntimeOptions};
-use neume_live::monitors::{MonitorReaders, pair as monitor_pair};
 use crate::commands::registry::{CommandContext, CommandRegistry};
-use crate::widgets::midi_monitor::MidiMonitor;
-use crate::widgets::scope::{Scope, ScopeSource};
 use crate::event::InputEvent;
 use crate::modes::composition::CompositionMode;
 use crate::modes::improv::ImprovMode;
 use crate::theme::Theme;
 use crate::widgets::instrument_picker::{
-    InstrumentPickerState, NodePath, Node, build_tree, derive_unique_bus_name,
-    existing_bus_names, filter_tree, flatten, format_bus_statement,
+    InstrumentPickerState, Node, NodePath, build_tree, derive_unique_bus_name, existing_bus_names,
+    filter_tree, flatten, format_bus_statement,
 };
+use crate::widgets::midi_monitor::MidiMonitor;
 use crate::widgets::preset_picker::{
     PresetPicker, bus_at_cursor, resolve_vst3_class_id, rewrite_bus_preset,
 };
+use crate::widgets::scope::{Scope, ScopeSource};
 use neume_dsl::{BusBody, PortKind, Stmt};
+use neume_live::monitors::{MonitorReaders, pair as monitor_pair};
+use neume_live::{LiveRuntime, RuntimeOptions};
 use neume_rt::discovery::{PluginDescriptor, PresetDescriptor, enumerate_presets_for};
 
 /// Which pane currently owns focus.
@@ -171,8 +171,7 @@ pub struct App {
     /// `Some` while a discovery scan is running on a worker thread;
     /// the receiver fires exactly once with the scan's result. Pickers
     /// show a "Scanning plugins..." status while this is `Some`.
-    pub plugin_discovery_rx:
-        Option<crossbeam_channel::Receiver<Vec<PluginDescriptor>>>,
+    pub plugin_discovery_rx: Option<crossbeam_channel::Receiver<Vec<PluginDescriptor>>>,
     /// Modal state for the Ctrl-E effect picker.
     pub effect_picker: crate::widgets::effect_picker::EffectPickerState,
     /// Instrument picker overlay state (Ctrl-I).
@@ -417,8 +416,7 @@ impl App {
     /// Dispatch a key event while the effect picker owns input.
     fn handle_effect_picker_key(&mut self, key: KeyEvent) {
         use crate::widgets::effect_picker::{
-            InsertOutcome, Row, apply_filter, effect_descriptors, flatten_tree,
-            insert_into_source,
+            InsertOutcome, Row, apply_filter, effect_descriptors, flatten_tree, insert_into_source,
         };
         // Compute current rows so cursor / Enter / Tab can act on them.
         let effects = effect_descriptors(&self.plugin_cache);
@@ -457,8 +455,7 @@ impl App {
                 self.effect_picker.cursor = self.effect_picker.cursor.saturating_sub(1);
             }
             (KeyCode::Down, _) if !rows.is_empty() => {
-                self.effect_picker.cursor =
-                    (self.effect_picker.cursor + 1).min(rows.len() - 1);
+                self.effect_picker.cursor = (self.effect_picker.cursor + 1).min(rows.len() - 1);
             }
             (KeyCode::Tab, _) => {
                 if let Some(row) = rows.get(self.effect_picker.cursor) {
@@ -509,7 +506,11 @@ impl App {
     /// session-view files.
     pub fn toggle_play_smart(&mut self) {
         let was_playing = self.snapshot.transport.playing;
-        let cmd = if was_playing { Command::Stop } else { Command::Play };
+        let cmd = if was_playing {
+            Command::Stop
+        } else {
+            Command::Play
+        };
         self.snapshot.transport.playing = !was_playing;
         self.push_command(cmd);
         if was_playing {
@@ -540,8 +541,7 @@ impl App {
         for state in &mut self.snapshot.track_states {
             state.pending = Some(0);
         }
-        self.snapshot
-            .push_message("auto-launched scene 0", false);
+        self.snapshot.push_message("auto-launched scene 0", false);
     }
 
     /// Start the interactive tutorial overlay at step 0.
@@ -644,7 +644,10 @@ impl App {
                     });
                 t.clip_slots[slot] = Some(clip);
                 self.snapshot.push_message(
-                    format!("recorded {} into track {} slot {slot}", take.name, take.track),
+                    format!(
+                        "recorded {} into track {} slot {slot}",
+                        take.name, take.track
+                    ),
                     false,
                 );
             }
@@ -666,17 +669,22 @@ impl App {
             self.snapshot.transport.bpm = snap.bpm;
         }
         self.snapshot.transport.active_ramp =
-            snap.active_ramp.map(|r| crate::bridge::snapshot::RampSnapshot {
-                target_bpm: r.target_bpm,
-                bars_remaining: (r.ticks_remaining as f64)
-                    / f64::from(self.snapshot.transport.ppq.max(1))
-                    / f64::from(self.snapshot.transport.beats_per_bar.max(1)),
-            });
+            snap.active_ramp
+                .map(|r| crate::bridge::snapshot::RampSnapshot {
+                    target_bpm: r.target_bpm,
+                    bars_remaining: (r.ticks_remaining as f64)
+                        / f64::from(self.snapshot.transport.ppq.max(1))
+                        / f64::from(self.snapshot.transport.beats_per_bar.max(1)),
+                });
         // Update mixer peaks (master) and per-track playing state.
         let mask = snap.tracks_playing;
         for (i, state) in self.snapshot.track_states.iter_mut().enumerate() {
             let bit = if i < 64 { (mask >> i) & 1 } else { 0 };
-            state.playing = if bit == 1 { Some(state.playing.unwrap_or(0)) } else { None };
+            state.playing = if bit == 1 {
+                Some(state.playing.unwrap_or(0))
+            } else {
+                None
+            };
         }
         if let Some((l, r)) = self.snapshot.mixer_peaks.first_mut() {
             *l = snap.peak_l;
@@ -818,10 +826,8 @@ impl App {
             self.snapshot.push_message(err.clone(), true);
             self.show_diagnostic = loaded.diagnostic.is_some();
         } else {
-            self.snapshot.push_message(
-                format!("loaded {}", self.label_for_status()),
-                false,
-            );
+            self.snapshot
+                .push_message(format!("loaded {}", self.label_for_status()), false);
             self.show_diagnostic = false;
         }
         // Re-derive the live session view for improv mode.
@@ -829,8 +835,7 @@ impl App {
             Ok(session) => {
                 let session = Arc::new(session);
                 self.snapshot.session = Some(Arc::clone(&session));
-                self.snapshot.track_states =
-                    vec![TrackPlayState::default(); session.track_count()];
+                self.snapshot.track_states = vec![TrackPlayState::default(); session.track_count()];
                 self.snapshot.mixer_peaks = vec![(0.0, 0.0); session.track_count()];
             }
             Err(err) => {
@@ -967,19 +972,14 @@ impl App {
         let mut project = runtime
             .capture_project(&source_file, &source_sha)
             .ok_or_else(|| AppError::Bridge(anyhow!("audio thread poisoned; cannot capture")))?;
-        let out_path = target
-            .map_or_else(|| default_project_path(&source_path), Path::to_path_buf);
+        let out_path = target.map_or_else(|| default_project_path(&source_path), Path::to_path_buf);
         project
             .save(&out_path)
             .map_err(|e| AppError::Bridge(anyhow!("project save failed: {e}")))?;
         self.project_path = Some(out_path.clone());
-        self.project_hash = runtime
-            .capture_project("", "")
-            .map(|p| p.content_hash());
-        self.snapshot.push_message(
-            format!("saved project -> {}", out_path.display()),
-            false,
-        );
+        self.project_hash = runtime.capture_project("", "").map(|p| p.content_hash());
+        self.snapshot
+            .push_message(format!("saved project -> {}", out_path.display()), false);
         Ok(())
     }
 
@@ -1006,12 +1006,11 @@ impl App {
         let actual_sha = neume_live::sha256_hex(&source_bytes);
         let diagnostics = project.apply_with_source(runtime, &actual_sha);
         for d in &diagnostics {
-            self.snapshot.push_message(format!("project: {}", d.summary()), true);
+            self.snapshot
+                .push_message(format!("project: {}", d.summary()), true);
         }
         self.project_path = Some(path.to_path_buf());
-        self.project_hash = runtime
-            .capture_project("", "")
-            .map(|p| p.content_hash());
+        self.project_hash = runtime.capture_project("", "").map(|p| p.content_hash());
         self.snapshot.push_message(
             format!(
                 "loaded project {} ({} diagnostic(s))",
@@ -1070,8 +1069,7 @@ impl App {
         // Lilypond / Tidal don't yet carry voice markers (see
         // `neume_foreign::views::voice_spans` docs) and return an
         // empty set.
-        self.voice_spans = if self.active_language_view
-            == crate::language_view::LanguageView::Neume
+        self.voice_spans = if self.active_language_view == crate::language_view::LanguageView::Neume
         {
             neume_dsl::voice_spans::voice_spans(&source)
         } else {
@@ -1085,16 +1083,15 @@ impl App {
         // each binding's `s "..."` argument). Other foreign views
         // return an empty map and the overlay falls back to the
         // voice-level coarse highlight.
-        self.voice_event_spans = if self.active_language_view
-            == crate::language_view::LanguageView::Neume
-        {
-            neume_dsl::voice_spans::voice_event_spans(&source)
-        } else {
-            neume_foreign::views::voice_spans::extract_voice_event_spans_for_language(
-                self.active_language_view,
-                &source,
-            )
-        };
+        self.voice_event_spans =
+            if self.active_language_view == crate::language_view::LanguageView::Neume {
+                neume_dsl::voice_spans::voice_event_spans(&source)
+            } else {
+                neume_foreign::views::voice_spans::extract_voice_event_spans_for_language(
+                    self.active_language_view,
+                    &source,
+                )
+            };
         let loaded = load_source(&label, &source)?;
         self.loaded = Some(loaded.clone());
         self.snapshot.program = Some(Arc::clone(&loaded.program));
@@ -1409,9 +1406,7 @@ impl App {
             // chord and reports `KeyCode::Char('L')` with the
             // CONTROL modifier alone (the uppercase letter already
             // encodes the shift).
-            (KeyCode::Char('L'), m)
-                if m.contains(KeyModifiers::CONTROL) =>
-            {
+            (KeyCode::Char('L'), m) if m.contains(KeyModifiers::CONTROL) => {
                 self.toggle_language_view_menu();
                 return;
             }
@@ -1595,10 +1590,7 @@ impl App {
     /// source pane in the new language and refresh the
     /// playback-highlight span tables against the new displayed
     /// source. Mirrors what the Ctrl-Shift-L Enter key-handler does.
-    pub fn switch_language_view(
-        &mut self,
-        target: crate::language_view::LanguageView,
-    ) {
+    pub fn switch_language_view(&mut self, target: crate::language_view::LanguageView) {
         let from = self.active_language_view;
         if from != target {
             self.retranslate_source(from, target);
@@ -1623,10 +1615,7 @@ impl App {
             .collect::<Vec<_>>()
             .join("\n");
         let translated = neume_foreign::views::translate(from, to, &current);
-        let lines: Vec<String> = translated
-            .lines()
-            .map(str::to_owned)
-            .collect();
+        let lines: Vec<String> = translated.lines().map(str::to_owned).collect();
         self.source = tui_textarea::TextArea::from(lines);
     }
 
@@ -1642,11 +1631,10 @@ impl App {
             self.voice_spans = neume_dsl::voice_spans::voice_spans(&source);
             self.voice_event_spans = neume_dsl::voice_spans::voice_event_spans(&source);
         } else {
-            self.voice_spans =
-                neume_foreign::views::voice_spans::extract_voice_spans_for_language(
-                    self.active_language_view,
-                    &source,
-                );
+            self.voice_spans = neume_foreign::views::voice_spans::extract_voice_spans_for_language(
+                self.active_language_view,
+                &source,
+            );
             // Tidal mini-notation tokens get per-event spans (strudel
             // parity); other foreign views fall back to voice-level
             // highlight. The shared `VoiceEventSpans` BTreeMap shape
@@ -1719,8 +1707,7 @@ impl App {
                     return;
                 }
                 let Some(rt) = self.runtime.as_ref() else {
-                    self.snapshot
-                        .push_message("no runtime; cannot undo", true);
+                    self.snapshot.push_message("no runtime; cannot undo", true);
                     return;
                 };
                 let mut applied = 0;
@@ -1755,9 +1742,9 @@ impl App {
             (KeyCode::Enter, _) => self.apply_preset_picker(),
             (KeyCode::Down | KeyCode::Char('j'), _) => picker.cursor_down(),
             (KeyCode::Up | KeyCode::Char('k'), _) => picker.cursor_up(),
-            (KeyCode::Char(' '), _)
-            | (KeyCode::Right, _)
-            | (KeyCode::Left, _) => picker.toggle_under_cursor(),
+            (KeyCode::Char(' '), _) | (KeyCode::Right, _) | (KeyCode::Left, _) => {
+                picker.toggle_under_cursor()
+            }
             (KeyCode::Char('/'), _) => picker.filtering = true,
             _ => {}
         }
@@ -1784,7 +1771,8 @@ impl App {
             self.command_text.push(' ');
         } else if !matches.is_empty() {
             let summary = matches.join("  ");
-            self.snapshot.push_message(format!("matches: {summary}"), false);
+            self.snapshot
+                .push_message(format!("matches: {summary}"), false);
         }
     }
 
@@ -1810,7 +1798,11 @@ impl App {
     }
 
     fn handle_improv_key(&mut self, key: KeyEvent) {
-        if self.focus != Focus::Grid && self.focus != Focus::Handler && self.focus != Focus::LensChain && self.focus != Focus::Mixer {
+        if self.focus != Focus::Grid
+            && self.focus != Focus::Handler
+            && self.focus != Focus::LensChain
+            && self.focus != Focus::Mixer
+        {
             return;
         }
         let track_count = self
@@ -1898,9 +1890,12 @@ impl App {
     }
 
     fn nudge_volume(&mut self, delta: f32) {
-        let track = self
-            .improv
-            .cursor_track(self.snapshot.session.as_ref().map_or(0, |s| s.track_count()));
+        let track = self.improv.cursor_track(
+            self.snapshot
+                .session
+                .as_ref()
+                .map_or(0, |s| s.track_count()),
+        );
         let mut current = self
             .snapshot
             .session
@@ -1912,9 +1907,12 @@ impl App {
     }
 
     fn nudge_pan(&mut self, delta: f32) {
-        let track = self
-            .improv
-            .cursor_track(self.snapshot.session.as_ref().map_or(0, |s| s.track_count()));
+        let track = self.improv.cursor_track(
+            self.snapshot
+                .session
+                .as_ref()
+                .map_or(0, |s| s.track_count()),
+        );
         let mut current = self
             .snapshot
             .session
@@ -1922,7 +1920,10 @@ impl App {
             .and_then(|s| s.tracks.get(track))
             .map_or(0.0, |t| t.pan);
         current = (current + delta).clamp(-1.0, 1.0);
-        self.push_command(Command::SetPan { track, pan: current });
+        self.push_command(Command::SetPan {
+            track,
+            pan: current,
+        });
     }
 
     fn cycle_focus_forward(&mut self) {
@@ -1971,7 +1972,8 @@ impl App {
     #[must_use]
     pub fn label_for_status(&self) -> String {
         self.path
-            .as_ref().map_or_else(|| "scratch".to_owned(), |p| p.display().to_string())
+            .as_ref()
+            .map_or_else(|| "scratch".to_owned(), |p| p.display().to_string())
     }
 
     /// Snapshot the plugin-parameter list for `track_idx`, locking the
@@ -2032,11 +2034,7 @@ impl App {
         let Some(runtime) = self.runtime.as_ref() else {
             return;
         };
-        let track_count = self
-            .snapshot
-            .session
-            .as_ref()
-            .map_or(0, |s| s.tracks.len());
+        let track_count = self.snapshot.session.as_ref().map_or(0, |s| s.tracks.len());
         let (taps, readers) = monitor_pair(track_count);
         runtime.install_monitor_taps(taps);
         let MonitorReaders {
@@ -2092,9 +2090,7 @@ impl App {
             .ok_or_else(|| format!("track `{name}` not found"))?;
         let cons = runtime
             .enroll_track_monitor(idx, neume_live::DEFAULT_AUDIO_RING_SAMPLES)
-            .ok_or_else(|| {
-                "monitor taps not installed; toggle F12 or F11 first".to_owned()
-            })?;
+            .ok_or_else(|| "monitor taps not installed; toggle F12 or F11 first".to_owned())?;
         self.scope.set_track_consumer(cons);
         self.scope.switch_source(ScopeSource::Track {
             index: idx,
@@ -2163,10 +2159,7 @@ impl App {
     }
 
     fn reset_picker_cursor(&mut self) {
-        let first_path = self
-            .picker_visible_rows()
-            .first()
-            .map(|r| r.path.clone());
+        let first_path = self.picker_visible_rows().first().map(|r| r.path.clone());
         self.instrument_picker.cursor = first_path.unwrap_or_default();
     }
 
@@ -2296,9 +2289,7 @@ impl App {
     /// number of parameters on the focused track.
     pub fn plugin_pane_cursor_down(&mut self) {
         let track = self.focused_plugin_track();
-        let len = self
-            .plugin_params(track)
-            .map_or(0, |p| p.len());
+        let len = self.plugin_params(track).map_or(0, |p| p.len());
         if len == 0 {
             self.plugin_pane_cursor = 0;
             return;
@@ -2357,24 +2348,19 @@ impl App {
         };
         // Find the matching BusDecl in the parsed AST so we can read
         // the typed `BusTarget`.
-        let target = self
-            .loaded
-            .as_ref()
-            .and_then(|l| {
-                l.program.statements.iter().find_map(|s| match s {
-                    Stmt::BusDecl { name, body: BusBody::Target(t), .. }
-                        if *name == bus_name =>
-                    {
-                        Some(t.clone())
-                    }
-                    _ => None,
-                })
-            });
+        let target = self.loaded.as_ref().and_then(|l| {
+            l.program.statements.iter().find_map(|s| match s {
+                Stmt::BusDecl {
+                    name,
+                    body: BusBody::Target(t),
+                    ..
+                } if *name == bus_name => Some(t.clone()),
+                _ => None,
+            })
+        });
         let Some(target) = target else {
-            self.snapshot.push_message(
-                format!("bus `{bus_name}` has no VST3 target"),
-                true,
-            );
+            self.snapshot
+                .push_message(format!("bus `{bus_name}` has no VST3 target"), true);
             return;
         };
         if !matches!(target.kind, PortKind::Vst3) {
@@ -2387,11 +2373,9 @@ impl App {
         // Populate the shared plugin discovery cache (used to map a
         // display name selector to a TUID).
         self.ensure_plugin_cache();
-        let Some(class_id) = resolve_vst3_class_id(
-            &target.value,
-            target.plugin.as_deref(),
-            &self.plugin_cache,
-        ) else {
+        let Some(class_id) =
+            resolve_vst3_class_id(&target.value, target.plugin.as_deref(), &self.plugin_cache)
+        else {
             self.snapshot.push_message(
                 format!(
                     "could not resolve plugin class id for bus `{bus_name}` (path `{}`)",
@@ -2426,9 +2410,7 @@ impl App {
             .as_ref()
             .map(|all| {
                 all.iter()
-                    .filter(|p| {
-                        normalise_hex(&p.class_id_hex) == normalise_hex(&class_id)
-                    })
+                    .filter(|p| normalise_hex(&p.class_id_hex) == normalise_hex(&class_id))
                     .cloned()
                     .collect::<Vec<_>>()
             })
@@ -2487,7 +2469,10 @@ impl App {
         }
         self.modified = true;
         self.snapshot.push_message(
-            format!("inserted preset `{preset_path}` on bus `{}`", picker.bus_name),
+            format!(
+                "inserted preset `{preset_path}` on bus `{}`",
+                picker.bus_name
+            ),
             false,
         );
         if let Err(err) = self.reparse() {
@@ -2605,14 +2590,10 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
         Command::ClosePluginGui { track } => {
             runtime.close_plugin_gui(track);
         }
-        Command::SwitchAudioDevice(name) => {
-            match runtime.switch_audio_device(&name) {
-                Ok(()) => snapshot
-                    .push_message(format!("switched audio device to '{name}'"), false),
-                Err(err) => snapshot
-                    .push_message(format!("audio-device switch failed: {err}"), true),
-            }
-        }
+        Command::SwitchAudioDevice(name) => match runtime.switch_audio_device(&name) {
+            Ok(()) => snapshot.push_message(format!("switched audio device to '{name}'"), false),
+            Err(err) => snapshot.push_message(format!("audio-device switch failed: {err}"), true),
+        },
         Command::SetClickEnabled(enabled) => runtime.set_click_enabled(enabled),
         Command::SetClickVolume(db) => runtime.set_click_volume(db),
         Command::SetClickFrequency { regular, accent } => {
@@ -2689,10 +2670,7 @@ fn bpm_delta(modifiers: KeyModifiers) -> f64 {
 /// `source.neu.neume-project` in the same directory.
 fn default_project_path(source: &Path) -> PathBuf {
     let mut out = source.to_path_buf();
-    let name = source
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("out");
+    let name = source.file_name().and_then(|s| s.to_str()).unwrap_or("out");
     out.set_file_name(format!("{name}.neume-project"));
     out
 }
@@ -2734,9 +2712,15 @@ mod tests {
         assert_eq!(app.snapshot.mode, Mode::Improv);
         assert!(!app.snapshot.transport.playing);
         app.handle_event(&key(KeyCode::Char(' ')));
-        assert!(app.snapshot.transport.playing, "Space did not start playback");
+        assert!(
+            app.snapshot.transport.playing,
+            "Space did not start playback"
+        );
         app.handle_event(&key(KeyCode::Char(' ')));
-        assert!(!app.snapshot.transport.playing, "Space did not stop playback");
+        assert!(
+            !app.snapshot.transport.playing,
+            "Space did not stop playback"
+        );
     }
 
     #[test]
@@ -2775,10 +2759,7 @@ mod tests {
         use crossterm::event::{KeyEvent, KeyModifiers};
         let mut app = App::new();
         assert_eq!(app.focus, Focus::Source);
-        let ev = InputEvent::Key(KeyEvent::new(
-            KeyCode::Char(' '),
-            KeyModifiers::CONTROL,
-        ));
+        let ev = InputEvent::Key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL));
         app.handle_event(&ev);
         assert!(
             app.snapshot.transport.playing,
@@ -2797,13 +2778,21 @@ mod tests {
         .unwrap();
         app.handle_event(&key(KeyCode::F(2)));
         assert_eq!(app.snapshot.mode, Mode::Improv);
-        let pending_before: Vec<_> =
-            app.snapshot.track_states.iter().map(|s| s.pending).collect();
+        let pending_before: Vec<_> = app
+            .snapshot
+            .track_states
+            .iter()
+            .map(|s| s.pending)
+            .collect();
         app.handle_event(&key(KeyCode::Char(' ')));
         assert!(app.snapshot.transport.playing);
         // Auto-launch should mark scene 0 as pending.
-        let pending_after: Vec<_> =
-            app.snapshot.track_states.iter().map(|s| s.pending).collect();
+        let pending_after: Vec<_> = app
+            .snapshot
+            .track_states
+            .iter()
+            .map(|s| s.pending)
+            .collect();
         assert!(
             pending_after.contains(&Some(0)),
             "expected an auto-launch of scene 0; pending was {pending_before:?} -> {pending_after:?}"

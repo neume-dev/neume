@@ -351,7 +351,11 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         println!("neume play: external MIDI ports: {}", ports.join(", "));
     }
     println!("neume play: mode {}", describe_mode(mode));
-    print_plugin_banner(&plugin_track_names, param_mapping_count, &plugin_diagnostics);
+    print_plugin_banner(
+        &plugin_track_names,
+        param_mapping_count,
+        &plugin_diagnostics,
+    );
     #[allow(clippy::similar_names)]
     if let Some(plan) = &sched {
         if !plan.title.is_empty() || !plan.composer.is_empty() || !plan.album.is_empty() {
@@ -617,9 +621,7 @@ fn apply_project_plugin_params(
             continue;
         };
         for ov in &ts.plugin_param_overrides {
-            let resolved = host
-                .lookup_param_id(&ov.param_name)
-                .or(Some(ov.param_id));
+            let resolved = host.lookup_param_id(&ov.param_name).or(Some(ov.param_id));
             if let Some(param_id) = resolved {
                 let _ = host.set_param(param_id, ov.value);
             }
@@ -688,9 +690,7 @@ fn print_plugin_banner(
         println!("neume play: plugin instruments: {}", summary.join(", "));
     }
     if param_mapping_count > 0 {
-        println!(
-            "neume play: live parameter automations: {param_mapping_count}",
-        );
+        println!("neume play: live parameter automations: {param_mapping_count}",);
     }
     for d in diagnostics {
         eprintln!("neume play: plugin diagnostic: {}", d.summary());
@@ -971,8 +971,10 @@ mod tests {
 
     #[test]
     fn apply_loop_override_midi_scene_loop_sets_loop_ticks() {
-        let pattern =
-            Pattern::from_events([neume_core::MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "v");
+        let pattern = Pattern::from_events(
+            [neume_core::MidiEvent::new(0, 240, 60, 100, 0).unwrap()],
+            "v",
+        );
         let mut s = single_clip_session(Clip::Midi {
             name: "v".into(),
             pattern,
@@ -987,8 +989,10 @@ mod tests {
 
     #[test]
     fn apply_loop_override_midi_scene_once_clears_loop_ticks() {
-        let pattern =
-            Pattern::from_events([neume_core::MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "v");
+        let pattern = Pattern::from_events(
+            [neume_core::MidiEvent::new(0, 240, 60, 100, 0).unwrap()],
+            "v",
+        );
         let mut s = single_clip_session(Clip::Midi {
             name: "v".into(),
             pattern,
@@ -1053,8 +1057,10 @@ mod tests {
 
     #[test]
     fn apply_loop_override_arrangement_mode_is_noop() {
-        let pattern =
-            Pattern::from_events([neume_core::MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "v");
+        let pattern = Pattern::from_events(
+            [neume_core::MidiEvent::new(0, 240, 60, 100, 0).unwrap()],
+            "v",
+        );
         let mut s = single_clip_session(Clip::Midi {
             name: "v".into(),
             pattern,

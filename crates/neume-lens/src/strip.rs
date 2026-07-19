@@ -1,7 +1,7 @@
 //! Silence stripping: remove events in a bar window.
 
-use neume_core::{MidiEvent, Pattern};
 use neume_core::ticks::BAR;
+use neume_core::{MidiEvent, Pattern};
 
 /// Remove every event whose start tick falls in `[start_bar, end_bar)`.
 ///

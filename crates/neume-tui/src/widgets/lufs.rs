@@ -81,8 +81,7 @@ fn draw_history(frame: &mut Frame<'_>, area: Rect, app: &App) {
     }
     let hist: Vec<f32> = app.snapshot.master_lufs_history.iter().copied().collect();
     if hist.is_empty() {
-        let p = Paragraph::new("waiting for audio...")
-            .style(Style::default().fg(Color::DarkGray));
+        let p = Paragraph::new("waiting for audio...").style(Style::default().fg(Color::DarkGray));
         frame.render_widget(p, area);
         return;
     }
@@ -98,10 +97,7 @@ fn draw_history(frame: &mut Frame<'_>, area: Rect, app: &App) {
         let row_bot = row_top - (hi - lo) / (height as f32);
         let mut spans: Vec<Span<'static>> = Vec::with_capacity(width);
         for col in 0..width {
-            let v = window
-                .get(col)
-                .copied()
-                .unwrap_or(neume_dsp::LUFS_FLOOR);
+            let v = window.get(col).copied().unwrap_or(neume_dsp::LUFS_FLOOR);
             let cell = if v.is_finite() && v >= row_top {
                 '█'
             } else if v.is_finite() && v >= row_bot {

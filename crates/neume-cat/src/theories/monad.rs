@@ -81,7 +81,11 @@ pub fn theory() -> Theory {
     let ta = SortExpr::app(TA_SORT, Vec::new());
     let karr = SortExpr::app(KARR_SORT, Vec::new());
 
-    let sorts = vec![Sort::simple(A_SORT), Sort::simple(TA_SORT), Sort::simple(KARR_SORT)];
+    let sorts = vec![
+        Sort::simple(A_SORT),
+        Sort::simple(TA_SORT),
+        Sort::simple(KARR_SORT),
+    ];
 
     let ops = vec![
         Operation::unary(PURE_OP, "x", a.clone(), ta.clone()),
@@ -148,7 +152,13 @@ mod tests {
             assert!(th.has_op(op));
         }
         let eq_names: Vec<&str> = th.eqs.iter().map(|e| e.name.as_ref()).collect();
-        for n in ["left_identity", "right_identity", "associativity", "pure_k_def", "compose_k_def"] {
+        for n in [
+            "left_identity",
+            "right_identity",
+            "associativity",
+            "pure_k_def",
+            "compose_k_def",
+        ] {
             assert!(eq_names.contains(&n), "missing {n}");
         }
     }

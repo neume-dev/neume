@@ -129,10 +129,7 @@ impl E2eApp {
     /// full screen on mismatch so failures are diagnosable.
     pub fn assert_screen_contains(&self, needle: &str) -> &Self {
         let s = self.screen();
-        assert!(
-            s.contains(needle),
-            "screen missing `{needle}`:\n{s}"
-        );
+        assert!(s.contains(needle), "screen missing `{needle}`:\n{s}");
         self
     }
 
@@ -205,8 +202,8 @@ pub fn k_mod(code: KeyCode, mods: KeyModifiers) -> InputEvent {
 mod language_view_tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyModifiers};
-    use neume_tui::language_view::LanguageView;
     use neume_foreign::Language;
+    use neume_tui::language_view::LanguageView;
 
     #[test]
     fn ctrl_shift_l_opens_the_picker() {
@@ -243,10 +240,7 @@ mod language_view_tests {
         h.press(&k(KeyCode::Down));
         h.press(&k(KeyCode::Enter));
         assert!(!h.app_mut().show_language_view);
-        assert_eq!(
-            h.app_mut().active_language_view,
-            LanguageView::Lilypond
-        );
+        assert_eq!(h.app_mut().active_language_view, LanguageView::Lilypond);
     }
 
     #[test]
@@ -268,10 +262,7 @@ mod language_view_tests {
         h.press(&k_mod(KeyCode::Char('L'), KeyModifiers::CONTROL));
         h.press(&k(KeyCode::Down));
         h.press(&k(KeyCode::Enter));
-        assert_eq!(
-            h.app_mut().active_language_view,
-            LanguageView::Lilypond
-        );
+        assert_eq!(h.app_mut().active_language_view, LanguageView::Lilypond);
         // Now re-open the picker. The cursor should be on Lilypond.
         h.press(&k_mod(KeyCode::Char('L'), KeyModifiers::CONTROL));
         let entries = neume_tui::language_view::all_views();

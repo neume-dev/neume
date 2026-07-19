@@ -24,13 +24,13 @@
 
 use std::collections::HashMap;
 
-use neume_dsl::ast::{BusBody, Stmt}; use neume_dsl::PortKind;
+use neume_dsl::PortKind;
+use neume_dsl::ast::{BusBody, Stmt};
 use neume_rt::{
-    ClapHost, PluginFormat, PluginHost, PluginHostError, Vst3Host, clap_load_entry,
-    vst3_load_entry,
+    ClapHost, PluginFormat, PluginHost, PluginHostError, Vst3Host, clap_load_entry, vst3_load_entry,
 };
 
-use crate::param_runtime::{compile_split, DrumModMapping, ParamMapping, ParamRuntimeError};
+use crate::param_runtime::{DrumModMapping, ParamMapping, ParamRuntimeError, compile_split};
 use crate::session::Session;
 
 /// One non-fatal load-time message.
@@ -71,7 +71,14 @@ impl Diagnostic {
     #[must_use]
     pub fn summary(&self) -> String {
         match self {
-            Self::PluginLoadFailed { track, bus, format, path, selector, reason } => {
+            Self::PluginLoadFailed {
+                track,
+                bus,
+                format,
+                path,
+                selector,
+                reason,
+            } => {
                 format!(
                     "plugin load failed for track `{track}` (bus `{bus}`, {format:?} `{path}` \
                      selector `{selector}`): {reason}; track muted"
@@ -206,12 +213,14 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
     // bus name -> resolved (format, path, selector, optional preset,
     // optional explicit MIDI channel index 0..=15). Mirrors the
     // encoding `from_program::collect_buses` bakes into `track.output`.
-    let mut bus_targets: HashMap<
-        String,
-        (PortKind, String, String, Option<String>, Option<u8>),
-    > = HashMap::new();
+    let mut bus_targets: HashMap<String, (PortKind, String, String, Option<String>, Option<u8>)> =
+        HashMap::new();
     for stmt in &program.statements {
-        if let Stmt::BusDecl { name, body: BusBody::Target(t), attrs } = stmt
+        if let Stmt::BusDecl {
+            name,
+            body: BusBody::Target(t),
+            attrs,
+        } = stmt
             && matches!(t.kind, PortKind::Vst3 | PortKind::Clap | PortKind::Synth)
         {
             let mut channel: Option<u8> = None;
@@ -290,8 +299,9 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
                 // Pre-activate so `host.params()` reports the real
                 // parameter list. See module-level docs on
                 // `PROBE_SAMPLE_RATE` for why this is safe to do here.
-                if let Err(err) =
-                    opened.as_plugin_host().activate(PROBE_SAMPLE_RATE, PROBE_BLOCK_SIZE)
+                if let Err(err) = opened
+                    .as_plugin_host()
+                    .activate(PROBE_SAMPLE_RATE, PROBE_BLOCK_SIZE)
                 {
                     plugins.diagnostics.push(Diagnostic::PluginLoadFailed {
                         track: track_name,
@@ -386,9 +396,18 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
     // synth use, so `param send.<field> = lfo(...)` mappings reach
     // the audio thread through the standard pipeline.
     for stmt in &program.statements {
-        let Stmt::SendDecl { name, chain } = stmt else { continue };
-        let Some(&idx) = track_index.get(name) else { continue };
-        if plugins.instruments.get(idx).and_then(Option::as_ref).is_some() {
+        let Stmt::SendDecl { name, chain } = stmt else {
+            continue;
+        };
+        let Some(&idx) = track_index.get(name) else {
+            continue;
+        };
+        if plugins
+            .instruments
+            .get(idx)
+            .and_then(Option::as_ref)
+            .is_some()
+        {
             continue;
         }
         let kwargs: Vec<neume_dsp::automate::AutomatableKwarg<'_>> = chain
@@ -402,11 +421,8 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
                 })
             })
             .collect();
-        match crate::dsp_effect_host::DspEffectHost::build(
-            &chain.kind,
-            PROBE_SAMPLE_RATE,
-            &kwargs,
-        ) {
+        match crate::dsp_effect_host::DspEffectHost::build(&chain.kind, PROBE_SAMPLE_RATE, &kwargs)
+        {
             Ok(mut host) => {
                 if let Err(err) = host.activate(PROBE_SAMPLE_RATE, PROBE_BLOCK_SIZE) {
                     plugins.diagnostics.push(Diagnostic::PluginLoadFailed {
@@ -446,17 +462,16 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
             .or_else(|| track_index.get(bus_name).copied())
     };
     let lookup_plugin = |idx: usize| -> Option<&dyn PluginHost> {
-        plugins
-            .instruments
-            .get(idx)
-            .and_then(|opt| opt.as_deref())
+        plugins.instruments.get(idx).and_then(|opt| opt.as_deref())
     };
     let is_drum_track = |idx: usize| -> bool {
         session
             .tracks
             .get(idx)
-            .map(|t| t.midi_channel == neume_synth::DRUM_CHANNEL
-                && matches!(t.kind, crate::track::TrackKind::Midi))
+            .map(|t| {
+                t.midi_channel == neume_synth::DRUM_CHANNEL
+                    && matches!(t.kind, crate::track::TrackKind::Midi)
+            })
             .unwrap_or(false)
     };
     let (mappings, drum_mappings, errors) =
@@ -548,15 +563,12 @@ fn open_host(
         }
         PortKind::Synth => {
             let preset_name = if path.is_empty() { "default" } else { path };
-            let host = crate::builtin_synth_host::BuiltinSynthHost::new(
-                preset_name,
-                channel,
-            )
-            .map_err(|unknown| {
-                PluginHostError::InstantiationFailed(format!(
-                    "unknown built-in synth preset `{unknown}`"
-                ))
-            })?;
+            let host = crate::builtin_synth_host::BuiltinSynthHost::new(preset_name, channel)
+                .map_err(|unknown| {
+                    PluginHostError::InstantiationFailed(format!(
+                        "unknown built-in synth preset `{unknown}`"
+                    ))
+                })?;
             Ok(OpenedHost::Synth(Box::new(host)))
         }
         other => Err(PluginHostError::InstantiationFailed(format!(
@@ -586,9 +598,7 @@ fn resolve_preset_path(raw: &str) -> std::path::PathBuf {
     // by Steinberg's reference host.
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(home) = home_dir() {
-        candidates.push(
-            home.join("Music/Ableton/User Library/Presets/Instruments/Arturia"),
-        );
+        candidates.push(home.join("Music/Ableton/User Library/Presets/Instruments/Arturia"));
         candidates.push(home.join("Library/Audio/Presets"));
     }
     for base in &candidates {

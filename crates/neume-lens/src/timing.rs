@@ -42,7 +42,11 @@ pub fn push_pull_beats<S: BuildHasher>(
 /// Add small random timing jitter; thin wrapper over
 /// [`uniform_noise`] on the onset axis.
 #[must_use]
-pub fn apply_vinyl_drift(pattern: &Pattern<MidiEvent>, jitter: u32, seed: Option<u64>) -> Pattern<MidiEvent> {
+pub fn apply_vinyl_drift(
+    pattern: &Pattern<MidiEvent>,
+    jitter: u32,
+    seed: Option<u64>,
+) -> Pattern<MidiEvent> {
     if jitter == 0 {
         return pattern.clone();
     }

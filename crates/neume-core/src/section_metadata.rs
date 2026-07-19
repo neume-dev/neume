@@ -191,9 +191,7 @@ mod tests {
 
     #[test]
     fn merge_preserves_unconflicting_fields() {
-        let left = SectionMetadata::empty()
-            .with_title("T")
-            .with_composer("C");
+        let left = SectionMetadata::empty().with_title("T").with_composer("C");
         let right = SectionMetadata::empty()
             .with_subtitle("S")
             .with_performer("P");

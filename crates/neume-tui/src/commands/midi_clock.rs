@@ -152,7 +152,9 @@ mod tests {
         let mut app = App::new();
         app.source = tui_textarea::TextArea::new(vec!["@bpm 120".into()]);
         let mut ctx = CommandContext { app: &mut app };
-        registry_with_midi_clock().dispatch("midi-clock off", &mut ctx).unwrap();
+        registry_with_midi_clock()
+            .dispatch("midi-clock off", &mut ctx)
+            .unwrap();
         let lines = ctx.app.source.lines();
         assert_eq!(lines, ["@bpm 120"]);
     }
@@ -166,7 +168,9 @@ mod tests {
             "voice k on d = \"bd\"".into(),
         ]);
         let mut ctx = CommandContext { app: &mut app };
-        registry_with_midi_clock().dispatch("midi-clock off", &mut ctx).unwrap();
+        registry_with_midi_clock()
+            .dispatch("midi-clock off", &mut ctx)
+            .unwrap();
         let lines: Vec<String> = ctx.app.source.lines().to_vec();
         assert!(lines.iter().all(|l| !l.contains("@midi-clock")));
     }
@@ -174,17 +178,17 @@ mod tests {
     #[test]
     fn master_command_injects_decl_before_first_body_line() {
         let mut app = App::new();
-        app.source = tui_textarea::TextArea::new(vec![
-            "@bpm 120".into(),
-            "voice k on d = \"bd\"".into(),
-        ]);
+        app.source =
+            tui_textarea::TextArea::new(vec!["@bpm 120".into(), "voice k on d = \"bd\"".into()]);
         let mut ctx = CommandContext { app: &mut app };
         registry_with_midi_clock()
             .dispatch("midi-clock master on 'IAC Driver Bus 1'", &mut ctx)
             .unwrap();
         let lines: Vec<String> = ctx.app.source.lines().to_vec();
         assert!(
-            lines.iter().any(|l| l == "@midi-clock master on 'IAC Driver Bus 1'"),
+            lines
+                .iter()
+                .any(|l| l == "@midi-clock master on 'IAC Driver Bus 1'"),
             "expected master decl in buffer, got {lines:?}",
         );
     }

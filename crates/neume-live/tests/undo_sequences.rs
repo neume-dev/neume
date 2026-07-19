@@ -11,10 +11,10 @@
 //! and do not need an audio device.
 
 use neume_live::project::Project;
+use neume_live::track::Track;
 use neume_live::{
     Command, LivePlugins, SendMode, Session, UndoManager, UndoableCommand, VisibilityCommand,
 };
-use neume_live::track::Track;
 
 // ---------- Helpers ----------
 
@@ -54,7 +54,10 @@ fn undo_three_in_a_row_redo_three_in_a_row() {
     for (cmd, expected) in [(undo_c, -6.0_f32), (undo_b, -3.0), (undo_a, 0.0)] {
         match cmd {
             Command::SetVolume { db, .. } => {
-                assert!((db - expected).abs() < 1e-6, "expected {expected}, got {db}");
+                assert!(
+                    (db - expected).abs() < 1e-6,
+                    "expected {expected}, got {db}"
+                );
             }
             other => panic!("unexpected {other:?}"),
         }
@@ -68,7 +71,10 @@ fn undo_three_in_a_row_redo_three_in_a_row() {
     for (cmd, expected) in [(redo_a, -3.0_f32), (redo_b, -6.0), (redo_c, -9.0)] {
         match cmd {
             Command::SetVolume { db, .. } => {
-                assert!((db - expected).abs() < 1e-6, "expected {expected}, got {db}");
+                assert!(
+                    (db - expected).abs() < 1e-6,
+                    "expected {expected}, got {db}"
+                );
             }
             other => panic!("unexpected {other:?}"),
         }
@@ -127,7 +133,10 @@ fn ring_eviction_at_100_drops_oldest() {
         match cmd {
             Command::SetVolume { db, .. } => {
                 let want = i as f32 - 1.0;
-                assert!((db - want).abs() < 1e-3, "step {i}: expected {want}, got {db}");
+                assert!(
+                    (db - want).abs() < 1e-3,
+                    "step {i}: expected {want}, got {db}"
+                );
             }
             other => panic!("step {i}: unexpected {other:?}"),
         }
@@ -152,11 +161,11 @@ fn visibility_commands_skipped_by_undo() {
         cmd,
         Command::SetVolume { db, .. } if (db - 0.0).abs() < 1e-6
     ));
-    let labels: Vec<String> = m
-        .done_iter()
-        .map(|r| r.label().to_owned())
-        .collect();
-    assert!(labels.iter().any(|l| l == "play"), "play kept in log: {labels:?}");
+    let labels: Vec<String> = m.done_iter().map(|r| r.label().to_owned()).collect();
+    assert!(
+        labels.iter().any(|l| l == "play"),
+        "play kept in log: {labels:?}"
+    );
     let kept = labels.len();
     // `Play` was not in the undo chain; another undo is a no-op.
     assert!(m.undo().is_none() || m.done_len() == kept);
@@ -210,7 +219,11 @@ fn undo_preserves_plugin_param_through_session_swap_redo() {
     let _ = m.undo().expect("undo load again");
     let undo_param = m.undo().expect("undo param");
     match undo_param {
-        Command::SetPluginParam { value, param_id, track_idx } => {
+        Command::SetPluginParam {
+            value,
+            param_id,
+            track_idx,
+        } => {
             assert_eq!((track_idx, param_id), (0, 7));
             assert!((value - 0.10).abs() < 1e-6, "got {value}");
         }
@@ -266,12 +279,18 @@ fn undo_then_save_project_captures_undone_state() {
     let mut m = UndoManager::new();
     m.push_undoable(
         UndoableCommand::SetVolume { track: 0, db: -3.0 },
-        UndoableCommand::SetVolume { track: 0, db: prior_a },
+        UndoableCommand::SetVolume {
+            track: 0,
+            db: prior_a,
+        },
         "A",
     );
     m.push_undoable(
         UndoableCommand::SetVolume { track: 0, db: -6.0 },
-        UndoableCommand::SetVolume { track: 0, db: prior_b },
+        UndoableCommand::SetVolume {
+            track: 0,
+            db: prior_b,
+        },
         "B",
     );
 
@@ -375,7 +394,15 @@ fn command_with_no_inverse_falls_to_visibility() {
     // Visibility records remain in the log (so `:undo-list` shows
     // them) but they were not undone.
     let labels: Vec<&str> = m.done_iter().map(neume_live::EditRecord::label).collect();
-    for want in ["play", "stop", "rewind", "bpm 132", "meter 5/4", "cue verse", "synth epiano"] {
+    for want in [
+        "play",
+        "stop",
+        "rewind",
+        "bpm 132",
+        "meter 5/4",
+        "cue verse",
+        "synth epiano",
+    ] {
         assert!(labels.contains(&want), "missing {want} in {labels:?}");
     }
 }
@@ -407,7 +434,12 @@ fn add_send_records_round_trip_through_manager() {
     }
     let redo = m.redo().expect("redo");
     match redo {
-        Command::AddSend { track, target, mode, .. } => {
+        Command::AddSend {
+            track,
+            target,
+            mode,
+            ..
+        } => {
             assert_eq!((track, target), (0, 1));
             assert!(matches!(mode, SendMode::Post));
         }

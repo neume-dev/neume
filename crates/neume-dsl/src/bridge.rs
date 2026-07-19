@@ -25,9 +25,7 @@ use std::collections::HashMap;
 
 use panproto_gat::Name;
 use panproto_mig::Migration;
-use panproto_schema::{
-    EdgeRule, Protocol, Schema, SchemaBuilder, SchemaError,
-};
+use panproto_schema::{EdgeRule, Protocol, Schema, SchemaBuilder, SchemaError};
 
 use crate::ast::{LensBody, Stmt};
 use crate::unparse::unparse_expr;
@@ -81,11 +79,12 @@ impl Bridge {
             |_| (),
         );
         match run(term, &mut h) {
-            Ok(()) => h
-                .last_bridge
+            Ok(()) => h.last_bridge.take().ok_or(BridgeError::NotLensLong),
+            Err(_) => h
+                .last_error
                 .take()
-                .ok_or(BridgeError::NotLensLong),
-            Err(_) => h.last_error.take().ok_or(BridgeError::NotLensLong).and_then(Err),
+                .ok_or(BridgeError::NotLensLong)
+                .and_then(Err),
         }
     }
 
@@ -124,21 +123,30 @@ impl Bridge {
             let rhs_label = unparse_expr(&rule.rhs);
             let lhs_id = format!("rule.{i}.lhs.{}", sanitize_id(&lhs_label));
             let rhs_id = format!("rule.{i}.rhs.{}", sanitize_id(&rhs_label));
-            src_builder = src_builder
-                .vertex(&lhs_id, "vertex", None)?
-                .edge(&src_sort_id, &lhs_id, "inhabits", Some(lhs_label.as_str()))?;
-            tgt_builder = tgt_builder
-                .vertex(&rhs_id, "vertex", None)?
-                .edge(&tgt_sort_id, &rhs_id, "inhabits", Some(rhs_label.as_str()))?;
+            src_builder = src_builder.vertex(&lhs_id, "vertex", None)?.edge(
+                &src_sort_id,
+                &lhs_id,
+                "inhabits",
+                Some(lhs_label.as_str()),
+            )?;
+            tgt_builder = tgt_builder.vertex(&rhs_id, "vertex", None)?.edge(
+                &tgt_sort_id,
+                &rhs_id,
+                "inhabits",
+                Some(rhs_label.as_str()),
+            )?;
             vertex_map.insert(lhs_id.into(), rhs_id.into());
         }
 
         // Complement vertices live in the source schema only.
         for c in complement {
             let cid = format!("complement.{}", sanitize_id(c));
-            src_builder = src_builder
-                .vertex(&cid, "complement", None)?
-                .edge(&src_sort_id, &cid, "carries", Some(c.as_str()))?;
+            src_builder = src_builder.vertex(&cid, "complement", None)?.edge(
+                &src_sort_id,
+                &cid,
+                "carries",
+                Some(c.as_str()),
+            )?;
         }
 
         let src_schema = src_builder.build()?;
@@ -211,7 +219,12 @@ mod tests {
     use crate::parse;
 
     fn first_stmt(source: &str) -> Stmt {
-        parse(source).unwrap().statements.into_iter().next().unwrap()
+        parse(source)
+            .unwrap()
+            .statements
+            .into_iter()
+            .next()
+            .unwrap()
     }
 
     #[test]
@@ -228,7 +241,10 @@ mod tests {
         // Each lhs maps to a corresponding rhs in the migration.
         let src_rule0: Name = "rule.0.lhs.ra1".into();
         let tgt_rule0: Name = "rule.0.rhs.C".into();
-        assert_eq!(bridge.migration.vertex_map.get(&src_rule0), Some(&tgt_rule0));
+        assert_eq!(
+            bridge.migration.vertex_map.get(&src_rule0),
+            Some(&tgt_rule0)
+        );
     }
 
     #[test]
@@ -240,9 +256,7 @@ mod tests {
 
     #[test]
     fn rule_inhabits_edges_appear_on_source_sort() {
-        let stmt = first_stmt(
-            "lens id : a -> a where\n    x \u{21A6} y\n",
-        );
+        let stmt = first_stmt("lens id : a -> a where\n    x \u{21A6} y\n");
         let bridge = Bridge::from_lens(&stmt).unwrap();
         let edges = bridge.src_schema.outgoing_edges("sort.a");
         let inhabits = edges.iter().filter(|e| e.kind == "inhabits").count();

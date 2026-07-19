@@ -94,8 +94,16 @@ pub fn theory() -> Theory {
     let z = || Term::var("z");
 
     let eqs = vec![
-        Equation::new("seq_assoc", seq(seq(x(), y()), z()), seq(x(), seq(y(), z()))),
-        Equation::new("par_assoc", par(par(x(), y()), z()), par(x(), par(y(), z()))),
+        Equation::new(
+            "seq_assoc",
+            seq(seq(x(), y()), z()),
+            seq(x(), seq(y(), z())),
+        ),
+        Equation::new(
+            "par_assoc",
+            par(par(x(), y()), z()),
+            par(x(), par(y(), z())),
+        ),
         Equation::new("par_comm", par(x(), y()), par(y(), x())),
     ];
 

@@ -203,8 +203,7 @@ mod tests {
                     &PitchAxisFibration::lift(&a),
                     &PitchAxisFibration::lift(&b),
                 );
-                let rhs =
-                    PitchAxisFibration::lift(&PitchAxisFibration::pushout_genre(&a, &b));
+                let rhs = PitchAxisFibration::lift(&PitchAxisFibration::pushout_genre(&a, &b));
                 assert_eq!(lhs, rhs);
             }
         }

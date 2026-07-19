@@ -234,16 +234,11 @@ pub static MOTIF_RECIPES: LazyLock<HashMap<&'static str, MotifFeatures>> = LazyL
             name: "breakbeat_chop".into(),
             content_domain: ContentDomain::DiscreteRhythmOnly,
             transformation_algebra: algebra(AlgebraKind::Monoid, false, &[]),
-            transformation_group: ops(&[
-                "chop",
-                "rearrange",
-                "stutter",
-                "reverse",
-                "time_stretch",
-            ]),
+            transformation_group: ops(&["chop", "rearrange", "stutter", "reverse", "time_stretch"]),
             has_pitch_content: false,
             has_rhythmic_content: true,
-            notes: "Breakbeat chopping (Amen, Funky Drummer, Think); jungle / dnb / IDM idiom.".into(),
+            notes: "Breakbeat chopping (Amen, Funky Drummer, Think); jungle / dnb / IDM idiom."
+                .into(),
             ..MotifFeatures::default()
         },
     );
@@ -295,12 +290,7 @@ pub static MOTIF_RECIPES: LazyLock<HashMap<&'static str, MotifFeatures>> = LazyL
             name: "maqam_seyir".into(),
             content_domain: ContentDomain::ModalPhrase,
             transformation_algebra: algebra(AlgebraKind::Monoid, false, &[]),
-            transformation_group: ops(&[
-                "modulate_to_jins",
-                "qafla",
-                "ornament",
-                "rest",
-            ]),
+            transformation_group: ops(&["modulate_to_jins", "qafla", "ornament", "rest"]),
             has_pitch_content: true,
             has_rhythmic_content: false,
             is_modal_constrained: true,

@@ -116,10 +116,14 @@ impl Spectrum {
     /// Panics if `fft_size` is not a power of two or `hop` is zero.
     #[must_use]
     pub fn new(sample_rate: f32, params: SpectrumParams) -> Self {
-        assert!(params.fft_size.is_power_of_two() && params.fft_size >= 16,
-            "fft_size must be a power of two ≥ 16");
-        assert!(params.hop > 0 && params.hop <= params.fft_size,
-            "hop must be in 1..=fft_size");
+        assert!(
+            params.fft_size.is_power_of_two() && params.fft_size >= 16,
+            "fft_size must be a power of two ≥ 16"
+        );
+        assert!(
+            params.hop > 0 && params.hop <= params.fft_size,
+            "hop must be in 1..=fft_size"
+        );
         let n = params.fft_size;
         let mut planner = FftPlanner::<f32>::new();
         let fft = planner.plan_fft_forward(n);
@@ -239,7 +243,11 @@ impl Spectrum {
             };
             let weighted = (db + self.weight_db[k]).max(DB_FLOOR);
             let prev = self.smoothed_db[k];
-            let alpha = if weighted >= prev { alpha_attack } else { alpha_release };
+            let alpha = if weighted >= prev {
+                alpha_attack
+            } else {
+                alpha_release
+            };
             let next = prev + alpha * (weighted - prev);
             self.smoothed_db[k] = next;
             bins_db.push(next);
@@ -315,11 +323,14 @@ mod tests {
     #[test]
     fn peak_bin_locates_1khz_sine() {
         let sr = 48_000.0;
-        let mut sp = Spectrum::new(sr, SpectrumParams {
-            attack_s: 0.0,
-            release_s: 0.0,
-            ..SpectrumParams::default()
-        });
+        let mut sp = Spectrum::new(
+            sr,
+            SpectrumParams {
+                attack_s: 0.0,
+                release_s: 0.0,
+                ..SpectrumParams::default()
+            },
+        );
         // Use a bin-centred frequency near 1 kHz so the Hann scalloping
         // loss vanishes and the peak magnitude matches the input level
         // within the spec's ±0.5 dB. Bin spacing at 48 kHz / 2048 is

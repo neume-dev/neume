@@ -32,9 +32,10 @@ use std::ptr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use vst3::Steinberg::IBStream_::IStreamSeekMode_;
 use vst3::Steinberg::Vst::{
     AudioBusBuffers, AudioBusBuffers__type0, BusDirections_, BusInfo, ControllerNumbers_,
-    CtrlNumber, Event, Event__type0, Event_::EventTypes_, IAudioProcessor, IAudioProcessor_iid,
+    CtrlNumber, Event, Event_::EventTypes_, Event__type0, IAudioProcessor, IAudioProcessor_iid,
     IComponent, IComponent_iid, IEditController, IEditController_iid, IEventList, IEventListVtbl,
     IMidiMapping, IMidiMapping_iid, IParamValueQueue, IParamValueQueueVtbl, IParameterChanges,
     IParameterChangesVtbl, MediaTypes_, NoteOffEvent, NoteOnEvent, ParamID, ParameterInfo,
@@ -42,12 +43,11 @@ use vst3::Steinberg::Vst::{
     SpeakerArrangement,
 };
 use vst3::Steinberg::{
-    FUnknown, FUnknown_iid, FUnknownVtbl, IBStream, IBStreamVtbl, IPlugFrame,
-    IPlugFrameVtbl, IPlugFrame_iid, IPlugView, IPlugViewContentScaleSupport,
-    IPlugViewContentScaleSupport_iid, IPluginFactory, PClassInfo, TUID, ViewRect, int16, int32,
-    int64, kNoInterface, kPlatformTypeNSView, kResultOk, kResultTrue, tresult, uint32,
+    FUnknown, FUnknown_iid, FUnknownVtbl, IBStream, IBStreamVtbl, IPlugFrame, IPlugFrame_iid,
+    IPlugFrameVtbl, IPlugView, IPlugViewContentScaleSupport, IPlugViewContentScaleSupport_iid,
+    IPluginFactory, PClassInfo, TUID, ViewRect, int16, int32, int64, kNoInterface,
+    kPlatformTypeNSView, kResultOk, kResultTrue, tresult, uint32,
 };
-use vst3::Steinberg::IBStream_::IStreamSeekMode_;
 
 use crate::vst3_preset::Vst3Preset;
 
@@ -239,13 +239,12 @@ impl Vst3Host {
         let class_id = class_id.into();
         // Validate the bundle has the class, and capture the
         // matching descriptor's name/vendor while we are at it.
-        let descriptors = unsafe { crate::plugin::vst3_load_entry(&path) }
-            .map_err(|e| {
-                PluginHostError::InstantiationFailed(format!(
-                    "vst3_load_entry({}): {e}",
-                    path.display()
-                ))
-            })?;
+        let descriptors = unsafe { crate::plugin::vst3_load_entry(&path) }.map_err(|e| {
+            PluginHostError::InstantiationFailed(format!(
+                "vst3_load_entry({}): {e}",
+                path.display()
+            ))
+        })?;
         let target = normalize_tuid(&class_id);
         let mut plugin_name = class_id.clone();
         let mut plugin_vendor = String::new();
@@ -376,7 +375,12 @@ impl Vst3Host {
                 "preset class-id mismatch: {e}"
             )));
         }
-        let State::Live { component_ptr, controller_ptr, .. } = self.state else {
+        let State::Live {
+            component_ptr,
+            controller_ptr,
+            ..
+        } = self.state
+        else {
             return Err(PluginHostError::HostFailure(
                 "load_preset called on inactive plugin host".to_owned(),
             ));
@@ -458,11 +462,7 @@ impl Vst3Host {
 }
 
 impl PluginHost for Vst3Host {
-    fn activate(
-        &mut self,
-        sample_rate: f32,
-        max_block_size: usize,
-    ) -> Result<(), PluginHostError> {
+    fn activate(&mut self, sample_rate: f32, max_block_size: usize) -> Result<(), PluginHostError> {
         if !(sample_rate.is_finite() && sample_rate > 0.0) {
             return Err(PluginHostError::ActivationFailed(format!(
                 "non-positive sample rate {sample_rate}"
@@ -501,12 +501,7 @@ impl PluginHost for Vst3Host {
             State::Live { .. } => unreachable!("handled above"),
             State::Pending => {
                 let activated = unsafe {
-                    activate_pending(
-                        &self.path,
-                        &self.class_id,
-                        sample_rate,
-                        max_block_size,
-                    )?
+                    activate_pending(&self.path, &self.class_id, sample_rate, max_block_size)?
                 };
                 self.params = activated.params;
                 self.audio_input_count = activated.audio_input_count;
@@ -549,7 +544,12 @@ impl PluginHost for Vst3Host {
                         slot.value = value.clamp(slot.min, slot.max);
                     }
                 }
-                PluginEvent::NoteOn { channel, key, velocity, frame } => {
+                PluginEvent::NoteOn {
+                    channel,
+                    key,
+                    velocity,
+                    frame,
+                } => {
                     self.event_list.add_note_on(
                         frame as i32,
                         i16::from(channel),
@@ -557,14 +557,20 @@ impl PluginHost for Vst3Host {
                         f32::from(velocity) / 127.0,
                     );
                 }
-                PluginEvent::NoteOff { channel, key, frame } => {
-                    self.event_list.add_note_off(
-                        frame as i32,
-                        i16::from(channel),
-                        i16::from(key),
-                    );
+                PluginEvent::NoteOff {
+                    channel,
+                    key,
+                    frame,
+                } => {
+                    self.event_list
+                        .add_note_off(frame as i32, i16::from(channel), i16::from(key));
                 }
-                PluginEvent::PolyAftertouch { channel, key, value, frame } => {
+                PluginEvent::PolyAftertouch {
+                    channel,
+                    key,
+                    value,
+                    frame,
+                } => {
                     // Both paths are valid in VST3: the poly-pressure
                     // event communicates per-key aftertouch directly
                     // through `IEventList`, and a plugin that exposes
@@ -590,7 +596,12 @@ impl PluginHost for Vst3Host {
                             .add_point(id, frame as i32, f64::from(value) / 127.0);
                     }
                 }
-                PluginEvent::Cc { channel, cc, value, frame } => {
+                PluginEvent::Cc {
+                    channel,
+                    cc,
+                    value,
+                    frame,
+                } => {
                     if let Some(id) = self
                         .midi_mapping
                         .ccs
@@ -602,7 +613,11 @@ impl PluginHost for Vst3Host {
                             .add_point(id, frame as i32, f64::from(value) / 127.0);
                     }
                 }
-                PluginEvent::PitchBend { channel, value, frame } => {
+                PluginEvent::PitchBend {
+                    channel,
+                    value,
+                    frame,
+                } => {
                     if let Some(id) = self
                         .midi_mapping
                         .pitch_bend
@@ -616,11 +631,14 @@ impl PluginHost for Vst3Host {
                         let unsigned = i32::from(value) + 8192;
                         let clamped = f64::from(unsigned.clamp(0, 16383));
                         let normalised = clamped / 16383.0;
-                        self.param_changes
-                            .add_point(id, frame as i32, normalised);
+                        self.param_changes.add_point(id, frame as i32, normalised);
                     }
                 }
-                PluginEvent::ChannelPressure { channel, value, frame } => {
+                PluginEvent::ChannelPressure {
+                    channel,
+                    value,
+                    frame,
+                } => {
                     if let Some(id) = self
                         .midi_mapping
                         .channel_pressure
@@ -785,10 +803,7 @@ impl PluginHost for Vst3Host {
     }
 
     fn lookup_param_id(&self, name: &str) -> Option<u32> {
-        self.params
-            .iter()
-            .find(|p| p.name == name)
-            .map(|p| p.id)
+        self.params.iter().find(|p| p.name == name).map(|p| p.id)
     }
 
     fn plugin_name(&self) -> &str {
@@ -1110,23 +1125,22 @@ unsafe fn load_factory(path: &Path) -> Result<*mut IPluginFactory, PluginHostErr
         ))
     })?;
     // SAFETY: caller guarantees `path` is a real VST3 bundle.
-    let lib = unsafe { libloading::Library::new(&dylib_path) }.map_err(|e| {
-        PluginHostError::ActivationFailed(format!("dlopen: {e}"))
-    })?;
+    let lib = unsafe { libloading::Library::new(&dylib_path) }
+        .map_err(|e| PluginHostError::ActivationFailed(format!("dlopen: {e}")))?;
     // Platform-specific init.
     #[cfg(target_os = "macos")]
     {
-        if let Ok(init) = unsafe {
-            lib.get::<unsafe extern "C" fn(*mut c_void) -> bool>(b"bundleEntry")
-        } {
+        if let Ok(init) =
+            unsafe { lib.get::<unsafe extern "C" fn(*mut c_void) -> bool>(b"bundleEntry") }
+        {
             unsafe { init(ptr::null_mut()) };
         }
     }
     #[cfg(target_os = "linux")]
     {
-        if let Ok(init) = unsafe {
-            lib.get::<unsafe extern "C" fn(*mut c_void) -> bool>(b"ModuleEntry")
-        } {
+        if let Ok(init) =
+            unsafe { lib.get::<unsafe extern "C" fn(*mut c_void) -> bool>(b"ModuleEntry") }
+        {
             unsafe { init(ptr::null_mut()) };
         }
     }
@@ -1138,9 +1152,8 @@ unsafe fn load_factory(path: &Path) -> Result<*mut IPluginFactory, PluginHostErr
     }
     let factory_ptr = {
         let get_factory: libloading::Symbol<GetFactory> =
-            unsafe { lib.get(b"GetPluginFactory") }.map_err(|e| {
-                PluginHostError::ActivationFailed(format!("GetPluginFactory: {e}"))
-            })?;
+            unsafe { lib.get(b"GetPluginFactory") }
+                .map_err(|e| PluginHostError::ActivationFailed(format!("GetPluginFactory: {e}")))?;
         unsafe { get_factory() }
     };
     if factory_ptr.is_null() {
@@ -1204,9 +1217,7 @@ unsafe fn build_component(
     }
     let component_ptr = comp_obj.cast::<IComponent>();
     let comp_vtbl = unsafe { (*component_ptr).vtbl };
-    let _ = unsafe {
-        ((*comp_vtbl).base.initialize)(component_ptr.cast(), ptr::null_mut())
-    };
+    let _ = unsafe { ((*comp_vtbl).base.initialize)(component_ptr.cast(), ptr::null_mut()) };
     Ok(component_ptr)
 }
 
@@ -1219,11 +1230,7 @@ unsafe fn query_processor(
     // SAFETY: component_ptr came from a VST3 factory; FUnknown is its first field.
     let f_vt = unsafe { (*funknown_ptr).vtbl };
     let result = unsafe {
-        ((*f_vt).queryInterface)(
-            funknown_ptr,
-            &raw const iid_processor,
-            &raw mut proc_obj,
-        )
+        ((*f_vt).queryInterface)(funknown_ptr, &raw const iid_processor, &raw mut proc_obj)
     };
     if result != kResultOk || proc_obj.is_null() {
         unsafe { release_funknown(component_ptr.cast()) };
@@ -1244,11 +1251,7 @@ unsafe fn query_or_create_controller(
     // SAFETY: component_ptr came from a VST3 factory; FUnknown is its first field.
     let f_vt = unsafe { (*funknown_ptr).vtbl };
     let _ = unsafe {
-        ((*f_vt).queryInterface)(
-            funknown_ptr,
-            &raw const iid_controller,
-            &raw mut ctrl_obj,
-        )
+        ((*f_vt).queryInterface)(funknown_ptr, &raw const iid_controller, &raw mut ctrl_obj)
     };
     let mut controller_ptr = ctrl_obj.cast::<IEditController>();
     if !controller_ptr.is_null() {
@@ -1279,9 +1282,7 @@ unsafe fn query_or_create_controller(
             // by every well-behaved VST3 controller as long as
             // the controller does not need host services.
             let ctrl_vt = unsafe { (*controller_ptr).vtbl };
-            let _ = unsafe {
-                ((*ctrl_vt).base.initialize)(controller_ptr.cast(), ptr::null_mut())
-            };
+            let _ = unsafe { ((*ctrl_vt).base.initialize)(controller_ptr.cast(), ptr::null_mut()) };
         }
     }
     controller_ptr
@@ -1340,10 +1341,7 @@ unsafe fn setup_processing(
 /// some plugins return `kResultFalse` on `setBusArrangements` when
 /// they cannot accept the requested arrangement, and we honour their
 /// existing arrangement instead.
-unsafe fn configure_buses(
-    component_ptr: *mut IComponent,
-    processor_ptr: *mut IAudioProcessor,
-) {
+unsafe fn configure_buses(component_ptr: *mut IComponent, processor_ptr: *mut IAudioProcessor) {
     let comp_vtbl = unsafe { (*component_ptr).vtbl };
     let proc_vtbl = unsafe { (*processor_ptr).vtbl };
 
@@ -1462,14 +1460,12 @@ unsafe fn enumerate_parameters(controller_ptr: *mut IEditController) -> Vec<Plug
     let pcount = unsafe { ((*ctrl_vt).getParameterCount)(controller_ptr) };
     for idx in 0..pcount {
         let mut info: ParameterInfo = unsafe { std::mem::zeroed() };
-        if unsafe { ((*ctrl_vt).getParameterInfo)(controller_ptr, idx, &raw mut info) }
-            != kResultOk
+        if unsafe { ((*ctrl_vt).getParameterInfo)(controller_ptr, idx, &raw mut info) } != kResultOk
         {
             continue;
         }
         let name = string128_to_string(&info.title);
-        let value =
-            unsafe { ((*ctrl_vt).getParamNormalized)(controller_ptr, info.id) } as f32;
+        let value = unsafe { ((*ctrl_vt).getParamNormalized)(controller_ptr, info.id) } as f32;
         let flags = info.flags;
         let is_automatable = (flags & ParameterFlags_::kCanAutomate) != 0;
         let is_readonly = (flags & ParameterFlags_::kIsReadOnly) != 0;
@@ -1529,8 +1525,7 @@ unsafe fn activate_pending(
         )
     }?;
     let params = unsafe { enumerate_parameters(controller_ptr) };
-    let mapping_ptr =
-        unsafe { query_midi_mapping(controller_ptr, component_ptr) };
+    let mapping_ptr = unsafe { query_midi_mapping(controller_ptr, component_ptr) };
     let midi_mapping = unsafe { build_midi_mapping_table(mapping_ptr) };
     let comp_vtbl = unsafe { (*component_ptr).vtbl };
     let audio_input_count = unsafe {
@@ -1573,9 +1568,7 @@ unsafe fn query_midi_mapping(
         let f = controller_ptr.cast::<FUnknown>();
         // SAFETY: controller_ptr came from a VST3 factory.
         let f_vt = unsafe { (*f).vtbl };
-        let r = unsafe {
-            ((*f_vt).queryInterface)(f, &raw const iid_mapping, &raw mut obj)
-        };
+        let r = unsafe { ((*f_vt).queryInterface)(f, &raw const iid_mapping, &raw mut obj) };
         if r == kResultOk && !obj.is_null() {
             return obj.cast::<IMidiMapping>();
         }
@@ -1585,9 +1578,7 @@ unsafe fn query_midi_mapping(
         let f = component_ptr.cast::<FUnknown>();
         // SAFETY: component_ptr came from a VST3 factory.
         let f_vt = unsafe { (*f).vtbl };
-        let r = unsafe {
-            ((*f_vt).queryInterface)(f, &raw const iid_mapping, &raw mut obj)
-        };
+        let r = unsafe { ((*f_vt).queryInterface)(f, &raw const iid_mapping, &raw mut obj) };
         if r == kResultOk && !obj.is_null() {
             return obj.cast::<IMidiMapping>();
         }
@@ -2076,19 +2067,16 @@ impl HostParameterChanges {
 
     fn add_point(&mut self, param_id: u32, sample_offset: i32, value: f64) {
         // Find or create a queue for this id.
-        let queue: &mut HostParamValueQueue = if let Some(q) = self
-            .queues
-            .iter_mut()
-            .find(|q| q.param_id == param_id)
-        {
-            q.as_mut()
-        } else {
-            if self.queues.len() >= MAX_PARAM_QUEUES {
-                return;
-            }
-            self.queues.push(HostParamValueQueue::new(param_id));
-            self.queues.last_mut().unwrap().as_mut()
-        };
+        let queue: &mut HostParamValueQueue =
+            if let Some(q) = self.queues.iter_mut().find(|q| q.param_id == param_id) {
+                q.as_mut()
+            } else {
+                if self.queues.len() >= MAX_PARAM_QUEUES {
+                    return;
+                }
+                self.queues.push(HostParamValueQueue::new(param_id));
+                self.queues.last_mut().unwrap().as_mut()
+            };
         if queue.point_count < MAX_POINTS_PER_QUEUE {
             queue.points[queue.point_count] = (sample_offset, value);
             queue.point_count += 1;
@@ -2731,7 +2719,11 @@ mod tests {
         host.process(
             &input,
             &mut output,
-            &[PluginEvent::ParamValue { id: 5, value: 0.25, frame: 0 }],
+            &[PluginEvent::ParamValue {
+                id: 5,
+                value: 0.25,
+                frame: 0,
+            }],
         )
         .unwrap();
         assert!((host.get_param(5).unwrap() - 0.25).abs() < 1e-6);
@@ -2748,9 +2740,23 @@ mod tests {
             &input,
             &mut output,
             &[
-                PluginEvent::NoteOn { channel: 0, key: 60, velocity: 100, frame: 0 },
-                PluginEvent::PolyAftertouch { channel: 0, key: 60, value: 80, frame: 16 },
-                PluginEvent::NoteOff { channel: 0, key: 60, frame: 32 },
+                PluginEvent::NoteOn {
+                    channel: 0,
+                    key: 60,
+                    velocity: 100,
+                    frame: 0,
+                },
+                PluginEvent::PolyAftertouch {
+                    channel: 0,
+                    key: 60,
+                    value: 80,
+                    frame: 16,
+                },
+                PluginEvent::NoteOff {
+                    channel: 0,
+                    key: 60,
+                    frame: 32,
+                },
             ],
         )
         .unwrap();
@@ -2875,7 +2881,12 @@ mod tests {
         host.process(
             &input,
             &mut output,
-            &[PluginEvent::Cc { channel: 0, cc: 1, value: 64, frame: 8 }],
+            &[PluginEvent::Cc {
+                channel: 0,
+                cc: 1,
+                value: 64,
+                frame: 8,
+            }],
         )
         .unwrap();
         unsafe {
@@ -2902,7 +2913,12 @@ mod tests {
         host.process(
             &input,
             &mut output,
-            &[PluginEvent::Cc { channel: 0, cc: 7, value: 100, frame: 0 }],
+            &[PluginEvent::Cc {
+                channel: 0,
+                cc: 7,
+                value: 100,
+                frame: 0,
+            }],
         )
         .unwrap();
         unsafe {
@@ -2920,7 +2936,11 @@ mod tests {
         host.process(
             &input,
             &mut output,
-            &[PluginEvent::PitchBend { channel: 0, value: 0, frame: 0 }],
+            &[PluginEvent::PitchBend {
+                channel: 0,
+                value: 0,
+                frame: 0,
+            }],
         )
         .unwrap();
         unsafe {
@@ -2946,8 +2966,16 @@ mod tests {
             &input,
             &mut output,
             &[
-                PluginEvent::PitchBend { channel: 0, value: -8192, frame: 0 },
-                PluginEvent::PitchBend { channel: 0, value: 8191, frame: 32 },
+                PluginEvent::PitchBend {
+                    channel: 0,
+                    value: -8192,
+                    frame: 0,
+                },
+                PluginEvent::PitchBend {
+                    channel: 0,
+                    value: 8191,
+                    frame: 32,
+                },
             ],
         )
         .unwrap();
@@ -2974,7 +3002,11 @@ mod tests {
         host.process(
             &input,
             &mut output,
-            &[PluginEvent::ChannelPressure { channel: 3, value: 127, frame: 0 }],
+            &[PluginEvent::ChannelPressure {
+                channel: 3,
+                value: 127,
+                frame: 0,
+            }],
         )
         .unwrap();
         unsafe {
@@ -3000,7 +3032,12 @@ mod tests {
         host.process(
             &input,
             &mut output,
-            &[PluginEvent::PolyAftertouch { channel: 0, key: 60, value: 64, frame: 0 }],
+            &[PluginEvent::PolyAftertouch {
+                channel: 0,
+                key: 60,
+                value: 64,
+                frame: 0,
+            }],
         )
         .unwrap();
         unsafe {
@@ -3019,18 +3056,25 @@ mod tests {
         host.midi_mapping.pitch_bend[0] = Some(200);
         host.midi_mapping.channel_pressure[0] = Some(300);
         let summary = host.midi_mapping_summary().expect("summary present");
-        assert!(summary.entries.iter().any(|e| matches!(e.source, MidiMappingSource::Cc(1))
-            && e.param_id == 100
-            && e.channel == 0));
-        assert!(summary
-            .entries
-            .iter()
-            .any(|e| matches!(e.source, MidiMappingSource::PitchBend) && e.param_id == 200));
-        assert!(summary
-            .entries
-            .iter()
-            .any(|e| matches!(e.source, MidiMappingSource::ChannelPressure)
-                && e.param_id == 300));
+        assert!(
+            summary
+                .entries
+                .iter()
+                .any(|e| matches!(e.source, MidiMappingSource::Cc(1))
+                    && e.param_id == 100
+                    && e.channel == 0)
+        );
+        assert!(
+            summary
+                .entries
+                .iter()
+                .any(|e| matches!(e.source, MidiMappingSource::PitchBend) && e.param_id == 200)
+        );
+        assert!(
+            summary.entries.iter().any(
+                |e| matches!(e.source, MidiMappingSource::ChannelPressure) && e.param_id == 300
+            )
+        );
     }
 
     #[test]
@@ -3104,8 +3148,18 @@ mod tests {
             &input,
             &mut baseline,
             &[
-                PluginEvent::NoteOn { channel: 0, key: 60, velocity: 100, frame: 0 },
-                PluginEvent::Cc { channel: 0, cc: 1, value: 0, frame: 0 },
+                PluginEvent::NoteOn {
+                    channel: 0,
+                    key: 60,
+                    velocity: 100,
+                    frame: 0,
+                },
+                PluginEvent::Cc {
+                    channel: 0,
+                    cc: 1,
+                    value: 0,
+                    frame: 0,
+                },
             ],
         )
         .unwrap();
@@ -3117,7 +3171,12 @@ mod tests {
         host.process(
             &input,
             &mut swept,
-            &[PluginEvent::Cc { channel: 0, cc: 1, value: 127, frame: 0 }],
+            &[PluginEvent::Cc {
+                channel: 0,
+                cc: 1,
+                value: 127,
+                frame: 0,
+            }],
         )
         .unwrap();
         for _ in 0..4 {
@@ -3126,7 +3185,11 @@ mod tests {
         host.process(
             &input,
             &mut baseline,
-            &[PluginEvent::NoteOff { channel: 0, key: 60, frame: 0 }],
+            &[PluginEvent::NoteOff {
+                channel: 0,
+                key: 60,
+                frame: 0,
+            }],
         )
         .unwrap();
         // Either the plugin's audio output changed in response to
@@ -3182,7 +3245,12 @@ mod tests {
             let mut got: int64 = 0;
             // kIBSeekSet to 10
             assert_eq!(
-                stream_seek(s.as_ptr(), 10, IStreamSeekMode_::kIBSeekSet as i32, &raw mut got),
+                stream_seek(
+                    s.as_ptr(),
+                    10,
+                    IStreamSeekMode_::kIBSeekSet as i32,
+                    &raw mut got
+                ),
                 kResultOk
             );
             assert_eq!(got, 10);
@@ -3191,13 +3259,23 @@ mod tests {
             assert_eq!(tell, 10);
             // kIBSeekCur +5
             assert_eq!(
-                stream_seek(s.as_ptr(), 5, IStreamSeekMode_::kIBSeekCur as i32, &raw mut got),
+                stream_seek(
+                    s.as_ptr(),
+                    5,
+                    IStreamSeekMode_::kIBSeekCur as i32,
+                    &raw mut got
+                ),
                 kResultOk
             );
             assert_eq!(got, 15);
             // kIBSeekEnd -4
             assert_eq!(
-                stream_seek(s.as_ptr(), -4, IStreamSeekMode_::kIBSeekEnd as i32, &raw mut got),
+                stream_seek(
+                    s.as_ptr(),
+                    -4,
+                    IStreamSeekMode_::kIBSeekEnd as i32,
+                    &raw mut got
+                ),
                 kResultOk
             );
             assert_eq!(got, 28);
@@ -3222,12 +3300,7 @@ mod tests {
         unsafe {
             let mut written: int32 = 0;
             let buf = [1u8, 2, 3, 4];
-            let res = stream_write(
-                s.as_ptr(),
-                buf.as_ptr() as *mut c_void,
-                4,
-                &raw mut written,
-            );
+            let res = stream_write(s.as_ptr(), buf.as_ptr() as *mut c_void, 4, &raw mut written);
             assert_ne!(res, kResultOk);
             assert_eq!(written, 0);
         }
@@ -3285,10 +3358,22 @@ mod tests {
             assert_eq!(obj, funknown_ptr.cast::<c_void>());
             // Random IID -> kNoInterface, obj cleared to null.
             let iid: TUID = [
-                0xDEu8 as i8, 0xADu8 as i8, 0xBEu8 as i8, 0xEFu8 as i8,
-                0xDEu8 as i8, 0xADu8 as i8, 0xBEu8 as i8, 0xEFu8 as i8,
-                0xDEu8 as i8, 0xADu8 as i8, 0xBEu8 as i8, 0xEFu8 as i8,
-                0xDEu8 as i8, 0xADu8 as i8, 0xBEu8 as i8, 0xEFu8 as i8,
+                0xDEu8 as i8,
+                0xADu8 as i8,
+                0xBEu8 as i8,
+                0xEFu8 as i8,
+                0xDEu8 as i8,
+                0xADu8 as i8,
+                0xBEu8 as i8,
+                0xEFu8 as i8,
+                0xDEu8 as i8,
+                0xADu8 as i8,
+                0xBEu8 as i8,
+                0xEFu8 as i8,
+                0xDEu8 as i8,
+                0xADu8 as i8,
+                0xBEu8 as i8,
+                0xEFu8 as i8,
             ];
             let mut obj: *mut c_void = (-1isize as *mut c_void).cast();
             let r = plug_frame_query_interface(funknown_ptr, &raw const iid, &raw mut obj);
@@ -3302,13 +3387,17 @@ mod tests {
         use std::sync::Mutex;
         let captured: Arc<Mutex<Option<(u32, u32)>>> = Arc::new(Mutex::new(None));
         let cb_captured = Arc::clone(&captured);
-        let cb: Arc<dyn Fn(u32, u32) + Send + Sync> =
-            Arc::new(move |w, h| {
-                *cb_captured.lock().unwrap() = Some((w, h));
-            });
+        let cb: Arc<dyn Fn(u32, u32) + Send + Sync> = Arc::new(move |w, h| {
+            *cb_captured.lock().unwrap() = Some((w, h));
+        });
         let mut frame = Box::new(HostPlugFrame::new(cb));
         let frame_ptr: *mut IPlugFrame = frame.as_mut().as_ptr();
-        let mut rect = ViewRect { left: 0, top: 0, right: 800, bottom: 600 };
+        let mut rect = ViewRect {
+            left: 0,
+            top: 0,
+            right: 800,
+            bottom: 600,
+        };
         unsafe {
             // Pass a null view pointer: resizeView must still invoke
             // the callback (the SDK contract is that the host always
@@ -3356,7 +3445,10 @@ mod tests {
             .gui_request_resize(640, 480)
             .expect_err("no open view, resize cannot succeed");
         assert!(
-            matches!(err, PluginHostError::HostFailure(_) | PluginHostError::NotSupported(_)),
+            matches!(
+                err,
+                PluginHostError::HostFailure(_) | PluginHostError::NotSupported(_)
+            ),
             "expected HostFailure or NotSupported, got {err:?}"
         );
     }

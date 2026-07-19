@@ -75,7 +75,10 @@ fn export_lilypond_emits_score_and_notes() {
     for letter in ['c', 'd', 'e'] {
         assert!(body.contains(letter), "missing `{letter}` in {body:?}");
     }
-    assert!(body.contains('\''), "missing octave punctuation in {body:?}");
+    assert!(
+        body.contains('\''),
+        "missing octave punctuation in {body:?}"
+    );
 }
 
 #[test]
@@ -375,16 +378,9 @@ fn history_diff_reports_added_vertices() {
             )
             .expect("c1");
         let r2 = h
-            .commit_schema(
-                &neume_core::voice_schema().expect("voice"),
-                "voice",
-                "bob",
-            )
+            .commit_schema(&neume_core::voice_schema().expect("voice"), "voice", "bob")
             .expect("c2");
-        (
-            format!("{}", r1.object_id()),
-            format!("{}", r2.object_id()),
-        )
+        (format!("{}", r1.object_id()), format!("{}", r2.object_id()))
     };
 
     Command::cargo_bin("neume")
@@ -502,19 +498,11 @@ fn history_merge_base_finds_the_baseline_of_two_branches() {
             .expect("baseline");
         h.branch("alt", baseline).expect("branch");
         let main_tip = h
-            .commit_schema(
-                &neume_core::pattern_schema().expect("pattern"),
-                "main",
-                "a",
-            )
+            .commit_schema(&neume_core::pattern_schema().expect("pattern"), "main", "a")
             .expect("main");
         h.checkout("alt").expect("checkout alt");
         let alt_tip = h
-            .commit_schema(
-                &neume_core::voice_schema().expect("voice"),
-                "alt",
-                "b",
-            )
+            .commit_schema(&neume_core::voice_schema().expect("voice"), "alt", "b")
             .expect("alt");
         (
             format!("{}", baseline.object_id()),
@@ -551,23 +539,12 @@ fn history_is_ancestor_returns_zero_for_ancestor_relation() {
     let (r1_hex, r2_hex) = {
         let mut h = neume_history::History::init(dir.path()).expect("init");
         let r1 = h
-            .commit_schema(
-                &neume_core::midi_event_schema().expect("midi"),
-                "c1",
-                "a",
-            )
+            .commit_schema(&neume_core::midi_event_schema().expect("midi"), "c1", "a")
             .expect("c1");
         let r2 = h
-            .commit_schema(
-                &neume_core::pattern_schema().expect("pattern"),
-                "c2",
-                "a",
-            )
+            .commit_schema(&neume_core::pattern_schema().expect("pattern"), "c2", "a")
             .expect("c2");
-        (
-            format!("{}", r1.object_id()),
-            format!("{}", r2.object_id()),
-        )
+        (format!("{}", r1.object_id()), format!("{}", r2.object_id()))
     };
 
     Command::cargo_bin("neume")
@@ -607,12 +584,8 @@ fn history_olog_at_head_lists_head_schema_concepts() {
     let dir = tempfile::tempdir().unwrap();
     {
         let mut h = neume_history::History::init(dir.path()).expect("init");
-        h.commit_schema(
-            &neume_core::voice_schema().expect("voice"),
-            "voice",
-            "a",
-        )
-        .expect("commit");
+        h.commit_schema(&neume_core::voice_schema().expect("voice"), "voice", "a")
+            .expect("commit");
     }
     Command::cargo_bin("neume")
         .unwrap()
@@ -628,23 +601,19 @@ fn history_olog_union_aggregates_concepts_across_revisions() {
     let dir = tempfile::tempdir().unwrap();
     {
         let mut h = neume_history::History::init(dir.path()).expect("init");
-        h.commit_schema(
-            &neume_core::midi_event_schema().expect("midi"),
-            "c1",
-            "a",
-        )
-        .expect("c1");
-        h.commit_schema(
-            &neume_core::voice_schema().expect("voice"),
-            "c2",
-            "a",
-        )
-        .expect("c2");
+        h.commit_schema(&neume_core::midi_event_schema().expect("midi"), "c1", "a")
+            .expect("c1");
+        h.commit_schema(&neume_core::voice_schema().expect("voice"), "c2", "a")
+            .expect("c2");
     }
     Command::cargo_bin("neume")
         .unwrap()
         .args([
-            "history", "olog", "--dir", dir.path().to_str().unwrap(), "--union",
+            "history",
+            "olog",
+            "--dir",
+            dir.path().to_str().unwrap(),
+            "--union",
         ])
         .assert()
         .success()
@@ -659,12 +628,8 @@ fn history_olog_dot_format_emits_digraph_envelope() {
     let dir = tempfile::tempdir().unwrap();
     {
         let mut h = neume_history::History::init(dir.path()).expect("init");
-        h.commit_schema(
-            &neume_core::midi_event_schema().expect("midi"),
-            "c",
-            "a",
-        )
-        .expect("commit");
+        h.commit_schema(&neume_core::midi_event_schema().expect("midi"), "c", "a")
+            .expect("commit");
     }
     Command::cargo_bin("neume")
         .unwrap()

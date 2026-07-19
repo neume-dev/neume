@@ -169,7 +169,10 @@ impl Diagnostic {
                 }
                 d
             }
-            ScheduleError::Mini { voice, source: mini_err } => {
+            ScheduleError::Mini {
+                voice,
+                source: mini_err,
+            } => {
                 let mut d = Self::scaffold(
                     DiagnosticCode("E_MINI"),
                     format!("voice `{voice}`: mini-notation parse failed: {mini_err}"),
@@ -240,10 +243,8 @@ impl Diagnostic {
                 if let Some(close) = closest(name, &candidates) {
                     d.hints.push(format!("did you mean `{close}`?"));
                 } else {
-                    d.hints.push(format!(
-                        "known lenses: {}",
-                        KNOWN_LENSES.join(", ")
-                    ));
+                    d.hints
+                        .push(format!("known lenses: {}", KNOWN_LENSES.join(", ")));
                 }
                 d
             }
@@ -255,11 +256,7 @@ impl Diagnostic {
                 } else {
                     format!("unknown pattern function `{name}`")
                 };
-                let mut d = Self::scaffold(
-                    DiagnosticCode("E_UNKNOWN_FUNCTION"),
-                    title,
-                    path,
-                );
+                let mut d = Self::scaffold(DiagnosticCode("E_UNKNOWN_FUNCTION"), title, path);
                 d.set_byte(find_name_byte(name, source), source);
                 if is_lens {
                     // Issue 10: tell the user *how* to use a lens
@@ -276,15 +273,17 @@ impl Diagnostic {
                     if let Some(close) = closest(name, &candidates) {
                         d.hints.push(format!("did you mean `{close}`?"));
                     } else {
-                        d.hints.push(format!(
-                            "known functions: {}",
-                            KNOWN_FUNCTIONS.join(", ")
-                        ));
+                        d.hints
+                            .push(format!("known functions: {}", KNOWN_FUNCTIONS.join(", ")));
                     }
                 }
                 d
             }
-            ScheduleError::BadArg { func, expected, got } => Self::scaffold_with_hint(
+            ScheduleError::BadArg {
+                func,
+                expected,
+                got,
+            } => Self::scaffold_with_hint(
                 DiagnosticCode("E_BAD_ARG"),
                 format!("`{func}` expected {expected}, got `{got}`"),
                 path,
@@ -302,15 +301,13 @@ impl Diagnostic {
                 ));
                 d
             }
-            ScheduleError::ModulePushoutFailed { module, message } => {
-                Self::scaffold_with_hint(
-                    DiagnosticCode("E_MODULE_PUSHOUT"),
-                    format!("module `{module}` pushout failed: {message}"),
-                    path,
-                    "two parent modules share a sort/op with conflicting equations; \
+            ScheduleError::ModulePushoutFailed { module, message } => Self::scaffold_with_hint(
+                DiagnosticCode("E_MODULE_PUSHOUT"),
+                format!("module `{module}` pushout failed: {message}"),
+                path,
+                "two parent modules share a sort/op with conflicting equations; \
                      remove one parent or reconcile the conflict by adding a `where` clause",
-                )
-            }
+            ),
             ScheduleError::TheoryCheckFailed { message } => Self::scaffold_with_hint(
                 DiagnosticCode("E_THEORY_CHECK"),
                 format!("theory check failed: {message}"),
@@ -318,15 +315,13 @@ impl Diagnostic {
                 "the program's theory has an internal inconsistency; \
                  inspect `theory ... : ...` declarations and `module ... extends ...` chains",
             ),
-            ScheduleError::LensLawViolation { name, law, message } => {
-                Self::scaffold_with_hint(
-                    DiagnosticCode("E_LENS_LAW"),
-                    format!("lens `{name}` violates the {law} law: {message}"),
-                    path,
-                    "long-form lens rules must keep every lhs variable recoverable \
+            ScheduleError::LensLawViolation { name, law, message } => Self::scaffold_with_hint(
+                DiagnosticCode("E_LENS_LAW"),
+                format!("lens `{name}` violates the {law} law: {message}"),
+                path,
+                "long-form lens rules must keep every lhs variable recoverable \
                      (via the rhs or the `complement` list); see `explanation/semantics/07-lenses.md`",
-                )
-            }
+            ),
             ScheduleError::Internal { detail } => Self::scaffold(
                 DiagnosticCode("E_INTERNAL"),
                 format!("schedule: internal pipeline error: {detail}"),
@@ -354,12 +349,7 @@ impl Diagnostic {
         }
     }
 
-    fn scaffold_with_hint(
-        code: DiagnosticCode,
-        message: String,
-        path: &str,
-        hint: &str,
-    ) -> Self {
+    fn scaffold_with_hint(code: DiagnosticCode, message: String, path: &str, hint: &str) -> Self {
         let mut d = Self::scaffold(code, message, path);
         d.hints.push(hint.to_owned());
         d
@@ -401,11 +391,7 @@ impl Diagnostic {
             out.push_str(&format!("{row:>w$} | {}\n", self.snippet, w = gutter_w));
             let pad = " ".repeat(caret.saturating_sub(1));
             let caret_str = "^".repeat(self.caret_len.max(1));
-            out.push_str(&format!(
-                "{:>w$} | {pad}{caret_str}\n",
-                "",
-                w = gutter_w
-            ));
+            out.push_str(&format!("{:>w$} | {pad}{caret_str}\n", "", w = gutter_w));
         }
         for hint in &self.hints {
             out.push_str(&format!("  = help: {hint}\n"));
@@ -517,8 +503,9 @@ fn locate(byte: usize, source: &str) -> (usize, usize, String, usize) {
         .skip(row_start)
         .find(|(_, b)| **b == b'\n')
         .map_or(bytes.len(), |(i, _)| i);
-    let snippet =
-        String::from_utf8_lossy(&bytes[row_start..row_end]).trim_end_matches('\r').to_string();
+    let snippet = String::from_utf8_lossy(&bytes[row_start..row_end])
+        .trim_end_matches('\r')
+        .to_string();
     (row, col, snippet, col)
 }
 
@@ -607,7 +594,9 @@ fn find_name_byte(name: &str, source: &str) -> Option<usize> {
 /// [`find_name_byte`] if the `voice ... = ...` form isn't found.
 fn find_voice_byte(voice: &str, source: &str) -> Option<usize> {
     let needle = format!("voice {voice}");
-    source.find(&needle).or_else(|| find_name_byte(voice, source))
+    source
+        .find(&needle)
+        .or_else(|| find_name_byte(voice, source))
 }
 
 fn is_ident_char(b: u8) -> bool {

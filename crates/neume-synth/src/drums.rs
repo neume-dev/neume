@@ -173,52 +173,109 @@ impl DrumKind {
     /// All drum kinds in declaration order. Useful for iteration in
     /// tests, demos, and preset browsers.
     pub const ALL: &'static [DrumKind] = &[
-        DrumKind::Kick, DrumKind::Snare, DrumKind::Clap, DrumKind::HatClosed,
-        DrumKind::HatOpen, DrumKind::Crash, DrumKind::Ride, DrumKind::TomLow,
-        DrumKind::TomMid, DrumKind::TomHigh, DrumKind::Perc, DrumKind::Cowbell,
-
-        DrumKind::Kick808, DrumKind::Snare808, DrumKind::Clap808,
-        DrumKind::Cowbell808, DrumKind::HatClosed808, DrumKind::HatOpen808,
-        DrumKind::Cymbal808, DrumKind::TomLow808, DrumKind::TomMid808,
-        DrumKind::TomHigh808, DrumKind::Conga808, DrumKind::Maracas808,
-        DrumKind::Rimshot808, DrumKind::Claves808,
-
-        DrumKind::Kick909, DrumKind::Snare909, DrumKind::HatClosed909,
-        DrumKind::HatOpen909, DrumKind::Ride909, DrumKind::Crash909,
-        DrumKind::TomLow909, DrumKind::TomMid909, DrumKind::TomHigh909,
-        DrumKind::Clap909, DrumKind::Rimshot909,
-
-        DrumKind::Kick78, DrumKind::Snare78, DrumKind::HatCR78,
-        DrumKind::SimmonsTom, DrumKind::LinnSnare,
-
-        DrumKind::KickAcoustic, DrumKind::SnareAcoustic, DrumKind::SnareBrush,
-        DrumKind::TomFloor, DrumKind::TomLowAc, DrumKind::TomMidAc,
-        DrumKind::TomHighAc, DrumKind::HatAcousticClosed,
-        DrumKind::HatAcousticOpen, DrumKind::HatAcousticPedal,
-        DrumKind::Ride22Bow, DrumKind::Ride22Bell, DrumKind::Ride22Edge,
-        DrumKind::Crash18, DrumKind::Splash10,
-
-        DrumKind::CongaOpen, DrumKind::CongaSlap, DrumKind::CongaMute,
-        DrumKind::BongoMacho, DrumKind::BongoHembra, DrumKind::Timbale,
-        DrumKind::Cuica, DrumKind::Guiro, DrumKind::Cabasa, DrumKind::Quijada,
-        DrumKind::AgogoHi, DrumKind::AgogoLo, DrumKind::CajonBass,
-        DrumKind::CajonTapa, DrumKind::CajonSnare, DrumKind::Surdo,
-
-        DrumKind::TablaDayanNa, DrumKind::TablaDayanTin, DrumKind::TablaBayan,
-        DrumKind::DoumbekDum, DrumKind::DoumbekTek, DrumKind::DoumbekKa,
-        DrumKind::FrameDrum, DrumKind::Riq,
-
-        DrumKind::DjembeBass, DrumKind::DjembeTone, DrumKind::DjembeSlap,
+        DrumKind::Kick,
+        DrumKind::Snare,
+        DrumKind::Clap,
+        DrumKind::HatClosed,
+        DrumKind::HatOpen,
+        DrumKind::Crash,
+        DrumKind::Ride,
+        DrumKind::TomLow,
+        DrumKind::TomMid,
+        DrumKind::TomHigh,
+        DrumKind::Perc,
+        DrumKind::Cowbell,
+        DrumKind::Kick808,
+        DrumKind::Snare808,
+        DrumKind::Clap808,
+        DrumKind::Cowbell808,
+        DrumKind::HatClosed808,
+        DrumKind::HatOpen808,
+        DrumKind::Cymbal808,
+        DrumKind::TomLow808,
+        DrumKind::TomMid808,
+        DrumKind::TomHigh808,
+        DrumKind::Conga808,
+        DrumKind::Maracas808,
+        DrumKind::Rimshot808,
+        DrumKind::Claves808,
+        DrumKind::Kick909,
+        DrumKind::Snare909,
+        DrumKind::HatClosed909,
+        DrumKind::HatOpen909,
+        DrumKind::Ride909,
+        DrumKind::Crash909,
+        DrumKind::TomLow909,
+        DrumKind::TomMid909,
+        DrumKind::TomHigh909,
+        DrumKind::Clap909,
+        DrumKind::Rimshot909,
+        DrumKind::Kick78,
+        DrumKind::Snare78,
+        DrumKind::HatCR78,
+        DrumKind::SimmonsTom,
+        DrumKind::LinnSnare,
+        DrumKind::KickAcoustic,
+        DrumKind::SnareAcoustic,
+        DrumKind::SnareBrush,
+        DrumKind::TomFloor,
+        DrumKind::TomLowAc,
+        DrumKind::TomMidAc,
+        DrumKind::TomHighAc,
+        DrumKind::HatAcousticClosed,
+        DrumKind::HatAcousticOpen,
+        DrumKind::HatAcousticPedal,
+        DrumKind::Ride22Bow,
+        DrumKind::Ride22Bell,
+        DrumKind::Ride22Edge,
+        DrumKind::Crash18,
+        DrumKind::Splash10,
+        DrumKind::CongaOpen,
+        DrumKind::CongaSlap,
+        DrumKind::CongaMute,
+        DrumKind::BongoMacho,
+        DrumKind::BongoHembra,
+        DrumKind::Timbale,
+        DrumKind::Cuica,
+        DrumKind::Guiro,
+        DrumKind::Cabasa,
+        DrumKind::Quijada,
+        DrumKind::AgogoHi,
+        DrumKind::AgogoLo,
+        DrumKind::CajonBass,
+        DrumKind::CajonTapa,
+        DrumKind::CajonSnare,
+        DrumKind::Surdo,
+        DrumKind::TablaDayanNa,
+        DrumKind::TablaDayanTin,
+        DrumKind::TablaBayan,
+        DrumKind::DoumbekDum,
+        DrumKind::DoumbekTek,
+        DrumKind::DoumbekKa,
+        DrumKind::FrameDrum,
+        DrumKind::Riq,
+        DrumKind::DjembeBass,
+        DrumKind::DjembeTone,
+        DrumKind::DjembeSlap,
         DrumKind::TalkingDrum,
-
-        DrumKind::Taiko, DrumKind::TaikoShime, DrumKind::Bodhran, DrumKind::Buk,
-
-        DrumKind::TimpaniLow, DrumKind::TimpaniHigh,
-        DrumKind::SteelPanLow, DrumKind::SteelPanHi, DrumKind::Berimbau,
-
-        DrumKind::TrapSub, DrumKind::TechnoKick, DrumKind::HouseKick,
-        DrumKind::DubstepSnare, DrumKind::DnbSnare, DrumKind::LofiKick,
-        DrumKind::ReggaetonRim, DrumKind::IndustrialKick, DrumKind::JukeKick,
+        DrumKind::Taiko,
+        DrumKind::TaikoShime,
+        DrumKind::Bodhran,
+        DrumKind::Buk,
+        DrumKind::TimpaniLow,
+        DrumKind::TimpaniHigh,
+        DrumKind::SteelPanLow,
+        DrumKind::SteelPanHi,
+        DrumKind::Berimbau,
+        DrumKind::TrapSub,
+        DrumKind::TechnoKick,
+        DrumKind::HouseKick,
+        DrumKind::DubstepSnare,
+        DrumKind::DnbSnare,
+        DrumKind::LofiKick,
+        DrumKind::ReggaetonRim,
+        DrumKind::IndustrialKick,
+        DrumKind::JukeKick,
     ];
 }
 
@@ -949,7 +1006,9 @@ impl DrumParams {
             bridged: BridgedConfig::OFF,
             ks: KsConfig::OFF,
             mix: MixConfig::FLAT,
-            env: EnvConfig { master_decay_s: 0.05 },
+            env: EnvConfig {
+                master_decay_s: 0.05,
+            },
         }
     }
 }
@@ -1163,7 +1222,11 @@ impl ResBank {
                 amp_sq += c.amps[i] * c.amps[i];
             }
         }
-        let norm = if amp_sq > 0.0 { 1.0 / amp_sq.sqrt() } else { 1.0 };
+        let norm = if amp_sq > 0.0 {
+            1.0 / amp_sq.sqrt()
+        } else {
+            1.0
+        };
         // Random-phase excitation across modes prevents the in-phase
         // attack peak that a uniform-excite produces for stacks of
         // resonators. Cheap xorshift; deterministic per `seed`.
@@ -1191,7 +1254,8 @@ impl ResBank {
         self.out_on = c.out_filter_on;
         if self.out_on {
             self.out_filter.reset();
-            self.out_filter.set(c.out_cutoff.max(40.0), c.out_q.clamp(0.0, 0.98));
+            self.out_filter
+                .set(c.out_cutoff.max(40.0), c.out_q.clamp(0.0, 0.98));
             self.out_mode = c.out_mode;
         }
     }
@@ -1243,7 +1307,8 @@ impl BridgedEngine {
         if c.level <= 0.0 {
             return;
         }
-        self.res.configure(c.freq.max(20.0), c.decay_s.max(0.01), sr);
+        self.res
+            .configure(c.freq.max(20.0), c.decay_s.max(0.01), sr);
         self.res.excite(1.0);
         // Slow downward drift (Hz/s -> per-sample angle change).
         self.bend_per_sample = TAU * c.drift_per_s / (sr * sr);
@@ -1424,7 +1489,8 @@ impl DrumVoice {
         self.click.configure(&p.click, sr, seed.wrapping_add(0xA1));
         self.noise.configure(&p.noise, sr, seed.wrapping_add(0xB2));
         self.fm.configure_seed(&p.fm, sr, seed.wrapping_add(0xD4));
-        self.modal.configure_seed(&p.modal, sr, seed.wrapping_add(0xE5));
+        self.modal
+            .configure_seed(&p.modal, sr, seed.wrapping_add(0xE5));
         self.bridged.configure(&p.bridged, sr);
         self.ks.configure(&p.ks, sr, seed.wrapping_add(0xC3));
         self.mask = LayerMask::from_params(&p);
@@ -1452,12 +1518,24 @@ impl DrumVoice {
             };
 
             let mut s = body_sat;
-            if mask.click { s += self.click.tick(); }
-            if mask.noise { s += self.noise.tick(); }
-            if mask.fm { s += self.fm.tick(); }
-            if mask.modal { s += self.modal.tick(); }
-            if mask.bridged { s += self.bridged.tick(); }
-            if mask.ks { s += self.ks.tick(); }
+            if mask.click {
+                s += self.click.tick();
+            }
+            if mask.noise {
+                s += self.noise.tick();
+            }
+            if mask.fm {
+                s += self.fm.tick();
+            }
+            if mask.modal {
+                s += self.modal.tick();
+            }
+            if mask.bridged {
+                s += self.bridged.tick();
+            }
+            if mask.ks {
+                s += self.ks.tick();
+            }
 
             let mut v = s * self.master_amp * self.velocity * self.out_gain;
             if !body_only && self.sat_drive > 0.0 {
@@ -1641,8 +1719,14 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 repeats: 0,
                 repeat_gap_ms: 0.0,
             },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.8, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.08 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.8,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.08,
+            },
             ..DrumParams::quiet()
         },
         Cowbell => recipe_for(Cowbell808),
@@ -1669,8 +1753,14 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 decay_s: 0.002,
                 density_hz: 6_000.0,
             },
-            mix: MixConfig { sat_drive: 0.25, out_gain: 1.3, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 1.4 },
+            mix: MixConfig {
+                sat_drive: 0.25,
+                out_gain: 1.3,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 1.4,
+            },
             ..DrumParams::quiet()
         },
         Snare808 => DrumParams {
@@ -1678,7 +1768,9 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
             fm: fm_bank(
                 0.6,
                 &[(238.0, 1.0, 0.18), (476.0, 0.5, 0.12)],
-                FilterMode::BandPass, 1_000.0, 0.2,
+                FilterMode::BandPass,
+                1_000.0,
+                0.2,
             ),
             noise: NoiseConfig {
                 level: 0.7,
@@ -1690,8 +1782,14 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 repeats: 0,
                 repeat_gap_ms: 0.0,
             },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.2 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.2,
+            },
             ..DrumParams::quiet()
         },
         Clap808 => DrumParams {
@@ -1705,8 +1803,14 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 repeats: 3,
                 repeat_gap_ms: 11.0,
             },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 1.1, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.22 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 1.1,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.22,
+            },
             ..DrumParams::quiet()
         },
         Cowbell808 => DrumParams {
@@ -1714,10 +1818,18 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
             fm: fm_bank(
                 0.9,
                 &[(540.0, 1.0, 0.25), (800.0, 0.9, 0.22)],
-                FilterMode::BandPass, 880.0, 0.2,
+                FilterMode::BandPass,
+                880.0,
+                0.2,
             ),
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.9, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.3 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.9,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.3,
+            },
             ..DrumParams::quiet()
         },
         HatClosed808 | HatOpen808 | Cymbal808 => {
@@ -1733,23 +1845,40 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
             let mut bank = fm_bank(
                 0.8,
                 &[
-                    (205.3, 0.8, decay), (304.4, 0.9, decay),
-                    (369.6, 1.0, decay), (522.7, 0.9, decay),
-                    (540.0, 1.0, decay), (800.0, 1.0, decay),
+                    (205.3, 0.8, decay),
+                    (304.4, 0.9, decay),
+                    (369.6, 1.0, decay),
+                    (522.7, 0.9, decay),
+                    (540.0, 1.0, decay),
+                    (800.0, 1.0, decay),
                 ],
-                FilterMode::HighPass, out_cut, 0.3,
+                FilterMode::HighPass,
+                out_cut,
+                0.3,
             );
             // For cymbal, add a second wash of higher partials via the
             // bend term staying zero but the bank carrying more modes:
             if matches!(kind, Cymbal808) {
-                bank.freqs[6] = 1_240.0; bank.amps[6] = 0.6; bank.decays[6] = decay;
-                bank.freqs[7] = 1_780.0; bank.amps[7] = 0.5; bank.decays[7] = decay;
-                bank.freqs[8] = 2_640.0; bank.amps[8] = 0.4; bank.decays[8] = decay;
+                bank.freqs[6] = 1_240.0;
+                bank.amps[6] = 0.6;
+                bank.decays[6] = decay;
+                bank.freqs[7] = 1_780.0;
+                bank.amps[7] = 0.5;
+                bank.decays[7] = decay;
+                bank.freqs[8] = 2_640.0;
+                bank.amps[8] = 0.4;
+                bank.decays[8] = decay;
             }
             DrumParams {
                 fm: bank,
-                mix: MixConfig { sat_drive: 0.0, out_gain: 0.7, sat_target: SatTarget::Mix },
-                env: EnvConfig { master_decay_s: env_d },
+                mix: MixConfig {
+                    sat_drive: 0.0,
+                    out_gain: 0.7,
+                    sat_target: SatTarget::Mix,
+                },
+                env: EnvConfig {
+                    master_decay_s: env_d,
+                },
                 ..DrumParams::quiet()
             }
         }
@@ -1768,28 +1897,50 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 repeats: 0,
                 repeat_gap_ms: 0.0,
             },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.7, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.06 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.7,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.06,
+            },
             ..DrumParams::quiet()
         },
         Rimshot808 => DrumParams {
             fm: fm_bank(
                 1.0,
                 &[(1_667.0, 1.0, 0.06), (455.0, 0.8, 0.05)],
-                FilterMode::BandPass, 1_200.0, 0.4,
+                FilterMode::BandPass,
+                1_200.0,
+                0.4,
             ),
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.9, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.07 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.9,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.07,
+            },
             ..DrumParams::quiet()
         },
         Claves808 => DrumParams {
             fm: fm_bank(
                 1.0,
                 &[(2_500.0, 1.0, 0.08), (3_000.0, 0.4, 0.06)],
-                FilterMode::BandPass, 2_500.0, 0.3,
+                FilterMode::BandPass,
+                2_500.0,
+                0.3,
             ),
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.85, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.09 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.85,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.09,
+            },
             ..DrumParams::quiet()
         },
 
@@ -1809,11 +1960,7 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 level: 1.0,
             },
             // Tonal click oscillator (the 909's "attack" subcircuit).
-            modal: modal_bank(
-                0.35, 2_000.0,
-                &[(1.0, 1.0, 0.002)],
-                0.0,
-            ),
+            modal: modal_bank(0.35, 2_000.0, &[(1.0, 1.0, 0.002)], 0.0),
             click: ClickConfig {
                 level: 0.22,
                 cutoff: 3_000.0,
@@ -1827,15 +1974,23 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
             // and the 2 kHz tonal click, which sounds like a per-hit
             // resonance modulation; saturating the body only matches
             // the canonical TR-909 topology and removes that artifact.
-            mix: MixConfig { sat_drive: 0.4, out_gain: 1.25, sat_target: SatTarget::Body },
-            env: EnvConfig { master_decay_s: 0.45 },
+            mix: MixConfig {
+                sat_drive: 0.4,
+                out_gain: 1.25,
+                sat_target: SatTarget::Body,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.45,
+            },
             ..DrumParams::quiet()
         },
         Snare909 => DrumParams {
             fm: fm_bank(
                 0.55,
                 &[(175.0, 1.0, 0.12), (330.0, 0.8, 0.09)],
-                FilterMode::BandPass, 800.0, 0.15,
+                FilterMode::BandPass,
+                800.0,
+                0.15,
             ),
             noise: NoiseConfig {
                 level: 0.85,
@@ -1847,8 +2002,14 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 repeats: 0,
                 repeat_gap_ms: 0.0,
             },
-            mix: MixConfig { sat_drive: 0.05, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.17 },
+            mix: MixConfig {
+                sat_drive: 0.05,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.17,
+            },
             ..DrumParams::quiet()
         },
         HatClosed909 => fm_metallic(0.06, 0.07, 9_500.0, false),
@@ -1869,18 +2030,32 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 repeats: 3,
                 repeat_gap_ms: 9.0,
             },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 1.05, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.25 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 1.05,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.25,
+            },
             ..DrumParams::quiet()
         },
         Rimshot909 => DrumParams {
             fm: fm_bank(
                 1.0,
                 &[(220.0, 0.8, 0.05), (500.0, 1.0, 0.04), (1_000.0, 0.6, 0.03)],
-                FilterMode::BandPass, 600.0, 0.3,
+                FilterMode::BandPass,
+                600.0,
+                0.3,
             ),
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.95, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.06 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.95,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.06,
+            },
             ..DrumParams::quiet()
         },
 
@@ -1901,17 +2076,26 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 cutoff: 2_000.0,
                 q: 0.0,
                 decay_s: 0.04,
-                repeats: 0, repeat_gap_ms: 0.0,
+                repeats: 0,
+                repeat_gap_ms: 0.0,
             },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.22 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.22,
+            },
             ..DrumParams::quiet()
         },
         Snare78 => DrumParams {
             fm: fm_bank(
                 0.8,
                 &[(200.0, 1.0, 0.13), (400.0, 0.6, 0.10)],
-                FilterMode::BandPass, 1_200.0, 0.2,
+                FilterMode::BandPass,
+                1_200.0,
+                0.2,
             ),
             noise: NoiseConfig {
                 level: 0.5,
@@ -1920,10 +2104,17 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 cutoff: 3_000.0,
                 q: 0.3,
                 decay_s: 0.12,
-                repeats: 0, repeat_gap_ms: 0.0,
+                repeats: 0,
+                repeat_gap_ms: 0.0,
             },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.95, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.16 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.95,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.16,
+            },
             ..DrumParams::quiet()
         },
         HatCR78 => fm_metallic(0.07, 0.09, 8_000.0, false),
@@ -1943,7 +2134,8 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 cutoff: 3_000.0,
                 q: 0.1,
                 decay_s: 0.03,
-                repeats: 0, repeat_gap_ms: 0.0,
+                repeats: 0,
+                repeat_gap_ms: 0.0,
             },
             click: ClickConfig {
                 level: 0.15,
@@ -1951,15 +2143,23 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 decay_s: 0.003,
                 density_hz: 10_000.0,
             },
-            mix: MixConfig { sat_drive: 0.15, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.7 },
+            mix: MixConfig {
+                sat_drive: 0.15,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.7,
+            },
             ..DrumParams::quiet()
         },
         LinnSnare => DrumParams {
             fm: fm_bank(
                 0.7,
                 &[(220.0, 1.0, 0.14), (380.0, 0.7, 0.10)],
-                FilterMode::BandPass, 1_500.0, 0.18,
+                FilterMode::BandPass,
+                1_500.0,
+                0.18,
             ),
             noise: NoiseConfig {
                 level: 0.6,
@@ -1968,10 +2168,17 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 cutoff: 2_000.0,
                 q: 0.2,
                 decay_s: 0.13,
-                repeats: 0, repeat_gap_ms: 0.0,
+                repeats: 0,
+                repeat_gap_ms: 0.0,
             },
-            mix: MixConfig { sat_drive: 0.1, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.18 },
+            mix: MixConfig {
+                sat_drive: 0.1,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.18,
+            },
             ..DrumParams::quiet()
         },
 
@@ -1986,9 +2193,10 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 level: 1.0,
             },
             modal: modal_bank(
-                0.25, 58.0,
+                0.25,
+                58.0,
                 &[
-                    (2.0, 0.3, 0.05),  // shell mode
+                    (2.0, 0.3, 0.05), // shell mode
                     (3.5, 0.2, 0.04),
                     (5.5, 0.15, 0.03),
                 ],
@@ -2000,8 +2208,14 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 decay_s: 0.005,
                 density_hz: 12_000.0,
             },
-            mix: MixConfig { sat_drive: 0.05, out_gain: 1.1, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.25 },
+            mix: MixConfig {
+                sat_drive: 0.05,
+                out_gain: 1.1,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.25,
+            },
             ..DrumParams::quiet()
         },
         SnareAcoustic => DrumParams {
@@ -2010,13 +2224,14 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
             // and out-of-phase (~330 Hz) components - the dominant
             // "pitched body" pair. Higher modes are at 284, 404, 540 Hz.
             modal: modal_bank(
-                0.6, 180.0,
+                0.6,
+                180.0,
                 &[
-                    (1.000, 1.0, 0.060),  // (0,1)+ (in-phase)
-                    (1.833, 0.9, 0.080),  // (0,1)- (out-of-phase)
-                    (1.578, 0.5, 0.050),  // (1,1)
-                    (2.244, 0.4, 0.040),  // (2,1)
-                    (3.000, 0.3, 0.035),  // (0,2)
+                    (1.000, 1.0, 0.060), // (0,1)+ (in-phase)
+                    (1.833, 0.9, 0.080), // (0,1)- (out-of-phase)
+                    (1.578, 0.5, 0.050), // (1,1)
+                    (2.244, 0.4, 0.040), // (2,1)
+                    (3.000, 0.3, 0.035), // (0,2)
                 ],
                 0.0,
             ),
@@ -2028,7 +2243,8 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 cutoff: 1_500.0,
                 q: 0.15,
                 decay_s: 0.12,
-                repeats: 0, repeat_gap_ms: 0.0,
+                repeats: 0,
+                repeat_gap_ms: 0.0,
             },
             click: ClickConfig {
                 level: 0.18,
@@ -2036,8 +2252,14 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 decay_s: 0.003,
                 density_hz: 5_500.0,
             },
-            mix: MixConfig { sat_drive: 0.05, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.18 },
+            mix: MixConfig {
+                sat_drive: 0.05,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.18,
+            },
             ..DrumParams::quiet()
         },
         SnareBrush => DrumParams {
@@ -2048,15 +2270,18 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 cutoff: 2_200.0,
                 q: 0.15,
                 decay_s: 0.32,
-                repeats: 0, repeat_gap_ms: 0.0,
+                repeats: 0,
+                repeat_gap_ms: 0.0,
             },
-            modal: modal_bank(
-                0.15, 200.0,
-                &[(1.0, 0.5, 0.08), (1.4, 0.3, 0.06)],
-                0.0,
-            ),
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.95, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.4 },
+            modal: modal_bank(0.15, 200.0, &[(1.0, 0.5, 0.08), (1.4, 0.3, 0.06)], 0.0),
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.95,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.4,
+            },
             ..DrumParams::quiet()
         },
         TomFloor => acoustic_tom(80.0, 1.0, 0.8),
@@ -2066,39 +2291,84 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
         HatAcousticClosed => fm_metallic(0.05, 0.06, 9_500.0, false),
         HatAcousticOpen => fm_metallic(0.55, 0.6, 8_500.0, false),
         HatAcousticPedal => fm_metallic(0.12, 0.14, 7_500.0, false),
-        Ride22Bow => cymbal_recipe(&[
-            // bow partials: dense mid wash with long tail
-            (350.0, 0.5, 2.0), (520.0, 0.6, 2.0), (780.0, 0.7, 1.8),
-            (1_240.0, 0.8, 1.6), (1_750.0, 0.7, 1.4), (2_510.0, 0.6, 1.2),
-            (3_450.0, 0.5, 1.1), (4_900.0, 0.4, 1.0),
-        ], 5_000.0, 1.8),
-        Ride22Bell => cymbal_recipe(&[
-            // bell tone: sparse harmonic-ish partials, long decay
-            (587.0, 1.0, 2.4), (1_620.0, 0.7, 2.0), (3_170.0, 0.5, 1.6),
-            (5_250.0, 0.3, 1.2),
-        ], 4_000.0, 2.0),
-        Ride22Edge => cymbal_recipe(&[
-            // edge: brighter dense wash
-            (820.0, 0.6, 2.0), (1_340.0, 0.7, 1.8), (2_010.0, 0.7, 1.6),
-            (2_840.0, 0.7, 1.4), (3_950.0, 0.6, 1.2), (5_120.0, 0.6, 1.0),
-            (6_780.0, 0.5, 0.9), (8_400.0, 0.4, 0.8),
-        ], 6_000.0, 1.6),
-        Crash18 => cymbal_recipe(&[
-            (440.0, 0.7, 3.0), (760.0, 0.8, 2.6), (1_180.0, 0.9, 2.2),
-            (1_690.0, 0.9, 1.9), (2_540.0, 0.8, 1.6), (3_660.0, 0.7, 1.3),
-            (4_980.0, 0.6, 1.1), (6_750.0, 0.5, 0.9), (8_900.0, 0.4, 0.7),
-        ], 5_500.0, 2.4),
-        Splash10 => cymbal_recipe(&[
-            (780.0, 0.7, 1.0), (1_340.0, 0.8, 0.9), (2_010.0, 0.7, 0.8),
-            (3_120.0, 0.6, 0.7), (4_580.0, 0.5, 0.6), (6_240.0, 0.4, 0.5),
-        ], 6_000.0, 0.9),
+        Ride22Bow => cymbal_recipe(
+            &[
+                // bow partials: dense mid wash with long tail
+                (350.0, 0.5, 2.0),
+                (520.0, 0.6, 2.0),
+                (780.0, 0.7, 1.8),
+                (1_240.0, 0.8, 1.6),
+                (1_750.0, 0.7, 1.4),
+                (2_510.0, 0.6, 1.2),
+                (3_450.0, 0.5, 1.1),
+                (4_900.0, 0.4, 1.0),
+            ],
+            5_000.0,
+            1.8,
+        ),
+        Ride22Bell => cymbal_recipe(
+            &[
+                // bell tone: sparse harmonic-ish partials, long decay
+                (587.0, 1.0, 2.4),
+                (1_620.0, 0.7, 2.0),
+                (3_170.0, 0.5, 1.6),
+                (5_250.0, 0.3, 1.2),
+            ],
+            4_000.0,
+            2.0,
+        ),
+        Ride22Edge => cymbal_recipe(
+            &[
+                // edge: brighter dense wash
+                (820.0, 0.6, 2.0),
+                (1_340.0, 0.7, 1.8),
+                (2_010.0, 0.7, 1.6),
+                (2_840.0, 0.7, 1.4),
+                (3_950.0, 0.6, 1.2),
+                (5_120.0, 0.6, 1.0),
+                (6_780.0, 0.5, 0.9),
+                (8_400.0, 0.4, 0.8),
+            ],
+            6_000.0,
+            1.6,
+        ),
+        Crash18 => cymbal_recipe(
+            &[
+                (440.0, 0.7, 3.0),
+                (760.0, 0.8, 2.6),
+                (1_180.0, 0.9, 2.2),
+                (1_690.0, 0.9, 1.9),
+                (2_540.0, 0.8, 1.6),
+                (3_660.0, 0.7, 1.3),
+                (4_980.0, 0.6, 1.1),
+                (6_750.0, 0.5, 0.9),
+                (8_900.0, 0.4, 0.7),
+            ],
+            5_500.0,
+            2.4,
+        ),
+        Splash10 => cymbal_recipe(
+            &[
+                (780.0, 0.7, 1.0),
+                (1_340.0, 0.8, 0.9),
+                (2_010.0, 0.7, 0.8),
+                (3_120.0, 0.6, 0.7),
+                (4_580.0, 0.5, 0.6),
+                (6_240.0, 0.4, 0.5),
+            ],
+            6_000.0,
+            0.9,
+        ),
 
         // -- Latin / Afro-Cuban -------------------------------------
         CongaOpen => acoustic_tom(220.0, 0.7, 0.45),
         CongaSlap => DrumParams {
-            modal: modal_bank(0.5, 320.0, &[
-                (1.0, 0.5, 0.08), (1.59, 0.4, 0.06), (2.13, 0.3, 0.05),
-            ], 0.0),
+            modal: modal_bank(
+                0.5,
+                320.0,
+                &[(1.0, 0.5, 0.08), (1.59, 0.4, 0.06), (2.13, 0.3, 0.05)],
+                0.0,
+            ),
             noise: NoiseConfig {
                 level: 0.6,
                 color: NoiseColor::White,
@@ -2106,7 +2376,8 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 cutoff: 1_800.0,
                 q: 0.2,
                 decay_s: 0.06,
-                repeats: 0, repeat_gap_ms: 0.0,
+                repeats: 0,
+                repeat_gap_ms: 0.0,
             },
             click: ClickConfig {
                 level: 0.25,
@@ -2114,29 +2385,62 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 decay_s: 0.003,
                 density_hz: 14_000.0,
             },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.1 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.1,
+            },
             ..DrumParams::quiet()
         },
         CongaMute => DrumParams {
-            modal: modal_bank(0.7, 250.0, &[
-                (1.0, 1.0, 0.05), (1.59, 0.5, 0.03),
-            ], 0.0),
-            click: ClickConfig { level: 0.15, cutoff: 3_500.0, decay_s: 0.003, density_hz: 12_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.95, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.07 },
+            modal: modal_bank(0.7, 250.0, &[(1.0, 1.0, 0.05), (1.59, 0.5, 0.03)], 0.0),
+            click: ClickConfig {
+                level: 0.15,
+                cutoff: 3_500.0,
+                decay_s: 0.003,
+                density_hz: 12_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.95,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.07,
+            },
             ..DrumParams::quiet()
         },
         BongoMacho => acoustic_tom(440.0, 0.6, 0.18),
         BongoHembra => acoustic_tom(320.0, 0.65, 0.22),
         Timbale => DrumParams {
-            modal: modal_bank(0.7, 360.0, &[
-                (1.0, 1.0, 0.18), (1.59, 0.6, 0.12), (2.13, 0.5, 0.09),
-                (2.30, 0.4, 0.08),
-            ], 0.0),
-            click: ClickConfig { level: 0.3, cutoff: 4_500.0, decay_s: 0.004, density_hz: 14_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.22 },
+            modal: modal_bank(
+                0.7,
+                360.0,
+                &[
+                    (1.0, 1.0, 0.18),
+                    (1.59, 0.6, 0.12),
+                    (2.13, 0.5, 0.09),
+                    (2.30, 0.4, 0.08),
+                ],
+                0.0,
+            ),
+            click: ClickConfig {
+                level: 0.3,
+                cutoff: 4_500.0,
+                decay_s: 0.004,
+                density_hz: 14_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.22,
+            },
             ..DrumParams::quiet()
         },
         Cuica => DrumParams {
@@ -2156,10 +2460,17 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 cutoff: 500.0,
                 q: 0.6,
                 decay_s: 0.25,
-                repeats: 0, repeat_gap_ms: 0.0,
+                repeats: 0,
+                repeat_gap_ms: 0.0,
             },
-            mix: MixConfig { sat_drive: 0.05, out_gain: 0.9, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.35 },
+            mix: MixConfig {
+                sat_drive: 0.05,
+                out_gain: 0.9,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.35,
+            },
             ..DrumParams::quiet()
         },
         Guiro => DrumParams {
@@ -2174,8 +2485,14 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 repeats: 5,
                 repeat_gap_ms: 18.0,
             },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.7, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.16 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.7,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.16,
+            },
             ..DrumParams::quiet()
         },
         Cabasa => DrumParams {
@@ -2186,20 +2503,31 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 cutoff: 6_500.0,
                 q: 0.1,
                 decay_s: 0.05,
-                repeats: 0, repeat_gap_ms: 0.0,
+                repeats: 0,
+                repeat_gap_ms: 0.0,
             },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.65, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.07 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.65,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.07,
+            },
             ..DrumParams::quiet()
         },
         Quijada => DrumParams {
             fm: fm_bank(
                 0.8,
                 &[
-                    (1_100.0, 1.0, 0.25), (1_600.0, 0.7, 0.2),
-                    (2_400.0, 0.6, 0.18), (3_300.0, 0.5, 0.15),
+                    (1_100.0, 1.0, 0.25),
+                    (1_600.0, 0.7, 0.2),
+                    (2_400.0, 0.6, 0.18),
+                    (3_300.0, 0.5, 0.15),
                 ],
-                FilterMode::BandPass, 2_000.0, 0.3,
+                FilterMode::BandPass,
+                2_000.0,
+                0.3,
             ),
             noise: NoiseConfig {
                 level: 0.5,
@@ -2208,26 +2536,51 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 cutoff: 3_000.0,
                 q: 0.3,
                 decay_s: 0.25,
-                repeats: 2, repeat_gap_ms: 60.0,
+                repeats: 2,
+                repeat_gap_ms: 60.0,
             },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.8, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.35 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.8,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.35,
+            },
             ..DrumParams::quiet()
         },
         AgogoHi => DrumParams {
-            modal: modal_bank(0.9, 800.0, &[
-                (1.0, 1.0, 0.28), (2.74, 0.5, 0.18), (4.5, 0.3, 0.12),
-            ], 0.0),
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.7, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.32 },
+            modal: modal_bank(
+                0.9,
+                800.0,
+                &[(1.0, 1.0, 0.28), (2.74, 0.5, 0.18), (4.5, 0.3, 0.12)],
+                0.0,
+            ),
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.7,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.32,
+            },
             ..DrumParams::quiet()
         },
         AgogoLo => DrumParams {
-            modal: modal_bank(0.9, 540.0, &[
-                (1.0, 1.0, 0.32), (2.74, 0.5, 0.2), (4.5, 0.3, 0.13),
-            ], 0.0),
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.75, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.36 },
+            modal: modal_bank(
+                0.9,
+                540.0,
+                &[(1.0, 1.0, 0.32), (2.74, 0.5, 0.2), (4.5, 0.3, 0.13)],
+                0.0,
+            ),
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.75,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.36,
+            },
             ..DrumParams::quiet()
         },
         CajonBass => DrumParams {
@@ -2239,18 +2592,38 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 amp_decay_s: 0.18,
                 level: 1.0,
             },
-            click: ClickConfig { level: 0.2, cutoff: 1_500.0, decay_s: 0.005, density_hz: 9_000.0 },
-            mix: MixConfig { sat_drive: 0.05, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.25 },
+            click: ClickConfig {
+                level: 0.2,
+                cutoff: 1_500.0,
+                decay_s: 0.005,
+                density_hz: 9_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.05,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.25,
+            },
             ..DrumParams::quiet()
         },
         CajonTapa => DrumParams {
-            modal: modal_bank(0.5, 250.0, &[
-                (1.0, 1.0, 0.06), (1.5, 0.5, 0.04),
-            ], 0.0),
-            click: ClickConfig { level: 0.5, cutoff: 4_500.0, decay_s: 0.004, density_hz: 14_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.9, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.08 },
+            modal: modal_bank(0.5, 250.0, &[(1.0, 1.0, 0.06), (1.5, 0.5, 0.04)], 0.0),
+            click: ClickConfig {
+                level: 0.5,
+                cutoff: 4_500.0,
+                decay_s: 0.004,
+                density_hz: 14_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.9,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.08,
+            },
             ..DrumParams::quiet()
         },
         CajonSnare => DrumParams {
@@ -2261,18 +2634,36 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 cutoff: 1_200.0,
                 q: 0.15,
                 decay_s: 0.09,
-                repeats: 0, repeat_gap_ms: 0.0,
+                repeats: 0,
+                repeat_gap_ms: 0.0,
             },
-            click: ClickConfig { level: 0.3, cutoff: 5_000.0, decay_s: 0.004, density_hz: 13_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.95, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.12 },
+            click: ClickConfig {
+                level: 0.3,
+                cutoff: 5_000.0,
+                decay_s: 0.004,
+                density_hz: 13_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.95,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.12,
+            },
             ..DrumParams::quiet()
         },
         Surdo => DrumParams {
-            modal: modal_bank(0.7, 80.0, &[
-                (1.0, 1.0, 1.2), (BESSEL[1], 0.4, 0.4),
-                (BESSEL[2], 0.25, 0.25),
-            ], 0.0),
+            modal: modal_bank(
+                0.7,
+                80.0,
+                &[
+                    (1.0, 1.0, 1.2),
+                    (BESSEL[1], 0.4, 0.4),
+                    (BESSEL[2], 0.25, 0.25),
+                ],
+                0.0,
+            ),
             body: BodyConfig {
                 wave: BodyWave::Sine,
                 pitch_start: 130.0,
@@ -2281,9 +2672,20 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 amp_decay_s: 0.5,
                 level: 0.6,
             },
-            click: ClickConfig { level: 0.18, cutoff: 1_500.0, decay_s: 0.008, density_hz: 8_000.0 },
-            mix: MixConfig { sat_drive: 0.05, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 1.4 },
+            click: ClickConfig {
+                level: 0.18,
+                cutoff: 1_500.0,
+                decay_s: 0.008,
+                density_hz: 8_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.05,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 1.4,
+            },
             ..DrumParams::quiet()
         },
 
@@ -2291,43 +2693,99 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
         TablaDayanNa => DrumParams {
             // Dayan "Na" stroke: pitched fundamental ~220 Hz with
             // harmonically related overtones (paste-loaded membrane).
-            modal: modal_bank(0.8, 220.0, &[
-                (1.0, 1.0, 1.5), (2.0, 0.6, 0.45),
-                (3.0, 0.4, 0.22), (4.0, 0.3, 0.12), (5.0, 0.2, 0.08),
-            ], 0.0),
-            click: ClickConfig { level: 0.2, cutoff: 3_500.0, decay_s: 0.003, density_hz: 14_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 1.6 },
+            modal: modal_bank(
+                0.8,
+                220.0,
+                &[
+                    (1.0, 1.0, 1.5),
+                    (2.0, 0.6, 0.45),
+                    (3.0, 0.4, 0.22),
+                    (4.0, 0.3, 0.12),
+                    (5.0, 0.2, 0.08),
+                ],
+                0.0,
+            ),
+            click: ClickConfig {
+                level: 0.2,
+                cutoff: 3_500.0,
+                decay_s: 0.003,
+                density_hz: 14_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 1.6,
+            },
             ..DrumParams::quiet()
         },
         TablaDayanTin => DrumParams {
             // "Tin" emphasises a higher mode and damps the fundamental.
-            modal: modal_bank(0.7, 220.0, &[
-                (1.0, 0.3, 0.2), (2.0, 1.0, 0.4),
-                (3.0, 0.6, 0.18), (4.0, 0.4, 0.1),
-            ], 0.0),
-            click: ClickConfig { level: 0.18, cutoff: 4_000.0, decay_s: 0.003, density_hz: 14_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.95, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.6 },
+            modal: modal_bank(
+                0.7,
+                220.0,
+                &[
+                    (1.0, 0.3, 0.2),
+                    (2.0, 1.0, 0.4),
+                    (3.0, 0.6, 0.18),
+                    (4.0, 0.4, 0.1),
+                ],
+                0.0,
+            ),
+            click: ClickConfig {
+                level: 0.18,
+                cutoff: 4_000.0,
+                decay_s: 0.003,
+                density_hz: 14_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.95,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.6,
+            },
             ..DrumParams::quiet()
         },
         TablaBayan => DrumParams {
             // Bayan: low fundamental with upward glissando via bend.
-            modal: modal_bank(0.9, 130.0, &[
-                (1.0, 1.0, 0.6), (2.0, 0.5, 0.2),
-                (3.0, 0.3, 0.12),
-            ], 60.0), // upward bend of ~60 Hz/s on each mode
-            click: ClickConfig { level: 0.15, cutoff: 2_000.0, decay_s: 0.005, density_hz: 10_000.0 },
-            mix: MixConfig { sat_drive: 0.05, out_gain: 1.05, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.6 },
+            modal: modal_bank(
+                0.9,
+                130.0,
+                &[(1.0, 1.0, 0.6), (2.0, 0.5, 0.2), (3.0, 0.3, 0.12)],
+                60.0,
+            ), // upward bend of ~60 Hz/s on each mode
+            click: ClickConfig {
+                level: 0.15,
+                cutoff: 2_000.0,
+                decay_s: 0.005,
+                density_hz: 10_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.05,
+                out_gain: 1.05,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.6,
+            },
             ..DrumParams::quiet()
         },
         DoumbekDum => DrumParams {
             // Center "Dum" stroke: deep bass with shell ring.
-            modal: modal_bank(0.8, 95.0, &[
-                (1.0, 1.0, 0.35), (BESSEL[1], 0.3, 0.12),
-                (BESSEL[2], 0.2, 0.08),
-            ], 0.0),
+            modal: modal_bank(
+                0.8,
+                95.0,
+                &[
+                    (1.0, 1.0, 0.35),
+                    (BESSEL[1], 0.3, 0.12),
+                    (BESSEL[2], 0.2, 0.08),
+                ],
+                0.0,
+            ),
             body: BodyConfig {
                 wave: BodyWave::Sine,
                 pitch_start: 180.0,
@@ -2336,63 +2794,135 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 amp_decay_s: 0.2,
                 level: 0.6,
             },
-            click: ClickConfig { level: 0.18, cutoff: 2_500.0, decay_s: 0.004, density_hz: 10_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.4 },
+            click: ClickConfig {
+                level: 0.18,
+                cutoff: 2_500.0,
+                decay_s: 0.004,
+                density_hz: 10_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.4,
+            },
             ..DrumParams::quiet()
         },
         DoumbekTek => DrumParams {
             // Rim "Tek": bright snappy with little fundamental.
-            modal: modal_bank(0.6, 450.0, &[
-                (1.0, 1.0, 0.06), (BESSEL[1], 0.7, 0.04),
-                (BESSEL[2], 0.4, 0.03),
-            ], 0.0),
-            click: ClickConfig { level: 0.4, cutoff: 6_000.0, decay_s: 0.003, density_hz: 16_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.9, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.08 },
+            modal: modal_bank(
+                0.6,
+                450.0,
+                &[
+                    (1.0, 1.0, 0.06),
+                    (BESSEL[1], 0.7, 0.04),
+                    (BESSEL[2], 0.4, 0.03),
+                ],
+                0.0,
+            ),
+            click: ClickConfig {
+                level: 0.4,
+                cutoff: 6_000.0,
+                decay_s: 0.003,
+                density_hz: 16_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.9,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.08,
+            },
             ..DrumParams::quiet()
         },
         DoumbekKa => DrumParams {
             // Finger "Ka": even brighter, even shorter than Tek.
             modal: modal_bank(0.3, 600.0, &[(1.0, 1.0, 0.03)], 0.0),
-            click: ClickConfig { level: 0.5, cutoff: 7_000.0, decay_s: 0.002, density_hz: 18_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.8, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.05 },
+            click: ClickConfig {
+                level: 0.5,
+                cutoff: 7_000.0,
+                decay_s: 0.002,
+                density_hz: 18_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.8,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.05,
+            },
             ..DrumParams::quiet()
         },
         FrameDrum => DrumParams {
-            modal: modal_bank(0.8, 110.0, &[
-                (1.0, 1.0, 0.5), (BESSEL[1], 0.4, 0.18),
-                (BESSEL[2], 0.25, 0.1),
-            ], 0.0),
-            click: ClickConfig { level: 0.15, cutoff: 2_000.0, decay_s: 0.005, density_hz: 9_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.6 },
+            modal: modal_bank(
+                0.8,
+                110.0,
+                &[
+                    (1.0, 1.0, 0.5),
+                    (BESSEL[1], 0.4, 0.18),
+                    (BESSEL[2], 0.25, 0.1),
+                ],
+                0.0,
+            ),
+            click: ClickConfig {
+                level: 0.15,
+                cutoff: 2_000.0,
+                decay_s: 0.005,
+                density_hz: 9_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.6,
+            },
             ..DrumParams::quiet()
         },
         Riq => DrumParams {
             // Frame drum with jingles: modal body + bright metallic
             // FM bank to model the small cymbals.
-            modal: modal_bank(0.4, 180.0, &[
-                (1.0, 1.0, 0.15), (BESSEL[1], 0.4, 0.08),
-            ], 0.0),
+            modal: modal_bank(0.4, 180.0, &[(1.0, 1.0, 0.15), (BESSEL[1], 0.4, 0.08)], 0.0),
             fm: fm_bank(
                 0.5,
-                &[(3_200.0, 1.0, 0.18), (4_800.0, 0.7, 0.15),
-                  (6_400.0, 0.5, 0.12), (8_200.0, 0.4, 0.10)],
-                FilterMode::HighPass, 4_000.0, 0.2,
+                &[
+                    (3_200.0, 1.0, 0.18),
+                    (4_800.0, 0.7, 0.15),
+                    (6_400.0, 0.5, 0.12),
+                    (8_200.0, 0.4, 0.10),
+                ],
+                FilterMode::HighPass,
+                4_000.0,
+                0.2,
             ),
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.85, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.25 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.85,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.25,
+            },
             ..DrumParams::quiet()
         },
 
         // -- African ------------------------------------------------
         DjembeBass => DrumParams {
-            modal: modal_bank(0.8, 75.0, &[
-                (1.0, 1.0, 0.35), (BESSEL[1], 0.4, 0.12),
-                (BESSEL[2], 0.2, 0.07),
-            ], 0.0),
+            modal: modal_bank(
+                0.8,
+                75.0,
+                &[
+                    (1.0, 1.0, 0.35),
+                    (BESSEL[1], 0.4, 0.12),
+                    (BESSEL[2], 0.2, 0.07),
+                ],
+                0.0,
+            ),
             body: BodyConfig {
                 wave: BodyWave::Sine,
                 pitch_start: 110.0,
@@ -2401,28 +2931,69 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 amp_decay_s: 0.25,
                 level: 0.7,
             },
-            click: ClickConfig { level: 0.2, cutoff: 2_200.0, decay_s: 0.004, density_hz: 10_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.4 },
+            click: ClickConfig {
+                level: 0.2,
+                cutoff: 2_200.0,
+                decay_s: 0.004,
+                density_hz: 10_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.4,
+            },
             ..DrumParams::quiet()
         },
         DjembeTone => DrumParams {
-            modal: modal_bank(0.85, 380.0, &[
-                (1.0, 1.0, 0.18), (BESSEL[1], 0.6, 0.1),
-                (BESSEL[2], 0.4, 0.07), (BESSEL[3], 0.3, 0.05),
-            ], 0.0),
-            click: ClickConfig { level: 0.25, cutoff: 4_000.0, decay_s: 0.003, density_hz: 14_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.95, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.2 },
+            modal: modal_bank(
+                0.85,
+                380.0,
+                &[
+                    (1.0, 1.0, 0.18),
+                    (BESSEL[1], 0.6, 0.1),
+                    (BESSEL[2], 0.4, 0.07),
+                    (BESSEL[3], 0.3, 0.05),
+                ],
+                0.0,
+            ),
+            click: ClickConfig {
+                level: 0.25,
+                cutoff: 4_000.0,
+                decay_s: 0.003,
+                density_hz: 14_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.95,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.2,
+            },
             ..DrumParams::quiet()
         },
         DjembeSlap => DrumParams {
-            modal: modal_bank(0.55, 800.0, &[
-                (1.0, 1.0, 0.06), (BESSEL[1], 0.8, 0.04),
-                (BESSEL[2], 0.5, 0.03), (BESSEL[3], 0.4, 0.03),
-                (BESSEL[4], 0.3, 0.02),
-            ], 0.0),
-            click: ClickConfig { level: 0.45, cutoff: 5_500.0, decay_s: 0.003, density_hz: 16_000.0 },
+            modal: modal_bank(
+                0.55,
+                800.0,
+                &[
+                    (1.0, 1.0, 0.06),
+                    (BESSEL[1], 0.8, 0.04),
+                    (BESSEL[2], 0.5, 0.03),
+                    (BESSEL[3], 0.4, 0.03),
+                    (BESSEL[4], 0.3, 0.02),
+                ],
+                0.0,
+            ),
+            click: ClickConfig {
+                level: 0.45,
+                cutoff: 5_500.0,
+                decay_s: 0.003,
+                density_hz: 16_000.0,
+            },
             noise: NoiseConfig {
                 level: 0.25,
                 color: NoiseColor::White,
@@ -2430,30 +3001,58 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 cutoff: 3_000.0,
                 q: 0.2,
                 decay_s: 0.04,
-                repeats: 0, repeat_gap_ms: 0.0,
+                repeats: 0,
+                repeat_gap_ms: 0.0,
             },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.9, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.08 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.9,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.08,
+            },
             ..DrumParams::quiet()
         },
         TalkingDrum => DrumParams {
             // Strong pitch glide via KS + modal sum.
-            ks: KsConfig { level: 0.5, freq: 180.0, fb: 0.985, damp: 0.15 },
-            modal: modal_bank(0.6, 180.0, &[
-                (1.0, 1.0, 0.4), (1.7, 0.5, 0.2),
-            ], 200.0), // strong upward sweep
-            click: ClickConfig { level: 0.2, cutoff: 2_500.0, decay_s: 0.004, density_hz: 12_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.5 },
+            ks: KsConfig {
+                level: 0.5,
+                freq: 180.0,
+                fb: 0.985,
+                damp: 0.15,
+            },
+            modal: modal_bank(0.6, 180.0, &[(1.0, 1.0, 0.4), (1.7, 0.5, 0.2)], 200.0), // strong upward sweep
+            click: ClickConfig {
+                level: 0.2,
+                cutoff: 2_500.0,
+                decay_s: 0.004,
+                density_hz: 12_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.5,
+            },
             ..DrumParams::quiet()
         },
 
         // -- East Asian ---------------------------------------------
         Taiko => DrumParams {
-            modal: modal_bank(0.9, 70.0, &[
-                (1.0, 1.0, 2.0), (BESSEL[1], 0.5, 0.6),
-                (BESSEL[2], 0.3, 0.3), (BESSEL[3], 0.25, 0.2),
-            ], 0.0),
+            modal: modal_bank(
+                0.9,
+                70.0,
+                &[
+                    (1.0, 1.0, 2.0),
+                    (BESSEL[1], 0.5, 0.6),
+                    (BESSEL[2], 0.3, 0.3),
+                    (BESSEL[3], 0.25, 0.2),
+                ],
+                0.0,
+            ),
             body: BodyConfig {
                 wave: BodyWave::Sine,
                 pitch_start: 140.0,
@@ -2462,27 +3061,67 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 amp_decay_s: 0.4,
                 level: 0.5,
             },
-            click: ClickConfig { level: 0.25, cutoff: 3_000.0, decay_s: 0.006, density_hz: 11_000.0 },
-            mix: MixConfig { sat_drive: 0.05, out_gain: 1.1, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 2.2 },
+            click: ClickConfig {
+                level: 0.25,
+                cutoff: 3_000.0,
+                decay_s: 0.006,
+                density_hz: 11_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.05,
+                out_gain: 1.1,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 2.2,
+            },
             ..DrumParams::quiet()
         },
         TaikoShime => DrumParams {
-            modal: modal_bank(0.85, 280.0, &[
-                (1.0, 1.0, 0.4), (BESSEL[1], 0.6, 0.18),
-                (BESSEL[2], 0.4, 0.1), (BESSEL[3], 0.3, 0.07),
-            ], 0.0),
-            click: ClickConfig { level: 0.4, cutoff: 5_000.0, decay_s: 0.004, density_hz: 14_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.95, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.45 },
+            modal: modal_bank(
+                0.85,
+                280.0,
+                &[
+                    (1.0, 1.0, 0.4),
+                    (BESSEL[1], 0.6, 0.18),
+                    (BESSEL[2], 0.4, 0.1),
+                    (BESSEL[3], 0.3, 0.07),
+                ],
+                0.0,
+            ),
+            click: ClickConfig {
+                level: 0.4,
+                cutoff: 5_000.0,
+                decay_s: 0.004,
+                density_hz: 14_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.95,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.45,
+            },
             ..DrumParams::quiet()
         },
         Bodhran => DrumParams {
-            modal: modal_bank(0.8, 130.0, &[
-                (1.0, 1.0, 0.45), (BESSEL[1], 0.3, 0.15),
-                (BESSEL[2], 0.2, 0.08),
-            ], 0.0),
-            click: ClickConfig { level: 0.3, cutoff: 2_500.0, decay_s: 0.004, density_hz: 11_000.0 },
+            modal: modal_bank(
+                0.8,
+                130.0,
+                &[
+                    (1.0, 1.0, 0.45),
+                    (BESSEL[1], 0.3, 0.15),
+                    (BESSEL[2], 0.2, 0.08),
+                ],
+                0.0,
+            ),
+            click: ClickConfig {
+                level: 0.3,
+                cutoff: 2_500.0,
+                decay_s: 0.004,
+                density_hz: 11_000.0,
+            },
             noise: NoiseConfig {
                 level: 0.1,
                 color: NoiseColor::Pink,
@@ -2490,20 +3129,45 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 cutoff: 1_500.0,
                 q: 0.2,
                 decay_s: 0.1,
-                repeats: 0, repeat_gap_ms: 0.0,
+                repeats: 0,
+                repeat_gap_ms: 0.0,
             },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.5 },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.5,
+            },
             ..DrumParams::quiet()
         },
         Buk => DrumParams {
-            modal: modal_bank(0.8, 160.0, &[
-                (1.0, 1.0, 0.5), (BESSEL[1], 0.45, 0.2),
-                (BESSEL[2], 0.3, 0.12), (BESSEL[3], 0.25, 0.08),
-            ], 0.0),
-            click: ClickConfig { level: 0.3, cutoff: 3_200.0, decay_s: 0.004, density_hz: 12_000.0 },
-            mix: MixConfig { sat_drive: 0.05, out_gain: 1.0, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.6 },
+            modal: modal_bank(
+                0.8,
+                160.0,
+                &[
+                    (1.0, 1.0, 0.5),
+                    (BESSEL[1], 0.45, 0.2),
+                    (BESSEL[2], 0.3, 0.12),
+                    (BESSEL[3], 0.25, 0.08),
+                ],
+                0.0,
+            ),
+            click: ClickConfig {
+                level: 0.3,
+                cutoff: 3_200.0,
+                decay_s: 0.004,
+                density_hz: 12_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.05,
+                out_gain: 1.0,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.6,
+            },
             ..DrumParams::quiet()
         },
 
@@ -2513,12 +3177,28 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
         SteelPanLow => steel_pan(220.0),
         SteelPanHi => steel_pan(440.0),
         Berimbau => DrumParams {
-            ks: KsConfig { level: 0.9, freq: 165.0, fb: 0.995, damp: 0.08 },
+            ks: KsConfig {
+                level: 0.9,
+                freq: 165.0,
+                fb: 0.995,
+                damp: 0.08,
+            },
             // Gourd resonance peak.
             modal: modal_bank(0.15, 555.0, &[(1.0, 1.0, 0.4), (2.0, 0.4, 0.2)], 0.0),
-            click: ClickConfig { level: 0.15, cutoff: 3_500.0, decay_s: 0.003, density_hz: 12_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.95, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 1.0 },
+            click: ClickConfig {
+                level: 0.15,
+                cutoff: 3_500.0,
+                decay_s: 0.003,
+                density_hz: 12_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.95,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 1.0,
+            },
             ..DrumParams::quiet()
         },
 
@@ -2533,9 +3213,20 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 amp_decay_s: 1.2,
                 level: 1.0,
             },
-            click: ClickConfig { level: 0.18, cutoff: 2_500.0, decay_s: 0.004, density_hz: 12_000.0 },
-            mix: MixConfig { sat_drive: 0.15, out_gain: 1.1, sat_target: SatTarget::Body },
-            env: EnvConfig { master_decay_s: 1.4 },
+            click: ClickConfig {
+                level: 0.18,
+                cutoff: 2_500.0,
+                decay_s: 0.004,
+                density_hz: 12_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.15,
+                out_gain: 1.1,
+                sat_target: SatTarget::Body,
+            },
+            env: EnvConfig {
+                master_decay_s: 1.4,
+            },
             ..DrumParams::quiet()
         },
         TechnoKick => DrumParams {
@@ -2547,9 +3238,20 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 amp_decay_s: 0.35,
                 level: 1.0,
             },
-            click: ClickConfig { level: 0.4, cutoff: 4_000.0, decay_s: 0.003, density_hz: 14_000.0 },
-            mix: MixConfig { sat_drive: 0.25, out_gain: 1.2, sat_target: SatTarget::Body },
-            env: EnvConfig { master_decay_s: 0.45 },
+            click: ClickConfig {
+                level: 0.4,
+                cutoff: 4_000.0,
+                decay_s: 0.003,
+                density_hz: 14_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.25,
+                out_gain: 1.2,
+                sat_target: SatTarget::Body,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.45,
+            },
             ..DrumParams::quiet()
         },
         HouseKick => DrumParams {
@@ -2562,17 +3264,30 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 level: 1.0,
             },
             modal: modal_bank(0.2, 62.0, &[(3.5, 0.5, 0.05)], 0.0),
-            click: ClickConfig { level: 0.22, cutoff: 2_500.0, decay_s: 0.005, density_hz: 11_000.0 },
-            mix: MixConfig { sat_drive: 0.08, out_gain: 1.1, sat_target: SatTarget::Body },
-            env: EnvConfig { master_decay_s: 0.35 },
+            click: ClickConfig {
+                level: 0.22,
+                cutoff: 2_500.0,
+                decay_s: 0.005,
+                density_hz: 11_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.08,
+                out_gain: 1.1,
+                sat_target: SatTarget::Body,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.35,
+            },
             ..DrumParams::quiet()
         },
         DubstepSnare => DrumParams {
             // Snare layer + clap layer + sub-rumble + mid-scoop.
-            modal: modal_bank(0.5, 170.0, &[
-                (1.0, 1.0, 0.12), (1.18, 0.9, 0.16),
-                (BESSEL[1], 0.4, 0.06),
-            ], 0.0),
+            modal: modal_bank(
+                0.5,
+                170.0,
+                &[(1.0, 1.0, 0.12), (1.18, 0.9, 0.16), (BESSEL[1], 0.4, 0.06)],
+                0.0,
+            ),
             noise: NoiseConfig {
                 level: 1.0,
                 color: NoiseColor::White,
@@ -2591,16 +3306,34 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 amp_decay_s: 0.2,
                 level: 0.4,
             },
-            click: ClickConfig { level: 0.3, cutoff: 4_500.0, decay_s: 0.004, density_hz: 14_000.0 },
-            mix: MixConfig { sat_drive: 0.15, out_gain: 1.1, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.4 },
+            click: ClickConfig {
+                level: 0.3,
+                cutoff: 4_500.0,
+                decay_s: 0.004,
+                density_hz: 14_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.15,
+                out_gain: 1.1,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.4,
+            },
             ..DrumParams::quiet()
         },
         DnbSnare => DrumParams {
-            modal: modal_bank(0.7, 260.0, &[
-                (1.0, 1.0, 0.09), (1.18, 0.9, 0.10),
-                (BESSEL[1], 0.5, 0.05), (BESSEL[2], 0.3, 0.04),
-            ], 0.0),
+            modal: modal_bank(
+                0.7,
+                260.0,
+                &[
+                    (1.0, 1.0, 0.09),
+                    (1.18, 0.9, 0.10),
+                    (BESSEL[1], 0.5, 0.05),
+                    (BESSEL[2], 0.3, 0.04),
+                ],
+                0.0,
+            ),
             noise: NoiseConfig {
                 level: 0.9,
                 color: NoiseColor::White,
@@ -2608,11 +3341,23 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 cutoff: 3_500.0,
                 q: 0.25,
                 decay_s: 0.1,
-                repeats: 0, repeat_gap_ms: 0.0,
+                repeats: 0,
+                repeat_gap_ms: 0.0,
             },
-            click: ClickConfig { level: 0.3, cutoff: 5_000.0, decay_s: 0.003, density_hz: 14_000.0 },
-            mix: MixConfig { sat_drive: 0.1, out_gain: 1.05, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.13 },
+            click: ClickConfig {
+                level: 0.3,
+                cutoff: 5_000.0,
+                decay_s: 0.003,
+                density_hz: 14_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.1,
+                out_gain: 1.05,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.13,
+            },
             ..DrumParams::quiet()
         },
         LofiKick => DrumParams {
@@ -2625,20 +3370,48 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 level: 1.0,
             },
             modal: modal_bank(0.2, 60.0, &[(3.0, 0.4, 0.06)], 0.0),
-            click: ClickConfig { level: 0.1, cutoff: 1_200.0, decay_s: 0.008, density_hz: 6_000.0 },
-            mix: MixConfig { sat_drive: 0.15, out_gain: 0.9, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.3 },
+            click: ClickConfig {
+                level: 0.1,
+                cutoff: 1_200.0,
+                decay_s: 0.008,
+                density_hz: 6_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.15,
+                out_gain: 0.9,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.3,
+            },
             ..DrumParams::quiet()
         },
         ReggaetonRim => DrumParams {
             fm: fm_bank(
                 1.0,
-                &[(600.0, 1.0, 0.07), (1_400.0, 0.6, 0.05), (2_400.0, 0.4, 0.03)],
-                FilterMode::BandPass, 1_200.0, 0.35,
+                &[
+                    (600.0, 1.0, 0.07),
+                    (1_400.0, 0.6, 0.05),
+                    (2_400.0, 0.4, 0.03),
+                ],
+                FilterMode::BandPass,
+                1_200.0,
+                0.35,
             ),
-            click: ClickConfig { level: 0.3, cutoff: 4_500.0, decay_s: 0.003, density_hz: 14_000.0 },
-            mix: MixConfig { sat_drive: 0.0, out_gain: 0.95, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.1 },
+            click: ClickConfig {
+                level: 0.3,
+                cutoff: 4_500.0,
+                decay_s: 0.003,
+                density_hz: 14_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.0,
+                out_gain: 0.95,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.1,
+            },
             ..DrumParams::quiet()
         },
         IndustrialKick => DrumParams {
@@ -2650,10 +3423,18 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 amp_decay_s: 0.35,
                 level: 1.0,
             },
-            modal: modal_bank(0.4, 80.0, &[
-                (1.0, 1.0, 0.15), (2.3, 0.6, 0.08), (3.7, 0.4, 0.05),
-            ], 0.0),
-            click: ClickConfig { level: 0.5, cutoff: 3_500.0, decay_s: 0.005, density_hz: 13_000.0 },
+            modal: modal_bank(
+                0.4,
+                80.0,
+                &[(1.0, 1.0, 0.15), (2.3, 0.6, 0.08), (3.7, 0.4, 0.05)],
+                0.0,
+            ),
+            click: ClickConfig {
+                level: 0.5,
+                cutoff: 3_500.0,
+                decay_s: 0.005,
+                density_hz: 13_000.0,
+            },
             noise: NoiseConfig {
                 level: 0.2,
                 color: NoiseColor::White,
@@ -2661,10 +3442,17 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 cutoff: 4_000.0,
                 q: 0.2,
                 decay_s: 0.04,
-                repeats: 0, repeat_gap_ms: 0.0,
+                repeats: 0,
+                repeat_gap_ms: 0.0,
             },
-            mix: MixConfig { sat_drive: 0.6, out_gain: 1.2, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.45 },
+            mix: MixConfig {
+                sat_drive: 0.6,
+                out_gain: 1.2,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.45,
+            },
             ..DrumParams::quiet()
         },
         JukeKick => DrumParams {
@@ -2676,9 +3464,20 @@ fn recipe_for(kind: DrumKind) -> DrumParams {
                 amp_decay_s: 0.18,
                 level: 1.0,
             },
-            click: ClickConfig { level: 0.45, cutoff: 4_500.0, decay_s: 0.003, density_hz: 15_000.0 },
-            mix: MixConfig { sat_drive: 0.2, out_gain: 1.15, sat_target: SatTarget::Mix },
-            env: EnvConfig { master_decay_s: 0.22 },
+            click: ClickConfig {
+                level: 0.45,
+                cutoff: 4_500.0,
+                decay_s: 0.003,
+                density_hz: 15_000.0,
+            },
+            mix: MixConfig {
+                sat_drive: 0.2,
+                out_gain: 1.15,
+                sat_target: SatTarget::Mix,
+            },
+            env: EnvConfig {
+                master_decay_s: 0.22,
+            },
             ..DrumParams::quiet()
         },
     }
@@ -2696,9 +3495,20 @@ fn bridged_tom(freq: f32, decay_s: f32, env_s: f32) -> DrumParams {
             pitch_env_start: freq * 1.8,
             pitch_env_decay_s: 0.012,
         },
-        click: ClickConfig { level: 0.15, cutoff: 2_500.0, decay_s: 0.004, density_hz: 11_000.0 },
-        mix: MixConfig { sat_drive: 0.0, out_gain: 1.0, sat_target: SatTarget::Mix },
-        env: EnvConfig { master_decay_s: env_s },
+        click: ClickConfig {
+            level: 0.15,
+            cutoff: 2_500.0,
+            decay_s: 0.004,
+            density_hz: 11_000.0,
+        },
+        mix: MixConfig {
+            sat_drive: 0.0,
+            out_gain: 1.0,
+            sat_target: SatTarget::Mix,
+        },
+        env: EnvConfig {
+            master_decay_s: env_s,
+        },
         ..DrumParams::quiet()
     }
 }
@@ -2720,11 +3530,23 @@ fn sine_tom(freq: f32, env_s: f32) -> DrumParams {
             cutoff: 2_500.0,
             q: 0.15,
             decay_s: 0.04,
-            repeats: 0, repeat_gap_ms: 0.0,
+            repeats: 0,
+            repeat_gap_ms: 0.0,
         },
-        click: ClickConfig { level: 0.12, cutoff: 3_000.0, decay_s: 0.004, density_hz: 11_000.0 },
-        mix: MixConfig { sat_drive: 0.0, out_gain: 1.0, sat_target: SatTarget::Mix },
-        env: EnvConfig { master_decay_s: env_s },
+        click: ClickConfig {
+            level: 0.12,
+            cutoff: 3_000.0,
+            decay_s: 0.004,
+            density_hz: 11_000.0,
+        },
+        mix: MixConfig {
+            sat_drive: 0.0,
+            out_gain: 1.0,
+            sat_target: SatTarget::Mix,
+        },
+        env: EnvConfig {
+            master_decay_s: env_s,
+        },
         ..DrumParams::quiet()
     }
 }
@@ -2732,7 +3554,8 @@ fn sine_tom(freq: f32, env_s: f32) -> DrumParams {
 fn acoustic_tom(fundamental: f32, level: f32, env_s: f32) -> DrumParams {
     DrumParams {
         modal: modal_bank(
-            level, fundamental,
+            level,
+            fundamental,
             &[
                 (1.0, 1.0, env_s),
                 (BESSEL[1], 0.55, env_s * 0.4),
@@ -2744,9 +3567,20 @@ fn acoustic_tom(fundamental: f32, level: f32, env_s: f32) -> DrumParams {
             ],
             -3.0, // very slight pitch droop from tension modulation
         ),
-        click: ClickConfig { level: 0.18, cutoff: 3_000.0, decay_s: 0.004, density_hz: 12_000.0 },
-        mix: MixConfig { sat_drive: 0.0, out_gain: 1.0, sat_target: SatTarget::Mix },
-        env: EnvConfig { master_decay_s: env_s * 1.2 },
+        click: ClickConfig {
+            level: 0.18,
+            cutoff: 3_000.0,
+            decay_s: 0.004,
+            density_hz: 12_000.0,
+        },
+        mix: MixConfig {
+            sat_drive: 0.0,
+            out_gain: 1.0,
+            sat_target: SatTarget::Mix,
+        },
+        env: EnvConfig {
+            master_decay_s: env_s * 1.2,
+        },
         ..DrumParams::quiet()
     }
 }
@@ -2771,8 +3605,14 @@ fn fm_metallic(decay_s: f32, env_s: f32, hp_cutoff: f32, long_ride: bool) -> Dru
     }
     DrumParams {
         fm: fm_bank(0.7, &freqs_amps, FilterMode::HighPass, hp_cutoff, 0.2),
-        mix: MixConfig { sat_drive: 0.0, out_gain: 0.7, sat_target: SatTarget::Mix },
-        env: EnvConfig { master_decay_s: env_s },
+        mix: MixConfig {
+            sat_drive: 0.0,
+            out_gain: 0.7,
+            sat_target: SatTarget::Mix,
+        },
+        env: EnvConfig {
+            master_decay_s: env_s,
+        },
         ..DrumParams::quiet()
     }
 }
@@ -2781,9 +3621,20 @@ fn cymbal_recipe(partials: &[(f32, f32, f32)], hp_cutoff: f32, env_s: f32) -> Dr
     DrumParams {
         fm: fm_bank(0.6, partials, FilterMode::HighPass, hp_cutoff, 0.18),
         // A bit of velvet click to fake the stick attack.
-        click: ClickConfig { level: 0.2, cutoff: 6_000.0, decay_s: 0.003, density_hz: 16_000.0 },
-        mix: MixConfig { sat_drive: 0.0, out_gain: 0.7, sat_target: SatTarget::Mix },
-        env: EnvConfig { master_decay_s: env_s },
+        click: ClickConfig {
+            level: 0.2,
+            cutoff: 6_000.0,
+            decay_s: 0.003,
+            density_hz: 16_000.0,
+        },
+        mix: MixConfig {
+            sat_drive: 0.0,
+            out_gain: 0.7,
+            sat_target: SatTarget::Mix,
+        },
+        env: EnvConfig {
+            master_decay_s: env_s,
+        },
         ..DrumParams::quiet()
     }
 }
@@ -2792,17 +3643,33 @@ fn timpani(fundamental: f32) -> DrumParams {
     // "Preferential modes" from off-center strike: 1.000, 1.504, 1.742,
     // 2.000, 2.245, 2.494 (Fletcher & Rossing).
     DrumParams {
-        modal: modal_bank(0.9, fundamental, &[
-            (1.000, 1.0, 4.0),
-            (1.504, 0.7, 2.5),
-            (1.742, 0.5, 2.0),
-            (2.000, 0.4, 1.6),
-            (2.245, 0.35, 1.4),
-            (2.494, 0.3, 1.2),
-        ], -1.0),
-        click: ClickConfig { level: 0.18, cutoff: 2_500.0, decay_s: 0.005, density_hz: 10_000.0 },
-        mix: MixConfig { sat_drive: 0.0, out_gain: 1.0, sat_target: SatTarget::Mix },
-        env: EnvConfig { master_decay_s: 4.5 },
+        modal: modal_bank(
+            0.9,
+            fundamental,
+            &[
+                (1.000, 1.0, 4.0),
+                (1.504, 0.7, 2.5),
+                (1.742, 0.5, 2.0),
+                (2.000, 0.4, 1.6),
+                (2.245, 0.35, 1.4),
+                (2.494, 0.3, 1.2),
+            ],
+            -1.0,
+        ),
+        click: ClickConfig {
+            level: 0.18,
+            cutoff: 2_500.0,
+            decay_s: 0.005,
+            density_hz: 10_000.0,
+        },
+        mix: MixConfig {
+            sat_drive: 0.0,
+            out_gain: 1.0,
+            sat_target: SatTarget::Mix,
+        },
+        env: EnvConfig {
+            master_decay_s: 4.5,
+        },
         ..DrumParams::quiet()
     }
 }
@@ -2811,17 +3678,33 @@ fn steel_pan(fundamental: f32) -> DrumParams {
     // Lower-three modes harmonically locked (f, 2f, 4f); upper modes
     // mildly inharmonic, characteristic of the steel-pan timbre.
     DrumParams {
-        modal: modal_bank(0.95, fundamental, &[
-            (1.0, 1.0, 1.8),
-            (2.0, 0.9, 1.2),
-            (3.0, 0.4, 0.7),
-            (4.0, 0.7, 0.8),
-            (5.05, 0.4, 0.5),
-            (6.18, 0.3, 0.4),
-        ], 0.0),
-        click: ClickConfig { level: 0.2, cutoff: 5_000.0, decay_s: 0.003, density_hz: 14_000.0 },
-        mix: MixConfig { sat_drive: 0.1, out_gain: 0.95, sat_target: SatTarget::Mix },
-        env: EnvConfig { master_decay_s: 2.0 },
+        modal: modal_bank(
+            0.95,
+            fundamental,
+            &[
+                (1.0, 1.0, 1.8),
+                (2.0, 0.9, 1.2),
+                (3.0, 0.4, 0.7),
+                (4.0, 0.7, 0.8),
+                (5.05, 0.4, 0.5),
+                (6.18, 0.3, 0.4),
+            ],
+            0.0,
+        ),
+        click: ClickConfig {
+            level: 0.2,
+            cutoff: 5_000.0,
+            decay_s: 0.003,
+            density_hz: 14_000.0,
+        },
+        mix: MixConfig {
+            sat_drive: 0.1,
+            out_gain: 0.95,
+            sat_target: SatTarget::Mix,
+        },
+        env: EnvConfig {
+            master_decay_s: 2.0,
+        },
         ..DrumParams::quiet()
     }
 }
@@ -2955,7 +3838,10 @@ mod tests {
         d.process_block(&mut buf, n, 1.0);
         let a: f32 = buf[..2048].iter().map(|s| s * s).sum();
         let c: f32 = buf[2 * n - 2048..].iter().map(|s| s * s).sum();
-        assert!(a > 0.0 && a > c, "Berimbau did not decay: head {a} tail {c}");
+        assert!(
+            a > 0.0 && a > c,
+            "Berimbau did not decay: head {a} tail {c}"
+        );
     }
 
     #[test]
@@ -2963,7 +3849,13 @@ mod tests {
         // Heavy drive should not produce NaN and should increase peak
         // relative to a clean reference recipe with the same body.
         let mut d = DrumVoice::new(48_000.0);
-        d.trigger(DrumKind::IndustrialKick, 127, 0.0, 1, DrumModifiers::IDENTITY);
+        d.trigger(
+            DrumKind::IndustrialKick,
+            127,
+            0.0,
+            1,
+            DrumModifiers::IDENTITY,
+        );
         let mut buf = vec![0.0_f32; 2 * 4_096];
         d.process_block(&mut buf, 4_096, 1.0);
         let p = buf.iter().fold(0.0_f32, |a, &s| a.max(s.abs()));
@@ -2991,7 +3883,10 @@ mod tests {
         // frequency of a sine-bodied kick.
         let render_pitch = |tune: f32| -> f32 {
             let mut d = DrumVoice::new(48_000.0);
-            let mods = DrumModifiers { tune_semis: tune, ..DrumModifiers::IDENTITY };
+            let mods = DrumModifiers {
+                tune_semis: tune,
+                ..DrumModifiers::IDENTITY
+            };
             d.trigger(DrumKind::Kick909, 120, 0.0, 1, mods);
             let mut buf = vec![0.0_f32; 2 * 4_096];
             d.process_block(&mut buf, 4_096, 1.0);
@@ -3023,7 +3918,10 @@ mod tests {
         // A 3x decay scale should noticeably extend the tail energy.
         let tail = |scale: f32| -> f32 {
             let mut d = DrumVoice::new(48_000.0);
-            let mods = DrumModifiers { decay_scale: scale, ..DrumModifiers::IDENTITY };
+            let mods = DrumModifiers {
+                decay_scale: scale,
+                ..DrumModifiers::IDENTITY
+            };
             d.trigger(DrumKind::TomLowAc, 120, 0.0, 1, mods);
             let n = 24_000;
             let mut buf = vec![0.0_f32; 2 * n];
@@ -3034,7 +3932,10 @@ mod tests {
         let normal = tail(1.0);
         let long = tail(3.0);
         assert!(normal > 0.0);
-        assert!(long > normal * 1.5, "3x decay tail should exceed 1x: {normal} vs {long}");
+        assert!(
+            long > normal * 1.5,
+            "3x decay tail should exceed 1x: {normal} vs {long}"
+        );
     }
 
     #[test]

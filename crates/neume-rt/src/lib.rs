@@ -44,10 +44,15 @@ pub mod vst3_preset;
 
 pub use audio_in::{AudioInError, AudioInput, LoopRecorder, RingConsumer};
 pub use audio_out::{AudioError, AudioSink, BlockFn, silent_block_fn};
+pub use clap_host::ClapHost;
 pub use click::{ClickSynth, ClickVoice, db_to_linear};
 /// Re-export of cpal so downstream crates can pass a `&cpal::Host` to
 /// [`AudioSink::open_with_device`] without taking a direct dependency.
 pub use cpal;
+pub use discovery::{
+    PluginCategory, PluginDescriptor, PluginFormat, PresetDescriptor, enumerate_plugins,
+    enumerate_plugins_in, enumerate_presets, enumerate_presets_for,
+};
 pub use engine::{Engine, EngineError};
 pub use link::{DEFAULT_QUANTUM, LinkSnapshot, LinkSync};
 pub use midi_clock::{
@@ -60,11 +65,6 @@ pub use midi_in::{
 };
 pub use midi_out::{MidiError, MidiMessage, MidiSink, list_output_ports};
 pub use osc_out::{OscError, OscSink};
-pub use clap_host::ClapHost;
-pub use discovery::{
-    PluginCategory, PluginDescriptor, PluginFormat, PresetDescriptor, enumerate_plugins,
-    enumerate_plugins_in, enumerate_presets, enumerate_presets_for,
-};
 pub use plugin::{
     PluginError, clap_load_entry, default_clap_search_paths, default_search_paths,
     default_vst3_search_paths, discover_plugins, scan_directory, vst3_load_entry,
@@ -75,11 +75,11 @@ pub use plugin_host::{
 pub use plugin_window::{
     WindowId, WindowManagerHandle, WindowManagerSendError, WindowRequest, run_main_thread,
 };
-pub use vst3_host::Vst3Host;
-pub use vst3_preset::{PresetError, Vst3Preset, load_vst3_preset, parse_vst3_preset};
 pub use scheduler::{DispatchedEvent, SchedEvent, Scheduler};
 pub use stream_source::StreamSource;
 pub use tempo_map::{ActiveRamp, RampSegment, TempoCurve, TempoMap, TempoPoint};
 pub use transport::{
     DEFAULT_BPM, DEFAULT_PPQ, DEFAULT_SAMPLE_RATE, Transport, frames_to_ticks, ticks_to_frames,
 };
+pub use vst3_host::Vst3Host;
+pub use vst3_preset::{PresetError, Vst3Preset, load_vst3_preset, parse_vst3_preset};

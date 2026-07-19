@@ -117,7 +117,13 @@ mod tests {
         for s in [TIME_PATTERN, FINITE, STREAM, TICK, EVENTS] {
             assert!(th.has_sort(s));
         }
-        for op in [FROM_FINITE_OP, FROM_STREAM_OP, TAKE_OP, STEP_OP, EVENTS_OF_OP] {
+        for op in [
+            FROM_FINITE_OP,
+            FROM_STREAM_OP,
+            TAKE_OP,
+            STEP_OP,
+            EVENTS_OF_OP,
+        ] {
             assert!(th.has_op(op));
         }
         let names: Vec<&str> = th.eqs.iter().map(|e| e.name.as_ref()).collect();

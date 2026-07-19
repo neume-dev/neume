@@ -187,9 +187,7 @@ impl TimelineMeter {
         let mut sorted: Vec<TimelineSegment> = segments.into_iter().collect();
         for s in &sorted {
             if s.range.length() <= 0 {
-                return Err(TimelineError::Empty {
-                    at: s.range.start,
-                });
+                return Err(TimelineError::Empty { at: s.range.start });
             }
         }
         sorted.sort_by(|a, b| a.range.start.cmp(&b.range.start));
@@ -232,7 +230,11 @@ impl TimelineMeter {
             return None;
         }
         let s = &self.segments[idx - 1];
-        if s.range.contains(tick) { Some(s) } else { None }
+        if s.range.contains(tick) {
+            Some(s)
+        } else {
+            None
+        }
     }
 
     /// Push a new segment, preserving the partition invariant.

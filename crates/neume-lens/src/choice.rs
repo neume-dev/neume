@@ -51,10 +51,7 @@ impl<T: Clone> WeightedVariant<T> {
 /// Otherwise returns a clone of the chosen `value`. Deterministic
 /// under a given `seed`.
 #[must_use]
-pub fn choose<T: Clone>(
-    variants: &[WeightedVariant<T>],
-    seed: Option<u64>,
-) -> Option<T> {
+pub fn choose<T: Clone>(variants: &[WeightedVariant<T>], seed: Option<u64>) -> Option<T> {
     let total: f64 = variants.iter().map(|v| v.weight.max(0.0)).sum();
     if total <= 0.0 {
         return None;

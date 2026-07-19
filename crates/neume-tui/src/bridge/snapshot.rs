@@ -17,8 +17,7 @@ use neume_rt::DispatchedEvent;
 use crate::bridge::dsl::LoadedProgram;
 
 /// Whether the UI is in composition or improv mode.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[derive(Default)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
 pub enum Mode {
     /// Editing the `.neu` source offline.
     #[default]
@@ -182,7 +181,6 @@ pub struct TrackPlayState {
     /// Scene index of a launch waiting for its grid boundary.
     pub pending: Option<usize>,
 }
-
 
 impl Snapshot {
     /// Push a status message, capping the buffer at 64 entries.

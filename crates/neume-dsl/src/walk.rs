@@ -6,8 +6,8 @@ use tree_sitter::{Node, ParseOptions, Parser, Tree};
 use neume_bus::PortKind;
 
 use crate::ast::{
-    AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, DoStmt,
-    EffectChain, EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody,
+    AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, DoStmt, EffectChain,
+    EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody,
     MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, MidiClockBody,
     MidiClockRole, ModSource, ModuleParam, Program, RecordField, RouteFilter, RouteTarget,
     SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices, SendRouteMode, SensorIndex,
@@ -705,7 +705,8 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                 }
             }
             "vst3_target" => {
-                let path = strip_quotes(text(child_field(target_node, "path")?, source)?).to_owned();
+                let path =
+                    strip_quotes(text(child_field(target_node, "path")?, source)?).to_owned();
                 let plugin = match child_field_optional(target_node, "plugin") {
                     Some(p) => Some(strip_quotes(text(p, source)?).to_owned()),
                     None => None,
@@ -722,7 +723,8 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                 }
             }
             "clap_target" => {
-                let path = strip_quotes(text(child_field(target_node, "path")?, source)?).to_owned();
+                let path =
+                    strip_quotes(text(child_field(target_node, "path")?, source)?).to_owned();
                 let plugin = match child_field_optional(target_node, "plugin") {
                     Some(p) => Some(strip_quotes(text(p, source)?).to_owned()),
                     None => None,
@@ -840,7 +842,8 @@ fn walk_section(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let intensity = child_field_optional(node, "intensity")
         .map(|n| walk_expr(n, source))
         .transpose()?;
-    let click = child_field_optional(node, "click").map(|n| text(n, source).is_ok_and(|t| t == "on"));
+    let click =
+        child_field_optional(node, "click").map(|n| text(n, source).is_ok_and(|t| t == "on"));
     let theory_override = if let Some(axis_node) = child_field_optional(node, "theory_overrides") {
         let value_node = child_field(node, "theory_value")?;
         Some(SectionTheoryOverride {
@@ -1450,7 +1453,8 @@ fn walk_surface(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let total = node.child_count();
     for i in 0..total {
         let Some(child) = node.child(i) else { continue };
-        let Some(field_name) = node.field_name_for_child(u32::try_from(i).unwrap_or(u32::MAX)) else {
+        let Some(field_name) = node.field_name_for_child(u32::try_from(i).unwrap_or(u32::MAX))
+        else {
             continue;
         };
         match field_name {
@@ -1551,7 +1555,11 @@ fn walk_sensor_pat(parent: Node<'_>, source: &[u8]) -> Result<SensorPat, WalkErr
     let index = if index_children.is_empty() {
         None
     } else {
-        Some(walk_sensor_index_from_children(parent, &index_children, source)?)
+        Some(walk_sensor_index_from_children(
+            parent,
+            &index_children,
+            source,
+        )?)
     };
     Ok(SensorPat { kind, index })
 }
@@ -1580,9 +1588,7 @@ fn walk_sensor_index_from_children(
             .collect::<Result<_, _>>()?;
         let saw_bracket = {
             let mut walker = parent.walk();
-            parent
-                .children(&mut walker)
-                .any(|c| c.kind() == "[")
+            parent.children(&mut walker).any(|c| c.kind() == "[")
         };
         if children.len() == 2 && !saw_bracket {
             return Ok(SensorIndex::Pair {
@@ -1932,8 +1938,7 @@ fn walk_route_target(node: Node<'_>, source: &[u8]) -> Result<RouteTarget, WalkE
             Ok(RouteTarget::Scene { index })
         }
         "route_target_launch" => {
-            let track =
-                strip_quotes(text(child_field(node, "track")?, source)?).to_owned();
+            let track = strip_quotes(text(child_field(node, "track")?, source)?).to_owned();
             let raw = text(child_field(node, "scene")?, source)?;
             let scene: usize = raw.parse().map_err(|_| WalkError::UnknownNode {
                 position: "route launch scene index",
@@ -2109,9 +2114,8 @@ pub fn parse(source: &str) -> Result<Program, WalkError> {
     // A wall-clock budget cancels any single parse that exceeds the
     // budget; well-formed sources finish in microseconds.
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
-    let mut watchdog = move |_state: &tree_sitter::ParseState| -> bool {
-        std::time::Instant::now() >= deadline
-    };
+    let mut watchdog =
+        move |_state: &tree_sitter::ParseState| -> bool { std::time::Instant::now() >= deadline };
     let opts = ParseOptions::new().progress_callback(&mut watchdog);
     let tree = parser
         .parse_with_options(&mut |off, _pos| &source.as_bytes()[off..], None, Some(opts))
@@ -2162,8 +2166,8 @@ pub fn errors(tree: &Tree) -> Vec<Node<'_>> {
 mod tests {
     use super::*;
     use crate::ast::{
-        BusBody, DoStmt, Expr, LensBody, MacroBody, MatchPattern, ModSource,
-        SectionUnit, SectionVoices, Stmt, ZoomSelector,
+        BusBody, DoStmt, Expr, LensBody, MacroBody, MatchPattern, ModSource, SectionUnit,
+        SectionVoices, Stmt, ZoomSelector,
     };
     use neume_bus::PortKind;
 
@@ -2259,7 +2263,10 @@ mod tests {
         let prog = parse(src).expect("parse");
         let unparsed = crate::unparse::unparse(&prog);
         let prog2 = parse(&unparsed).expect("parse2");
-        assert_eq!(prog.statements, prog2.statements, "round-trip mismatch\nsrc:\n{src}\nun:\n{unparsed}");
+        assert_eq!(
+            prog.statements, prog2.statements,
+            "round-trip mismatch\nsrc:\n{src}\nun:\n{unparsed}"
+        );
     }
 
     #[test]
@@ -2630,7 +2637,10 @@ mod tests {
     #[test]
     fn section_decl_bars() {
         let s = first_stmt("section 'A' bars 0..16 voices [kick]\n");
-        let Stmt::SectionDecl { name, unit, range, .. } = s else {
+        let Stmt::SectionDecl {
+            name, unit, range, ..
+        } = s
+        else {
             panic!("expected SectionDecl");
         };
         assert_eq!(name, "A");
@@ -2658,7 +2668,9 @@ mod tests {
 
     #[test]
     fn click_decl_on_with_kwargs() {
-        let s = first_stmt("@click on accent_on=1 volume=-12.0 frequency=1000.0 accent_frequency=1500.0\n");
+        let s = first_stmt(
+            "@click on accent_on=1 volume=-12.0 frequency=1000.0 accent_frequency=1500.0\n",
+        );
         let Stmt::ClickDecl {
             enabled,
             accent_on,
@@ -2694,7 +2706,13 @@ mod tests {
     #[test]
     fn section_decl_free() {
         let s = first_stmt("section 'intro' free voices [drone]\n");
-        let Stmt::SectionDecl { unit, range, voices, .. } = s else {
+        let Stmt::SectionDecl {
+            unit,
+            range,
+            voices,
+            ..
+        } = s
+        else {
             panic!("expected SectionDecl");
         };
         assert_eq!(unit, SectionUnit::Free);
@@ -2794,7 +2812,12 @@ mod tests {
     #[test]
     fn mapping_decl() {
         let s = first_stmt("mapping launchpad =\n    pad 5 -> kick\n");
-        let Stmt::MappingDecl { surface, is_bind, rules } = s else {
+        let Stmt::MappingDecl {
+            surface,
+            is_bind,
+            rules,
+        } = s
+        else {
             panic!("expected MappingDecl");
         };
         assert_eq!(surface, "launchpad");
@@ -2853,7 +2876,10 @@ mod tests {
         let Stmt::MidiClockDecl { body } = s else {
             panic!("expected MidiClockDecl");
         };
-        assert!(matches!(body, MidiClockBody::SendTransport { enabled: true }));
+        assert!(matches!(
+            body,
+            MidiClockBody::SendTransport { enabled: true }
+        ));
     }
 
     #[test]
@@ -2863,7 +2889,10 @@ mod tests {
         let Stmt::MidiClockDecl { body } = s else {
             panic!("expected MidiClockDecl");
         };
-        assert!(matches!(body, MidiClockBody::SendTransport { enabled: false }));
+        assert!(matches!(
+            body,
+            MidiClockBody::SendTransport { enabled: false }
+        ));
     }
 
     #[test]
@@ -2928,7 +2957,10 @@ mod tests {
     fn expr_number_integer() {
         assert!(matches!(
             first_let_value("let x = 42\n"),
-            Expr::Number { is_float: false, .. }
+            Expr::Number {
+                is_float: false,
+                ..
+            }
         ));
     }
 
@@ -2944,7 +2976,10 @@ mod tests {
     fn expr_fraction() {
         assert!(matches!(
             first_let_value("let x = 3/4\n"),
-            Expr::Fraction { numerator: 3, denominator: 4 }
+            Expr::Fraction {
+                numerator: 3,
+                denominator: 4
+            }
         ));
     }
 

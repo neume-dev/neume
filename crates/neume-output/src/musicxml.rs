@@ -158,7 +158,11 @@ fn pattern_end(pattern: &Pattern<MidiEvent>, bar_ticks: Ticks) -> Ticks {
         .unwrap_or(bar_ticks)
 }
 
-fn bucket_by_bar(pattern: &Pattern<MidiEvent>, bar_ticks: Ticks, bar_count: usize) -> Vec<Vec<&MidiEvent>> {
+fn bucket_by_bar(
+    pattern: &Pattern<MidiEvent>,
+    bar_ticks: Ticks,
+    bar_count: usize,
+) -> Vec<Vec<&MidiEvent>> {
     let mut buckets: Vec<Vec<&MidiEvent>> = (0..bar_count).map(|_| Vec::new()).collect();
     for ev in pattern.events() {
         let mut idx = ev.start_tick.div_euclid(bar_ticks) as usize;

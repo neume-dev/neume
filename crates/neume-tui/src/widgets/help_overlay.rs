@@ -52,15 +52,20 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .constraints([Constraint::Length(2), Constraint::Min(0)])
         .split(inner);
 
-    let tabs = Tabs::new(TAB_TITLES.iter().map(|t| Line::from(*t)).collect::<Vec<_>>())
-        .select(app.help_tab.min(TAB_TITLES.len() - 1))
-        .divider(Span::raw("│"))
-        .style(theme.style(Role::ForegroundDim))
-        .highlight_style(
-            theme
-                .style(Role::Voice)
-                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
-        );
+    let tabs = Tabs::new(
+        TAB_TITLES
+            .iter()
+            .map(|t| Line::from(*t))
+            .collect::<Vec<_>>(),
+    )
+    .select(app.help_tab.min(TAB_TITLES.len() - 1))
+    .divider(Span::raw("│"))
+    .style(theme.style(Role::ForegroundDim))
+    .highlight_style(
+        theme
+            .style(Role::Voice)
+            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+    );
     frame.render_widget(tabs, layout[0]);
 
     let body = body_for(app.help_tab, theme);
@@ -102,10 +107,22 @@ fn midi(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         body("external master via a 2nd-order software PLL.", t),
         blank(),
         header("DSL", t),
-        kv("@midi-clock master on '<port>'", "send 24 PPQ + transport", t),
+        kv(
+            "@midi-clock master on '<port>'",
+            "send 24 PPQ + transport",
+            t,
+        ),
         kv("@midi-clock slave on '<port>'", "follow incoming clock", t),
-        kv("@midi-clock send-transport (on|off)", "FA/FB/FC/F2 toggle", t),
-        kv("@midi-clock pll-bandwidth <n>", "0.01..1.0 (default 0.1)", t),
+        kv(
+            "@midi-clock send-transport (on|off)",
+            "FA/FB/FC/F2 toggle",
+            t,
+        ),
+        kv(
+            "@midi-clock pll-bandwidth <n>",
+            "0.01..1.0 (default 0.1)",
+            t,
+        ),
         kv("@midi-clock offset-ms <n>", "latency compensation", t),
         blank(),
         header("Commands", t),
@@ -117,7 +134,10 @@ fn midi(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         header("Status bar", t),
         body("[MCK\u{2192}] master is sending clock + transport", t),
         body("[MCK\u{2190} ###] slave is locked at the displayed BPM", t),
-        body("[MCK\u{2190} ---] slave is acquiring lock (no signal yet)", t),
+        body(
+            "[MCK\u{2190} ---] slave is acquiring lock (no signal yet)",
+            t,
+        ),
         blank(),
         header("CLI", t),
         body("neume play --midi-clock-master '<port>'", t),
@@ -135,14 +155,13 @@ fn header(text: &'static str, theme: &crate::theme::Theme) -> Line<'static> {
 }
 
 fn body(text: &'static str, theme: &crate::theme::Theme) -> Line<'static> {
-    Line::from(Span::styled(format!("   {text}"), theme.style(Role::Foreground)))
+    Line::from(Span::styled(
+        format!("   {text}"),
+        theme.style(Role::Foreground),
+    ))
 }
 
-fn kv(
-    key: &'static str,
-    val: &'static str,
-    theme: &crate::theme::Theme,
-) -> Line<'static> {
+fn kv(key: &'static str, val: &'static str, theme: &crate::theme::Theme) -> Line<'static> {
     Line::from(vec![
         Span::styled(
             format!("   {key:<22}"),
@@ -160,15 +179,42 @@ fn getting_started(t: &crate::theme::Theme) -> Vec<Line<'static>> {
     vec![
         header("Welcome to neume", t),
         blank(),
-        body("neume edits a .neu source on the left and runs it through", t),
+        body(
+            "neume edits a .neu source on the left and runs it through",
+            t,
+        ),
         body("a live audio session on the right. The basic flow:", t),
         blank(),
-        kv("1. Load", "Pass a file on the command line, or :open FILE.", t),
-        kv("2. Switch to Improv", "F2  - the right-side session grid appears.", t),
-        kv("3. Play (universal)", "F5 toggles play / stop in any mode, any focus.", t),
-        kv("3a. Play (improv)", "Space also toggles when not editing source.", t),
-        kv("4. Stop / Rewind", "F5 stops; F6 (or Backspace) rewinds to tick 0.", t),
-        kv("", "Session-view files auto-launch scene 0 on first play.", t),
+        kv(
+            "1. Load",
+            "Pass a file on the command line, or :open FILE.",
+            t,
+        ),
+        kv(
+            "2. Switch to Improv",
+            "F2  - the right-side session grid appears.",
+            t,
+        ),
+        kv(
+            "3. Play (universal)",
+            "F5 toggles play / stop in any mode, any focus.",
+            t,
+        ),
+        kv(
+            "3a. Play (improv)",
+            "Space also toggles when not editing source.",
+            t,
+        ),
+        kv(
+            "4. Stop / Rewind",
+            "F5 stops; F6 (or Backspace) rewinds to tick 0.",
+            t,
+        ),
+        kv(
+            "",
+            "Session-view files auto-launch scene 0 on first play.",
+            t,
+        ),
         blank(),
         body("The command bar (`:`) accepts dozens of commands.", t),
         body("Type `:help` (or press F1) for this overlay.", t),
@@ -194,20 +240,36 @@ fn composition(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         kv("F5", "play / stop (universal, ignores focus)", t),
         kv("F6", "rewind to tick 0", t),
         kv("Ctrl-S / :w", "save source to disk", t),
-        kv("Ctrl-R / :parse", "reparse & reschedule (with diagnostics)", t),
+        kv(
+            "Ctrl-R / :parse",
+            "reparse & reschedule (with diagnostics)",
+            t,
+        ),
         kv("Tab / Shift-Tab", "cycle pane focus", t),
         kv("[ / ]", "previous / next bar", t),
         blank(),
         header("File commands", t),
         kv(":open FILE / :e", "load a .neu source", t),
         kv(":save / :w", "write to disk", t),
-        kv(":export -f FMT FILE", "render as midi / lilypond / musicxml / rpp", t),
+        kv(
+            ":export -f FMT FILE",
+            "render as midi / lilypond / musicxml / rpp",
+            t,
+        ),
         blank(),
         header("Inspection", t),
         kv(":schedule", "summary: voices, sections, automations", t),
         kv(":denote", "panproto Theory + Model summary", t),
-        kv(":theory AXIS", "current theory on AXIS (pitch, rhythm, ...)", t),
-        kv(":eval EXPR", "evaluate an expression in the current scope", t),
+        kv(
+            ":theory AXIS",
+            "current theory on AXIS (pitch, rhythm, ...)",
+            t,
+        ),
+        kv(
+            ":eval EXPR",
+            "evaluate an expression in the current scope",
+            t,
+        ),
     ]
 }
 
@@ -215,7 +277,11 @@ fn improv(t: &crate::theme::Theme) -> Vec<Line<'static>> {
     vec![
         header("Improv mode (F2 to switch out)", t),
         blank(),
-        kv("Space / F5", "play / stop (F5 works in any mode / focus)", t),
+        kv(
+            "Space / F5",
+            "play / stop (F5 works in any mode / focus)",
+            t,
+        ),
         kv("Backspace / F6", "rewind to tick 0", t),
         kv("Enter", "launch the clip at the grid cursor", t),
         kv("Shift-Enter", "launch every clip in the current scene", t),
@@ -243,10 +309,22 @@ fn mixer(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         header("Per-track mixer", t),
         blank(),
         kv(":mute TRACK", "toggle mute (Ableton-style)", t),
-        kv(":solo TRACK", "toggle solo; any solo silences non-solo tracks", t),
-        kv(":vol TRACK DB", "set track fader in dB (0 = unity, -inf = off)", t),
+        kv(
+            ":solo TRACK",
+            "toggle solo; any solo silences non-solo tracks",
+            t,
+        ),
+        kv(
+            ":vol TRACK DB",
+            "set track fader in dB (0 = unity, -inf = off)",
+            t,
+        ),
         kv(":pan TRACK PAN", "set pan in [-1, 1]", t),
-        kv(":synth-program TRACK PRESET", "swap the built-in synth preset", t),
+        kv(
+            ":synth-program TRACK PRESET",
+            "swap the built-in synth preset",
+            t,
+        ),
         blank(),
         body("Each track has its own effect chain + fader + pan; the", t),
         body("master track (TrackKind::Master) applies its own chain", t),
@@ -267,7 +345,11 @@ fn sends(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         body("Returns can themselves send to higher-indexed returns.", t),
         blank(),
         kv(":sends", "list every per-track send", t),
-        kv(":send TRACK IDX DB", "set send #IDX's amount in dB ('off' = -inf)", t),
+        kv(
+            ":send TRACK IDX DB",
+            "set send #IDX's amount in dB ('off' = -inf)",
+            t,
+        ),
         kv(":send-add SRC DST DB [pre|post]", "add a new send slot", t),
         kv(":send-remove TRACK IDX", "remove send slot #IDX", t),
         kv(":send-mode TRACK IDX pre|post", "switch tap point", t),
@@ -279,7 +361,11 @@ fn inspection(t: &crate::theme::Theme) -> Vec<Line<'static>> {
     vec![
         header("What's in this program?", t),
         blank(),
-        kv(":meta", "title / composer / album / key / scale / meter / root", t),
+        kv(
+            ":meta",
+            "title / composer / album / key / scale / meter / root",
+            t,
+        ),
         kv(":cues", "declared cue names (auto-fire vs manual)", t),
         kv(":mods", "every `mod = lfo` declaration", t),
         kv(":automation", "every `automate` voice", t),
@@ -291,7 +377,11 @@ fn inspection(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         kv(":audio-device list", "available cpal output devices", t),
         blank(),
         header("Snapshots", t),
-        kv(":save-snapshot FILE", "freeze the current session to disk", t),
+        kv(
+            ":save-snapshot FILE",
+            "freeze the current session to disk",
+            t,
+        ),
         kv(":load-snapshot FILE", "restore a session snapshot", t),
     ]
 }
@@ -307,8 +397,14 @@ fn cheat_sheet(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         body("             1-9 scene • m/s/r flags • [ / ] BPM", t),
         body("pickers:     F4 instrument • F7 effect • F8 preset", t),
         body("mixer:       :vol / :pan / :mute / :solo", t),
-        body("sends:       :send / :send-add / :send-mode / :send-enable", t),
-        body("inspect:     :meta :cues :mods :automation :tracks :sends", t),
+        body(
+            "sends:       :send / :send-add / :send-mode / :send-enable",
+            t,
+        ),
+        body(
+            "inspect:     :meta :cues :mods :automation :tracks :sends",
+            t,
+        ),
         blank(),
         body("Run with `--tutorial` for an interactive walkthrough.", t),
     ]
@@ -338,7 +434,10 @@ fn keymap_and_terminals(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         blank(),
         header("Terminal compatibility", t),
         blank(),
-        body("neume requests the kitty keyboard protocol at startup so", t),
+        body(
+            "neume requests the kitty keyboard protocol at startup so",
+            t,
+        ),
         body("Ctrl-I stays distinct from Tab, Ctrl-Shift-<letter> is", t),
         body("decoded, and key release events arrive. Supported by:", t),
         body("  - kitty, WezTerm, foot, ghostty", t),
@@ -358,7 +457,10 @@ fn keymap_and_terminals(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         body("    extended-keys on` (tmux >= 3.2).", t),
         blank(),
         body("If your terminal eats a chord, the F-key primary always", t),
-        body("works -- they are picked precisely so neume stays usable", t),
+        body(
+            "works -- they are picked precisely so neume stays usable",
+            t,
+        ),
         body("on macOS Terminal.app and a stock VSCode terminal.", t),
     ]
 }

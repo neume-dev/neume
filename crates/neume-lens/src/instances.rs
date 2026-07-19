@@ -5,13 +5,13 @@
 //! contains every name the historical `apply_lens` match dispatched on plus
 //! the motif group-action and reduction lens names.
 
-use neume_core::{MidiEvent, Pattern};
 use neume_core::ticks::Ticks;
+use neume_core::{MidiEvent, Pattern};
 use std::sync::Arc;
 
 use crate::registry::{
-    LensArg, LensCtx, LensError, LensRegistry, expect_f64, expect_i32, expect_list,
-    expect_u32, opt_f64, opt_i64, opt_list, opt_symbol, opt_u64,
+    LensArg, LensCtx, LensError, LensRegistry, expect_f64, expect_i32, expect_list, expect_u32,
+    opt_f64, opt_i64, opt_list, opt_symbol, opt_u64,
 };
 use crate::{GraceDirection, LensTarget, PhraseContour};
 
@@ -134,7 +134,10 @@ impl crate::registry::Lens for Humanize {
         let timing = expect_u32(args, 0, self.name())?;
         let velocity = expect_u32(args, 1, self.name())?;
         let seed = opt_u64(args, 2);
-        Ok((crate::humanize::humanize(p, timing, velocity, seed), ctx.span))
+        Ok((
+            crate::humanize::humanize(p, timing, velocity, seed),
+            ctx.span,
+        ))
     }
 }
 
@@ -515,10 +518,7 @@ impl crate::registry::Lens for PushPull {
             })
             .collect();
         let grid = opt_i64(args, 1).unwrap_or_else(|| Ticks::from(ctx.ppq) / 4);
-        Ok((
-            crate::timing::push_pull_beats(p, &offsets, grid),
-            ctx.span,
-        ))
+        Ok((crate::timing::push_pull_beats(p, &offsets, grid), ctx.span))
     }
 }
 

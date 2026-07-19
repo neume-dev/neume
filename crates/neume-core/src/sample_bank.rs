@@ -196,13 +196,25 @@ mod tests {
     #[test]
     fn general_midi_resolver_covers_basic_drum_kit() {
         let r = GeneralMidiDrumResolver;
-        assert_eq!(r.resolve(&SampleBankRef::new("dirt-samples", "bd")), Some(36));
-        assert_eq!(r.resolve(&SampleBankRef::new("dirt-samples", "sn")), Some(38));
-        assert_eq!(r.resolve(&SampleBankRef::new("dirt-samples", "hh")), Some(42));
+        assert_eq!(
+            r.resolve(&SampleBankRef::new("dirt-samples", "bd")),
+            Some(36)
+        );
+        assert_eq!(
+            r.resolve(&SampleBankRef::new("dirt-samples", "sn")),
+            Some(38)
+        );
+        assert_eq!(
+            r.resolve(&SampleBankRef::new("dirt-samples", "hh")),
+            Some(42)
+        );
         // Empty-bank ref also matches (the default-bank case).
         assert_eq!(r.resolve(&SampleBankRef::new("", "cp")), Some(39));
         // Unknown sample.
-        assert!(r.resolve(&SampleBankRef::new("dirt-samples", "weird")).is_none());
+        assert!(
+            r.resolve(&SampleBankRef::new("dirt-samples", "weird"))
+                .is_none()
+        );
     }
 
     #[test]

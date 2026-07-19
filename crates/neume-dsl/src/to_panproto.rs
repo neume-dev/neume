@@ -30,7 +30,9 @@ use crate::unparse::unparse_expr;
 #[must_use]
 pub fn lower(expr: &Expr) -> PExpr {
     match expr {
-        Expr::Number { value, is_float, .. } => {
+        Expr::Number {
+            value, is_float, ..
+        } => {
             if *is_float || value.fract() != 0.0 {
                 PExpr::Lit(Literal::Float(*value))
             } else {
@@ -131,23 +133,12 @@ pub fn lower(expr: &Expr) -> PExpr {
         Expr::FieldAccess { obj, field_name } => {
             PExpr::Field(Box::new(lower(obj)), Arc::from(field_name.clone()))
         }
-        Expr::Index { obj, index } => {
-            PExpr::Index(Box::new(lower(obj)), Box::new(lower(index)))
-        }
+        Expr::Index { obj, index } => PExpr::Index(Box::new(lower(obj)), Box::new(lower(index))),
         // Neume-specific compositional operators lower to named
         // primitives so a downstream handler can interpret them.
-        Expr::Pipe { left, right } => prim_call_app(
-            "pipe",
-            vec![lower(left), lower(right)],
-        ),
-        Expr::Compose { left, right } => prim_call_app(
-            "compose",
-            vec![lower(left), lower(right)],
-        ),
-        Expr::Stack { left, right } => prim_call_app(
-            "stack",
-            vec![lower(left), lower(right)],
-        ),
+        Expr::Pipe { left, right } => prim_call_app("pipe", vec![lower(left), lower(right)]),
+        Expr::Compose { left, right } => prim_call_app("compose", vec![lower(left), lower(right)]),
+        Expr::Stack { left, right } => prim_call_app("stack", vec![lower(left), lower(right)]),
         Expr::WeightedChoice { items } => PExpr::App(
             Box::new(PExpr::Var(Arc::from("weighted_choice"))),
             Box::new(PExpr::List(items.iter().map(lower).collect())),
@@ -185,10 +176,7 @@ pub fn lower(expr: &Expr) -> PExpr {
         ),
         Expr::Quote { path, lens } => prim_call_app(
             "quote",
-            vec![
-                PExpr::Lit(Literal::Str(path.join("."))),
-                lower(lens),
-            ],
+            vec![PExpr::Lit(Literal::Str(path.join("."))), lower(lens)],
         ),
         Expr::At { inner, range } => prim_call_app(
             "at",
@@ -317,7 +305,7 @@ fn _keep_unparse(e: &Expr) -> String {
 mod tests {
     use super::*;
     use crate::parse;
-    use panproto_expr::{EvalConfig, Env as PEnv, eval as peval};
+    use panproto_expr::{Env as PEnv, EvalConfig, eval as peval};
 
     fn extract_value_expr(source: &str) -> Expr {
         let prog = parse(source).unwrap();

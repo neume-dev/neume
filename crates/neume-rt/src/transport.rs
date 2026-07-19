@@ -104,9 +104,7 @@ impl Transport {
         self.inner
             .count_in_remaining
             .store(frames, Ordering::SeqCst);
-        self.inner
-            .count_in_total
-            .store(frames, Ordering::SeqCst);
+        self.inner.count_in_total.store(frames, Ordering::SeqCst);
     }
 
     /// Total frame count of the currently-armed count-in. Returns 0

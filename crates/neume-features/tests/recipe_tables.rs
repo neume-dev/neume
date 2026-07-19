@@ -202,13 +202,15 @@ fn timbre_dimensions_locked_for_tb_303_acid() {
 
 #[test]
 fn space_dimensions_locked_for_ambisonic_third_order() {
-    let s = space_recipe("ambisonic_third_order")
-        .expect("ambisonic_third_order must be registered");
+    let s =
+        space_recipe("ambisonic_third_order").expect("ambisonic_third_order must be registered");
     assert_eq!(s.name, "ambisonic_third_order");
     assert_eq!(s.channel_count, Some(16));
     assert!(s.has_height);
     assert_eq!(
-        s.parameters.get("order").and_then(serde_json::Value::as_i64),
+        s.parameters
+            .get("order")
+            .and_then(serde_json::Value::as_i64),
         Some(3)
     );
 }

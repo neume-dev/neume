@@ -81,7 +81,11 @@ pub fn theory() -> Theory {
     let wa = SortExpr::app(WA_SORT, Vec::new());
     let ck = SortExpr::app(COKARR_SORT, Vec::new());
 
-    let sorts = vec![Sort::simple(A_SORT), Sort::simple(WA_SORT), Sort::simple(COKARR_SORT)];
+    let sorts = vec![
+        Sort::simple(A_SORT),
+        Sort::simple(WA_SORT),
+        Sort::simple(COKARR_SORT),
+    ];
 
     let ops = vec![
         Operation::unary(EXTRACT_OP, "wa", wa.clone(), a.clone()),
@@ -147,11 +151,23 @@ mod tests {
         for s in [A_SORT, WA_SORT, COKARR_SORT] {
             assert!(th.has_sort(s));
         }
-        for op in [EXTRACT_OP, APPLY_CK_OP, EXTEND_OP, EXTRACT_K_OP, COMPOSE_CK_OP] {
+        for op in [
+            EXTRACT_OP,
+            APPLY_CK_OP,
+            EXTEND_OP,
+            EXTRACT_K_OP,
+            COMPOSE_CK_OP,
+        ] {
             assert!(th.has_op(op));
         }
         let eq_names: Vec<&str> = th.eqs.iter().map(|e| e.name.as_ref()).collect();
-        for n in ["left_identity", "right_identity", "associativity", "extract_k_def", "compose_ck_def"] {
+        for n in [
+            "left_identity",
+            "right_identity",
+            "associativity",
+            "extract_k_def",
+            "compose_ck_def",
+        ] {
             assert!(eq_names.contains(&n));
         }
     }

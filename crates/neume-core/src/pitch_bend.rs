@@ -70,12 +70,7 @@ impl PitchBendEvent {
     ///
     /// Returns [`CoreError::InvalidField`] for negative ticks, out-of-range
     /// bend values, or channel `> 15`.
-    pub fn new(
-        start_tick: Ticks,
-        duration_ticks: Ticks,
-        value: i16,
-        channel: u8,
-    ) -> Result<Self> {
+    pub fn new(start_tick: Ticks, duration_ticks: Ticks, value: i16, channel: u8) -> Result<Self> {
         if start_tick < 0 {
             return Err(CoreError::InvalidField {
                 field: "start_tick",
@@ -149,7 +144,12 @@ impl PitchBendEvent {
     /// Values above 16383 saturate at `MAX_BEND`; values below 0 are
     /// unrepresentable in `u16` and don't occur.
     #[must_use]
-    pub const fn from_midi14(start_tick: Ticks, duration_ticks: Ticks, midi14: u16, channel: u8) -> Self {
+    pub const fn from_midi14(
+        start_tick: Ticks,
+        duration_ticks: Ticks,
+        midi14: u16,
+        channel: u8,
+    ) -> Self {
         let clipped = if midi14 > 16383 { 16383 } else { midi14 };
         let value = (clipped as i32 - 8192) as i16;
         Self::new_unchecked(start_tick, duration_ticks, value, channel)

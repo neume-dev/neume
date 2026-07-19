@@ -44,7 +44,10 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(theme.style(Role::Alert))
-        .title(format!(" {severity_label}[{}] - F3/Esc to close ", diag.code.0))
+        .title(format!(
+            " {severity_label}[{}] - F3/Esc to close ",
+            diag.code.0
+        ))
         .title_style(theme.style(Role::Alert).add_modifier(Modifier::BOLD));
     let inner = block.inner(centred);
     frame.render_widget(block, centred);
@@ -94,7 +97,10 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     for h in &diag.hints {
         hint_lines.push(Line::from(vec![
             Span::styled("   = ", theme.style(Role::ForegroundDim)),
-            Span::styled("help: ", theme.style(Role::Voice).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "help: ",
+                theme.style(Role::Voice).add_modifier(Modifier::BOLD),
+            ),
             Span::styled(h.clone(), theme.style(Role::Foreground)),
         ]));
     }
@@ -108,10 +114,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     frame.render_widget(para, layout[5]);
 }
 
-fn source_lines(
-    diag: &Diagnostic,
-    theme: &crate::theme::Theme,
-) -> (Line<'static>, Line<'static>) {
+fn source_lines(diag: &Diagnostic, theme: &crate::theme::Theme) -> (Line<'static>, Line<'static>) {
     let dim = theme.style(Role::ForegroundDim);
     let snippet_style = theme.style(Role::Foreground);
     let caret_style = theme.style(Role::Alert).add_modifier(Modifier::BOLD);
@@ -179,10 +182,7 @@ mod tests {
         let mut app = App::new();
         // A typo'd lens name surfaces a schedule diagnostic with a
         // "did you mean ...?" hint.
-        let _ = app.load_buffer(
-            "scratch.neu",
-            "voice v on drums = \"60\" |> humaize(5)\n",
-        );
+        let _ = app.load_buffer("scratch.neu", "voice v on drums = \"60\" |> humaize(5)\n");
         let has_diag = app
             .loaded
             .as_ref()

@@ -25,7 +25,11 @@ fn rendering_emits_one_node_line_per_concept() {
     // Count node-definition lines (those carrying [label=...]). DOT
     // emits one per vertex. Edge lines also carry [label=...], so
     // count by the presence of `->`.
-    let node_lines = s.lines().filter(|l| !l.contains("->")).filter(|l| l.contains("[label=")).count();
+    let node_lines = s
+        .lines()
+        .filter(|l| !l.contains("->"))
+        .filter(|l| l.contains("[label="))
+        .count();
     assert_eq!(node_lines, o.concept_count());
 }
 

@@ -172,7 +172,10 @@ fn ordered_structural_children<'a>(schema: &'a Schema, parent_id: &str) -> Vec<&
         // edges that are field-named per the grammar — those carry
         // semantic content for the event/euclid/polymetric, not
         // structural sequence membership.
-        if matches!(kind, "name" | "sample" | "subdivision" | "beats" | "steps" | "rotation") {
+        if matches!(
+            kind,
+            "name" | "sample" | "subdivision" | "beats" | "steps" | "rotation"
+        ) {
             continue;
         }
         let tgt: &str = edge.tgt.as_ref();
@@ -282,8 +285,8 @@ fn parse_step_head(schema: &Schema, v: &Vertex) -> Result<MiniNode, TidalMiniFul
         "event" => {
             let name = named_field_literal(schema, id, "name")
                 .ok_or_else(|| TidalMiniFullError::NoIdentifier(id.to_owned()))?;
-            let sample = named_field_literal(schema, id, "sample")
-                .and_then(|s| s.parse::<u32>().ok());
+            let sample =
+                named_field_literal(schema, id, "sample").and_then(|s| s.parse::<u32>().ok());
             Ok(MiniNode::Event { name, sample })
         }
         "number" => {
@@ -304,8 +307,8 @@ fn parse_step_head(schema: &Schema, v: &Vertex) -> Result<MiniNode, TidalMiniFul
         }
         "polymetric" => {
             let inner = parse_step_list(schema, id)?;
-            let subdivision = named_field_literal(schema, id, "subdivision")
-                .and_then(|s| s.parse::<u32>().ok());
+            let subdivision =
+                named_field_literal(schema, id, "subdivision").and_then(|s| s.parse::<u32>().ok());
             // Until the grammar exposes `,` as a separate edge kind,
             // treat all polymetric children as one layer. Stack of
             // multiple layers becomes a follow-up extension once the
@@ -526,14 +529,8 @@ fn evaluate(
             // SampleBankRef carries `index = Some(n)` so a downstream
             // `s "arpy"` merge can resolve the bank.
             let idx = n.round().max(0.0) as u32;
-            let midi = MidiEvent::new(
-                cursor,
-                span,
-                60u8.saturating_add(idx.min(67) as u8),
-                100,
-                0,
-            )
-            .map_err(|e| TidalMiniFullError::InvalidMidi(format!("{e}")))?;
+            let midi = MidiEvent::new(cursor, span, 60u8.saturating_add(idx.min(67) as u8), 100, 0)
+                .map_err(|e| TidalMiniFullError::InvalidMidi(format!("{e}")))?;
             let sref = SampleBankRef {
                 bank: String::new(),
                 name: String::new(),
@@ -548,8 +545,7 @@ fn evaluate(
         }
         MiniNode::Event { name, sample } => {
             let suffix = sample.map(|s| s.to_string());
-            let resolved =
-                resolve_sample_fields(name, suffix.as_deref());
+            let resolved = resolve_sample_fields(name, suffix.as_deref());
             // Construct the AnnotatedMidiEvent with the sample reference
             // preserved alongside the resolved pitch.
             let midi = MidiEvent::new(cursor, span, resolved.pitch, 100, resolved.channel)
@@ -574,9 +570,7 @@ fn evaluate(
             ));
             Ok(())
         }
-        MiniNode::Sequence(steps) => {
-            evaluate_sequence(steps, cursor, span, ctx, out)
-        }
+        MiniNode::Sequence(steps) => evaluate_sequence(steps, cursor, span, ctx, out),
         MiniNode::Alternation(alts) => {
             // For deterministic finite output: emit the first
             // alternative. Outer cycling is handled at the
@@ -728,7 +722,6 @@ pub fn tidal_mini_to_annotated_pattern(
 mod tests {
     use super::*;
     use crate::{Language, Registry};
-
 
     fn parse_tidal(src: &str) -> Schema {
         Registry::global()

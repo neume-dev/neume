@@ -129,10 +129,7 @@ mod tests {
 
     #[test]
     fn grace_above_pitch_is_main_plus_interval() {
-        let p = Pattern::from_events(
-            [MidiEvent::new(BAR, 240, 60, 80, 0).unwrap()],
-            "p",
-        );
+        let p = Pattern::from_events([MidiEvent::new(BAR, 240, 60, 80, 0).unwrap()], "p");
         let q = add_grace_notes(
             &p,
             1.0,
@@ -152,10 +149,7 @@ mod tests {
 
     #[test]
     fn grace_below_pitch_is_main_minus_interval() {
-        let p = Pattern::from_events(
-            [MidiEvent::new(BAR, 240, 60, 80, 0).unwrap()],
-            "p",
-        );
+        let p = Pattern::from_events([MidiEvent::new(BAR, 240, 60, 80, 0).unwrap()], "p");
         let q = add_grace_notes(
             &p,
             1.0,

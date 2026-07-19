@@ -131,9 +131,7 @@ pub fn supercollider_to_synthdefs(
                 let inner = ordered_children(schema, arg.id.as_ref());
                 let symbol_v = inner.iter().find(|c| {
                     let k: &str = c.kind.as_ref();
-                    k == "symbol_literal"
-                        || k == "literal_symbol"
-                        || k == "symbol"
+                    k == "symbol_literal" || k == "literal_symbol" || k == "symbol"
                 });
                 if let Some(sym) = symbol_v {
                     if let Some(lit) = vertex_literal(schema, sym.id.as_ref()) {

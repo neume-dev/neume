@@ -274,8 +274,10 @@ mod tests {
             sat.process_frame(&mut l, &mut r);
             energy_out += l * l;
         }
-        assert!(energy_out > energy_in,
-            "saturation should add energy: {energy_in} vs {energy_out}");
+        assert!(
+            energy_out > energy_in,
+            "saturation should add energy: {energy_in} vs {energy_out}"
+        );
     }
 
     /// Soft curve regression: `(x).tanh() / drive_lin.tanh()` (the
@@ -300,8 +302,10 @@ mod tests {
             let mut r = x;
             sat.process_frame(&mut l, &mut r);
             let want = x.tanh() / denom;
-            assert!((l - want).abs() < 1e-5,
-                "tanh mismatch at x={x}: got {l}, want {want}");
+            assert!(
+                (l - want).abs() < 1e-5,
+                "tanh mismatch at x={x}: got {l}, want {want}"
+            );
             x += 0.1;
         }
     }
@@ -353,8 +357,10 @@ mod tests {
             last = l;
         }
         let expected_steady = 0.587_f32;
-        assert!((last - expected_steady).abs() < 0.01,
-            "DC steady-state drifted: got {last}, expected ~{expected_steady}");
+        assert!(
+            (last - expected_steady).abs() < 0.01,
+            "DC steady-state drifted: got {last}, expected ~{expected_steady}"
+        );
     }
 
     /// `output_db = -6` should halve magnitude. With a tiny signal
@@ -379,8 +385,10 @@ mod tests {
         let a = measure(0.0);
         let b = measure(-6.0);
         let ratio_db = 20.0 * (b / a).abs().log10();
-        assert!((ratio_db - (-6.0)).abs() < 0.5,
-            "output_db trim: ratio_db={ratio_db}");
+        assert!(
+            (ratio_db - (-6.0)).abs() < 0.5,
+            "output_db trim: ratio_db={ratio_db}"
+        );
     }
 
     /// `mix = 0.5`: output = 0.5*dry + 0.5*wet. Easiest to verify
@@ -411,8 +419,10 @@ mod tests {
         let mut rm = x;
         sat_mix.process_frame(&mut lm, &mut rm);
         let want = 0.5 * x + 0.5 * lw;
-        assert!((lm - want).abs() < 1e-6,
-            "mix=0.5 average failed: got {lm}, want {want}");
+        assert!(
+            (lm - want).abs() < 1e-6,
+            "mix=0.5 average failed: got {lm}, want {want}"
+        );
     }
 
     #[test]

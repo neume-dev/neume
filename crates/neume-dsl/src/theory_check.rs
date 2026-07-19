@@ -96,12 +96,9 @@ pub fn check_module_pushouts(prog: &Program) -> Result<(), ScheduleError> {
             let shared = Theory::new("", Vec::new(), Vec::new(), Vec::new());
             let mut accumulator: Option<Theory> = None;
             for parent in parents {
-                let pt = theories_by_module
-                    .get(parent)
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        Theory::new(parent.as_str(), Vec::new(), Vec::new(), Vec::new())
-                    });
+                let pt = theories_by_module.get(parent).cloned().unwrap_or_else(|| {
+                    Theory::new(parent.as_str(), Vec::new(), Vec::new(), Vec::new())
+                });
                 accumulator = Some(match accumulator {
                     None => pt,
                     Some(acc) => colimit_by_name(&acc, &pt, &shared).map_err(|e| {

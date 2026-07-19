@@ -5,7 +5,7 @@
 //! via Cargo git dep), which bundles the actual tree-sitter binaries for
 //! Lilypond, ABC, SuperCollider, Csound, and Tidal-mini.
 
-use neume_foreign::{bridge::SchemaSummary, Language, Registry};
+use neume_foreign::{Language, Registry, bridge::SchemaSummary};
 use panproto_schema::{Protocol, SchemaBuilder};
 
 #[test]
@@ -34,12 +34,18 @@ fn schema_summary_counts_vertices_and_edges() {
         ..Protocol::default()
     };
     let schema = SchemaBuilder::new(&protocol)
-        .vertex("root", "record", None).unwrap()
-        .vertex("root.a", "primitive", None).unwrap()
-        .vertex("root.b", "primitive", None).unwrap()
-        .edge("root", "root.a", "prop", Some("a")).unwrap()
-        .edge("root", "root.b", "prop", Some("b")).unwrap()
-        .build().unwrap();
+        .vertex("root", "record", None)
+        .unwrap()
+        .vertex("root.a", "primitive", None)
+        .unwrap()
+        .vertex("root.b", "primitive", None)
+        .unwrap()
+        .edge("root", "root.a", "prop", Some("a"))
+        .unwrap()
+        .edge("root", "root.b", "prop", Some("b"))
+        .unwrap()
+        .build()
+        .unwrap();
     let summary = SchemaSummary::from_schema(&schema);
     assert_eq!(summary.vertex_count, 3);
     assert_eq!(summary.edge_count, 2);

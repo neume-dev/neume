@@ -176,10 +176,8 @@ fn run_olog(args: &HistoryOlogArgs) -> Result<(), CliError> {
     };
     match args.format {
         HistoryOlogFormat::Concepts => {
-            let mut names: Vec<String> = olog
-                .concepts()
-                .map(|v| v.id.as_str().to_owned())
-                .collect();
+            let mut names: Vec<String> =
+                olog.concepts().map(|v| v.id.as_str().to_owned()).collect();
             names.sort();
             for n in names {
                 println!("{n}");
@@ -321,10 +319,7 @@ fn run_concepts(args: &HistoryConceptsArgs) -> Result<(), CliError> {
     let h = History::open(&args.dir).map_err(history_err)?;
     let rev = resolve_rev(&h, args.rev.as_deref())?;
     let olog: Olog = h.olog_at(rev).map_err(history_err)?;
-    let mut names: Vec<String> = olog
-        .concepts()
-        .map(|v| v.id.as_str().to_owned())
-        .collect();
+    let mut names: Vec<String> = olog.concepts().map(|v| v.id.as_str().to_owned()).collect();
     names.sort();
     for n in names {
         println!("{n}");
@@ -334,8 +329,8 @@ fn run_concepts(args: &HistoryConceptsArgs) -> Result<(), CliError> {
 
 fn resolve_rev(h: &History, rev: Option<&str>) -> Result<Revision, CliError> {
     if let Some(hex) = rev {
-        let id = ObjectId::from_str(hex)
-            .map_err(|e| CliError::Output(format!("invalid --rev: {e}")))?;
+        let id =
+            ObjectId::from_str(hex).map_err(|e| CliError::Output(format!("invalid --rev: {e}")))?;
         return Ok(Revision::from_object_id(id));
     }
     let revs = h.revisions().map_err(history_err)?;

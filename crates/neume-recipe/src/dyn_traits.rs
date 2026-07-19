@@ -106,10 +106,7 @@ where
     }
 
     fn carrier(&self) -> Vec<ModelValue> {
-        (self.x_carrier)()
-            .iter()
-            .map(X::to_modelvalue)
-            .collect()
+        (self.x_carrier)().iter().map(X::to_modelvalue).collect()
     }
 
     fn group_carrier(&self) -> Vec<ModelValue> {
@@ -176,7 +173,10 @@ mod tests {
 
     #[test]
     fn sruti_22_adapter_works_with_arbitrary_n() {
-        let adapter: Arc<dyn DynGis> = Arc::new(GisAdapter::<PitchClassN<22>, neume_cat::instances::zn::Zn<22>>::new(
+        let adapter: Arc<dyn DynGis> = Arc::new(GisAdapter::<
+            PitchClassN<22>,
+            neume_cat::instances::zn::Zn<22>,
+        >::new(
             "n_shruti:22",
             PitchClassN::<22>::carrier,
             neume_cat::instances::zn::Zn::<22>::carrier,
@@ -295,10 +295,7 @@ impl<G: AbelianGroup + ValueRoundTrip> DynAbelianGroup for AbelianGroupAdapter<G
         Ok(<G as Group>::to_value(&av.inverse()))
     }
     fn generators(&self) -> Vec<ModelValue> {
-        G::generators()
-            .iter()
-            .map(<G as Group>::to_value)
-            .collect()
+        G::generators().iter().map(<G as Group>::to_value).collect()
     }
 }
 
@@ -442,17 +439,16 @@ mod dyn_others_tests {
     use super::*;
     use neume_cat::instances::cyclic_tower2::CyclicTower2;
     use neume_cat::instances::free_abelian::FreeAbelian;
-    use neume_cat::instances::indiscrete_groupoid::{IndiscreteGroupoid, Mor as IndMor, Obj as IndObj};
-    use neume_cat::instances::temporal_media::{Tree, TemporalMedia};
+    use neume_cat::instances::indiscrete_groupoid::{
+        IndiscreteGroupoid, Mor as IndMor, Obj as IndObj,
+    };
+    use neume_cat::instances::temporal_media::{TemporalMedia, Tree};
     use neume_cat::laws::ValueRoundTrip;
-
 
     #[test]
     fn cyclic_tower_adapter_exposes_depth_and_periods() {
-        let adapter: Arc<dyn DynCyclicTower> = Arc::new(CyclicTowerAdapter::new(
-            "z24_to_z8",
-            CyclicTower2::<24, 8>,
-        ));
+        let adapter: Arc<dyn DynCyclicTower> =
+            Arc::new(CyclicTowerAdapter::new("z24_to_z8", CyclicTower2::<24, 8>));
         assert_eq!(adapter.name(), "z24_to_z8");
         assert_eq!(adapter.depth(), 2);
         assert_eq!(adapter.period(0), 24);
@@ -496,10 +492,8 @@ mod dyn_others_tests {
         let composed = adapter
             .compose(&Tree::to_modelvalue(&outer), &inners)
             .unwrap();
-        let expected = Tree::to_modelvalue(&Tree::Seq(
-            Box::new(Tree::LeafA),
-            Box::new(Tree::LeafB),
-        ));
+        let expected =
+            Tree::to_modelvalue(&Tree::Seq(Box::new(Tree::LeafA), Box::new(Tree::LeafB)));
         assert_eq!(composed, expected);
         // Arity of the result is 0 (no holes).
         assert_eq!(adapter.arity(&composed).unwrap(), 0);
@@ -507,14 +501,21 @@ mod dyn_others_tests {
 
     #[test]
     fn groupoid_adapter_round_trips_source_and_target() {
-        let adapter: Arc<dyn DynGroupoid> =
-            Arc::new(GroupoidAdapter::<IndiscreteGroupoid<4>>::new("indiscrete_4"));
+        let adapter: Arc<dyn DynGroupoid> = Arc::new(
+            GroupoidAdapter::<IndiscreteGroupoid<4>>::new("indiscrete_4"),
+        );
         let f = IndMor::<4>::new(1, 3);
         let fv = IndiscreteGroupoid::<4>::mor_to_value(&f);
         let src = adapter.src(&fv).unwrap();
         let tgt = adapter.tgt(&fv).unwrap();
-        assert_eq!(src, IndiscreteGroupoid::<4>::obj_to_value(&IndObj::<4>::new(1)));
-        assert_eq!(tgt, IndiscreteGroupoid::<4>::obj_to_value(&IndObj::<4>::new(3)));
+        assert_eq!(
+            src,
+            IndiscreteGroupoid::<4>::obj_to_value(&IndObj::<4>::new(1))
+        );
+        assert_eq!(
+            tgt,
+            IndiscreteGroupoid::<4>::obj_to_value(&IndObj::<4>::new(3))
+        );
 
         // inverse(f) has swapped endpoints.
         let inv = adapter.inverse(&fv).unwrap();

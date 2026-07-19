@@ -75,7 +75,11 @@ fn dump_parsed_abc_with_n_header() {
         cs.and_then(|cs| {
             cs.iter().find_map(|c| {
                 let s: &str = c.sort.as_ref();
-                if s == "start-byte" { c.value.parse::<usize>().ok() } else { None }
+                if s == "start-byte" {
+                    c.value.parse::<usize>().ok()
+                } else {
+                    None
+                }
             })
         })
         .unwrap_or(usize::MAX)
@@ -84,7 +88,16 @@ fn dump_parsed_abc_with_n_header() {
         let k: &str = v.kind.as_ref();
         let i: &str = id.as_ref();
         let cs = schema.constraints.get(id);
-        let lit = cs.and_then(|cs| cs.iter().find_map(|c| { let s:&str=c.sort.as_ref(); if s=="literal-value" { Some(c.value.clone()) } else { None } }));
+        let lit = cs.and_then(|cs| {
+            cs.iter().find_map(|c| {
+                let s: &str = c.sort.as_ref();
+                if s == "literal-value" {
+                    Some(c.value.clone())
+                } else {
+                    None
+                }
+            })
+        });
         eprintln!("  {i} kind={k} lit={lit:?}");
         if let Some(outs) = schema.outgoing.get(id) {
             for e in outs {

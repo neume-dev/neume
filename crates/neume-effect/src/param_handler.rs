@@ -161,9 +161,9 @@ impl Handler for ParamHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::handler::run;
     use crate::param::{ParamSegment, TickRange};
     use crate::term::Term;
-    use crate::handler::run;
 
     const QUARTER: Ticks = 480;
     const BAR: Ticks = QUARTER * 4;
@@ -229,12 +229,11 @@ mod tests {
     fn constant_then_automation_replaces_entry_with_automation() {
         let mut h = ParamHandler::new();
         h.handle(&Effect::param_constant("cutoff", 100.0)).unwrap();
-        let auto = ParamAutomation::from_segments([ParamSegment::new(
-            TickRange::new(0, BAR),
-            5000.0,
-        )])
-        .unwrap();
-        h.handle(&Effect::param_automation("cutoff", &auto)).unwrap();
+        let auto =
+            ParamAutomation::from_segments([ParamSegment::new(TickRange::new(0, BAR), 5000.0)])
+                .unwrap();
+        h.handle(&Effect::param_automation("cutoff", &auto))
+            .unwrap();
         // Automation supplied a value at tick 0; constant overridden.
         assert_eq!(h.value_at("cutoff", 0), Some(5000.0));
     }
@@ -284,9 +283,8 @@ mod tests {
         ])
         .unwrap();
         let auto_cloned = auto.clone();
-        let term: Term<()> = Term::perform(Effect::param_constant("gain", 0.6), |_| ()).bind(
-            move |_| Term::perform(Effect::param_automation("lpf", &auto_cloned), |_| ()),
-        );
+        let term: Term<()> = Term::perform(Effect::param_constant("gain", 0.6), |_| ())
+            .bind(move |_| Term::perform(Effect::param_automation("lpf", &auto_cloned), |_| ()));
         let mut handler = ParamHandler::new();
         run(term, &mut handler).unwrap();
         assert_eq!(handler.value_at("gain", 0), Some(0.6));

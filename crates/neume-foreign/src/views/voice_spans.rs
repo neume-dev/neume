@@ -83,10 +83,7 @@ pub fn extract_voice_spans_for_language(
 /// Other languages return an empty map; callers should fall back to
 /// the voice-level coarse highlight.
 #[must_use]
-pub fn extract_voice_event_spans_for_language(
-    language: Language,
-    src: &str,
-) -> VoiceEventSpans {
+pub fn extract_voice_event_spans_for_language(language: Language, src: &str) -> VoiceEventSpans {
     if src.trim().is_empty() {
         return VoiceEventSpans::new();
     }
@@ -198,11 +195,7 @@ fn parse_voice_name(body: String) -> Option<String> {
     let rest = body.strip_prefix("@neume voice ")?;
     let name_end = rest.find(' ')?;
     let name = rest[..name_end].to_owned();
-    if name.is_empty() {
-        None
-    } else {
-        Some(name)
-    }
+    if name.is_empty() { None } else { Some(name) }
 }
 
 /// Per-event span walker for languages that carry the canonical
@@ -347,14 +340,14 @@ fn single_anonymous_voice_span(src: &str) -> Vec<(String, SourceSpan)> {
     }
 }
 
-fn byte_of(
-    schema: &Schema,
-    vid: &panproto_gat::Name,
-    sort: &str,
-) -> Option<i64> {
+fn byte_of(schema: &Schema, vid: &panproto_gat::Name, sort: &str) -> Option<i64> {
     schema.constraints.get(vid)?.iter().find_map(|c| {
         let s: &str = c.sort.as_ref();
-        if s == sort { c.value.parse::<i64>().ok() } else { None }
+        if s == sort {
+            c.value.parse::<i64>().ok()
+        } else {
+            None
+        }
     })
 }
 
@@ -583,7 +576,11 @@ fn first_string_in_range(
         if eu <= su || eu > src.len() {
             continue;
         }
-        let inner_start = if src.get(su) == Some(&b'"') { su + 1 } else { su };
+        let inner_start = if src.get(su) == Some(&b'"') {
+            su + 1
+        } else {
+            su
+        };
         let inner_end = if eu > 0 && src.get(eu - 1) == Some(&b'"') {
             eu - 1
         } else {
@@ -604,17 +601,11 @@ fn first_string_in_range(
 
 /// Locate the pattern-source string (`s "MINI"`, `n "MINI"`, ...)
 /// inside `range`. Returns `(inner_start_byte, inner_text)`.
-fn locate_pattern_string(
-    schema: &Schema,
-    src: &[u8],
-    range: (i64, i64),
-) -> Option<(u32, String)> {
+fn locate_pattern_string(schema: &Schema, src: &[u8], range: (i64, i64)) -> Option<(u32, String)> {
     let mut best: Option<(i64, u32, String)> = None;
     for fname in TIDAL_PATTERN_SOURCE_FNS {
         for fbyte in name_occurrences(schema, fname, range) {
-            if let Some((s, _e, body)) =
-                first_string_in_range(schema, src, (fbyte, range.1))
-            {
+            if let Some((s, _e, body)) = first_string_in_range(schema, src, (fbyte, range.1)) {
                 let inner_start = if src.get(s as usize) == Some(&b'"') {
                     s as u32 + 1
                 } else {
@@ -789,14 +780,18 @@ fn lilypond_string_fragment(schema: &Schema, parent: &str) -> Option<String> {
             let frag = schema.vertices.get(&ie.tgt)?;
             let fk: &str = frag.kind.as_ref();
             if fk == "string_fragment" {
-                return schema.constraints.get(frag.id.as_ref())?.iter().find_map(|c| {
-                    let s: &str = c.sort.as_ref();
-                    if s == "literal-value" {
-                        Some(c.value.clone())
-                    } else {
-                        None
-                    }
-                });
+                return schema
+                    .constraints
+                    .get(frag.id.as_ref())?
+                    .iter()
+                    .find_map(|c| {
+                        let s: &str = c.sort.as_ref();
+                        if s == "literal-value" {
+                            Some(c.value.clone())
+                        } else {
+                            None
+                        }
+                    });
             }
         }
     }
@@ -814,11 +809,7 @@ fn lilypond_split_label(label: &str) -> (String, String) {
     }
 }
 
-fn lilypond_note_spans(
-    schema: &Schema,
-    block_id: &str,
-    src: &[u8],
-) -> Vec<SourceSpan> {
+fn lilypond_note_spans(schema: &Schema, block_id: &str, src: &[u8]) -> Vec<SourceSpan> {
     let pid = panproto_gat::Name::from(block_id);
     let mut children: Vec<&panproto_schema::Vertex> = schema
         .outgoing
@@ -938,8 +929,7 @@ mod tests {
         assert_eq!(spans.len(), 2);
         assert_eq!(spans[0].0, "kick");
         assert_eq!(spans[1].0, "snare");
-        let kick_slice = &src
-            [spans[0].1.byte_start as usize..spans[0].1.byte_end as usize];
+        let kick_slice = &src[spans[0].1.byte_start as usize..spans[0].1.byte_end as usize];
         assert!(kick_slice.contains("@neume voice kick"));
     }
 
@@ -1089,18 +1079,12 @@ mod tests {
         let kick = event_spans.get("kick").expect("kick spans");
         assert_eq!(kick.len(), 2);
         for span in kick {
-            assert_eq!(
-                &src[span.byte_start as usize..span.byte_end as usize],
-                "bd"
-            );
+            assert_eq!(&src[span.byte_start as usize..span.byte_end as usize], "bd");
         }
         let snare = event_spans.get("snare").expect("snare spans");
         assert_eq!(snare.len(), 2);
         for span in snare {
-            assert_eq!(
-                &src[span.byte_start as usize..span.byte_end as usize],
-                "sn"
-            );
+            assert_eq!(&src[span.byte_start as usize..span.byte_end as usize], "sn");
         }
     }
 

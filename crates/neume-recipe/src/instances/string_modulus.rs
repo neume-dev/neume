@@ -77,16 +77,24 @@ impl FibrationValueRoundTrip for StringModulusFibration {
             panproto_gat::ModelValue::List(items) if items.len() == 2 => {
                 let name = match &items[0] {
                     panproto_gat::ModelValue::Str(s) => s.clone(),
-                    other => return Err(format!("ResolvedRecipe.name: expected Str, got {other:?}")),
+                    other => {
+                        return Err(format!("ResolvedRecipe.name: expected Str, got {other:?}"));
+                    }
                 };
                 let modulus = match &items[1] {
                     panproto_gat::ModelValue::Int(n) => u32::try_from(*n)
                         .map_err(|_| format!("ResolvedRecipe.modulus: {n} negative"))?,
-                    other => return Err(format!("ResolvedRecipe.modulus: expected Int, got {other:?}")),
+                    other => {
+                        return Err(format!(
+                            "ResolvedRecipe.modulus: expected Int, got {other:?}"
+                        ));
+                    }
                 };
                 Ok((name, modulus))
             }
-            other => Err(format!("ResolvedRecipe: expected List of length 2, got {other:?}")),
+            other => Err(format!(
+                "ResolvedRecipe: expected List of length 2, got {other:?}"
+            )),
         }
     }
 
@@ -130,10 +138,13 @@ pub fn registered_names() -> Vec<RecipeName> {
 /// The corresponding `Bundle` carrier — every registered name's lift.
 #[must_use]
 pub fn registered_bundles() -> Vec<ResolvedRecipe> {
-    registered_names().into_iter().map(|n| {
-        let m = registry().get(n.as_str()).copied().unwrap_or(0);
-        (n, m)
-    }).collect()
+    registered_names()
+        .into_iter()
+        .map(|n| {
+            let m = registry().get(n.as_str()).copied().unwrap_or(0);
+            (n, m)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -162,9 +173,8 @@ mod tests {
                 let b1 = StringModulusFibration::lift(&n1);
                 let b2 = StringModulusFibration::lift(&n2);
                 let lhs = StringModulusFibration::pushout_bundle(&b1, &b2);
-                let rhs = StringModulusFibration::lift(
-                    &StringModulusFibration::pushout_genre(&n1, &n2),
-                );
+                let rhs =
+                    StringModulusFibration::lift(&StringModulusFibration::pushout_genre(&n1, &n2));
                 assert_eq!(lhs, rhs);
             }
         }

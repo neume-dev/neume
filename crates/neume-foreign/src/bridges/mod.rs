@@ -12,11 +12,11 @@ pub mod csound;
 pub mod lilypond;
 pub mod lilypond_emit;
 pub mod supercollider;
+pub mod tidal;
+pub mod tidal_controls;
+pub mod tidal_full;
 pub mod tidal_mini;
 pub mod tidal_mini_full;
-pub mod tidal;
-pub mod tidal_full;
-pub mod tidal_controls;
 
 pub use abc::abc_to_pattern;
 pub use csound::csound_to_instruments;
@@ -28,18 +28,18 @@ pub use lilypond_emit::{
 };
 pub use supercollider::supercollider_to_synthdefs;
 pub use tidal::tidal_to_patterns;
-pub use tidal_full::{
-    connection_to_tidal_source, connections_to_tidal_source, extract_connections,
-    tidal_to_connections, ControlMerge, PatternTransform, TidalConnection, TidalFullError,
-};
 pub use tidal_controls::{
+    DspParameterEvent, DspTarget, TidalControl, TidalControlError, TidalControlEvent,
     apply_controls_to_pattern, apply_dsp_events_to_chain, control_dsp_target, control_midi_cc,
     control_to_param_automation, control_to_param_automation_named, dsp_event_to_chain_target,
-    parse_control_pattern, value_to_cc_byte, DspParameterEvent, DspTarget, TidalControl,
-    TidalControlError, TidalControlEvent,
+    parse_control_pattern, value_to_cc_byte,
+};
+pub use tidal_full::{
+    ControlMerge, PatternTransform, TidalConnection, TidalFullError, connection_to_tidal_source,
+    connections_to_tidal_source, extract_connections, tidal_to_connections,
 };
 pub use tidal_mini::tidal_mini_to_pattern;
 pub use tidal_mini_full::{
-    bjorklund, schema_to_ast, tidal_mini_to_annotated_pattern, EvalContext, MiniNode,
-    TidalMiniFullError,
+    EvalContext, MiniNode, TidalMiniFullError, bjorklund, schema_to_ast,
+    tidal_mini_to_annotated_pattern,
 };

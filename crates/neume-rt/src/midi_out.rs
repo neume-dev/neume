@@ -172,9 +172,7 @@ impl MidiSink {
 
     /// Spawn the sender thread around `connections`. Returns a
     /// sink whose `send` posts to the thread.
-    fn spawn(
-        connections: Vec<(String, MidiOutputConnection)>,
-    ) -> Result<Self, MidiError> {
+    fn spawn(connections: Vec<(String, MidiOutputConnection)>) -> Result<Self, MidiError> {
         let ports = connections.iter().map(|(n, _)| n.clone()).collect();
         let (tx, rx) = crossbeam_channel::bounded::<MidiMessage>(4096);
         let shutdown = Arc::new(AtomicBool::new(false));
@@ -189,7 +187,9 @@ impl MidiSink {
                             let bytes = &msg.bytes[..usize::from(msg.len.min(3))];
                             for (name, conn) in &mut conns {
                                 if msg.destination.is_empty()
-                                    || name.to_lowercase().contains(&msg.destination.to_lowercase())
+                                    || name
+                                        .to_lowercase()
+                                        .contains(&msg.destination.to_lowercase())
                                 {
                                     let _ = conn.send(bytes);
                                 }
@@ -218,9 +218,7 @@ impl MidiSink {
     /// Enqueue a MIDI message for the sender thread. Returns an
     /// error if the buffer is full (signalling overload).
     pub fn send(&self, msg: MidiMessage) -> Result<(), MidiError> {
-        self.sender
-            .try_send(msg)
-            .map_err(|_| MidiError::SendFailed)
+        self.sender.try_send(msg).map_err(|_| MidiError::SendFailed)
     }
 }
 

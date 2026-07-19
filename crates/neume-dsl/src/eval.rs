@@ -291,11 +291,7 @@ pub fn eval(env: &Env, expr: &Expr) -> Result<Value, EvalError> {
 
 /// Evaluate with a caller-supplied rng so `weighted_choice` and
 /// other stochastic operations are reproducible.
-pub fn eval_with(
-    env: &Env,
-    expr: &Expr,
-    rng: &mut ChaCha8Rng,
-) -> Result<Value, EvalError> {
+pub fn eval_with(env: &Env, expr: &Expr, rng: &mut ChaCha8Rng) -> Result<Value, EvalError> {
     let mut handlers = HandlerStack::new();
     eval_full(env, expr, rng, &mut handlers)
 }
@@ -329,7 +325,9 @@ fn eval_full(
         Expr::StringLit { value } => Ok(Value::Str(value.clone())),
         Expr::MiniString { source } => Ok(Value::Mini(source.clone())),
         Expr::PitchAtom { midi, .. } => Ok(Value::Pitch(*midi)),
-        Expr::Identifier { name } => env.lookup(name).ok_or_else(|| EvalError::Unbound(name.clone())),
+        Expr::Identifier { name } => env
+            .lookup(name)
+            .ok_or_else(|| EvalError::Unbound(name.clone())),
         Expr::QualifiedIdent { parts } => {
             let key = parts.join(".");
             env.lookup(&key).ok_or(EvalError::Unbound(key))
@@ -380,7 +378,9 @@ fn eval_full(
                     })?;
                     Ok(Value::Bool(!b))
                 }
-                other => Err(EvalError::Unsupported { form: leak_static(other) }),
+                other => Err(EvalError::Unsupported {
+                    form: leak_static(other),
+                }),
             }
         }
         Expr::BinOp { op, left, right } => eval_binop(env, op, left, right, rng, handlers),
@@ -592,7 +592,9 @@ fn eval_binop(
             })?;
             Ok(Value::Bool(lb && rb))
         }
-        other => Err(EvalError::Unsupported { form: leak_static(other) }),
+        other => Err(EvalError::Unsupported {
+            form: leak_static(other),
+        }),
     }
 }
 
@@ -651,7 +653,9 @@ fn weighted_choice(
         return Err(EvalError::ZeroWeight);
     }
     // Sample one entry by cumulative weight.
-    let pick = entries.choose_weighted(rng, |e| e.0).map_err(|_| EvalError::ZeroWeight)?;
+    let pick = entries
+        .choose_weighted(rng, |e| e.0)
+        .map_err(|_| EvalError::ZeroWeight)?;
     eval_full(env, pick.1, rng, handlers)
 }
 
@@ -694,8 +698,14 @@ mod tests {
 
     #[test]
     fn arithmetic() {
-        assert_eq!(eval_let_in("let r = 1 + 2 * 3\n").unwrap(), Value::Number(7.0));
-        assert_eq!(eval_let_in("let r = (1 + 2) * 3\n").unwrap(), Value::Number(9.0));
+        assert_eq!(
+            eval_let_in("let r = 1 + 2 * 3\n").unwrap(),
+            Value::Number(7.0)
+        );
+        assert_eq!(
+            eval_let_in("let r = (1 + 2) * 3\n").unwrap(),
+            Value::Number(9.0)
+        );
     }
 
     #[test]
@@ -757,10 +767,17 @@ mod tests {
         let v = eval_let_in("let r = [1, 2, 3]\n").unwrap();
         assert_eq!(
             v,
-            Value::List(vec![Value::Number(1.0), Value::Number(2.0), Value::Number(3.0)])
+            Value::List(vec![
+                Value::Number(1.0),
+                Value::Number(2.0),
+                Value::Number(3.0)
+            ])
         );
         let v = eval_let_in("let r = (1, 2)\n").unwrap();
-        assert_eq!(v, Value::Tuple(vec![Value::Number(1.0), Value::Number(2.0)]));
+        assert_eq!(
+            v,
+            Value::Tuple(vec![Value::Number(1.0), Value::Number(2.0)])
+        );
     }
 
     #[test]
@@ -794,10 +811,8 @@ mod tests {
         // Build an `improv kernel walk on lead where handler ...`
         // program, push its handler onto the stack, then evaluate a
         // perform expression that should hit it.
-        let prog = parse(
-            "improv kernel walk on lead where\n    handler\n        ask(q) -> q\n",
-        )
-        .unwrap();
+        let prog =
+            parse("improv kernel walk on lead where\n    handler\n        ask(q) -> q\n").unwrap();
         let handler_clauses = match &prog.statements[0] {
             crate::ast::Stmt::ImprovDecl { handler, .. } => handler.clone(),
             other => panic!("expected improv, got {other:?}"),

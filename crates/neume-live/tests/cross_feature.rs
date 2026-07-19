@@ -36,12 +36,10 @@ use neume_live::live_plugins::LivePlugins;
 use neume_live::param_runtime::{Evaluator, LfoShape, ParamMapping};
 use neume_live::project::{ApplyDiagnostic, Project, SendState, TrackState};
 use neume_live::routing::MixDown;
-use neume_live::runtime::{
-    Command, RuntimeOptions, apply_plugin_command, render_offline,
-};
+use neume_live::runtime::{Command, RuntimeOptions, apply_plugin_command, render_offline};
 use neume_live::session::{
-    ArrangementSection, Group, Scene, SendRoute, Session, SessionTempoMap,
-    SessionTempoPoint, SessionTempoRamp,
+    ArrangementSection, Group, Scene, SendRoute, Session, SessionTempoMap, SessionTempoPoint,
+    SessionTempoRamp,
 };
 use neume_live::track::{SendMode, SendSlot, Track};
 use neume_live::undo::{UndoManager, UndoableCommand};
@@ -83,7 +81,11 @@ impl MockPluginHost {
 }
 
 impl PluginHost for MockPluginHost {
-    fn activate(&mut self, _sample_rate: f32, _max_block_size: usize) -> Result<(), PluginHostError> {
+    fn activate(
+        &mut self,
+        _sample_rate: f32,
+        _max_block_size: usize,
+    ) -> Result<(), PluginHostError> {
         self.activated = true;
         Ok(())
     }
@@ -832,10 +834,27 @@ fn plugin_block_events_arrive_sorted_after_param_mapping_overlay() {
     host.activate(48_000.0, 256).expect("activate");
     let mut events = vec![
         // Param mapping (frame 0) interleaved with launcher notes.
-        PluginEvent::ParamValue { id: 1, value: 0.3, frame: 0 },
-        PluginEvent::NoteOn { channel: 0, key: 60, velocity: 100, frame: 64 },
-        PluginEvent::NoteOff { channel: 0, key: 60, frame: 200 },
-        PluginEvent::ParamValue { id: 1, value: 0.7, frame: 128 },
+        PluginEvent::ParamValue {
+            id: 1,
+            value: 0.3,
+            frame: 0,
+        },
+        PluginEvent::NoteOn {
+            channel: 0,
+            key: 60,
+            velocity: 100,
+            frame: 64,
+        },
+        PluginEvent::NoteOff {
+            channel: 0,
+            key: 60,
+            frame: 200,
+        },
+        PluginEvent::ParamValue {
+            id: 1,
+            value: 0.7,
+            frame: 128,
+        },
     ];
     events.sort_by_key(|e| match *e {
         PluginEvent::NoteOn { frame, .. }

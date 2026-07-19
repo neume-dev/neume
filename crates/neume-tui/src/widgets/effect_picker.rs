@@ -359,14 +359,20 @@ pub fn insert_into_source(
         let new_line = render_send_line(&original, descriptor);
         lines[cursor_row] = new_line;
         *source = lines.join("\n");
-        return InsertOutcome::Replaced { name: original, row: cursor_row };
+        return InsertOutcome::Replaced {
+            name: original,
+            row: cursor_row,
+        };
     }
     let name = unique_send_name(descriptor, source);
     let new_line = render_send_line(&name, descriptor);
     let insert_row = (cursor_row + 1).min(lines.len());
     lines.insert(insert_row, new_line);
     *source = lines.join("\n");
-    InsertOutcome::Inserted { name, row: insert_row }
+    InsertOutcome::Inserted {
+        name,
+        row: insert_row,
+    }
 }
 
 /// Draw the modal overlay over `area` if the picker is open. No-op
@@ -403,7 +409,11 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let filter_line = Line::from(vec![
         Span::styled("Filter: ", theme.style(Role::Section)),
         Span::styled(
-            format!("[{filter}{caret}]", filter = state.filter, caret = filter_caret),
+            format!(
+                "[{filter}{caret}]",
+                filter = state.filter,
+                caret = filter_caret
+            ),
             theme.style(Role::Foreground),
         ),
     ]);
@@ -421,7 +431,10 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let body = Paragraph::new(row_lines);
     let visible_rows = chunks[2].height.max(1) as usize;
     let scroll = state.cursor.saturating_sub(visible_rows.saturating_sub(1));
-    frame.render_widget(body.scroll((u16::try_from(scroll).unwrap_or(u16::MAX), 0)), chunks[2]);
+    frame.render_widget(
+        body.scroll((u16::try_from(scroll).unwrap_or(u16::MAX), 0)),
+        chunks[2],
+    );
 
     let footer = Line::from(vec![Span::styled(
         "  Enter: insert  -  Tab: expand  -  /: filter  -  Esc: cancel  ",
@@ -468,7 +481,12 @@ fn centred(outer: Rect, w_ratio: f32, h_ratio: f32) -> Rect {
     let h = (f32::from(outer.height) * h_ratio).round() as u16;
     let x = outer.x + outer.width.saturating_sub(w) / 2;
     let y = outer.y + outer.height.saturating_sub(h) / 2;
-    Rect { x, y, width: w, height: h }
+    Rect {
+        x,
+        y,
+        width: w,
+        height: h,
+    }
 }
 
 #[cfg(test)]
@@ -505,12 +523,22 @@ mod tests {
     #[test]
     fn effect_descriptors_drops_pure_instruments() {
         let plugins = vec![
-            fx("ValhallaVintageVerb", "Valhalla DSP", &["Fx", "Reverb"], PluginFormat::Vst3),
+            fx(
+                "ValhallaVintageVerb",
+                "Valhalla DSP",
+                &["Fx", "Reverb"],
+                PluginFormat::Vst3,
+            ),
             instr("Prophet 5 V", "Arturia"),
             fx("Pro-Q 3", "FabFilter", &["Fx", "EQ"], PluginFormat::Vst3),
             PluginDescriptor {
                 category: PluginCategory::Both,
-                ..fx("MultiTool", "Native Instruments", &["Fx", "Dynamics"], PluginFormat::Clap)
+                ..fx(
+                    "MultiTool",
+                    "Native Instruments",
+                    &["Fx", "Dynamics"],
+                    PluginFormat::Clap,
+                )
             },
         ];
         let effects = effect_descriptors(&plugins);
@@ -521,7 +549,12 @@ mod tests {
     #[test]
     fn filter_narrows_visible_leaves() {
         let effects = vec![
-            fx("ValhallaVintageVerb", "Valhalla DSP", &["Reverb"], PluginFormat::Vst3),
+            fx(
+                "ValhallaVintageVerb",
+                "Valhalla DSP",
+                &["Reverb"],
+                PluginFormat::Vst3,
+            ),
             fx("Pro-Q 3", "FabFilter", &["EQ"], PluginFormat::Vst3),
             fx("Pro-R 2", "FabFilter", &["Reverb"], PluginFormat::Vst3),
         ];
@@ -537,7 +570,12 @@ mod tests {
     #[test]
     fn flatten_groups_by_vendor_then_subcategory() {
         let effects = vec![
-            fx("ValhallaVintageVerb", "Valhalla DSP", &["Reverb"], PluginFormat::Vst3),
+            fx(
+                "ValhallaVintageVerb",
+                "Valhalla DSP",
+                &["Reverb"],
+                PluginFormat::Vst3,
+            ),
             fx("Pro-Q 3", "FabFilter", &["EQ"], PluginFormat::Vst3),
             fx("Pro-R 2", "FabFilter", &["Reverb"], PluginFormat::Vst3),
         ];
@@ -557,14 +595,18 @@ mod tests {
 
     #[test]
     fn collapsed_vendor_hides_children() {
-        let effects = vec![
-            fx("Pro-Q 3", "FabFilter", &["EQ"], PluginFormat::Vst3),
-        ];
+        let effects = vec![fx("Pro-Q 3", "FabFilter", &["EQ"], PluginFormat::Vst3)];
         let mut state = EffectPickerState::default();
         state.collapsed_vendors.insert("FabFilter".to_owned());
         let rows = flatten_tree(&effects, &state);
         assert_eq!(rows.len(), 1);
-        assert!(matches!(&rows[0], Row::Vendor { expanded: false, .. }));
+        assert!(matches!(
+            &rows[0],
+            Row::Vendor {
+                expanded: false,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -581,7 +623,8 @@ mod tests {
         assert_eq!(unique_send_name(&desc, src), "reverb_2");
         let src2 = "voice v on drums = \"60\"\n";
         assert_eq!(unique_send_name(&desc, src2), "reverb");
-        let src3 = "send reverb : vst3 path='a' plugin='b'\nsend reverb_2 : vst3 path='c' plugin='d'\n";
+        let src3 =
+            "send reverb : vst3 path='a' plugin='b'\nsend reverb_2 : vst3 path='c' plugin='d'\n";
         assert_eq!(unique_send_name(&desc, src3), "reverb_3");
     }
 
@@ -637,7 +680,12 @@ mod tests {
 
     #[test]
     fn render_send_line_uses_clap_kind_for_clap_descriptors() {
-        let desc = fx("Surge XT", "Surge Synth Team", &["Effect"], PluginFormat::Clap);
+        let desc = fx(
+            "Surge XT",
+            "Surge Synth Team",
+            &["Effect"],
+            PluginFormat::Clap,
+        );
         let line = render_send_line("fx", &desc);
         assert!(line.starts_with("send fx : clap path='/plugins/Surge XT' plugin='ID_Surge XT'"));
     }
@@ -667,7 +715,12 @@ mod tests {
         let mut terminal = Terminal::new(backend).unwrap();
         let mut app = App::new();
         app.plugin_cache = vec![
-            fx("ValhallaVintageVerb", "Valhalla DSP", &["Reverb"], PluginFormat::Vst3),
+            fx(
+                "ValhallaVintageVerb",
+                "Valhalla DSP",
+                &["Reverb"],
+                PluginFormat::Vst3,
+            ),
             fx("Pro-Q 3", "FabFilter", &["EQ"], PluginFormat::Vst3),
         ];
         app.effect_picker.open = true;

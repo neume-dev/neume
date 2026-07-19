@@ -62,7 +62,10 @@ impl Default for RppOptions<'_> {
 #[derive(Clone, Debug)]
 enum RppNode {
     /// A scalar `TAG arg1 arg2 ...` line.
-    Scalar { tag: &'static str, args: Vec<String> },
+    Scalar {
+        tag: &'static str,
+        args: Vec<String>,
+    },
     /// A `<TAG arg1 ...>` block with children, terminated by `>`.
     Block {
         tag: &'static str,
@@ -139,14 +142,26 @@ fn end_ticks(pat: &Pattern<MidiEvent>, fallback: Ticks) -> Ticks {
 
 fn build_project(voices: &[(&str, &Pattern<MidiEvent>)], opts: &RppOptions<'_>) -> RppNode {
     let header_children = vec![
-        RppNode::Scalar { tag: "RIPPLE", args: vec!["0".into()] },
-        RppNode::Scalar { tag: "GROUPOVERRIDE", args: vec!["0".into(), "0".into(), "0".into()] },
+        RppNode::Scalar {
+            tag: "RIPPLE",
+            args: vec!["0".into()],
+        },
+        RppNode::Scalar {
+            tag: "GROUPOVERRIDE",
+            args: vec!["0".into(), "0".into(), "0".into()],
+        },
         RppNode::Scalar {
             tag: "TEMPO",
             args: vec![format!("{:.6}", opts.bpm), "4".into(), "4".into()],
         },
-        RppNode::Scalar { tag: "PROJTITLE", args: vec![rpp_str(opts.project_title)] },
-        RppNode::Scalar { tag: "PROJOFFS", args: vec!["0".into(), "0".into()] },
+        RppNode::Scalar {
+            tag: "PROJTITLE",
+            args: vec![rpp_str(opts.project_title)],
+        },
+        RppNode::Scalar {
+            tag: "PROJOFFS",
+            args: vec!["0".into(), "0".into()],
+        },
     ];
 
     let mut children = header_children;
@@ -166,17 +181,38 @@ fn build_track(name: &str, pat: &Pattern<MidiEvent>, opts: &RppOptions<'_>) -> R
     let item_end_seconds = ticks_to_seconds(item_end_ticks, opts.ppq, opts.bpm);
 
     let track_children = vec![
-        RppNode::Scalar { tag: "NAME", args: vec![rpp_str(name)] },
-        RppNode::Scalar { tag: "PEAKCOL", args: vec!["16576".into(), "1".into()] },
-        RppNode::Scalar { tag: "BEAT", args: vec!["-1".into()] },
-        RppNode::Scalar { tag: "AUTOMODE", args: vec!["0".into()] },
+        RppNode::Scalar {
+            tag: "NAME",
+            args: vec![rpp_str(name)],
+        },
+        RppNode::Scalar {
+            tag: "PEAKCOL",
+            args: vec!["16576".into(), "1".into()],
+        },
+        RppNode::Scalar {
+            tag: "BEAT",
+            args: vec!["-1".into()],
+        },
+        RppNode::Scalar {
+            tag: "AUTOMODE",
+            args: vec!["0".into()],
+        },
         RppNode::Scalar {
             tag: "VOLPAN",
             args: vec!["1".into(), "0".into(), "-1".into(), "-1".into(), "1".into()],
         },
-        RppNode::Scalar { tag: "MUTESOLO", args: vec!["0".into(), "0".into(), "0".into()] },
-        RppNode::Scalar { tag: "IPHASE", args: vec!["0".into()] },
-        RppNode::Scalar { tag: "ISBUS", args: vec!["0".into(), "0".into()] },
+        RppNode::Scalar {
+            tag: "MUTESOLO",
+            args: vec!["0".into(), "0".into(), "0".into()],
+        },
+        RppNode::Scalar {
+            tag: "IPHASE",
+            args: vec!["0".into()],
+        },
+        RppNode::Scalar {
+            tag: "ISBUS",
+            args: vec!["0".into(), "0".into()],
+        },
         RppNode::Scalar {
             tag: "BUSCOMP",
             args: vec!["0".into(), "0".into(), "0".into(), "0".into(), "0".into()],
@@ -193,7 +229,10 @@ fn build_track(name: &str, pat: &Pattern<MidiEvent>, opts: &RppOptions<'_>) -> R
                 "-1".into(),
             ],
         },
-        RppNode::Scalar { tag: "FREEMODE", args: vec!["0".into()] },
+        RppNode::Scalar {
+            tag: "FREEMODE",
+            args: vec!["0".into()],
+        },
         RppNode::Scalar {
             tag: "REC",
             args: vec![
@@ -207,7 +246,10 @@ fn build_track(name: &str, pat: &Pattern<MidiEvent>, opts: &RppOptions<'_>) -> R
                 "0".into(),
             ],
         },
-        RppNode::Scalar { tag: "VU", args: vec!["2".into()] },
+        RppNode::Scalar {
+            tag: "VU",
+            args: vec!["2".into()],
+        },
         RppNode::Scalar {
             tag: "TRACKHEIGHT",
             args: vec!["0".into(); 7],
@@ -225,15 +267,30 @@ fn build_track(name: &str, pat: &Pattern<MidiEvent>, opts: &RppOptions<'_>) -> R
                 "100".into(),
             ],
         },
-        RppNode::Scalar { tag: "NCHAN", args: vec!["2".into()] },
-        RppNode::Scalar { tag: "FX", args: vec!["1".into()] },
+        RppNode::Scalar {
+            tag: "NCHAN",
+            args: vec!["2".into()],
+        },
+        RppNode::Scalar {
+            tag: "FX",
+            args: vec!["1".into()],
+        },
         RppNode::Scalar {
             tag: "TRACKID",
             args: vec![format!("{{{}}}", name.to_uppercase())],
         },
-        RppNode::Scalar { tag: "PERF", args: vec!["0".into()] },
-        RppNode::Scalar { tag: "MIDIOUT", args: vec!["-1".into()] },
-        RppNode::Scalar { tag: "MAINSEND", args: vec!["1".into(), "0".into()] },
+        RppNode::Scalar {
+            tag: "PERF",
+            args: vec!["0".into()],
+        },
+        RppNode::Scalar {
+            tag: "MIDIOUT",
+            args: vec!["-1".into()],
+        },
+        RppNode::Scalar {
+            tag: "MAINSEND",
+            args: vec!["1".into(), "0".into()],
+        },
         build_item(name, pat, item_end_seconds, opts),
     ];
 
@@ -264,10 +321,22 @@ fn build_item(
     };
 
     let item_children = vec![
-        RppNode::Scalar { tag: "POSITION", args: vec!["0".into()] },
-        RppNode::Scalar { tag: "LENGTH", args: vec![format!("{item_end_seconds:.10}")] },
-        RppNode::Scalar { tag: "LOOP", args: vec!["1".into()] },
-        RppNode::Scalar { tag: "ALLTAKES", args: vec!["0".into()] },
+        RppNode::Scalar {
+            tag: "POSITION",
+            args: vec!["0".into()],
+        },
+        RppNode::Scalar {
+            tag: "LENGTH",
+            args: vec![format!("{item_end_seconds:.10}")],
+        },
+        RppNode::Scalar {
+            tag: "LOOP",
+            args: vec!["1".into()],
+        },
+        RppNode::Scalar {
+            tag: "ALLTAKES",
+            args: vec!["0".into()],
+        },
         RppNode::Scalar {
             tag: "FADEIN",
             args: vec![
@@ -292,19 +361,34 @@ fn build_item(
                 "0".into(),
             ],
         },
-        RppNode::Scalar { tag: "MUTE", args: vec!["0".into(), "0".into()] },
-        RppNode::Scalar { tag: "SEL", args: vec!["0".into()] },
+        RppNode::Scalar {
+            tag: "MUTE",
+            args: vec!["0".into(), "0".into()],
+        },
+        RppNode::Scalar {
+            tag: "SEL",
+            args: vec!["0".into()],
+        },
         RppNode::Scalar {
             tag: "IGUID",
             args: vec![format!("{{{}-ITEM}}", name.to_uppercase())],
         },
-        RppNode::Scalar { tag: "IID", args: vec!["1".into()] },
-        RppNode::Scalar { tag: "NAME", args: vec![rpp_str(name)] },
+        RppNode::Scalar {
+            tag: "IID",
+            args: vec!["1".into()],
+        },
+        RppNode::Scalar {
+            tag: "NAME",
+            args: vec![rpp_str(name)],
+        },
         RppNode::Scalar {
             tag: "VOLPAN",
             args: vec!["1".into(), "0".into(), "1".into(), "-1".into()],
         },
-        RppNode::Scalar { tag: "SOFFS", args: vec!["0".into()] },
+        RppNode::Scalar {
+            tag: "SOFFS",
+            args: vec!["0".into()],
+        },
         RppNode::Scalar {
             tag: "PLAYRATE",
             args: vec![
@@ -316,7 +400,10 @@ fn build_item(
                 "0.0025".into(),
             ],
         },
-        RppNode::Scalar { tag: "CHANMODE", args: vec!["0".into()] },
+        RppNode::Scalar {
+            tag: "CHANMODE",
+            args: vec!["0".into()],
+        },
         RppNode::Scalar {
             tag: "GUID",
             args: vec![format!("{{{}-GUID}}", name.to_uppercase())],
@@ -344,7 +431,11 @@ fn emit_node(node: &RppNode, depth: usize, out: &mut Vec<u8>) -> std::io::Result
             }
             out.push(b'\n');
         }
-        RppNode::Block { tag, args, children } => {
+        RppNode::Block {
+            tag,
+            args,
+            children,
+        } => {
             out.extend_from_slice(indent.as_bytes());
             out.push(b'<');
             out.extend_from_slice(tag.as_bytes());

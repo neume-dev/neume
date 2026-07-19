@@ -37,9 +37,7 @@ use std::path::{Path, PathBuf};
 use clack_host::entry::PluginEntry;
 use clack_host::factory::plugin::PluginFactory;
 use vst3::ComPtr;
-use vst3::Steinberg::{
-    IPluginFactory, IPluginFactoryTrait, PClassInfo, PFactoryInfo, kResultOk,
-};
+use vst3::Steinberg::{IPluginFactory, IPluginFactoryTrait, PClassInfo, PFactoryInfo, kResultOk};
 
 /// Errors raised by the plugin loader.
 #[derive(Debug, thiserror::Error)]
@@ -167,12 +165,11 @@ pub unsafe fn vst3_load_entry(
         path: path.clone(),
         message: "no executable found inside bundle".to_owned(),
     })?;
-    let lib = unsafe { libloading::Library::new(&dylib_path) }.map_err(|e| {
-        PluginError::Vst3Load {
+    let lib =
+        unsafe { libloading::Library::new(&dylib_path) }.map_err(|e| PluginError::Vst3Load {
             path: path.clone(),
             message: format!("dlopen: {e}"),
-        }
-    })?;
+        })?;
     // VST3 module lifecycle: optional `ModuleEntry` / `initDll`
     // (Windows / Linux) followed by `GetPluginFactory`. macOS uses
     // `bundleEntry`. We try the relevant init symbols and ignore
@@ -211,12 +208,12 @@ pub unsafe fn vst3_load_entry(
             message: format!("GetPluginFactory missing: {e}"),
         })?;
     let factory_raw = unsafe { get_factory() };
-    let factory = unsafe { ComPtr::<IPluginFactory>::from_raw(factory_raw) }.ok_or_else(
-        || PluginError::Vst3Load {
+    let factory = unsafe { ComPtr::<IPluginFactory>::from_raw(factory_raw) }.ok_or_else(|| {
+        PluginError::Vst3Load {
             path: path.clone(),
             message: "GetPluginFactory returned null".to_owned(),
-        },
-    )?;
+        }
+    })?;
 
     // factory_info covers vendor strings shared across every class
     // exposed by the bundle.
@@ -452,7 +449,10 @@ pub(crate) fn vst3_bundle_binary(path: &Path) -> Option<PathBuf> {
 
 fn cstr_to_string(c: Option<&CStr>) -> Result<String, PluginError> {
     match c {
-        Some(s) => s.to_str().map(str::to_owned).map_err(|_| PluginError::NonUtf8),
+        Some(s) => s
+            .to_str()
+            .map(str::to_owned)
+            .map_err(|_| PluginError::NonUtf8),
         None => Ok(String::new()),
     }
 }

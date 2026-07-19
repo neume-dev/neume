@@ -290,7 +290,13 @@ mod tests {
         assert!(t.has_clip(1));
         assert!(!t.armed);
         match &t.clip_slots[1] {
-            Some(Clip::Audio { name, samples, channels, sample_rate, .. }) => {
+            Some(Clip::Audio {
+                name,
+                samples,
+                channels,
+                sample_rate,
+                ..
+            }) => {
                 assert_eq!(name, "take 1");
                 assert_eq!(samples.len(), 4);
                 assert_eq!(*channels, 1);

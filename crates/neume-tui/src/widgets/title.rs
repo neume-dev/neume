@@ -32,10 +32,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         Span::raw("  "),
         Span::styled(next_label, theme.style(Role::ForegroundDim)),
     ]);
-    frame.render_widget(
-        Paragraph::new(line).style(Style::default()),
-        area,
-    );
+    frame.render_widget(Paragraph::new(line).style(Style::default()), area);
 }
 
 #[cfg(test)]
@@ -60,9 +57,7 @@ mod tests {
         let backend = TestBackend::new(120, 40);
         let mut terminal = Terminal::new(backend).unwrap();
         let app = App::new();
-        terminal
-            .draw(|f| draw(f, f.area(), &app))
-            .unwrap();
+        terminal.draw(|f| draw(f, f.area(), &app)).unwrap();
         let s = buffer_to_string(terminal.backend().buffer());
         assert!(s.contains("neume composition"));
     }

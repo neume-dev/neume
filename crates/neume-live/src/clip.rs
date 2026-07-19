@@ -1,8 +1,8 @@
 //! Clip data: the contents of one slot in the session matrix or
 //! one cell in the arrangement timeline.
 
-use neume_core::{MidiEvent, Pattern};
 use neume_core::ticks::Ticks;
+use neume_core::{MidiEvent, Pattern};
 use neume_rt::clip_player::ClipSource;
 use serde::{Deserialize, Serialize};
 
@@ -69,9 +69,9 @@ impl Clip {
     #[must_use]
     pub fn name(&self) -> &str {
         match self {
-            Clip::Midi { name, .. }
-            | Clip::Audio { name, .. }
-            | Clip::Automation { name, .. } => name,
+            Clip::Midi { name, .. } | Clip::Audio { name, .. } | Clip::Automation { name, .. } => {
+                name
+            }
         }
     }
 
@@ -136,8 +136,7 @@ mod tests {
 
     #[test]
     fn looping_midi_clip_reports_period() {
-        let pattern =
-            Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "k");
+        let pattern = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "k");
         let c = Clip::Midi {
             name: "kick".into(),
             pattern,
@@ -149,8 +148,7 @@ mod tests {
 
     #[test]
     fn one_shot_midi_clip_reports_none() {
-        let pattern =
-            Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "k");
+        let pattern = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "k");
         let c = Clip::Midi {
             name: "phrase".into(),
             pattern,
@@ -190,8 +188,7 @@ mod tests {
 
     #[test]
     fn midi_clip_serde_round_trip() {
-        let pattern =
-            Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "k");
+        let pattern = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "k");
         let c = Clip::Midi {
             name: "kick".into(),
             pattern,

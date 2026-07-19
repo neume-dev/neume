@@ -27,15 +27,20 @@ fn group_dispatch(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), a
         .as_str();
     match sub {
         "new" => group_new(ctx, &args[1..]),
-        "vol" | "volume" => group_set(ctx, &args[1..], |idx, db| {
-            Command::SetGroupVolume { index: idx, db }
+        "vol" | "volume" => group_set(ctx, &args[1..], |idx, db| Command::SetGroupVolume {
+            index: idx,
+            db,
         }),
         "pan" => group_set(ctx, &args[1..], |idx, pan| Command::SetGroupPan {
             index: idx,
             pan,
         }),
-        "mute" => group_toggle(ctx, &args[1..], |idx| Command::ToggleGroupMute { index: idx }),
-        "solo" => group_toggle(ctx, &args[1..], |idx| Command::ToggleGroupSolo { index: idx }),
+        "mute" => group_toggle(ctx, &args[1..], |idx| Command::ToggleGroupMute {
+            index: idx,
+        }),
+        "solo" => group_toggle(ctx, &args[1..], |idx| Command::ToggleGroupSolo {
+            index: idx,
+        }),
         "rm" | "remove" => group_remove(ctx, &args[1..]),
         other => bail!("unknown :group subcommand `{other}`"),
     }
@@ -64,9 +69,10 @@ fn group_new(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow
     // next telemetry refresh is what carries the new group into the
     // UI. Just forward the command here.
     ctx.app.push_command(Command::AddGroup { group });
-    ctx.app
-        .snapshot
-        .push_message(format!("group `{name}` added ({} members)", members.len()), false);
+    ctx.app.snapshot.push_message(
+        format!("group `{name}` added ({} members)", members.len()),
+        false,
+    );
     Ok(())
 }
 
@@ -79,9 +85,7 @@ fn group_set(
         bail!("usage: :group <vol|pan> <name> <value>");
     }
     let idx = group_index(ctx, &args[0])?;
-    let value: f32 = args[1]
-        .parse()
-        .map_err(|e| anyhow!("value parse: {e}"))?;
+    let value: f32 = args[1].parse().map_err(|e| anyhow!("value parse: {e}"))?;
     ctx.app.push_command(build(idx, value));
     Ok(())
 }
