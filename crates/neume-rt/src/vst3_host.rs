@@ -36,17 +36,18 @@ use vst3::Steinberg::IBStream_::IStreamSeekMode_;
 use vst3::Steinberg::Vst::{
     AudioBusBuffers, AudioBusBuffers__type0, BusDirections_, BusInfo, ControllerNumbers_,
     CtrlNumber, Event, Event_::EventTypes_, Event__type0, IAudioProcessor, IAudioProcessor_iid,
-    IComponent, IComponent_iid, IEditController, IEditController_iid, IEventList, IEventListVtbl,
-    IMidiMapping, IMidiMapping_iid, IParamValueQueue, IParamValueQueueVtbl, IParameterChanges,
-    IParameterChangesVtbl, MediaTypes_, NoteOffEvent, NoteOnEvent, ParamID, ParameterInfo,
+    IComponent, IComponent_iid, IEditController, IEditController_iid, IEventList, IEventList_iid,
+    IEventListVtbl, IMidiMapping, IMidiMapping_iid, IParamValueQueue, IParamValueQueue_iid,
+    IParamValueQueueVtbl, IParameterChanges, IParameterChanges_iid, IParameterChangesVtbl,
+    MediaTypes_, NoteOffEvent, NoteOnEvent, ParamID, ParameterInfo,
     ParameterInfo_::ParameterFlags_, PolyPressureEvent, ProcessData, ProcessSetup,
     SpeakerArrangement,
 };
 use vst3::Steinberg::{
-    FUnknown, FUnknown_iid, FUnknownVtbl, IBStream, IBStreamVtbl, IPlugFrame, IPlugFrame_iid,
-    IPlugFrameVtbl, IPlugView, IPlugViewContentScaleSupport, IPlugViewContentScaleSupport_iid,
-    IPluginFactory, PClassInfo, TUID, ViewRect, int16, int32, int64, kNoInterface,
-    kPlatformTypeNSView, kResultOk, kResultTrue, tresult, uint32,
+    FUnknown, FUnknown_iid, FUnknownVtbl, IBStream, IBStream_iid, IBStreamVtbl, IPlugFrame,
+    IPlugFrame_iid, IPlugFrameVtbl, IPlugView, IPlugViewContentScaleSupport,
+    IPlugViewContentScaleSupport_iid, IPluginFactory, PClassInfo, TUID, ViewRect, int16, int32,
+    int64, kNoInterface, kPlatformTypeNSView, kResultOk, kResultTrue, tresult, uint32,
 };
 
 use crate::vst3_preset::Vst3Preset;
@@ -1890,13 +1891,22 @@ static PARAM_QUEUE_VTBL: IParamValueQueueVtbl = IParamValueQueueVtbl {
 
 unsafe extern "system" fn queue_query_interface(
     this: *mut FUnknown,
-    _iid: *const TUID,
+    iid: *const TUID,
     obj: *mut *mut c_void,
 ) -> tresult {
-    unsafe {
-        *obj = this.cast::<c_void>();
+    if this.is_null() || iid.is_null() || obj.is_null() {
+        return kNoInterface;
     }
-    kResultOk
+    // SAFETY: caller passes a valid 16-byte TUID through `iid`.
+    let want = unsafe { *iid };
+    if tuid_eq(&want, &FUnknown_iid) || tuid_eq(&want, &IParamValueQueue_iid) {
+        unsafe {
+            *obj = this.cast::<c_void>();
+        }
+        return kResultOk;
+    }
+    unsafe { *obj = ptr::null_mut() };
+    kNoInterface
 }
 
 unsafe extern "system" fn noop_addref(_this: *mut FUnknown) -> uint32 {
@@ -1986,13 +1996,22 @@ static PARAM_CHANGES_VTBL: IParameterChangesVtbl = IParameterChangesVtbl {
 
 unsafe extern "system" fn changes_query_interface(
     this: *mut FUnknown,
-    _iid: *const TUID,
+    iid: *const TUID,
     obj: *mut *mut c_void,
 ) -> tresult {
-    unsafe {
-        *obj = this.cast::<c_void>();
+    if this.is_null() || iid.is_null() || obj.is_null() {
+        return kNoInterface;
     }
-    kResultOk
+    // SAFETY: caller passes a valid 16-byte TUID through `iid`.
+    let want = unsafe { *iid };
+    if tuid_eq(&want, &FUnknown_iid) || tuid_eq(&want, &IParameterChanges_iid) {
+        unsafe {
+            *obj = this.cast::<c_void>();
+        }
+        return kResultOk;
+    }
+    unsafe { *obj = ptr::null_mut() };
+    kNoInterface
 }
 
 unsafe extern "system" fn changes_get_parameter_count(this: *mut IParameterChanges) -> int32 {
@@ -2104,13 +2123,22 @@ static EVENT_LIST_VTBL: IEventListVtbl = IEventListVtbl {
 
 unsafe extern "system" fn events_query_interface(
     this: *mut FUnknown,
-    _iid: *const TUID,
+    iid: *const TUID,
     obj: *mut *mut c_void,
 ) -> tresult {
-    unsafe {
-        *obj = this.cast::<c_void>();
+    if this.is_null() || iid.is_null() || obj.is_null() {
+        return kNoInterface;
     }
-    kResultOk
+    // SAFETY: caller passes a valid 16-byte TUID through `iid`.
+    let want = unsafe { *iid };
+    if tuid_eq(&want, &FUnknown_iid) || tuid_eq(&want, &IEventList_iid) {
+        unsafe {
+            *obj = this.cast::<c_void>();
+        }
+        return kResultOk;
+    }
+    unsafe { *obj = ptr::null_mut() };
+    kNoInterface
 }
 
 unsafe extern "system" fn events_get_event_count(this: *mut IEventList) -> int32 {
@@ -2268,13 +2296,22 @@ static B_STREAM_VTBL: IBStreamVtbl = IBStreamVtbl {
 
 unsafe extern "system" fn stream_query_interface(
     this: *mut FUnknown,
-    _iid: *const TUID,
+    iid: *const TUID,
     obj: *mut *mut c_void,
 ) -> tresult {
-    unsafe {
-        *obj = this.cast::<c_void>();
+    if this.is_null() || iid.is_null() || obj.is_null() {
+        return kNoInterface;
     }
-    kResultOk
+    // SAFETY: caller passes a valid 16-byte TUID through `iid`.
+    let want = unsafe { *iid };
+    if tuid_eq(&want, &FUnknown_iid) || tuid_eq(&want, &IBStream_iid) {
+        unsafe {
+            *obj = this.cast::<c_void>();
+        }
+        return kResultOk;
+    }
+    unsafe { *obj = ptr::null_mut() };
+    kNoInterface
 }
 
 unsafe extern "system" fn stream_read(
@@ -3379,6 +3416,90 @@ mod tests {
             let r = plug_frame_query_interface(funknown_ptr, &raw const iid, &raw mut obj);
             assert_eq!(r, kNoInterface);
             assert!(obj.is_null());
+        }
+    }
+
+    #[test]
+    fn host_com_stub_query_interface_matches_iids() {
+        // Each stub returns `self` with kResultOk for its own IID and
+        // FUnknown, and kNoInterface with a null out-pointer otherwise.
+        unsafe fn check(
+            qi: unsafe extern "system" fn(*mut FUnknown, *const TUID, *mut *mut c_void) -> tresult,
+            this: *mut FUnknown,
+            own: &TUID,
+            bogus: &TUID,
+        ) {
+            unsafe {
+                // Own IID -> same object.
+                let mut obj: *mut c_void = ptr::null_mut();
+                let r = qi(this, std::ptr::from_ref::<TUID>(own), &raw mut obj);
+                assert_eq!(r, kResultOk);
+                assert_eq!(obj, this.cast::<c_void>());
+                // FUnknown -> same object.
+                let funknown: TUID = FUnknown_iid;
+                let mut obj: *mut c_void = ptr::null_mut();
+                let r = qi(this, &raw const funknown, &raw mut obj);
+                assert_eq!(r, kResultOk);
+                assert_eq!(obj, this.cast::<c_void>());
+                // Bogus IID -> kNoInterface, obj cleared to null.
+                let mut obj: *mut c_void = (-1isize as *mut c_void).cast();
+                let r = qi(this, std::ptr::from_ref::<TUID>(bogus), &raw mut obj);
+                assert_eq!(r, kNoInterface);
+                assert!(obj.is_null());
+                // Null out-pointer -> kNoInterface, no deref.
+                let r = qi(this, std::ptr::from_ref::<TUID>(own), ptr::null_mut());
+                assert_eq!(r, kNoInterface);
+            }
+        }
+
+        // A bogus IID that no host stub implements.
+        let bogus: TUID = [
+            0xDEu8 as i8,
+            0xADu8 as i8,
+            0xBEu8 as i8,
+            0xEFu8 as i8,
+            0xDEu8 as i8,
+            0xADu8 as i8,
+            0xBEu8 as i8,
+            0xEFu8 as i8,
+            0xDEu8 as i8,
+            0xADu8 as i8,
+            0xBEu8 as i8,
+            0xEFu8 as i8,
+            0xDEu8 as i8,
+            0xADu8 as i8,
+            0xBEu8 as i8,
+            0xEFu8 as i8,
+        ];
+
+        unsafe {
+            let mut queue = HostParamValueQueue::new(7);
+            let queue_fu: *mut FUnknown =
+                std::ptr::from_mut::<HostParamValueQueue>(queue.as_mut()).cast();
+            check(
+                queue_query_interface,
+                queue_fu,
+                &IParamValueQueue_iid,
+                &bogus,
+            );
+
+            let mut changes = HostParameterChanges::new();
+            let changes_fu: *mut FUnknown = changes.as_ptr().cast();
+            check(
+                changes_query_interface,
+                changes_fu,
+                &IParameterChanges_iid,
+                &bogus,
+            );
+
+            let mut events = HostEventList::new();
+            let events_fu: *mut FUnknown = events.as_ptr().cast();
+            check(events_query_interface, events_fu, &IEventList_iid, &bogus);
+
+            let bytes = [0u8; 8];
+            let mut stream = HostBStream::new(&bytes);
+            let stream_fu: *mut FUnknown = stream.as_ptr().cast();
+            check(stream_query_interface, stream_fu, &IBStream_iid, &bogus);
         }
     }
 
