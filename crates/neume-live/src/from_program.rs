@@ -37,7 +37,8 @@ use crate::session::{
     ArrangementSection, Group, GroupError, InputRoute, InputSource, MidiClockSessionConfig,
     SendRoute, Session, SessionTempoMap, SessionTempoPoint, SessionTempoRamp,
 };
-use crate::track::{SendMode, SendSlot, Track};
+use crate::track::{DrumMods, SendMode, SendSlot, Track};
+use neume_synth::DRUM_CHANNEL;
 
 /// Failure modes for [`from_program`].
 #[derive(Debug, thiserror::Error)]
@@ -228,6 +229,15 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
         );
     }
 
+    // 3a. Walk `param <voice>.<field> = <constant>` declarations whose
+    //     host resolves to a drum-channel track and seed the matching
+    //     [`DrumMods`] field with the constant value. This guarantees
+    //     the per-voice modifiers have the right initial state before
+    //     the first audio block fires; LFO / ramp expressions are
+    //     compiled into runtime evaluators by the plugin-param path
+    //     and overwrite the field every block.
+    apply_drum_param_overrides(prog, &track_index_by_voice, &mut session);
+
     // 3b. Materialize every `send NAME : <chain>` as a return track.
     //     Each return is appended after the voice tracks so its
     //     absolute index in `Session.tracks` is stable for the
@@ -378,6 +388,74 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     }
 
     Ok(session)
+}
+
+/// Apply numeric `param <voice>.<field>` declarations directly to a
+/// voice's per-track [`DrumMods`] when the voice plays on the drum
+/// channel. Recognised field names (case-insensitive):
+///   `tune` / `tune_semis`    semitone offset
+///   `bright` / `brightness`  filter-cutoff scale
+///   `q` / `resonance`        filter-Q scale
+///   `decay`                  decay-time scale
+///   `click`                  click-layer level scale
+///   `noise`                  noise-layer level scale
+///   `drive`                  saturator drive scale
+///   `gain`                   per-trigger output gain scale
+///
+/// Non-numeric expressions (lfo / ramp) on these fields are deferred
+/// to the live runtime's modulation pass; this function only baked
+/// constants into the session model.
+fn apply_drum_param_overrides(
+    prog: &Program,
+    track_index_by_voice: &HashMap<String, usize>,
+    session: &mut crate::session::Session,
+) {
+    for stmt in &prog.statements {
+        let Stmt::ParamMapping { host, param, expr } = stmt else {
+            continue;
+        };
+        let Some(&idx) = track_index_by_voice.get(host) else {
+            continue;
+        };
+        let track = match session.tracks.get(idx) {
+            Some(t) => t,
+            None => continue,
+        };
+        if track.midi_channel != DRUM_CHANNEL {
+            continue;
+        }
+        let Some(value) = expr_as_constant(expr) else {
+            continue;
+        };
+        let track = &mut session.tracks[idx];
+        apply_drum_mod_field(&mut track.drum_modifiers, param, value);
+    }
+}
+
+fn expr_as_constant(expr: &neume_dsl::ast::Expr) -> Option<f32> {
+    use neume_dsl::ast::Expr;
+    match expr {
+        Expr::Number { value, .. } => Some(*value as f32),
+        Expr::Unary { op, operand } if op == "-" => {
+            expr_as_constant(operand).map(|v| -v)
+        }
+        _ => None,
+    }
+}
+
+fn apply_drum_mod_field(mods: &mut DrumMods, field: &str, value: f32) {
+    match field.to_ascii_lowercase().as_str() {
+        "tune" | "tune_semis" | "pitch" => mods.tune_semis = value,
+        "bright" | "brightness" | "cutoff" => mods.brightness = value,
+        "q" | "resonance" | "reso" => mods.resonance = value,
+        "decay" | "release" => mods.decay_scale = value,
+        "click" | "click_level" | "attack" => mods.click_level = value,
+        "noise" | "noise_level" | "snappy" => mods.noise_level = value,
+        "drive" | "saturation" | "sat" => mods.drive_scale = value,
+        "gain" | "level" | "volume" => mods.gain_scale = value,
+        "pan" | "pan_offset" | "position" => mods.pan_offset = value,
+        _ => {}
+    }
 }
 
 /// Place each named voice's pattern as a clip in `scene_idx`.

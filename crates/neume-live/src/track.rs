@@ -113,7 +113,24 @@ pub struct Track {
     /// reads / writes the same stereo pair.
     #[serde(default)]
     pub effects: Vec<EffectSlot>,
+    /// Per-track drum-voice modifiers (tune / brightness / decay /
+    /// drive / etc.). Applied at synth trigger time when this track
+    /// fires a note on the drum channel. Identity is the default so
+    /// tonal tracks ignore the field.
+    #[serde(default)]
+    pub drum_modifiers: DrumMods,
 }
+
+/// Per-track drum modifier values. Type alias for the canonical
+/// [`neume_synth::DrumModifiers`] struct - the SAME storage shape
+/// used by tonal-channel `VoiceKindTag::Drum` patches via
+/// `Patch::drum_mods`. Unified here so the DSL's `param X.tune`
+/// pipeline doesn't have to know whether the destination is a
+/// drum-channel track (this `Track::drum_modifiers`) or a tonal-
+/// Drum-kind track (`Patch::drum_mods`): both spell the same
+/// fields the same way and apply identical semantics at trigger
+/// time.
+pub type DrumMods = neume_synth::DrumModifiers;
 
 impl Track {
     /// Construct an empty MIDI track with the given name and slot
@@ -133,6 +150,7 @@ impl Track {
             armed: false,
             sends: Vec::new(),
             effects: Vec::new(),
+            drum_modifiers: DrumMods::IDENTITY,
         }
     }
 
@@ -152,6 +170,7 @@ impl Track {
             armed: false,
             sends: Vec::new(),
             effects: Vec::new(),
+            drum_modifiers: DrumMods::IDENTITY,
         }
     }
 
@@ -174,6 +193,7 @@ impl Track {
             armed: false,
             sends: Vec::new(),
             effects: Vec::new(),
+            drum_modifiers: DrumMods::IDENTITY,
         }
     }
 
@@ -195,6 +215,7 @@ impl Track {
             armed: false,
             sends: Vec::new(),
             effects: Vec::new(),
+            drum_modifiers: DrumMods::IDENTITY,
         }
     }
 

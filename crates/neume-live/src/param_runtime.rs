@@ -72,6 +72,85 @@ pub struct ParamMapping {
     pub param_name: String,
 }
 
+/// Drum-mod field selector. Identifies which entry of
+/// [`crate::track::DrumMods`] a [`DrumModMapping`] writes into.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum DrumModField {
+    /// `tune` / `tune_semis` / `pitch` - semitone offset.
+    Tune,
+    /// `bright` / `brightness` / `cutoff` - cutoff scale.
+    Brightness,
+    /// `q` / `resonance` / `reso` - Q scale.
+    Resonance,
+    /// `decay` / `release` - decay-time scale.
+    DecayScale,
+    /// `click` / `click_level` / `attack` - click-layer scale.
+    ClickLevel,
+    /// `noise` / `noise_level` / `snappy` - noise-layer scale.
+    NoiseLevel,
+    /// `drive` / `saturation` / `sat` - saturator drive scale.
+    DriveScale,
+    /// `gain` / `level` / `volume` - output gain scale.
+    GainScale,
+    /// `pan` / `pan_offset` / `position` - additive stereo position.
+    PanOffset,
+}
+
+impl DrumModField {
+    /// Resolve a parameter name (case-insensitive) to its drum-mod
+    /// field. Returns `None` when the name is not a known drum field.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "tune" | "tune_semis" | "pitch" => Some(Self::Tune),
+            "bright" | "brightness" | "cutoff" => Some(Self::Brightness),
+            "q" | "resonance" | "reso" => Some(Self::Resonance),
+            "decay" | "release" => Some(Self::DecayScale),
+            "click" | "click_level" | "attack" => Some(Self::ClickLevel),
+            "noise" | "noise_level" | "snappy" => Some(Self::NoiseLevel),
+            "drive" | "saturation" | "sat" => Some(Self::DriveScale),
+            "gain" | "level" | "volume" => Some(Self::GainScale),
+            "pan" | "pan_offset" | "position" => Some(Self::PanOffset),
+            _ => None,
+        }
+    }
+
+    /// Plausible (min, max) range for this field, used to rescale
+    /// LFO / ramp evaluators that are declared in `[0, 1]` units.
+    #[must_use]
+    pub fn range(self) -> (f32, f32) {
+        match self {
+            Self::Tune => (-24.0, 24.0),
+            Self::Brightness => (0.1, 4.0),
+            Self::Resonance => (0.1, 4.0),
+            Self::DecayScale => (0.1, 4.0),
+            Self::ClickLevel => (0.0, 2.0),
+            Self::NoiseLevel => (0.0, 2.0),
+            Self::DriveScale => (0.0, 4.0),
+            Self::GainScale => (0.0, 2.0),
+            Self::PanOffset => (-1.0, 1.0),
+        }
+    }
+}
+
+/// One compiled drum-mod mapping declaration.
+#[derive(Debug)]
+pub struct DrumModMapping {
+    /// Absolute track index of the drum-channel voice that owns this
+    /// modifier.
+    pub track_idx: usize,
+    /// Which field of [`crate::track::DrumMods`] this writes.
+    pub field: DrumModField,
+    /// Plain (min, max) range used to rescale the evaluator output.
+    pub range: (f32, f32),
+    /// Compiled evaluator.
+    pub evaluator: Evaluator,
+    /// Source voice / bus name (for diagnostics).
+    pub host_name: String,
+    /// Source field name as written in the DSL.
+    pub param_name: String,
+}
+
 /// A compiled evaluator that produces a parameter value on demand.
 #[derive(Debug, Clone)]
 pub enum Evaluator {
@@ -208,7 +287,28 @@ where
     F: Fn(&str) -> Option<usize>,
     G: Fn(usize) -> Option<&'a dyn PluginHost>,
 {
+    let (plugin, drum, errors) = compile_split(program, lookup_track, lookup_plugin, |_| false);
+    let _ = drum;
+    (plugin, errors)
+}
+
+/// Like [`compile`] but additionally collects drum-modifier mappings.
+/// `is_drum_track(track_idx)` returns `true` when the track is on the
+/// drum channel (its `param` declarations may target [`DrumModField`]
+/// entries instead of plugin parameters).
+pub fn compile_split<'a, F, G, D>(
+    program: &neume_dsl::Program,
+    lookup_track: F,
+    lookup_plugin: G,
+    is_drum_track: D,
+) -> (Vec<ParamMapping>, Vec<DrumModMapping>, Vec<ParamRuntimeError>)
+where
+    F: Fn(&str) -> Option<usize>,
+    G: Fn(usize) -> Option<&'a dyn PluginHost>,
+    D: Fn(usize) -> bool,
+{
     let mut out = Vec::new();
+    let mut drum_out = Vec::new();
     let mut errors = Vec::new();
     for stmt in &program.statements {
         let Stmt::ParamMapping { host, param, expr } = stmt else {
@@ -218,6 +318,36 @@ where
             errors.push(ParamRuntimeError::UnknownHost(host.clone()));
             continue;
         };
+        // Drum-channel tracks route the recognised drum-mod field
+        // names (tune / bright / decay / ...) to [`DrumModField`]
+        // entries instead of plugin parameters. Unrecognised field
+        // names on a drum track fall through to the plugin path so
+        // diagnostics still surface for typos.
+        if is_drum_track(track_idx)
+            && let Some(field) = DrumModField::from_name(param)
+        {
+            let range = field.range();
+            let evaluator = match compile_expr(expr, range) {
+                Ok(e) => e,
+                Err(detail) => {
+                    errors.push(ParamRuntimeError::Unsupported {
+                        host: host.clone(),
+                        param: param.clone(),
+                        detail,
+                    });
+                    continue;
+                }
+            };
+            drum_out.push(DrumModMapping {
+                track_idx,
+                field,
+                range,
+                evaluator,
+                host_name: host.clone(),
+                param_name: param.clone(),
+            });
+            continue;
+        }
         let Some(plugin) = lookup_plugin(track_idx) else {
             errors.push(ParamRuntimeError::NoInstrument(host.clone(), param.clone()));
             continue;
@@ -247,7 +377,7 @@ where
             param_name: param.clone(),
         });
     }
-    (out, errors)
+    (out, drum_out, errors)
 }
 
 fn compile_expr(expr: &Expr, range: (f32, f32)) -> Result<Evaluator, String> {

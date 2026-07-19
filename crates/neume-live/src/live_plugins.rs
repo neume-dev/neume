@@ -30,7 +30,7 @@ use neume_rt::{
     vst3_load_entry,
 };
 
-use crate::param_runtime::{compile, ParamMapping, ParamRuntimeError};
+use crate::param_runtime::{compile_split, DrumModMapping, ParamMapping, ParamRuntimeError};
 use crate::session::Session;
 
 /// One non-fatal load-time message.
@@ -99,6 +99,11 @@ pub struct LivePlugins {
     /// track index, the plugin parameter id, the plain range, and a
     /// per-tick evaluator.
     pub param_mappings: Vec<ParamMapping>,
+    /// Compiled drum-modifier mappings for `param <voice>.<field>`
+    /// declarations whose host is a drum-channel track. Audio thread
+    /// applies them to [`crate::track::DrumMods`] each block so LFO /
+    /// ramp expressions reach the per-trigger drum modifiers.
+    pub drum_mod_mappings: Vec<DrumModMapping>,
     /// Non-fatal diagnostics raised during load.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -137,6 +142,7 @@ impl LivePlugins {
         Self {
             instruments,
             param_mappings: Vec::new(),
+            drum_mod_mappings: Vec::new(),
             diagnostics: Vec::new(),
         }
     }
@@ -445,8 +451,18 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
             .get(idx)
             .and_then(|opt| opt.as_deref())
     };
-    let (mappings, errors) = compile(program, lookup_track, lookup_plugin);
+    let is_drum_track = |idx: usize| -> bool {
+        session
+            .tracks
+            .get(idx)
+            .map(|t| t.midi_channel == neume_synth::DRUM_CHANNEL
+                && matches!(t.kind, crate::track::TrackKind::Midi))
+            .unwrap_or(false)
+    };
+    let (mappings, drum_mappings, errors) =
+        compile_split(program, lookup_track, lookup_plugin, is_drum_track);
     plugins.param_mappings = mappings;
+    plugins.drum_mod_mappings = drum_mappings;
     for e in errors {
         plugins.diagnostics.push(Diagnostic::ParamMappingFailed(e));
     }

@@ -335,17 +335,38 @@ impl MixDown {
         //    post-fader sends from post-fader signal. Tracks that
         //    belong to a submix group route their post-fader signal
         //    into the group's bus instead of into the master.
+        //
+        //    Multiple voice tracks may share one synth MIDI channel
+        //    (e.g. every drum voice routes through `ch=10`). The synth
+        //    has already mixed every event for that channel into the
+        //    single shared channel buffer; only the *first* MIDI track
+        //    sharing a given midi_channel takes that buffer, so the
+        //    sum at the master is 1x rather than Nx the synth audio.
+        //    Per-voice routing differentiation (mute/solo/effects/fx
+        //    sends per voice) belongs to plugin-instrument tracks via
+        //    `plugin_outputs`.
+        let mut midi_channel_claimed: [bool; 16] = [false; 16];
         for (idx, track) in session.tracks.iter().enumerate() {
             match track.kind {
                 TrackKind::Midi => {
                     if let Some(Some(buf)) = plugin_outputs.get(idx) {
                         copy_channel_into(buf, &mut self.track_bufs[idx], stereo_len);
                     } else {
-                        copy_channel_into(
-                            &self.channel_bufs[track.midi_channel as usize & 0x0F],
-                            &mut self.track_bufs[idx],
-                            stereo_len,
-                        );
+                        let ch = track.midi_channel as usize & 0x0F;
+                        if midi_channel_claimed[ch] {
+                            // A sibling track already owns this channel's
+                            // synth audio for this block; render silence.
+                            for s in self.track_bufs[idx].iter_mut().take(stereo_len) {
+                                *s = 0.0;
+                            }
+                        } else {
+                            copy_channel_into(
+                                &self.channel_bufs[ch],
+                                &mut self.track_bufs[idx],
+                                stereo_len,
+                            );
+                            midi_channel_claimed[ch] = true;
+                        }
                     }
                 }
                 TrackKind::Audio => {

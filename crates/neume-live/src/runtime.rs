@@ -2045,6 +2045,79 @@ pub fn render_offline(
     frames_per_block: u32,
     total_frames: u64,
 ) -> Result<Vec<f32>, RuntimeError> {
+    render_offline_inner(
+        session,
+        plugins,
+        options,
+        sample_rate,
+        frames_per_block,
+        total_frames,
+        false,
+    )
+    .map(|(samples, _)| samples)
+}
+
+/// One track's loudness summary, gathered at the end of an offline
+/// render. Used by `neume meter --analyze` to report per-bus mix
+/// balance without having to render and analyze each track as its
+/// own WAV.
+#[derive(Clone, Debug)]
+pub struct TrackStats {
+    /// Display name of the track.
+    pub name: String,
+    /// Track kind (Midi / Audio / Send / Master) as a string for the
+    /// reporting layer.
+    pub kind: String,
+    /// EBU R128 gated integrated loudness across the entire render.
+    pub integrated_lufs: f32,
+    /// Short-term (3 s window) loudness at the end of the render.
+    pub short_term_lufs: f32,
+    /// True peak left in dBTP across the render.
+    pub true_peak_l_db: f32,
+    /// True peak right in dBTP across the render.
+    pub true_peak_r_db: f32,
+}
+
+/// Like [`render_offline`] but additionally returns per-track loudness
+/// summaries gathered from the mixdown's per-track LUFS meters at the
+/// end of the render. The returned `track_stats` is parallel to the
+/// session's `tracks` vector. Use this for headless mix-balance
+/// analysis (CI assertions, the `neume meter --analyze` CLI); during
+/// live playback the TUI's meter strip reads the same data per-block
+/// from [`RuntimeSnapshot::track_lufs_short_term`].
+pub fn render_offline_with_stats(
+    session: Session,
+    plugins: LivePlugins,
+    options: &RuntimeOptions,
+    sample_rate: u32,
+    frames_per_block: u32,
+    total_frames: u64,
+) -> Result<(Vec<f32>, Vec<TrackStats>), RuntimeError> {
+    let (samples, stats) = render_offline_inner(
+        session,
+        plugins,
+        options,
+        sample_rate,
+        frames_per_block,
+        total_frames,
+        true,
+    )?;
+    Ok((samples, stats))
+}
+
+/// Shared offline-render implementation. Sets up an [`AudioWorld`],
+/// drives the audio loop block by block, and (when `gather_stats` is
+/// `true`) drains the mixdown's per-track loudness meters at the end.
+/// The two public entry points are thin wrappers over this.
+fn render_offline_inner(
+    session: Session,
+    plugins: LivePlugins,
+    options: &RuntimeOptions,
+    sample_rate: u32,
+    frames_per_block: u32,
+    total_frames: u64,
+    gather_stats: bool,
+) -> Result<(Vec<f32>, Vec<TrackStats>), RuntimeError> {
     if frames_per_block == 0 {
         return Err(RuntimeError::Audio(AudioError::Cpal(
             "frames_per_block must be > 0".to_owned(),
@@ -2153,7 +2226,7 @@ pub fn render_offline(
         plugin_track_bufs: Vec::new(),
         plugin_event_scratch: Vec::new(),
         plugin_silent_input: Vec::new(),
-            send_effect_scratch: Vec::new(),
+        send_effect_scratch: Vec::new(),
         pending_plugin_silence: false,
         monitor_taps: None,
         extra_routes: Vec::new(),
@@ -2193,7 +2266,38 @@ pub fn render_offline(
         }
         remaining -= u64::from(this_block);
     }
-    Ok(out)
+
+    let stats = if gather_stats {
+        let mut s = Vec::with_capacity(world.session.tracks.len());
+        for (idx, track) in world.session.tracks.iter().enumerate() {
+            let kind = format!("{:?}", track.kind);
+            let (integrated, short_term, tp_l, tp_r) = world
+                .mixdown
+                .track_loudness
+                .get_mut(idx)
+                .map(|m| {
+                    (
+                        m.integrated_lufs(),
+                        m.short_term_lufs(),
+                        m.true_peak_l_db(),
+                        m.true_peak_r_db(),
+                    )
+                })
+                .unwrap_or((f32::NEG_INFINITY, f32::NEG_INFINITY, -120.0, -120.0));
+            s.push(TrackStats {
+                name: track.name.clone(),
+                kind,
+                integrated_lufs: integrated,
+                short_term_lufs: short_term,
+                true_peak_l_db: tp_l,
+                true_peak_r_db: tp_r,
+            });
+        }
+        s
+    } else {
+        Vec::new()
+    };
+    Ok((out, stats))
 }
 
 /// Write an interleaved stereo `f32` buffer to a 16-bit PCM WAV file
@@ -3137,7 +3241,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
         // driven, so VST3, CLAP, and built-in synth tracks all dispatch
         // through the same path.
         for ev in &batch {
-            let Some((dest, channel)) = sched_event_destination(&ev.event) else {
+            let Some((dest, _sched_channel)) = sched_event_destination(&ev.event) else {
                 continue;
             };
             let Some(track_idx) = find_track_for_output(&world.session, dest) else {
@@ -3152,8 +3256,25 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
             {
                 continue;
             }
-            let _ = channel;
-            if let Some(pe) = sched_event_to_plugin_event(&ev.event, ev.frame_offset) {
+            // ROBUST CHANNEL ROUTING: events arriving at a plugin
+            // host MUST carry the track's declared `midi_channel`
+            // (the value set by `bus X @ ch=N` in the DSL), NOT
+            // whatever channel the SchedEvent happened to be built
+            // with. The host's internal synth has been pre-loaded
+            // with its preset on `track.midi_channel`; events on
+            // any other channel would either silence (no preset on
+            // that channel) or dispatch to the wrong preset (the
+            // `default` saw-based patch is on channel 0).
+            let track_channel = world
+                .session
+                .tracks
+                .get(track_idx)
+                .map(|t| t.midi_channel);
+            if let Some(pe) = sched_event_to_plugin_event_on_channel(
+                &ev.event,
+                ev.frame_offset,
+                track_channel,
+            ) {
                 world.plugin_event_scratch[track_idx].push(pe);
             }
         }
@@ -3171,6 +3292,29 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
                 value,
                 frame: 0,
             });
+        }
+
+        // Evaluate drum-modifier mappings the same way. These write
+        // directly into Track::drum_modifiers, which the synth's
+        // drum-trigger path reads at note-on time.
+        for mapping in &world.plugins.drum_mod_mappings {
+            let value = mapping
+                .evaluator
+                .sample(plugins_now_seconds, mapping.range);
+            if let Some(track) = world.session.tracks.get_mut(mapping.track_idx) {
+                use crate::param_runtime::DrumModField;
+                match mapping.field {
+                    DrumModField::Tune => track.drum_modifiers.tune_semis = value,
+                    DrumModField::Brightness => track.drum_modifiers.brightness = value,
+                    DrumModField::Resonance => track.drum_modifiers.resonance = value,
+                    DrumModField::DecayScale => track.drum_modifiers.decay_scale = value,
+                    DrumModField::ClickLevel => track.drum_modifiers.click_level = value,
+                    DrumModField::NoiseLevel => track.drum_modifiers.noise_level = value,
+                    DrumModField::DriveScale => track.drum_modifiers.drive_scale = value,
+                    DrumModField::GainScale => track.drum_modifiers.gain_scale = value,
+                    DrumModField::PanOffset => track.drum_modifiers.pan_offset = value,
+                }
+            }
         }
 
         // Drive each live plugin host. Send-return tracks (kind ==
@@ -3241,8 +3385,23 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
                     channel,
                     key,
                     velocity,
-                    ..
-                } => synth.note_on(*channel, *key, *velocity, ev.frame_offset),
+                    destination,
+                } => {
+                    // Drum-channel events get the originating track's
+                    // per-voice modifiers (tune / brightness / decay /
+                    // ...) so two voices on the same drum bus can have
+                    // independent sounds. Tonal channels use the
+                    // standard note_on path.
+                    if *channel == neume_synth::DRUM_CHANNEL && *velocity > 0 {
+                        let mods = find_track_for_output(&world.session, destination)
+                            .and_then(|idx| world.session.tracks.get(idx))
+                            .map(|t| t.drum_modifiers)
+                            .unwrap_or(neume_synth::DrumModifiers::IDENTITY);
+                        synth.note_on_drum(*channel, *key, *velocity, mods, ev.frame_offset);
+                    } else {
+                        synth.note_on(*channel, *key, *velocity, ev.frame_offset);
+                    }
+                }
                 SchedEvent::NoteOff { channel, key, .. } => {
                     synth.note_off(*channel, *key, ev.frame_offset);
                 }
@@ -4218,7 +4377,31 @@ pub fn sched_event_to_plugin_event(
     event: &SchedEvent,
     frame_offset: u32,
 ) -> Option<PluginEvent> {
-    let channel = match event {
+    sched_event_to_plugin_event_on_channel(event, frame_offset, None)
+}
+
+/// Translate a [`SchedEvent`] into a [`PluginEvent`], optionally
+/// FORCING the MIDI channel field to `override_channel`. Use the
+/// override form whenever you know the destination plugin host has
+/// been pre-bound to a specific channel (e.g. a `BuiltinSynthHost`
+/// whose internal synth has its program-change applied on the bus's
+/// `ch=N` attribute): every event the host receives must arrive on
+/// that channel or it will dispatch to a different channel's preset.
+///
+/// Without this override the historical bug was that a bus declared
+/// `bus kick_bus @ ch=11 : synth 'kick909_bus'` would load the
+/// `kick909_bus` preset on channel 10 in the host's internal synth,
+/// but `SchedEvent::NoteOn` events for that voice carried
+/// `channel=0` (the schedule-default), so the host received events
+/// on channel 0 where the `default` preset was sitting. Result: a
+/// saw-based bass tone instead of the requested kick.
+#[must_use]
+pub fn sched_event_to_plugin_event_on_channel(
+    event: &SchedEvent,
+    frame_offset: u32,
+    override_channel: Option<u8>,
+) -> Option<PluginEvent> {
+    let raw_channel = match event {
         SchedEvent::NoteOn { channel, .. }
         | SchedEvent::NoteOff { channel, .. }
         | SchedEvent::Cc { channel, .. }
@@ -4227,6 +4410,7 @@ pub fn sched_event_to_plugin_event(
         | SchedEvent::PolyAftertouch { channel, .. } => *channel,
         _ => 0,
     };
+    let channel = override_channel.unwrap_or(raw_channel) & 0x0F;
     match event {
         SchedEvent::NoteOn { key, velocity, .. } => Some(PluginEvent::NoteOn {
             channel,
@@ -4316,6 +4500,71 @@ mod tests {
     use crate::clip::Clip;
     use crate::track::Track;
     use neume_core::{MidiEvent, Pattern};
+
+    #[test]
+    fn plugin_event_channel_override_forces_track_channel() {
+        // A SchedEvent built with channel=0 (the schedule default)
+        // must be re-stamped with the destination track's
+        // midi_channel when dispatched to a plugin host. Without
+        // this override, a `bus X @ ch=11 : synth 'kick909_bus'`
+        // declaration loads the preset on channel 10 in the host's
+        // internal synth, but events arrive on channel 0 - the
+        // wrong preset (`default`, saw-based) plays instead.
+        let ev = SchedEvent::NoteOn {
+            channel: 0,
+            key: 36,
+            velocity: 100,
+            destination: "synth:kick909_bus#kick_bus".into(),
+        };
+        let pe = sched_event_to_plugin_event_on_channel(&ev, 0, Some(10))
+            .expect("note_on translates");
+        match pe {
+            PluginEvent::NoteOn { channel, .. } => {
+                assert_eq!(channel, 10, "channel must be the override (10)");
+            }
+            other => panic!("expected NoteOn, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn plugin_event_channel_override_clamps_to_low_nibble() {
+        // Override values are clamped to `0x0F` so a stray channel
+        // outside the MIDI 4-bit range can't index out of bounds.
+        let ev = SchedEvent::NoteOn {
+            channel: 0,
+            key: 60,
+            velocity: 80,
+            destination: "synth:default".into(),
+        };
+        let pe = sched_event_to_plugin_event_on_channel(&ev, 0, Some(99))
+            .expect("note_on translates");
+        match pe {
+            PluginEvent::NoteOn { channel, .. } => {
+                assert_eq!(channel, 99 & 0x0F);
+            }
+            other => panic!("expected NoteOn, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn plugin_event_no_override_keeps_sched_channel() {
+        // When override is None, the SchedEvent's own channel is
+        // used (legacy callers).
+        let ev = SchedEvent::Cc {
+            channel: 5,
+            cc: 7,
+            value: 100,
+            destination: "synth:default".into(),
+        };
+        let pe = sched_event_to_plugin_event_on_channel(&ev, 0, None)
+            .expect("cc translates");
+        match pe {
+            PluginEvent::Cc { channel, .. } => {
+                assert_eq!(channel, 5);
+            }
+            other => panic!("expected Cc, got {other:?}"),
+        }
+    }
 
     fn drum_session() -> Session {
         let mut s = Session::new("test");
