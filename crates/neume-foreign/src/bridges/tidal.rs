@@ -19,7 +19,7 @@ use panproto_schema::{Constraint, Schema};
 use thiserror::Error;
 
 use crate::bridges::tidal_mini::{tidal_mini_to_pattern, TidalMiniBridgeError};
-use crate::registry::{ForeignError, ForeignLanguage, ForeignRegistry};
+use crate::registry::{LanguageError, Language, Registry};
 
 /// Errors raised by the full-Tidal bridge.
 #[derive(Debug, Error)]
@@ -38,8 +38,8 @@ pub enum TidalBridgeError {
     NoStringSpan(String),
 }
 
-impl From<ForeignError> for TidalBridgeError {
-    fn from(e: ForeignError) -> Self {
+impl From<LanguageError> for TidalBridgeError {
+    fn from(e: LanguageError) -> Self {
         Self::HostParse(format!("{e}"))
     }
 }
@@ -65,8 +65,8 @@ const PATTERN_FNS: &[&str] = &["s", "n", "note", "sound"];
 ///
 /// See [`TidalBridgeError`].
 pub fn tidal_to_patterns(source: &[u8]) -> Result<Vec<Pattern<MidiEvent>>, TidalBridgeError> {
-    let registry = ForeignRegistry::new();
-    let host_schema = registry.parse(ForeignLanguage::Tidal, source, "tidal.hs")?;
+    let registry = Registry::global();
+    let host_schema = registry.parse(Language::Tidal, source, "tidal.hs")?;
     extract_mini_patterns(&host_schema, source, &registry)
 }
 
@@ -75,7 +75,7 @@ pub fn tidal_to_patterns(source: &[u8]) -> Result<Vec<Pattern<MidiEvent>>, Tidal
 pub fn extract_mini_patterns(
     host_schema: &Schema,
     source: &[u8],
-    registry: &ForeignRegistry,
+    registry: &Registry,
 ) -> Result<Vec<Pattern<MidiEvent>>, TidalBridgeError> {
     // Step 1: find every vertex whose literal-value matches a known
     // pattern-producing function name.
@@ -167,7 +167,7 @@ pub fn extract_mini_patterns(
         }
         let mini_bytes = &source[inner_start..inner_end];
         let mini_schema = registry
-            .parse(ForeignLanguage::TidalMini, mini_bytes, "embedded.tidal")
+            .parse(Language::TidalMini, mini_bytes, "embedded.tidal")
             .map_err(|e| TidalBridgeError::MiniParse(format!("{e}")))?;
         let pattern = tidal_mini_to_pattern(&mini_schema)?;
         patterns.push(pattern);

@@ -1,22 +1,50 @@
 //! # neume-foreign
 //!
-//! Foreign-DSL AST-to-AST bridges for neume.
+//! Cross-language AST bridges. Every supported DSL — including native
+//! neume — is registered with `panproto_parse::ParserRegistry` and
+//! parsed through its real tree-sitter grammar into a
+//! `panproto_schema::Schema`. The native `neume` grammar is wired in
+//! at construction time via
+//! [`panproto_parse::ParserRegistry::register_external_grammar`]; the
+//! foreign-music grammars (Lilypond, ABC, SuperCollider, Csound,
+//! tidal_mini) come from the `panproto-grammars` `group-music`
+//! feature; the Tidal host grammar is `lang-haskell`.
 //!
-//! Pulls the music-language tree-sitter grammars from `panproto-grammars`
-//! (Lilypond, ABC, SuperCollider, Csound, Tidal-mini), exposes a
-//! [`registry`] that wraps `panproto_parse::ParserRegistry`, and ships
-//! per-language [`bridge`] modules with `panproto-lens`-based AST-to-AST
-//! translations to/from the neume core Schemas.
+//! ## Optic surface
 //!
-//! ## No string emission
+//! For every registered language the registry exposes the parse /
+//! decorate / emit relationship as a first-class
+//! [`panproto_lens::Protolens`] via
+//! [`Registry::parse_emit_protolens`]. Composition lives in the
+//! panproto-lens 2-category: vertical and horizontal composition,
+//! laws checks, and chain reasoning all work the way they do for any
+//! other protolens in the workspace.
 //!
-//! Every bridge performs its translation purely through
-//! `panproto_parse::parse_with_protocol` (foreign source → Schema) and
-//! `panproto_lens` operations (Schema → Schema). Emission back to text
-//! goes through `panproto_parse::emit_with_protocol`, which is
-//! grammar-driven, not string-concatenated. The crate's `lib.rs` and
-//! every `bridges/` module are free of string-concatenation calls
-//! (`format!`, `String::push_str`, `write!` against strings).
+//! ## No regex on foreign source
+//!
+//! Parsing of every language goes through the registered grammar and
+//! walks the resulting Schema. The only line-level scanning that
+//! remains is on text we wrote ourselves (canonical
+//! `@neume voice ... on ... = ...` markers carried inside comment
+//! vertices), and even that scan delegates to the real neume grammar.
+//!
+//! ## Grammar-driven emission
+//!
+//! As of panproto v0.50.0 (fix for upstream issue #113), every
+//! music grammar's `pretty_with_protocol` driver emits
+//! reconstructible source from a hand-built
+//! [`panproto_schema::AbstractSchema`]. The Lilypond view is the
+//! reference implementation: [`views::lilypond_view::emit`] builds
+//! the entire `\version` / `\tempo` / `\new Voice = "label" {
+//! ... }` program as a single SchemaBuilder schema and runs it
+//! through the grammar's pretty driver — no `format!`, no
+//! `push_str`, no string-level wrapper assembly. The other foreign
+//! views (Tidal full / tidal_mini / ABC / SuperCollider / Csound)
+//! retain their comment-marker carriers because mini-notation IS
+//! the canonical neume body and survives verbatim across those
+//! bridges; the upstream fix unblocks rewriting those to full
+//! SchemaBuilder when desired, but the existing emit path is
+//! already grammar-correct (parse(emit(pv)) round-trips).
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
@@ -31,7 +59,7 @@ pub use bridges::{
     abc_to_pattern, csound_to_instruments, lilypond_to_pattern, pattern_to_lilypond,
     supercollider_to_synthdefs, tidal_mini_to_pattern, tidal_to_patterns,
 };
-pub use registry::{ForeignLanguage, ForeignRegistry};
+pub use registry::{Language, LanguageError, Registry};
 pub use target_schemas::{
     midi_event_schema, neume_protocol, pattern_schema, section_schema, voice_schema,
 };

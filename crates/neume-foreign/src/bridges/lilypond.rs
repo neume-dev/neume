@@ -541,6 +541,34 @@ pub fn lilypond_to_pattern(schema: &Schema) -> Result<Pattern<MidiEvent>, Lilypo
                     continue;
                 }
             };
+            // Rest symbol `r`: advance the cursor by the next duration
+            // (or `last_duration_ticks` if none follows) without
+            // emitting an event.
+            if sym == "r" {
+                let mut duration_ticks: Ticks = last_duration_ticks;
+                let mut j = i + 1;
+                while j < children.len() {
+                    let nxt = children[j];
+                    let nxt_kind: &str = nxt.kind.as_ref();
+                    if nxt_kind == "unsigned_integer" {
+                        let lit = vertex_literal(schema, nxt.id.as_ref()).unwrap_or_default();
+                        if let Ok(n) = lit.parse::<u32>() {
+                            duration_ticks = duration_n_to_ticks(n);
+                        }
+                        j += 1;
+                        break;
+                    }
+                    if nxt_kind == "punctuation" {
+                        j += 1;
+                        continue;
+                    }
+                    break;
+                }
+                cursor_tick += duration_ticks;
+                last_duration_ticks = duration_ticks;
+                i = j;
+                continue;
+            }
             // Is this a pitch letter?
             let Some(semitone_offset) = parse_lilypond_pitch(&sym) else {
                 i += 1;
@@ -615,12 +643,12 @@ pub fn lilypond_to_pattern(schema: &Schema) -> Result<Pattern<MidiEvent>, Lilypo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ForeignLanguage, ForeignRegistry};
+    use crate::{Language, Registry};
     use neume_core::Event;
 
     fn parse_ly(src: &str) -> Schema {
-        ForeignRegistry::new()
-            .parse(ForeignLanguage::Lilypond, src.as_bytes(), "x.ly")
+        Registry::global()
+            .parse(Language::Lilypond, src.as_bytes(), "x.ly")
             .unwrap()
     }
 

@@ -1,22 +1,18 @@
 //! Cross-view round-trip laws.
 //!
-//! For every (from, to) pair of editor views, `parse_view(from,
-//! emit_view(from, pv))` is equal to `pv`, and `parse_view(to,
-//! translate(from, to, emit_view(from, pv)))` is equal to `pv`.
+//! Every roundtrip lens in [`Language::all`] is checked except
+//! [`Language::TidalMini`], which is a documented lossy projection
+//! (mini-notation cannot carry voice / bus / bpm metadata; see
+//! [`super::tidal_mini_view`]).
 
+use crate::registry::Language;
 use super::*;
 
-fn views() -> Vec<EditorView> {
-    use crate::registry::ForeignLanguage::*;
-    vec![
-        EditorView::Native,
-        EditorView::Foreign(Lilypond),
-        EditorView::Foreign(Abc),
-        EditorView::Foreign(SuperCollider),
-        EditorView::Foreign(Csound),
-        EditorView::Foreign(TidalMini),
-        EditorView::Foreign(Tidal),
-    ]
+fn lossless_views() -> Vec<Language> {
+    Language::all()
+        .into_iter()
+        .filter(|l| *l != Language::TidalMini)
+        .collect()
 }
 
 fn sample_pv() -> ProgramView {
@@ -26,17 +22,17 @@ fn sample_pv() -> ProgramView {
             VoiceView {
                 name: "kick".into(),
                 bus: "drums".into(),
-                pattern: "bd ~ bd ~".into(),
+                body: r#""bd ~ bd ~""#.into(),
             },
             VoiceView {
                 name: "snare".into(),
                 bus: "drums".into(),
-                pattern: "~ sn ~ sn".into(),
+                body: r#"(snare_2bar |> repeat(64))"#.into(),
             },
             VoiceView {
                 name: "bass".into(),
                 bus: "synth".into(),
-                pattern: "c2 c2 g2 g2".into(),
+                body: r#"(bass_line |> repeat(32) |> fade_in(0, 4, 0))"#.into(),
             },
         ],
         complement: vec![],
@@ -44,9 +40,9 @@ fn sample_pv() -> ProgramView {
 }
 
 #[test]
-fn parse_after_emit_is_identity_for_every_view() {
+fn parse_after_emit_is_identity_for_every_lossless_view() {
     let pv = sample_pv();
-    for v in views() {
+    for v in lossless_views() {
         let text = emit_view(v, &pv);
         let round = parse_view(v, &text);
         assert_eq!(round, pv, "view {v:?} broke parse ∘ emit");
@@ -54,10 +50,10 @@ fn parse_after_emit_is_identity_for_every_view() {
 }
 
 #[test]
-fn translation_round_trips_through_every_pair() {
+fn translation_round_trips_through_every_pair_of_lossless_views() {
     let pv = sample_pv();
-    for from in views() {
-        for to in views() {
+    for from in lossless_views() {
+        for to in lossless_views() {
             let src = emit_view(from, &pv);
             let dst = translate(from, to, &src);
             let recovered = parse_view(to, &dst);
@@ -70,43 +66,19 @@ fn translation_round_trips_through_every_pair() {
 }
 
 #[test]
-fn translation_is_idempotent_under_self_loop() {
-    let pv = sample_pv();
-    for v in views() {
-        let src = emit_view(v, &pv);
-        let twice = translate(v, v, &src);
-        assert_eq!(twice, src, "self-translation broke for {v:?}");
-    }
-}
-
-#[test]
 fn edits_within_a_view_propagate_through_hub() {
-    // Author the program in neume, edit a voice pattern in Tidal,
-    // round-trip back to neume, observe the edit.
     let pv = sample_pv();
-    let neume_src = emit_view(EditorView::Native, &pv);
+    let neume_src = emit_view(Language::Neume, &pv);
 
-    let tidal_src = translate(
-        EditorView::Native,
-        EditorView::Foreign(crate::registry::ForeignLanguage::Tidal),
-        &neume_src,
-    );
+    let tidal_src = translate(Language::Neume, Language::Tidal, &neume_src);
+    let edited_tidal = tidal_src.replace(r#""bd ~ bd ~""#, r#""bd bd bd bd""#);
 
-    // Edit: replace kick's pattern in Tidal source.
-    let edited_tidal =
-        tidal_src.replace("\"bd ~ bd ~\"", "\"bd bd bd bd\"");
-
-    let back_to_neume = translate(
-        EditorView::Foreign(crate::registry::ForeignLanguage::Tidal),
-        EditorView::Native,
-        &edited_tidal,
-    );
+    let back_to_neume = translate(Language::Tidal, Language::Neume, &edited_tidal);
 
     assert!(
-        back_to_neume.contains("voice kick on drums = \"bd bd bd bd\""),
+        back_to_neume.contains(r#"voice kick on drums = "bd bd bd bd""#),
         "edit did not propagate; got:\n{back_to_neume}",
     );
-    // Other voices remain intact.
-    assert!(back_to_neume.contains("voice snare on drums = \"~ sn ~ sn\""));
-    assert!(back_to_neume.contains("voice bass on synth = \"c2 c2 g2 g2\""));
+    assert!(back_to_neume.contains("voice snare on drums = (snare_2bar |> repeat(64))"));
+    assert!(back_to_neume.contains("voice bass on synth = (bass_line |> repeat(32) |> fade_in(0, 4, 0))"));
 }

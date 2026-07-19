@@ -18,16 +18,18 @@ neume-cat       = { path = "../neume-cat" }
 neume-bus       = { path = "../neume-bus" }
 neume-dsp       = { path = "../neume-dsp" }
 neume-effect    = { path = "../neume-effect" }
+neume-grammar   = { path = "../neume-grammar" }
+neume-dsl       = { path = "../neume-dsl" }
+tree-sitter     = { workspace = true }
 # All panproto-* pinned to the same git tag so type identity holds
 # across crate boundaries. The crates.io distribution of panproto-grammars
 # is stub-only; the git tag bundles the actual grammar binaries.
-panproto-gat    = { git = "https://github.com/panproto/panproto.git", tag = "v0.48.1" }
-panproto-schema = { git = "https://github.com/panproto/panproto.git", tag = "v0.48.1" }
-panproto-lens   = { git = "https://github.com/panproto/panproto.git", tag = "v0.48.1" }
-panproto-mig    = { git = "https://github.com/panproto/panproto.git", tag = "v0.48.1" }
-panproto-parse  = { git = "https://github.com/panproto/panproto.git", tag = "v0.48.1", features = ["group-music", "lang-haskell"] }
-panproto-grammars = { git = "https://github.com/panproto/panproto.git", tag = "v0.48.1", features = ["group-music", "lang-haskell"] }
-regex           = "1"
+panproto-gat    = { git = "https://github.com/panproto/panproto.git", tag = "v0.50.0" }
+panproto-schema = { git = "https://github.com/panproto/panproto.git", tag = "v0.50.0" }
+panproto-lens   = { git = "https://github.com/panproto/panproto.git", tag = "v0.50.0" }
+panproto-mig    = { git = "https://github.com/panproto/panproto.git", tag = "v0.50.0" }
+panproto-parse  = { git = "https://github.com/panproto/panproto.git", tag = "v0.50.0", default-features = false, features = ["group-music", "lang-haskell"] }
+panproto-grammars = { git = "https://github.com/panproto/panproto.git", tag = "v0.50.0", default-features = false, features = ["group-music", "lang-haskell"] }
 serde           = { workspace = true }
 thiserror       = { workspace = true }
 

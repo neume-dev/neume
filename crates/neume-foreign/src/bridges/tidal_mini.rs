@@ -21,7 +21,7 @@
 //! registry exposes.
 
 use neume_core::ticks::{BAR, Ticks};
-use neume_core::{MidiEvent, Pattern};
+use neume_core::{Event, MidiEvent, Pattern};
 use panproto_gat::Name;
 use panproto_schema::{Constraint, Schema, Vertex};
 use thiserror::Error;
@@ -85,17 +85,28 @@ pub struct ResolvedSample {
 #[must_use]
 pub fn resolve_sample_fields(name: &str, suffix: Option<&str>) -> ResolvedSample {
     if let Some(drum_pitch) = sample_name_to_drum_pitch(name) {
-        ResolvedSample {
+        return ResolvedSample {
             pitch: drum_pitch,
             channel: 9,
-        }
-    } else {
-        let offset: i32 = suffix.and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
-        let pitch = (60 + offset).clamp(0, 127) as u8;
-        ResolvedSample {
-            pitch,
-            channel: 0,
-        }
+        };
+    }
+    // Try the pitched-note form (`c2`, `ds5`, `a#3`, `db5`) — the
+    // neume DSL's mini parser knows how to read it. This is the
+    // path that makes voices like `voice bass on synth = "c2 e2 g2
+    // c3"` round-trip through Lilypond / ABC / any view that
+    // preserves the pattern's pitches. Without it the bridge
+    // treated `c2` as the opaque sample "c2" with no octave
+    // semantics, collapsing every pitched token to middle C.
+    if let Some(pitch) = neume_dsl::mini::resolve_token(name) {
+        return ResolvedSample { pitch, channel: 0 };
+    }
+    // Final fallback: an unknown sample name plus an optional
+    // numeric `:N` suffix selects a slot relative to middle C.
+    let offset: i32 = suffix.and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
+    let pitch = (60 + offset).clamp(0, 127) as u8;
+    ResolvedSample {
+        pitch,
+        channel: 0,
     }
 }
 
@@ -236,15 +247,177 @@ pub fn tidal_mini_to_pattern(schema: &Schema) -> Result<Pattern<MidiEvent>, Tida
     Ok(Pattern::from_events(events, "tidal_mini"))
 }
 
+/// Reverse of [`tidal_mini_to_pattern`]: render a `Pattern<MidiEvent>`
+/// as a mini-notation source string.
+///
+/// The encoding determines the slot count from the events' minimum
+/// duration (`min_dur`): the bar `BAR` divides into `BAR / min_dur`
+/// equal slots. Each slot becomes either a sample-name token (when
+/// an event starts at that tick) or `~` (otherwise). The mapping
+/// from MIDI pitch back to sample name is the inverse of
+/// [`sample_name_to_drum_pitch`] for drum-kit pitches on channel 9;
+/// melodic events emit `?` since their original sample name isn't
+/// recoverable from pitch alone.
+///
+/// The returned string does *not* include surrounding quotes; the
+/// caller wraps it (e.g. as `"<mini>"`) for embedding in a `voice ...
+/// = ...` declaration.
+#[must_use]
+pub fn pattern_to_mini_string(pattern: &Pattern<MidiEvent>) -> String {
+    pattern_to_mini_string_for_bus(pattern, "drums")
+}
+
+/// Bus-aware inverse: like [`pattern_to_mini_string`] but disambiguates
+/// drum-vs-pitched naming for ambiguous MIDI pitches.
+///
+/// Several MIDI pitches sit at the intersection of the GM drum kit
+/// and the chromatic pitch alphabet: e.g. MIDI 36 is both
+/// `bd` (kick) and `c2` (note C, octave 2). The forward neume mini
+/// parser distinguishes the two via the input token's spelling
+/// (`bd` versus `c2`); the reverse can't tell from the MIDI pitch
+/// alone whether the user intended a drum or a pitched note.
+///
+/// The `bus` argument carries the user-author intent through. A
+/// voice routed to a percussion bus ("drums", "perc", "kit",
+/// anything containing "drum"/"perc"/"beat") is naming drums and
+/// gets drum names back. Anything else (synth, lead, bass, pad,
+/// ambient, …) is treated as melodic and gets pitched names back
+/// (`c2`, `e2`, `g2`, …).
+///
+/// Pitches outside both tables fall back to `?`.
+#[must_use]
+pub fn pattern_to_mini_string_for_bus(
+    pattern: &Pattern<MidiEvent>,
+    bus: &str,
+) -> String {
+    let events = pattern.events();
+    if events.is_empty() {
+        return String::new();
+    }
+    let min_dur: Ticks = events
+        .iter()
+        .map(|e| e.duration_ticks())
+        .min()
+        .unwrap_or(BAR);
+    let slot_ticks = min_dur.max(1);
+    let slots = (BAR / slot_ticks).max(1) as usize;
+    let drum_bus = bus_is_percussive(bus);
+    let mut tokens: Vec<String> = Vec::with_capacity(slots);
+    for i in 0..slots {
+        let t: Ticks = slot_ticks * i as i64;
+        match events.iter().find(|e| e.start_tick() == t) {
+            Some(ev) => tokens.push(name_event_for_bus(ev.pitch, ev.channel, drum_bus)),
+            None => tokens.push("~".into()),
+        }
+    }
+    tokens.join(" ")
+}
+
+fn bus_is_percussive(bus: &str) -> bool {
+    let l = bus.to_ascii_lowercase();
+    l.contains("drum") || l.contains("perc") || l.contains("beat") || l.contains("kit")
+}
+
+fn name_event_for_bus(pitch: u8, channel: u8, drum_bus: bool) -> String {
+    if drum_bus {
+        let s = midi_pitch_to_sample_name(pitch, channel);
+        if s != "?" {
+            return s.to_owned();
+        }
+        // Drum bus but the pitch isn't in the drum table — fall
+        // through to the pitched form so we at least round-trip
+        // back to *some* note rather than `?`.
+    }
+    midi_pitch_to_pitched_name(pitch)
+}
+
+/// Inverse of [`sample_name_to_drum_pitch`] for drum-kit pitches.
+///
+/// The channel argument is informational: when it is the GM percussion
+/// channel (9) we trust the pitch and resolve from the drum table.
+/// When it is 0, the event came from a foreign view that does not
+/// encode MIDI channels (Lilypond, ABC) — in that case we still
+/// resolve drum-kit pitches from the table, since the pitches
+/// themselves are unambiguous on the GM mapping. Pitches not in the
+/// table return `"?"` (the canonical unknown-sample placeholder).
+/// Render a MIDI pitch as a tidal-mini *pitched* token in
+/// `letter[accidental]octave` form (e.g. `c2`, `ds5`, `a4`).
+///
+/// This is the inverse of [`crate::mini::resolve_token`]'s pitched
+/// branch: a token `c2` resolves to `(0 + (2+1)*12) = 36` via the
+/// neume mini parser's "absolute" octave convention; this function
+/// reverses the same convention. `pitch / 12 - 1` recovers the
+/// octave; `pitch % 12` selects the natural-or-sharp letter pair.
+/// Sharp accidentals use the `s` suffix (e.g. `cs2`) because
+/// tidal-mini's tokenizer rejects `#`-quoted forms inside the same
+/// word token.
+///
+/// Returns a [`String`] (allocates) rather than `&'static str`
+/// because the octave digit varies per pitch.
+#[must_use]
+pub fn midi_pitch_to_pitched_name(pitch: u8) -> String {
+    // Octave: MIDI 0 = C-1 in the General MIDI convention; this
+    // workspace's tidal-mini parser uses the same shift, so `c2` =
+    // MIDI 36 = (2+1)*12 + 0. Equivalently `octave = pitch/12 - 1`.
+    let octave: i32 = (i32::from(pitch) / 12) - 1;
+    let (letter, accidental) = match pitch % 12 {
+        0 => ('c', ""),
+        1 => ('c', "s"),
+        2 => ('d', ""),
+        3 => ('d', "s"),
+        4 => ('e', ""),
+        5 => ('f', ""),
+        6 => ('f', "s"),
+        7 => ('g', ""),
+        8 => ('g', "s"),
+        9 => ('a', ""),
+        10 => ('a', "s"),
+        11 => ('b', ""),
+        _ => unreachable!(),
+    };
+    format!("{letter}{accidental}{octave}")
+}
+
+/// Map a MIDI pitch back to its canonical Tidal-mini drum-sample
+/// name, or `"?"` for pitches outside the General-MIDI drum kit.
+///
+/// The `channel` argument is informational only. Where the forward
+/// drum table accepts multiple aliases for one pitch
+/// (`hh`/`ch`, `bd`/`kick`, `sn`/`snare`, …) the inverse picks the
+/// short two-letter Tidal canonical (`hh`, `bd`, `sn`, …); users
+/// who wrote the alias form (`ch`, `kick`, `snare`) see it
+/// normalised to the canonical on round-trip.
+#[must_use]
+pub fn midi_pitch_to_sample_name(pitch: u8, _channel: u8) -> &'static str {
+    match pitch {
+        36 => "bd",
+        38 => "sn",
+        39 => "cp",
+        43 => "lt",
+        47 => "mt",
+        50 => "ht",
+        // 42 is closed hi-hat. Both `ch` and `hh` are aliases; we
+        // canonicalise to `hh` since that's the more frequent write
+        // form in tidal / strudel sources and the one round-trip
+        // tests assert against.
+        42 => "hh",
+        46 => "oh",
+        49 => "cr",
+        51 => "rd",
+        56 => "cb",
+        _ => "?",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ForeignLanguage, ForeignRegistry};
+    use crate::{Language, Registry};
     use neume_core::Event;
 
     fn parse_tidal(src: &str) -> Schema {
-        ForeignRegistry::new()
-            .parse(ForeignLanguage::TidalMini, src.as_bytes(), "test.tidal")
+        Registry::global()
+            .parse(Language::TidalMini, src.as_bytes(), "test.tidal")
             .unwrap()
     }
 

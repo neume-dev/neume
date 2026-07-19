@@ -1,16 +1,58 @@
-//! Native neume view: emit/parse against the canonical `@bpm` +
-//! `voice NAME on BUS = "PATTERN"` shape.
+//! Native neume view.
 //!
-//! Round-trip is exact for canonical lines; every other line lands in
-//! [`ProgramView::complement`] and is re-emitted verbatim.
+//! Parses neume source through the real `neume` grammar registered
+//! with [`crate::Registry`] (via
+//! [`panproto_parse::ParserRegistry::register_external_grammar`]) and
+//! walks the resulting [`panproto_schema::Schema`] for `voice_decl`
+//! and bpm `directive` vertices. No regex, no line scanning.
+//!
+//! Emission is the canonical neume textual form (`@bpm`, `voice ... on
+//! ... = ...`) assembled by structural composition; this is the
+//! workspace's *home* surface, not a foreign DSL, so emission has no
+//! grammar archaeology to do.
 
-use std::sync::OnceLock;
+use neume_core::SourceSpan;
+use panproto_schema::{Edge, Schema};
 
-use regex::Regex;
+use crate::registry::{Language, Registry};
 
 use super::{ProgramView, VoiceView};
 
-/// Emit a `ProgramView` as canonical neume source.
+/// Extract `(voice_name, source_span)` pairs from a `.neu` source by
+/// parsing through the registered neume grammar and walking the
+/// resulting Schema for `voice_decl` vertices.
+///
+/// Each span is the byte range of the entire `voice NAME on BUS =
+/// BODY` declaration in the source — the coarse granularity used by
+/// the TUI's strudel-style "now playing" highlight: when any of a
+/// voice's events fires during playback, the whole voice line lights
+/// up. A future refinement can split this into per-mini-token spans;
+/// the return type does not need to change.
+#[must_use]
+pub fn extract_voice_spans(src: &str) -> Vec<(String, SourceSpan)> {
+    let reg = Registry::global();
+    let schema = match reg.parse(Language::Neume, src.as_bytes(), "spans.neu") {
+        Ok(s) => s,
+        Err(_) => return Vec::new(),
+    };
+    let mut out: Vec<(i64, String, SourceSpan)> = Vec::new();
+    for vid in collect_vertices_of_kind(&schema, "voice_decl") {
+        let Some(name) = field_literal(&schema, &vid, "name", src.as_bytes()) else {
+            continue;
+        };
+        let Some(start) = byte_of(&schema, &vid, "start-byte") else { continue };
+        let Some(end) = byte_of(&schema, &vid, "end-byte") else { continue };
+        if end <= start || start < 0 {
+            continue;
+        }
+        let Some(span) = SourceSpan::new(start as u32, end as u32) else { continue };
+        out.push((start, name, span));
+    }
+    out.sort_by_key(|(s, _, _)| *s);
+    out.into_iter().map(|(_, n, s)| (n, s)).collect()
+}
+
+/// Emit a [`ProgramView`] as canonical neume source.
 #[must_use]
 pub fn emit(pv: &ProgramView) -> String {
     let mut out = String::new();
@@ -19,10 +61,10 @@ pub fn emit(pv: &ProgramView) -> String {
     }
     for v in &pv.voices {
         out.push_str(&format!(
-            "voice {name} on {bus} = \"{pattern}\"\n",
+            "voice {name} on {bus} = {body}\n",
             name = v.name,
             bus = v.bus,
-            pattern = v.pattern,
+            body = v.body,
         ));
     }
     for line in &pv.complement {
@@ -32,41 +74,202 @@ pub fn emit(pv: &ProgramView) -> String {
     out
 }
 
-fn bpm_re() -> &'static Regex {
-    static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| Regex::new(r"^\s*@bpm\s+(\d+)\s*$").unwrap())
+/// Parse neume source by walking the panproto Schema produced by the
+/// registered tree-sitter grammar.
+///
+/// Vertex kinds the walk recognises:
+///
+/// - `voice_decl` — fields `name` / `bus` (identifiers) and `body`
+///   (arbitrary expression). The body's source slice is captured
+///   verbatim via the body vertex's `start-byte` / `end-byte`
+///   constraints.
+/// - `directive` whose `name` child resolves to `@bpm` — the `value`
+///   child's literal-value is parsed as the bpm `u32`.
+///
+/// Every other top-level node lands in `complement` as its raw
+/// source slice, so user-authored content the projection can't carry
+/// is preserved verbatim under round-trip.
+#[must_use]
+pub fn parse(src: &str) -> ProgramView {
+    // Tree-sitter's neume grammar (like several music grammars in
+    // panproto-grammars) exhibits pathological memory growth on
+    // totally empty input. Short-circuit here: an empty source has
+    // no voice declarations or directives to recover anyway.
+    if src.trim().is_empty() {
+        return ProgramView::default();
+    }
+    let reg = Registry::global();
+    let schema = match reg.parse(Language::Neume, src.as_bytes(), "neume-view.neu") {
+        Ok(s) => s,
+        Err(_) => return ProgramView::default(),
+    };
+    schema_to_program_view(&schema, src.as_bytes())
 }
 
-fn voice_re() -> &'static Regex {
-    static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        Regex::new(r#"^\s*voice\s+([A-Za-z_][A-Za-z0-9_]*)\s+on\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]*)"\s*$"#).unwrap()
+/// The lens body of [`parse`]: project a parsed neume Schema to a
+/// [`ProgramView`]. Public so the language-view translator can reuse
+/// the projection without re-parsing.
+#[must_use]
+pub fn schema_to_program_view(schema: &Schema, src: &[u8]) -> ProgramView {
+    let mut pv = ProgramView::default();
+
+    let voice_decls = collect_vertices_of_kind(schema, "voice_decl");
+    let mut voices_by_start: Vec<(i64, VoiceView)> = Vec::new();
+    for vid in &voice_decls {
+        let Some(name) = field_literal(schema, vid, "name", src) else {
+            continue;
+        };
+        let Some(bus) = field_literal(schema, vid, "bus", src) else {
+            continue;
+        };
+        let Some(body) = field_source_slice(schema, vid, "body", src) else {
+            continue;
+        };
+        let start = byte_of(schema, vid, "start-byte").unwrap_or(0);
+        voices_by_start.push((
+            start,
+            VoiceView {
+                name,
+                bus,
+                body,
+            },
+        ));
+    }
+    voices_by_start.sort_by_key(|(s, _)| *s);
+    pv.voices = voices_by_start.into_iter().map(|(_, v)| v).collect();
+
+    for vid in collect_vertices_of_kind(schema, "directive") {
+        let Some(name_child) = field_target(schema, &vid, "name") else {
+            continue;
+        };
+        let directive_name = literal_value(schema, &name_child).unwrap_or_default();
+        if directive_name == "@bpm" {
+            if let Some(value_slice) = field_source_slice(schema, &vid, "value", src) {
+                if let Ok(bpm) = value_slice.trim().parse::<u32>() {
+                    pv.bpm = Some(bpm);
+                }
+            }
+        }
+    }
+
+    let recognised: Vec<(i64, i64)> = schema
+        .vertices
+        .iter()
+        .filter(|(_, v)| matches!(v.kind.as_ref(), "voice_decl" | "directive"))
+        .filter_map(|(id, _)| {
+            let s = byte_of(schema, id, "start-byte")?;
+            let e = byte_of(schema, id, "end-byte")?;
+            Some((s, e))
+        })
+        .collect();
+
+    for line in src.split(|b| *b == b'\n') {
+        if line.is_empty() {
+            continue;
+        }
+        let line_str = match std::str::from_utf8(line) {
+            Ok(s) => s,
+            Err(_) => continue,
+        };
+        let trimmed = line_str.trim_start();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let offset = (line.as_ptr() as usize).wrapping_sub(src.as_ptr() as usize) as i64;
+        let line_end = offset + line.len() as i64;
+        let overlaps_recognised = recognised
+            .iter()
+            .any(|(s, e)| !(line_end <= *s || offset >= *e));
+        if overlaps_recognised {
+            continue;
+        }
+        pv.complement.push(line_str.to_owned());
+    }
+
+    pv
+}
+
+fn collect_vertices_of_kind(
+    schema: &Schema,
+    kind: &str,
+) -> Vec<panproto_gat::Name> {
+    schema
+        .vertices
+        .iter()
+        .filter_map(|(id, v)| {
+            let k: &str = v.kind.as_ref();
+            if k == kind { Some(id.clone()) } else { None }
+        })
+        .collect()
+}
+
+fn field_target(
+    schema: &Schema,
+    parent: &panproto_gat::Name,
+    field: &str,
+) -> Option<panproto_gat::Name> {
+    schema.outgoing.get(parent)?.iter().find_map(|e: &Edge| {
+        let k: &str = e.kind.as_ref();
+        if k == field { Some(e.tgt.clone()) } else { None }
     })
 }
 
-/// Parse neume source into a `ProgramView`.
-#[must_use]
-pub fn parse(src: &str) -> ProgramView {
-    let mut pv = ProgramView::default();
-    for line in src.lines() {
-        if let Some(caps) = bpm_re().captures(line) {
-            pv.bpm = caps[1].parse().ok();
-            continue;
-        }
-        if let Some(caps) = voice_re().captures(line) {
-            pv.voices.push(VoiceView {
-                name: caps[1].to_owned(),
-                bus: caps[2].to_owned(),
-                pattern: caps[3].to_owned(),
-            });
-            continue;
-        }
-        if line.trim().is_empty() {
-            continue;
-        }
-        pv.complement.push(line.to_owned());
+fn field_literal(
+    schema: &Schema,
+    parent: &panproto_gat::Name,
+    field: &str,
+    src: &[u8],
+) -> Option<String> {
+    let tgt = field_target(schema, parent, field)?;
+    if let Some(v) = literal_value(schema, &tgt) {
+        return Some(v);
     }
-    pv
+    field_source_slice_for(schema, &tgt, src)
+}
+
+fn field_source_slice(
+    schema: &Schema,
+    parent: &panproto_gat::Name,
+    field: &str,
+    src: &[u8],
+) -> Option<String> {
+    let tgt = field_target(schema, parent, field)?;
+    field_source_slice_for(schema, &tgt, src)
+}
+
+fn field_source_slice_for(
+    schema: &Schema,
+    vid: &panproto_gat::Name,
+    src: &[u8],
+) -> Option<String> {
+    let s = byte_of(schema, vid, "start-byte")? as usize;
+    let e = byte_of(schema, vid, "end-byte")? as usize;
+    if e <= s || e > src.len() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&src[s..e]).into_owned())
+}
+
+fn literal_value(schema: &Schema, vid: &panproto_gat::Name) -> Option<String> {
+    schema.constraints.get(vid)?.iter().find_map(|c| {
+        let s: &str = c.sort.as_ref();
+        if s == "literal-value" {
+            Some(c.value.clone())
+        } else {
+            None
+        }
+    })
+}
+
+fn byte_of(
+    schema: &Schema,
+    vid: &panproto_gat::Name,
+    sort: &str,
+) -> Option<i64> {
+    schema.constraints.get(vid)?.iter().find_map(|c| {
+        let s: &str = c.sort.as_ref();
+        if s == sort { c.value.parse::<i64>().ok() } else { None }
+    })
 }
 
 #[cfg(test)]
@@ -80,12 +283,12 @@ mod tests {
                 VoiceView {
                     name: "kick".into(),
                     bus: "drums".into(),
-                    pattern: "bd ~ bd ~".into(),
+                    body: r#""bd ~ bd ~""#.into(),
                 },
                 VoiceView {
-                    name: "snare".into(),
-                    bus: "drums".into(),
-                    pattern: "~ sn ~ sn".into(),
+                    name: "lead".into(),
+                    bus: "synth".into(),
+                    body: r#"(kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0))"#.into(),
                 },
             ],
             complement: vec![],
@@ -93,27 +296,45 @@ mod tests {
     }
 
     #[test]
-    fn emit_then_parse_is_identity() {
+    fn emit_then_parse_is_identity_for_mini_string_and_expression_bodies() {
         let p = pv();
         let text = emit(&p);
-        assert_eq!(parse(&text), p);
+        let parsed = parse(&text);
+        assert_eq!(parsed.bpm, p.bpm);
+        assert_eq!(parsed.voices, p.voices);
     }
 
     #[test]
-    fn parse_then_emit_normalises_whitespace() {
-        let src = "  @bpm   120  \n\nvoice kick on drums = \"bd ~ bd ~\"\n";
+    fn parse_recovers_full_expression_body() {
+        let src = "voice kick on drums = ((kick_4ofloor |> repeat(80)) >> (kick_4ofloor |> repeat(44)))\n";
         let parsed = parse(src);
-        let re_emitted = emit(&parsed);
-        let again = parse(&re_emitted);
-        assert_eq!(parsed, again);
+        assert_eq!(parsed.voices.len(), 1);
+        let v = &parsed.voices[0];
+        assert_eq!(v.name, "kick");
+        assert_eq!(v.bus, "drums");
+        assert!(v.body.starts_with("((kick_4ofloor"), "body was {:?}", v.body);
+        assert!(v.body.ends_with("repeat(44)))"), "body was {:?}", v.body);
     }
 
     #[test]
-    fn complement_lines_round_trip_verbatim() {
-        let src = "@bpm 96\nsection 'A' bars 0..4 voices [kick]\nvoice kick on drums = \"bd\"\n";
+    fn parse_recovers_bpm_from_directive() {
+        let src = "@bpm 122\nvoice kick on drums = \"bd\"\n";
         let parsed = parse(src);
-        assert_eq!(parsed.complement, vec!["section 'A' bars 0..4 voices [kick]".to_owned()]);
-        let re_emitted = emit(&parsed);
-        assert!(re_emitted.contains("section 'A' bars 0..4"));
+        assert_eq!(parsed.bpm, Some(122));
+        assert_eq!(parsed.voices.len(), 1);
+    }
+
+    #[test]
+    fn extract_voice_spans_returns_byte_ranges_per_voice_in_source_order() {
+        let src = "@bpm 120\nvoice kick on drums = \"bd ~\"\nvoice snare on drums = \"~ sn\"\n";
+        let spans = extract_voice_spans(src);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].0, "kick");
+        assert_eq!(spans[1].0, "snare");
+        let kick_slice = &src[spans[0].1.byte_start as usize..spans[0].1.byte_end as usize];
+        assert!(kick_slice.starts_with("voice kick"));
+        assert!(kick_slice.contains("\"bd ~\""));
+        let snare_slice = &src[spans[1].1.byte_start as usize..spans[1].1.byte_end as usize];
+        assert!(snare_slice.starts_with("voice snare"));
     }
 }

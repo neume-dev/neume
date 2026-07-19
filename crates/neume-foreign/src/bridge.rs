@@ -18,7 +18,7 @@
 
 use panproto_schema::Schema;
 
-use crate::registry::{ForeignError, ForeignLanguage, ForeignRegistry};
+use crate::registry::{LanguageError, Language, Registry};
 
 /// Summary of a parsed foreign Schema. Mathematically: a *projection* of
 /// the Schema down to a pair of cardinality invariants (vertex count, edge
@@ -49,13 +49,13 @@ impl SchemaSummary {
 ///
 /// # Errors
 ///
-/// Forwards parse errors from [`ForeignRegistry::parse`].
+/// Forwards parse errors from [`Registry::parse`].
 pub fn parse_to_schema_and_summary(
-    registry: &ForeignRegistry,
-    language: ForeignLanguage,
+    registry: &Registry,
+    language: Language,
     source: &[u8],
     path: &str,
-) -> Result<(Schema, SchemaSummary), ForeignError> {
+) -> Result<(Schema, SchemaSummary), LanguageError> {
     let schema = registry.parse(language, source, path)?;
     let summary = SchemaSummary::from_schema(&schema);
     Ok((schema, summary))

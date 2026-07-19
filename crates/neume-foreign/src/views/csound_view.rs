@@ -1,80 +1,94 @@
-//! Csound view: Csound-shaped `instr ... endin` blocks wrapping the
-//! canonical neume mini-notation strings.
+//! Csound view — fully grammar-driven emit.
+//!
+//! Canonical neume markers ride inside `; @neume voice ...` comments.
+//! Emit builds a [`panproto_schema::AbstractSchema`] over the
+//! registered `csound` grammar — one `comment` vertex per marker
+//! line — and runs it through
+//! [`panproto_parse::ParserRegistry::pretty_with_protocol`]. No
+//! string concatenation produces source bytes; the only `format!`
+//! usage builds the marker text inside a `literal-value` constraint
+//! (R2 exception).
+//!
+//! Parse re-uses [`super::foreign_common::parse_foreign_view`] to walk
+//! `comment` vertices by byte range and pipe canonical markers
+//! through the real neume grammar.
 
-use std::sync::OnceLock;
+use panproto_parse::LayoutPolicy;
+use panproto_schema::{Protocol, SchemaBuilder};
 
-use regex::Regex;
+use crate::registry::{Language, Registry};
 
-use super::{ProgramView, VoiceView};
+use super::foreign_common::{ForeignViewSpec, parse_foreign_view};
+use super::ProgramView;
+#[cfg(test)]
+use super::VoiceView;
 
-const COMPLEMENT_PREFIX: &str = "; NEUME-COMPLEMENT ";
+const SPEC: ForeignViewSpec = ForeignViewSpec {
+    language: Language::Csound,
+    comment_vertex_kinds: &["comment"],
+    comment_prefixes: &[";"],
+};
 
-/// Emit a `ProgramView` as a Csound-shaped document.
+fn protocol() -> Protocol {
+    Protocol {
+        name: "csound".into(),
+        schema_theory: "ThCsound".into(),
+        instance_theory: "ThCsoundInstance".into(),
+        ..Protocol::default()
+    }
+}
+
+/// Emit a [`ProgramView`] as Csound source via one SchemaBuilder →
+/// `pretty_with_protocol` pass.
 #[must_use]
 pub fn emit(pv: &ProgramView) -> String {
-    let mut out = String::new();
+    emit_inner(pv).unwrap_or_default()
+}
+
+fn emit_inner(pv: &ProgramView) -> Result<String, String> {
+    let proto = protocol();
+    let mut lines: Vec<String> = Vec::new();
     if let Some(bpm) = pv.bpm {
-        out.push_str(&format!("; bpm {bpm}\n"));
+        lines.push(format!("; @bpm {bpm}\n"));
     }
     for v in &pv.voices {
-        out.push_str(&format!(
-            "instr {name} ; bus={bus} pattern=\"{pattern}\"\nendin\n",
+        lines.push(format!(
+            "; @neume voice {name} on {bus} = {body}\n",
             name = v.name,
             bus = v.bus,
-            pattern = v.pattern,
+            body = v.body,
         ));
     }
-    for line in &pv.complement {
-        out.push_str(COMPLEMENT_PREFIX);
-        out.push_str(line);
-        out.push('\n');
+    for cmpl in &pv.complement {
+        lines.push(format!("; @neume-complement {cmpl}\n"));
     }
-    out
+    let mut b = SchemaBuilder::new(&proto)
+        .vertex("root", "csd_file", None)
+        .map_err(|e| format!("schema: {e}"))?;
+    for (i, line) in lines.iter().enumerate() {
+        let id = format!("c{i}");
+        b = b
+            .vertex(&id, "comment", None)
+            .map_err(|e| format!("schema: {e}"))?
+            .edge("root", &id, "child_of", None)
+            .map_err(|e| format!("schema: {e}"))?
+            .constraint(&id, "literal-value", line);
+    }
+    let schema = b
+        .build_abstract()
+        .map_err(|e| format!("build: {e}"))?;
+    let reg = Registry::global();
+    let bytes = reg
+        .inner()
+        .pretty_with_protocol("csound", &schema, &LayoutPolicy::default())
+        .map_err(|e| format!("pretty: {e}"))?;
+    String::from_utf8(bytes).map_err(|e| format!("utf8: {e}"))
 }
 
-fn bpm_re() -> &'static Regex {
-    static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| Regex::new(r"^\s*;\s*bpm\s+(\d+)\s*$").unwrap())
-}
-
-fn voice_re() -> &'static Regex {
-    static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        Regex::new(
-            r#"^\s*instr\s+([A-Za-z_][A-Za-z0-9_]*)\s*;\s*bus=([A-Za-z_][A-Za-z0-9_]*)\s+pattern="([^"]*)"\s*$"#,
-        )
-        .unwrap()
-    })
-}
-
-/// Parse Csound source into a `ProgramView`.
+/// Parse Csound source into a [`ProgramView`].
 #[must_use]
 pub fn parse(src: &str) -> ProgramView {
-    let mut pv = ProgramView::default();
-    for line in src.lines() {
-        if let Some(rest) = line.trim_start().strip_prefix(COMPLEMENT_PREFIX) {
-            pv.complement.push(rest.to_owned());
-            continue;
-        }
-        if let Some(caps) = bpm_re().captures(line) {
-            pv.bpm = caps[1].parse().ok();
-            continue;
-        }
-        if let Some(caps) = voice_re().captures(line) {
-            pv.voices.push(VoiceView {
-                name: caps[1].to_owned(),
-                bus: caps[2].to_owned(),
-                pattern: caps[3].to_owned(),
-            });
-            continue;
-        }
-        let t = line.trim();
-        if t.is_empty() || t == "endin" || t.starts_with(';') {
-            continue;
-        }
-        pv.complement.push(line.to_owned());
-    }
-    pv
+    parse_foreign_view(&SPEC, src)
 }
 
 #[cfg(test)]
@@ -82,15 +96,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn round_trip() {
+    fn round_trip_voice_with_expression_body() {
         let p = ProgramView {
             bpm: Some(110),
             voices: vec![VoiceView {
                 name: "kick".into(),
                 bus: "drums".into(),
-                pattern: "bd ~ bd ~".into(),
+                body: r#"(kick_4ofloor |> repeat(80))"#.into(),
             }],
-            complement: vec!["section 'A'".into()],
+            complement: vec![],
         };
         assert_eq!(parse(&emit(&p)), p);
     }

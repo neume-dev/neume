@@ -38,7 +38,7 @@ use thiserror::Error;
 use crate::bridges::tidal_mini_full::{
     tidal_mini_to_annotated_pattern, TidalMiniFullError,
 };
-use crate::registry::{ForeignError, ForeignLanguage, ForeignRegistry};
+use crate::registry::{LanguageError, Language, Registry};
 
 /// Errors raised by the complete Tidal bridge.
 #[derive(Debug, Error)]
@@ -54,8 +54,8 @@ pub enum TidalFullError {
     MiniBridge(#[from] TidalMiniFullError),
 }
 
-impl From<ForeignError> for TidalFullError {
-    fn from(e: ForeignError) -> Self {
+impl From<LanguageError> for TidalFullError {
+    fn from(e: LanguageError) -> Self {
         Self::HostParse(format!("{e}"))
     }
 }
@@ -122,11 +122,35 @@ pub struct ControlMerge {
     pub mini_notation: String,
 }
 
+/// Discriminator for a Tidal binding's channel: either a stock
+/// `d1`–`dN` channel or a user-named `p "name"` binding.
+///
+/// This is the AST-shape representation of the channel; the
+/// `TidalConnection::channel` field collapses the same information
+/// to a display string for callers that don't care about the
+/// distinction.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChannelKind {
+    /// Stock numbered channel like `d1`, `d12`. The string holds the
+    /// raw identifier as the parser saw it (`d1`, `d12`).
+    Dn(String),
+    /// User-named binding via `p "name"`. The string holds the
+    /// unquoted name (`kick`, `lead`).
+    PName(String),
+}
+
 /// One Tidal connection: `d1 $ ... s "bd sn" # gain "0.8" ...`.
 #[derive(Clone, Debug)]
 pub struct TidalConnection {
-    /// Connection identifier (`"d1"`, `"d2"`, `"p main"`).
+    /// Connection identifier as a display string (`"d1"`, `"d2"`,
+    /// `"p main"`). For structured access without string parsing,
+    /// use [`Self::channel_kind`].
     pub channel: String,
+    /// Structured channel form: either a `dN` binding or a `p
+    /// "name"` binding with the resolved name field. View-layer
+    /// consumers can inspect this directly instead of re-parsing
+    /// the `channel` display string.
+    pub channel_kind: ChannelKind,
     /// Base pattern from the mini-notation string.
     pub pattern: Pattern<AnnotatedMidiEvent>,
     /// The pattern-source function name (`"s"`, `"n"`, `"note"`,
@@ -146,7 +170,15 @@ pub struct TidalConnection {
 
 /// Pattern-source function names. These are the Haskell functions
 /// that accept a mini-notation string and return a `Pattern`.
-const PATTERN_SOURCE_FNS: &[&str] = &["s", "n", "note", "sound", "midinote"];
+///
+/// `neume` is a workspace-local extension: when the neume-foreign
+/// language view round-trips a voice body that is *not* a mini-notation
+/// literal (e.g. a lens-chain expression like `(kick |> repeat(80))`),
+/// it carries the body verbatim under the sentinel `neume "<body>"`.
+/// The forward bridge needs to recognise this sentinel as a
+/// pattern-source slot so the body's string literal is captured and
+/// returned to the caller intact.
+const PATTERN_SOURCE_FNS: &[&str] = &["s", "n", "note", "sound", "midinote", "neume"];
 
 /// Channel binding names (`d1`, `d2`, ...). The Tidal stdlib exposes
 /// `d1..d16` plus user-defined connections via `p "name"`.
@@ -176,10 +208,15 @@ const TRANSFORM_FNS: &[&str] = &[
 ];
 
 /// Recognised control-pattern names.
+///
+/// `bus` is a neume extension: Tidal stock has no bus concept, but
+/// the neume language view encodes its voice → bus assignment as a
+/// `# bus "<name>"` control merge so the full round-trip preserves
+/// neume's bus topology through the Tidal surface.
 const CONTROL_FNS: &[&str] = &[
     "gain", "pan", "room", "dry", "lpf", "hpf", "bpf", "resonance", "attack", "release",
     "sustain", "hold", "speed", "vowel", "cut", "shape", "crush", "coarse", "delay",
-    "delaytime", "delayfeedback", "orbit",
+    "delaytime", "delayfeedback", "orbit", "bus",
 ];
 
 /// Top-level entry: parse Tidal source, extract every channel binding,
@@ -193,8 +230,8 @@ const CONTROL_FNS: &[&str] = &[
 ///
 /// See [`TidalFullError`].
 pub fn tidal_to_connections(source: &[u8]) -> Result<Vec<TidalConnection>, TidalFullError> {
-    let registry = ForeignRegistry::new();
-    let host = registry.parse(ForeignLanguage::Tidal, source, "tidal.hs")?;
+    let registry = Registry::global();
+    let host = registry.parse(Language::Tidal, source, "tidal.hs")?;
     extract_connections(&host, source, &registry)
 }
 
@@ -664,7 +701,7 @@ fn locate_base_pattern(
     schema: &Schema,
     source: &[u8],
     range: (i64, i64),
-    registry: &ForeignRegistry,
+    registry: &Registry,
 ) -> Result<Option<(String, String, Pattern<AnnotatedMidiEvent>)>, TidalFullError> {
     // Find the (source_fn, byte-position, string-body) tuple with the
     // smallest byte-position. We track the fn-name alongside so the
@@ -688,18 +725,32 @@ fn locate_base_pattern(
     let Some((_, source_fn, body)) = best else {
         return Ok(None);
     };
-    let mini_schema = registry
-        .parse(ForeignLanguage::TidalMini, body.as_bytes(), "embedded.tidal")
-        .map_err(|e| TidalFullError::MiniParse(format!("{e}")))?;
-    let pattern = tidal_mini_to_annotated_pattern(&mini_schema)?;
-    Ok(Some((source_fn, body, pattern)))
+    // The `neume` source-fn is a workspace-local sentinel for voice
+    // bodies that aren't mini-notation (e.g. lens-chain expressions).
+    // Skip the mini-notation parse for those — the caller only needs
+    // `source_fn` and `body` round-tripped verbatim; the parsed
+    // pattern field is conventionally empty for non-mini sources.
+    if source_fn == "neume" {
+        return Ok(Some((source_fn, body, Pattern::empty("neume"))));
+    }
+    // Other source-fns require a mini-notation parse; if that fails
+    // (e.g. the user authored an unparseable mini string), fall back
+    // to an empty pattern rather than failing the whole walk — the
+    // caller still gets the mini_source back verbatim.
+    match registry.parse(Language::TidalMini, body.as_bytes(), "embedded.tidal") {
+        Ok(mini_schema) => match tidal_mini_to_annotated_pattern(&mini_schema) {
+            Ok(pattern) => Ok(Some((source_fn, body, pattern))),
+            Err(_) => Ok(Some((source_fn, body, Pattern::empty("unparsed-mini")))),
+        },
+        Err(_) => Ok(Some((source_fn, body, Pattern::empty("unparsed-mini")))),
+    }
 }
 
 /// Extract every connection from a parsed Haskell Tidal Schema.
 pub fn extract_connections(
     host: &Schema,
     source: &[u8],
-    registry: &ForeignRegistry,
+    registry: &Registry,
 ) -> Result<Vec<TidalConnection>, TidalFullError> {
     let mut connections: Vec<TidalConnection> = Vec::new();
     let bindings = discover_channel_bindings(host);
@@ -709,16 +760,25 @@ pub fn extract_connections(
         // string that follows. We compute the binding range first so
         // the string scan honours its bounds.
         let range = binding_range(host, anchor_byte, source);
-        let channel_label = if channel == "p" {
+        let (channel_kind, channel_label) = if channel == "p" {
             // Look up the first string literal in the range — that's
-            // the user-supplied connection name.
-            strings_in_range(host, source, range)
+            // the user-supplied connection name. The schema walker
+            // reaches it via the same vertex/byte lookup the other
+            // schema-walking helpers use.
+            let name = strings_in_range(host, source, range)
                 .into_iter()
                 .next()
-                .map(|(_, _, body)| format!("p {body}"))
-                .unwrap_or_else(|| "p ?".to_owned())
+                .map(|(_, _, body)| body)
+                .unwrap_or_else(|| "?".to_owned());
+            let label = {
+                let mut s = String::with_capacity(2 + name.len());
+                s.push_str("p ");
+                s.push_str(&name);
+                s
+            };
+            (ChannelKind::PName(name), label)
         } else {
-            channel.clone()
+            (ChannelKind::Dn(channel.clone()), channel.clone())
         };
         if !seen_channels.insert(channel_label.clone()) {
             // A duplicate `d1 $ ...` shadows the prior one. Tidal's
@@ -736,6 +796,7 @@ pub fn extract_connections(
         let controls = collect_controls(host, source, range);
         connections.push(TidalConnection {
             channel: channel_label,
+            channel_kind,
             pattern,
             source_fn,
             mini_source,
@@ -1265,6 +1326,7 @@ mod tests {
     fn emit_unknown_transform_without_arg_is_bare_name() {
         let c = TidalConnection {
             channel: "d1".to_owned(),
+            channel_kind: ChannelKind::Dn("d1".to_owned()),
             pattern: Pattern::empty("p"),
             source_fn: "s".to_owned(),
             mini_source: "bd".to_owned(),
@@ -1284,6 +1346,7 @@ mod tests {
         // (Tidal requires the $-binding).
         let c = TidalConnection {
             channel: "d1".to_owned(),
+            channel_kind: ChannelKind::Dn("d1".to_owned()),
             pattern: Pattern::empty("p"),
             source_fn: "s".to_owned(),
             mini_source: "bd".to_owned(),

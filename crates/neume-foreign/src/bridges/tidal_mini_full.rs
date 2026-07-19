@@ -727,12 +727,12 @@ pub fn tidal_mini_to_annotated_pattern(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ForeignLanguage, ForeignRegistry};
+    use crate::{Language, Registry};
 
 
     fn parse_tidal(src: &str) -> Schema {
-        ForeignRegistry::new()
-            .parse(ForeignLanguage::TidalMini, src.as_bytes(), "t.tidal")
+        Registry::global()
+            .parse(Language::TidalMini, src.as_bytes(), "t.tidal")
             .unwrap()
     }
 

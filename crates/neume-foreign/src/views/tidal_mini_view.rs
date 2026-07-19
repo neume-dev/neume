@@ -1,92 +1,96 @@
-//! Tidal mini-notation view: comment-headed mini-notation lines, one
-//! per voice, with the canonical pattern as the line content. Mini
-//! notation IS the canonical pattern language, so this view is the
-//! most direct mapping.
+//! Tidal mini-notation view — fully grammar-driven both directions.
+//!
+//! Mini-notation has no comment syntax in its grammar (verified by
+//! probing the registered `tidal_mini` parser's vertex kinds: only
+//! `event`, `identifier`, `rest`, `source_file`). It therefore
+//! cannot carry voice / bus / bpm metadata, so this view is a
+//! **lossy projection**, not a round-trip lens: emission writes the
+//! first voice's body as mini-notation source; parsing validates that
+//! source through the real `tidal_mini` grammar and wraps the whole
+//! input as a single anonymous voice.
+//!
+//! Both directions route bytes through the registered grammar — emit
+//! parses the body through `tidal_mini` and re-emits via
+//! [`panproto_parse::ParserRegistry::pretty_with_protocol`]; parse
+//! likewise runs the source through the grammar before forming the
+//! [`ProgramView`]. No string concatenation produces output bytes.
+//!
+//! Multi-voice round-trips through this view drop every voice after
+//! the first plus all `bpm` / `bus` / `complement` data. The laws
+//! test set excludes [`crate::Language::TidalMini`] from the
+//! round-trip-everywhere claim; the self-loop identity (parse ∘ emit
+//! on a single-voice ProgramView) still holds.
 
-use std::sync::OnceLock;
-
-use regex::Regex;
+use crate::registry::{Language, Registry};
 
 use super::{ProgramView, VoiceView};
 
-const COMPLEMENT_PREFIX: &str = "-- NEUME-COMPLEMENT ";
-
-/// Emit a `ProgramView` as a Tidal mini-notation document.
+/// Emit a [`ProgramView`] as Tidal mini-notation source. The first
+/// voice's body is parsed through the `tidal_mini` grammar and the
+/// resulting Schema re-emitted via `pretty_with_protocol`. The
+/// canonical neume body shape is `"<mini>"` (quoted); we strip the
+/// surrounding quotes before handing the inner mini-text to the
+/// grammar, since `tidal_mini`'s root production is a bare event
+/// stream, not a quoted literal.
 #[must_use]
 pub fn emit(pv: &ProgramView) -> String {
-    let mut out = String::new();
-    if let Some(bpm) = pv.bpm {
-        out.push_str(&format!("-- bpm {bpm}\n"));
+    let Some(v) = pv.voices.first() else {
+        return String::new();
+    };
+    let inner = strip_outer_quotes(&v.body);
+    let reg = Registry::global();
+    let schema = match reg.parse(Language::TidalMini, inner.as_bytes(), "view.mini") {
+        Ok(s) => s,
+        Err(_) => return String::new(),
+    };
+    match reg.inner().emit_with_protocol("tidal_mini", &schema) {
+        Ok(bytes) => String::from_utf8(bytes).unwrap_or_default(),
+        Err(_) => String::new(),
     }
-    for v in &pv.voices {
-        out.push_str(&format!(
-            "-- voice {name} on {bus}\n{pattern}\n",
-            name = v.name,
-            bus = v.bus,
-            pattern = v.pattern,
-        ));
-    }
-    for line in &pv.complement {
-        out.push_str(COMPLEMENT_PREFIX);
-        out.push_str(line);
-        out.push('\n');
-    }
-    out
 }
 
-fn bpm_re() -> &'static Regex {
-    static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| Regex::new(r"^\s*--\s*bpm\s+(\d+)\s*$").unwrap())
-}
-
-fn header_re() -> &'static Regex {
-    static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        Regex::new(r"^\s*--\s*voice\s+([A-Za-z_][A-Za-z0-9_]*)\s+on\s+([A-Za-z_][A-Za-z0-9_]*)\s*$")
-            .unwrap()
-    })
-}
-
-/// Parse Tidal mini-notation source into a `ProgramView`. The
-/// parser is a tiny line-pair automaton: a `-- voice NAME on BUS`
-/// comment binds the next non-empty, non-complement line as that
-/// voice's pattern.
+/// Parse a Tidal mini-notation source through the real `tidal_mini`
+/// grammar and wrap it as a single anonymous voice.
 #[must_use]
 pub fn parse(src: &str) -> ProgramView {
-    let mut pv = ProgramView::default();
-    let mut pending: Option<(String, String)> = None;
-    for line in src.lines() {
-        if let Some(rest) = line.trim_start().strip_prefix(COMPLEMENT_PREFIX) {
-            pv.complement.push(rest.to_owned());
-            continue;
-        }
-        if let Some(caps) = bpm_re().captures(line) {
-            pv.bpm = caps[1].parse().ok();
-            continue;
-        }
-        if let Some(caps) = header_re().captures(line) {
-            pending = Some((caps[1].to_owned(), caps[2].to_owned()));
-            continue;
-        }
-        let t = line.trim();
-        if t.is_empty() {
-            continue;
-        }
-        if t.starts_with("--") {
-            // unrecognised comment: ignored.
-            continue;
-        }
-        if let Some((name, bus)) = pending.take() {
-            pv.voices.push(VoiceView {
-                name,
-                bus,
-                pattern: t.to_owned(),
-            });
-        } else {
-            pv.complement.push(line.to_owned());
-        }
+    let reg = Registry::global();
+    let trimmed = src.trim();
+    if trimmed.is_empty() {
+        return ProgramView::default();
     }
-    pv
+    if reg
+        .parse(Language::TidalMini, trimmed.as_bytes(), "view.mini")
+        .is_err()
+    {
+        return ProgramView::default();
+    }
+    let body = if trimmed.starts_with('"') && trimmed.ends_with('"') {
+        trimmed.to_owned()
+    } else {
+        let mut s = String::with_capacity(trimmed.len() + 2);
+        s.push('"');
+        s.push_str(trimmed);
+        s.push('"');
+        s
+    };
+    ProgramView {
+        bpm: None,
+        voices: vec![VoiceView {
+            name: "unnamed".into(),
+            bus: "drums".into(),
+            body,
+        }],
+        complement: vec![],
+    }
+}
+
+fn strip_outer_quotes(body: &str) -> String {
+    let t = body.trim();
+    if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
+        t[1..t.len() - 1].to_owned()
+    } else {
+        t.to_owned()
+    }
 }
 
 #[cfg(test)]
@@ -94,22 +98,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn round_trip() {
+    fn single_voice_round_trips_as_mini_notation() {
         let p = ProgramView {
-            bpm: Some(135),
-            voices: vec![
-                VoiceView {
-                    name: "kick".into(),
-                    bus: "drums".into(),
-                    pattern: "bd ~ bd ~".into(),
-                },
-                VoiceView {
-                    name: "hat".into(),
-                    bus: "drums".into(),
-                    pattern: "hh hh hh hh".into(),
-                },
-            ],
-            complement: vec!["section 'A'".into()],
+            bpm: None,
+            voices: vec![VoiceView {
+                name: "unnamed".into(),
+                bus: "drums".into(),
+                body: r#""bd ~ bd ~""#.into(),
+            }],
+            complement: vec![],
         };
         assert_eq!(parse(&emit(&p)), p);
     }

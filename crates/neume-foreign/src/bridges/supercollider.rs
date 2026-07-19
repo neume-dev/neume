@@ -154,11 +154,11 @@ pub fn supercollider_to_synthdefs(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ForeignLanguage, ForeignRegistry};
+    use crate::{Language, Registry};
 
     fn parse_sc(src: &str) -> Schema {
-        ForeignRegistry::new()
-            .parse(ForeignLanguage::SuperCollider, src.as_bytes(), "x.scd")
+        Registry::global()
+            .parse(Language::SuperCollider, src.as_bytes(), "x.scd")
             .unwrap()
     }
 

@@ -117,11 +117,11 @@ pub fn csound_to_instruments(schema: &Schema) -> Result<Vec<CsoundInstr>, Csound
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ForeignLanguage, ForeignRegistry};
+    use crate::{Language, Registry};
 
     fn parse_csd(src: &str) -> Schema {
-        ForeignRegistry::new()
-            .parse(ForeignLanguage::Csound, src.as_bytes(), "x.csd")
+        Registry::global()
+            .parse(Language::Csound, src.as_bytes(), "x.csd")
             .unwrap()
     }
 

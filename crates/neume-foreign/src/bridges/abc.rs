@@ -185,12 +185,12 @@ pub fn abc_to_pattern(schema: &Schema) -> Result<Pattern<MidiEvent>, AbcBridgeEr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ForeignLanguage, ForeignRegistry};
+    use crate::{Language, Registry};
     use neume_core::Event;
 
     fn parse_abc(src: &str) -> Schema {
-        ForeignRegistry::new()
-            .parse(ForeignLanguage::Abc, src.as_bytes(), "x.abc")
+        Registry::global()
+            .parse(Language::Abc, src.as_bytes(), "x.abc")
             .unwrap()
     }
 

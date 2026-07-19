@@ -49,7 +49,7 @@ use neume_core::{AnnotatedMidiEvent, Pattern};
 use thiserror::Error;
 
 use crate::bridges::tidal_mini_full::{schema_to_ast, MiniNode, TidalMiniFullError};
-use crate::registry::{ForeignError, ForeignLanguage, ForeignRegistry};
+use crate::registry::{LanguageError, Language, Registry};
 
 /// The 24 recognised Tidal / SuperDirt control names plus an
 /// `Unknown` catch-all for forward compatibility.
@@ -464,8 +464,8 @@ pub enum TidalControlError {
     NoValues(String),
 }
 
-impl From<ForeignError> for TidalControlError {
-    fn from(e: ForeignError) -> Self {
+impl From<LanguageError> for TidalControlError {
+    fn from(e: LanguageError) -> Self {
         Self::MiniParse {
             control: "<host>".to_owned(),
             detail: format!("{e}"),
@@ -491,9 +491,9 @@ pub fn parse_control_pattern(
     mini: &str,
     bar_ticks: Ticks,
 ) -> Result<Vec<(Ticks, f64)>, TidalControlError> {
-    let registry = ForeignRegistry::new();
+    let registry = Registry::global();
     let schema = registry
-        .parse(ForeignLanguage::TidalMini, mini.as_bytes(), "control.tidal")
+        .parse(Language::TidalMini, mini.as_bytes(), "control.tidal")
         .map_err(|e| TidalControlError::MiniParse {
             control: "?".to_owned(),
             detail: format!("{e}"),
@@ -834,9 +834,9 @@ fn parse_dsp_control_values(
     }
     // Vowel-specific: re-parse the mini-notation but allow identifier
     // tokens to map to their vowel index. Reuse the tidal_mini AST.
-    let registry = ForeignRegistry::new();
+    let registry = Registry::global();
     let schema = registry
-        .parse(ForeignLanguage::TidalMini, mini.as_bytes(), "vowel.tidal")
+        .parse(Language::TidalMini, mini.as_bytes(), "vowel.tidal")
         .map_err(|e| TidalControlError::MiniParse {
             control: ctrl.name().to_owned(),
             detail: format!("{e}"),

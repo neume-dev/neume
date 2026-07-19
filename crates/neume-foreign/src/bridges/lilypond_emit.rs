@@ -137,10 +137,42 @@ pub fn pattern_to_lilypond(pattern: &Pattern<MidiEvent>) -> Result<Vec<u8>, Lily
         .edge("root", "blk", "child_of", None)
         .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?;
 
-    for (idx, ev) in pattern.events().iter().enumerate() {
+    let mut cursor_tick: Ticks = 0;
+    let mut tok_counter: usize = 0;
+    for ev in pattern.events().iter() {
         if ev.pitch > 127 {
             return Err(LilypondEmitError::UnsupportedPitch(ev.pitch));
         }
+
+        // Emit `r<dur>` rests to bridge any gap between the cursor and
+        // this event's start tick. Each rest is one of the standard
+        // power-of-two durations Lilypond recognises (1, 2, 4, 8, 16,
+        // 32); a gap that doesn't divide evenly is decomposed
+        // greedily into a sum of standard durations so the cursor
+        // advances exactly to the event's start tick.
+        let gap = ev.start_tick() - cursor_tick;
+        if gap > 0 {
+            for rest_n in decompose_to_lilypond_durations(gap) {
+                let r_id = format!("tok_{tok_counter}");
+                tok_counter += 1;
+                builder = builder
+                    .vertex(&r_id, "symbol", None)
+                    .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
+                    .edge("blk", &r_id, "child_of", None)
+                    .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
+                    .constraint(&r_id, "literal-value", "r");
+                let dur_id = format!("tok_{tok_counter}");
+                tok_counter += 1;
+                builder = builder
+                    .vertex(&dur_id, "unsigned_integer", None)
+                    .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
+                    .edge("blk", &dur_id, "child_of", None)
+                    .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
+                    .constraint(&dur_id, "literal-value", &rest_n.to_string());
+            }
+            cursor_tick = ev.start_tick();
+        }
+
         let (letter, accidental, octave_punct) = midi_pitch_to_lilypond(ev.pitch);
         let symbol_literal: String = if accidental.is_empty() {
             letter.to_string()
@@ -149,7 +181,8 @@ pub fn pattern_to_lilypond(pattern: &Pattern<MidiEvent>) -> Result<Vec<u8>, Lily
             s.push_str(accidental);
             s
         };
-        let sym_id = format!("sym_{idx}");
+        let sym_id = format!("tok_{tok_counter}");
+        tok_counter += 1;
         builder = builder
             .vertex(&sym_id, "symbol", None)
             .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
@@ -157,8 +190,9 @@ pub fn pattern_to_lilypond(pattern: &Pattern<MidiEvent>) -> Result<Vec<u8>, Lily
             .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
             .constraint(&sym_id, "literal-value", &symbol_literal);
 
-        for (j, ch) in octave_punct.chars().enumerate() {
-            let punct_id = format!("punct_{idx}_{j}");
+        for ch in octave_punct.chars() {
+            let punct_id = format!("tok_{tok_counter}");
+            tok_counter += 1;
             let lit = ch.to_string();
             builder = builder
                 .vertex(&punct_id, "punctuation", None)
@@ -169,7 +203,8 @@ pub fn pattern_to_lilypond(pattern: &Pattern<MidiEvent>) -> Result<Vec<u8>, Lily
         }
 
         let dur_n = ticks_to_lilypond_duration(ev.duration_ticks());
-        let dur_id = format!("dur_{idx}");
+        let dur_id = format!("tok_{tok_counter}");
+        tok_counter += 1;
         let dur_lit = dur_n.to_string();
         builder = builder
             .vertex(&dur_id, "unsigned_integer", None)
@@ -177,6 +212,7 @@ pub fn pattern_to_lilypond(pattern: &Pattern<MidiEvent>) -> Result<Vec<u8>, Lily
             .edge("blk", &dur_id, "child_of", None)
             .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
             .constraint(&dur_id, "literal-value", &dur_lit);
+        cursor_tick += ev.duration_ticks();
     }
 
     let abstract_schema = builder
@@ -187,6 +223,30 @@ pub fn pattern_to_lilypond(pattern: &Pattern<MidiEvent>) -> Result<Vec<u8>, Lily
     registry
         .pretty_with_protocol("lilypond", &abstract_schema, &LayoutPolicy::default())
         .map_err(|e| LilypondEmitError::Emit(format!("{e}")))
+}
+
+/// Decompose a positive tick gap into a greedy sum of Lilypond
+/// power-of-two durations (the n's in `r<n>`: 1, 2, 4, 8, 16, 32).
+///
+/// For a gap that is itself a clean power-of-two slice of [`BAR`],
+/// the result has length 1. Mixed gaps decompose largest-first.
+fn decompose_to_lilypond_durations(gap_ticks: Ticks) -> Vec<u32> {
+    let mut out: Vec<u32> = Vec::new();
+    let mut remaining = gap_ticks;
+    for &n in &[1u32, 2, 4, 8, 16, 32] {
+        let chunk = BAR / i64::from(n);
+        while remaining >= chunk {
+            out.push(n);
+            remaining -= chunk;
+        }
+        if remaining == 0 {
+            break;
+        }
+    }
+    if out.is_empty() {
+        out.push(ticks_to_lilypond_duration(gap_ticks));
+    }
+    out
 }
 
 /// The Lilypond grammar vertex kind a single emit token inhabits.
@@ -543,7 +603,7 @@ mod tests {
     /// pitch-recovery semantics.
     #[test]
     fn round_trip_emit_then_parse_recovers_pitches() {
-        use crate::{ForeignLanguage, ForeignRegistry};
+        use crate::{Language, Registry};
         let events: Vec<MidiEvent> = [60, 62, 64, 65]
             .iter()
             .enumerate()
@@ -552,9 +612,9 @@ mod tests {
         let pattern: Pattern<MidiEvent> = Pattern::from_events(events, "scale");
         let bytes = pattern_to_lilypond(&pattern).unwrap();
 
-        let reg = ForeignRegistry::new();
+        let reg = Registry::global();
         let reparsed = reg
-            .parse(ForeignLanguage::Lilypond, &bytes, "rt.ly")
+            .parse(Language::Lilypond, &bytes, "rt.ly")
             .unwrap();
         let recovered = crate::bridges::lilypond::lilypond_to_pattern(&reparsed).unwrap();
         let pitches: Vec<u8> = recovered.events().iter().map(|e| e.pitch).collect();
@@ -627,9 +687,9 @@ mod tests {
         ];
         let pat: Pattern<AnnotatedMidiEvent> = Pattern::from_events(events, "ornaments");
         let bytes = annotated_pattern_to_lilypond(&pat).unwrap();
-        let reg = crate::ForeignRegistry::new();
+        let reg = crate::Registry::global();
         let reparsed = reg
-            .parse(crate::ForeignLanguage::Lilypond, &bytes, "rt.ly")
+            .parse(crate::Language::Lilypond, &bytes, "rt.ly")
             .unwrap();
         let recovered =
             crate::bridges::lilypond::lilypond_to_annotated_pattern(&reparsed).unwrap();
@@ -655,9 +715,9 @@ mod tests {
             .with_decoration(EventDecoration::from_articulations([Articulation::Grace(60)]));
         let pat: Pattern<AnnotatedMidiEvent> = Pattern::from_events([a], "g");
         let bytes = annotated_pattern_to_lilypond(&pat).unwrap();
-        let reg = crate::ForeignRegistry::new();
+        let reg = crate::Registry::global();
         let reparsed = reg
-            .parse(crate::ForeignLanguage::Lilypond, &bytes, "rt.ly")
+            .parse(crate::Language::Lilypond, &bytes, "rt.ly")
             .unwrap();
         let recovered =
             crate::bridges::lilypond::lilypond_to_annotated_pattern(&reparsed).unwrap();
@@ -691,9 +751,9 @@ mod tests {
         let pat: Pattern<AnnotatedMidiEvent> = Pattern::from_events(events, "scale");
         let bytes = annotated_pattern_to_lilypond(&pat).unwrap();
 
-        let reg = crate::ForeignRegistry::new();
+        let reg = crate::Registry::global();
         let reparsed = reg
-            .parse(crate::ForeignLanguage::Lilypond, &bytes, "rt.ly")
+            .parse(crate::Language::Lilypond, &bytes, "rt.ly")
             .unwrap();
         let recovered =
             crate::bridges::lilypond::lilypond_to_annotated_pattern(&reparsed).unwrap();
@@ -734,9 +794,9 @@ mod tests {
         let pat: Pattern<AnnotatedMidiEvent> = Pattern::from_events([ev0, ev1], "slur");
         let bytes = annotated_pattern_to_lilypond(&pat).unwrap();
 
-        let reg = crate::ForeignRegistry::new();
+        let reg = crate::Registry::global();
         let reparsed = reg
-            .parse(crate::ForeignLanguage::Lilypond, &bytes, "rt.ly")
+            .parse(crate::Language::Lilypond, &bytes, "rt.ly")
             .unwrap();
         let recovered =
             crate::bridges::lilypond::lilypond_to_annotated_pattern(&reparsed).unwrap();

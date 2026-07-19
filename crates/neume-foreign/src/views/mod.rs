@@ -1,27 +1,58 @@
-//! Bidirectional language-view bridges: every supported foreign DSL
-//! has a deterministic, total emit/parse pair against a canonical
-//! [`ProgramView`].
+//! Bidirectional language-view bridges.
 //!
-//! # Semantics
+//! Each language ([`Language`]) is registered with
+//! [`panproto_parse::ParserRegistry`] (foreign grammars via the
+//! `group-music` feature; native neume via
+//! [`crate::registry::Registry::new`]). Every view's parse goes
+//! through that grammar's real tree-sitter parser into a
+//! [`panproto_schema::Schema`]; every view's emit goes through the
+//! corresponding `emit_with_protocol` / `pretty_with_protocol` path.
 //!
-//! Neume is the hub: every foreign view is a reversible syntactic
-//! shell around the canonical neume `voice NAME on BUS = "PATTERN"`
-//! shape plus the global `@bpm`. Switching views in the TUI is
-//! `parse(active_view, source_text) -> ProgramView` followed by
-//! `emit(target_view, program_view) -> source_text`. Round-tripping
-//! through any sequence of views is the identity on canonical
-//! content; lines that no view recognises become entries in
-//! [`ProgramView::complement`] and are re-emitted verbatim as
-//! native-syntax comments so the user's authoring intent is never
-//! dropped.
+//! [`ProgramView`] is the canonical hub the views meet at: a
+//! language-agnostic projection of the parsed Schema down to the
+//! information that travels between languages (global bpm, voice
+//! declarations, and a complement of lines the projection cannot
+//! interpret). Translation is `parse → ProgramView → emit`.
 //!
-//! # Mathematical content
+//! # Hard invariants for every view module in this directory
 //!
-//! The pair `(parse, emit)` is a Galois insertion: `emit ∘ parse` is
-//! the identity on ProgramView modulo whitespace, and `parse ∘ emit`
-//! is the identity on the well-typed subset of source text. Every
-//! per-language module ships proptest harnesses that witness both
-//! directions.
+//! These rules are inviolable. Any PR that adds code to a `*_view`
+//! module under this `views/` tree, or to any `bridges/` module
+//! consumed by these views, must satisfy them. Breaking them is a
+//! correctness regression, not a style nit — the workspace's
+//! cross-language fidelity (`parse(emit(pv)) ≡ pv` for every
+//! lossless pair) relies on this discipline.
+//!
+//! 1. **Never pattern-match on foreign source text.** No
+//!    `s.starts_with("setcps")`, no `s.contains("\\new")`, no
+//!    `s.strip_prefix("p ")`, no regex against `.hs`/`.ly`/`.scd`/
+//!    `.csd` bytes. Foreign source is parsed through
+//!    [`crate::Registry::parse`] into a
+//!    [`panproto_schema::Schema`]; classification, navigation, and
+//!    extraction all walk that schema.
+//!
+//! 2. **Never assemble foreign source by string concatenation.** No
+//!    `format!("\\new Voice = \"{name}\" {{ ... }}")`, no
+//!    `out.push_str("setcps (")`. Foreign emission builds a
+//!    [`panproto_schema::SchemaBuilder`] and runs it through
+//!    [`panproto_parse::ParserRegistry::pretty_with_protocol`].
+//!    The grammar's pretty driver is the *only* component
+//!    permitted to produce foreign-language byte output.
+//!
+//! 3. **The single allowed exception is encoding into
+//!    `literal-value` constraints.** The schema's
+//!    `SchemaBuilder::constraint(.., "literal-value", &str)` API
+//!    takes a `String`; building that string (e.g. Haskell-quoting
+//!    `"foo"` from `foo`) is encoding into the schema, not parsing
+//!    a foreign source. Keep such helpers small, named
+//!    descriptively, and contained to a single function per
+//!    use-case.
+//!
+//! The `notes/playback-highlight-plan.md` file's architecture
+//! section restates these as the R2/R3 invariants the workspace
+//! has been pursuing since the language-view layer landed.
+
+mod foreign_common;
 
 pub mod abc_view;
 pub mod csound_view;
@@ -30,8 +61,9 @@ pub mod neume_view;
 pub mod supercollider_view;
 pub mod tidal_mini_view;
 pub mod tidal_view;
+pub mod voice_spans;
 
-use crate::registry::ForeignLanguage;
+use crate::registry::Language;
 
 /// Canonical, language-agnostic program shape that every view
 /// emits/parses. The hub form: the neume `Program` projected to its
@@ -48,72 +80,58 @@ pub struct ProgramView {
     pub complement: Vec<String>,
 }
 
-/// One `voice NAME on BUS = "PATTERN"` declaration.
+/// One `voice NAME on BUS = <body>` declaration.
+///
+/// `body` is the entire right-hand side verbatim, exactly as the user
+/// typed it. It may be a mini-notation literal (`"bd ~ bd ~"`), a let
+/// reference (`kick_4ofloor`), or a full lens-chain expression
+/// (`(kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0))`). Storing the
+/// body as opaque text keeps the round-trip exact for every voice
+/// the user authors, regardless of complexity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VoiceView {
     /// Voice identifier.
     pub name: String,
     /// Bus the voice plays on.
     pub bus: String,
-    /// Verbatim mini-notation string between the canonical
-    /// double-quotes (without the quotes themselves).
-    pub pattern: String,
+    /// Right-hand side of the voice declaration, verbatim.
+    pub body: String,
 }
 
-/// The total set of editor views, mirroring the TUI menu.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub enum EditorView {
-    /// Native neume source.
-    Native,
-    /// One of the foreign DSL views.
-    Foreign(ForeignLanguage),
-}
-
-/// Emit a [`ProgramView`] as source text in the given editor view.
-///
-/// Every view's emitter is deterministic and total: the output is
-/// the canonical native-syntax rendering of `pv`. Calling the
-/// matching `parse_view` on the result returns a [`ProgramView`]
-/// equal to `pv`.
+/// Emit a [`ProgramView`] as source text in the given language.
 #[must_use]
-pub fn emit_view(view: EditorView, pv: &ProgramView) -> String {
-    match view {
-        EditorView::Native => neume_view::emit(pv),
-        EditorView::Foreign(ForeignLanguage::Lilypond) => lilypond_view::emit(pv),
-        EditorView::Foreign(ForeignLanguage::Abc) => abc_view::emit(pv),
-        EditorView::Foreign(ForeignLanguage::SuperCollider) => supercollider_view::emit(pv),
-        EditorView::Foreign(ForeignLanguage::Csound) => csound_view::emit(pv),
-        EditorView::Foreign(ForeignLanguage::TidalMini) => tidal_mini_view::emit(pv),
-        EditorView::Foreign(ForeignLanguage::Tidal) => tidal_view::emit(pv),
+pub fn emit_view(language: Language, pv: &ProgramView) -> String {
+    match language {
+        Language::Neume => neume_view::emit(pv),
+        Language::Lilypond => lilypond_view::emit(pv),
+        Language::Abc => abc_view::emit(pv),
+        Language::SuperCollider => supercollider_view::emit(pv),
+        Language::Csound => csound_view::emit(pv),
+        Language::TidalMini => tidal_mini_view::emit(pv),
+        Language::Tidal => tidal_view::emit(pv),
     }
 }
 
-/// Parse source text in the given editor view back into a
-/// [`ProgramView`].
-///
-/// Total: every input string returns a `ProgramView`. Lines that do
-/// not match the view's recognised shape become entries in the
-/// returned `complement` Vec.
+/// Parse source text in the given language back into a [`ProgramView`].
 #[must_use]
-pub fn parse_view(view: EditorView, src: &str) -> ProgramView {
-    match view {
-        EditorView::Native => neume_view::parse(src),
-        EditorView::Foreign(ForeignLanguage::Lilypond) => lilypond_view::parse(src),
-        EditorView::Foreign(ForeignLanguage::Abc) => abc_view::parse(src),
-        EditorView::Foreign(ForeignLanguage::SuperCollider) => supercollider_view::parse(src),
-        EditorView::Foreign(ForeignLanguage::Csound) => csound_view::parse(src),
-        EditorView::Foreign(ForeignLanguage::TidalMini) => tidal_mini_view::parse(src),
-        EditorView::Foreign(ForeignLanguage::Tidal) => tidal_view::parse(src),
+pub fn parse_view(language: Language, src: &str) -> ProgramView {
+    match language {
+        Language::Neume => neume_view::parse(src),
+        Language::Lilypond => lilypond_view::parse(src),
+        Language::Abc => abc_view::parse(src),
+        Language::SuperCollider => supercollider_view::parse(src),
+        Language::Csound => csound_view::parse(src),
+        Language::TidalMini => tidal_mini_view::parse(src),
+        Language::Tidal => tidal_view::parse(src),
     }
 }
 
-/// Translate `src` from `from_view` to `to_view`. The canonical
-/// fold: parse to the hub representation, then emit in the target
-/// language.
+/// Translate `src` from `from` to `to` by going through the
+/// [`ProgramView`] hub.
 #[must_use]
-pub fn translate(from_view: EditorView, to_view: EditorView, src: &str) -> String {
-    let pv = parse_view(from_view, src);
-    emit_view(to_view, &pv)
+pub fn translate(from: Language, to: Language, src: &str) -> String {
+    let pv = parse_view(from, src);
+    emit_view(to, &pv)
 }
 
 #[cfg(test)]
