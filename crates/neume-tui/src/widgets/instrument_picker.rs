@@ -18,6 +18,7 @@
 //! is in flight the body shows a "Scanning plugins..." line.
 
 use std::collections::HashSet;
+use std::sync::atomic::AtomicBool;
 
 use crossbeam_channel::{Receiver, bounded};
 use ratatui::Frame;
@@ -36,6 +37,26 @@ use crate::theme::{Role, Theme};
 /// Path of indices that identifies a node in the tree (vendor /
 /// subcategory / plugin / class). Empty path is the (virtual) root.
 pub type NodePath = Vec<usize>;
+
+/// Global opt-out switch consulted by [`InstrumentPickerState::open`]
+/// before kicking a real-plugin scan. Tests flip this through
+/// [`skip_plugin_scan_for_tests`] so they don't load arbitrary system
+/// plugin DLLs.
+static SKIP_PLUGIN_SCAN: AtomicBool = AtomicBool::new(false);
+
+/// Permanently skip the background plugin scan in this process. Used
+/// by integration tests; production code never calls this.
+pub fn skip_plugin_scan_for_tests() {
+    SKIP_PLUGIN_SCAN.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Read-side of [`skip_plugin_scan_for_tests`]; consulted by
+/// `App::ensure_plugin_cache` so the App-level scan honours the same
+/// opt-out as the picker's own scan.
+#[must_use]
+pub fn plugin_scan_skipped() -> bool {
+    SKIP_PLUGIN_SCAN.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// State for the instrument picker overlay.
 #[derive(Default)]
@@ -61,11 +82,23 @@ pub struct InstrumentPickerState {
 impl InstrumentPickerState {
     /// Open the picker. Triggers a background scan the first time
     /// (subsequent opens reuse the cached descriptor list).
+    ///
+    /// The real-plugin scan is skipped when
+    /// [`skip_plugin_scan_for_tests`] has been called: integration
+    /// tests opt in so they don't load arbitrary system plugin DLLs
+    /// on a background thread. Some installed plugins call `abort()`
+    /// during non-host-driven inspection; that brings down the whole
+    /// test process well after `alt_i_opens_instrument_picker` has
+    /// reported `ok`, surfacing as a SIGABRT in a later test.
     pub fn open(&mut self) {
         self.open = true;
         self.filter_focused = false;
         if self.cache.is_none() && self.scan_rx.is_none() {
-            self.start_scan(enumerate_plugins_silenced);
+            if SKIP_PLUGIN_SCAN.load(std::sync::atomic::Ordering::Relaxed) {
+                self.cache = Some(Vec::new());
+            } else {
+                self.start_scan(enumerate_plugins_silenced);
+            }
         }
     }
 

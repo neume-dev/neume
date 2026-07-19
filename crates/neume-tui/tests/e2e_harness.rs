@@ -30,6 +30,12 @@ pub struct E2eApp {
 impl E2eApp {
     /// Build a fresh app with a `width x height` test-backed terminal.
     pub fn new(width: u16, height: u16) -> Self {
+        // Stop the instrument picker from kicking a real-plugin scan
+        // on a background thread during integration tests: some
+        // installed CLAP / VST3 plugins call `abort()` during
+        // non-host-driven inspection, taking the test process with
+        // them well after the offending test has reported `ok`.
+        neume_tui::widgets::instrument_picker::skip_plugin_scan_for_tests();
         let backend = TestBackend::new(width, height);
         let terminal = Terminal::new(backend).expect("test terminal");
         Self {
@@ -200,7 +206,7 @@ mod language_view_tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyModifiers};
     use neume_tui::language_view::LanguageView;
-    use neume_foreign::ForeignLanguage;
+    use neume_foreign::Language;
 
     #[test]
     fn ctrl_shift_l_opens_the_picker() {
@@ -239,7 +245,7 @@ mod language_view_tests {
         assert!(!h.app_mut().show_language_view);
         assert_eq!(
             h.app_mut().active_language_view,
-            LanguageView::Foreign(ForeignLanguage::Lilypond)
+            LanguageView::Lilypond
         );
     }
 
@@ -264,14 +270,14 @@ mod language_view_tests {
         h.press(&k(KeyCode::Enter));
         assert_eq!(
             h.app_mut().active_language_view,
-            LanguageView::Foreign(ForeignLanguage::Lilypond)
+            LanguageView::Lilypond
         );
         // Now re-open the picker. The cursor should be on Lilypond.
         h.press(&k_mod(KeyCode::Char('L'), KeyModifiers::CONTROL));
         let entries = neume_tui::language_view::all_views();
         let expected = entries
             .iter()
-            .position(|v| *v == LanguageView::Foreign(ForeignLanguage::Lilypond))
+            .position(|v| *v == LanguageView::Lilypond)
             .unwrap();
         assert_eq!(h.app_mut().language_view_menu.selected, expected);
     }
