@@ -23,7 +23,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use regex::Regex;
 
-use neume_foreign::ForeignLanguage;
+use neume_foreign::Language;
 
 use crate::theme::{Role, Theme};
 
@@ -182,22 +182,36 @@ const TIDAL: LanguageSpec = LanguageSpec {
     keyword_prefix: &[],
 };
 
-fn spec_for(lang: ForeignLanguage) -> &'static LanguageSpec {
+fn spec_for(lang: Language) -> &'static LanguageSpec {
     match lang {
-        ForeignLanguage::Lilypond => &LILYPOND,
-        ForeignLanguage::Abc => &ABC,
-        ForeignLanguage::SuperCollider => &SUPERCOLLIDER,
-        ForeignLanguage::Csound => &CSOUND,
-        ForeignLanguage::TidalMini => &TIDAL_MINI,
-        ForeignLanguage::Tidal => &TIDAL,
+        Language::Neume => &NEUME,
+        Language::Lilypond => &LILYPOND,
+        Language::Abc => &ABC,
+        Language::SuperCollider => &SUPERCOLLIDER,
+        Language::Csound => &CSOUND,
+        Language::TidalMini => &TIDAL_MINI,
+        Language::Tidal => &TIDAL,
     }
 }
+
+const NEUME: LanguageSpec = LanguageSpec {
+    line_comment: Some("#"),
+    block_comment: None,
+    string_delims: &['"', '\''],
+    keywords: &[
+        "voice", "section", "composition", "album", "let", "in",
+        "on", "do", "end", "if", "then", "else", "match", "with",
+        "bus", "send", "group", "true", "false",
+    ],
+    operator_chars: &['|', '>', '<', '=', ',', '(', ')', '[', ']', '{', '}', '@', ':', '.'],
+    keyword_prefix: &['@'],
+};
 
 /// Highlighted source for a foreign language. Mirrors
 /// [`crate::highlight::highlight_source`].
 #[must_use]
 pub fn highlight_foreign(
-    lang: ForeignLanguage,
+    lang: Language,
     lines: &[String],
     theme: &Theme,
 ) -> Vec<Line<'static>> {
@@ -413,7 +427,7 @@ mod tests {
             "\\version \"2.24.0\"".to_owned(),
             "\\score { \\new Staff { c'4 d' e' f' } }".to_owned(),
         ];
-        let out = highlight_foreign(ForeignLanguage::Lilypond, &src, &Theme::default());
+        let out = highlight_foreign(Language::Lilypond, &src, &Theme::default());
         let text = flat(&out);
         assert!(text.contains("\\version \"2.24.0\""));
         assert!(text.contains("Staff"));
@@ -425,7 +439,7 @@ mod tests {
             "// boot the server".to_owned(),
             "SynthDef(\\sine, { |freq=440| Out.ar(0, SinOsc.ar(freq)) }).add;".to_owned(),
         ];
-        let out = highlight_foreign(ForeignLanguage::SuperCollider, &src, &Theme::default());
+        let out = highlight_foreign(Language::SuperCollider, &src, &Theme::default());
         let text = flat(&out);
         assert!(text.contains("// boot the server"));
         assert!(text.contains("SynthDef"));
@@ -434,7 +448,7 @@ mod tests {
     #[test]
     fn tidal_mini_renders_with_operator_tokens() {
         let src = vec!["bd [sn cp]*2 ~ <hh ho>".to_owned()];
-        let out = highlight_foreign(ForeignLanguage::TidalMini, &src, &Theme::default());
+        let out = highlight_foreign(Language::TidalMini, &src, &Theme::default());
         // No keywords beyond `~`; the test just pins that the
         // tokeniser does not panic and produces non-empty output.
         assert_eq!(out.len(), 1);
@@ -448,7 +462,7 @@ mod tests {
             "   line */".to_owned(),
             "instr 1".to_owned(),
         ];
-        let out = highlight_foreign(ForeignLanguage::Csound, &src, &Theme::default());
+        let out = highlight_foreign(Language::Csound, &src, &Theme::default());
         assert_eq!(out.len(), 3);
         assert!(out[2].spans.iter().any(|s| s.content == "instr"));
     }
@@ -456,7 +470,7 @@ mod tests {
     #[test]
     fn abc_line_comment_consumes_rest_of_line() {
         let src = vec!["X:1 % this is a comment".to_owned()];
-        let out = highlight_foreign(ForeignLanguage::Abc, &src, &Theme::default());
+        let out = highlight_foreign(Language::Abc, &src, &Theme::default());
         assert!(out[0]
             .spans
             .iter()
@@ -466,7 +480,7 @@ mod tests {
     #[test]
     fn tidal_haskell_block_comment_recognised() {
         let src = vec!["{- header -}".to_owned(), "d1 $ s \"bd cp\"".to_owned()];
-        let out = highlight_foreign(ForeignLanguage::Tidal, &src, &Theme::default());
+        let out = highlight_foreign(Language::Tidal, &src, &Theme::default());
         assert!(out[0]
             .spans
             .iter()

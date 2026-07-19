@@ -22,7 +22,7 @@ mod harness;
 use crossterm::event::{KeyCode, KeyModifiers};
 use harness::{E2eApp, k, k_mod};
 use neume_tui::language_view::LanguageView;
-use neume_foreign::ForeignLanguage;
+use neume_foreign::Language;
 
 fn fresh() -> E2eApp {
     E2eApp::new(120, 40)
@@ -269,7 +269,7 @@ fn language_picker_navigation_then_enter_switches_view() {
     assert!(!h.app_mut().show_language_view);
     assert_eq!(
         h.app_mut().active_language_view,
-        LanguageView::Foreign(ForeignLanguage::Lilypond)
+        LanguageView::Lilypond
     );
 }
 

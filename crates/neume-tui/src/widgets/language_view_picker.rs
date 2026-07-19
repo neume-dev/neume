@@ -31,7 +31,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .iter()
         .map(|view| {
             let marker = if *view == active { " *" } else { "  " };
-            let label = view.label();
+            let label = crate::language_view::label(*view);
             ListItem::new(Line::from(vec![Span::raw(format!("{marker} {label}"))]))
         })
         .collect();

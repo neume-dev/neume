@@ -1,61 +1,45 @@
 //! Language-view subsystem for the TUI.
 //!
-//! Exposes every foreign DSL registered in
-//! [`neume_foreign::ForeignLanguage`] as a target view the user can
-//! switch the editor pane to via the `Ctrl-Shift-L` keybind. The
-//! menu is a vertically-navigable list with `Up`/`Down` cursors,
-//! `Enter` to confirm, and `Esc` to cancel.
+//! Exposes every DSL registered in [`neume_foreign::Language`]
+//! as a target view the user can switch the editor pane to via the
+//! `Ctrl-Shift-L` keybind. The menu is a vertically-navigable list
+//! with `Up`/`Down` cursors, `Enter` to confirm, and `Esc` to cancel.
 //!
 //! # Active view + canonical AST
 //!
 //! The editor's source-of-truth is the parsed neume AST. Each view
-//! renders the AST through the corresponding foreign-DSL bridge to
-//! produce display text in that language; switching back to
-//! `Native` returns to the canonical neume source.
-//!
-//! This module implements the *menu* surface and the active-view
-//! state machine; the actual bridge-Lens application against the
-//! AST is dispatched by [`crate::app::App`] when the user confirms
-//! a view selection.
+//! renders the AST through the corresponding language's bridge to
+//! produce display text in that language; selecting `Neume` returns
+//! to the canonical neume source. Native neume is just one
+//! [`Language`] variant among the others; no special-case
+//! `Native` discriminant.
 
-use neume_foreign::ForeignLanguage;
+use neume_foreign::Language;
 
-/// The active editor view. `Native` shows the canonical neume
-/// source; every other variant shows the canonical AST rendered
-/// through the corresponding foreign-DSL bridge.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum LanguageView {
-    /// Native neume source — the canonical surface.
-    Native,
-    /// A foreign DSL view by bridge tag.
-    Foreign(ForeignLanguage),
-}
+/// The active editor view: a single language from
+/// [`Language`]. The TUI uses this directly as the discriminator
+/// for `parse_view` / `emit_view`.
+pub type LanguageView = Language;
 
-impl LanguageView {
-    /// Human-readable display name for the menu.
-    #[must_use]
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Native => "Native (.neu)",
-            Self::Foreign(ForeignLanguage::Lilypond) => "Lilypond",
-            Self::Foreign(ForeignLanguage::Abc) => "ABC notation",
-            Self::Foreign(ForeignLanguage::SuperCollider) => "SuperCollider",
-            Self::Foreign(ForeignLanguage::Csound) => "Csound",
-            Self::Foreign(ForeignLanguage::TidalMini) => "Tidal mini-notation",
-            Self::Foreign(ForeignLanguage::Tidal) => "Tidal Cycles",
-        }
+/// Human-readable display label for the menu.
+#[must_use]
+pub fn label(view: LanguageView) -> &'static str {
+    match view {
+        LanguageView::Neume => "Native (.neu)",
+        LanguageView::Lilypond => "Lilypond",
+        LanguageView::Abc => "ABC notation",
+        LanguageView::SuperCollider => "SuperCollider",
+        LanguageView::Csound => "Csound",
+        LanguageView::TidalMini => "Tidal mini-notation",
+        LanguageView::Tidal => "Tidal Cycles",
     }
 }
 
-/// Canonical menu entries: native first, then every registered
-/// foreign DSL in `ForeignLanguage::all` order.
+/// Canonical menu entries: native (Neume) first, then every other
+/// registered language in [`Language::all`] order.
 #[must_use]
 pub fn all_views() -> Vec<LanguageView> {
-    let mut out = vec![LanguageView::Native];
-    for lang in ForeignLanguage::all() {
-        out.push(LanguageView::Foreign(lang));
-    }
-    out
+    Language::all().to_vec()
 }
 
 /// Menu state for the language-view popup.
@@ -73,7 +57,7 @@ impl Default for LanguageMenu {
 }
 
 impl LanguageMenu {
-    /// Construct with the cursor on the first entry (Native).
+    /// Construct with the cursor on the first entry (Neume).
     #[must_use]
     pub fn new() -> Self {
         Self { selected: 0 }
@@ -102,7 +86,7 @@ impl LanguageMenu {
         entries
             .get(self.selected)
             .copied()
-            .unwrap_or(LanguageView::Native)
+            .unwrap_or(LanguageView::Neume)
     }
 }
 
@@ -111,27 +95,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_views_includes_native_plus_every_foreign_language() {
+    fn all_views_lists_every_registered_language() {
         let views = all_views();
-        assert_eq!(views[0], LanguageView::Native);
-        // 6 foreign languages registered in ForeignLanguage::all().
-        assert_eq!(views.len(), 1 + ForeignLanguage::all().len());
-        for lang in ForeignLanguage::all() {
-            assert!(views.contains(&LanguageView::Foreign(lang)));
+        assert_eq!(views.len(), Language::all().len());
+        for lang in Language::all() {
+            assert!(views.contains(&lang));
         }
     }
 
     #[test]
-    fn menu_starts_on_native() {
+    fn menu_starts_on_neume() {
         let m = LanguageMenu::new();
-        assert_eq!(m.current(), LanguageView::Native);
+        assert_eq!(m.current(), LanguageView::Neume);
     }
 
     #[test]
     fn move_down_advances_selection() {
         let mut m = LanguageMenu::new();
         m.move_down();
-        assert_eq!(m.current(), LanguageView::Foreign(ForeignLanguage::Lilypond));
+        assert_eq!(m.current(), LanguageView::Lilypond);
     }
 
     #[test]
@@ -149,13 +131,12 @@ mod tests {
         for _ in 0..n {
             m.move_down();
         }
-        assert_eq!(m.current(), LanguageView::Native);
+        assert_eq!(m.current(), LanguageView::Neume);
     }
 
     #[test]
     fn labels_are_distinct() {
-        let mut labels: Vec<&str> =
-            all_views().into_iter().map(LanguageView::label).collect();
+        let mut labels: Vec<&str> = all_views().into_iter().map(label).collect();
         labels.sort_unstable();
         let count = labels.len();
         labels.dedup();

@@ -14,7 +14,7 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 
-use neume_foreign::ForeignLanguage;
+use neume_foreign::Language;
 use neume_tui::App;
 use neume_tui::language_view::{LanguageView, all_views};
 use neume_tui::widgets;
@@ -70,7 +70,7 @@ fn assert_snapshot(name: &str, rendered: &str) {
 #[test]
 fn snapshot_language_view_picker_native() {
     let app = App::new();
-    assert_eq!(app.active_language_view, LanguageView::Native);
+    assert_eq!(app.active_language_view, LanguageView::Neume);
     let s = render_to_string(120, 30, |f| {
         widgets::language_view_picker::draw(f, f.area(), &app);
     });
@@ -80,11 +80,11 @@ fn snapshot_language_view_picker_native() {
 #[test]
 fn snapshot_language_view_picker_lilypond_active() {
     let mut app = App::new();
-    app.active_language_view = LanguageView::Foreign(ForeignLanguage::Lilypond);
+    app.active_language_view = LanguageView::Lilypond;
     let entries = all_views();
     app.language_view_menu.selected = entries
         .iter()
-        .position(|v| *v == LanguageView::Foreign(ForeignLanguage::Lilypond))
+        .position(|v| *v == LanguageView::Lilypond)
         .expect("Lilypond entry present");
     let s = render_to_string(120, 30, |f| {
         widgets::language_view_picker::draw(f, f.area(), &app);

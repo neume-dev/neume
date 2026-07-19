@@ -17,7 +17,7 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 
-use neume_foreign::ForeignLanguage;
+use neume_foreign::Language;
 use neume_tui::App;
 use neume_tui::language_view::LanguageView;
 use neume_tui::widgets;
@@ -56,7 +56,7 @@ fn loaded(view: LanguageView, src: &str) -> App {
 #[test]
 fn lilypond_view_renders_lilypond_source() {
     let mut app = loaded(
-        LanguageView::Foreign(ForeignLanguage::Lilypond),
+        LanguageView::Lilypond,
         "\\version \"2.24.0\"",
     );
     let screen = render(&mut app, 120, 6);
@@ -68,7 +68,7 @@ fn lilypond_view_renders_lilypond_source() {
 
 #[test]
 fn abc_view_renders_abc_header() {
-    let mut app = loaded(LanguageView::Foreign(ForeignLanguage::Abc), "X:1");
+    let mut app = loaded(LanguageView::Abc, "X:1");
     let screen = render(&mut app, 120, 6);
     assert!(screen.contains("X:1"), "missing abc header in:\n{screen}");
 }
@@ -76,7 +76,7 @@ fn abc_view_renders_abc_header() {
 #[test]
 fn supercollider_view_renders_synthdef() {
     let mut app = loaded(
-        LanguageView::Foreign(ForeignLanguage::SuperCollider),
+        LanguageView::SuperCollider,
         "SynthDef",
     );
     let screen = render(&mut app, 120, 6);
@@ -88,7 +88,7 @@ fn supercollider_view_renders_synthdef() {
 
 #[test]
 fn csound_view_renders_instr_block() {
-    let mut app = loaded(LanguageView::Foreign(ForeignLanguage::Csound), "instr 1");
+    let mut app = loaded(LanguageView::Csound, "instr 1");
     let screen = render(&mut app, 120, 6);
     assert!(
         screen.contains("instr 1"),
@@ -99,7 +99,7 @@ fn csound_view_renders_instr_block() {
 #[test]
 fn tidal_mini_view_renders_mini_notation() {
     let mut app = loaded(
-        LanguageView::Foreign(ForeignLanguage::TidalMini),
+        LanguageView::TidalMini,
         "bd [sn cp]*2 ~",
     );
     let screen = render(&mut app, 120, 6);
@@ -112,7 +112,7 @@ fn tidal_mini_view_renders_mini_notation() {
 #[test]
 fn tidal_view_renders_haskell_host() {
     let mut app = loaded(
-        LanguageView::Foreign(ForeignLanguage::Tidal),
+        LanguageView::Tidal,
         "d1 $ s \"bd cp\"",
     );
     let screen = render(&mut app, 120, 6);
@@ -128,7 +128,7 @@ fn native_view_still_highlights_with_neume_tokeniser() {
     // highlighter active. This is a regression pin against a future
     // refactor accidentally routing Native through the foreign
     // dispatch.
-    let mut app = loaded(LanguageView::Native, "voice kick on drums = \"bd ~\"");
+    let mut app = loaded(LanguageView::Neume, "voice kick on drums = \"bd ~\"");
     let screen = render(&mut app, 120, 6);
     assert!(
         screen.contains("voice kick"),
