@@ -30,7 +30,7 @@ lens deep_tech = compose(humanize_loose, humanize_loose)
 lens carnatic_to_western : raga -> diatonic where
     ra1 ↦ C
     ra2 ↦ D
-    complement gamaka
+    complement ra1, ra2, gamaka
 
 improv kernel walk on kick, snare seed 7 where
     state phase = 0

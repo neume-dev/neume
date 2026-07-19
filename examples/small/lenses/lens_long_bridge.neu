@@ -8,4 +8,4 @@
 lens carnatic_to_western : raga -> diatonic where
     ra1 ↦ C
     ra2 ↦ D
-    complement gamaka
+    complement ra1, ra2, gamaka
