@@ -9,26 +9,24 @@ voice kick on drums = "bd ~ bd bd"
 (source_file
   (voice_decl
     name: (identifier)
-    bus:  (identifier)
+    bus: (identifier)
     body: (mini_string)))
 
 ==================
 voice with lens chain
 ==================
 
-voice kick on drums = "bd ~ bd ~"
-                       |> humanize
-                       |> ghost
+voice kick on drums = "bd ~ bd ~" |> humanize |> ghost
 
 ---
 
 (source_file
   (voice_decl
     name: (identifier)
-    bus:  (identifier)
+    bus: (identifier)
     body: (pipe_expr
       left: (pipe_expr
-        left:  (mini_string)
+        left: (mini_string)
         right: (identifier))
       right: (identifier))))
 
@@ -43,9 +41,18 @@ voice snare on drums = euclidean(steps=16, hits=5, rotate=4)
 (source_file
   (voice_decl
     name: (identifier)
-    bus:  (identifier)
+    bus: (identifier)
     body: (call_expr
       func: (identifier)
-      args: (kwarg key: (identifier) value: (number_atom (integer)))
-      args: (kwarg key: (identifier) value: (number_atom (integer)))
-      args: (kwarg key: (identifier) value: (number_atom (integer))))))
+      args: (kwarg
+        key: (identifier)
+        value: (number_atom
+          value: (integer)))
+      args: (kwarg
+        key: (identifier)
+        value: (number_atom
+          value: (integer)))
+      args: (kwarg
+        key: (identifier)
+        value: (number_atom
+          value: (integer))))))

@@ -7,8 +7,7 @@ theory pitch : EDO12
 
 bus drums @ ch=10 : device 'Elektron/Digitakt'
 
-voice kick on drums = "bd ~ bd bd"
-                       |> humanize
+voice kick on drums = "bd ~ bd bd" |> humanize
 
 section 'intro' bars 1..8 voices [kick]
 
@@ -17,12 +16,21 @@ improv kernel motivic on kick
 ---
 
 (source_file
-  (directive name: (directive_name) value: (number_atom (integer)))
-  (theory_decl axis: (identifier) value: (identifier))
+  (directive
+    name: (directive_name)
+    value: (number_atom
+      value: (integer)))
+  (theory_decl
+    axis: (identifier)
+    value: (identifier))
   (bus_decl
     name: (identifier)
-    attrs: (attr_block (attr_entry key: (identifier) value: (integer)))
-    target: (device_target profile: (string)))
+    attrs: (attr_block
+      (attr_entry
+        key: (identifier)
+        value: (integer)))
+    target: (device_target
+      profile: (string)))
   (voice_decl
     name: (identifier)
     bus: (identifier)
@@ -31,8 +39,11 @@ improv kernel motivic on kick
       right: (identifier)))
   (section_decl
     name: (string)
-    range: (bar_range start: (integer) end: (integer))
-    voices: (ident_list (identifier)))
+    range: (bar_range
+      start: (integer)
+      end: (integer))
+    voices: (ident_list
+      (identifier)))
   (improv_decl
     kind: (identifier)
     voices: (identifier)))

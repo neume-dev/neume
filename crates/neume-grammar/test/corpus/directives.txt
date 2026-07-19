@@ -8,9 +8,12 @@ bpm and key
 ---
 
 (source_file
-  (directive name: (directive_name)
-    value: (number_atom (integer)))
-  (directive name: (directive_name)
+  (directive
+    name: (directive_name)
+    value: (number_atom
+      value: (integer)))
+  (directive
+    name: (directive_name)
     value: (identifier)))
 
 ==================
@@ -24,9 +27,16 @@ multiple directives
 ---
 
 (source_file
-  (directive name: (directive_name)
-    value: (number_atom (integer)))
-  (directive name: (directive_name)
-    value: (fraction (integer) (integer)))
-  (directive name: (directive_name)
-    value: (number_atom (float))))
+  (directive
+    name: (directive_name)
+    value: (number_atom
+      value: (integer)))
+  (directive
+    name: (directive_name)
+    value: (fraction
+      (integer)
+      (integer)))
+  (directive
+    name: (directive_name)
+    value: (number_atom
+      value: (float))))
