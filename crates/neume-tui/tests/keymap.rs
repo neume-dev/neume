@@ -9,9 +9,18 @@ use neume_tui::Focus;
 use neume_tui::Mode;
 use neume_tui::event::{key, key_mod};
 
+/// Build an App with the background plugin scan disabled. Some installed
+/// CLAP and VST3 plugins fault during non-host-driven inspection and take
+/// the test process down at teardown even after every test reports ok, so
+/// keybinding tests, which never exercise real plugins, opt out of the scan.
+fn app() -> App {
+    neume_tui::widgets::instrument_picker::skip_plugin_scan_for_tests();
+    App::new()
+}
+
 #[test]
 fn f2_round_trips_modes() {
-    let mut app = App::new();
+    let mut app = app();
     assert_eq!(app.snapshot.mode, Mode::Composition);
     app.handle_event(&key(KeyCode::F(2)));
     assert_eq!(app.snapshot.mode, Mode::Improv);
@@ -21,7 +30,7 @@ fn f2_round_trips_modes() {
 
 #[test]
 fn command_bar_open_and_cancel() {
-    let mut app = App::new();
+    let mut app = app();
     app.handle_event(&key(KeyCode::Char(':')));
     assert!(app.command_bar_open());
     app.handle_event(&key(KeyCode::Esc));
@@ -30,7 +39,7 @@ fn command_bar_open_and_cancel() {
 
 #[test]
 fn tab_cycles_focus_through_composition_panes() {
-    let mut app = App::new();
+    let mut app = app();
     assert_eq!(app.focus, Focus::Source);
     app.handle_event(&key(KeyCode::Tab));
     assert_eq!(app.focus, Focus::Ast);
@@ -42,7 +51,7 @@ fn tab_cycles_focus_through_composition_panes() {
 
 #[test]
 fn improv_space_toggles_transport() {
-    let mut app = App::new();
+    let mut app = app();
     app.load_buffer("scratch", "voice kick on drums = \"bd ~ bd ~\"\n")
         .unwrap();
     app.handle_event(&key(KeyCode::F(2)));
@@ -55,7 +64,7 @@ fn improv_space_toggles_transport() {
 
 #[test]
 fn improv_cursor_moves_within_grid() {
-    let mut app = App::new();
+    let mut app = app();
     app.load_buffer(
         "scratch",
         concat!(
@@ -75,7 +84,7 @@ fn improv_cursor_moves_within_grid() {
 
 #[test]
 fn meta_l_toggles_log() {
-    let mut app = App::new();
+    let mut app = app();
     assert!(!app.show_log);
     // M-l, in line with emacs conventions (C-l is recenter; M-l
     // is downcase-word in standard emacs but unused in tui-textarea).
@@ -85,7 +94,7 @@ fn meta_l_toggles_log() {
 
 #[test]
 fn f4_toggles_instrument_picker() {
-    let mut app = App::new();
+    let mut app = app();
     // Pre-seed the cache so the toggle doesn't kick off a real
     // background plugin scan during this unit test.
     app.instrument_picker.set_cache(Vec::new());
@@ -104,7 +113,7 @@ fn instrument_picker_enter_inserts_canonical_bus_dsl() {
     use neume_rt::discovery::{PluginCategory, PluginDescriptor, PluginFormat};
     use std::path::PathBuf;
     use tui_textarea::TextArea;
-    let mut app = App::new();
+    let mut app = app();
     // Seed the buffer with an existing bus declaration to exercise
     // uniqueness. Setting the buffer directly avoids spinning up the
     // audio runtime through `load_buffer`.
@@ -144,7 +153,7 @@ fn instrument_picker_enter_inserts_canonical_bus_dsl() {
 
 #[test]
 fn instrument_picker_filter_mode_consumes_keystrokes() {
-    let mut app = App::new();
+    let mut app = app();
     app.instrument_picker.open = true;
     app.handle_event(&key(KeyCode::Char('/')));
     assert!(app.instrument_picker.filter_focused);
