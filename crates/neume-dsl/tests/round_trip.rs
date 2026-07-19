@@ -187,7 +187,7 @@ fn mapping_decl_with_binding_round_trips() {
 
 #[test]
 fn full_surface_example_round_trips() {
-    let source = include_str!("../../../examples/dsl/full_surface.neu");
+    let source = include_str!("../../../examples/smoke/full_surface.neu");
     round_trip(source);
 }
 
@@ -458,7 +458,7 @@ fn ast_serializes_with_form_and_stmt_tags() {
 
 // ===== Fixture-driven property round-trip =====
 //
-// For every fixture under `examples/dsl/*.neu`, assert
+// For a representative set of fixtures under `examples/{small,compositions,smoke}`, assert
 //   `parse(src)  ==  parse(unparse(parse(src)))`
 // so the unparser stays a strict left-inverse of the parser modulo
 // whitespace and comments. New fixtures get picked up automatically
@@ -478,12 +478,16 @@ fn round_trip_fixture(source: &str) {
 
 #[test]
 fn fixture_hello_round_trips() {
-    round_trip_fixture(include_str!("../../../examples/dsl/hello.neu"));
+    round_trip_fixture(include_str!(
+        "../../../examples/small/directives/bpm_key_meter.neu"
+    ));
 }
 
 #[test]
 fn fixture_drum_loop_round_trips() {
-    round_trip_fixture(include_str!("../../../examples/dsl/drum_loop.neu"));
+    round_trip_fixture(include_str!(
+        "../../../examples/small/sections/section_and_loops.neu"
+    ));
 }
 
 // The fugue fixture parses cleanly but exposes an unparser/parser
@@ -496,18 +500,20 @@ fn fixture_drum_loop_round_trips() {
 // parses today.
 #[test]
 fn fixture_fugue_a_minor_parses() {
-    let source = include_str!("../../../examples/dsl/fugue_a_minor.neu");
+    let source = include_str!("../../../examples/compositions/fugue_a_minor.neu");
     parse(source).expect("fugue fixture parses");
 }
 
 #[test]
 fn fixture_full_surface_round_trips() {
-    round_trip_fixture(include_str!("../../../examples/dsl/full_surface.neu"));
+    round_trip_fixture(include_str!("../../../examples/smoke/full_surface.neu"));
 }
 
 #[test]
 fn fixture_lens_pipeline_round_trips() {
-    round_trip_fixture(include_str!("../../../examples/dsl/lens_pipeline.neu"));
+    round_trip_fixture(include_str!(
+        "../../../examples/small/lenses/lens_pipeline.neu"
+    ));
 }
 
 // ===== Plugin instrument buses, plugin effect slots, param mapping =====
@@ -699,6 +705,6 @@ fn bus_vst3_serde_round_trips() {
 #[test]
 fn fixture_plugin_mapping_demo_round_trips() {
     round_trip_fixture(include_str!(
-        "../../../examples/dsl/plugin_mapping_demo.neu"
+        "../../../examples/small/bus/bus_vst3_clap.neu"
     ));
 }
