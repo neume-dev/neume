@@ -12,9 +12,10 @@ fn workspace_root() -> PathBuf {
 
 #[test]
 fn dump_microhouse_schedule_and_session() {
-    let src =
-        std::fs::read_to_string(workspace_root().join("examples/dsl/microhouse_d_dorian.neu"))
-            .unwrap();
+    let src = std::fs::read_to_string(
+        workspace_root().join("examples/compositions/microhouse_d_dorian.neu"),
+    )
+    .unwrap();
     let prog = neume_dsl::parse(&src).unwrap();
     let sched = neume_dsl::schedule(&prog).unwrap();
     eprintln!("== schedule ==");

@@ -25,8 +25,10 @@ fn workspace_root() -> PathBuf {
 fn examples() -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut roots = vec![
-        workspace_root().join("examples/dsl"),
-        workspace_root().join("examples/dsl/golden"),
+        workspace_root().join("examples/small"),
+        workspace_root().join("examples/compositions"),
+        workspace_root().join("examples/smoke"),
+        workspace_root().join("examples/golden"),
     ];
     while let Some(root) = roots.pop() {
         let Ok(entries) = std::fs::read_dir(&root) else {
@@ -35,6 +37,7 @@ fn examples() -> Vec<PathBuf> {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
+                roots.push(path);
                 continue;
             }
             if path.extension().and_then(|s| s.to_str()) == Some("neu") {
