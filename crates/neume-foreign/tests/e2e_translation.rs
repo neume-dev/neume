@@ -432,7 +432,7 @@ fn microhouse_translation_to_tidal_yields_real_p_bindings() {
     // The real microhouse_d_dorian.neu fixture goes through neume
     // parsing and translates to Tidal. Every voice should surface as
     // a `p "name"` binding in the output.
-    let src = include_str!("../../../examples/dsl/microhouse_d_dorian.neu");
+    let src = include_str!("../../../examples/compositions/microhouse_d_dorian.neu");
     let pv = parse_view(Language::Neume, src);
     assert!(
         pv.voices.len() >= 10,
