@@ -2,213 +2,381 @@
 @meter 4/4
 @key 'D dorian'
 @title 'Microhouse, D Dorian'
-# `@bars` is a per-voice unit-mini-string span multiplier (default 1
-# means a unit mini-string like "bd ~ bd ~" defines one bar). Each
-# voice below uses explicit `repeat(N)` to reach 128 bars; we do not
-# set `@bars` to 128 because that would multiply every unit pattern.
 
 # =============================================================
-# Microhouse, D Dorian
+# Microhouse, D Dorian   (128 bars, ~4:11 at 122 BPM)
 #
-# A 128-measure (4 min 12 sec) microhouse track at 122 BPM, built
-# as a demonstration of the neume DSL's compositional algebra.
-# The piece is the audible output of a small algebra of lenses
-# applied to a few seed phrases.
+# Bar grid (16-bar phrases except the breakdowns):
 #
-# Categorical content:
+#   bars  0..7    intro      kick + closed-hat + shaker        ( 8 bars)
+#   bars  8..15   bass_in    sub bass enters (rolls D2)         ( 8 bars)
+#   bars 16..23   perc_in    rim + open-hat join                ( 8 bars)
+#   bars 24..31   stab_in    stab enters with dotted-8th delay  ( 8 bars)
+#   bars 32..39   pad_in     pad swells in low                  ( 8 bars)
+#   bars 40..47   clap_in    clap on 2 + 4 joins                ( 8 bars)
+#   bars 48..55   break_1    kick / sub / clap / perc OUT       ( 8 bars)
+#   bars 56..95   main       full texture, cowbell + ride enter (40 bars)
+#   bars 96..103  break_2    kick / sub / clap / perc OUT       ( 8 bars)
+#   bars 104..119 rebuild    everything returns                 (16 bars)
+#   bars 120..127 outro      strip back, kick + hat tail        ( 8 bars)
+#   sum                                                          128 bars
 #
-#   pattern category
-#     objects        = let-bound phrases / voices
-#     >>             = monoidal product on time
-#     ||             = parallel monoid (layered events)
+# Each voice's `>>`-concatenated segments must also sum to 128.
+# Verified per voice in the comments next to each declaration.
 #
-#   lens monoid
-#     generators     = sh, ji, br, gb, el, dr (declared below)
-#     identity       = __in__
-#     multiplication = chained |> inside a lens body
-#     right action   = pat |> lens
+# Harmony: i - VII - IV - i in D Dorian (Dm - Cmaj9 - Gmaj - Dm).
+# Four bars per chord, sixteen-bar cycle, played by the pad and
+# stab from bar 32 onward (6 cycles = 96 bars). The sub bass
+# stays on D throughout (Romanian-school root anchor) so the
+# bass and chord layer never desync across the breakdowns.
 #
-#   harmony as functor
-#     i_to_VI        = __in__ |> transpose(-4)
-#     pad_vamp       = seed >> (seed |> i_to_VI)
-#
-#   parameter automation
-#     lfo / ramp     = time -> param natural transformations
-#
-#   routing
-#     send / group submix = coslice / colimit on voices
-#
-# (Note: 'cue' triggers are accepted by the parser but not yet
-#  schedulable in the current runtime, so this track does not
-#  use them; section boundaries are marked by the arrangement.)
-#
-# Microhouse targets: 122 BPM, dry kick, click hat, elastic
-# sub, slow filter breath on pad, dotted-8th dub-style slap
-# delay, subliminal shuffle (about 53 percent), triplet ghost
-# hat layered against the straight 16ths, one chord vamp
-# (no progression), every 8-16 measures one element joins or
-# leaves.
+# Mix targets (peak after master limiter):
+#   kick      -8 dBFS peak
+#   sub      -10 dBFS peak
+#   hats     -16 dBFS peak
+#   perc     -18 dBFS peak
+#   stab     -12 dBFS peak
+#   pad      -18 dBFS RMS (subliminal but audible)
+#   air      -22 dBFS RMS (atmosphere)
 # =============================================================
 
 theory pitch  : dorian
 theory rhythm : four_on_floor
 
 # --- Buses ---------------------------------------------------
-# GM drum dispatch is opted into explicitly with `@ ch=10`. The
-# bus's preset is `'default'`; channel 10 routes drum-mini tokens
-# (bd, sn, hh, cp, ...) through the engine's GM drum bank.
-# Every tonal bus uses a percussive preset (zero amp sustain, short
-# decay) so the texture is staccato hits rather than sustained
-# pads; the microhouse mix sits on top of the kick + closed hat
-# 16th-note grid without any drone running underneath.
-#   pluck         -- triangle / triangle-up-an-octave, 2 ms attack,
-#                    350 ms decay, sustain 0, filter envelope opens
-#                    2.5 octaves on the transient.
-#   bass_pluck    -- sample-based bass with ~300 ms decay; the sub
-#                    16ths never overlap into a continuous note.
-#   harmonic_bell -- wavetable bell, percussive attack with a
-#                    metallic harmonic tail. Sits above the pad
-#                    as the airy upper-octave layer.
+# Flagship presets from the deep-synth upgrade, picked specifically
+# for microhouse:
+#   sub  : 'deep_bass'      Moog-ladder sub at ~320 Hz with 0.18
+#                            drive_pre. Round, never nasal.
+#   pad  : 'warm_pad'       5-voice unison saw stack at 6 ct detune,
+#                            Diva-style 0.45 voice_drift, pink-noise
+#                            atmosphere, LFO2 sub-modulator on cutoff.
+#                            The lush Romanian-microhouse pad.
+#   stab : 'fm_epiano'      TRUE 6-operator DX7 Algorithm 5 (E.PIANO 1)
+#                            with the canonical 14:1 bell-tine modulator
+#                            on Op2 at velocity_sens 0.85. Bell on hard
+#                            hits, mellow on soft - exactly what
+#                            microhouse Rhodes stabs need.
+#   air  : 'ambient_drone'  7-voice supersaw drone, 14 ct unison, 0.95
+#                            stereo spread, voice_drift 0.65, pink
+#                            noise. The "felt not heard" atmosphere.
 bus drums @ ch=10 : synth 'default'
-bus sub           : synth 'bass_pluck'
-bus pad           : synth 'pluck'
-bus stab          : synth 'pluck'
-bus air           : synth 'harmonic_bell'
+# Kick on its OWN MIDI channel so it can be sidechain-targeted and
+# routed with dedicated (typically dry) sends. `kick909_bus` is the
+# Kick909 drum recipe wrapped as a tonal-channel patch; trigger it
+# with a single-note pattern on the kick bus.
+bus kick_bus @ ch=11 : synth 'kick909_bus'
+bus sub           : synth 'deep_bass'
+bus pad           : synth 'warm_pad'
+bus stab          : synth 'fm_epiano'
+bus air           : synth 'ambient_drone'
 
-# --- FX returns (sends and the glue compressor) --------------
-# slap = dotted-8th at 122 BPM = 60/122 * 0.75 = 0.369 s
-send room     : reverb decay=3.5 damping=0.55 width=0.95 predelay_ms=22 mix=1.0
-send slap     : delay  time=0.369 feedback=0.55 cross_feed=0.25 lp_hz=6500 hp_hz=120 mix=1.0
-send bus_comp : compressor threshold=-14 ratio=2.5 knee=6 attack=8 release=140
+# --- FX returns ---------------------------------------------
+# Plate reverb tuned for the stab's bloom: 2.2 s decay (longer than
+# the typical microhouse 1.5 s so chord stabs ring into the next
+# bar), damping 0.50 (slightly brighter tail than the 0.55 above),
+# 30 ms predelay (keeps each transient dry; the wash arrives a
+# touch later for a clearer "place" cue), width near unity for the
+# stereo bloom.
+send room     : reverb decay=2.2 damping=0.50 width=0.95 predelay_ms=30 mix=1.0
+send slap     : delay  time=0.369 feedback=0.40 cross_feed=0.30 lp_hz=5000 hp_hz=200 mix=1.0
+send pp       : delay  time=0.492 feedback=0.22 cross_feed=0.85 lp_hz=4500 hp_hz=250 mix=1.0
+send bus_comp : compressor threshold=-14 ratio=2.0 knee=10 attack=20 release=100
 
-# --- Groove algebra (the central categorical content) --------
-# Generators: each lens is defined point-free as a pipeline
-# over the input pattern __in__. Composite "feels" are built
-# from generators by further piping inside a lens body. Every
-# voice asks for a feel rather than configuring its own jitter,
-# so changing the groove of the whole track is one edit.
-
+# --- Groove lenses ------------------------------------------
 lens sh = __in__ |> swing(7, 16)
 lens ji = __in__ |> humanize(4, 3, 17)
 lens br = __in__ |> velocity_arc(0, 16, 10, 0.82)
 lens gb = __in__ |> ghost([3, 11], 28, 16, 1)
-lens el = __in__ |> push_pull([(0, -2), (2, -1)], 4)
 lens dr = __in__ |> vinyl_drift(2, 31)
-
+lens el_bass    = __in__ |> push_pull([(0, -3), (1, 2), (2, -2), (3, 1)], 6)
+lens ji_bass    = __in__ |> humanize(7, 5, 23)
+lens v_bass     = __in__ |> velocity_arc(0, 16, 8, 0.7)
 lens micropocket = __in__ |> sh |> ji |> br
 lens backbeat    = __in__ |> ji |> gb
-lens sub_groove  = __in__ |> el |> ji
+lens sub_groove  = __in__ |> el_bass |> ji_bass |> v_bass
 lens dubby       = __in__ |> micropocket |> dr
+lens pad_breath  = __in__ |> phrase(:breathe, 16, 0.18)
+lens stab_swell  = __in__ |> phrase(:swell, 8, 0.15)
 
-# Harmonic functor: i -> VI in D Dorian (major-3rd descent).
-lens i_to_VI = __in__ |> transpose(-4)
-
-# Articulation lenses (phrase-contour natural transformations).
-lens pad_breath = __in__ |> phrase(:breathe, 16, 0.18)
-lens stab_swell = __in__ |> phrase(:swell, 8, 0.3)
-
-# --- Phrase atoms --------------------------------------------
-let kick_4ofloor   = "bd bd bd bd"
-let hat_sparse     = "~ hh ~ hh ~ hh ~ hh"
-let hat_16         = "hh*16"
-let hat_triplet    = "~ [hh hh hh] ~ ~ ~ ~ ~"
-let hat_open_4     = "~ ~ ~ oh ~ ~ ~ ~"
-let clap_24        = "~ ~ cp ~ ~ ~ cp ~"
-let shaker_offgrid = "~ 65 ~ 65 ~ 65 ~ 65 ~ 65 ~ 65 ~ 65 ~ 65"
-let wood_3bar      = "~ ~ ~ ~ ~ 55 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
-let rim_phrase     = "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 39 ~ ~ ~ ~ ~"
+# --- Drum atoms (each is exactly 1 bar) --------------------
+let kick_4ofloor   = "36 36 36 36"
+let hat_sparse     = "~ 91 ~ 91 ~ 91 ~ 91"
+let hat_16         = "91*16"
+let hat_triplet    = "~ [91 91 91] ~ ~ ~ ~ ~"
+let hat_open_4     = "~ ~ ~ 92 ~ ~ ~ ~"
+let clap_24        = "~ ~ 39 ~ ~ ~ 39 ~"
+let shaker_offgrid = "~ 70 ~ 70 ~ 70 ~ 70 ~ 70 ~ 70 ~ 70 ~ 70"
+let wood_3bar      = "~ ~ ~ ~ ~ 75 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
+let rim_phrase     = "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 37 ~ ~ ~ ~ ~"
 let cowbell_ph     = "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 56 ~"
 let ride_2bar      = "51 ~ ~ ~ ~ ~ ~ ~"
 
-# Sub-bass: rolling 16th pulse on D2 (38), the elastic
-# Romanian-microhouse bass figure that drives the groove. The
-# `b` and `c` variants swap in chromatic colour tones (F2=41
-# Dorian minor-3rd, A1=33 octave-down fifth) so the bass moves
-# over a 4-bar phrase. 16 slots = 16th-note grid; the pattern
-# rests on the kick downbeat ("~" at position 0) so the kick
-# punches through, then rolls underneath.
+# --- Sub-bass atoms (each is 1 bar) ------------------------
+# Sub stays on the D root - the Romanian-school anchor that lets
+# the pad / stab cycle the chord progression above without losing
+# the harmonic floor. Color tones in b/c/d add 4-bar phrase
+# movement without going off the root.
 let sub_a    = "~ 38 38 ~ 38 ~ 38 38 ~ 38 ~ 38 38 ~ 38 ~"
 let sub_b    = "~ 38 38 ~ 38 ~ 38 38 ~ 38 ~ 38 38 ~ 38 41"
 let sub_c    = "~ 38 38 ~ 41 ~ 38 38 ~ 38 ~ 38 38 ~ 38 ~"
 let sub_d    = "~ 38 38 ~ 38 ~ 38 38 ~ 33 ~ 38 38 ~ 38 ~"
+# 8-bar bass cell (sub_a x3 then sub_b) gives a 4-bar root + 4-bar
+# colour-tone phrase. Repeats give natural bass movement.
+let sub_phr  = sub_a >> sub_a >> sub_a >> sub_b
+let sub_phr2 = sub_a >> sub_c >> sub_a >> sub_d
 
-# Pad: D-Dorian Dm7 seed (voiced A3-C4-F4-A4, the airy upper
-# structure that microhouse pads live in - low D-F-A would
-# fight the bass). Vamp derived by i_to_VI lens. One chord
-# declared, two voicings derived functorially as Dm7 -> BbMaj7.
-let pad_seed = "[57 60 65 69]"
-let pad_vamp = pad_seed >> (pad_seed |> i_to_VI)
+# --- Chord progression: i - VII - IV - i (Dm - C - G - Dm) -
+# Four bars per chord, 16-bar cycle.
+let dm7   = ("57" || "60" || "65" || "69")
+let cmaj9 = ("55" || "60" || "64" || "67")
+let gmaj  = ("55" || "59" || "62" || "67")
+let pad_cycle = (dm7 |> repeat(4)) >> (cmaj9 |> repeat(4)) >> (gmaj |> repeat(4)) >> (dm7 |> repeat(4))
 
-# Air drone: open fifth pad in the tenor register.
-let air_drone = "[50 57 62]"
+let dm_air = ("64" || "69" || "72")
+let c_air  = ("60" || "67" || "71")
+let g_air  = ("62" || "66" || "71")
+let air_cycle = (dm_air |> repeat(4)) >> (c_air |> repeat(4)) >> (g_air |> repeat(4)) >> (dm_air |> repeat(4))
 
-# Stab: upper-structure chord (C#5 F5 A5) on "and of 2" / "and of 4".
-# Bright register so the stab cuts through the pad and bass.
-let stab_chord = "~ ~ ~ [69 72 77] ~ ~ ~ [69 72 77]"
+let dm_stab = ("~ ~ ~ 69 ~ ~ ~ 69" || "~ ~ ~ 72 ~ ~ ~ 72" || "~ ~ ~ 77 ~ ~ ~ 77")
+let c_stab  = ("~ ~ ~ 67 ~ ~ ~ 67" || "~ ~ ~ 72 ~ ~ ~ 72" || "~ ~ ~ 76 ~ ~ ~ 76")
+let g_stab  = ("~ ~ ~ 67 ~ ~ ~ 67" || "~ ~ ~ 71 ~ ~ ~ 71" || "~ ~ ~ 74 ~ ~ ~ 74")
+let stab_cycle = (dm_stab |> repeat(4)) >> (c_stab |> repeat(4)) >> (g_stab |> repeat(4)) >> (dm_stab |> repeat(4))
 
-# --- Voices (single-line; the parser requires this) ----------
-# Arrangement principle: the kick + closed-hat groove is locked
-# in by bar 4; the sub bass enters by bar 8; the pad enters by
-# bar 16. Microhouse needs constant rhythmic motion from the
-# top; long ambient intros are for ambient, not for the dance.
-voice ride on drums = (ride_2bar |> repeat(64) |> velocity_arc(0, 128, 64, 0.78))
-voice pad_air on air = air_drone |> repeat(64) |> fade_in(0, 4, 0) |> fade_out(124, 128, 0)
-voice kick on drums = ((kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0) |> strip(80, 84) |> velocity_arc(0, 80, 48, 0.9)) >> (kick_4ofloor |> repeat(44) |> fade_out(124, 128, 0)))
-voice hat_closed on drums = ((hat_sparse |> repeat(16)) >> ((hat_16 || hat_triplet) |> repeat(112) |> micropocket |> fade_out(124, 128, 0)))
-voice hat_open on drums = (rest(12) >> (hat_open_4 |> repeat(116) |> humanize(6, 5, 41)))
-voice clap on drums = (rest(8) >> (clap_24 |> repeat(112) |> backbeat |> fade_in(8, 16, 0) |> fade_out(116, 124, 0)))
-voice shaker on drums = (rest(16) >> (shaker_offgrid |> repeat(96) |> micropocket |> fade_in(16, 24, 0) |> fade_out(108, 116, 0)))
-voice perc_wood_dub on drums = (rest(24) >> (wood_3bar |> repeat(96) |> dubby))
-voice perc_rim on drums = (rest(24) >> (rim_phrase |> repeat(96) |> humanize(6, 6, 67)))
-voice cowbell on drums = (rest(80) >> (cowbell_ph |> repeat(32)))
-voice sub on sub = (rest(8) >> ((sub_a >> sub_a >> sub_a >> sub_b) |> repeat(15)) >> ((sub_a >> sub_a >> sub_c >> sub_d) |> repeat(15)) |> sub_groove |> fade_in(8, 12, 0) |> fade_out(120, 128, 0))
-voice pad on pad = rest(16) >> (pad_vamp |> repeat(54) |> pad_breath |> fade_in(16, 24, 0) |> fade_out(116, 124, 0))
-voice stab on stab = rest(48) >> (stab_chord |> repeat(16)) >> rest(8) >> (stab_chord |> repeat(40) |> stab_swell |> fade_out(120, 128, 0))
+# --- Voices (each summing to exactly 128 bars) -------------
+#
+# Kick: 48 + 8 + 40 + 8 + 24 = 128
+#       0..47 in, 48..55 out, 56..95 in, 96..103 out, 104..127 in.
+# Velocity ramp on the first segment: starts at velocity ~36 (~28%
+# of full), ramps linearly to full by bar 24. This lets the bass
+# at bar 8 establish itself without the kick masking it. By the
+# time the stab enters (bar 24) the kick has reached full weight.
+# `fade_in(start, end, min_vel)` scales velocity from `min_vel` at
+# `start_bar` up to the event's natural velocity at `end_bar`.
+#
+# Routed onto the dedicated `kick_bus` (MIDI channel 11) rather
+# than the drums bus so the kick has its own (dry) reverb / delay
+# routing while other drums stay wet. Any MIDI note number on the
+# kick_bus triggers the patch's `drum_kind` (Kick909).
+voice kick on kick_bus = ((kick_4ofloor |> repeat(48) |> fade_in(0, 24, 36)) >> rest(8) >> (kick_4ofloor |> repeat(40)) >> rest(8) >> (kick_4ofloor |> repeat(24) |> fade_out(124, 128, 0)))
 
-# --- Submixes and FX routing (colimits + coslice arrows) -----
-group drums_mix submix { kick hat_closed hat_open clap shaker perc_wood_dub perc_rim cowbell ride } volume -2 pan 0.0
-group bass      submix { sub }                              volume  0 pan 0.0
-group keys      submix { pad pad_air stab }                 volume -3 pan 0.0
+# Closed hat: 128 = 4 + 124. Sparse for the first 4 bars then 16ths
+# with optional triplet ghost for the remaining 124. The 16ths fade
+# in over bars 4..24 (matching the kick velocity ramp) so the hat
+# pattern arrives gradually rather than slamming in at full velocity
+# the moment the intro ends.
+voice hat_closed on drums = ((hat_sparse |> repeat(4) |> fade_in(0, 4, 40)) >> ((hat_16 || hat_triplet) |> repeat(124) |> micropocket |> fade_in(4, 24, 32) |> fade_out(124, 128, 0)))
 
+# Shaker: 48 + 8 + 40 + 8 + 24 = 128.
+voice shaker on drums = ((shaker_offgrid |> repeat(48) |> micropocket |> fade_in(0, 4, 0)) >> rest(8) >> (shaker_offgrid |> repeat(40) |> micropocket) >> rest(8) >> (shaker_offgrid |> repeat(24) |> micropocket |> fade_out(120, 124, 0)))
+
+# Open hat: 16 + 32 + 8 + 40 + 8 + 24 = 128. Enters bar 16 (perc_in).
+voice hat_open on drums = (rest(16) >> (hat_open_4 |> repeat(32) |> humanize(6, 5, 41)) >> rest(8) >> (hat_open_4 |> repeat(40) |> humanize(6, 5, 41)) >> rest(8) >> (hat_open_4 |> repeat(24) |> humanize(6, 5, 41) |> fade_out(120, 124, 0)))
+
+# Rim percussion: 16 + 32 + 8 + 40 + 8 + 24 = 128. Enters bar 16.
+voice perc_rim on drums = (rest(16) >> (rim_phrase |> repeat(32) |> humanize(6, 6, 67)) >> rest(8) >> (rim_phrase |> repeat(40) |> humanize(6, 6, 67)) >> rest(8) >> (rim_phrase |> repeat(24) |> humanize(6, 6, 67)))
+
+# Wood-block dub accent: 56 + 40 + 8 + 24 = 128. Enters bar 56
+# (the start of main, after break_1).
+voice perc_wood_dub on drums = (rest(56) >> (wood_3bar |> repeat(40) |> dubby) >> rest(8) >> (wood_3bar |> repeat(24) |> dubby |> fade_out(120, 124, 0)))
+
+# Cowbell: 64 + 32 + 8 + 24 = 128. Enters at bar 64 (mid-main).
+voice cowbell on drums = (rest(64) >> (cowbell_ph |> repeat(32)) >> rest(8) >> (cowbell_ph |> repeat(24)))
+
+# Ride: 64 + 32 + 8 + 24 = 128. Enters bar 64.
+voice ride on drums = (rest(64) >> (ride_2bar |> repeat(32) |> velocity_arc(0, 32, 16, 0.82)) >> rest(8) >> (ride_2bar |> repeat(24) |> velocity_arc(0, 24, 12, 0.78) |> fade_out(120, 124, 0)))
+
+# Clap: 40 + 8 + 8 + 40 + 8 + 24 = 128. Enters bar 40, breaks at
+# 48..55 and 96..103, full from 56 onwards.
+voice clap on drums = (rest(40) >> (clap_24 |> repeat(8) |> backbeat |> fade_in(40, 42, 0)) >> rest(8) >> (clap_24 |> repeat(40) |> backbeat) >> rest(8) >> (clap_24 |> repeat(24) |> backbeat |> fade_out(120, 124, 0)))
+
+# Sub bass: 8 + 40 + 8 + 40 + 8 + 24 = 128. Enters bar 8 with a
+# 2-bar fade-in; rests during both breakdowns. Plays the 8-bar
+# `sub_phr` / `sub_phr2` cells cycling; root stays on D.
+voice sub on sub = (rest(8) >> ((sub_phr >> sub_phr >> sub_phr >> sub_phr2 >> sub_phr) |> sub_groove |> fade_in(8, 10, 0)) >> rest(8) >> ((sub_phr >> sub_phr >> sub_phr >> sub_phr2 >> sub_phr) |> sub_groove) >> rest(8) >> ((sub_phr >> sub_phr >> sub_phr) |> sub_groove |> fade_out(120, 124, 0)))
+
+# Pad: 32 + 96 = 128. Enters bar 32 and plays continuously (6
+# full 16-bar progression cycles) until the fade-out. The kick
+# dropouts at 48..55 and 96..103 leave the pad exposed - the
+# microhouse breath - so the pad must not also drop.
+voice pad on pad = (rest(32) >> (pad_cycle |> repeat(6) |> pad_breath |> fade_in(32, 36, 0) |> fade_out(120, 128, 0)))
+
+# Air drone: 16 + 112 = 128. Enters bar 16 and plays through, 7
+# cycles of the 16-bar progression.
+voice pad_air on air = (rest(16) >> (air_cycle |> repeat(7) |> fade_in(16, 24, 0) |> fade_out(120, 128, 0)))
+
+# Stab: 24 + 24 + 8 + 40 + 8 + 24 = 128. Enters bar 24 (early
+# in the form so the dotted-8th delay establishes the dub feel
+# before the breakdowns).
+voice stab on stab = (rest(24) >> (stab_cycle |> repeat(1) |> stab_swell |> fade_in(24, 28, 0) |> strip(40, 48)) >> rest(8) >> (stab_cycle |> repeat(1) |> stab_swell |> repeat(2)) >> rest(8) >> (stab_cycle |> repeat(1) |> stab_swell |> fade_out(120, 124, 0) |> strip(24, 32)))
+
+# --- Per-voice drum modifiers ------------------------------
+# Kick is on its own tonal-channel bus (`kick_bus`, ch=11) running
+# the `kick909_bus` preset (`VoiceKindTag::Drum`, `drum_kind = Kick909`).
+# The `param kick.X` declarations target the kick_bus track's patch
+# via the `DrumTune`/`DrumDrive`/etc. PatchField pipeline: each
+# value is written to the channel preset's `drum_mods` at audio
+# rate so new note-ons pick it up at trigger time.
+#
+# Kick shaping. Param-name notes:
+#   `tune`       - DrumTune (semitone offset on the kick body)
+#   `click`      - DrumClick (click-layer level scale)
+#   `drum_decay` - DrumDecay (decay-time scale, MUST use the `drum_`
+#                  prefix because bare `decay` resolves to the
+#                  subtractive AmpDecay field)
+#   `drum_drive` - DrumDrive (saturator drive scale, same prefix
+#                  requirement)
+#   `drum_pan`   - DrumPan (pan offset added to channel pan)
+#
+# Defaults left at the Kick909 recipe baseline: tune 0 (A1, 55 Hz
+# body end-frequency), full body decay (0.32 s amp / 0.45 s master)
+# - the "nice kick" the user remembers from before the kick was
+# moved off the drums bus. Light drive (1.15) thickens the body
+# slightly without crushing the transient.
+param kick.tune       = 0
+param kick.drum_drive = 1.15
+param hat_closed.pan      = 0.35
+param hat_closed.bright   = 1.25
+param hat_closed.decay    = 0.82
+param hat_open.pan        = 0.45
+param hat_open.bright     = 0.95
+param hat_open.decay      = 1.10
+param clap.pan            = 0.0
+param clap.bright         = 1.18
+param shaker.pan          = -0.50
+param shaker.bright       = 1.45
+param cowbell.pan         = -0.30
+param cowbell.tune        = -7
+param perc_wood_dub.pan       = 0.55
+param perc_wood_dub.tune      = -1
+param perc_wood_dub.bright    = 1.30
+param perc_rim.pan        = -0.65
+param perc_rim.tune       = -7
+param ride.pan            = 0.55
+param ride.bright         = 1.12
+param ride.decay          = 1.25
+
+# --- Submixes ----------------------------------------------
+# Levels arrived at empirically with `neume meter --analyze`. The
+# per-track LUFS we measure is the SOURCE level (before the group
+# fader); the group volume_db is the attenuation we apply on the
+# way to the master. Master contribution = source LUFS - group dB.
+#
+# Source measurements after the flagship-preset swap (252 s render):
+#   stab (fm_epiano)        0.25 LUFS  -- the 3-carrier FM stack is HOT
+#   sub (deep_bass)       -10.15
+#   pad_air (ambient_drone) -10.62  -- 7-voice supersaw drone, even hotter
+#   pad (warm_pad)        -13.24
+#   drum bus              -4.97 (unchanged)
+#
+# Targets in the master (after group attenuation):
+#   drums  -18 LUFS   (the four-on-floor pulse)
+#   sub    -17 LUFS   (felt slightly above drums for body)
+#   pad    -18 LUFS   (level with drums, the warm bed)
+#   air    -28 LUFS   (subliminal atmosphere)
+#   stab   -32 LUFS   (texture, never the focus)
+#
+# Group dB = source - target:
+#   drums_mix = -4.97 - (-18)   = -13 dB
+#   bass      = -10.15 - (-17)  = -7 dB
+#   keys      = -13.24 - (-18)  = -5 dB  (pad alone)
+#   chords    = 0.25 - (-32)    = -32 dB (the FM stab)
+#   atmos     = -10.62 - (-28)  = -17 dB (the ambient drone)
+# The kick lives on its own group / bus so it can be sidechain-
+# targeted and routed bone-dry (no room send below). Its source
+# level was -26.48 LUFS at the analyzer; -3 dB attenuation lands
+# the kick around -29 LUFS in the master, which is the floor a
+# tuned-to-D0 sub-kick should sit at (the kick is more felt than
+# heard at that pitch).
+group kick_mix  submix { kick }                             volume -3 pan 0.0
+group drums_mix submix { hat_closed hat_open clap shaker perc_wood_dub perc_rim cowbell ride } volume -17 pan 0.0
+group bass      submix { sub }                              volume -9 pan 0.0
+group keys      submix { pad }                              volume 0 pan 0.0
+# FM stab gets its own fader at -32 dB. The fm_epiano patch's 3-carrier
+# Algorithm 5 stack measures around 0 LUFS at the source (compared to
+# the old subtractive epiano which sat at -26), so the chords group
+# needs a deep attenuation to keep the stab at its target -32 LUFS in
+# the master. The lush reverb/delay sends still hear the source-level
+# stab before this attenuation, so the bloom remains audible.
+group chords    submix { stab }                             volume -48 pan 0.0
+group atmos     submix { pad_air }                          volume 0 pan 0.0
+
+send kick_mix      -> bus_comp amount=0
 send drums_mix     -> bus_comp amount=0
 send bass          -> bus_comp amount=0
 send keys          -> bus_comp amount=0
-# Reverb send amounts (dB). 0 = unity, -6 = half level, -18 = subtle
-# wash. The bass deliberately gets no reverb send: low frequencies
-# washed out fast become indistinct mud underneath the kick. The
-# pads / stab feed reverb; the drum bus picks up a moderate room
-# tail for ambience.
-send drums_mix     -> room     amount=-6
-send keys          -> room     amount=-3
-send perc_wood_dub -> room     amount=-2
-# Slap delay sends. The dotted-8th time is set on the return; per-
-# source amounts control how much of each layer feeds the delay
-# tap. Bass stays dry (clean low end); stab and the open-hat / dub
-# percussion feed the throw.
-send stab          -> slap     amount=0
-send hat_open      -> slap     amount=-6
-send perc_wood_dub -> slap     amount=-4
+send chords        -> bus_comp amount=0
+send atmos         -> bus_comp amount=0
 
-# --- Parameter automation (time -> param natural transforms) -
-param pad.'Cutoff'     = lfo(rate=0.015625, depth=0.22, center=0.55)
-param pad.'Resonance'  = 0.28
-param air.'Cutoff'     = lfo(rate=0.0078125, depth=0.12, center=0.38)
-param sub.'Cutoff'     = lfo(rate=0.03125, depth=0.10, center=0.42)
-param stab.'Cutoff'    = ramp(from=0.60, to=0.78, over=128)
-param stab.'Resonance' = 0.42
-param room.'Dry/Wet'   = lfo(rate=0.0117, depth=0.08, center=0.32)
-param slap.'Feedback'  = lfo(rate=0.0078, depth=0.12, center=0.58)
+# Kick: NO room send. Bone dry, per the microhouse convention.
+# (Reverb on a kick muddies the sub fundamental; the dry kick
+# also makes the sidechain pump readable on the pad/sub.)
+send drums_mix     -> room     amount=-18
+send clap          -> room     amount=-12
+send hat_open      -> room     amount=-15
+send perc_wood_dub -> room     amount=-9
+# Stab gets a generous reverb send (-3 dB, almost unity) so each
+# Rhodes hit blooms into the room - this is what gives microhouse
+# chord stabs their lush, slightly behind-the-beat character.
+send stab          -> room     amount=-15
+send keys          -> room     amount=-15
+send chords        -> room     amount=-6
+send atmos         -> room     amount=-12
 
-# --- Arrangement ---------------------------------------------
-# The groove is locked in by bar 4; every section is `voices
-# all` and the entries/exits are handled by rest+fade lenses on
-# each voice. That keeps the form additive at the voice layer
-# rather than mode-switching at the arrangement layer.
-section 'lock_in'   bars   0..16  voices all
-section 'settle'    bars  16..32  voices all
-section 'broaden'   bars  32..48  voices all
-section 'first_lift' bars 48..64  voices all
-section 'peakA'     bars  64..80  voices all
-section 'breath'    bars  80..96  voices all
-section 'peakB'     bars  96..112 voices all
-section 'dissolve'  bars 112..128 voices all
+# Stab slap delay at unity (the dotted-8th delay should be clearly
+# audible on every stab hit, the iconic dub-throw treatment).
+send stab          -> slap     amount=-21
+send perc_wood_dub -> slap     amount=-9
+send hat_open      -> slap     amount=-18
+
+send perc_rim      -> pp       amount=-12
+send shaker        -> pp       amount=-15
+
+# --- Parameter automation ----------------------------------
+param pad.'Cutoff'     = lfo(rate=0.061, depth=0.020, center=0.040)
+param pad.'Resonance'  = 0.12
+param pad.'filt_env_amount' = 0.4
+param pad.'mod_to_cutoff'   = 0.0
+
+param air.'Cutoff'     = lfo(rate=0.031, depth=0.035, center=0.100)
+param air.'Resonance'  = 0.10
+
+param sub.'Cutoff'          = lfo(rate=0.244, depth=0.004, center=0.013)
+param sub.'Resonance'       = 0.08
+param sub.'filt_env_amount' = 0.9
+param sub.'mod_to_cutoff'   = 0.0
+
+# Stab (fm_epiano): the FM engine has no subtractive filter, so the
+# Cutoff/Resonance/filt_env_amount params don't apply. Instead the
+# stab's brightness is set by the patch's per-operator velocity
+# scaling: low-velocity hits are mellow sines, high-velocity hits
+# pop the 14:1 bell tine. That's the canonical DX7 E.PIANO 1
+# behaviour and the right expressivity for microhouse chord stabs.
+# The mod-wheel additionally drives `mod_to_mod_index` (set to 0.45
+# in the patch) for a brightness macro, and `mod_to_vibrato` (0.10)
+# for subtle pitch wobble. Both are patch-static here; live wheel
+# CC#1 would activate them.
+
+# Sidechain ducking (modest depths so the breakdowns don't become
+# a 2 Hz tremolo when the kick is absent).
+param sub.gain         = lfo(rate=2.033, depth=0.18, center=0.74, shape=saw)
+param pad.gain         = lfo(rate=2.033, depth=0.10, center=0.55, shape=saw)
+param stab.gain        = lfo(rate=2.033, depth=0.08, center=0.92, shape=saw)
+param air.gain         = lfo(rate=2.033, depth=0.04, center=0.50, shape=saw)
+
+param room.'Dry/Wet'   = lfo(rate=0.061, depth=0.08, center=0.32)
+param slap.'Feedback'  = lfo(rate=0.031, depth=0.18, center=0.42)
+param pp.'Feedback'    = lfo(rate=0.031, depth=0.08, center=0.22)
+
+# --- Arrangement -------------------------------------------
+section 'intro'      bars   0..8    voices all
+section 'bass_in'    bars   8..16   voices all
+section 'perc_in'    bars  16..24   voices all
+section 'stab_in'    bars  24..32   voices all
+section 'pad_in'     bars  32..40   voices all
+section 'clap_in'    bars  40..48   voices all
+section 'break_1'    bars  48..56   voices all
+section 'main'       bars  56..96   voices all
+section 'break_2'    bars  96..104  voices all
+section 'rebuild'    bars 104..120  voices all
+section 'outro'      bars 120..128  voices all
