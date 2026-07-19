@@ -233,7 +233,7 @@ fn export(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::E
     match fmt {
         "midi" => {
             let (name, pat) = pick_pattern(sched, kw.voice.as_deref())?;
-            write_midi(pat, &path, bpm, ppq, name, &[])?;
+            write_midi(pat, &path, bpm, ppq, name, &[], None)?;
         }
         "lilypond" => {
             // Grammar-driven AST emission via panproto-parse.
