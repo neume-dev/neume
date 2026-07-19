@@ -31,6 +31,7 @@ pub struct Svf {
     a1: f32,
     a2: f32,
     a3: f32,
+    k: f32,
 }
 
 impl Svf {
@@ -47,6 +48,7 @@ impl Svf {
             a1: 0.0,
             a2: 0.0,
             a3: 0.0,
+            k: 2.0,
         };
         s.set(20_000.0, 0.5);
         s
@@ -86,11 +88,20 @@ impl Svf {
         self.a1 = a1;
         self.a2 = a2;
         self.a3 = a3;
+        self.k = k;
     }
 
     /// Process one mono sample.
     pub fn process_mono(&mut self, x: f32, mode: FilterMode) -> f32 {
-        let (lp, bp, hp, ic1, ic2) = step(x, self.ic1eq_l, self.ic2eq_l, self.a1, self.a2, self.a3);
+        let (lp, bp, hp, ic1, ic2) = step(
+            x,
+            self.ic1eq_l,
+            self.ic2eq_l,
+            self.a1,
+            self.a2,
+            self.a3,
+            self.k,
+        );
         self.ic1eq_l = ic1;
         self.ic2eq_l = ic2;
         match mode {
@@ -102,10 +113,24 @@ impl Svf {
 
     /// Process one stereo frame.
     pub fn process_stereo(&mut self, l: f32, r: f32, mode: FilterMode) -> (f32, f32) {
-        let (lp_l, bp_l, hp_l, i1l, i2l) =
-            step(l, self.ic1eq_l, self.ic2eq_l, self.a1, self.a2, self.a3);
-        let (lp_r, bp_r, hp_r, i1r, i2r) =
-            step(r, self.ic1eq_r, self.ic2eq_r, self.a1, self.a2, self.a3);
+        let (lp_l, bp_l, hp_l, i1l, i2l) = step(
+            l,
+            self.ic1eq_l,
+            self.ic2eq_l,
+            self.a1,
+            self.a2,
+            self.a3,
+            self.k,
+        );
+        let (lp_r, bp_r, hp_r, i1r, i2r) = step(
+            r,
+            self.ic1eq_r,
+            self.ic2eq_r,
+            self.a1,
+            self.a2,
+            self.a3,
+            self.k,
+        );
         self.ic1eq_l = i1l;
         self.ic2eq_l = i2l;
         self.ic1eq_r = i1r;
@@ -119,13 +144,21 @@ impl Svf {
 }
 
 #[inline]
-fn step(x: f32, ic1: f32, ic2: f32, a1: f32, a2: f32, a3: f32) -> (f32, f32, f32, f32, f32) {
+fn step(
+    x: f32,
+    ic1: f32,
+    ic2: f32,
+    a1: f32,
+    a2: f32,
+    a3: f32,
+    k: f32,
+) -> (f32, f32, f32, f32, f32) {
     let v3 = x - ic2;
     let v1 = a1 * ic1 + a2 * v3;
     let v2 = ic2 + a2 * ic1 + a3 * v3;
     let bp = v1;
     let lp = v2;
-    let hp = x - (2.0 - (a3 / a2).max(0.0)) * v1 - v2;
+    let hp = x - k * v1 - v2;
     let new_ic1 = 2.0 * v1 - ic1;
     let new_ic2 = 2.0 * v2 - ic2;
     (lp, bp, hp, new_ic1, new_ic2)
@@ -268,6 +301,65 @@ mod tests {
         assert!(
             gain_db < -15.0,
             "HPF should strongly attenuate 100 Hz @ 1 kHz cutoff, got {gain_db} dB"
+        );
+    }
+
+    /// Exact magnitude of the TPT-SVF high-pass tap at frequency
+    /// `freq` for cutoff `fc` and damping `k`. The trapezoidal
+    /// integrator maps the analog prototype `H(s) = s^2 / (s^2 + k s +
+    /// 1)` onto the digital frequency axis via the prewarp ratio
+    /// `r = tan(pi f / fs) / tan(pi fc / fs)`; substituting `s = j r`
+    /// gives `|H| = r^2 / sqrt((1 - r^2)^2 + (k r)^2)`.
+    fn analytic_highpass_gain(fs: f32, fc: f32, freq: f32, k: f32) -> f32 {
+        let g = (std::f32::consts::PI * fc / fs).tan();
+        let w = (std::f32::consts::PI * freq / fs).tan();
+        let r = w / g;
+        let r2 = r * r;
+        r2 / ((1.0 - r2).powi(2) + (k * r).powi(2)).sqrt()
+    }
+
+    /// High-cutoff high-pass regression (guards RT-07). At cutoff 18
+    /// kHz with resonance 0 the damping is `k = 2`, so the high-pass
+    /// tap must be `hp = x - 2 bp - lp`. The earlier code reconstructed
+    /// the coefficient as `2 - g` where `g = tan(pi fc / fs) ~= 2.41`
+    /// at this cutoff, yielding `hp = x + 0.41 bp - lp` and a badly
+    /// wrong response. We compare the measured gain of a low sine (deep
+    /// stopband) and a high sine (passband above cutoff) against the
+    /// exact TPT-SVF magnitude; the buggy coefficient misses both.
+    #[test]
+    fn highpass_high_cutoff_matches_analytic() {
+        let fs = 48_000.0;
+        let fc = 18_000.0;
+        let k = 2.0; // resonance 0 -> k = 2 - 1.98 * 0
+
+        let mut low = Svf::new(fs);
+        low.set(fc, 0.0);
+        let g_low = measure_gain(&mut low, 200.0, FilterMode::HighPass);
+        let ref_low = analytic_highpass_gain(fs, fc, 200.0, k);
+        assert!(
+            g_low < 0.05,
+            "200 Hz should be deep in the HPF stopband, got {g_low}"
+        );
+        let low_db = 20.0 * g_low.log10();
+        let ref_low_db = 20.0 * ref_low.log10();
+        assert!(
+            (low_db - ref_low_db).abs() < 3.0,
+            "stopband gain {low_db} dB should match analytic {ref_low_db} dB"
+        );
+
+        let mut high = Svf::new(fs);
+        high.set(fc, 0.0);
+        let g_high = measure_gain(&mut high, 22_000.0, FilterMode::HighPass);
+        let ref_high = analytic_highpass_gain(fs, fc, 22_000.0, k);
+        let high_db = 20.0 * g_high.log10();
+        let ref_high_db = 20.0 * ref_high.log10();
+        assert!(
+            (high_db - ref_high_db).abs() < 1.5,
+            "passband gain {high_db} dB should match analytic {ref_high_db} dB (near unity)"
+        );
+        assert!(
+            g_high > 0.7,
+            "22 kHz is above the 18 kHz cutoff and should pass near unity, got {g_high}"
         );
     }
 
