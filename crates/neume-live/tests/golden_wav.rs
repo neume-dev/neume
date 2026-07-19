@@ -1,6 +1,6 @@
 //! Golden-WAV regression suite.
 //!
-//! Each fixture is a `.neu` source under `examples/dsl/golden/`. The
+//! Each fixture is a `.neu` source under `examples/golden/`. The
 //! harness runs the fixture through [`neume_live::runtime::render_offline`]
 //! at a fixed sample rate, block size, and duration, then asserts the
 //! interleaved stereo output against a checked-in reference WAV.
@@ -37,7 +37,7 @@ const FRAMES_PER_BLOCK: u32 = 512;
 const DEFAULT_RMS_TOL_DB: f32 = 0.5;
 const DEFAULT_PEAK_TOL_DB: f32 = 0.3;
 
-/// Resolve the absolute path of a fixture under `examples/dsl/golden/`.
+/// Resolve the absolute path of a fixture under `examples/golden/`.
 /// The integration test binary's `CARGO_MANIFEST_DIR` points at
 /// `crates/neume-live/`, so we hop up two levels to reach the repo
 /// root.
@@ -46,7 +46,6 @@ fn fixture_path(fixture: &str) -> PathBuf {
     p.pop(); // crates/
     p.pop(); // repo root
     p.push("examples");
-    p.push("dsl");
     p.push("golden");
     p.push(fixture);
     p
