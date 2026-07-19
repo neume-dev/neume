@@ -1,7 +1,107 @@
 //! Round-trip tests: parse a real `.neu` source, walk it into the
 //! AST, unparse, and confirm we get back to a structurally-equal AST.
 
-use neume_dsl::{Stmt, parse, unparse};
+use neume_dsl::{Expr, Program, Stmt, parse, unparse};
+
+/// Wrap `body` in a single `let x = ...` declaration, unparse the
+/// program, parse it back, and assert the resulting AST is structurally
+/// equal. This exercises the expression unparser (precedence and
+/// parenthesisation) end to end through the real parser.
+fn expr_round_trips(body: Expr) {
+    let prog = Program {
+        statements: vec![Stmt::LetDecl {
+            name: "x".into(),
+            value: body,
+        }],
+    };
+    let printed = unparse(&prog);
+    let reparsed = parse(&printed).expect("reparse");
+    assert_eq!(
+        prog, reparsed,
+        "expression failed structural round-trip\n--- printed ---\n{printed}",
+    );
+}
+
+fn ident(name: &str) -> Expr {
+    Expr::Identifier { name: name.into() }
+}
+
+#[test]
+fn right_nested_pipe_round_trips() {
+    // Pipe is left-associative in the grammar, so a right-nested
+    // `Pipe { a, Pipe { b, c } }` must unparse with parentheses around
+    // the right operand to survive a re-parse.
+    expr_round_trips(Expr::Pipe {
+        left: Box::new(ident("a")),
+        right: Box::new(Expr::Pipe {
+            left: Box::new(ident("b")),
+            right: Box::new(ident("c")),
+        }),
+    });
+}
+
+#[test]
+fn mixed_compose_over_stack_round_trips() {
+    // Stack binds tighter than Compose, so `Compose { Stack { a, b }, c }`
+    // needs no parentheses, while the reverse nesting would.
+    expr_round_trips(Expr::Compose {
+        left: Box::new(Expr::Stack {
+            left: Box::new(ident("a")),
+            right: Box::new(ident("b")),
+        }),
+        right: Box::new(ident("c")),
+    });
+}
+
+#[test]
+fn compose_under_stack_round_trips() {
+    // Compose is looser than Stack, so `Stack { Compose { a, b }, c }`
+    // must parenthesise the left Compose to round-trip.
+    expr_round_trips(Expr::Stack {
+        left: Box::new(Expr::Compose {
+            left: Box::new(ident("a")),
+            right: Box::new(ident("b")),
+        }),
+        right: Box::new(ident("c")),
+    });
+}
+
+#[test]
+fn arithmetic_precedence_round_trips() {
+    // `(a + b) * c` keeps its parentheses; `a + b * c` does not.
+    expr_round_trips(Expr::BinOp {
+        op: "*".into(),
+        left: Box::new(Expr::BinOp {
+            op: "+".into(),
+            left: Box::new(ident("a")),
+            right: Box::new(ident("b")),
+        }),
+        right: Box::new(ident("c")),
+    });
+    expr_round_trips(Expr::BinOp {
+        op: "-".into(),
+        left: Box::new(ident("a")),
+        right: Box::new(Expr::BinOp {
+            op: "-".into(),
+            left: Box::new(ident("b")),
+            right: Box::new(ident("c")),
+        }),
+    });
+}
+
+#[test]
+fn unary_over_binop_round_trips() {
+    // Unary binds tighter than any arithmetic binop, so `-(a + b)` must
+    // parenthesise its operand.
+    expr_round_trips(Expr::Unary {
+        op: "-".into(),
+        operand: Box::new(Expr::BinOp {
+            op: "+".into(),
+            left: Box::new(ident("a")),
+            right: Box::new(ident("b")),
+        }),
+    });
+}
 
 fn round_trip(source: &str) -> String {
     let prog = parse(source).expect("first parse");
@@ -490,18 +590,11 @@ fn fixture_drum_loop_round_trips() {
     ));
 }
 
-// The fugue fixture parses cleanly but exposes an unparser/parser
-// precedence asymmetry: `(subj |> octave(-1)) >> next` round-trips to
-// `subj |> octave(-1) >> next`, which re-parses as a `Pipe` whose RHS
-// is the `Compose`. The unparser needs to emit parentheses when a
-// lower-precedence `Pipe` appears under a higher-precedence `Compose`.
-// Asserting the round-trip here would lock in current behaviour; we
-// instead document the limitation and only assert that the fixture
-// parses today.
 #[test]
-fn fixture_fugue_a_minor_parses() {
-    let source = include_str!("../../../examples/compositions/fugue_a_minor.neu");
-    parse(source).expect("fugue fixture parses");
+fn fixture_fugue_a_minor_round_trips() {
+    round_trip_fixture(include_str!(
+        "../../../examples/compositions/fugue_a_minor.neu"
+    ));
 }
 
 #[test]

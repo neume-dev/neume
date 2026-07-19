@@ -70,42 +70,68 @@ fn midi_to_pitch(midi: i32) -> String {
     format!("{}{octave}", PITCH_NAMES[pc])
 }
 
-/// Operator precedence levels: a higher value binds tighter. The
-/// grammar reads `a |> b >> c` as `Pipe { a, Compose { b, c } }`, so
-/// Compose binds tighter than Pipe. Stack `||` is the loosest of
-/// the three pattern-composition operators.
-const PREC_STACK: u8 = 1;
-const PREC_PIPE: u8 = 2;
-const PREC_COMPOSE: u8 = 3;
+/// Operator precedence levels: a higher value binds tighter. These
+/// mirror the `PREC` table in crates/neume-grammar/grammar.js one for
+/// one, so the unparser parenthesises exactly where the grammar would
+/// otherwise re-associate. The grammar reads `a |> b >> c` as
+/// `Pipe { a, Compose { b, c } }`, so Compose binds tighter than Pipe,
+/// and Stack `||` binds tighter than both.
+const PREC_PIPE: u8 = 1;
+const PREC_COMPOSE: u8 = 2;
+const PREC_STACK: u8 = 3;
+const PREC_AND: u8 = 6;
+const PREC_EQ: u8 = 7;
+const PREC_CMP: u8 = 8;
+const PREC_ADD: u8 = 9;
+const PREC_MUL: u8 = 10;
+const PREC_UNARY: u8 = 11;
 const PREC_ATOM: u8 = 100;
 
-fn op_prec_pipe() -> u8 {
-    PREC_PIPE
-}
-fn op_prec_compose() -> u8 {
-    PREC_COMPOSE
-}
-fn op_prec_stack() -> u8 {
-    PREC_STACK
+/// Precedence level of a [`Expr::BinOp`] operator token, matching the
+/// `binop_expr` choice arms in grammar.js. The `||` token is parsed as a
+/// parallel-stack `Expr::Stack`, not a binop, so it never reaches here.
+fn binop_prec(op: &str) -> u8 {
+    match op {
+        "&&" => PREC_AND,
+        "==" | "!=" => PREC_EQ,
+        "<=" | ">=" | "<" | ">" => PREC_CMP,
+        "+" | "-" => PREC_ADD,
+        _ => PREC_MUL,
+    }
 }
 
 fn expr_prec(e: &Expr) -> u8 {
     match e {
-        Expr::Stack { .. } => PREC_STACK,
         Expr::Pipe { .. } => PREC_PIPE,
         Expr::Compose { .. } => PREC_COMPOSE,
+        Expr::Stack { .. } => PREC_STACK,
+        Expr::BinOp { op, .. } => binop_prec(op),
+        Expr::Unary { .. } => PREC_UNARY,
         _ => PREC_ATOM,
     }
 }
 
-/// Render `e`, wrapping the result in parentheses when `e`'s
-/// precedence is strictly lower than `parent_prec`. Used by the
-/// three pattern-composition operators to keep round-trip
-/// (`parse → unparse → parse`) structural equality across mixed
-/// composition expressions.
+/// Render `e`, wrapping it in parentheses when `e`'s precedence is
+/// strictly lower than `parent_prec`. Used for the left operand of a
+/// left-associative operator, where an equal-precedence child needs no
+/// parentheses because the grammar already re-associates leftward.
 fn wrap_if_lower(e: &Expr, parent_prec: u8) -> String {
     let inner = unparse_expr(e);
     if expr_prec(e) < parent_prec {
+        format!("({inner})")
+    } else {
+        inner
+    }
+}
+
+/// Render `e`, wrapping it in parentheses when `e`'s precedence is
+/// lower than or equal to `parent_prec`. Used for the right operand of
+/// a left-associative operator: at equal precedence the grammar would
+/// otherwise fold a right-nested chain into a left-nested one, so the
+/// parentheses are required to round-trip.
+fn wrap_right(e: &Expr, parent_prec: u8) -> String {
+    let inner = unparse_expr(e);
+    if expr_prec(e) <= parent_prec {
         format!("({inner})")
     } else {
         inner
@@ -146,31 +172,36 @@ pub fn unparse_expr(e: &Expr) -> String {
         Expr::MiniString { source } => format!("\"{source}\""),
         Expr::StringLit { value } => format!("'{value}'"),
         Expr::Identifier { name } => name.clone(),
-        // Operator precedence (tightest first): Compose `>>` binds
-        // tighter than Pipe `|>` binds tighter than Stack `||`. The
-        // grammar reads `subj |> octave(-1) >> next` as
-        // `Pipe { subj, Compose { octave(-1), next } }`, so when we
-        // unparse the dual `Compose { Pipe { ... }, ... }` we have to
-        // wrap the Pipe in parens to round-trip.
+        // Stack `||` binds tighter than Compose `>>`, which binds
+        // tighter than Pipe `|>`. All three are left-associative, so
+        // the left operand keeps strict-less wrapping and the right
+        // operand takes `<=` wrapping to preserve a right-nested chain.
         Expr::Pipe { left, right } => format!(
             "{} |> {}",
-            wrap_if_lower(left, op_prec_pipe()),
-            wrap_if_lower(right, op_prec_pipe()),
+            wrap_if_lower(left, PREC_PIPE),
+            wrap_right(right, PREC_PIPE),
         ),
         Expr::Compose { left, right } => format!(
             "{} >> {}",
-            wrap_if_lower(left, op_prec_compose()),
-            wrap_if_lower(right, op_prec_compose()),
+            wrap_if_lower(left, PREC_COMPOSE),
+            wrap_right(right, PREC_COMPOSE),
         ),
         Expr::Stack { left, right } => format!(
             "{} || {}",
-            wrap_if_lower(left, op_prec_stack()),
-            wrap_if_lower(right, op_prec_stack()),
+            wrap_if_lower(left, PREC_STACK),
+            wrap_right(right, PREC_STACK),
         ),
         Expr::BinOp { op, left, right } => {
-            format!("{} {op} {}", unparse_expr(left), unparse_expr(right))
+            let level = binop_prec(op);
+            format!(
+                "{} {op} {}",
+                wrap_if_lower(left, level),
+                wrap_right(right, level)
+            )
         }
-        Expr::Unary { op, operand } => format!("{op}{}", unparse_expr(operand)),
+        Expr::Unary { op, operand } => {
+            format!("{op}{}", wrap_if_lower(operand, PREC_UNARY))
+        }
         Expr::Call { func, args, kwargs } => {
             let mut parts: Vec<String> = args.iter().map(unparse_expr).collect();
             for kw in kwargs {
