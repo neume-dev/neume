@@ -1,15 +1,66 @@
-//! Regression-pin: every `.neu` file shipped under `examples/dsl/`
-//! and `examples/dsl/golden/` parses, schedules, and denotes without
-//! errors.
+//! Regression-pin: every `.neu` file shipped under `examples/small/`,
+//! `examples/compositions/`, `examples/smoke/`, and `examples/golden/`
+//! (recursively) parses, schedules, and denotes without errors.
 //!
-//! Catches "example drifted past the DSL" failures — recipe-name
-//! renames, lens signature changes, removed grammar productions —
+//! Catches "example drifted past the DSL" failures (recipe-name
+//! renames, lens signature changes, removed grammar productions)
 //! that pure unit tests miss because they don't exercise the real
 //! example file set users hit first.
 
 use std::path::PathBuf;
 
 use neume_dsl::{denote::denote, schedule::schedule, walk::parse};
+
+/// Path suffixes of examples that legitimately fail to schedule.
+/// Each entry must return `Err` from `schedule` (never panic); the
+/// schedule test asserts `Err` for these and `Ok` for everything else.
+/// These are single-feature grammar demonstrations under
+/// `examples/small/expressions` (plus the full-surface smoke fixture):
+/// they exist to pin the syntax of an expression form, and the schedule
+/// evaluator accepts only a subset of expression forms as playable voice
+/// bodies. A file leaving this list (starting to schedule cleanly) fails
+/// the test as a stale entry, so the allowlist cannot silently rot.
+const EXPECT_SCHEDULE_ERR: &[&str] = &[
+    // Voice body is a bare `if` expression, which the schedule
+    // evaluator does not accept as a playable voice body.
+    "examples/small/expressions/if_expr.neu",
+    // Voice body is a bare `let ... in` expression, likewise not a
+    // playable voice body.
+    "examples/small/expressions/let_in_expr.neu",
+    // Voice body is an `at` region-selector expression, not a playable
+    // voice body form.
+    "examples/small/expressions/at_selector.neu",
+    // Top-level `let` bindings of arithmetic expressions with no playable
+    // voice or section; the evaluator reports the binding body as
+    // unschedulable.
+    "examples/small/expressions/binops_demo.neu",
+    // Top-level `let` bound to a `do` block; the schedule evaluator does
+    // not resolve `do`-local bindings, so `yield base` is an unknown
+    // binding.
+    "examples/small/expressions/do_block.neu",
+    // Voice body is `cycle [ ... ]` over a list literal, which the
+    // schedule evaluator does not accept as a playable voice body.
+    "examples/small/expressions/loop_cycle_exprs.neu",
+    // Top-level `let` bound to a `match` expression with no playable
+    // voice or section.
+    "examples/small/expressions/match_expr.neu",
+    // Voice body is a `quote <name> into <lens>` expression, not a
+    // playable voice body form.
+    "examples/small/expressions/quote_into.neu",
+    // Top-level `let` bindings of tuple and list literals with no playable
+    // voice or section.
+    "examples/small/expressions/tuples_lists.neu",
+    // Top-level `let` bindings of unit-suffixed number atoms with no
+    // playable voice or section.
+    "examples/small/expressions/units_suffix.neu",
+    // `on cue` action references `crossfade`, which is not a schedulable
+    // pattern function; the file demonstrates cue and on-cue syntax.
+    "examples/small/structure/cue_demo.neu",
+    // Comprehensive grammar-surface fixture; the schedule evaluator does
+    // not resolve the `humanize` lens constructor called in a `let`
+    // binding position.
+    "examples/smoke/full_surface.neu",
+];
 
 fn workspace_root() -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -24,8 +75,10 @@ fn workspace_root() -> PathBuf {
 fn examples() -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut roots = vec![
-        workspace_root().join("examples/dsl"),
-        workspace_root().join("examples/dsl/golden"),
+        workspace_root().join("examples/small"),
+        workspace_root().join("examples/compositions"),
+        workspace_root().join("examples/smoke"),
+        workspace_root().join("examples/golden"),
     ];
     while let Some(root) = roots.pop() {
         let Ok(entries) = std::fs::read_dir(&root) else {
@@ -34,6 +87,7 @@ fn examples() -> Vec<PathBuf> {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
+                roots.push(path);
                 continue;
             }
             if path.extension().and_then(|s| s.to_str()) == Some("neu") {
@@ -77,10 +131,12 @@ fn every_example_parses_clean() {
 
 #[test]
 fn every_example_schedules_or_returns_typed_error() {
-    // schedule() may legitimately reject an example (lens-law
-    // failure, unknown recipe, ...) but it must never panic. Walk
-    // every example and verify schedule terminates with either Ok
-    // or a non-panic Err.
+    // Every shipped example must schedule cleanly unless it is on the
+    // EXPECT_SCHEDULE_ERR allowlist, in which case it must return a
+    // typed Err (never panic). This bites both ways: a regression that
+    // breaks scheduling of a good example fails, and an allowlist entry
+    // whose example starts scheduling cleanly also fails (stale entry).
+    let mut failed: Vec<(PathBuf, String)> = Vec::new();
     let mut count = 0usize;
     for path in examples() {
         count += 1;
@@ -89,10 +145,34 @@ fn every_example_schedules_or_returns_typed_error() {
             Ok(p) => p,
             Err(_) => continue, // covered by every_example_parses_clean
         };
-        // schedule may error, but must not panic.
-        let _ = schedule(&prog);
+        let path_str = path.to_string_lossy().replace('\\', "/");
+        let expected_err = EXPECT_SCHEDULE_ERR
+            .iter()
+            .any(|suffix| path_str.ends_with(suffix));
+        match schedule(&prog) {
+            Ok(_) if expected_err => {
+                failed.push((
+                    path,
+                    "expected schedule Err, got Ok (stale allowlist entry)".into(),
+                ));
+            }
+            Err(e) if !expected_err => {
+                failed.push((path, format!("schedule error: {e}")));
+            }
+            _ => {}
+        }
     }
-    assert!(count > 0);
+    assert!(count > 0, "expected at least one .neu fixture");
+    assert!(
+        failed.is_empty(),
+        "examples with unexpected schedule outcome: {}\n{}",
+        failed.len(),
+        failed
+            .iter()
+            .map(|(p, e)| format!("  {} -- {e}", p.display()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
 }
 
 #[test]
