@@ -15,6 +15,7 @@
 pub mod drums;
 pub mod env;
 pub mod filter;
+pub mod fm;
 pub mod lfo;
 pub mod osc;
 pub mod patch;
@@ -24,12 +25,13 @@ pub mod synth;
 pub mod voice;
 pub mod wavetable;
 
-pub use drums::{DrumKind, DrumVoice, gm_map};
+pub use drums::{DrumKind, DrumModifiers, DrumVoice, gm_map};
 pub use env::{Adsr, AdsrParams};
 pub use filter::{FilterMode, Svf};
+pub use fm::{FmAlgorithm, FmConfig, FmOperator, FmVoice};
 pub use lfo::Lfo;
 pub use osc::{Oscillator, Waveform};
-pub use patch::{Patch, VoiceKindTag};
+pub use patch::{FilterTopology, Patch, VoiceKindTag};
 pub use presets::{lookup, names};
 pub use sample::{SampleClip, SampleRegistry, SampleVoice};
 pub use synth::{DRUM_CHANNEL, DRUM_VOICE_COUNT, DefaultSynth, EVENT_QUEUE_LEN, VOICE_COUNT};

@@ -46,6 +46,15 @@ impl Oscillator {
         self.phase = 0.0;
     }
 
+    /// Set the phase explicitly in `[0, 1)`. Used for unison phase
+    /// randomisation: each stacked sub-voice in a supersaw starts at
+    /// a different phase so the stack avoids comb-filter
+    /// cancellation at the attack.
+    pub fn set_phase(&mut self, phase: f32) {
+        let p = phase.rem_euclid(1.0);
+        self.phase = if p.is_finite() { p } else { 0.0 };
+    }
+
     /// Reseed the noise generator from a 32-bit seed.
     pub fn seed_noise(&mut self, seed: u32) {
         self.noise_state = seed | 1;

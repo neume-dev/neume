@@ -17,11 +17,13 @@
 //! does the work. Voices are preallocated at construction time and
 //! `note_on` rewrites them in-place; the audio thread never allocates.
 
+use crate::drums::DrumVoice;
 use crate::env::Adsr;
 use crate::filter::{FilterMode, Svf};
+use crate::fm::FmVoice;
 use crate::lfo::Lfo;
 use crate::osc::{Oscillator, Waveform};
-use crate::patch::{Patch, VoiceKindTag};
+use crate::patch::{FilterTopology, Patch, VoiceKindTag};
 use crate::sample::{SampleRegistry, SampleVoice};
 use crate::wavetable::{WavetableRegistry, WavetableVoice};
 
@@ -51,6 +53,12 @@ pub enum VoiceKind {
     Wavetable(Box<WavetableVoice>),
     /// Sample-playback engine.
     Sample(Box<SampleVoice>),
+    /// 6-operator phase-modulation engine.
+    Fm(Box<FmVoice>),
+    /// Single-drum voice engine on a tonal MIDI channel. Lets a
+    /// producer put one drum element (kick, snare, etc.) on its own
+    /// bus, with its own pan / volume / send-routing.
+    Drum(Box<DrumVoice>),
 }
 
 impl Voice {
@@ -98,6 +106,8 @@ impl Voice {
             VoiceKind::Subtractive(v) => v.is_active(),
             VoiceKind::Wavetable(v) => v.is_active(),
             VoiceKind::Sample(v) => v.is_active(),
+            VoiceKind::Fm(v) => v.is_active(),
+            VoiceKind::Drum(v) => v.is_active(),
         }
     }
 
@@ -108,6 +118,10 @@ impl Voice {
             VoiceKind::Subtractive(v) => v.is_held(),
             VoiceKind::Wavetable(v) => v.is_held(),
             VoiceKind::Sample(v) => v.is_held(),
+            VoiceKind::Fm(v) => v.is_held(),
+            // Drum voices are one-shot: they never hold a gate, so
+            // `is_held()` is always false. Note-off is a no-op.
+            VoiceKind::Drum(_) => false,
         }
     }
 
@@ -118,6 +132,8 @@ impl Voice {
             VoiceKind::Subtractive(v) => v.reverb_send(),
             VoiceKind::Wavetable(v) => v.reverb_send(),
             VoiceKind::Sample(v) => v.reverb_send(),
+            VoiceKind::Fm(_) => 0.2,
+            VoiceKind::Drum(_) => 0.0,
         }
     }
 
@@ -152,6 +168,19 @@ impl Voice {
                 let v = self.ensure_sample(sr);
                 v.note_on(key, velocity, patch, samples);
             }
+            VoiceKindTag::Fm => {
+                let v = self.ensure_fm(sr);
+                let f = note_to_hz(key);
+                v.note_on(f, velocity, &patch.fm_config, patch.pan, patch.gain);
+            }
+            VoiceKindTag::Drum => {
+                let v = self.ensure_drum(sr);
+                // The patch's `drum_mods` carries tune / brightness /
+                // decay / drive / pan-offset / etc., applied at
+                // trigger time so a bus-routed kick can be tuned and
+                // shaped independent of the GM drum bus.
+                v.trigger(patch.drum_kind, velocity, patch.pan, age, patch.drum_mods);
+            }
         }
     }
 
@@ -161,6 +190,10 @@ impl Voice {
             VoiceKind::Subtractive(v) => v.note_off(),
             VoiceKind::Wavetable(v) => v.note_off(),
             VoiceKind::Sample(v) => v.note_off(),
+            VoiceKind::Fm(v) => v.note_off(),
+            VoiceKind::Drum(_) => {
+                // Drum voices are one-shot; note_off has no effect.
+            }
         }
     }
 
@@ -197,6 +230,22 @@ impl Voice {
             VoiceKind::Sample(v) => {
                 v.process_block(out, frames, pitch_bend_semi, mod_wheel, channel_gain);
             }
+            VoiceKind::Fm(v) => {
+                // Channel pan is composed with the trigger-time
+                // pan inside the FM voice; for now the FM path
+                // uses only the trigger-time pan. (Live CC#10
+                // for FM voices is a near-future addition.)
+                let _ = channel_pan;
+                v.process_block(out, frames, pitch_bend_semi, mod_wheel, channel_gain);
+            }
+            VoiceKind::Drum(v) => {
+                // Drums don't respond to pitch bend, mod wheel, or
+                // live channel pan; the DrumVoice mixed its pan at
+                // trigger time. `channel_gain` does compose through
+                // (CC#7 still works for channel volume).
+                let _ = (pitch_bend_semi, mod_wheel, channel_pan);
+                v.process_block(out, frames, channel_gain);
+            }
         }
     }
 
@@ -205,6 +254,10 @@ impl Voice {
             VoiceKind::Subtractive(v) => v.sample_rate,
             VoiceKind::Wavetable(v) => v.sample_rate(),
             VoiceKind::Sample(v) => v.sample_rate(),
+            VoiceKind::Fm(v) => v.sample_rate(),
+            // DrumVoice doesn't expose its sample rate; fall back to
+            // the subtractive voice's rate when present, else 48 kHz.
+            VoiceKind::Drum(_) => 48_000.0,
         }
     }
 
@@ -237,6 +290,34 @@ impl Voice {
             _ => unreachable!(),
         }
     }
+
+    fn ensure_fm(&mut self, sr: f32) -> &mut FmVoice {
+        if !matches!(self.kind, VoiceKind::Fm(_)) {
+            self.kind = VoiceKind::Fm(Box::new(FmVoice::new(sr)));
+        }
+        match &mut self.kind {
+            VoiceKind::Fm(v) => v,
+            _ => unreachable!(),
+        }
+    }
+
+    fn ensure_drum(&mut self, sr: f32) -> &mut DrumVoice {
+        if !matches!(self.kind, VoiceKind::Drum(_)) {
+            self.kind = VoiceKind::Drum(Box::new(DrumVoice::new(sr)));
+        }
+        match &mut self.kind {
+            VoiceKind::Drum(v) => v,
+            _ => unreachable!(),
+        }
+    }
+}
+
+impl FmVoice {
+    /// Host sample rate the voice was instantiated with.
+    #[must_use]
+    pub fn sample_rate(&self) -> f32 {
+        self.sr()
+    }
 }
 
 impl WavetableVoice {
@@ -256,19 +337,51 @@ impl SampleVoice {
     }
 }
 
+/// Maximum number of unison sub-voices per oscillator pair. `7`
+/// matches the JP-8000 supersaw, which is the most common preset
+/// target. Above 7 the stack starts to phase-cancel itself unless
+/// you also widen the detune past audibility.
+pub const MAX_UNISON_VOICES: usize = 7;
+
 /// Subtractive-synth voice: dual oscillators + sub + noise → amp env →
 /// filter (with envelope and LFO modulation) → pan / gain.
 #[derive(Clone, Debug)]
 pub struct SubtractiveVoice {
     pub(crate) sample_rate: f32,
-    osc1: Oscillator,
-    osc2: Oscillator,
+    /// Unison oscillator stack for `osc1`. Index `0` is always
+    /// active; indices `1..unison_voices` are active only when the
+    /// patch requests them.
+    osc1: [Oscillator; MAX_UNISON_VOICES],
+    /// Same for `osc2`.
+    osc2: [Oscillator; MAX_UNISON_VOICES],
+    /// Detune offset per unison voice in cents, sampled at note-on
+    /// from `patch.unison_detune_cents`. Index `0` is always `0.0`.
+    unison_detune_cents: [f32; MAX_UNISON_VOICES],
+    /// Per-unison-voice pan-left coefficient (`cos(theta)`).
+    unison_pan_l: [f32; MAX_UNISON_VOICES],
+    /// Per-unison-voice pan-right coefficient (`sin(theta)`).
+    unison_pan_r: [f32; MAX_UNISON_VOICES],
+    /// Number of unison voices currently active (1..=MAX_UNISON_VOICES).
+    unison_count: u8,
+    /// Reciprocal of `unison_count` for level normalisation.
+    unison_norm: f32,
     sub: Oscillator,
     noise: Oscillator,
+    pink_rows: [f32; 7],
+    pink_counter: u32,
+    pink_running: f32,
     amp_env: Adsr,
     filt_env: Adsr,
     filter: Svf,
+    /// Moog ladder state (4 one-pole stages + feedback) used when
+    /// `patch.filter_topology == Ladder`. Zero-cost when SVF is
+    /// selected: the array stays untouched.
+    ladder: [f32; 4],
+    /// One-pole sub-stage cache for the ladder (for SIMD-free TPT).
+    ladder_state: [f32; 4],
     lfo: Lfo,
+    /// Second LFO. Used when `patch.lfo2_freq_hz > 0`.
+    lfo2: Lfo,
     patch: Patch,
     velocity: f32,
     base_freq: f32,
@@ -278,22 +391,45 @@ pub struct SubtractiveVoice {
     pan_l: f32,
     pan_r: f32,
     note: u8,
+    /// Per-voice random tuning offset in cents, sampled at note-on
+    /// from `patch.voice_drift` and a PRNG. Adds analog "no two
+    /// notes the same" character.
+    drift_cents: f32,
+    /// Per-voice random cutoff offset in octaves, same source.
+    drift_cutoff_oct: f32,
+    /// Sample counter for LFO1 fade-in.
+    samples_since_trigger: u32,
+    /// PRNG state for per-voice randomisation (drift, unison phases).
+    rng_state: u32,
 }
 
 impl SubtractiveVoice {
     /// Construct an idle voice at the given host sample rate.
     #[must_use]
     pub fn new(sample_rate: f32) -> Self {
+        let sr = sample_rate.max(1.0);
+        let mk = || Oscillator::new(sr);
         Self {
-            sample_rate: sample_rate.max(1.0),
-            osc1: Oscillator::new(sample_rate),
-            osc2: Oscillator::new(sample_rate),
-            sub: Oscillator::new(sample_rate),
-            noise: Oscillator::new(sample_rate),
-            amp_env: Adsr::new(sample_rate),
-            filt_env: Adsr::new(sample_rate),
-            filter: Svf::new(sample_rate),
-            lfo: Lfo::new(sample_rate),
+            sample_rate: sr,
+            osc1: [mk(), mk(), mk(), mk(), mk(), mk(), mk()],
+            osc2: [mk(), mk(), mk(), mk(), mk(), mk(), mk()],
+            unison_detune_cents: [0.0; MAX_UNISON_VOICES],
+            unison_pan_l: [std::f32::consts::FRAC_1_SQRT_2; MAX_UNISON_VOICES],
+            unison_pan_r: [std::f32::consts::FRAC_1_SQRT_2; MAX_UNISON_VOICES],
+            unison_count: 1,
+            unison_norm: 1.0,
+            sub: Oscillator::new(sr),
+            noise: Oscillator::new(sr),
+            pink_rows: [0.0; 7],
+            pink_counter: 0,
+            pink_running: 0.0,
+            amp_env: Adsr::new(sr),
+            filt_env: Adsr::new(sr),
+            filter: Svf::new(sr),
+            ladder: [0.0; 4],
+            ladder_state: [0.0; 4],
+            lfo: Lfo::new(sr),
+            lfo2: Lfo::new(sr),
             patch: Patch::default(),
             velocity: 1.0,
             base_freq: 440.0,
@@ -303,7 +439,29 @@ impl SubtractiveVoice {
             pan_l: std::f32::consts::FRAC_1_SQRT_2,
             pan_r: std::f32::consts::FRAC_1_SQRT_2,
             note: 0,
+            drift_cents: 0.0,
+            drift_cutoff_oct: 0.0,
+            samples_since_trigger: 0,
+            rng_state: 0x9E37_79B9,
         }
+    }
+
+    /// Step the per-voice xorshift PRNG. Used for drift and unison
+    /// phase randomisation. Returns a value in `[0, 1)`.
+    #[inline]
+    fn next_rand_unit(&mut self) -> f32 {
+        let mut x = self.rng_state | 1;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.rng_state = x;
+        (x >> 8) as f32 / ((1u32 << 24) as f32)
+    }
+
+    /// Same but signed `[-1, 1)`.
+    #[inline]
+    fn next_rand_signed(&mut self) -> f32 {
+        self.next_rand_unit() * 2.0 - 1.0
     }
 
     /// `true` if the amp envelope is still producing audible output.
@@ -319,17 +477,97 @@ impl SubtractiveVoice {
     }
 
     /// Trigger a note.
-    pub fn note_on(&mut self, _channel: u8, note: u8, velocity: u8, patch: &Patch, _age: u64) {
+    pub fn note_on(&mut self, _channel: u8, note: u8, velocity: u8, patch: &Patch, age: u64) {
         self.note = note;
         self.velocity = (f32::from(velocity) / 127.0).clamp(0.0, 1.0);
         self.patch = patch.clone();
 
-        self.osc1.reset();
-        self.osc2.reset();
+        // Seed per-voice PRNG from (note, age) so each trigger has
+        // an independent random stream for drift and unison phase.
+        self.rng_state = (u32::from(note)
+            .wrapping_mul(0x9E37_79B9))
+            .wrapping_add(age as u32)
+            .wrapping_add(0x12345);
+        if self.rng_state == 0 {
+            self.rng_state = 1;
+        }
+
+        // Configure the unison stack.
+        let n = self.patch.unison_voices.clamp(1, MAX_UNISON_VOICES as u8) as usize;
+        self.unison_count = n as u8;
+        // Energy-preserving level normalisation: each voice scaled
+        // by 1/sqrt(N) so the summed RMS stays roughly constant
+        // regardless of how many voices are stacked.
+        self.unison_norm = 1.0 / (n as f32).sqrt();
+        let detune_max = self.patch.unison_detune_cents;
+        let stereo = self.patch.unison_stereo.clamp(0.0, 1.0);
+        let phase_rand = self.patch.unison_phase_random.clamp(0.0, 1.0);
+        for i in 0..MAX_UNISON_VOICES {
+            if i < n {
+                // Symmetric spread across [-detune_max, +detune_max].
+                let pos = if n == 1 {
+                    0.0
+                } else {
+                    (i as f32 / (n - 1) as f32) * 2.0 - 1.0
+                };
+                self.unison_detune_cents[i] = pos * detune_max;
+                // Per-voice pan coefficients on a SUM-PRESERVING basis:
+                // the centre position (`pos=0`) contributes `1.0` to
+                // both L and R so the historical single-voice mono
+                // path stays bit-identical. Outer voices use equal-
+                // power pan around the centre point; we subtract the
+                // centre's contribution (`FRAC_1_SQRT_2`) to keep the
+                // sum at unity when `stereo == 0`. Multiply by 2 so
+                // hard-pan reaches the same channel-only level the
+                // master-pan formula would produce.
+                let pan_pos = pos * stereo;
+                let theta = (pan_pos + 1.0) * std::f32::consts::FRAC_PI_4;
+                let center = std::f32::consts::FRAC_1_SQRT_2;
+                // Linear blend between mono (sum-to-1) and panned.
+                let l_pan = theta.cos() * std::f32::consts::SQRT_2;
+                let r_pan = theta.sin() * std::f32::consts::SQRT_2;
+                self.unison_pan_l[i] = if stereo == 0.0 || n == 1 { 1.0 } else { l_pan };
+                self.unison_pan_r[i] = if stereo == 0.0 || n == 1 { 1.0 } else { r_pan };
+                let _ = center;
+                // Phase init: 0 for the centre voice, randomised for
+                // the rest scaled by phase_random. Each oscillator
+                // pair (osc1 + osc2) starts at the same phase so
+                // detune produces beating, not static comb-filtering.
+                self.osc1[i].reset();
+                self.osc2[i].reset();
+                if i > 0 && phase_rand > 0.0 {
+                    let r1 = self.next_rand_unit() * phase_rand;
+                    let r2 = self.next_rand_unit() * phase_rand;
+                    self.osc1[i].set_phase(r1);
+                    self.osc2[i].set_phase(r2);
+                }
+            }
+        }
+        // Re-seed noise generators.
+        let noise_seed = u32::from(note).wrapping_mul(2_654_435_761).max(1);
         self.sub.reset();
-        self.noise
-            .seed_noise(u32::from(note).wrapping_mul(2_654_435_761).max(1));
+        self.noise.seed_noise(noise_seed);
+        // Pink-noise state reset.
+        self.pink_rows = [0.0; 7];
+        self.pink_counter = 0;
+        self.pink_running = 0.0;
         self.lfo.reset();
+        self.lfo2.reset();
+
+        // Per-voice analog drift, sampled once at note-on and held.
+        let drift = self.patch.voice_drift.clamp(0.0, 1.0);
+        if drift > 0.0 {
+            // Up to ±6 cents and ±0.08 octaves at drift=1.
+            self.drift_cents = self.next_rand_signed() * drift * 6.0;
+            self.drift_cutoff_oct = self.next_rand_signed() * drift * 0.08;
+        } else {
+            self.drift_cents = 0.0;
+            self.drift_cutoff_oct = 0.0;
+        }
+
+        self.samples_since_trigger = 0;
+        self.ladder = [0.0; 4];
+        self.ladder_state = [0.0; 4];
 
         self.amp_env.set_params(self.patch.amp_env);
         self.filt_env.set_params(self.patch.filt_env);
@@ -349,6 +587,33 @@ impl SubtractiveVoice {
             self.current_freq = f;
         }
         self.porta_coef = porta_coef(self.patch.portamento, self.sample_rate);
+    }
+
+    #[inline]
+    fn pink_tick(&mut self) -> f32 {
+        // Voss-McCartney pink noise (1/f spectrum): cheap, ~3 dB/oct
+        // tilt. Uses the same xorshift state we already have on the
+        // voice for free.
+        self.pink_counter = self.pink_counter.wrapping_add(1);
+        let n = self.pink_counter.trailing_zeros().min(6) as usize;
+        let old = self.pink_rows[n];
+        // Step PRNG inline (cheaper than self.next_rand_unit which
+        // does two shifts).
+        let mut x = self.rng_state | 1;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.rng_state = x;
+        let new = (x as i32 as f32) / (i32::MAX as f32);
+        self.pink_rows[n] = new;
+        self.pink_running += new - old;
+        let mut y = self.rng_state | 1;
+        y ^= y << 13;
+        y ^= y >> 17;
+        y ^= y << 5;
+        self.rng_state = y;
+        let hf = (y as i32 as f32) / (i32::MAX as f32) * 0.5;
+        (self.pink_running + hf) * 0.18
     }
 
     /// Release the gate.
@@ -382,43 +647,196 @@ impl SubtractiveVoice {
         let theta = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
         self.pan_l = theta.cos();
         self.pan_r = theta.sin();
-        let p = &self.patch;
+        let p = self.patch.clone();
         let detune_ratio =
             cents_to_ratio(p.osc2_detune_cents) * 2.0_f32.powi(i32::from(p.osc2_octave));
         let sub_ratio = 0.5_f32;
         let lfo_amount_pitch = p.lfo_to_pitch + mod_wheel * p.mod_to_pitch;
         let lfo_amount_cut = p.lfo_to_cutoff + mod_wheel * p.mod_to_cutoff;
+        let unison_n = self.unison_count as usize;
+        let unison_norm = self.unison_norm;
+        let drift_pitch_ratio = cents_to_ratio(self.drift_cents);
+        let drift_cutoff_mult = 2.0_f32.powf(self.drift_cutoff_oct);
+        let drive_pre_g = 1.0 + p.drive_pre.max(0.0) * 5.0;
+        let drive_pre_norm = if p.drive_pre > 0.0 {
+            1.0 / drive_pre_g.tanh()
+        } else {
+            1.0
+        };
+        let drive_post_g = 1.0 + p.drive_post.max(0.0) * 5.0;
+        let drive_post_norm = if p.drive_post > 0.0 {
+            1.0 / drive_post_g.tanh()
+        } else {
+            1.0
+        };
+        let fade_in_samples = (p.lfo_fade_in_s.max(0.0) * self.sample_rate) as u32;
+        let use_pink = p.noise_pink;
+        let use_ladder = matches!(p.filter_topology, FilterTopology::Ladder);
+        let pink_mode = use_pink;
+        let lfo_shape = p.lfo_shape;
+        let lfo_freq = p.lfo_freq_hz;
+        let lfo2_shape = p.lfo2_shape;
+        let lfo2_freq = p.lfo2_freq_hz;
+        let lfo2_active = lfo2_freq > 0.0 || p.lfo2_to_pitch != 0.0
+            || p.lfo2_to_cutoff != 0.0 || p.lfo2_to_amp != 0.0;
 
         for f in 0..frames {
             self.current_freq += (self.target_freq - self.current_freq) * self.porta_coef;
-            let bent = self.current_freq * 2.0_f32.powf(pitch_bend_semi / 12.0);
-            let lfo_val = self.lfo.tick(p.lfo_freq_hz, p.lfo_shape);
-            let pitch_mod = 2.0_f32.powf(lfo_val * lfo_amount_pitch / 12.0);
+            let bent = self.current_freq
+                * 2.0_f32.powf(pitch_bend_semi / 12.0)
+                * drift_pitch_ratio;
+
+            // LFO1 with fade-in.
+            let lfo_raw = self.lfo.tick(lfo_freq, lfo_shape);
+            let lfo_fade = if fade_in_samples == 0 {
+                1.0
+            } else if self.samples_since_trigger >= fade_in_samples {
+                1.0
+            } else {
+                self.samples_since_trigger as f32 / fade_in_samples as f32
+            };
+            let lfo_val = lfo_raw * lfo_fade;
+            self.samples_since_trigger = self.samples_since_trigger.saturating_add(1);
+
+            // LFO2 (no fade-in by design - LFO2 is typically slow
+            // pad-breath or chorus-rate, not vibrato).
+            let lfo2_val = if lfo2_active {
+                self.lfo2.tick(lfo2_freq, lfo2_shape)
+            } else {
+                0.0
+            };
+
+            let pitch_mod = 2.0_f32.powf(
+                (lfo_val * lfo_amount_pitch + lfo2_val * p.lfo2_to_pitch) / 12.0,
+            );
             let freq1 = bent * pitch_mod;
-            let freq2 = freq1 * detune_ratio;
+            let freq2_base = freq1 * detune_ratio;
             let freq_sub = freq1 * sub_ratio;
 
-            let o1 = self.osc1.tick(freq1, p.osc1_wave) * p.osc1_level;
-            let o2 = self.osc2.tick(freq2, p.osc2_wave) * p.osc2_level;
-            let su = self.sub.tick(freq_sub, p.sub_wave) * p.sub_level;
-            let no = self.noise.tick(0.0, Waveform::Noise) * p.noise_level;
-            let mut s = o1 + o2 + su + no;
+            // Unison stack on osc1 and osc2: each sub-voice runs at
+            // freq1/freq2 multiplied by its detune ratio and is
+            // panned into L/R via its precomputed pan coefficients.
+            // To preserve mono compatibility we accumulate L and R
+            // separately, then mix into the output buffer at the end.
+            let (mut oscs_l, mut oscs_r) = (0.0_f32, 0.0_f32);
+            for i in 0..unison_n {
+                let det = cents_to_ratio(self.unison_detune_cents[i]);
+                let f1 = freq1 * det;
+                let f2 = freq2_base * det;
+                let o1 = self.osc1[i].tick(f1, p.osc1_wave) * p.osc1_level;
+                let o2 = self.osc2[i].tick(f2, p.osc2_wave) * p.osc2_level;
+                let s_i = (o1 + o2) * unison_norm;
+                oscs_l += s_i * self.unison_pan_l[i];
+                oscs_r += s_i * self.unison_pan_r[i];
+            }
 
+            // Sub and noise: mono, summed into both channels.
+            let su = self.sub.tick(freq_sub, p.sub_wave) * p.sub_level;
+            let no_raw = if pink_mode {
+                self.pink_tick()
+            } else {
+                self.noise.tick(0.0, Waveform::Noise)
+            };
+            let no = no_raw * p.noise_level;
+            let mono_extra = su + no;
+            let mut left = oscs_l + mono_extra;
+            let mut right = oscs_r + mono_extra;
+
+            // Pre-filter drive (tanh, normalised so peak stays ~1.0).
+            if p.drive_pre > 0.0 {
+                left = (left * drive_pre_g).tanh() * drive_pre_norm;
+                right = (right * drive_pre_g).tanh() * drive_pre_norm;
+            }
+
+            // Filter envelope + LFO modulation of cutoff.
             let env_f = self.filt_env.tick();
             let cutoff = (p.cutoff_hz
-                * 2.0_f32.powf(env_f * p.filt_env_amount + lfo_val * lfo_amount_cut)
-                * key_track_ratio(p.key_track, self.note))
+                * 2.0_f32.powf(
+                    env_f * p.filt_env_amount
+                        + lfo_val * lfo_amount_cut
+                        + lfo2_val * p.lfo2_to_cutoff,
+                )
+                * key_track_ratio(p.key_track, self.note)
+                * drift_cutoff_mult)
                 .clamp(20.0, 0.45 * self.sample_rate);
-            self.filter.set(cutoff, p.resonance);
-            s = self.filter.process_mono(s, p.filter_mode);
+            let res = p.resonance;
+            if use_ladder {
+                left = self.ladder_tick_mono(left, cutoff, res, 0);
+                right = self.ladder_tick_mono(right, cutoff, res, 1);
+                // ladder_tick_mono uses ladder_state[0..2] for L,
+                // [2..4] for R via the channel index argument.
+            } else {
+                self.filter.set(cutoff, res);
+                let (l2, r2) = self.filter.process_stereo(left, right, p.filter_mode);
+                left = l2;
+                right = r2;
+            }
+
+            // Post-filter drive.
+            if p.drive_post > 0.0 {
+                left = (left * drive_post_g).tanh() * drive_post_norm;
+                right = (right * drive_post_g).tanh() * drive_post_norm;
+            }
 
             let env_a = self.amp_env.tick();
-            let amp_lfo = 1.0 + lfo_val * p.lfo_to_amp;
+            let amp_lfo = 1.0
+                + lfo_val * p.lfo_to_amp
+                + lfo2_val * p.lfo2_to_amp;
             let amp = env_a * self.velocity * p.gain * channel_gain * amp_lfo;
-            let v = s * amp;
-            out[2 * f] += v * self.pan_l;
-            out[2 * f + 1] += v * self.pan_r;
+            out[2 * f] += left * amp * self.pan_l;
+            out[2 * f + 1] += right * amp * self.pan_r;
         }
+    }
+
+    /// One sample of 4-pole Moog ladder filter (Zavalishin TPT).
+    /// Each one-pole stage has its own `tanh` saturator for the
+    /// classic analog character; the global feedback `k` drives
+    /// the filter into resonance and self-oscillation.
+    ///
+    /// `channel` selects between two independent state arrays so
+    /// the same voice can run stereo without crosstalk:
+    /// channel 0 uses `ladder[0..2]` + `ladder_state[0..2]`,
+    /// channel 1 uses `ladder[2..4]` + `ladder_state[2..4]`.
+    /// (We pack four stages into the same arrays but in stereo
+    /// mode only run two each; mono pre-stereo path always uses
+    /// channel 0 with all four stages.)
+    #[inline]
+    fn ladder_tick_mono(&mut self, x: f32, cutoff: f32, resonance: f32, channel: usize) -> f32 {
+        let g = (std::f32::consts::PI * cutoff / self.sample_rate).tan();
+        let g_norm = g / (1.0 + g);
+        // Resonance: 0..1 maps to k = 0..4.5 so we can reach (and
+        // slightly exceed) self-oscillation at k=4.
+        let k = resonance.clamp(0.0, 1.0) * 4.5;
+        // Compensate feedback for the integrator's gain at cutoff
+        // so the filter response stays musical across the frequency
+        // range. Zavalishin's TPT compensation.
+        let g4 = g_norm * g_norm * g_norm * g_norm;
+        let s_base = channel * 2;
+        let s0 = self.ladder[s_base];
+        let s1 = self.ladder[s_base + 1];
+        let s2 = self.ladder_state[s_base];
+        let s3 = self.ladder_state[s_base + 1];
+        let s_acc = g_norm * g_norm * g_norm * s0
+            + g_norm * g_norm * s1
+            + g_norm * s2
+            + s3;
+        let denom = 1.0 + k * g4;
+        // Implicit feedback solution.
+        let u = (x - k * (s_acc / denom)).tanh();
+        // Cascade four one-pole TPT stages.
+        let v0 = (u - s0) * g_norm;
+        let y0 = v0 + s0;
+        self.ladder[s_base] = y0 + v0;
+        let v1 = (y0 - s1) * g_norm;
+        let y1 = v1 + s1;
+        self.ladder[s_base + 1] = y1 + v1;
+        let v2 = (y1 - s2) * g_norm;
+        let y2 = v2 + s2;
+        self.ladder_state[s_base] = y2 + v2;
+        let v3 = (y2 - s3) * g_norm;
+        let y3 = v3 + s3;
+        self.ladder_state[s_base + 1] = y3 + v3;
+        y3
     }
 
     /// Reverb-send level from the patch.

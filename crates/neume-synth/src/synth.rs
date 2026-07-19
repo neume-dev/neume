@@ -14,7 +14,7 @@
 //! All buffers, voices, and FX state are preallocated at
 //! construction; the audio path performs no heap allocation.
 
-use crate::drums::{DrumVoice, gm_map};
+use crate::drums::{DrumKind, DrumModifiers, DrumVoice, gm_map};
 use crate::patch::Patch;
 use crate::presets;
 use crate::sample::SampleRegistry;
@@ -33,6 +33,12 @@ pub const DRUM_CHANNEL: u8 = 9;
 #[derive(Copy, Clone, Debug, PartialEq)]
 enum PendingKind {
     NoteOn { channel: u8, key: u8, vel: u8 },
+    /// Note-on for the drum channel carrying per-trigger modifier
+    /// overrides (tune, brightness, decay, etc.) sourced from the
+    /// originating track. The runtime emits this variant for drum
+    /// voices that have non-identity modifiers; the synth applies
+    /// them on top of the recipe.
+    NoteOnDrum { channel: u8, kind: DrumKind, vel: u8, mods: DrumModifiers },
     NoteOff { channel: u8, key: u8 },
     Cc { channel: u8, num: u8, val: u8 },
     PitchBend { channel: u8, value: i16 },
@@ -207,10 +213,17 @@ impl DefaultSynth {
     /// are exposed by [`presets::names`].
     pub fn set_program(&mut self, channel: u8, preset_name: &str) -> Result<(), String> {
         let idx = channel.min(15) as usize;
-        let p = presets::lookup(preset_name)
-            .ok_or_else(|| preset_name.to_owned())?;
-        self.channels[idx] = ChannelState::new(p);
-        Ok(())
+        if let Some(p) = presets::lookup(preset_name) {
+            self.channels[idx] = ChannelState::new(p);
+            Ok(())
+        } else {
+            // Unknown preset name -> fall back to the `default`
+            // preset so the channel keeps producing audible output.
+            let default_patch = presets::lookup("default")
+                .expect("`default` preset is always registered");
+            self.channels[idx] = ChannelState::new(default_patch);
+            Err(preset_name.to_owned())
+        }
     }
 
     /// Current preset name on channel `channel` (0-based).
@@ -256,6 +269,29 @@ impl DefaultSynth {
 
     /// Queue a note-on for the next `render_block` to apply at
     /// `frame_offset` within the block.
+    /// Schedule a drum-channel note-on with explicit per-trigger
+    /// modifiers. Routes through [`gm_map`] to pick a [`DrumKind`].
+    /// Use this from per-voice hosts that want to tune, brighten, or
+    /// re-envelope a drum independent of other tracks sharing the
+    /// same MIDI channel.
+    pub fn note_on_drum(
+        &mut self,
+        channel: u8,
+        key: u8,
+        vel: u8,
+        mods: DrumModifiers,
+        frame_offset: u32,
+    ) {
+        let kind = gm_map(key);
+        self.push_event(PendingEvent {
+            frame_offset,
+            kind: PendingKind::NoteOnDrum { channel, kind, vel, mods },
+        });
+    }
+
+    /// Schedule a note-on (one frame's worth) for `channel`, `key`,
+    /// `vel`. `frame_offset` places the event inside the next call
+    /// to [`Self::render_block`].
     pub fn note_on(&mut self, channel: u8, key: u8, vel: u8, frame_offset: u32) {
         if vel == 0 {
             self.note_off(channel, key, frame_offset);
@@ -562,12 +598,28 @@ fn apply_event(
             if channel == DRUM_CHANNEL {
                 let kind = gm_map(key);
                 let idx = pick_drum_voice(drums);
-                drums[idx].trigger(kind, vel, channels[channel as usize & 0x0F].pan, age);
+                drums[idx].trigger(
+                    kind,
+                    vel,
+                    channels[channel as usize & 0x0F].pan,
+                    age,
+                    DrumModifiers::IDENTITY,
+                );
             } else {
                 let idx = pick_voice(voices);
                 let ch = &channels[channel as usize & 0x0F];
                 voices[idx].note_on(channel, key, vel, &ch.preset, age, wavetables, samples);
             }
+        }
+        PendingKind::NoteOnDrum { channel, kind, vel, mods } => {
+            let idx = pick_drum_voice(drums);
+            drums[idx].trigger(
+                kind,
+                vel,
+                channels[channel as usize & 0x0F].pan,
+                age,
+                mods,
+            );
         }
         PendingKind::NoteOff { channel, key } => {
             if channel == DRUM_CHANNEL {

@@ -20,6 +20,16 @@ pub enum VoiceKindTag {
     Wavetable,
     /// Pitch-shifted sample playback.
     Sample,
+    /// 6-operator phase-modulation (DX7-style FM).
+    Fm,
+    /// A single [`crate::drums::DrumKind`] rendered through the
+    /// dedicated drum-synthesis engine, but allocated on a tonal
+    /// MIDI channel (not the GM drum channel). This lets a producer
+    /// put one drum element on its own bus with its own reverb /
+    /// delay sends, sidechain compression target, panning, and
+    /// gain - solving the "kick needs to be dry, snare needs to be
+    /// wet, but they share channel 10" routing constraint.
+    Drum,
 }
 
 /// One synth patch (program).
@@ -94,6 +104,154 @@ pub struct Patch {
     /// otherwise.
     #[serde(default)]
     pub sample_clip_id: u32,
+
+    // ---- Unison / supersaw (per-osc-pair stacking) ----------------
+    /// Number of unison sub-voices per oscillator pair, `1..=7`.
+    /// `1` reproduces the historical single-osc behaviour. Higher
+    /// values stack detuned copies of `osc1` and `osc2` for the
+    /// JP-8000 supersaw or generic chorus-stack effect.
+    #[serde(default = "default_unison_voices")]
+    pub unison_voices: u8,
+    /// Maximum detune of the outer unison voices in cents. The
+    /// remaining voices are spread linearly across `[-cents, +cents]`.
+    /// `4..9` gives gentle chorus; `12..25` is JP-8000 lead character.
+    #[serde(default)]
+    pub unison_detune_cents: f32,
+    /// Stereo spread of unison voices `[0, 1]`. `0` = mono;
+    /// `1` = outer voices fully panned hard L/R using equal-power.
+    #[serde(default)]
+    pub unison_stereo: f32,
+    /// Per-unison-voice phase randomisation `[0, 1]`. `0` resets all
+    /// unison sub-voices to phase 0 (tight, percussive attack);
+    /// `1` distributes them uniformly around the cycle (lush stack,
+    /// avoids comb-filter cancellation at the attack).
+    #[serde(default = "default_unison_phase_rand")]
+    pub unison_phase_random: f32,
+
+    // ---- Per-voice analog drift -----------------------------------
+    /// Per-voice analog character: scales random tuning and cutoff
+    /// offsets sampled at note-on, `[0, 1]`. `0` is dead-rail digital
+    /// behaviour; `0.5` is the Diva default ("analog feel"); `1`
+    /// gives audible per-note drift (each note slightly different).
+    #[serde(default)]
+    pub voice_drift: f32,
+
+    // ---- Drive / saturation per voice -----------------------------
+    /// Pre-filter `tanh` drive `[0, 1]`. The pre-filter saturator
+    /// adds harmonics that the filter then shapes - the classic
+    /// "warm-it-up-before-the-filter" colour. Counts effective gain
+    /// from `1.0` (no drive) to roughly `6.0` (heavy).
+    #[serde(default)]
+    pub drive_pre: f32,
+    /// Post-filter `tanh` drive `[0, 1]`. Adds harmonics after the
+    /// filter; brighter and more aggressive than pre-filter drive.
+    #[serde(default)]
+    pub drive_post: f32,
+
+    // ---- Noise colour ---------------------------------------------
+    /// When `true`, the noise source emits pink noise (1/f spectrum
+    /// via Voss-McCartney). When `false` (default), white noise.
+    /// Pink noise is the right choice for analog-strings, brushed
+    /// snares, snare-wire textures, and any "natural" noise layer.
+    #[serde(default)]
+    pub noise_pink: bool,
+
+    // ---- LFO 2 (independent second LFO) ---------------------------
+    /// Second LFO waveform.
+    #[serde(default = "default_lfo2_shape")]
+    pub lfo2_shape: Waveform,
+    /// Second LFO frequency in Hz.
+    #[serde(default)]
+    pub lfo2_freq_hz: f32,
+    /// LFO2 depth applied to pitch (semitones).
+    #[serde(default)]
+    pub lfo2_to_pitch: f32,
+    /// LFO2 depth applied to filter cutoff (octaves).
+    #[serde(default)]
+    pub lfo2_to_cutoff: f32,
+    /// LFO2 depth applied to amp `[0, 1]`.
+    #[serde(default)]
+    pub lfo2_to_amp: f32,
+
+    // ---- LFO 1 fade-in --------------------------------------------
+    /// Linear fade-in of LFO1 depth from `0` to full over this many
+    /// seconds after note-on. Default `0` (LFO active from the first
+    /// sample). Use `0.3..0.6` for the "vibrato that grows" effect.
+    #[serde(default)]
+    pub lfo_fade_in_s: f32,
+
+    // ---- Filter topology ------------------------------------------
+    /// Which filter topology to use. Defaults to `Svf` for backward
+    /// compatibility; `Ladder` is a 4-pole Moog-style TPT ladder with
+    /// per-stage `tanh` saturation - the classic warm low-pass.
+    #[serde(default)]
+    pub filter_topology: FilterTopology,
+
+    /// 6-operator phase-modulation configuration. Used when
+    /// `voice_kind == VoiceKindTag::Fm`; ignored otherwise. The
+    /// default is a 2-op stack with silent operators (no audio).
+    #[serde(default)]
+    pub fm_config: crate::fm::FmConfig,
+
+    /// Wavetable Z-axis position `[0, 1]`. Used when
+    /// `voice_kind == VoiceKindTag::Wavetable` and the table has
+    /// multiple frames; selects the morph point. `0` = first frame,
+    /// `1` = last frame. Mod-routable via `mod_to_wavetable_pos`
+    /// and `lfo_to_wavetable_pos`.
+    #[serde(default)]
+    pub wavetable_pos: f32,
+    /// Mod-wheel depth applied to wavetable Z position.
+    #[serde(default)]
+    pub mod_to_wavetable_pos: f32,
+    /// LFO1 depth applied to wavetable Z position (bipolar around
+    /// the static `wavetable_pos`).
+    #[serde(default)]
+    pub lfo_to_wavetable_pos: f32,
+
+    /// Drum role selected when `voice_kind == VoiceKindTag::Drum`.
+    /// Defaults to [`crate::drums::DrumKind::Perc`]; presets that
+    /// want a specific drum (e.g. the `kick909_bus` preset) set this
+    /// to the appropriate variant.
+    #[serde(default = "default_drum_kind")]
+    pub drum_kind: crate::drums::DrumKind,
+    /// Drum modifiers applied at trigger time when
+    /// `voice_kind == VoiceKindTag::Drum`. Lets the preset tune the
+    /// drum, scale its brightness, decay, drive, etc. - the same
+    /// fields the drum-channel `param x.tune = N` exposes, but
+    /// here baked into the preset itself.
+    #[serde(default)]
+    pub drum_mods: crate::drums::DrumModifiers,
+}
+
+fn default_drum_kind() -> crate::drums::DrumKind {
+    crate::drums::DrumKind::Perc
+}
+
+/// Filter topology selector for the tonal voice path.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum FilterTopology {
+    /// Cytomic TPT state-variable filter (2-pole, simultaneous
+    /// LP/BP/HP). The historical default - clean, neutral, low CPU.
+    #[default]
+    Svf,
+    /// Moog-style 4-pole ladder filter with per-stage `tanh`
+    /// saturation. Resonance can be driven into self-oscillation.
+    /// Warm, "analog" character with rich harmonic distortion at
+    /// high drive levels.
+    Ladder,
+}
+
+fn default_unison_voices() -> u8 {
+    1
+}
+
+fn default_unison_phase_rand() -> f32 {
+    0.5
+}
+
+fn default_lfo2_shape() -> Waveform {
+    Waveform::Sine
 }
 
 /// A single addressable patch parameter. Bound 1:1 to fields on
@@ -156,6 +314,22 @@ pub enum PatchField {
     ModToCutoff,
     /// `portamento`.
     Portamento,
+    /// `drum_mods.tune_semis` — for `VoiceKindTag::Drum` presets.
+    DrumTune,
+    /// `drum_mods.brightness` — for `VoiceKindTag::Drum` presets.
+    DrumBrightness,
+    /// `drum_mods.decay_scale` — for `VoiceKindTag::Drum` presets.
+    DrumDecay,
+    /// `drum_mods.drive_scale` — for `VoiceKindTag::Drum` presets.
+    DrumDrive,
+    /// `drum_mods.click_level` — for `VoiceKindTag::Drum` presets.
+    DrumClick,
+    /// `drum_mods.noise_level` — for `VoiceKindTag::Drum` presets.
+    DrumNoise,
+    /// `drum_mods.gain_scale` — for `VoiceKindTag::Drum` presets.
+    DrumGain,
+    /// `drum_mods.pan_offset` — for `VoiceKindTag::Drum` presets.
+    DrumPan,
 }
 
 impl PatchField {
@@ -188,6 +362,14 @@ impl PatchField {
         Self::ModToPitch,
         Self::ModToCutoff,
         Self::Portamento,
+        Self::DrumTune,
+        Self::DrumBrightness,
+        Self::DrumDecay,
+        Self::DrumDrive,
+        Self::DrumClick,
+        Self::DrumNoise,
+        Self::DrumGain,
+        Self::DrumPan,
     ];
 
     /// Canonical lowercase identifier (the recommended DSL spelling).
@@ -221,6 +403,14 @@ impl PatchField {
             Self::ModToPitch => "mod_to_pitch",
             Self::ModToCutoff => "mod_to_cutoff",
             Self::Portamento => "portamento",
+            Self::DrumTune => "drum_tune",
+            Self::DrumBrightness => "drum_brightness",
+            Self::DrumDecay => "drum_decay",
+            Self::DrumDrive => "drum_drive",
+            Self::DrumClick => "drum_click",
+            Self::DrumNoise => "drum_noise",
+            Self::DrumGain => "drum_gain",
+            Self::DrumPan => "drum_pan",
         }
     }
 
@@ -264,6 +454,24 @@ impl PatchField {
             "mod_to_pitch" | "mod_pitch" => Some(Self::ModToPitch),
             "mod_to_cutoff" | "mod_cutoff" => Some(Self::ModToCutoff),
             "portamento" | "glide" | "porta" => Some(Self::Portamento),
+            // Drum modifiers on tonal-channel Drum-kind tracks. The
+            // `drum_*` spellings are unambiguous; the bare names
+            // (`tune`, `brightness`, `click`, `snappy`, `position`)
+            // are accepted only when they don't collide with an
+            // existing subtractive field. Notably `decay`, `drive`,
+            // `pan`, and `gain` MUST be spelled `drum_decay`,
+            // `drum_drive`, etc. - the bare forms resolve to the
+            // subtractive equivalents (AmpDecay etc.). This keeps
+            // existing subtractive patches unbroken while giving
+            // bus-routed drum patches a clean spelling.
+            "drum_tune" | "tune" | "tune_semis" | "pitch" => Some(Self::DrumTune),
+            "drum_bright" | "drum_brightness" | "brightness" => Some(Self::DrumBrightness),
+            "drum_decay" => Some(Self::DrumDecay),
+            "drum_drive" => Some(Self::DrumDrive),
+            "drum_click" | "click" | "click_level" => Some(Self::DrumClick),
+            "drum_noise" | "snappy" => Some(Self::DrumNoise),
+            "drum_gain" => Some(Self::DrumGain),
+            "drum_pan" | "pan_offset" | "position" => Some(Self::DrumPan),
             _ => None,
         }
     }
@@ -300,6 +508,14 @@ impl PatchField {
             Self::ModToPitch => (0.0, 24.0),
             Self::ModToCutoff => (0.0, 6.0),
             Self::Portamento => (0.0, 5.0),
+            Self::DrumTune => (-36.0, 36.0),
+            Self::DrumBrightness => (0.1, 4.0),
+            Self::DrumDecay => (0.1, 4.0),
+            Self::DrumDrive => (0.0, 4.0),
+            Self::DrumClick => (0.0, 2.0),
+            Self::DrumNoise => (0.0, 2.0),
+            Self::DrumGain => (0.0, 2.0),
+            Self::DrumPan => (-1.0, 1.0),
         }
     }
 }
@@ -336,6 +552,14 @@ impl Patch {
             PatchField::ModToPitch => self.mod_to_pitch,
             PatchField::ModToCutoff => self.mod_to_cutoff,
             PatchField::Portamento => self.portamento,
+            PatchField::DrumTune => self.drum_mods.tune_semis,
+            PatchField::DrumBrightness => self.drum_mods.brightness,
+            PatchField::DrumDecay => self.drum_mods.decay_scale,
+            PatchField::DrumDrive => self.drum_mods.drive_scale,
+            PatchField::DrumClick => self.drum_mods.click_level,
+            PatchField::DrumNoise => self.drum_mods.noise_level,
+            PatchField::DrumGain => self.drum_mods.gain_scale,
+            PatchField::DrumPan => self.drum_mods.pan_offset,
         }
     }
 
@@ -372,6 +596,14 @@ impl Patch {
             PatchField::ModToPitch => self.mod_to_pitch = v,
             PatchField::ModToCutoff => self.mod_to_cutoff = v,
             PatchField::Portamento => self.portamento = v,
+            PatchField::DrumTune => self.drum_mods.tune_semis = v,
+            PatchField::DrumBrightness => self.drum_mods.brightness = v,
+            PatchField::DrumDecay => self.drum_mods.decay_scale = v,
+            PatchField::DrumDrive => self.drum_mods.drive_scale = v,
+            PatchField::DrumClick => self.drum_mods.click_level = v,
+            PatchField::DrumNoise => self.drum_mods.noise_level = v,
+            PatchField::DrumGain => self.drum_mods.gain_scale = v,
+            PatchField::DrumPan => self.drum_mods.pan_offset = v,
         }
     }
 }
@@ -422,6 +654,27 @@ impl Default for Patch {
             voice_kind: VoiceKindTag::Subtractive,
             wavetable_id: 0,
             sample_clip_id: 0,
+            unison_voices: 1,
+            unison_detune_cents: 0.0,
+            unison_stereo: 0.0,
+            unison_phase_random: 0.5,
+            voice_drift: 0.0,
+            drive_pre: 0.0,
+            drive_post: 0.0,
+            noise_pink: false,
+            lfo2_shape: Waveform::Sine,
+            lfo2_freq_hz: 0.0,
+            lfo2_to_pitch: 0.0,
+            lfo2_to_cutoff: 0.0,
+            lfo2_to_amp: 0.0,
+            lfo_fade_in_s: 0.0,
+            filter_topology: FilterTopology::Svf,
+            fm_config: crate::fm::FmConfig::default(),
+            wavetable_pos: 0.0,
+            mod_to_wavetable_pos: 0.0,
+            lfo_to_wavetable_pos: 0.0,
+            drum_kind: crate::drums::DrumKind::Perc,
+            drum_mods: crate::drums::DrumModifiers::IDENTITY,
         }
     }
 }
