@@ -1,114 +1,115 @@
 # CLI
 
-The `neume` binary is the entry point to `neume-cli`. Source:
-`crates/neume-cli/src/`.
+The `neume` binary is a `clap`-derived subcommand tree. Every subcommand accepts `--help` for its argument list. The authoritative source is [`crates/neume-cli/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cli/src/lib.rs); this page enumerates each subcommand with its role.
 
-## `neume parse FILE.neu`
+The invocation pattern in development is `cargo run --release -p neume-cli -- <SUBCOMMAND> ...`. Installed builds reduce this to `neume <SUBCOMMAND> ...`.
 
-Parse and report.
+## Top-level subcommands
 
-- `--json`: emit walked AST as JSON.
+| Subcommand | Role |
+| --- | --- |
+| `parse` | Parse a `.neu` file and report whether the source is well-formed. |
+| `unparse` | Parse a `.neu` file and emit canonical source (round-trip test). |
+| `export` | Render a `.neu` file or JSON-shaped pattern to MIDI / Lilypond / MusicXML / Reaper RPP. |
+| `play` | Play a `.neu` file through the built-in synth and audio output (or render to WAV). |
+| `meter` | Offline LUFS / true-peak analysis of a WAV, per-track analysis of a `.neu` file, or realtime meters streamed to stderr. |
+| `meta` | Print the program's tempo automation map. |
+| `genres` | List or print named genres from the registry. |
+| `recipes` | List or print per-axis named recipes (pitch / rhythm / groove / ...). |
+| `lenses` | Enumerate the panproto-lens-backed lens registry. |
+| `history` | Inspect a panproto-vcs-backed composition history: `log`, `concepts`, `diff`, `blame`, `merge-base`, `is-ancestor`, `olog`. |
+| `olog` | Inspect the workspace olog (categorical knowledge graph of schemas / theories / lenses): emit DOT or list concept names. |
+| `midi` | MIDI port helpers (`list-inputs`, `list-outputs`). |
+| `plugin-list` | List plugin classes inside a VST3 bundle or CLAP entry. |
+| `plugin-params` | List parameters exposed by a plugin class. |
+| `gui` | Open the native plugin GUI for one track of a `.neu` session. |
+| `save-project` | Capture the default project state for a `.neu` file and write a `.neume-project` JSON snapshot. |
+| `load-project` | Read a `.neume-project`, locate its `.neu` source, apply the snapshot's overrides through a fresh runtime. |
+| `diff-project` | Print a human-readable diff between two `.neume-project` files. |
 
-Default output: `PATH: parsed N byte(s); M statement(s)`.
+## Common subcommand surfaces
 
-## `neume unparse FILE.neu`
+### `neume parse FILE`
 
-Parse, then print canonical source. The output round-trips: parsing
-the output again gives the same AST.
+Parses the file, walks it to the AST, runs the schedule pass, and prints a one-screen declaration summary. Returns non-zero on parse / schedule failure. Useful for syntax / sanity checks in an editor's lint pipeline.
 
-## `neume export -i IN -o OUT -f FORMAT`
+### `neume play FILE [OPTIONS]`
 
-| Flag | Default | Notes |
-|---|---|---|
-| `-i`, `--input` | required | path or `-` for stdin |
-| `-o`, `--output` | required | path |
-| `-f`, `--format` | required | `midi`, `lilypond`, `musicxml`, `rpp` |
-| `--bpm` | from `@bpm` or `120.0` | used by `midi`, `rpp` |
-| `--ppq` | from `@ppq` or `480` | used by `midi`, `musicxml`, `rpp` |
-| `--track-name` | empty | when the source has multiple voices, names which one to export |
+Loads the file, builds a live runtime, opens the default audio output via cpal, and pumps audio. Supports `--bpm`, `--no-synth`, `--render-to PATH`, `--render-seconds N`, `--list-devices`, `--scene NAME`, `--loop`, `--no-loop`, `--click`, `--no-click`, `--count-in N`. Audition mode (Arrangement / Session / Audition) is auto-detected from the file.
 
-For multi-voice `.neu` files, `--track-name` is mandatory; omitting
-it surfaces `CliError::AmbiguousVoice { available }`.
+The `--render-to` flag writes a 16-bit stereo 48 kHz WAV instead of opening a device. Combined with `--render-seconds`, this is the offline-render path used by `meter --analyze` internally.
 
-## `neume play FILE.neu`
+### `neume export -i FILE -o PATH -f FORMAT [--track-name NAME]`
 
-Open the default cpal output, start `LiveRuntime`, and block on
-Ctrl-C. The CLI inspects the loaded `Session` and picks an
-audition mode (see
-[Arrangement vs session](../explanation/arrangement-vs-session.md)):
+Format is one of `midi`, `lilypond`, `musicxml`, `rpp`. For multi-voice `.neu` inputs, `--track-name` selects a single voice to export; without it the exporter writes every voice (one staff or part or track per voice).
 
-| File shape | Default mode |
-|---|---|
-| `section ...` declarations | Arrangement: every section auto-fires at `start_bar * BAR`; the piece plays through and ends. |
-| `loop ...` declarations only | Scene loop: launches the first loop, which self-requeues until Ctrl-C. |
-| No sections / no loops (audition) | Synthetic `'default'` loop containing every voice; loops forever. |
-| Mixed | Arrangement plays; loops idle (launchable via `--scene NAME`). |
+Inputs can also be JSON-shaped `Pattern<MidiEvent>` on stdin (`-i -`); the format selector switches to JSON automatically.
 
-| Flag | Default | Notes |
-|---|---|---|
-| (positional) `FILE` | required unless `--list-devices` | the `.neu` source. |
-| `--midi <SUBSTRING>` | none | repeatable; opens external MIDI ports whose names contain `<SUBSTRING>`. Auto-derived from `midi:*` bus declarations when omitted. |
-| `--bpm <BPM>` | from `@bpm` | overrides the file's tempo. |
-| `--scene <NAME_OR_INDEX>` | auto from mode | launches the named scene (or index) and overrides the arrangement-mode detection. |
-| `--loop` | off | forces looping: for arrangement files the runtime schedules the piece a second time; for scene files (already looping) it is a no-op. |
-| `--no-loop` | off | forces one-shot: the launched scene plays once and ends. Mutually exclusive with `--loop`. |
-| `--no-synth` | off | disables the built-in synth (external MIDI only). |
-| `--list-devices` | off | print available cpal output devices and exit. |
+### `neume meter`
 
-On launch the binary sets the launch quantize to `None` so the
-auto-launched scene fires immediately rather than waiting for the
-next bar boundary.
+Three mutually-exclusive modes:
 
-Status line, printed every 250 ms:
+| Flag | What it does |
+| --- | --- |
+| `--master <WAV>` | Read a stereo WAV, print integrated LUFS, true-peak, EBU R128 / streaming / ATSC / podcast delivery summary. |
+| `--analyze <NEU>` | Render the `.neu` file offline, print per-voice and per-bus LUFS / short-term / true-peak. |
+| `--realtime` | Live session, one meter line per 100 ms to stderr. |
 
-```text
-  tick      230 | bpm 120.00 | voices  1 | peak L 0.25 R 0.24
-```
+### `neume history <SUBACTION>`
 
-`voices` is `RuntimeSnapshot::voice_count`. `peak L/R` are the
-last-block peak meters of the synth.
+The panproto-vcs facade. Sub-actions:
 
-When the requested MIDI port substring matches no system port the
-runtime writes `no MIDI port matched [...]; routing midi:
-destinations to the built-in synth` to stderr and falls back to
-the synth for those events.
+| Sub-action | What it does |
+| --- | --- |
+| `log --dir <DIR>` | Print every revision reachable from HEAD in reverse-chronological order. |
+| `concepts --dir <DIR> [--rev REV]` | Print the olog concepts at the given revision (default HEAD). |
+| `diff --dir <DIR> --from REV1 --to REV2` | Print structural diff between two revisions. |
+| `blame --dir <DIR> --vertex VID [--rev REV]` | Walk the commit DAG and print attribution for a schema element. |
+| `merge-base --dir <DIR> --a REV1 --b REV2` | Print the lowest common ancestor of two revisions. |
+| `is-ancestor --dir <DIR> --ancestor REV1 --descendant REV2` | Exit 0 if first is an ancestor of second, else exit 1. |
+| `olog --dir <DIR> [--rev REV] [--union] [--format concepts\|dot]` | Emit the olog at a revision (or the union of all revisions). |
 
-## `neume genres list`
+Revisions are 64-character hex object ids.
 
-Print all genre names.
+### `neume olog <SUBACTION>`
 
-## `neume genres show NAME`
+Per-instance olog of the workspace registry (not the history):
 
-Print one genre as JSON.
+| Sub-action | What it does |
+| --- | --- |
+| `dot` | Emit Graphviz DOT for the workspace olog. |
+| `concepts` | List concept names, lexicographically sorted. |
+| `slice ROOT` | Olog rooted at concept name `ROOT`. |
+| `path FROM TO` | Shortest directed path between two concepts. |
+| `lenses list` | List lenses registered in the lens registry. |
 
-## `neume genres compose NAMES...`
+### `neume save-project FILE -o PROJECT.json`
 
-Pushout-compose, left-to-right.
+Loads `FILE.neu`, runs a fresh session, captures the runtime state (bus levels, plugin params, scene assignments, mixer settings), writes it to `PROJECT.json`. The file is a serde-JSON `Project`.
 
-- `-n`, `--name NAME`: result name. Default `"<a> + <b> + ..."`.
-- `-p`, `--policy POLICY`: `take_left`, `take_right` (default),
-  `mean_numeric`, `min_numeric`, `max_numeric`, `error`.
+### `neume load-project PROJECT.json`
 
-## `neume recipes -a AXIS list`
+Reads `PROJECT.json`, locates the `.neu` source it references (or fails fast if the SHA does not match), boots a runtime, applies the project's overrides. Useful for restoring a live-set state.
 
-Axes: `pitch`, `rhythm`, `form`, `motif`, `interaction`, `timbre`,
-`space`, `control`, `groove`, `groove-templates`.
+### `neume diff-project FROM.json TO.json`
 
-## `neume recipes -a AXIS show NAME`
-
-Print one recipe as JSON.
+Prints a structural diff: which bus levels changed, which plugin params, which mixer settings. Output is human-readable; for machine consumption read the two project files directly.
 
 ## Exit codes
 
-| | |
-|---|---|
-| `0` | success |
-| `2` | I/O |
-| `3` | input JSON parse |
-| `4` | MIDI / MusicXML writer |
-| `5` | `.neu` parse |
-| `6` | unknown genre or recipe |
-| `7` | `genres compose` argument or composition error |
+| Code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | I/O error (file not found, permission denied, EOF during read, ...) |
+| 2 | Parse / schedule failure (the `.neu` source is malformed) |
+| 3 | Plugin host error |
+| 4 | Audio device error |
+| 5 | Project apply diagnostic (sha mismatch, version drift) |
+| Other | See `CliError` in [`crates/neume-cli/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cli/src/lib.rs) |
 
-`neume play` errors are mapped to exit code `2` (I/O), since cpal /
-midir failures present as I/O.
+## See also
+
+- [Reference: TUI](./tui.md) for the `neume-tui` binary.
+- [How-to: install and set up](../how-to/install.md) for installation.
+- [Reference: file formats](./file-formats.md) for what each `export` format writes.
+- [Reference: project file](./project-format.md) for the `.neume-project` schema.

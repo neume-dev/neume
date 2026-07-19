@@ -1,69 +1,72 @@
-# Compose two named genres
+# Compose genres by pushout
 
-A genre pins (or leaves unconstrained) a Features bundle on each of nine axes (pitch, rhythm, form, motif, interaction, timbre, space, control, groove), plus parameter bindings and idiom preferences. `neume_genres` ships 20 named genres and a colimit-pushout operator.
+To combine two registered genres into a hybrid:
 
-## 1. List
-
-```bash
-neume genres list
-neume genres show ambient
-neume genres show techno
+```text
+neume genres compose techno dub
 ```
 
-`ambient` pins `form`, `interaction`, `groove`. `techno` pins `rhythm`, `interaction`, `groove`. They share `interaction` and `groove`.
+Output is a JSON description of the resulting `Genre` (pulled from each genre's recipe bindings, with conflicts resolved by the default `right_wins` policy).
 
-## 2. Compose
+## Choose a policy
 
-```bash
-neume genres compose ambient techno
+```text
+neume genres compose techno dub --policy right_wins
+neume genres compose techno dub --policy left_wins
+neume genres compose techno dub --policy prefer_specialised
+neume genres compose techno dub --policy fail
 ```
 
-The CLI walks the transitive `refines` closure (here both leaves: `[ambient, techno]`), then folds left-to-right under right-takes-precedence. Result: `ambient`'s `form`, `techno`'s `rhythm`, and on the shared axes the right-hand value.
+`right_wins` (default): the second operand's binding takes precedence on conflicts.
+`left_wins`: first operand wins.
+`prefer_specialised`: if one binding refines the other, choose the refinement.
+`fail`: error and refuse.
 
-Default result name is `"ambient + techno"`. Override:
+## Inspect the result
 
-```bash
-neume genres compose ambient techno --name ambient_techno_studio
+```text
+neume genres show 'techno+dub'
 ```
 
-## 3. Conflict policy
+Prints the per-axis bindings of the composed genre. The composition's name follows the convention `parent1+parent2` unless explicitly named.
 
-Default is `take_right`. Others: `take_left`, `mean_numeric`, `min_numeric`, `max_numeric`, `error`.
-
-```bash
-neume genres compose carnatic hindustani --policy take_left
-```
-
-`error` exits non-zero with a typed message on disagreeing scalars; the others are total.
-
-## 4. More than two
-
-```bash
-neume genres compose carnatic ambient_techno voice_leading_focus
-```
-
-Chain is flattened depth-first through every `refines` parent and deduplicated in encounter order. Diamonds compose; cycles error at the offending node.
-
-## 5. From Rust
+## Programmatic API
 
 ```rust
-use neume_genres::{compose_genres, list_genres};
+use neume_genres::{compose_genres, ConflictPolicy};
 
-for name in list_genres() {
-    println!("{name}");
-}
-
-let composed = compose_genres(
-    &["ambient", "techno"],
-    Some("ambient_techno_studio"),
-    None,
-)?;
-println!("{}", composed.name);
+let combined = compose_genres("techno", "dub")?;
 ```
 
-The result is fully flattened: `refines` is empty, axis-Features fields hold the merged values.
+Or with policy:
+
+```rust
+use neume_genres::{pushout, genre, policy};
+
+let g1 = genre("techno")?;
+let g2 = genre("dub")?;
+let p  = policy("prefer_specialised")?;
+let combined = pushout(g1, g2, p)?;
+```
+
+## In a `.neu` file
+
+A program can import a composed genre by importing each component genre and selecting recipes by axis:
+
+```neume
+import 'genres/techno'
+import 'genres/dub'
+
+theory pitch  : techno.pitch         # techno's pitch recipe
+theory groove : dub.groove           # dub's groove recipe
+theory rhythm : techno.rhythm
+```
+
+Or use a composed genre directly through `theory genre : techno+dub` (if it has been registered as a named genre under that name).
 
 ## See also
 
-- [Module system](../explanation/module-system.md)
-- [Modules chapter](../explanation/semantics/05-modules.md)
+- [Reference: genres](../reference/genres.md)
+- [Reference: recipes](../reference/recipes.md)
+- [Explanation: genre pushout](../explanation/genre-pushout.md)
+- [Explanation: recipe fibration](../explanation/recipe-fibration.md)

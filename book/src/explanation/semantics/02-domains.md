@@ -1,228 +1,172 @@
 # Semantic domains
 
-This page fixes the mathematical objects every interpretation
-function in the rest of the series ranges over.  The domains are
-all *constructive* (no choice); every existence claim corresponds
-to a panproto API call.
+This chapter defines the targets of the interpretation function. Every other semantics chapter will land in one of these.
 
-## 1. Theories
+## In plain terms
 
-A **GAT theory** is a four-tuple
+A semantic domain is the *space* a denotation lives in. A pattern's denotation is a list of events; a lens's denotation is a pair of functions; an environment's denotation is a finite map. We use a small set of categorical objects (Set, Sch, Lens, Pat, Genre, Bundle) and a few primitive scalar types (Tick, Pitch, Velocity, Channel).
 
-$$
-T \;=\; (\Sigma_T, \Omega_T, E_T, \Pi_T)
-$$
-
-where
-
-- $\Sigma_T$ is a finite set of *sorts*.  Each sort $A \in
-  \Sigma_T$ may carry a vector of *parameters*
-  $\mathit{params}(A) \in \Sigma_T^{*}$, making $T$ a Cartmell-style
-  GAT.
-- $\Omega_T$ is a finite set of *operations*.  Each operation
-  $\omega \in \Omega_T$ has a domain $\mathit{dom}(\omega) \in
-  \Sigma_T^{*}$ and a codomain $\mathit{cod}(\omega) \in \Sigma_T$.
-- $E_T$ is a finite set of *equational axioms*.  Each axiom
-  $e \in E_T$ is a pair $(\ell, r)$ of $T$-terms of the same sort.
-- $\Pi_T$ is a finite set of *directed equations* (rewrite rules)
-  used by the parse-time normaliser; $\Pi_T$ must be confluent
-  modulo $E_T$.
-
-Theories form a (large) category $\mathcal{T}$ whose morphisms are
-*theory morphisms* $\rho : T_1 \to T_2$;- a pair
-$(\rho_\Sigma, \rho_\Omega)$ of functions $\Sigma_{T_1} \to
-\Sigma_{T_2}$ and $\Omega_{T_1} \to \Omega_{T_2}$ that respects
-arities and proves every axiom of $T_1$ in $T_2$.
-
-$\mathcal{T}$ has all small colimits.  In particular, **pushouts**
-exist:
+## Primitive types
 
 $$
-\frac{T_1 \xleftarrow{\rho_1} S \xrightarrow{\rho_2} T_2}
-     {T_1 \sqcup_S T_2}
+\begin{aligned}
+\mathsf{Tick}     &= \mathbb{Z} \\
+\mathsf{Pitch}    &= \{0, 1, \ldots, 127\} \\
+\mathsf{Vel}      &= \{0, 1, \ldots, 127\} \\
+\mathsf{Channel}  &= \{0, 1, \ldots, 15\} \\
+\mathsf{Bpm}      &= \mathbb{R}_{>0} \\
+\mathsf{Bar}      &= \mathbb{Z}_{\ge 0} \\
+\end{aligned}
 $$
 
-The colimit identifies the two images of $S$ inside the disjoint
-union of $T_1$ and $T_2$.  Conflicts on shared sorts collapse;
-conflicts on shared op definitions are caught by
-`panproto.colimit_theories`.
-
-## 2. Models
-
-Given a theory $T$, a **model** of $T$ in $\mathbf{Set}$ is a
-sort-and-op interpretation:
-
-- For each $A \in \Sigma_T$, a set $M(A) \in \mathbf{Set}$.
-- For each $\omega \in \Omega_T$ with $\mathit{dom}(\omega) =
-  (A_1, \dots, A_n)$ and $\mathit{cod}(\omega) = B$, a function
-  $M(\omega) : M(A_1) \times \dots \times M(A_n) \to M(B)$.
-- For each axiom $(\ell, r) \in E_T$, the equality $M(\ell) = M(r)$
-  holds.
-
-Models of $T$ form a category $\mathrm{Mod}(T)$.  The **free
-model** $\mathrm{Free}_T$ is the initial object of $\mathrm{Mod}(T)$;
-it is the term algebra modulo $E_T$.  panproto computes free models
-on demand via `panproto.free_model`.
-
-## 3. Terms
-
-Given a theory $T$ and a sort $A \in \Sigma_T$, the set of
-**closed $T$-terms of sort $A$** is denoted $\mathrm{Tm}(T, A)$.
-Terms are inductively built from operations of $\Omega_T$.  Two
-terms are *equal* iff $E_T$ derives their equality; the quotient
-$\mathrm{Tm}(T, A) / E_T$ is the carrier of the free model at $A$.
-
-If $\rho : T_1 \to T_2$ is a theory morphism, it lifts to a
-function $\rho_* : \mathrm{Tm}(T_1, A) \to \mathrm{Tm}(T_2,
-\rho(A))$ on terms.
-
-## 4. Lenses and complements
-
-Given two theories $T_1, T_2$ and a *protocol* $P$ relating them, a
-**lens** is a pair of functions
+A `MidiEvent` is a tuple:
 
 $$
-\mathrm{get} : \mathrm{Mod}(T_1) \to \mathrm{Mod}(T_2) \times C, \qquad
-\mathrm{put} : \mathrm{Mod}(T_2) \times C \to \mathrm{Mod}(T_1)
+\mathsf{MidiEvent} = \mathsf{Tick} \times \mathsf{Tick} \times \mathsf{Pitch} \times \mathsf{Vel} \times \mathsf{Channel}.
 $$
 
-where $C$ is the *complement type*, satisfying:
+Read as $(\mathrm{start\_tick}, \mathrm{duration}, \mathrm{pitch}, \mathrm{velocity}, \mathrm{channel})$.
 
-- **GetPut.**  $\mathrm{put}(\mathrm{get}(m)) = m$ for all $m \in
-  \mathrm{Mod}(T_1)$.
-- **PutGet.**  $\mathrm{get}(\mathrm{put}(v, c)) = (v, c)$ for all
-  $(v, c) \in \mathrm{Mod}(T_2) \times C$.
-- **PutPut** *(when present).*  $\mathrm{put}(v', \mathrm{snd}\,
-  \mathrm{get}(\mathrm{put}(v, c))) = \mathrm{put}(v', c)$.
-
-The complement carries everything the source can express that the
-target cannot; PutGet says the target view alone determines what is
-visible, GetPut that no information is destroyed when round-tripped.
-
-panproto computes lenses via `panproto.auto_generate_lens` against
-a protocol; bespoke lenses (the bridge layer) may be hand-rolled
-when the autogen declines.
-
-## 5. Environments and stores
-
-The **environment** $\mathrm{Env}$ at a source position is a finite
-map from identifiers to *bindings*:
+## Patterns
 
 $$
-\mathrm{Env} \;=\; \mathrm{Ident} \rightharpoonup \mathrm{Binding}
+\mathsf{Pattern}\,E = \{\, (\mathrm{events}, \mathrm{span}) \mid \mathrm{events} \in [E],\ \mathrm{span} \in \mathsf{Tick}_{\ge 0},\ \text{events sorted by } \mathrm{start\_tick} \,\}.
 $$
 
-A **binding** is a typed reference to a value:
+A `Pattern<MidiEvent>` is a list of events sorted by start tick, plus an overall span. The span is *not* necessarily $\max_e \mathrm{end\_tick}(e)$: a pattern with $N$ events fitting into one bar has $\mathrm{span} = \mathrm{BAR}$, even when no event lands on the last beat.
+
+The implementation is at [`crates/neume-core/src/pattern.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-core/src/pattern.rs).
+
+## The category $\mathbf{Pat}$
+
+Objects are `Pattern<MidiEvent>` values. Morphisms are pattern-to-pattern functions: lenses ([`crates/neume-lens/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-lens)) plus the structural combinators (`>>`, `||`, `repeat`, `rest`, `strip`).
+
+$\mathbf{Pat}$ has:
+
+- A monoidal structure $(\mathbf{Pat}, \cdot, \mathsf{empty})$ where $\cdot$ is concatenation (`>>`) and $\mathsf{empty}$ is `rest(0)`.
+- A parallel composition $(\mathbf{Pat}, \otimes, \mathsf{empty})$ where $\otimes$ is `||` (stack).
+- Lenses as the morphism class for transformations.
+
+The associativity, identity, and exchange laws ($(a \otimes b) \cdot (c \otimes d) = (a \cdot c) \otimes (b \cdot d)$) are verified in [`crates/neume-core/tests/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-core/tests) for finite patterns.
+
+## The category $\mathbf{Lens}$
+
+Following @foster2007combinators, a *lens* from $A$ to $B$ is a pair
 
 $$
-\mathrm{Binding} \;=\;
-    \mathrm{TermBinding}(\mathit{sort}, \mathrm{Tm}(T_{\mathrm{curr}}, \mathit{sort}))
-  \;\uplus\; \mathrm{ModuleBinding}(T, B)
-  \;\uplus\; \mathrm{MacroBinding}(\omega \in \Omega)
-  \;\uplus\; \mathrm{DeviceBinding}(\mathrm{Device})
-  \;\uplus\; \mathrm{SurfaceBinding}(\mathrm{Surface})
-  \;\uplus\; \mathrm{LensBinding}(\mathrm{Lens})
+\ell = (\mathsf{get}, \mathsf{put}), \quad \mathsf{get} : A \to B,\ \mathsf{put} : A \times B \to A
 $$
 
-The **store** $\mathrm{Store}$ holds runtime-only state (kernel
-state, scene snapshots, mapping tables, mod-source samples, schedule
-queues).  Pure DSL evaluation uses only $\mathrm{Env}$; the runtime
-threads $\mathrm{Store}$ through.
+satisfying:
 
-We write configurations as $(\Gamma, \sigma) \in \mathrm{Env}
-\times \mathrm{Store}$.
+- **GetPut**: $\forall s.\ \mathsf{put}(s, \mathsf{get}(s)) = s$.
+- **PutGet**: $\forall s, v.\ \mathsf{get}(\mathsf{put}(s, v)) = v$.
+- **PutPut**: $\forall s, v_1, v_2.\ \mathsf{put}(\mathsf{put}(s, v_1), v_2) = \mathsf{put}(s, v_2)$.
 
-## 6. The running theory
+$\mathbf{Lens}$ has lenses as morphisms and identity / composition defined componentwise.
 
-At every source position the *running theory* $T_{\mathrm{curr}}$
-is a member of $\mathcal{T}$, computed as
+In neume, $A$ is typically a pattern (in the lens registry) or a schema (in the foreign-bridge case); $B$ is the same type (registry lenses are endomorphisms) or a foreign schema. See [Lenses and round-trip laws](./06-lenses.md).
 
-$$
-T_{\mathrm{curr}}(p) \;=\; T_{\mathrm{UPT}} \;\sqcup_{T_{\mathrm{spine}}}\; T_{M_1} \;\sqcup\; \dots \;\sqcup\; T_{M_k} \;\sqcup\; T_{\mathrm{macros}}
-$$
+## The category $\mathbf{Sch}$
 
-where $M_1, \dots, M_k$ are the modules imported above $p$ and
-$T_{\mathrm{macros}}$ is the theory whose ops + directed equations
-come from the macros declared above $p$.  We write $T_{\mathrm{curr}}$
-without a position when context fixes it.
+Objects are `panproto_schema::Schema` values: finite categories of typed vertices and edges. Morphisms are `panproto_mig::Migration`s: functorial maps that preserve vertex / edge typing.
 
-## 7. Effect signatures
+$\mathbf{Sch}$ is small (every Schema is finite), so colimits and limits exist. The `panproto-mig` framework provides the colimit / pushout construction directly; `neume_history::merge` uses this for three-way merge (see [History](./10-history.md)).
 
-An **effect signature** $\Sigma$ is itself a theory whose ops
-represent the *requests* a continuation can make and whose return
-sorts represent the *responses* a handler must produce.
+## The category $\mathbf{Genre}$
 
-For a theory $T$ and signature $\Sigma$, the **free monad over
-$\Sigma$** is the functor
+Objects are `Genre` values (records over an axis-set). Morphisms are *refinement arrows*: a morphism $g_1 \to g_2$ exists when $g_2$'s axis bindings refine $g_1$'s. The category's terminal object is the *generic* genre (no axis bindings); initial object does not exist (no genre is below all others).
 
-$$
-\mathrm{Free}_T^\Sigma \;:\; \mathbf{Set} \to \mathbf{Set}
-$$
+Pushouts in $\mathbf{Genre}$ implement genre composition (see [Explanation: genre pushout](../genre-pushout.md) and the formal treatment in this chapter under "Limits and colimits" below).
 
-defined inductively as $\mathrm{Free}_T^\Sigma(X) = X +
-\bigcup_{\omega \in \Omega_\Sigma} (\mathrm{dom}(\omega) \to
-\mathrm{Free}_T^\Sigma(X))$.  An expression with effects has type
-$\mathrm{Free}_T^\Sigma(A)$ for its return sort $A$.  A handler
-$h : \Sigma \rightsquigarrow T$ is a sort-respecting function
-defining how each $\Sigma$-op is interpreted in $T$; given $h$,
-the *fold* $h^* : \mathrm{Free}_T^\Sigma(A) \to \mathrm{Tm}(T, A)$
-is the unique algebra morphism.
+## The category $\mathbf{Bundle}$
 
-This is the standard Plotkin-Pretnar treatment.  Improvisation in
-the DSL ([06-effects](06-effects.md)) is exactly this construction.
+Objects are bundles (axis → recipe maps) over their underlying genre. Morphisms respect the underlying genre morphism (functorial).
 
-## 8. Time and control
+$\mathbf{Bundle}$ fibres over $\mathbf{Genre}$ through the projection functor $p : \mathbf{Bundle} \to \mathbf{Genre}$. The fibration is *Grothendieck* (every base morphism lifts uniquely); the lift, project, pushout operations are the fibration structure.
 
-Time is the half-line $\mathbb{R}_{\geq 0}$.  Three sorts in UPT
-discretise it:
+## Environments
 
-- $\mathrm{Tick} = \mathbb{N}$: integer ticks, with the
-  composition's $\mathit{ppq}$ giving ticks/quarter.
-- $\mathrm{Sample} = \mathbb{N}$: sample-rate ticks, audio-rate.
-- $\mathrm{Duration} = \mathbb{Z}_{\geq 0}$: tick differences.
-
-A **control signal** is a function $c : \mathbb{R}_{\geq 0} \to V$
-for some value sort $V$.  $\mathrm{ControlSignal}_V$ is the set of
-all such functions; the LFO and envelope ops live here
-([09-time](09-time.md)).
-
-A **microtiming signal** is a measure-preserving perturbation
-$\delta : \mathrm{Event} \to \mathrm{Tick}$ assigning to each event
-a $\delta$-tick offset; the perturbed event fires at
-$t + \delta(t)$.
-
-## 9. Devices and surfaces
-
-A **device sort** $D$ is a record of capabilities
+A *value environment* is a finite map:
 
 $$
-D \;=\; (\mathrm{In}_D, \mathrm{Out}_D, \mathrm{State}_D, \mathrm{Net}_D)
+\mathsf{Env} = \mathsf{Ident} \rightharpoonup \mathsf{Value}.
 $$
 
-drawing on the four super-sorts of [08-devices](08-devices.md).  A
-**device** is an inhabitant of a device sort with concrete
-addressing parameters (port name, serial, layout).  A **surface**
-is a device sort whose $\mathrm{In}$ component is non-trivial; a
-**bus** is a sub-record projection of a device.
+A *typing context* is
 
-A **mapping** $m : D \rightsquigarrow \mathrm{Param}$ is a
-natural transformation in the functor category $[D \to
-\mathrm{Param}]$; formally a family of arrows indexed by sensor
-position.  See [08-devices](08-devices.md) for the precise construction.
+$$
+\mathsf{Ctx} = \mathsf{Ident} \rightharpoonup \mathsf{Type}.
+$$
 
-## 10. Programs as models
+A *theory context* is
 
-The denotation of a complete `.neu` program is a pair
-$(T_{\mathrm{curr}}, M)$ where $M \in \mathrm{Mod}(T_{\mathrm{curr}})$
-is the model the program inhabits.  The runtime executes $M$ by
-sampling the free-model events into a scheduled stream over
-$\mathbb{R}_{\geq 0}$; this is [09-time](09-time.md).
+$$
+\mathsf{Theta} = \mathsf{Axis} \rightharpoonup \mathsf{RecipeName}.
+$$
 
-> #### Implementation
->
-> Every domain on this page is a panproto / didactic primitive:
-> `panproto.Theory`, `panproto.Model`, `panproto.Lens`,
-> `panproto.Schema`, `dx.Embed`, `dx.TaggedUnion`,
-> `panproto.colimit_theories`, `panproto.free_model`,
-> `panproto.check_morphism`.  No new type is introduced by the
-> DSL; every binding is a typed reference into one of these.
+Where $\rightharpoonup$ is "partial function" (i.e. a finite map with no constraint to be total).
+
+## Values
+
+The runtime value type is a tagged union:
+
+$$
+\begin{aligned}
+\mathsf{Value} ::=\ & \mathsf{Int}(\mathbb{Z}) \mid \mathsf{Float}(\mathbb{R}) \mid \mathsf{Bool}(\{T, F\}) \mid \mathsf{String}(\mathsf{Str}) \\
+& \mid \mathsf{Pattern}(\mathsf{Pattern\,MidiEvent}) \\
+& \mid \mathsf{Lens}(\mathsf{Lens\,Pattern\,Pattern}) \\
+& \mid \mathsf{Bus}(\mathsf{BusValue}) \\
+& \mid \mathsf{Schema}(\mathsf{Schema}) \\
+& \mid \mathsf{List}([\mathsf{Value}]) \mid \mathsf{Tuple}([\mathsf{Value}]) \\
+& \mid \mathsf{Record}(\mathsf{Map\,Ident\,Value}) \\
+& \mid \mathsf{Closure}(\mathsf{Env},\ \mathsf{Expr}) \\
+& \mid \bot.
+\end{aligned}
+$$
+
+The implementation is in [`crates/neume-dsl/src/eval.rs::Value`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/eval.rs).
+
+## Limits and colimits
+
+We work in finitely complete and cocomplete categories where possible:
+
+- $\mathbf{Set}$, $\mathbf{Pat}$, $\mathbf{Lens}$, $\mathbf{Sch}$, $\mathbf{Genre}$, $\mathbf{Bundle}$ all have finite products, finite coproducts, pushouts, and pullbacks.
+- Pushouts are used for: genre composition ($\mathbf{Genre}$), three-way merge of revisions ($\mathbf{Sch}$), recipe-bundle composition ($\mathbf{Bundle}$).
+- Coproducts (disjoint sums) are used for: handler chains ($\mathbf{Set}$ of `Handler`s), olog union ($\mathbf{Olog}$).
+
+For each pushout, the universal property gives the unique mediating morphism. The implementation verifies this by `panproto_gat::check_model` against the colimit axioms.
+
+## Partiality
+
+Every interpretation function is total up to lifting by $\bot$. Concretely:
+
+$$
+\llbracket \cdot \rrbracket : \mathsf{Expr} \times \mathsf{Env} \to \mathsf{Value}_\bot
+$$
+
+returns $\bot$ when the expression refers to a name not bound in the environment, when a type-error condition surfaces dynamically, or when an underlying operation fails. The Rust implementation propagates these as `EvalError` variants.
+
+## Tick arithmetic
+
+Define $\mathrm{BAR}$ as in [Shared notation](./00-shared-notation.md):
+
+$$
+\mathrm{BAR} = \mathrm{PPQ} \cdot \frac{4 \cdot \mathrm{meter\_numerator}}{\mathrm{meter\_denominator}}.
+$$
+
+At the default $\mathrm{PPQ} = 480$ and meter $4/4$, $\mathrm{BAR} = 1920$.
+
+Convert seconds to ticks at BPM $b$:
+
+$$
+\mathrm{ticks}(t \text{ seconds}) = t \cdot b \cdot \frac{\mathrm{PPQ}}{60}.
+$$
+
+This conversion is the audio thread's ticks-to-frames bridge, used by the scheduler.
+
+## See also
+
+- The remaining semantics chapters each instantiate one of these domains.
+- [Reference: composition operators](../../reference/composition-operators.md) for the user-facing surface of $\mathbf{Pat}$.
+- Next: [Expressions](./03-expressions.md).

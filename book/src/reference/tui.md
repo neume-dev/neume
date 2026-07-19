@@ -1,163 +1,175 @@
 # TUI
 
-The `neume-tui` binary is a terminal interface with two modes:
-**composition** (source editor + AST + timeline) and **improv**
-(session grid + transport + mixer). Source:
-`crates/neume-tui/src/`.
+The `neume-tui` binary is a two-mode terminal user interface for editing and performing `.neu` programs. Invoked as `cargo run --release -p neume-tui -- FILE.neu` in development or `neume-tui FILE.neu` in an installed build. With no `FILE` argument it opens an empty buffer.
 
-## Launching
+The authoritative source is [`crates/neume-tui/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-tui); this page enumerates the keybinds, the ex-command surface, and the two modes.
 
-```bash
-cargo run -p neume-tui                # empty buffer
-cargo run -p neume-tui -- file.neu    # loads the file and starts a runtime
-```
+## Layout
 
-The binary clamps to a fixed 30 Hz frame tick. Input is collected on
-a dedicated `neume-tui-events` thread; rendering and command
-dispatch happen on the main thread.
+Three regions:
 
-Loading a `.neu` file calls `App::start_runtime`, which opens
-the default audio output and the built-in synth, plus any external
-MIDI ports referenced by `midi:*` bus declarations. The runtime
-runs from the moment the file is loaded; transport playback still
-needs to be started explicitly with `Space` or `:play`.
+- **Source pane (left)**: the parsed source with syntax highlighting.
+- **Inspector panel (right)**: per-area widgets toggled with function keys.
+- **Status bar (bottom)**: BPM, current bar, active section, last message, mode indicator.
+
+A help overlay (F1) covers the screen with a cheat-sheet of every keybind grouped by category. An ex-command bar opens at the bottom on `:` or `Alt-x`.
 
 ## Modes
 
-| Mode | Focus targets | Entered by |
-|---|---|---|
-| Composition | Source, Ast, Timeline | start of session, or `Tab` from improv |
-| Improv | Grid, Handler, LensChain, Mixer | `Tab` from composition |
+| Mode | What it is for |
+| --- | --- |
+| **Composition** | Editing the `.neu` source. The source pane has primary focus. Most function keys are inspector toggles. |
+| **Improv** | Performing the file as a session. The scene-grid widget gets larger; function keys remap to launch / mute / solo. |
 
-The command bar (`:`) is available in either mode.
+Toggle modes with **F2**. The active mode is shown in the status bar.
 
-## Key bindings
+## Universal keybinds
 
-Both modes:
-
-| Key | Action |
-|---|---|
-| `F1` | Toggle help overlay. |
-| `Tab` | Toggle composition / improv. |
-| `:` | Open command bar (ex-style prompt). |
-| `Ctrl-L` | Toggle log pane. |
-| `Esc` | Close overlay / command bar. |
-| `Ctrl-Q` | Quit. |
-
-Composition mode:
+These work in any mode and any focus:
 
 | Key | Action |
-|---|---|
-| Arrow keys, `Home`, `End`, `PgUp`/`PgDn` | Move cursor in the source editor. |
-| Standard text editing | Insert / delete (delegated to `tui-textarea`). |
-| `Ctrl-S` | Save (`:save`). |
-| `Ctrl-R` | Re-parse the buffer. |
+| --- | --- |
+| `F1` | Help overlay (cheat-sheet of every keybind). |
+| `F2` | Toggle composition / improv. |
+| `F3` | Diagnostic pane (parse / schedule errors). |
+| `F5` | Play / stop toggle. Universal: works with focus in the source editor. |
+| `Ctrl-Space` | Same as F5, alternative chord. |
+| `F6` | Rewind to bar 0. |
+| `F9` | Plugin parameter pane. |
+| `F10` | Spectrum analyser overlay. |
+| `F11` | LUFS / true-peak meter overlay. |
+| `F12` | Waveform scope overlay. |
+| `:` | Open the command bar (vim convention). |
+| `Alt-x` | Open the command bar (emacs convention). |
+| `Esc` | Close whichever overlay is on top. |
 
-Improv mode:
+## Composition-mode keybinds
 
 | Key | Action |
-|---|---|
-| Arrow keys | Move grid cursor across tracks / scenes. |
-| `Enter` | Launch the clip at the cursor. |
-| `Shift-Enter` | Launch the entire scene column. |
-| `Ctrl-Enter` | Stop the track at the cursor. |
-| `Space` | Toggle play / stop. |
-| `[` / `]` | BPM down / up; `Shift` for ±1, `Ctrl` for ±0.01. |
+| --- | --- |
+| `Alt-s` | Save the current buffer. |
+| `Alt-r` | Reparse. |
+| `Alt-o` | Reload from disk. |
+| `Alt-l` | Toggle log pane. |
+| `Alt-z` | Command-level undo. |
+| `Alt-Shift-Z` (or `Alt-y`) | Command-level redo. |
+| `Ctrl-_` | Command-level undo (emacs alias). |
+| `Alt-Shift-V` | Open the language-view picker. |
+| `Ctrl-Shift-L` | Open the language-view picker (Kitty-protocol terminals only). |
+| `Alt-e` | Effect picker. |
+| `Alt-i` | Instrument picker. |
+| `Alt-Shift-P` | Preset picker. |
+| `Alt-Shift-S` | Spectrum overlay (alt to F10). |
+| `Alt-Shift-L` | LUFS overlay (alt to F11). |
+| `Alt-Shift-W` | Scope overlay (alt to F12). |
+| `Alt-Shift-M` | MIDI / plugin event monitor. |
+| `Backspace` (focus outside editor) | Rewind. |
 
-## Commands
+Inside the source pane (focus on the source editor), [tui-textarea](https://github.com/rhysd/tui-textarea)'s emacs-style bindings apply: `Ctrl-a` start of line, `Ctrl-e` end of line, `Ctrl-k` kill to end of line, `Ctrl-y` yank, `Ctrl-u` / `Ctrl-r` undo / redo character edits.
 
-All commands accept arguments after the name, separated by
-whitespace. Aliases listed in parentheses.
+## Improv-mode keybinds
 
-### Composition-mode commands
+| Key | Action |
+| --- | --- |
+| `Space` | Launch the scene under the cursor on the next quantize boundary. |
+| Arrow keys | Move the cursor through the scene grid. |
+| `m` | Mute the track under the cursor. |
+| `s` | Solo the track under the cursor. |
+| Function keys | Same as composition mode (inspectors). |
 
-| Command | Effect |
-|---|---|
-| `:parse` | Re-parse the buffer. |
-| `:save [path]` | Write the buffer to disk. |
-| `:open <path>` | Open a `.neu` file. |
-| `:export <fmt> <path>` | Export to `midi`, `lilypond`, `musicxml`, or `rpp`. |
-| `:schedule` | Print the scheduled voice patterns to the log pane. |
-| `:denote` | Lower the AST to panproto and print the resulting `panproto_expr` term. |
-| `:theory` | Print the active running theory. |
-| `:eval <expr>` | Evaluate a single expression. |
-| `:goto <line>` | Move the source cursor. |
-| `:help` | Show the help overlay. |
-| `:run` | Re-parse + re-derive the session. |
-| `:quit` (`:q`) | Exit. |
+## Ex-command bar
 
-### Transport commands
+`:` or `Alt-x` opens it. Tab cycles completions. Up / Down navigates history.
 
-| Command | Effect |
-|---|---|
-| `:play` | `LiveRuntime::play()` |
-| `:stop` | `LiveRuntime::stop()` |
-| `:rewind` | `LiveRuntime::rewind()` |
-| `:bpm N` | Set tempo. |
-| `:meter N/M` | Set meter (e.g. `:meter 7/8`). |
-| `:quantize none\|1/16\|1/4\|1/2\|1` | Set the launch quantize grid. |
-| `:tap` | Tap-tempo. Averages the last 4 taps. |
+### Composition mode commands
 
-### Session-grid commands
+| Command | Action |
+| --- | --- |
+| `:parse` | Re-parse and show the declaration summary. |
+| `:save [PATH]` (alias `:w`) | Save the buffer. |
+| `:open PATH` (alias `:e`) | Open a different file. |
+| `:export <fmt> <path> [--voice NAME] [--bpm N] [--ppq N]` | Export to `midi` / `lilypond` / `musicxml` / `rpp`. |
+| `:schedule` | Dump the schedule pass output. |
+| `:denote` | Dump the denote-to-Schema output. |
+| `:theory` | Print the active theory model with axiom-check results. |
+| `:eval EXPR` | Evaluate an expression in the program's environment. |
+| `:goto SECTION_NAME` | Jump the transport to the named section on next bar boundary. |
+| `:help` (alias `:h`) | Help overlay. |
+| `:language` (aliases `:lang`, `:view`) | Open the language-view picker. |
+| `:run` | Re-run the live runtime against the current buffer. |
+| `:save-project PATH` | Snapshot runtime state to a `.neume-project`. |
+| `:load-project PATH` | Apply a `.neume-project` to the runtime. |
+| `:click on \| off` | Click track. |
+| `:count-in BARS` | Arm an N-bar count-in. |
+| `:quit` (alias `:q`) | Exit. |
 
-| Command | Effect |
-|---|---|
-| `:launch <scene>` | Launch all clips in the named scene. |
-| `:stop-track <track>` | Stop launches on the named track. |
-| `:mute <track>` | Toggle mute. |
-| `:solo <track>` | Toggle solo. |
-| `:rec <track>` | Toggle record-arm. |
-| `:vol <track> <db>` | Set volume (forwards CC7). |
-| `:pan <track> <pan>` | Set pan (forwards CC10). |
-| `:synth-program <track> <preset>` (`:prog`) | Re-assign the synth preset on the track's MIDI channel. |
+### Improv mode commands
 
-Track and scene arguments accept either the index (`0`-based) or
-the name from the loaded session.
+| Command | Action |
+| --- | --- |
+| `:play` / `:stop` | Transport. |
+| `:seek BAR` | Jump transport to bar. |
+| `:bpm N` | Change tempo. |
+| `:meter N/M` | Change time signature. |
+| `:quantize N` | Set launch quantize to N bars. |
+| `:launch SCENE` | Launch a scene by name or index. |
+| `:rec [PATH]` | Begin recording to a WAV at `PATH`. |
+| `:tap` | Tap-tempo a beat. |
+| `:mute TRACK` / `:solo TRACK` | Mute / solo a track. |
+| `:vol TRACK DB` / `:pan TRACK X` | Track fader / pan. |
+| `:send TRACK SEND DB` | Set send level. |
+| `:send-add TRACK SEND` / `:send-remove TRACK SEND` | Send slot management. |
+| `:send-mode TRACK SEND pre \| post` | Send mode. |
+| `:send-enable TRACK SEND on \| off` | Send enable. |
+| `:stop-track TRACK` | Stop a track. |
+| `:save-snapshot PATH` / `:load-snapshot PATH` | Improv-mode state snapshot. |
+| `:audio-device NAME` (alias `:dev`) | Change audio device. |
+| `:synth-program TRACK PRESET` (alias `:prog`) | Change a track's synth preset live. |
+| `:cue NAME` | Fire a cue. |
+| `:meta` | Show program metadata. |
+| `:cues` / `:mods` / `:automation` / `:sends` / `:constraints` / `:macros` / `:tracks` | List entities. |
+| `:errors` (alias `:diag`) | Toggle the diagnostic pane. |
+| `:tutorial` | Start the in-TUI tutorial overlay. |
+| `:scope` | Toggle the scope. |
+| `:monitor` (alias `:midi-monitor`) | Toggle the MIDI / plugin event monitor. |
 
-### Runtime / audio commands
+### Cross-mode commands
 
-| Command | Effect |
-|---|---|
-| `:audio-device list` (`:dev`) | Open a popup listing the cpal host, default output, and every available output device. |
-| `:audio-device <name>` | Live-switch the cpal output device to the first one whose name contains `<name>` (case-insensitive); session, transport, and synth state are preserved across the swap. |
+| Command | Action |
+| --- | --- |
+| `:plugin-list` | List installed plugins. |
+| `:plugin-param TRACK PARAM_INDEX VALUE` | Set a plugin parameter live. |
+| `:plugin-map ...` / `:plugin-unmap ...` | Manage MIDI parameter mappings. |
+| `:plugin-midi-map TRACK CC PARAM_INDEX` | Wire a MIDI CC to a plugin parameter. |
+| `:gui TRACK open \| close` | Open / close a plugin's native GUI. |
+| `:genres` / `:recipes` | Genre / recipe registry lookups. |
+| `:group ...` / `:groups` | Submix group management. |
+| `:midi-input`, `:midi-route`, `:midi-activity` | MIDI input + routing. |
+| `:midi-clock master on PORT` / `:midi-clock slave on PORT` / `:midi-clock off` | MIDI clock master / slave. |
 
-### Snapshot commands
+## Inspectors
 
-| Command | Effect |
-|---|---|
-| `:save-snapshot <path>` | Serialise the current `Session` to JSON. |
-| `:load-snapshot <path>` | Replace the session with the JSON contents (calls `LoadSession` on the runtime). |
+| Overlay | Toggle | What it shows |
+| --- | --- | --- |
+| Help | `F1` | Cheat-sheet of every keybind, grouped by category. |
+| Diagnostics | `F3` | Parse / schedule errors with byte-range highlights in the source pane. |
+| Plugin pane | `F9` | CLAP / VST3 parameter UI for the focused track. |
+| Spectrum | `F10` / `Alt-Shift-S` | FFT spectrum analyser, log-frequency, dBFS. |
+| LUFS | `F11` / `Alt-Shift-L` | Integrated LUFS, short-term LUFS, true-peak (L/R, dBTP). |
+| Scope | `F12` / `Alt-Shift-W` | Stereo waveform scope. |
+| MIDI monitor | `Alt-Shift-M` | Live MIDI / plugin event stream. |
+| Preset picker | `Alt-Shift-P` | Selectable list of synth presets. |
+| Effect picker | `Alt-e` | Selectable list of DSP effects to add to a chain. |
+| Instrument picker | `Alt-i` | Selectable list of installed VST3 / CLAP / built-in instruments. |
+| Tutorial overlay | `:tutorial` | In-app step-by-step tour. |
+| Log pane | `Alt-l` | The log line buffer (parse messages, plugin diagnostics, etc.). |
 
-### Library commands
+## Playback highlighting
 
-| Command | Effect |
-|---|---|
-| `:genres` | Open the genre tree overlay. |
-| `:recipes [-a AXIS]` | Open the recipe browser. |
+As the transport advances, the source pane lights up the currently-playing voices and tokens. The mechanism is documented at [Explanation: playback highlighting](../explanation/playback-highlighting.md). When the active language view is non-native (Lilypond, ABC, SuperCollider, Csound, Tidal, TidalMini), the highlighting follows whichever foreign tokens correspond to firing events; see [`crates/neume-tui/src/playback_highlight.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-tui/src/playback_highlight.rs).
 
-## Status bar
+## See also
 
-Bottom row, left to right:
-
-```text
- {N stmts} {M voices} {focus=...} {audio HZ Hz} {synth | synth + midi:PORT} {N voices live} {F1 help} {last message}
-```
-
-The synth chip turns into `synth + midi:PORT` when an external
-MIDI sink is actually open. `N voices live` is `RuntimeSnapshot::voice_count`,
-sampled every 33 ms from the audio thread.
-
-When no runtime is attached the chip reads `runtime: off`.
-
-## Snapshot pull
-
-Every UI tick (~33 ms):
-
-1. Drain the command channel into `LiveRuntime` (`pump_runtime_commands`).
-2. Call `runtime.snapshot()`; merge transport tick, BPM, peak
-   meters, voice count, and per-track playing bitmask into
-   `App.snapshot`.
-
-The session grid renders per-track playing state from the bitmask;
-optimistic UI updates from `Enter` / `Shift-Enter` are overwritten
-on the next pull by the engine's ground truth.
+- [Reference: CLI](./cli.md)
+- [Tutorial: a live-coding tour of the TUI](../tutorials/05-tui-tour.md)
+- [How-to: switch language views](../how-to/switch-language-views.md)

@@ -1,136 +1,102 @@
 # Arrangement vs session
 
-The DSL distinguishes two ways of organising voices in time. The
-distinction maps directly onto Ableton's two views:
+A neume program can describe its timeline in two complementary modes: as an *arrangement* (a fixed bar grid with named sections, like a song's timeline in Pro Tools or Logic) or as a *session* (a matrix of launchable loops, like Ableton's session view). The runtime auto-detects which mode applies; you can mix the two in a single file.
 
-| Statement | View | Looping | Time-bound |
-|---|---|---|---|
-| `section 'name' bars N..M voices [..]` | Arrangement | No (clips play once) | Yes (fire at `N * BAR`, end after the section's range) |
-| `loop 'name' voices [..]` | Session | Yes (clips self-requeue every `loop_ticks`) | No (launched manually; no inherent end) |
+## In plain terms
 
-Both can appear in the same file. The runtime treats them as
-sibling concepts, not alternates.
+The same voices can be:
 
-## Sections (arrangement)
+- Played in order, with explicit start / end bars per section — that is an **arrangement**.
+- Held in cells that the operator triggers manually — that is a **session**.
 
-A `section` declaration ties a set of voices to a bar range. The
-runtime fires every voice with a clip in that section at
-`start_bar * BAR` ticks. Clips placed by sections have
-`loop_ticks = None`: the launcher fires them once and never
-requeues.
+Most studio composition uses arrangement. Most live performance uses session. Both modes live in the same `LiveRuntime`; the difference is which declarations are in your `.neu` file.
 
-```text
-@bpm 92
-@bars 4
+## Arrangement mode
 
-voice subj on organ = "..."
+A program with `section` declarations and no `loop` declarations is an arrangement. The voices play through their explicit segment plans (the `>> rest(N) >> ...` arithmetic) once and end:
 
-section 'intro' bars 0..4  voices [subj]
-section 'A'     bars 4..20 voices all
-section 'coda'  bars 20..24 voices all
+```neume
+voice kick on drums = "bd ~ bd ~" |> repeat(128)
+section 'main' bars 0..128 voices all
 ```
 
-`neume play` detects the arrangement (`session.arrangement` is
-non-empty), pre-queues every section at its `start_bar`, and the
-piece plays through. After the last section's events finish, the
-transport keeps ticking silently. Use `--loop` to schedule a
-second pass.
+`neume play` on this program plays through 128 bars and exits. The audition mode is `Arrangement` (auto-detected by `crates/neume-cli/src/play.rs`).
 
-## Loops (session)
+`--loop` forces it to repeat once. For deeper looping, write the repeat explicitly into the voice's segment plan.
 
-A `loop` declaration names a launchable cell. Each `loop` in the
-source becomes one entry in `Session::scenes`. Clips placed by
-loops have `loop_ticks = Some(pattern.duration_ticks())`: when
-the launcher fires the scene, every clip self-requeues at
-`fire_at + loop_ticks` indefinitely.
+## Session mode
 
-```text
-@bpm 124
+A program with `loop 'NAME' voices [...]` declarations is a session. Each loop becomes a launchable cell in the scene-grid widget:
 
+```neume
+voice kick on drums = "bd ~ bd ~"
+voice hat on drums = "hh*8"
+voice bass on bass = "a2 c3 a2 e3"
+loop 'A' voices [kick, snare, hat]
+loop 'B' voices all
+```
+
+`neume play` on this program launches the first loop and holds; the loop repeats until Ctrl-C. The audition mode is `Session`.
+
+In the TUI, improv mode (F2) shows the scene grid. The operator launches loops with Space; each launch fires on the next bar boundary at the session's launch-quantize setting.
+
+## Audition mode (no sections, no loops)
+
+A program with only voices, no `section` or `loop`, is an *audition*. The runtime synthesises a default `'default'` scene that holds every voice and loops. Useful for sound-design iteration:
+
+```neume
+@bpm 120
+bus pad : synth 'warm_pad'
+voice tone on pad = "60"
+```
+
+`neume play` on this plays the held tone until Ctrl-C.
+
+## Mixing arrangement and session
+
+A `.neu` file with both `section` and `loop` declarations is *both*: the sections drive the arrangement playback, the loops are session-launchable. The bundled `examples/small/sections/section_and_loops.neu` demonstrates this:
+
+```neume
 voice kick  on drums = "bd ~ bd ~"
 voice snare on drums = "~ sd ~ sd"
 voice hat   on drums = "hh*8"
+
+section 'main' bars 0..16 voices [kick, snare, hat]
 
 loop 'A' voices [kick, snare, hat]
 loop 'B' voices all
 ```
 
-`neume play` launches the first scene by default. Use
-`--scene NAME` to pick a different one. Use `--no-loop` to play
-the launched scene exactly once.
+`neume play` defaults to the arrangement (Section mode). With `--scene A`, it launches loop `'A'` instead. The TUI's improv mode shows both: the section timeline at the top, the scene grid for live launching at the right.
 
-## Audition mode
+## When to choose which
 
-A file that declares neither sections nor loops, only voices, is
-audition mode:
+| Use case | Mode |
+| --- | --- |
+| A finished piece that should play through end to end. | Arrangement |
+| Live-coding a track from scratch in front of an audience. | Session (start small, add loops as you go). |
+| Studio composition where you iterate on a 4-bar idea. | Audition (no sections, no loops; just voices). |
+| A DJ-style live set where you switch between several prepared pieces. | Multiple session files, one per piece. |
+| Soundtrack work where sections have to land on specific cues. | Arrangement with named sections at the cue bars. |
 
-```text
-voice kick on drums = "bd ~ bd ~"
-voice hat  on drums = "hh*8"
-```
+## The semantic difference
 
-`from_program` synthesises a single scene named `'default'`
-containing every voice with `loop_ticks = Some(...)`. `neume play`
-launches it. This is the zero-setup audition path.
+In the categorical view (see [Reference: free hierarchy](../reference/recipes.md) and [Explanation: free hierarchy](./free-hierarchy.md) for the formal version):
 
-## Mixing both
+- An **arrangement** is a *linearised* hierarchy: the voices live as initial-algebra paths over time, with sections projecting them to the top level. Playback is a fold.
+- A **session** is the *coalgebraic* dual: each loop is a co-iteration step, the launcher chooses which step to advance, and the resulting trace is a stream.
 
-A file can declare both:
+The audition mode is the degenerate case where the coalgebra has one cell and the launch is implicit at startup.
 
-```text
-voice melody on piano = "..."
-voice drone  on pad   = "..."
+The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs) implements both: arrangement-mode schedules emit a finite event list per voice; session-mode schedules emit a generator that the launcher iterates.
 
-section 'intro' bars 0..8 voices [melody]
-section 'A'     bars 8..24 voices all
-section 'coda'  bars 24..28 voices [drone]
+## Tempo and meter
 
-loop 'jam' voices [melody, drone]
-```
+Both modes share the program's `@bpm` and `@meter`. Per-section tempo changes (`tempo at bar 16 ramp to 130 over 8 bars`) apply only in arrangement mode; sessions inherit the program's static tempo.
 
-`neume play` schedules the arrangement (the runtime pre-queues
-the intro, A, and coda at bars 0, 8, and 24). The `'jam'` loop
-remains in `Session::scenes` and can be launched separately from
-the TUI or via `neume play --scene jam` (which overrides the
-arrangement detection).
+## See also
 
-## How the modes are detected
-
-`from_program` walks the source statements:
-
-1. Every `SectionDecl` becomes a scene + an `ArrangementSection`
-   entry. The clip's `loop_ticks` is `None`.
-2. Every `LoopDecl` becomes a scene with looping clips.
-3. If the source had neither sections nor loops, a synthetic
-   scene named `'default'` is added with every voice's clip set
-   to looping.
-
-`LiveRuntime::start` consults `options.auto_start_arrangement`
-(default `true`). When the session has an arrangement and the flag
-is set, the runtime pre-queues every section's clips at their
-`start_bar * BAR` into the `Launcher` before handing it to the
-audio thread.
-
-## CLI flag matrix
-
-| File shape | Default | `--loop` | `--no-loop` | `--scene NAME` |
-|---|---|---|---|---|
-| `section` only | arrangement plays once | arrangement wraps once | (no effect; sections are always one-shot) | launches the named scene; arrangement is skipped |
-| `loop` only | first loop launched and loops | (no effect) | first loop launched once | launches the named loop |
-| `voice` only (audition) | synthetic `'default'` loops | (no effect) | `'default'` plays once | (use `default` to be explicit) |
-| `section` + `loop` mixed | arrangement plays once; loops idle | arrangement wraps once | (no effect on arrangement) | launches the named scene instead of the arrangement |
-
-`--loop` and `--no-loop` are mutually exclusive; the CLI rejects
-both at once.
-
-## Why this split
-
-Looping by default would make `bars N..M` cosmetic: a composer who
-writes `section 'coda' bars 28..32` expects the piece to end at
-bar 32, not restart there. Conversely, requiring an explicit
-`loop` declaration in every file would break the simplest audition
-case (`voice kick = "bd ~"`).
-
-The DSL keeps both modes available; `from_program` picks the
-right default per source statement; `--loop` / `--no-loop` give
-the user the override.
+- [Reference: declarations](../reference/declarations.md) for the `section`, `loop`, `scene` syntax.
+- [Tutorial: arrangement chapter](../tutorials/03-microhouse/05-arrangement.md) for arrangement walkthrough.
+- [Tutorial: TUI tour](../tutorials/05-tui-tour.md) for the session-view improv mode.
+- Implementation: [`crates/neume-live/src/session.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/session.rs).

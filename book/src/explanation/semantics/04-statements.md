@@ -1,259 +1,156 @@
-# Statement semantics
+# Statements
 
-> **Status: Wired.** Every statement kind has an executed
-> denotation in the current schedule pipeline:
-> directives populate `Schedule` fields; `bus` (target + projection)
-> resolves to a `Track.output`; `let` binds patterns; `voice`
-> evaluates to a track + clip; `section` and `loop` populate
-> arrangement / scenes; `lens` (short and long form) is registered
-> with the lens dispatcher; `on cue` pre-evaluates a handler; `cue`
-> pre-evaluates a trigger pattern that auto-fires its handler;
-> `import` and `export` flow through the resolver with visibility
-> filtering; `theory` resolves the recipe against `neume-genres`;
-> `improv kernel` is interpreted by `kernel::interpret_kernel`;
-> `constraint` is validated by `constraint_check`; `macro`
-> expansions are substituted by `macros::expand_macros`; `module`
-> bodies are lifted into the host scope by
-> `module_merge::merge_modules`. The semantics on this page is the
-> formal design specification; the runtime implements every kind.
-> See [Implementation status](../implementation-status.md#dsl-surface).
+The top-level interpretation. Statements transform a program state (an environment + a bus topology + a schedule + a section list) into the next state.
 
-A statement transforms the running environment $\Gamma$ and
-contributes a *fragment* to the program's denotation.  Its
-interpretation function has type
+## Surface
 
-$$
-\llbracket \cdot \rrbracket
-\;:\; \mathbf{Stmt} \to \mathrm{Env} \to \mathrm{Env} \times \mathrm{Frag}
-$$
+`Stmt` is the closed disjunction in [Reference: declarations](../../reference/declarations.md). We focus here on the load-bearing forms:
 
-where $\mathrm{Frag}$ is the disjoint union of every kind of
-fragment statements can contribute (a directive value, a Voice
-attached to a Bus, a Section, a registered hook, a binding, …).
-The full program denotation is the *fold* of statement-by-statement
-$\Gamma$ updates and fragment accumulation; this is given in
-[05-modules](05-modules.md).
+- `theory AXIS : RECIPE`
+- `bus NAME [@ ATTRS] : TARGET`  or  `bus NAME = EXPR`
+- `voice NAME on BUS = EXPR`
+- `section 'NAME' bars LO..HI voices SELECTOR`
+- `let NAME = EXPR`
+- `send NAME : EFFECT KW=V`
+- `send SRC -> TGT amount=DB`
+- `group NAME { MEMBERS } volume=DB pan=X`
+- `param HOST.PARAM = EXPR`
 
-We write the type compactly as
-$\llbracket s \rrbracket\,\Gamma = (\Gamma', \phi)$.
+Other forms (`module`, `record`, `lens`, `macro`, `improv kernel`, etc.) follow the same pattern; they are covered in dedicated chapters or omitted for compactness.
 
-## 1. Directives
+## Semantic domain
+
+The program state is
 
 $$
-\llbracket \mathrm{Directive}(n, e) \rrbracket\,\Gamma
-    \;=\; (\Gamma,\, \phi_{\mathrm{dir}}(n, \llbracket e \rrbracket_\Gamma))
+\mathsf{State} = \mathsf{Env} \times \mathsf{BusTopology} \times \mathsf{Schedule} \times \mathsf{Sections} \times \mathsf{Theta}
 $$
 
-Directives don't extend $\Gamma$; they emit a fragment carrying a
-parameter on the enclosing $\mathrm{Composition}$.
+where:
 
-## 2. Theory inhabitation
+- $\mathsf{Env}$ is the value environment.
+- $\mathsf{BusTopology}$ is a map from bus names to bus values (target, channel, projection).
+- $\mathsf{Schedule}$ is $\mathsf{Ident} \rightharpoonup \mathsf{Pattern}\,\mathsf{MidiEvent}$ keyed by voice name.
+- $\mathsf{Sections}$ is a list of `Section { name, range, voices, ... }`.
+- $\Theta$ is the per-axis recipe binding.
 
-$$
-\llbracket \mathrm{TheoryDecl}(a, e) \rrbracket\,\Gamma
-    \;=\; (\Gamma[\,@a \mapsto \llbracket e \rrbracket_\Gamma\,],\, \phi_\emptyset)
-$$
-
-`theory <axis> : <recipe>` pins the active recipe for axis $a$.
-The `@a` slot in $\Gamma$ is consulted by every expression that
-elaborates a sort under that axis.  No fragment is emitted (the
-axis pin is reader-monad-style ambient).
-
-## 3. Bus declarations
+The statement interpretation is
 
 $$
-\llbracket \mathrm{BusDecl}(n, t, \vec{a}) \rrbracket\,\Gamma
-    \;=\; (\Gamma[\,n \mapsto \mathrm{TermBinding}(\mathrm{Bus}, b)\,],\,
-           \phi_{\mathrm{bus}}(b))
+\llbracket \cdot \rrbracket : \mathsf{Stmt} \to \mathsf{State} \to \mathsf{State}.
 $$
 
-where $b$ is the $\mathrm{Bus}$-vertex constructed from the target
-$t$ and attribute list $\vec{a}$.  $b$'s sort is inferred from the
-target form (`device`, `osc`, `cv`, or a capability-projection
-expression; see [08-devices](08-devices.md)).
-
-## 4. Voice declarations
+A program is the left-fold of statements over the initial state:
 
 $$
-\llbracket \mathrm{VoiceDecl}(n, b, e) \rrbracket\,\Gamma \;=\;
+\llbracket [\sigma_1, \ldots, \sigma_n] \rrbracket = \llbracket \sigma_n \rrbracket \circ \cdots \circ \llbracket \sigma_1 \rrbracket.
+$$
+
+## Interpretation
+
+### Theory declaration
+
+$$
+\llbracket \mathsf{theory}\,a : r \rrbracket\,(\rho, B, S, \Sigma, \Theta) = (\rho, B, S, \Sigma, \Theta[a \mapsto r])
+$$
+
+assuming $r$ is registered in the recipe registry on axis $a$; otherwise $\bot$.
+
+### Let declaration
+
+$$
+\llbracket \mathsf{let}\,x = e \rrbracket\,(\rho, B, S, \Sigma, \Theta) = (\rho[x \mapsto \llbracket e \rrbracket\,\rho], B, S, \Sigma, \Theta).
+$$
+
+### Bus declaration (target form)
+
+$$
+\llbracket \mathsf{bus}\,n\,[@\,\alpha]\,:\,T \rrbracket\,(\rho, B, S, \Sigma, \Theta) = (\rho, B[n \mapsto \mathsf{BusValue}(T, \alpha)], S, \Sigma, \Theta).
+$$
+
+### Bus declaration (projection form)
+
+$$
+\llbracket \mathsf{bus}\,n = e \rrbracket\,(\rho, B, S, \Sigma, \Theta) =
 \begin{cases}
-(\Gamma[\,n \mapsto \mathrm{TermBinding}(\mathrm{Voice}, v)\,],\,
-       \phi_{\mathrm{voice}}(v)) &
-       \text{if } \Gamma(b) = \mathrm{TermBinding}(\mathrm{Bus}, b') \\
-\bot & \text{otherwise}
+(\rho, B[n \mapsto v], S, \Sigma, \Theta) & \text{if } \llbracket e \rrbracket\,\rho = v\ \text{a bus value} \\
+\bot & \text{otherwise}.
 \end{cases}
 $$
 
-where $v$ is the $\mathrm{Voice}$-vertex with $\mathrm{pattern}_v
-= \llbracket e \rrbracket_\Gamma$ and $\mathrm{bus}_v = b'$.
-
-## 5. Sections, improv, lens, let, mod, send, scene, cue
-
-These follow the same pattern: extend $\Gamma$ with the new binding,
-emit a fragment carrying the constructed vertex/edge family.  We
-list them compactly:
+### Voice declaration
 
 $$
-\begin{aligned}
-\llbracket \mathrm{SectionDecl}(n, R, V, s) \rrbracket\,\Gamma
-    &= (\Gamma[n \mapsto \mathrm{TermBinding}(\mathrm{Section}, \mathrm{sect}(n, R, V, s))],\,\phi_{\mathrm{section}}) \\
-\llbracket \mathrm{ImprovDecl}(k, v, \vec{a}, e^?) \rrbracket\,\Gamma
-    &= (\Gamma,\,\phi_{\mathrm{improv}}(\mathrm{kernel}_k(\vec{a}, e^?))) \\
-\llbracket \mathrm{LensDecl}(n, e) \rrbracket\,\Gamma
-    &= (\Gamma[n \mapsto \mathrm{LensBinding}(\llbracket e \rrbracket)],\,\phi_\emptyset) \\
-\llbracket \mathrm{LetDecl}(n, e) \rrbracket\,\Gamma
-    &= (\Gamma[n \mapsto \mathrm{TermBinding}(\mathit{sort}_e, \llbracket e \rrbracket)],\,\phi_\emptyset) \\
-\llbracket \mathrm{ModDecl}(n, s) \rrbracket\,\Gamma
-    &= (\Gamma[n \mapsto \mathrm{TermBinding}(\mathrm{ControlSignal}, \llbracket s \rrbracket)],\,\phi_{\mathrm{mod}}) \\
-\llbracket \mathrm{SendDecl}(n, c) \rrbracket\,\Gamma
-    &= (\Gamma[n \mapsto \mathrm{TermBinding}(\mathrm{Bus}, \mathrm{send\_bus}(c))],\,\phi_{\mathrm{send}}) \\
-\llbracket \mathrm{SceneDecl}(n, b) \rrbracket\,\Gamma
-    &= (\Gamma[n \mapsto \mathrm{TermBinding}(\mathrm{Scene}, \mathrm{scene}(b))],\,\phi_{\mathrm{scene}}) \\
-\llbracket \mathrm{CueDecl}(n, t) \rrbracket\,\Gamma
-    &= (\Gamma[n \mapsto \mathrm{TermBinding}(\mathrm{Cue}, \mathrm{cue}(t))],\,\phi_{\mathrm{cue}})
-\end{aligned}
-$$
-
-## 6. On-cue and hooks
-
-$$
-\llbracket \mathrm{OnCue}(n, \vec{s}) \rrbracket\,\Gamma \;=\;
+\llbracket \mathsf{voice}\,n\,\mathsf{on}\,b = e \rrbracket\,(\rho, B, S, \Sigma, \Theta) =
 \begin{cases}
-(\Gamma,\,\phi_{\mathrm{handler}}(n, \overline{\llbracket\vec{s}\rrbracket_\Gamma})) &
-   \text{if } \Gamma(n) = \mathrm{TermBinding}(\mathrm{Cue}, \_) \\
-\bot & \text{otherwise}
+(\rho, B, S[n \mapsto p], \Sigma, \Theta) & \text{if } \llbracket e \rrbracket\,\rho = \mathsf{Pattern}(p) \\
+\bot & \text{otherwise}.
 \end{cases}
 $$
 
-$\overline{\llbracket\vec{s}\rrbracket_\Gamma}$ is the *closed
-sequential statement block* obtained by folding the inner
-statements through their own $\llbracket\cdot\rrbracket$.
+The schedule slot is keyed by voice name; the bus assignment is tracked separately in metadata (one part of the bus topology slot).
 
-Hooks (`@on_export`, `@on_load`, `@on_save`) are denotationally
-*independent of the program value*: they emit
-$\phi_{\mathrm{hook}}$ fragments that the runtime fires at the
-specified lifecycle event but the program's mathematical denotation
-is unchanged.  This is enforced by the type system: hook bodies
-have unit return type and may not bind names visible to other
-statements.
-
-## 7. Macros
+### Section declaration
 
 $$
-\llbracket \mathrm{MacroDecl}(n, \vec{p}, e) \rrbracket\,\Gamma
-    \;=\; (\Gamma[n \mapsto \mathrm{MacroBinding}(\omega_n)],\,\phi_\emptyset)
+\llbracket \mathsf{section}\,n\,\mathsf{bars}\,\ell..h\,\mathsf{voices}\,V \rrbracket\,(\rho, B, S, \Sigma, \Theta) = (\rho, B, S, \Sigma \cup \{(\mathsf{Section}\,n\,\ell\,h\,V)\}, \Theta).
 $$
 
-The new operation $\omega_n$ is added to $\Omega_{T_{\mathrm{macros}}}$,
-with $\mathit{dom}(\omega_n)$ derived from $\vec{p}$ and
-$\mathit{cod}(\omega_n)$ derived from $e$ by sort inference.  A
-*directed equation* $\omega_n(\vec{x}) \mapsto \llbracket e \rrbracket$
-is added to $\Pi_{T_{\mathrm{macros}}}$ at the same time.
-
-After the macro is added, the parser invokes
-$\mathrm{check\_coverage}$ and $\mathrm{check\_existence}$ on
-$\Pi_T$ to ensure confluence; failure is reported with $\sigma$.
-
-## 8. Constraints
+### Send declaration
 
 $$
-\llbracket \mathrm{ConstraintDecl}(n, \vec{p}, e) \rrbracket\,\Gamma
-    \;=\; (\Gamma,\,\phi_{\mathrm{check}}(\Pi(\vec{p}) : \llbracket e \rrbracket))
+\llbracket \mathsf{send}\,n : \varepsilon\,\alpha \rrbracket\,(\rho, B, S, \Sigma, \Theta) = (\rho, B[n \mapsto \mathsf{SendReturn}(\varepsilon, \alpha)], S, \Sigma, \Theta).
 $$
 
-The constraint is a *predicate* over $\mathrm{Mod}(T_{\mathrm{curr}})$;
-its emission triggers a parse-time call to a panproto checker that
-evaluates the predicate against the program's accumulated model
-fragment.  Failure is a static error.
-
-## 9. Mappings, devices, surfaces
+### Send route
 
 $$
-\begin{aligned}
-\llbracket \mathrm{DeviceDecl}(n, p, \vec{a}) \rrbracket\,\Gamma
-    &= (\Gamma[n \mapsto \mathrm{DeviceBinding}(\mathrm{device}_p(\vec{a}))],\,\phi_{\mathrm{device}}) \\
-\llbracket \mathrm{SurfaceDecl}(n, b) \rrbracket\,\Gamma
-    &= (\Gamma[n \mapsto \mathrm{SurfaceBinding}(\mathrm{surface}(b))],\,\phi_{\mathrm{surface}}) \\
-\llbracket \mathrm{MappingDecl}(s, \vec{r}, k) \rrbracket\,\Gamma
-    &= (\Gamma[\![s, k \mapsto \overline{\llbracket\vec{r}\rrbracket_\Gamma}]\!],\,\phi_{\mathrm{mapping}})
-\end{aligned}
+\llbracket \mathsf{send}\,s \to t\,\alpha \rrbracket\,(\rho, B, S, \Sigma, \Theta) = (\rho, B[t \mapsto B(t).\mathsf{add\_input}(s, \alpha)], S, \Sigma, \Theta).
 $$
 
-Mapping rules denote into the natural-transformation algebra defined
-in [08-devices](08-devices.md).  The bind kind $k \in \{=, :=\}$ distinguishes
-declare from override; $\Gamma$ records the latest binding for the
-named surface.
-
-## 10. Zoom blocks
+### Group declaration
 
 $$
-\llbracket \mathrm{ZoomBlock}(\zeta, \vec{s}) \rrbracket\,\Gamma
-    \;=\; (\Gamma,\,\phi_{\mathrm{zoom}}(\zeta, \overline{\llbracket\vec{s}\rrbracket_{\Gamma\downarrow\zeta}}))
+\llbracket \mathsf{group}\,n\,\{m_1, \ldots, m_k\}\,\alpha \rrbracket\,(\rho, B, S, \Sigma, \Theta) = (\rho, B[n \mapsto \mathsf{Group}([m_1, \ldots, m_k], \alpha)], S, \Sigma, \Theta).
 $$
 
-where $\Gamma \downarrow \zeta$ is the environment narrowed to the
-zoom selector $\zeta$; i.e. inside the block, references to
-voice/section/phrase names resolve in the narrower scope, and any
-`event_at`/`microtiming`/`automate` form is implicitly localised to
-the selector's range.
-
-## 11. Imports / exports / modules
+### Parameter mapping
 
 $$
-\begin{aligned}
-\llbracket \mathrm{ImportDecl}(s, \alpha^?) \rrbracket\,\Gamma
-    &= \text{(see [05-modules](05-modules.md))} \\
-\llbracket \mathrm{ExportDecl}(\vec{n}) \rrbracket\,\Gamma
-    &= \text{(see [05-modules](05-modules.md))} \\
-\llbracket \mathrm{ModuleDecl}(n, \vec{e}, \vec{s}) \rrbracket\,\Gamma
-    &= \text{(see [05-modules](05-modules.md))}
-\end{aligned}
+\llbracket \mathsf{param}\,h.p = e \rrbracket\,(\rho, B, S, \Sigma, \Theta) = (\rho, B[h \mapsto B(h).\mathsf{set\_param}(p, \llbracket e \rrbracket\,\rho)], S, \Sigma, \Theta).
 $$
 
-## 12. Album declaration
+When `e` evaluates to a `Value::Evaluator`, the parameter is mapped to a stream rather than a constant.
 
-$$
-\llbracket \mathrm{AlbumDecl}(n, e) \rrbracket\,\Gamma
-    \;=\; (\Gamma[n \mapsto \mathrm{TermBinding}(\mathrm{Album}, \llbracket e \rrbracket)],\,\phi_{\mathrm{album}})
-$$
+## Well-formedness
 
-Album is the outermost zoom level ([02-domains](02-domains.md) §10); $e$
-must reduce to an $\mathrm{Album}$ term.
+A program is *well-formed* under a typing context $\Gamma$ and a theory context $\Theta$ when every statement type-checks and no statement references an undefined name. The judgement $\Gamma; \Theta \vdash P\,\mathsf{wf}$ holds when:
 
-## 13. The fold
+- Every `voice` references a previously declared `bus`.
+- Every `section` references previously declared voices.
+- Every `send` route refers to declared sources and targets.
+- Every `group` member is a declared voice / bus.
+- Every `param HOST.PARAM` references a declared host with a parameter named `PARAM`.
 
-For a sequence $s_1 \dots s_k$ of top-level statements, the
-program denotation is
+The walker enforces these checks at parse time; ill-formed programs surface as `WalkError` variants.
 
-$$
-\Gamma_0, \Phi_0 \;=\; (\Gamma_{\mathrm{init}}, \emptyset)
-\qquad
-(\Gamma_i, \phi_i) = \llbracket s_i \rrbracket\,\Gamma_{i-1}
-\qquad
-\Phi_i = \Phi_{i-1} \cup \phi_i
-$$
+## Soundness
 
-with the program value $(\Gamma_k, \Phi_k)$ where $\Phi_k$ is the
-accumulated fragment set.  The runtime's job is to interpret
-$\Phi_k$ as a closed Model in $T_{\mathrm{curr}}$, then sample the
-free model into a scheduled event stream ([09-time](09-time.md)).
+The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs) implements the statement interpretation. The property-test harness verifies:
 
-## 14. Properties
+- **Determinism**: $\llbracket P \rrbracket(s_0)$ depends only on $P$ and $s_0$ (no hidden state).
+- **Compositionality**: $\llbracket [s_1, s_2] \rrbracket = \llbracket s_2 \rrbracket \circ \llbracket s_1 \rrbracket$.
+- **Idempotence of well-formedness**: a program that parses runs to a non-$\bot$ state.
 
-**Determinism.** $\llbracket s \rrbracket$ is a function (not a
-relation): $\Gamma$ in, $(\Gamma', \phi)$ out.
+## What is intentionally not modelled
 
-**Sort preservation.** Every binding added to $\Gamma$ has a sort
-inferable from its statement.
+- **Module imports**: the `import 'path'` statement triggers a separate parser invocation on the imported file. The semantics is a pushout of the importing program's state with the imported module's state, but we elide the file-system layer here.
+- **Macro expansion**: macros are expanded at parse time; the semantics here treats post-expansion AST. Pre-expansion macros are not part of $\llbracket P \rrbracket$.
+- **Hooks**: `@on_load`, `@on_save`, `@on_export`, `@on_compile` are deferred to the lifecycle layer. We treat them as ordinary `let` blocks for the purposes of static analysis.
 
-**Acyclic dependence.** No statement may reference a name added
-strictly later in the source order.  This makes the fold above
-well-typed at every step.
+## See also
 
-> #### Implementation
->
-> Each statement's interpretation lives in
-> `neume_dsl::walk` (one `_walk_*` function per
-> statement form).  Fragment accumulation lives in the runtime
-> compiler at the DSL compile pass (TBD;
-> blocked on panproto/panproto#79; see [index](../../introduction.md)).
+- [Reference: declarations](../../reference/declarations.md)
+- [Patterns and events](./05-patterns.md) for the voice body's interpretation.
+- [Effect monad](./07-effects.md) for the improv-kernel and parameter-stream semantics.
+- Implementation: [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs).

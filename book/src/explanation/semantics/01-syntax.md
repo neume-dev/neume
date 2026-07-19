@@ -1,144 +1,107 @@
-# Abstract syntax
+# Surface syntax and grammar
 
-The neume DSL's concrete syntax is defined by the tree-sitter
-grammar at `grammars/neu/grammar.js`; this page is the *abstract*
-syntax; the data the parse walker constructs.  The abstract syntax
-is the domain of every interpretation function in this series.
+## Surface syntax
 
-## Notation
-
-We write the abstract syntax as a BNF.  Lower-case names are
-non-terminals; capitalised names are atomic forms parameterised by
-their fields.  $A^{*}$ denotes a finite list of $A$, $A^{?}$ an
-optional $A$, and $A \uplus B$ a disjoint sum.
-
-## Top level
+A `.neu` source file is a sequence of statements:
 
 $$
-\begin{array}{rcl}
-\mathbf{Program}    &::=& \mathrm{Program}(\mathbf{Stmt}^{*}) \\[0.5ex]
-\mathbf{Stmt} &::=&
-      \mathrm{Directive}(\mathit{name}, \mathbf{Expr})            \\
-   &|& \mathrm{TheoryDecl}(\mathit{axis}, \mathbf{Expr})           \\
-   &|& \mathrm{BusDecl}(\mathit{name}, \mathbf{BusTarget}, \mathbf{AttrEntry}^{*}) \\
-   &|& \mathrm{VoiceDecl}(\mathit{name}, \mathit{bus}, \mathbf{Expr}) \\
-   &|& \mathrm{SectionDecl}(\mathit{name}, \mathbf{BarRange}, \mathit{name}^{*}, \mathit{strategy}^{?}) \\
-   &|& \mathrm{ImprovDecl}(\mathit{kind}, \mathit{voice}, \mathbf{KwArg}^{*}, \mathbf{Expr}^{?}) \\
-   &|& \mathrm{LensDecl}(\mathit{name}, \mathbf{Expr})            \\
-   &|& \mathrm{LetDecl}(\mathit{name}, \mathbf{Expr})              \\
-   &|& \mathrm{ImportDecl}(\mathit{src}, \mathit{alias}^{?})       \\
-   &|& \mathrm{ExportDecl}(\mathit{name}^{*})                       \\
-   &|& \mathrm{ModuleDecl}(\mathit{name}, \mathit{extends}^{*}, \mathbf{Stmt}^{*}) \\
-   &|& \mathrm{MacroDecl}(\mathit{name}, \mathbf{ParamSpec}^{*}, \mathbf{Expr}) \\
-   &|& \mathrm{ModDecl}(\mathit{name}, \mathbf{ModSource})         \\
-   &|& \mathrm{SendDecl}(\mathit{name}, \mathbf{EffectChain})      \\
-   &|& \mathrm{SceneDecl}(\mathit{name}, \mathbf{SceneBody})       \\
-   &|& \mathrm{MappingDecl}(\mathit{surface}, \mathbf{MappingRule}^{*}, \mathit{kind}) \\
-   &|& \mathrm{DeviceDecl}(\mathit{name}, \mathit{profile}, \mathbf{AttrEntry}^{*}) \\
-   &|& \mathrm{SurfaceDecl}(\mathit{name}, \mathbf{SurfaceBody}) \\
-   &|& \mathrm{CueDecl}(\mathit{name}, \mathbf{CueTrigger})        \\
-   &|& \mathrm{OnCue}(\mathit{name}, \mathbf{Stmt}^{*})            \\
-   &|& \mathrm{ConstraintDecl}(\mathit{name}, \mathbf{ParamSpec}^{*}, \mathbf{Expr}) \\
-   &|& \mathrm{ZoomBlock}(\mathbf{ZoomSelector}, \mathbf{Stmt}^{*}) \\
-   &|& \mathrm{HookDecl}(\mathit{event}, \mathbf{Stmt}^{*})        \\
-   &|& \mathrm{AlbumDecl}(\mathit{name}, \mathbf{Expr})
-\end{array}
+\mathsf{Program} ::= [\mathsf{Stmt}]
 $$
 
-The two `kind` parameters distinguish bind ($:=$) vs declare ($=$)
-forms; `MappingDecl` carries that flag.
-
-## Expressions
+Statements are one of fifteen forms (the closed list in [Reference: declarations](../../reference/declarations.md)):
 
 $$
-\begin{array}{rcl}
-\mathbf{Expr} &::=&
-      \mathrm{PitchAtom}(\mathit{midi} \in \mathbb{Z}, \mathit{original} \in \mathrm{String}) \\
-   &|& \mathrm{Number}(\mathit{value} \in \mathbb{R}, \mathit{is\_float} \in \mathbb{B}) \\
-   &|& \mathrm{Fraction}(\mathit{num} \in \mathbb{Z}, \mathit{den} \in \mathbb{Z}_{>0}) \\
-   &|& \mathrm{Symbol}(\mathit{name} \in \mathrm{String}) \\
-   &|& \mathrm{MiniString}(\mathit{source} \in \mathrm{String}) \\
-   &|& \mathrm{StringLit}(\mathit{value} \in \mathrm{String}) \\
-   &|& \mathrm{Identifier}(\mathit{name} \in \mathrm{String}) \\
-   &|& \mathrm{Pipe}(\mathbf{Expr}, \mathbf{Expr}) \\
-   &|& \mathrm{Compose}(\mathbf{Expr}, \mathbf{Expr}) \\
-   &|& \mathrm{Stack}(\mathbf{Expr}, \mathbf{Expr}) \\
-   &|& \mathrm{BinOp}(\mathit{op} \in \{+, -, *, /\}, \mathbf{Expr}, \mathbf{Expr}) \\
-   &|& \mathrm{Unary}(\mathit{op} \in \{-, !\}, \mathbf{Expr}) \\
-   &|& \mathrm{Call}(\mathit{func}, \mathbf{Expr}^{*}, \mathbf{KwArg}^{*}) \\
-   &|& \mathrm{FieldAccess}(\mathbf{Expr}, \mathit{field}) \\
-   &|& \mathrm{Index}(\mathbf{Expr}, \mathbf{Expr}) \\
-   &|& \mathrm{ListExpr}(\mathbf{Expr}^{*}) \\
-   &|& \mathrm{Quote}(\mathit{ref}, \mathbf{Expr}) \\
-   &|& \mathrm{At}(\mathbf{Expr}, \mathbf{Range}) \\
-   &|& \mathrm{Match}(\mathbf{Expr}, \mathbf{Case}^{*}) \\
-   &|& \mathrm{If}(\mathbf{Expr}, \mathbf{Expr}, \mathbf{Expr}) \\
-   &|& \mathrm{Let}(\mathit{name}, \mathbf{Expr}, \mathbf{Expr}) \\
-   &|& \mathrm{Do}(\mathbf{DoBody}) \\
-   &|& \mathrm{Perform}(\mathit{op}, \mathbf{Expr}^{*}) \\
-   &|& \mathrm{Branch}(\mathit{tag}, \mathbf{Expr}) \\
-   &|& \mathrm{Commit}(\mathit{tag})
-\end{array}
+\begin{aligned}
+\mathsf{Stmt} ::=\ & \mathsf{Directive} \mid \mathsf{ClickDecl} \mid \mathsf{CountInDecl} \mid \mathsf{TheoryDecl} \\
+                  & \mid \mathsf{BusDecl} \mid \mathsf{VoiceDecl} \mid \mathsf{SectionDecl} \mid \mathsf{LoopDecl} \\
+                  & \mid \mathsf{LetDecl} \mid \mathsf{ImportDecl} \mid \mathsf{ExportDecl} \mid \mathsf{ModuleDecl} \\
+                  & \mid \mathsf{RecordDecl} \mid \mathsf{LensDecl} \mid \mathsf{MacroDecl} \mid \mathsf{ModDecl} \\
+                  & \mid \mathsf{SendDecl} \mid \mathsf{SendRoute} \mid \mathsf{GroupDecl} \mid \mathsf{ParamMapping} \\
+                  & \mid \mathsf{SceneDecl} \mid \mathsf{DeviceDecl} \mid \mathsf{CueDecl} \mid \mathsf{OnCueDecl} \\
+                  & \mid \mathsf{ConstraintDecl} \mid \mathsf{AlbumDecl} \mid \mathsf{TempoEvent} \\
+                  & \mid \mathsf{InputDecl} \mid \mathsf{RouteDecl} \mid \mathsf{MidiClockDecl} \\
+                  & \mid \mathsf{ImprovDecl} \mid \mathsf{MappingDecl} \mid \mathsf{SurfaceDecl} \mid \mathsf{ZoomBlock} \mid \mathsf{HookDecl}
+\end{aligned}
 $$
 
-## Auxiliary forms
+Expressions are tiered by precedence (rightmost binds tightest within a tier; tiers shown in [Reference: expressions](../../reference/expressions.md)):
 
 $$
-\begin{array}{rcl}
-\mathbf{KwArg}      &::=& \mathrm{KwArg}(\mathit{key}, \mathbf{Expr}) \\
-\mathbf{ParamSpec}  &::=& \mathit{name} : \mathit{sort} \;[\,= \mathbf{Expr}\,] \\
-\mathbf{AttrEntry}  &::=& \mathit{key} = v \quad (v \in \mathrm{JsonValue}) \\
-\mathbf{BarRange}   &::=& [\mathit{start}, \mathit{end}] \quad (\mathit{start}, \mathit{end} \in \mathbb{N}) \\
-\mathbf{Range}      &::=& \mathbf{BarRange} \uplus \{\text{tick}\}\times\mathbb{Z} \times \mathbb{Z} \uplus \{\text{cycle}\}\times\mathbb{N}\times\mathbb{N} \\
-\mathbf{BusTarget}  &::=& \mathrm{Device}(\mathit{path}) \uplus \mathrm{Osc}(\mathit{addr}) \uplus \mathrm{Cv}(\mathit{pin}) \uplus \mathrm{Capability}(\mathbf{Expr}) \\
-\mathbf{ModSource}  &::=& \mathrm{Lfo}(\mathbf{KwArg}^{*}) \uplus \mathrm{Env}(\mathbf{KwArg}^{*}) \uplus \mathrm{Follow}(\mathbf{Expr}, \mathbf{KwArg}^{*}) \uplus \mathrm{Cc}(\mathit{n}) \\
-\mathbf{EffectChain}&::=& \mathit{kind} \cdot \mathbf{KwArg}^{*} \\
-\mathbf{SceneBody}  &::=& (\text{mute}\,|\,\text{unmute}\,|\,\text{set}\,)^{*} \\
-\mathbf{MappingRule}&::=& \mathbf{SensorPat} \to \mathbf{Expr} \,\,[\mathbf{Modifier}^{*}]
-                              \uplus \mathrm{OnEvent}(\mathit{event}, \mathbf{SensorPat}, \mathbf{Stmt}) \\
-\mathbf{SensorPat}  &::=& \mathit{kind}(\,\mathbf{Index}^{*}\,) \quad
-                              (\mathit{kind} \in \{\text{pad,knob,fader,grid,encoder,fragment,...}\}) \\
-\mathbf{Modifier}   &::=& \text{range}|\text{curve}|\text{smoothing}|\text{quantize}|\text{light}\;\;(\text{name} = \text{value}) \\
-\mathbf{ZoomSelector}&::=& \text{section}\;\mathit{name} \uplus \text{voice}\;\mathit{name} \uplus \text{phrase}\;\mathit{name} \\
-                    & & \uplus \text{tick}\;[a, b] \uplus \text{cycle}\;[a, b] \\
-\mathbf{CueTrigger} &::=& \mathbf{Expr} \\
-\mathbf{Case}       &::=& \mathbf{Pattern} \to \mathbf{Expr} \\
-\mathbf{Pattern}    &::=& \mathit{name} \uplus \mathit{lit} \uplus \mathrm{Wildcard} \uplus \mathrm{Variant}(\mathit{tag}, \mathbf{Pattern}^{*}) \\
-\mathbf{DoBody}     &::=& (\text{let}\,\mathit{name}\,=\,\mathbf{Expr}\,
-                           |\,\text{handle}\,\mathit{op}(\mathbf{Pattern}^{*})\to\mathbf{Expr}\,
-                           |\,\text{yield}\,\mathbf{Expr})^{*}
-\end{array}
+\begin{aligned}
+\mathsf{Expr} ::=\ & \mathsf{Atom} \\
+                  & \mid \mathsf{Expr}\,\mathsf{Op}\,\mathsf{Expr} \\
+                  & \mid \mathsf{Expr}\,(\mathsf{Args}) \\
+                  & \mid \mathsf{Expr}\,.\mathsf{Ident} \\
+                  & \mid \mathsf{Expr}\,[\mathsf{Expr}] \\
+                  & \mid \mathsf{If}\,\mathsf{Expr}\,\mathsf{Then}\,\mathsf{Expr}\,\mathsf{Else}\,\mathsf{Expr} \\
+                  & \mid \mathsf{Let}\,\mathsf{Ident}\,=\,\mathsf{Expr}\,\mathsf{In}\,\mathsf{Expr} \\
+                  & \mid \mathsf{Match}\,\mathsf{Expr}\,\mathsf{With}\,[\mathsf{MatchArm}] \\
+                  & \mid \mathsf{Do}\,[\mathsf{DoStmt}]
+\end{aligned}
 $$
 
-## Scope and binding
+Atoms are the leaves:
 
-The DSL has lexical scope.  A binding form (`Let`, `LetDecl`,
-`MacroDecl`, `Lens`, `Mod`, `Send`, `BusDecl`, `VoiceDecl`,
-`Module`, `Surface`, `Device`) introduces a name into the
-*environment* (see [02-domains](02-domains.md) for the formal definition).
+$$
+\mathsf{Atom} ::= \mathsf{Lit} \mid \mathsf{Ident} \mid \mathsf{QualifiedIdent} \mid \mathsf{Symbol} \mid \mathsf{Mini} \mid \mathsf{List} \mid \mathsf{Tuple} \mid \mathsf{Record}
+$$
 
-`Identifier` references are resolved against the environment in
-scope at the reference site.  An unresolved name is a static error;
-no implicit globals exist.
+Mini-notation strings are atomic at the expression level but have their own sub-grammar; see [Patterns and events](./05-patterns.md).
 
-## Source-position annotation
+## Abstract syntax
 
-Every AST node carries an *opaque* source-position field $\sigma$
-(a $\mathbb{N}^2$ pair giving start/end byte offsets).  $\sigma$
-plays no role in the denotation; it exists only for diagnostic
-reporting.  We elide it in the BNF.
+The walker at [`crates/neume-dsl/src/walk.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/walk.rs) produces typed `Program`, `Stmt`, `Expr` Rust enums whose constructors mirror the BNF non-terminals one-to-one. We write the abstract syntax with the same names; for instance, the abstract counterpart of a `voice X on Y = E` statement is
 
-## Well-formedness vs. type-correctness
+```rust
+Stmt::VoiceDecl {
+    name: Ident,
+    bus: Ident,
+    body: Expr,
+}
+```
 
-The BNF defines the *well-formed* abstract syntax.  A well-formed
-program is *type-correct* iff every interpretation function below
-is total on it; type errors are formalised as failure of the
-relevant function and reported with $\sigma$.
+The full abstract syntax lives in [`crates/neume-dsl/src/ast.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/ast.rs).
 
-> #### Implementation
->
-> This BNF tracks
-> `neume_dsl::ast` exactly; both are derived
-> from `grammars/neu/grammar.js` via the walker
-> `neume_dsl::walk`.  Any change to one must
-> propagate to the others.
+## Semantic domain
+
+The semantic domain at this level is the *abstract syntax itself*: the typed AST is the data the rest of the semantics consumes. The "denotation" of surface syntax is the AST.
+
+Strictly: $\llbracket \cdot \rrbracket_{\mathsf{syn}} : \mathsf{SourceText} \to \mathsf{Program}$ where $\mathsf{Program}$ is the AST type. This is a partial function; ill-formed source yields $\bot$ (a `WalkError`).
+
+## Interpretation
+
+The interpretation function is implemented by the tree-sitter parser plus the walker:
+
+$$
+\llbracket \cdot \rrbracket_{\mathsf{syn}}(s) =
+\begin{cases}
+\mathsf{walk}(\mathsf{ts\_parse}(s)) & \text{if both succeed} \\
+\bot & \text{otherwise}
+\end{cases}
+$$
+
+`ts_parse(s)` is the tree-sitter parser at [`crates/neume-grammar/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-grammar); `walk` is the AST walker. Both are total over their respective inputs (they always return a result), but they may return error variants ($\bot$) for inputs that violate the grammar or the post-parse well-formedness checks.
+
+## Soundness
+
+The walker's output is grammatically faithful: every parsed `Program` value can be unparsed back to a source string that re-parses to the same `Program` (modulo whitespace). The unparser at [`crates/neume-dsl/src/unparse.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/unparse.rs) and the proptest harness at [`crates/neume-dsl/tests/round_trip.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/tests/round_trip.rs) verify the round-trip property:
+
+$$
+\forall P \in \mathsf{Program}.\ \llbracket \mathsf{unparse}(P) \rrbracket_{\mathsf{syn}} = P.
+$$
+
+The parser is also *error-tolerant*: tree-sitter recovery means partial source still produces a parse tree (with `ERROR` nodes for the broken regions). The walker reports `WalkError::SyntaxError { byte, snippet }` rather than crashing.
+
+## What is intentionally not modelled
+
+Three deliberate gaps:
+
+- **Layout-sensitive comments**: tree-sitter's `extras` mechanism absorbs comments transparently. The abstract syntax loses comment positions. Comments are not part of $\llbracket P \rrbracket$ and are not round-trippable through the canonical unparser (a future revision would carry them on AST nodes as decorations).
+- **External-scanner internal state**: the indent / dedent / newline state machine is part of the parser but not part of the AST; the walker reads only the typed tree.
+- **Whitespace variation**: leading / trailing whitespace and the exact column position of operators are not part of $\llbracket P \rrbracket$.
+
+## See also
+
+- [Reference: grammar](../../reference/grammar.md) for the concrete BNF.
+- Implementation: [`crates/neume-grammar/grammar.js`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-grammar/grammar.js) and [`crates/neume-dsl/src/walk.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/walk.rs).
+- Next: [Semantic domains](./02-domains.md).

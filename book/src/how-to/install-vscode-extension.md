@@ -1,74 +1,52 @@
 # Install the VSCode extension
 
-Build and install the neume language extension so `.neu` files in
-VSCode get the same syntax colouring the TUI uses.
+The neume VSCode extension provides syntax highlighting, error squigglies, and a hover-tip parameter inspector for `.neu` files.
 
-## Prerequisites
+## Status
 
-- VSCode (1.80 or later).
-- Node.js 18+ with `npm`.
+The extension is not yet published to the VSCode marketplace. The current workflow is to install from the workspace's `editor/vscode/` directory (when present in your checkout). If `editor/vscode/` is missing in your tree, syntax highlighting is still available through tree-sitter editors that consume `crates/neume-grammar` directly (Helix, Zed, Emacs with tree-sitter-mode).
 
-## Build the `.vsix`
+## Install locally
 
-```bash
-cd editors/vscode
-npm install -g @vscode/vsce      # one-time
-vsce package
+Open VSCode in the workspace root:
+
+```text
+cd neume
+code .
 ```
 
-`vsce` reads `editors/vscode/package.json`,
-`editors/vscode/language-configuration.json`,
-`editors/vscode/syntaxes/neume.tmLanguage.json`, and
-`editors/vscode/themes/neume-dark.json`. It packages them into a
-single `neume-0.1.0.vsix` (or whatever the current version is)
-in the same directory.
+Then:
 
-## Install
+1. Open the Command Palette (`Cmd/Ctrl-Shift-P`).
+2. Run `Developer: Install Extension from Location...`.
+3. Select the `editor/vscode/` directory.
 
-```bash
-code --install-extension neume-0.1.0.vsix
-```
-
-Or, from inside VSCode, run **Extensions: Install from VSIX...**
-from the command palette and pick the file.
-
-## Activate
-
-Open any `.neu` file. The status bar should read **neume**.
-
-For the matching colour palette, switch to the **neume Dark** theme:
-
-1. **Command Palette** (Cmd/Ctrl-Shift-P).
-2. **Preferences: Color Theme**.
-3. Select **neume Dark**.
+VSCode reloads with the extension active.
 
 ## Verify
 
-Open `examples/dsl/fugue_a_minor.neu`:
+Open any `.neu` file. The status bar in VSCode should report "Neume" as the file's language. Comments, keywords, mini-notation strings, and lens names should be coloured.
 
-- `@bpm`, `@bars`, `@meter`, `@title` should be yellow (the
-  directive scope, mapped to the `accent_clock` palette colour).
-- `bus`, `let`, `voice`, `section`, `loop` should be pink (the
-  `accent_motif` colour).
-- The bus identifier (`epiano`, `organ`, `bass`) after `bus` and
-  the bus reference after `on` should be cyan
-  (`accent_device`).
-- The section name (`'fugue'`) and any loop / cue names should be
-  green (`accent_section`).
-- The lens calls (`transpose`, `octave`) inside `|>` should be
-  orange (`accent_lens`).
-- Pitch atoms inside the mini-strings (`a4`, `c5`, `d5`) should
-  appear in lavender (`accent_kernel`).
+## Configuration
 
-The TUI uses the same palette: launch
-`cargo run -p neume-tui -- examples/dsl/fugue_a_minor.neu` and the
-source pane should show identical colours.
+The extension reads `neume.cli.path` from your VSCode settings (defaults to `neume` on `PATH`). If you are running from the workspace without installing, set it to the workspace's `target/release/neume` binary:
 
-## Updating the extension after a grammar change
+```json
+{
+  "neume.cli.path": "/path/to/neume/target/release/neume"
+}
+```
 
-If you edit `crates/neume-grammar/grammar.js` or
-`crates/neume-grammar/queries/highlights.scm`, you also need to
-keep `editors/vscode/syntaxes/neume.tmLanguage.json` in sync. The
-TextMate grammar is regex-based and does not auto-derive from the
-tree-sitter sources. After editing the `.tmLanguage.json`, repeat
-the `vsce package` / `code --install-extension` cycle.
+## Editors other than VSCode
+
+The same tree-sitter grammar at [`crates/neume-grammar/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-grammar) and the queries at `crates/neume-grammar/queries/highlights.scm` plug into:
+
+- **Helix**: add `[[language]]` and `[[grammar]]` blocks for `neume` in `~/.config/helix/languages.toml` pointing at the workspace's grammar.
+- **Zed**: drop the queries into Zed's tree-sitter directory.
+- **Emacs**: install `tree-sitter` (the Emacs package) and load the neume grammar.
+- **Neovim**: `nvim-treesitter` with a custom parser configuration.
+
+## See also
+
+- [Reference: grammar](../reference/grammar.md)
+- [How-to: rebuild the tree-sitter grammar](./rebuild-grammar.md)

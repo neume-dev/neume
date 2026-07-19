@@ -1,0 +1,42 @@
+# Reference
+
+This section is the canonical specification of every public surface neume exposes. There is no exposition here. Each page is a tight enumeration of the form, parameters, and observable behaviour of one feature. Cross-references in the body point at:
+
+- [How-to guides](../how-to/index.md) when you want a worked task.
+- [Explanation](../explanation/index.md) when you want the model or the theory.
+- [Tutorials](../tutorials/index.md) when you want a worked example you can copy.
+
+## Surface index
+
+| Page | Covers |
+| --- | --- |
+| [CLI](./cli.md) | The `neume` binary's subcommands and flags |
+| [TUI](./tui.md) | The `neume-tui` binary's keybinds, modes, and ex-commands |
+| [Grammar](./grammar.md) | Top-level grammar rules, the parser's external scanner, and the lexical conventions |
+| [Directives](./directives.md) | The `@bpm`, `@meter`, `@key`, etc. composition-level directives |
+| [Declarations](./declarations.md) | The fifteen statement forms (`voice`, `bus`, `section`, `lens`, `let`, `theory`, ...) |
+| [Expressions](./expressions.md) | The expression grammar, precedence table, and atomic-literal lexicon |
+| [Mini-notation](./mini-notation.md) | The string-literal pattern language: tokens, repeats, brackets, rests, drum aliases |
+| [Composition operators](./composition-operators.md) | `>>`, `\|\|`, `\|>` semantics and precedence |
+| [Bus targets and routing](./bus-targets.md) | `synth`, `vst3`, `clap`, `midi`, `osc`, `cv`, `device`, plus the projection form |
+| [Lens catalogue](./lenses.md) | Every built-in lens with signature, behaviour, and source pointer |
+| [Effect families](./effect-families.md) | The seven `Effect` families and their handler bindings |
+| [Recipe registries](./recipes.md) | Pitch, rhythm, groove, motif, form, control, space, timbre, interaction registries |
+| [Genre registry](./genres.md) | The `genre(name)` lookup, conflict policies, pushout composition |
+| [Built-in synth presets](./synth-presets.md) | Every preset shipped with the engine |
+| [DSP effects](./dsp-effects.md) | Reverb, delay, compressor, EQ, saturator, limiter, bit-crusher, formant, etc. |
+| [Foreign-language bridges](./foreign-languages.md) | Lilypond, ABC, SuperCollider, Csound, Tidal, TidalMini view + bridge specs |
+| [File formats](./file-formats.md) | MIDI, MusicXML, Lilypond, Reaper RPP, WAV output formats |
+| [Project file (`.neume-project`)](./project-format.md) | The runtime-state serialisation format |
+| [Device profiles](./device-profiles.md) | TOML profile schema for external MIDI / CV / DSP devices |
+| [Crate map](./crate-map.md) | The 22 workspace crates, what each does, and where to find it |
+
+## Conventions
+
+- Inline `code` is monospaced.
+- Mathematical notation uses KaTeX with `\mathsf{}` for syntactic categories (`$\mathsf{Pattern}$`) and `\mathbf{}` for categorical objects (`$\mathbf{Sch}$`).
+- Crate names are written `neume-<crate>` (hyphenated, matching the workspace member name); module paths use Rust's `::` syntax (`neume_dsl::schedule`).
+- File paths into the workspace are written as `crates/<crate>/src/<file>.rs`. Hyperlinks point at the upstream GitHub URL; in a local checkout, the same path is relative to the workspace root.
+- The grammar's BNF-style descriptions follow `name: production` with `|` for choice, `*` for zero-or-more, `+` for one-or-more, `?` for optional. The authoritative grammar is the tree-sitter source at [`crates/neume-grammar/grammar.js`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-grammar/grammar.js); this section paraphrases it for readability.
+
+When the reference and the source diverge, the source is correct and the reference is a bug. File an issue.

@@ -1,0 +1,114 @@
+# Foreign-language bridges
+
+Six foreign DSLs are bridged: Lilypond, ABC notation, SuperCollider, Csound, Tidal Cycles (full Haskell-host form), and TidalMini (mini-notation only). Each is a bidirectional lens between the parsed neume AST and the parsed foreign AST, implemented in [`crates/neume-foreign/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign).
+
+The bridges respect three hard invariants (R1, R2, R3) stated in the source's module documentation at [`crates/neume-foreign/src/views/mod.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/mod.rs):
+
+1. **Never pattern-match on foreign source text.** Foreign source is parsed through `Registry::parse` into a `panproto_schema::Schema`; classification, navigation, and extraction all walk that schema.
+2. **Never assemble foreign source by string concatenation.** Foreign emission builds a `SchemaBuilder` and runs it through `pretty_with_protocol`.
+3. **The single allowed exception is encoding into `literal-value` constraints.** Helpers that build a literal-value string (e.g. Haskell-quoting `"foo"`) are encoding into the schema, not parsing a foreign source.
+
+These rules mean every translation between languages is law-checked: `parse(emit(pv)) ≡ pv` for every lossless pair, modulo the declared complement of each lens.
+
+## Surface
+
+The TUI exposes language-view switching via Alt-Shift-V (or Ctrl-Shift-L on Kitty-protocol terminals). See [Tutorial: switching language views](../tutorials/04-language-views.md).
+
+Programmatically, each view module exposes:
+
+```rust
+pub fn parse(src: &str) -> ProgramView;
+pub fn emit(pv: &ProgramView) -> String;
+```
+
+Where `ProgramView` is the canonical hub form:
+
+```rust
+pub struct ProgramView {
+    pub bpm: Option<u32>,
+    pub voices: Vec<VoiceView>,
+    pub complement: Vec<String>,
+}
+```
+
+Translation between two languages is `parse_view(from_lang, src) -> emit_view(to_lang, pv)`. The `complement` field carries lines the destination language cannot represent, preserved verbatim across switches.
+
+## Per-language summary
+
+### Lilypond
+
+Module: [`lilypond_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/lilypond_view.rs).
+
+Renders each voice as a `\new Voice = "name__bus" { music }` block. The music tokens are real Lilypond pitch + duration tokens transcribed from neume mini-notation. The bus is encoded into the voice label with the `__` separator and split out on parse.
+
+Lossless on:
+- Per-voice pitch + duration (note + rest tokens)
+- Articulations (staccato, tenuto, accent)
+- Voice name + bus
+
+Lossy / complement:
+- Lens chains on a voice ride through as a `\neumeExpression "<body>"` sentinel inside the music block.
+- The `@bpm` directive emits as `\tempo 4 = N`.
+
+### ABC notation
+
+Module: [`abc_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/abc_view.rs).
+
+ABC has no native concept of buses or modulation, so the bus assignment is carried as an `% bus="..."` comment line and the lens chain rides as an `% pattern="..."` complement marker. The note-emission shape is the ABC `K:`-header + per-voice body convention.
+
+Lossless on pitched material, lossy on neume-specific structure (carried through complement).
+
+### SuperCollider
+
+Module: [`supercollider_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/supercollider_view.rs).
+
+Renders each voice as a `Pdef(\name, Pbind(\bus, \..., \dur, ..., \midinote, Pseq([..., \rest, ...], inf)))`. The Tempo clock is set from `@bpm`. The `Pbind` `\bus` arg holds the bus name as a Symbol; the SuperCollider runtime would ignore the `\bus` key, but the reverse lens reads it back.
+
+Lossless on pitched material and rhythmic structure. Lens chains ride through as SuperCollider comments.
+
+### Csound
+
+Module: [`csound_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/csound_view.rs).
+
+Renders each voice as a Csound instrument + score block. The instrument is a basic oscillator; the score block lists per-event hit times. Pitches translate to oscillator frequencies via the `mtof` MIDI-to-frequency converter. Bus assignment is a comment line.
+
+### Tidal Cycles
+
+Module: [`tidal_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/tidal_view.rs), backed by [`bridges/tidal_full.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/bridges/tidal_full.rs).
+
+The bridge with the closest semantic match to neume. Each voice becomes a `p "name" $ s "MINI"  # bus "BUS"` (or `n "MINI"` for pitched material) statement in the Haskell host language. The `#`-chained control merges carry per-voice metadata; the `p` user-name binding holds the voice name; the `bus "..."` control merge carries the bus assignment.
+
+Lossless on:
+- Per-voice mini-notation patterns
+- Bus assignments (via the `bus` control)
+- BPM (via `setcps`)
+- Pattern transformations (`fast`, `slow`, `rev`, `every`, `jux`, `ply`, ...) that have direct neume-lens equivalents.
+
+The full Tidal control vocabulary lives in [`bridges/tidal_controls.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/bridges/tidal_controls.rs).
+
+### Tidal mini-notation (`TidalMini`)
+
+Module: [`tidal_mini_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/tidal_mini_view.rs).
+
+Documented lossy projection. The grammar has no comment carrier; only one voice's mini-string is shown. Useful for copy-paste between neume and a live Tidal session, or to focus on a single voice's pattern.
+
+The view-laws test set excludes TidalMini from the round-trip-everywhere claim; the self-loop identity (parse ∘ emit on a single-voice ProgramView) holds.
+
+## Round-trip discipline
+
+For every pair `(A, B)` of lossless languages, `parse_A(emit_A(parse_B(emit_B(pv)))) ≡ pv` modulo the complement. The view-laws test set at [`crates/neume-foreign/src/views/laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/laws.rs) runs every pair as a proptest fixture.
+
+Cross-language editing (edit in foreign view, switch back to native) works because the foreign view re-parses your edit through the foreign grammar into a foreign AST; the inverse lens then projects the AST back into the neume schema; that schema is the canonical store.
+
+## Playback highlighting in foreign views
+
+When playback is active and the displayed view is non-native, the TUI's playback-highlight overlay paints the foreign tokens that correspond to each firing event. Each foreign view provides a `voice_spans` and `voice_event_spans` extractor (per-view byte-range computations) and the overlay reads them from [`crates/neume-foreign/src/views/voice_spans.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/voice_spans.rs).
+
+This is the "strudel-style" per-token highlight described in @roos2023strudel, reproduced in the TUI source pane for every language view.
+
+## See also
+
+- [Tutorial: switching language views](../tutorials/04-language-views.md)
+- [Explanation: foreign bridges as lenses](../explanation/foreign-bridges.md)
+- [Explanation: playback highlighting](../explanation/playback-highlighting.md)
+- Implementation: [`crates/neume-foreign/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign).

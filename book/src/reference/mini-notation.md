@@ -1,111 +1,95 @@
 # Mini-notation
 
-A compact pattern language inspired by TidalCycles. Source:
-`crates/neume-dsl/src/mini.rs`.
+A *mini-notation string* is a `"..."` string literal in a position that expects a `Pattern<MidiEvent>`. The parser at [`crates/neume-dsl/src/mini.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/mini.rs) walks the string and produces a pattern.
 
-A mini-notation string parses to a tree of `MiniNode`s and then,
-via `parse_mini`, to a `neume_core::Pattern` whose events tile the
-declared `duration_bars` evenly.
+The surface borrows from Tidal Cycles [@mclean2010tidal] and Strudel [@roos2023strudel]. The neume implementation supports the subset shared between the two systems.
 
-## Tokens
+## Surface
 
-| Token | Meaning |
-|---|---|
-| `note` | A single note, either a pitch atom (`c4`, `a#3`, `db5`) or a bare integer interpreted as a MIDI note number (`60`). |
-| `drum` | A short drum keyword (`bd`, `sd`, `hh`, `cp`, `oh`, `cb`, `ride`, `crash`, `tom`, etc.) resolves to the General MIDI drum key. |
-| `~` | A rest (one slot of silence). |
-| `[a b c]` | A group: divide the parent slot into `len(children)` equal sub-slots. |
-| `a*N` | Repeat `a` `N` times within one slot. |
-| `a/N` | Slow: stretch `a` across `N` parent slots (currently equivalent to plain `a`; multi-slot stretching is a partial spec). |
+| Form | Meaning |
+| --- | --- |
+| `bd`, `cp`, `sn`, ... | Drum sample name. Resolved through the drum-alias table (below). |
+| `60`, `38`, `91`, ... | MIDI note number directly. |
+| `c4`, `Bb-1`, `g#3`, `db5` | Pitched note. Case-insensitive letter, optional accidental (`#`, `s`, `b`), required octave (positive or negative). |
+| `~` | Rest. Consumes a slot, emits no event. |
+| `a b c` | Sequence: each top-level token gets `1/N` of the bar (`N` = top-level token count). |
+| `[a b c]` | Subdivision: equally splits the parent's slot among the bracket contents. |
+| `a*N` | Repeat: token plays `N` times within the parent slot. |
+| `a/N` | Slowdown: token consumes `N` parent slots. |
 
-Whitespace (` `, `\t`, `\n`, `\r`) is the only token separator at
-the top level.
-
-## Pitch atoms
-
-`crates/neume-dsl/src/mini.rs::resolve_token`:
-
-- `letter (#|s|b)? octave` returns the MIDI note number.
-  Examples: `c4 = 60`, `a#3 = 58`, `db5 = 73`, `eb-1 = -3` (clamped
-  on Event creation).
-- A bare integer in `0..=127` resolves to that MIDI number.
-- Drum keywords (`bd`, `sd`, `hh`, `cp`, `oh`, `cb`, `ride`,
-  `crash`, `tom`, `clap`, `kick`, `snare`, `hat`) resolve via the
-  GM drum key map.
-
-Unknown tokens emit no event (silently dropped).
-
-## Span and subdivision
-
-Top-level: the parsed `MiniNode::Group` distributes its children
-evenly across `duration_bars * 4 * ppq` ticks. With the schedule's
-default `@bars 1`, `@ppq 480`:
-
-| Source | Tokens | Per-token span |
-|---|---|---|
-| `"bd"` | 1 | 1 bar |
-| `"bd ~ bd ~"` | 4 | 1 quarter note each |
-| `"bd*8"` | 1 slot, 8 repeats | each = 1 eighth note |
-| `"bd ~ [bd cp] ~"` | 4 slots; one is a 2-token group | first three are quarters; the group is 2 eighths |
-
-With `@bars 4`:
-
-| Source | Tokens | Per-token span |
-|---|---|---|
-| 16-token line | 16 | 1 quarter note each (4 quarters * 4 bars) |
-| 32-token line | 32 | 1 eighth note each |
-
-## Event durations
-
-Each non-rest token emits a single `Event` whose `duration_ticks`
-equals its slot span. A quarter-note slot containing `c4` produces
-a 480-tick event; a slot containing `[c4 d4]` produces two
-240-tick events. The synth or downstream renderer is responsible
-for envelope-driven release, so consecutive notes do not need to
-overlap.
+The whole `"..."` string is one bar at the program's `@meter`. With four top-level tokens the bar splits into four quarter notes; with eight, eight; with sixteen, sixteenths. Brackets nest the subdivision further.
 
 ## Examples
 
 ```text
-"bd ~ bd ~"             4 quarters: kick on beats 1 and 3
-"hh*8"                  8 eighth-note hi-hats in one bar
-"60 62 64 65"           C-D-E-F as quarters
-"a4 [c5 b4] c5 d5"      A4 q, then C5-B4 eighths, then C5 q, then D5 q
-"bd ~ [bd cp] ~"        Kick, rest, kick+clap as an eighth pair, rest
-"60*16"                 16 sixteenth-note C4s
+"bd ~ bd ~"             -- four-on-the-floor with rests on 2 and 4 (two kicks per bar)
+"bd bd bd bd"           -- four-on-the-floor with kicks on every quarter
+"hh*8"                  -- eight hi-hats per bar (eighth notes)
+"hh*16"                 -- sixteen (sixteenths)
+"~ [bd bd] ~ ~"         -- four-slot bar, slot 2 is two kicks (a flam)
+"c4 e4 g4 c5"           -- C major arpeggio (quarter notes)
+"a4*3 ~ b4"             -- three A's then a rest then a B, with the A's squeezed into one slot
+"~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 37 ~ ~ ~ ~ ~"  -- sixteen-slot bar, single rim hit at slot 11
 ```
 
-## Top-level `MiniOptions`
+## Drum alias table
 
-Set by `schedule()` from the DSL directives:
+The full table from `mini.rs`:
 
-```rust
-MiniOptions {
-    duration_bars: bars_per_voice.max(1),  // @bars (default 1)
-    ppq,                                   // @ppq (default 480)
-    velocity: 100,                         // hardcoded constant
-    channel: channel_for_bus(bus),         // 9 for drum-like buses, 0 otherwise
-    name: voice_name,
-}
+| Alias | MIDI pitch | Drum |
+| --- | --- | --- |
+| `bd`, `kick` | 36 | Bass drum |
+| `sd`, `sn`, `snare` | 38 | Snare |
+| `rim`, `sidestick` | 37 | Rim shot / sidestick |
+| `cp`, `clap` | 39 | Clap |
+| `lt`, `tom` | 41 | Low tom |
+| `hh`, `hat` | 42 | Closed hi-hat |
+| `ph`, `pedal` | 44 | Pedal hat |
+| `mt` | 47 | Mid tom |
+| `oh`, `ohh` | 46 | Open hat |
+| `ht` | 50 | High tom |
+| `cr`, `cymbal`, `crash` | 49 | Crash |
+| `rd`, `ride` | 51 | Ride |
+| `ch`, `china` | 52 | China cymbal |
+| `tb`, `tambourine` | 54 | Tambourine |
+| `sh`, `shaker`, `sk` | 70 | Shaker |
+| `cb`, `cowbell` | 56 | Cowbell |
+
+These aliases resolve only when the destination bus is the drum bus (MIDI channel 10), where the synth engine routes to the drum dispatch in [`crates/neume-synth/src/drums.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-synth/src/drums.rs). On other buses the same names parse as identifiers, not drum aliases.
+
+## Pitched notes
+
+```text
+c4    -- middle C (MIDI 60)
+c#4   -- C sharp 4 (MIDI 61); `cs4` is the same
+db4   -- D flat 4 (MIDI 61)
+c-1   -- MIDI 0
+g9    -- MIDI 127 (high G)
 ```
 
-The `parse_mini(source, &opts)` entry point is also reachable from
-the DSL via `mini("...")`, which yields the same Pattern + span
-pair an inline `"..."` literal would.
+The implementation at `mini.rs:resolve_token` parses head letter, optional accidental (`#`, `s`, `b`), and signed octave. The pitch is computed as $12 \times (\mathrm{octave} + 1) + \mathrm{letter\_offset} + \mathrm{accidental\_offset}$. Out-of-range pitches (negative, or above 127) are rejected.
 
-## Notes on what is not (yet) here
+## Subdivision rules
 
-- `/N` slow currently does not stretch beyond a single parent slot;
-  the `MiniNode::Slow` arm is a placeholder for the multi-slot
-  behaviour. Use `>>` and `delay(N)` instead.
-- No `|` bar separator: a 4-bar pattern is one whitespace-separated
-  token list. Use `>>` to glue bars at the expression level.
-- Polyphonic chords inside a single slot are not yet expressible
-  in mini-notation. Use `||` at the expression level
-  (`"60" || "64" || "67"`).
-- No micro-timing annotations. Per-event timing perturbation is the
-  job of a lens (`humanize`, `swing`); these are not yet registered
-  with the DSL evaluator.
+The bar is divided evenly among top-level tokens:
 
-See [Implementation status](../explanation/implementation-status.md#dsl-surface)
-for the full matrix.
+| Bar | Tokens | Each slot |
+| --- | --- | --- |
+| 1 | 4 | quarter (480 ticks at PPQ 480) |
+| 1 | 8 | eighth (240 ticks) |
+| 1 | 16 | sixteenth (120 ticks) |
+
+A bracket subgroup `[a b]` further splits its parent slot. `"~ [a b] ~ ~"` is four slots of one bar; slot 2 splits into two equal sixteenths.
+
+A multiplier `a*N` is "this single token, played N times in the parent slot": `"a*3"` in a four-slot bar is three A's in the slot's duration (the slot becomes a triplet). A slowdown `a/N` is "this single token, sustained for N parent slots": `"a/2"` consumes two slots, so the bar effectively has $\mathrm{tokens} - 1$ events.
+
+## Pattern model
+
+A parsed mini-string is a `Pattern<MidiEvent>` (a list of `MidiEvent`s, each with start tick, duration, pitch, velocity, channel). The structure is *eager*: the bar is materialised into a flat event list at parse time. This is not Tidal's lazy `Pattern a = Arc -> [Event a]` semantics; the trade-off is simpler debugging and direct schedule-pass consumption at the cost of laziness.
+
+## See also
+
+- [Reference: composition operators](./composition-operators.md) for `>>`, `||`, `|>`.
+- [Reference: lens catalogue](./lenses.md) for transforms applied to mini-notation patterns.
+- [Tutorial: your first track](../tutorials/02-first-track.md) for a worked example.
+- Implementation: [`crates/neume-dsl/src/mini.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/mini.rs).

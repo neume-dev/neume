@@ -1,163 +1,120 @@
 # Architecture
 
-The workspace is a layered set of crates. The arrows below mean
-"depends on"; nothing goes the other way.
+This chapter traces the dataflow from `.neu` source text to audio samples through the twenty-two workspace crates, then maps the same dataflow onto the offline export paths (MIDI, MusicXML, Lilypond, Reaper RPP, WAV).
 
-```text
-neume-cli    neume-tui
-     \       /
-      \     /
-   neume-live  ----> neume-synth ---->\
-        |              |               \
-        v              v                v
-   neume-rt ---->  neume-dsp     neume-output
-        |
-   neume-dsl ----> neume-grammar
-        |
-   neume-lens, neume-genres, neume-devices, neume-features
-        |
-   neume-core (Pattern, Event, Ticks, BAR)
+## In plain terms
+
+A neume program is a text file. Reading it and playing it goes through six stages:
+
+1. **Parse**: tree-sitter reads the bytes and produces a syntax tree.
+2. **Walk**: a typed walker turns the syntax tree into an in-memory `Program` (Rust structs).
+3. **Schedule**: the `Program` is evaluated into a per-voice `Pattern<MidiEvent>` (a list of MIDI events tagged with start tick, duration, pitch, velocity, channel).
+4. **Materialise**: the patterns become a `LiveRuntime` (tracks × scenes matrix, mixer, plugin host).
+5. **Pump audio**: the audio callback advances the transport, drains the schedule, routes events to the synth or plugins, mixes outputs.
+6. **Render or play**: the final stereo buffer goes to the audio device or to a WAV file.
+
+Each stage is a separate crate or pair of crates. The pipeline is one-way (no stage rebuilds the upstream representation), so an edit to the source text re-runs from stage 1 with sub-millisecond latency on a typical workstation.
+
+## The dataflow diagram
+
+```mermaid
+flowchart LR
+    A[.neu source<br/>bytes] -->|neume-grammar<br/>tree-sitter| B[Concrete<br/>syntax tree]
+    B -->|neume-dsl::walk| C[Program AST]
+    C -->|neume-dsl::schedule| D[HashMap voice -> Pattern]
+    C -->|neume-dsl::denote| E[panproto-schema<br/>Schema]
+    E -->|neume-history| H[panproto-vcs<br/>repository]
+    E -->|neume-olog| O[Olog]
+    D -->|neume-live::from_program| F[LiveRuntime]
+    F -->|neume-rt::Engine| G[Audio out]
+    F -->|neume-output| X[MIDI / MusicXML / RPP]
+    F -->|neume-foreign| Y[Lilypond / ABC / SC / Csound / Tidal]
 ```
 
-## Crates
+## Stage by stage
 
-| Crate | Role |
-|---|---|
-| `neume-core` | Pure-data primitives: `Pattern`, `Event`, `Ticks`, `BAR`. No I/O. |
-| `neume-grammar` | Tree-sitter grammar + generated `parser.c` / `scanner.c`. Surfaces a `Parser` constructor. |
-| `neume-dsl` | AST, parser walker, schedule evaluator, unparser. Lowers expressions to `panproto_expr` for arithmetic. |
-| `neume-lens` | Pure pattern transforms: `transpose`, `octave`, `delay`, `repeat`, `channel`, `humanize`, `swing`, `fade_in`, `fade_out`, `strip`, `vinyl_drift`, `accent`, `ghost`, `grace`, `approach`, `phrase`, `noise`, `push_pull`, `velocity_arc`. Every public function is registered with the DSL evaluator's `apply_lens` dispatch table. |
-| `neume-features` | Per-axis feature dimensions for genres. |
-| `neume-genres` | Genre registry and pushout composer. |
-| `neume-devices` | Device profile loader; TOML descriptors. |
-| `neume-rt` | Real-time runtime: `Transport`, `Scheduler`, `Engine`, `AudioSink`, `AudioInput`, `MidiSink`, `OscSink`, `ClipPlayer`, plugin discovery, Ableton Link. |
-| `neume-dsp` | Six stereo effects: EQ8, compressor, FDN reverb, delay, saturator, lookahead limiter. |
-| `neume-synth` | `DefaultSynth`: 24 tonal voices + 12 drum voices + reverb + limiter. 13 presets + GM kit. |
-| `neume-live` | Session / track / scene data model, launcher, mixer math, effect chains, `from_program`, `LiveRuntime`. |
-| `neume-output` | File-format writers: SMF (MIDI), LilyPond, MusicXML, Reaper RPP. |
-| `neume-cli` | `neume` binary: parse, unparse, export, genres, recipes, play. |
-| `neume-tui` | `neume-tui` binary: ratatui interface, composition + improv modes. |
+### Stage 1: parse (`neume-grammar`)
 
-## Dataflow
+The tree-sitter grammar at [`crates/neume-grammar/grammar.js`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-grammar/grammar.js) reads the source bytes and produces a concrete syntax tree. The parser is compiled C generated from the grammar definition; the workspace's only `unsafe` block is the C FFI shim in `crates/neume-grammar/src/lib.rs`.
 
-### Authoring a `.neu` file
+The parser is incremental: when the source changes by a small edit, tree-sitter reuses subtrees that did not change. Editor integration (the TUI, Helix, Zed) benefits from this on each keystroke.
 
-```text
-source.neu
-   |  neume-grammar parser
-   v
-tree-sitter::Tree
-   |  neume_dsl::walk
-   v
-ast::Program       <-- AST of statements
-   |  neume_dsl::schedule
-   v
-Schedule { bpm, ppq, voices: BTreeMap<String, Pattern>, sections: Vec<SectionPlan> }
-   |  neume_live::from_program
-   v
-neume_live::Session
-```
+### Stage 2: walk (`neume-dsl::walk`)
 
-`schedule` runs `eval_pattern_expr` over every `let` and `voice`
-body to produce a `Pattern`. `from_program` turns the schedule into
-a `Session` (tracks + scenes + clips), assigning each track a
-routing string from its bus declaration.
+The walker at [`crates/neume-dsl/src/walk.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/walk.rs) consumes the syntax tree and produces a `Program`: a tagged-union AST of every statement and expression. The walker runs the lexical-position-tagging, type-checking, and theory-axis-binding passes; ill-typed programs surface as `WalkError`s here.
 
-### Live playback
+The `Program` shape lives in [`crates/neume-dsl/src/ast.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/ast.rs). Top-level statements include `Stmt::Voice`, `Stmt::Bus`, `Stmt::Section`, `Stmt::Lens`, `Stmt::Let`, etc.
 
-```text
-LiveRuntime::start(session, options)
-   |
-   +--- builds Transport
-   |
-   +--- builds Engine (optionally with external MidiSink, OscSink)
-   |
-   +--- moves (engine, session, launcher) into block_fn
-   |
-   +--- AudioSink::open spawns the cpal callback thread
+### Stage 3: schedule (`neume-dsl::schedule`)
 
-per cpal callback ("audio thread"):
-   block_fn(frames):
-      drain Command channel into apply_command
-      compute (start, end) tick window
-      launcher.flush(session, engine, start)
-      batch = engine.pump_block_window(start, end, frames)
-      for ev in batch where event_goes_to_synth(ev):
-          DefaultSynth.{note_on,note_off,cc,pitch_bend}
-      DefaultSynth.render_block(out, frames)
-      publish atomic metrics
-      return out
-   AudioSink writes out into the cpal device buffer (channel-aware)
-```
+The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs) evaluates each `voice` declaration's RHS into a `Pattern<MidiEvent>`. This is the stage that resolves:
 
-The audio thread holds: `Engine` (via `Arc`), the captured
-`Launcher`, the captured `Session` (mutated in place by
-`apply_command`), the captured `DefaultSynth`, the captured
-`Receiver<Command>`. Nothing else has handles to these objects;
-the UI thread communicates exclusively through the command channel
-and reads telemetry from `Metrics`.
+- Mini-notation strings into per-event MIDI data.
+- `>>` and `||` combinators into shifted / merged event lists.
+- `|>` lens applications by looking up the lens in the registry and calling its `apply` method.
+- `repeat(N)`, `rest(N)`, `strip(...)`, `fade_in / fade_out` and other library combinators.
+- `let`-binding references.
 
-### File export
+The output is a `HashMap<String, Pattern<MidiEvent>>` mapping voice names to materialised patterns. Plus per-voice metadata (which bus they route to), plus the section / scene structure.
 
-```text
-source.neu --schedule--> Schedule
-                              |
-            select voice by --track-name
-                              v
-                            Pattern
-                              |
-              neume_output::midi / lilypond / musicxml / rpp
-                              v
-                           output file
-```
+### Stage 3': denote (`neume-dsl::denote`)
 
-## Real-time discipline
+In parallel with the schedule pass, the denote pass at [`crates/neume-dsl/src/denote.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/denote.rs) emits a panproto-schema Schema for the program. This Schema is the input to the panproto-vcs repository ([`crates/neume-history`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-history)) and to the olog projection ([`crates/neume-olog`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-olog)). The denote pass is what makes neume programs versionable as schemas rather than as text.
 
-### What lives on the audio thread
+### Stage 4: materialise (`neume-live::from_program`)
 
-- `Transport` (lock-free atomic state)
-- `Engine` (shared via `Arc`; the scheduler is behind a `Mutex`,
-  briefly locked once per block)
-- `Session` (moved into the closure; only the audio thread mutates
-  it via `apply_command`)
-- `Launcher` (moved into the closure)
-- `DefaultSynth` (moved into the closure)
-- `Receiver<Command>` (drained per block via `try_recv`)
-- Scratch buffers (preallocated, grown only when the block size
-  exceeds the current capacity)
+[`from_program`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/from_program.rs) takes the scheduled program and the program AST and builds a `Session`: tracks (one per voice), scenes (one per section), mixer state, send routes, plugin instances. The `LiveRuntime` ([`crates/neume-live/src/runtime.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/runtime.rs)) wraps the session with a command channel, transport state, and a launcher.
 
-### What does not live on the audio thread
+### Stage 5: pump audio (`neume-rt::Engine`)
 
-- `Vec<f32>` allocation for the block result: the closure returns
-  `out_buf[..stereo_len].to_vec()` on every call. This is the one
-  remaining heap allocation per block; see the
-  [audio_out contract](runtime.md#audiosink) for why.
-- `MidiSink`'s `connect` / `disconnect`: happens at construction
-  time on the calling thread, not the audio thread.
-- Tree-sitter parsing, AST walking, scheduling: all UI-thread work
-  done before `LiveRuntime::start`.
+The audio callback runs on a dedicated thread at the host audio buffer size (typically 256 or 512 frames). On each callback:
 
-### Communication channels
+1. The transport's `advance(N_frames)` method moves the playhead.
+2. The scheduler drains events whose start ticks fall within the new buffer.
+3. Each event is dispatched to its bus's host: built-in synth, CLAP / VST3 plugin, external MIDI port, OSC sender, or CV out.
+4. The synth and plugins render audio into per-bus buffers.
+5. The mixer (`mix_block` in [`crates/neume-live/src/mixer.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/mixer.rs)) sums the bus buffers with their respective gains and pans into the master.
+6. The send returns (reverb, delay, compressor) process their inputs into the master.
+7. The master goes to the audio output (cpal) or to the WAV writer.
 
-| Channel | Direction | Backing |
-|---|---|---|
-| `LiveRuntime::cmd_tx` -> `cmd_rx` | UI -> audio | `crossbeam_channel::bounded(256)` |
-| Synth pending events | audio -> audio (inside closure) | `Vec<PendingEvent>`, sorted by frame offset each block |
-| `MidiSink::send` -> sender thread | audio -> midir | `crossbeam_channel::bounded(4096)` |
-| `Metrics` atomics | audio -> UI | `AtomicU{8,32,64,size}`, `AtomicBool`, `AtomicI64` |
-| `Launcher.queue` | UI / audio -> audio | `Vec<PendingLaunch>` mutated only on the audio thread |
+The audio callback is the only thread that touches audio buffers; all command flow (parameter changes, launch requests, scene transitions) goes through atomic / lock-free channels.
 
-## Build / test invariants
+### Stage 6: render or play
 
-- `cargo test --workspace` is expected to pass on every commit.
-- `cargo clippy --workspace --all-targets` produces no warnings;
-  warnings are fixed at source, not suppressed.
-- Grammar regeneration: `cd crates/neume-grammar && tree-sitter
-  generate` after editing `grammar.js`. The generated
-  `parser.c` and `node-types.json` are checked in.
+`neume play` opens the default audio output via cpal and pumps audio until Ctrl-C. `neume play --render-to PATH.wav` swaps the audio device for an offline WAV writer running in tight-loop mode (no real-time pacing; the engine pumps audio blocks as fast as the host can handle, writing each into the WAV).
 
-## Documentation conventions
+## The export paths
 
-This book uses the [Diátaxis](https://diataxis.fr) layout. The
-[Implementation status](implementation-status.md) page is the
-truth table for what is wired vs. specification-only.
+`neume export -i FILE -o PATH -f FORMAT` does not go through the LiveRuntime. Instead, after Stage 3 the schedule's `Pattern<MidiEvent>` per voice is fed to one of the writers in [`crates/neume-output/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-output) (or for Lilypond, the foreign-language bridge in [`crates/neume-foreign/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign)). The result is a file, not a sound.
+
+This is what makes neume composition reproducible: the same `.neu` source produces the same MIDI / MusicXML / Lilypond / Reaper RPP every time, because Stages 1-3 are deterministic and the writers are pure functions of the schedule. The only place randomness enters is in lenses with explicit seed arguments (`humanize(8, 4, 42)`) and in stochastic chooser expressions (`weighted_choice [...]`).
+
+## Cross-cutting concerns
+
+### Real-time safety
+
+The audio callback is lock-free, allocation-free, and bounded-time. The DSL's parsing and scheduling happen on the main thread; only the materialised `LiveRuntime` crosses the boundary to the audio thread. Parameter changes happen through `arc-swap`-protected pointers (atomic pointer swaps; the old state lives long enough for the audio thread to finish reading it).
+
+See [Explanation: scheduling and real-time safety](./scheduling-and-rt-safety.md) for the full discipline.
+
+### Language views
+
+The TUI's language-view switching does NOT rebuild the LiveRuntime. Switching from Native to Lilypond view re-renders the source pane through the Lilypond bridge in `neume-foreign`, but the underlying schedule and runtime are untouched. Edits in a foreign view parse back through the inverse lens; on save the canonical `.neu` source is updated and the runtime reparses.
+
+### Plugin hosting
+
+CLAP and VST3 plugins live in-process. The engine boots them through `clack-host` (CLAP) and `vst3` (VST3); their audio rendering runs inside the audio callback, their MIDI input flows through the same scheduler as built-in voices, their native GUIs open via `objc2` on macOS (or future per-platform window managers).
+
+### History and olog
+
+The denote pass (Stage 3') produces a Schema. The Schema flows into:
+
+- **`neume-history`**: a panproto-vcs repository. Each `save` commits a revision; `history diff` shows the structural difference between revisions; `history blame` traces attribution; `history merge` is a three-way Schema merge.
+- **`neume-olog`**: a Spivak olog over the program's concepts (voices, buses, sends, groups, lenses, recipes). The olog is a categorical knowledge graph; queries like "which voices route through `room`?" become path queries.
+
+## See also
+
+- [Reference: crate map](../reference/crate-map.md) for what each crate does in isolation.
+- [Explanation: scheduling and real-time safety](./scheduling-and-rt-safety.md).
+- [Explanation: composition history](./composition-history.md).
+- [Explanation: foreign bridges](./foreign-bridges.md).

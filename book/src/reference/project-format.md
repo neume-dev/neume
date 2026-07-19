@@ -1,106 +1,129 @@
-# `.neume-project` file format
+# Project file (`.neume-project`)
 
-A `.neume-project` file is a versioned JSON document holding every
-mutable runtime knob that lives outside the `.neu` source: mixer
-faders, sends, mute / solo / arm bits, plugin parameter overrides,
-and transport overrides.
+A `.neume-project` is a JSON snapshot of the runtime state for a `.neu` source file: transport state, mixer settings, send levels, plugin parameters, plugin mappings, scene assignments. The format is defined in [`crates/neume-live/src/project.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/project.rs).
 
-## Top-level shape
+Conceptually: the `.neu` file is the *composition*, the `.neume-project` is the *performance state*. The same composition can be performed many ways; each performance saves a different project.
 
-```jsonc
-{
-  "version": 1,
-  "neume_version": "0.1.0",
-  "created_at": "2026-05-14T12:34:56Z",
-  "updated_at": "2026-05-14T12:34:57Z",
-  "source_file": "piece.neu",
-  "source_sha256": "ba7816bf...",
-  "transport": {
-    "bpm": 120.0,
-    "launch_quantize": "bar"
-  },
-  "tracks": [
-    {
-      "name": "lead",
-      "volume_db": -3.0,
-      "pan": 0.25,
-      "mute": false,
-      "solo": false,
-      "arm": false,
-      "sends": [
-        { "target": "reverb_bus", "amount_db": -12.0, "mode": "post", "enabled": true }
-      ],
-      "plugin_param_overrides": [
-        { "param_id": 42, "param_name": "Cutoff", "value": 0.65 }
-      ]
-    }
-  ]
+## Writing a project
+
+```text
+neume save-project FILE.neu -o PROJECT.json
+```
+
+Boots a fresh runtime against `FILE.neu`, captures the default state, writes it to `PROJECT.json`.
+
+## Reading a project
+
+```text
+neume load-project PROJECT.json
+```
+
+Locates `PROJECT.json`'s referenced `.neu` source, boots a runtime against it, applies the project's overrides through the `Project::apply_to` method.
+
+## Schema
+
+```rust
+pub struct Project {
+    pub version: u32,
+    pub source_file: PathBuf,
+    pub source_sha256: String,
+    pub created_at: String,                  // RFC 3339 timestamp
+    pub neume_version: String,
+    pub transport: TransportState,
+    pub tracks: Vec<TrackState>,
+    pub sends: Vec<SendState>,
+    pub click: bool,
+    pub count_in_bars: u32,
+    pub plugin_param_overrides: Vec<PluginParamOverride>,
+    pub midi_clock: Option<MidiClockSessionConfig>,
 }
 ```
 
-## Field reference
+`CURRENT_VERSION` is `1`. Loading a project with `version > CURRENT_VERSION` returns an error; loading `version < CURRENT_VERSION` triggers a migration (the migration registry is empty today; format version is a forward-compat slot).
 
-### Header
+### `source_file` and `source_sha256`
 
-- `version` (`u32`): schema version. The loader refuses files whose
-  version is newer than [`neume_live::project::CURRENT_VERSION`].
-- `neume_version` (`String`): build version that wrote the file
-  (informational).
-- `created_at`, `updated_at` (`String`): RFC3339 UTC timestamps. The
-  `content_hash` deliberately excludes these so two captures of the
-  same live state compare equal.
-- `source_file` (`String`): path to the `.neu` source. Absolute
-  paths pass through; relative paths are resolved next to the
-  project file.
-- `source_sha256` (`String`): SHA-256 hex digest of the source bytes
-  at save time. Drives the drift warning on load.
+`source_file` is informational; the CLI always loads the positional `<FILE>` argument. `source_sha256` is the SHA-256 of the source file's bytes at the moment of project capture; a mismatch on load is reported as an `ApplyDiagnostic::SourceShaMismatch` warning but the apply still runs.
 
-### `transport`
+### `TransportState`
 
-- `bpm` (`Option<f64>`): live BPM override. `null` keeps the
-  source's `@bpm`.
-- `launch_quantize` (`String`): one of `none`, `bar`, `half_bar`,
-  `beat`, `sixteenth`.
+```rust
+pub struct TransportState {
+    pub bpm: f64,
+    pub current_bar: f64,
+    pub looping: bool,
+}
+```
 
-### `tracks[]`
+### `TrackState`
 
-One entry per source track. Tracks are matched by `name` on load
-(not by index), so a project saved against a session whose track
-ordering shifts still finds its target.
+```rust
+pub struct TrackState {
+    pub name: String,
+    pub volume_db: f32,
+    pub pan: f32,
+    pub muted: bool,
+    pub soloed: bool,
+    pub sends: Vec<SendState>,
+    pub plugin_state: Option<Vec<u8>>,
+}
+```
 
-- `name` (`String`)
-- `volume_db` (`f32`)
-- `pan` (`f32`, range `-1.0..=1.0`)
-- `mute`, `solo`, `arm` (`bool`)
-- `sends[]`: array of send slots:
-  - `target` (`String`): destination track name (must be a `send`
-    return track).
-  - `amount_db` (`f32`)
-  - `mode` (`"pre"` | `"post"`)
-  - `enabled` (`bool`)
-- `plugin_param_overrides[]`: array of plugin parameter overrides:
-  - `param_id` (`u32`): plugin-stable parameter id at save time.
-  - `param_name` (`String`): human-readable parameter name; preferred
-    on load so a plugin that renumbers parameters between versions
-    still picks the right knob.
-  - `value` (`f32`): plain (non-normalized) parameter value.
+The `plugin_state` field carries serialised plugin state (CLAP / VST3 preset bytes) for plugins on the track.
 
-## Determinism
+### `PluginParamOverride`
 
-The format is byte-stable on a fixed input: fields are written in
-declaration order, send slots are kept in their declaration order,
-and plugin parameter overrides are sorted by `param_id` ascending.
+```rust
+pub struct PluginParamOverride {
+    pub track: String,
+    pub param_index: u32,
+    pub value: f64,
+}
+```
 
-## Partial restores
+Per-parameter override on a plugin instance. Applied after the track's `plugin_state` blob is loaded, so it can selectively re-set parameters the preset would otherwise reset.
 
-On apply (see [`neume_live::Project::apply_with_source`]):
+## Diffing two projects
 
-- the loader-side source SHA is compared against the saved value;
-  a mismatch downgrades the apply path to the safe subset (mixer
-  state and by-name plugin overrides only),
-- unknown track names become `ApplyDiagnostic::UnknownTrack`,
-- unknown send targets become
-  `ApplyDiagnostic::UnknownSendTarget`,
-- plugin parameters that can't be re-resolved become
-  `ApplyDiagnostic::UnknownPluginParam`,
-- everything else applies cleanly.
+```text
+neume diff-project FROM.json TO.json
+```
+
+Prints a human-readable diff: which bus levels changed, which plugin params, which mixer settings, what scene assignments moved. The implementation is at [`crates/neume-cli/src/diff_project.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cli/src/diff_project.rs).
+
+Use case: at the end of a live set you save a project; at the start of the next set you save another; the diff shows what changed during the performance.
+
+## Apply diagnostics
+
+`Project::apply_to` returns a list of `ApplyDiagnostic` values reporting non-fatal issues:
+
+```rust
+pub enum ApplyDiagnostic {
+    SourceShaMismatch { expected: String, actual: String },
+    UnknownTrack { name: String },
+    UnknownSend { name: String },
+    PluginStateRejected { track: String, error: String },
+    VersionMigrated { from: u32, to: u32 },
+}
+```
+
+These are surfaced in the CLI as warnings on stderr; the load proceeds. A user who wants to fail-fast on a mismatch wraps `load-project` in a check that examines the warning output.
+
+## SHA verification workflow
+
+The expected workflow:
+
+1. Save the `.neu` file.
+2. `neume save-project FILE.neu -o set1.json`.
+3. Perform / iterate on the `.neu` file.
+4. `neume save-project FILE.neu -o set2.json`.
+5. `neume diff-project set1.json set2.json` to see what changed.
+6. Commit both projects + the `.neu` file together in version control.
+
+When loading a project against a modified `.neu` source, the SHA mismatch warning prompts you to either update the project (re-save) or roll back the source.
+
+## See also
+
+- [Reference: CLI](./cli.md) for the `save-project`, `load-project`, `diff-project` subcommands.
+- [How-to: save and load a runtime project](../how-to/save-load-project.md).
+- Implementation: [`crates/neume-live/src/project.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/project.rs).

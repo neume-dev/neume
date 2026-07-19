@@ -1,270 +1,198 @@
-# Expression semantics
+# Expressions
 
-> **Status: Wired (most forms).** `eval_pattern_expr` evaluates
-> atoms (`PitchAtom`, `Number`, `Fraction`, `Symbol`, `StringLit`,
-> `MiniString`), `Identifier`, `Compose` (`>>`), `Stack` (`||`),
-> `Pipe` (`|>`) over the full lens table, `Call` (`rest`, `mini`,
-> `random`, `probability`), `Do`, `Branch`, `Commit`, `Perform`
-> (silence outside an improv kernel), `LoopForever`, `Cycle`,
-> `WeightedChoice`, and `Automate` (lifted into a `Clip::Automation`
-> at the voice level). Arithmetic / numeric `BinOp`s lower to
-> `panproto_expr` via `to_panproto.rs` for the theory layer.
-> Higher-order forms still produce `UnschedulableVoiceBody`:
-> `If`, `Match`, `Let in`, `Quote`, `Arc`, `At`, `Record`. See
-> [Composition operators](../../reference/composition-operators.md)
-> and [Implementation status](../implementation-status.md#dsl-surface).
-
-The interpretation function for expressions has type
+This chapter gives the denotation function for expressions:
 
 $$
-\llbracket \cdot \rrbracket_{\Gamma}
-\;:\; \mathbf{Expr} \to \mathrm{Tm}(T_{\mathrm{curr}}, \mathit{sort})
+\llbracket \cdot \rrbracket : \mathsf{Expr} \to \mathsf{Env} \to \mathsf{Value}.
 $$
 
-where $\Gamma \in \mathrm{Env}$ is the environment in scope and the
-output sort is determined by the input expression's structure.  We
-make $\Gamma$ implicit when it is unchanged.
+## Surface and abstract syntax
 
-A failure of a clause to apply is a *type error*; we annotate
-clauses with the well-formedness preconditions they require.
+The surface is in [Reference: expressions](../../reference/expressions.md). The abstract syntax follows the surface one-to-one; `Expr` is a tagged enum at [`crates/neume-dsl/src/ast.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/ast.rs).
 
-## 1. Atoms
+## Semantic domain
+
+Expressions denote `Value` values. The full `Value` lattice is in [Semantic domains](./02-domains.md).
+
+## Interpretation
+
+We define $\llbracket e \rrbracket\,\rho$ by structural induction on $e$. We write $\rho$ for an environment, $\rho[x \mapsto v]$ for environment extension.
+
+### Atoms
 
 $$
 \begin{aligned}
-\llbracket \mathrm{PitchAtom}(m, s) \rrbracket
-    &= \mathrm{pitch\_of\_midi}(m) \quad (\,\mathrm{Pitch}\,) \\
-\llbracket \mathrm{Number}(v, \mathit{is\_float}) \rrbracket
-    &= \mathit{coerce}_v(v) \quad (\,\mathrm{Number}\,) \\
-\llbracket \mathrm{Fraction}(n, d) \rrbracket
-    &= \mathit{ratio}(n, d) \quad (\,\mathrm{Duration} \uplus \mathrm{Real}\,) \\
-\llbracket \mathrm{Symbol}(n) \rrbracket
-    &= \mathrm{tag}(n) \quad (\,\mathrm{Symbol}\,) \\
-\llbracket \mathrm{StringLit}(v) \rrbracket
-    &= v \quad (\,\mathrm{String}\,) \\
-\llbracket \mathrm{MiniString}(\mathit{src}) \rrbracket
-    &= \mathrm{parseMini}(\mathit{src}) \quad (\,\mathrm{Pattern}\,)
+\llbracket \mathsf{Lit}(n) \rrbracket\,\rho &= \mathsf{Int}(n) \quad (n \in \mathbb{Z})\\
+\llbracket \mathsf{Lit}(f) \rrbracket\,\rho &= \mathsf{Float}(f) \quad (f \in \mathbb{R})\\
+\llbracket \mathsf{Lit}(s) \rrbracket\,\rho &= \mathsf{String}(s)\\
+\llbracket \mathsf{Mini}(m) \rrbracket\,\rho &= \mathsf{Pattern}(\llbracket m \rrbracket_{\mathsf{mini}})\\
+\llbracket \mathsf{Ident}(x) \rrbracket\,\rho &= \rho(x) \quad (\bot \text{ if undefined})\\
+\llbracket \mathsf{Symbol}(s) \rrbracket\,\rho &= \mathsf{Symbol}(s)\\
+\llbracket \mathsf{List}([e_1, \ldots, e_n]) \rrbracket\,\rho &= \mathsf{List}([\llbracket e_1 \rrbracket\,\rho, \ldots, \llbracket e_n \rrbracket\,\rho])\\
+\llbracket \mathsf{Tuple}((e_1, \ldots, e_n)) \rrbracket\,\rho &= \mathsf{Tuple}([\llbracket e_1 \rrbracket\,\rho, \ldots, \llbracket e_n \rrbracket\,\rho])\\
+\llbracket \mathsf{Record}(\mathsf{Name}, \{f_i = e_i\}_i) \rrbracket\,\rho &= \mathsf{Record}(\mathsf{Name}, \{f_i \mapsto \llbracket e_i \rrbracket\,\rho\})
 \end{aligned}
 $$
 
-The $\mathrm{parseMini}$ is the function denoted by
-`neume.notation.parse_mini`; its own semantics is given by the
-panproto `tidal_mini` grammar walker.
-
-The fraction's output sort is context-dependent: as a meter
-component or duration it lives in $\mathrm{Duration}$; as a tempo
-ratio it lives in $\mathbb{R}$.  The parser's elaborator picks
-the sort from the surrounding expression's expected sort.
-
-## 2. Identifiers
-
-Resolution is environment lookup:
+### Binary operators
 
 $$
-\llbracket \mathrm{Identifier}(n) \rrbracket_\Gamma \;=\;
+\llbracket e_1\,\mathsf{op}\,e_2 \rrbracket\,\rho = \mathsf{op}^{\sharp}(\llbracket e_1 \rrbracket\,\rho, \llbracket e_2 \rrbracket\,\rho)
+$$
+
+where $\mathsf{op}^{\sharp}$ is the value-level operator. Specifically:
+
+| $\mathsf{op}$ | $\mathsf{op}^{\sharp}$ |
+| --- | --- |
+| `+`, `-`, `*`, `/` | Numeric arithmetic with type promotion (Int → Float on mixed). |
+| `==`, `!=` | Structural equality. |
+| `<`, `<=`, `>`, `>=` | Numeric ordering. |
+| `&&`, `\|\|` | Short-circuit boolean. |
+| `>>` | Pattern sequential composition (see [Patterns and events](./05-patterns.md)). |
+| `\|\|` (on patterns) | Pattern parallel stack. |
+| `\|>` | Lens application: $\llbracket p\,\|>\,\ell \rrbracket\,\rho = \mathsf{apply}(\llbracket \ell \rrbracket\,\rho, \llbracket p \rrbracket\,\rho)$. |
+
+The grammar's `||` operator is overloaded: between two boolean expressions it is boolean OR; between two patterns it is parallel stack. The type-directed dispatch happens in the walker; we treat them as separate operators at this level.
+
+### Conditional
+
+$$
+\llbracket \mathsf{If}\,c\,\mathsf{Then}\,e_1\,\mathsf{Else}\,e_2 \rrbracket\,\rho =
 \begin{cases}
-v       & \text{if } \Gamma(n) = \mathrm{TermBinding}(A, v) \\
-\bot    & \text{if } n \notin \mathrm{dom}(\Gamma) \quad (\text{static error})
+\llbracket e_1 \rrbracket\,\rho & \text{if } \llbracket c \rrbracket\,\rho = \mathsf{Bool}(T) \\
+\llbracket e_2 \rrbracket\,\rho & \text{if } \llbracket c \rrbracket\,\rho = \mathsf{Bool}(F) \\
+\bot & \text{otherwise}.
 \end{cases}
 $$
 
-For a $\mathrm{ModuleBinding}$, the identifier is *not* a value;
-it must be projected (`M.x`) before evaluation.
-
-## 3. Algebraic combinators
-
-The three pattern combinators are sugar for ops in the spine
-sub-theory of $T_{\mathrm{curr}}$:
+### Let
 
 $$
-\begin{aligned}
-\llbracket \mathrm{Pipe}(e_1, e_2) \rrbracket
-    &= \mathrm{apply\_lens}(\llbracket e_2 \rrbracket, \llbracket e_1 \rrbracket) \\
-\llbracket \mathrm{Compose}(e_1, e_2) \rrbracket
-    &= \mathrm{seq}(\llbracket e_1 \rrbracket, \llbracket e_2 \rrbracket) \\
-\llbracket \mathrm{Stack}(e_1, e_2) \rrbracket
-    &= \mathrm{stack}(\llbracket e_1 \rrbracket, \llbracket e_2 \rrbracket)
-\end{aligned}
+\llbracket \mathsf{Let}\,x = e_1\,\mathsf{In}\,e_2 \rrbracket\,\rho = \llbracket e_2 \rrbracket\,\rho[x \mapsto \llbracket e_1 \rrbracket\,\rho].
 $$
 
-For $\mathrm{Pipe}$, $\llbracket e_2 \rrbracket$ must have sort
-$\mathrm{Lens}(A, B)$ for some $A, B$ where $\llbracket e_1 \rrbracket
-\;:\; A$; the resulting term has sort $B$.
-
-For $\mathrm{Compose}$ and $\mathrm{Stack}$, both arguments must
-have sort $\mathrm{Pattern}$.
-
-The $\mathrm{seq}$ and $\mathrm{stack}$ ops are unitary
-($\mathrm{seq}(\mathrm{empty}, p) = p$) and associative; the parser
-flattens chains $a >> b >> c$ into $\mathrm{seq}(a, \mathrm{seq}(b, c))$
-on the right (this is forced by the grammar's left-associativity of
-`>>` plus the algebraic associativity).
-
-## 4. Arithmetic and unary
+### Function call
 
 $$
-\begin{aligned}
-\llbracket \mathrm{BinOp}(\oplus, e_1, e_2) \rrbracket
-    &= \mathrm{op}_\oplus(\llbracket e_1 \rrbracket, \llbracket e_2 \rrbracket) \\
-\llbracket \mathrm{Unary}(-, e) \rrbracket
-    &= \mathrm{op}_-(\llbracket e \rrbracket) \\
-\llbracket \mathrm{Unary}(!, e) \rrbracket
-    &= \neg \llbracket e \rrbracket
-\end{aligned}
-$$
-
-Sort inference unifies the two operands of $\mathrm{BinOp}$; mixed
-$\mathbb{Z}$/$\mathbb{R}$ promotes to $\mathbb{R}$.  Unary
-$-$ requires a numeric sort; $!$ requires $\mathbb{B}$.
-
-## 5. Calls and macros
-
-The call form has two regimes; built-in op and user macro:
-
-$$
-\llbracket \mathrm{Call}(f, \vec{e}, \vec{k}) \rrbracket \;=\;
+\llbracket f(e_1, \ldots, e_n) \rrbracket\,\rho =
 \begin{cases}
-\omega(\llbracket \vec{e} \rrbracket, \llbracket \vec{k} \rrbracket)
-    & \text{if } f \in \Omega_{T_{\mathrm{curr}}} \\
-\Pi_T(\omega_f)(\llbracket \vec{e} \rrbracket, \llbracket \vec{k} \rrbracket)
-    & \text{if } f \in \mathrm{dom}(\Gamma)
-        \text{ and } \Gamma(f) = \mathrm{MacroBinding}(\omega_f) \\
-\bot   & \text{otherwise}
+\llbracket b \rrbracket\,\rho_c[x_1 \mapsto v_1, \ldots, x_n \mapsto v_n] & \text{if } \llbracket f \rrbracket\,\rho = \mathsf{Closure}(\rho_c, \lambda (x_1, \ldots, x_n).\,b) \\
+\mathsf{builtin}_f(v_1, \ldots, v_n) & \text{if } f \text{ is a built-in name} \\
+\bot & \text{otherwise}
 \end{cases}
 $$
 
-The first clause is direct application of an op in
-$T_{\mathrm{curr}}$.  The second clause: a macro is an op
-$\omega_f \in \Omega_{T_{\mathrm{macros}}}$ with a directed equation
-$\omega_f(\vec{x}) \mapsto t$ in $\Pi_T$; we compute $\omega_f(\vec{e})$
-and rewrite to its normal form using $\Pi_T$.  Confluence of $\Pi_T$
-makes this canonical.
+where $v_i = \llbracket e_i \rrbracket\,\rho$. Built-in names cover the lens registry (`humanize`, `swing`, ...), the modulator constructors (`lfo`, `env`, `cc`), and helpers like `repeat`, `rest`.
 
-Keyword arguments $\vec{k}$ are unified with the named parameters of
-$\omega$'s signature; positional arguments fill the unnamed slots in
-declaration order.
-
-## 6. Field access and indexing
+### Field and index
 
 $$
 \begin{aligned}
-\llbracket \mathrm{FieldAccess}(e, f) \rrbracket
-    &= \pi_f(\llbracket e \rrbracket) \\
-\llbracket \mathrm{Index}(e, i) \rrbracket
-    &= \llbracket e \rrbracket[\llbracket i \rrbracket]
+\llbracket e.f \rrbracket\,\rho &=
+\begin{cases}
+v & \text{if } \llbracket e \rrbracket\,\rho = \mathsf{Record}(\_, \{f \mapsto v, \ldots\}) \\
+\bot & \text{otherwise}
+\end{cases} \\
+\llbracket e[i] \rrbracket\,\rho &=
+\begin{cases}
+v_i & \text{if } \llbracket e \rrbracket\,\rho = \mathsf{List}([v_0, \ldots, v_{n-1}]) \land 0 \le i < n \\
+\bot & \text{otherwise}
+\end{cases}
 \end{aligned}
 $$
 
-For $\mathrm{FieldAccess}$, $\llbracket e \rrbracket$ must inhabit a
-$\mathrm{Record}$ sort (a `dx.Model`) carrying field $f$, *or* a
-module binding whose body exports $f$.
-
-For $\mathrm{Index}$, the indexed value must have an indexable sort
-(list, tuple, indexed family); the index sort must match.
-
-## 7. Lists
+### Match
 
 $$
-\llbracket \mathrm{ListExpr}(\vec{e}) \rrbracket
-    \;=\; [\,\llbracket e_1 \rrbracket, \dots, \llbracket e_n \rrbracket\,]
+\llbracket \mathsf{Match}\,e\,\mathsf{With}\,[p_i \to b_i] \rrbracket\,\rho = \llbracket b_j \rrbracket\,\rho'
 $$
 
-A list's element sort is unified across $\vec{e}$; if all elements
-have sort $\mathrm{Pitch}$ the list inhabits $\mathrm{Chord}$, etc.
-A heterogeneous list is sort-erased to $\mathrm{List}(\mathrm{Any})$
-*only* via an explicit `as :any` annotation; otherwise it is a
-type error.
+where $j$ is the smallest index such that $p_j$ matches $\llbracket e \rrbracket\,\rho$, $\rho'$ is $\rho$ extended with the bindings $p_j$ introduces, and $\bot$ if no pattern matches.
 
-## 8. Quotation
+### Do-block
 
 $$
-\llbracket \mathrm{Quote}(r, e) \rrbracket
-    \;=\; \mathrm{quote}_r(\llbracket e \rrbracket)
+\llbracket \mathsf{Do}\,[\sigma_1, \ldots, \sigma_n] \rrbracket\,\rho = \mathsf{run}_{\mathsf{do}}(\rho, [\sigma_1, \ldots, \sigma_n])
 $$
 
-Quotation captures a sub-term *by reference*: the runtime reads the
-named voice/section/cell at $r$ and pipes it through the
-transformation $e$.  Used for cross-section reuse and
-sample-quoting.
+where $\mathsf{run}_{\mathsf{do}}$ threads an environment through the do-block, evaluating each statement in order. `let` extends the environment; `yield` accumulates a value into the do-block's output sequence; bare expressions evaluate for their effect (or for their value, in the kernel-monad case).
 
-## 9. At-focus
-
-$$
-\llbracket \mathrm{At}(e, R) \rrbracket
-    \;=\; \mathrm{focus}_R(\llbracket e \rrbracket)
-$$
-
-The $\mathrm{focus}$ op restricts a Pattern's effective domain to
-the range $R$ (a bar range, a tick window, or a cycle range; see
-[02-domains](02-domains.md)).  It is the standard *zoom-in* lens-focus.
-
-## 10. Match
-
-$$
-\llbracket \mathrm{Match}(e, [\,(p_1, e_1), \dots, (p_k, e_k)\,]) \rrbracket
-    \;=\; \mathrm{match}(\llbracket e \rrbracket, [\,(p_i, \llbracket e_i \rrbracket)\,])
-$$
-
-Pattern matching dispatches on the discriminator of a
-$\mathrm{TaggedUnion}$ value, or on a literal/wildcard.  Coverage
-checking is performed by `panproto.check_coverage`; non-exhaustive
-matches are rejected at parse time.
-
-## 11. If, Let, Do
+### Effect operations
 
 $$
 \begin{aligned}
-\llbracket \mathrm{If}(c, t, e) \rrbracket
-    &= \mathrm{if}(\llbracket c \rrbracket, \llbracket t \rrbracket,
-                   \llbracket e \rrbracket) \\
-\llbracket \mathrm{Let}(n, e_1, e_2) \rrbracket
-    &= \llbracket e_2 \rrbracket_{\Gamma[n \mapsto \llbracket e_1 \rrbracket]} \\
-\llbracket \mathrm{Do}(\mathit{body}) \rrbracket
-    &= \text{(see [06-effects](06-effects.md))}
+\llbracket \mathsf{perform}\,o(e_1, \ldots, e_n) \rrbracket\,\rho &= \mathsf{Term}(\mathsf{Perform}(o, [\llbracket e_i \rrbracket\,\rho])) \\
+\llbracket \mathsf{branch}\,t\,e \rrbracket\,\rho &= \mathsf{Term}(\mathsf{Branch}(t, \llbracket e \rrbracket\,\rho)) \\
+\llbracket \mathsf{commit}\,t \rrbracket\,\rho &= \mathsf{Term}(\mathsf{Commit}(t))
 \end{aligned}
 $$
 
-`Let` is local lexical extension of $\Gamma$.  `Do` is the
-*algebraic-effects* form; its denotation lives in [06-effects](06-effects.md).
+Effect expressions denote `Term` values; their full semantics is in [Effect monad](./07-effects.md).
 
-## 12. Effect operations
-
-The four effect-related forms have their meaning in
-$\mathrm{Free}_T^\Sigma(A)$:
+### Modulator constructors
 
 $$
 \begin{aligned}
-\llbracket \mathrm{Perform}(\omega, \vec{e}) \rrbracket
-    &= \eta_\Sigma(\omega, \llbracket \vec{e} \rrbracket) \\
-\llbracket \mathrm{Branch}(\tau, e) \rrbracket
-    &= \mathrm{branch}_\tau(\llbracket e \rrbracket) \\
-\llbracket \mathrm{Commit}(\tau) \rrbracket
-    &= \mathrm{commit}_\tau
+\llbracket \mathsf{lfo}(\mathsf{rate}=r, \mathsf{depth}=d, \mathsf{center}=c, \mathsf{shape}=s) \rrbracket\,\rho &= \mathsf{Evaluator}(\mathsf{Lfo}(r, d, c, s)) \\
+\llbracket \mathsf{env}(\mathsf{attack}=a, \ldots) \rrbracket\,\rho &= \mathsf{Evaluator}(\mathsf{Env}(\ldots)) \\
+\llbracket \mathsf{cc}(n) \rrbracket\,\rho &= \mathsf{Evaluator}(\mathsf{Cc}(n))
 \end{aligned}
 $$
 
-These are formally the unit and the two delimited-control
-operations of the algebra.  Their handler-side meaning is in
-[06-effects](06-effects.md).
+The `Evaluator` value is a parameter-stream generator; it lives in [`crates/neume-live/src/param_runtime.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/param_runtime.rs).
 
-## 13. Properties
+### Mini-notation atom
 
-**Sort soundness.** For every $e$, if $\llbracket e \rrbracket$ is
-defined, then it is a closed term in $T_{\mathrm{curr}}$ at a sort
-the sort-inference algorithm computes from $e$.
+$$
+\llbracket \mathsf{Mini}(s) \rrbracket\,\rho = \mathsf{Pattern}(\llbracket s \rrbracket_{\mathsf{mini}})
+$$
 
-**Substitution.** For every $e$, $n \notin \mathrm{fv}(e)$:
-$$\llbracket e \rrbracket_{\Gamma[n \mapsto v]} = \llbracket e \rrbracket_\Gamma.$$
+where $\llbracket \cdot \rrbracket_{\mathsf{mini}} : \mathsf{Mini} \to \mathsf{Pattern}\,\mathsf{MidiEvent}$ is the mini-notation interpretation defined in [Patterns and events](./05-patterns.md).
 
-**Equational soundness.** If $e_1$ and $e_2$ are interchangeable by
-an axiom of $T_{\mathrm{curr}}$, then
-$\llbracket e_1 \rrbracket = \llbracket e_2 \rrbracket$ in
-$\mathrm{Tm}(T, A) / E_T$.
+## Typing
 
-> #### Implementation
->
-> The expression walker
-> `neume_dsl::walk::walk_expr` is the runtime
-> equivalent.  Sort inference is performed by
-> `panproto.check_model`; macro rewriting by
-> `panproto.compile_migration` over the macro's directed equation.
+The typing judgement $\Gamma \vdash e : \tau$ is straightforward Hindley-Milner-style typing. The walker performs type checking during the parse-to-AST pass:
+
+$$
+\dfrac{\Gamma(x) = \tau}{\Gamma \vdash x : \tau} \quad (\text{var})
+$$
+
+$$
+\dfrac{\Gamma \vdash e_1 : \tau_1 \quad \Gamma, x : \tau_1 \vdash e_2 : \tau_2}{\Gamma \vdash \mathsf{Let}\,x = e_1\,\mathsf{In}\,e_2 : \tau_2} \quad (\text{let})
+$$
+
+$$
+\dfrac{\Gamma \vdash p : \mathsf{Pattern} \quad \Gamma \vdash \ell : \mathsf{Lens}}{\Gamma \vdash p\,\|>\,\ell : \mathsf{Pattern}} \quad (\text{pipe})
+$$
+
+$$
+\dfrac{\Gamma \vdash p_1 : \mathsf{Pattern} \quad \Gamma \vdash p_2 : \mathsf{Pattern}}{\Gamma \vdash p_1 \mathsf{>>} p_2 : \mathsf{Pattern}} \quad (\text{seq})
+$$
+
+$$
+\dfrac{\Gamma \vdash p_1 : \mathsf{Pattern} \quad \Gamma \vdash p_2 : \mathsf{Pattern}}{\Gamma \vdash p_1 \mathsf{||} p_2 : \mathsf{Pattern}} \quad (\text{stack})
+$$
+
+The full typing rules are in the walker; the system is undecidable in general (because of `match` plus records) but the conservative checker in [`crates/neume-dsl/src/walk.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/walk.rs) covers every case the grammar admits without explicit type annotations.
+
+## Soundness
+
+The implementation in [`crates/neume-dsl/src/eval.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/eval.rs) computes the same values as the denotation function. We claim:
+
+$$
+\Gamma \vdash e : \tau \implies \forall \rho \models \Gamma.\ \mathsf{eval}(e, \rho) = \llbracket e \rrbracket\,\rho.
+$$
+
+This is verified by the property-test harness at [`crates/neume-dsl/tests/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-dsl/tests) (`ast_shape_drift.rs`, `round_trip.rs`).
+
+## What is intentionally not modelled
+
+- **Effectful evaluation**: this chapter treats expressions as pure denotations into `Value`. The `perform / branch / commit` forms produce `Term` values but their *execution* against a handler is given in [Effect monad](./07-effects.md), not here.
+- **Stream expressions**: `loop forever`, `cycle`, `weighted_choice` produce stream values whose semantics is coalgebraic; we sketch the model in [Patterns and events](./05-patterns.md) and refer to `crates/neume-rt/src/stream_source.rs` for the implementation.
+- **Polymorphism**: the typing system is monomorphic at the surface level. Generic functions exist but they are not first-class; their polymorphic dispatch happens at parse time, not at run time.
+
+## See also
+
+- [Statements](./04-statements.md) for the top-level interpretation that consumes `\llbracket e \rrbracket`.
+- [Patterns and events](./05-patterns.md) for the mini-notation interpretation referenced above.
+- [Effect monad](./07-effects.md) for the `Term` and `Handler` semantics.

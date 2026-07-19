@@ -1,79 +1,58 @@
-# Apply lenses to a pattern
+# Apply lenses to a voice
 
-`neume_lens` ships timing, velocity, and ornament lenses that consume a `Pattern` and return a new `Pattern`. They compose by function composition.
+The pipe operator `|>` applies a lens to its left operand. Multiple lenses chain left-to-right:
 
-## Lens index
-
-| Function | Signature |
-|---|---|
-| `swing` | `(p, swing_ticks, grid) -> Pattern` |
-| `humanize` | `(p, timing_ticks, velocity, seed) -> Pattern` |
-| `apply_groove` | `(p, timing_offsets, velocity_offsets, grid) -> Result<Pattern, GrooveError>` |
-| `apply_groove_template` | `(p, template, grid) -> Result<Pattern, GrooveError>` |
-| `apply_accent_pattern` | `(p, accents, grid, strength) -> Pattern` |
-| `ghost` | `(p, positions, velocity, grid, duration_ticks) -> Pattern` |
-| `chromatic_approach` | `(p, target_position, approach_offset_ticks, velocity, duration_ticks, every_n_bars) -> Pattern` |
-| `add_grace_notes` | `(p, probability, interval, pre_ticks, velocity_drop, direction) -> Pattern` |
-| `fade_in` / `fade_out` | `(p, start_bar, end_bar, min_velocity) -> Pattern` |
-| `velocity_arc` | `(p, start_bar, end_bar, peak_bar, min_scale) -> Pattern` |
-| `apply_phrase_contour` | `(p, phrase_bars, contour, strength) -> Pattern` |
-| `apply_vinyl_drift` | `(p, jitter, seed) -> Pattern` |
-| `push_pull_beats` | `(p, beat_offsets, grid) -> Pattern` |
-| `uniform_noise` | `(p, target, amplitude, seed) -> Pattern` |
-| `strip` | `(p, start_bar, end_bar) -> Pattern` |
-
-## Swing then humanize
-
-```rust
-use neume_core::ticks::SIXTEENTH;
-use neume_lens::{humanize, swing};
-
-let swung   = swing(&pattern, SIXTEENTH / 3, SIXTEENTH);
-let final_p = humanize(&swung, 4, 3, Some(0xC0FFEE));
+```neume
+voice kick on drums = "bd ~ bd ~" |> humanize(4, 3) |> swing(7, 16)
 ```
 
-`swing` pushes every off-grid sixteenth back by a third of a sixteenth (a common shuffle feel). `humanize` then adds at most 4 ticks of timing jitter and at most 3 velocity units, deterministically under the seed.
+`humanize(4, 3)` jitters timing up to 4 ticks and velocity up to 3 units. `swing(7, 16)` shifts odd-grid events by 7 ticks on a 16-tick grid.
 
-## Groove templates from `neume_genres`
+## Compose into a named lens
 
-```rust
-use neume_core::ticks::SIXTEENTH;
-use neume_genres::groove_template;
-use neume_lens::apply_groove_template;
+When the same chain repeats across voices, factor it into a `lens` declaration:
 
-let tpl = groove_template("deep_tech").expect("registered");
-let out = apply_groove_template(&pattern, tpl, SIXTEENTH)?;
+```neume
+lens groove = __in__ |> swing(7, 16) |> humanize(4, 3) |> velocity_arc(0, 16, 10, 0.82)
+
+voice kick  on drums = "bd ~ bd ~"   |> groove
+voice snare on drums = "~ sd ~ sd"   |> groove
+voice hat   on drums = "hh*8"        |> groove
 ```
 
-`neume_genres::GROOVE_TEMPLATES` ships `ambient`, `deep_tech`, and `romanian`.
+`__in__` is the placeholder for "whatever pattern is piped in". The composite lens is registered under the given name and usable wherever a lens is expected.
 
-## Composition order matters
+## Seeded lenses
 
-`humanize` after `swing` lets the jitter ride on top of the swing offsets. Reversing the order makes `swing` quantize away the jitter on every off-grid event. Pick the order that matches the musical intent.
+Lenses that introduce randomness (humanize, vinyl_drift, ghost, color) accept a seed argument:
 
-## From the DSL
-
-The same lenses (and the five core ones added by the schedule:
-`transpose`, `octave`, `delay`, `repeat`, `channel`) are callable
-from a `.neu` file via the `|>` operator:
-
-```text
-@bpm 120
-
-bus drums : synth
-
-voice kick on drums = "bd ~ bd ~" |> humanize(4, 3)
-voice hat  on drums = "hh*8" |> swing(20) |> accent([5, -3, 2, -3])
-voice fill on drums = "sd ~ sd cp" |> ghost([2, 4], 30) |> fade_in(0, 4, 20)
+```neume
+voice hat on drums = "hh*8" |> humanize(4, 3, 17)
 ```
 
-The currently registered DSL-callable lenses are:
-`transpose`, `octave`, `delay`, `repeat`, `channel`, `humanize`,
-`swing`, `fade_in`, `fade_out`, `strip`, `vinyl_drift`, `accent`,
-`ghost`. Arguments are constant-folded so
-`transpose(5 + 2)` and `octave(-2)` work as expected. See
-[Composition operators](../reference/composition-operators.md#built-in-lenses)
-for the full table; the lenses whose argument types are still
-richer than scalars / lists of scalars
-(`grace`, `approach`, `phrase`, `noise`, `push_pull`,
-`velocity_arc`) remain Rust-only for now.
+Seed `17` makes the wobble identical on every render. Without a seed the wobble varies per run.
+
+## Order matters
+
+```neume
+"bd ~ bd ~" |> humanize(4, 3) |> swing(7, 16)
+"bd ~ bd ~" |> swing(7, 16) |> humanize(4, 3)
+```
+
+These produce different patterns: the first humanises the un-swung events, then shifts the odd ones; the second shifts the odd ones, then humanises the shifted events. Convention: structural shifts before timing wobble.
+
+## Use lenses with combinators
+
+Lenses compose with `>>` and `||`:
+
+```neume
+voice line = ((dm7 |> repeat(4)) >> (cmaj9 |> repeat(4)) >> (gmaj |> repeat(4)) >> (dm7 |> repeat(4))) |> phrase(:breathe, 16, 0.18)
+```
+
+The pipe binds tighter than `>>` and `||`, so use parentheses to disambiguate.
+
+## See also
+
+- [Reference: lens catalogue](../reference/lenses.md)
+- [Tutorial: drums chapter](../tutorials/03-microhouse/02-drums.md) for a worked example.
+- [Explanation: lenses and round-trip laws](../explanation/semantics/06-lenses.md)

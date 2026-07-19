@@ -1,43 +1,81 @@
 # Recipe registries
 
-Ten registries in `neume_genres`. List with `neume recipes -a AXIS list`. Print one with `neume recipes -a AXIS show NAME`.
+A *recipe* is a named per-axis parameterisation. Nine axes are registered, one for each musical dimension neume factors:
 
-## `pitch`
+| Axis | Module | What it parameterises |
+| --- | --- | --- |
+| `pitch` | [`pitch_recipes.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/pitch_recipes.rs) | Tuning system, mode, scale |
+| `rhythm` | [`rhythm_recipes.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/rhythm_recipes.rs) | Meter, grouping discipline, accent discipline |
+| `groove` | [`groove_recipes.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/groove_recipes.rs) | Swing, micro-timing, push-pull |
+| `motif` | [`motif_recipes.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/motif_recipes.rs) | Transformation algebra (transposition, inversion, augmentation) |
+| `form` | [`form_recipes.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/form_recipes.rs) | Long-form structure (rondo, sonata, microhouse arrangement, ...) |
+| `control` | [`control_recipes.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/control_recipes.rs) | Surface mappings (controller layouts, sensor protocols) |
+| `space` | [`space_recipes.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/space_recipes.rs) | Spatial encoding (stereo, ambisonic, multichannel) |
+| `timbre` | [`timbre_recipes.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/timbre_recipes.rs) | Synthesis-method choice, spectral structure |
+| `interaction` | [`interaction_recipes.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/interaction_recipes.rs) | Voice-leading discipline, coincidence policy |
 
-`12tet`, `19edo`, `24edo`, `31edo`, `53edo`, `found_object`, `free`, `graphic`, `just`, `pelog`, `pythagorean`, `slendro`, `spectral`, `sruti_22`, `stochastic`
+A `theory AXIS : RECIPE_NAME` declaration binds the program to one recipe on one axis. A `genre` (a coherent multi-axis bundle of recipes) is a record over multiple axes; see [Reference: genres](./genres.md).
 
-## `rhythm`
+## Surface
 
-`aksak_5_8`, `aksak_7_8`, `aksak_9_8`, `aksak_11_8`, `carnatic_adi`, `carnatic_misra_chapu`, `carnatic_rupaka`, `free`, `hindustani_jhaptal`, `hindustani_teental`, `kotekan_polos_sangsih`, `metric_projection`, `polymetric_3v2`, `polymetric_4v3`, `swing_classic`, `western_34`, `western_44`, `western_68`
+```neume
+theory pitch  : dorian
+theory rhythm : four_on_floor
+theory groove : romanian_microhouse_pocket
+theory motif  : lewin_transformations
+```
 
-## `form`
+Recipe lookup happens at the semantic-check pass: an unknown recipe name is reported with a "available recipes on axis X: ..." diagnostic.
 
-`balinese_kebyar`, `gendhing`, `gttm_tree`, `indeterminate_mobile`, `process_additive`, `process_grammar`, `process_phase`, `raga_carnatic`, `raga_hindustani`, `sectional_ambient`, `sectional_pop`, `sonata`, `spectral_arc`, `strophic`, `through_composed`
+## CLI inspection
 
-## `motif`
+List every recipe registered on an axis:
 
-`atonal_set_class`, `carnatic_sangati`, `formula`, `grammar_nonterminal`, `graphic_gesture`, `hindustani_tan`, `rhythm_template`, `sound_object`, `spectral_figure`, `western_pitched`
+```text
+neume recipes pitch
+neume recipes rhythm
+neume recipes groove
+```
 
-## `interaction`
+Print a single recipe's parameters:
 
-`contrary_motion`, `dodge_pulse`, `free`, `heterophony`, `hocket`, `imitation`, `kotekan_polos_sangsih`, `oblique_motion`, `parallel_motion`, `pocket_layer`, `similar_motion`, `sustained_under_pulse`, `syncopated_layer`, `talking_drum`, `unison_doubling`, `voice_leading`
+```text
+neume recipes pitch dorian
+neume recipes rhythm four_on_floor
+```
 
-## `timbre`
+## Cross-axis lifts (the fibration)
 
-`fm_synth`, `found_object`, `free`, `granular_cloud`, `hybrid`, `percussion_class`, `physical_string`, `sampled`, `spectral_template`, `spectromorphological`, `subtractive_synth`, `vocal_formants`, `wavetable`
+A recipe on one axis can be lifted into a context on another axis through the recipe fibration (see [Explanation: recipe fibration](../explanation/recipe-fibration.md)). The lift / project / pushout operations are `panproto_gat::Theory` operations with `check_model`-verified axioms.
 
-## `space`
+## Recipe sample (pitch axis)
 
-`ambisonic_first_order`, `ambisonic_third_order`, `binaural`, `doppler_motion`, `fixed_zones`, `free`, `mono`, `quadraphonic`, `stereo`, `surround_5_1`, `surround_7_1`, `trajectory_2d`, `trajectory_3d`, `wavefield`
+A few of the pitch recipes shipped:
 
-## `control`
+| Recipe | Tuning | Mode / scale |
+| --- | --- | --- |
+| `western_12tet` | 12-TET | Major (default) |
+| `dorian` | 12-TET | D Dorian |
+| `aeolian` | 12-TET | A natural minor |
+| `phrygian` | 12-TET | E Phrygian |
+| `mixolydian` | 12-TET | G Mixolydian |
+| `lydian` | 12-TET | F Lydian |
+| `locrian` | 12-TET | B Locrian |
+| `harmonic_minor` | 12-TET | A harmonic minor |
+| `melodic_minor` | 12-TET | A melodic minor |
+| `pentatonic_minor` | 12-TET | A minor pentatonic |
+| `pentatonic_major` | 12-TET | C major pentatonic |
+| `blues_minor` | 12-TET | A minor blues |
+| `sruti_22` | 22-shruti microtonal | Indian classical |
+| `maqam_rast` | Arabic-maqam quartertonal | Rast |
+| `bohlen_pierce` | Bohlen-Pierce (13-step) | Lambda |
+| `pelog` | Gamelan pelog tuning | Pelog 5-tone |
+| `slendro` | Gamelan slendro tuning | Slendro 5-tone |
 
-`bezier`, `brownian`, `constant`, `cubic_spline`, `exponential_segments`, `expr_lambda`, `free`, `lfo_saw`, `lfo_sine`, `lfo_square`, `lfo_triangle`, `linear_segments`, `ornstein_uhlenbeck`, `ramp`, `recorded_gesture`, `step`
+The full list is in [`pitch_recipes.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/pitch_recipes.rs). The registry is keyed by name; user-defined recipes are added by `let theory_pitch_<name> = ...` in a module that exports `pitch_recipes`.
 
-## `groove`
+## See also
 
-`ahead_of_beat`, `behind_the_beat`, `deep_house_pocket`, `free`, `free_rubato`, `hip_hop_pocket`, `humanised`, `laid_back`, `push`, `recorded_groove`, `romanian_schiopata`, `shuffle`, `strict_grid`, `swing`, `vinyl_drift`
-
-## `groove-templates`
-
-`ambient`, `deep_tech`, `romanian`
+- [Reference: genres](./genres.md) for multi-axis bundles.
+- [Explanation: recipe fibration](../explanation/recipe-fibration.md) for the categorical semantics.
+- Implementation: [`crates/neume-genres/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-genres).

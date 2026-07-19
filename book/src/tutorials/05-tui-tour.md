@@ -1,0 +1,139 @@
+# A live-coding tour of the TUI
+
+Time budget: about twenty minutes.
+
+The TUI is the workshop. The CLI is what you reach for to ship a track; the TUI is where you write it. This tutorial walks through the two modes (composition / improv), the key surfaces, the inspectors, and the scene-launching workflow.
+
+## Open something
+
+Take any of your saved `.neu` files (from the earlier tutorials or from the bundled examples) and open it in the TUI:
+
+```text
+cargo run --release -p neume-tui -- examples/compositions/microhouse_d_dorian.neu
+```
+
+The screen splits into three regions:
+
+- **Source pane (left)**: the parsed source with syntax highlighting.
+- **Inspector panel (right)**: small per-area views (transport, mixer, scope, spectrum, LUFS, plugin params, etc.) toggled with function keys.
+- **Status bar (bottom)**: BPM, current bar, active section, last message, mode indicator.
+
+The transport starts paused. The mode indicator says `composition`.
+
+## The two modes
+
+**Composition mode** (the default) treats the source pane as your primary surface. You edit the `.neu` file, you save (`Alt-s`), you reparse (`Alt-r`), you play (`F5`). The TUI behaves like a text editor that happens to play music.
+
+**Improv mode** flips the priority. The source pane is still visible but the inspector panel takes more screen real estate, and the keymap shifts: function keys directly fire scenes, mute / solo tracks, change BPM, launch loops. The TUI behaves like a session-view DAW (think Ableton's session view) that happens to be a text-driven interface.
+
+Switch with **F2**. Try both. Composition mode is what you use while building a track; improv mode is what you use during a live set.
+
+## Universal keys
+
+These work from any focus, in any mode:
+
+| Key | Action |
+| --- | --- |
+| **F5** | Play / stop toggle. |
+| **Ctrl-Space** | Same as F5, alternative chord. |
+| **F6** | Rewind to bar 0. |
+| **F1** | Help overlay (cheat-sheet of every keybind). |
+| **F2** | Toggle composition / improv mode. |
+| **F3** | Diagnostic pane (parse / schedule errors). |
+| **F9** | Plugin parameter pane. |
+| **F10** | Spectrum analyser. |
+| **F11** | LUFS meter. |
+| **F12** | Waveform scope. |
+| **Alt-Shift-V** | Language-view picker. |
+| **`:`** or **Alt-x** | Open the command bar. |
+| **Esc** | Close whichever overlay is on top. |
+
+`F1` is the most useful for orientation: it lists every keybind grouped by category, with the active mode highlighted. Most of what you do with the TUI is at the function keys; the command bar is the escape hatch for anything not on a key.
+
+## Editing in composition mode
+
+Click into the source pane or press Tab to give it focus. The cursor appears; type normally. The source pane uses [tui-textarea](https://github.com/rhysd/tui-textarea), so the keybindings inside it follow emacs conventions: `Ctrl-a` to start of line, `Ctrl-e` to end of line, `Ctrl-k` to kill to end of line, `Ctrl-y` to yank, `Ctrl-u` / `Ctrl-r` to undo / redo character edits.
+
+Save with **Alt-s**. Reparse with **Alt-r** (you can edit without reparsing; the playback runs against the last parsed schedule until you ask for a refresh). Reload from disk with **Alt-o**.
+
+Type `:save` (colon, then save, then Enter) in the command bar as an alternative.
+
+## The command bar
+
+`:` opens it. Commands have short tab-completion. Useful ones:
+
+| Command | What it does |
+| --- | --- |
+| `:parse` | Re-run the parser and show the declaration summary. |
+| `:schedule` | Print the resolved schedule (every voice's `Pattern<MidiEvent>`). |
+| `:theory` | Show the active theory model with axiom-check results. |
+| `:goto NAME` | Jump the transport to the named section on the next bar boundary. |
+| `:export <fmt> <path>` | Export to MIDI / Lilypond / MusicXML / Reaper. |
+| `:save [path]` | Save the buffer. |
+| `:open <path>` | Open a different file. |
+| `:save-project <path>` | Write a `.neume-project` snapshot of the runtime state. |
+| `:load-project <path>` | Apply a `.neume-project` to the runtime. |
+| `:quit` or `:q` | Exit the TUI. |
+| `:bpm <N>` | Change tempo. |
+| `:meter <N/M>` | Change time signature. |
+| `:click on` / `:click off` | Click track. |
+| `:count-in <N>` | Arm an N-bar count-in. |
+| `:lang` or `:view` | Open the language-view picker (alias for Alt-Shift-V). |
+
+Tab cycles completions. The command bar has its own history (Up / Down arrows).
+
+## Improv mode
+
+Press **F2** to switch. The session-grid widget expands. You see a matrix of *tracks* (one per voice in the loaded program) crossed with *scenes* (named launchable cell groups). Improv mode is for performing the loaded file rather than editing it.
+
+The improv-mode keybindings reshape what the function keys do. The relevant ones:
+
+| Key | Action |
+| --- | --- |
+| **Space** | Launch the scene under the cursor on the next quantize boundary. |
+| **Arrow keys** | Move the cursor through the scene grid. |
+| **m** | Mute the track under the cursor. |
+| **s** | Solo the track under the cursor. |
+
+The command bar's improv-mode commands (typed with `:`) include `:launch SCENE`, `:rec`, `:tap` (tap-tempo), `:mute TRACK`, `:vol TRACK DB`, `:pan TRACK X`, and `:send TRACK SEND_NAME AMOUNT`.
+
+## Live launching
+
+In improv mode, sessions launch on a *quantize boundary*: the next 1, 2, 4, 8, or 16-bar boundary depending on the session's launch quantize setting. Set it with `:quantize 1` (immediate), `:quantize 4` (the default; launch on the next 4-bar boundary), or `:quantize 16` (next 16-bar boundary, the rominimal-DJ default).
+
+Each track has a row of cells; each scene is a column. The launcher fires every cell in a scene's column when you launch the scene, with the configured quantize.
+
+## Inspectors in depth
+
+**F10 spectrum**: the master spectrum analyser, FFT-based, log-frequency, dBFS-scaled. Watch the kick punch through under 80 Hz, the hats above 4 kHz, the supersaw drone fill the 1-8 kHz mid-band. Useful for spotting masking issues.
+
+**F11 LUFS**: integrated LUFS, short-term LUFS, true-peak (L/R, dBTP). The integrated reading is the streaming master target; -14 LUFS is the goal for most platforms. Short-term LUFS rises and falls with the arrangement; you want it to drop several dB during breakdowns (otherwise the breakdown is not loud enough to land when the kick returns).
+
+**F12 scope**: a stereo waveform scope. Watch the kick transient shape; watch the sub bass ride the kick; watch the slap delay echo on the and-of-three.
+
+**F9 plugin pane**: when CLAP or VST3 plugins are loaded, this pane shows their parameters and lets you edit them with arrow keys. Save plugin states as project snapshots with `:save-project`.
+
+**F3 diagnostics**: the parse / schedule error pane. If your file has a syntax error, the offending byte range is highlighted in the source pane and the diagnostic shows the parse error here. If the schedule pass fails (a voice references a missing lens, a section is impossible), that diagnostic shows here too.
+
+## A typical session
+
+1. Open a file (`cargo run --release -p neume-tui -- file.neu`).
+2. F2 to switch to composition mode if you are not already there.
+3. Edit, save with Alt-s, reparse with Alt-r, play with F5.
+4. F11 to bring up the LUFS meter while the piece plays; watch the levels.
+5. When the piece is close to right, F2 to switch to improv mode.
+6. Try launching different scenes with Space; mute / solo tracks with m / s; tweak BPM with `:bpm`.
+7. F2 back to composition mode when you want to make a change.
+8. `:save` when the file is ready to ship.
+9. `:export wav /tmp/track.wav` for the final render.
+
+## What to read next
+
+- [Reference: TUI](../reference/tui.md) for the exhaustive keybind list and command reference.
+- [How-to: switch language views](../how-to/switch-language-views.md) for the language-view workflow in depth.
+- [How-to: host CLAP and VST3 plugins](../how-to/host-plugins.md) for the plugin-pane workflow.
+
+## See also
+
+- [Reference: CLI](../reference/cli.md)
+- [Explanation: arrangement vs session](../explanation/arrangement-vs-session.md)

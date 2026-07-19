@@ -1,0 +1,189 @@
+# Expressions
+
+The expression grammar covers every right-hand-side position in the language: voice bodies, lens definitions, `let` bindings, `param` values, section modifiers, every `EXPR` placeholder elsewhere. The grammar's `_expr` non-terminal is large; this page enumerates the forms in precedence order.
+
+## Precedence table
+
+In order from highest to lowest, matching the `PREC` constants in [`crates/neume-grammar/grammar.js`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-grammar/grammar.js):
+
+| Tier | Operators / forms | Associativity |
+| --- | --- | --- |
+| 14 (highest) | function call `f(a, kw=v)`, field `a.b`, index `a[i]` | left |
+| 13 | unary `-`, `!` | prefix |
+| 12 | `*`, `/` | left |
+| 11 | `+`, `-` | left |
+| 10 | `<`, `<=`, `>`, `>=` | left |
+| 9 | `==`, `!=` | left |
+| 8 | `&&` | left |
+| 7 | `\|\|` (stack in patterns; boolean OR elsewhere) | right (patterns); left (boolean) |
+| 6 | `>>` (sequential composition) | left |
+| 5 | `\|>` (pipe / lens application) | left |
+| 14 | `at` selector | postfix |
+
+Parentheses override precedence. Mini-notation strings (`"..."`) are atomic; the inner mini grammar has its own precedence.
+
+## Atomic expressions
+
+| Form | Example | Type |
+| --- | --- | --- |
+| Integer literal | `120`, `-3` | `i64` |
+| Float literal | `0.5`, `-2.2` | `f64` |
+| Fraction | `4/4`, `6/8` | `Fraction` |
+| Number with unit | `120bpm`, `4ms`, `0.5s` | numeric with unit suffix |
+| String | `'D minor'`, `"text"` | `String` |
+| Mini-notation string | `"bd ~ bd ~"` | `Pattern<MidiEvent>` (parsed by the mini grammar; see [Mini-notation](./mini-notation.md)) |
+| Pitch atom | `c5`, `Bb-1`, `g#3` | `Pitch` |
+| Identifier | `kick`, `__in__` | bound name lookup |
+| Qualified identifier | `genres.techno.kick`, `Dsp.reverb` | namespaced lookup |
+| Symbol | `:breathe`, `:swell`, `:ramp` | tagged identifier |
+| List | `[1, 2, 3]`, `[(0, -3), (1, 2)]` | `Vec<T>` |
+| Tuple | `(a, b)`, `(0, -3)` | `(A, B, ...)` |
+| Paren | `(expr)` | grouping |
+| Record literal | `Note { pitch=60, vel=100 }` | `Record` |
+| Ident list | `[kick, snare, hat]` | `Vec<Ident>` |
+| Bar range | `0..8`, `40..47` | `Range` |
+| Kwarg | `key=value` | argument-position only |
+| Option block | `[k=v, k=v]` | argument-position only |
+
+## Compound expressions
+
+### Pipe and combinators
+
+```text
+PATTERN |> LENS                    -- apply LENS to PATTERN
+PATTERN |> LENS |> LENS            -- chain
+PATTERN_A >> PATTERN_B             -- play A then B
+PATTERN_A || PATTERN_B             -- play A and B together
+```
+
+See [Reference: composition operators](./composition-operators.md).
+
+### Conditionals
+
+```text
+if COND then EXPR else EXPR
+```
+
+`COND` is any boolean-valued expression. The `else` arm is required.
+
+### Local binding
+
+```text
+let NAME = EXPR in BODY
+```
+
+`BODY` may use `NAME`. The whole form is an expression, not a top-level statement. (Top-level `let NAME = EXPR` is the declaration form; see [Reference: declarations](./declarations.md).)
+
+### Pattern match
+
+```text
+match EXPR with
+  pattern1 -> body1
+  pattern2 -> body2
+  _        -> default
+```
+
+Indented block. Patterns include literals, identifiers (which bind), tuples, lists, record constructors, and wildcards (`_`).
+
+### Do block
+
+```text
+do
+  let A = EXPR
+  yield EXPR
+  EXPR        -- side-effect expression
+```
+
+Sequences side-effecting expressions and `let` bindings. `yield EXPR` adds an item to the do-block's output sequence. Used for improv-kernel handlers and for building up lists of events.
+
+### Quote into
+
+```text
+quote QID into LENS
+```
+
+Treats an unresolved qualified identifier as a value, then pipes it through a lens. Used for theory-level references that the lens treats as opaque.
+
+### At selector
+
+```text
+EXPR at <zoom-selector>
+```
+
+Restricts an expression to a sub-program (a voice, a section, a bar range). The zoom selector forms are:
+
+```text
+voice NAME
+section NAME
+bars LO..HI
+voice NAME bars LO..HI
+```
+
+```neume
+phrase at section 'main'
+humanize(4, 3) at voice kick
+```
+
+### Effects
+
+```text
+perform op(args)
+branch :tag EXPR
+commit :tag
+```
+
+`perform` runs an algebraic effect operation against the surrounding effect handler. `branch :tag EXPR` opens a named alternative; `commit :tag` chooses one of the open alternatives. Used in improv kernels and structural transformations.
+
+### Arc / automation
+
+```text
+arc [VALUE1, VALUE2, ...] curve :SYM
+automate :CURVE from VALUE to VALUE over N UNIT
+```
+
+Both produce a parameter value stream over time. `arc` interpolates between explicit values with a named curve shape; `automate` ramps between two endpoints with a curve over a duration.
+
+```neume
+param bus.cutoff = arc [0.0, 0.5, 1.0] curve :ease
+param send.feedback = automate :ramp from 0.1 to 0.8 over 8 bars
+```
+
+### Streams
+
+```text
+loop forever EXPR
+cycle EXPR
+weighted_choice [EXPR, EXPR, ...]
+```
+
+`loop forever EXPR` repeats `EXPR` indefinitely (used in coalgebraic stream sources). `cycle EXPR` does the same with explicit cycle semantics. `weighted_choice [...]` is a stochastic chooser over a weighted list.
+
+### Modulation sources
+
+```text
+lfo rate=R [depth=D] [center=C] [shape=SHAPE]
+env attack=A decay=D sustain=S release=R [trigger EXPR]
+env.follow EXPR [smoothing=S]
+cc N
+```
+
+Each evaluates to a stream of parameter values over time. Used as the RHS of `param HOST.PARAM = MOD_SOURCE`.
+
+## Sort expressions
+
+In `record` declarations and lens type signatures, the RHS of `:` is a *sort expression*:
+
+```text
+SORT  := IDENT                           -- bare identifier
+      | a.b.c                            -- qualified
+      | IDENT [ SORT, SORT, ... ]        -- parametric
+```
+
+Example: `Pattern[MidiEvent]` is a parametric sort. `Carnatic.Raga` is qualified.
+
+## See also
+
+- [Reference: grammar](./grammar.md)
+- [Reference: composition operators](./composition-operators.md)
+- [Reference: mini-notation](./mini-notation.md)
+- [Reference: lens catalogue](./lenses.md)

@@ -1,76 +1,93 @@
 # Directives
 
-Top-of-file directives that set parser-wide or schedule-wide
-context. Grammar production: `directive: '@' name expr`.
+Directives are composition-level metadata attached to the program rather than to any one voice. Each directive starts with `@`. The grammar's `directive_name` non-terminal is a closed list; only the names below parse.
 
-`crates/neume-grammar/grammar.js`:
+The value of a directive is an expression (the grammar uses `_expr`). In practice each directive expects a specific shape; ill-typed values fail at the semantic-check pass (`crates/neume-dsl/src/walk.rs`) rather than at the parser.
 
-```text
-directive_name: choice(
-    '@bpm', '@key', '@scale', '@meter', '@swing', '@root',
-    '@title', '@composer', '@album', '@ppq', '@bars',
-)
-```
+## Metadata directives
 
-## Recognised by the schedule
+| Directive | Value shape | What it sets |
+| --- | --- | --- |
+| `@bpm` | Integer or float | The global tempo in beats per minute. Default: 120. |
+| `@meter` | Fraction (`4/4`, `6/8`, `7/16`) | The global time signature. Default: `4/4`. |
+| `@key` | String (`'D minor'`, `'F# major'`) | The key for documentation; informational. |
+| `@scale` | String | The scale name (informational, useful for analysis tools). |
+| `@root` | String (`'C'`, `'D'`) | The tonic pitch class for tonal analysis. |
+| `@swing` | Float (0.50..0.75) | Global swing ratio for downstream lens defaults. |
+| `@title` | String | The track title (carried into MIDI / MusicXML / Reaper exports). |
+| `@composer` | String | The composer name (carried into exports). |
+| `@album` | String | The album name (carried into exports). |
+| `@ppq` | Integer | Ticks per quarter note. Default: 480 (the PPQ neume-core constant). |
+| `@bars` | Integer | The arrangement's total bar length for offline render duration computation. |
 
-| Directive | Argument | Effect |
-|---|---|---|
-| `@bpm N` | positive number | Sets `Schedule.bpm`, read by `LiveRuntime` via `RuntimeOptions::initial_bpm` and by file-format exporters. Default `120.0`. |
-| `@ppq N` | positive integer | Sets pulses-per-quarter for tick math. Default `480`. |
-| `@bars N` | positive integer | Default span for every mini-string and `let`-binding's evaluation. Default `1`. Controls how many bars one mini-string occupies, which in turn controls per-token grid resolution. |
+A typical header:
 
-`@bpm` and `@ppq` failures surface as `ScheduleError::BadBpm` and
-`ScheduleError::BadPpq` (the latter also covers `@bars`).
-
-## Schedule-bound directives
-
-The following are accepted by the parser and populate fields on
-`Schedule` for downstream consumers:
-
-| Directive | Schedule field | Notes |
-|---|---|---|
-| `@key C` | `Schedule.key: String` | Free-form key annotation; downstream renderers (LilyPond, MusicXML) consume it for notation key signatures. |
-| `@scale name` | `Schedule.scale: String` | Free-form scale annotation; theory-aware tooling consumes it. |
-| `@meter 4/4` | `Schedule.meter: Option<(u32, u32)>` | Parsed as `(beats_per_bar, beat_unit)`. The transport meter is also set imperatively via `Transport::set_meter`; this directive is the *source-declared* meter. |
-| `@swing amount` | `Schedule.swing: Option<f64>` | Stored verbatim. The launcher does not yet apply it; pipe through `|> swing(...)` to materialise. |
-| `@root name` | `Schedule.root: String` | Root-pitch / key-center annotation. |
-| `@title 'str'` | `Schedule.title: String` | File metadata (LilyPond / MusicXML title). |
-| `@composer 'str'` | `Schedule.composer: String` | File metadata. |
-| `@album 'str'` | `Schedule.album: String` | File metadata. |
-
-Callers that need this metadata can read it from a scheduled
-`Schedule` value, or walk the AST directly via
-`Stmt::Directive { name, value }`.
-
-## Examples
-
-```text
-@bpm 92
-@ppq 960
-@bars 4
+```neume
+@bpm 122
 @meter 4/4
-@title 'Fugue in A minor'
+@key 'D dorian'
+@title 'Microhouse, D Dorian'
+@composer 'Your Name Here'
 ```
 
-`@bars 4` is what enables multi-bar subjects in a fugue: the
-mini-string `"a4 c5 e5 a5 g5 f5 e5 d5 c5 d5 e5 f5 g5 a5 g5 f5"`
-becomes 16 quarter notes spanning 4 bars (rather than 16
-sixteenth-notes squeezed into a single bar).
+## Click and count-in
 
-## Ordering
+```neume
+@click on accent_on=1 volume=-12.0
+@click off
+@count-in 1 bars
+```
 
-Directives can appear anywhere in the source, but only the values
-in effect when each `Stmt::VoiceDecl` / `Stmt::LetDecl` is
-processed are consulted. The schedule walks statements in source
-order; a `@bars 8` later in the file does not retroactively
-re-evaluate earlier voices.
+`@click on` enables the metronome with optional kwargs (`accent_on=1` to accent beat 1, `volume=-12.0` for level in dB). `@click off` disables it. `@count-in N bars` arms an N-bar count-in before the transport unfreezes. Both directives can be overridden at the CLI (`--click`, `--no-click`, `--count-in N` on `neume play`).
 
-## Comments
+## MIDI clock
 
-Line comments (`# ...`) are tree-sitter `extras`, which means they
-are stripped silently between tokens. However, the layout system
-does not insert a newline indicator after a leading-of-file
-comment block, so a file that begins with comments before its
-first directive will fail to parse. Either lead with at least one
-directive (e.g. `@bpm 120`) or move the comments below it.
+```neume
+@midi-clock master on 'IAC Driver Bus 1'
+@midi-clock slave on 'External Hardware'
+@midi-clock send-transport on
+@midi-clock send-transport off
+@midi-clock pll-bandwidth 0.1
+@midi-clock offset-ms 5
+```
+
+The first two forms set the role (master generates MIDI clock; slave follows external clock through a PLL). `send-transport` toggles whether Start / Stop / Continue messages flow alongside the clock pulses. `pll-bandwidth` and `offset-ms` are tuning parameters for the PLL when in slave mode.
+
+## Tempo automation
+
+```neume
+tempo at bar 0  = 120
+tempo at bar 16 ramp to 130 over 8 bars
+tempo at bar 16 ramp to 130 over 8 bars curve 'ease_in_out'
+@tempo curve 'linear' from 110 to 130 over 32 bars
+```
+
+`tempo at bar N = BPM` sets a step change. `tempo at bar N ramp to BPM over M bars [curve 'NAME']` ramps over M bars with an optional named curve (`linear`, `ease_in_out`, `exp`, etc.). The `@tempo` form is a global initial-ramp shortcut.
+
+## Lifecycle hooks
+
+The four hooks fire at specific phases of the build pipeline:
+
+```neume
+@on_load
+  let warmed_up = true
+
+@on_save
+  ...
+
+@on_export
+  ...
+
+@on_compile
+  ...
+```
+
+Each takes an indented body. `@on_load` runs when the file is first parsed. `@on_save` runs when the user saves through the TUI. `@on_export` runs before an `export` command writes its file. `@on_compile` runs after the schedule pass succeeds.
+
+The body is a sequence of `let` bindings (or any expression that evaluates for its side effect). Hooks are useful for stage-specific computation that should not pollute the main program flow.
+
+## See also
+
+- [Reference: declarations](./declarations.md)
+- [Reference: expressions](./expressions.md)
+- [Tutorial: foundations chapter of the microhouse tutorial](../tutorials/03-microhouse/01-foundations.md) for a worked example.

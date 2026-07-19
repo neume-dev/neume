@@ -1,0 +1,66 @@
+# Write an effect chain
+
+An *effect chain* is a sequence of DSP effects applied to a bus's audio. There are two ways to express it: the projection-form bus, and the send-and-route pattern.
+
+## Projection-form chain
+
+The simplest case is a bus that *is* the output of another bus piped through effects:
+
+```neume
+bus drums  : synth 'default' @ ch=10
+bus drums_eq = drums |> eq8(
+  bands=[
+    { freq=60,  q=0.7, gain=2.5,  mode=:low_shelf },
+    { freq=200, q=1.0, gain=-1.5, mode=:bell },
+    { freq=8000, q=0.7, gain=3.0, mode=:high_shelf }
+  ]
+)
+bus master = drums_eq |> compressor(threshold=-14, ratio=2.0, knee=10, attack=20, release=100)
+```
+
+`bus NAME = SOURCE |> effect(...) |> effect(...)` builds a chain. Each effect's keyword arguments are documented in [Reference: DSP effects](../reference/dsp-effects.md).
+
+## Send-and-route pattern
+
+For *shared* effects (reverb, delay) consumed by multiple voices, declare named sends and route from each voice:
+
+```neume
+send room : reverb decay=2.2 damping=0.50 width=0.95 predelay_ms=30 mix=1.0
+send slap : delay  time=0.369 feedback=0.40 cross_feed=0.30 lp_hz=5000 hp_hz=200 mix=1.0
+
+send drums -> room amount=-18
+send drums -> slap amount=-21
+send pad   -> room amount=-15
+```
+
+The `send NAME : EFFECT KW=V` declarations create return slots. The `send SRC -> TGT amount=DB` routes send the source bus's audio into the return at the given dB level.
+
+Multiple voices can route into the same return; the return mixes them, processes through the effect, and feeds the master.
+
+## Automate a parameter
+
+```neume
+param room.'Dry/Wet' = lfo(rate=0.061, depth=0.08, center=0.32)
+param slap.'Feedback' = lfo(rate=0.031, depth=0.18, center=0.42)
+```
+
+The right-hand side is a modulator (`lfo`, `env`, `cc`, `automate`, `arc`). The parameter name uses the effect's exposed name (run `plugin-params` for plugins; for built-in DSP effects, see the parameter table in [Reference: DSP effects](../reference/dsp-effects.md)).
+
+## Sidechain pump trick
+
+The microhouse / house sidechain pump is a saw LFO on each non-kick voice's gain, synced to the kick rate:
+
+```neume
+param sub.gain = lfo(rate=2.033, depth=0.18, center=0.74, shape=saw)
+param pad.gain = lfo(rate=2.033, depth=0.10, center=0.55, shape=saw)
+```
+
+`rate=2.033` is approximately the BPM-per-second (`122/60 ≈ 2.033`); the saw shape gives the *fast-attack, slow-release* envelope of a real sidechain compressor.
+
+See the [microhouse mixing chapter](../tutorials/03-microhouse/06-mixing.md) for the full sidechain workflow.
+
+## See also
+
+- [Reference: DSP effects](../reference/dsp-effects.md)
+- [Reference: bus targets](../reference/bus-targets.md)
+- [Tutorial: microhouse mixing chapter](../tutorials/03-microhouse/06-mixing.md)
