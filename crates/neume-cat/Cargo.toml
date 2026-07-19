@@ -24,4 +24,4 @@ serde               = { workspace = true }
 
 [dev-dependencies]
 neume-core = { path = "../neume-core" }
-proptest = "1"
+proptest = { workspace = true }

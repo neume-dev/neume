@@ -17,8 +17,11 @@
 //! The two-presentation discipline lets neume use the trait surface for hot-path
 //! runtime work while routing every algebraic claim through `check_model` for
 //! mathematical verification. A trait impl is registered as a [`panproto_gat::Model`]
-//! and the proptest law harness in [`laws`] (feature `laws`) calls `check_model` on
-//! property-test-generated sub-carriers, so the trait and the theory cannot drift.
+//! by the bridge functions in [`laws`] (`check_group_model`, `check_monoid_model`,
+//! and the other `check_*_model` helpers), which run [`panproto_gat::check_model`]
+//! over a supplied finite carrier. The [`laws`] proptest harness drives
+//! [`laws::check_group_model`] on randomly generated sub-carriers of `Zn`, so the
+//! trait and the theory cannot drift.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]

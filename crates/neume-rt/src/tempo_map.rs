@@ -813,4 +813,94 @@ mod tests {
         assert!(m.seconds_for_ticks(100, 100).abs() < 1e-12);
         assert!(m.seconds_for_ticks(100, 50).abs() < 1e-12);
     }
+
+    use proptest::prelude::*;
+
+    /// Build a piecewise-constant / piecewise-linear map from a raw
+    /// generated shape. Each entry is `(gap_units, bpm, ramp)`: the
+    /// first entry anchors tick 0, each later entry sits `gap_units *
+    /// 480` ticks after its predecessor, and `ramp` (when a successor
+    /// exists) makes the outgoing segment a linear BPM ramp to the
+    /// next point's BPM. Returns the map and its maximum BPM (used to
+    /// size the round-trip tolerance).
+    fn build_map(ppq: u32, raw: &[(u32, f64, bool)]) -> (TempoMap, f64) {
+        let mut ticks: Vec<Ticks> = Vec::with_capacity(raw.len());
+        let mut t: Ticks = 0;
+        for (i, (gap, _, _)) in raw.iter().enumerate() {
+            if i == 0 {
+                ticks.push(0);
+            } else {
+                t += i64::from(*gap) * 480;
+                ticks.push(t);
+            }
+        }
+        let mut points = Vec::with_capacity(raw.len());
+        for i in 0..raw.len() {
+            let bpm = raw[i].1;
+            let ramp = raw[i].2 && i + 1 < raw.len();
+            if ramp {
+                points.push(TempoPoint::ramp(
+                    ticks[i],
+                    bpm,
+                    ticks[i + 1],
+                    raw[i + 1].1,
+                    TempoCurve::Linear,
+                ));
+            } else {
+                points.push(TempoPoint::constant(ticks[i], bpm));
+            }
+        }
+        let max_bpm = raw.iter().map(|r| r.1).fold(1.0_f64, f64::max);
+        (TempoMap::new(ppq, points), max_bpm)
+    }
+
+    proptest! {
+        /// `ticks_for_seconds` inverts `seconds_for_ticks` on randomly
+        /// shaped maps: for a random target tick `T`, converting to
+        /// wall-clock seconds and back lands within a tolerance set by
+        /// the fastest tempo in the map (the closed-form / 1 ms
+        /// bisection error, measured in ticks, is `bpm * ppq / 60000`
+        /// per millisecond).
+        #[test]
+        fn ticks_seconds_round_trip(
+            ppq in prop::sample::select(vec![96_u32, 240, 480, 960]),
+            raw in prop::collection::vec(
+                (1_u32..8, 40.0_f64..240.0, any::<bool>()),
+                1..5,
+            ),
+            target in 1_i64..40_000,
+        ) {
+            let (map, max_bpm) = build_map(ppq, &raw);
+            let seconds = map.seconds_for_ticks(0, target);
+            let back = map.ticks_for_seconds(0, seconds);
+            // Ticks per millisecond at the fastest tempo, times a
+            // margin for compounded rounding across segment boundaries.
+            let ticks_per_ms = max_bpm * f64::from(ppq) / 60_000.0;
+            let tol = (ticks_per_ms * 4.0).ceil() as i64 + 6;
+            prop_assert!(
+                (back - target).abs() <= tol,
+                "round trip lost {} ticks (tol {tol}) target={target} seconds={seconds} back={back} ppq={ppq} max_bpm={max_bpm}",
+                (back - target).abs(),
+            );
+        }
+
+        /// `seconds_for_ticks` is strictly monotonic in the end tick:
+        /// advancing the play-head over a non-empty tick span always
+        /// takes positive wall-clock time under any positive tempo.
+        #[test]
+        fn seconds_strictly_increasing(
+            ppq in prop::sample::select(vec![96_u32, 240, 480, 960]),
+            raw in prop::collection::vec(
+                (1_u32..8, 40.0_f64..240.0, any::<bool>()),
+                1..5,
+            ),
+            a in 0_i64..20_000,
+            delta in 1_i64..20_000,
+        ) {
+            let (map, _) = build_map(ppq, &raw);
+            let s_a = map.seconds_for_ticks(0, a);
+            let s_b = map.seconds_for_ticks(0, a + delta);
+            prop_assert!(s_b > s_a, "s({}) = {s_b} not > s({a}) = {s_a}", a + delta);
+        }
+    }
 }

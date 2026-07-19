@@ -390,4 +390,52 @@ mod tests {
         let d = Pattern::<MidiEvent>::empty("").density();
         assert!(d.abs() < f64::EPSILON);
     }
+
+    use proptest::prelude::*;
+
+    fn events_strategy() -> impl Strategy<Value = Vec<(Ticks, u8)>> {
+        // Ticks include coincident values (the 0..600 range with up to
+        // eight events makes collisions likely) so the stable-sort tie
+        // path in `merge` is exercised, not just the distinct-tick path.
+        prop::collection::vec((0_i64..600, 0_u8..=127), 0..8)
+    }
+
+    fn pattern_from(raw: &[(Ticks, u8)], name: &str) -> Pattern<MidiEvent> {
+        Pattern::from_events(raw.iter().map(|(t, p)| ev(*t, *p)), name)
+    }
+
+    proptest! {
+        /// `(merge, empty(""))` is a monoid on `Pattern`: `merge` is
+        /// associative in event sequence over arbitrary event
+        /// multisets, including coincident-tick collisions where the
+        /// concatenate-then-stable-sort order must agree on both
+        /// bracketings.
+        #[test]
+        fn merge_is_associative_prop(
+            av in events_strategy(),
+            bv in events_strategy(),
+            cv in events_strategy(),
+        ) {
+            let a = pattern_from(&av, "a");
+            let b = pattern_from(&bv, "b");
+            let c = pattern_from(&cv, "c");
+            let left = a.merge(&b).merge(&c);
+            let right = a.merge(&b.merge(&c));
+            prop_assert_eq!(left.events(), right.events());
+        }
+
+        /// `empty("")` is a two-sided identity for `merge`: it leaves
+        /// both the event sequence and the operand's name untouched.
+        #[test]
+        fn merge_empty_is_identity_prop(pv in events_strategy()) {
+            let p = pattern_from(&pv, "p");
+            let id: Pattern<MidiEvent> = Pattern::empty("");
+            let left = id.merge(&p);
+            let right = p.merge(&id);
+            prop_assert_eq!(left.events(), p.events());
+            prop_assert_eq!(right.events(), p.events());
+            prop_assert_eq!(left.name.as_str(), "p");
+            prop_assert_eq!(right.name.as_str(), "p");
+        }
+    }
 }

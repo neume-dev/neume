@@ -29,11 +29,11 @@
 //!
 //! For every [`ProgramView`] whose voice bodies are either
 //! mini-notation literals or arbitrary expressions, `parse(emit(pv))
-//! == pv` modulo whitespace. The `views::laws` proptest harness
-//! exercises this across every lossless language pair; the
-//! tests in this module pin Tidal-specific assertions
-//! (`p "kick" $ s "bd ~ bd ~" # bus "drums"`-shaped output, full
-//! grammar-driven re-parse).
+//! == pv` modulo whitespace. The cross-language round-trip suite in
+//! `tests/e2e_translation.rs` exercises this over every lossless
+//! language pair; the tests in this module pin Tidal-specific
+//! assertions (`p "kick" $ s "bd ~ bd ~" # bus "drums"`-shaped
+//! output, full grammar-driven re-parse).
 
 use std::collections::BTreeMap;
 

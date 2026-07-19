@@ -101,4 +101,36 @@ mod tests {
             }
         }
     }
+
+    use crate::laws::check_fibration_model;
+    use proptest::prelude::*;
+
+    proptest! {
+        /// The fibration `check_model` bridge certifies the identity
+        /// fibration on any randomly drawn finite carrier. Every carrier
+        /// of `i64` is closed under `lift`/`project` (both identity) and
+        /// under the `max` pushouts (`max(a, b)` is always one of its
+        /// operands), so `check_model` enumerates the round-trip and
+        /// colimit-preservation axioms exhaustively and finds no
+        /// violation. This is the harness the crate docs promise:
+        /// `check_fibration_model` run over property-generated carriers.
+        #[test]
+        fn identity_fibration_certifies_on_random_carrier(
+            raw in prop::collection::vec(-20_i64..20, 1..8),
+        ) {
+            let mut carrier: Vec<i64> = raw;
+            carrier.sort_unstable();
+            carrier.dedup();
+            let violations = check_fibration_model::<IdentityFibration>(
+                "IdentityFibration-random-carrier",
+                &carrier,
+                &carrier,
+            )
+            .expect("check_model evaluation");
+            prop_assert!(
+                violations.is_empty(),
+                "fibration axioms violated on {carrier:?}: {violations:#?}"
+            );
+        }
+    }
 }

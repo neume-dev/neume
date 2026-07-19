@@ -2018,6 +2018,7 @@ dependencies = [
  "panproto-lens 0.48.3",
  "panproto-mig 0.48.3",
  "panproto-schema 0.48.3",
+ "proptest",
  "rand 0.10.1",
  "rand_chacha 0.10.0",
  "serde",
@@ -2031,7 +2032,6 @@ dependencies = [
 name = "neume-dsp"
 version = "0.1.0"
 dependencies = [
- "proptest",
  "rustfft",
  "serde",
  "thiserror 2.0.18",
@@ -2078,7 +2078,6 @@ dependencies = [
  "panproto-mig 0.50.0",
  "panproto-parse",
  "panproto-schema 0.50.0",
- "proptest",
  "serde",
  "serde_json",
  "thiserror 2.0.18",
@@ -2222,6 +2221,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-foundation",
+ "proptest",
  "ringbuf",
  "rosc",
  "serde",

@@ -3,7 +3,9 @@
 //! These traits mirror the [`crate::theories`] theories one-for-one. Each trait
 //! impl is expected to also register a [`panproto_gat::Model`] of the corresponding
 //! theory and to pass [`panproto_gat::check_model`] for the bundled axiom set; the
-//! proptest harness in [`crate::laws`] enforces this on every commit (feature `laws`).
+//! `check_*_model` bridge functions in [`crate::laws`] run that check over a finite
+//! carrier, and the [`crate::laws`] proptest harness exercises it on randomly
+//! generated `Zn` sub-carriers.
 
 use core::fmt::Debug;
 

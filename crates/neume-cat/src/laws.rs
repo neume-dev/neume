@@ -1397,3 +1397,41 @@ mod structural_law_harness_tests {
         assert_eq!(a.clone().append(id), a, "right identity");
     }
 }
+
+#[cfg(test)]
+mod group_law_proptests {
+    use super::check_group_model;
+    use crate::instances::zn::Zn;
+    use proptest::prelude::*;
+
+    proptest! {
+        /// The group-axiom `check_model` bridge certifies every finite
+        /// sub-carrier of `Z/12Z`. `check_model` enumerates variable
+        /// assignments from the supplied carrier and evaluates the group
+        /// equations (identity, associativity, inverse) on each; because
+        /// `Zn` is a genuine group, no assignment can violate an axiom,
+        /// so a randomly drawn non-empty sub-carrier always yields an
+        /// empty violation list. This is the property the crate docs
+        /// describe: `check_model` run on property-test-generated
+        /// sub-carriers.
+        #[test]
+        fn zn12_subcarriers_satisfy_group_axioms(
+            idxs in prop::collection::vec(0_u32..12, 1..13),
+        ) {
+            type Z12 = Zn<12>;
+            let mut carrier: Vec<Z12> = Vec::new();
+            for i in idxs {
+                let z = Z12::new(i);
+                if !carrier.contains(&z) {
+                    carrier.push(z);
+                }
+            }
+            let violations = check_group_model("Z12-random-subcarrier", &carrier)
+                .expect("check_model evaluation");
+            prop_assert!(
+                violations.is_empty(),
+                "group axioms violated on {carrier:?}: {violations:#?}"
+            );
+        }
+    }
+}

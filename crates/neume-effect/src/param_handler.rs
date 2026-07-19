@@ -341,4 +341,66 @@ mod tests {
         // Registry unchanged.
         assert!(h.is_empty());
     }
+
+    use proptest::prelude::*;
+
+    fn handler_from(kvs: &[(String, f64)]) -> ParamHandler {
+        let mut h = ParamHandler::new();
+        for (k, v) in kvs {
+            h.set(k.clone(), ParamValue::Constant(*v));
+        }
+        h
+    }
+
+    /// Two constant-only handlers agree iff every name in their union
+    /// resolves to the same value (constants are tick-independent, so
+    /// tick 0 suffices).
+    fn handlers_agree(a: &ParamHandler, b: &ParamHandler) -> bool {
+        let mut names: Vec<String> = a.iter().map(|(k, _)| k.to_owned()).collect();
+        names.extend(b.iter().map(|(k, _)| k.to_owned()));
+        names.sort();
+        names.dedup();
+        names.iter().all(|n| a.value_at(n, 0) == b.value_at(n, 0))
+    }
+
+    fn kvs_strategy() -> impl Strategy<Value = Vec<(String, f64)>> {
+        prop::collection::vec(
+            (
+                prop::sample::select(vec!["a", "b", "c", "d"]).prop_map(str::to_owned),
+                -100.0_f64..100.0,
+            ),
+            0..6,
+        )
+    }
+
+    proptest! {
+        /// `merge` is the associative binary operation of the
+        /// last-write-wins registry monoid: `merge(merge(a, b), c)`
+        /// resolves every parameter to the same value as `merge(a,
+        /// merge(b, c))`, including names that collide across all three
+        /// operands (right operand wins).
+        #[test]
+        fn merge_is_associative_prop(
+            av in kvs_strategy(),
+            bv in kvs_strategy(),
+            cv in kvs_strategy(),
+        ) {
+            let a = handler_from(&av);
+            let b = handler_from(&bv);
+            let c = handler_from(&cv);
+            let left = a.clone().merge(b.clone()).merge(c.clone());
+            let right = a.clone().merge(b.clone().merge(c.clone()));
+            prop_assert!(handlers_agree(&left, &right));
+        }
+
+        /// The empty handler is a two-sided identity for `merge`.
+        #[test]
+        fn empty_is_merge_identity_prop(av in kvs_strategy()) {
+            let a = handler_from(&av);
+            let left = ParamHandler::new().merge(a.clone());
+            let right = a.clone().merge(ParamHandler::new());
+            prop_assert!(handlers_agree(&left, &a));
+            prop_assert!(handlers_agree(&right, &a));
+        }
+    }
 }

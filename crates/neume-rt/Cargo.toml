@@ -38,3 +38,6 @@ objc2                 = { workspace = true }
 objc2-app-kit         = { workspace = true, features = ["NSApplication", "NSWindow", "NSView", "NSResponder", "NSGraphicsContext"] }
 objc2-foundation      = { workspace = true, features = ["NSGeometry", "NSString", "NSThread"] }
 objc2-core-foundation = { workspace = true, features = ["CFRunLoop"] }
+
+[dev-dependencies]
+proptest = { workspace = true }

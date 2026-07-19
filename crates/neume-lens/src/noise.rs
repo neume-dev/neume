@@ -145,4 +145,76 @@ mod tests {
             assert!((1..=127).contains(&e.velocity));
         }
     }
+
+    use proptest::prelude::*;
+
+    fn events_strategy() -> impl Strategy<Value = Vec<(i64, u8, u8)>> {
+        prop::collection::vec((0_i64..2000, 0_u8..=127, 1_u8..=127), 0..8)
+    }
+
+    fn pattern_from(raw: &[(i64, u8, u8)]) -> Pattern<MidiEvent> {
+        Pattern::from_events(
+            raw.iter()
+                .map(|(t, pitch, vel)| MidiEvent::new(*t, 240, *pitch, *vel, 0).unwrap()),
+            "p",
+        )
+    }
+
+    proptest! {
+        /// Reproducibility law: a seeded `uniform_noise` is a pure
+        /// function of `(pattern, target, amplitude, seed)`, so two
+        /// runs with the same seed produce identical output on every
+        /// axis, and event count is preserved.
+        #[test]
+        fn seeded_noise_is_reproducible(
+            raw in events_strategy(),
+            amp in 0.0_f64..50.0,
+            seed in any::<u64>(),
+        ) {
+            let p = pattern_from(&raw);
+            for target in [
+                LensTarget::Onset,
+                LensTarget::Velocity,
+                LensTarget::Pitch,
+                LensTarget::Duration,
+            ] {
+                let a = uniform_noise(&p, target, amp, Some(seed));
+                let b = uniform_noise(&p, target, amp, Some(seed));
+                prop_assert_eq!(a.events(), b.events());
+                prop_assert_eq!(a.len(), p.len());
+            }
+        }
+
+        /// Bounding law on the velocity axis: however large the
+        /// amplitude, jittered velocities stay in the MIDI range
+        /// `1..=127` (0 is reserved for NoteOff). The velocity axis
+        /// leaves `start_tick` untouched, so event indexing is stable.
+        #[test]
+        fn velocity_axis_stays_in_midi_range_prop(
+            raw in events_strategy(),
+            amp in 0.0_f64..300.0,
+            seed in any::<u64>(),
+        ) {
+            let p = pattern_from(&raw);
+            let q = uniform_noise(&p, LensTarget::Velocity, amp, Some(seed));
+            for e in q.events() {
+                prop_assert!((1..=127).contains(&e.velocity), "velocity {} out of range", e.velocity);
+            }
+        }
+
+        /// Bounding law on the pitch axis: jittered pitches stay in the
+        /// MIDI pitch range `0..=127` for any amplitude.
+        #[test]
+        fn pitch_axis_stays_in_midi_range_prop(
+            raw in events_strategy(),
+            amp in 0.0_f64..400.0,
+            seed in any::<u64>(),
+        ) {
+            let p = pattern_from(&raw);
+            let q = uniform_noise(&p, LensTarget::Pitch, amp, Some(seed));
+            for e in q.events() {
+                prop_assert!(e.pitch <= 127, "pitch {} out of range", e.pitch);
+            }
+        }
+    }
 }

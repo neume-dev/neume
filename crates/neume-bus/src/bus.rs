@@ -432,4 +432,44 @@ mod tests {
         let expected = series(midi_sink("a"), midi_sink("b"));
         assert_eq!(result, expected);
     }
+
+    use proptest::prelude::*;
+
+    fn typed_bus_strategy() -> impl Strategy<Value = TypedBus> {
+        let leaf = prop_oneof![
+            prop::sample::select(vec![PortKind::Midi, PortKind::Audio, PortKind::Osc])
+                .prop_map(|kind| TypedBus::Hole { kind }),
+            (
+                "[a-c]{1,3}",
+                prop::sample::select(vec![PortKind::Midi, PortKind::Audio])
+            )
+                .prop_map(|(name, kind)| TypedBus::Sink { name, kind }),
+        ];
+        leaf.prop_recursive(4, 32, 2, |inner| {
+            prop_oneof![
+                (inner.clone(), inner.clone()).prop_map(|(l, r)| TypedBus::Series {
+                    left: Box::new(l),
+                    right: Box::new(r),
+                }),
+                (inner.clone(), inner).prop_map(|(l, r)| TypedBus::Parallel {
+                    left: Box::new(l),
+                    right: Box::new(r),
+                }),
+            ]
+        })
+    }
+
+    proptest! {
+        /// `normalize` reduces a bus tree to a canonical normal form:
+        /// applying it a second time is a no-op. Idempotence is the
+        /// defining property of the right-associate-and-lex-sort normal
+        /// form, and it must hold over arbitrary `Series`/`Parallel`
+        /// nestings, not just the hand-written cases above.
+        #[test]
+        fn normalize_is_idempotent(t in typed_bus_strategy()) {
+            let once = t.normalize();
+            let twice = once.clone().normalize();
+            prop_assert_eq!(once, twice);
+        }
+    }
 }

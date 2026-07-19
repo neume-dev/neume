@@ -2,9 +2,9 @@
 //!
 //! Each test loads a sample ProgramView (or constructs one inline),
 //! emits to one language, parses back, and asserts the round-trip
-//! preserves the data we promised it would. Together with the
-//! `views::laws` proptest harness in the library crate, this is the
-//! integration-level regression suite for the language-view layer.
+//! preserves the data we promised it would. This file is the
+//! integration-level regression suite for the language-view layer,
+//! ranging every scenario over all relevant languages.
 //!
 //! Tests are grouped by scenario, not by language: each scenario
 //! ranges over all relevant languages so behavioural drift in any
