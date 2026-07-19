@@ -26,11 +26,17 @@ fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
+/// Every shipped `.neu` fixture under the live example subtrees,
+/// walked recursively. Asserts the set is non-empty so no drift test
+/// can pass vacuously on an empty fixture set: all six tests below call
+/// this helper, so a fixture-path regression fails every one loudly.
 fn examples() -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut roots = vec![
-        workspace_root().join("examples/dsl"),
-        workspace_root().join("examples/dsl/golden"),
+        workspace_root().join("examples/small"),
+        workspace_root().join("examples/compositions"),
+        workspace_root().join("examples/smoke"),
+        workspace_root().join("examples/golden"),
     ];
     while let Some(root) = roots.pop() {
         let Ok(entries) = std::fs::read_dir(&root) else {
@@ -39,6 +45,7 @@ fn examples() -> Vec<PathBuf> {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
+                roots.push(path);
                 continue;
             }
             if path.extension().and_then(|s| s.to_str()) == Some("neu") {
@@ -47,6 +54,10 @@ fn examples() -> Vec<PathBuf> {
         }
     }
     out.sort();
+    assert!(
+        !out.is_empty(),
+        "no .neu fixtures found under examples/{{small,compositions,smoke,golden}}"
+    );
     out
 }
 
@@ -64,9 +75,9 @@ fn count_top_level_starts(src: &str, kw: &str) -> usize {
 }
 
 /// Coarse string tag for AST shape coverage. Anything not in the
-/// "known" set gets bucketed into "other" — the `ast_kinds_are_a_*`
+/// "known" set gets bucketed into "other" (the `ast_kinds_are_a_*`
 /// test only checks no example produces a *truly* unrecognized
-/// variant, so this can stay coarse without losing signal.
+/// variant), so this can stay coarse without losing signal.
 fn stmt_kind(s: &Stmt) -> &'static str {
     match s {
         Stmt::Directive { .. } => "directive",
@@ -237,7 +248,7 @@ fn ast_kinds_are_a_subset_of_the_known_set() {
     // Defensive: if a new Stmt variant lands without an arm in
     // `stmt_kind`, this catches it by way of producing "other" for
     // every example. A non-zero "other" count means the test file
-    // needs an update — which is the point.
+    // needs an update, which is the point.
     let known = [
         "directive",
         "click",
