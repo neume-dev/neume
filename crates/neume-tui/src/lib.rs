@@ -25,6 +25,7 @@ pub mod highlight;
 pub mod highlight_foreign;
 pub mod language_view;
 pub mod modes;
+pub mod playback_highlight;
 pub mod theme;
 pub mod widgets;
 

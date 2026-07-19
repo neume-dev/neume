@@ -194,6 +194,27 @@ pub struct App {
     /// saved project. Refreshed once per UI tick by
     /// [`Self::refresh_project_drift`].
     pub project_drift: bool,
+    /// Coarse `(voice_name, source_span)` pairs extracted from the
+    /// current `.neu` source for the strudel-style "currently
+    /// playing" highlight in the source pane: one whole-declaration
+    /// byte range per voice. Used as the voice-level fallback when
+    /// a voice doesn't have per-token spans (expression bodies,
+    /// non-linear mini-notation). Recomputed by [`Self::reparse`]
+    /// whenever the source text changes.
+    pub voice_spans: Vec<(String, neume_core::SourceSpan)>,
+    /// Fine-grained per-event source spans keyed by voice name. For
+    /// voices whose body is a linear mini-notation literal
+    /// (`"bd ~ bd ~"`), the inner Vec is parallel to the voice's
+    /// pattern events: the i-th span is the byte range of the i-th
+    /// event's source token. Lookup wraps modulo the Vec length so
+    /// pattern repeats / multiplication cycle back to the same
+    /// source tokens — the live-coding UX where editing the source
+    /// token immediately changes which slot lights up.
+    ///
+    /// Recomputed alongside [`Self::voice_spans`] by
+    /// [`Self::reparse`]. Consumed by
+    /// [`crate::playback_highlight::active_event_spans`].
+    pub voice_event_spans: neume_dsl::voice_spans::VoiceEventSpans,
     /// Last wall-clock instant at which [`Self::refresh_project_drift`]
     /// ran. The ticker fires at 33ms, but drift checks lock the
     /// audio-thread world so we throttle to one check per second.
@@ -271,7 +292,7 @@ impl App {
             show_log: false,
             show_language_view: false,
             language_view_menu: crate::language_view::LanguageMenu::new(),
-            active_language_view: crate::language_view::LanguageView::Native,
+            active_language_view: crate::language_view::LanguageView::Neume,
             show_spectrum: false,
             show_lufs: false,
             show_plugin_pane: false,
@@ -295,6 +316,8 @@ impl App {
             project_path: None,
             project_hash: None,
             project_drift: false,
+            voice_spans: Vec::new(),
+            voice_event_spans: Default::default(),
             last_drift_check: Instant::now(),
             scope: Scope::new(),
             show_scope: false,
@@ -316,6 +339,17 @@ impl App {
     /// tick in the main run loop.
     pub fn ensure_plugin_cache(&mut self) {
         if self.plugin_cache_loaded || self.plugin_discovery_rx.is_some() {
+            return;
+        }
+        // Integration tests opt out of the real-plugin scan to avoid
+        // loading arbitrary system plugin DLLs on a background
+        // thread; some installed plugins call `abort()` during
+        // non-host-driven inspection and would otherwise SIGABRT the
+        // test process. See
+        // `widgets::instrument_picker::skip_plugin_scan_for_tests`.
+        if crate::widgets::instrument_picker::plugin_scan_skipped() {
+            self.plugin_cache = Vec::new();
+            self.plugin_cache_loaded = true;
             return;
         }
         let (tx, rx) = crossbeam_channel::bounded::<Vec<PluginDescriptor>>(1);
@@ -1016,6 +1050,51 @@ impl App {
     pub fn reparse(&mut self) -> Result<(), AppError> {
         let label = self.label_for_status();
         let source = self.current_source();
+        // Refresh the playback-highlight span tables. Both helpers
+        // walk `neume_grammar::LANGUAGE` directly via tree-sitter;
+        // neither touches the panproto registry, so this is cheap
+        // (sub-millisecond on microhouse-scale fixtures) and runs
+        // every reparse without any background-load concern.
+        //
+        // Per `notes/playback-highlight-plan.md`, this is the
+        // gold-standard native-neume highlight path. Future
+        // foreign-view fine-grained highlights will add their own
+        // per-view extraction here once the projection-map work in
+        // the plan's Layer 3 lands.
+        // Voice spans: the byte ranges of each voice in the displayed
+        // source, used by the source-pane "now playing" overlay. The
+        // displayed source is whichever language the active view is
+        // rendering, so we dispatch on `active_language_view`. Native
+        // neume uses the tree-sitter `voice_decl`-walker; SC, Csound,
+        // and ABC walk their respective marker-carrier vertices.
+        // Lilypond / Tidal don't yet carry voice markers (see
+        // `neume_foreign::views::voice_spans` docs) and return an
+        // empty set.
+        self.voice_spans = if self.active_language_view
+            == crate::language_view::LanguageView::Neume
+        {
+            neume_dsl::voice_spans::voice_spans(&source)
+        } else {
+            neume_foreign::views::voice_spans::extract_voice_spans_for_language(
+                self.active_language_view,
+                &source,
+            )
+        };
+        // Per-event fine-grained spans: Neume + Tidal both produce
+        // them today (Tidal via the mini-notation tokens inside
+        // each binding's `s "..."` argument). Other foreign views
+        // return an empty map and the overlay falls back to the
+        // voice-level coarse highlight.
+        self.voice_event_spans = if self.active_language_view
+            == crate::language_view::LanguageView::Neume
+        {
+            neume_dsl::voice_spans::voice_event_spans(&source)
+        } else {
+            neume_foreign::views::voice_spans::extract_voice_event_spans_for_language(
+                self.active_language_view,
+                &source,
+            )
+        };
         let loaded = load_source(&label, &source)?;
         self.loaded = Some(loaded.clone());
         self.snapshot.program = Some(Arc::clone(&loaded.program));
@@ -1512,6 +1591,22 @@ impl App {
         }
     }
 
+    /// Switch the active language view to `target`: re-render the
+    /// source pane in the new language and refresh the
+    /// playback-highlight span tables against the new displayed
+    /// source. Mirrors what the Ctrl-Shift-L Enter key-handler does.
+    pub fn switch_language_view(
+        &mut self,
+        target: crate::language_view::LanguageView,
+    ) {
+        let from = self.active_language_view;
+        if from != target {
+            self.retranslate_source(from, target);
+        }
+        self.active_language_view = target;
+        self.refresh_voice_spans_for_active_view();
+    }
+
     /// Re-emit the current source-pane text in `to` after parsing it
     /// in `from`. Neume is the hub: every cross-view translation goes
     /// through the canonical [`ProgramView`].
@@ -1527,14 +1622,42 @@ impl App {
             .cloned()
             .collect::<Vec<_>>()
             .join("\n");
-        let from_v = view_to_editor(from);
-        let to_v = view_to_editor(to);
-        let translated = neume_foreign::views::translate(from_v, to_v, &current);
+        let translated = neume_foreign::views::translate(from, to, &current);
         let lines: Vec<String> = translated
             .lines()
             .map(str::to_owned)
             .collect();
         self.source = tui_textarea::TextArea::from(lines);
+    }
+
+    /// Recompute [`Self::voice_spans`] (and the fine-grained
+    /// [`Self::voice_event_spans`] when applicable) against the
+    /// currently-displayed source, dispatched by
+    /// [`Self::active_language_view`]. Called after switching the
+    /// active view so the playback-highlight overlay keeps painting
+    /// the correct byte ranges in the new foreign-rendered text.
+    pub fn refresh_voice_spans_for_active_view(&mut self) {
+        let source = self.current_source();
+        if self.active_language_view == crate::language_view::LanguageView::Neume {
+            self.voice_spans = neume_dsl::voice_spans::voice_spans(&source);
+            self.voice_event_spans = neume_dsl::voice_spans::voice_event_spans(&source);
+        } else {
+            self.voice_spans =
+                neume_foreign::views::voice_spans::extract_voice_spans_for_language(
+                    self.active_language_view,
+                    &source,
+                );
+            // Tidal mini-notation tokens get per-event spans (strudel
+            // parity); other foreign views fall back to voice-level
+            // highlight. The shared `VoiceEventSpans` BTreeMap shape
+            // is identical so the source-pane overlay path is
+            // language-agnostic.
+            self.voice_event_spans =
+                neume_foreign::views::voice_spans::extract_voice_event_spans_for_language(
+                    self.active_language_view,
+                    &source,
+                );
+        }
     }
 
     /// Toggle the Ctrl-Shift-L language-view picker. Resets the
@@ -1566,14 +1689,10 @@ impl App {
                 self.language_view_menu.move_down();
             }
             KeyCode::Enter => {
-                let from = self.active_language_view;
                 let to = self.language_view_menu.current();
-                if from != to {
-                    self.retranslate_source(from, to);
-                }
-                self.active_language_view = to;
+                self.switch_language_view(to);
                 self.show_language_view = false;
-                let label = to.label();
+                let label = crate::language_view::label(to);
                 self.snapshot
                     .push_message(format!("language view: {label}"), false);
             }
@@ -2511,20 +2630,6 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
         // the classifier above; any future variant added to Command
         // without a classification falls through here.
         _ => {}
-    }
-}
-
-/// Lift the TUI's [`crate::language_view::LanguageView`] into the
-/// neume-foreign [`neume_foreign::views::EditorView`] used by the
-/// bidirectional view translator.
-fn view_to_editor(
-    view: crate::language_view::LanguageView,
-) -> neume_foreign::views::EditorView {
-    use crate::language_view::LanguageView;
-    use neume_foreign::views::EditorView;
-    match view {
-        LanguageView::Native => EditorView::Native,
-        LanguageView::Foreign(lang) => EditorView::Foreign(lang),
     }
 }
 

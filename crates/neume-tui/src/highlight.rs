@@ -23,7 +23,7 @@ use std::sync::OnceLock;
 
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use tree_sitter::{Parser, Query, QueryCursor, StreamingIterator};
+use tree_sitter::{ParseOptions, Parser, Query, QueryCursor, StreamingIterator};
 
 use crate::theme::{Role, Theme};
 
@@ -31,6 +31,9 @@ use crate::theme::{Role, Theme};
 /// `Vec<Line<'static>>` ready to feed into a `Paragraph`.
 #[must_use]
 pub fn highlight_source(lines: &[String], theme: &Theme) -> Vec<Line<'static>> {
+    if lines.is_empty() {
+        return Vec::new();
+    }
     // Re-build the source string with explicit `\n` joins so byte
     // offsets line up with what tree-sitter sees.
     let source = lines.join("\n");
@@ -114,15 +117,28 @@ fn next_char_boundary(s: &str, i: usize) -> usize {
 }
 
 fn parse_neume(bytes: &[u8]) -> Option<tree_sitter::Tree> {
-    thread_local! {
-        static PARSER: std::cell::RefCell<Parser> = {
-            let mut p = Parser::new();
-            p.set_language(&neume_grammar::LANGUAGE.into())
-                .expect("install neume language");
-            std::cell::RefCell::new(p)
-        };
+    // A fresh parser per call: when the watchdog cancels a parse the
+    // C scanner can leave shared state in a non-reusable shape that
+    // causes the next parse to SIGSEGV / SIGABRT. The cost of
+    // constructing a parser is on the order of microseconds, well
+    // below the render budget.
+    let mut parser = Parser::new();
+    if parser
+        .set_language(&neume_grammar::LANGUAGE.into())
+        .is_err()
+    {
+        return None;
     }
-    PARSER.with(|p| p.borrow_mut().parse(bytes, None))
+    // Cap tree-sitter exploration with a wall-clock deadline. Error
+    // recovery on certain inputs can otherwise fan out across
+    // hundreds of alternatives per byte and leak gigabytes before
+    // terminating. Well-formed source highlights in microseconds.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    let mut watchdog = move |_state: &tree_sitter::ParseState| -> bool {
+        std::time::Instant::now() >= deadline
+    };
+    let opts = ParseOptions::new().progress_callback(&mut watchdog);
+    parser.parse_with_options(&mut |off, _pos| &bytes[off..], None, Some(opts))
 }
 
 fn neume_query() -> &'static Query {
