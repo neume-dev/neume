@@ -308,6 +308,53 @@ mod tests {
         assert_eq!(starts, vec![0, 100, 200]);
     }
 
+    // Monoid laws for (merge, empty("")). The identity is empty("") and not
+    // empty(name), because merge selects the first non-empty name: an empty
+    // receiver adopts the other pattern's name, so only an empty-named empty
+    // pattern leaves the operand's name untouched.
+    #[test]
+    fn merge_left_identity() {
+        let p: Pattern<MidiEvent> =
+            Pattern::from_events([ev(0, 60), ev(100, 62), ev(200, 64)], "p");
+        let id: Pattern<MidiEvent> = Pattern::empty("");
+        let m = id.merge(&p);
+        assert_eq!(m.events(), p.events());
+        assert_eq!(m.name, p.name);
+    }
+
+    #[test]
+    fn merge_right_identity() {
+        let p: Pattern<MidiEvent> =
+            Pattern::from_events([ev(0, 60), ev(100, 62), ev(200, 64)], "p");
+        let id: Pattern<MidiEvent> = Pattern::empty("");
+        let m = p.merge(&id);
+        assert_eq!(m.events(), p.events());
+        assert_eq!(m.name, p.name);
+    }
+
+    #[test]
+    fn merge_is_associative() {
+        // Events at distinct ticks (0, 100, 200) and at a tick coincident
+        // across operands (300) so the sort-stability path is exercised.
+        let a: Pattern<MidiEvent> = Pattern::from_events([ev(0, 60), ev(300, 70)], "a");
+        let b: Pattern<MidiEvent> = Pattern::from_events([ev(100, 62), ev(300, 71)], "b");
+        let c: Pattern<MidiEvent> = Pattern::from_events([ev(200, 64), ev(300, 72)], "c");
+        let left = a.merge(&b).merge(&c);
+        let right = a.merge(&b.merge(&c));
+        assert_eq!(left.events(), right.events());
+    }
+
+    #[test]
+    fn merge_at_coincident_ticks_is_stable() {
+        // merge concatenates self then other, then stable-sorts by start_tick,
+        // so events sharing a tick keep the self-before-other order.
+        let a: Pattern<MidiEvent> = Pattern::from_events([ev(100, 60)], "a");
+        let b: Pattern<MidiEvent> = Pattern::from_events([ev(100, 61)], "b");
+        let m = a.merge(&b);
+        let pitches: Vec<_> = m.events().iter().map(|e| e.pitch).collect();
+        assert_eq!(pitches, vec![60, 61]);
+    }
+
     #[test]
     fn repeat_zero_times_yields_empty() {
         let p: Pattern<MidiEvent> = Pattern::from_events([ev(0, 60)], "p").repeat(0, BAR);
