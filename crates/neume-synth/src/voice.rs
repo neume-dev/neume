@@ -1,21 +1,24 @@
 //! Polyphonic voice container and dispatch.
 //!
-//! A [`Voice`] is a per-slot record (channel, note, age) plus a
-//! [`VoiceKind`] payload that selects the underlying engine:
+//! A [`Voice`] is a per-slot record (channel, note, age) plus one
+//! preallocated engine of every kind. A [`VoiceKindTag`] selects which
+//! engine is live:
 //!
-//! - [`VoiceKind::Subtractive`]: dual oscillators + sub + noise feeding
-//!   an amp ADSR, filter ADSR, TPT-SVF, and LFO modulation. This is
-//!   the historical default and the only kind that any pre-existing
-//!   preset selects.
-//! - [`VoiceKind::Wavetable`]: phase-accumulator readout of one of the
-//!   band-limited tables in a [`WavetableRegistry`], with the same amp
-//!   envelope and filter behaviour as the subtractive voice.
-//! - [`VoiceKind::Sample`]: pitch-shifted sample playback against a
-//!   clip in a [`SampleRegistry`], with a simple amp envelope.
+//! - Subtractive: dual oscillators + sub + noise feeding an amp ADSR,
+//!   filter ADSR, TPT-SVF, and LFO modulation. This is the default and
+//!   the only kind that any pre-existing preset selects.
+//! - Wavetable: phase-accumulator readout of one of the band-limited
+//!   tables in a [`WavetableRegistry`], with the same amp envelope and
+//!   filter behaviour as the subtractive voice.
+//! - Sample: pitch-shifted sample playback against a clip in a
+//!   [`SampleRegistry`], with a simple amp envelope.
+//! - Fm: 6-operator phase-modulation (DX7-style) engine.
+//! - Drum: a single drum voice allocated on a tonal MIDI channel.
 //!
-//! `Voice` itself owns no audio buffers; each kind's `process_block`
-//! does the work. Voices are preallocated at construction time and
-//! `note_on` rewrites them in-place; the audio thread never allocates.
+//! `Voice` itself owns no audio buffers; each engine's `process_block`
+//! does the work. Every engine kind is allocated once at construction;
+//! `note_on` selects one by tag and rewrites it in-place, so the audio
+//! thread never allocates.
 
 use crate::drums::DrumVoice;
 use crate::env::Adsr;
@@ -23,7 +26,7 @@ use crate::filter::{FilterMode, Svf};
 use crate::fm::FmVoice;
 use crate::lfo::Lfo;
 use crate::osc::{Oscillator, Waveform};
-use crate::patch::{FilterTopology, Patch, VoiceKindTag};
+use crate::patch::{FilterTopology, Patch, PatchParams, VoiceKindTag};
 use crate::sample::{SampleRegistry, SampleVoice};
 use crate::wavetable::{WavetableRegistry, WavetableVoice};
 
@@ -33,44 +36,47 @@ pub fn note_to_hz(note: u8) -> f32 {
     440.0 * 2.0_f32.powf((f32::from(note) - 69.0) / 12.0)
 }
 
-/// One slot in the polyphonic voice pool. Engine state lives in
-/// [`VoiceKind`]; the wrapper tracks scheduling metadata.
+/// One slot in the polyphonic voice pool. Every engine kind is
+/// preallocated; `active` selects which one is currently playing or
+/// parked, and the wrapper tracks scheduling metadata.
 #[derive(Clone, Debug)]
 pub struct Voice {
     pub(crate) channel: u8,
     pub(crate) note: u8,
     pub(crate) age: u64,
-    kind: VoiceKind,
-}
-
-/// Discriminated engine state. A voice picks one engine at note-on
-/// based on the patch's [`VoiceKindTag`]; the others stay parked.
-#[derive(Clone, Debug)]
-pub enum VoiceKind {
-    /// Subtractive engine.
-    Subtractive(Box<SubtractiveVoice>),
+    /// Which engine is currently selected. `note_on` sets this from
+    /// the patch's [`VoiceKindTag`]; every dispatch reads it.
+    active: VoiceKindTag,
+    /// Subtractive engine (dual osc + sub + noise + filter).
+    subtractive: Box<SubtractiveVoice>,
     /// Wavetable engine.
-    Wavetable(Box<WavetableVoice>),
+    wavetable: Box<WavetableVoice>,
     /// Sample-playback engine.
-    Sample(Box<SampleVoice>),
+    sample: Box<SampleVoice>,
     /// 6-operator phase-modulation engine.
-    Fm(Box<FmVoice>),
+    fm: Box<FmVoice>,
     /// Single-drum voice engine on a tonal MIDI channel. Lets a
     /// producer put one drum element (kick, snare, etc.) on its own
     /// bus, with its own pan / volume / send-routing.
-    Drum(Box<DrumVoice>),
+    drum: Box<DrumVoice>,
 }
 
 impl Voice {
-    /// Construct an idle subtractive-kind voice. The kind is rewritten
-    /// on `note_on` to match the patch.
+    /// Construct an idle voice with every engine kind preallocated.
+    /// The active kind is [`VoiceKindTag::Subtractive`] until `note_on`
+    /// selects another; no engine is allocated after this point.
     #[must_use]
     pub fn new(sample_rate: f32) -> Self {
         Self {
             channel: 0,
             note: 0,
             age: 0,
-            kind: VoiceKind::Subtractive(Box::new(SubtractiveVoice::new(sample_rate))),
+            active: VoiceKindTag::Subtractive,
+            subtractive: Box::new(SubtractiveVoice::new(sample_rate)),
+            wavetable: Box::new(WavetableVoice::new(sample_rate)),
+            sample: Box::new(SampleVoice::new(sample_rate)),
+            fm: Box::new(FmVoice::new(sample_rate)),
+            drum: Box::new(DrumVoice::new(sample_rate)),
         }
     }
 
@@ -93,53 +99,53 @@ impl Voice {
         self.age
     }
 
-    /// Which engine is currently parked or playing in this slot.
+    /// Which engine kind is currently parked or playing in this slot.
     #[must_use]
-    pub fn kind(&self) -> &VoiceKind {
-        &self.kind
+    pub fn active_kind(&self) -> VoiceKindTag {
+        self.active
     }
 
     /// `true` while the engine is still producing output.
     #[must_use]
     pub fn is_active(&self) -> bool {
-        match &self.kind {
-            VoiceKind::Subtractive(v) => v.is_active(),
-            VoiceKind::Wavetable(v) => v.is_active(),
-            VoiceKind::Sample(v) => v.is_active(),
-            VoiceKind::Fm(v) => v.is_active(),
-            VoiceKind::Drum(v) => v.is_active(),
+        match self.active {
+            VoiceKindTag::Subtractive => self.subtractive.is_active(),
+            VoiceKindTag::Wavetable => self.wavetable.is_active(),
+            VoiceKindTag::Sample => self.sample.is_active(),
+            VoiceKindTag::Fm => self.fm.is_active(),
+            VoiceKindTag::Drum => self.drum.is_active(),
         }
     }
 
     /// `true` while the voice's gate is held.
     #[must_use]
     pub fn is_held(&self) -> bool {
-        match &self.kind {
-            VoiceKind::Subtractive(v) => v.is_held(),
-            VoiceKind::Wavetable(v) => v.is_held(),
-            VoiceKind::Sample(v) => v.is_held(),
-            VoiceKind::Fm(v) => v.is_held(),
+        match self.active {
+            VoiceKindTag::Subtractive => self.subtractive.is_held(),
+            VoiceKindTag::Wavetable => self.wavetable.is_held(),
+            VoiceKindTag::Sample => self.sample.is_held(),
+            VoiceKindTag::Fm => self.fm.is_held(),
             // Drum voices are one-shot: they never hold a gate, so
             // `is_held()` is always false. Note-off is a no-op.
-            VoiceKind::Drum(_) => false,
+            VoiceKindTag::Drum => false,
         }
     }
 
     /// Reverb-send level from the live patch.
     #[must_use]
     pub fn reverb_send(&self) -> f32 {
-        match &self.kind {
-            VoiceKind::Subtractive(v) => v.reverb_send(),
-            VoiceKind::Wavetable(v) => v.reverb_send(),
-            VoiceKind::Sample(v) => v.reverb_send(),
-            VoiceKind::Fm(_) => 0.2,
-            VoiceKind::Drum(_) => 0.0,
+        match self.active {
+            VoiceKindTag::Subtractive => self.subtractive.reverb_send(),
+            VoiceKindTag::Wavetable => self.wavetable.reverb_send(),
+            VoiceKindTag::Sample => self.sample.reverb_send(),
+            VoiceKindTag::Fm => 0.2,
+            VoiceKindTag::Drum => 0.0,
         }
     }
 
-    /// Trigger a note. Picks the engine implied by `patch.voice_kind`,
-    /// rewriting the [`VoiceKind`] in-place if needed, and forwards
-    /// to that engine's note-on.
+    /// Trigger a note. Selects the engine implied by `patch.voice_kind`
+    /// and forwards to that engine's note-on. No engine is allocated:
+    /// every kind already exists in the slot.
     #[allow(clippy::too_many_arguments)]
     pub fn note_on(
         &mut self,
@@ -154,44 +160,41 @@ impl Voice {
         self.channel = channel;
         self.note = key;
         self.age = age;
-        let sr = self.sample_rate();
+        self.active = patch.voice_kind;
         match patch.voice_kind {
             VoiceKindTag::Subtractive => {
-                let v = self.ensure_subtractive(sr);
-                v.note_on(channel, key, velocity, patch, age);
+                self.subtractive.note_on(channel, key, velocity, patch, age);
             }
             VoiceKindTag::Wavetable => {
-                let v = self.ensure_wavetable(sr);
-                v.note_on(key, velocity, patch, wavetables);
+                self.wavetable.note_on(key, velocity, patch, wavetables);
             }
             VoiceKindTag::Sample => {
-                let v = self.ensure_sample(sr);
-                v.note_on(key, velocity, patch, samples);
+                self.sample.note_on(key, velocity, patch, samples);
             }
             VoiceKindTag::Fm => {
-                let v = self.ensure_fm(sr);
                 let f = note_to_hz(key);
-                v.note_on(f, velocity, &patch.fm_config, patch.pan, patch.gain);
+                self.fm
+                    .note_on(f, velocity, &patch.fm_config, patch.pan, patch.gain);
             }
             VoiceKindTag::Drum => {
-                let v = self.ensure_drum(sr);
                 // The patch's `drum_mods` carries tune / brightness /
                 // decay / drive / pan-offset / etc., applied at
                 // trigger time so a bus-routed kick can be tuned and
                 // shaped independent of the GM drum bus.
-                v.trigger(patch.drum_kind, velocity, patch.pan, age, patch.drum_mods);
+                self.drum
+                    .trigger(patch.drum_kind, velocity, patch.pan, age, patch.drum_mods);
             }
         }
     }
 
     /// Release the gate on whichever engine is live.
     pub fn note_off(&mut self) {
-        match &mut self.kind {
-            VoiceKind::Subtractive(v) => v.note_off(),
-            VoiceKind::Wavetable(v) => v.note_off(),
-            VoiceKind::Sample(v) => v.note_off(),
-            VoiceKind::Fm(v) => v.note_off(),
-            VoiceKind::Drum(_) => {
+        match self.active {
+            VoiceKindTag::Subtractive => self.subtractive.note_off(),
+            VoiceKindTag::Wavetable => self.wavetable.note_off(),
+            VoiceKindTag::Sample => self.sample.note_off(),
+            VoiceKindTag::Fm => self.fm.note_off(),
+            VoiceKindTag::Drum => {
                 // Drum voices are one-shot; note_off has no effect.
             }
         }
@@ -213,9 +216,9 @@ impl Voice {
         channel_gain: f32,
         channel_pan: f32,
     ) {
-        match &mut self.kind {
-            VoiceKind::Subtractive(v) => {
-                v.process_block(
+        match self.active {
+            VoiceKindTag::Subtractive => {
+                self.subtractive.process_block(
                     out,
                     frames,
                     pitch_bend_semi,
@@ -224,116 +227,32 @@ impl Voice {
                     channel_pan,
                 );
             }
-            VoiceKind::Wavetable(v) => {
-                v.process_block(out, frames, pitch_bend_semi, mod_wheel, channel_gain);
+            VoiceKindTag::Wavetable => {
+                self.wavetable
+                    .process_block(out, frames, pitch_bend_semi, mod_wheel, channel_gain);
             }
-            VoiceKind::Sample(v) => {
-                v.process_block(out, frames, pitch_bend_semi, mod_wheel, channel_gain);
+            VoiceKindTag::Sample => {
+                self.sample
+                    .process_block(out, frames, pitch_bend_semi, mod_wheel, channel_gain);
             }
-            VoiceKind::Fm(v) => {
+            VoiceKindTag::Fm => {
                 // Channel pan is composed with the trigger-time
                 // pan inside the FM voice; for now the FM path
                 // uses only the trigger-time pan. (Live CC#10
                 // for FM voices is a near-future addition.)
                 let _ = channel_pan;
-                v.process_block(out, frames, pitch_bend_semi, mod_wheel, channel_gain);
+                self.fm
+                    .process_block(out, frames, pitch_bend_semi, mod_wheel, channel_gain);
             }
-            VoiceKind::Drum(v) => {
+            VoiceKindTag::Drum => {
                 // Drums don't respond to pitch bend, mod wheel, or
                 // live channel pan; the DrumVoice mixed its pan at
                 // trigger time. `channel_gain` does compose through
                 // (CC#7 still works for channel volume).
                 let _ = (pitch_bend_semi, mod_wheel, channel_pan);
-                v.process_block(out, frames, channel_gain);
+                self.drum.process_block(out, frames, channel_gain);
             }
         }
-    }
-
-    fn sample_rate(&self) -> f32 {
-        match &self.kind {
-            VoiceKind::Subtractive(v) => v.sample_rate,
-            VoiceKind::Wavetable(v) => v.sample_rate(),
-            VoiceKind::Sample(v) => v.sample_rate(),
-            VoiceKind::Fm(v) => v.sample_rate(),
-            // DrumVoice doesn't expose its sample rate; fall back to
-            // the subtractive voice's rate when present, else 48 kHz.
-            VoiceKind::Drum(_) => 48_000.0,
-        }
-    }
-
-    fn ensure_subtractive(&mut self, sr: f32) -> &mut SubtractiveVoice {
-        if !matches!(self.kind, VoiceKind::Subtractive(_)) {
-            self.kind = VoiceKind::Subtractive(Box::new(SubtractiveVoice::new(sr)));
-        }
-        match &mut self.kind {
-            VoiceKind::Subtractive(v) => v,
-            _ => unreachable!(),
-        }
-    }
-
-    fn ensure_wavetable(&mut self, sr: f32) -> &mut WavetableVoice {
-        if !matches!(self.kind, VoiceKind::Wavetable(_)) {
-            self.kind = VoiceKind::Wavetable(Box::new(WavetableVoice::new(sr)));
-        }
-        match &mut self.kind {
-            VoiceKind::Wavetable(v) => v,
-            _ => unreachable!(),
-        }
-    }
-
-    fn ensure_sample(&mut self, sr: f32) -> &mut SampleVoice {
-        if !matches!(self.kind, VoiceKind::Sample(_)) {
-            self.kind = VoiceKind::Sample(Box::new(SampleVoice::new(sr)));
-        }
-        match &mut self.kind {
-            VoiceKind::Sample(v) => v,
-            _ => unreachable!(),
-        }
-    }
-
-    fn ensure_fm(&mut self, sr: f32) -> &mut FmVoice {
-        if !matches!(self.kind, VoiceKind::Fm(_)) {
-            self.kind = VoiceKind::Fm(Box::new(FmVoice::new(sr)));
-        }
-        match &mut self.kind {
-            VoiceKind::Fm(v) => v,
-            _ => unreachable!(),
-        }
-    }
-
-    fn ensure_drum(&mut self, sr: f32) -> &mut DrumVoice {
-        if !matches!(self.kind, VoiceKind::Drum(_)) {
-            self.kind = VoiceKind::Drum(Box::new(DrumVoice::new(sr)));
-        }
-        match &mut self.kind {
-            VoiceKind::Drum(v) => v,
-            _ => unreachable!(),
-        }
-    }
-}
-
-impl FmVoice {
-    /// Host sample rate the voice was instantiated with.
-    #[must_use]
-    pub fn sample_rate(&self) -> f32 {
-        self.sr()
-    }
-}
-
-impl WavetableVoice {
-    /// Sample rate used to build per-block phase increments.
-    #[must_use]
-    pub fn sample_rate(&self) -> f32 {
-        self.sr()
-    }
-}
-
-impl SampleVoice {
-    /// Host sample rate (used to compute the source-to-host rate at
-    /// trigger time).
-    #[must_use]
-    pub fn sample_rate(&self) -> f32 {
-        self.sr()
     }
 }
 
@@ -382,7 +301,7 @@ pub struct SubtractiveVoice {
     lfo: Lfo,
     /// Second LFO. Used when `patch.lfo2_freq_hz > 0`.
     lfo2: Lfo,
-    patch: Patch,
+    params: PatchParams,
     velocity: f32,
     base_freq: f32,
     target_freq: f32,
@@ -430,7 +349,7 @@ impl SubtractiveVoice {
             ladder_state: [0.0; 4],
             lfo: Lfo::new(sr),
             lfo2: Lfo::new(sr),
-            patch: Patch::default(),
+            params: PatchParams::default(),
             velocity: 1.0,
             base_freq: 440.0,
             target_freq: 440.0,
@@ -480,7 +399,7 @@ impl SubtractiveVoice {
     pub fn note_on(&mut self, _channel: u8, note: u8, velocity: u8, patch: &Patch, age: u64) {
         self.note = note;
         self.velocity = (f32::from(velocity) / 127.0).clamp(0.0, 1.0);
-        self.patch = patch.clone();
+        self.params = patch.params;
 
         // Seed per-voice PRNG from (note, age) so each trigger has
         // an independent random stream for drift and unison phase.
@@ -492,15 +411,15 @@ impl SubtractiveVoice {
         }
 
         // Configure the unison stack.
-        let n = self.patch.unison_voices.clamp(1, MAX_UNISON_VOICES as u8) as usize;
+        let n = self.params.unison_voices.clamp(1, MAX_UNISON_VOICES as u8) as usize;
         self.unison_count = n as u8;
         // Energy-preserving level normalisation: each voice scaled
         // by 1/sqrt(N) so the summed RMS stays roughly constant
         // regardless of how many voices are stacked.
         self.unison_norm = 1.0 / (n as f32).sqrt();
-        let detune_max = self.patch.unison_detune_cents;
-        let stereo = self.patch.unison_stereo.clamp(0.0, 1.0);
-        let phase_rand = self.patch.unison_phase_random.clamp(0.0, 1.0);
+        let detune_max = self.params.unison_detune_cents;
+        let stereo = self.params.unison_stereo.clamp(0.0, 1.0);
+        let phase_rand = self.params.unison_phase_random.clamp(0.0, 1.0);
         for i in 0..MAX_UNISON_VOICES {
             if i < n {
                 // Symmetric spread across [-detune_max, +detune_max].
@@ -554,7 +473,7 @@ impl SubtractiveVoice {
         self.lfo2.reset();
 
         // Per-voice analog drift, sampled once at note-on and held.
-        let drift = self.patch.voice_drift.clamp(0.0, 1.0);
+        let drift = self.params.voice_drift.clamp(0.0, 1.0);
         if drift > 0.0 {
             // Up to ±6 cents and ±0.08 octaves at drift=1.
             self.drift_cents = self.next_rand_signed() * drift * 6.0;
@@ -568,13 +487,13 @@ impl SubtractiveVoice {
         self.ladder = [0.0; 4];
         self.ladder_state = [0.0; 4];
 
-        self.amp_env.set_params(self.patch.amp_env);
-        self.filt_env.set_params(self.patch.filt_env);
+        self.amp_env.set_params(self.params.amp_env);
+        self.filt_env.set_params(self.params.filt_env);
         self.amp_env.gate_on();
         self.filt_env.gate_on();
         self.filter.reset();
 
-        let pan = self.patch.pan.clamp(-1.0, 1.0);
+        let pan = self.params.pan.clamp(-1.0, 1.0);
         let theta = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
         self.pan_l = theta.cos();
         self.pan_r = theta.sin();
@@ -582,10 +501,10 @@ impl SubtractiveVoice {
         let f = note_to_hz(note);
         self.base_freq = f;
         self.target_freq = f;
-        if !self.amp_env.is_active() || self.patch.portamento <= 0.0 {
+        if !self.amp_env.is_active() || self.params.portamento <= 0.0 {
             self.current_freq = f;
         }
-        self.porta_coef = porta_coef(self.patch.portamento, self.sample_rate);
+        self.porta_coef = porta_coef(self.params.portamento, self.sample_rate);
     }
 
     #[inline]
@@ -642,11 +561,11 @@ impl SubtractiveVoice {
         }
         // Recompute the equal-power pan factors each block so live
         // CC#10 changes take effect at the next render boundary.
-        let pan = (self.patch.pan + channel_pan).clamp(-1.0, 1.0);
+        let pan = (self.params.pan + channel_pan).clamp(-1.0, 1.0);
         let theta = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
         self.pan_l = theta.cos();
         self.pan_r = theta.sin();
-        let p = self.patch.clone();
+        let p = self.params;
         let detune_ratio =
             cents_to_ratio(p.osc2_detune_cents) * 2.0_f32.powi(i32::from(p.osc2_octave));
         let sub_ratio = 0.5_f32;
@@ -835,13 +754,13 @@ impl SubtractiveVoice {
     /// Reverb-send level from the patch.
     #[must_use]
     pub fn reverb_send(&self) -> f32 {
-        self.patch.reverb_send
+        self.params.reverb_send
     }
 
     /// Filter mode currently in use.
     #[must_use]
     pub fn filter_mode(&self) -> FilterMode {
-        self.patch.filter_mode
+        self.params.filter_mode
     }
 }
 
@@ -909,36 +828,39 @@ mod tests {
 
     fn clean_patch() -> Patch {
         Patch {
-            osc1_wave: Waveform::Sine,
-            osc1_level: 1.0,
-            osc2_level: 0.0,
-            sub_level: 0.0,
-            noise_level: 0.0,
-            cutoff_hz: 18_000.0,
-            resonance: 0.0,
-            filt_env_amount: 0.0,
-            key_track: 0.0,
-            amp_env: AdsrParams {
-                attack: 0.001,
-                hold: 0.0,
-                decay: 0.0,
-                sustain: 1.0,
-                release: 0.1,
+            params: PatchParams {
+                osc1_wave: Waveform::Sine,
+                osc1_level: 1.0,
+                osc2_level: 0.0,
+                sub_level: 0.0,
+                noise_level: 0.0,
+                cutoff_hz: 18_000.0,
+                resonance: 0.0,
+                filt_env_amount: 0.0,
+                key_track: 0.0,
+                amp_env: AdsrParams {
+                    attack: 0.001,
+                    hold: 0.0,
+                    decay: 0.0,
+                    sustain: 1.0,
+                    release: 0.1,
+                },
+                filt_env: AdsrParams {
+                    attack: 0.0,
+                    hold: 0.0,
+                    decay: 0.0,
+                    sustain: 1.0,
+                    release: 0.1,
+                },
+                gain: 1.0,
+                pan: 0.0,
+                lfo_to_pitch: 0.0,
+                lfo_to_amp: 0.0,
+                lfo_to_cutoff: 0.0,
+                mod_to_pitch: 0.0,
+                mod_to_cutoff: 0.0,
+                ..PatchParams::default()
             },
-            filt_env: AdsrParams {
-                attack: 0.0,
-                hold: 0.0,
-                decay: 0.0,
-                sustain: 1.0,
-                release: 0.1,
-            },
-            gain: 1.0,
-            pan: 0.0,
-            lfo_to_pitch: 0.0,
-            lfo_to_amp: 0.0,
-            lfo_to_cutoff: 0.0,
-            mod_to_pitch: 0.0,
-            mod_to_cutoff: 0.0,
             ..Patch::default()
         }
     }
@@ -1083,7 +1005,7 @@ mod tests {
         patch.voice_kind = VoiceKindTag::Wavetable;
         patch.wavetable_id = 0;
         v.note_on(0, 60, 100, &patch, 0, &empty_wt(), &empty_smp());
-        assert!(matches!(v.kind(), VoiceKind::Wavetable(_)));
+        assert_eq!(v.active_kind(), VoiceKindTag::Wavetable);
         assert!(v.is_active());
     }
 
@@ -1094,6 +1016,6 @@ mod tests {
         patch.voice_kind = VoiceKindTag::Sample;
         patch.sample_clip_id = 0;
         v.note_on(0, 60, 100, &patch, 0, &empty_wt(), &empty_smp());
-        assert!(matches!(v.kind(), VoiceKind::Sample(_)));
+        assert_eq!(v.active_kind(), VoiceKindTag::Sample);
     }
 }

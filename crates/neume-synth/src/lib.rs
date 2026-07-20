@@ -6,9 +6,10 @@
 //! audio thread inside [`neume_live::LiveRuntime`]'s block function.
 //!
 //! Architecture: each MIDI channel carries a [`patch::Patch`] (a
-//! flat-parameter subtractive synth program); channel 10 is the GM
-//! drum kit. Voices and FX are preallocated at construction and never
-//! reallocated, satisfying real-time-safe budgets.
+//! display name plus a [`patch::PatchParams`] `Copy` parameter block);
+//! channel 10 is the GM drum kit. Voices and FX are preallocated at
+//! construction and never reallocated, satisfying real-time-safe
+//! budgets: voices copy `PatchParams` on note-on without allocating.
 
 #![doc(html_root_url = "https://docs.rs/neume-synth/0.1.0")]
 
@@ -31,9 +32,9 @@ pub use filter::{FilterMode, Svf};
 pub use fm::{FmAlgorithm, FmConfig, FmOperator, FmVoice};
 pub use lfo::Lfo;
 pub use osc::{Oscillator, Waveform};
-pub use patch::{FilterTopology, Patch, VoiceKindTag};
+pub use patch::{FilterTopology, Patch, PatchParams, VoiceKindTag};
 pub use presets::{lookup, names};
 pub use sample::{SampleClip, SampleRegistry, SampleVoice};
 pub use synth::{DRUM_CHANNEL, DRUM_VOICE_COUNT, DefaultSynth, EVENT_QUEUE_LEN, VOICE_COUNT};
-pub use voice::{SubtractiveVoice, Voice, VoiceKind, note_to_hz};
+pub use voice::{SubtractiveVoice, Voice, note_to_hz};
 pub use wavetable::{WavetableRegistry, WavetableVoice};

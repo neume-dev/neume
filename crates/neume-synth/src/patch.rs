@@ -1,6 +1,7 @@
-//! Subtractive-synth patch definition. A [`Patch`] is a flat
-//! parameter struct cached per voice on note-on; the audio thread
-//! never allocates while a patch is in use.
+//! Subtractive-synth patch definition. [`PatchParams`] is a `Copy`
+//! parameter block cached per voice on note-on, so the audio thread
+//! never allocates while a patch is in use. [`Patch`] is the thin
+//! control-side owner that pairs those params with a display name.
 
 use serde::{Deserialize, Serialize};
 
@@ -32,12 +33,12 @@ pub enum VoiceKindTag {
     Drum,
 }
 
-/// One synth patch (program).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Patch {
-    /// Display name (used only for diagnostics; lookups are by string
-    /// key in the preset table).
-    pub name: String,
+/// The `Copy` parameter block of a synth patch: every numeric and
+/// enum field a voice reads while rendering. Held by value on each
+/// voice so `note_on` and `process_block` copy it without allocating
+/// and without touching the heap.
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PatchParams {
     /// Primary oscillator waveform.
     pub osc1_wave: Waveform,
     /// Primary oscillator level `[0.0, 1.0]`.
@@ -221,6 +222,36 @@ pub struct Patch {
     /// here baked into the preset itself.
     #[serde(default)]
     pub drum_mods: crate::drums::DrumModifiers,
+}
+
+/// One synth patch (program): a [`PatchParams`] block plus an
+/// out-of-band display name. Built at the control / preset boundary;
+/// voices copy the `Copy` `params` at note-on and never read `name`.
+/// [`Deref`](std::ops::Deref) exposes the parameter fields directly on
+/// a `Patch`, so `patch.cutoff_hz` reads through to `params.cutoff_hz`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Patch {
+    /// Display name (used only for diagnostics; lookups are by string
+    /// key in the preset table).
+    pub name: String,
+    /// Every audio-rate parameter, copied onto voices at note-on. The
+    /// `flatten` keeps the serialized form identical to a single flat
+    /// object (name alongside every parameter field).
+    #[serde(flatten)]
+    pub params: PatchParams,
+}
+
+impl std::ops::Deref for Patch {
+    type Target = PatchParams;
+    fn deref(&self) -> &Self::Target {
+        &self.params
+    }
+}
+
+impl std::ops::DerefMut for Patch {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.params
+    }
 }
 
 fn default_drum_kind() -> crate::drums::DrumKind {
@@ -515,7 +546,7 @@ impl PatchField {
     }
 }
 
-impl Patch {
+impl PatchParams {
     /// Read a field by enumeration tag.
     #[must_use]
     pub fn field(&self, field: PatchField) -> f32 {
@@ -607,6 +638,14 @@ impl Default for Patch {
     fn default() -> Self {
         Self {
             name: "default".into(),
+            params: PatchParams::default(),
+        }
+    }
+}
+
+impl Default for PatchParams {
+    fn default() -> Self {
+        Self {
             osc1_wave: Waveform::Saw,
             osc1_level: 0.6,
             osc2_wave: Waveform::Saw,

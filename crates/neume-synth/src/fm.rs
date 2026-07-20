@@ -182,7 +182,7 @@ impl Default for FmAlgorithm {
 }
 
 /// Static FM patch configuration: algorithm + six operators.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FmConfig {
     /// Wiring algorithm (which ops are carriers, which modulate which).
     pub algorithm: FmAlgorithm,
@@ -342,7 +342,7 @@ impl FmVoice {
         pan: f32,
         gain: f32,
     ) {
-        self.config = config.clone();
+        self.config = *config;
         self.base_freq = base_freq.max(1.0);
         self.velocity = (f32::from(velocity) / 127.0).clamp(0.0, 1.0);
         self.held = true;

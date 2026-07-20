@@ -44,7 +44,7 @@ use crate::env::Adsr;
 use crate::filter::{FilterMode, Svf};
 use crate::lfo::Lfo;
 use crate::osc::Waveform;
-use crate::patch::Patch;
+use crate::patch::{Patch, PatchParams};
 use crate::voice::note_to_hz;
 
 /// Default samples per frame. Power-of-two for cheap masking.
@@ -403,7 +403,7 @@ pub struct WavetableVoice {
     filt_env: Adsr,
     filter: Svf,
     lfo: Lfo,
-    patch: Patch,
+    params: PatchParams,
     velocity: f32,
     base_freq: f32,
     current_freq: f32,
@@ -433,7 +433,7 @@ impl WavetableVoice {
             filt_env: Adsr::new(sr),
             filter: Svf::new(sr),
             lfo: Lfo::new(sr),
-            patch: Patch::default(),
+            params: PatchParams::default(),
             velocity: 1.0,
             base_freq: 440.0,
             current_freq: 440.0,
@@ -462,7 +462,7 @@ impl WavetableVoice {
     pub fn note_on(&mut self, note: u8, velocity: u8, patch: &Patch, registry: &WavetableRegistry) {
         self.note = note;
         self.velocity = (f32::from(velocity) / 127.0).clamp(0.0, 1.0);
-        self.patch = patch.clone();
+        self.params = patch.params;
         let id = patch.wavetable_id;
         let table = registry
             .get(id)
@@ -476,14 +476,14 @@ impl WavetableVoice {
             });
         self.table = table;
         self.phase = 0.0;
-        self.amp_env.set_params(self.patch.amp_env);
-        self.filt_env.set_params(self.patch.filt_env);
+        self.amp_env.set_params(self.params.amp_env);
+        self.filt_env.set_params(self.params.filt_env);
         self.amp_env.gate_on();
         self.filt_env.gate_on();
         self.filter.reset();
         self.lfo.reset();
 
-        let pan = self.patch.pan.clamp(-1.0, 1.0);
+        let pan = self.params.pan.clamp(-1.0, 1.0);
         let theta = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
         self.pan_l = theta.cos();
         self.pan_r = theta.sin();
@@ -523,7 +523,7 @@ impl WavetableVoice {
         if !self.amp_env.is_active() {
             return;
         }
-        let p = self.patch.clone();
+        let p = self.params;
         let frame_len = self.table.frame_len();
         if frame_len == 0 {
             return;
@@ -609,13 +609,7 @@ impl WavetableVoice {
     /// Reverb-send level from the patch.
     #[must_use]
     pub fn reverb_send(&self) -> f32 {
-        self.patch.reverb_send
-    }
-
-    /// Host sample rate the voice was constructed at.
-    #[must_use]
-    pub(crate) fn sr(&self) -> f32 {
-        self.sample_rate
+        self.params.reverb_send
     }
 }
 

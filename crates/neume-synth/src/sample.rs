@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::env::Adsr;
-use crate::patch::Patch;
+use crate::patch::{Patch, PatchParams};
 
 /// One immutable mono PCM clip plus its tuning metadata.
 #[derive(Clone, Debug)]
@@ -125,7 +125,7 @@ pub struct SampleVoice {
     playhead: f64,
     rate: f64,
     amp_env: Adsr,
-    patch: Patch,
+    params: PatchParams,
     velocity: f32,
     pan_l: f32,
     pan_r: f32,
@@ -142,7 +142,7 @@ impl SampleVoice {
             playhead: 0.0,
             rate: 1.0,
             amp_env: Adsr::new(sample_rate),
-            patch: Patch::default(),
+            params: PatchParams::default(),
             velocity: 1.0,
             pan_l: std::f32::consts::FRAC_1_SQRT_2,
             pan_r: std::f32::consts::FRAC_1_SQRT_2,
@@ -165,13 +165,13 @@ impl SampleVoice {
     /// Trigger a note. Pulls the clip identified by `patch.sample_clip_id`
     /// from `registry`; if missing, the voice stays idle.
     pub fn note_on(&mut self, note: u8, velocity: u8, patch: &Patch, registry: &SampleRegistry) {
-        self.patch = patch.clone();
+        self.params = patch.params;
         self.velocity = (f32::from(velocity) / 127.0).clamp(0.0, 1.0);
         self.playhead = 0.0;
         self.finished = false;
-        self.amp_env.set_params(self.patch.amp_env);
+        self.amp_env.set_params(self.params.amp_env);
         self.amp_env.gate_on();
-        let pan = self.patch.pan.clamp(-1.0, 1.0);
+        let pan = self.params.pan.clamp(-1.0, 1.0);
         let theta = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
         self.pan_l = theta.cos();
         self.pan_r = theta.sin();
@@ -218,7 +218,7 @@ impl SampleVoice {
         }
         let bend_ratio = 2.0_f64.powf(f64::from(pitch_bend_semi) / 12.0);
         let step = self.rate * bend_ratio;
-        let p = &self.patch;
+        let p = &self.params;
 
         for f in 0..frames {
             if self.playhead >= frame_count as f64 {
@@ -247,13 +247,7 @@ impl SampleVoice {
     /// Reverb-send level from the patch.
     #[must_use]
     pub fn reverb_send(&self) -> f32 {
-        self.patch.reverb_send
-    }
-
-    /// Host sample rate the voice was constructed at.
-    #[must_use]
-    pub(crate) fn sr(&self) -> f32 {
-        self.sample_rate
+        self.params.reverb_send
     }
 }
 
