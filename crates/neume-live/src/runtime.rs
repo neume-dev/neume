@@ -2709,7 +2709,7 @@ fn dispatch_routed_event(
                 _ => None,
             };
             if let Some(ev) = sched {
-                engine.schedule(0, ev);
+                engine.schedule(engine.transport().tick(), ev);
             }
         }
         RouteTarget::Param { host, name } => {
@@ -6346,10 +6346,21 @@ mod tests {
         session.add_track(track);
 
         let transport = Transport::new();
-        let engine = Engine::new(transport);
+        transport.set_sample_rate(48_000);
+        transport.set_bpm(120.0);
+        transport.play();
+        let engine = Engine::new(transport.clone());
         let mut launcher = Launcher::new();
         let mut plugins = LivePlugins::empty_for(1);
         let (cmd_tx, _cmd_rx) = bounded::<Command>(8);
+
+        // Drive the transport well past tick 0 so a routed event
+        // scheduled at 0 would be stranded below the dispatch window.
+        for _ in 0..8 {
+            let _ = engine.pump_block(256);
+        }
+        let now = transport.tick();
+        assert!(now > 0, "transport must have advanced past 0");
 
         dispatch_routed_event(
             "keys",
@@ -6368,7 +6379,10 @@ mod tests {
             &cmd_tx,
         );
 
-        let batch = engine.pump_block_window(0, 480, 256);
+        // The routed event was scheduled at the current tick, so the
+        // very next block's window `[now, ..)` drains it. Under the old
+        // schedule-at-0 behavior this batch would be empty.
+        let batch = engine.pump_block(256);
         assert_eq!(batch.len(), 1);
         match &batch[0].event {
             SchedEvent::NoteOn {
