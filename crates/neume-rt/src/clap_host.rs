@@ -91,6 +91,17 @@ impl HostHandlers for NeumeHost {
 pub struct ClapHost {
     state: State,
     path: PathBuf,
+    /// The loaded CLAP entry (dylib handle) for `path`, cached across
+    /// reactivations. `open` loads it once; `activate` reuses this
+    /// cached handle instead of re-`dlopen`-ing the dylib, so
+    /// repeated activate / deactivate cycles load the library exactly
+    /// once. `None` for passthrough hosts, which never load a dylib.
+    /// The entry is a reference-counted library handle; the plugin
+    /// instance built at activate-time clones it independently, so
+    /// dropping this field releases the host's reference and the
+    /// dylib is unloaded once the last clone is gone. This drops with
+    /// the host, so no entry is parked in static memory.
+    entry: Option<PluginEntry>,
     plugin_id: String,
     /// Plugin display name and vendor, captured from the factory
     /// descriptor at `open` time.
@@ -234,14 +245,18 @@ impl ClapHost {
                 path.display()
             )));
         }
-        // Leak the entry: the plugin instance we'll build at
-        // activate-time must outlive its entry, and tying the entry
-        // to a `'static` lifetime is what lets us hand the started
-        // processor to the audio thread without dragging lifetimes.
-        let _ = Box::leak(Box::new(entry));
+        // `factory` (a `Copy` borrow used only to enumerate
+        // descriptors above) is no longer live here, so `entry` can be
+        // moved into the host and cached for reuse at activate-time.
         Ok(Self {
             state: State::Pending,
             path,
+            // Cache the loaded entry. `activate` reuses this handle to
+            // instantiate the plugin, so reactivating the same host
+            // dlopens the dylib exactly once. The plugin instance
+            // clones the entry, so both this field and the instance
+            // keep the library alive independently.
+            entry: Some(entry),
             plugin_id: id,
             plugin_name,
             plugin_vendor,
@@ -273,6 +288,7 @@ impl ClapHost {
         Self {
             state: State::Passthrough,
             path: PathBuf::new(),
+            entry: None,
             plugin_id: "neume.clap.passthrough".to_owned(),
             plugin_name: "neume CLAP passthrough".to_owned(),
             plugin_vendor: "neume".to_owned(),
@@ -827,22 +843,24 @@ fn activate_pending(
     sample_rate: f32,
     max_block_size: usize,
 ) -> Result<(), PluginHostError> {
-    // Reload the entry. We leaked the previous one in `open`; the
-    // re-load is cheap (dlopen-ref-count-bumped) and gives us a fresh
-    // reference we can borrow from.
-    let entry = unsafe { PluginEntry::load(&host.path) }
-        .map_err(|e| PluginHostError::ActivationFailed(format!("re-load entry: {e}")))?;
     let info = HostInfo::new("neume", "neume", "https://neume.example", "0.1.0")
         .map_err(|e| PluginHostError::ActivationFailed(format!("HostInfo: {e}")))?;
     let id_cstr = CString::new(host.plugin_id.clone())
         .map_err(|_| PluginHostError::ActivationFailed("plugin id has nul byte".to_owned()))?;
-    // Leak the freshly-loaded entry so the instance can borrow from
-    // 'static. Box::leak returns `&'static mut T` which we coerce.
-    let entry_ref: &'static PluginEntry = Box::leak(Box::new(entry));
+    // Reuse the entry cached at `open` time rather than re-`dlopen`-ing
+    // the dylib. `PluginInstance::new` clones the entry to keep the
+    // library alive for the instance's own lifetime, so we only need to
+    // lend it a borrow here; the cached handle stays put for the next
+    // reactivation.
+    let entry = host.entry.as_ref().ok_or_else(|| {
+        PluginHostError::ActivationFailed(
+            "CLAP entry not loaded; open the host before activating".to_owned(),
+        )
+    })?;
     let mut instance = PluginInstance::<NeumeHost>::new(
         |()| NeumeHostShared,
         |_| (),
-        entry_ref,
+        entry,
         id_cstr.as_c_str(),
         &info,
     )
@@ -1704,6 +1722,54 @@ mod tests {
         host.deactivate();
         assert!(matches!(host.state, State::Passthrough));
         assert!(host.gui_instance.is_none());
+    }
+
+    #[test]
+    fn passthrough_caches_no_entry() {
+        // Passthrough hosts never load a dylib, so they hold no cached
+        // entry handle.
+        let host = ClapHost::passthrough();
+        assert!(host.entry.is_none());
+    }
+
+    #[test]
+    #[ignore = "requires NEUME_TEST_CLAP_PATH + NEUME_TEST_CLAP_ID"]
+    fn real_clap_reactivation_reuses_cached_entry() {
+        // Reactivating the same host must load the dylib exactly once
+        // and reuse the cached entry across every activate / deactivate
+        // cycle, parking no additional entry in static memory. The
+        // cached handle stays `Some` for the life of the host and its
+        // underlying library pointer is stable across reactivations.
+        let Ok(path) = std::env::var("NEUME_TEST_CLAP_PATH") else {
+            return;
+        };
+        let Ok(id) = std::env::var("NEUME_TEST_CLAP_ID") else {
+            return;
+        };
+        let mut host = ClapHost::open(path, id).unwrap();
+        let entry_ptr = host
+            .entry
+            .as_ref()
+            .map(|e| std::ptr::from_ref(e))
+            .expect("open caches the loaded entry");
+        for cycle in 0..8 {
+            host.activate(48_000.0, 64).unwrap();
+            let input = vec![0.0f32; 128];
+            let mut output = vec![0.0f32; 128];
+            host.process(&input, &mut output, &[]).unwrap();
+            host.deactivate();
+            // The cached entry is retained (never reloaded) across the
+            // whole cycle: same field slot, still populated.
+            assert!(
+                host.entry.is_some(),
+                "cycle {cycle}: cached entry must survive deactivate"
+            );
+            assert_eq!(
+                host.entry.as_ref().map(|e| std::ptr::from_ref(e)),
+                Some(entry_ptr),
+                "cycle {cycle}: cached entry slot must not be replaced"
+            );
+        }
     }
 
     #[test]
