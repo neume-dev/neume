@@ -447,11 +447,13 @@ impl EvalContext {
 }
 
 /// Compute the weight of a step. `Elongate(_, n)` contributes `n`;
-/// `Elongation` contributes 0 (it lengthens the preceding step).
-/// Default weight is 1.
+/// `Divide(_, n)` also contributes `n` (a step written `bd/2` claims
+/// `n` slot-widths of its enclosing sequence); `Elongation`
+/// contributes 0 (it lengthens the preceding step). Default weight
+/// is 1.
 fn step_weight(node: &MiniNode) -> f64 {
     match node {
-        MiniNode::Elongate(_, n) => *n,
+        MiniNode::Elongate(_, n) | MiniNode::Divide(_, n) => *n,
         MiniNode::Elongation => 0.0,
         _ => 1.0,
     }
@@ -605,12 +607,12 @@ fn evaluate(
             }
             Ok(())
         }
-        MiniNode::Divide(inner, n) => {
-            // /n: stretch inner to n times its slot — we just evaluate
-            // inner against the same span (it occupies n slot-widths
-            // when nested inside a longer sequence, but at the top
-            // level it's a no-op).
-            let _ = n;
+        MiniNode::Divide(inner, _n) => {
+            // /n: slow the inner pattern to n slot-widths. The `n`
+            // weight is granted by `step_weight` when this step sits
+            // in a sequence, so the enclosing sequence hands this arm
+            // the n-times-wider span; the inner pattern is stretched
+            // to play across all of it.
             evaluate(inner, cursor, span, ctx, out)
         }
         MiniNode::Elongate(inner, _) => {
@@ -810,6 +812,33 @@ mod tests {
         assert_eq!(pat.len(), 4);
         let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick).collect();
         assert_eq!(starts, vec![0, BAR / 4, BAR / 2, 3 * (BAR / 4)]);
+    }
+
+    #[test]
+    fn divide_changes_span() {
+        // `bd/2` claims two slot-widths of its enclosing sequence, so a
+        // divided step spans wider than a plain step and shifts what
+        // follows. Plain `bd sn` splits the bar into equal halves;
+        // `bd/2 sn` gives bd weight 2 and sn weight 1 (total 3), so bd
+        // spans two thirds of the bar and sn begins at that boundary.
+        let plain = tidal_mini_to_annotated_pattern(&parse_tidal("bd sn")).unwrap();
+        assert_eq!(plain.events()[0].event.duration_ticks, BAR / 2);
+        assert_eq!(plain.events()[1].event.start_tick, BAR / 2);
+
+        let divided = tidal_mini_to_annotated_pattern(&parse_tidal("bd/2 sn")).unwrap();
+        let bd_span = (BAR as f64 * 2.0 / 3.0).round() as i64;
+        assert_eq!(divided.events().len(), 2);
+        assert_eq!(divided.events()[0].event.duration_ticks, bd_span);
+        assert_eq!(divided.events()[1].event.start_tick, bd_span);
+        // The divided bd is strictly wider than the plain bd, so the
+        // operator is no longer a silent no-op.
+        assert!(divided.events()[0].event.duration_ticks > plain.events()[0].event.duration_ticks);
+
+        // `%n` (ratio_suffix) parses to the same `Divide` node, so it
+        // shares the slot-width semantics.
+        let ratio = tidal_mini_to_annotated_pattern(&parse_tidal("bd%2 sn")).unwrap();
+        assert_eq!(ratio.events()[0].event.duration_ticks, bd_span);
+        assert_eq!(ratio.events()[1].event.start_tick, bd_span);
     }
 
     #[test]
