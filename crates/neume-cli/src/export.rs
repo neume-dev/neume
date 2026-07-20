@@ -64,6 +64,75 @@ struct ExportMeta {
     /// the program declares no tempo automation (a single constant BPM
     /// then rides the `bpm` argument, honouring any `--bpm` override).
     tempo: Vec<neume_output::TempoChange>,
+    /// Continuous-controller streams for the exported voice: the voice's
+    /// own `automate` plan plus every global `mod name = lfo ...` LFO,
+    /// sampled across the arrangement. Empty for JSON input and for a
+    /// program that declares no automation or modulation.
+    controls: Vec<neume_output::ControlPattern>,
+}
+
+/// Build the CC control streams the MIDI exporter merges into the
+/// exported voice's track: the voice's own `automate` plan (if any) plus
+/// every global `mod name = lfo ...` modulation, sampled across
+/// `span_ticks`. The automation stream fires on the voice's resolved
+/// channel (read off its note events, defaulting to channel 0 for a
+/// pure-`automate` voice whose note pattern is empty); each modulation
+/// stream fires on its own configured channel. Modulation values come
+/// from [`neume_dsl::ModulationPlan::sample_cc`], the same sampler the
+/// live runtime uses, so an exported file and a live take agree.
+fn build_controls(
+    sched: &neume_dsl::Schedule,
+    voice_name: &str,
+    pattern: &Pattern<MidiEvent>,
+    bpm: f64,
+    ppq: u32,
+    span_ticks: neume_core::ticks::Ticks,
+) -> Vec<neume_output::ControlPattern> {
+    use neume_output::{ControlEvent, ControlPattern};
+
+    let mut controls: Vec<ControlPattern> = Vec::new();
+
+    if let Some(plan) = sched.automations.get(voice_name) {
+        let channel = pattern.events().first().map_or(0, |e| e.channel);
+        let events = plan
+            .points
+            .iter()
+            .map(|(tick, value)| ControlEvent {
+                start_tick: *tick,
+                cc_number: plan.cc,
+                value: *value,
+                channel,
+            })
+            .collect();
+        controls.push(ControlPattern::new(
+            format!("{voice_name} automation"),
+            events,
+        ));
+    }
+
+    if span_ticks > 0 && !sched.modulations.is_empty() {
+        // One sample every 1/24 quarter keeps the LFO smooth without
+        // flooding the track; `bpm`/`ppq` convert each tick to the
+        // absolute seconds the live sampler keys on.
+        let step = neume_core::ticks::Ticks::from((ppq / 24).max(1));
+        let seconds_per_tick = 60.0 / (bpm * f64::from(ppq.max(1)));
+        for (name, plan) in &sched.modulations {
+            let mut events: Vec<ControlEvent> = Vec::new();
+            let mut t: neume_core::ticks::Ticks = 0;
+            while t < span_ticks {
+                events.push(ControlEvent {
+                    start_tick: t,
+                    cc_number: plan.cc,
+                    value: plan.sample_cc(t as f64 * seconds_per_tick),
+                    channel: plan.channel,
+                });
+                t += step;
+            }
+            controls.push(ControlPattern::new(format!("mod {name}"), events));
+        }
+    }
+
+    controls
 }
 
 /// Flatten a schedule's tempo timeline into a chronological staircase
@@ -220,12 +289,22 @@ fn load_from_neu(
     } else {
         Vec::new()
     };
+    // Sample CC streams across the arrangement; a program with no
+    // section ranges falls back to the exported voice's own span so a
+    // standalone `mod`/`automate` still writes controllers.
+    let span = if total > 0 {
+        total
+    } else {
+        pattern.duration_ticks()
+    };
+    let controls = build_controls(&sched, chosen, &pattern, bpm, ppq, span);
     let meta = ExportMeta {
         title: sched.title.clone(),
         composer: sched.composer.clone(),
         album: sched.album.clone(),
         meter: neume_dsl::schedule_meter(sched.meter),
         tempo,
+        controls,
     };
     Ok((pattern, bpm, ppq, chosen.to_owned(), end_tick, meta))
 }
@@ -278,7 +357,7 @@ fn emit(
                 bpm,
                 ppq,
                 midi_track_name,
-                &[],
+                &meta.controls,
                 min_end_tick,
                 &midi_meta,
             )?;
@@ -651,5 +730,67 @@ mod tests {
         run(&args).expect("auto-selects the lone voice");
         let bytes = std::fs::read(&out_path).expect("read");
         assert!(bytes.starts_with(b"MThd"));
+    }
+
+    /// Collect every `Controller` event `(cc, value)` in the first track
+    /// of an SMF byte stream.
+    fn controller_events(bytes: &[u8]) -> Vec<(u8, u8)> {
+        use midly::{MidiMessage, Smf, TrackEventKind};
+        let smf = Smf::parse(bytes).expect("parse smf");
+        smf.tracks[0]
+            .iter()
+            .filter_map(|e| match e.kind {
+                TrackEventKind::Midi {
+                    message: MidiMessage::Controller { controller, value },
+                    ..
+                } => Some((controller.as_int(), value.as_int())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn export_midi_includes_automation_cc() {
+        // A voice whose body is an `automate` expression carries no
+        // notes but a CC ramp; the MIDI file must contain Controller
+        // events at the plan's CC (1 = mod wheel) whose values sweep
+        // from the ramp start toward its end.
+        let bytes = export_neu_src(
+            "voice sweep on drums = automate :linear from 0 to 127 over 4 bars\n",
+            Format::Midi,
+            "mid",
+        );
+        let ccs = controller_events(&bytes);
+        assert!(!ccs.is_empty(), "expected automation controller events");
+        assert!(
+            ccs.iter().all(|(cc, _)| *cc == 1),
+            "automation CC number should be the mod wheel (1): {ccs:?}"
+        );
+        let values: Vec<u8> = ccs.iter().map(|(_, v)| *v).collect();
+        assert_eq!(*values.first().expect("first"), 0, "ramp starts at 0");
+        assert_eq!(*values.last().expect("last"), 127, "ramp ends at 127");
+    }
+
+    #[test]
+    fn export_midi_includes_modulation_lfo_cc() {
+        // A global `mod name = lfo ...` LFO samples across the exported
+        // voice, emitting Controller events on its configured CC that
+        // vary as the waveform advances.
+        let bytes = export_neu_src(
+            "mod wob = lfo freq=2.0 shape=sine depth=1.0 cc=74\nvoice k on drums = \"bd bd bd bd\"\n",
+            Format::Midi,
+            "mid",
+        );
+        let ccs = controller_events(&bytes);
+        assert!(!ccs.is_empty(), "expected modulation controller events");
+        assert!(
+            ccs.iter().all(|(cc, _)| *cc == 74),
+            "modulation CC number should be 74: {ccs:?}"
+        );
+        let distinct: std::collections::BTreeSet<u8> = ccs.iter().map(|(_, v)| *v).collect();
+        assert!(
+            distinct.len() > 1,
+            "LFO should sweep across multiple values: {distinct:?}"
+        );
     }
 }

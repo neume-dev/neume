@@ -8,7 +8,8 @@ use neume_core::{MidiEvent, Pattern};
 use neume_dsl::Schedule;
 use neume_foreign::pattern_to_lilypond;
 use neume_output::{
-    MusicXmlOptions, RppOptions, write_midi, write_multi_voice_musicxml, write_rpp,
+    ControlEvent, ControlPattern, MusicXmlOptions, RppOptions, write_midi,
+    write_multi_voice_musicxml, write_rpp,
 };
 
 use crate::commands::registry::{CommandContext, CommandRegistry};
@@ -214,6 +215,65 @@ fn pick_pattern<'a>(
     }
 }
 
+/// Build the CC control streams merged into an exported voice's MIDI
+/// track: the voice's own `automate` plan (if any) plus every global
+/// `mod name = lfo ...` modulation, sampled across `span_ticks`. The
+/// automation stream fires on the voice's resolved channel (read off its
+/// note events, defaulting to channel 0 for a pure-`automate` voice whose
+/// note pattern is empty); each modulation stream fires on its own
+/// configured channel. Modulation values come from
+/// [`neume_dsl::ModulationPlan::sample_cc`], the sampler the live runtime
+/// uses, so a `:export midi` file and a live take agree.
+fn build_controls(
+    sched: &Schedule,
+    voice_name: &str,
+    pattern: &Pattern<MidiEvent>,
+    bpm: f64,
+    ppq: u32,
+    span_ticks: neume_core::ticks::Ticks,
+) -> Vec<ControlPattern> {
+    let mut controls: Vec<ControlPattern> = Vec::new();
+
+    if let Some(plan) = sched.automations.get(voice_name) {
+        let channel = pattern.events().first().map_or(0, |e| e.channel);
+        let events = plan
+            .points
+            .iter()
+            .map(|(tick, value)| ControlEvent {
+                start_tick: *tick,
+                cc_number: plan.cc,
+                value: *value,
+                channel,
+            })
+            .collect();
+        controls.push(ControlPattern::new(
+            format!("{voice_name} automation"),
+            events,
+        ));
+    }
+
+    if span_ticks > 0 && !sched.modulations.is_empty() {
+        let step = neume_core::ticks::Ticks::from((ppq / 24).max(1));
+        let seconds_per_tick = 60.0 / (bpm * f64::from(ppq.max(1)));
+        for (name, plan) in &sched.modulations {
+            let mut events: Vec<ControlEvent> = Vec::new();
+            let mut t: neume_core::ticks::Ticks = 0;
+            while t < span_ticks {
+                events.push(ControlEvent {
+                    start_tick: t,
+                    cc_number: plan.cc,
+                    value: plan.sample_cc(t as f64 * seconds_per_tick),
+                    channel: plan.channel,
+                });
+                t += step;
+            }
+            controls.push(ControlPattern::new(format!("mod {name}"), events));
+        }
+    }
+
+    controls
+}
+
 fn parse_kwargs(args: &[String]) -> KwArgs {
     let mut kw = KwArgs::default();
     let mut i = 0;
@@ -267,7 +327,8 @@ fn export(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::E
     match fmt {
         "midi" => {
             let (name, pat) = pick_pattern(sched, kw.voice.as_deref())?;
-            write_midi(pat, &path, bpm, ppq, name, &[], None)?;
+            let controls = build_controls(sched, name, pat, bpm, ppq, pat.duration_ticks());
+            write_midi(pat, &path, bpm, ppq, name, &controls, None)?;
         }
         "lilypond" => {
             // Grammar-driven AST emission via panproto-parse.

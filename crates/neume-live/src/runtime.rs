@@ -3613,33 +3613,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
             let sr_f = f64::from(sr);
             let now_seconds = transport_for_audio.frame() as f64 / sr_f;
             for plan in world.session.modulations.values() {
-                let phase = (now_seconds * plan.freq_hz).fract();
-                let raw = match plan.shape.as_str() {
-                    "saw" => 2.0 * phase - 1.0,
-                    "triangle" | "tri" => {
-                        if phase < 0.5 {
-                            4.0 * phase - 1.0
-                        } else {
-                            3.0 - 4.0 * phase
-                        }
-                    }
-                    "square" | "sq" => {
-                        if phase < 0.5 {
-                            1.0
-                        } else {
-                            -1.0
-                        }
-                    }
-                    "random" | "rand" => {
-                        use std::hash::{Hash, Hasher};
-                        let mut h = std::collections::hash_map::DefaultHasher::new();
-                        ((now_seconds * plan.freq_hz).floor() as i64).hash(&mut h);
-                        (h.finish() as f64 / u64::MAX as f64) * 2.0 - 1.0
-                    }
-                    _ => (2.0 * std::f64::consts::PI * phase).sin(),
-                };
-                let v = ((raw * plan.depth) * 0.5 + 0.5).clamp(0.0, 1.0);
-                let cc_val = (v * 127.0).round() as u8;
+                let cc_val = plan.sample_cc(now_seconds);
                 engine_for_audio.schedule(
                     start,
                     SchedEvent::Cc {

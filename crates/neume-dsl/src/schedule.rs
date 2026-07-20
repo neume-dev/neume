@@ -121,6 +121,46 @@ pub struct ModulationPlan {
     pub channel: u8,
 }
 
+impl ModulationPlan {
+    /// Sample this LFO at `t_seconds` and return the 0..=127 CC value
+    /// it drives. This is the single waveform-and-scaling implementation
+    /// the live runtime and the offline MIDI exporter both call, so a
+    /// `mod name = lfo ...` declaration renders the same curve whether it
+    /// plays live or writes to a file. `phase` runs `[0, 1)` per period;
+    /// the depth scales the bipolar waveform before it is folded into the
+    /// unipolar `[0, 1]` CC range and quantised to 7 bits.
+    #[must_use]
+    pub fn sample_cc(&self, t_seconds: f64) -> u8 {
+        let phase = (t_seconds * self.freq_hz).fract();
+        let raw = match self.shape.as_str() {
+            "saw" => 2.0 * phase - 1.0,
+            "triangle" | "tri" => {
+                if phase < 0.5 {
+                    4.0 * phase - 1.0
+                } else {
+                    3.0 - 4.0 * phase
+                }
+            }
+            "square" | "sq" => {
+                if phase < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            "random" | "rand" => {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                ((t_seconds * self.freq_hz).floor() as i64).hash(&mut h);
+                (h.finish() as f64 / u64::MAX as f64) * 2.0 - 1.0
+            }
+            _ => (2.0 * std::f64::consts::PI * phase).sin(),
+        };
+        let v = ((raw * self.depth) * 0.5 + 0.5).clamp(0.0, 1.0);
+        (v * 127.0).round() as u8
+    }
+}
+
 /// Outgoing ramp from a [`TempoPoint`]. When present, BPM interpolates
 /// from the owning point's `bpm` at its `at_tick` to `target_bpm` at
 /// `target_tick` under `curve`.
