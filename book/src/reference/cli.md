@@ -41,7 +41,7 @@ The `--render-to` flag writes a 16-bit stereo 48 kHz WAV instead of opening a de
 
 ### `neume export -i FILE -o PATH -f FORMAT [--track-name NAME]`
 
-Format is one of `midi`, `lilypond`, `musicxml`, `rpp`. For multi-voice `.neu` inputs, `--track-name` selects a single voice to export; without it the exporter writes every voice (one staff or part or track per voice).
+Format is one of `midi`, `lilypond`, `musicxml`, `rpp`. Each invocation exports exactly one voice. For a multi-voice `.neu` input, `--track-name` selects which voice to export; without it, a single-voice file auto-selects its lone voice while a multi-voice file fails with an ambiguous-voice error that lists the available voices.
 
 Inputs can also be JSON-shaped `Pattern<MidiEvent>` on stdin (`-i -`); the format selector switches to JSON automatically.
 

@@ -12,7 +12,7 @@ Module: [`crates/neume-output/src/midi.rs`](https://github.com/aaronstevenwhite/
 
 Writes a Type-0 Standard MIDI File (one merged track) by default. The MIDI events are the materialised `Pattern<MidiEvent>` of the named voice. Bus assignment encodes into the MIDI channel: drum bus (channel 10) gets channel 10 messages; other voices get their bus's pinned channel.
 
-The MIDI clock division uses the program's `@ppq` directive (default 480). The tempo is a single tempo-meta-event at tick 0; for `@tempo`-automated programs, multiple tempo events are written at their respective tick positions.
+The MIDI clock division uses the program's `@ppq` directive (default 480). A single tempo meta event is written at tick 0 from the program's BPM; the writer does not emit tempo automation, so there is no per-point tempo ramp. A `TimeSignature` meta is written at tick 0 from the `@meter` directive (defaulting to 4/4), and when `@composer` or `@album` is present a `Copyright` meta carrying that text is written at tick 0. No section or marker meta events are written.
 
 Note-on and note-off pairs are emitted for every event. Velocity 0 is treated as note-off per convention.
 
@@ -24,16 +24,16 @@ neume export -i FILE -o out.xml -f musicxml
 
 Module: [`crates/neume-output/src/musicxml.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-output/src/musicxml.rs).
 
-Writes a `<score-partwise>` MusicXML 4.0 document. One `<part>` per voice. Measure boundaries follow the `@meter` time signature; pitch + duration are written as proper `<note>` elements with `<pitch>`, `<duration>`, and `<voice>` sub-elements.
+Writes a `<score-partwise>` MusicXML 4.0 document. One `<part>` per voice. Measure boundaries follow the `@meter` bar length; pitch and duration are written as `<note>` elements with `<pitch>`, `<duration>`, and `<voice>` sub-elements, and simultaneous notes (sharing a start tick) are written as a `<chord>` group. The per-measure `<attributes>` block writes a fixed 4/4 time signature and treble clef. Dynamics, articulations, slurs, and tempo are not emitted.
 
-The implementation has two entry points:
+The writer has two entry points:
 
-- `write_musicxml(pattern, opts)` — single-part document for one voice's pattern.
-- `write_multi_voice_musicxml(voices, opts)` — multi-part document, one part per voice.
+- `write_musicxml_with_composer(pattern, path, opts, composer)`: a single-part document for one voice's pattern, adding an `<identification><creator type="composer">` block when `composer` is non-empty. `write_musicxml` is the same call with an empty composer.
+- `write_multi_voice_musicxml(voices, path, opts)`: a multi-part document, one `<part>` per voice.
 
-The CLI calls `write_multi_voice_musicxml` when the source has more than one voice and `--track-name` is unset.
+The `neume export` CLI always calls the single-part `write_musicxml_with_composer` path: it exports exactly one selected voice per invocation. A multi-voice `.neu` file without `--track-name` fails with an ambiguous-voice error rather than emitting every part.
 
-`MusicXmlOptions` carries metadata (work title, composer name, software identifier).
+`MusicXmlOptions` carries the part name, part id, divisions, PPQ, bar length, and `work_title`. The composer name is a separate argument to `write_musicxml_with_composer`; there is no software-identifier field.
 
 ## Lilypond
 
@@ -84,17 +84,17 @@ Module: [`crates/neume-output/src/control.rs`](https://github.com/aaronstevenwhi
 | Feature | MIDI | MusicXML | Lilypond | Reaper RPP |
 | --- | --- | --- | --- | --- |
 | Pitched notes | yes | yes | yes | yes |
-| Drum notes | yes (ch 10) | as percussion staff | as `c,` line on drum staff | yes |
-| Velocity | yes | as `<dynamics>` | as `\f` `\mf` etc. | yes |
-| Tempo | yes (meta) | as `<sound tempo="..."/>` | as `\tempo 4 = N` | yes |
-| Tempo automation | yes (multiple meta events) | as multiple sound tempos | as multiple `\tempo` | yes |
-| Articulations | velocity / channel proxy | yes (`<staccato/>` etc.) | yes (`\staccato` etc.) | velocity proxy |
+| Drum notes | yes (ch 10) | as pitched notes | as `c,` line on drum staff | yes |
+| Velocity | yes | not emitted | as `\f` `\mf` etc. | yes |
+| Tempo | yes (meta) | not emitted | as `\tempo 4 = N` | yes (project header) |
+| Tempo automation | not emitted (single tempo meta) | not emitted | not emitted | not emitted |
+| Articulations | not emitted | not emitted | as `\staccato` etc. | not emitted |
 | Bus / channel | MIDI channel | part assignment | voice label suffix | track |
 | Lens chains | lost | lost | as `\neumeExpression` sentinel | lost |
-| Sections | track markers | rehearsal mark elements | named `\score { }` blocks | regions |
-| Sends / FX | lost | lost | lost | as track sends + JS effects |
+| Sections | not emitted | not emitted | named `\score { }` blocks | not emitted |
+| Sends / FX | not emitted | not emitted | not emitted | not emitted |
 
-The format with the highest information density is Reaper RPP; the one with the highest cross-DAW portability is MIDI; the one with the best human readability is Lilypond.
+Reaper RPP and MIDI carry the note data plus per-track routing and tempo; MIDI has the highest cross-DAW portability; Lilypond has the best human readability.
 
 ## See also
 
