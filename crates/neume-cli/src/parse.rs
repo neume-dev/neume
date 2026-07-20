@@ -33,37 +33,48 @@ pub fn run(args: &ParseArgs) -> Result<(), CliError> {
     if args.json {
         let json = serde_json::to_string_pretty(&prog)?;
         println!("{json}");
-    } else {
-        println!(
-            "{}: parsed {} byte(s); {} statement(s)",
-            args.file.display(),
-            source.len(),
-            prog.statements.len()
+        return Ok(());
+    }
+    println!(
+        "{}: parsed {} byte(s); {} statement(s)",
+        args.file.display(),
+        source.len(),
+        prog.statements.len()
+    );
+    // The schedule pass lives here, outside the pure summary renderer,
+    // so a program that parses but cannot be scheduled renders its
+    // diagnostic to stderr and returns a non-zero error. The structural
+    // counts (always available from the AST) print to stdout either way.
+    let sched = neume_dsl::schedule(&prog);
+    print!("{}", summary_to_string(&prog, sched.as_ref().ok()));
+    if let Err(e) = sched {
+        let diag = neume_dsl::diagnostic::Diagnostic::from_schedule_error(
+            &e,
+            Some(&prog),
+            &source,
+            &path_str,
         );
-        print_summary_with_path(&prog, &source, &path_str);
+        eprintln!("{}", diag.render());
+        return Err(CliError::Schedule(e));
     }
     Ok(())
 }
 
-/// Print a per-feature summary: metadata, voices, sections, cues,
-/// modulations, automations, constraints, macros, modules, sends.
-///
-/// The summary is best-effort: forms that the parser accepts but the
-/// schedule rejects (e.g. an unschedulable voice body) surface as an
-/// error and we degrade to the structural counts from the AST.
-fn print_summary_with_path(prog: &neume_dsl::Program, source: &str, path: &str) {
-    print!("{}", summary_to_string(prog, Some((source, path))));
-}
-
 /// Render the per-feature summary to a `String`. Pure (no I/O) so
 /// unit tests can snapshot the exact bytes produced for a fixture.
-fn summary_to_string(prog: &neume_dsl::Program, src: Option<(&str, &str)>) -> String {
+///
+/// The structural counts come from the AST and always render. The
+/// schedule-derived sections (metadata, theory annotations, automation
+/// and LFO plans, the cue table) render only when a scheduled program
+/// is supplied; a schedule failure is reported by the caller as a
+/// diagnostic on stderr and never appears in this string.
+fn summary_to_string(prog: &neume_dsl::Program, sched: Option<&neume_dsl::Schedule>) -> String {
     let mut out = String::new();
-    write_summary(&mut out, prog, src);
+    write_summary(&mut out, prog, sched);
     out
 }
 
-fn write_summary(out: &mut String, prog: &neume_dsl::Program, src: Option<(&str, &str)>) {
+fn write_summary(out: &mut String, prog: &neume_dsl::Program, sched: Option<&neume_dsl::Schedule>) {
     use neume_dsl::Stmt;
     use std::fmt::Write as _;
 
@@ -128,100 +139,83 @@ fn write_summary(out: &mut String, prog: &neume_dsl::Program, src: Option<(&str,
     wln!("    import/export     {imports} import, {exports} export");
 
     // Schedule-evaluated counts (metadata, theory overrides,
-    // automation plans, modulation plans, pre-evaluated cues).
-    match neume_dsl::schedule(prog) {
-        Ok(sched) => {
-            if !sched.title.is_empty() || !sched.composer.is_empty() || !sched.album.is_empty() {
-                wln!("  metadata:");
-                if !sched.title.is_empty() {
-                    wln!("    title             {}", sched.title);
-                }
-                if !sched.composer.is_empty() {
-                    wln!("    composer          {}", sched.composer);
-                }
-                if !sched.album.is_empty() {
-                    wln!("    album             {}", sched.album);
-                }
+    // automation plans, modulation plans, pre-evaluated cues). Present
+    // only when the caller scheduled the program successfully.
+    if let Some(sched) = sched {
+        if !sched.title.is_empty() || !sched.composer.is_empty() || !sched.album.is_empty() {
+            wln!("  metadata:");
+            if !sched.title.is_empty() {
+                wln!("    title             {}", sched.title);
             }
-            if !sched.key.is_empty() || !sched.scale.is_empty() || !sched.root.is_empty() {
-                wln!("  theory annotations:");
-                if !sched.key.is_empty() {
-                    wln!("    @key              {}", sched.key);
-                }
-                if !sched.scale.is_empty() {
-                    wln!("    @scale            {}", sched.scale);
-                }
-                if !sched.root.is_empty() {
-                    wln!("    @root             {}", sched.root);
-                }
+            if !sched.composer.is_empty() {
+                wln!("    composer          {}", sched.composer);
             }
-            let theory_overrides: Vec<&neume_dsl::SectionPlan> = sched
-                .sections
-                .iter()
-                .filter(|p| p.theory_override.is_some())
-                .collect();
-            if !theory_overrides.is_empty() {
-                wln!("  section theory overrides:");
-                for p in theory_overrides {
-                    if let Some((axis, recipe)) = &p.theory_override {
-                        wln!("    '{}'  {axis} -> {recipe}", p.name);
-                    }
-                }
+            if !sched.album.is_empty() {
+                wln!("    album             {}", sched.album);
             }
-            if !sched.automations.is_empty() {
-                wln!("  automation plans:");
-                for (name, plan) in &sched.automations {
-                    wln!(
-                        "    {name:16}  curve={} from {} to {} span_ticks={} cc={}",
-                        plan.curve,
-                        plan.from,
-                        plan.to,
-                        plan.span_ticks,
-                        plan.cc
-                    );
-                }
+        }
+        if !sched.key.is_empty() || !sched.scale.is_empty() || !sched.root.is_empty() {
+            wln!("  theory annotations:");
+            if !sched.key.is_empty() {
+                wln!("    @key              {}", sched.key);
             }
-            if !sched.modulations.is_empty() {
-                wln!("  LFO modulations:");
-                for (name, plan) in &sched.modulations {
-                    wln!(
-                        "    {name:16}  shape={} freq={}Hz depth={} cc={} ch={}",
-                        plan.shape,
-                        plan.freq_hz,
-                        plan.depth,
-                        plan.cc,
-                        plan.channel
-                    );
-                }
+            if !sched.scale.is_empty() {
+                wln!("    @scale            {}", sched.scale);
             }
-            if !sched.cues.is_empty() || !sched.cue_triggers.is_empty() {
-                wln!("  cue table:");
-                for name in sched.cues.keys() {
-                    let has_trigger = sched.cue_triggers.contains_key(name);
-                    let arrow = if has_trigger { "auto" } else { "manual" };
-                    wln!("    '{name}'  ({arrow})");
-                }
-                for name in sched.cue_triggers.keys() {
-                    if !sched.cues.contains_key(name) {
-                        wln!("    '{name}'  (trigger only, no handler)");
-                    }
+            if !sched.root.is_empty() {
+                wln!("    @root             {}", sched.root);
+            }
+        }
+        let theory_overrides: Vec<&neume_dsl::SectionPlan> = sched
+            .sections
+            .iter()
+            .filter(|p| p.theory_override.is_some())
+            .collect();
+        if !theory_overrides.is_empty() {
+            wln!("  section theory overrides:");
+            for p in theory_overrides {
+                if let Some((axis, recipe)) = &p.theory_override {
+                    wln!("    '{}'  {axis} -> {recipe}", p.name);
                 }
             }
         }
-        Err(e) => {
-            if let Some((source, path)) = src {
-                let diag = neume_dsl::diagnostic::Diagnostic::from_schedule_error(
-                    &e,
-                    Some(prog),
-                    source,
-                    path,
+        if !sched.automations.is_empty() {
+            wln!("  automation plans:");
+            for (name, plan) in &sched.automations {
+                wln!(
+                    "    {name:16}  curve={} from {} to {} span_ticks={} cc={}",
+                    plan.curve,
+                    plan.from,
+                    plan.to,
+                    plan.span_ticks,
+                    plan.cc
                 );
-                wln!();
-                for line in diag.render().lines() {
-                    wln!("  {line}");
+            }
+        }
+        if !sched.modulations.is_empty() {
+            wln!("  LFO modulations:");
+            for (name, plan) in &sched.modulations {
+                wln!(
+                    "    {name:16}  shape={} freq={}Hz depth={} cc={} ch={}",
+                    plan.shape,
+                    plan.freq_hz,
+                    plan.depth,
+                    plan.cc,
+                    plan.channel
+                );
+            }
+        }
+        if !sched.cues.is_empty() || !sched.cue_triggers.is_empty() {
+            wln!("  cue table:");
+            for name in sched.cues.keys() {
+                let has_trigger = sched.cue_triggers.contains_key(name);
+                let arrow = if has_trigger { "auto" } else { "manual" };
+                wln!("    '{name}'  ({arrow})");
+            }
+            for name in sched.cue_triggers.keys() {
+                if !sched.cues.contains_key(name) {
+                    wln!("    '{name}'  (trigger only, no handler)");
                 }
-            } else {
-                wln!("  schedule: failed ({e})");
             }
         }
     }
@@ -276,7 +270,8 @@ mod tests {
     #[test]
     fn summary_covers_every_section_for_full_fixture() {
         let prog = neume_dsl::parse(FULL_FIXTURE).expect("fixture parses");
-        let s = summary_to_string(&prog, Some((FULL_FIXTURE, "fixture.neu")));
+        let sched = neume_dsl::schedule(&prog).expect("fixture schedules");
+        let s = summary_to_string(&prog, Some(&sched));
         // Structural counts.
         assert!(s.contains("  declarations:"), "{s}");
         assert!(s.contains("buses             1"), "{s}");
@@ -313,15 +308,17 @@ mod tests {
     #[test]
     fn summary_is_pure_and_deterministic() {
         let prog = neume_dsl::parse(FULL_FIXTURE).expect("fixture parses");
-        let a = summary_to_string(&prog, Some((FULL_FIXTURE, "fixture.neu")));
-        let b = summary_to_string(&prog, Some((FULL_FIXTURE, "fixture.neu")));
+        let sched = neume_dsl::schedule(&prog).expect("fixture schedules");
+        let a = summary_to_string(&prog, Some(&sched));
+        let b = summary_to_string(&prog, Some(&sched));
         assert_eq!(a, b);
     }
 
     #[test]
     fn summary_for_empty_program_emits_only_declarations_block() {
         let prog = neume_dsl::parse("").expect("empty parses");
-        let s = summary_to_string(&prog, Some(("", "empty.neu")));
+        let sched = neume_dsl::schedule(&prog).expect("empty schedules");
+        let s = summary_to_string(&prog, Some(&sched));
         assert!(s.contains("  declarations:"));
         // No metadata or theory annotations for an empty program.
         assert!(!s.contains("  metadata:"));
@@ -334,12 +331,24 @@ mod tests {
     #[test]
     fn unknown_lens_renders_diagnostic_with_did_you_mean() {
         // `humaize` (typo for `humanize`) triggers E_UNKNOWN_LENS
-        // during schedule. The summary path threads the schedule
-        // error through the Diagnostic renderer.
+        // during schedule. The schedule failure is a distinct error
+        // that `parse::run` surfaces to stderr, and its diagnostic
+        // carries the "did you mean" hint. The pure summary string,
+        // built without a schedule, never contains the error text.
         let source = "voice v on drums = \"60 62\" |> humaize(5)\n";
         let prog = neume_dsl::parse(source).expect("parse");
-        let s = summary_to_string(&prog, Some((source, "scratch")));
-        assert!(s.contains("E_UNKNOWN_LENS"), "{s}");
-        assert!(s.contains("did you mean `humanize`"), "{s}");
+        let err = neume_dsl::schedule(&prog).expect_err("schedule rejects unknown lens");
+        let diag = neume_dsl::diagnostic::Diagnostic::from_schedule_error(
+            &err,
+            Some(&prog),
+            source,
+            "scratch",
+        );
+        let rendered = diag.render();
+        assert!(rendered.contains("E_UNKNOWN_LENS"), "{rendered}");
+        assert!(rendered.contains("did you mean `humanize`"), "{rendered}");
+        // The structural summary must not leak the schedule diagnostic.
+        let s = summary_to_string(&prog, None);
+        assert!(!s.contains("E_UNKNOWN_LENS"), "{s}");
     }
 }

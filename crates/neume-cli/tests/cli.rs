@@ -237,9 +237,9 @@ fn parse_diagnostic_for_unknown_lens_includes_did_you_mean() {
         .unwrap()
         .args(["parse", input.to_str().unwrap()])
         .assert()
-        .success()
-        .stdout(predicate::str::contains("E_UNKNOWN_LENS"))
-        .stdout(predicate::str::contains("did you mean `humanize`"));
+        .failure()
+        .stderr(predicate::str::contains("E_UNKNOWN_LENS"))
+        .stderr(predicate::str::contains("did you mean `humanize`"));
 }
 
 #[test]
