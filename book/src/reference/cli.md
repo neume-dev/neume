@@ -11,6 +11,7 @@ The invocation pattern in development is `cargo run --release -p neume-cli -- <S
 | `parse` | Parse a `.neu` file and report whether the source is well-formed. |
 | `unparse` | Parse a `.neu` file and emit canonical source (round-trip test). |
 | `export` | Render a `.neu` file or JSON-shaped pattern to MIDI / Lilypond / MusicXML / Reaper RPP. |
+| `convert` | Translate source between music DSLs (neume / lilypond / abc / supercollider / csound / tidal-mini / tidal). |
 | `play` | Play a `.neu` file through the built-in synth and audio output (or render to WAV). |
 | `meter` | Offline LUFS / true-peak analysis of a WAV, per-track analysis of a `.neu` file, or realtime meters streamed to stderr. |
 | `meta` | Print the program's tempo automation map. |
@@ -44,6 +45,14 @@ The `--render-to` flag writes a 16-bit stereo 48 kHz WAV instead of opening a de
 Format is one of `midi`, `lilypond`, `musicxml`, `rpp`. Each invocation exports exactly one voice. For a multi-voice `.neu` input, `--track-name` selects which voice to export; without it, a single-voice file auto-selects its lone voice while a multi-voice file fails with an ambiguous-voice error that lists the available voices.
 
 Inputs can also be JSON-shaped `Pattern<MidiEvent>` on stdin (`-i -`); the format selector switches to JSON automatically.
+
+### `neume convert --from LANG --to LANG [FILE|-]`
+
+Translates source between music DSLs through the `neume_foreign` hub (`parse_view -> ProgramView -> emit_view`). `LANG` is one of `neume`, `lilypond`, `abc`, `supercollider`, `csound`, `tidal-mini`, `tidal`. The input defaults to stdin (`-`); `--output PATH` writes to a file instead of stdout. A source that fails to parse in `--from`, or a hub program that fails to emit in `--to`, exits non-zero with a diagnostic naming both languages.
+
+```
+neume convert --from lilypond --to abc score.ly
+```
 
 ### `neume meter`
 

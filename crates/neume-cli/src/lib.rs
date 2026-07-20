@@ -6,6 +6,7 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-cli/0.1.0")]
 
+pub mod convert;
 pub mod diff_project;
 pub mod export;
 pub mod genres;
@@ -48,6 +49,8 @@ pub enum Command {
     Unparse(parse::UnparseArgs),
     /// Render a JSON-shaped pattern to a target file format.
     Export(export::ExportArgs),
+    /// Translate source between music DSLs (lilypond, abc, neume, ...).
+    Convert(convert::ConvertArgs),
     /// List or print named genres.
     Genres(genres::GenresArgs),
     /// List or print per-axis named recipes.
@@ -177,6 +180,7 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::Parse(args) => parse::run(args),
         Command::Unparse(args) => parse::run_unparse(args),
         Command::Export(args) => export::run(args),
+        Command::Convert(args) => convert::run(args),
         Command::Genres(args) => genres::run(args),
         Command::Recipes(args) => recipes::run(args),
         Command::Play(args) => play::run(args),

@@ -81,6 +81,105 @@ fn export_lilypond_emits_score_and_notes() {
     );
 }
 
+/// A neume-view program (voice / bus / body) that every lossless view
+/// can carry, so it survives a round-trip through the `neume_foreign`
+/// hub without loss.
+fn sample_neume_view() -> &'static str {
+    "@bpm 124\n\
+     voice kick on drums = \"bd ~ bd ~\"\n\
+     voice bass on synth = (bass_line |> repeat(32))\n"
+}
+
+#[test]
+fn convert_neume_to_abc_round_trips_voice_bodies() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("song.neu");
+    std::fs::write(&input, sample_neume_view()).unwrap();
+
+    // neume -> abc through the hub.
+    let abc = Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "convert",
+            "--from",
+            "neume",
+            "--to",
+            "abc",
+            input.to_str().unwrap(),
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+
+    // abc -> neume recovers the original voice bodies verbatim.
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["convert", "--from", "abc", "--to", "neume"])
+        .write_stdin(abc)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "voice kick on drums = \"bd ~ bd ~\"",
+        ))
+        .stdout(predicate::str::contains(
+            "voice bass on synth = (bass_line |> repeat(32))",
+        ));
+}
+
+#[test]
+fn convert_reads_lilypond_from_stdin() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["convert", "--from", "lilypond", "--to", "abc"])
+        .write_stdin("{ c'4 d'4 e'4 }\n")
+        .assert()
+        .success()
+        .stdout(predicate::str::is_empty().not());
+}
+
+#[test]
+fn convert_writes_to_output_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("song.neu");
+    std::fs::write(&input, sample_neume_view()).unwrap();
+    let output = dir.path().join("song.abc");
+
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "convert",
+            "--from",
+            "neume",
+            "--to",
+            "abc",
+            input.to_str().unwrap(),
+            "--output",
+            output.to_str().unwrap(),
+        ])
+        .assert()
+        .success();
+
+    let body = std::fs::read_to_string(&output).unwrap();
+    assert!(body.contains("@bpm 124"), "got: {body:?}");
+}
+
+#[test]
+fn convert_malformed_source_exits_non_zero() {
+    // A lilypond source the grammar cannot recover: `parse_view`
+    // surfaces `LanguageError::Parse`, which the CLI maps to a non-zero
+    // `Output` exit rather than emitting an empty file.
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["convert", "--from", "lilypond", "--to", "abc"])
+        .write_stdin("} } )")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("lilypond -> abc"))
+        .stderr(predicate::str::contains("parse error"));
+}
+
 #[test]
 fn export_invalid_json_exits_non_zero() {
     let dir = tempfile::tempdir().unwrap();
