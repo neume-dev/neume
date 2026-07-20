@@ -503,7 +503,11 @@ mod tests {
         transport.play();
         let engine = Engine::new(transport);
         let mut launcher = Launcher::new();
-        let fire_at = launcher.launch_clip(&s, 0, 0, 100).unwrap().queued_tick().unwrap();
+        let fire_at = launcher
+            .launch_clip(&s, 0, 0, 100)
+            .unwrap()
+            .queued_tick()
+            .unwrap();
         // Pending until tick 1920.
         launcher.flush(&s, &engine, 100);
         assert_eq!(launcher.pending_count(), 1);
@@ -520,7 +524,11 @@ mod tests {
         transport.play();
         let engine = Engine::new(transport);
         let mut launcher = Launcher::new();
-        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap().queued_tick().unwrap();
+        let fire_at = launcher
+            .launch_clip(&s, 0, 0, 0)
+            .unwrap()
+            .queued_tick()
+            .unwrap();
         // First fire.
         launcher.flush(&s, &engine, fire_at);
         let pending_after_first = launcher.pending_count();
@@ -562,7 +570,11 @@ mod tests {
         transport.play();
         let engine = Engine::new(transport);
         let mut launcher = Launcher::new();
-        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap().queued_tick().unwrap();
+        let fire_at = launcher
+            .launch_clip(&s, 0, 0, 0)
+            .unwrap()
+            .queued_tick()
+            .unwrap();
         assert_eq!(fire_at, 0);
         launcher.flush(&s, &engine, 0);
         assert_eq!(launcher.pending_count(), 0);
@@ -574,7 +586,11 @@ mod tests {
         let mut s = test_session();
         s.launch_quantize = LaunchQuantize::Bar;
         let mut launcher = Launcher::new();
-        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap().queued_tick().unwrap();
+        let fire_at = launcher
+            .launch_clip(&s, 0, 0, 0)
+            .unwrap()
+            .queued_tick()
+            .unwrap();
         assert_eq!(fire_at, 0);
     }
 
@@ -587,7 +603,11 @@ mod tests {
         let engine = Engine::new(transport);
         let mut launcher = Launcher::new();
         // ppq=480 -> bar=1920. now=500 sits mid-bar; fire_at=1920.
-        let fire_at = launcher.launch_clip(&s, 0, 0, 500).unwrap().queued_tick().unwrap();
+        let fire_at = launcher
+            .launch_clip(&s, 0, 0, 500)
+            .unwrap()
+            .queued_tick()
+            .unwrap();
         assert_eq!(fire_at, 1920);
         // A flush before the boundary leaves the queue untouched.
         launcher.flush(&s, &engine, 500);
@@ -604,7 +624,11 @@ mod tests {
         transport.play();
         let engine = Engine::new(transport);
         let mut launcher = Launcher::new();
-        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap().queued_tick().unwrap();
+        let fire_at = launcher
+            .launch_clip(&s, 0, 0, 0)
+            .unwrap()
+            .queued_tick()
+            .unwrap();
         launcher.flush(&s, &engine, fire_at);
         assert_eq!(launcher.pending_count(), 1);
         // Drive forward by one loop period; clip fires and re-queues
@@ -842,6 +866,9 @@ mod tests {
         launcher.launch_scene(&s, 0, 0).unwrap();
         launcher.flush(&s, &engine, 0);
         let vel = first_note_on_velocity(&engine, 0);
-        assert_eq!(vel, 100, "session-view launch must ignore arrangement intensity");
+        assert_eq!(
+            vel, 100,
+            "session-view launch must ignore arrangement intensity"
+        );
     }
 }

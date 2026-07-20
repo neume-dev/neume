@@ -4406,7 +4406,8 @@ fn apply_command(
                     continue;
                 }
                 let fire_at = Ticks::from(sect.start_bar.max(bar)) * bar_ticks;
-                let _ = launcher.launch_scene_at(session, sect.scene_index, fire_at, sect.intensity);
+                let _ =
+                    launcher.launch_scene_at(session, sect.scene_index, fire_at, sect.intensity);
             }
         }
         Command::SeekToTick { tick } => {
@@ -4424,7 +4425,8 @@ fn apply_command(
                     continue;
                 }
                 let fire_at = Ticks::from(sect.start_bar.max(bar)) * bar_ticks;
-                let _ = launcher.launch_scene_at(session, sect.scene_index, fire_at, sect.intensity);
+                let _ =
+                    launcher.launch_scene_at(session, sect.scene_index, fire_at, sect.intensity);
             }
         }
         Command::SetBpm(bpm) => transport.set_bpm(bpm),
