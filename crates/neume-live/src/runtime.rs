@@ -1742,6 +1742,58 @@ impl LiveRuntime {
         self.metrics.snapshot()
     }
 
+    /// Control-side read of the transport time signature as
+    /// `(beats_per_bar, beat_unit)`. Reads the shared transport
+    /// directly, so it reflects the meter the audio thread is running
+    /// under without locking the world.
+    #[must_use]
+    pub fn meter(&self) -> (u32, u32) {
+        (self.transport.beats_per_bar(), self.transport.beat_unit())
+    }
+
+    /// Control-side snapshot of the audio-thread click state, read
+    /// directly from the click synth. Returns `None` only when the
+    /// click mutex is poisoned by a prior panic.
+    #[must_use]
+    pub fn click_state(&self) -> Option<crate::project::ClickState> {
+        self.deps.engine.with_click(|c| crate::project::ClickState {
+            enabled: c.enabled(),
+            volume_db: c.volume_db(),
+            regular_hz: c.frequency_hz(),
+            accent_hz: c.accent_frequency_hz(),
+            accent_beat: c.accent_on(),
+        })
+    }
+
+    /// Control-side read of the built-in synth's per-channel preset
+    /// assignments as `(midi_channel, preset_name)`. One entry per
+    /// distinct channel used by a `synth:`-routed track, sorted by
+    /// channel. Empty when the built-in synth is disabled or has not
+    /// yet been initialised on the first audio block.
+    #[must_use]
+    pub fn synth_programs(&self) -> Vec<(u8, String)> {
+        let world = match self.world.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let Some(synth) = world.synth_opt.as_ref() else {
+            return Vec::new();
+        };
+        let mut channels: Vec<u8> = world
+            .session
+            .tracks
+            .iter()
+            .filter(|t| t.output.starts_with("synth:"))
+            .map(|t| t.midi_channel.min(15))
+            .collect();
+        channels.sort_unstable();
+        channels.dedup();
+        channels
+            .into_iter()
+            .map(|ch| (ch, synth.program_name(ch).to_owned()))
+            .collect()
+    }
+
     /// Install (or replace) the audio-thread's [`MonitorTaps`]. The
     /// caller is expected to keep the matching
     /// [`crate::monitors::MonitorReaders`] for the UI side. The control

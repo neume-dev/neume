@@ -52,6 +52,20 @@ use crate::runtime::{Command, LiveRuntime};
 use crate::session::{LaunchQuantize, Session};
 use crate::track::SendMode;
 
+/// Minimal header parsed before the full document so a file whose
+/// `version` exceeds this build is refused with
+/// [`ProjectError::VersionTooNew`] rather than an opaque serde error.
+///
+/// Serde ignores every field it is not told about, so this parse
+/// succeeds even on a future file that renamed, retyped, or dropped a
+/// field the current [`Project`] still marks required. The version
+/// check therefore runs before the strict deserialize can fail.
+#[derive(Deserialize)]
+struct VersionHeader {
+    /// Schema version recorded at the top of the file.
+    version: u32,
+}
+
 /// Per-track source of plugin-instrument parameter snapshots for
 /// project capture and apply.
 ///
@@ -76,7 +90,7 @@ impl TrackPluginParams for LivePlugins {
 }
 
 /// Current project-file schema version.
-pub const CURRENT_VERSION: u32 = 1;
+pub const CURRENT_VERSION: u32 = 2;
 
 /// Errors raised by [`Project::load`] / [`Project::save`].
 #[derive(Debug, thiserror::Error)]
@@ -147,6 +161,12 @@ pub enum ApplyDiagnostic {
         /// Parameter name as captured.
         param_name: String,
     },
+    /// A captured group name does not match any live group; the group's
+    /// fader / pan / mute / solo state was dropped.
+    UnknownGroup {
+        /// Group name from the project file.
+        name: String,
+    },
 }
 
 impl ApplyDiagnostic {
@@ -179,6 +199,9 @@ impl ApplyDiagnostic {
                 "project references unknown plugin parameter `{param_name}` on \
                  track `{track}`; override skipped"
             ),
+            Self::UnknownGroup { name } => {
+                format!("project references unknown group `{name}`; group state dropped")
+            }
         }
     }
 }
@@ -222,6 +245,42 @@ pub struct PluginParamOverride {
     pub param_name: String,
     /// Plain (non-normalized) parameter value.
     pub value: f32,
+}
+
+/// One VCA / submix group's live-mutable mixer state, captured by
+/// *name* so a project saved against a session whose group ordering
+/// shifts still re-binds. Group membership and the VCA / submix
+/// distinction live in the `.neu` source and are not captured here.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GroupState {
+    /// Group name (used to re-bind on apply).
+    pub name: String,
+    /// Group fader in dB.
+    pub volume_db: f32,
+    /// Group pan, `-1.0` to `1.0`.
+    pub pan: f32,
+    /// Group mute flag.
+    pub mute: bool,
+    /// Group solo flag.
+    pub solo: bool,
+}
+
+/// Click-track / metronome state captured at save time. The click
+/// synth lives on the audio thread outside the [`Session`], so this is
+/// read back through [`LiveRuntime::click_state`] at capture time and
+/// re-applied with the `SetClick*` commands.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ClickState {
+    /// `true` when the click is audible.
+    pub enabled: bool,
+    /// Click volume in dB.
+    pub volume_db: f32,
+    /// Regular-beat sine frequency in Hz.
+    pub regular_hz: f32,
+    /// Accent-beat sine frequency in Hz.
+    pub accent_hz: f32,
+    /// 1-based beat index inside a bar that receives the accent.
+    pub accent_beat: u32,
 }
 
 /// Per-track captured state.
@@ -270,6 +329,28 @@ pub struct Project {
     pub transport: TransportState,
     /// Per-track state, in source-track order so diffs read cleanly.
     pub tracks: Vec<TrackState>,
+    /// VCA / submix group mixer state, in session-declaration order.
+    /// Empty for v1 files (the field is absent) and for sessions
+    /// without groups; apply leaves live groups untouched when empty.
+    #[serde(default)]
+    pub groups: Vec<GroupState>,
+    /// Click-track state, or `None` when the file did not capture it
+    /// (every v1 file). Apply issues no `SetClick*` commands when
+    /// `None`, so loading a click-less project never clobbers the live
+    /// metronome.
+    #[serde(default)]
+    pub click: Option<ClickState>,
+    /// Per-channel built-in-synth preset assignments as
+    /// `(midi_channel, preset_name)`, sorted by channel. Empty when the
+    /// file did not capture them; apply issues no `SetSynthProgram`
+    /// commands then.
+    #[serde(default)]
+    pub synth_programs: Vec<(u8, String)>,
+    /// Transport time signature as `(beats_per_bar, beat_unit)`, or
+    /// `None` when the file did not capture it. Apply issues no
+    /// `SetMeter` command when `None`, leaving the source's `@meter`.
+    #[serde(default)]
+    pub meter: Option<(u32, u32)>,
 }
 
 impl Project {
@@ -314,6 +395,17 @@ impl Project {
                 plugin_param_overrides,
             });
         }
+        let groups = session
+            .groups
+            .iter()
+            .map(|g| GroupState {
+                name: g.name.clone(),
+                volume_db: g.volume_db,
+                pan: g.pan,
+                mute: g.mute,
+                solo: g.solo,
+            })
+            .collect();
         Self {
             version: CURRENT_VERSION,
             neume_version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -326,6 +418,13 @@ impl Project {
                 launch_quantize: session.launch_quantize,
             },
             tracks,
+            groups,
+            // Click / synth / meter live on the audio thread, outside the
+            // session. `from_session` cannot read them; `from_runtime`
+            // fills them from the live runtime's control-side readers.
+            click: None,
+            synth_programs: Vec::new(),
+            meter: None,
         }
     }
 
@@ -344,6 +443,12 @@ impl Project {
             // differ from the source's `@bpm`. Snapshot it via the
             // runtime's metrics-side BPM (set by `SetBpm` commands).
             project.transport.bpm = Some(runtime.snapshot().bpm);
+            // Click, per-channel synth program, and meter live on the
+            // audio thread, so read them through the runtime's
+            // control-side readers rather than the session snapshot.
+            project.meter = Some(runtime.meter());
+            project.click = runtime.click_state();
+            project.synth_programs = runtime.synth_programs();
             project
         })
     }
@@ -352,13 +457,20 @@ impl Project {
     /// `version` is newer than [`CURRENT_VERSION`].
     pub fn load(path: impl AsRef<Path>) -> Result<Self, ProjectError> {
         let text = std::fs::read_to_string(path)?;
-        let project: Self = serde_json::from_str(&text)?;
-        if project.version > CURRENT_VERSION {
+        // Read the version header before the strict deserialize so a
+        // file newer than this build is refused with `VersionTooNew`
+        // even if it renamed, retyped, or dropped a field the current
+        // `Project` still marks required. Serde ignores the fields the
+        // header does not name, so this parse succeeds where the full
+        // one would fail with an opaque error.
+        let header: VersionHeader = serde_json::from_str(&text)?;
+        if header.version > CURRENT_VERSION {
             return Err(ProjectError::VersionTooNew {
-                found: project.version,
+                found: header.version,
                 supported: CURRENT_VERSION,
             });
         }
+        let project: Self = serde_json::from_str(&text)?;
         Ok(project)
     }
 
@@ -444,6 +556,33 @@ impl Project {
             runtime.send(Command::SetBpm(bpm));
         }
         runtime.set_launch_quantize(self.transport.launch_quantize);
+        if let Some((beats_per_bar, beat_unit)) = self.meter {
+            runtime.send(Command::SetMeter {
+                beats_per_bar,
+                beat_unit,
+            });
+        }
+
+        // Click and per-channel synth program are session-independent
+        // audio-thread knobs; they resolve without the track view. Both
+        // are skipped when the file did not capture them (`None` /
+        // empty), so a click-less or synth-less v1 project never
+        // clobbers the live state.
+        if let Some(click) = &self.click {
+            runtime.send(Command::SetClickEnabled(click.enabled));
+            runtime.send(Command::SetClickVolume(click.volume_db));
+            runtime.send(Command::SetClickFrequency {
+                regular: click.regular_hz,
+                accent: click.accent_hz,
+            });
+            runtime.send(Command::SetClickAccentOn(click.accent_beat));
+        }
+        for (channel, preset) in &self.synth_programs {
+            runtime.send(Command::SetSynthProgram {
+                channel: *channel,
+                preset: preset.clone(),
+            });
+        }
 
         // Snapshot the runtime's current track names (and per-name send
         // targets / plugin parameter ids) once, under one lock, so the
@@ -453,6 +592,33 @@ impl Project {
         let Some(view) = view else {
             return diagnostics;
         };
+
+        // Group mixer state, re-bound by name against the live groups.
+        // Fader / pan are absolute; mute / solo are toggles, so compare
+        // against the live flag (captured in the view) and only toggle
+        // when the captured state differs.
+        for group_state in &self.groups {
+            let Some(&(index, live_mute, live_solo)) = view.groups.get(&group_state.name) else {
+                diagnostics.push(ApplyDiagnostic::UnknownGroup {
+                    name: group_state.name.clone(),
+                });
+                continue;
+            };
+            runtime.send(Command::SetGroupVolume {
+                index,
+                db: group_state.volume_db,
+            });
+            runtime.send(Command::SetGroupPan {
+                index,
+                pan: group_state.pan,
+            });
+            if live_mute != group_state.mute {
+                runtime.send(Command::ToggleGroupMute { index });
+            }
+            if live_solo != group_state.solo {
+                runtime.send(Command::ToggleGroupSolo { index });
+            }
+        }
 
         for track_state in &self.tracks {
             let Some(&track_idx) = view.name_to_index.get(&track_state.name) else {
@@ -566,6 +732,10 @@ struct TrackResolverView {
     /// For each track index that owns a plugin host, the host's
     /// `param_name -> param_id` table.
     plugin_params: std::collections::BTreeMap<usize, std::collections::BTreeMap<String, u32>>,
+    /// Group name to `(index, mute, solo)` so apply can address a group
+    /// by index and decide whether the toggle-style mute / solo need
+    /// flipping to reach the captured state.
+    groups: std::collections::BTreeMap<String, (usize, bool, bool)>,
 }
 
 impl TrackResolverView {
@@ -575,6 +745,10 @@ impl TrackResolverView {
             // Last-write-wins on duplicates so the deterministic apply
             // path still has a definite resolution.
             name_to_index.insert(t.name.clone(), i);
+        }
+        let mut groups = std::collections::BTreeMap::new();
+        for (i, g) in session.groups.iter().enumerate() {
+            groups.insert(g.name.clone(), (i, g.mute, g.solo));
         }
         let mut plugin_params = std::collections::BTreeMap::new();
         for idx in 0..session.tracks.len() {
@@ -591,6 +765,7 @@ impl TrackResolverView {
         Self {
             name_to_index,
             plugin_params,
+            groups,
         }
     }
 }
@@ -631,6 +806,24 @@ pub fn diff(before: &Project, after: &Project) -> Vec<String> {
             ));
         }
     }
+    if before.meter != after.meter {
+        lines.push(format!("meter: {:?} -> {:?}", before.meter, after.meter));
+    }
+    if before.click != after.click {
+        lines.push(format!(
+            "click: {:?} -> {:?}",
+            before.click.as_ref().map(|c| c.enabled),
+            after.click.as_ref().map(|c| c.enabled)
+        ));
+    }
+    if before.synth_programs != after.synth_programs {
+        lines.push(format!(
+            "synth_programs: {} -> {} channel(s)",
+            before.synth_programs.len(),
+            after.synth_programs.len()
+        ));
+    }
+    diff_groups(&before.groups, &after.groups, &mut lines);
     let before_tracks: std::collections::BTreeMap<&str, &TrackState> =
         before.tracks.iter().map(|t| (t.name.as_str(), t)).collect();
     let after_tracks: std::collections::BTreeMap<&str, &TrackState> =
@@ -647,6 +840,39 @@ pub fn diff(before: &Project, after: &Project) -> Vec<String> {
         }
     }
     lines
+}
+
+fn diff_groups(before: &[GroupState], after: &[GroupState], lines: &mut Vec<String>) {
+    let before_by_name: std::collections::BTreeMap<&str, &GroupState> =
+        before.iter().map(|g| (g.name.as_str(), g)).collect();
+    let after_by_name: std::collections::BTreeMap<&str, &GroupState> =
+        after.iter().map(|g| (g.name.as_str(), g)).collect();
+    let mut names: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+    names.extend(before_by_name.keys().copied());
+    names.extend(after_by_name.keys().copied());
+    for name in names {
+        match (before_by_name.get(name), after_by_name.get(name)) {
+            (Some(b), Some(a)) => {
+                if (b.volume_db - a.volume_db).abs() > f32::EPSILON {
+                    lines.push(format!(
+                        "group `{name}`.volume_db: {:.3} -> {:.3}",
+                        b.volume_db, a.volume_db
+                    ));
+                }
+                if (b.pan - a.pan).abs() > f32::EPSILON {
+                    lines.push(format!("group `{name}`.pan: {:.3} -> {:.3}", b.pan, a.pan));
+                }
+                for (field, bv, av) in [("mute", b.mute, a.mute), ("solo", b.solo, a.solo)] {
+                    if bv != av {
+                        lines.push(format!("group `{name}`.{field}: {bv} -> {av}"));
+                    }
+                }
+            }
+            (Some(_), None) => lines.push(format!("group `{name}`: removed")),
+            (None, Some(_)) => lines.push(format!("group `{name}`: added")),
+            (None, None) => {}
+        }
+    }
 }
 
 fn diff_track(name: &str, before: &TrackState, after: &TrackState, lines: &mut Vec<String>) {
@@ -958,6 +1184,199 @@ mod tests {
                 .iter()
                 .any(|l| l.contains("gone") && l.contains("removed"))
         );
+    }
+
+    /// Session with one `synth:`-routed track on channel 0 and one VCA
+    /// group named `drums` for the group / synth capture paths.
+    fn grouped_session() -> Session {
+        let mut s = Session::new("piece");
+        let mut lead = Track::midi("lead", 1);
+        lead.output = "synth:default".into();
+        lead.midi_channel = 0;
+        s.add_track(lead);
+        s.groups
+            .push(crate::session::Group::vca("drums", vec!["lead".into()]));
+        s
+    }
+
+    /// Start a runtime on the default audio device, or `None` in a
+    /// headless environment (typical CI) where no device opens.
+    fn try_start_runtime(session: Session) -> Option<LiveRuntime> {
+        LiveRuntime::start(session, &crate::runtime::RuntimeOptions::default()).ok()
+    }
+
+    /// Poll `cond` for up to a second, giving the audio thread time to
+    /// drain the command channel before we read back a knob.
+    fn wait_until(cond: impl Fn() -> bool) -> bool {
+        for _ in 0..100 {
+            if cond() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        cond()
+    }
+
+    #[test]
+    fn captures_groups_click_synth_meter() {
+        // Group state lives on the session, so `from_session` captures
+        // it with no audio device needed.
+        let mut session = grouped_session();
+        session.groups[0].volume_db = -4.0;
+        session.groups[0].pan = 0.3;
+        session.groups[0].mute = true;
+        let plugins = LivePlugins::empty_for(session.tracks.len());
+        let mut project = Project::from_session(&session, &plugins, "piece.neu", "abc");
+        assert_eq!(project.groups.len(), 1);
+        assert_eq!(project.groups[0].name, "drums");
+        assert!((project.groups[0].volume_db + 4.0).abs() < f32::EPSILON);
+        assert!((project.groups[0].pan - 0.3).abs() < f32::EPSILON);
+        assert!(project.groups[0].mute);
+        assert_eq!(project.version, CURRENT_VERSION);
+
+        // Click / synth / meter live outside the session; populate them
+        // as a capture would so the whole document survives serde.
+        project.click = Some(ClickState {
+            enabled: true,
+            volume_db: -6.0,
+            regular_hz: 1200.0,
+            accent_hz: 1800.0,
+            accent_beat: 2,
+        });
+        project.synth_programs = vec![(0, "epiano".to_owned())];
+        project.meter = Some((3, 4));
+        let json = serde_json::to_string_pretty(&project).unwrap();
+        let restored: Project = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored, project);
+        assert_eq!(restored.groups, project.groups);
+        assert_eq!(restored.click, project.click);
+        assert_eq!(restored.synth_programs, project.synth_programs);
+        assert_eq!(restored.meter, project.meter);
+        // content_hash is stable across two captures of identical state
+        // including the new fields.
+        assert_eq!(restored.content_hash(), project.content_hash());
+
+        // Full live capture + apply reaches every knob when an audio
+        // device is present; skip cleanly in headless CI.
+        let Some(runtime) = try_start_runtime(grouped_session()) else {
+            eprintln!("skipping live cycle: no audio device available");
+            return;
+        };
+        runtime.set_group_volume(0, -4.0);
+        runtime.toggle_group_mute(0);
+        runtime.set_click_enabled(true);
+        runtime.set_click_volume(-6.0);
+        runtime.set_synth_program(0, "epiano");
+        runtime.set_meter(3, 4);
+        assert!(
+            wait_until(|| runtime.meter() == (3, 4)),
+            "meter command never drained"
+        );
+        let captured = runtime.capture_project("piece.neu", "abc").unwrap();
+        assert_eq!(captured.meter, Some((3, 4)));
+        let click = captured.click.clone().expect("click captured");
+        assert!(click.enabled);
+        assert!((click.volume_db + 6.0).abs() < 1e-3);
+        assert!(
+            captured
+                .synth_programs
+                .iter()
+                .any(|(ch, p)| *ch == 0 && p == "epiano"),
+            "synth program not captured: {:?}",
+            captured.synth_programs
+        );
+        let g = captured
+            .groups
+            .iter()
+            .find(|g| g.name == "drums")
+            .expect("group captured");
+        assert!((g.volume_db + 4.0).abs() < 1e-3);
+        assert!(g.mute);
+        drop(runtime);
+
+        // Apply the captured project to a fresh runtime and re-capture;
+        // every knob reaches the captured value.
+        let Some(fresh) = try_start_runtime(grouped_session()) else {
+            return;
+        };
+        let _ = captured.apply(&fresh);
+        assert!(
+            wait_until(|| fresh.meter() == (3, 4)),
+            "meter not applied to fresh runtime"
+        );
+        let recap = fresh.capture_project("piece.neu", "abc").unwrap();
+        assert_eq!(recap.meter, captured.meter);
+        assert_eq!(
+            recap.click.map(|c| c.enabled),
+            captured.click.map(|c| c.enabled)
+        );
+        assert_eq!(recap.synth_programs, captured.synth_programs);
+        let rg = recap.groups.iter().find(|g| g.name == "drums").unwrap();
+        assert!((rg.volume_db + 4.0).abs() < 1e-3);
+        assert!(rg.mute);
+    }
+
+    #[test]
+    fn v2_with_missing_field_refused_by_version_gate() {
+        // A file whose version exceeds this build must be refused by the
+        // pre-parse version gate even when it renamed or dropped a field
+        // the current schema marks required: the strict deserialize
+        // would otherwise fail with an opaque serde error before the
+        // version check runs. `version` is CURRENT_VERSION + 1 (the next
+        // schema past this build); the body renames `source_file` and
+        // omits `tracks`.
+        let dir = tempdir();
+        let path = dir.join("future.neume-project");
+        let raw = format!(
+            "{{ \"version\": {}, \"neume_version\": \"9.9.9\", \
+             \"renamed_source\": \"piece.neu\" }}",
+            CURRENT_VERSION + 1
+        );
+        std::fs::write(&path, raw).unwrap();
+        let err = Project::load(&path).unwrap_err();
+        match err {
+            ProjectError::VersionTooNew { found, supported } => {
+                assert_eq!(found, CURRENT_VERSION + 1);
+                assert_eq!(supported, CURRENT_VERSION);
+            }
+            other => panic!("expected VersionTooNew, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn v1_still_loads() {
+        // A v1 document carries none of the group / click / synth / meter
+        // fields; serde defaults fill them and load succeeds.
+        let base =
+            Project::from_session(&small_session(), &LivePlugins::empty(), "piece.neu", "abc");
+        let mut value: serde_json::Value = serde_json::to_value(&base).unwrap();
+        let obj = value.as_object_mut().unwrap();
+        obj.insert("version".into(), serde_json::json!(1));
+        obj.remove("groups");
+        obj.remove("click");
+        obj.remove("synth_programs");
+        obj.remove("meter");
+        let dir = tempdir();
+        let path = dir.join("v1.neume-project");
+        std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+        let loaded = Project::load(&path).unwrap();
+        assert_eq!(loaded.version, 1);
+        assert!(loaded.groups.is_empty());
+        assert!(loaded.click.is_none());
+        assert!(loaded.synth_programs.is_empty());
+        assert!(loaded.meter.is_none());
+        // The OlderVersion diagnostic fires on apply because
+        // loaded.version < CURRENT_VERSION.
+        assert!(loaded.version < CURRENT_VERSION);
+        if let Some(runtime) = try_start_runtime(small_session()) {
+            let diags = loaded.apply(&runtime);
+            assert!(
+                diags
+                    .iter()
+                    .any(|d| matches!(d, ApplyDiagnostic::OlderVersion { .. })),
+                "expected OlderVersion diagnostic, got {diags:?}"
+            );
+        }
     }
 
     fn tempdir() -> std::path::PathBuf {

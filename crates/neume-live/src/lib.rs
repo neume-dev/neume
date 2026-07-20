@@ -63,7 +63,8 @@ pub use monitors::{
 };
 pub use param_runtime::{Evaluator as ParamEvaluator, LfoShape, ParamMapping, ParamRuntimeError};
 pub use project::{
-    ApplyDiagnostic as ProjectApplyDiagnostic, Project, ProjectError, TrackPluginParams, sha256_hex,
+    ApplyDiagnostic as ProjectApplyDiagnostic, ClickState, GroupState, Project, ProjectError,
+    TrackPluginParams, sha256_hex,
 };
 pub use routing::MixDown;
 pub use runtime::{
