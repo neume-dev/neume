@@ -1086,6 +1086,21 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
         }
     }
 
+    // `@swing r` applies as an implicit groove lens uniformly to every
+    // voice: odd sixteenth-grid positions shift later by
+    // `round(r * ppq/4)` ticks, where `r` is the fraction of a
+    // sixteenth by which those positions move. The meter-derived bar
+    // length resets the grid index at each bar so the groove tracks the
+    // active meter.
+    if let Some(ratio) = swing {
+        let grid: Ticks = Ticks::from(ppq / 4);
+        let swing_ticks = (ratio * grid as f64).round() as Ticks;
+        let bar_ticks = meter_bar_ticks(schedule_meter(meter), ppq);
+        for pattern in voices.values_mut() {
+            *pattern = neume_lens::swing::swing(pattern, swing_ticks, grid, bar_ticks);
+        }
+    }
+
     Ok(Schedule {
         bpm,
         ppq,
@@ -1569,6 +1584,49 @@ mod tests {
         assert_eq!(s.meter, Some((7, 8)));
         assert!(s.swing.is_some_and(|x| (x - 0.18).abs() < 1e-9));
         assert_eq!(s.root, "A2");
+    }
+
+    #[test]
+    fn at_swing_applies_swing_lens() {
+        // Sixteen sixteenth-notes across one bar. `@swing 0.12` shifts
+        // the odd sixteenth-grid positions later by
+        // `round(0.12 * ppq/4)` ticks and leaves the even positions in
+        // place, in every voice.
+        let prog = parse(concat!(
+            "@bars 1\n",
+            "@swing 0.12\n",
+            "voice v on drums = \"60 60 60 60 60 60 60 60 60 60 60 60 60 60 60 60\"\n",
+        ))
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        let grid = i64::from(s.ppq / 4);
+        let swing_ticks = (0.12 * grid as f64).round() as i64;
+        assert!(swing_ticks > 0, "swing shift must be observable");
+        let pat = s.voices.get("v").unwrap();
+        assert_eq!(pat.events().len(), 16);
+        for (i, e) in pat.events().iter().enumerate() {
+            let base = i as i64 * grid;
+            let expected = base + if i % 2 == 1 { swing_ticks } else { 0 };
+            assert_eq!(e.start_tick, expected, "event {i}");
+        }
+        // A concrete odd position moved; the adjacent even one did not.
+        assert_eq!(pat.events()[1].start_tick, grid + swing_ticks);
+        assert_eq!(pat.events()[2].start_tick, grid * 2);
+    }
+
+    #[test]
+    fn no_swing_directive_leaves_grid_unshifted() {
+        let prog = parse(concat!(
+            "@bars 1\n",
+            "voice v on drums = \"60 60 60 60 60 60 60 60 60 60 60 60 60 60 60 60\"\n",
+        ))
+        .unwrap();
+        let s = schedule(&prog).unwrap();
+        let grid = i64::from(s.ppq / 4);
+        let pat = s.voices.get("v").unwrap();
+        for (i, e) in pat.events().iter().enumerate() {
+            assert_eq!(e.start_tick, i as i64 * grid, "event {i}");
+        }
     }
 
     #[test]
