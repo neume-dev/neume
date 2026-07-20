@@ -164,3 +164,132 @@ fn instrument_picker_filter_mode_consumes_keystrokes() {
     app.handle_event(&key(KeyCode::Enter));
     assert!(!app.instrument_picker.filter_focused);
 }
+
+// ---------------------------------------------------------------------------
+// KEYMAP single-source-of-truth liveness.
+//
+// Widget titles and help rows draw their chord names from
+// `keymap::KEYMAP`. This test enumerates every chord in that table and
+// asserts each one resolves to something the dispatcher actually
+// handles, so a rendered hint can never advertise a dead chord: an
+// ex-command chord must be registered, and a key chord must produce an
+// observable global-dispatch effect.
+// ---------------------------------------------------------------------------
+
+use neume_tui::commands::registry::CommandRegistry;
+use neume_tui::event::InputEvent;
+use neume_tui::keymap;
+
+/// A parsed chord string: either an ex-command name or a key event.
+enum Chord {
+    Command(String),
+    Key(InputEvent),
+}
+
+fn parse_chord(s: &str) -> Chord {
+    // `:name` is an ex-command; a bare `:` is the command-bar key.
+    if let Some(name) = s.strip_prefix(':') {
+        if name.is_empty() {
+            return Chord::Key(key(KeyCode::Char(':')));
+        }
+        return Chord::Command(name.to_owned());
+    }
+    // Function keys `F1`..`F12`.
+    if let Some(n) = s.strip_prefix('F') {
+        if let Ok(num) = n.parse::<u8>() {
+            return Chord::Key(key(KeyCode::F(num)));
+        }
+    }
+    match s {
+        "Tab" => return Chord::Key(key(KeyCode::Tab)),
+        "BackTab" => return Chord::Key(key(KeyCode::BackTab)),
+        _ => {}
+    }
+    // Meta (`M-x`) and Meta-Shift (`M-S-p`) chords.
+    if let Some(rest) = s.strip_prefix("M-") {
+        if let Some(letter) = rest.strip_prefix("S-") {
+            let ch = letter
+                .chars()
+                .next()
+                .expect("M-S- chord needs a letter")
+                .to_ascii_uppercase();
+            return Chord::Key(key_mod(
+                KeyCode::Char(ch),
+                KeyModifiers::ALT | KeyModifiers::SHIFT,
+            ));
+        }
+        let ch = rest.chars().next().expect("M- chord needs a letter");
+        return Chord::Key(key_mod(KeyCode::Char(ch), KeyModifiers::ALT));
+    }
+    panic!("unrecognized chord form in KEYMAP: `{s}`");
+}
+
+/// Fingerprint of every observable global-dispatch effect. A live chord
+/// changes at least one of these fields.
+fn fingerprint(app: &App) -> String {
+    format!(
+        "{:?}",
+        [
+            app.show_help.to_string(),
+            app.show_diagnostic.to_string(),
+            app.show_plugin_pane.to_string(),
+            app.show_spectrum.to_string(),
+            app.show_lufs.to_string(),
+            app.show_scope.to_string(),
+            app.show_midi_monitor.to_string(),
+            app.show_language_view.to_string(),
+            app.show_log.to_string(),
+            app.instrument_picker.open.to_string(),
+            app.effect_picker.open.to_string(),
+            app.preset_picker.is_some().to_string(),
+            app.command_bar_open().to_string(),
+            format!("{:?}", app.focus),
+            format!("{:?}", app.snapshot.mode),
+            app.snapshot.transport.playing.to_string(),
+            app.snapshot.messages.len().to_string(),
+        ]
+    )
+}
+
+fn seeded_app() -> App {
+    let mut a = app();
+    // Pre-seed the picker cache so opening the instrument picker never
+    // triggers a real background plugin scan during this unit test.
+    a.instrument_picker.set_cache(Vec::new());
+    a
+}
+
+#[test]
+fn every_keymap_chord_is_live() {
+    let registry = CommandRegistry::with_defaults();
+    for binding in keymap::KEYMAP {
+        assert!(
+            !binding.chords.is_empty(),
+            "KEYMAP entry `{}` has no chords",
+            binding.label
+        );
+        for chord in binding.chords {
+            match parse_chord(chord) {
+                Chord::Command(name) => {
+                    assert!(
+                        registry.contains(&name),
+                        "KEYMAP advertises `:{name}` ({}) but no command is registered for it",
+                        binding.label
+                    );
+                }
+                Chord::Key(ev) => {
+                    let mut app = seeded_app();
+                    let before = fingerprint(&app);
+                    app.handle_event(&ev);
+                    let after = fingerprint(&app);
+                    assert_ne!(
+                        before, after,
+                        "KEYMAP advertises key chord `{chord}` ({}) but the dispatcher \
+                         produced no observable effect",
+                        binding.label
+                    );
+                }
+            }
+        }
+    }
+}

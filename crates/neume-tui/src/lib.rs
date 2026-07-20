@@ -23,6 +23,7 @@ pub mod commands;
 pub mod event;
 pub mod highlight;
 pub mod highlight_foreign;
+pub mod keymap;
 pub mod language_view;
 pub mod modes;
 pub mod playback_highlight;

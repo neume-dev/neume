@@ -1,6 +1,6 @@
 //! Ableton-style instrument picker.
 //!
-//! A modal overlay (toggled with `Ctrl-I`) that browses every installed
+//! A modal overlay (toggled with `F4` / `M-i`) that browses every installed
 //! VST3 / CLAP plugin classified as an instrument, grouped vendor /
 //! subcategory / plugin name. Selecting a leaf inserts a canonical
 //!
@@ -496,7 +496,10 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(theme.style(Role::BorderActive))
-        .title(" Insert Instrument (Ctrl-I) ")
+        .title(format!(
+            " Insert Instrument ({}) ",
+            crate::keymap::INSTRUMENT_PICKER.label
+        ))
         .title_style(theme.style(Role::Section).add_modifier(Modifier::BOLD));
     let inner = block.inner(outer);
     frame.render_widget(block, outer);

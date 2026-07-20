@@ -77,6 +77,12 @@ impl CommandRegistry {
         (entry.handler)(ctx, &tokens)
     }
 
+    /// True when `name` resolves to a registered command or alias.
+    #[must_use]
+    pub fn contains(&self, name: &str) -> bool {
+        self.entries.contains_key(name)
+    }
+
     /// Completion candidates for a partial line.
     #[must_use]
     pub fn completions(&self, prefix: &str) -> Vec<String> {

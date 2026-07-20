@@ -18,6 +18,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Tabs};
 
 use crate::app::App;
+use crate::keymap::{
+    COMMAND_BAR, DIAGNOSTIC, EFFECT_PICKER, FOCUS, HELP, INSTRUMENT_PICKER, MODE, PLAY_STOP,
+    PLUGIN_PANE, PRESET_PICKER,
+};
 use crate::theme::Role;
 
 /// Tab labels in left-to-right order. Index matches `App.help_tab`.
@@ -239,10 +243,14 @@ fn composition(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         kv("F2", "switch to Improv mode", t),
         kv("F5", "play / stop (universal, ignores focus)", t),
         kv("F6", "rewind to tick 0", t),
-        kv("Ctrl-S / :w", "save source to disk", t),
         kv(
-            "Ctrl-R / :parse",
-            "reparse & reschedule (with diagnostics)",
+            crate::keymap::SAVE.label,
+            crate::keymap::SAVE.description,
+            t,
+        ),
+        kv(
+            crate::keymap::REPARSE.label,
+            crate::keymap::REPARSE.description,
             t,
         ),
         kv("Tab / Shift-Tab", "cycle pane focus", t),
@@ -418,19 +426,19 @@ fn keymap_and_terminals(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         body("emacs cursor commands (C-a/b/d/e/f/h/k/n/p/t/v/w/y).", t),
         body("Neume commands use F-keys and Meta- (Alt-) chords.", t),
         blank(),
-        kv("F1", "help overlay", t),
-        kv("F2", "toggle composition / improv", t),
-        kv("F3", "diagnostic pane", t),
-        kv("F4  /  M-i", "instrument picker", t),
-        kv("F5", "play / stop", t),
+        kv(HELP.label, HELP.description, t),
+        kv(MODE.label, "toggle composition / improv", t),
+        kv(DIAGNOSTIC.label, DIAGNOSTIC.description, t),
+        kv(INSTRUMENT_PICKER.label, INSTRUMENT_PICKER.description, t),
+        kv(PLAY_STOP.label, PLAY_STOP.description, t),
         kv("F6", "rewind", t),
-        kv("F7  /  M-e", "effect picker", t),
-        kv("F8  /  M-S-p", "preset picker", t),
-        kv("F9  /  M-p", "plugin parameter pane", t),
-        kv("M-x  /  :", "command bar", t),
+        kv(EFFECT_PICKER.label, EFFECT_PICKER.description, t),
+        kv(PRESET_PICKER.label, PRESET_PICKER.description, t),
+        kv(PLUGIN_PANE.label, PLUGIN_PANE.description, t),
+        kv(COMMAND_BAR.label, COMMAND_BAR.description, t),
         kv("M-s / M-r / M-o / M-l", "save / reparse / reload / log", t),
         kv("Ctrl-Space", "play / stop (alt)", t),
-        kv("Tab / BackTab", "cycle focus", t),
+        kv(FOCUS.label, "cycle focus", t),
         blank(),
         header("Terminal compatibility", t),
         blank(),

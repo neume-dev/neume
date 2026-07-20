@@ -14,13 +14,13 @@
                     │   F1                    help overlay                                         │
                     │   F2                    toggle composition / improv                          │
                     │   F3                    diagnostic pane                                      │
-                    │   F4  /  M-i            instrument picker                                    │
+                    │   F4 / M-i              instrument picker                                    │
                     │   F5                    play / stop                                          │
                     │   F6                    rewind                                               │
-                    │   F7  /  M-e            effect picker                                        │
-                    │   F8  /  M-S-p          preset picker                                        │
-                    │   F9  /  M-p            plugin parameter pane                                │
-                    │   M-x  /  :             command bar                                          │
+                    │   F7 / M-e              effect picker                                        │
+                    │   F8 / M-S-p            preset picker                                        │
+                    │   F9                    plugin parameter pane                                │
+                    │   M-x / :               command bar                                          │
                     │   M-s / M-r / M-o / M-l save / reparse / reload / log                        │
                     │   Ctrl-Space            play / stop (alt)                                    │
                     └──────────────────────────────────────────────────────────────────────────────┘

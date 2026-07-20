@@ -13,8 +13,8 @@
                     │   F2                    switch to Improv mode                                │
                     │   F5                    play / stop (universal, ignores focus)               │
                     │   F6                    rewind to tick 0                                     │
-                    │   Ctrl-S / :w           save source to disk                                  │
-                    │   Ctrl-R / :parse       reparse & reschedule (with diagnostics)              │
+                    │   M-s / :w              save source to disk                                  │
+                    │   M-r / :parse          reparse & reschedule (with diagnostics)              │
                     │   Tab / Shift-Tab       cycle pane focus                                     │
                     │   [ / ]                 previous / next bar                                  │
                     │                                                                              │

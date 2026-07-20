@@ -16,7 +16,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(theme.style(Role::BorderActive))
-        .title(" log (Ctrl-L) ")
+        .title(format!(" log ({}) ", crate::keymap::LOG.label))
         .title_style(theme.style(Role::Device));
     let mut lines: Vec<Line<'static>> = Vec::new();
     for msg in &app.snapshot.messages {
