@@ -18,6 +18,16 @@
 //! sample). The recorder may run on the audio thread (drained
 //! synchronously each block) or on a control thread that polls at
 //! some interval, the ring buffer handles either consumer.
+//!
+//! The input callback pushes whole interleaved frames atomically: a
+//! frame is written only when the entire frame fits in the ring, so a
+//! full ring drops complete newest frames and the interleaved channel
+//! phase never slips. Dropped frames are counted in an overflow
+//! counter ([`AudioInput::dropped_frames`]) so callers can surface
+//! take truncation instead of losing it silently. The frame clock
+//! advances only by the frames actually pushed. [`LoopRecorder::start`]
+//! drains any pre-arm audio still in the ring before arming so stale
+//! samples buffered since the previous stop do not leak into the take.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -54,12 +64,16 @@ pub struct AudioInput {
     /// Total frames the callback has consumed since open. Read by
     /// the recorder for tempo / loop-grid math.
     frame_clock: Arc<AtomicUsize>,
+    /// Whole frames dropped because the ring was full when they
+    /// arrived. Read by callers to detect take truncation.
+    dropped_frames: Arc<AtomicUsize>,
 }
 
 impl AudioInput {
-    /// Open the default input device. The callback pushes every
-    /// frame into the shared ring buffer; if the ring is full the
-    /// oldest samples are discarded so the input never blocks.
+    /// Open the default input device. The callback pushes whole
+    /// interleaved frames into the shared ring buffer; if the ring is
+    /// full the newest frames are dropped in whole so the input never
+    /// blocks and the channel phase is preserved.
     ///
     /// Returns the input handle plus the consumer end of the ring;
     /// pass the consumer to [`LoopRecorder::new`].
@@ -79,6 +93,8 @@ impl AudioInput {
         let (mut prod, cons) = ring.split();
         let frame_clock = Arc::new(AtomicUsize::new(0));
         let frame_clock_cb = frame_clock.clone();
+        let dropped_frames = Arc::new(AtomicUsize::new(0));
+        let dropped_frames_cb = dropped_frames.clone();
         let err_fn = |err| eprintln!("neume audio input error: {err}");
 
         let stream = match format {
@@ -86,7 +102,13 @@ impl AudioInput {
                 .build_input_stream(
                     &config,
                     move |buf: &[f32], _| {
-                        push_block(&mut prod, buf, &frame_clock_cb, channels_usize);
+                        push_block(
+                            &mut prod,
+                            buf,
+                            &frame_clock_cb,
+                            &dropped_frames_cb,
+                            channels_usize,
+                        );
                     },
                     err_fn,
                     None,
@@ -96,7 +118,13 @@ impl AudioInput {
                 .build_input_stream(
                     &config,
                     move |buf: &[i16], _| {
-                        push_block_from::<i16>(&mut prod, buf, &frame_clock_cb, channels_usize);
+                        push_block_from::<i16>(
+                            &mut prod,
+                            buf,
+                            &frame_clock_cb,
+                            &dropped_frames_cb,
+                            channels_usize,
+                        );
                     },
                     err_fn,
                     None,
@@ -106,7 +134,13 @@ impl AudioInput {
                 .build_input_stream(
                     &config,
                     move |buf: &[u16], _| {
-                        push_block_from::<u16>(&mut prod, buf, &frame_clock_cb, channels_usize);
+                        push_block_from::<u16>(
+                            &mut prod,
+                            buf,
+                            &frame_clock_cb,
+                            &dropped_frames_cb,
+                            channels_usize,
+                        );
                     },
                     err_fn,
                     None,
@@ -124,6 +158,7 @@ impl AudioInput {
                 channels,
                 sample_rate,
                 frame_clock,
+                dropped_frames,
             },
             RingConsumer {
                 inner: cons,
@@ -149,6 +184,13 @@ impl AudioInput {
     pub fn frame_clock(&self) -> usize {
         self.frame_clock.load(Ordering::Relaxed)
     }
+
+    /// Whole frames dropped since open because the ring was full when
+    /// they arrived. A non-zero value means a take was truncated.
+    #[must_use]
+    pub fn dropped_frames(&self) -> usize {
+        self.dropped_frames.load(Ordering::Relaxed)
+    }
 }
 
 impl Drop for AudioInput {
@@ -157,26 +199,67 @@ impl Drop for AudioInput {
     }
 }
 
-fn push_block(prod: &mut HeapProd<f32>, buf: &[f32], clock: &Arc<AtomicUsize>, channels: usize) {
-    for s in buf {
-        let _ = prod.try_push(*s);
+fn push_block(
+    prod: &mut HeapProd<f32>,
+    buf: &[f32],
+    clock: &Arc<AtomicUsize>,
+    dropped: &Arc<AtomicUsize>,
+    channels: usize,
+) {
+    if channels == 0 {
+        return;
     }
-    clock.fetch_add(buf.len() / channels, Ordering::Relaxed);
+    let mut pushed_frames = 0usize;
+    let mut dropped_frames = 0usize;
+    for frame in buf.chunks_exact(channels) {
+        if prod.vacant_len() >= channels {
+            for &s in frame {
+                let _ = prod.try_push(s);
+            }
+            pushed_frames += 1;
+        } else {
+            dropped_frames += 1;
+        }
+    }
+    if pushed_frames > 0 {
+        clock.fetch_add(pushed_frames, Ordering::Relaxed);
+    }
+    if dropped_frames > 0 {
+        dropped.fetch_add(dropped_frames, Ordering::Relaxed);
+    }
 }
 
 fn push_block_from<T: Sample + cpal::FromSample<f32>>(
     prod: &mut HeapProd<f32>,
     buf: &[T],
     clock: &Arc<AtomicUsize>,
+    dropped: &Arc<AtomicUsize>,
     channels: usize,
 ) where
     f32: cpal::FromSample<T>,
 {
-    for s in buf {
-        let f: f32 = (*s).to_sample();
-        let _ = prod.try_push(f);
+    if channels == 0 {
+        return;
     }
-    clock.fetch_add(buf.len() / channels, Ordering::Relaxed);
+    let mut pushed_frames = 0usize;
+    let mut dropped_frames = 0usize;
+    for frame in buf.chunks_exact(channels) {
+        if prod.vacant_len() >= channels {
+            for &s in frame {
+                let f: f32 = s.to_sample();
+                let _ = prod.try_push(f);
+            }
+            pushed_frames += 1;
+        } else {
+            dropped_frames += 1;
+        }
+    }
+    if pushed_frames > 0 {
+        clock.fetch_add(pushed_frames, Ordering::Relaxed);
+    }
+    if dropped_frames > 0 {
+        dropped.fetch_add(dropped_frames, Ordering::Relaxed);
+    }
 }
 
 /// Consumer end of the audio-input ring buffer.
@@ -213,6 +296,12 @@ impl RingConsumer {
     pub fn occupied(&self) -> usize {
         self.inner.occupied_len()
     }
+
+    /// Discard everything currently buffered in the ring. Returns the
+    /// number of samples dropped.
+    pub fn clear(&mut self) -> usize {
+        self.inner.clear()
+    }
 }
 
 /// Loop recorder. Pulls samples from a `RingConsumer` while
@@ -243,9 +332,12 @@ impl LoopRecorder {
         self.recording.load(Ordering::SeqCst)
     }
 
-    /// Begin recording. Clears any previously-buffered samples.
+    /// Begin recording. Clears any previously-buffered samples and
+    /// drains stale pre-arm audio still sitting in the ring since the
+    /// last stop so it does not prepend into the take.
     pub fn start(&mut self) {
         self.samples.clear();
+        self.consumer.clear();
         self.recording.store(true, Ordering::SeqCst);
     }
 
@@ -309,11 +401,11 @@ mod tests {
     #[test]
     fn recorder_finalises_into_clip_source() {
         let (mut prod, cons) = fake_ring(1);
+        let mut rec = LoopRecorder::new(cons, 48_000);
+        rec.start();
         for i in 0..480 {
             let _ = prod.try_push((i as f32) * 0.001);
         }
-        let mut rec = LoopRecorder::new(cons, 48_000);
-        rec.start();
         let got = rec.pump();
         assert!(got >= 400);
         let src = rec.stop().unwrap();
@@ -426,6 +518,79 @@ mod tests {
         assert!(e.to_string().contains("bad"));
         let e = AudioInError::Cpal("oops".into());
         assert!(e.to_string().contains("oops"));
+    }
+
+    #[test]
+    fn push_block_drops_whole_frames_and_preserves_phase() {
+        // Stereo, ring that holds four whole frames plus one stray
+        // slot. Pushing six frames must land four whole frames and
+        // drop two, never a half frame.
+        let channels = 2;
+        let ring = HeapRb::<f32>::new(9);
+        let (mut prod, cons) = ring.split();
+        let clock = Arc::new(AtomicUsize::new(0));
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let buf: Vec<f32> = (0..12).map(|i| i as f32).collect();
+        push_block(&mut prod, &buf, &clock, &dropped, channels);
+        // Occupied length is a whole number of frames: no phase slip.
+        assert_eq!(cons.occupied_len() % channels, 0);
+        assert_eq!(cons.occupied_len(), 8);
+        // Clock advanced by frames actually pushed (4), not by the
+        // full block (6).
+        assert_eq!(clock.load(Ordering::Relaxed), 4);
+        // The two frames that did not fit are counted as dropped.
+        assert_eq!(dropped.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn push_block_clock_does_not_over_count_on_overflow() {
+        let channels = 1;
+        let ring = HeapRb::<f32>::new(4);
+        let (mut prod, _cons) = ring.split();
+        let clock = Arc::new(AtomicUsize::new(0));
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let buf: Vec<f32> = (0..10).map(|i| i as f32).collect();
+        push_block(&mut prod, &buf, &clock, &dropped, channels);
+        // Only four frames fit; the clock reflects only those.
+        assert_eq!(clock.load(Ordering::Relaxed), 4);
+        assert_eq!(dropped.load(Ordering::Relaxed), 6);
+    }
+
+    #[test]
+    fn push_block_from_preserves_frame_integrity() {
+        let channels = 2;
+        let ring = HeapRb::<f32>::new(9);
+        let (mut prod, cons) = ring.split();
+        let clock = Arc::new(AtomicUsize::new(0));
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let buf: Vec<i16> = (0..12).map(|i| (i * 1000) as i16).collect();
+        push_block_from::<i16>(&mut prod, &buf, &clock, &dropped, channels);
+        assert_eq!(cons.occupied_len() % channels, 0);
+        assert_eq!(
+            clock.load(Ordering::Relaxed),
+            cons.occupied_len() / channels
+        );
+        assert!(dropped.load(Ordering::Relaxed) > 0);
+    }
+
+    #[test]
+    fn recorder_start_drains_pre_arm_audio() {
+        let (mut prod, cons) = fake_ring(1);
+        // Pre-arm audio buffered in the ring since a previous stop.
+        for i in 0..10 {
+            let _ = prod.try_push(i as f32);
+        }
+        let mut rec = LoopRecorder::new(cons, 48_000);
+        rec.start();
+        // Only audio arriving after the arm point.
+        for i in 100..105 {
+            let _ = prod.try_push(i as f32);
+        }
+        rec.pump();
+        let src = rec.stop().unwrap();
+        // The 10 stale pre-arm samples were drained; only the 5
+        // post-arm samples land in the take.
+        assert_eq!(src.frame_count(), 5);
     }
 
     /// Live integration test: opens the default input device, records
