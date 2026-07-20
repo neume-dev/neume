@@ -396,59 +396,57 @@ impl DefaultSynth {
                 j -= 1;
             }
         }
-        for ev in self.events.drain(..) {
-            apply_event(
+
+        // Segment-splitting render loop: walk the block in segments
+        // delimited by each distinct event frame offset. Render every
+        // active voice/drum for a segment, then apply the events at the
+        // segment boundary, so note-ons/offs land on their own sample
+        // rather than being quantized to the block start.
+        let mut cursor = 0usize;
+        let mut ev_idx = 0usize;
+        while ev_idx < count {
+            let boundary = (self.events[ev_idx].frame_offset as usize).min(frames);
+            if boundary > cursor {
+                Self::render_segment_master(
+                    &mut self.voices,
+                    &mut self.drums,
+                    &self.channels,
+                    voice_buf,
+                    out,
+                    send_buf,
+                    cursor,
+                    boundary,
+                );
+                cursor = boundary;
+            }
+            while ev_idx < count
+                && (self.events[ev_idx].frame_offset as usize).min(frames) == boundary
+            {
+                apply_event(
+                    &mut self.voices,
+                    &mut self.drums,
+                    &mut self.channels,
+                    &mut self.voice_clock,
+                    &self.wavetables,
+                    &self.samples,
+                    self.events[ev_idx],
+                );
+                ev_idx += 1;
+            }
+        }
+        if cursor < frames {
+            Self::render_segment_master(
                 &mut self.voices,
                 &mut self.drums,
-                &mut self.channels,
-                &mut self.voice_clock,
-                &self.wavetables,
-                &self.samples,
-                ev,
-            );
-        }
-
-        // Tonal voices.
-        for v in &mut self.voices {
-            if !v.is_active() {
-                continue;
-            }
-            let ch_idx = v.channel as usize & 0x0F;
-            let ch = &self.channels[ch_idx];
-            let send = ch.reverb_send * v.reverb_send();
-            for s in voice_buf.iter_mut() {
-                *s = 0.0;
-            }
-            v.process_block(
+                &self.channels,
                 voice_buf,
+                out,
+                send_buf,
+                cursor,
                 frames,
-                ch.pitch_bend_semi,
-                ch.mod_wheel,
-                ch.volume,
-                ch.pan,
             );
-            mix_into(out, voice_buf, 1.0);
-            if send > 0.0 {
-                mix_into(send_buf, voice_buf, send);
-            }
         }
-
-        // Drum voices.
-        let drum_vol = self.channels[DRUM_CHANNEL as usize].volume;
-        let drum_send = self.channels[DRUM_CHANNEL as usize].reverb_send;
-        for d in &mut self.drums {
-            if !d.is_active() {
-                continue;
-            }
-            for s in voice_buf.iter_mut() {
-                *s = 0.0;
-            }
-            d.process_block(voice_buf, frames, drum_vol);
-            mix_into(out, voice_buf, 1.0);
-            if drum_send > 0.0 {
-                mix_into(send_buf, voice_buf, drum_send);
-            }
-        }
+        self.events.clear();
 
         if !self.bypass_master_chain {
             // Reverb the send bus and mix back to the master.
@@ -521,62 +519,57 @@ impl DefaultSynth {
                 j -= 1;
             }
         }
-        for ev in self.events.drain(..) {
-            apply_event(
+
+        // Segment-splitting render loop: identical structure to
+        // `render_block`, routing each segment's per-voice output into
+        // that voice's channel bin so events land on their own sample.
+        let mut cursor = 0usize;
+        let mut ev_idx = 0usize;
+        while ev_idx < count {
+            let boundary = (self.events[ev_idx].frame_offset as usize).min(frames);
+            if boundary > cursor {
+                Self::render_segment_per_channel(
+                    &mut self.voices,
+                    &mut self.drums,
+                    &self.channels,
+                    voice_buf,
+                    channel_outs,
+                    cursor,
+                    boundary,
+                );
+                cursor = boundary;
+            }
+            while ev_idx < count
+                && (self.events[ev_idx].frame_offset as usize).min(frames) == boundary
+            {
+                apply_event(
+                    &mut self.voices,
+                    &mut self.drums,
+                    &mut self.channels,
+                    &mut self.voice_clock,
+                    &self.wavetables,
+                    &self.samples,
+                    self.events[ev_idx],
+                );
+                ev_idx += 1;
+            }
+        }
+        if cursor < frames {
+            Self::render_segment_per_channel(
                 &mut self.voices,
                 &mut self.drums,
-                &mut self.channels,
-                &mut self.voice_clock,
-                &self.wavetables,
-                &self.samples,
-                ev,
-            );
-        }
-
-        // Tonal voices: each one's output goes into its channel's bin.
-        let mut pl = 0.0_f32;
-        let mut pr = 0.0_f32;
-        for v in &mut self.voices {
-            if !v.is_active() {
-                continue;
-            }
-            let ch_idx = v.channel as usize & 0x0F;
-            let ch = &self.channels[ch_idx];
-            for s in voice_buf.iter_mut() {
-                *s = 0.0;
-            }
-            v.process_block(
+                &self.channels,
                 voice_buf,
+                channel_outs,
+                cursor,
                 frames,
-                ch.pitch_bend_semi,
-                ch.mod_wheel,
-                ch.volume,
-                ch.pan,
             );
-            let dst = &mut channel_outs[ch_idx][..stereo_len];
-            for (d, s) in dst.iter_mut().zip(voice_buf.iter()) {
-                *d += *s;
-            }
         }
-
-        // Drum voices: into the drum channel bin.
-        let drum_idx = DRUM_CHANNEL as usize;
-        let drum_vol = self.channels[drum_idx].volume;
-        for d in &mut self.drums {
-            if !d.is_active() {
-                continue;
-            }
-            for s in voice_buf.iter_mut() {
-                *s = 0.0;
-            }
-            d.process_block(voice_buf, frames, drum_vol);
-            let dst = &mut channel_outs[drum_idx][..stereo_len];
-            for (out_s, in_s) in dst.iter_mut().zip(voice_buf.iter()) {
-                *out_s += *in_s;
-            }
-        }
+        self.events.clear();
 
         // Peak meters across all channel bins.
+        let mut pl = 0.0_f32;
+        let mut pr = 0.0_f32;
         for buf in channel_outs.iter() {
             let mut i = 0;
             while i + 1 < stereo_len {
@@ -606,6 +599,126 @@ impl DefaultSynth {
     #[must_use]
     pub fn peak_right(&self) -> f32 {
         self.peak_r
+    }
+
+    /// Render one segment `[start, end)` of the block for every active
+    /// tonal and drum voice, mixing into the master `out` and the
+    /// reverb `send_buf` at the matching sub-slice. `voice_buf` is the
+    /// per-voice scratch (its first `2 * (end - start)` samples are
+    /// used). No allocation occurs: every buffer is caller-owned.
+    #[allow(clippy::too_many_arguments)]
+    fn render_segment_master(
+        voices: &mut [Voice],
+        drums: &mut [DrumVoice],
+        channels: &[ChannelState; 16],
+        voice_buf: &mut [f32],
+        out: &mut [f32],
+        send_buf: &mut [f32],
+        start: usize,
+        end: usize,
+    ) {
+        let seg_frames = end - start;
+        let seg_len = seg_frames * 2;
+        let scratch = &mut voice_buf[..seg_len];
+        let out_seg = &mut out[start * 2..end * 2];
+        let send_seg = &mut send_buf[start * 2..end * 2];
+
+        for v in voices.iter_mut() {
+            if !v.is_active() {
+                continue;
+            }
+            let ch_idx = v.channel as usize & 0x0F;
+            let ch = &channels[ch_idx];
+            let send = ch.reverb_send * v.reverb_send();
+            for s in scratch.iter_mut() {
+                *s = 0.0;
+            }
+            v.process_block(
+                scratch,
+                seg_frames,
+                ch.pitch_bend_semi,
+                ch.mod_wheel,
+                ch.volume,
+                ch.pan,
+            );
+            mix_into(out_seg, scratch, 1.0);
+            if send > 0.0 {
+                mix_into(send_seg, scratch, send);
+            }
+        }
+
+        let drum_vol = channels[DRUM_CHANNEL as usize].volume;
+        let drum_send = channels[DRUM_CHANNEL as usize].reverb_send;
+        for d in drums.iter_mut() {
+            if !d.is_active() {
+                continue;
+            }
+            for s in scratch.iter_mut() {
+                *s = 0.0;
+            }
+            d.process_block(scratch, seg_frames, drum_vol);
+            mix_into(out_seg, scratch, 1.0);
+            if drum_send > 0.0 {
+                mix_into(send_seg, scratch, drum_send);
+            }
+        }
+    }
+
+    /// Render one segment `[start, end)` of the block for every active
+    /// tonal and drum voice, routing each voice into its own MIDI
+    /// channel bin in `channel_outs`. `voice_buf` is the per-voice
+    /// scratch; no allocation occurs.
+    fn render_segment_per_channel(
+        voices: &mut [Voice],
+        drums: &mut [DrumVoice],
+        channels: &[ChannelState; 16],
+        voice_buf: &mut [f32],
+        channel_outs: &mut [&mut [f32]],
+        start: usize,
+        end: usize,
+    ) {
+        let seg_frames = end - start;
+        let seg_len = seg_frames * 2;
+        let scratch = &mut voice_buf[..seg_len];
+
+        for v in voices.iter_mut() {
+            if !v.is_active() {
+                continue;
+            }
+            let ch_idx = v.channel as usize & 0x0F;
+            let ch = &channels[ch_idx];
+            for s in scratch.iter_mut() {
+                *s = 0.0;
+            }
+            v.process_block(
+                scratch,
+                seg_frames,
+                ch.pitch_bend_semi,
+                ch.mod_wheel,
+                ch.volume,
+                ch.pan,
+            );
+            let dst = &mut channel_outs[ch_idx][start * 2..end * 2];
+            for (d, s) in dst.iter_mut().zip(scratch.iter()) {
+                *d += *s;
+            }
+        }
+
+        let drum_idx = DRUM_CHANNEL as usize;
+        let drum_vol = channels[drum_idx].volume;
+        for d in drums.iter_mut() {
+            if !d.is_active() {
+                continue;
+            }
+            for s in scratch.iter_mut() {
+                *s = 0.0;
+            }
+            d.process_block(scratch, seg_frames, drum_vol);
+            let dst = &mut channel_outs[drum_idx][start * 2..end * 2];
+            for (out_s, in_s) in dst.iter_mut().zip(scratch.iter()) {
+                *out_s += *in_s;
+            }
+        }
     }
 }
 
@@ -761,6 +874,98 @@ mod tests {
         synth.render_block(&mut buf, 2 * 1024);
         let energy: f32 = buf.iter().map(|s| s * s).sum();
         assert!(energy > 0.0, "synth produced no audio after note-on");
+    }
+
+    #[test]
+    fn sub_block_late_note_on_is_silent_before_offset() {
+        // A note scheduled at a mid-block frame offset must not sound
+        // before that offset: the segment-splitting render loop leaves
+        // the pre-offset samples untouched (exactly zero) and only the
+        // post-offset segment renders the freshly triggered voice.
+        let frames = 512u32;
+        let half = (frames / 2) as usize;
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.set_program(0, "default").unwrap();
+        synth.note_on(0, 60, 100, frames / 2);
+        let mut buf = vec![0.0_f32; (frames * 2) as usize];
+        synth.render_block(&mut buf, frames);
+
+        let first_half = &buf[..half * 2];
+        assert!(
+            first_half.iter().all(|s| *s == 0.0),
+            "note sounded before its frame offset"
+        );
+        let second_energy: f32 = buf[half * 2..].iter().map(|s| s * s).sum();
+        assert!(
+            second_energy > 0.0,
+            "note did not sound after its frame offset"
+        );
+    }
+
+    #[test]
+    fn sub_block_note_ons_land_at_their_frame_offsets() {
+        // Two identical note-ons at different offsets must produce their
+        // first non-zero sample at exactly that offset (interleaved), so
+        // onsets are sample-accurate rather than quantized to frame 0.
+        let frames = 512u32;
+
+        let mut early = DefaultSynth::new(48_000.0);
+        early.set_program(0, "default").unwrap();
+        early.note_on(0, 60, 100, 0);
+        let mut buf_early = vec![0.0_f32; (frames * 2) as usize];
+        early.render_block(&mut buf_early, frames);
+
+        let off = frames * 3 / 4;
+        let mut late = DefaultSynth::new(48_000.0);
+        late.set_program(0, "default").unwrap();
+        late.note_on(0, 60, 100, off);
+        let mut buf_late = vec![0.0_f32; (frames * 2) as usize];
+        late.render_block(&mut buf_late, frames);
+
+        // The two renders are identical voices; the only difference is
+        // the trigger offset. The late render's first non-zero sample
+        // must therefore be shifted by exactly `off` interleaved frames
+        // (2 samples per frame) relative to the early one.
+        let first_early = buf_early.iter().position(|s| *s != 0.0).unwrap();
+        let first_late = buf_late.iter().position(|s| *s != 0.0).unwrap();
+        assert_eq!(
+            first_late,
+            first_early + off as usize * 2,
+            "late onset should be shifted by exactly its frame offset"
+        );
+    }
+
+    #[test]
+    fn sub_block_note_off_lands_at_its_frame_offset() {
+        // A note-on at frame 0 with a note-off at frames/2 must sustain
+        // through the first half, carrying far more energy there than if
+        // the note-off had been applied at the block start (which would
+        // release the voice immediately). This distinguishes segment
+        // splitting from block-boundary event application.
+        let frames = 512u32;
+        let half = (frames / 2) as usize;
+
+        let mut released_early = DefaultSynth::new(48_000.0);
+        released_early.set_program(0, "default").unwrap();
+        released_early.note_on(0, 60, 100, 0);
+        released_early.note_off(0, 60, 0);
+        let mut buf_early = vec![0.0_f32; (frames * 2) as usize];
+        released_early.render_block(&mut buf_early, frames);
+        let early_first_half: f32 = buf_early[..half * 2].iter().map(|s| s * s).sum();
+
+        let mut released_mid = DefaultSynth::new(48_000.0);
+        released_mid.set_program(0, "default").unwrap();
+        released_mid.note_on(0, 60, 100, 0);
+        released_mid.note_off(0, 60, frames / 2);
+        let mut buf_mid = vec![0.0_f32; (frames * 2) as usize];
+        released_mid.render_block(&mut buf_mid, frames);
+        let mid_first_half: f32 = buf_mid[..half * 2].iter().map(|s| s * s).sum();
+
+        assert!(
+            mid_first_half > early_first_half * 2.0,
+            "note-off at frames/2 should leave far more first-half energy \
+             ({mid_first_half}) than note-off at frame 0 ({early_first_half})"
+        );
     }
 
     #[test]
