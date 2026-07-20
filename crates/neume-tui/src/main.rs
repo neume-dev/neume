@@ -7,7 +7,7 @@
 //! [`neume_rt::WindowManagerHandle`] which the runtime later uses to
 //! open / close native plugin GUI windows on the main thread.
 
-use std::io::{Stdout, stdout};
+use std::io::{Stdout, Write, stdout};
 use std::path::PathBuf;
 
 use anyhow::Result;
@@ -51,10 +51,38 @@ fn main() -> Result<()> {
     result
 }
 
+/// Best-effort emit the escape sequences that undo the terminal setup done
+/// in [`worker_main`]: leave the alternate screen, disable mouse capture, and
+/// pop the kitty keyboard-enhancement flags. Each write ignores its error so a
+/// caller (in particular the panic hook) cannot itself panic while restoring.
+fn emit_terminal_restore<W: Write>(out: &mut W) {
+    let _ = out.execute(LeaveAlternateScreen);
+    let _ = out.execute(DisableMouseCapture);
+    let _ = out.execute(PopKeyboardEnhancementFlags);
+}
+
+/// Install a panic hook that restores the terminal before the panic message
+/// prints. A panic on this worker thread would otherwise unwind past the
+/// normal-return restore sequence and leave the terminal in raw mode inside the
+/// alternate screen, hiding the message. The hook disables raw mode first so the
+/// escape sequences that follow are interpreted by a cooked terminal, emits the
+/// restore sequences against `stdout`, then delegates to the previously
+/// installed hook so the message still prints. Every step ignores its error so
+/// the hook cannot panic.
+fn install_panic_hook() {
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = disable_raw_mode();
+        emit_terminal_restore(&mut stdout());
+        prev(info);
+    }));
+}
+
 fn worker_main(cli: Cli, window_handle: WindowManagerHandle) -> Result<()> {
     let (tx, rx) = bounded::<InputEvent>(1024);
     let _reader = event_thread(tx);
 
+    install_panic_hook();
     enable_raw_mode()?;
     let mut out: Stdout = stdout();
     out.execute(EnterAlternateScreen)?;
@@ -98,4 +126,58 @@ fn worker_main(cli: Cli, window_handle: WindowManagerHandle) -> Result<()> {
     drop(terminal);
 
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn emit_terminal_restore_writes_leave_and_pop_sequences() {
+        let mut buf: Vec<u8> = Vec::new();
+        emit_terminal_restore(&mut buf);
+        let out = String::from_utf8_lossy(&buf);
+        // Leave-alternate-screen switches back to the primary buffer.
+        assert!(
+            out.contains("1049"),
+            "leave-alternate-screen sequence missing: {out:?}"
+        );
+        // Pop-keyboard-enhancement-flags emits the CSI `<1u` progressive-
+        // enhancement pop.
+        assert!(
+            out.contains("<1u"),
+            "pop-keyboard-enhancement sequence missing: {out:?}"
+        );
+        // Disable-mouse-capture emits the normal-tracking `?1000l` reset.
+        assert!(
+            out.contains("1000"),
+            "disable-mouse-capture sequence missing: {out:?}"
+        );
+        // Disable-mouse-capture emits at least one further escape sequence, so
+        // the buffer holds more than the two sequences asserted above.
+        assert!(
+            out.matches('\u{1b}').count() >= 3,
+            "expected three restore escape sequences: {out:?}"
+        );
+    }
+
+    #[test]
+    fn panic_hook_delegates_to_previous_hook() {
+        static PREV_CALLED: AtomicBool = AtomicBool::new(false);
+        let original = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| PREV_CALLED.store(true, Ordering::SeqCst)));
+        // `install_panic_hook` captures the marker hook above as its delegate.
+        install_panic_hook();
+        let result = std::panic::catch_unwind(|| panic!("induced panic for hook test"));
+        // Restore the harness's hook before asserting so a failed assertion
+        // does not run under our terminal-restoring hook.
+        let _ours = std::panic::take_hook();
+        std::panic::set_hook(original);
+        assert!(result.is_err(), "the induced panic must unwind");
+        assert!(
+            PREV_CALLED.load(Ordering::SeqCst),
+            "the panic hook must delegate to the previously installed hook"
+        );
+    }
 }
