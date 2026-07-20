@@ -835,7 +835,7 @@ impl App {
             Ok(session) => {
                 let session = Arc::new(session);
                 self.snapshot.session = Some(Arc::clone(&session));
-                self.snapshot.track_states = vec![TrackPlayState::default(); session.track_count()];
+                self.snapshot.track_states = track_states_from_session(&session);
                 self.snapshot.mixer_peaks = vec![(0.0, 0.0); session.track_count()];
             }
             Err(err) => {
@@ -1101,10 +1101,10 @@ impl App {
             Ok(session) => {
                 let session = Arc::new(session);
                 let count = session.track_count();
-                self.snapshot.session = Some(session);
                 if self.snapshot.track_states.len() != count {
-                    self.snapshot.track_states = vec![TrackPlayState::default(); count];
+                    self.snapshot.track_states = track_states_from_session(&session);
                 }
+                self.snapshot.session = Some(session);
                 if self.snapshot.mixer_peaks.len() != count {
                     self.snapshot.mixer_peaks = vec![(0.0, 0.0); count];
                 }
@@ -1846,14 +1846,23 @@ impl App {
             (KeyCode::Right, _) => self.improv.cursor_right(scene_count),
             (KeyCode::Char('m'), KeyModifiers::NONE) => {
                 let track = self.improv.cursor_track(track_count);
+                if let Some(state) = self.snapshot.track_states.get_mut(track) {
+                    state.mute = !state.mute;
+                }
                 self.push_command(Command::ToggleMute { track });
             }
             (KeyCode::Char('s'), KeyModifiers::NONE) => {
                 let track = self.improv.cursor_track(track_count);
+                if let Some(state) = self.snapshot.track_states.get_mut(track) {
+                    state.solo = !state.solo;
+                }
                 self.push_command(Command::ToggleSolo { track });
             }
             (KeyCode::Char('r'), KeyModifiers::NONE) => {
                 let track = self.improv.cursor_track(track_count);
+                if let Some(state) = self.snapshot.track_states.get_mut(track) {
+                    state.armed = !state.armed;
+                }
                 self.push_command(Command::ToggleArm { track });
             }
             (KeyCode::Char('['), m) => self.nudge_bpm(-bpm_delta(m)),
@@ -1896,14 +1905,12 @@ impl App {
                 .as_ref()
                 .map_or(0, |s| s.track_count()),
         );
-        let mut current = self
-            .snapshot
-            .session
-            .as_ref()
-            .and_then(|s| s.tracks.get(track))
-            .map_or(0.0, |t| t.volume_db);
-        current += delta;
-        self.push_command(Command::SetVolume { track, db: current });
+        let Some(state) = self.snapshot.track_states.get_mut(track) else {
+            return;
+        };
+        state.volume_db += delta;
+        let db = state.volume_db;
+        self.push_command(Command::SetVolume { track, db });
     }
 
     fn nudge_pan(&mut self, delta: f32) {
@@ -1913,17 +1920,12 @@ impl App {
                 .as_ref()
                 .map_or(0, |s| s.track_count()),
         );
-        let mut current = self
-            .snapshot
-            .session
-            .as_ref()
-            .and_then(|s| s.tracks.get(track))
-            .map_or(0.0, |t| t.pan);
-        current = (current + delta).clamp(-1.0, 1.0);
-        self.push_command(Command::SetPan {
-            track,
-            pan: current,
-        });
+        let Some(state) = self.snapshot.track_states.get_mut(track) else {
+            return;
+        };
+        state.pan = (state.pan + delta).clamp(-1.0, 1.0);
+        let pan = state.pan;
+        self.push_command(Command::SetPan { track, pan });
     }
 
     fn cycle_focus_forward(&mut self) {
@@ -2640,6 +2642,25 @@ fn default_focus(mode: Mode) -> Focus {
         Mode::Composition => Focus::Source,
         Mode::Improv => Focus::Grid,
     }
+}
+
+/// Build the per-track play-state vector for a session, seeding the
+/// optimistic UI-side mixer mirror from each track's declared fader,
+/// pan, mute, solo, and arm values.
+fn track_states_from_session(session: &neume_live::Session) -> Vec<TrackPlayState> {
+    session
+        .tracks
+        .iter()
+        .map(|t| TrackPlayState {
+            playing: None,
+            pending: None,
+            volume_db: t.volume_db,
+            pan: t.pan,
+            mute: t.mute,
+            solo: t.solo,
+            armed: t.armed,
+        })
+        .collect()
 }
 
 /// Toggle the expanded / collapsed flag for a vendor or subcategory

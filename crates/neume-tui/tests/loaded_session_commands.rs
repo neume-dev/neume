@@ -19,7 +19,8 @@ mod harness;
 
 use std::sync::Arc;
 
-use harness::E2eApp;
+use crossterm::event::KeyCode;
+use harness::{E2eApp, k};
 use neume_live::session::Group;
 use neume_tui::bridge::live::Command;
 
@@ -164,6 +165,118 @@ fn pan_with_in_range_value_preserves_value() {
             Command::SetPan { track, pan } if *track == hat && (*pan - -0.3).abs() < 1e-6,
         )),
         "expected SetPan {{ track: {hat}, pan: -0.3 }}; got: {cmds:?}",
+    );
+}
+
+// ---------------------------------------------------------------------------
+// improv nudges (+ / - / , / .) against the UI-side mixer mirror
+// ---------------------------------------------------------------------------
+
+/// Collect the `(track, db)` of every enqueued `SetVolume` command.
+fn set_volumes(cmds: &[Command]) -> Vec<(usize, f32)> {
+    cmds.iter()
+        .filter_map(|c| match c {
+            Command::SetVolume { track, db } => Some((*track, *db)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn repeated_volume_nudge_accumulates_monotonically() {
+    let mut h = fresh_with_session();
+    // Enter improv mode; '+' then routes to the volume nudge handler.
+    h.press(&k(KeyCode::F(2)));
+    let _ = drain(&mut h);
+    for _ in 0..5 {
+        h.press(&k(KeyCode::Char('+')));
+    }
+    let cmds = drain(&mut h);
+    let vols = set_volumes(&cmds);
+    assert_eq!(
+        vols.len(),
+        5,
+        "expected five SetVolume commands; got: {cmds:?}",
+    );
+    let track = vols[0].0;
+    // The base fader is the value before the first bump.
+    let base = vols[0].1 - 1.0;
+    for (i, (t, db)) in vols.iter().enumerate() {
+        assert_eq!(*t, track, "all bumps target the same track");
+        let want = base + (i as f32 + 1.0);
+        assert!(
+            (db - want).abs() < 1e-6,
+            "step {i}: want {want}, got {db}; all={vols:?}",
+        );
+    }
+    // The UI-side mirror reflects the accumulated value immediately,
+    // before any runtime round-trip.
+    let mirror = h.app().snapshot.track_states[track].volume_db;
+    assert!(
+        (mirror - (base + 5.0)).abs() < 1e-6,
+        "mirror {mirror} did not reach base+5 ({})",
+        base + 5.0,
+    );
+}
+
+#[test]
+fn repeated_negative_volume_nudge_decrements_monotonically() {
+    let mut h = fresh_with_session();
+    h.press(&k(KeyCode::F(2)));
+    let _ = drain(&mut h);
+    for _ in 0..3 {
+        h.press(&k(KeyCode::Char('-')));
+    }
+    let cmds = drain(&mut h);
+    let vols = set_volumes(&cmds);
+    assert_eq!(
+        vols.len(),
+        3,
+        "expected three SetVolume commands; got: {cmds:?}"
+    );
+    let base = vols[0].1 + 1.0;
+    for (i, (_, db)) in vols.iter().enumerate() {
+        let want = base - (i as f32 + 1.0);
+        assert!(
+            (db - want).abs() < 1e-6,
+            "step {i}: want {want}, got {db}; all={vols:?}",
+        );
+    }
+}
+
+#[test]
+fn pan_nudge_clamps_mirrored_value_to_unit_interval() {
+    let mut h = fresh_with_session();
+    h.press(&k(KeyCode::F(2)));
+    let _ = drain(&mut h);
+    // '.' nudges pan by +0.05; enough presses drive it past 1.0.
+    for _ in 0..40 {
+        h.press(&k(KeyCode::Char('.')));
+    }
+    let cmds = drain(&mut h);
+    let last_pan = cmds
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            Command::SetPan { pan, .. } => Some(*pan),
+            _ => None,
+        })
+        .expect("at least one SetPan command");
+    assert!(
+        (last_pan - 1.0).abs() < 1e-6,
+        "pan not clamped to 1.0: {last_pan}",
+    );
+    let track = cmds
+        .iter()
+        .find_map(|c| match c {
+            Command::SetPan { track, .. } => Some(*track),
+            _ => None,
+        })
+        .expect("a SetPan command with a track");
+    let mirror = h.app().snapshot.track_states[track].pan;
+    assert!(
+        (mirror - 1.0).abs() < 1e-6,
+        "mirrored pan not clamped: {mirror}",
     );
 }
 

@@ -174,12 +174,29 @@ pub struct Snapshot {
 }
 
 /// What a track is doing right now in launch terms.
+///
+/// The mixer fields (`volume_db`, `pan`, `mute`, `solo`, `armed`) are
+/// an optimistic UI-side mirror of the runtime's authoritative per-track
+/// state. Nudge and toggle handlers update them immediately so repeated
+/// presses accumulate and every mixer widget reflects the change before
+/// any runtime round-trip. They are seeded from `Session.tracks` whenever
+/// the vector is sized.
 #[derive(Clone, Debug, Default)]
 pub struct TrackPlayState {
     /// Scene index of the currently playing clip on this track.
     pub playing: Option<usize>,
     /// Scene index of a launch waiting for its grid boundary.
     pub pending: Option<usize>,
+    /// Track fader in dB; `0.0` is unity.
+    pub volume_db: f32,
+    /// Track pan in `[-1.0, 1.0]`.
+    pub pan: f32,
+    /// `true` if currently muted.
+    pub mute: bool,
+    /// `true` if currently soloed.
+    pub solo: bool,
+    /// `true` if armed for recording.
+    pub armed: bool,
 }
 
 impl Snapshot {
