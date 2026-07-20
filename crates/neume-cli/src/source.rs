@@ -44,6 +44,29 @@ pub fn read_and_parse(path: &Path) -> Result<Loaded, CliError> {
     })
 }
 
+/// Read, parse, and import-resolve a `.neu` file. `import` statements
+/// resolve relative to the file's parent directory; the returned
+/// `Loaded` carries the import-resolved program alongside the original
+/// bytes and source (retained for hashing and diagnostics). An
+/// unresolvable import surfaces as `CliError::ImportResolution` naming
+/// the offending module rather than a silent no-op.
+pub fn load_program(path: &Path) -> Result<Loaded, CliError> {
+    let loaded = read_and_parse(path)?;
+    let base = path.parent().unwrap_or_else(|| Path::new("."));
+    let program = resolve_program(loaded.program, base)?;
+    Ok(Loaded { program, ..loaded })
+}
+
+/// Resolve every `import` reachable from `program` against `base`
+/// (the importing file's parent directory), mapping a resolver
+/// failure to a typed `CliError::ImportResolution`.
+pub fn resolve_program(
+    program: neume_dsl::Program,
+    base: &Path,
+) -> Result<neume_dsl::Program, CliError> {
+    Ok(neume_dsl::resolver::resolve_imports(&program, base)?)
+}
+
 /// Parse an in-memory source string (for stdin / synthetic input).
 /// On a walk error render the diagnostic against `path_label` and
 /// return `CliError::ParseFailure`.
@@ -127,6 +150,65 @@ mod tests {
         match parse_source("voice v on drums = \"60\" |>\n", "mem") {
             Err(CliError::ParseFailure) => {}
             other => panic!("expected ParseFailure, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn load_program_resolves_imported_binding_into_host_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        // A sibling module exports `subj`; the host references it as a
+        // voice body. Resolution must inline `subj` so scheduling
+        // finds it in scope.
+        std::fs::write(
+            dir.path().join("foo.neu"),
+            "let subj = \"60 62 64 65\"\nexport subj\n",
+        )
+        .unwrap();
+        let main = dir.path().join("main.neu");
+        std::fs::write(
+            &main,
+            "import 'foo'\nbus keys : synth 'default'\nvoice lead on keys = subj\n",
+        )
+        .unwrap();
+        let loaded = load_program(&main).expect("import resolves");
+        // The imported `let subj` is present in the merged program and
+        // the `import` statement has been consumed.
+        let has_subj = loaded
+            .program
+            .statements
+            .iter()
+            .any(|s| matches!(s, neume_dsl::Stmt::LetDecl { name, .. } if name == "subj"));
+        assert!(has_subj, "imported binding not merged into host scope");
+        assert!(
+            !loaded
+                .program
+                .statements
+                .iter()
+                .any(|s| matches!(s, neume_dsl::Stmt::ImportDecl { .. })),
+            "import statement should be consumed by resolution"
+        );
+        // The host voice references the imported binding; the program
+        // schedules with `subj` in scope.
+        neume_dsl::schedule(&loaded.program).expect("resolved program schedules");
+    }
+
+    #[test]
+    fn load_program_surfaces_unresolvable_import_as_typed_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("main.neu");
+        std::fs::write(&main, "import 'genres/nope'\n").unwrap();
+        match load_program(&main) {
+            Err(CliError::ImportResolution(neume_dsl::resolver::ResolverError::Io {
+                path,
+                ..
+            })) => {
+                assert!(
+                    path.to_string_lossy().contains("genres/nope"),
+                    "error should name the missing module, got {}",
+                    path.display()
+                );
+            }
+            other => panic!("expected ImportResolution Io error, got {other:?}"),
         }
     }
 

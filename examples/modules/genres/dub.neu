@@ -1,0 +1,6 @@
+
+# Dub genre module. Provides an off-beat skank on its own bus for
+# the host to layer under a groove.
+
+bus dub_kit : synth 'default'
+voice dub_skank on dub_kit = "~ sd ~ sd"

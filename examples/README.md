@@ -63,7 +63,7 @@ Every file here is verified to parse with
 ### `small/theory/` - theory axis inhabitations and imports
 
 - `theory_decl.neu` - `theory pitch : ...`, `theory rhythm : ...`
-- `imports_demo.neu` - `import 'genres/...'` with optional `as` alias
+- `imports_demo.neu` - `import '../../modules/genres/...'` with optional `as` alias; the referenced modules live under `examples/modules/`
 
 ### `small/mod-and-automation/` - modulation sources and parameter automation
 

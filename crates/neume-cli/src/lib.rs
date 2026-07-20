@@ -105,6 +105,10 @@ pub enum CliError {
     /// The supplied source did not parse as valid neume DSL.
     #[error("source contains parse errors")]
     ParseFailure,
+    /// An `import` in the `.neu` source could not be resolved (missing
+    /// module file, unparsable module, or a circular import chain).
+    #[error("import resolution error: {0}")]
+    ImportResolution(#[from] neume_dsl::resolver::ResolverError),
     /// `genres show` could not resolve the requested name.
     #[error("unknown genre `{name}`")]
     UnknownGenre {

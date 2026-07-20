@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use neume_dsl::diagnostic::Diagnostic;
+use neume_dsl::resolver::resolve_imports;
 use neume_dsl::{Program, Schedule, parse, schedule};
 
 /// Parsed program plus its source buffer.
@@ -49,6 +50,14 @@ pub fn load_source(path: &str, source: &str) -> Result<LoadedProgram, anyhow::Er
             return Err(anyhow::anyhow!("{}", diag.render()).context(LoadDiagnostic(diag)));
         }
     };
+    // Resolve `import` statements against the loaded file's directory.
+    // `path` carries the source file path for a disk-backed buffer
+    // (empty or a scratch label otherwise), so its parent is the
+    // module search base; a scratch buffer with no imports resolves to
+    // itself unchanged.
+    let base = Path::new(path).parent().unwrap_or_else(|| Path::new("."));
+    let program = resolve_imports(&program, base)
+        .map_err(|e| anyhow::anyhow!("import resolution failed: {e}"))?;
     let (sched, sched_err, sched_diag) = match schedule(&program) {
         Ok(s) => (Some(Arc::new(s)), None, None),
         Err(e) => {

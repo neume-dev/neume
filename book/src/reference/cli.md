@@ -111,6 +111,7 @@ The mapping from `CliError` to exit status is `exit_code_for` in [`crates/neume-
 | 8 | `Schedule`, `NoVoices`, `AmbiguousVoice` | Schedule pass failed, no voices declared, or an ambiguous voice selection |
 | 9 | `FromProgram` | Building a live session from the program failed |
 | 10 | `Output` | Foreign-DSL output write error (Lilypond emission) |
+| 11 | `ImportResolution` | An `import` could not be resolved (missing module file, unparsable module, or a circular import chain) |
 
 Exit code `1` is never produced; the process exits `0` on success and one of the codes above on failure.
 

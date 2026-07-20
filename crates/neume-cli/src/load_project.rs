@@ -33,7 +33,7 @@ pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
     // Resolve the source path: respect absolute paths, otherwise
     // look beside the project file.
     let source_path = resolve_source_path(&args.project, &project.source_file);
-    let loaded = crate::source::read_and_parse(&source_path)?;
+    let loaded = crate::source::load_program(&source_path)?;
     let actual_sha = neume_live::sha256_hex(&loaded.bytes);
     if actual_sha != project.source_sha256 {
         eprintln!(

@@ -20,16 +20,15 @@ pub struct ParseArgs {
 /// Parse / schedule failures are rendered as Rust-style diagnostics
 /// with row, column, source snippet, and "did you mean …?" hints.
 pub fn run(args: &ParseArgs) -> Result<(), CliError> {
-    let source = std::fs::read_to_string(&args.file)?;
-    let path_str = args.file.to_string_lossy().to_string();
-    let prog = match neume_dsl::parse(&source) {
-        Ok(p) => p,
-        Err(e) => {
-            let diag = neume_dsl::diagnostic::Diagnostic::from_walk_error(&e, &source, &path_str);
-            eprintln!("{}", diag.render());
-            return Err(CliError::ParseFailure);
-        }
-    };
+    // Load through the shared helper so `import` statements resolve
+    // against the file's directory before the summary and schedule
+    // pass see the program. A parse failure renders the same
+    // Rust-style diagnostic to stderr and returns `ParseFailure`; an
+    // unresolvable import returns a typed `ImportResolution` error.
+    let loaded = crate::source::load_program(&args.file)?;
+    let source = loaded.source;
+    let path_str = loaded.path;
+    let prog = loaded.program;
     if args.json {
         let json = serde_json::to_string_pretty(&prog)?;
         println!("{json}");

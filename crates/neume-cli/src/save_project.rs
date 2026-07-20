@@ -31,7 +31,7 @@ pub struct SaveProjectArgs {
 
 /// Dispatch entry point.
 pub fn run(args: &SaveProjectArgs) -> Result<(), CliError> {
-    let loaded = crate::source::read_and_parse(&args.file)?;
+    let loaded = crate::source::load_program(&args.file)?;
     let source_bytes = loaded.bytes;
     let program = loaded.program;
     let session_name = args

@@ -80,7 +80,7 @@ fn run_analyze(path: &Path, user_seconds: Option<f32>) -> Result<(), CliError> {
     const SAMPLE_RATE: u32 = 48_000;
     const FRAMES_PER_BLOCK: u32 = 512;
 
-    let program = crate::source::read_and_parse(path)?.program;
+    let program = crate::source::load_program(path)?.program;
     let mut session = neume_live::from_program(&program, "analyze")
         .map_err(|err| CliError::Io(std::io::Error::other(err.to_string())))?;
     let plugins = neume_live::live_plugins::from_program(&program, &mut session);
@@ -315,7 +315,7 @@ fn run_realtime(args: &MeterArgs) -> Result<(), CliError> {
             "--realtime requires a `.neu` source file",
         )));
     };
-    let program = crate::source::read_and_parse(path)?.program;
+    let program = crate::source::load_program(path)?.program;
     let mut session = neume_live::from_program(&program, "meter")
         .map_err(|err| CliError::Io(std::io::Error::other(err.to_string())))?;
     let plugins = neume_live::live_plugins::from_program(&program, &mut session);

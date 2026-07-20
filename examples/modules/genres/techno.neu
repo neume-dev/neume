@@ -1,0 +1,8 @@
+
+# Techno genre module. Provides a driving four-on-the-floor pulse
+# on its own bus. `import 'genres/techno'` merges these
+# declarations into the importing program; no `export` list means
+# every binding here is visible to the host.
+
+bus techno_kit : synth 'default'
+voice techno_pulse on techno_kit = "bd bd bd bd"

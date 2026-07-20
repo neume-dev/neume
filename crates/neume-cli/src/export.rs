@@ -176,6 +176,14 @@ fn load_from_neu(
     CliError,
 > {
     let prog = crate::source::parse_source(source, &args.input)?;
+    // `load_from_neu` runs only for a real `.neu` file (stdin JSON
+    // takes the other branch), so `import` statements resolve against
+    // the file's parent directory before scheduling.
+    let base = Path::new(&args.input)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    let prog = crate::source::resolve_program(prog, &base)?;
     let sched = crate::source::render_schedule(&prog, source, &args.input)?;
     let bpm = args.bpm.unwrap_or(sched.bpm);
     let ppq = args.ppq.unwrap_or(sched.ppq);

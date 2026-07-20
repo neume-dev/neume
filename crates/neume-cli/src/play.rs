@@ -159,7 +159,7 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         )));
     }
 
-    let loaded = crate::source::read_and_parse(file)?;
+    let loaded = crate::source::load_program(file)?;
     let source_bytes = loaded.bytes;
     let program = loaded.program;
     let session_name = file

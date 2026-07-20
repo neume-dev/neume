@@ -1,8 +1,8 @@
 @bpm 124
 @key 'D minor'
 
-import 'tradition/carnatic' as carnatic
-import 'genres/techno'
+import '../modules/tradition/carnatic' as carnatic
+import '../modules/genres/techno'
 
 theory pitch : sruti_22
 theory rhythm : carnatic_adi

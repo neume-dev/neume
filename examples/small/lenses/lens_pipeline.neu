@@ -1,8 +1,8 @@
 @bpm 124
 @key 'D minor'
 
-import 'genres/techno' as techno
-import 'tradition/carnatic'
+import '../../modules/genres/techno' as techno
+import '../../modules/tradition/carnatic'
 
 theory rhythm : four_on_floor
 theory pitch  : diatonic_minor

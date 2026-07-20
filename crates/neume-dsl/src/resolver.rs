@@ -6,7 +6,9 @@
 //! semantics:
 //!
 //! - Relative paths only (resolved against the importer's parent
-//!   directory).
+//!   directory). A module reference is first tried verbatim; when no
+//!   file exists at that path, the `.neu` extension is appended, so
+//!   `import 'genres/techno'` loads a sibling `genres/techno.neu`.
 //! - Aliases (`import 'foo' as bar`) are accepted by the parser but
 //!   not currently used at the schedule layer; the imported
 //!   declarations are merged into the global namespace verbatim.
@@ -78,7 +80,7 @@ fn resolve_recursive(
 
     for stmt in &prog.statements {
         if let Stmt::ImportDecl { source, .. } = stmt {
-            let resolved = base.join(source);
+            let resolved = resolve_module_path(base, source);
             let canonical = resolved.canonicalize().unwrap_or_else(|_| resolved.clone());
             if chain.contains(&canonical) {
                 let mut cycle = chain.clone();
@@ -124,6 +126,24 @@ fn resolve_recursive(
     Ok(Program {
         statements: merged_statements,
     })
+}
+
+/// Map a module reference to a file path under `base`. The reference
+/// is tried verbatim first; when no file exists there, the `.neu`
+/// extension is appended so `import 'genres/techno'` resolves to a
+/// sibling `genres/techno.neu`. When neither exists the verbatim join
+/// is returned so the caller's read surfaces an error naming the
+/// module exactly as it was written.
+fn resolve_module_path(base: &Path, source: &str) -> PathBuf {
+    let direct = base.join(source);
+    if direct.exists() {
+        return direct;
+    }
+    let with_ext = base.join(format!("{source}.neu"));
+    if with_ext.exists() {
+        return with_ext;
+    }
+    direct
 }
 
 /// Collect every name declared in an `export` statement at the top
@@ -265,6 +285,31 @@ mod tests {
             })
             .collect();
         assert_eq!(let_names, vec!["a", "b"]);
+    }
+
+    #[test]
+    fn extensionless_reference_resolves_to_neu_sibling() {
+        let dir = temp_dir();
+        std::fs::create_dir_all(dir.path().join("genres")).expect("mkdir");
+        write_file(
+            &dir.path().join("genres"),
+            "techno.neu",
+            "let techno_pulse = \"bd bd bd bd\"\n",
+        );
+        // The import omits the `.neu` extension; the resolver appends
+        // it when the verbatim path is absent.
+        let main = "import 'genres/techno'\n";
+        let prog = parse(main).expect("parse");
+        let merged = resolve_imports(&prog, dir.path()).expect("resolve");
+        let let_names: Vec<&str> = merged
+            .statements
+            .iter()
+            .filter_map(|s| match s {
+                Stmt::LetDecl { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(let_names, vec!["techno_pulse"]);
     }
 
     #[test]
