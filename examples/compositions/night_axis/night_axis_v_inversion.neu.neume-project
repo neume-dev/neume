@@ -1,8 +1,6 @@
 {
-  "version": 1,
-  "neume_version": "0.1.0",
-  "created_at": "2026-05-23T18:34:30Z",
-  "updated_at": "2026-05-23T18:34:30Z",
+  "created_at": "2026-07-20T18:24:10Z",
+  "updated_at": "2026-07-20T18:24:10Z",
   "source_file": "examples/compositions/night_axis/night_axis_v_inversion.neu",
   "source_sha256": "b4d7e8933046d8d599111a4d5fa5b5cc7ede596bf75ef96a488fc6c351d356c0",
   "transport": {
@@ -213,7 +211,8 @@
           "param_name": "drum_pan",
           "value": 0.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "pad_atmos",
@@ -399,7 +398,8 @@
           "param_name": "drum_pan",
           "value": 0.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "pad_z5",
@@ -585,7 +585,8 @@
           "param_name": "drum_pan",
           "value": 0.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "sub_pedal",
@@ -771,7 +772,8 @@
           "param_name": "drum_pan",
           "value": 0.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "plate",
@@ -812,7 +814,8 @@
           "param_name": "mix",
           "value": 1.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "hall",
@@ -853,7 +856,8 @@
           "param_name": "mix",
           "value": 1.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "shimmer",
@@ -894,7 +898,8 @@
           "param_name": "mix",
           "value": 1.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "slap",
@@ -940,7 +945,8 @@
           "param_name": "mix",
           "value": 1.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "tape",
@@ -986,7 +992,8 @@
           "param_name": "mix",
           "value": 1.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "glue",
@@ -1032,7 +1039,27 @@
           "param_name": "mix",
           "value": 1.0
         }
-      ]
+      ],
+      "effects": []
     }
-  ]
+  ],
+  "groups": [
+    {
+      "name": "pads",
+      "volume_db": -4.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false
+    },
+    {
+      "name": "lead_b",
+      "volume_db": -8.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false
+    }
+  ],
+  "click": null,
+  "synth_programs": [],
+  "meter": null
 }

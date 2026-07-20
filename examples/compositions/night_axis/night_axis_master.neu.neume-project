@@ -1,8 +1,6 @@
 {
-  "version": 1,
-  "neume_version": "0.1.0",
-  "created_at": "2026-05-23T18:34:33Z",
-  "updated_at": "2026-05-23T18:34:33Z",
+  "created_at": "2026-07-20T18:24:09Z",
+  "updated_at": "2026-07-20T18:24:09Z",
   "source_file": "examples/compositions/night_axis/night_axis_master.neu",
   "source_sha256": "cd23b0f15f33c490329ebff0dfc953be5c2c24cf34c7c4588a60b1c6f2da87c0",
   "transport": {
@@ -194,7 +192,8 @@
           "param_name": "drum_pan",
           "value": 0.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "brush_arc_v",
@@ -380,7 +379,8 @@
           "param_name": "drum_pan",
           "value": 0.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "burble_arc",
@@ -566,7 +566,8 @@
           "param_name": "drum_pan",
           "value": 0.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "climax_arc_v",
@@ -752,7 +753,8 @@
           "param_name": "drum_pan",
           "value": 0.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "counterline_v",
@@ -938,7 +940,8 @@
           "param_name": "drum_pan",
           "value": 0.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "kick_arc",
@@ -1124,7 +1127,8 @@
           "param_name": "drum_pan",
           "value": 0.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "pad_a_arc",
@@ -1310,7 +1314,8 @@
           "param_name": "drum_pan",
           "value": 0.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "pad_b_arc",
@@ -1496,7 +1501,8 @@
           "param_name": "drum_pan",
           "value": 0.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "ride_arc",
@@ -1682,7 +1688,8 @@
           "param_name": "drum_pan",
           "value": 0.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "rim_arc",
@@ -1692,7 +1699,8 @@
       "solo": false,
       "arm": false,
       "sends": [],
-      "plugin_param_overrides": []
+      "plugin_param_overrides": [],
+      "effects": []
     },
     {
       "name": "shaker_arc",
@@ -1702,7 +1710,8 @@
       "solo": false,
       "arm": false,
       "sends": [],
-      "plugin_param_overrides": []
+      "plugin_param_overrides": [],
+      "effects": []
     },
     {
       "name": "sub_arc",
@@ -1888,7 +1897,8 @@
           "param_name": "drum_pan",
           "value": 0.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "wedge_high_v",
@@ -2074,7 +2084,8 @@
           "param_name": "drum_pan",
           "value": 0.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "plate",
@@ -2115,7 +2126,8 @@
           "param_name": "mix",
           "value": 1.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "hall",
@@ -2156,7 +2168,8 @@
           "param_name": "mix",
           "value": 1.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "shimmer",
@@ -2197,7 +2210,8 @@
           "param_name": "mix",
           "value": 1.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "slap",
@@ -2243,7 +2257,8 @@
           "param_name": "mix",
           "value": 1.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "tape",
@@ -2289,7 +2304,8 @@
           "param_name": "mix",
           "value": 1.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "bitcrush",
@@ -2335,7 +2351,8 @@
           "param_name": "mix",
           "value": 1.0
         }
-      ]
+      ],
+      "effects": []
     },
     {
       "name": "glue",
@@ -2381,7 +2398,41 @@
           "param_name": "mix",
           "value": 1.0
         }
-      ]
+      ],
+      "effects": []
     }
-  ]
+  ],
+  "groups": [
+    {
+      "name": "pads",
+      "volume_db": -4.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false
+    },
+    {
+      "name": "subtonal",
+      "volume_db": -22.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false
+    },
+    {
+      "name": "drums",
+      "volume_db": -14.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false
+    },
+    {
+      "name": "lead_b",
+      "volume_db": -8.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false
+    }
+  ],
+  "click": null,
+  "synth_programs": [],
+  "meter": null
 }
