@@ -6700,13 +6700,11 @@ mod tests {
             },
         );
 
-        // The audio block itself did no teardown.
-        assert!(
-            deactivated_on.lock().unwrap().is_none(),
-            "deactivate must not run inside the audio block"
-        );
-
         // The old host is deactivated and dropped on the teardown thread.
+        // (That the audio block did no teardown itself is checked below by
+        // asserting the deactivate ran on the teardown thread, not this one;
+        // an is-none check right after audio_tick would race the concurrent
+        // teardown thread, which can process the host before the check runs.)
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             let deact = *deactivated_on.lock().unwrap();
