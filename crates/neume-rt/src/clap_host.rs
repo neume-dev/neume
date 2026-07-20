@@ -115,6 +115,13 @@ pub struct ClapHost {
     /// Cached parameter table populated at activate-time and updated
     /// on `set_param` / per-block ParamValue automation.
     params: Vec<PluginParam>,
+    /// Control-side parameter writes waiting to reach the plugin.
+    /// `set_param` coalesces into this buffer (one entry per id, last
+    /// write wins); the next `process` drains it into the input event
+    /// queue at frame 0. Keeping writes here instead of clearing the
+    /// input event buffer means two writes to different ids between
+    /// blocks both survive.
+    pending_param_writes: Vec<(u32, f64)>,
     /// Pointer to the leaked `PluginInstance` for main-thread-only
     /// re-entry into the plugin (gui extension calls). `None` for
     /// passthrough hosts and before activation. The pointer is
@@ -239,6 +246,7 @@ impl ClapHost {
             input_events: EventBuffer::new(),
             output_events: EventBuffer::new(),
             params: Vec::new(),
+            pending_param_writes: Vec::new(),
             gui_instance: None,
             gui_ext: None,
             gui_is_floating: false,
@@ -268,6 +276,7 @@ impl ClapHost {
             input_events: EventBuffer::new(),
             output_events: EventBuffer::new(),
             params: Vec::new(),
+            pending_param_writes: Vec::new(),
             gui_instance: None,
             gui_ext: None,
             gui_is_floating: false,
@@ -381,22 +390,32 @@ impl PluginHost for ClapHost {
                 Ok(())
             }
             State::Pending => Err(PluginHostError::NotActivated),
-            State::Live { processor } => process_live(
-                processor,
-                &mut self.input_ports,
-                &mut self.output_ports,
-                &mut self.in_bufs,
-                &mut self.out_bufs,
-                self.in_channels,
-                self.out_channels,
-                &mut self.input_events,
-                &mut self.output_events,
-                input,
-                output,
-                frames,
-                events,
-                &mut self.params,
-            ),
+            State::Live { processor } => {
+                // Drain control-side parameter writes accumulated since
+                // the last block into the input event queue at frame 0,
+                // so multiple `set_param` calls between blocks all reach
+                // the plugin this block.
+                for &(id, value) in &self.pending_param_writes {
+                    push_param_value(&mut self.input_events, id, value, 0);
+                }
+                self.pending_param_writes.clear();
+                process_live(
+                    processor,
+                    &mut self.input_ports,
+                    &mut self.output_ports,
+                    &mut self.in_bufs,
+                    &mut self.out_bufs,
+                    self.in_channels,
+                    self.out_channels,
+                    &mut self.input_events,
+                    &mut self.output_events,
+                    input,
+                    output,
+                    frames,
+                    events,
+                    &mut self.params,
+                )
+            }
         }
     }
 
@@ -409,11 +428,42 @@ impl PluginHost for ClapHost {
         if self.gui_open {
             let _ = self.close_gui();
         }
-        // Replace state with Passthrough; drop the started processor.
-        // The leaked PluginInstance stays parked for the runtime's
-        // lifetime (see module docs). The gui-extension handle stays
-        // cached against that leaked instance.
-        self.state = State::Passthrough;
+        self.pending_param_writes.clear();
+        // A host that held a real plugin returns to `Pending` so a later
+        // `activate` re-instantiates it. `Passthrough` is reserved for
+        // hosts that never had a plugin.
+        let prior = std::mem::replace(&mut self.state, State::Pending);
+        if let State::Live { processor } = prior {
+            // Stop processing and hand the stopped processor back to the
+            // instance's `deactivate`, per the clack-host contract, so
+            // the plugin is stopped, deactivated, and destroyed rather
+            // than parked in static memory forever.
+            let stopped = processor.stop_processing();
+            match self.gui_instance.take() {
+                Some(instance_ptr) => {
+                    // SAFETY: `gui_instance` is a `Box::leak`-ed
+                    // `PluginInstance` created in `activate_pending`,
+                    // only ever touched on the main thread. `deactivate`
+                    // runs on the coordination (main) thread. Reclaiming
+                    // the box lets us drop the instance and reclaim its
+                    // memory once the plugin is deactivated.
+                    let mut instance = unsafe { Box::from_raw(instance_ptr) };
+                    instance.deactivate(stopped);
+                    drop(instance);
+                }
+                None => {
+                    // No instance handle to deactivate through; still
+                    // never leak the stopped processor.
+                    drop(stopped);
+                }
+            }
+            self.gui_ext = None;
+            self.gui_is_floating = false;
+        } else {
+            // Nothing was live; restore the prior state (a passthrough
+            // host stays a wire, a pending host stays pending).
+            self.state = prior;
+        }
         self.sample_rate = 0.0;
         self.max_block_size = 0;
     }
@@ -439,14 +489,19 @@ impl PluginHost for ClapHost {
         };
         let v = value.clamp(slot.min, slot.max);
         slot.value = v;
-        // The actual plugin sees the new value the next time the
-        // audio thread calls `process` and the cached `params`
-        // contents are flushed into the input event buffer.
-        // Synthesize a pending ParamValue event that
-        // `flush_pending_param_writes` injects at frame 0 on the
-        // next block.
-        self.input_events.clear();
-        push_param_value(&mut self.input_events, id, f64::from(v), 0);
+        // Stash the write; the next `process` drains the pending buffer
+        // into the input event queue at frame 0. Coalesce by id (last
+        // write wins) so a burst on one parameter collapses to one
+        // event, while writes to distinct ids all survive to the block.
+        if let Some(entry) = self
+            .pending_param_writes
+            .iter_mut()
+            .find(|(pid, _)| *pid == id)
+        {
+            entry.1 = f64::from(v);
+        } else {
+            self.pending_param_writes.push((id, f64::from(v)));
+        }
         Ok(())
     }
 
@@ -971,9 +1026,9 @@ fn process_live(
     // a separate flush path so that automation arrives sample-
     // accurate when the plugin supports it.
     //
-    // Pending ParamValue writes from `set_param` are already
-    // sitting at the front of `input_events`; preserve them and
-    // append the per-block events behind them.
+    // Control-side `set_param` writes drained into `input_events` at
+    // frame 0 by the caller already sit at the front of the queue; the
+    // per-block events are appended behind them.
     for ev in events {
         match *ev {
             PluginEvent::NoteOn {
@@ -1561,6 +1616,91 @@ mod tests {
         // Touch param surface; whether the plugin exposes params or
         // not, the call must not panic.
         let _ = host.params();
+        host.deactivate();
+    }
+
+    #[test]
+    fn set_param_writes_accumulate_in_pending_buffer() {
+        // Two writes to distinct ids between blocks must both survive
+        // until the next process, rather than the second clobbering the
+        // first as the old `input_events.clear()` path did.
+        let mut host = ClapHost::passthrough();
+        for id in [11u32, 22] {
+            host.params.push(PluginParam {
+                id,
+                name: format!("p{id}"),
+                min: 0.0,
+                max: 1.0,
+                default: 0.0,
+                value: 0.0,
+                flags: PluginParamFlags::default(),
+            });
+        }
+        host.set_param(11, 0.3).unwrap();
+        host.set_param(22, 0.7).unwrap();
+        let ids: Vec<u32> = host
+            .pending_param_writes
+            .iter()
+            .map(|(id, _)| *id)
+            .collect();
+        assert!(ids.contains(&11), "id 11 missing: {ids:?}");
+        assert!(ids.contains(&22), "id 22 missing: {ids:?}");
+        assert_eq!(host.pending_param_writes.len(), 2);
+    }
+
+    #[test]
+    fn set_param_coalesces_same_id() {
+        let mut host = ClapHost::passthrough();
+        host.params.push(PluginParam {
+            id: 4,
+            name: "Cutoff".to_owned(),
+            min: 0.0,
+            max: 1.0,
+            default: 0.0,
+            value: 0.0,
+            flags: PluginParamFlags::default(),
+        });
+        host.set_param(4, 0.2).unwrap();
+        host.set_param(4, 0.9).unwrap();
+        assert_eq!(host.pending_param_writes.len(), 1);
+        assert!((host.pending_param_writes[0].1 - 0.9).abs() < 1e-6);
+    }
+
+    #[test]
+    fn deactivate_passthrough_stays_passthrough() {
+        let mut host = ClapHost::passthrough();
+        host.activate(48_000.0, 64).unwrap();
+        host.deactivate();
+        assert!(matches!(host.state, State::Passthrough));
+        assert!(host.gui_instance.is_none());
+    }
+
+    #[test]
+    #[ignore = "requires NEUME_TEST_CLAP_PATH + NEUME_TEST_CLAP_ID"]
+    fn real_clap_deactivate_frees_instance_and_reinstantiates() {
+        let Ok(path) = std::env::var("NEUME_TEST_CLAP_PATH") else {
+            return;
+        };
+        let Ok(id) = std::env::var("NEUME_TEST_CLAP_ID") else {
+            return;
+        };
+        let mut host = ClapHost::open(path, id).unwrap();
+        host.activate(48_000.0, 64).unwrap();
+        assert!(host.gui_instance.is_some(), "activation parks an instance");
+        host.deactivate();
+        // The instance handle is reclaimed and dropped, not parked, and
+        // the host is Pending so a later activate re-instantiates it.
+        assert!(
+            host.gui_instance.is_none(),
+            "deactivate must not leave an instance parked"
+        );
+        assert!(matches!(host.state, State::Pending));
+        // Re-activate: a fresh instance is built and audio flows again.
+        host.activate(48_000.0, 64).unwrap();
+        assert!(matches!(host.state, State::Live { .. }));
+        let input = vec![0.0f32; 128];
+        let mut output = vec![0.0f32; 128];
+        host.process(&input, &mut output, &[]).unwrap();
         host.deactivate();
     }
 }

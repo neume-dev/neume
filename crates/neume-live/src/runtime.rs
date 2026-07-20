@@ -3298,6 +3298,11 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 // Arm the soft all-notes-off so the freshly loaded
                 // plugins receive CC#123 inline on their next process.
                 world.pending_plugin_silence = true;
+                // The new sidecar has not run the device-rate activation
+                // pass yet; clear the latch so it activates at the real
+                // sample rate on the next block instead of inheriting the
+                // old session's already-activated state.
+                world.plugins_activated = false;
                 plugin_state_changed = true;
                 metrics_for_audio
                     .track_count
@@ -6287,6 +6292,50 @@ mod tests {
         }
     }
 
+    /// Test host that counts `activate` calls, so a session-swap test can
+    /// prove the freshly loaded sidecar runs the device-rate activation
+    /// pass (i.e. `plugins_activated` was reset on the swap).
+    struct ActivateRecordingHost {
+        activations: Arc<AtomicUsize>,
+    }
+
+    impl PluginHost for ActivateRecordingHost {
+        fn activate(&mut self, _sr: f32, _block: usize) -> Result<(), PluginHostError> {
+            self.activations.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn process(
+            &mut self,
+            _input: &[f32],
+            output: &mut [f32],
+            _events: &[PluginEvent],
+        ) -> Result<(), PluginHostError> {
+            for s in output {
+                *s = 0.0;
+            }
+            Ok(())
+        }
+        fn deactivate(&mut self) {}
+        fn params(&self) -> Vec<PluginParam> {
+            Vec::new()
+        }
+        fn set_param(&mut self, id: u32, _value: f32) -> Result<(), PluginHostError> {
+            Err(PluginHostError::HostFailure(format!("unknown {id}")))
+        }
+        fn get_param(&self, _id: u32) -> Option<f32> {
+            None
+        }
+        fn lookup_param_id(&self, _name: &str) -> Option<u32> {
+            None
+        }
+        fn plugin_name(&self) -> &'static str {
+            "activate-recorder"
+        }
+        fn plugin_vendor(&self) -> &'static str {
+            "neume-tests"
+        }
+    }
+
     /// Test host whose `open_gui` blocks until the test releases it,
     /// recording that it was entered. Used to prove the audio callback
     /// keeps advancing while an editor is opening.
@@ -6450,6 +6499,67 @@ mod tests {
         assert_eq!(ran_on, freed_on, "both run on the one teardown thread");
 
         // Criterion 4: the teardown thread joins cleanly on shutdown.
+        shutdown.store(true, Ordering::Release);
+        teardown_handle
+            .join()
+            .expect("teardown thread joins cleanly");
+    }
+
+    #[test]
+    fn session_swap_resets_plugins_activated_flag() {
+        // A session loaded while the old sidecar was already activated
+        // must still run the device-rate activation pass for its own
+        // plugins, otherwise the new plugins never activate and stay
+        // silent. The swap resets `plugins_activated`, so the pass runs.
+        let (shutdown, teardown_handle, teardown_tx) = spawn_teardown_thread();
+        let (cmd_tx, cmd_rx) = bounded::<Command>(8);
+        let deps = teardown_deps(cmd_rx, teardown_tx);
+        deps.transport.set_sample_rate(48_000);
+
+        let mut world = empty_world();
+        world.mixdown_sample_rate = 0.0;
+        // Simulate a prior session whose plugins were already activated.
+        world.plugins_activated = true;
+
+        let mut new_session = Session::new("swapped");
+        new_session.add_track(Track::midi("inst", 0));
+
+        let activations = Arc::new(AtomicUsize::new(0));
+        let mut new_plugins = LivePlugins::empty_for(new_session.tracks.len());
+        new_plugins.instruments[0] = Some(Box::new(ActivateRecordingHost {
+            activations: activations.clone(),
+        }));
+
+        cmd_tx
+            .send(Command::LoadSessionWithPlugins {
+                session: Box::new(new_session),
+                plugins: Box::new(new_plugins),
+            })
+            .unwrap();
+
+        let mut out = vec![0.0_f32; 128];
+        audio_tick(
+            &mut world,
+            &deps,
+            &mut out,
+            BlockWindow {
+                start_tick: 0,
+                end_tick: 0,
+                frames: 64,
+                count_in_elapsed: 0,
+                count_in_frames: 0,
+            },
+        );
+
+        assert!(
+            activations.load(Ordering::SeqCst) >= 1,
+            "the swapped-in plugin must run the device-rate activation pass"
+        );
+        assert!(
+            world.plugins_activated,
+            "the flag latches true again once the new sidecar is activated"
+        );
+
         shutdown.store(true, Ordering::Release);
         teardown_handle
             .join()

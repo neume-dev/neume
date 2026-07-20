@@ -107,6 +107,14 @@ pub struct Vst3Host {
     /// Host-side COM objects driven from the audio thread.
     param_changes: Box<HostParameterChanges>,
     event_list: Box<HostEventList>,
+    /// Control-side parameter writes waiting to reach the audio
+    /// processor. `set_param` coalesces into this buffer (one entry
+    /// per id, last write wins); `process` re-applies every entry at
+    /// frame 0 after clearing the per-block automation queues, then
+    /// empties the buffer. This survives the `param_changes.reset()`
+    /// at the top of `process`, so a write made between two blocks is
+    /// never discarded before the plugin observes it.
+    pending_params: Vec<(u32, f64)>,
     /// Live `IPlugView` pointer returned by
     /// `IEditController::createView("editor")`. `None` until
     /// [`Self::open_gui`] (or [`Self::has_gui`]) lazily creates the
@@ -283,6 +291,7 @@ impl Vst3Host {
             midi_mapping: MidiMappingTable::empty(),
             param_changes: Box::new(HostParameterChanges::new()),
             event_list: Box::new(HostEventList::new()),
+            pending_params: Vec::new(),
             plug_view: None,
             plug_frame: None,
             gui_size: None,
@@ -314,6 +323,7 @@ impl Vst3Host {
             midi_mapping: MidiMappingTable::empty(),
             param_changes: Box::new(HostParameterChanges::new()),
             event_list: Box::new(HostEventList::new()),
+            pending_params: Vec::new(),
             plug_view: None,
             plug_frame: None,
             gui_size: None,
@@ -535,6 +545,14 @@ impl PluginHost for Vst3Host {
         let frames = input.len() / 2;
         // Build per-block automation + event queues from `events`.
         self.param_changes.reset();
+        // Re-apply control-side writes that landed between blocks. The
+        // `reset` above wiped the queues, so these must be re-added at
+        // frame 0 before the per-block events are translated, otherwise
+        // every `set_param` made outside `process` would be discarded.
+        for &(id, value) in &self.pending_params {
+            self.param_changes.add_point(id, 0, value);
+        }
+        self.pending_params.clear();
         self.event_list.reset();
         for ev in events {
             match *ev {
@@ -683,7 +701,12 @@ impl PluginHost for Vst3Host {
         // expects a live controller, so we must release it before the
         // controller pointer is gone.
         let _ = self.close_gui();
-        let prior = std::mem::replace(&mut self.state, State::Passthrough);
+        // A host that held a real plugin returns to `Pending` so a later
+        // `activate` re-instantiates it from the bundle. `Passthrough`
+        // is reserved for hosts that never had a plugin; leaving a torn-
+        // down host `Passthrough` would silently convert it into a wire.
+        let prior = std::mem::replace(&mut self.state, State::Pending);
+        self.pending_params.clear();
         if let State::Live {
             component_ptr,
             processor_ptr,
@@ -691,6 +714,19 @@ impl PluginHost for Vst3Host {
             mapping_ptr,
         } = prior
         {
+            // Determine COM object identity before teardown: a single-
+            // component plugin exposes its `IEditController` as a
+            // distinct interface pointer into the *same* underlying
+            // object as the `IComponent`. Comparing the raw interface
+            // pointers misses this (they differ), so we compare the
+            // `FUnknown` identities, which COM guarantees are equal iff
+            // the objects are the same. Terminating both would double-
+            // terminate the shared object.
+            let controller_aliases_component = !controller_ptr.is_null()
+                && unsafe {
+                    funknown_identity(controller_ptr.cast())
+                        == funknown_identity(component_ptr.cast())
+                };
             unsafe {
                 // VST3 teardown order (per the SDK docs):
                 //   setProcessing(false)
@@ -720,12 +756,18 @@ impl PluginHost for Vst3Host {
                 if !mapping_ptr.is_null() {
                     release_funknown(mapping_ptr.cast());
                 }
-                if !controller_ptr.is_null()
-                    && controller_ptr.cast::<c_void>() != component_ptr.cast::<c_void>()
-                {
-                    let ctrl_vt = (*controller_ptr).vtbl;
-                    ((*ctrl_vt).base.terminate)(controller_ptr.cast());
-                    release_funknown(controller_ptr.cast());
+                if !controller_ptr.is_null() {
+                    if controller_aliases_component {
+                        // Same object as the component, already
+                        // terminated above; only balance the
+                        // `queryInterface` reference so its refcount
+                        // reaches zero when the component is released.
+                        release_funknown(controller_ptr.cast());
+                    } else {
+                        let ctrl_vt = (*controller_ptr).vtbl;
+                        ((*ctrl_vt).base.terminate)(controller_ptr.cast());
+                        release_funknown(controller_ptr.cast());
+                    }
                 }
                 if !processor_ptr.is_null() {
                     release_funknown(processor_ptr.cast());
@@ -734,6 +776,10 @@ impl PluginHost for Vst3Host {
                     release_funknown(component_ptr.cast());
                 }
             }
+        } else {
+            // Nothing was live: restore the prior state (a passthrough
+            // host stays a wire; a pending host stays pending).
+            self.state = prior;
         }
         self.sample_rate = 0.0;
         self.max_block_size = 0;
@@ -784,9 +830,15 @@ impl PluginHost for Vst3Host {
                 )));
             }
         }
-        // Also schedule the change to take effect on the next audio
-        // block so the audio processor side sees it.
-        self.param_changes.add_point(id, 0, f64::from(v));
+        // Stash the change so the next `process` re-applies it at frame
+        // 0. Coalesce by id (last write wins) so a burst of writes to
+        // the same parameter between blocks collapses to one point, and
+        // writes to distinct ids all survive `param_changes.reset()`.
+        if let Some(entry) = self.pending_params.iter_mut().find(|(pid, _)| *pid == id) {
+            entry.1 = f64::from(v);
+        } else {
+            self.pending_params.push((id, f64::from(v)));
+        }
         Ok(())
     }
 
@@ -1099,6 +1151,37 @@ unsafe fn release_funknown(this: *mut c_void) {
     unsafe {
         let vtbl = (*funknown).vtbl;
         ((*vtbl).release)(funknown);
+    }
+}
+
+/// COM object identity for `this`: the pointer that
+/// `queryInterface(FUnknown)` returns. Two interface pointers denote
+/// the same underlying object iff their `FUnknown` identities are
+/// equal (the COM identity rule). The `queryInterface` call bumps the
+/// refcount, so we release the returned reference immediately; the
+/// address is all we need for the comparison. Falls back to `this`
+/// itself when the object does not answer the `FUnknown` query.
+unsafe fn funknown_identity(this: *mut c_void) -> *mut c_void {
+    if this.is_null() {
+        return this;
+    }
+    let funknown = this.cast::<FUnknown>();
+    let iid: TUID = FUnknown_iid;
+    let mut obj: *mut c_void = ptr::null_mut();
+    // SAFETY: caller guarantees `this` points to a struct whose first
+    // field is an `FUnknown` v-table; pointer was returned by a VST3
+    // factory and is still live.
+    let r = unsafe {
+        let vtbl = (*funknown).vtbl;
+        ((*vtbl).queryInterface)(funknown, &raw const iid, &raw mut obj)
+    };
+    if r == kResultOk && !obj.is_null() {
+        // Balance the reference the query added; we only compare the
+        // address, never dereference it after this.
+        unsafe { release_funknown(obj) };
+        obj
+    } else {
+        this
     }
 }
 
@@ -1525,6 +1608,10 @@ unsafe fn activate_pending(
             max_block_size,
         )
     }?;
+    // Bring a separately-instantiated controller into sync with the
+    // processor's state before enumerating parameters, so the cached
+    // snapshot and any editor open consistently with the processor.
+    unsafe { sync_controller_state(component_ptr, controller_ptr) };
     let params = unsafe { enumerate_parameters(controller_ptr) };
     let mapping_ptr = unsafe { query_midi_mapping(controller_ptr, component_ptr) };
     let midi_mapping = unsafe { build_midi_mapping_table(mapping_ptr) };
@@ -2392,6 +2479,185 @@ unsafe extern "system" fn stream_tell(this: *mut IBStream, pos: *mut int64) -> t
     }
     unsafe { *pos = s_ref.pos as int64 };
     kResultOk
+}
+
+// --- Host-side read/write `IBStream` over a growable buffer ---
+
+/// Read/write `IBStream` backed by an owned, growable byte buffer.
+/// Used to round-trip processor state through the controller:
+/// `IComponent::getState` writes into it and `IEditController::
+/// setComponentState` reads it back after a rewind. Unlike
+/// [`HostBStream`] this stream is writable and owns its storage.
+#[repr(C)]
+struct HostRwStream {
+    iface: IBStream,
+    buf: Vec<u8>,
+    pos: usize,
+}
+
+// SAFETY: never aliased across threads; only used on the activation
+// thread.
+unsafe impl Send for HostRwStream {}
+
+static RW_STREAM_VTBL: IBStreamVtbl = IBStreamVtbl {
+    base: FUnknownVtbl {
+        queryInterface: stream_query_interface,
+        addRef: noop_addref,
+        release: noop_release,
+    },
+    read: rw_stream_read,
+    write: rw_stream_write,
+    seek: rw_stream_seek,
+    tell: rw_stream_tell,
+};
+
+impl HostRwStream {
+    fn new() -> Self {
+        Self {
+            iface: IBStream {
+                vtbl: &raw const RW_STREAM_VTBL,
+            },
+            buf: Vec::new(),
+            pos: 0,
+        }
+    }
+
+    fn as_ptr(&mut self) -> *mut IBStream {
+        let p: *mut HostRwStream = self;
+        p.cast::<IBStream>()
+    }
+}
+
+unsafe extern "system" fn rw_stream_read(
+    this: *mut IBStream,
+    buffer: *mut c_void,
+    num_bytes: int32,
+    num_bytes_read: *mut int32,
+) -> tresult {
+    let s = this.cast::<HostRwStream>();
+    let s_ref = unsafe { &mut *s };
+    if num_bytes < 0 {
+        return -1;
+    }
+    let want = num_bytes as usize;
+    let remaining = s_ref.buf.len().saturating_sub(s_ref.pos);
+    let take = want.min(remaining);
+    if take > 0 {
+        // SAFETY: `buf[pos..pos+take]` is in bounds; `buffer` is a
+        // caller-provided destination of at least `num_bytes` bytes.
+        unsafe {
+            let src = s_ref.buf.as_ptr().add(s_ref.pos);
+            std::ptr::copy_nonoverlapping(src, buffer.cast::<u8>(), take);
+        }
+        s_ref.pos += take;
+    }
+    if !num_bytes_read.is_null() {
+        unsafe { *num_bytes_read = take as int32 };
+    }
+    kResultOk
+}
+
+unsafe extern "system" fn rw_stream_write(
+    this: *mut IBStream,
+    buffer: *mut c_void,
+    num_bytes: int32,
+    num_bytes_written: *mut int32,
+) -> tresult {
+    let s = this.cast::<HostRwStream>();
+    let s_ref = unsafe { &mut *s };
+    if num_bytes < 0 || buffer.is_null() {
+        if !num_bytes_written.is_null() {
+            unsafe { *num_bytes_written = 0 };
+        }
+        return -1;
+    }
+    let n = num_bytes as usize;
+    let end = s_ref.pos + n;
+    if s_ref.buf.len() < end {
+        s_ref.buf.resize(end, 0);
+    }
+    // SAFETY: `buffer` holds at least `num_bytes` bytes; the
+    // destination range was just sized to fit.
+    unsafe {
+        let src = buffer.cast::<u8>();
+        std::ptr::copy_nonoverlapping(src, s_ref.buf.as_mut_ptr().add(s_ref.pos), n);
+    }
+    s_ref.pos = end;
+    if !num_bytes_written.is_null() {
+        unsafe { *num_bytes_written = n as int32 };
+    }
+    kResultOk
+}
+
+unsafe extern "system" fn rw_stream_seek(
+    this: *mut IBStream,
+    pos: int64,
+    mode: int32,
+    result: *mut int64,
+) -> tresult {
+    let s = this.cast::<HostRwStream>();
+    let s_ref = unsafe { &mut *s };
+    let len_i64 = s_ref.buf.len() as i64;
+    let cur_i64 = s_ref.pos as i64;
+    let base: i64 = match mode {
+        m if m == IStreamSeekMode_::kIBSeekSet as i32 => 0,
+        m if m == IStreamSeekMode_::kIBSeekCur as i32 => cur_i64,
+        m if m == IStreamSeekMode_::kIBSeekEnd as i32 => len_i64,
+        _ => return -1,
+    };
+    let target = base.saturating_add(pos);
+    let clamped = target.clamp(0, len_i64);
+    s_ref.pos = clamped as usize;
+    if !result.is_null() {
+        unsafe { *result = clamped };
+    }
+    kResultOk
+}
+
+unsafe extern "system" fn rw_stream_tell(this: *mut IBStream, pos: *mut int64) -> tresult {
+    let s = this.cast::<HostRwStream>();
+    let s_ref = unsafe { &*s };
+    if pos.is_null() {
+        return -1;
+    }
+    unsafe { *pos = s_ref.pos as int64 };
+    kResultOk
+}
+
+/// Round-trip the processor's state into a separately-instantiated
+/// controller so the two start consistent. A single-component plugin
+/// shares one object between `IComponent` and `IEditController`, so it
+/// needs no sync and is skipped. Best-effort: a plugin that declines
+/// either half of the round-trip keeps its freshly-initialized state.
+unsafe fn sync_controller_state(
+    component_ptr: *mut IComponent,
+    controller_ptr: *mut IEditController,
+) {
+    if component_ptr.is_null() || controller_ptr.is_null() {
+        return;
+    }
+    if unsafe {
+        funknown_identity(controller_ptr.cast()) == funknown_identity(component_ptr.cast())
+    } {
+        return;
+    }
+    let mut stream = HostRwStream::new();
+    // SAFETY: both pointers are live objects from the factory; the
+    // stream outlives both calls and exposes a stable v-table.
+    let wrote = unsafe {
+        let comp_vtbl = (*component_ptr).vtbl;
+        ((*comp_vtbl).getState)(component_ptr, stream.as_ptr())
+    };
+    if wrote != kResultOk {
+        return;
+    }
+    // Rewind so the controller reads the component's state from the
+    // start.
+    stream.pos = 0;
+    let _ = unsafe {
+        let ctrl_vtbl = (*controller_ptr).vtbl;
+        ((*ctrl_vtbl).setComponentState)(controller_ptr, stream.as_ptr())
+    };
 }
 
 // ----------------------------------------------------------------------
@@ -3839,5 +4105,488 @@ mod tests {
             .any(|(a, b)| (a.value - b.value).abs() > f32::EPSILON);
         assert!(differs, "preset load did not change any parameter");
         host.deactivate();
+    }
+
+    fn param(id: u32) -> PluginParam {
+        PluginParam {
+            id,
+            name: format!("p{id}"),
+            min: 0.0,
+            max: 1.0,
+            default: 0.0,
+            value: 0.0,
+            flags: PluginParamFlags::default(),
+        }
+    }
+
+    #[test]
+    fn set_param_writes_survive_process_reset() {
+        // Two control-side writes to different ids between blocks must
+        // both reach the plugin, despite `process` resetting the queue.
+        let mut host = Vst3Host::passthrough();
+        host.params.push(param(10));
+        host.params.push(param(20));
+        host.activate(48_000.0, 64).unwrap();
+        host.set_param(10, 0.3).unwrap();
+        host.set_param(20, 0.7).unwrap();
+        assert_eq!(host.pending_params.len(), 2);
+        let input = vec![0.0f32; 128];
+        let mut output = vec![0.0f32; 128];
+        host.process(&input, &mut output, &[]).unwrap();
+        let ids: Vec<u32> = host
+            .param_changes
+            .queues
+            .iter()
+            .filter(|q| q.point_count > 0)
+            .map(|q| q.param_id)
+            .collect();
+        assert!(ids.contains(&10), "id 10 missing: {ids:?}");
+        assert!(ids.contains(&20), "id 20 missing: {ids:?}");
+        assert!(host.pending_params.is_empty(), "pending buffer not drained");
+    }
+
+    #[test]
+    fn set_param_coalesces_repeated_writes_to_one_id() {
+        let mut host = Vst3Host::passthrough();
+        host.params.push(param(5));
+        host.set_param(5, 0.2).unwrap();
+        host.set_param(5, 0.8).unwrap();
+        assert_eq!(host.pending_params.len(), 1);
+        assert!((host.pending_params[0].1 - 0.8).abs() < 1e-6);
+    }
+
+    // -----------------------------------------------------------------
+    // Fake VST3 COM objects for the deactivate teardown tests.
+    //
+    // Minimal `IComponent` / `IAudioProcessor` / `IEditController`
+    // stand-ins let a unit test drive `deactivate` and count how many
+    // times `IPluginBase::terminate` is invoked. A single-component
+    // plugin exposes its controller as a distinct interface pointer into
+    // the same COM object as the component, so it must be terminated
+    // exactly once.
+    // -----------------------------------------------------------------
+
+    use std::sync::atomic::AtomicUsize;
+    use vst3::Steinberg::Vst::{
+        BusDirection, IAudioProcessorVtbl, IComponentHandler, IComponentVtbl, IEditControllerVtbl,
+        IoMode, MediaType, ParamValue, RoutingInfo, String128, TChar,
+    };
+    use vst3::Steinberg::{FIDString, IPluginBase, IPluginBaseVtbl, TBool};
+
+    #[repr(C)]
+    struct FakeUnknown {
+        iface: FUnknown,
+    }
+
+    unsafe extern "system" fn fake_unknown_qi(
+        this: *mut FUnknown,
+        _iid: *const TUID,
+        obj: *mut *mut c_void,
+    ) -> tresult {
+        unsafe { *obj = this.cast::<c_void>() };
+        kResultOk
+    }
+
+    static FAKE_UNKNOWN_VTBL: FUnknownVtbl = FUnknownVtbl {
+        queryInterface: fake_unknown_qi,
+        addRef: noop_addref,
+        release: noop_release,
+    };
+
+    #[repr(C)]
+    struct FakeComponent {
+        iface: IComponent,
+        identity: *mut FUnknown,
+        terminate_count: *const AtomicUsize,
+    }
+
+    #[repr(C)]
+    struct FakeProcessor {
+        iface: IAudioProcessor,
+    }
+
+    #[repr(C)]
+    struct FakeController {
+        iface: IEditController,
+        identity: *mut FUnknown,
+        terminate_count: *const AtomicUsize,
+    }
+
+    unsafe extern "system" fn fake_comp_qi(
+        this: *mut FUnknown,
+        _iid: *const TUID,
+        obj: *mut *mut c_void,
+    ) -> tresult {
+        let c = this.cast::<FakeComponent>();
+        unsafe { *obj = (*c).identity.cast::<c_void>() };
+        kResultOk
+    }
+
+    unsafe extern "system" fn fake_ctrl_qi(
+        this: *mut FUnknown,
+        _iid: *const TUID,
+        obj: *mut *mut c_void,
+    ) -> tresult {
+        let c = this.cast::<FakeController>();
+        unsafe { *obj = (*c).identity.cast::<c_void>() };
+        kResultOk
+    }
+
+    unsafe extern "system" fn fake_pb_initialize(
+        _this: *mut IPluginBase,
+        _context: *mut FUnknown,
+    ) -> tresult {
+        kResultOk
+    }
+
+    unsafe extern "system" fn fake_comp_terminate(this: *mut IPluginBase) -> tresult {
+        let c = this.cast::<FakeComponent>();
+        unsafe { (*(*c).terminate_count).fetch_add(1, Ordering::SeqCst) };
+        kResultOk
+    }
+
+    unsafe extern "system" fn fake_ctrl_terminate(this: *mut IPluginBase) -> tresult {
+        let c = this.cast::<FakeController>();
+        unsafe { (*(*c).terminate_count).fetch_add(1, Ordering::SeqCst) };
+        kResultOk
+    }
+
+    unsafe extern "system" fn fake_comp_set_active(_this: *mut IComponent, _s: TBool) -> tresult {
+        kResultOk
+    }
+
+    unsafe extern "system" fn fake_proc_set_processing(
+        _this: *mut IAudioProcessor,
+        _s: TBool,
+    ) -> tresult {
+        kResultOk
+    }
+
+    unsafe extern "system" fn fake_proc_qi(
+        _this: *mut FUnknown,
+        _iid: *const TUID,
+        obj: *mut *mut c_void,
+    ) -> tresult {
+        unsafe { *obj = ptr::null_mut() };
+        kNoInterface
+    }
+
+    // Unreachable slots: `deactivate` never calls these on the fakes.
+    unsafe extern "system" fn u_comp_gcci(_t: *mut IComponent, _c: *mut TUID) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_comp_io(_t: *mut IComponent, _m: IoMode) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_comp_bcount(
+        _t: *mut IComponent,
+        _ty: MediaType,
+        _d: BusDirection,
+    ) -> int32 {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_comp_binfo(
+        _t: *mut IComponent,
+        _ty: MediaType,
+        _d: BusDirection,
+        _i: int32,
+        _b: *mut BusInfo,
+    ) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_comp_routing(
+        _t: *mut IComponent,
+        _a: *mut RoutingInfo,
+        _b: *mut RoutingInfo,
+    ) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_comp_abus(
+        _t: *mut IComponent,
+        _ty: MediaType,
+        _d: BusDirection,
+        _i: int32,
+        _s: TBool,
+    ) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_comp_stream(_t: *mut IComponent, _s: *mut IBStream) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_proc_setbus(
+        _t: *mut IAudioProcessor,
+        _i: *mut SpeakerArrangement,
+        _ni: int32,
+        _o: *mut SpeakerArrangement,
+        _no: int32,
+    ) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_proc_getbus(
+        _t: *mut IAudioProcessor,
+        _d: BusDirection,
+        _i: int32,
+        _a: *mut SpeakerArrangement,
+    ) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_proc_cansize(_t: *mut IAudioProcessor, _s: int32) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_proc_latency(_t: *mut IAudioProcessor) -> uint32 {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_proc_setup(
+        _t: *mut IAudioProcessor,
+        _s: *mut ProcessSetup,
+    ) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_proc_process(
+        _t: *mut IAudioProcessor,
+        _d: *mut ProcessData,
+    ) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_proc_tail(_t: *mut IAudioProcessor) -> uint32 {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_ctrl_stream(
+        _t: *mut IEditController,
+        _s: *mut IBStream,
+    ) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_ctrl_pcount(_t: *mut IEditController) -> int32 {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_ctrl_pinfo(
+        _t: *mut IEditController,
+        _i: int32,
+        _p: *mut ParameterInfo,
+    ) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_ctrl_pstr(
+        _t: *mut IEditController,
+        _id: ParamID,
+        _v: ParamValue,
+        _s: *mut String128,
+    ) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_ctrl_pval(
+        _t: *mut IEditController,
+        _id: ParamID,
+        _s: *mut TChar,
+        _v: *mut ParamValue,
+    ) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_ctrl_n2p(
+        _t: *mut IEditController,
+        _id: ParamID,
+        _v: ParamValue,
+    ) -> ParamValue {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_ctrl_p2n(
+        _t: *mut IEditController,
+        _id: ParamID,
+        _v: ParamValue,
+    ) -> ParamValue {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_ctrl_getnorm(_t: *mut IEditController, _id: ParamID) -> ParamValue {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_ctrl_setnorm(
+        _t: *mut IEditController,
+        _id: ParamID,
+        _v: ParamValue,
+    ) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_ctrl_sethandler(
+        _t: *mut IEditController,
+        _h: *mut IComponentHandler,
+    ) -> tresult {
+        unreachable!()
+    }
+    unsafe extern "system" fn u_ctrl_createview(
+        _t: *mut IEditController,
+        _n: FIDString,
+    ) -> *mut IPlugView {
+        unreachable!()
+    }
+
+    static FAKE_COMPONENT_VTBL: IComponentVtbl = IComponentVtbl {
+        base: IPluginBaseVtbl {
+            base: FUnknownVtbl {
+                queryInterface: fake_comp_qi,
+                addRef: noop_addref,
+                release: noop_release,
+            },
+            initialize: fake_pb_initialize,
+            terminate: fake_comp_terminate,
+        },
+        getControllerClassId: u_comp_gcci,
+        setIoMode: u_comp_io,
+        getBusCount: u_comp_bcount,
+        getBusInfo: u_comp_binfo,
+        getRoutingInfo: u_comp_routing,
+        activateBus: u_comp_abus,
+        setActive: fake_comp_set_active,
+        setState: u_comp_stream,
+        getState: u_comp_stream,
+    };
+
+    static FAKE_PROCESSOR_VTBL: IAudioProcessorVtbl = IAudioProcessorVtbl {
+        base: FUnknownVtbl {
+            queryInterface: fake_proc_qi,
+            addRef: noop_addref,
+            release: noop_release,
+        },
+        setBusArrangements: u_proc_setbus,
+        getBusArrangement: u_proc_getbus,
+        canProcessSampleSize: u_proc_cansize,
+        getLatencySamples: u_proc_latency,
+        setupProcessing: u_proc_setup,
+        setProcessing: fake_proc_set_processing,
+        process: u_proc_process,
+        getTailSamples: u_proc_tail,
+    };
+
+    static FAKE_CONTROLLER_VTBL: IEditControllerVtbl = IEditControllerVtbl {
+        base: IPluginBaseVtbl {
+            base: FUnknownVtbl {
+                queryInterface: fake_ctrl_qi,
+                addRef: noop_addref,
+                release: noop_release,
+            },
+            initialize: fake_pb_initialize,
+            terminate: fake_ctrl_terminate,
+        },
+        setComponentState: u_ctrl_stream,
+        setState: u_ctrl_stream,
+        getState: u_ctrl_stream,
+        getParameterCount: u_ctrl_pcount,
+        getParameterInfo: u_ctrl_pinfo,
+        getParamStringByValue: u_ctrl_pstr,
+        getParamValueByString: u_ctrl_pval,
+        normalizedParamToPlain: u_ctrl_n2p,
+        plainParamToNormalized: u_ctrl_p2n,
+        getParamNormalized: u_ctrl_getnorm,
+        setParamNormalized: u_ctrl_setnorm,
+        setComponentHandler: u_ctrl_sethandler,
+        createView: u_ctrl_createview,
+    };
+
+    /// Drive `deactivate` over a fabricated `Live` host and return the
+    /// number of `terminate` calls plus whether the host returned to
+    /// `Pending`. `alias` controls whether the controller shares the
+    /// component's COM identity (single-component) or is a distinct
+    /// object (multi-component).
+    fn run_fake_deactivate(alias: bool) -> (usize, bool) {
+        let counter = Box::new(AtomicUsize::new(0));
+        let counter_ptr: *const AtomicUsize = std::ptr::from_ref(&*counter);
+
+        let mut comp_ident = FakeUnknown {
+            iface: FUnknown {
+                vtbl: &raw const FAKE_UNKNOWN_VTBL,
+            },
+        };
+        let mut ctrl_ident = FakeUnknown {
+            iface: FUnknown {
+                vtbl: &raw const FAKE_UNKNOWN_VTBL,
+            },
+        };
+        let comp_ident_ptr = std::ptr::from_mut(&mut comp_ident).cast::<FUnknown>();
+        // In the single-component case the controller reports the same
+        // FUnknown identity as the component.
+        let ctrl_ident_ptr = if alias {
+            comp_ident_ptr
+        } else {
+            std::ptr::from_mut(&mut ctrl_ident).cast::<FUnknown>()
+        };
+
+        let mut comp = FakeComponent {
+            iface: IComponent {
+                vtbl: &raw const FAKE_COMPONENT_VTBL,
+            },
+            identity: comp_ident_ptr,
+            terminate_count: counter_ptr,
+        };
+        let mut proc = FakeProcessor {
+            iface: IAudioProcessor {
+                vtbl: &raw const FAKE_PROCESSOR_VTBL,
+            },
+        };
+        let mut ctrl = FakeController {
+            iface: IEditController {
+                vtbl: &raw const FAKE_CONTROLLER_VTBL,
+            },
+            identity: ctrl_ident_ptr,
+            terminate_count: counter_ptr,
+        };
+
+        let mut host = Vst3Host::passthrough();
+        host.state = State::Live {
+            component_ptr: std::ptr::from_mut(&mut comp).cast::<IComponent>(),
+            processor_ptr: std::ptr::from_mut(&mut proc).cast::<IAudioProcessor>(),
+            controller_ptr: std::ptr::from_mut(&mut ctrl).cast::<IEditController>(),
+            mapping_ptr: ptr::null_mut(),
+        };
+        host.deactivate();
+        let pending = matches!(host.state, State::Pending);
+        // Explicit deactivate left the host `Pending`, so the `Drop`
+        // teardown will not touch the fakes again.
+        (counter.load(Ordering::SeqCst), pending)
+    }
+
+    #[test]
+    fn single_component_plugin_terminated_exactly_once() {
+        let (count, pending) = run_fake_deactivate(true);
+        assert_eq!(count, 1, "single-component host must terminate once");
+        assert!(pending, "deactivate must leave the host Pending");
+    }
+
+    #[test]
+    fn multi_component_plugin_terminates_component_and_controller() {
+        let (count, pending) = run_fake_deactivate(false);
+        assert_eq!(count, 2, "distinct controller must also be terminated");
+        assert!(pending);
+    }
+
+    #[test]
+    fn rw_stream_round_trips_bytes() {
+        let mut s = HostRwStream::new();
+        let payload: [u8; 5] = [1, 2, 3, 4, 5];
+        let mut written = 0i32;
+        unsafe {
+            let r = rw_stream_write(
+                s.as_ptr(),
+                payload.as_ptr() as *mut c_void,
+                payload.len() as i32,
+                &raw mut written,
+            );
+            assert_eq!(r, kResultOk);
+        }
+        assert_eq!(written, 5);
+        // Rewind and read back.
+        s.pos = 0;
+        let mut buf = [0u8; 5];
+        let mut read = 0i32;
+        unsafe {
+            let r = rw_stream_read(
+                s.as_ptr(),
+                buf.as_mut_ptr().cast::<c_void>(),
+                buf.len() as i32,
+                &raw mut read,
+            );
+            assert_eq!(r, kResultOk);
+        }
+        assert_eq!(read, 5);
+        assert_eq!(buf, payload);
     }
 }
