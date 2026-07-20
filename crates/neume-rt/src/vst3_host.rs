@@ -30,18 +30,21 @@ use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+
+use ringbuf::traits::{Consumer, Producer, Split};
+use ringbuf::{HeapCons, HeapProd, HeapRb};
 
 use vst3::Steinberg::IBStream_::IStreamSeekMode_;
 use vst3::Steinberg::Vst::{
     AudioBusBuffers, AudioBusBuffers__type0, BusDirections_, BusInfo, ControllerNumbers_,
     CtrlNumber, Event, Event_::EventTypes_, Event__type0, IAudioProcessor, IAudioProcessor_iid,
-    IComponent, IComponent_iid, IEditController, IEditController_iid, IEventList, IEventList_iid,
-    IEventListVtbl, IMidiMapping, IMidiMapping_iid, IParamValueQueue, IParamValueQueue_iid,
-    IParamValueQueueVtbl, IParameterChanges, IParameterChanges_iid, IParameterChangesVtbl,
-    MediaTypes_, NoteOffEvent, NoteOnEvent, ParamID, ParameterInfo,
-    ParameterInfo_::ParameterFlags_, PolyPressureEvent, ProcessData, ProcessSetup,
-    SpeakerArrangement,
+    IComponent, IComponent_iid, IComponentHandler, IComponentHandler_iid, IComponentHandlerVtbl,
+    IEditController, IEditController_iid, IEventList, IEventList_iid, IEventListVtbl, IMidiMapping,
+    IMidiMapping_iid, IParamValueQueue, IParamValueQueue_iid, IParamValueQueueVtbl,
+    IParameterChanges, IParameterChanges_iid, IParameterChangesVtbl, MediaTypes_, NoteOffEvent,
+    NoteOnEvent, ParamID, ParamValue, ParameterInfo, ParameterInfo_::ParameterFlags_,
+    PolyPressureEvent, ProcessData, ProcessSetup, RestartFlags_, SpeakerArrangement,
 };
 use vst3::Steinberg::{
     FUnknown, FUnknown_iid, FUnknownVtbl, IBStream, IBStream_iid, IBStreamVtbl, IPlugFrame,
@@ -74,6 +77,13 @@ const MAX_PARAM_QUEUES: usize = 256;
 const MAX_POINTS_PER_QUEUE: usize = 64;
 /// Maximum number of MIDI/note events per block.
 const MAX_EVENTS_PER_BLOCK: usize = 256;
+/// Capacity of the UI-thread -> audio-thread ring the host
+/// `IComponentHandler` writes editor parameter edits into. A live knob
+/// drag streams a handful of `performEdit` calls per audio block and
+/// `process` drains the ring every block, so this bound is never
+/// approached in practice; edits beyond it are dropped rather than
+/// blocking the UI thread.
+const EDITOR_EDIT_RING_CAPACITY: usize = 1024;
 
 /// VST3 plugin host.
 pub struct Vst3Host {
@@ -115,6 +125,20 @@ pub struct Vst3Host {
     /// at the top of `process`, so a write made between two blocks is
     /// never discarded before the plugin observes it.
     pending_params: Vec<(u32, f64)>,
+    /// Host-side `IComponentHandler` COM object handed to the plugin's
+    /// controller through `IEditController::setComponentHandler` at
+    /// activation. A user editing a parameter from the plugin's own
+    /// editor drives `beginEdit` / `performEdit` / `endEdit` on this
+    /// object from the UI thread; each `performEdit` crosses to the audio
+    /// thread through `editor_edits`. `None` until a controller-backed
+    /// plugin is activated; dropped at [`deactivate`](PluginHost::deactivate).
+    component_handler: Option<Box<HostComponentHandler>>,
+    /// Consumer side of the lock-free single-producer / single-consumer
+    /// ring the [`HostComponentHandler`] writes editor edits into.
+    /// `process` drains it into `pending_params` so an editor gesture
+    /// reaches the running processor on the next block. `None` mirrors
+    /// `component_handler`.
+    editor_edits: Option<HeapCons<(u32, f64)>>,
     /// Lock-free per-parameter value cache. `process` stores each
     /// normalized value it hands the plugin here (automation points,
     /// re-applied control writes, and MIDI-mapped controller values);
@@ -301,6 +325,8 @@ impl Vst3Host {
             param_changes: Box::new(HostParameterChanges::new()),
             event_list: Box::new(HostEventList::new()),
             pending_params: Vec::new(),
+            component_handler: None,
+            editor_edits: None,
             param_cache: Arc::new(ParamValueCache::default()),
             plug_view: None,
             plug_frame: None,
@@ -334,6 +360,8 @@ impl Vst3Host {
             param_changes: Box::new(HostParameterChanges::new()),
             event_list: Box::new(HostEventList::new()),
             pending_params: Vec::new(),
+            component_handler: None,
+            editor_edits: None,
             param_cache: Arc::new(ParamValueCache::default()),
             plug_view: None,
             plug_frame: None,
@@ -481,6 +509,77 @@ impl Vst3Host {
             self.out_right.resize(block, 0.0);
         }
     }
+
+    /// Build the host `IComponentHandler`, wire its UI-to-audio edit
+    /// ring, and hand the COM object to the live controller via
+    /// `IEditController::setComponentHandler`. A no-op when the host is
+    /// not `Live` or the plugin exposes no controller (there is nothing
+    /// to attach the handler to).
+    fn install_component_handler(&mut self) {
+        let State::Live { controller_ptr, .. } = self.state else {
+            return;
+        };
+        if controller_ptr.is_null() {
+            return;
+        }
+        let ring = HeapRb::<(u32, f64)>::new(EDITOR_EDIT_RING_CAPACITY);
+        let (prod, cons) = ring.split();
+        let mut handler = Box::new(HostComponentHandler::new(prod));
+        // SAFETY: `controller_ptr` is a live `IEditController`. The
+        // handler box outlives the controller: `deactivate` detaches it
+        // (`setComponentHandler(null)`) and drops the box only after the
+        // controller has been terminated and released.
+        unsafe {
+            let vt = (*controller_ptr).vtbl;
+            ((*vt).setComponentHandler)(controller_ptr, handler.as_ptr());
+        }
+        self.component_handler = Some(handler);
+        self.editor_edits = Some(cons);
+    }
+
+    /// Move every parameter edit the plugin reported from its own editor
+    /// (through [`HostComponentHandler`]'s `performEdit`) into
+    /// `pending_params`, coalescing by id so a burst of edits to one
+    /// parameter collapses to its last value. Runs on the audio thread at
+    /// the top of `process`; the pop side of the ring is wait-free.
+    fn drain_editor_edits(&mut self) {
+        let Some(cons) = self.editor_edits.as_mut() else {
+            return;
+        };
+        let mut drained: Vec<(u32, f64)> = Vec::new();
+        while let Some(edit) = cons.try_pop() {
+            drained.push(edit);
+        }
+        for (id, value) in drained {
+            // Mirror `set_param`'s bookkeeping so `params()` and the value
+            // cache reflect the editor gesture. The plugin's controller
+            // already holds the new value (its own editor set it), so we
+            // do not call `setParamNormalized` back into it.
+            if let Some(slot) = self.params.iter_mut().find(|p| p.id == id) {
+                slot.value = (value as f32).clamp(slot.min, slot.max);
+            }
+            self.param_cache.store(id, value as f32);
+            if let Some(entry) = self.pending_params.iter_mut().find(|(pid, _)| *pid == id) {
+                entry.1 = value;
+            } else {
+                self.pending_params.push((id, value));
+            }
+        }
+    }
+
+    /// Take and clear the `restartComponent` flags the plugin's editor
+    /// has requested since the last call, masked to the flags the host
+    /// acts on (`kParamValuesChanged`, `kParamTitlesChanged`). Returns `0`
+    /// when no editor handler is wired or nothing was requested. Polled on
+    /// the main thread so a host UI can refresh its parameter view after
+    /// an editor-driven change.
+    #[must_use]
+    pub fn take_restart_flags(&self) -> i32 {
+        match self.component_handler.as_ref() {
+            Some(handler) => handler.restart_flags.swap(0, Ordering::AcqRel),
+            None => 0,
+        }
+    }
 }
 
 impl PluginHost for Vst3Host {
@@ -538,6 +637,7 @@ impl PluginHost for Vst3Host {
                     controller_ptr: activated.controller_ptr,
                     mapping_ptr: activated.mapping_ptr,
                 };
+                self.install_component_handler();
                 Ok(())
             }
         }
@@ -557,6 +657,11 @@ impl PluginHost for Vst3Host {
             )));
         }
         let frames = input.len() / 2;
+        // Pull in any parameter edits the plugin's own editor reported
+        // through `IComponentHandler::performEdit` since the last block.
+        // They coalesce into `pending_params` and are re-applied at frame
+        // 0 alongside control-side writes below.
+        self.drain_editor_edits();
         // Build per-block automation + event queues from `events`.
         self.param_changes.reset();
         // Re-apply control-side writes that landed between blocks. The
@@ -749,6 +854,14 @@ impl PluginHost for Vst3Host {
                         == funknown_identity(component_ptr.cast())
                 };
             unsafe {
+                // Detach the host `IComponentHandler` before teardown so
+                // the plugin never holds a pointer to the box we are about
+                // to drop. Only when we actually installed one; a fake
+                // host fabricated directly in `Live` never did.
+                if !controller_ptr.is_null() && self.component_handler.is_some() {
+                    let ctrl_vt = (*controller_ptr).vtbl;
+                    ((*ctrl_vt).setComponentHandler)(controller_ptr, ptr::null_mut());
+                }
                 // VST3 teardown order (per the SDK docs):
                 //   setProcessing(false)
                 //   setActive(false)
@@ -802,6 +915,12 @@ impl PluginHost for Vst3Host {
             // host stays a wire; a pending host stays pending).
             self.state = prior;
         }
+        // Drop the host `IComponentHandler` and its edit-ring consumer
+        // after the controller has been detached and torn down above. A
+        // later `activate` builds a fresh handler for the re-instantiated
+        // plugin.
+        self.component_handler = None;
+        self.editor_edits = None;
         self.sample_rate = 0.0;
         self.max_block_size = 0;
         self.midi_mapping = MidiMappingTable::empty();
@@ -2876,6 +2995,199 @@ impl HostPlugFrame {
     }
 }
 
+/// `restartComponent` flags the host acts on. `kParamValuesChanged`
+/// signals the controller's parameter values moved (the host re-reads
+/// them); `kParamTitlesChanged` signals titles/ranges moved (the host
+/// re-enumerates). Every other flag the plugin may raise is a silent
+/// no-op, per the host's contract.
+const SUPPORTED_RESTART_FLAGS: i32 =
+    RestartFlags_::kParamValuesChanged | RestartFlags_::kParamTitlesChanged;
+
+/// Host-side `IComponentHandler` handed to the plugin's controller via
+/// `IEditController::setComponentHandler`. When a user edits a parameter
+/// from the plugin's own editor UI, the plugin calls `beginEdit`,
+/// `performEdit`, and `endEdit` on this object from the UI thread. Each
+/// `performEdit(id, value)` is pushed into a lock-free single-producer /
+/// single-consumer ring whose consumer the audio thread drains in
+/// `process`, so an editor gesture reaches the running processor without
+/// a lock on either thread.
+///
+/// Reference counting is real (the plugin may retain the pointer across
+/// calls), but `release` deliberately never frees: the Rust host owns the
+/// object through the `Box<HostComponentHandler>` field on `Vst3Host`, so
+/// freeing here would double-free against `Box::drop`.
+#[repr(C)]
+struct HostComponentHandler {
+    iface: IComponentHandler,
+    ref_count: AtomicU32,
+    /// Producer side of the UI-thread -> audio-thread edit ring. Only
+    /// `performEdit` writes it, always on the UI thread, so a single
+    /// producer handle suffices.
+    edits: HeapProd<(u32, f64)>,
+    /// Depth of open `beginEdit` gestures: incremented by `beginEdit`,
+    /// decremented by `endEdit`, floored at zero so an unmatched
+    /// `endEdit` cannot underflow. Diagnostic; not read by the audio path.
+    edit_depth: AtomicI32,
+    /// `restartComponent` flags observed since the host last drained
+    /// them, masked to [`SUPPORTED_RESTART_FLAGS`]. Read and cleared from
+    /// the main thread via [`Vst3Host::take_restart_flags`].
+    restart_flags: AtomicI32,
+}
+
+// SAFETY: the plugin invokes the handler only from the UI thread. The
+// ring's producer/consumer split makes it sound to touch the producer
+// here while the audio thread drains the consumer, and the counters are
+// self-synchronising atomics.
+unsafe impl Send for HostComponentHandler {}
+unsafe impl Sync for HostComponentHandler {}
+
+static COMPONENT_HANDLER_VTBL: IComponentHandlerVtbl = IComponentHandlerVtbl {
+    base: FUnknownVtbl {
+        queryInterface: component_handler_query_interface,
+        addRef: component_handler_add_ref,
+        release: component_handler_release,
+    },
+    beginEdit: component_handler_begin_edit,
+    performEdit: component_handler_perform_edit,
+    endEdit: component_handler_end_edit,
+    restartComponent: component_handler_restart_component,
+};
+
+unsafe extern "system" fn component_handler_query_interface(
+    this: *mut FUnknown,
+    iid: *const TUID,
+    obj: *mut *mut c_void,
+) -> tresult {
+    if this.is_null() || iid.is_null() || obj.is_null() {
+        return kNoInterface;
+    }
+    // SAFETY: caller passes a valid 16-byte TUID through `iid`.
+    let want = unsafe { *iid };
+    if tuid_eq(&want, &FUnknown_iid) || tuid_eq(&want, &IComponentHandler_iid) {
+        unsafe {
+            *obj = this.cast::<c_void>();
+        }
+        // Per the COM contract, addRef before returning the pointer.
+        // SAFETY: `this` is the same valid pointer we just checked.
+        let _ = unsafe { component_handler_add_ref(this) };
+        return kResultOk;
+    }
+    unsafe { *obj = ptr::null_mut() };
+    kNoInterface
+}
+
+unsafe extern "system" fn component_handler_add_ref(this: *mut FUnknown) -> uint32 {
+    if this.is_null() {
+        return 0;
+    }
+    let handler = this.cast::<HostComponentHandler>();
+    // SAFETY: `this` came from a `Box<HostComponentHandler>` owned by `Vst3Host`.
+    let prior = unsafe { (*handler).ref_count.fetch_add(1, Ordering::AcqRel) };
+    prior + 1
+}
+
+unsafe extern "system" fn component_handler_release(this: *mut FUnknown) -> uint32 {
+    if this.is_null() {
+        return 0;
+    }
+    let handler = this.cast::<HostComponentHandler>();
+    // SAFETY: `this` came from a `Box<HostComponentHandler>` owned by `Vst3Host`.
+    let prior = unsafe { (*handler).ref_count.fetch_sub(1, Ordering::AcqRel) };
+    // Never free here: the host owns the Box.
+    prior.saturating_sub(1)
+}
+
+unsafe extern "system" fn component_handler_begin_edit(
+    this: *mut IComponentHandler,
+    _id: ParamID,
+) -> tresult {
+    if this.is_null() {
+        return kNoInterface;
+    }
+    let handler = this.cast::<HostComponentHandler>();
+    // SAFETY: only the UI thread calls this; the box is host-owned.
+    unsafe { (*handler).edit_depth.fetch_add(1, Ordering::AcqRel) };
+    kResultOk
+}
+
+unsafe extern "system" fn component_handler_perform_edit(
+    this: *mut IComponentHandler,
+    id: ParamID,
+    value_normalized: ParamValue,
+) -> tresult {
+    if this.is_null() {
+        return kNoInterface;
+    }
+    let handler = this.cast::<HostComponentHandler>();
+    // SAFETY: only the UI thread calls `performEdit`, so taking a `&mut`
+    // to the single-producer ring handle here never aliases the audio
+    // thread's consumer.
+    let prod = unsafe { &mut (*handler).edits };
+    // Drop the edit if the ring is momentarily full rather than blocking
+    // the UI thread; a live drag streams values continuously, so the
+    // settled value arrives on a later call.
+    let _ = prod.try_push((id, value_normalized));
+    kResultOk
+}
+
+unsafe extern "system" fn component_handler_end_edit(
+    this: *mut IComponentHandler,
+    _id: ParamID,
+) -> tresult {
+    if this.is_null() {
+        return kNoInterface;
+    }
+    let handler = this.cast::<HostComponentHandler>();
+    // SAFETY: only the UI thread calls this; the box is host-owned.
+    // Floor at zero so an unmatched `endEdit` cannot underflow the depth.
+    unsafe {
+        if (*handler).edit_depth.load(Ordering::Acquire) > 0 {
+            (*handler).edit_depth.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+    kResultOk
+}
+
+unsafe extern "system" fn component_handler_restart_component(
+    this: *mut IComponentHandler,
+    flags: int32,
+) -> tresult {
+    if this.is_null() {
+        return kNoInterface;
+    }
+    let supported = flags & SUPPORTED_RESTART_FLAGS;
+    if supported != 0 {
+        let handler = this.cast::<HostComponentHandler>();
+        // SAFETY: only the UI thread calls this; the box is host-owned.
+        unsafe {
+            (*handler)
+                .restart_flags
+                .fetch_or(supported, Ordering::AcqRel)
+        };
+    }
+    // Unsupported flags are accepted and ignored, never an error.
+    kResultOk
+}
+
+impl HostComponentHandler {
+    fn new(edits: HeapProd<(u32, f64)>) -> Self {
+        Self {
+            iface: IComponentHandler {
+                vtbl: &raw const COMPONENT_HANDLER_VTBL,
+            },
+            ref_count: AtomicU32::new(1),
+            edits,
+            edit_depth: AtomicI32::new(0),
+            restart_flags: AtomicI32::new(0),
+        }
+    }
+
+    fn as_ptr(&mut self) -> *mut IComponentHandler {
+        let p: *mut HostComponentHandler = self;
+        p.cast::<IComponentHandler>()
+    }
+}
+
 /// Bytewise TUID equality. The 16-byte arrays may carry differing
 /// byte ordering across DLL boundaries, but the wire format Steinberg
 /// publishes (and com-scrape-types serialises) is canonical, so a
@@ -4192,7 +4504,7 @@ mod tests {
     // exactly once.
     // -----------------------------------------------------------------
 
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicPtr, AtomicUsize};
     use vst3::Steinberg::Vst::{
         BusDirection, IAudioProcessorVtbl, IComponentHandler, IComponentVtbl, IEditControllerVtbl,
         IoMode, MediaType, ParamValue, RoutingInfo, String128, TChar,
@@ -4614,5 +4926,237 @@ mod tests {
         }
         assert_eq!(read, 5);
         assert_eq!(buf, payload);
+    }
+
+    // -----------------------------------------------------------------
+    // RT-20: host IComponentHandler for editor-originated parameter edits.
+    // -----------------------------------------------------------------
+
+    /// `IEditController` stand-in that records the last handler pointer
+    /// passed to `setComponentHandler`. Only that slot is exercised by
+    /// `install_component_handler`; the rest reuse the unreachable stubs.
+    #[repr(C)]
+    struct RecordingController {
+        iface: IEditController,
+        handler: AtomicPtr<IComponentHandler>,
+    }
+
+    unsafe extern "system" fn rec_ctrl_terminate(_t: *mut IPluginBase) -> tresult {
+        kResultOk
+    }
+
+    unsafe extern "system" fn rec_ctrl_sethandler(
+        t: *mut IEditController,
+        h: *mut IComponentHandler,
+    ) -> tresult {
+        let c = t.cast::<RecordingController>();
+        unsafe { (*c).handler.store(h, Ordering::SeqCst) };
+        kResultOk
+    }
+
+    static RECORDING_CONTROLLER_VTBL: IEditControllerVtbl = IEditControllerVtbl {
+        base: IPluginBaseVtbl {
+            base: FUnknownVtbl {
+                queryInterface: fake_proc_qi,
+                addRef: noop_addref,
+                release: noop_release,
+            },
+            initialize: fake_pb_initialize,
+            terminate: rec_ctrl_terminate,
+        },
+        setComponentState: u_ctrl_stream,
+        setState: u_ctrl_stream,
+        getState: u_ctrl_stream,
+        getParameterCount: u_ctrl_pcount,
+        getParameterInfo: u_ctrl_pinfo,
+        getParamStringByValue: u_ctrl_pstr,
+        getParamValueByString: u_ctrl_pval,
+        normalizedParamToPlain: u_ctrl_n2p,
+        plainParamToNormalized: u_ctrl_p2n,
+        getParamNormalized: u_ctrl_getnorm,
+        setParamNormalized: u_ctrl_setnorm,
+        setComponentHandler: rec_ctrl_sethandler,
+        createView: u_ctrl_createview,
+    };
+
+    #[test]
+    fn install_component_handler_passes_non_null_handler_to_controller() {
+        let mut ctrl = RecordingController {
+            iface: IEditController {
+                vtbl: &raw const RECORDING_CONTROLLER_VTBL,
+            },
+            handler: AtomicPtr::new(ptr::null_mut()),
+        };
+        let ctrl_ptr = std::ptr::from_mut(&mut ctrl).cast::<IEditController>();
+
+        let mut host = Vst3Host::passthrough();
+        host.state = State::Live {
+            component_ptr: ptr::null_mut(),
+            processor_ptr: ptr::null_mut(),
+            controller_ptr: ctrl_ptr,
+            mapping_ptr: ptr::null_mut(),
+        };
+        host.install_component_handler();
+
+        let recorded = ctrl.handler.load(Ordering::SeqCst);
+        assert!(
+            !recorded.is_null(),
+            "controller received a null IComponentHandler"
+        );
+        assert!(host.component_handler.is_some(), "handler box not retained");
+        assert!(
+            host.editor_edits.is_some(),
+            "edit-ring consumer not retained"
+        );
+
+        // Detach and drop the fake state so `Drop`'s `deactivate` does not
+        // walk the stack-local controller after this frame returns.
+        host.state = State::Passthrough;
+        host.component_handler = None;
+        host.editor_edits = None;
+    }
+
+    #[test]
+    fn perform_edit_routes_to_pending_and_reaches_processor() {
+        let mut host = Vst3Host::passthrough();
+        host.params.push(param(10));
+        host.params.push(param(20));
+        host.activate(48_000.0, 64).unwrap();
+        // A real `Live` activation seeds the value cache from the param
+        // list; the passthrough path does not, so build it here to
+        // exercise the drain's cache write.
+        host.param_cache = Arc::new(ParamValueCache::new(
+            host.params.iter().map(|p| (p.id, p.value)),
+        ));
+
+        // Wire a host `IComponentHandler` + edit ring by hand; a live
+        // plugin does this through `install_component_handler`.
+        let ring = HeapRb::<(u32, f64)>::new(64);
+        let (prod, cons) = ring.split();
+        host.editor_edits = Some(cons);
+        let mut handler = Box::new(HostComponentHandler::new(prod));
+        let handler_ptr = handler.as_ptr();
+        host.component_handler = Some(handler);
+
+        // Simulate an editor gesture from the plugin's own UI.
+        unsafe {
+            assert_eq!(component_handler_begin_edit(handler_ptr, 10), kResultOk);
+            assert_eq!(
+                component_handler_perform_edit(handler_ptr, 10, 0.42),
+                kResultOk
+            );
+            assert_eq!(
+                component_handler_perform_edit(handler_ptr, 20, 0.8),
+                kResultOk
+            );
+            assert_eq!(component_handler_end_edit(handler_ptr, 10), kResultOk);
+        }
+        // Nothing reaches `pending_params` until the audio thread drains.
+        assert!(
+            host.pending_params.is_empty(),
+            "edits leaked before process ran"
+        );
+
+        let input = vec![0.0f32; 128];
+        let mut output = vec![0.0f32; 128];
+        host.process(&input, &mut output, &[]).unwrap();
+
+        let point = |id: u32| {
+            host.param_changes
+                .queues
+                .iter()
+                .find(|q| q.param_id == id && q.point_count > 0)
+                .map(|q| q.points[0].1)
+        };
+        assert!(
+            (point(10).expect("id 10 not queued to processor") - 0.42).abs() < 1e-9,
+            "id 10 reached the processor with the wrong value"
+        );
+        assert!(
+            (point(20).expect("id 20 not queued to processor") - 0.8).abs() < 1e-9,
+            "id 20 reached the processor with the wrong value"
+        );
+        assert!(host.pending_params.is_empty(), "pending buffer not drained");
+        // The display cache reflects the editor edit immediately after
+        // the block that drained it.
+        let cache = host.param_value_cache().expect("cache present");
+        assert!((cache.get(10).expect("id 10 cached") - 0.42).abs() < 1e-6);
+        assert!((cache.get(20).expect("id 20 cached") - 0.8).abs() < 1e-6);
+
+        // Reset state so `Drop` does not touch a passthrough handler.
+        host.component_handler = None;
+        host.editor_edits = None;
+    }
+
+    #[test]
+    fn perform_edit_coalesces_repeated_edits_to_one_id() {
+        let mut host = Vst3Host::passthrough();
+        host.params.push(param(7));
+        host.activate(48_000.0, 64).unwrap();
+
+        let ring = HeapRb::<(u32, f64)>::new(64);
+        let (prod, cons) = ring.split();
+        host.editor_edits = Some(cons);
+        let mut handler = Box::new(HostComponentHandler::new(prod));
+        let handler_ptr = handler.as_ptr();
+        host.component_handler = Some(handler);
+
+        unsafe {
+            component_handler_perform_edit(handler_ptr, 7, 0.1);
+            component_handler_perform_edit(handler_ptr, 7, 0.5);
+            component_handler_perform_edit(handler_ptr, 7, 0.9);
+        }
+
+        let input = vec![0.0f32; 128];
+        let mut output = vec![0.0f32; 128];
+        host.process(&input, &mut output, &[]).unwrap();
+
+        let hits: Vec<f64> = host
+            .param_changes
+            .queues
+            .iter()
+            .filter(|q| q.param_id == 7 && q.point_count > 0)
+            .map(|q| q.points[0].1)
+            .collect();
+        assert_eq!(hits.len(), 1, "coalescing should leave one queue for id 7");
+        assert!((hits[0] - 0.9).abs() < 1e-9, "last edit must win");
+
+        host.component_handler = None;
+        host.editor_edits = None;
+    }
+
+    #[test]
+    fn begin_end_edit_bracket_and_restart_flags_are_filtered() {
+        let ring = HeapRb::<(u32, f64)>::new(8);
+        let (prod, _cons) = ring.split();
+        let mut handler = Box::new(HostComponentHandler::new(prod));
+        let ptr = handler.as_ptr();
+
+        unsafe {
+            // A matched begin/end pair returns depth to zero.
+            assert_eq!(component_handler_begin_edit(ptr, 3), kResultOk);
+            assert_eq!(component_handler_end_edit(ptr, 3), kResultOk);
+            // An unmatched endEdit floors at zero without panic/underflow.
+            assert_eq!(component_handler_end_edit(ptr, 3), kResultOk);
+        }
+        assert_eq!(handler.edit_depth.load(Ordering::SeqCst), 0);
+
+        unsafe {
+            // A supported flag is recorded.
+            assert_eq!(
+                component_handler_restart_component(ptr, RestartFlags_::kParamValuesChanged),
+                kResultOk
+            );
+            // An unsupported flag is accepted but ignored (a no-op).
+            assert_eq!(
+                component_handler_restart_component(ptr, RestartFlags_::kReloadComponent),
+                kResultOk
+            );
+        }
+        assert_eq!(
+            handler.restart_flags.load(Ordering::SeqCst),
+            RestartFlags_::kParamValuesChanged,
+            "only supported restart flags are retained"
+        );
     }
 }
