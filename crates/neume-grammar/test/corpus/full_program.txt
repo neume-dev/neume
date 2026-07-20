@@ -47,3 +47,48 @@ improv kernel motivic on kick
   (improv_decl
     kind: (identifier)
     voices: (identifier)))
+
+==================
+program with a multi-line lens chain
+==================
+
+@bpm 128
+
+bus drums @ ch=10 : device 'Elektron/Digitakt'
+
+voice kick on drums = "bd ~ bd bd"
+    |> humanize
+    |> ghost
+
+section 'intro' bars 1..8 voices [kick]
+
+---
+
+(source_file
+  (directive
+    name: (directive_name)
+    value: (number_atom
+      value: (integer)))
+  (bus_decl
+    name: (identifier)
+    attrs: (attr_block
+      (attr_entry
+        key: (identifier)
+        value: (integer)))
+    target: (device_target
+      profile: (string)))
+  (voice_decl
+    name: (identifier)
+    bus: (identifier)
+    body: (pipe_expr
+      left: (pipe_expr
+        left: (mini_string)
+        right: (identifier))
+      right: (identifier)))
+  (section_decl
+    name: (string)
+    range: (bar_range
+      start: (integer)
+      end: (integer))
+    voices: (ident_list
+      (identifier))))

@@ -25,6 +25,11 @@ enum NeumeToken {
     NEUME_NEWLINE,
     NEUME_INDENT,
     NEUME_DEDENT,
+    // Emitted in place of NEUME_NEWLINE when an indented follow-on
+    // line begins with a lens-chain operator (`|>`, `>>`, `||`); the
+    // grammar absorbs it so the operator continues the current
+    // expression instead of starting a new statement.
+    NEUME_PIPE_CONTINUATION,
 };
 
 // Maximum indent stack depth we serialize.
@@ -207,6 +212,29 @@ bool tree_sitter_neume_external_scanner_scan(void *payload, TSLexer *lexer,
     }
 
     lexer->mark_end(lexer);
+
+    // Lens-chain continuation. A follow-on line whose first token is a
+    // chain operator (`|>`, `>>`, `||`) continues the current
+    // expression rather than starting a new statement. The token so
+    // far ends before the operator (mark_end above); emitting
+    // NEUME_PIPE_CONTINUATION here consumes only the intervening
+    // newline and indentation and leaves the operator to lex inline,
+    // so the multi-line chain builds the same tree as the inline form.
+    // The grammar makes NEUME_PIPE_CONTINUATION valid only in a lens
+    // chain's operand position, which keeps this from firing where a
+    // statement-terminating newline is the sole legal token.
+    if (valid_symbols[NEUME_PIPE_CONTINUATION]) {
+        int32_t first = lexer->lookahead;
+        if (first == '|' || first == '>') {
+            lexer->advance(lexer, false);
+            int32_t second = lexer->lookahead;
+            if ((first == '|' && (second == '>' || second == '|')) ||
+                (first == '>' && second == '>')) {
+                lexer->result_symbol = NEUME_PIPE_CONTINUATION;
+                return true;
+            }
+        }
+    }
 
     uint16_t top = s->stack[s->depth - 1];
     if (col > top) {

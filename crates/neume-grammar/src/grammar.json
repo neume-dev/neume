@@ -6658,6 +6658,10 @@
     {
       "type": "SYMBOL",
       "name": "block_comment"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_pipe_continuation"
     }
   ],
   "conflicts": [
@@ -6678,6 +6682,10 @@
     {
       "type": "SYMBOL",
       "name": "_dedent"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_pipe_continuation"
     }
   ],
   "inline": [],

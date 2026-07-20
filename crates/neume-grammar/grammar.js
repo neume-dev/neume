@@ -40,12 +40,23 @@ module.exports = grammar({
 
   // Newlines are NOT in `extras` because the external scanner needs
   // to see them to drive the layout rule. Horizontal whitespace and
-  // comments still skip transparently.
-  extras: $ => [/[ \t\r]+/, $.line_comment, $.block_comment],
+  // comments still skip transparently. `_pipe_continuation` is the
+  // scanner's stand-in for a newline that precedes a lens-chain
+  // operator on an indented follow-on line; skipping it as an extra
+  // lets the operator bind exactly as in the inline spelling, so the
+  // chain rules need no special multi-line case and keep their
+  // left-associative precedence.
+  extras: $ => [/[ \t\r]+/, $.line_comment, $.block_comment, $._pipe_continuation],
 
   word: $ => $.identifier,
 
-  externals: $ => [$._newline, $._indent, $._dedent],
+  // `_pipe_continuation` is a zero-width-ish newline the external
+  // scanner emits in place of `_newline` when an indented follow-on
+  // line begins with a lens-chain operator (`|>`, `>>`, `||`). Because
+  // it is a distinct token, the parser distinguishes "terminate the
+  // statement" (`_newline`) from "continue the chain" purely by
+  // lookahead, with no ambiguity.
+  externals: $ => [$._newline, $._indent, $._dedent, $._pipe_continuation],
 
   conflicts: $ => [
     [$.section_decl],
@@ -807,6 +818,19 @@ module.exports = grammar({
       field('items', $.list_expr),
     )),
 
+    // A lens chain may be written inline (`a |> b |> c`) or broken
+    // across lines with the operator leading each follow-on line:
+    //
+    //   voice kick on drums = "bd ~ bd ~"
+    //       |> humanize
+    //       |> ghost
+    //
+    // The external scanner emits `_pipe_continuation` (an extra) in
+    // place of a statement-terminating newline when an indented
+    // follow-on line begins with the chain operator; skipping it lets
+    // these rules stay identical for the inline and multi-line
+    // spellings, so both render to the same tree with the same
+    // left-associative grouping.
     pipe_expr:    $ => prec.left(PREC.pipe,    seq(field('left', $._expr), '|>', field('right', $._expr))),
     compose_expr: $ => prec.left(PREC.compose, seq(field('left', $._expr), '>>', field('right', $._expr))),
     stack_expr:   $ => prec.left(PREC.stack,   seq(field('left', $._expr), '||', field('right', $._expr))),
