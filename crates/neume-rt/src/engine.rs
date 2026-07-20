@@ -113,6 +113,25 @@ impl Engine {
         &self.transport
     }
 
+    /// Broadcast an all-notes-off panic to every open external MIDI
+    /// port. For each channel `0..=15` this posts CC123 (All Notes
+    /// Off), CC120 (All Sound Off), and CC64=0 (sustain pedal up) with
+    /// an empty destination, which the [`MidiSink`] fans out to every
+    /// connected port. Sends go through the sink's non-blocking
+    /// `try_send`, so the call performs no blocking I/O and is safe on
+    /// stop / quit paths (including from the audio thread). With no MIDI
+    /// sink attached this is a no-op.
+    pub fn flush_external_notes_off(&self) {
+        let Some(midi) = &self.midi else {
+            return;
+        };
+        for channel in 0u8..=15 {
+            let _ = midi.send(MidiMessage::cc(channel, 123, 0, ""));
+            let _ = midi.send(MidiMessage::cc(channel, 120, 0, ""));
+            let _ = midi.send(MidiMessage::cc(channel, 64, 0, ""));
+        }
+    }
+
     /// Schedule an event at the given absolute tick.
     pub fn schedule(&self, tick: Ticks, event: SchedEvent) {
         if let Ok(mut s) = self.scheduler.lock() {
@@ -588,6 +607,46 @@ mod tests {
         let batch = engine.pump_block_window(0, 100, 1000);
         assert_eq!(batch.len(), 1);
         assert_eq!(batch[0].tick, 10);
+    }
+
+    #[test]
+    fn flush_external_notes_off_broadcasts_panic_on_every_channel() {
+        use crate::midi_out::MidiSink;
+        let (sink, captured) = MidiSink::capturing();
+        let engine = Engine::new(transport_playing()).with_midi(sink);
+        engine.flush_external_notes_off();
+        // Drop the engine so the sink's drain thread flushes and joins;
+        // the capture buffer then holds every posted message.
+        drop(engine);
+
+        let msgs = captured.lock().expect("capture buffer");
+        assert_eq!(
+            msgs.len(),
+            48,
+            "expected 3 CC messages on each of 16 channels",
+        );
+        // Exact ordered byte set: per channel CC123=0, CC120=0, CC64=0,
+        // all broadcast (empty destination).
+        let mut expected: Vec<[u8; 3]> = Vec::with_capacity(48);
+        for ch in 0u8..=15 {
+            expected.push([0xB0 | ch, 123, 0]);
+            expected.push([0xB0 | ch, 120, 0]);
+            expected.push([0xB0 | ch, 64, 0]);
+        }
+        for (msg, want) in msgs.iter().zip(expected.iter()) {
+            assert_eq!(msg.len, 3);
+            assert_eq!(&msg.bytes, want);
+            assert!(msg.destination.is_empty(), "flush must broadcast");
+        }
+        assert_eq!(msgs.iter().map(|m| m.bytes).collect::<Vec<_>>(), expected,);
+    }
+
+    #[test]
+    fn flush_external_notes_off_is_noop_without_sink() {
+        // No MIDI sink attached: the call must not panic and simply
+        // does nothing.
+        let engine = Engine::new(transport_playing());
+        engine.flush_external_notes_off();
     }
 
     #[test]

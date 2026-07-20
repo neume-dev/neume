@@ -5,8 +5,8 @@
 //! lock-free SPSC ring; a dedicated MIDI sender thread drains the
 //! ring and forwards bytes to the open ports.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use midir::{MidiOutput, MidiOutputConnection, MidiOutputPort};
@@ -132,6 +132,21 @@ pub enum MidiError {
     SendFailed,
 }
 
+/// Forward one message to every connection whose port name matches
+/// the message destination (an empty destination broadcasts to all).
+fn deliver_to_ports(conns: &mut [(String, MidiOutputConnection)], msg: &MidiMessage) {
+    let bytes = &msg.bytes[..usize::from(msg.len.min(3))];
+    for (name, conn) in conns.iter_mut() {
+        if msg.destination.is_empty()
+            || name
+                .to_lowercase()
+                .contains(&msg.destination.to_lowercase())
+        {
+            let _ = conn.send(bytes);
+        }
+    }
+}
+
 /// Live MIDI sink. One sink can own multiple connections.
 pub struct MidiSink {
     sender: crossbeam_channel::Sender<MidiMessage>,
@@ -183,21 +198,18 @@ impl MidiSink {
             .spawn(move || {
                 while !shutdown_clone.load(Ordering::SeqCst) {
                     match rx.recv_timeout(std::time::Duration::from_millis(50)) {
-                        Ok(msg) => {
-                            let bytes = &msg.bytes[..usize::from(msg.len.min(3))];
-                            for (name, conn) in &mut conns {
-                                if msg.destination.is_empty()
-                                    || name
-                                        .to_lowercase()
-                                        .contains(&msg.destination.to_lowercase())
-                                {
-                                    let _ = conn.send(bytes);
-                                }
-                            }
-                        }
+                        Ok(msg) => deliver_to_ports(&mut conns, &msg),
                         Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
                         Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
                     }
+                }
+                // Deliver anything still queued when asked to shut down.
+                // A stop / quit note-off flush is posted just before the
+                // sink drops, so draining here is what actually gets the
+                // CC120 / CC123 panic to the hardware before the port
+                // connections close.
+                while let Ok(msg) = rx.try_recv() {
+                    deliver_to_ports(&mut conns, &msg);
                 }
             })
             .map_err(|_| MidiError::SendFailed)?;
@@ -219,6 +231,52 @@ impl MidiSink {
     /// error if the buffer is full (signalling overload).
     pub fn send(&self, msg: MidiMessage) -> Result<(), MidiError> {
         self.sender.try_send(msg).map_err(|_| MidiError::SendFailed)
+    }
+
+    /// Build a sink that records every delivered message into a shared
+    /// buffer instead of forwarding bytes to hardware ports. The sink
+    /// keeps the same architecture as [`open`](Self::open) (bounded
+    /// channel plus a dedicated drain thread that empties the queue on
+    /// shutdown), so it exercises the exact non-blocking `send` path and
+    /// the drop-time flush. Returned alongside the capture buffer the
+    /// caller reads once the drain thread has forwarded the messages.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn capturing() -> (Self, Arc<Mutex<Vec<MidiMessage>>>) {
+        let captured: Arc<Mutex<Vec<MidiMessage>>> = Arc::new(Mutex::new(Vec::new()));
+        let captured_thread = captured.clone();
+        let (tx, rx) = crossbeam_channel::bounded::<MidiMessage>(4096);
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let shutdown_clone = shutdown.clone();
+        let join = std::thread::Builder::new()
+            .name("neume-midi-capture".to_owned())
+            .spawn(move || {
+                let record = |msg: MidiMessage| {
+                    if let Ok(mut buf) = captured_thread.lock() {
+                        buf.push(msg);
+                    }
+                };
+                while !shutdown_clone.load(Ordering::SeqCst) {
+                    match rx.recv_timeout(std::time::Duration::from_millis(5)) {
+                        Ok(msg) => record(msg),
+                        Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                        Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+                while let Ok(msg) = rx.try_recv() {
+                    record(msg);
+                }
+            })
+            .expect("spawn capture thread");
+        (
+            Self {
+                sender: tx,
+                ports: Vec::new(),
+                shutdown,
+                join: Some(join),
+            },
+            captured,
+        )
     }
 }
 
@@ -359,6 +417,23 @@ mod tests {
             // occurred; that's also acceptable as long as all
             // 4097 fit through the pipe.
             assert_eq!(accepted, 4097);
+        }
+    }
+
+    #[test]
+    fn capturing_sink_records_every_message_including_drop_flush() {
+        let (sink, captured) = MidiSink::capturing();
+        assert!(sink.open_ports().is_empty());
+        for i in 0..8u8 {
+            sink.send(MidiMessage::cc(0, 120, i, "")).expect("send ok");
+        }
+        // Dropping the sink joins the drain thread, which forwards any
+        // still-queued messages before exiting.
+        drop(sink);
+        let buf = captured.lock().expect("capture buffer");
+        assert_eq!(buf.len(), 8);
+        for (i, msg) in buf.iter().enumerate() {
+            assert_eq!(msg.bytes, [0xB0, 120, i as u8]);
         }
     }
 

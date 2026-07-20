@@ -2252,6 +2252,20 @@ impl LiveRuntime {
     }
 }
 
+impl Drop for LiveRuntime {
+    fn drop(&mut self) {
+        // Quitting drops the runtime directly (the TUI's quit path and
+        // [`shutdown`](Self::shutdown) both just drop `self`). Flush
+        // note-offs to external MIDI here, on the control thread, while
+        // the engine and its `MidiSink` are still alive: this runs
+        // before any field teardown, so the CC120 / CC123 panic is
+        // posted to the sink's queue and the sink's drain thread
+        // forwards it before the port connections close. Without this,
+        // a quit mid-note leaves external gear holding the note.
+        self.deps.engine.flush_external_notes_off();
+    }
+}
+
 /// Render `session` + `plugins` to an interleaved stereo `f32` buffer
 /// without opening a cpal device.
 ///
@@ -3112,6 +3126,10 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 if let Some(synth) = world.synth_opt.as_mut() {
                     synth.all_notes_off();
                 }
+                // Release any held notes on external MIDI gear before the
+                // old session's routing is torn down, so a swap never
+                // strands a note-on on hardware.
+                engine_for_audio.flush_external_notes_off();
                 for slot in world.plugins.instruments.iter_mut().flatten() {
                     // Best-effort all-notes-off via CC#123 on channel
                     // 0; plugins that don't honor it will quiesce when
@@ -4029,6 +4047,7 @@ fn apply_command(
             if let Some(s) = synth {
                 s.all_notes_off();
             }
+            engine.flush_external_notes_off();
         }
         Command::Rewind => {
             transport.stop();
@@ -4036,6 +4055,7 @@ fn apply_command(
             if let Some(s) = synth {
                 s.all_notes_off();
             }
+            engine.flush_external_notes_off();
             // Re-arm the arrangement: every scene the auto-launcher
             // would have fired at session start is requeued so a
             // subsequent Play actually plays again. Without this, a
@@ -4062,6 +4082,7 @@ fn apply_command(
             if let Some(s) = synth {
                 s.all_notes_off();
             }
+            engine.flush_external_notes_off();
             launcher.clear();
             for sect in session.arrangement.clone() {
                 if sect.end_bar <= bar {
@@ -4079,6 +4100,7 @@ fn apply_command(
             if let Some(s) = synth {
                 s.all_notes_off();
             }
+            engine.flush_external_notes_off();
             launcher.clear();
             for sect in session.arrangement.clone() {
                 if sect.end_bar <= bar {
@@ -5162,6 +5184,67 @@ mod tests {
             &metrics,
         );
         assert!(!transport.is_playing());
+    }
+
+    /// Poll `captured` until it holds at least `want` messages or a
+    /// short deadline elapses, then return the collected byte triples.
+    fn collect_flush(
+        captured: &Arc<Mutex<Vec<neume_rt::MidiMessage>>>,
+        want: usize,
+    ) -> Vec<[u8; 3]> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            if captured.lock().unwrap().len() >= want || std::time::Instant::now() > deadline {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        captured.lock().unwrap().iter().map(|m| m.bytes).collect()
+    }
+
+    #[test]
+    fn stop_flushes_external_notes_off_to_midi_sink() {
+        let (transport, _engine, mut launcher, metrics) = rig();
+        let (sink, captured) = MidiSink::capturing();
+        let engine = Engine::new(transport.clone()).with_midi(sink);
+        let mut session = two_track_session();
+        transport.play();
+        apply_command(
+            Command::Stop,
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        let got = collect_flush(&captured, 48);
+        let mut expected: Vec<[u8; 3]> = Vec::with_capacity(48);
+        for ch in 0u8..=15 {
+            expected.push([0xB0 | ch, 123, 0]);
+            expected.push([0xB0 | ch, 120, 0]);
+            expected.push([0xB0 | ch, 64, 0]);
+        }
+        assert_eq!(got, expected, "Stop must broadcast the note-off panic");
+    }
+
+    #[test]
+    fn drop_time_flush_is_delivered_before_the_sink_closes() {
+        // The runtime's `Drop` posts the note-off flush while the engine
+        // and sink are still alive, relying on the sink's drain thread to
+        // forward it before the ports close. Exercise that mechanism:
+        // post the flush, drop the engine (which drops and joins the
+        // sink), and confirm every panic CC was delivered, not lost.
+        let (sink, captured) = MidiSink::capturing();
+        let engine = Engine::new(Transport::new()).with_midi(sink);
+        engine.flush_external_notes_off();
+        drop(engine);
+        let got = collect_flush(&captured, 48);
+        assert_eq!(got.len(), 48);
+        assert!(got.iter().all(|b| b[0] & 0xF0 == 0xB0));
+        assert!(got.iter().any(|b| b[1] == 123));
+        assert!(got.iter().any(|b| b[1] == 120));
+        assert!(got.iter().any(|b| b[1] == 64));
     }
 
     #[test]
