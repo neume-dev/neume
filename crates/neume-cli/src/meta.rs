@@ -23,14 +23,8 @@ pub struct MetaArgs {
 /// Parse `args.file` and print its tempo automation map. Returns the
 /// rendered text so the unit tests can snapshot the exact bytes.
 pub fn run(args: &MetaArgs) -> Result<(), CliError> {
-    let source = std::fs::read_to_string(&args.file)?;
-    let prog = match neume_dsl::parse(&source) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("parse error in {}: {e}", args.file.display());
-            return Err(CliError::ParseFailure);
-        }
-    };
+    let loaded = crate::source::read_and_parse(&args.file)?;
+    let prog = loaded.program;
     let session = from_program(&prog, "meta").map_err(|e| match e {
         neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
         other => CliError::FromProgram(other.to_string()),

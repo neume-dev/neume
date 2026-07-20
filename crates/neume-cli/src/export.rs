@@ -100,8 +100,8 @@ fn load_from_neu(
     ),
     CliError,
 > {
-    let prog = neume_dsl::parse(source).map_err(|_| CliError::ParseFailure)?;
-    let sched = neume_dsl::schedule(&prog).map_err(CliError::Schedule)?;
+    let prog = crate::source::parse_source(source, &args.input)?;
+    let sched = crate::source::render_schedule(&prog, source, &args.input)?;
     let bpm = args.bpm.unwrap_or(sched.bpm);
     let ppq = args.ppq.unwrap_or(sched.ppq);
     let voice_keys: Vec<&str> = sched.voices.keys().map(String::as_str).collect();

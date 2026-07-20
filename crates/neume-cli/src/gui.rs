@@ -41,8 +41,7 @@ pub fn run(args: &GuiArgs) -> Result<(), CliError> {
 }
 
 fn worker(handle: WindowManagerHandle, file: &PathBuf, track: &str) -> Result<(), CliError> {
-    let source = std::fs::read_to_string(file)?;
-    let program = neume_dsl::parse(&source).map_err(|_| CliError::ParseFailure)?;
+    let program = crate::source::read_and_parse(file)?.program;
     let session_name = file
         .file_stem()
         .and_then(|s| s.to_str())

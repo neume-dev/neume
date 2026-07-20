@@ -243,6 +243,44 @@ fn parse_diagnostic_for_unknown_lens_includes_did_you_mean() {
 }
 
 #[test]
+fn parse_consuming_commands_render_shared_diagnostic_on_bad_source() {
+    // A dangling `|>` is a genuine parse (walk) error: the shared
+    // source loader renders the rustc-grade diagnostic (byte offset,
+    // caret, source line, error code) to stderr for every
+    // parse-consuming handler, matching what `neume parse` shows.
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("bad.neu");
+    std::fs::write(&input, "voice v on drums = \"60\" |>\n").unwrap();
+
+    // `meta` routes through the shared loader.
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["meta", input.to_str().unwrap()])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("^"))
+        .stderr(predicate::str::contains("E_"));
+
+    // `export` routes its `.neu` input through the shared loader too.
+    let out = dir.path().join("x.mid");
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "export",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            out.to_str().unwrap(),
+            "-f",
+            "midi",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("^"))
+        .stderr(predicate::str::contains("E_"));
+}
+
+#[test]
 fn unparse_emits_canonical_source() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("a.neu");

@@ -230,12 +230,8 @@ pub struct UnparseArgs {
 
 /// Parse a `.neu` file then emit canonical source.
 pub fn run_unparse(args: &UnparseArgs) -> Result<(), CliError> {
-    let source = std::fs::read_to_string(&args.file)?;
-    let prog = neume_dsl::parse(&source).map_err(|e| {
-        eprintln!("parse error in {}: {e}", args.file.display());
-        CliError::ParseFailure
-    })?;
-    print!("{}", neume_dsl::unparse(&prog));
+    let loaded = crate::source::read_and_parse(&args.file)?;
+    print!("{}", neume_dsl::unparse(&loaded.program));
     Ok(())
 }
 

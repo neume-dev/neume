@@ -22,6 +22,7 @@ pub mod play;
 pub mod plugin;
 pub mod recipes;
 pub mod save_project;
+pub mod source;
 
 use clap::{Parser, Subcommand};
 

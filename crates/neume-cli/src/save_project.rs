@@ -31,10 +31,9 @@ pub struct SaveProjectArgs {
 
 /// Dispatch entry point.
 pub fn run(args: &SaveProjectArgs) -> Result<(), CliError> {
-    let source_bytes = std::fs::read(&args.file)?;
-    let source_text = std::str::from_utf8(&source_bytes)
-        .map_err(|e| CliError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))?;
-    let program = neume_dsl::parse(source_text).map_err(|_| CliError::ParseFailure)?;
+    let loaded = crate::source::read_and_parse(&args.file)?;
+    let source_bytes = loaded.bytes;
+    let program = loaded.program;
     let session_name = args
         .file
         .file_stem()

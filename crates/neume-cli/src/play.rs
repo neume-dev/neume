@@ -159,11 +159,9 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         )));
     }
 
-    let source_bytes = std::fs::read(file)?;
-    let source = std::str::from_utf8(&source_bytes)
-        .map_err(|e| CliError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))?
-        .to_owned();
-    let program = neume_dsl::parse(&source).map_err(|_| CliError::ParseFailure)?;
+    let loaded = crate::source::read_and_parse(file)?;
+    let source_bytes = loaded.bytes;
+    let program = loaded.program;
     let session_name = file
         .file_stem()
         .and_then(|s| s.to_str())

@@ -33,17 +33,15 @@ pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
     // Resolve the source path: respect absolute paths, otherwise
     // look beside the project file.
     let source_path = resolve_source_path(&args.project, &project.source_file);
-    let source_bytes = std::fs::read(&source_path)?;
-    let actual_sha = neume_live::sha256_hex(&source_bytes);
+    let loaded = crate::source::read_and_parse(&source_path)?;
+    let actual_sha = neume_live::sha256_hex(&loaded.bytes);
     if actual_sha != project.source_sha256 {
         eprintln!(
             "neume load-project: source SHA mismatch (expected {}, got {})",
             project.source_sha256, actual_sha
         );
     }
-    let source_text = std::str::from_utf8(&source_bytes)
-        .map_err(|e| CliError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))?;
-    let program = neume_dsl::parse(source_text).map_err(|_| CliError::ParseFailure)?;
+    let program = loaded.program;
     let session_name = source_path
         .file_stem()
         .and_then(|s| s.to_str())
