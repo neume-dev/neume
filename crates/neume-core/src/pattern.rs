@@ -262,7 +262,10 @@ impl Pattern<MidiEvent> {
 impl<E: Event> std::ops::Add for Pattern<E> {
     type Output = Pattern<E>;
 
-    /// Pattern concatenation; events are interleaved by tick.
+    /// Parallel overlay via [`Pattern::merge`]: events from both patterns
+    /// are kept at their absolute ticks and sorted together. `other` is
+    /// not shifted to play after `self`; the two are layered, not joined
+    /// end to end.
     fn add(self, other: Pattern<E>) -> Pattern<E> {
         self.merge(&other)
     }

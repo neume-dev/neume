@@ -19,8 +19,9 @@
 //! mathematical verification. A trait impl is registered as a [`panproto_gat::Model`]
 //! by the bridge functions in [`laws`] (`check_group_model`, `check_monoid_model`,
 //! and the other `check_*_model` helpers), which run [`panproto_gat::check_model`]
-//! over a supplied finite carrier. The [`laws`] proptest harness drives
-//! [`laws::check_group_model`] on randomly generated sub-carriers of `Zn`, so the
+//! over a supplied finite carrier. The crate's tests certify these bridges
+//! on exhaustive finite carriers, and `laws::check_group_model` is
+//! additionally exercised on property-generated sub-carriers of `Zn`, so the
 //! trait and the theory cannot drift.
 
 #![warn(missing_docs)]

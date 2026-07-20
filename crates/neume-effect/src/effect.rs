@@ -3,10 +3,10 @@
 use panproto_gat::{Operation, Sort, SortExpr, Theory};
 use serde::{Deserialize, Serialize};
 
-/// The seven effect families neume's DSL evaluator dispatches over.
+/// The eight effect families neume's DSL evaluator dispatches over.
 ///
-/// Each variant corresponds to one of the historical interpreters that
-/// this crate's unified evaluator replaces.
+/// Each variant corresponds to one of the interpreters that this
+/// crate's unified evaluator replaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EffectFamily {
@@ -181,7 +181,7 @@ pub const RESULT_SORT: &str = "Result";
 
 /// Build the canonical Effect Theory.
 ///
-/// Has seven sorts (one per family) plus a `Result` sort, and a `perform`
+/// Has eight sorts (one per family) plus a `Result` sort, and a `perform`
 /// operation per family (`perform_sched : Sched -> Result`, etc.). The
 /// free-monad pure/bind structure that unifies the families is the
 /// `Monad` theory parameterized by the `Effect` functor; that's a

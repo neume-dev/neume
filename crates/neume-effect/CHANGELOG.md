@@ -24,11 +24,11 @@
 
 - Free-monad laws (left-id, right-id, associativity) hold by construction since `Term<R>` is the initial algebra of the Effect functor; Phase 1 already certified the abstract `Monad` theory via `check_model`. The slice-1 unit tests reproduce all three on `Term` directly.
 - The `Chain` handler composition is a fold over the handler list with `HandlerError::Rejected` as the empty-acceptance signal — the standard cofold for effect-handler composition.
-- The integration test `unified_evaluator_drives_multi_family_term_through_chain` builds a 3-effect term (Sched.advance(10), Sched.advance(5), Lens.apply("transpose")) and verifies the SchedHandler accumulates the correct tick (15) and the LensHandler records the one application. This is the slice-1 witness that the unified evaluator can already replace the historical four-interpreter dispatch in functionality, even though the rewire of `neume-dsl/src/{kernel,schedule,bridge,denote}.rs` to use `Term`/`Handler` is deferred to slice 2.
+- The integration test `unified_evaluator_drives_multi_family_term_through_chain` builds a 3-effect term (Sched.advance(10), Sched.advance(5), Lens.apply("transpose")) and verifies the SchedHandler accumulates the correct tick (15) and the LensHandler records the one application. This is the slice-1 witness that the unified evaluator can already replace the four-interpreter dispatch in `neume-dsl` in functionality, even though the rewire of `neume-dsl/src/{kernel,schedule,bridge,denote}.rs` to use `Term`/`Handler` is deferred to slice 2.
 
 ### Pending in subsequent slices
 
 - Migrate `neume-dsl/src/kernel.rs` to construct `Term<KernelOutput>` and run it through a `KernelHandler` instead of the current bespoke free-monad implementation. Single-interpreter migration; tractable scope.
 - Migrate the `schedule`, `bridge`, `denote` interpreters one at a time, in the same fashion. Each becomes a `Handler` for its effect family.
-- Add `Chain<KernelHandler, Chain<ScheduleHandler, Chain<BridgeHandler, DenoteHandler>>>` as the unified evaluator entry-point. Once all four are migrated, the historical interpreter modules collapse to thin wrappers around `run(term, &mut chain)`.
+- Add `Chain<KernelHandler, Chain<ScheduleHandler, Chain<BridgeHandler, DenoteHandler>>>` as the unified evaluator entry-point. Once all four are migrated, the four interpreter modules collapse to thin wrappers around `run(term, &mut chain)`.
 - R8 extension: Phase 6's `Effect::param` operation accepts either a single evaluator or a `list<Segment { range: Range<Tick>, evaluator: Expr }>` (Task #13).

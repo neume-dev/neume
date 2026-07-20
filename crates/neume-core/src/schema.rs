@@ -16,7 +16,7 @@
 //!
 //! ## Why hand-written
 //!
-//! panproto 0.48.1 ships no proc-macro codegen — Theories and
+//! panproto v0.58.0 ships no proc-macro codegen: Theories and
 //! Schemas are runtime data. The Rust carriers stay efficient
 //! pure-Rust values; the panproto Schemas are the parallel
 //! categorical representation that gives them mathematical

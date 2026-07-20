@@ -4,8 +4,8 @@
 //! impl is expected to also register a [`panproto_gat::Model`] of the corresponding
 //! theory and to pass [`panproto_gat::check_model`] for the bundled axiom set; the
 //! `check_*_model` bridge functions in [`crate::laws`] run that check over a finite
-//! carrier, and the [`crate::laws`] proptest harness exercises it on randomly
-//! generated `Zn` sub-carriers.
+//! carrier, and the crate's tests exercise it on both exhaustive finite carriers
+//! and property-generated `Zn` sub-carriers.
 
 use core::fmt::Debug;
 

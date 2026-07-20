@@ -2,29 +2,32 @@
 //!
 //! Effect Theory + free-monad Term + Handler trait for neume's DSL.
 //!
-//! Replaces the historical four interpreters (kernel free-monad in
+//! Unifies the four DSL interpreters (kernel free-monad in
 //! `neume-dsl/src/kernel.rs`, schedule evaluator in
 //! `neume-dsl/src/schedule.rs`, bridge interpreter in
 //! `neume-dsl/src/bridge.rs`, denote-to-schema in
-//! `neume-dsl/src/denote.rs`) with one panproto-expr-driven evaluator
-//! parameterized by [`Handler`]. Each historical interpreter becomes a
+//! `neume-dsl/src/denote.rs`) under one free-monad evaluator: a
+//! [`Term`] built over [`panproto_gat::ModelValue`] effect results,
+//! parameterized by [`Handler`]. Each interpreter becomes a
 //! `Handler` implementation that interprets the relevant subset of the
 //! effect signature.
 //!
-//! The Effect signature has seven families:
+//! The Effect signature has eight families:
 //!
-//! - `sched` — scheduling operations (advance tick, emit event).
-//! - `lens` — lens application.
-//! - `bridge` — recipe-bridge application.
-//! - `schema` — denote-to-schema (panproto Schema emission).
-//! - `kernel` — improv kernel evaluation (free-monad bookkeeping).
-//! - `recipe` — recipe-registry lookup.
-//! - `bus` — bus routing.
+//! - `sched`: scheduling operations (advance tick, emit event).
+//! - `lens`: lens application.
+//! - `bridge`: recipe-bridge application.
+//! - `schema`: denote-to-schema (panproto Schema emission).
+//! - `kernel`: improv kernel evaluation (free-monad bookkeeping).
+//! - `recipe`: recipe-registry lookup.
+//! - `bus`: bus routing.
+//! - `param`: parameter automation, either a whole-piece constant or a
+//!   piecewise-constant value over tick ranges.
 //!
 //! Each effect family is a sort in the [`effect_theory`]; the free-monad
 //! `pure` / `bind` are operations satisfying the standard monad laws (left
-//! identity, right identity, associativity — already certified by
-//! `neume_cat::theories::monad::theory`). The Effect Theory adds the
+//! identity, right identity, associativity), already certified by
+//! `neume_cat::theories::monad::theory`. The Effect Theory adds the
 //! per-family signature without re-deriving the monad laws.
 
 #![warn(missing_docs)]
