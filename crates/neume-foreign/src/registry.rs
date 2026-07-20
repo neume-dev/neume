@@ -14,12 +14,27 @@
 //! translation, and lens-law-checked bridges all become operations on
 //! Schemas instead of strings.
 
+use std::collections::HashMap;
+use std::ops::ControlFlow;
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use panproto_parse::ParserRegistry;
 use panproto_schema::Schema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use tree_sitter::{ParseOptions, Parser};
+
+/// Wall-clock budget for a single grammar parse.
+///
+/// Certain malformed inputs put a tree-sitter LR parser into an
+/// error-recovery state that fans out across hundreds of alternatives
+/// per byte and never terminates in practical time, while every
+/// well-formed input finishes in microseconds. A parse that exceeds
+/// this budget is cancelled and reported as [`LanguageError::Parse`].
+/// The value mirrors the native neume walker's watchdog in
+/// `neume_dsl::walk::parse`.
+const PARSE_BUDGET: Duration = Duration::from_millis(500);
 
 /// Every DSL the workspace can parse / emit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -99,6 +114,17 @@ const NEUME_NODE_TYPES_JSON: &[u8] = include_bytes!("../../neume-grammar/src/nod
 /// music DSL parser (including native neume) preselected.
 pub struct Registry {
     inner: ParserRegistry,
+    /// The `tree_sitter::Language` behind each protocol name, keyed by
+    /// the same name [`Language::protocol_name`] returns.
+    ///
+    /// [`ParserRegistry`] parses through a `Box<dyn AstParser>` that
+    /// exposes no cancellation hook, so a hostile input can spin the
+    /// calling thread indefinitely. This side table lets [`Self::parse`]
+    /// pre-flight the same grammar on the same bytes under a wall-clock
+    /// watchdog (`parse_with_options` + a progress callback that
+    /// cancels at [`PARSE_BUDGET`]) before delegating to the registry,
+    /// bounding every parse without a fork of panproto.
+    grammars: HashMap<&'static str, tree_sitter::Language>,
 }
 
 impl Default for Registry {
@@ -128,13 +154,28 @@ impl Registry {
             .register_external_grammar(
                 "neume",
                 vec!["neu"],
-                language,
+                language.clone(),
                 NEUME_NODE_TYPES_JSON,
                 None,
                 Some(NEUME_GRAMMAR_JSON),
             )
             .expect("register neume grammar with panproto-parse");
-        Self { inner }
+
+        // Build the watchdog side table. `ParserRegistry::new`
+        // populates the foreign music grammars from the same
+        // `panproto_grammars::grammars()` source, keyed by
+        // `grammar.name`; that name is exactly the protocol name
+        // `parse_with_protocol` looks up, so it is also what
+        // `Language::protocol_name` returns. The native neume grammar
+        // is registered above rather than through that source, so it
+        // is inserted here explicitly.
+        let mut grammars: HashMap<&'static str, tree_sitter::Language> = HashMap::new();
+        grammars.insert("neume", language);
+        for grammar in panproto_grammars::grammars() {
+            grammars.insert(grammar.name, grammar.language);
+        }
+
+        Self { inner, grammars }
     }
 
     /// Process-wide singleton initialised on first use.
@@ -202,20 +243,75 @@ impl Registry {
     /// Parse foreign source bytes through the named language's grammar,
     /// producing a [`panproto_schema::Schema`] (the parsed AST).
     ///
+    /// The parse is wall-clock bounded: before delegating to the
+    /// underlying registry (whose `AstParser` exposes no cancellation
+    /// hook) this runs the same grammar over the same bytes under a
+    /// [`PARSE_BUDGET`] watchdog. Adversarial input that would drive
+    /// tree-sitter's error recovery into a non-terminating blowup is
+    /// cancelled and reported as [`LanguageError::Parse`] instead of
+    /// hanging the calling thread. Well-formed input clears the
+    /// watchdog in microseconds, so the delegated parse that follows is
+    /// guaranteed to terminate just as quickly on the identical bytes.
+    ///
     /// # Errors
     ///
-    /// Returns [`LanguageError::Parse`] if parsing fails or
-    /// [`LanguageError::LanguageNotRegistered`] if the underlying grammar
-    /// crate didn't pull in that feature.
+    /// Returns [`LanguageError::Parse`] if parsing fails or exceeds the
+    /// time budget, or [`LanguageError::LanguageNotRegistered`] if the
+    /// underlying grammar crate didn't pull in that feature.
     pub fn parse(
         &self,
         language: Language,
         source: &[u8],
         path: &str,
     ) -> Result<Schema, LanguageError> {
+        self.guard_parse_budget(language, source)?;
         self.inner
             .parse_with_protocol(language.protocol_name(), source, path)
             .map_err(|e| LanguageError::Parse(format!("{e}")))
+    }
+
+    /// Cancel a runaway grammar parse before it reaches the registry.
+    ///
+    /// Constructs a private `tree_sitter::Parser` over `language`'s
+    /// grammar and parses `source` under a progress callback that
+    /// breaks once [`PARSE_BUDGET`] elapses. Tree-sitter returns `None`
+    /// when the callback cancels the parse; that maps to
+    /// [`LanguageError::Parse`]. A completed parse (`Some`) returns
+    /// `Ok(())`, licensing the delegated parse in [`Self::parse`] to run
+    /// the identical, now-proven-terminating work.
+    ///
+    /// If the grammar is absent from the watchdog table (an
+    /// unregistered language), the guard is a no-op: [`Self::parse`]'s
+    /// delegation surfaces the real registration error.
+    fn guard_parse_budget(&self, language: Language, source: &[u8]) -> Result<(), LanguageError> {
+        let Some(ts_language) = self.grammars.get(language.protocol_name()) else {
+            return Ok(());
+        };
+        let mut parser = Parser::new();
+        if parser.set_language(ts_language).is_err() {
+            // The delegated parse installs the same grammar and will
+            // report the failure; do not mask it as a timeout here.
+            return Ok(());
+        }
+        let deadline = Instant::now() + PARSE_BUDGET;
+        let mut watchdog = move |_state: &tree_sitter::ParseState| -> ControlFlow<()> {
+            if Instant::now() >= deadline {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        };
+        let opts = ParseOptions::new().progress_callback(&mut watchdog);
+        match parser.parse_with_options(
+            &mut |off, _pos| source.get(off..).unwrap_or(&[]),
+            None,
+            Some(opts),
+        ) {
+            Some(_) => Ok(()),
+            None => Err(LanguageError::Parse(
+                "parse exceeded time budget".to_owned(),
+            )),
+        }
     }
 
     /// Emit a [`Schema`] back to source bytes through the named
@@ -307,6 +403,44 @@ mod tests {
             .parse(Language::Neume, b"@bpm 120\n", "trivial.neu")
             .expect("trivial .neu source parses");
         assert_eq!(schema.protocol, "neume");
+    }
+
+    #[test]
+    fn every_language_has_a_watchdog_grammar() {
+        // The watchdog side table must cover every `Language`, or that
+        // language's parse would fall through to the unbounded registry
+        // path. Each entry must also be installable in a parser.
+        let reg = Registry::global();
+        for lang in Language::all() {
+            let ts_language = reg
+                .grammars
+                .get(lang.protocol_name())
+                .unwrap_or_else(|| panic!("no watchdog grammar for {lang:?}"));
+            let mut parser = tree_sitter::Parser::new();
+            parser
+                .set_language(ts_language)
+                .unwrap_or_else(|_| panic!("watchdog grammar for {lang:?} does not install"));
+        }
+    }
+
+    #[test]
+    fn parse_bounds_adversarial_input() {
+        // A stray neume token drives tree-sitter error recovery into a
+        // fan-out that does not complete within 30s on the unbounded
+        // path; the watchdog must cancel it and return `Err` well
+        // inside a fixed budget.
+        let reg = Registry::global();
+        let start = std::time::Instant::now();
+        let result = reg.parse(Language::Neume, b")", "adversarial.neu");
+        let elapsed = start.elapsed();
+        assert!(
+            matches!(result, Err(LanguageError::Parse(_))),
+            "adversarial input must return LanguageError::Parse, got {result:?}",
+        );
+        assert!(
+            elapsed < std::time::Duration::from_secs(10),
+            "bounded parse took {elapsed:?}; the watchdog did not fire",
+        );
     }
 
     #[test]

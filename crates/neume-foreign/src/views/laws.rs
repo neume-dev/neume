@@ -97,13 +97,12 @@ fn parse_view_reports_error() {
     // from a genuinely empty one. Every foreign language is checked so
     // no view silently overwrites a buffer on a failed translation.
     //
-    // Each malformed sample is kept SHORT (a few stray tokens). The
-    // panproto foreign-grammar parse path is not time-bounded (unlike
-    // the neume grammar's parse watchdog), so a long run of ambiguous
-    // tokens drives tree-sitter error recovery into exponential blowup;
-    // bounding that path is tracked separately. A short stray-token
-    // sample still produces an ERROR node and returns quickly.
+    // The registry parse path is wall-clock bounded (see
+    // `Registry::parse`), so every language is exercised, native neume
+    // included: an unparseable sample either recovers an ERROR node or
+    // is cancelled by the watchdog, and both surface as `Err`.
     let malformed: &[(Language, &str)] = &[
+        (Language::Neume, ") ) ="),
         (Language::Lilypond, "} } )"),
         (Language::Abc, "] ] )"),
         (Language::SuperCollider, ") ) ]"),
@@ -115,6 +114,33 @@ fn parse_view_reports_error() {
         assert!(
             parse_view(*lang, src).is_err(),
             "parse_view({lang:?}) accepted malformed source instead of reporting an error",
+        );
+    }
+}
+
+#[test]
+fn parse_view_times_out_on_adversarial_input() {
+    // Adversarial input that drives tree-sitter's LR error recovery
+    // into a non-terminating fan-out must not hang the calling thread.
+    // Through the unbounded registry path a single stray neume token
+    // fails to complete within 30s and a bracket-bomb runs for minutes;
+    // with `Registry::parse`'s watchdog every such parse is cancelled
+    // and reported as `Err` within a fixed budget. Both a stray token
+    // and a long bracket-bomb are checked, and each must return well
+    // inside a generous ceiling far below the unbounded runtime.
+    let bomb = "(".repeat(4096);
+    let adversarial: &[&str] = &[")", "=", "route blah blah blah blah", bomb.as_str()];
+    for src in adversarial {
+        let start = std::time::Instant::now();
+        let result = parse_view(Language::Neume, src);
+        let elapsed = start.elapsed();
+        assert!(
+            result.is_err(),
+            "adversarial neume input was accepted instead of reporting an error",
+        );
+        assert!(
+            elapsed < std::time::Duration::from_secs(10),
+            "bounded parse took {elapsed:?}, which indicates the watchdog did not fire",
         );
     }
 }

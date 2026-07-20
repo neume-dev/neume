@@ -421,11 +421,10 @@ fn failed_translation_preserves_buffer() {
     // is pushed.
     //
     // The malformed sample is a short run of stray tokens the foreign
-    // grammar rejects promptly. A malformed neume buffer cannot stand
-    // in for it: the neume registry parse path carries no deadline, so
-    // any unparseable neume input drives tree-sitter error recovery
-    // into a non-terminating blowup (tracked as a separate IO backlog
-    // task).
+    // grammar rejects. The neume registry parse path is now wall-clock
+    // bounded (see `Registry::parse`), so a malformed neume buffer is
+    // exercised too: it must fail the switch bounded and unchanged
+    // rather than freezing the editor.
     let mut h = E2eApp::new(160, 40);
     h.app_mut().active_language_view = LanguageView::SuperCollider;
     let malformed = ") ) ]";
@@ -453,6 +452,56 @@ fn failed_translation_preserves_buffer() {
         .snapshot
         .last_message()
         .expect("a diagnostic should be surfaced on a failed translation");
+    assert!(msg.error, "the diagnostic should be flagged as an error");
+    assert!(
+        msg.text.contains("Tidal"),
+        "the diagnostic should name the target language; got: {}",
+        msg.text,
+    );
+}
+
+#[test]
+fn failed_neume_translation_is_bounded_and_preserves_buffer() {
+    // A malformed neume buffer in the Neume view must not freeze the
+    // editor on a view switch. The registry parse path carries a
+    // wall-clock watchdog, so the translation fails bounded: the switch
+    // is refused, the buffer is left byte-for-byte unchanged, the
+    // active view stays Neume, and a diagnostic naming the target is
+    // pushed. The whole switch must return well inside a generous
+    // ceiling far below the unbounded parse runtime.
+    let mut h = E2eApp::new(160, 40);
+    h.app_mut().active_language_view = LanguageView::Neume;
+    let malformed = ") ) =";
+    set_source(&mut h, malformed);
+    let before = source_text(&h);
+
+    let start = std::time::Instant::now();
+    let switched = h.app_mut().switch_language_view(LanguageView::Tidal);
+    let elapsed = start.elapsed();
+
+    assert!(
+        !switched,
+        "switch should be refused on a failed neume translation"
+    );
+    assert!(
+        elapsed < std::time::Duration::from_secs(10),
+        "failed switch took {elapsed:?}; the parse watchdog did not fire",
+    );
+    assert_eq!(
+        source_text(&h),
+        before,
+        "source buffer was mutated by a failed neume translation",
+    );
+    assert_eq!(
+        h.app().active_language_view,
+        LanguageView::Neume,
+        "active view changed despite a failed neume translation",
+    );
+    let msg = h
+        .app()
+        .snapshot
+        .last_message()
+        .expect("a diagnostic should be surfaced on a failed neume translation");
     assert!(msg.error, "the diagnostic should be flagged as an error");
     assert!(
         msg.text.contains("Tidal"),
