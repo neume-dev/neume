@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use neume_core::ticks::BAR;
+use neume_core::ticks::Ticks;
 use neume_core::{MidiEvent, Pattern};
 
 use crate::common::clamp_velocity;
@@ -22,17 +22,20 @@ pub enum PhraseContour {
 ///
 /// `phrase_bars` must be positive; passing zero panics in a strict
 /// interpretation; here passing 0 returns the input unchanged.
+/// `bar_ticks` is the active meter's bar length, so phrase spans and
+/// the downbeat quarter align to the meter rather than a fixed 4/4 bar.
 #[must_use]
 pub fn apply_phrase_contour(
     pattern: &Pattern<MidiEvent>,
     phrase_bars: u32,
     contour: PhraseContour,
     strength: f64,
+    bar_ticks: Ticks,
 ) -> Pattern<MidiEvent> {
     if phrase_bars == 0 {
         return pattern.clone();
     }
-    let phrase_ticks = i64::from(phrase_bars) * BAR;
+    let phrase_ticks = i64::from(phrase_bars) * bar_ticks;
     let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
         let pos_in_phrase = ev.start_tick.rem_euclid(phrase_ticks);
@@ -41,7 +44,7 @@ pub fn apply_phrase_contour(
             PhraseContour::Breathe => 1.0 + strength * ((PI * progress).sin() - 0.5),
             PhraseContour::Swell => (1.0 - strength) + 2.0 * strength * progress,
             PhraseContour::AccentOne => {
-                if pos_in_phrase < BAR / 4 {
+                if pos_in_phrase < bar_ticks / 4 {
                     1.0 + strength
                 } else {
                     1.0
@@ -60,11 +63,12 @@ pub fn apply_phrase_contour(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use neume_core::ticks::BAR;
 
     #[test]
     fn zero_phrase_returns_clone() {
         let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 80, 0).unwrap()], "p");
-        let q = apply_phrase_contour(&p, 0, PhraseContour::Breathe, 0.3);
+        let q = apply_phrase_contour(&p, 0, PhraseContour::Breathe, 0.3, BAR);
         assert_eq!(p.events(), q.events());
     }
 
@@ -74,7 +78,7 @@ mod tests {
             (0..8).map(|i| MidiEvent::new(i * (BAR / 4), 240, 60, 80, 0).unwrap()),
             "p",
         );
-        let q = apply_phrase_contour(&p, 2, PhraseContour::Breathe, 0.5);
+        let q = apply_phrase_contour(&p, 2, PhraseContour::Breathe, 0.5, BAR);
         assert_eq!(p.len(), q.len());
     }
 
@@ -89,7 +93,7 @@ mod tests {
             ],
             "p",
         );
-        let q = apply_phrase_contour(&p, 4, PhraseContour::Breathe, 0.5);
+        let q = apply_phrase_contour(&p, 4, PhraseContour::Breathe, 0.5, BAR);
         let v: Vec<u8> = q.events().iter().map(|e| e.velocity).collect();
         assert!(v[1] > v[0], "mid {} should exceed edge {}", v[1], v[0]);
         assert!(v[1] > v[2], "mid {} should exceed edge {}", v[1], v[2]);
@@ -104,8 +108,21 @@ mod tests {
             ],
             "p",
         );
-        let q = apply_phrase_contour(&p, 1, PhraseContour::AccentOne, 0.5);
+        let q = apply_phrase_contour(&p, 1, PhraseContour::AccentOne, 0.5, BAR);
         assert!(q.events()[0].velocity > 80);
         assert_eq!(q.events()[1].velocity, 80);
+    }
+
+    #[test]
+    fn accent_one_downbeat_quarter_scales_with_bar_ticks() {
+        // With a half-length bar the downbeat quarter is bar_ticks/4 =
+        // BAR/8. An event at BAR/6 falls outside the shorter quarter and
+        // is unchanged, though it would be boosted under a full 4/4 bar.
+        let half = BAR / 2;
+        let p = Pattern::from_events([MidiEvent::new(BAR / 6, 240, 60, 80, 0).unwrap()], "p");
+        let q = apply_phrase_contour(&p, 1, PhraseContour::AccentOne, 0.5, half);
+        assert_eq!(q.events()[0].velocity, 80);
+        let r = apply_phrase_contour(&p, 1, PhraseContour::AccentOne, 0.5, BAR);
+        assert!(r.events()[0].velocity > 80);
     }
 }

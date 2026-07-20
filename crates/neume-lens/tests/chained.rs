@@ -51,7 +51,7 @@ fn strip_then_repeat_produces_empty_first_bar_in_each_repeat() {
         "p",
     );
     // Strip bar 0; pattern now has only bars 1..=3 (12 events).
-    let stripped = strip(&p, 0, 1);
+    let stripped = strip(&p, 0, 1, BAR);
     assert_eq!(stripped.len(), 12);
     // Repeat the stripped pattern twice spaced one bar; each repeat
     // contributes 12 events. No event lands in [0, BAR) on the first
@@ -69,7 +69,7 @@ fn strip_then_repeat_produces_empty_first_bar_in_each_repeat() {
 #[test]
 fn swing_zero_then_swing_zero_is_identity() {
     let p = fixture();
-    let q = swing(&swing(&p, 0, SIXTEENTH), 0, SIXTEENTH);
+    let q = swing(&swing(&p, 0, SIXTEENTH, BAR), 0, SIXTEENTH, BAR);
     assert_eq!(p.events(), q.events());
 }
 
@@ -88,7 +88,7 @@ fn fade_in_then_fade_in_preserves_count() {
         (0..16).map(|i| MidiEvent::new(i * (BAR / 4), 240, 60, 100, 0).unwrap()),
         "p",
     );
-    let q = fade_in(&fade_in(&p, 0, 4, 1), 0, 4, 1);
+    let q = fade_in(&fade_in(&p, 0, 4, 1, BAR), 0, 4, 1, BAR);
     assert_eq!(p.len(), q.len());
 }
 
@@ -96,7 +96,7 @@ fn fade_in_then_fade_in_preserves_count() {
 fn ghost_followed_by_accent_preserves_ghosts() {
     let p = fixture();
     let ghosted = ghost(&p, &[2, 6, 10, 14], 20, SIXTEENTH, None);
-    let accented = apply_accent_pattern(&ghosted, &[10, 0, 0, 0], SIXTEENTH, 1.0);
+    let accented = apply_accent_pattern(&ghosted, &[10, 0, 0, 0], SIXTEENTH, 1.0, BAR);
     // Accent only adjusts velocity; event count must match ghosted.
     assert_eq!(ghosted.len(), accented.len());
 }
@@ -133,7 +133,7 @@ fn groove_with_zero_offsets_is_identity() {
 #[test]
 fn phrase_zero_strength_breathe_keeps_velocity() {
     let p = fixture();
-    let q = apply_phrase_contour(&p, 1, PhraseContour::Breathe, 0.0);
+    let q = apply_phrase_contour(&p, 1, PhraseContour::Breathe, 0.0, BAR);
     // strength = 0 means scale = 1.0 + 0 * (sin - 0.5) = 1.0 (no change).
     for (orig, new_ev) in p.events().iter().zip(q.events()) {
         assert_eq!(orig.velocity, new_ev.velocity);

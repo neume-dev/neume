@@ -163,7 +163,10 @@ impl crate::registry::Lens for Swing {
                 _ => None,
             })
             .unwrap_or_else(|| Ticks::from(ctx.ppq));
-        Ok((crate::swing::swing(p, swing_ticks, grid), ctx.span))
+        Ok((
+            crate::swing::swing(p, swing_ticks, grid, ctx.bar_ticks),
+            ctx.span,
+        ))
     }
 }
 
@@ -183,7 +186,7 @@ impl crate::registry::Lens for FadeIn {
         let end_bar = i64::from(expect_i32(args, 1, self.name())?);
         let min_velocity = expect_u32(args, 2, self.name())? as u8;
         Ok((
-            crate::fade::fade_in(p, start_bar, end_bar, min_velocity),
+            crate::fade::fade_in(p, start_bar, end_bar, min_velocity, ctx.bar_ticks),
             ctx.span,
         ))
     }
@@ -205,7 +208,7 @@ impl crate::registry::Lens for FadeOut {
         let end_bar = i64::from(expect_i32(args, 1, self.name())?);
         let min_velocity = expect_u32(args, 2, self.name())? as u8;
         Ok((
-            crate::fade::fade_out(p, start_bar, end_bar, min_velocity),
+            crate::fade::fade_out(p, start_bar, end_bar, min_velocity, ctx.bar_ticks),
             ctx.span,
         ))
     }
@@ -242,7 +245,7 @@ impl crate::registry::Lens for VelocityArc {
             .unwrap_or(0.5)
             .clamp(0.0, 2.0);
         Ok((
-            crate::fade::velocity_arc(p, start_bar, end_bar, peak_bar, min_scale),
+            crate::fade::velocity_arc(p, start_bar, end_bar, peak_bar, min_scale, ctx.bar_ticks),
             ctx.span,
         ))
     }
@@ -285,7 +288,10 @@ impl crate::registry::Lens for Strip {
     ) -> Result<(Pattern<MidiEvent>, Ticks), LensError> {
         let start_bar = i64::from(expect_i32(args, 0, self.name())?);
         let end_bar = i64::from(expect_i32(args, 1, self.name())?);
-        Ok((crate::strip::strip(p, start_bar, end_bar), ctx.span))
+        Ok((
+            crate::strip::strip(p, start_bar, end_bar, ctx.bar_ticks),
+            ctx.span,
+        ))
     }
 }
 
@@ -314,7 +320,7 @@ impl crate::registry::Lens for Accent {
         let grid = opt_i64(args, 1).unwrap_or_else(|| Ticks::from(ctx.ppq) / 4);
         let strength = opt_f64(args, 2).unwrap_or(1.0);
         Ok((
-            crate::accent::apply_accent_pattern(p, &offsets, grid, strength),
+            crate::accent::apply_accent_pattern(p, &offsets, grid, strength, ctx.bar_ticks),
             ctx.span,
         ))
     }
@@ -446,7 +452,7 @@ impl crate::registry::Lens for Phrase {
         let phrase_bars = opt_f64(args, 1).map_or(1, |v| v.max(1.0) as u32);
         let strength = opt_f64(args, 2).unwrap_or(0.5).clamp(0.0, 1.0);
         Ok((
-            crate::phrase::apply_phrase_contour(p, phrase_bars, contour, strength),
+            crate::phrase::apply_phrase_contour(p, phrase_bars, contour, strength, ctx.bar_ticks),
             ctx.span,
         ))
     }
@@ -762,6 +768,32 @@ mod tests {
         let p: Pattern<MidiEvent> = Pattern::from_events([ev(0, 60)], "p");
         let (_out, span) = reg.apply("delay", &p, &[LensArg::Int(2)], &ctx()).unwrap();
         assert_eq!(span, ctx().span + Ticks::from(2) * ctx().bar_ticks);
+    }
+
+    #[test]
+    fn fade_in_window_follows_lens_ctx_bar_ticks() {
+        // A LensCtx whose bar_ticks differs from the 4/4 BAR must place
+        // the fade window at the meter-derived bar length. With a half
+        // bar, the window [0, 2 bars) ends at BAR, so an event at BAR is
+        // at/after the window end and keeps its velocity; the same event
+        // under a full 4/4 bar would fall inside a [0, 2 * BAR) window and
+        // be scaled down.
+        let reg = default_registry();
+        let half = BAR / 2;
+        let p: Pattern<MidiEvent> = Pattern::from_events([ev(0, 60), ev(BAR, 60)], "p");
+        let ctx_half = LensCtx {
+            span: half,
+            bar_ticks: half,
+            ppq: PPQ as u32,
+            channel: 0,
+            voice_name: "test".into(),
+        };
+        let args = [LensArg::Int(0), LensArg::Int(2), LensArg::UInt(1)];
+        let (out, _) = reg.apply("fade_in", &p, &args, &ctx_half).unwrap();
+        assert_eq!(out.events()[0].velocity, 1);
+        assert_eq!(out.events()[1].velocity, 100);
+        let (out_full, _) = reg.apply("fade_in", &p, &args, &ctx()).unwrap();
+        assert!(out_full.events()[1].velocity < 100);
     }
 
     #[test]
