@@ -121,15 +121,22 @@ impl Delay {
         let dry_r = *right;
         let tap_l = self.read(true, self.params.time_l_s * self.sample_rate);
         let tap_r = self.read(false, self.params.time_r_s * self.sample_rate);
-        // Filter the feedback in-loop. Single-pole LP then HP.
-        let lp_l = (1.0 - self.lp_coef) * tap_l + self.lp_coef * self.lp_state_l;
-        let lp_r = (1.0 - self.lp_coef) * tap_r + self.lp_coef * self.lp_state_r;
+        // Filter the feedback in-loop. Single-pole LP then HP. The
+        // recursive filter states are flushed to zero once they decay
+        // into the denormal range so a silent-input tail does not
+        // stall the FPU on denormals as the echo dies away.
+        let lp_l =
+            crate::flush_denormal((1.0 - self.lp_coef) * tap_l + self.lp_coef * self.lp_state_l);
+        let lp_r =
+            crate::flush_denormal((1.0 - self.lp_coef) * tap_r + self.lp_coef * self.lp_state_r);
         self.lp_state_l = lp_l;
         self.lp_state_r = lp_r;
         let hp_l = lp_l - self.hp_state_l;
         let hp_r = lp_r - self.hp_state_r;
-        self.hp_state_l = self.hp_coef * self.hp_state_l + (1.0 - self.hp_coef) * lp_l;
-        self.hp_state_r = self.hp_coef * self.hp_state_r + (1.0 - self.hp_coef) * lp_r;
+        self.hp_state_l =
+            crate::flush_denormal(self.hp_coef * self.hp_state_l + (1.0 - self.hp_coef) * lp_l);
+        self.hp_state_r =
+            crate::flush_denormal(self.hp_coef * self.hp_state_r + (1.0 - self.hp_coef) * lp_r);
         let fb = self.params.feedback.clamp(0.0, 0.97);
         let cross = self.params.cross_feed.clamp(0.0, 1.0);
         let to_l = dry_l + fb * ((1.0 - cross) * hp_l + cross * hp_r);
@@ -206,6 +213,40 @@ mod tests {
         d.process_frame(&mut l, &mut r);
         assert!((l - 0.4).abs() < 1e-6);
         assert!((r + 0.7).abs() < 1e-6);
+    }
+
+    #[test]
+    fn silent_tail_does_not_denormal() {
+        // Excite an echo, then run four seconds of silence. The
+        // recursive in-loop filter states must flush to exactly zero
+        // rather than lingering in the denormal range and stalling the
+        // FPU on the audio thread.
+        let fs = 48_000.0_f32;
+        let mut d = Delay::new(fs);
+        d.set_params(DelayParams {
+            time_l_s: 0.050,
+            time_r_s: 0.050,
+            feedback: 0.5,
+            cross_feed: 0.0,
+            lp_hz: 8_000.0,
+            hp_hz: 60.0,
+            mix: 1.0,
+        });
+        let mut l = 1.0_f32;
+        let mut r = 1.0_f32;
+        d.process_frame(&mut l, &mut r);
+        for _ in 0..(fs as usize * 4) {
+            let mut lc = 0.0_f32;
+            let mut rc = 0.0_f32;
+            d.process_frame(&mut lc, &mut rc);
+        }
+        for &s in &[d.lp_state_l, d.lp_state_r, d.hp_state_l, d.hp_state_r] {
+            assert!(
+                s == 0.0 || s.abs() >= f32::MIN_POSITIVE,
+                "denormal filter state leaked: {s:e}"
+            );
+            assert_eq!(s, 0.0, "tail filter state not flushed to zero: {s:e}");
+        }
     }
 
     #[test]

@@ -44,6 +44,10 @@ pub struct Voice {
     pub(crate) channel: u8,
     pub(crate) note: u8,
     pub(crate) age: u64,
+    /// `true` when a NoteOff arrived while the channel's sustain pedal
+    /// (CC64) was down: the gate stays held until the pedal lifts.
+    /// Cleared on the next trigger and by a pedal-up or force-release.
+    pub(crate) sustained: bool,
     /// Which engine is currently selected. `note_on` sets this from
     /// the patch's [`VoiceKindTag`]; every dispatch reads it.
     active: VoiceKindTag,
@@ -71,6 +75,7 @@ impl Voice {
             channel: 0,
             note: 0,
             age: 0,
+            sustained: false,
             active: VoiceKindTag::Subtractive,
             subtractive: Box::new(SubtractiveVoice::new(sample_rate)),
             wavetable: Box::new(WavetableVoice::new(sample_rate)),
@@ -160,6 +165,9 @@ impl Voice {
         self.channel = channel;
         self.note = key;
         self.age = age;
+        // A fresh trigger is gated normally; drop any pedal-hold state
+        // carried over from the note that previously used this slot.
+        self.sustained = false;
         self.active = patch.voice_kind;
         match patch.voice_kind {
             VoiceKindTag::Subtractive => {
@@ -320,6 +328,20 @@ pub struct SubtractiveVoice {
     samples_since_trigger: u32,
     /// PRNG state for per-voice randomisation (drift, unison phases).
     rng_state: u32,
+    /// Last stereo output sample this voice emitted (post-gain,
+    /// post-pan), tracked so a steal can fade the old tone out from
+    /// its exact final level with no discontinuity.
+    last_out_l: f32,
+    last_out_r: f32,
+    /// Declick fade held over from a stolen note: the emitted output
+    /// at the steal boundary, ramped linearly to zero over
+    /// `declick_len` samples while the new note starts.
+    declick_l: f32,
+    declick_r: f32,
+    /// Remaining samples in the active declick fade (0 = inactive).
+    declick_remaining: u32,
+    /// Declick fade length in samples (a few ms at the host rate).
+    declick_len: u32,
 }
 
 impl SubtractiveVoice {
@@ -362,6 +384,13 @@ impl SubtractiveVoice {
             drift_cutoff_oct: 0.0,
             samples_since_trigger: 0,
             rng_state: 0x9E37_79B9,
+            last_out_l: 0.0,
+            last_out_r: 0.0,
+            declick_l: 0.0,
+            declick_r: 0.0,
+            declick_remaining: 0,
+            // 3 ms declick fade, at least one sample.
+            declick_len: ((sr * 0.003) as u32).max(1),
         }
     }
 
@@ -397,6 +426,17 @@ impl SubtractiveVoice {
 
     /// Trigger a note.
     pub fn note_on(&mut self, _channel: u8, note: u8, velocity: u8, patch: &Patch, age: u64) {
+        // Voice-steal declick: if this voice is still sounding, seed a
+        // short fade from its exact last output level. The oscillator
+        // phase, filter memory, and envelopes are all reset below,
+        // which would otherwise snap the waveform and click; the fade
+        // ramps the old tone's final sample down to zero over the next
+        // few ms while the new note builds up.
+        if self.is_active() {
+            self.declick_l = self.last_out_l;
+            self.declick_r = self.last_out_r;
+            self.declick_remaining = self.declick_len;
+        }
         self.note = note;
         self.velocity = (f32::from(velocity) / 127.0).clamp(0.0, 1.0);
         self.params = patch.params;
@@ -698,8 +738,29 @@ impl SubtractiveVoice {
             let env_a = self.amp_env.tick();
             let amp_lfo = 1.0 + lfo_val * p.lfo_to_amp + lfo2_val * p.lfo2_to_amp;
             let amp = env_a * self.velocity * p.gain * channel_gain * amp_lfo;
-            out[2 * f] += left * amp * self.pan_l;
-            out[2 * f + 1] += right * amp * self.pan_r;
+            let voice_l = left * amp * self.pan_l;
+            let voice_r = right * amp * self.pan_r;
+
+            // Voice-steal declick: crossfade the held tail out while
+            // the fresh note fades in. At the steal boundary the fade
+            // emits exactly the previous output sample (out_frac = 1),
+            // so there is no discontinuity; over `declick_len` samples
+            // the new note takes over cleanly.
+            let (emit_l, emit_r) = if self.declick_remaining > 0 {
+                let out_frac = self.declick_remaining as f32 / self.declick_len as f32;
+                let in_frac = 1.0 - out_frac;
+                self.declick_remaining -= 1;
+                (
+                    voice_l * in_frac + self.declick_l * out_frac,
+                    voice_r * in_frac + self.declick_r * out_frac,
+                )
+            } else {
+                (voice_l, voice_r)
+            };
+            out[2 * f] += emit_l;
+            out[2 * f + 1] += emit_r;
+            self.last_out_l = emit_l;
+            self.last_out_r = emit_r;
         }
     }
 
@@ -820,6 +881,48 @@ mod tests {
         v.process_block(&mut out, 512, 0.0, 0.0, 1.0, 0.0);
         let energy: f32 = out.iter().map(|s| s * s).sum();
         assert!(energy > 0.0);
+    }
+
+    #[test]
+    fn voice_steal_has_no_boundary_click() {
+        // Play a note to steady state, then steal the still-sounding
+        // voice with a new note. The declick crossfade must emit the
+        // previous output level at the steal boundary so there is no
+        // single-sample discontinuity; a hard phase/filter reset would
+        // jump by up to the oscillator's full amplitude.
+        let sr = 48_000.0;
+        let mut v = Voice::new(sr);
+        let patch = clean_patch();
+        v.note_on(0, 60, 100, &patch, 0, &empty_wt(), &empty_smp());
+        let frames = 512;
+        let mut a = vec![0.0_f32; frames * 2];
+        for _ in 0..8 {
+            for s in a.iter_mut() {
+                *s = 0.0;
+            }
+            v.process_block(&mut a, frames, 0.0, 0.0, 1.0, 0.0);
+        }
+        // Confirm the pre-steal voice is genuinely producing signal, so
+        // the boundary is a real discontinuity risk.
+        let last_l = a[(frames - 1) * 2];
+        let last_r = a[(frames - 1) * 2 + 1];
+        let pre_peak = a
+            .chunks_exact(2)
+            .map(|c| c[0].abs().max(c[1].abs()))
+            .fold(0.0_f32, f32::max);
+        assert!(pre_peak > 0.1, "pre-steal voice too quiet: {pre_peak}");
+        // Steal: a new note on the still-active voice.
+        assert!(v.is_active());
+        v.note_on(0, 67, 100, &patch, 1, &empty_wt(), &empty_smp());
+        let mut b = vec![0.0_f32; frames * 2];
+        v.process_block(&mut b, frames, 0.0, 0.0, 1.0, 0.0);
+        let step = (b[0] - last_l).abs().max((b[1] - last_r).abs());
+        assert!(
+            step < 0.01,
+            "voice-steal boundary click: step {step} (last=({last_l},{last_r}), first=({},{}))",
+            b[0],
+            b[1]
+        );
     }
 
     fn mono_from_stereo(buf: &[f32]) -> Vec<f32> {

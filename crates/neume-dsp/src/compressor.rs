@@ -16,10 +16,15 @@
 //!   5. linearise: g[n] = 10^(G_dB_smoothed / 20).
 //!   6. apply: y[n] = g[n] * x[n] * makeup.
 //!
-//! Stereo linking: the detector consumes the L+R sum so both
-//! channels receive identical gain reduction (the standard behavior
-//! for a stereo bus compressor). A future `Compressor::set_link`
-//! method can expose unlinked / mid-side variants.
+//! Stereo linking: the detector combines the two channels with a
+//! link function that responds to hard-panned and out-of-phase
+//! material - `max(|l|, |r|)` in peak mode and `sqrt((l^2 + r^2) / 2)`
+//! in RMS mode - and drives both channels with the same gain
+//! reduction (the standard behavior for a stereo bus compressor). A
+//! mono sum would let an L-only or `l = -r` signal cancel to near
+//! zero and escape compression; the link functions do not. A future
+//! `Compressor::set_link` method can expose unlinked / mid-side
+//! variants.
 //!
 //! Sidechain input: [`Compressor::process_frame_with_sidechain`]
 //! takes an external `(l, r)` pair to drive the detector while the
@@ -161,12 +166,14 @@ impl Compressor {
     }
 
     fn detector_level(&mut self, l: f32, r: f32) -> f32 {
-        // Sum-to-mono detector (standard for stereo-linked bus comp).
-        let mono = 0.5 * (l + r);
+        // Stereo-link detector. Both link functions respond to
+        // hard-panned and out-of-phase content that a mono sum would
+        // cancel: peak takes the louder channel, RMS takes the
+        // per-channel energy mean.
         match self.params.mode {
-            DetectorMode::Peak => mono.abs().max(1e-12),
+            DetectorMode::Peak => l.abs().max(r.abs()).max(1e-12),
             DetectorMode::Rms => {
-                let x2 = mono * mono;
+                let x2 = 0.5 * (l * l + r * r);
                 self.rms_state = self.rms_coef * self.rms_state + (1.0 - self.rms_coef) * x2;
                 self.rms_state.max(1e-12).sqrt()
             }
@@ -533,11 +540,11 @@ mod tests {
 
     #[test]
     fn stereo_linked_gain_reduction_is_identical() {
-        // L = loud, R = silent. The detector sums to mono so both
-        // channels receive the same linear gain reduction. We verify
-        // by feeding once with L loud / R silent and once swapped, and
-        // comparing the resulting GR meter value and the ratio
-        // output / input for each channel.
+        // L = loud, R = silent. The stereo-link detector drives both
+        // channels with the same linear gain reduction. We verify by
+        // feeding L loud / R silent and comparing the resulting GR
+        // meter value against the ratio output / input for the loud
+        // channel.
         let mut c = Compressor::new(48_000.0);
         c.set_params(CompressorParams {
             mode: DetectorMode::Peak,
@@ -557,8 +564,8 @@ mod tests {
             c.process_frame(&mut l, &mut r);
         }
         // Snapshot: with R = 0 going in, R out must still be 0 (linked
-        // gain is multiplicative, 0 * g = 0). Detector level depends
-        // only on |L+R|/2, so GR > 0 dB of reduction.
+        // gain is multiplicative, 0 * g = 0). The peak-link detector
+        // reads max(|L|, 0) = |L|, so the loud channel drives reduction.
         let mut l_in = amp;
         let mut r_in = 0.0_f32;
         let l_orig = l_in;
@@ -575,6 +582,44 @@ mod tests {
             "L gain {expected_lin} dB != reported GR {gr} dB"
         );
         assert!(r_in.abs() < 1e-12, "silent R drifted: {r_in}");
+    }
+
+    #[test]
+    fn hard_panned_left_signal_is_compressed() {
+        // A signal hard-panned to L (R silent) sits at -6 dBFS on L.
+        // The peak-link detector sees -6 dB and compresses against the
+        // -9 dB threshold. A mono-sum detector would see -12 dB, below
+        // the threshold, and apply essentially no reduction.
+        let mut c = Compressor::new(48_000.0);
+        c.set_params(CompressorParams {
+            mode: DetectorMode::Peak,
+            threshold_db: -9.0,
+            ratio: 4.0,
+            knee_db: 0.0,
+            attack_ms: 1.0,
+            release_ms: 100.0,
+            makeup_db: 0.0,
+            mix: 1.0,
+        });
+        let amp = 10f32.powf(-6.0 / 20.0); // -6 dBFS
+        let step = 2.0 * std::f32::consts::PI * 1_000.0 / 48_000.0;
+        let mut phase = 0.0_f32;
+        // Track the strongest reduction seen at steady state.
+        let mut strongest_gr = 0.0_f32;
+        for i in 0..16_000 {
+            let s = amp * phase.sin();
+            phase += step;
+            let mut l = s;
+            let mut r = 0.0_f32;
+            c.process_frame(&mut l, &mut r);
+            if i >= 8_000 {
+                strongest_gr = strongest_gr.min(c.gain_reduction_db());
+            }
+        }
+        assert!(
+            strongest_gr < -0.5,
+            "hard-panned L signal was not compressed: gr = {strongest_gr}"
+        );
     }
 
     #[test]

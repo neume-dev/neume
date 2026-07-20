@@ -153,11 +153,13 @@ impl Reverb {
         for (i, line) in self.fdn.iter().enumerate() {
             taps[i] = line.peek(self.fdn_len[i]);
         }
-        // Damp + apply feedback gain.
+        // Damp + apply feedback gain. Flush the recursive damping
+        // state to zero once it decays into the denormal range so a
+        // silent-input tail does not stall the FPU on denormals.
         for (i, tap) in taps.iter_mut().enumerate() {
             let damped = (1.0 - self.damp_coef) * *tap + self.damp_coef * self.damp_state[i];
-            self.damp_state[i] = damped;
-            *tap = damped * self.fb_gain[i];
+            self.damp_state[i] = crate::flush_denormal(damped);
+            *tap = self.damp_state[i] * self.fb_gain[i];
         }
         // Hadamard mixing (in-place fast Walsh-Hadamard transform on
         // N=8 values). After mixing each tap has been combined with
@@ -424,6 +426,44 @@ mod tests {
             let mut r = 0.0;
             rv.process_frame(&mut l, &mut r);
             assert!(l.is_finite() && r.is_finite());
+        }
+    }
+
+    #[test]
+    fn silent_tail_does_not_denormal() {
+        // Excite the tank with an impulse, then run a long stretch of
+        // silence with a short decay so the tail sinks all the way
+        // through the denormal band. At no sample may any recursive
+        // damping state land in the denormal range (which would stall
+        // the FPU on the audio thread): the flush snaps it to exactly
+        // zero instead. By the end of the run the whole tail is zero.
+        let mut rv = Reverb::new(48_000.0);
+        rv.set_params(ReverbParams {
+            predelay_ms: 0.0,
+            decay_s: 0.1,
+            mix: 1.0,
+            ..ReverbParams::default()
+        });
+        let mut l = 1.0_f32;
+        let mut r = 1.0_f32;
+        rv.process_frame(&mut l, &mut r);
+        for _ in 0..(48_000 * 2) {
+            let mut ll = 0.0_f32;
+            let mut rr = 0.0_f32;
+            rv.process_frame(&mut ll, &mut rr);
+            // Every recursive state is either exactly zero or a normal
+            // float (>= f32::MIN_POSITIVE); none sits in the denormal
+            // band (0, f32::MIN_POSITIVE).
+            for &s in &rv.damp_state {
+                assert!(
+                    s == 0.0 || s.abs() >= f32::MIN_POSITIVE,
+                    "denormal damp state leaked: {s:e}"
+                );
+            }
+        }
+        // With the short decay the flush drove the tail to silence.
+        for &s in &rv.damp_state {
+            assert_eq!(s, 0.0, "tail state not flushed to zero: {s:e}");
         }
     }
 

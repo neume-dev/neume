@@ -1,20 +1,25 @@
-//! Lookahead peak limiter with dual-pass envelope smoothing.
+//! Lookahead peak limiter with a linear-attack gain ramp.
 //!
 //! Algorithm follows Geraint Luff's [Designing a straightforward
 //! limiter](https://signalsmith-audio.co.uk/writing/2022/limiter/):
 //!
-//! 1. Push input samples into a lookahead ring buffer.
-//! 2. Track the running peak inside the lookahead window via a
-//!    moving-minimum filter over the *reciprocal* of the required
-//!    gain. This is the "backwards pass": the gain envelope is
-//!    guaranteed to ramp down ahead of every transient because the
-//!    window sees future samples.
-//! 3. Run a forwards-pass attack/release smoother on top of the
-//!    backwards envelope to eliminate the small ripples the
-//!    moving-min introduces at sample boundaries.
-//! 4. Apply the smoothed gain to the delayed input.
+//! 1. Push input samples into a lookahead ring buffer, delaying the
+//!    audio by exactly `lookahead_ms` samples.
+//! 2. For every output sample take the maximum required gain
+//!    reduction over the lookahead window (an O(window) scan over the
+//!    reciprocal of the per-sample required gain, so the max becomes a
+//!    min). Because the window sees each peak `window` samples before
+//!    that peak reaches the output, the target gain drops ahead of the
+//!    transient.
+//! 3. Track the target with a linear ramp on the attack side (gain
+//!    falling) and a one-pole on the release side (gain rising). The
+//!    attack ramp descends fast enough to reach the target within the
+//!    lookahead window, so the gain is at or below the required value
+//!    by the time each peak is output.
+//! 4. Apply the ramped gain to the delayed input.
 //!
-//! The result: a brick-wall ceiling with sub-ms attack and audibly
+//! The result: a true brick-wall ceiling (output samples stay at or
+//! below the ceiling within floating-point epsilon) with an audibly
 //! transparent release. The introduced latency is exactly
 //! `lookahead_ms` samples.
 
@@ -23,7 +28,8 @@ use serde::{Deserialize, Serialize};
 /// Limiter parameters.
 #[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LimiterParams {
-    /// Ceiling in dB. Samples are guaranteed to stay below this.
+    /// Ceiling in dB. Output samples stay at or below this ceiling
+    /// (within floating-point epsilon).
     pub ceiling_db: f32,
     /// Lookahead window in milliseconds (1..20 typical).
     pub lookahead_ms: f32,
@@ -55,8 +61,6 @@ pub struct Limiter {
     ceiling_lin: f32,
     /// Cached coefficient for release-side smoothing.
     release_coef: f32,
-    /// Cached coefficient for attack-side smoothing (much faster).
-    attack_coef: f32,
     /// Size of the lookahead window in samples.
     window: usize,
     /// Last block's gain reduction (dB), exposed for metering.
@@ -79,7 +83,6 @@ impl Limiter {
             smoothed_gain: 1.0,
             ceiling_lin: 1.0,
             release_coef: 0.0,
-            attack_coef: 0.0,
             window: 0,
             last_gr_db: 0.0,
         };
@@ -120,8 +123,8 @@ impl Limiter {
         self.delay_r[self.write & mask] = *right;
 
         // Compute the required gain reduction for *this* sample
-        // (peak vs ceiling). Store the inverse so the moving-max
-        // becomes a moving-min (cheaper to compute incrementally).
+        // (peak vs ceiling), stored as the inverse gain so the window
+        // reduction below is a single max scan.
         let peak = left.abs().max(right.abs()).max(1e-12);
         let inv_gain_now = (peak / self.ceiling_lin).max(1.0);
         self.inv_gain[self.write & mask] = inv_gain_now;
@@ -141,14 +144,20 @@ impl Limiter {
         }
         let target_gain = 1.0 / max_inv_gain;
 
-        // Forwards-pass smoothing. Attack: gain falls fast (toward
-        // the target); release: gain rises slowly (back toward 1).
-        let coef = if target_gain < self.smoothed_gain {
-            self.attack_coef
+        // Attack (gain falling): descend linearly at 1/window per
+        // sample. The gain lives in `[0, 1]`, so this covers the full
+        // range within one lookahead window; since the window reveals
+        // each peak `window` samples before it is output, the gain
+        // reaches the target no later than when the peak arrives, and
+        // the ceiling is never exceeded. Release (gain rising): a
+        // one-pole eases the gain back toward unity.
+        if target_gain < self.smoothed_gain {
+            let attack_step = 1.0 / self.window as f32;
+            self.smoothed_gain = (self.smoothed_gain - attack_step).max(target_gain);
         } else {
-            self.release_coef
-        };
-        self.smoothed_gain = coef * self.smoothed_gain + (1.0 - coef) * target_gain;
+            self.smoothed_gain =
+                self.release_coef * self.smoothed_gain + (1.0 - self.release_coef) * target_gain;
+        }
 
         // Read the delayed input.
         let out_l = self.delay_l[read] * self.smoothed_gain;
@@ -181,9 +190,6 @@ impl Limiter {
         self.window = ((self.params.lookahead_ms.max(0.1) * self.sample_rate / 1000.0) as usize)
             .min(self.delay_l.len() / 2)
             .max(1);
-        // Attack: cover the entire lookahead window in one constant.
-        let attack_samples = (self.window as f32).max(1.0);
-        self.attack_coef = (-std::f32::consts::LN_10 / attack_samples).exp();
         // Release: time-constant given in ms.
         let release_samples =
             (self.params.release_ms.max(0.1) * self.sample_rate / 1000.0).max(1.0);
@@ -228,6 +234,75 @@ mod tests {
         assert!(
             max_out <= ceiling_lin * 1.05,
             "exceeded ceiling: {max_out} > {ceiling_lin}"
+        );
+    }
+
+    #[test]
+    fn worst_case_transient_holds_ceiling() {
+        // Prime with silence, then step to a large peak (4x full
+        // scale) and hold. The linear-attack ramp must have the gain
+        // down to the target by the time the transient reaches the
+        // output, so no sample exceeds the ceiling. Documented epsilon:
+        // the output peak stays at or below ceiling * 1.001.
+        let fs = 48_000.0_f32;
+        let mut l = Limiter::new(fs);
+        l.set_params(LimiterParams {
+            ceiling_db: -1.0,
+            lookahead_ms: 5.0,
+            release_ms: 100.0,
+        });
+        let ceiling_lin = 10f32.powf(-1.0 / 20.0);
+        // Prime the lookahead with silence.
+        for _ in 0..2_000 {
+            let mut lc = 0.0_f32;
+            let mut rc = 0.0_f32;
+            l.process_frame(&mut lc, &mut rc);
+        }
+        // Step to a large sustained peak and hold well past the window.
+        let mut max_out = 0.0_f32;
+        for _ in 0..20_000 {
+            let mut lc = 4.0_f32;
+            let mut rc = 4.0_f32;
+            l.process_frame(&mut lc, &mut rc);
+            max_out = max_out.max(lc.abs()).max(rc.abs());
+        }
+        assert!(
+            max_out <= ceiling_lin * 1.001,
+            "worst-case transient exceeded ceiling: {max_out} > {ceiling_lin}"
+        );
+    }
+
+    /// A single-sample impulse to a large peak must also be clamped:
+    /// the lookahead ramp catches it before it reaches the output.
+    #[test]
+    fn worst_case_impulse_holds_ceiling() {
+        let fs = 48_000.0_f32;
+        let mut l = Limiter::new(fs);
+        l.set_params(LimiterParams {
+            ceiling_db: -0.3,
+            lookahead_ms: 5.0,
+            release_ms: 100.0,
+        });
+        let ceiling_lin = 10f32.powf(-0.3 / 20.0);
+        for _ in 0..2_000 {
+            let mut lc = 0.0_f32;
+            let mut rc = 0.0_f32;
+            l.process_frame(&mut lc, &mut rc);
+        }
+        // Single huge impulse, then silence.
+        let mut lc = 8.0_f32;
+        let mut rc = 8.0_f32;
+        l.process_frame(&mut lc, &mut rc);
+        let mut max_out = lc.abs().max(rc.abs());
+        for _ in 0..4_000 {
+            let mut lc = 0.0_f32;
+            let mut rc = 0.0_f32;
+            l.process_frame(&mut lc, &mut rc);
+            max_out = max_out.max(lc.abs()).max(rc.abs());
+        }
+        assert!(
+            max_out <= ceiling_lin * 1.001,
+            "worst-case impulse exceeded ceiling: {max_out} > {ceiling_lin}"
         );
     }
 

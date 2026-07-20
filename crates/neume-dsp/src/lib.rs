@@ -49,3 +49,16 @@ pub use lufs::{LUFS_FLOOR, LoudnessMeter};
 pub use reverb::{Reverb, ReverbParams};
 pub use saturator::{Curve, Saturator, SaturatorParams};
 pub use spectrum::{Spectrum, SpectrumFrame, SpectrumParams, Weighting};
+
+/// Flush a recursive filter or feedback state to zero once it drops
+/// into the denormal range. Denormal floats force the FPU onto a slow
+/// microcode path, so a recursive processor whose input has gone
+/// silent (a reverb or delay tail decaying toward zero) would spike
+/// CPU as its state lingers in denormal magnitudes. Snapping the
+/// state to zero below `1e-20` keeps the loop on the fast path with no
+/// audible effect (the threshold is 100 dB below the -60 dB tail end).
+#[inline]
+#[must_use]
+pub(crate) fn flush_denormal(x: f32) -> f32 {
+    if x.abs() < 1e-20 { 0.0 } else { x }
+}

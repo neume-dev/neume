@@ -765,9 +765,16 @@ fn apply_event(
                 // Drums are one-shot; ignore note-off.
                 return;
             }
+            let sustain = channels[channel as usize & 0x0F].sustain;
             for v in &mut *voices {
                 if v.is_active() && v.channel == channel && v.note == key && v.is_held() {
-                    v.note_off();
+                    if sustain {
+                        // Pedal down: hold the note and defer its
+                        // release until CC64 lifts.
+                        v.sustained = true;
+                    } else {
+                        v.note_off();
+                    }
                 }
             }
         }
@@ -777,11 +784,27 @@ fn apply_event(
                 1 => ch.mod_wheel = f32::from(val) / 127.0,
                 7 => ch.volume = (f32::from(val) / 127.0).clamp(0.0, 1.5),
                 10 => ch.pan = (f32::from(val) - 64.0) / 64.0,
-                64 => ch.sustain = val >= 64,
+                64 => {
+                    let down = val >= 64;
+                    ch.sustain = down;
+                    if !down {
+                        // Pedal up: release every voice on this channel
+                        // that was held only by the pedal.
+                        for v in &mut *voices {
+                            if v.is_active() && v.channel == channel && v.sustained {
+                                v.sustained = false;
+                                v.note_off();
+                            }
+                        }
+                    }
+                }
                 91 => ch.reverb_send = f32::from(val) / 127.0,
                 120 | 123 => {
+                    // Force-release overrides the pedal: clear the hold
+                    // and release unconditionally.
                     for v in &mut *voices {
                         if v.is_active() && v.channel == channel {
+                            v.sustained = false;
                             v.note_off();
                         }
                     }
@@ -797,6 +820,7 @@ fn apply_event(
         PendingKind::AllNotesOff { channel } => {
             for v in &mut *voices {
                 if v.is_active() && v.channel == channel {
+                    v.sustained = false;
                     v.note_off();
                 }
             }
@@ -1065,6 +1089,63 @@ mod tests {
             synth.render_block(&mut buf, 2 * 1024);
         }
         assert_eq!(synth.voice_count(), 0);
+    }
+
+    #[test]
+    fn cc64_sustain_holds_note_until_pedal_up() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        // Pedal down, play a note, then release the key while held.
+        synth.cc(0, 64, 127, 0);
+        synth.note_on(0, 60, 100, 0);
+        let mut buf = vec![0.0_f32; 4 * 1024];
+        synth.render_block(&mut buf, 256);
+        assert_eq!(synth.voice_count(), 1);
+        synth.note_off(0, 60, 0);
+        // Drain many blocks: with the pedal down the note must keep
+        // ringing (its gate stays held).
+        for _ in 0..64 {
+            synth.render_block(&mut buf, 2 * 1024);
+        }
+        assert_eq!(
+            synth.voice_count(),
+            1,
+            "sustained note released despite pedal down"
+        );
+        assert!(
+            synth
+                .voices
+                .iter()
+                .any(|v| v.is_active() && v.note == 60 && v.is_held()),
+            "sustained voice should still be gate-held"
+        );
+        // Lift the pedal: the note now releases and decays to silence.
+        synth.cc(0, 64, 0, 0);
+        for _ in 0..64 {
+            synth.render_block(&mut buf, 2 * 1024);
+        }
+        assert_eq!(synth.voice_count(), 0, "pedal-up did not release the note");
+    }
+
+    #[test]
+    fn cc120_force_release_overrides_sustain() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.cc(0, 64, 127, 0); // pedal down
+        synth.note_on(0, 60, 100, 0);
+        let mut buf = vec![0.0_f32; 4 * 1024];
+        synth.render_block(&mut buf, 256);
+        synth.note_off(0, 60, 0); // deferred by the pedal
+        synth.render_block(&mut buf, 256);
+        assert_eq!(synth.voice_count(), 1);
+        // CC120 (all sound off) force-releases even with the pedal down.
+        synth.cc(0, 120, 0, 0);
+        for _ in 0..64 {
+            synth.render_block(&mut buf, 2 * 1024);
+        }
+        assert_eq!(
+            synth.voice_count(),
+            0,
+            "force-release did not override sustain"
+        );
     }
 
     #[test]
