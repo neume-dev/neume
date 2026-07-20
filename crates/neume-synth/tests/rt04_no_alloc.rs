@@ -1,15 +1,14 @@
-//! Counting-allocator proof for RT-04. Once a [`Voice`] is warmed up,
-//! rendering every engine kind and switching the active kind on
-//! note-on performs no heap allocation. This pins the two RT-04
-//! guarantees together: `PatchParams` is copied (never cloned) onto
-//! the voice, and every engine is preallocated in `Voice::new` (no
-//! `Box::new` on note-on).
+//! Counting-allocator proof for RT-04 and RT-18. Once a [`Voice`] is
+//! warmed up, rendering every engine kind and switching the active kind
+//! on note-on performs no heap allocation. This pins three guarantees:
+//! `PatchParams` is copied (never cloned) onto the voice, every engine
+//! is preallocated in `Voice::new` (no `Box::new` on note-on), and the
+//! wavetable / sample engines resolve their registry entry by cloning a
+//! shared `Arc` (a reference-count bump) rather than deep-copying the
+//! table frames or sample clip.
 //!
-//! The wavetable and sample engines clone their table / clip out of the
-//! registry on note-on; that registry copy is a separate concern from
-//! RT-04 (which removes the patch `String` clone and the per-kind
-//! engine box), so those two kinds are re-triggered only during warm-up.
-//! Their per-block render path is still measured for zero allocation.
+//! All five kinds are measured in both windows: the steady-state per-
+//! block render and the kind-switching note-on.
 
 // A global allocator hook is inherently `unsafe`; the crate otherwise
 // denies unsafe code, so this test opts back in for its allocator shim.
@@ -124,10 +123,7 @@ fn playing_every_kind_after_warm_up_does_not_allocate() {
 
     // Measured window 1: steady-state render of every engine kind. The
     // per-block path copies `PatchParams` (a `Copy` value) and touches
-    // no heap for any of the five engines. The `note_on` that selects
-    // the kind is left outside the counting window because the wavetable
-    // and sample engines clone their registry entry there (out of RT-04
-    // scope); only the block render is measured.
+    // no heap for any of the five engines.
     let mut render_allocs = 0usize;
     for (_, note, patch) in &kinds {
         voice.note_on(0, *note, 100, patch, 1, &wavetables, &samples);
@@ -141,26 +137,15 @@ fn playing_every_kind_after_warm_up_does_not_allocate() {
         render_allocs += ALLOCS.load(Ordering::SeqCst);
     }
 
-    // Wavetable / sample note_on clone their registry entry (out of RT-04
-    // scope), so the kind-switch allocation check covers the three kinds
-    // whose note_on RT-04 makes allocation-free: subtractive, fm, drum.
-    let switch_kinds: Vec<&(VoiceKindTag, u8, Patch)> = kinds
-        .iter()
-        .filter(|(k, _, _)| {
-            matches!(
-                k,
-                VoiceKindTag::Subtractive | VoiceKindTag::Fm | VoiceKindTag::Drum
-            )
-        })
-        .collect();
-
     // Measured window 2: repeatedly switch the active engine kind on
-    // note-on. RT-04 preallocates every engine, so no `Box::new` runs,
-    // and `PatchParams` copies in with no `String` clone.
+    // note-on across all five kinds. RT-04 preallocates every engine, so
+    // no `Box::new` runs and `PatchParams` copies in with no `String`
+    // clone; RT-18 makes the wavetable and sample note_on resolve their
+    // registry entry by `Arc` clone, so neither deep-copies its data.
     ALLOCS.store(0, Ordering::SeqCst);
     COUNTING.store(true, Ordering::SeqCst);
     for round in 0..16u64 {
-        for (_, note, patch) in &switch_kinds {
+        for (_, note, patch) in &kinds {
             voice.note_on(0, *note, 100, patch, 2 + round, &wavetables, &samples);
             out.fill(0.0);
             voice.process_block(&mut out, frames, 0.0, 0.0, 1.0, 0.0);

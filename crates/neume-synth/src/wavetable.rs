@@ -39,6 +39,7 @@
 //!   theory.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::env::Adsr;
 use crate::filter::{FilterMode, Svf};
@@ -231,9 +232,13 @@ fn read_cubic(table: &[f32], p: f32, len: usize) -> f32 {
 }
 
 /// Registry of named wavetables keyed by `u32` id.
+///
+/// Tables are stored behind an [`Arc`] so a voice resolves its table
+/// at note-on by bumping a reference count, never deep-copying the
+/// frame / mipmap data on the audio thread.
 #[derive(Clone, Debug)]
 pub struct WavetableRegistry {
-    tables: HashMap<u32, Wavetable>,
+    tables: HashMap<u32, Arc<Wavetable>>,
 }
 
 impl WavetableRegistry {
@@ -249,17 +254,19 @@ impl WavetableRegistry {
     pub fn insert(&mut self, id: u32, samples: Vec<f32>) {
         let frame_len = samples.len();
         let frame = WavetableFrame::from_samples(samples);
-        self.tables.insert(id, Wavetable::single(frame, frame_len));
+        self.tables
+            .insert(id, Arc::new(Wavetable::single(frame, frame_len)));
     }
 
     /// Insert (or replace) a multi-frame morphing table.
     pub fn insert_multi(&mut self, id: u32, table: Wavetable) {
-        self.tables.insert(id, table);
+        self.tables.insert(id, Arc::new(table));
     }
 
-    /// Look up a table by id.
+    /// Look up a table by id. The returned handle is an [`Arc`]; cloning
+    /// it shares the table without copying its frame data.
     #[must_use]
-    pub fn get(&self, id: u32) -> Option<&Wavetable> {
+    pub fn get(&self, id: u32) -> Option<&Arc<Wavetable>> {
         self.tables.get(&id)
     }
 
@@ -380,7 +387,8 @@ impl WavetableRegistry {
     /// regenerating the additive sum.
     fn insert_partials(&mut self, id: u32, partials: &[(f32, f32)]) {
         let frame = WavetableFrame::from_partials(TABLE_LEN, partials);
-        self.tables.insert(id, Wavetable::single(frame, TABLE_LEN));
+        self.tables
+            .insert(id, Arc::new(Wavetable::single(frame, TABLE_LEN)));
     }
 }
 
@@ -397,7 +405,7 @@ impl Default for WavetableRegistry {
 #[derive(Clone, Debug)]
 pub struct WavetableVoice {
     sample_rate: f32,
-    table: Wavetable,
+    table: Arc<Wavetable>,
     phase: f32,
     amp_env: Adsr,
     filt_env: Adsr,
@@ -415,6 +423,10 @@ pub struct WavetableVoice {
     /// can write to it per-block for animated morph effects.
     z_pos: f32,
     samples_since_trigger: u32,
+    /// Audible default used when a registry lookup finds neither the
+    /// requested id nor id 0. Built once at construction and shared by
+    /// `Arc` clone, so the fallback path allocates nothing on note-on.
+    fallback: Arc<Wavetable>,
 }
 
 impl WavetableVoice {
@@ -422,12 +434,17 @@ impl WavetableVoice {
     #[must_use]
     pub fn new(sample_rate: f32) -> Self {
         let sr = sample_rate.max(1.0);
-        // Default to a single-zero table so an idle voice has a
-        // legitimate (silent) frame to read from.
-        let dummy = Wavetable::single(WavetableFrame::from_samples(vec![0.0; 4]), 4);
+        // Build the sine fallback once and use it as the idle table too.
+        // An idle voice is silent because `process_block` returns before
+        // reading the table while the amp envelope is inactive, so the
+        // table content is immaterial until the first note-on.
+        let fallback = Arc::new(Wavetable::single(
+            WavetableFrame::from_partials(TABLE_LEN, &[(1.0, 1.0)]),
+            TABLE_LEN,
+        ));
         Self {
             sample_rate: sr,
-            table: dummy,
+            table: Arc::clone(&fallback),
             phase: 0.0,
             amp_env: Adsr::new(sr),
             filt_env: Adsr::new(sr),
@@ -442,6 +459,7 @@ impl WavetableVoice {
             note: 0,
             z_pos: 0.0,
             samples_since_trigger: 0,
+            fallback,
         }
     }
 
@@ -464,17 +482,13 @@ impl WavetableVoice {
         self.velocity = (f32::from(velocity) / 127.0).clamp(0.0, 1.0);
         self.params = patch.params;
         let id = patch.wavetable_id;
-        let table = registry
-            .get(id)
-            .or_else(|| registry.get(0))
-            .cloned()
-            .unwrap_or_else(|| {
-                Wavetable::single(
-                    WavetableFrame::from_partials(TABLE_LEN, &[(1.0, 1.0)]),
-                    TABLE_LEN,
-                )
-            });
-        self.table = table;
+        // Resolve the table by cloning an `Arc`, a reference-count bump
+        // with no frame-data copy on the audio thread. A registry missing
+        // both the requested id and id 0 falls back to the pre-built sine.
+        self.table = match registry.get(id).or_else(|| registry.get(0)) {
+            Some(table) => Arc::clone(table),
+            None => Arc::clone(&self.fallback),
+        };
         self.phase = 0.0;
         self.amp_env.set_params(self.params.amp_env);
         self.filt_env.set_params(self.params.filt_env);
