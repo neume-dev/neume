@@ -410,6 +410,57 @@ fn idempotent_switch_to_same_view_preserves_source_bytewise() {
     assert_eq!(after, before);
 }
 
+#[test]
+fn failed_translation_preserves_buffer() {
+    // A source that cannot be parsed in the active view must not be
+    // destroyed by a view switch. Put malformed SuperCollider in the
+    // SuperCollider view, then request a switch to Tidal: the
+    // translation fails at the parse step, so the switch is refused,
+    // the buffer is left byte-for-byte unchanged, the active view
+    // stays SuperCollider, and an error diagnostic naming the target
+    // is pushed.
+    //
+    // The malformed sample is a short run of stray tokens the foreign
+    // grammar rejects promptly. A malformed neume buffer cannot stand
+    // in for it: the neume registry parse path carries no deadline, so
+    // any unparseable neume input drives tree-sitter error recovery
+    // into a non-terminating blowup (tracked as a separate IO backlog
+    // task).
+    let mut h = E2eApp::new(160, 40);
+    h.app_mut().active_language_view = LanguageView::SuperCollider;
+    let malformed = ") ) ]";
+    set_source(&mut h, malformed);
+    let before = source_text(&h);
+
+    let switched = h.app_mut().switch_language_view(LanguageView::Tidal);
+
+    assert!(
+        !switched,
+        "switch should be refused on a failed translation"
+    );
+    assert_eq!(
+        source_text(&h),
+        before,
+        "source buffer was mutated by a failed translation",
+    );
+    assert_eq!(
+        h.app().active_language_view,
+        LanguageView::SuperCollider,
+        "active view changed despite a failed translation",
+    );
+    let msg = h
+        .app()
+        .snapshot
+        .last_message()
+        .expect("a diagnostic should be surfaced on a failed translation");
+    assert!(msg.error, "the diagnostic should be flagged as an error");
+    assert!(
+        msg.text.contains("Tidal"),
+        "the diagnostic should name the target language; got: {}",
+        msg.text,
+    );
+}
+
 // Force `App` to stay reachable from the harness module.
 const _: fn() = || {
     let _ = std::mem::size_of::<App>();

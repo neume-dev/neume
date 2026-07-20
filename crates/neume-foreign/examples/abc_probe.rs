@@ -16,5 +16,6 @@ fn main() {
         ],
         complement: vec![],
     };
-    println!("--EMITTED--\n{}\n----", emit(&p));
+    let emitted = emit(&p).expect("abc emit");
+    println!("--EMITTED--\n{emitted}\n----");
 }

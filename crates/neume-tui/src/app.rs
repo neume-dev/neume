@@ -1590,23 +1590,36 @@ impl App {
     /// source pane in the new language and refresh the
     /// playback-highlight span tables against the new displayed
     /// source. Mirrors what the Ctrl-Shift-L Enter key-handler does.
-    pub fn switch_language_view(&mut self, target: crate::language_view::LanguageView) {
+    /// Switch the active language view to `target`. Returns `true`
+    /// when the switch completed. When the source cannot be
+    /// translated into `target`, the switch is refused: the source
+    /// buffer and the active view are left untouched, a diagnostic is
+    /// pushed, and the function returns `false` so callers can skip
+    /// any success messaging.
+    pub fn switch_language_view(&mut self, target: crate::language_view::LanguageView) -> bool {
         let from = self.active_language_view;
-        if from != target {
-            self.retranslate_source(from, target);
+        if from != target && !self.retranslate_source(from, target) {
+            return false;
         }
         self.active_language_view = target;
         self.refresh_voice_spans_for_active_view();
+        true
     }
 
     /// Re-emit the current source-pane text in `to` after parsing it
     /// in `from`. Neume is the hub: every cross-view translation goes
     /// through the canonical [`ProgramView`].
+    ///
+    /// Returns `true` when the translation succeeded and the buffer
+    /// was replaced. On a parse or emit failure the buffer is left
+    /// unchanged, a diagnostic naming the target language and error is
+    /// pushed, and the function returns `false` so a failed
+    /// translation never destroys the user's source.
     fn retranslate_source(
         &mut self,
         from: crate::language_view::LanguageView,
         to: crate::language_view::LanguageView,
-    ) {
+    ) -> bool {
         let current: String = self
             .source
             .lines()
@@ -1614,9 +1627,19 @@ impl App {
             .cloned()
             .collect::<Vec<_>>()
             .join("\n");
-        let translated = neume_foreign::views::translate(from, to, &current);
-        let lines: Vec<String> = translated.lines().map(str::to_owned).collect();
-        self.source = tui_textarea::TextArea::from(lines);
+        match neume_foreign::views::translate(from, to, &current) {
+            Ok(translated) => {
+                let lines: Vec<String> = translated.lines().map(str::to_owned).collect();
+                self.source = tui_textarea::TextArea::from(lines);
+                true
+            }
+            Err(err) => {
+                let label = crate::language_view::label(to);
+                self.snapshot
+                    .push_message(format!("{label} view unavailable: {err}"), true);
+                false
+            }
+        }
     }
 
     /// Recompute [`Self::voice_spans`] (and the fine-grained
@@ -1678,11 +1701,13 @@ impl App {
             }
             KeyCode::Enter => {
                 let to = self.language_view_menu.current();
-                self.switch_language_view(to);
+                let switched = self.switch_language_view(to);
                 self.show_language_view = false;
-                let label = crate::language_view::label(to);
-                self.snapshot
-                    .push_message(format!("language view: {label}"), false);
+                if switched {
+                    let label = crate::language_view::label(to);
+                    self.snapshot
+                        .push_message(format!("language view: {label}"), false);
+                }
             }
             _ => {}
         }

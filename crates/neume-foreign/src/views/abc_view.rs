@@ -20,7 +20,7 @@
 use panproto_parse::LayoutPolicy;
 use panproto_schema::{Protocol, SchemaBuilder};
 
-use crate::registry::{Language, Registry};
+use crate::registry::{Language, LanguageError, Registry};
 
 use super::ProgramView;
 #[cfg(test)]
@@ -50,9 +50,13 @@ fn protocol() -> Protocol {
 
 /// Emit a [`ProgramView`] as ABC notation source via one
 /// SchemaBuilder → `pretty_with_protocol` pass.
-#[must_use]
-pub fn emit(pv: &ProgramView) -> String {
-    emit_inner(pv).unwrap_or_default()
+///
+/// # Errors
+///
+/// Returns [`LanguageError::Parse`] when schema construction or the
+/// grammar's pretty pass fails.
+pub fn emit(pv: &ProgramView) -> Result<String, LanguageError> {
+    emit_inner(pv).map_err(LanguageError::Parse)
 }
 
 fn emit_inner(pv: &ProgramView) -> Result<String, String> {
@@ -137,8 +141,12 @@ fn emit_inner(pv: &ProgramView) -> Result<String, String> {
 }
 
 /// Parse ABC notation source into a [`ProgramView`].
-#[must_use]
-pub fn parse(src: &str) -> ProgramView {
+///
+/// # Errors
+///
+/// Returns [`LanguageError::Parse`] when the ABC grammar rejects
+/// `src`. Empty input yields `Ok(ProgramView::default())`.
+pub fn parse(src: &str) -> Result<ProgramView, LanguageError> {
     parse_foreign_view(&SPEC, src)
 }
 
@@ -157,6 +165,6 @@ mod tests {
             }],
             complement: vec![],
         };
-        assert_eq!(parse(&emit(&p)), p);
+        assert_eq!(parse(&emit(&p).expect("emit abc")).expect("parse abc"), p);
     }
 }

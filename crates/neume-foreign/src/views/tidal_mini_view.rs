@@ -21,7 +21,7 @@
 //! round-trip-everywhere claim; the self-loop identity (parse ∘ emit
 //! on a single-voice ProgramView) still holds.
 
-use crate::registry::{Language, Registry};
+use crate::registry::{Language, LanguageError, Registry};
 
 use super::{ProgramView, VoiceView};
 
@@ -32,38 +32,47 @@ use super::{ProgramView, VoiceView};
 /// surrounding quotes before handing the inner mini-text to the
 /// grammar, since `tidal_mini`'s root production is a bare event
 /// stream, not a quoted literal.
-#[must_use]
-pub fn emit(pv: &ProgramView) -> String {
+///
+/// # Errors
+///
+/// Returns [`LanguageError::Parse`] when the first voice's body fails
+/// to parse through the `tidal_mini` grammar or the grammar's emit
+/// pass fails. A [`ProgramView`] with no voices is a valid empty
+/// program and yields `Ok(String::new())`.
+pub fn emit(pv: &ProgramView) -> Result<String, LanguageError> {
     let Some(v) = pv.voices.first() else {
-        return String::new();
+        return Ok(String::new());
     };
     let inner = strip_outer_quotes(&v.body);
     let reg = Registry::global();
-    let schema = match reg.parse(Language::TidalMini, inner.as_bytes(), "view.mini") {
-        Ok(s) => s,
-        Err(_) => return String::new(),
-    };
-    match reg.inner().emit_with_protocol("tidal_mini", &schema) {
-        Ok(bytes) => String::from_utf8(bytes).unwrap_or_default(),
-        Err(_) => String::new(),
-    }
+    let schema = reg.parse(Language::TidalMini, inner.as_bytes(), "view.mini")?;
+    let bytes = reg
+        .inner()
+        .emit_with_protocol("tidal_mini", &schema)
+        .map_err(|e| LanguageError::Parse(format!("{e}")))?;
+    String::from_utf8(bytes).map_err(|e| LanguageError::Parse(format!("{e}")))
 }
 
 /// Parse a Tidal mini-notation source through the real `tidal_mini`
 /// grammar and wrap it as a single anonymous voice.
-#[must_use]
-pub fn parse(src: &str) -> ProgramView {
+///
+/// # Errors
+///
+/// Returns [`LanguageError::Parse`] when the `tidal_mini` grammar
+/// rejects `src`. Empty input yields `Ok(ProgramView::default())`.
+pub fn parse(src: &str) -> Result<ProgramView, LanguageError> {
     let reg = Registry::global();
     let trimmed = src.trim();
     if trimmed.is_empty() {
-        return ProgramView::default();
+        return Ok(ProgramView::default());
     }
-    if reg
-        .parse(Language::TidalMini, trimmed.as_bytes(), "view.mini")
-        .is_err()
-    {
-        return ProgramView::default();
-    }
+    let schema = reg.parse(Language::TidalMini, trimmed.as_bytes(), "view.mini")?;
+    // The mini-notation string is the content itself; this view walks
+    // no canonical neume markers out of it, so there is nothing to
+    // recover past a syntax error. Any recovered `ERROR` vertex is a
+    // genuine parse failure. Valid mini-notation recovers no `ERROR`
+    // node, so well-formed input still parses.
+    super::foreign_common::reject_error_nodes(&schema, Language::TidalMini, false)?;
     let body = if trimmed.starts_with('"') && trimmed.ends_with('"') {
         trimmed.to_owned()
     } else {
@@ -73,7 +82,7 @@ pub fn parse(src: &str) -> ProgramView {
         s.push('"');
         s
     };
-    ProgramView {
+    Ok(ProgramView {
         bpm: None,
         voices: vec![VoiceView {
             name: "unnamed".into(),
@@ -81,7 +90,7 @@ pub fn parse(src: &str) -> ProgramView {
             body,
         }],
         complement: vec![],
-    }
+    })
 }
 
 fn strip_outer_quotes(body: &str) -> String {
@@ -108,6 +117,9 @@ mod tests {
             }],
             complement: vec![],
         };
-        assert_eq!(parse(&emit(&p)), p);
+        assert_eq!(
+            parse(&emit(&p).expect("emit tidal_mini")).expect("parse tidal_mini"),
+            p
+        );
     }
 }

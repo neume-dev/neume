@@ -55,18 +55,19 @@ use panproto_parse::LayoutPolicy;
 use panproto_schema::{Protocol, Schema, SchemaBuilder};
 
 use crate::bridges::tidal_full::{ChannelKind, TidalConnection, tidal_to_connections};
-use crate::registry::{Language, Registry};
+use crate::registry::{Language, LanguageError, Registry};
 
 use super::{ProgramView, VoiceView};
 
 /// Emit a [`ProgramView`] as Tidal Cycles (Haskell-host) source via
 /// one SchemaBuilder → `pretty_with_protocol` pass.
-#[must_use]
-pub fn emit(pv: &ProgramView) -> String {
-    match emit_inner(pv) {
-        Ok(text) => text,
-        Err(_) => String::new(),
-    }
+///
+/// # Errors
+///
+/// Returns [`LanguageError::Parse`] when schema construction or the
+/// grammar's pretty pass fails.
+pub fn emit(pv: &ProgramView) -> Result<String, LanguageError> {
+    emit_inner(pv).map_err(LanguageError::Parse)
 }
 
 fn emit_inner(pv: &ProgramView) -> Result<String, String> {
@@ -621,22 +622,28 @@ fn voice_body_kind(schema: &panproto_schema::Schema) -> Option<String> {
 /// Parse Tidal Cycles source through the real `lang-haskell` grammar
 /// (via [`tidal_to_connections`]) and project the discovered
 /// [`TidalConnection`]s into a [`ProgramView`].
-#[must_use]
-pub fn parse(src: &str) -> ProgramView {
+///
+/// # Errors
+///
+/// Returns [`LanguageError::Parse`] when the Haskell grammar rejects
+/// `src` or the Tidal connection walk fails. Empty input yields
+/// `Ok(ProgramView::default())`.
+pub fn parse(src: &str) -> Result<ProgramView, LanguageError> {
     let mut pv = ProgramView::default();
     if src.trim().is_empty() {
-        return pv;
+        return Ok(pv);
     }
     let bytes = src.as_bytes();
-    if let Ok(schema) = Registry::global().parse(Language::Tidal, bytes, "view.hs") {
-        pv.bpm = extract_setcps_bpm(&schema);
-    }
-    let connections = match tidal_to_connections(bytes) {
-        Ok(c) => c,
-        Err(_) => return pv,
-    };
+    let schema = Registry::global().parse(Language::Tidal, bytes, "view.hs")?;
+    pv.bpm = extract_setcps_bpm(&schema);
+    let connections =
+        tidal_to_connections(bytes).map_err(|e| LanguageError::Parse(format!("{e}")))?;
     pv.voices = connections.iter().map(connection_to_voice).collect();
-    pv
+    // A recovered `ERROR` vertex is a real syntax error only when no
+    // connection or tempo was recovered from the parse.
+    let recovered_content = !pv.voices.is_empty() || pv.bpm.is_some();
+    super::foreign_common::reject_error_nodes(&schema, Language::Tidal, recovered_content)?;
+    Ok(pv)
 }
 
 fn connection_to_voice(c: &TidalConnection) -> VoiceView {
@@ -839,7 +846,7 @@ mod tests {
 
     #[test]
     fn emit_uses_grammar_pretty_for_full_tidal_program() {
-        let text = emit(&pv());
+        let text = emit(&pv()).expect("emit tidal");
         eprintln!("EMITTED:\n{text}");
         // setcps tempo preamble.
         assert!(text.contains("setcps"), "expected setcps in:\n{text}",);
@@ -873,8 +880,8 @@ mod tests {
     #[test]
     fn round_trip_mini_string_voices() {
         let p = pv();
-        let text = emit(&p);
-        let recovered = parse(&text);
+        let text = emit(&p).expect("emit tidal");
+        let recovered = parse(&text).expect("parse tidal");
         assert_eq!(recovered, p, "round-trip failed:\n{text}");
     }
 
@@ -889,16 +896,16 @@ mod tests {
             }],
             complement: vec![],
         };
-        let text = emit(&p);
-        let recovered = parse(&text);
+        let text = emit(&p).expect("emit tidal");
+        let recovered = parse(&text).expect("parse tidal");
         assert_eq!(recovered, p, "expression-body round-trip failed:\n{text}");
     }
 
     #[test]
     fn empty_program_emits_only_haskell_root_and_parses_back_empty() {
         let p = ProgramView::default();
-        let text = emit(&p);
-        let recovered = parse(&text);
+        let text = emit(&p).expect("emit tidal");
+        let recovered = parse(&text).expect("parse tidal");
         assert_eq!(recovered.voices.len(), 0);
         assert_eq!(recovered.bpm, None);
     }

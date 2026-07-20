@@ -46,7 +46,7 @@ use panproto_schema::{Protocol, Schema, SchemaBuilder};
 use crate::bridges::lilypond::lilypond_to_pattern;
 use crate::bridges::lilypond_emit::{midi_pitch_to_lilypond, ticks_to_lilypond_duration};
 use crate::bridges::tidal_mini::{pattern_to_mini_string_for_bus, tidal_mini_to_pattern};
-use crate::registry::{Language, Registry};
+use crate::registry::{Language, LanguageError, Registry};
 
 use super::{ProgramView, VoiceView};
 
@@ -71,17 +71,12 @@ fn lilypond_protocol() -> Protocol {
 /// Emit a [`ProgramView`] as Lilypond source via one SchemaBuilder
 /// → `pretty_with_protocol` pass.
 ///
-/// On schema-construction or pretty-emit failure the function
-/// returns an empty string; the unit tests cover the happy paths.
-/// A schema-builder error here would indicate a workspace-local
-/// bug (we control every vertex/edge construction), so a silent
-/// fallback is safer than a panic on the TUI's render hot path.
-#[must_use]
-pub fn emit(pv: &ProgramView) -> String {
-    match emit_inner(pv) {
-        Ok(text) => text,
-        Err(_) => String::new(),
-    }
+/// # Errors
+///
+/// Returns [`LanguageError::Parse`] when schema construction or the
+/// grammar's pretty pass fails.
+pub fn emit(pv: &ProgramView) -> Result<String, LanguageError> {
+    emit_inner(pv).map_err(LanguageError::Parse)
 }
 
 fn emit_inner(pv: &ProgramView) -> Result<String, String> {
@@ -339,20 +334,25 @@ fn strip_quoted(s: &str) -> Option<&str> {
 
 /// Parse Lilypond source through the registered grammar and project
 /// the parsed Schema's voice blocks back into a [`ProgramView`].
-#[must_use]
-pub fn parse(src: &str) -> ProgramView {
+///
+/// # Errors
+///
+/// Returns [`LanguageError::Parse`] when the Lilypond grammar rejects
+/// `src`. Empty input yields `Ok(ProgramView::default())`.
+pub fn parse(src: &str) -> Result<ProgramView, LanguageError> {
     let mut pv = ProgramView::default();
     if src.trim().is_empty() {
-        return pv;
+        return Ok(pv);
     }
     let reg = Registry::global();
-    let schema = match reg.parse(Language::Lilypond, src.as_bytes(), "view.ly") {
-        Ok(s) => s,
-        Err(_) => return pv,
-    };
+    let schema = reg.parse(Language::Lilypond, src.as_bytes(), "view.ly")?;
     pv.bpm = extract_tempo_bpm(&schema);
     pv.voices = extract_voices(&schema, src.as_bytes());
-    pv
+    // A recovered `ERROR` vertex is a real syntax error only when no
+    // voice or tempo was recovered from the parse.
+    let recovered_content = !pv.voices.is_empty() || pv.bpm.is_some();
+    super::foreign_common::reject_error_nodes(&schema, Language::Lilypond, recovered_content)?;
+    Ok(pv)
 }
 
 fn extract_tempo_bpm(schema: &Schema) -> Option<u32> {
@@ -632,7 +632,7 @@ mod tests {
             }],
             complement: vec![],
         };
-        let text = emit(&pv);
+        let text = emit(&pv).expect("emit lilypond");
         eprintln!("EMITTED:\n{text}");
         // The wrapper tokens — \new, =, "kick__drums" — must
         // surface; v0.50.0 of panproto-parse is where this became
@@ -673,8 +673,8 @@ mod tests {
             }],
             complement: vec![],
         };
-        let text = emit(&pv);
-        let recovered = parse(&text);
+        let text = emit(&pv).expect("emit lilypond");
+        let recovered = parse(&text).expect("parse lilypond");
         assert_eq!(recovered, pv, "round-trip failed:\n{text}");
     }
 
@@ -689,8 +689,8 @@ mod tests {
             }],
             complement: vec![],
         };
-        let text = emit(&pv);
-        let recovered = parse(&text);
+        let text = emit(&pv).expect("emit lilypond");
+        let recovered = parse(&text).expect("parse lilypond");
         assert_eq!(recovered, pv, "expression body round-trip failed:\n{text}");
     }
 }

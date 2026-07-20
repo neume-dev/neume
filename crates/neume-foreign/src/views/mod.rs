@@ -63,7 +63,7 @@ pub mod tidal_mini_view;
 pub mod tidal_view;
 pub mod voice_spans;
 
-use crate::registry::Language;
+use crate::registry::{Language, LanguageError};
 
 /// Canonical, language-agnostic program shape that every view
 /// emits/parses. The hub form: the neume `Program` projected to its
@@ -99,10 +99,15 @@ pub struct VoiceView {
 }
 
 /// Emit a [`ProgramView`] as source text in the given language.
-#[must_use]
-pub fn emit_view(language: Language, pv: &ProgramView) -> String {
+///
+/// # Errors
+///
+/// Returns [`LanguageError`] when a foreign grammar's schema build or
+/// pretty-print pass fails. Native neume emission is infallible and
+/// always yields `Ok`.
+pub fn emit_view(language: Language, pv: &ProgramView) -> Result<String, LanguageError> {
     match language {
-        Language::Neume => neume_view::emit(pv),
+        Language::Neume => Ok(neume_view::emit(pv)),
         Language::Lilypond => lilypond_view::emit(pv),
         Language::Abc => abc_view::emit(pv),
         Language::SuperCollider => supercollider_view::emit(pv),
@@ -113,8 +118,13 @@ pub fn emit_view(language: Language, pv: &ProgramView) -> String {
 }
 
 /// Parse source text in the given language back into a [`ProgramView`].
-#[must_use]
-pub fn parse_view(language: Language, src: &str) -> ProgramView {
+///
+/// # Errors
+///
+/// Returns [`LanguageError::Parse`] when the language's grammar
+/// rejects `src`. Empty input is a valid empty program and yields
+/// `Ok(ProgramView::default())`, distinct from a parse failure.
+pub fn parse_view(language: Language, src: &str) -> Result<ProgramView, LanguageError> {
     match language {
         Language::Neume => neume_view::parse(src),
         Language::Lilypond => lilypond_view::parse(src),
@@ -128,9 +138,15 @@ pub fn parse_view(language: Language, src: &str) -> ProgramView {
 
 /// Translate `src` from `from` to `to` by going through the
 /// [`ProgramView`] hub.
-#[must_use]
-pub fn translate(from: Language, to: Language, src: &str) -> String {
-    let pv = parse_view(from, src);
+///
+/// # Errors
+///
+/// Returns [`LanguageError`] when parsing `src` in `from` fails or
+/// emitting the hub program in `to` fails. On error the caller still
+/// holds the original `src`, so a failed translation never destroys
+/// it.
+pub fn translate(from: Language, to: Language, src: &str) -> Result<String, LanguageError> {
+    let pv = parse_view(from, src)?;
     emit_view(to, &pv)
 }
 

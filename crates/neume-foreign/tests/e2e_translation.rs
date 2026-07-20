@@ -115,8 +115,8 @@ fn cross_bus_voices() -> ProgramView {
 fn single_mini_voice_round_trips_through_every_lossless_view() {
     let pv = single_mini_voice();
     for &lang in lossless_languages() {
-        let emitted = emit_view(lang, &pv);
-        let recovered = parse_view(lang, &emitted);
+        let emitted = emit_view(lang, &pv).expect("emit view");
+        let recovered = parse_view(lang, &emitted).expect("parse view");
         assert_eq!(
             recovered, pv,
             "round-trip failed for {lang:?}\nEMITTED:\n{emitted}\nRECOVERED: {recovered:#?}"
@@ -128,8 +128,8 @@ fn single_mini_voice_round_trips_through_every_lossless_view() {
 fn multi_voice_program_round_trips_through_every_lossless_view() {
     let pv = multi_voice_drums();
     for &lang in lossless_languages() {
-        let emitted = emit_view(lang, &pv);
-        let recovered = parse_view(lang, &emitted);
+        let emitted = emit_view(lang, &pv).expect("emit view");
+        let recovered = parse_view(lang, &emitted).expect("parse view");
         assert_eq!(
             recovered, pv,
             "multi-voice round-trip failed for {lang:?}\nEMITTED:\n{emitted}\nRECOVERED: {recovered:#?}",
@@ -141,8 +141,8 @@ fn multi_voice_program_round_trips_through_every_lossless_view() {
 fn melodic_voice_round_trips_through_every_lossless_view() {
     let pv = melodic_voice();
     for &lang in lossless_languages() {
-        let emitted = emit_view(lang, &pv);
-        let recovered = parse_view(lang, &emitted);
+        let emitted = emit_view(lang, &pv).expect("emit view");
+        let recovered = parse_view(lang, &emitted).expect("parse view");
         assert_eq!(recovered, pv, "melodic round-trip failed for {lang:?}");
     }
 }
@@ -151,8 +151,8 @@ fn melodic_voice_round_trips_through_every_lossless_view() {
 fn expression_body_round_trips_through_every_lossless_view() {
     let pv = expression_body_voice();
     for &lang in lossless_languages() {
-        let emitted = emit_view(lang, &pv);
-        let recovered = parse_view(lang, &emitted);
+        let emitted = emit_view(lang, &pv).expect("emit view");
+        let recovered = parse_view(lang, &emitted).expect("parse view");
         assert_eq!(
             recovered, pv,
             "expression body round-trip failed for {lang:?}\nEMITTED:\n{emitted}",
@@ -164,8 +164,8 @@ fn expression_body_round_trips_through_every_lossless_view() {
 fn cross_bus_voices_preserve_bus_assignment_through_every_lossless_view() {
     let pv = cross_bus_voices();
     for &lang in lossless_languages() {
-        let emitted = emit_view(lang, &pv);
-        let recovered = parse_view(lang, &emitted);
+        let emitted = emit_view(lang, &pv).expect("emit view");
+        let recovered = parse_view(lang, &emitted).expect("parse view");
         assert_eq!(
             recovered, pv,
             "bus assignment dropped for {lang:?}\nEMITTED:\n{emitted}\nRECOVERED: {recovered:#?}",
@@ -191,9 +191,9 @@ fn cross_language_pair_round_trips_for_every_lossless_pair() {
     let pv = multi_voice_drums();
     for &from in lossless_languages() {
         for &to in lossless_languages() {
-            let src = emit_view(from, &pv);
-            let translated = translate(from, to, &src);
-            let recovered = parse_view(to, &translated);
+            let src = emit_view(from, &pv).expect("emit source view");
+            let translated = translate(from, to, &src).expect("translate views");
+            let recovered = parse_view(to, &translated).expect("parse target view");
             assert_eq!(
                 recovered, pv,
                 "round-trip broke for {from:?} -> {to:?}\nINPUT:\n{src}\nTRANSLATED:\n{translated}\nRECOVERED: {recovered:#?}",
@@ -215,8 +215,8 @@ fn bpm_preservation_across_every_lossless_view() {
             complement: vec![],
         };
         for &lang in lossless_languages() {
-            let emitted = emit_view(lang, &pv);
-            let recovered = parse_view(lang, &emitted);
+            let emitted = emit_view(lang, &pv).expect("emit view");
+            let recovered = parse_view(lang, &emitted).expect("parse view");
             assert_eq!(
                 recovered.bpm,
                 Some(bpm),
@@ -234,8 +234,8 @@ fn empty_program_emits_and_parses_for_every_view() {
         complement: vec![],
     };
     for &lang in lossless_languages() {
-        let emitted = emit_view(lang, &pv);
-        let recovered = parse_view(lang, &emitted);
+        let emitted = emit_view(lang, &pv).expect("emit view");
+        let recovered = parse_view(lang, &emitted).expect("parse view");
         assert_eq!(
             recovered.voices.len(),
             0,
@@ -260,8 +260,8 @@ fn voice_name_with_underscores_survives_lilypond_label_split() {
         }],
         complement: vec![],
     };
-    let emitted = emit_view(Language::Lilypond, &pv);
-    let recovered = parse_view(Language::Lilypond, &emitted);
+    let emitted = emit_view(Language::Lilypond, &pv).expect("emit lilypond");
+    let recovered = parse_view(Language::Lilypond, &emitted).expect("parse lilypond");
     // The current implementation splits on the FIRST `__` (see
     // `split_label` in `views::lilypond_view`). A voice name
     // containing `_` (single underscore) is safe; this test
@@ -274,7 +274,7 @@ fn voice_name_with_underscores_survives_lilypond_label_split() {
 #[test]
 fn tidal_emission_uses_real_music_syntax_not_smuggled_comments() {
     let pv = single_mini_voice();
-    let emitted = emit_view(Language::Tidal, &pv);
+    let emitted = emit_view(Language::Tidal, &pv).expect("emit tidal");
     // Real Tidal Cycles binding: `p "name" $ s "..." # bus "..."`.
     assert!(
         emitted.contains(r#"p "kick" $ s "bd ~ bd ~""#),
@@ -289,7 +289,7 @@ fn tidal_emission_uses_real_music_syntax_not_smuggled_comments() {
 #[test]
 fn lilypond_emission_uses_real_pitch_and_rest_tokens() {
     let pv = single_mini_voice();
-    let emitted = emit_view(Language::Lilypond, &pv);
+    let emitted = emit_view(Language::Lilypond, &pv).expect("emit lilypond");
     assert!(
         emitted.contains("\\new Voice"),
         "Lilypond emission should use real `\\new Voice` block, got:\n{emitted}",
@@ -315,14 +315,14 @@ fn translation_through_neume_hub_idempotent_for_lossless_views() {
     let pv = multi_voice_drums();
     for &l1 in lossless_languages() {
         for &l2 in lossless_languages() {
-            let src = emit_view(l1, &pv);
-            let direct = translate(l1, l2, &src);
+            let src = emit_view(l1, &pv).expect("emit l1");
+            let direct = translate(l1, l2, &src).expect("translate l1 to l2");
             let via_hub = {
-                let neume = translate(l1, Language::Neume, &src);
-                translate(Language::Neume, l2, &neume)
+                let neume = translate(l1, Language::Neume, &src).expect("translate l1 to neume");
+                translate(Language::Neume, l2, &neume).expect("translate neume to l2")
             };
-            let direct_pv = parse_view(l2, &direct);
-            let hub_pv = parse_view(l2, &via_hub);
+            let direct_pv = parse_view(l2, &direct).expect("parse direct");
+            let hub_pv = parse_view(l2, &via_hub).expect("parse via hub");
             assert_eq!(
                 direct_pv, hub_pv,
                 "translation through Neume hub diverges from direct for {l1:?} -> {l2:?}\nDIRECT:\n{direct}\nHUB:\n{via_hub}",
@@ -336,14 +336,16 @@ fn editing_voice_body_in_one_view_propagates_through_hub() {
     // Author in neume, edit a voice body in Tidal source, verify the
     // edit shows up when translated back to neume.
     let pv = multi_voice_drums();
-    let neume_src = emit_view(Language::Neume, &pv);
-    let tidal_src = translate(Language::Neume, Language::Tidal, &neume_src);
+    let neume_src = emit_view(Language::Neume, &pv).expect("emit neume");
+    let tidal_src =
+        translate(Language::Neume, Language::Tidal, &neume_src).expect("translate neume to tidal");
     let edited_tidal = tidal_src.replace(r#"s "bd ~ bd ~""#, r#"s "bd bd bd bd""#);
     assert_ne!(
         edited_tidal, tidal_src,
         "the edit replacement must change the source"
     );
-    let back_to_neume = translate(Language::Tidal, Language::Neume, &edited_tidal);
+    let back_to_neume = translate(Language::Tidal, Language::Neume, &edited_tidal)
+        .expect("translate tidal to neume");
     assert!(
         back_to_neume.contains(r#"voice kick on drums = "bd bd bd bd""#),
         "kick edit did not propagate; got:\n{back_to_neume}",
@@ -396,8 +398,8 @@ fn many_voices_in_one_program_all_survive_translation() {
         complement: vec![],
     };
     for &lang in lossless_languages() {
-        let emitted = emit_view(lang, &pv);
-        let recovered = parse_view(lang, &emitted);
+        let emitted = emit_view(lang, &pv).expect("emit view");
+        let recovered = parse_view(lang, &emitted).expect("parse view");
         assert_eq!(
             recovered.voices.len(),
             pv.voices.len(),
@@ -421,8 +423,8 @@ fn tidal_mini_lossy_projection_survives_self_loop() {
         }],
         complement: vec![],
     };
-    let emitted = emit_view(Language::TidalMini, &pv);
-    let recovered = parse_view(Language::TidalMini, &emitted);
+    let emitted = emit_view(Language::TidalMini, &pv).expect("emit tidal_mini");
+    let recovered = parse_view(Language::TidalMini, &emitted).expect("parse tidal_mini");
     assert_eq!(
         recovered, pv,
         "TidalMini self-loop should be identity for canonical single-voice"
@@ -435,13 +437,13 @@ fn microhouse_translation_to_tidal_yields_real_p_bindings() {
     // parsing and translates to Tidal. Every voice should surface as
     // a `p "name"` binding in the output.
     let src = include_str!("../../../examples/compositions/microhouse_d_dorian.neu");
-    let pv = parse_view(Language::Neume, src);
+    let pv = parse_view(Language::Neume, src).expect("parse microhouse fixture");
     assert!(
         pv.voices.len() >= 10,
         "microhouse should have at least 10 voices; got {}",
         pv.voices.len()
     );
-    let tidal = emit_view(Language::Tidal, &pv);
+    let tidal = emit_view(Language::Tidal, &pv).expect("emit tidal");
     for v in &pv.voices {
         let needle = format!(r#"p "{name}""#, name = v.name);
         assert!(

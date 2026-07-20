@@ -27,7 +27,7 @@
 
 use panproto_schema::Schema;
 
-use crate::registry::{Language, Registry};
+use crate::registry::{Language, LanguageError, Registry};
 
 use super::ProgramView;
 use super::neume_view;
@@ -54,24 +54,83 @@ const NEUME_VOICE_MARKER: &str = "@neume voice ";
 const NEUME_COMPLEMENT_MARKER: &str = "@neume-complement ";
 const NEUME_BPM_MARKER: &str = "@bpm ";
 
+/// Decide whether a recovered parse should surface as a syntax error.
+///
+/// Panproto's tree-sitter walker performs error recovery: rather than
+/// returning an error from `parse`, it inserts an `ERROR`-kinded
+/// vertex where the grammar could not match the source. A recovered
+/// parse is therefore a successful `parse` whose Schema carries
+/// `ERROR` vertices.
+///
+/// A bare `ERROR` vertex does not by itself mean the document is
+/// unusable. Some grammars recover an `ERROR` node around valid
+/// neume-foreign output: a Csound file consisting only of
+/// `; @neume ...` comment lines does not match the grammar's
+/// top-level `csd_file` shape, so tree-sitter wraps the whole file in
+/// an `ERROR` node even though every canonical marker is still present
+/// as a real `comment` vertex and extracts cleanly. Rejecting on the
+/// mere presence of an `ERROR` vertex would break the round-trip for
+/// such output.
+///
+/// The distinguishing signal is `recovered_content`: whether the view
+/// pulled any canonical neume content (a voice, a bpm, a complement)
+/// out of the parse. Genuinely malformed source such as `} } )`
+/// recovers nothing, so an `ERROR` vertex there is a real syntax
+/// error and must surface as [`LanguageError::Parse`] rather than
+/// silently projecting to an empty [`ProgramView`]. Valid but
+/// imperfectly modeled output recovers its neume content, so its
+/// `ERROR` vertex is benign.
+///
+/// # Errors
+///
+/// Returns [`LanguageError::Parse`] when `schema` contains an
+/// `ERROR`-kinded vertex and `recovered_content` is `false`; `Ok(())`
+/// otherwise.
+pub(super) fn reject_error_nodes(
+    schema: &Schema,
+    language: Language,
+    recovered_content: bool,
+) -> Result<(), LanguageError> {
+    if recovered_content {
+        return Ok(());
+    }
+    let has_error = schema.vertices.values().any(|v| {
+        let k: &str = v.kind.as_ref();
+        k == "ERROR"
+    });
+    if has_error {
+        Err(LanguageError::Parse(format!(
+            "{language:?} source has a syntax error the grammar could not parse"
+        )))
+    } else {
+        Ok(())
+    }
+}
+
 /// Parse foreign source through the language's real grammar, walk the
 /// resulting Schema for canonical neume markers carried in comments,
 /// and return the resulting [`ProgramView`].
-#[must_use]
-pub(super) fn parse_foreign_view(spec: &ForeignViewSpec, src: &str) -> ProgramView {
+///
+/// # Errors
+///
+/// Returns [`LanguageError::Parse`] when the foreign grammar rejects
+/// `src`. A malformed foreign document is thus distinguishable from a
+/// genuinely empty one, which yields `Ok(ProgramView::default())`.
+pub(super) fn parse_foreign_view(
+    spec: &ForeignViewSpec,
+    src: &str,
+) -> Result<ProgramView, LanguageError> {
     // Several music grammars (tidal-mini in particular) exhibit
     // pathological memory growth in their tree-sitter parsers when
     // handed a totally empty input. Short-circuit here: an empty
-    // source has no canonical neume markers to extract anyway, so
-    // the result is always [`ProgramView::default`].
+    // source has no canonical neume markers to extract anyway, and an
+    // empty document is a valid empty program, so the result is
+    // `Ok(ProgramView::default())`.
     if src.trim().is_empty() {
-        return ProgramView::default();
+        return Ok(ProgramView::default());
     }
     let reg = Registry::global();
-    let schema = match reg.parse(spec.language, src.as_bytes(), "view") {
-        Ok(s) => s,
-        Err(_) => return ProgramView::default(),
-    };
+    let schema = reg.parse(spec.language, src.as_bytes(), "view")?;
     let bodies = collect_comment_bodies(&schema, src.as_bytes(), spec);
     let mut neume_lines: Vec<String> = Vec::new();
     let mut complements: Vec<String> = Vec::new();
@@ -85,10 +144,17 @@ pub(super) fn parse_foreign_view(spec: &ForeignViewSpec, src: &str) -> ProgramVi
             neume_lines.push(line);
         }
     }
+    // Canonical neume markers ride inside the foreign language's
+    // comments, so their carrier vertices survive even when the
+    // surrounding document does not match the grammar's top-level
+    // shape and tree-sitter recovers an `ERROR` node. Treat the parse
+    // as failed only when it also recovered no canonical marker.
+    let recovered_content = !neume_lines.is_empty() || !complements.is_empty();
+    reject_error_nodes(&schema, spec.language, recovered_content)?;
     let synthetic = neume_lines.join("\n");
-    let mut pv = neume_view::parse(&synthetic);
+    let mut pv = neume_view::parse(&synthetic)?;
     pv.complement = complements;
-    pv
+    Ok(pv)
 }
 
 fn collect_comment_bodies(schema: &Schema, src: &[u8], spec: &ForeignViewSpec) -> Vec<String> {

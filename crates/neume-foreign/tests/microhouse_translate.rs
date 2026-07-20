@@ -17,7 +17,7 @@ fn dump_microhouse_translation() {
         workspace_root().join("examples/compositions/microhouse_d_dorian.neu"),
     )
     .unwrap();
-    let pv = parse_view(Language::Neume, &src);
+    let pv = parse_view(Language::Neume, &src).expect("parse microhouse fixture");
     eprintln!("== ProgramView ==");
     eprintln!("bpm: {:?}", pv.bpm);
     eprintln!("voices recognised: {}", pv.voices.len());
@@ -30,7 +30,7 @@ fn dump_microhouse_translation() {
     }
 
     // Snapshot in Tidal too — proves cross-view translation works.
-    let tidal = emit_view(Language::Tidal, &pv);
+    let tidal = emit_view(Language::Tidal, &pv).expect("emit tidal");
     eprintln!("\n== Tidal (first 30 lines) ==");
     for line in tidal.lines().take(30) {
         eprintln!("{line}");

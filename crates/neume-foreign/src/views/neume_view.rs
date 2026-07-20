@@ -14,7 +14,7 @@
 use neume_core::SourceSpan;
 use panproto_schema::{Edge, Schema};
 
-use crate::registry::{Language, Registry};
+use crate::registry::{Language, LanguageError, Registry};
 
 use super::{ProgramView, VoiceView};
 
@@ -95,21 +95,29 @@ pub fn emit(pv: &ProgramView) -> String {
 /// Every other top-level node lands in `complement` as its raw
 /// source slice, so user-authored content the projection can't carry
 /// is preserved verbatim under round-trip.
-#[must_use]
-pub fn parse(src: &str) -> ProgramView {
+///
+/// # Errors
+///
+/// Returns [`LanguageError::Parse`] when the neume grammar rejects
+/// `src`. Empty input is a valid empty program and yields
+/// `Ok(ProgramView::default())`.
+pub fn parse(src: &str) -> Result<ProgramView, LanguageError> {
     // Tree-sitter's neume grammar (like several music grammars in
     // panproto-grammars) exhibits pathological memory growth on
     // totally empty input. Short-circuit here: an empty source has
     // no voice declarations or directives to recover anyway.
     if src.trim().is_empty() {
-        return ProgramView::default();
+        return Ok(ProgramView::default());
     }
     let reg = Registry::global();
-    let schema = match reg.parse(Language::Neume, src.as_bytes(), "neume-view.neu") {
-        Ok(s) => s,
-        Err(_) => return ProgramView::default(),
-    };
-    schema_to_program_view(&schema, src.as_bytes())
+    let schema = reg.parse(Language::Neume, src.as_bytes(), "neume-view.neu")?;
+    let pv = schema_to_program_view(&schema, src.as_bytes());
+    // A recovered `ERROR` vertex is a real syntax error only when the
+    // walk pulled no voice or bpm out of the parse. Unrecognised lines
+    // land in `complement`, so it is not a recovery signal here.
+    let recovered_content = !pv.voices.is_empty() || pv.bpm.is_some();
+    super::foreign_common::reject_error_nodes(&schema, Language::Neume, recovered_content)?;
+    Ok(pv)
 }
 
 /// The lens body of [`parse`]: project a parsed neume Schema to a
@@ -295,7 +303,7 @@ mod tests {
     fn emit_then_parse_is_identity_for_mini_string_and_expression_bodies() {
         let p = pv();
         let text = emit(&p);
-        let parsed = parse(&text);
+        let parsed = parse(&text).expect("parse emitted neume");
         assert_eq!(parsed.bpm, p.bpm);
         assert_eq!(parsed.voices, p.voices);
     }
@@ -303,7 +311,7 @@ mod tests {
     #[test]
     fn parse_recovers_full_expression_body() {
         let src = "voice kick on drums = ((kick_4ofloor |> repeat(80)) >> (kick_4ofloor |> repeat(44)))\n";
-        let parsed = parse(src);
+        let parsed = parse(src).expect("parse voice body");
         assert_eq!(parsed.voices.len(), 1);
         let v = &parsed.voices[0];
         assert_eq!(v.name, "kick");
@@ -319,7 +327,7 @@ mod tests {
     #[test]
     fn parse_recovers_bpm_from_directive() {
         let src = "@bpm 122\nvoice kick on drums = \"bd\"\n";
-        let parsed = parse(src);
+        let parsed = parse(src).expect("parse bpm directive");
         assert_eq!(parsed.bpm, Some(122));
         assert_eq!(parsed.voices.len(), 1);
     }
