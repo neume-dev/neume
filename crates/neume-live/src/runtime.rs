@@ -213,6 +213,14 @@ pub enum Command {
         /// Track row.
         track: usize,
     },
+    /// Restore every affected track's prior launcher state, the
+    /// positional inverse of a full-scene [`Command::LaunchScene`].
+    /// Each captured state relaunches its prior scene when
+    /// `playing_scene` is `Some`, or stops the track when `None`.
+    RestoreLauncher {
+        /// Prior per-track launcher states to restore.
+        states: Vec<LauncherTrackState>,
+    },
     /// Toggle a track's mute flag. Pending launches on a newly-muted
     /// track are cleared so it stops at the next block boundary.
     ToggleMute {
@@ -304,6 +312,25 @@ pub enum Command {
         track: usize,
         /// Index into `Track.sends`.
         send_index: usize,
+    },
+    /// Insert a fully-specified send slot at `send_index` on `track`
+    /// (clamped to `sends.len()`), shifting higher-indexed sends up.
+    /// Used as the positional inverse of [`Command::RemoveSend`] so an
+    /// undone removal restores the slot at its original position with
+    /// its `enabled` flag intact.
+    InsertSend {
+        /// Source track index.
+        track: usize,
+        /// Position in `Track.sends` to insert at (clamped to len).
+        send_index: usize,
+        /// Destination track index (must be `TrackKind::Send`).
+        target: usize,
+        /// Send level in dB.
+        amount_db: f32,
+        /// Tap point in the source-track signal chain.
+        mode: SendMode,
+        /// Enabled flag to restore on the inserted slot.
+        enabled: bool,
     },
     /// Set the amount of one send slot.
     SetSendAmount {
@@ -2101,23 +2128,25 @@ impl LiveRuntime {
                 inverse_against_session(cmd, &world.session, Some(&state))
             }
             UndoableCommand::LaunchScene { scene } => {
-                // Restoring a launch-scene is approximated by stopping
-                // every track that gets launched. The inverse here
-                // captures the first track whose slot is populated for
-                // `scene`; the launcher exposes per-track playing
-                // scene which seeds the inverse so a subsequent undo
-                // re-fires the prior clip.
-                let track = world
+                // A full-scene launch fires every non-empty cell in the
+                // column, so its inverse must restore each affected
+                // track's prior playing scene (or stop it if none was
+                // playing), not just one. Capture one state per track
+                // that carries a clip for `scene`, reading the prior
+                // playing scene from the launcher before the forward
+                // command mutates it.
+                let states = world
                     .session
                     .tracks
                     .iter()
-                    .position(|t| t.has_clip(*scene))
-                    .unwrap_or(0);
-                let state = LauncherTrackState {
-                    track,
-                    playing_scene: world.launcher.playing_scene(track),
-                };
-                inverse_against_session(cmd, &world.session, Some(&state))
+                    .enumerate()
+                    .filter(|(_, t)| t.has_clip(*scene))
+                    .map(|(track, _)| LauncherTrackState {
+                        track,
+                        playing_scene: world.launcher.playing_scene(track),
+                    })
+                    .collect();
+                Some(UndoableCommand::RestoreLauncher { states })
             }
             _ => inverse_against_session(cmd, &world.session, None),
         }
@@ -4008,6 +4037,22 @@ fn apply_command(
                 }
             }
         }
+        Command::RestoreLauncher { states } => {
+            // Positional inverse of a full-scene launch: for each
+            // captured track relaunch its prior scene, or stop it when
+            // nothing was playing. `launch_clip` re-applies the launch
+            // quantization and single-clip-per-track eviction, so the
+            // restored clip lands on the grid exactly as a fresh launch.
+            let now = transport.tick();
+            for state in states {
+                match state.playing_scene {
+                    Some(scene) => {
+                        let _ = launcher.launch_clip(session, state.track, scene, now);
+                    }
+                    None => launcher.stop_track(state.track),
+                }
+            }
+        }
         Command::ToggleMute { track } => {
             if let Some(t) = session.tracks.get_mut(track) {
                 t.mute = !t.mute;
@@ -4134,6 +4179,31 @@ fn apply_command(
                 if send_index < t.sends.len() {
                     t.sends.remove(send_index);
                 }
+            }
+        }
+        Command::InsertSend {
+            track,
+            send_index,
+            target,
+            amount_db,
+            mode,
+            enabled,
+        } => {
+            // Positional restore of a removed send. Reject self-routing
+            // and non-`Send` targets exactly like `AddSend` so an undo
+            // never reinstates an invalid slot.
+            if track == target {
+                return;
+            }
+            let target_kind = session.tracks.get(target).map(|t| t.kind);
+            if target_kind != Some(crate::track::TrackKind::Send) {
+                return;
+            }
+            if let Some(t) = session.tracks.get_mut(track) {
+                let at = send_index.min(t.sends.len());
+                let mut slot = crate::track::SendSlot::new(target, amount_db, mode);
+                slot.enabled = enabled;
+                t.sends.insert(at, slot);
             }
         }
         Command::SetSendAmount {
@@ -5152,6 +5222,106 @@ mod tests {
             &metrics,
         );
         assert_eq!(launcher.pending_count(), 0);
+    }
+
+    #[test]
+    fn insert_send_restores_removed_middle_send() {
+        // Three sends on track 0 routed to a Send return at index 2.
+        // Removing the front slot then applying the positional
+        // `InsertSend` inverse must restore the exact original order.
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        let mut ret = Track::send_return("verb");
+        ret.kind = TrackKind::Send;
+        session.add_track(ret);
+        let target = session.tracks.len() - 1;
+
+        let mut s0 = SendSlot::new(target, -3.0, crate::track::SendMode::Post);
+        s0.enabled = false;
+        session.tracks[0].sends = vec![
+            s0,
+            SendSlot::new(target, -6.0, crate::track::SendMode::Pre),
+            SendSlot::new(target, -9.0, crate::track::SendMode::Post),
+        ];
+        let original = session.tracks[0].sends.clone();
+
+        apply_command(
+            Command::RemoveSend {
+                track: 0,
+                send_index: 0,
+            },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert_eq!(session.tracks[0].sends.len(), 2);
+
+        apply_command(
+            Command::InsertSend {
+                track: 0,
+                send_index: 0,
+                target,
+                amount_db: -3.0,
+                mode: crate::track::SendMode::Post,
+                enabled: false,
+            },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert_eq!(session.tracks[0].sends, original);
+    }
+
+    #[test]
+    fn restore_launcher_relaunches_and_stops_per_track() {
+        // Fire scene 0 on both tracks, flush so both are playing, then
+        // apply a `RestoreLauncher` that keeps track 0 (Some(0)) and
+        // stops track 1 (None). Each track's prior intent is honoured
+        // independently, not collapsed to a single track.
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        let _ = launcher.launch_scene(&session, 0, 0);
+        launcher.flush(&session, &engine, 0);
+        assert_eq!(launcher.playing_scene(0), Some(0));
+        assert_eq!(launcher.playing_scene(1), Some(0));
+
+        apply_command(
+            Command::RestoreLauncher {
+                states: vec![
+                    LauncherTrackState {
+                        track: 0,
+                        playing_scene: Some(0),
+                    },
+                    LauncherTrackState {
+                        track: 1,
+                        playing_scene: None,
+                    },
+                ],
+            },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+
+        // Track 1 is stopped and track 0 relaunched: exactly one
+        // pending launch remains (track 0's), and track 1 has no
+        // playing entry.
+        assert_eq!(launcher.playing_scene(1), None);
+        assert_eq!(launcher.pending_count(), 1);
+        // The relaunched clip plays scene 0 again on the next flush,
+        // while track 1 stays stopped.
+        launcher.flush(&session, &engine, 0);
+        assert_eq!(launcher.playing_scene(0), Some(0));
+        assert_eq!(launcher.playing_scene(1), None);
     }
 
     #[test]

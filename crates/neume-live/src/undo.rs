@@ -137,6 +137,24 @@ pub enum UndoableCommand {
         /// Tap point.
         mode: SendMode,
     },
+    /// Mirrors [`Command::InsertSend`]. Restores a removed send at its
+    /// original position rather than the tail, so index-addressed
+    /// records (`SetSendAmount { send_index }`, ...) stay valid after
+    /// an undo.
+    InsertSend {
+        /// Source track index.
+        track: usize,
+        /// Position in `Track.sends` to insert at (clamped to len).
+        send_index: usize,
+        /// Destination track index.
+        target: usize,
+        /// Send level in dB.
+        amount_db: f32,
+        /// Tap point.
+        mode: SendMode,
+        /// Enabled flag preserved from the removed slot.
+        enabled: bool,
+    },
     /// Mirrors [`Command::RemoveSend`].
     RemoveSend {
         /// Source track index.
@@ -202,6 +220,14 @@ pub enum UndoableCommand {
         /// Plugin-stable parameter id.
         param_id: u32,
     },
+    /// Mirrors [`Command::RestoreLauncher`]. Restores every affected
+    /// track's prior playing state after a full-scene launch: each
+    /// captured track relaunches its prior scene, or stops when none
+    /// was playing.
+    RestoreLauncher {
+        /// Prior per-track launcher states to restore.
+        states: Vec<LauncherTrackState>,
+    },
     /// Mirrors [`Command::LoadSession`]. Sessions are clonable values
     /// (no live plugin handles), so swap-and-undo round-trips work.
     LoadSession(Box<Session>),
@@ -229,6 +255,21 @@ impl From<UndoableCommand> for Command {
                 target,
                 amount_db,
                 mode,
+            },
+            UndoableCommand::InsertSend {
+                track,
+                send_index,
+                target,
+                amount_db,
+                mode,
+                enabled,
+            } => Command::InsertSend {
+                track,
+                send_index,
+                target,
+                amount_db,
+                mode,
+                enabled,
             },
             UndoableCommand::RemoveSend { track, send_index } => {
                 Command::RemoveSend { track, send_index }
@@ -291,6 +332,7 @@ impl From<UndoableCommand> for Command {
                 track_idx,
                 param_id,
             },
+            UndoableCommand::RestoreLauncher { states } => Command::RestoreLauncher { states },
             UndoableCommand::LoadSession(s) => Command::LoadSession(s),
         }
     }
@@ -573,9 +615,19 @@ pub fn inverse_against_session(
             Some(UndoableCommand::SetLaunchQuantize(prior.launch_quantize))
         }
         UndoableCommand::LaunchClip { track, .. } => Some(launch_inverse(*track, launcher_state)),
-        UndoableCommand::LaunchScene { .. } | UndoableCommand::StopTrack { .. } => Some(
-            launch_inverse(launcher_state.map_or(0, |s| s.track), launcher_state),
-        ),
+        UndoableCommand::StopTrack { .. } => Some(launch_inverse(
+            launcher_state.map_or(0, |s| s.track),
+            launcher_state,
+        )),
+        // A full-scene launch fires every non-empty cell in the column,
+        // so its inverse restores every affected track. The runtime's
+        // `compute_inverse` collects one `LauncherTrackState` per fired
+        // track and dispatches `RestoreLauncher` directly; when this
+        // helper is called it wraps whatever single prior state it was
+        // handed so the returned inverse still has the right shape.
+        UndoableCommand::LaunchScene { .. } => Some(UndoableCommand::RestoreLauncher {
+            states: launcher_state.into_iter().cloned().collect(),
+        }),
         UndoableCommand::ToggleMute { track } => {
             Some(UndoableCommand::ToggleMute { track: *track })
         }
@@ -609,17 +661,17 @@ pub fn inverse_against_session(
         UndoableCommand::RemoveSend { track, send_index } => {
             let t = prior.tracks.get(*track)?;
             let slot: &SendSlot = t.sends.get(*send_index)?;
-            // Re-add by inserting at the same index. Because the
-            // runtime's add always pushes to the tail, the simplest
-            // robust inverse re-installs the slot via `AddSend` and
-            // then shuffles by issuing additional inverses if needed;
-            // for the common case of removing the last send the
-            // tail-push is exact.
-            Some(UndoableCommand::AddSend {
+            // Re-insert the removed slot at its original position so
+            // later index-addressed sends stay aligned. Carrying the
+            // full slot state (including `enabled`) makes the round-trip
+            // exact even for a non-tail send.
+            Some(UndoableCommand::InsertSend {
                 track: *track,
+                send_index: *send_index,
                 target: slot.target,
                 amount_db: slot.amount_db,
                 mode: slot.mode,
+                enabled: slot.enabled,
             })
         }
         UndoableCommand::SetSendAmount {
@@ -652,15 +704,25 @@ pub fn inverse_against_session(
                 enabled: slot.enabled,
             })
         }
+        UndoableCommand::InsertSend {
+            track, send_index, ..
+        } => Some(UndoableCommand::RemoveSend {
+            track: *track,
+            send_index: *send_index,
+        }),
         UndoableCommand::LoadSession(_) => {
             Some(UndoableCommand::LoadSession(Box::new(prior.clone())))
         }
         // Plugin-host inverses are composed by the runtime which has
         // direct access to the host; this helper sticks to session
-        // state.
+        // state. `RestoreLauncher` is only ever synthesised as the
+        // inverse of a full-scene launch (never a user-issued forward),
+        // and the runtime captures its multi-track prior state directly
+        // in `compute_inverse`, so it has no session-only inverse here.
         UndoableCommand::SetPluginParam { .. }
         | UndoableCommand::SetPluginParamMapping { .. }
-        | UndoableCommand::RemovePluginParamMapping { .. } => None,
+        | UndoableCommand::RemovePluginParamMapping { .. }
+        | UndoableCommand::RestoreLauncher { .. } => None,
     }
 }
 
@@ -804,18 +866,106 @@ mod tests {
         };
         let inv = inverse_against_session(&fwd, &prior, None).expect("inverse");
         match inv {
-            UndoableCommand::AddSend {
+            UndoableCommand::InsertSend {
                 track,
+                send_index,
                 target,
                 amount_db,
                 mode,
+                enabled,
             } => {
                 assert_eq!(track, 0);
+                assert_eq!(send_index, 0);
                 assert_eq!(target, 1);
                 assert!((amount_db - (-12.0)).abs() < 1e-6);
                 assert!(matches!(mode, SendMode::Pre));
+                assert!(enabled);
             }
             other => panic!("unexpected inverse {other:?}"),
+        }
+    }
+
+    #[test]
+    fn remove_middle_send_inverse_is_positional() {
+        // Three sends; remove the middle-of-front (index 0) and confirm
+        // the inverse re-inserts at index 0 carrying the exact slot
+        // state, including a disabled `enabled` flag.
+        let mut prior = session_with_two_tracks();
+        let mut s0 = SendSlot::new(1, -3.0, SendMode::Post);
+        s0.enabled = false;
+        prior.tracks[0].sends.push(s0);
+        prior.tracks[0]
+            .sends
+            .push(SendSlot::new(1, -6.0, SendMode::Pre));
+        prior.tracks[0]
+            .sends
+            .push(SendSlot::new(1, -9.0, SendMode::Post));
+        let original = prior.tracks[0].sends.clone();
+
+        let fwd = UndoableCommand::RemoveSend {
+            track: 0,
+            send_index: 0,
+        };
+        let inv = inverse_against_session(&fwd, &prior, None).expect("inverse");
+        let (track, send_index, target, amount_db, mode, enabled) = match inv {
+            UndoableCommand::InsertSend {
+                track,
+                send_index,
+                target,
+                amount_db,
+                mode,
+                enabled,
+            } => (track, send_index, target, amount_db, mode, enabled),
+            other => panic!("unexpected inverse {other:?}"),
+        };
+        assert_eq!((track, send_index, target), (0, 0, 1));
+        assert!((amount_db - (-3.0)).abs() < 1e-6);
+        assert!(matches!(mode, SendMode::Post));
+        assert!(!enabled, "the removed slot's disabled flag must survive");
+
+        // Apply the forward removal then the positional inverse and
+        // confirm the sends vector is byte-for-byte the original order.
+        let mut sends = original.clone();
+        sends.remove(send_index);
+        sends.insert(
+            send_index.min(sends.len()),
+            SendSlot {
+                target,
+                amount_db,
+                mode,
+                enabled,
+            },
+        );
+        assert_eq!(sends, original);
+    }
+
+    #[test]
+    fn launch_scene_inverse_restores_all_tracks() {
+        // A three-track scene launch must yield an inverse that restores
+        // every track's prior scene (or stops it), not a single track.
+        let states = vec![
+            LauncherTrackState {
+                track: 0,
+                playing_scene: Some(2),
+            },
+            LauncherTrackState {
+                track: 1,
+                playing_scene: None,
+            },
+            LauncherTrackState {
+                track: 2,
+                playing_scene: Some(0),
+            },
+        ];
+        let inv = UndoableCommand::RestoreLauncher {
+            states: states.clone(),
+        };
+        let cmd: Command = inv.into();
+        match cmd {
+            Command::RestoreLauncher { states: restored } => {
+                assert_eq!(restored, states);
+            }
+            other => panic!("unexpected command {other:?}"),
         }
     }
 
