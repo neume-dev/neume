@@ -107,9 +107,13 @@ fn write_note<W: std::io::Write>(
     ev: &MidiEvent,
     divisions: u32,
     ppq: u32,
+    is_chord: bool,
 ) -> quick_xml::Result<()> {
     let (step, alter, octave) = midi_to_pitch_xml(ev.pitch);
     w.write_event(XmlEvent::Start(BytesStart::new("note")))?;
+    if is_chord {
+        w.write_event(XmlEvent::Empty(BytesStart::new("chord")))?;
+    }
     w.write_event(XmlEvent::Start(BytesStart::new("pitch")))?;
     write_text(w, "step", step)?;
     if alter != 0 {
@@ -200,12 +204,22 @@ fn write_part<W: std::io::Write>(
             write_attributes_block(w, divisions)?;
         }
         let mut cursor: Ticks = (b as i64) * bar_ticks;
-        for ev in bucket {
-            if ev.start_tick > cursor {
-                write_rest(w, ev.start_tick - cursor, divisions, ppq)?;
+        let mut i = 0;
+        while i < bucket.len() {
+            let group_start = bucket[i].start_tick;
+            let mut j = i;
+            while j < bucket.len() && bucket[j].start_tick == group_start {
+                j += 1;
             }
-            write_note(w, ev, divisions, ppq)?;
-            cursor = ev.start_tick + ev.duration_ticks;
+            if group_start > cursor {
+                write_rest(w, group_start - cursor, divisions, ppq)?;
+            }
+            let group_duration = bucket[i].duration_ticks;
+            for (k, ev) in bucket[i..j].iter().enumerate() {
+                write_note(w, ev, divisions, ppq, k > 0)?;
+            }
+            cursor = group_start + group_duration;
+            i = j;
         }
         let bar_end = ((b + 1) as i64) * bar_ticks;
         if cursor < bar_end {
@@ -373,6 +387,79 @@ mod tests {
         assert!(body.contains("<score-partwise"));
         assert!(body.contains("<part-list>"));
         assert_eq!(body.matches("<measure").count(), 1);
+    }
+
+    #[test]
+    fn chord_group_single_cursor_advance() {
+        use quick_xml::Reader;
+        use quick_xml::events::Event as RxEvent;
+
+        // Two notes sharing start_tick 0 form one chord group; a third
+        // note starts a quarter later. The chord advances the cursor
+        // only once, so the measure's non-chord (cursor-advancing)
+        // durations sum to exactly one bar.
+        let p = Pattern::from_events(
+            [
+                MidiEvent::new(0, 480, 60, 100, 0).unwrap(),
+                MidiEvent::new(0, 480, 64, 100, 0).unwrap(),
+                MidiEvent::new(480, 480, 67, 100, 0).unwrap(),
+            ],
+            "chord",
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chord.musicxml");
+        write_musicxml(&p, &path, &MusicXmlOptions::default()).unwrap();
+        let body = std::fs::read_to_string(&path).unwrap();
+
+        // Exactly one bar is emitted and it carries a <chord/> element.
+        assert_eq!(body.matches("<measure").count(), 1);
+        assert_eq!(body.matches("<chord/>").count(), 1);
+
+        // Parse the measure and sum the durations of every note that is
+        // not a <chord/> member (rests included); these advance the
+        // cursor and must fill exactly one bar of divisions.
+        let mut reader = Reader::from_str(&body);
+        let mut total: i64 = 0;
+        let mut in_note = false;
+        let mut is_chord = false;
+        let mut in_duration = false;
+        let mut note_dur: i64 = 0;
+        loop {
+            match reader.read_event().unwrap() {
+                RxEvent::Start(e) if e.name().as_ref() == b"note" => {
+                    in_note = true;
+                    is_chord = false;
+                    note_dur = 0;
+                }
+                RxEvent::Empty(e) if e.name().as_ref() == b"chord" => {
+                    is_chord = true;
+                }
+                RxEvent::Start(e) if e.name().as_ref() == b"duration" => {
+                    in_duration = true;
+                }
+                RxEvent::Text(t) if in_duration => {
+                    note_dur = std::str::from_utf8(t.as_ref())
+                        .unwrap()
+                        .trim()
+                        .parse()
+                        .unwrap();
+                }
+                RxEvent::End(e) if e.name().as_ref() == b"duration" => {
+                    in_duration = false;
+                }
+                RxEvent::End(e) if e.name().as_ref() == b"note" => {
+                    if in_note && !is_chord {
+                        total += note_dur;
+                    }
+                    in_note = false;
+                }
+                RxEvent::Eof => break,
+                _ => {}
+            }
+        }
+        // divisions == ppq == 480, so one tick equals one division; a
+        // bar of BAR ticks is BAR divisions.
+        assert_eq!(total, BAR);
     }
 
     #[test]
