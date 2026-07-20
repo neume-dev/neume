@@ -100,7 +100,7 @@ mod tests {
         let parsed: neume_live::Project = serde_json::from_str(&text).unwrap();
         assert_eq!(parsed.tracks.len(), 1);
         assert_eq!(parsed.tracks[0].name, "lead");
-        assert_eq!(parsed.version, 1);
+        assert_eq!(parsed.version, neume_live::project::CURRENT_VERSION);
     }
 
     #[test]
