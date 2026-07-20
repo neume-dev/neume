@@ -127,9 +127,10 @@ impl Launcher {
             // tell a skipped launch from one queued at `now`.
             return Ok(LaunchOutcome::SkippedMuted);
         }
-        let fire_at = session
-            .launch_quantize
-            .next_boundary(now, default_ppq(session));
+        let fire_at =
+            session
+                .launch_quantize
+                .next_boundary(now, default_ppq(session), session.meter);
         // Single-clip-per-track: the new clip fully replaces whatever
         // this track was doing. Drop any pending launch for the track
         // (including a looping clip's self-requeue) and clear its
@@ -159,9 +160,10 @@ impl Launcher {
         if scene >= session.scenes.len() {
             return Err(LaunchError::NoScene(scene));
         }
-        let fire_at = session
-            .launch_quantize
-            .next_boundary(now, default_ppq(session));
+        let fire_at =
+            session
+                .launch_quantize
+                .next_boundary(now, default_ppq(session), session.meter);
         for (track_idx, t) in session.tracks.iter().enumerate() {
             if t.has_clip(scene) && !t.mute {
                 // Single-clip-per-track: evict this track's prior
@@ -306,6 +308,11 @@ impl Launcher {
     }
 }
 
+/// PPQ used for the launch grid. PPQ itself is fixed across the
+/// workspace at [`neume_rt::transport::DEFAULT_PPQ`]; the session is
+/// taken so callers pass it uniformly and so the meter (which the
+/// caller reads from the same session) rides alongside the PPQ into
+/// the grid math.
 fn default_ppq(_session: &Session) -> u32 {
     neume_rt::transport::DEFAULT_PPQ
 }
@@ -764,6 +771,48 @@ mod tests {
         assert_eq!(launcher.playing_scene(0), Some(0));
         launcher.flush(&s, &engine, 1920);
         assert_eq!(launcher.playing_scene(0), Some(1));
+    }
+
+    #[test]
+    fn arrangement_start_bar_uses_session_meter() {
+        use neume_core::ticks::{Meter, QUARTER};
+        // A 3/4 section declared at bar 4 must fire at
+        // `4 * (3 * QUARTER)`, the meter-derived bar-4 tick (5760),
+        // not the fixed-4/4 tick `4 * (4 * QUARTER)` (7680). The
+        // arrangement scheduler converts bars to ticks through
+        // `Session::bar_ticks`, which reads the session meter.
+        let mut s = Session::new("p");
+        s.launch_quantize = LaunchQuantize::None;
+        s.meter = Meter::new(3, 4);
+        s.add_scene("A");
+        let mut t = Track::midi("kick", 0);
+        t.clip_slots = vec![Some(Clip::Midi {
+            name: "boom".into(),
+            pattern: Pattern::from_events([MidiEvent::new(0, 240, 36, 100, 9).unwrap()], "k"),
+            loop_ticks: None,
+        })];
+        s.add_track(t);
+
+        let ppq = neume_rt::transport::DEFAULT_PPQ;
+        let bar_ticks = s.bar_ticks(ppq);
+        assert_eq!(bar_ticks, 3 * QUARTER, "3/4 bar is three quarter-beats");
+        let fire_at = 4 * bar_ticks;
+        assert_eq!(fire_at, 4 * (3 * QUARTER));
+        assert_ne!(fire_at, 4 * (4 * QUARTER), "must not use the 4/4 bar");
+
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        // Mirror the runtime arrangement pre-queue: fire the section's
+        // scene column at the meter-derived start tick.
+        launcher.launch_scene_at(&s, 0, fire_at, None).unwrap();
+        // One tick before the bar-4 boundary nothing has fired.
+        launcher.flush(&s, &engine, fire_at - 1);
+        assert_eq!(launcher.playing_scene(0), None);
+        // At the meter-derived bar-4 tick the section fires.
+        launcher.flush(&s, &engine, fire_at);
+        assert_eq!(launcher.playing_scene(0), Some(0));
     }
 
     #[test]

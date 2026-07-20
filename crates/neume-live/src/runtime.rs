@@ -168,8 +168,9 @@ pub struct RuntimeOptions {
     /// manually (e.g. via [`Command::LaunchScene`]).
     pub auto_start_arrangement: bool,
     /// `true` to wrap the arrangement so it loops at
-    /// `max(section.end_bar) * BAR`. Default `false`. Has no effect
-    /// when the session has no arrangement.
+    /// `max(section.end_bar)` bars, measured on the session meter.
+    /// Default `false`. Has no effect when the session has no
+    /// arrangement.
     pub loop_arrangement: bool,
     /// `true` to open the default audio input device on start so
     /// `:rec arm TRACK` can capture into a `LoopRecorder`. Default
@@ -1352,7 +1353,7 @@ impl LiveRuntime {
         // launcher just empties after the last section and the
         // transport keeps ticking silently.
         if options.auto_start_arrangement && !session_for_audio.arrangement.is_empty() {
-            let bar_ticks = neume_core::ticks::BAR;
+            let bar_ticks = session_for_audio.bar_ticks(transport.ppq());
             for sect in session_for_audio.arrangement.clone() {
                 let _ = launcher.launch_scene_at(
                     &session_for_audio,
@@ -2715,7 +2716,7 @@ fn render_offline_inner(
     let mut launcher = Launcher::new();
 
     if options.auto_start_arrangement && !session.arrangement.is_empty() {
-        let bar_ticks = neume_core::ticks::BAR;
+        let bar_ticks = session.bar_ticks(transport.ppq());
         for sect in session.arrangement.clone() {
             let _ = launcher.launch_scene_at(
                 &session,
@@ -3564,7 +3565,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     // the current tick, its `click` field replaces the session
     // default. Outside any section, the session default applies.
     if playing {
-        let bar_ticks = neume_core::ticks::BAR;
+        let bar_ticks = world.session.bar_ticks(transport_for_audio.ppq());
         let section_click = world.session.arrangement.iter().find_map(|sect| {
             let s_tick = Ticks::from(sect.start_bar) * bar_ticks;
             let e_tick = Ticks::from(sect.end_bar) * bar_ticks;
@@ -4381,7 +4382,7 @@ fn apply_command(
             // transport rewinding past those positions doesn't
             // restore them.
             launcher.clear();
-            let bar_ticks = neume_core::ticks::BAR;
+            let bar_ticks = session.bar_ticks(transport.ppq());
             for sect in session.arrangement.clone() {
                 let _ = launcher.launch_scene_at(
                     session,
@@ -4392,7 +4393,7 @@ fn apply_command(
             }
         }
         Command::SeekToBar { bar } => {
-            let bar_ticks = neume_core::ticks::BAR;
+            let bar_ticks = session.bar_ticks(transport.ppq());
             let tick = Ticks::from(bar) * bar_ticks;
             transport.stop();
             transport.set_tick(tick);
@@ -4411,7 +4412,7 @@ fn apply_command(
             }
         }
         Command::SeekToTick { tick } => {
-            let bar_ticks = neume_core::ticks::BAR;
+            let bar_ticks = session.bar_ticks(transport.ppq());
             let bar = (tick.max(0) / bar_ticks) as u32;
             transport.stop();
             transport.set_tick(tick);

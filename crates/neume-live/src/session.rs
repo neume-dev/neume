@@ -1,7 +1,7 @@
 //! Session model: tracks + scenes + clip-slot matrix.
 
 use neume_core::MidiEvent;
-use neume_core::ticks::{BAR, Ticks};
+use neume_core::ticks::{BAR, Meter, Ticks};
 use serde::{Deserialize, Serialize};
 
 use crate::clip::Clip;
@@ -64,23 +64,30 @@ pub enum LaunchQuantize {
 }
 
 impl LaunchQuantize {
-    /// Number of ticks per grid step under the project PPQ.
+    /// Number of ticks per grid step under the project PPQ and the
+    /// session `meter`. `Bar` is a full session bar
+    /// (`ppq * 4 * beats_per_bar / beat_unit`), `HalfBar` half of it,
+    /// `Beat` one beat unit (`ppq * 4 / beat_unit`), and `Sixteenth` a
+    /// quarter of a beat. At the default 4/4 meter these reduce to the
+    /// familiar `ppq * 4`, `ppq * 2`, `ppq`, and `ppq / 4`.
     #[must_use]
-    pub fn step_ticks(self, ppq: u32) -> Ticks {
+    pub fn step_ticks(self, ppq: u32, meter: Meter) -> Ticks {
+        let beat = Ticks::from(ppq) * 4 / Ticks::from(meter.beat_unit);
+        let bar = beat * Ticks::from(meter.beats_per_bar);
         match self {
             LaunchQuantize::None => 1,
-            LaunchQuantize::Bar => Ticks::from(ppq) * 4,
-            LaunchQuantize::HalfBar => Ticks::from(ppq) * 2,
-            LaunchQuantize::Beat => Ticks::from(ppq),
-            LaunchQuantize::Sixteenth => Ticks::from(ppq) / 4,
+            LaunchQuantize::Bar => bar,
+            LaunchQuantize::HalfBar => bar / 2,
+            LaunchQuantize::Beat => beat,
+            LaunchQuantize::Sixteenth => beat / 4,
         }
     }
 
     /// Smallest `target_tick` not less than `now` that lies on the
-    /// grid. With `None`, returns `now` unchanged.
+    /// grid under `meter`. With `None`, returns `now` unchanged.
     #[must_use]
-    pub fn next_boundary(self, now: Ticks, ppq: u32) -> Ticks {
-        let step = self.step_ticks(ppq).max(1);
+    pub fn next_boundary(self, now: Ticks, ppq: u32, meter: Meter) -> Ticks {
+        let step = self.step_ticks(ppq, meter).max(1);
         if matches!(self, LaunchQuantize::None) {
             return now;
         }
@@ -305,6 +312,13 @@ pub struct Session {
     pub tempo_map: SessionTempoMap,
     /// Global launch quantization.
     pub launch_quantize: LaunchQuantize,
+    /// Session time signature from the program's `@meter`. Every
+    /// bar-to-tick conversion in the launch grid and arrangement
+    /// scheduler routes through [`Session::bar_ticks`] so a non-4/4
+    /// piece quantizes launches and fires sections on its real bar
+    /// grid. Defaults to 4/4 when the program declares no `@meter`.
+    #[serde(default)]
+    pub meter: Meter,
     /// Default loop length (ticks) used when creating new MIDI clips.
     pub default_loop_ticks: Ticks,
     /// Global click-track default from `@click on / off`. The
@@ -450,6 +464,7 @@ impl Session {
             groups: Vec::new(),
             tempo_map: SessionTempoMap::default(),
             launch_quantize: LaunchQuantize::Bar,
+            meter: Meter::standard(),
             default_loop_ticks: BAR,
             click_default_enabled: false,
             count_in_bars: 0,
@@ -457,6 +472,18 @@ impl Session {
             routes: Vec::new(),
             midi_clocks: Vec::new(),
         }
+    }
+
+    /// Ticks in one bar under the session [`meter`](Self::meter),
+    /// scaled to `ppq`. Computes `ppq * beats_per_bar * 4 / beat_unit`,
+    /// which equals [`neume_core::ticks::BAR`] at the default 4/4 meter
+    /// and PPQ 480. Every arrangement section start / end and every
+    /// bar-based transport seek converts bars to ticks through this so
+    /// a `@meter 3/4` or `@meter 7/8` session lands on real meter bars.
+    #[must_use]
+    pub fn bar_ticks(&self, ppq: u32) -> Ticks {
+        Ticks::from(ppq) * 4 * Ticks::from(self.meter.beats_per_bar)
+            / Ticks::from(self.meter.beat_unit)
     }
 
     /// Number of tracks.
@@ -683,22 +710,54 @@ mod tests {
 
     #[test]
     fn quantize_to_bar() {
-        // PPQ 480 => bar = 1920 ticks.
-        assert_eq!(LaunchQuantize::Bar.next_boundary(0, 480), 0);
-        assert_eq!(LaunchQuantize::Bar.next_boundary(100, 480), 1920);
-        assert_eq!(LaunchQuantize::Bar.next_boundary(1920, 480), 1920);
-        assert_eq!(LaunchQuantize::Bar.next_boundary(1921, 480), 3840);
+        // PPQ 480, 4/4 => bar = 1920 ticks.
+        let m = Meter::standard();
+        assert_eq!(LaunchQuantize::Bar.next_boundary(0, 480, m), 0);
+        assert_eq!(LaunchQuantize::Bar.next_boundary(100, 480, m), 1920);
+        assert_eq!(LaunchQuantize::Bar.next_boundary(1920, 480, m), 1920);
+        assert_eq!(LaunchQuantize::Bar.next_boundary(1921, 480, m), 3840);
     }
 
     #[test]
     fn quantize_none_passes_through() {
-        assert_eq!(LaunchQuantize::None.next_boundary(123, 480), 123);
+        assert_eq!(
+            LaunchQuantize::None.next_boundary(123, 480, Meter::standard()),
+            123
+        );
     }
 
     #[test]
     fn quantize_beat_and_sixteenth() {
-        assert_eq!(LaunchQuantize::Beat.next_boundary(100, 480), 480);
-        assert_eq!(LaunchQuantize::Sixteenth.next_boundary(10, 480), 120);
+        let m = Meter::standard();
+        assert_eq!(LaunchQuantize::Beat.next_boundary(100, 480, m), 480);
+        assert_eq!(LaunchQuantize::Sixteenth.next_boundary(10, 480, m), 120);
+    }
+
+    #[test]
+    fn bar_quantize_honors_three_four() {
+        // Under 3/4 a bar is three quarter-beats: 3 * 480 = 1440 ticks
+        // at PPQ 480. Launch-bar quantization snaps to multiples of
+        // that, not the 4/4 1920.
+        let m = Meter::new(3, 4);
+        assert_eq!(LaunchQuantize::Bar.step_ticks(480, m), 1440);
+        assert_eq!(LaunchQuantize::Bar.next_boundary(0, 480, m), 0);
+        assert_eq!(LaunchQuantize::Bar.next_boundary(100, 480, m), 1440);
+        assert_eq!(LaunchQuantize::Bar.next_boundary(1440, 480, m), 1440);
+        assert_eq!(LaunchQuantize::Bar.next_boundary(1441, 480, m), 2880);
+        // The beat unit is unchanged (still a quarter) so beat / half /
+        // sixteenth grids stay put; only the bar count differs.
+        assert_eq!(LaunchQuantize::Beat.step_ticks(480, m), 480);
+        assert_eq!(LaunchQuantize::HalfBar.step_ticks(480, m), 720);
+    }
+
+    #[test]
+    fn bar_ticks_reads_session_meter() {
+        let mut s = Session::new("p");
+        assert_eq!(s.bar_ticks(480), BAR);
+        s.meter = Meter::new(3, 4);
+        assert_eq!(s.bar_ticks(480), 1440);
+        s.meter = Meter::new(7, 8);
+        assert_eq!(s.bar_ticks(480), 7 * (BAR / 8));
     }
 
     #[test]

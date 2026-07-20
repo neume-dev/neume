@@ -103,6 +103,11 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     session.modulations = sched.modulations.clone();
     session.tempo_map = collect_tempo_map(prog, &sched);
     session.midi_clocks = collect_midi_clocks(prog);
+    // Carry the program's `@meter` onto the session so the launch grid
+    // and arrangement scheduler quantize and fire on the real bar grid.
+    // Absent `@meter`, `schedule_meter` yields 4/4, leaving 4/4 sessions
+    // unchanged.
+    session.meter = neume_dsl::schedule::schedule_meter(sched.meter);
 
     let buses = collect_buses(prog);
 
@@ -891,6 +896,34 @@ mod tests {
             Clip::Audio { .. } => panic!("expected MIDI clip, got Audio"),
             Clip::Automation { .. } => panic!("expected MIDI clip, got Automation"),
         }
+    }
+
+    #[test]
+    fn meter_declaration_reaches_the_session() {
+        // `@meter` must land on `Session::meter` so the launch grid and
+        // arrangement scheduler quantize on the real bar. A 3/4 bar is
+        // three quarter-beats: 1440 ticks at PPQ 480.
+        let src = concat!(
+            "@meter 3/4\n",
+            "voice kick on drums = \"bd ~ bd\"\n",
+            "section 'A' bars 0..4 voices [kick]\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let s = from_program(&prog, "test").unwrap();
+        assert_eq!(s.meter, neume_core::ticks::Meter::new(3, 4));
+        assert_eq!(s.bar_ticks(480), 1440);
+    }
+
+    #[test]
+    fn absent_meter_defaults_to_four_four() {
+        let src = concat!(
+            "voice kick on drums = \"bd ~ bd ~\"\n",
+            "loop 'jam' voices [kick]\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let s = from_program(&prog, "test").unwrap();
+        assert_eq!(s.meter, neume_core::ticks::Meter::standard());
+        assert_eq!(s.bar_ticks(480), neume_core::ticks::BAR);
     }
 
     #[test]
