@@ -9,11 +9,10 @@
 
 use std::io::{Stdout, stdout};
 use std::path::PathBuf;
-use std::time::Duration;
 
 use anyhow::Result;
 use clap::Parser;
-use crossbeam_channel::{bounded, select, tick};
+use crossbeam_channel::bounded;
 use crossterm::ExecutableCommand;
 use crossterm::event::{
     DisableMouseCapture, EnableMouseCapture, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
@@ -87,7 +86,7 @@ fn worker_main(cli: Cli, window_handle: WindowManagerHandle) -> Result<()> {
         app.start_tutorial();
     }
 
-    let result = run_loop(&mut app, &mut terminal, &rx);
+    let result = app.run(&mut terminal, &rx).map_err(anyhow::Error::from);
 
     let out = terminal.backend_mut();
     if keyboard_enhanced {
@@ -99,38 +98,4 @@ fn worker_main(cli: Cli, window_handle: WindowManagerHandle) -> Result<()> {
     drop(terminal);
 
     result
-}
-
-fn run_loop<B: ratatui::backend::Backend>(
-    app: &mut App,
-    terminal: &mut Terminal<B>,
-    rx: &crossbeam_channel::Receiver<InputEvent>,
-) -> Result<()> {
-    let ticker = tick(Duration::from_millis(33));
-    while !app.should_quit {
-        app.render(terminal)?;
-        select! {
-            recv(rx) -> msg => {
-                if let Ok(ev) = msg {
-                    app.handle_event(&ev);
-                } else {
-                    break;
-                }
-            }
-            recv(ticker) -> _ => {
-                // Forward queued UI commands to the live runtime, pull
-                // the latest transport / meter snapshot, and pick up
-                // any finished `:rec` takes. Without this drain,
-                // pressing Space / F5 enqueues a Command::Play but
-                // nothing ever calls runtime.play() and the transport
-                // stays stopped.
-                app.pump_runtime_commands();
-                app.refresh_runtime_snapshot();
-                app.collect_finished_recordings();
-                app.pump_plugin_discovery();
-                app.pump_instrument_picker();
-            }
-        }
-    }
-    Ok(())
 }

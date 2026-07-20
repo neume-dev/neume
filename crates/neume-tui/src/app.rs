@@ -2496,6 +2496,28 @@ impl App {
         Ok(())
     }
 
+    /// Perform one tick of periodic run-loop work: forward queued UI
+    /// commands to the runtime, pull the latest transport / meter
+    /// snapshot, pick up finished `:rec` takes, advance background
+    /// plugin discovery and the instrument picker, drain the waveform
+    /// scope and MIDI-monitor rings, and check for on-disk project
+    /// drift at most once per second. Without the scope / monitor
+    /// drain the F12 waveform and the M-S-m MIDI monitor render frozen
+    /// frames; without the command pump nothing calls `runtime.play()`
+    /// when Space / F5 enqueues a `Command::Play`.
+    pub fn run_tick(&mut self) {
+        self.pump_runtime_commands();
+        self.refresh_runtime_snapshot();
+        self.collect_finished_recordings();
+        self.pump_plugin_discovery();
+        self.pump_instrument_picker();
+        self.pump_monitors();
+        if self.last_drift_check.elapsed() >= Duration::from_secs(1) {
+            self.refresh_project_drift();
+            self.last_drift_check = Instant::now();
+        }
+    }
+
     /// Drive the run-loop until [`should_quit`] is set.
     pub fn run<B: Backend>(
         &mut self,
@@ -2515,15 +2537,7 @@ impl App {
                     }
                 }
                 recv(ticker) -> _ => {
-                    self.pump_runtime_commands();
-                    self.refresh_runtime_snapshot();
-                    self.collect_finished_recordings();
-                    self.pump_instrument_picker();
-                    if self.last_drift_check.elapsed() >= Duration::from_secs(1) {
-                        self.refresh_project_drift();
-                        self.last_drift_check = Instant::now();
-                    }
-                    self.pump_monitors();
+                    self.run_tick();
                 }
             }
             if started.elapsed() > Duration::from_secs(60 * 60 * 24) {
