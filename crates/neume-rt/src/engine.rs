@@ -125,10 +125,12 @@ impl Engine {
     /// telemetry). Sink-side I/O is best-effort and silently drops
     /// messages when the sink's buffer is full.
     ///
-    /// This convenience advances the transport itself, so do **not**
-    /// call it from inside an `AudioSink` callback - the audio
-    /// driver already advances the transport once per block. Use
-    /// [`pump_block_window`](Self::pump_block_window) there instead.
+    /// This convenience advances the transport itself. Inside an
+    /// `AudioSink` callback the driver has already advanced the
+    /// transport and handed you the resulting `BlockWindow`; feed that
+    /// window straight to [`pump_block_window`](Self::pump_block_window)
+    /// rather than calling this, which would advance the transport a
+    /// second time.
     pub fn pump_block(&self, block_size: u32) -> Vec<DispatchedEvent> {
         let (start, end) = self.transport.advance(block_size);
         self.pump_block_window(start, end, block_size)
@@ -198,15 +200,18 @@ impl Engine {
         }
     }
 
-    /// During a count-in, fire any click triggers whose frame index
-    /// falls inside the upcoming block of `frames` frames. The
-    /// transport's `count_in_remaining_frames` is consulted to know
-    /// the elapsed count-in frame count; beats are spaced by the
-    /// current BPM / sample rate / meter.
-    pub fn pump_count_in_clicks(&self, frames: u32) {
-        let remaining = self.transport.count_in_remaining_frames();
-        let total = self.transport.count_in_total_frames();
-        if remaining == 0 || total == 0 {
+    /// Fire the count-in metronome for the block the driver just
+    /// advanced. `count_in_elapsed` is how many count-in frames had
+    /// elapsed before this block began and `count_in_frames` is how many
+    /// this block consumed, both taken from
+    /// [`Transport::advance_block`](crate::Transport::advance_block); a
+    /// click fires for every beat boundary in the pre-advance span
+    /// `[count_in_elapsed, count_in_elapsed + count_in_frames)`, so the
+    /// frame-0 downbeat and the final count-in beat both land in the
+    /// block that actually covers them. Beats are spaced by the current
+    /// BPM / sample rate / meter.
+    pub fn pump_count_in_clicks(&self, count_in_elapsed: u64, count_in_frames: u64) {
+        if count_in_frames == 0 {
             return;
         }
         let sr = self.transport.sample_rate();
@@ -219,11 +224,9 @@ impl Engine {
         if beat_frames == 0 {
             return;
         }
-        // Elapsed frames since the count-in started, before this block.
-        let elapsed = total - remaining;
-        let block_end = elapsed + u64::from(frames);
-        // First beat boundary at or after `elapsed`.
-        let first_index = elapsed.div_ceil(beat_frames);
+        let block_end = count_in_elapsed + count_in_frames;
+        // First beat boundary at or after the pre-advance elapsed frame.
+        let first_index = count_in_elapsed.div_ceil(beat_frames);
         let mut beat_frame = first_index * beat_frames;
         while beat_frame < block_end {
             let beat_in_bar = (beat_frame / beat_frames) as u32;
@@ -710,6 +713,103 @@ mod tests {
         let (s, e) = t.advance(48_000);
         let batch = engine.pump_block_window(s, e, 48_000);
         assert_eq!(batch.len(), 1);
+    }
+
+    #[test]
+    fn count_in_clicks_fire_downbeat_on_first_block_and_all_beats() {
+        // Reproduces the click_only golden's count-in: 48 kHz, 120 BPM,
+        // 4/4, one-bar count-in, 512-frame blocks. beat_frames = 24_000
+        // and the count-in is 96_000 frames, so four beat clicks land at
+        // count-in frames 0, 24_000, 48_000, 72_000. Under the driver's
+        // advance-first ordering the frame-0 downbeat sounds only when the
+        // metronome scans the pre-advance count-in span the block window
+        // reports; a per-block probe (not a coarse whole-window energy
+        // sum) is what catches a dropped downbeat.
+        let t = Transport::new();
+        t.set_sample_rate(48_000);
+        t.set_bpm(120.0);
+        t.set_ppq(480);
+        t.set_meter(4, 4);
+        t.arm_count_in(1);
+        t.play();
+        let engine = Engine::new(t.clone());
+        engine.set_click_enabled(true);
+        engine.set_click_accent_on(1);
+
+        let sr = 48_000_usize;
+        let block = 512_u32;
+        let total = t.count_in_total_frames() as usize;
+        assert_eq!(total, 2 * sr, "one bar of count-in at 120 BPM 4/4 = 2 s");
+        let mut buf = vec![0.0_f32; total * 2];
+        let mut rendered = 0_usize;
+        let mut first_block_peak = 0.0_f32;
+        let mut block_idx = 0_usize;
+        // Mirror the audio driver: advance first, then fire the count-in
+        // metronome from the block window's pre-advance count-in span.
+        while t.is_in_count_in() {
+            let adv = t.advance_block(block);
+            if adv.count_in_frames > 0 {
+                engine.pump_count_in_clicks(adv.count_in_elapsed, adv.count_in_frames);
+            }
+            let start = rendered.min(total);
+            let end = (rendered + block as usize).min(total);
+            if end > start {
+                engine.process_click_into(&mut buf[start * 2..end * 2], (end - start) as u32);
+                if block_idx == 0 {
+                    first_block_peak = buf[start * 2..end * 2]
+                        .iter()
+                        .copied()
+                        .fold(0.0_f32, |a, b| a.max(b.abs()));
+                }
+            }
+            rendered += block as usize;
+            block_idx += 1;
+        }
+
+        // The very first count-in block must carry the downbeat click at
+        // frame 0; a silent first block is the dropped-downbeat regression.
+        assert!(
+            first_block_peak > 0.1,
+            "first count-in block is silent: frame-0 downbeat was dropped (peak {first_block_peak})",
+        );
+
+        // Locate every run of contiguous non-quiet windows; each click is
+        // one run. Four count-in beats -> exactly four transients, the
+        // first starting inside the first block.
+        let win = 256_usize;
+        let energy = |start: usize| -> f32 {
+            let mut e = 0.0_f32;
+            for i in 0..win {
+                let f = start + i;
+                if 2 * f + 1 >= buf.len() {
+                    break;
+                }
+                e += buf[2 * f].abs();
+            }
+            e
+        };
+        let mut runs: Vec<usize> = Vec::new();
+        let threshold = 1.0_f32;
+        let mut prev_e = 0.0_f32;
+        let mut f = 0_usize;
+        while f + win < total {
+            let e = energy(f);
+            if e > threshold && prev_e <= threshold {
+                runs.push(f);
+            }
+            prev_e = e;
+            f += win;
+        }
+        assert_eq!(
+            runs.len(),
+            4,
+            "expected four count-in clicks (frames 0/24000/48000/72000); got runs at {runs:?}",
+        );
+        assert!(
+            runs[0] < block as usize,
+            "first count-in click must start in the first block; started at frame {}",
+            runs[0],
+        );
     }
 
     #[test]

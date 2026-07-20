@@ -43,7 +43,7 @@ pub mod vst3_host;
 pub mod vst3_preset;
 
 pub use audio_in::{AudioInError, AudioInput, LoopRecorder, RingConsumer};
-pub use audio_out::{AudioError, AudioSink, BlockFn, silent_block_fn};
+pub use audio_out::{AudioError, AudioSink, BlockFn, BlockWindow, silent_block_fn};
 pub use clap_host::ClapHost;
 pub use click::{ClickSynth, ClickVoice, db_to_linear};
 /// Re-export of cpal so downstream crates can pass a `&cpal::Host` to
@@ -79,7 +79,8 @@ pub use scheduler::{DispatchedEvent, SchedEvent, Scheduler};
 pub use stream_source::StreamSource;
 pub use tempo_map::{ActiveRamp, RampSegment, TempoCurve, TempoMap, TempoPoint};
 pub use transport::{
-    DEFAULT_BPM, DEFAULT_PPQ, DEFAULT_SAMPLE_RATE, Transport, frames_to_ticks, ticks_to_frames,
+    BlockAdvance, DEFAULT_BPM, DEFAULT_PPQ, DEFAULT_SAMPLE_RATE, Transport, frames_to_ticks,
+    ticks_to_frames,
 };
 pub use vst3_host::Vst3Host;
 pub use vst3_preset::{PresetError, Vst3Preset, load_vst3_preset, parse_vst3_preset};

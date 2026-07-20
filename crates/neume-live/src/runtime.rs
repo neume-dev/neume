@@ -40,10 +40,10 @@ use neume_rt::tempo_map::{
     TempoPoint as RtTempoPoint,
 };
 use neume_rt::{
-    AudioError, AudioInError, AudioInput, AudioSink, BlockFn, ClockOutScheduler, Engine,
-    LoopRecorder, MidiError, MidiInError, MidiInput, MidiInputEvent, MidiInputMessage, MidiSink,
-    PluginEvent, Transport, WindowId, WindowManagerHandle, WindowRequest, clip_player::ClipSource,
-    midi_clock::ClockInSnapshot, scheduler::SchedEvent,
+    AudioError, AudioInError, AudioInput, AudioSink, BlockFn, BlockWindow, ClockOutScheduler,
+    Engine, LoopRecorder, MidiError, MidiInError, MidiInput, MidiInputEvent, MidiInputMessage,
+    MidiSink, PluginEvent, Transport, WindowId, WindowManagerHandle, WindowRequest,
+    clip_player::ClipSource, midi_clock::ClockInSnapshot, scheduler::SchedEvent,
 };
 use neume_synth::DefaultSynth;
 
@@ -2400,10 +2400,17 @@ fn render_offline_inner(
         }
     }
     let _ = cmd_tx.try_send(Command::SetClickEnabled(session.click_default_enabled));
+    // Establish the transport's play / count-in state before the render
+    // loop. The loop advances the transport ahead of each `audio_tick`
+    // (the driver ordering), so the play-head must already be running by
+    // the first block; queuing these as commands would only take effect
+    // after the first advance and prepend a block of leading silence.
+    // `Command::Play` / `Command::ArmCountIn` are pure transport calls,
+    // so applying them directly is equivalent.
     if session.count_in_bars > 0 {
-        let _ = cmd_tx.try_send(Command::ArmCountIn(session.count_in_bars));
+        transport.arm_count_in(session.count_in_bars);
     }
-    let _ = cmd_tx.try_send(Command::Play);
+    transport.play();
 
     let mut launcher = Launcher::new();
 
@@ -2497,8 +2504,23 @@ fn render_offline_inner(
         if block_scratch.len() < need {
             block_scratch.resize(need, 0.0);
         }
-        audio_tick(&mut world, &deps, &mut block_scratch[..need], this_block);
-        let _ = transport.advance(this_block);
+        // Advance the transport first so the block window is the single
+        // source of truth (matching the cpal driver's ordering): the
+        // count-in freeze, its metronome frame span, and the tempo-map
+        // ramp are resolved here, not re-derived inside `audio_tick`.
+        let adv = transport.advance_block(this_block);
+        audio_tick(
+            &mut world,
+            &deps,
+            &mut block_scratch[..need],
+            BlockWindow {
+                start_tick: adv.start,
+                end_tick: adv.end,
+                frames: this_block,
+                count_in_elapsed: adv.count_in_elapsed,
+                count_in_frames: adv.count_in_frames,
+            },
+        );
         out.extend_from_slice(&block_scratch[..need]);
         remaining -= u64::from(this_block);
     }
@@ -2965,12 +2987,12 @@ fn pump_master_clock(state: &mut MasterClockState, transport: &Transport, frames
 }
 
 fn make_block_fn(world: Arc<Mutex<AudioWorld>>, deps: AudioDeps) -> BlockFn {
-    Box::new(move |out: &mut [f32], frames: u32| {
+    Box::new(move |out: &mut [f32], window: BlockWindow| {
         let mut guard = match world.lock() {
             Ok(g) => g,
             Err(poisoned) => poisoned.into_inner(),
         };
-        audio_tick(&mut guard, &deps, out, frames);
+        audio_tick(&mut guard, &deps, out, window);
     })
 }
 
@@ -2978,8 +3000,15 @@ fn make_block_fn(world: Arc<Mutex<AudioWorld>>, deps: AudioDeps) -> BlockFn {
 /// modulations and cue triggers, dispatches events to the synth, and
 /// renders the mix-down. Called from the cpal callback with `world`
 /// already locked.
+///
+/// The `window` is the authoritative block tick range: the driver
+/// advanced the transport before this call, so `window.start_tick` /
+/// `window.end_tick` already reflect the count-in freeze and any
+/// tempo-map ramp. This function never re-derives the range from the
+/// transport.
 #[allow(clippy::too_many_lines)]
-fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], frames: u32) {
+fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window: BlockWindow) {
+    let frames = window.frames;
     let transport_for_audio = &deps.transport;
     let engine_for_audio = &deps.engine;
     let metrics_for_audio = &deps.metrics;
@@ -3196,20 +3225,14 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], frames:
         pump_master_clock(state, transport_for_audio, frames);
     }
 
-    let start = transport_for_audio.tick();
+    // The driver already advanced the transport and handed us the
+    // authoritative block window, so `start`/`end` come straight from
+    // it (single source of truth, including the count-in freeze and
+    // tempo-map ramps). `playing` still reflects the transport's run
+    // state, which the count-in does not change.
+    let start = window.start_tick;
+    let end = window.end_tick;
     let playing = transport_for_audio.is_playing();
-    let end = if playing {
-        // Integrate the tempo map over the block's wall-clock duration
-        // so a block straddling a ramp lands the right number of ticks
-        // forward. The transport's `ticks_for_seconds` is the inverse
-        // of `seconds_for_ticks`, both of which read the lock-free
-        // tempo map snapshot.
-        let sr = transport_for_audio.sample_rate().max(1);
-        let block_seconds = f64::from(frames) / f64::from(sr);
-        transport_for_audio.ticks_for_seconds(start, block_seconds)
-    } else {
-        start
-    };
 
     // Per-section click override: when an arrangement section spans
     // the current tick, its `click` field replaces the session
@@ -3770,11 +3793,14 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], frames:
     // Click track. Pumps any count-in beat triggers (count_in keeps
     // the play-head frozen, so pump_block_window's beat detector does
     // not fire during count-in), then mixes the click voice into the
-    // master out_buf. The click runs both when playing and during
-    // count-in; while stopped outright it is silent because trigger
-    // is never called.
-    if transport_for_audio.is_in_count_in() {
-        engine_for_audio.pump_count_in_clicks(frames);
+    // master out_buf. The count-in span comes straight from the block
+    // window the driver computed, so the metronome fires for every beat
+    // boundary the block covers - including the block that finishes the
+    // count-in - and never drops the frame-0 downbeat. The click runs
+    // both when playing and during count-in; while stopped outright it
+    // is silent because trigger is never called.
+    if window.count_in_frames > 0 {
+        engine_for_audio.pump_count_in_clicks(window.count_in_elapsed, window.count_in_frames);
     }
     engine_for_audio.process_click_into(&mut world.out_buf[..stereo_len], frames);
 
@@ -6528,13 +6554,142 @@ mod tests {
         // First block activates the host, marking the plugin state
         // changed, so the block republishes the snapshot.
         let mut out = vec![0.0_f32; 256];
-        audio_tick(&mut world, &deps, &mut out, 128);
+        audio_tick(
+            &mut world,
+            &deps,
+            &mut out,
+            BlockWindow {
+                start_tick: 0,
+                end_tick: 0,
+                frames: 128,
+                count_in_elapsed: 0,
+                count_in_frames: 0,
+            },
+        );
 
         let published = deps.world_snapshot.load();
         assert_eq!(published.params(0).map(|p| p.len()), Some(2));
         assert_eq!(
             published.info(0),
             Some(("fake".to_owned(), "neume-tests".to_owned()))
+        );
+    }
+
+    /// RT-01: with the driver advancing the transport before the block
+    /// callback, the count-in freeze is authoritative. A note scheduled
+    /// at tick 0 must not dispatch to the synth while the play-head is
+    /// frozen; it lands only on the first block after the count-in is
+    /// fully consumed. This is the count-in dispatch regression the
+    /// pre-RT-01 re-derivation broke (it computed `end > start` during
+    /// the freeze and fired early).
+    #[test]
+    fn count_in_freezes_synth_dispatch_until_consumed() {
+        let transport = Transport::new();
+        transport.set_bpm(120.0);
+        transport.set_sample_rate(48_000);
+        let engine = Arc::new(Engine::new(transport.clone()));
+
+        // One note at tick 0 routed to the built-in synth.
+        engine.schedule(
+            0,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100,
+                destination: "synth:default".to_string(),
+            },
+        );
+
+        // Arm a one-bar count-in (96_000 frames at 120 BPM / 48 kHz /
+        // 4-4) and start playback. A 256-frame block divides the
+        // count-in evenly (375 blocks), so every count-in block is fully
+        // frozen and the boundary never straddles. 256 also matches the
+        // `empty_world` mixdown's max block size.
+        transport.arm_count_in(1);
+        transport.play();
+        assert!(transport.is_in_count_in());
+        let count_in_frames = transport.count_in_total_frames();
+        let frames = 256u32;
+        assert_eq!(
+            count_in_frames % u64::from(frames),
+            0,
+            "test assumes the count-in is a whole number of blocks"
+        );
+
+        let (cmd_tx, cmd_rx) = bounded::<Command>(8);
+        let (rec_tx, _rec_rx) = bounded::<FinishedRecording>(8);
+        let deps = AudioDeps {
+            transport: transport.clone(),
+            engine: engine.clone(),
+            metrics: Arc::new(Metrics::new()),
+            cmd_rx,
+            cmd_tx_self: cmd_tx,
+            rec_tx,
+            enable_synth: true,
+            external_midi_open: false,
+            midi_inputs: Arc::new(MidiInputs::new()),
+            window_handle: None,
+            world: None,
+            world_snapshot: Arc::new(WorldSnapshotCell::from_pointee(WorldSnapshot::default())),
+        };
+
+        let mut world = empty_world();
+        // Force the synth / mixdown to bind to the device sample rate on
+        // the first block.
+        world.mixdown_sample_rate = 0.0;
+
+        let mut out = vec![0.0_f32; frames as usize * 2];
+
+        // Every block spanning the count-in has an empty window and must
+        // dispatch nothing to the synth.
+        while transport.is_in_count_in() {
+            let adv = transport.advance_block(frames);
+            assert_eq!(adv.start, adv.end, "count-in block window must be empty");
+            audio_tick(
+                &mut world,
+                &deps,
+                &mut out,
+                BlockWindow {
+                    start_tick: adv.start,
+                    end_tick: adv.end,
+                    frames,
+                    count_in_elapsed: adv.count_in_elapsed,
+                    count_in_frames: adv.count_in_frames,
+                },
+            );
+            let voices = world
+                .synth_opt
+                .as_ref()
+                .map_or(0, DefaultSynth::voice_count);
+            assert_eq!(voices, 0, "no note may dispatch during the count-in");
+        }
+
+        // The count-in is consumed; the next block advances the play-head
+        // and dispatches the note scheduled at tick 0.
+        let adv = transport.advance_block(frames);
+        assert!(
+            adv.end > adv.start,
+            "play-head must advance once the count-in ends"
+        );
+        audio_tick(
+            &mut world,
+            &deps,
+            &mut out,
+            BlockWindow {
+                start_tick: adv.start,
+                end_tick: adv.end,
+                frames,
+                count_in_elapsed: adv.count_in_elapsed,
+                count_in_frames: adv.count_in_frames,
+            },
+        );
+        let voices = world
+            .synth_opt
+            .as_ref()
+            .map_or(0, DefaultSynth::voice_count);
+        assert!(
+            voices > 0,
+            "the note at tick 0 must sound on the first post-count-in block"
         );
     }
 

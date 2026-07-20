@@ -69,6 +69,30 @@ struct Inner {
     count_in_total: AtomicU64,
 }
 
+/// The outcome of advancing the transport by one audio block.
+///
+/// [`Transport::advance_block`] returns the block's half-open tick
+/// window together with the count-in frames the block covered, so the
+/// audio driver can render both the scheduled events and the count-in
+/// metronome from one authoritative window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BlockAdvance {
+    /// First tick of the block (inclusive).
+    pub start: Ticks,
+    /// One past the last tick of the block (exclusive). Equals `start`
+    /// while the transport is stopped or frozen during a count-in.
+    pub end: Ticks,
+    /// Count-in frames that had already elapsed before this block
+    /// began. Zero on the first count-in block and while no count-in is
+    /// armed.
+    pub count_in_elapsed: u64,
+    /// Count-in frames this block consumed. Zero once the count-in has
+    /// elapsed and whenever no count-in is armed. The count-in click
+    /// detector scans the pre-advance frame span
+    /// `[count_in_elapsed, count_in_elapsed + count_in_frames)`.
+    pub count_in_frames: u64,
+}
+
 impl Transport {
     /// Construct a transport at the default tempo / meter / PPQ.
     #[must_use]
@@ -282,36 +306,55 @@ impl Transport {
         self.inner.frame_clock.load(Ordering::SeqCst)
     }
 
-    /// Advance the transport by `frames` audio frames. Called by the
-    /// audio thread once per block. Returns the half-open tick
-    /// interval [`start_tick`, `end_tick`) that fell inside the
-    /// block; an empty interval (`start == end`) when stopped or
-    /// when `frames == 0`.
+    /// Advance the transport by `frames` audio frames and report the
+    /// block's [`BlockAdvance`]. Called by the audio driver once per
+    /// block; the returned window - the half-open tick interval
+    /// `[start, end)` together with the count-in frame span the block
+    /// covered - is the single source of truth the block callback
+    /// renders against. The tick interval is empty (`start == end`)
+    /// when stopped, frozen during a count-in, or when `frames == 0`.
     ///
     /// Honours the tempo map: a block straddling a ramp advances the
     /// play-head by the integral of `bpm_at(tick)` over the block's
     /// wall-clock duration, not by a single scalar BPM.
-    pub fn advance(&self, frames: u32) -> (Ticks, Ticks) {
+    pub fn advance_block(&self, frames: u32) -> BlockAdvance {
         let start = self.tick();
         self.inner
             .frame_clock
             .fetch_add(u64::from(frames), Ordering::SeqCst);
         if !self.is_playing() || frames == 0 {
-            return (start, start);
+            return BlockAdvance {
+                start,
+                end: start,
+                count_in_elapsed: 0,
+                count_in_frames: 0,
+            };
         }
         // Count-in: while frames remain, freeze the play-head tick. We
         // decrement the count-in counter by `frames` (clamped) so the
-        // remainder of the block (if any) advances normally.
-        let count_in = self.inner.count_in_remaining.load(Ordering::SeqCst);
-        let consumed = count_in.min(u64::from(frames));
+        // remainder of the block (if any) advances normally. `remaining`
+        // is the count-in budget before this block; `consumed` is what
+        // this block takes from it, and `count_in_elapsed` is how far
+        // into the count-in the block starts. The click detector needs
+        // this pre-advance span because the counter is decremented here
+        // before the callback runs.
+        let total = self.inner.count_in_total.load(Ordering::SeqCst);
+        let remaining = self.inner.count_in_remaining.load(Ordering::SeqCst);
+        let consumed = remaining.min(u64::from(frames));
         if consumed > 0 {
             self.inner
                 .count_in_remaining
-                .store(count_in - consumed, Ordering::SeqCst);
+                .store(remaining - consumed, Ordering::SeqCst);
         }
+        let count_in_elapsed = total.saturating_sub(remaining);
         let active_frames = u64::from(frames) - consumed;
         if active_frames == 0 {
-            return (start, start);
+            return BlockAdvance {
+                start,
+                end: start,
+                count_in_elapsed,
+                count_in_frames: consumed,
+            };
         }
         // Tempo-map-aware advance: integrate `bpm_at(tick)` over the
         // block's wall-clock duration so ramps contribute correctly.
@@ -320,7 +363,22 @@ impl Transport {
         let end = self.ticks_for_seconds(start, seconds);
         let end = end.max(start);
         self.inner.tick_position.store(end as u64, Ordering::SeqCst);
-        (start, end)
+        BlockAdvance {
+            start,
+            end,
+            count_in_elapsed,
+            count_in_frames: consumed,
+        }
+    }
+
+    /// Advance the transport by `frames` audio frames, returning the
+    /// half-open tick interval `[start_tick, end_tick)` the block
+    /// covered. A thin projection of [`advance_block`] for callers that
+    /// only need the tick window; the interval is empty (`start == end`)
+    /// when stopped, frozen during a count-in, or when `frames == 0`.
+    pub fn advance(&self, frames: u32) -> (Ticks, Ticks) {
+        let adv = self.advance_block(frames);
+        (adv.start, adv.end)
     }
 
     /// Convert a tick value to an absolute frame offset under the
@@ -590,6 +648,49 @@ mod tests {
         // The next block advances ticks normally.
         let (_s, e) = t.advance(1024);
         assert!(e > 0);
+    }
+
+    #[test]
+    fn advance_block_reports_pre_advance_count_in_span() {
+        // 1 bar at 120 BPM 4/4 @ 48 kHz = 96_000 count-in frames. Each
+        // block must report the count-in frames elapsed BEFORE it plus
+        // the frames it consumed, so the caller can scan the correct
+        // pre-advance range even though `advance_block` has already
+        // decremented the remaining counter.
+        let t = Transport::new();
+        t.set_sample_rate(48_000);
+        t.set_bpm(120.0);
+        t.set_ppq(480);
+        t.set_meter(4, 4);
+        t.arm_count_in(1);
+        t.play();
+
+        // First fully-frozen block: elapsed 0, consumes the whole block,
+        // and does not advance the play-head.
+        let a0 = t.advance_block(512);
+        assert_eq!(a0.count_in_elapsed, 0);
+        assert_eq!(a0.count_in_frames, 512);
+        assert_eq!(a0.start, a0.end);
+
+        // Second block starts 512 frames into the count-in.
+        let a1 = t.advance_block(512);
+        assert_eq!(a1.count_in_elapsed, 512);
+        assert_eq!(a1.count_in_frames, 512);
+        assert_eq!(a1.start, a1.end);
+
+        // Jump to the block that finishes the count-in. 96_000 total,
+        // 1_024 already consumed, so 94_976 remain: a 96_000-frame block
+        // consumes the final 94_976 count-in frames and then advances the
+        // play-head with the leftover 1_024 frames (~20 ticks).
+        let a2 = t.advance_block(96_000);
+        assert_eq!(a2.count_in_elapsed, 1_024);
+        assert_eq!(a2.count_in_frames, 94_976);
+        assert!(a2.end > a2.start, "leftover frames must advance the head");
+        assert_eq!(t.count_in_remaining_frames(), 0);
+
+        // Past the count-in there are no more count-in frames to report.
+        let a3 = t.advance_block(512);
+        assert_eq!(a3.count_in_frames, 0);
     }
 
     #[test]

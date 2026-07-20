@@ -6,16 +6,21 @@
 //! ring is empty it emits silence, advancing the [`Transport`]
 //! frame counter regardless.
 //!
-//! The callback also invokes a user-supplied `block_fn` once per
-//! audio block before reading samples; this is where the runtime
-//! advances the transport, dispatches scheduled events to the
-//! sink threads, and (optionally) renders any host-side audio.
+//! The callback advances the [`Transport`] once per block and then
+//! invokes a user-supplied `block_fn`, handing it the resulting
+//! [`BlockWindow`]. Because the transport advances first, the window
+//! (including the count-in freeze and tempo-map ramps) is the single
+//! source of truth for the block; the callback dispatches scheduled
+//! events and renders host-side audio against it and never re-derives
+//! the tick range.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Sample, SampleFormat, Stream};
+
+use neume_core::ticks::Ticks;
 
 use crate::transport::Transport;
 
@@ -37,14 +42,41 @@ pub struct AudioSink {
     block_count: Arc<AtomicUsize>,
 }
 
-/// A callback that fires once per audio block, before the audio
-/// callback routes the rendered samples to the device. It receives a
-/// caller-owned interleaved-stereo scratch slice of exactly
-/// `block_size_in_frames * 2` samples and the frame count, and writes
-/// the block's audio into that slice in place. The callback allocates
-/// nothing on the audio path: the buffer it fills is owned by the
-/// caller and reused across blocks.
-pub type BlockFn = Box<dyn FnMut(&mut [f32], u32) + Send + 'static>;
+/// The window an audio block covers, computed by
+/// [`Transport::advance_block`] before the block callback runs. This is
+/// the single source of truth for the block: the half-open tick
+/// interval `[start_tick, end_tick)` already honours the count-in
+/// freeze (during which `start_tick == end_tick`) and the tempo-map
+/// ramps, and the count-in frame span drives the metronome, so the
+/// callback never re-derives either from the transport.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BlockWindow {
+    /// First tick covered by the block (inclusive).
+    pub start_tick: Ticks,
+    /// One past the last tick covered by the block (exclusive). Equals
+    /// `start_tick` when the transport is stopped or frozen during a
+    /// count-in.
+    pub end_tick: Ticks,
+    /// Number of audio frames in the block.
+    pub frames: u32,
+    /// Count-in frames that had already elapsed before this block. The
+    /// count-in metronome scans
+    /// `[count_in_elapsed, count_in_elapsed + count_in_frames)` for beat
+    /// boundaries.
+    pub count_in_elapsed: u64,
+    /// Count-in frames this block consumed. Zero outside the count-in.
+    pub count_in_frames: u64,
+}
+
+/// A callback that fires once per audio block, after the driver has
+/// advanced the transport and before the audio callback routes the
+/// rendered samples to the device. It receives a caller-owned
+/// interleaved-stereo scratch slice of exactly `frames * 2` samples and
+/// the [`BlockWindow`] the driver computed, and writes the block's
+/// audio into that slice in place. The callback allocates nothing on
+/// the audio path: the buffer it fills is owned by the caller and
+/// reused across blocks.
+pub type BlockFn = Box<dyn FnMut(&mut [f32], BlockWindow) + Send + 'static>;
 
 /// Failure modes for [`AudioSink`].
 #[derive(Debug, thiserror::Error)]
@@ -68,9 +100,10 @@ pub enum AudioError {
 
 impl AudioSink {
     /// Open the default output device and start the callback. The
-    /// callback advances `transport` by the block's frame count
-    /// every audio buffer, calls `block_fn` to render audio for the
-    /// block, then writes the resulting samples to the device.
+    /// callback advances `transport` by the block's frame count every
+    /// audio buffer, calls `block_fn` with the resulting
+    /// [`BlockWindow`] to render audio for the block, then writes the
+    /// resulting samples to the device.
     pub fn open(transport: &Transport, block_fn: BlockFn) -> Result<Self, AudioError> {
         let host = cpal::default_host();
         let device = host.default_output_device().ok_or(AudioError::NoDevice)?;
@@ -139,9 +172,16 @@ impl AudioSink {
                         &config,
                         move |buf: &mut [f32], _info| {
                             let block_frames = (buf.len() / channels_usize) as u32;
+                            let adv = transport_cb.advance_block(block_frames);
+                            let window = BlockWindow {
+                                start_tick: adv.start,
+                                end_tick: adv.end,
+                                frames: block_frames,
+                                count_in_elapsed: adv.count_in_elapsed,
+                                count_in_frames: adv.count_in_frames,
+                            };
                             if channels_usize == SYNTH_CHANNELS {
-                                block_fn(buf, block_frames);
-                                let _ = transport_cb.advance(block_frames);
+                                block_fn(buf, window);
                                 if muted_cb.load(Ordering::Relaxed) {
                                     for s in &mut *buf {
                                         *s = 0.0;
@@ -152,8 +192,7 @@ impl AudioSink {
                                 if scratch.len() < need {
                                     scratch.resize(need, 0.0);
                                 }
-                                block_fn(&mut scratch[..need], block_frames);
-                                let _ = transport_cb.advance(block_frames);
+                                block_fn(&mut scratch[..need], window);
                                 write_block(buf, &scratch[..need], channels_usize, &muted_cb);
                             }
                             block_count_cb.fetch_add(1, Ordering::Relaxed);
@@ -170,12 +209,19 @@ impl AudioSink {
                         &config,
                         move |buf: &mut [i16], _info| {
                             let block_frames = (buf.len() / channels_usize) as u32;
+                            let adv = transport_cb.advance_block(block_frames);
+                            let window = BlockWindow {
+                                start_tick: adv.start,
+                                end_tick: adv.end,
+                                frames: block_frames,
+                                count_in_elapsed: adv.count_in_elapsed,
+                                count_in_frames: adv.count_in_frames,
+                            };
                             let need = block_frames as usize * SYNTH_CHANNELS;
                             if scratch.len() < need {
                                 scratch.resize(need, 0.0);
                             }
-                            block_fn(&mut scratch[..need], block_frames);
-                            let _ = transport_cb.advance(block_frames);
+                            block_fn(&mut scratch[..need], window);
                             write_block_into::<i16>(
                                 buf,
                                 &scratch[..need],
@@ -196,12 +242,19 @@ impl AudioSink {
                         &config,
                         move |buf: &mut [u16], _info| {
                             let block_frames = (buf.len() / channels_usize) as u32;
+                            let adv = transport_cb.advance_block(block_frames);
+                            let window = BlockWindow {
+                                start_tick: adv.start,
+                                end_tick: adv.end,
+                                frames: block_frames,
+                                count_in_elapsed: adv.count_in_elapsed,
+                                count_in_frames: adv.count_in_frames,
+                            };
                             let need = block_frames as usize * SYNTH_CHANNELS;
                             if scratch.len() < need {
                                 scratch.resize(need, 0.0);
                             }
-                            block_fn(&mut scratch[..need], block_frames);
-                            let _ = transport_cb.advance(block_frames);
+                            block_fn(&mut scratch[..need], window);
                             write_block_into::<u16>(
                                 buf,
                                 &scratch[..need],
@@ -335,7 +388,7 @@ where
 /// transport.
 #[must_use]
 pub fn silent_block_fn() -> BlockFn {
-    Box::new(|buf: &mut [f32], _frames| {
+    Box::new(|buf: &mut [f32], _window: BlockWindow| {
         for s in buf.iter_mut() {
             *s = 0.0;
         }
@@ -350,7 +403,16 @@ mod tests {
     fn silent_block_fn_zeros_provided_slice() {
         let mut f = silent_block_fn();
         let mut buf = vec![0.123_f32; 128];
-        f(&mut buf, 64);
+        f(
+            &mut buf,
+            BlockWindow {
+                start_tick: 0,
+                end_tick: 0,
+                frames: 64,
+                count_in_elapsed: 0,
+                count_in_frames: 0,
+            },
+        );
         assert!(buf.iter().all(|x| *x == 0.0));
     }
 
