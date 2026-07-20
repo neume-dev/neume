@@ -255,6 +255,17 @@ impl Engine {
         }
     }
 
+    /// Normalize a `SchedEvent` destination into a wire-level MIDI
+    /// destination by stripping the `midi:` scheme prefix. The stored
+    /// `midi:` tag classifies a bus as MIDI-routed, but a MidiSink
+    /// matches against real port names (for example `IAC Driver Bus 1`),
+    /// which never contain the scheme prefix. An empty destination and a
+    /// bare port name pass through unchanged so the fan-out-to-all match
+    /// in MidiSink stays intact.
+    fn midi_destination(dest: &str) -> &str {
+        dest.strip_prefix("midi:").unwrap_or(dest)
+    }
+
     fn dispatch_one(&self, ev: &DispatchedEvent) {
         match &ev.event {
             SchedEvent::NoteOn {
@@ -265,8 +276,13 @@ impl Engine {
             } => {
                 if let Some(midi) = &self.midi {
                     let _ = midi.send(
-                        MidiMessage::note_on(*channel, *key, *velocity, destination)
-                            .with_offset(ev.frame_offset),
+                        MidiMessage::note_on(
+                            *channel,
+                            *key,
+                            *velocity,
+                            Self::midi_destination(destination),
+                        )
+                        .with_offset(ev.frame_offset),
                     );
                 }
             }
@@ -278,8 +294,13 @@ impl Engine {
             } => {
                 if let Some(midi) = &self.midi {
                     let _ = midi.send(
-                        MidiMessage::note_off(*channel, *key, *velocity, destination)
-                            .with_offset(ev.frame_offset),
+                        MidiMessage::note_off(
+                            *channel,
+                            *key,
+                            *velocity,
+                            Self::midi_destination(destination),
+                        )
+                        .with_offset(ev.frame_offset),
                     );
                 }
             }
@@ -291,7 +312,7 @@ impl Engine {
             } => {
                 if let Some(midi) = &self.midi {
                     let _ = midi.send(
-                        MidiMessage::cc(*channel, *cc, *value, destination)
+                        MidiMessage::cc(*channel, *cc, *value, Self::midi_destination(destination))
                             .with_offset(ev.frame_offset),
                     );
                 }
@@ -303,8 +324,12 @@ impl Engine {
             } => {
                 if let Some(midi) = &self.midi {
                     let _ = midi.send(
-                        MidiMessage::pitch_bend(*channel, *value, destination)
-                            .with_offset(ev.frame_offset),
+                        MidiMessage::pitch_bend(
+                            *channel,
+                            *value,
+                            Self::midi_destination(destination),
+                        )
+                        .with_offset(ev.frame_offset),
                     );
                 }
             }
@@ -315,8 +340,12 @@ impl Engine {
             } => {
                 if let Some(midi) = &self.midi {
                     let _ = midi.send(
-                        MidiMessage::channel_pressure(*channel, *value, destination)
-                            .with_offset(ev.frame_offset),
+                        MidiMessage::channel_pressure(
+                            *channel,
+                            *value,
+                            Self::midi_destination(destination),
+                        )
+                        .with_offset(ev.frame_offset),
                     );
                 }
             }
@@ -328,8 +357,13 @@ impl Engine {
             } => {
                 if let Some(midi) = &self.midi {
                     let _ = midi.send(
-                        MidiMessage::poly_aftertouch(*channel, *key, *value, destination)
-                            .with_offset(ev.frame_offset),
+                        MidiMessage::poly_aftertouch(
+                            *channel,
+                            *key,
+                            *value,
+                            Self::midi_destination(destination),
+                        )
+                        .with_offset(ev.frame_offset),
                     );
                 }
             }
@@ -607,6 +641,64 @@ mod tests {
         let batch = engine.pump_block_window(0, 100, 1000);
         assert_eq!(batch.len(), 1);
         assert_eq!(batch[0].tick, 10);
+    }
+
+    #[test]
+    fn midi_prefixed_destination_matches_real_port() {
+        use crate::midi_out::MidiSink;
+        // A bus routed to `midi 'IAC Driver Bus 1'` reaches the engine
+        // with the `midi:` scheme still attached. The wire destination
+        // handed to the sink must be the bare port name so the MidiSink's
+        // substring match against the real port succeeds.
+        let (sink, captured) = MidiSink::capturing();
+        let engine = Engine::new(transport_playing()).with_midi(sink);
+        engine.schedule(
+            10,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100,
+                destination: "midi:IAC Driver Bus 1".into(),
+            },
+        );
+        let batch = engine.pump_block_window(0, 100, 1000);
+        assert_eq!(batch.len(), 1);
+        // The scheduled event keeps its scheme tag; only the wire message
+        // is normalized.
+        if let SchedEvent::NoteOn { destination, .. } = &batch[0].event {
+            assert_eq!(destination, "midi:IAC Driver Bus 1");
+        } else {
+            panic!("expected NoteOn");
+        }
+        // Drop the engine so the sink's drain thread flushes and joins.
+        drop(engine);
+        let msgs = captured.lock().expect("capture buffer");
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].destination, "IAC Driver Bus 1");
+    }
+
+    #[test]
+    fn empty_destination_still_broadcasts_after_normalization() {
+        use crate::midi_out::MidiSink;
+        // A bus with no explicit port yields an empty destination, which
+        // MidiSink fans out to every open port. Stripping the (absent)
+        // `midi:` prefix must leave the empty destination intact.
+        let (sink, captured) = MidiSink::capturing();
+        let engine = Engine::new(transport_playing()).with_midi(sink);
+        engine.schedule(
+            10,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100,
+                destination: String::new(),
+            },
+        );
+        engine.pump_block_window(0, 100, 1000);
+        drop(engine);
+        let msgs = captured.lock().expect("capture buffer");
+        assert_eq!(msgs.len(), 1);
+        assert!(msgs[0].destination.is_empty());
     }
 
     #[test]
