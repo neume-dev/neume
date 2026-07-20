@@ -108,7 +108,15 @@ pub fn resolve_token(token: &str) -> Option<u8> {
         accidental = 1;
         rest = stripped;
     } else if let Some(stripped) = rest.strip_prefix('b') {
-        if stripped.bytes().next().is_some_and(|b| b.is_ascii_digit()) {
+        // A `b` is a flat only when a (possibly negative) octave
+        // follows; otherwise it is the pitch letter `b` itself.
+        let octave_follows = stripped
+            .strip_prefix('-')
+            .unwrap_or(stripped)
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_digit());
+        if octave_follows {
             accidental = -1;
             rest = stripped;
         }
@@ -134,11 +142,24 @@ pub fn resolve_token(token: &str) -> Option<u8> {
     }
 }
 
+/// The Tidal drum-name aliases that [`resolve_token`] recognises,
+/// exposed for did-you-mean diagnostics on unknown tokens.
+#[must_use]
+pub fn tidal_drum_names() -> Vec<&'static str> {
+    TIDAL_DRUMS.iter().map(|(k, _)| *k).collect()
+}
+
 /// One node of the mini-notation AST.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MiniNode {
-    /// Bare token: drum / pitched / numeric literal.
-    Token(String),
+    /// Bare token: drum / pitched / numeric literal, carrying its
+    /// source byte offset for diagnostics.
+    Token {
+        /// The token text.
+        text: String,
+        /// Byte offset of the token within the mini-notation source.
+        byte: usize,
+    },
     /// Explicit rest (`~`).
     Rest,
     /// Nested group `[...]` of children.
@@ -176,6 +197,25 @@ pub enum MiniError {
         op: char,
         /// The text that failed to parse.
         token: String,
+    },
+    /// A token resolved to neither a drum name, a pitched note, nor a
+    /// numeric literal.
+    #[error("unknown token `{token}` at byte {byte}")]
+    UnknownToken {
+        /// The unrecognised token text.
+        token: String,
+        /// Byte offset of the token within the mini-notation source.
+        byte: usize,
+    },
+    /// A resolved token failed MIDI-event construction.
+    #[error("token `{token}` at byte {byte} could not build a MIDI event: {detail}")]
+    EventConstruction {
+        /// The offending token text.
+        token: String,
+        /// Byte offset of the token within the mini-notation source.
+        byte: usize,
+        /// The underlying construction error.
+        detail: String,
     },
 }
 
@@ -360,7 +400,10 @@ fn parse_atom(tokens: &[Token], cursor: &mut usize) -> Result<MiniNode, MiniErro
         }
         TokenKind::Word => {
             *cursor += 1;
-            Ok(MiniNode::Token(tok.text.clone()))
+            Ok(MiniNode::Token {
+                text: tok.text.clone(),
+                byte: tok.byte,
+            })
         }
         TokenKind::OpenBracket => {
             *cursor += 1;
@@ -470,7 +513,7 @@ pub fn parse_mini(source: &str, opts: &MiniOptions<'_>) -> Result<Pattern<MidiEv
     let ast = parse_mini_ast(source)?;
     let span = i64::from(opts.duration_bars) * 4 * i64::from(opts.ppq);
     let mut events: Vec<MidiEvent> = Vec::new();
-    emit_events(&ast, 0, span, opts.velocity, opts.channel, &mut events);
+    emit_events(&ast, 0, span, opts.velocity, opts.channel, &mut events)?;
     Ok(Pattern::from_events(events, opts.name.to_owned()))
 }
 
@@ -481,27 +524,36 @@ fn emit_events(
     velocity: u8,
     channel: u8,
     out: &mut Vec<MidiEvent>,
-) {
+) -> Result<(), MiniError> {
     match node {
         MiniNode::Rest => {}
-        MiniNode::Token(text) => {
-            if let Some(pitch) = resolve_token(text) {
-                if let Ok(ev) =
-                    MidiEvent::new(start_tick, span_ticks.max(1), pitch, velocity, channel)
-                {
-                    out.push(ev);
+        MiniNode::Token { text, byte } => {
+            let Some(pitch) = resolve_token(text) else {
+                return Err(MiniError::UnknownToken {
+                    token: text.clone(),
+                    byte: *byte,
+                });
+            };
+            match MidiEvent::new(start_tick, span_ticks.max(1), pitch, velocity, channel) {
+                Ok(ev) => out.push(ev),
+                Err(err) => {
+                    return Err(MiniError::EventConstruction {
+                        token: text.clone(),
+                        byte: *byte,
+                        detail: err.to_string(),
+                    });
                 }
             }
         }
         MiniNode::Group(children) => {
             if children.is_empty() {
-                return;
+                return Ok(());
             }
             let n = children.len() as i64;
             let slot = span_ticks / n;
             for (idx, child) in children.iter().enumerate() {
                 let base = start_tick + (idx as i64) * slot;
-                emit_events(child, base, slot.max(1), velocity, channel, out);
+                emit_events(child, base, slot.max(1), velocity, channel, out)?;
             }
         }
         MiniNode::Repeat(inner, count) => {
@@ -515,16 +567,17 @@ fn emit_events(
                     velocity,
                     channel,
                     out,
-                );
+                )?;
             }
         }
         MiniNode::Slow(inner, _) => {
             // `a/N` extends the slot into N parent slots; here we only
             // see one parent slot, so the inner node stretches to fill
             // it (the multi-bar caller is responsible for sequencing).
-            emit_events(inner, start_tick, span_ticks, velocity, channel, out);
+            emit_events(inner, start_tick, span_ticks, velocity, channel, out)?;
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -547,6 +600,16 @@ mod tests {
     #[test]
     fn bare_integer_resolves_to_midi() {
         assert_eq!(resolve_token("60"), Some(60));
+    }
+
+    #[test]
+    fn flat_with_negative_octave_resolves() {
+        // Bb-1 is B flat in octave -1: (0)*12 + 11 - 1 = 10.
+        assert_eq!(resolve_token("Bb-1"), Some(10));
+        // Gb-1 is G flat in octave -1: (0)*12 + 7 - 1 = 6.
+        assert_eq!(resolve_token("gb-1"), Some(6));
+        // A bare `b` pitch letter still resolves as B natural.
+        assert_eq!(resolve_token("b4"), Some(71));
     }
 
     #[test]
@@ -583,7 +646,13 @@ mod tests {
             panic!("expected top-level Group");
         };
         assert_eq!(top.len(), 3);
-        assert_eq!(top[0], MiniNode::Token("bd".into()));
+        assert_eq!(
+            top[0],
+            MiniNode::Token {
+                text: "bd".into(),
+                byte: 0
+            }
+        );
         let MiniNode::Group(inner) = &top[1] else {
             panic!("expected nested Group at index 1");
         };
@@ -604,5 +673,41 @@ mod tests {
             parse_mini("bd *", &MiniOptions::default()),
             Err(MiniError::MissingCount { op: '*', .. })
         ));
+    }
+
+    #[test]
+    fn unknown_token_errors_with_byte() {
+        let err = parse_mini("bdd ~ sn", &MiniOptions::default()).unwrap_err();
+        match err {
+            MiniError::UnknownToken { token, byte } => {
+                assert_eq!(token, "bdd");
+                assert_eq!(byte, 0);
+            }
+            other => panic!("expected UnknownToken, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unknown_token_byte_points_past_leading_tokens() {
+        let err = parse_mini("bd ~ zzz", &MiniOptions::default()).unwrap_err();
+        match err {
+            MiniError::UnknownToken { token, byte } => {
+                assert_eq!(token, "zzz");
+                assert_eq!(byte, 5);
+            }
+            other => panic!("expected UnknownToken, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn valid_mini_still_schedules_unchanged() {
+        let p = parse_mini("bd ~ bd cp", &MiniOptions::default()).unwrap();
+        let starts: Vec<i64> = p.events().iter().map(|e| e.start_tick).collect();
+        assert_eq!(starts, vec![0, 960, 1440]);
+    }
+
+    #[test]
+    fn tidal_drum_names_exposes_bd_alias() {
+        assert!(tidal_drum_names().contains(&"bd"));
     }
 }

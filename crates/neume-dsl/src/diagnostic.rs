@@ -178,9 +178,30 @@ impl Diagnostic {
                     format!("voice `{voice}`: mini-notation parse failed: {mini_err}"),
                     path,
                 );
-                d.set_byte(find_voice_byte(voice, source), source);
+                // Token-level errors carry a byte within the mini
+                // literal; resolve it to an absolute source offset by
+                // adding the literal's start. Fall back to the voice
+                // declaration when the literal cannot be located.
+                let token_byte = match mini_err {
+                    crate::mini::MiniError::UnknownToken { byte, .. }
+                    | crate::mini::MiniError::EventConstruction { byte, .. } => Some(*byte),
+                    _ => None,
+                };
+                let abs_byte = token_byte
+                    .and_then(|tb| mini_literal_byte(voice, source).map(|lit| lit + tb))
+                    .or_else(|| find_voice_byte(voice, source));
+                d.set_byte(abs_byte, source);
                 d.hints
                     .push("mini-notation uses Tidal-style syntax: `bd ~ [bd cp] sn*2`".to_string());
+                if let crate::mini::MiniError::UnknownToken { token, .. } = mini_err {
+                    let candidates: Vec<String> = crate::mini::tidal_drum_names()
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect();
+                    if let Some(close) = closest(token, &candidates) {
+                        d.hints.push(format!("did you mean `{close}`?"));
+                    }
+                }
                 d
             }
             ScheduleError::BadBpm { got } => Self::scaffold_with_hint(
@@ -607,6 +628,16 @@ fn find_voice_byte(voice: &str, source: &str) -> Option<usize> {
         .or_else(|| find_name_byte(voice, source))
 }
 
+/// Best-effort byte offset of the first character inside a voice's
+/// mini-notation string literal: the voice declaration's start plus
+/// the offset of the opening quote plus one. Returns `None` when the
+/// voice or its literal cannot be located.
+fn mini_literal_byte(voice: &str, source: &str) -> Option<usize> {
+    let start = find_voice_byte(voice, source)?;
+    let quote = source[start..].find('"')?;
+    Some(start + quote + 1)
+}
+
 fn is_ident_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
@@ -631,6 +662,29 @@ mod tests {
         let rendered = d.render();
         assert!(rendered.starts_with("error["), "{rendered}");
         assert!(rendered.contains("--> scratch:2:1"), "{rendered}");
+    }
+
+    #[test]
+    fn unknown_mini_token_offers_did_you_mean_and_points_at_token() {
+        let source = "voice v on drums = \"bdd ~ sn\"\n";
+        let prog = crate::walk::parse(source).expect("parse");
+        let err = crate::schedule::schedule(&prog).expect_err("should fail");
+        assert!(
+            matches!(
+                &err,
+                crate::schedule::ScheduleError::Mini {
+                    source: crate::mini::MiniError::UnknownToken { token, .. },
+                    ..
+                } if token == "bdd"
+            ),
+            "{err:?}"
+        );
+        let d = Diagnostic::from_schedule_error(&err, Some(&prog), source, "scratch");
+        let rendered = d.render();
+        assert!(rendered.contains("unknown token `bdd`"), "{rendered}");
+        assert!(rendered.contains("did you mean `bd`?"), "{rendered}");
+        // The caret should land on the `bdd` token inside the literal.
+        assert_eq!(d.byte, Some(source.find("bdd").unwrap()), "{rendered}");
     }
 
     #[test]
