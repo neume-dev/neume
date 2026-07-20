@@ -48,7 +48,7 @@ static SAVE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 use neume_rt::plugin_host::PluginParam;
 
 use crate::live_plugins::LivePlugins;
-use crate::runtime::{Command, LiveRuntime};
+use crate::runtime::{Command, DeliveryError, LiveRuntime};
 use crate::session::{LaunchQuantize, Session};
 use crate::track::SendMode;
 
@@ -167,6 +167,20 @@ pub enum ApplyDiagnostic {
         /// Group name from the project file.
         name: String,
     },
+    /// A restore command could not be delivered to the audio thread
+    /// within the bounded deadline (the command channel stayed
+    /// saturated); the corresponding knob was not restored. The
+    /// command is named for the operator, but no state was silently
+    /// lost without this diagnostic.
+    CommandDropped {
+        /// Human-readable name of the command that was not delivered.
+        command: String,
+    },
+    /// The audio output stream is dead (its cpal error callback fired),
+    /// so `apply` aborted before enqueueing restore commands nothing
+    /// would drain. State captured earlier in `apply` (transport,
+    /// click, synth) may have partially applied before the abort.
+    StreamDead,
 }
 
 impl ApplyDiagnostic {
@@ -201,6 +215,14 @@ impl ApplyDiagnostic {
             ),
             Self::UnknownGroup { name } => {
                 format!("project references unknown group `{name}`; group state dropped")
+            }
+            Self::CommandDropped { command } => format!(
+                "restore command `{command}` could not be delivered to the audio thread \
+                 (command channel saturated); that knob was not restored"
+            ),
+            Self::StreamDead => {
+                "audio output stream is dead; project apply aborted before restoring state"
+                    .to_owned()
             }
         }
     }
@@ -550,17 +572,55 @@ impl Project {
                 actual: actual_source_sha.to_owned(),
             });
         }
+
+        // A dead audio stream drains no commands, so restoring into it
+        // would silently lose every knob. Abort before the first send
+        // with a typed diagnostic rather than enqueueing into a channel
+        // nothing consumes.
+        if runtime.audio_stream_failed() {
+            diagnostics.push(ApplyDiagnostic::StreamDead);
+            return diagnostics;
+        }
+
+        // Restore commands are must-deliver: `runtime.send` blocks
+        // briefly against the draining audio thread and returns a typed
+        // `DeliveryError`. `deliver!` records a per-command diagnostic
+        // on saturation and aborts the whole apply if the stream dies
+        // mid-restore, so no restore command is ever silently dropped.
+        macro_rules! deliver {
+            ($cmd:expr, $label:expr) => {
+                match runtime.send($cmd) {
+                    Ok(()) => {}
+                    Err(DeliveryError::ChannelFull) => {
+                        diagnostics.push(ApplyDiagnostic::CommandDropped {
+                            command: ($label).to_owned(),
+                        });
+                    }
+                    Err(DeliveryError::StreamDead) => {
+                        diagnostics.push(ApplyDiagnostic::StreamDead);
+                        return diagnostics;
+                    }
+                }
+            };
+        }
+
         // Transport first so subsequent track-level changes land on the
         // correct tempo / quantize.
         if let Some(bpm) = self.transport.bpm {
-            runtime.send(Command::SetBpm(bpm));
+            deliver!(Command::SetBpm(bpm), "SetBpm");
         }
-        runtime.set_launch_quantize(self.transport.launch_quantize);
+        deliver!(
+            Command::SetLaunchQuantize(self.transport.launch_quantize),
+            "SetLaunchQuantize"
+        );
         if let Some((beats_per_bar, beat_unit)) = self.meter {
-            runtime.send(Command::SetMeter {
-                beats_per_bar,
-                beat_unit,
-            });
+            deliver!(
+                Command::SetMeter {
+                    beats_per_bar,
+                    beat_unit,
+                },
+                "SetMeter"
+            );
         }
 
         // Click and per-channel synth program are session-independent
@@ -569,19 +629,28 @@ impl Project {
         // empty), so a click-less or synth-less v1 project never
         // clobbers the live state.
         if let Some(click) = &self.click {
-            runtime.send(Command::SetClickEnabled(click.enabled));
-            runtime.send(Command::SetClickVolume(click.volume_db));
-            runtime.send(Command::SetClickFrequency {
-                regular: click.regular_hz,
-                accent: click.accent_hz,
-            });
-            runtime.send(Command::SetClickAccentOn(click.accent_beat));
+            deliver!(Command::SetClickEnabled(click.enabled), "SetClickEnabled");
+            deliver!(Command::SetClickVolume(click.volume_db), "SetClickVolume");
+            deliver!(
+                Command::SetClickFrequency {
+                    regular: click.regular_hz,
+                    accent: click.accent_hz,
+                },
+                "SetClickFrequency"
+            );
+            deliver!(
+                Command::SetClickAccentOn(click.accent_beat),
+                "SetClickAccentOn"
+            );
         }
         for (channel, preset) in &self.synth_programs {
-            runtime.send(Command::SetSynthProgram {
-                channel: *channel,
-                preset: preset.clone(),
-            });
+            deliver!(
+                Command::SetSynthProgram {
+                    channel: *channel,
+                    preset: preset.clone(),
+                },
+                "SetSynthProgram"
+            );
         }
 
         // Snapshot the runtime's current track names (and per-name send
@@ -604,19 +673,25 @@ impl Project {
                 });
                 continue;
             };
-            runtime.send(Command::SetGroupVolume {
-                index,
-                db: group_state.volume_db,
-            });
-            runtime.send(Command::SetGroupPan {
-                index,
-                pan: group_state.pan,
-            });
+            deliver!(
+                Command::SetGroupVolume {
+                    index,
+                    db: group_state.volume_db,
+                },
+                "SetGroupVolume"
+            );
+            deliver!(
+                Command::SetGroupPan {
+                    index,
+                    pan: group_state.pan,
+                },
+                "SetGroupPan"
+            );
             if live_mute != group_state.mute {
-                runtime.send(Command::ToggleGroupMute { index });
+                deliver!(Command::ToggleGroupMute { index }, "ToggleGroupMute");
             }
             if live_solo != group_state.solo {
-                runtime.send(Command::ToggleGroupSolo { index });
+                deliver!(Command::ToggleGroupSolo { index }, "ToggleGroupSolo");
             }
         }
 
@@ -627,31 +702,46 @@ impl Project {
                 });
                 continue;
             };
-            runtime.send(Command::SetVolume {
-                track: track_idx,
-                db: track_state.volume_db,
-            });
-            runtime.send(Command::SetPan {
-                track: track_idx,
-                pan: track_state.pan,
-            });
-            runtime.send(Command::SetMute {
-                track: track_idx,
-                mute: track_state.mute,
-            });
-            runtime.send(Command::SetSolo {
-                track: track_idx,
-                solo: track_state.solo,
-            });
-            runtime.send(Command::SetArm {
-                track: track_idx,
-                arm: track_state.arm,
-            });
+            deliver!(
+                Command::SetVolume {
+                    track: track_idx,
+                    db: track_state.volume_db,
+                },
+                "SetVolume"
+            );
+            deliver!(
+                Command::SetPan {
+                    track: track_idx,
+                    pan: track_state.pan,
+                },
+                "SetPan"
+            );
+            deliver!(
+                Command::SetMute {
+                    track: track_idx,
+                    mute: track_state.mute,
+                },
+                "SetMute"
+            );
+            deliver!(
+                Command::SetSolo {
+                    track: track_idx,
+                    solo: track_state.solo,
+                },
+                "SetSolo"
+            );
+            deliver!(
+                Command::SetArm {
+                    track: track_idx,
+                    arm: track_state.arm,
+                },
+                "SetArm"
+            );
 
             // Reset sends, then push the captured ones in order so the
             // result is deterministic regardless of what the live state
             // looked like before.
-            runtime.send(Command::ClearSends { track: track_idx });
+            deliver!(Command::ClearSends { track: track_idx }, "ClearSends");
             for send in &track_state.sends {
                 let Some(&target_idx) = view.name_to_index.get(&send.target) else {
                     diagnostics.push(ApplyDiagnostic::UnknownSendTarget {
@@ -660,19 +750,25 @@ impl Project {
                     });
                     continue;
                 };
-                runtime.send(Command::AddSend {
-                    track: track_idx,
-                    target: target_idx,
-                    amount_db: send.amount_db,
-                    mode: send.mode,
-                });
+                deliver!(
+                    Command::AddSend {
+                        track: track_idx,
+                        target: target_idx,
+                        amount_db: send.amount_db,
+                        mode: send.mode,
+                    },
+                    "AddSend"
+                );
                 if !send.enabled {
                     // AddSend installs the slot enabled; flip after the
                     // fact. The send is the last one we just appended.
-                    runtime.send(Command::SetSendEnabledByLast {
-                        track: track_idx,
-                        enabled: false,
-                    });
+                    deliver!(
+                        Command::SetSendEnabledByLast {
+                            track: track_idx,
+                            enabled: false,
+                        },
+                        "SetSendEnabledByLast"
+                    );
                 }
             }
 
@@ -695,11 +791,14 @@ impl Project {
                         }
                     });
                 match resolved {
-                    Some(param_id) => runtime.send(Command::SetPluginParam {
-                        track_idx,
-                        param_id,
-                        value: ov.value,
-                    }),
+                    Some(param_id) => deliver!(
+                        Command::SetPluginParam {
+                            track_idx,
+                            param_id,
+                            value: ov.value,
+                        },
+                        "SetPluginParam"
+                    ),
                     None => diagnostics.push(ApplyDiagnostic::UnknownPluginParam {
                         track: track_state.name.clone(),
                         param_name: ov.param_name.clone(),
@@ -1215,6 +1314,115 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         cond()
+    }
+
+    /// A session with `n` named tracks each carrying a distinct,
+    /// non-default volume, so `apply` issues well over the 256-slot
+    /// channel capacity (about six commands per track) and every
+    /// delivered `SetVolume` is observable by reading the volume back.
+    fn many_track_session(n: usize) -> Session {
+        let mut s = Session::new("many");
+        for i in 0..n {
+            let mut t = Track::midi(&format!("t{i}"), 0);
+            t.output = "synth:default".into();
+            // Distinct and non-zero so a delivered SetVolume is
+            // distinguishable from the runtime's default 0 dB.
+            t.volume_db = -1.0 - (i as f32) * 0.1;
+            s.add_track(t);
+        }
+        s
+    }
+
+    /// Count tracks in `recap` whose captured volume matches `want`
+    /// (compared by track name).
+    fn matching_volumes(recap: &Project, want: &Project) -> usize {
+        want.tracks
+            .iter()
+            .filter(|w| {
+                recap
+                    .tracks
+                    .iter()
+                    .find(|r| r.name == w.name)
+                    .is_some_and(|r| (r.volume_db - w.volume_db).abs() < f32::EPSILON)
+            })
+            .count()
+    }
+
+    /// A capture of a `>256`-command session applied to a live runtime
+    /// is delivered without any *silent* drop: every `SetVolume` in the
+    /// burst is either delivered (observable when the volume reads back)
+    /// or accounted for by a `CommandDropped` diagnostic, so delivered +
+    /// reported equals the full track count. The must-deliver `send`
+    /// blocks briefly against the draining audio thread; a saturated
+    /// channel surfaces a diagnostic rather than losing state silently.
+    /// Skipped cleanly when no audio device is available.
+    #[test]
+    fn large_apply_has_no_silent_drop() {
+        let session = many_track_session(60);
+        let n = session.tracks.len();
+        let plugins = LivePlugins::empty_for(n);
+        let project = Project::from_session(&session, &plugins, "many.neu", "abc");
+        // 60 tracks * ~6 commands each is comfortably past the 256-slot
+        // channel, so a fire-and-forget path would overflow.
+        assert!(n * 5 > 256);
+
+        let Some(runtime) = try_start_runtime(many_track_session(n)) else {
+            eprintln!("skipping large-apply delivery: no audio device available");
+            return;
+        };
+        let diagnostics = project.apply_with_source(&runtime, "abc");
+        // A healthy stream never aborts the whole apply.
+        assert!(
+            !diagnostics.contains(&ApplyDiagnostic::StreamDead),
+            "healthy stream must not report StreamDead, got {diagnostics:?}"
+        );
+        let volume_drops = diagnostics
+            .iter()
+            .filter(|d| matches!(d, ApplyDiagnostic::CommandDropped { command } if command == "SetVolume"))
+            .count();
+        let want_delivered = n - volume_drops;
+        // Every SetVolume that was not reported dropped must actually
+        // reach the audio thread; poll until the drainer has applied
+        // exactly that many. Equality (never fewer, never more) is the
+        // no-silent-drop invariant: delivered + reported == n.
+        let ok = wait_until(|| {
+            runtime
+                .capture_project("many.neu", "abc")
+                .is_some_and(|recap| matching_volumes(&recap, &project) == want_delivered)
+        });
+        assert!(
+            ok,
+            "delivered SetVolume + reported drops ({volume_drops}) must equal {n}; \
+             a silent drop would leave the count short"
+        );
+    }
+
+    /// Applying to a runtime whose audio stream has died aborts early
+    /// with a typed `StreamDead` diagnostic instead of enqueueing
+    /// restore commands nothing would drain. Skipped cleanly when no
+    /// audio device is available.
+    #[test]
+    fn apply_aborts_on_dead_stream() {
+        let session = small_session();
+        let plugins = LivePlugins::empty_for(session.tracks.len());
+        let project = Project::from_session(&session, &plugins, "piece.neu", "abc");
+
+        let Some(runtime) = try_start_runtime(small_session()) else {
+            eprintln!("skipping dead-stream abort: no audio device available");
+            return;
+        };
+        runtime.simulate_stream_failure();
+        let diagnostics = project.apply_with_source(&runtime, "abc");
+        assert!(
+            diagnostics.contains(&ApplyDiagnostic::StreamDead),
+            "a dead stream must surface StreamDead, got {diagnostics:?}"
+        );
+        assert!(
+            !diagnostics
+                .iter()
+                .any(|d| matches!(d, ApplyDiagnostic::CommandDropped { .. })),
+            "apply must abort before per-command sends, got {diagnostics:?}"
+        );
     }
 
     #[test]

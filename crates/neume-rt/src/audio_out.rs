@@ -40,6 +40,12 @@ pub struct AudioSink {
     muted: Arc<AtomicBool>,
     /// Atomic block count for telemetry.
     block_count: Arc<AtomicUsize>,
+    /// Set to `true` by the cpal error callback when the output stream
+    /// faults. Once set it stays set: the callback that drains the
+    /// control-command channel is no longer running, so the control
+    /// side reads this before a must-deliver send to avoid enqueueing
+    /// into a channel nothing consumes.
+    stream_failed: Arc<AtomicBool>,
 }
 
 /// The window an audio block covers, computed by
@@ -154,12 +160,18 @@ impl AudioSink {
 
         let muted = Arc::new(AtomicBool::new(false));
         let block_count = Arc::new(AtomicUsize::new(0));
+        let stream_failed = Arc::new(AtomicBool::new(false));
         let muted_cb = muted.clone();
         let block_count_cb = block_count.clone();
         let transport_cb = transport.clone();
         let channels_usize = usize::from(channels);
 
-        let err_fn = |err| eprintln!("neume audio output error: {err}");
+        // The error callback flags the stream as dead so the control
+        // side stops enqueueing commands nothing will drain. It is a
+        // `move` closure capturing its own flag clone; each `match` arm
+        // below moves it into exactly one `build_output_stream` call.
+        let stream_failed_err = stream_failed.clone();
+        let err_fn = move |err: cpal::StreamError| note_stream_error(&err, &stream_failed_err);
 
         let stream = match format {
             SampleFormat::F32 => {
@@ -283,6 +295,7 @@ impl AudioSink {
             sample_rate,
             muted,
             block_count,
+            stream_failed,
         })
     }
 
@@ -312,6 +325,30 @@ impl AudioSink {
     pub fn block_count(&self) -> usize {
         self.block_count.load(Ordering::Relaxed)
     }
+
+    /// `true` once the cpal error callback has fired for this stream.
+    /// A failed stream no longer runs the block callback, so it no
+    /// longer drains the control-command channel; the control side
+    /// checks this before a must-deliver send.
+    pub fn stream_failed(&self) -> bool {
+        self.stream_failed.load(Ordering::SeqCst)
+    }
+
+    /// Shared handle to the stream-failed flag, exposed so the control
+    /// side can observe a faulted stream without polling through the
+    /// sink. The cpal error callback is the only writer in production.
+    #[must_use]
+    pub fn stream_failed_flag(&self) -> Arc<AtomicBool> {
+        self.stream_failed.clone()
+    }
+}
+
+/// Record a cpal stream error: log it and latch the shared
+/// stream-failed flag. Split from the closure so the flag-latching
+/// contract is unit-testable without provoking a real device fault.
+fn note_stream_error(err: &cpal::StreamError, stream_failed: &AtomicBool) {
+    eprintln!("neume audio output error: {err}");
+    stream_failed.store(true, Ordering::SeqCst);
 }
 
 impl Drop for AudioSink {
@@ -480,6 +517,20 @@ mod tests {
         assert_eq!(out[1], i16::MIN);
         assert_eq!(out[2], 0);
         assert!(out[3] > 0);
+    }
+
+    #[test]
+    fn note_stream_error_latches_stream_failed_flag() {
+        // The error callback must set the shared flag so the control
+        // side can detect a dead stream. `DeviceNotAvailable` is a
+        // unit variant we can synthesize without a real fault.
+        let flag = AtomicBool::new(false);
+        assert!(!flag.load(Ordering::SeqCst));
+        note_stream_error(&cpal::StreamError::DeviceNotAvailable, &flag);
+        assert!(
+            flag.load(Ordering::SeqCst),
+            "err_fn must latch the stream-failed flag"
+        );
     }
 
     #[test]

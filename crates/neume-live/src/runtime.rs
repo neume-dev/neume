@@ -32,7 +32,7 @@
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
+use crossbeam_channel::{Receiver, SendTimeoutError, Sender, TrySendError, bounded};
 
 use neume_core::ticks::Ticks;
 use neume_rt::tempo_map::{
@@ -75,6 +75,57 @@ pub enum RuntimeError {
     /// midir failed to open a requested input port.
     #[error(transparent)]
     MidiIn(#[from] MidiInError),
+}
+
+/// Failure to hand a must-deliver [`Command`] to the audio thread.
+///
+/// The control thread is not real-time, so a must-deliver send blocks
+/// briefly against a live audio thread draining the 256-slot channel.
+/// It fails only when the audio thread is not draining at all: either
+/// the stream faulted ([`DeliveryError::StreamDead`]) or the channel
+/// stayed saturated past [`MUST_DELIVER_TIMEOUT`]
+/// ([`DeliveryError::ChannelFull`]). Droppable interactive gestures do
+/// not use this path; see [`LiveRuntime::nudge`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum DeliveryError {
+    /// The audio output stream faulted (its cpal error callback fired),
+    /// so nothing drains the command channel. The command was not
+    /// enqueued because it would never take effect.
+    #[error("audio output stream is dead; command not delivered")]
+    StreamDead,
+    /// The command channel stayed full for the whole delivery deadline,
+    /// so the command was not enqueued.
+    #[error("command channel saturated past the delivery deadline; command dropped")]
+    ChannelFull,
+}
+
+/// Deadline for a must-deliver enqueue. A healthy audio thread drains
+/// the 256-slot channel every block (a few milliseconds), so this is
+/// generous headroom; a control thread that blocks this long is a
+/// signal the audio thread has stalled, which the caller then surfaces
+/// rather than silently dropping state.
+const MUST_DELIVER_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Core must-deliver decision, factored out of [`LiveRuntime::deliver`]
+/// so the delivery contract is unit-testable without opening an audio
+/// device. Refuses immediately when the stream is dead, otherwise
+/// blocks on `tx` until the deadline. A `Disconnected` channel (every
+/// receiver dropped) is treated as a dead stream because, like a
+/// faulted callback, nothing will ever drain it.
+fn deliver_command(
+    tx: &Sender<Command>,
+    stream_failed: bool,
+    timeout: std::time::Duration,
+    cmd: Command,
+) -> Result<(), DeliveryError> {
+    if stream_failed {
+        return Err(DeliveryError::StreamDead);
+    }
+    match tx.send_timeout(cmd, timeout) {
+        Ok(()) => Ok(()),
+        Err(SendTimeoutError::Timeout(_)) => Err(DeliveryError::ChannelFull),
+        Err(SendTimeoutError::Disconnected(_)) => Err(DeliveryError::StreamDead),
+    }
 }
 
 /// Configuration knobs for [`LiveRuntime::start`].
@@ -786,6 +837,10 @@ fn offload_session_teardown(
     session: Session,
     plugins: LivePlugins,
 ) {
+    // These `try_send`s do not drop on a full channel: on Full (or a
+    // disconnected offline receiver) the item is retained in
+    // `world.deferred_teardown` and flushed on a later swap, so the
+    // audio callback never blocks and no session state is lost.
     if !world.deferred_teardown.is_empty() {
         let pending = std::mem::take(&mut world.deferred_teardown);
         world.deferred_teardown = pending
@@ -1227,6 +1282,11 @@ impl LiveRuntime {
         // Seed initial synth programs from each track's output tag,
         // so a `bus piano : synth 'epiano'` session sounds right from
         // the first note without an explicit `:synth-program` call.
+        //
+        // Droppable `try_send`: this runs at construction, before the
+        // audio thread starts draining, into a fresh 256-slot channel
+        // that holds at most `tracks.len() + 1` seed commands, so the
+        // channel cannot be full and the send never actually drops.
         for track in &session.tracks {
             if let Some(preset) = track.output.strip_prefix("synth:") {
                 let _ = cmd_tx.try_send(Command::SetSynthProgram {
@@ -1238,7 +1298,8 @@ impl LiveRuntime {
 
         // Seed the click track's global default. Per-section overrides
         // are reapplied per-block in `audio_tick`. Click off by default
-        // keeps existing sessions silent.
+        // keeps existing sessions silent. Droppable for the same reason
+        // as the synth-program seeds above: an empty channel at setup.
         let _ = cmd_tx.try_send(Command::SetClickEnabled(session.click_default_enabled));
 
         let mut launcher = Launcher::new();
@@ -1612,92 +1673,90 @@ impl LiveRuntime {
             0
         };
         if bars > 0 {
-            let _ = self.cmd_tx.try_send(Command::ArmCountIn(bars));
+            self.nudge(Command::ArmCountIn(bars));
         }
-        let _ = self.cmd_tx.try_send(Command::Play);
+        self.nudge(Command::Play);
     }
 
     /// Stop the transport.
     pub fn stop(&self) {
-        let _ = self.cmd_tx.try_send(Command::Stop);
+        self.nudge(Command::Stop);
     }
 
     /// Stop and rewind to tick 0.
     pub fn rewind(&self) {
-        let _ = self.cmd_tx.try_send(Command::Rewind);
+        self.nudge(Command::Rewind);
     }
 
     /// Stop and jump the transport to the start of `bar`. Re-arms
     /// every arrangement scene at or after that bar so a subsequent
     /// `play` resumes the arrangement from that position.
     pub fn seek_to_bar(&self, bar: u32) {
-        let _ = self.cmd_tx.try_send(Command::SeekToBar { bar });
+        self.nudge(Command::SeekToBar { bar });
     }
 
     /// Stop and jump the transport to absolute `tick`. Otherwise
     /// identical to [`Self::seek_to_bar`].
     pub fn seek_to_tick(&self, tick: Ticks) {
-        let _ = self.cmd_tx.try_send(Command::SeekToTick { tick });
+        self.nudge(Command::SeekToTick { tick });
     }
 
     /// Set BPM. Collapses the active tempo map to a constant.
     pub fn set_bpm(&self, bpm: f64) {
-        let _ = self.cmd_tx.try_send(Command::SetBpm(bpm));
+        self.nudge(Command::SetBpm(bpm));
     }
 
     /// Replace the active tempo automation map. The audio thread
     /// swaps the underlying `ArcSwap` so subsequent reads see the new
     /// map atomically.
     pub fn set_tempo_map(&self, map: RtTempoMap) {
-        let _ = self.cmd_tx.try_send(Command::SetTempoMap(map));
+        self.nudge(Command::SetTempoMap(map));
     }
 
     /// Enable or disable the click track.
     pub fn set_click_enabled(&self, enabled: bool) {
-        let _ = self.cmd_tx.try_send(Command::SetClickEnabled(enabled));
+        self.nudge(Command::SetClickEnabled(enabled));
     }
 
     /// Set the click volume in dB.
     pub fn set_click_volume(&self, db: f32) {
-        let _ = self.cmd_tx.try_send(Command::SetClickVolume(db));
+        self.nudge(Command::SetClickVolume(db));
     }
 
     /// Set the click sine frequencies (Hz) for regular and accent
     /// beats.
     pub fn set_click_frequency(&self, regular: f32, accent: f32) {
-        let _ = self
-            .cmd_tx
-            .try_send(Command::SetClickFrequency { regular, accent });
+        self.nudge(Command::SetClickFrequency { regular, accent });
     }
 
     /// Set the 1-based accent-beat index inside a bar.
     pub fn set_click_accent_on(&self, beat: u32) {
-        let _ = self.cmd_tx.try_send(Command::SetClickAccentOn(beat));
+        self.nudge(Command::SetClickAccentOn(beat));
     }
 
     /// Arm a count-in of `bars` bars before the next play.
     pub fn arm_count_in(&self, bars: u32) {
-        let _ = self.cmd_tx.try_send(Command::ArmCountIn(bars));
+        self.nudge(Command::ArmCountIn(bars));
     }
 
     /// Launch a single clip.
     pub fn launch_clip(&self, track: usize, scene: usize) {
-        let _ = self.cmd_tx.try_send(Command::LaunchClip { track, scene });
+        self.nudge(Command::LaunchClip { track, scene });
     }
 
     /// Launch every non-empty slot in a scene column.
     pub fn launch_scene(&self, scene: usize) {
-        let _ = self.cmd_tx.try_send(Command::LaunchScene { scene });
+        self.nudge(Command::LaunchScene { scene });
     }
 
     /// Stop a track.
     pub fn stop_track(&self, track: usize) {
-        let _ = self.cmd_tx.try_send(Command::StopTrack { track });
+        self.nudge(Command::StopTrack { track });
     }
 
     /// Set the time signature.
     pub fn set_meter(&self, beats_per_bar: u32, beat_unit: u32) {
-        let _ = self.cmd_tx.try_send(Command::SetMeter {
+        self.nudge(Command::SetMeter {
             beats_per_bar,
             beat_unit,
         });
@@ -1705,39 +1764,39 @@ impl LiveRuntime {
 
     /// Replace the launch quantization.
     pub fn set_launch_quantize(&self, q: crate::session::LaunchQuantize) {
-        let _ = self.cmd_tx.try_send(Command::SetLaunchQuantize(q));
+        self.nudge(Command::SetLaunchQuantize(q));
     }
 
     /// Toggle a track's mute flag.
     pub fn toggle_mute(&self, track: usize) {
-        let _ = self.cmd_tx.try_send(Command::ToggleMute { track });
+        self.nudge(Command::ToggleMute { track });
     }
 
     /// Toggle a track's solo flag.
     pub fn toggle_solo(&self, track: usize) {
-        let _ = self.cmd_tx.try_send(Command::ToggleSolo { track });
+        self.nudge(Command::ToggleSolo { track });
     }
 
     /// Toggle a track's record-arm flag.
     pub fn toggle_arm(&self, track: usize) {
-        let _ = self.cmd_tx.try_send(Command::ToggleArm { track });
+        self.nudge(Command::ToggleArm { track });
     }
 
     /// Set a track's volume in dB.
     pub fn set_volume(&self, track: usize, db: f32) {
-        let _ = self.cmd_tx.try_send(Command::SetVolume { track, db });
+        self.nudge(Command::SetVolume { track, db });
     }
 
     /// Set a track's pan.
     pub fn set_pan(&self, track: usize, pan: f32) {
-        let _ = self.cmd_tx.try_send(Command::SetPan { track, pan });
+        self.nudge(Command::SetPan { track, pan });
     }
 
     /// Append a send slot routing `track` to `target` at `amount_db`.
     /// The destination must be a `TrackKind::Send` track; self-routes
     /// and routes to other kinds are rejected on the audio thread.
     pub fn add_send(&self, track: usize, target: usize, amount_db: f32, mode: SendMode) {
-        let _ = self.cmd_tx.try_send(Command::AddSend {
+        self.nudge(Command::AddSend {
             track,
             target,
             amount_db,
@@ -1747,14 +1806,12 @@ impl LiveRuntime {
 
     /// Remove the send slot at `send_index` on `track`.
     pub fn remove_send(&self, track: usize, send_index: usize) {
-        let _ = self
-            .cmd_tx
-            .try_send(Command::RemoveSend { track, send_index });
+        self.nudge(Command::RemoveSend { track, send_index });
     }
 
     /// Set the dB amount of one send slot.
     pub fn set_send_amount(&self, track: usize, send_index: usize, amount_db: f32) {
-        let _ = self.cmd_tx.try_send(Command::SetSendAmount {
+        self.nudge(Command::SetSendAmount {
             track,
             send_index,
             amount_db,
@@ -1763,7 +1820,7 @@ impl LiveRuntime {
 
     /// Switch one send slot between Pre- and Post-fader tap.
     pub fn set_send_mode(&self, track: usize, send_index: usize, mode: SendMode) {
-        let _ = self.cmd_tx.try_send(Command::SetSendMode {
+        self.nudge(Command::SetSendMode {
             track,
             send_index,
             mode,
@@ -1772,7 +1829,7 @@ impl LiveRuntime {
 
     /// Enable or disable a send slot without losing its amount.
     pub fn set_send_enabled(&self, track: usize, send_index: usize, enabled: bool) {
-        let _ = self.cmd_tx.try_send(Command::SetSendEnabled {
+        self.nudge(Command::SetSendEnabled {
             track,
             send_index,
             enabled,
@@ -1781,41 +1838,39 @@ impl LiveRuntime {
 
     /// Append a new VCA / submix group to the live session.
     pub fn add_group(&self, group: crate::session::Group) {
-        let _ = self.cmd_tx.try_send(Command::AddGroup {
+        self.nudge(Command::AddGroup {
             group: Box::new(group),
         });
     }
 
     /// Remove the group at `index`.
     pub fn remove_group(&self, index: usize) {
-        let _ = self.cmd_tx.try_send(Command::RemoveGroup { index });
+        self.nudge(Command::RemoveGroup { index });
     }
 
     /// Set the group's fader.
     pub fn set_group_volume(&self, index: usize, db: f32) {
-        let _ = self.cmd_tx.try_send(Command::SetGroupVolume { index, db });
+        self.nudge(Command::SetGroupVolume { index, db });
     }
 
     /// Set the group's pan.
     pub fn set_group_pan(&self, index: usize, pan: f32) {
-        let _ = self.cmd_tx.try_send(Command::SetGroupPan { index, pan });
+        self.nudge(Command::SetGroupPan { index, pan });
     }
 
     /// Toggle the group's mute flag.
     pub fn toggle_group_mute(&self, index: usize) {
-        let _ = self.cmd_tx.try_send(Command::ToggleGroupMute { index });
+        self.nudge(Command::ToggleGroupMute { index });
     }
 
     /// Toggle the group's solo flag.
     pub fn toggle_group_solo(&self, index: usize) {
-        let _ = self.cmd_tx.try_send(Command::ToggleGroupSolo { index });
+        self.nudge(Command::ToggleGroupSolo { index });
     }
 
     /// Adopt a new session on the audio thread.
     pub fn load_session(&self, session: Session) {
-        let _ = self
-            .cmd_tx
-            .try_send(Command::LoadSession(Box::new(session)));
+        self.nudge(Command::LoadSession(Box::new(session)));
     }
 
     /// Adopt a new session **and** plugin sidecar atomically on the
@@ -1824,7 +1879,7 @@ impl LiveRuntime {
     /// any `param host.param = expr` mapping; otherwise
     /// [`LiveRuntime::load_session`] is sufficient.
     pub fn load_session_with_plugins(&self, session: Session, plugins: LivePlugins) {
-        let _ = self.cmd_tx.try_send(Command::LoadSessionWithPlugins {
+        self.nudge(Command::LoadSessionWithPlugins {
             session: Box::new(session),
             plugins: Box::new(plugins),
         });
@@ -1832,7 +1887,7 @@ impl LiveRuntime {
 
     /// Re-assign the synth preset on a MIDI channel.
     pub fn set_synth_program(&self, channel: u8, preset: impl Into<String>) {
-        let _ = self.cmd_tx.try_send(Command::SetSynthProgram {
+        self.nudge(Command::SetSynthProgram {
             channel,
             preset: preset.into(),
         });
@@ -1840,7 +1895,7 @@ impl LiveRuntime {
 
     /// Fire an `on cue 'name'` handler.
     pub fn fire_cue(&self, name: impl Into<String>) {
-        let _ = self.cmd_tx.try_send(Command::FireCue { name: name.into() });
+        self.nudge(Command::FireCue { name: name.into() });
     }
 
     /// Non-blocking receive of a finished take. Returns `None` when
@@ -1995,7 +2050,7 @@ impl LiveRuntime {
     /// `set_param` on the live host. No-op when the track has no
     /// plugin instrument.
     pub fn set_plugin_param(&self, track_idx: usize, param_id: u32, value: f32) {
-        let _ = self.cmd_tx.try_send(Command::SetPluginParam {
+        self.nudge(Command::SetPluginParam {
             track_idx,
             param_id,
             value,
@@ -2015,7 +2070,7 @@ impl LiveRuntime {
         host_name: impl Into<String>,
         param_name: impl Into<String>,
     ) {
-        let _ = self.cmd_tx.try_send(Command::SetPluginParamMapping {
+        self.nudge(Command::SetPluginParamMapping {
             track_idx,
             param_id,
             range,
@@ -2028,7 +2083,7 @@ impl LiveRuntime {
     /// Remove the parameter mapping on `(track_idx, param_id)`. No-op
     /// when nothing is bound.
     pub fn remove_plugin_param_mapping(&self, track_idx: usize, param_id: u32) {
-        let _ = self.cmd_tx.try_send(Command::RemovePluginParamMapping {
+        self.nudge(Command::RemovePluginParamMapping {
             track_idx,
             param_id,
         });
@@ -2164,11 +2219,60 @@ impl LiveRuntime {
         crate::project::Project::from_runtime(self, source_file, source_sha256)
     }
 
-    /// Send a raw [`Command`]. Use the typed helpers above when you
-    /// can; this exists so higher-level code that already has a
-    /// [`Command`] value can forward it directly.
-    pub fn send(&self, cmd: Command) {
+    /// `true` once the audio output stream has faulted. A dead stream
+    /// no longer runs the block callback, so it no longer drains the
+    /// command channel; must-deliver paths refuse to enqueue into it.
+    #[must_use]
+    pub fn audio_stream_failed(&self) -> bool {
+        self.audio_sink.stream_failed()
+    }
+
+    /// Hand a droppable interactive gesture to the audio thread.
+    ///
+    /// These are one-shot user actions (transport, fader, mute, launch,
+    /// plugin-param nudge, ...). If the 256-slot command channel is
+    /// momentarily saturated the gesture is simply not applied and the
+    /// user repeats it; blocking the UI thread on a full channel would
+    /// be worse than dropping one idempotent nudge. Correctness-critical
+    /// bursts and undo inverses use [`Self::send`] / [`Self::deliver`]
+    /// instead, which block briefly and surface a typed error.
+    fn nudge(&self, cmd: Command) {
+        // Droppable by design: single interactive gesture, user repeats
+        // if the channel is transiently full.
         let _ = self.cmd_tx.try_send(cmd);
+    }
+
+    /// Hand a must-deliver [`Command`] to the audio thread, blocking
+    /// briefly against the draining audio thread. Returns a typed
+    /// [`DeliveryError`] when the stream is dead or the channel stays
+    /// saturated past [`MUST_DELIVER_TIMEOUT`], so callers can surface
+    /// the failure instead of silently losing state.
+    fn deliver(&self, cmd: Command) -> Result<(), DeliveryError> {
+        deliver_command(
+            &self.cmd_tx,
+            self.audio_stream_failed(),
+            MUST_DELIVER_TIMEOUT,
+            cmd,
+        )
+    }
+
+    /// Send a raw [`Command`] with must-deliver semantics. Use the
+    /// typed helpers above when you can; this exists so higher-level
+    /// code that already has a [`Command`] value (notably
+    /// [`crate::project::Project::apply`]) can forward it and observe
+    /// whether it reached the audio thread. Returns [`DeliveryError`]
+    /// when the command could not be delivered.
+    pub fn send(&self, cmd: Command) -> Result<(), DeliveryError> {
+        self.deliver(cmd)
+    }
+
+    /// Force the stream-failed flag for tests that exercise the
+    /// dead-stream must-deliver path without a real device fault.
+    #[cfg(test)]
+    pub(crate) fn simulate_stream_failure(&self) {
+        self.audio_sink
+            .stream_failed_flag()
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Push a user-initiated mutation through the command channel
@@ -2181,10 +2285,14 @@ impl LiveRuntime {
     /// audio thread sees an ordinary command identical to what the
     /// typed `set_volume` / `set_pan` / ... helpers send.
     ///
-    /// Returns `false` when the command refers to indices that are
-    /// out of range or to a launcher state that cannot be captured;
-    /// the forward command is still dispatched in that case so the
-    /// user-visible effect matches the non-undoable path.
+    /// Returns `false` when the command refers to indices that are out
+    /// of range or to a launcher state that cannot be captured (the
+    /// forward command still reaches the audio thread in that case so
+    /// the user-visible effect matches the non-undoable path), or when
+    /// the forward command could not be delivered (a dead stream or a
+    /// channel saturated past the deadline); in the delivery-failure
+    /// case no inverse is recorded, so the undo manager never holds an
+    /// inverse for a command that never took effect.
     pub fn push_command_undoable(&self, cmd: UndoableCommand, label: impl Into<String>) -> bool {
         let label = label.into();
         // Capture the inverse on the control side. Holding the world
@@ -2198,9 +2306,15 @@ impl LiveRuntime {
             Self::compute_inverse(&cmd, &world)
         };
         // Forward the command after dropping the lock so the audio
-        // thread can immediately drain it on its next block.
+        // thread can immediately drain it on its next block. This is a
+        // must-deliver path: record the inverse only once the forward
+        // command actually reached the audio thread, so the undo
+        // manager never holds an inverse for a command that never took
+        // effect.
         let forward_cmd: Command = cmd.clone().into();
-        let _ = self.cmd_tx.try_send(forward_cmd);
+        if self.deliver(forward_cmd).is_err() {
+            return false;
+        }
         match inverse {
             Some(inv) => {
                 if let Ok(mut mgr) = self.undo_manager.lock() {
@@ -2213,11 +2327,15 @@ impl LiveRuntime {
     }
 
     /// Record a transport / cue command in the edit log without
-    /// pairing it with an inverse. The forward command is still
-    /// dispatched through the channel.
+    /// pairing it with an inverse. The forward command is delivered
+    /// with must-deliver semantics; when delivery fails (a dead stream
+    /// or a saturated channel) the record is not written, so the edit
+    /// log never shows a command the audio thread never applied.
     pub fn push_visibility(&self, cmd: VisibilityCommand, label: impl Into<String>) {
         let forward = cmd.to_command();
-        let _ = self.cmd_tx.try_send(forward);
+        if self.deliver(forward).is_err() {
+            return;
+        }
         if let Ok(mut mgr) = self.undo_manager.lock() {
             mgr.push_visibility(cmd, label);
         }
@@ -2225,22 +2343,31 @@ impl LiveRuntime {
 
     /// Reverse the most recent undoable record by dispatching its
     /// stored inverse. Returns `true` when something was undone.
+    ///
+    /// A dead stream is checked before the undo manager advances, so a
+    /// failed inverse never leaves the manager pointing past a change
+    /// the audio thread never reversed.
     pub fn undo(&self) -> bool {
+        if self.audio_stream_failed() {
+            return false;
+        }
         let Some(inverse) = self.undo_manager.lock().ok().and_then(|mut m| m.undo()) else {
             return false;
         };
-        let _ = self.cmd_tx.try_send(inverse);
-        true
+        self.deliver(inverse).is_ok()
     }
 
     /// Re-apply the most recently undone record. Returns `true` when
-    /// something was redone.
+    /// something was redone. As with [`Self::undo`], a dead stream is
+    /// checked before the manager advances.
     pub fn redo(&self) -> bool {
+        if self.audio_stream_failed() {
+            return false;
+        }
         let Some(forward) = self.undo_manager.lock().ok().and_then(|mut m| m.redo()) else {
             return false;
         };
-        let _ = self.cmd_tx.try_send(forward);
-        true
+        self.deliver(forward).is_ok()
     }
 
     /// Snapshot the current edit log (oldest first). The clones are
@@ -2551,6 +2678,9 @@ fn render_offline_inner(
         .store(session.tracks.len(), Ordering::Relaxed);
 
     let (cmd_tx, cmd_rx) = bounded::<Command>(256);
+    // Droppable `try_send`: offline setup seeds at most `tracks.len()
+    // + 1` commands into a fresh 256-slot channel before the render
+    // loop drains it, so it is never full and nothing drops.
     for track in &session.tracks {
         if let Some(rest) = track.output.strip_prefix("synth:") {
             // `synth:<preset>` or `synth:<preset>#<bus>` (the bus-name
@@ -2908,6 +3038,12 @@ fn dispatch_routed_event(
                 "rewind" => Command::Rewind,
                 _ => return,
             };
+            // Droppable `try_send`: this is a route-fired transport
+            // nudge re-queued from the audio thread onto its own
+            // command channel; if the channel is momentarily full the
+            // transport simply does not toggle on this event, which is
+            // acceptable for a live performance gesture and must never
+            // block the audio callback.
             let _ = cmd_tx_for_self.try_send(cmd);
         }
         RouteTarget::Scene { index } => {
@@ -3051,14 +3187,21 @@ fn open_slave_clock(
                 }
                 MIDI_START => {
                     // Rewind + play, with the offset baked in by
-                    // pre-discounting wall time.
+                    // pre-discounting wall time. Droppable `try_send`:
+                    // these are MIDI-clock transport nudges from the
+                    // slave-clock thread. A dropped Start/Continue/Stop
+                    // is corrected by the next clock message; blocking
+                    // the clock thread on a full channel would stall PLL
+                    // tracking, so dropping is the safe choice here.
                     let _ = cmd_tx_for_cb.try_send(Command::Rewind);
                     let _ = cmd_tx_for_cb.try_send(Command::Play);
                 }
                 MIDI_CONTINUE => {
+                    // Droppable transport nudge; see MIDI_START above.
                     let _ = cmd_tx_for_cb.try_send(Command::Play);
                 }
                 MIDI_STOP => {
+                    // Droppable transport nudge; see MIDI_START above.
                     let _ = cmd_tx_for_cb.try_send(Command::Stop);
                 }
                 MIDI_SPP if msg.len() >= 3 => {
@@ -4153,6 +4296,12 @@ fn apply_command_with_recording(
                     if let Some(prev) = active_recording.take() {
                         if let Ok(source) = rec.stop() {
                             *take_counter += 1;
+                            // Droppable `try_send` on the finished-take
+                            // hand-off channel (not the command channel):
+                            // it is 32 deep and the UI drains it every
+                            // tick, so it never fills at the human pace
+                            // arm toggles fire; the audio thread must not
+                            // block here regardless.
                             let _ = rec_tx.try_send(FinishedRecording {
                                 track: prev,
                                 name: format!("take {}", *take_counter),
@@ -4171,6 +4320,8 @@ fn apply_command_with_recording(
                     let _ = rec.pump();
                     if let Ok(source) = rec.stop() {
                         *take_counter += 1;
+                        // Droppable finished-take hand-off; see the
+                        // matching `rec_tx.try_send` above.
                         let _ = rec_tx.try_send(FinishedRecording {
                             track,
                             name: format!("take {}", *take_counter),
@@ -6139,6 +6290,89 @@ mod tests {
         let snap = rt.snapshot();
         assert!(!snap.playing);
         assert_eq!(rt.sample_rate(), before_sr);
+    }
+
+    // ---- Must-deliver command channel (LIVE-05) ----
+
+    /// A dead stream is refused before any enqueue: the caller gets
+    /// `StreamDead`, not a silent no-op, and no command lands in the
+    /// channel.
+    #[test]
+    fn deliver_command_reports_stream_dead() {
+        let (tx, rx) = bounded::<Command>(4);
+        let result = deliver_command(
+            &tx,
+            true,
+            std::time::Duration::from_millis(10),
+            Command::Stop,
+        );
+        assert_eq!(result, Err(DeliveryError::StreamDead));
+        assert!(rx.try_recv().is_err(), "no command should be enqueued");
+    }
+
+    /// A healthy, non-full channel delivers immediately.
+    #[test]
+    fn deliver_command_delivers_into_open_channel() {
+        let (tx, rx) = bounded::<Command>(4);
+        let result = deliver_command(
+            &tx,
+            false,
+            std::time::Duration::from_millis(10),
+            Command::Stop,
+        );
+        assert_eq!(result, Ok(()));
+        assert!(matches!(rx.try_recv(), Ok(Command::Stop)));
+    }
+
+    /// A channel that stays saturated past the deadline surfaces
+    /// `ChannelFull` rather than dropping the command silently. The
+    /// receiver is held so the channel is not disconnected.
+    #[test]
+    fn deliver_command_reports_channel_full() {
+        let (tx, _rx) = bounded::<Command>(1);
+        tx.send(Command::Stop).unwrap(); // fill the single slot
+        let result = deliver_command(
+            &tx,
+            false,
+            std::time::Duration::from_millis(20),
+            Command::Play,
+        );
+        assert_eq!(result, Err(DeliveryError::ChannelFull));
+    }
+
+    /// A disconnected channel (every receiver dropped) is treated as a
+    /// dead stream: nothing will ever drain it.
+    #[test]
+    fn deliver_command_disconnected_is_stream_dead() {
+        let (tx, rx) = bounded::<Command>(1);
+        drop(rx);
+        let result = deliver_command(
+            &tx,
+            false,
+            std::time::Duration::from_millis(10),
+            Command::Stop,
+        );
+        assert_eq!(result, Err(DeliveryError::StreamDead));
+    }
+
+    /// When the forward command cannot be delivered (dead stream),
+    /// `push_command_undoable` records no inverse, so the undo manager
+    /// never holds an inverse for a command that never took effect.
+    /// Gated on a real output device; skipped cleanly when none opens.
+    #[test]
+    fn push_command_undoable_on_dead_stream_records_no_inverse() {
+        let session = two_track_session();
+        let opts = RuntimeOptions::default();
+        let Ok(rt) = LiveRuntime::start(session, &opts) else {
+            eprintln!("skipping dead-stream undo test: no audio device available");
+            return;
+        };
+        rt.simulate_stream_failure();
+        let recorded =
+            rt.push_command_undoable(UndoableCommand::SetVolume { track: 0, db: -6.0 }, "vol");
+        assert!(!recorded, "delivery failed, so nothing may be recorded");
+        let (done_len, _redo_len, _cap) = rt.undo_stats();
+        assert_eq!(done_len, 0, "no inverse must be recorded on a dead stream");
     }
 
     // ---- Plugin-command dispatch coverage ----
