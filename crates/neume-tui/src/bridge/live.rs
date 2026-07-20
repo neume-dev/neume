@@ -206,6 +206,11 @@ pub enum Command {
     SetClickAccentOn(u32),
     /// Arm a count-in of N bars before the next play.
     ArmCountIn(u32),
+    /// Silence every sounding note without stopping the transport. The
+    /// runtime sends an all-notes-off to the built-in synth and arms a
+    /// soft all-notes-off for the plugin instruments; the play-head
+    /// keeps rolling.
+    MidiPanic,
     /// Quit the run-loop: the audio thread will release its sinks.
     Quit,
     /// Append a new VCA or submix group to the live session.
@@ -443,6 +448,7 @@ pub fn classify_command(cmd: &Command) -> CommandClass {
         | Command::SetClickFrequency { .. }
         | Command::SetClickAccentOn(_)
         | Command::ArmCountIn(_)
+        | Command::MidiPanic
         | Command::AddGroup { .. }
         | Command::RemoveGroup { .. }
         | Command::SetGroupVolume { .. }
@@ -523,6 +529,7 @@ pub fn command_label(cmd: &Command) -> String {
         }
         Command::SetClickAccentOn(beat) => format!("click accent {beat}"),
         Command::ArmCountIn(bars) => format!("count-in {bars} bar(s)"),
+        Command::MidiPanic => "midi panic".into(),
         Command::AddGroup { group } => format!("add group {}", group.name),
         Command::RemoveGroup { index } => format!("remove group #{index}"),
         Command::SetGroupVolume { index, db } => format!("group #{index} vol {db:.1}dB"),

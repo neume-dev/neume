@@ -1,1 +1,1 @@
- neume improv │ scratch  ▶ 120.00 BPM → 140 in 12.0 bars  4/4  bar 1.1.000   F2 compose
+ neume improv │ scratch  ▶ 120.00 BPM → 140 in 12.0 bars  4/4  bar 1.1.000  q:1bar   F2 compose

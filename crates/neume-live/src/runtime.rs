@@ -588,6 +588,11 @@ pub enum Command {
     SetClickAccentOn(u32),
     /// Arm a count-in of the given number of bars for the next play.
     ArmCountIn(u32),
+    /// Silence every sounding note without halting the transport: send
+    /// note-offs to the built-in synth and arm a soft all-notes-off for
+    /// the plugin instruments. The play-head keeps rolling so the
+    /// operator can cut a stuck note and continue performing.
+    MidiPanic,
 }
 
 /// Snapshot of the active tempo ramp (target BPM + ticks remaining).
@@ -1825,6 +1830,14 @@ impl LiveRuntime {
     /// Arm a count-in of `bars` bars before the next play.
     pub fn arm_count_in(&self, bars: u32) {
         self.nudge(Command::ArmCountIn(bars));
+    }
+
+    /// Cut every sounding note without stopping the transport. The
+    /// built-in synth receives an all-notes-off and the plugin
+    /// instruments are armed for a soft silence on their next process
+    /// block; the play-head keeps rolling.
+    pub fn midi_panic(&self) {
+        self.nudge(Command::MidiPanic);
     }
 
     /// Launch a single clip.
@@ -3525,6 +3538,17 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 world.pending_plugin_silence = true;
                 let _ = was_rewind;
             }
+            Command::MidiPanic => {
+                // Cut every sounding note while the transport keeps
+                // rolling: send an all-notes-off to the built-in synth
+                // and arm the soft plugin silence so the next render
+                // block injects CC#123 into each plugin's event queue.
+                // The transport is deliberately left untouched.
+                if let Some(synth) = world.synth_opt.as_mut() {
+                    synth.all_notes_off();
+                }
+                world.pending_plugin_silence = true;
+            }
             Command::LoadSessionWithPlugins {
                 session: new_session,
                 plugins: new_plugins,
@@ -4833,13 +4857,15 @@ fn apply_command(
         Command::SetPluginParam { .. }
         | Command::SetPluginParamMapping { .. }
         | Command::RemovePluginParamMapping { .. }
-        | Command::LoadSessionWithPlugins { .. } => {
-            // Plugin-param mutations and the combined session+plugin load
-            // are routed through `apply_plugin_command` or the audio-tick
-            // swap handler because they need a mutable borrow into
-            // `LivePlugins` (or the teardown hand-off) that doesn't flow
-            // through this function. The arm exists so future direct
-            // callers get a clear no-op.
+        | Command::LoadSessionWithPlugins { .. }
+        | Command::MidiPanic => {
+            // Plugin-param mutations, the combined session+plugin load, and
+            // the MIDI-panic silence are routed through
+            // `apply_plugin_command` or the audio-tick command loop because
+            // they need a mutable borrow into `LivePlugins` /
+            // `pending_plugin_silence` (or the teardown hand-off) that
+            // doesn't flow through this function. The arm exists so future
+            // direct callers get a clear no-op.
         }
         Command::AddGroup { group } => {
             session.groups.push(*group);
@@ -7083,6 +7109,139 @@ mod tests {
         assert!(
             world.plugins_activated,
             "the flag latches true again once the new sidecar is activated"
+        );
+
+        shutdown.store(true, Ordering::Release);
+        teardown_handle
+            .join()
+            .expect("teardown thread joins cleanly");
+    }
+
+    /// Test host that records every `Cc` event it receives in `process`,
+    /// so the MIDI-panic test can prove the runtime injected the soft
+    /// all-notes-off (CC#123) into the plugin's event queue.
+    struct CcRecordingHost {
+        ccs: Arc<Mutex<Vec<(u8, u8, u8)>>>,
+    }
+
+    impl PluginHost for CcRecordingHost {
+        fn activate(&mut self, _sr: f32, _block: usize) -> Result<(), PluginHostError> {
+            Ok(())
+        }
+        fn process(
+            &mut self,
+            _input: &[f32],
+            output: &mut [f32],
+            events: &[PluginEvent],
+        ) -> Result<(), PluginHostError> {
+            for s in output {
+                *s = 0.0;
+            }
+            for ev in events {
+                if let PluginEvent::Cc {
+                    channel, cc, value, ..
+                } = *ev
+                {
+                    self.ccs.lock().unwrap().push((channel, cc, value));
+                }
+            }
+            Ok(())
+        }
+        fn deactivate(&mut self) {}
+        fn params(&self) -> Vec<PluginParam> {
+            Vec::new()
+        }
+        fn set_param(&mut self, id: u32, _value: f32) -> Result<(), PluginHostError> {
+            Err(PluginHostError::HostFailure(format!("unknown {id}")))
+        }
+        fn get_param(&self, _id: u32) -> Option<f32> {
+            None
+        }
+        fn lookup_param_id(&self, _name: &str) -> Option<u32> {
+            None
+        }
+        fn plugin_name(&self) -> &'static str {
+            "cc-recorder"
+        }
+        fn plugin_vendor(&self) -> &'static str {
+            "neume-tests"
+        }
+    }
+
+    #[test]
+    fn midi_panic_silences_synth_and_plugins_without_stopping_transport() {
+        let (shutdown, teardown_handle, teardown_tx) = spawn_teardown_thread();
+        let (cmd_tx, cmd_rx) = bounded::<Command>(8);
+        let deps = teardown_deps(cmd_rx, teardown_tx);
+        deps.transport.set_sample_rate(48_000);
+        deps.transport.play();
+
+        // A one-track session with a plugin instrument so the plugin path
+        // is live and the soft all-notes-off has somewhere to land.
+        let ccs = Arc::new(Mutex::new(Vec::new()));
+        let mut world = empty_world();
+        world.session = Session::new("panic");
+        world.session.add_track(Track::midi("inst", 0));
+        // Force a mixdown rebuild for the freshly-populated session so the
+        // built-in synth renders on the first block.
+        world.mixdown_sample_rate = 0.0;
+        world.plugins = LivePlugins::empty_for(1);
+        world.plugins.instruments[0] = Some(Box::new(CcRecordingHost { ccs: ccs.clone() }));
+        // A held synth note that only falls silent if all_notes_off runs:
+        // a sustained voice never releases on its own.
+        let mut held = DefaultSynth::new(48_000.0);
+        held.note_on(0, 60, 100, 0);
+        world.synth_opt = Some(held);
+
+        // The empty-world mixdown is built for a 256-frame block, so keep
+        // each render window within that bound.
+        let mut out = vec![0.0_f32; 512];
+        let window = |frames| BlockWindow {
+            start_tick: 0,
+            end_tick: 0,
+            frames,
+            count_in_elapsed: 0,
+            count_in_frames: 0,
+        };
+
+        // Prime one block so the synth voice is sounding.
+        audio_tick(&mut world, &deps, &mut out, window(256));
+        assert!(
+            world.synth_opt.as_ref().unwrap().voice_count() >= 1,
+            "the note should still be sounding before the panic"
+        );
+        assert!(deps.transport.is_playing());
+
+        // Fire the panic and run one block.
+        cmd_tx.send(Command::MidiPanic).unwrap();
+        audio_tick(&mut world, &deps, &mut out, window(256));
+
+        // The transport keeps rolling: MidiPanic never stops it.
+        assert!(
+            deps.transport.is_playing(),
+            "MIDI panic must not stop the transport"
+        );
+        // The plugin instrument received the soft all-notes-off (CC#123).
+        assert!(
+            ccs.lock().unwrap().iter().any(|(_, cc, _)| *cc == 123),
+            "plugin instrument must receive CC#123 (all notes off)"
+        );
+
+        // The synth's held voice releases and falls to zero. Only
+        // all_notes_off moves a sustained voice into its release phase, so
+        // reaching a silent voice pool proves the handler called it.
+        let mut settled = false;
+        for _ in 0..400 {
+            audio_tick(&mut world, &deps, &mut out, window(256));
+            if world.synth_opt.as_ref().unwrap().voice_count() == 0 {
+                settled = true;
+                break;
+            }
+        }
+        assert!(settled, "all_notes_off must release the held synth voice");
+        assert!(
+            deps.transport.is_playing(),
+            "the transport is still rolling after the release completes"
         );
 
         shutdown.store(true, Ordering::Release);

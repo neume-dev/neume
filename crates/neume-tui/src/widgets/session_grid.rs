@@ -89,6 +89,23 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             format!(" {:>12} ", short(&track.name, 12))
         };
         let mut spans = vec![Span::styled(label_text, theme.style(Role::Voice))];
+        // Mute / solo / arm badges. Each glyph shows its letter when the
+        // flag is active (read from the UI-side per-track mirror) and a
+        // dim dot when inactive, so the operator sees the live state of
+        // the m / s / r toggles at a glance.
+        let mixer = app.snapshot.track_states.get(row);
+        let badge = |active: bool, glyph: &str| {
+            if active {
+                Span::styled(glyph.to_owned(), theme.style(Role::Playing))
+            } else {
+                Span::styled("\u{00b7}".to_owned(), theme.style(Role::EmptyCell))
+            }
+        };
+        spans.push(Span::raw(" "));
+        spans.push(badge(mixer.is_some_and(|s| s.mute), "M"));
+        spans.push(badge(mixer.is_some_and(|s| s.solo), "S"));
+        spans.push(badge(mixer.is_some_and(|s| s.armed), "R"));
+        spans.push(Span::raw(" "));
         for col in 0..session.scene_count() {
             let filled = track.has_clip(col);
             let state = app.snapshot.track_states.get(row);

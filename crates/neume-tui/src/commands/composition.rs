@@ -137,6 +137,7 @@ pub fn install(r: &mut CommandRegistry) {
     );
     r.register("click", &[], Arc::new(click_command));
     r.register("count-in", &[], Arc::new(count_in_command));
+    r.register("panic", &[], Arc::new(panic_command));
 }
 
 fn click_command(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
@@ -215,6 +216,17 @@ fn count_in_command(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(),
         .map_err(|_| anyhow!("invalid bar count `{raw}`"))?;
     ctx.app
         .push_command(crate::bridge::live::Command::ArmCountIn(bars));
+    ctx.app.snapshot.count_in_bars = bars;
+    ctx.app
+        .snapshot
+        .push_message(format!("count-in {bars} bar(s)"), false);
+    Ok(())
+}
+
+fn panic_command(ctx: &mut CommandContext<'_>, _args: &[String]) -> Result<(), anyhow::Error> {
+    ctx.app
+        .push_command(crate::bridge::live::Command::MidiPanic);
+    ctx.app.snapshot.push_message("midi panic", false);
     Ok(())
 }
 

@@ -45,11 +45,37 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             format!("bar {bar}.{beat}.{sub:03}"),
             theme.style(Role::Clock),
         ),
+        Span::raw("  "),
+        Span::styled(
+            format!("q:{}", quantize_label(app.improv.quantize)),
+            theme.style(Role::Section),
+        ),
+    ]);
+    if app.snapshot.count_in_bars > 0 {
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled(
+            format!("count-in {}", app.snapshot.count_in_bars),
+            theme.style(Role::Pending),
+        ));
+    }
+    spans.extend([
         Span::raw("   "),
         Span::styled("F2 compose", theme.style(Role::ForegroundDim)),
     ]);
     let line = Line::from(spans);
     frame.render_widget(Paragraph::new(line), area);
+}
+
+/// Short transport-bar label for the active launch quantization.
+fn quantize_label(q: neume_live::LaunchQuantize) -> &'static str {
+    use neume_live::LaunchQuantize;
+    match q {
+        LaunchQuantize::None => "off",
+        LaunchQuantize::Sixteenth => "1/16",
+        LaunchQuantize::Beat => "beat",
+        LaunchQuantize::HalfBar => "1/2bar",
+        LaunchQuantize::Bar => "1bar",
+    }
 }
 
 #[cfg(test)]

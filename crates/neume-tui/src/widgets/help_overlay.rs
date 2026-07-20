@@ -19,8 +19,8 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph, Tabs};
 
 use crate::app::App;
 use crate::keymap::{
-    COMMAND_BAR, DIAGNOSTIC, EFFECT_PICKER, FOCUS, HELP, INSTRUMENT_PICKER, MODE, PLAY_STOP,
-    PLUGIN_PANE, PRESET_PICKER,
+    COMMAND_BAR, COUNT_IN, DIAGNOSTIC, EFFECT_PICKER, FOCUS, HELP, INSTRUMENT_PICKER, MODE, PANIC,
+    PLAY_STOP, PLUGIN_PANE, PRESET_PICKER,
 };
 use crate::theme::Role;
 
@@ -298,6 +298,8 @@ fn improv(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         kv("1-9", "launch scenes 1-9 directly", t),
         kv("q", "cycle the launch quantize (none/16/4/2/1)", t),
         kv("m / s / r", "toggle mute / solo / record-arm", t),
+        kv(COUNT_IN.label, COUNT_IN.description, t),
+        kv(PANIC.label, PANIC.description, t),
         kv("[ / ]", "BPM -/+ (Shift = ×10, Ctrl = ÷10)", t),
         kv("+ / -", "track volume +/- 1 dB", t),
         kv(", / .", "pan L / R by 0.05", t),

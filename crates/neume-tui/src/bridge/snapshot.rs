@@ -171,6 +171,11 @@ pub struct Snapshot {
     /// thread from the most recent `:click on / off` command so the
     /// status-bar indicator stays in sync without polling the runtime.
     pub click_enabled: bool,
+    /// Count-in bars armed for the next play. Mirrored on the UI thread
+    /// from the most recent `:count-in` command (or its key binding) so
+    /// the transport bar can show the pending count-in without polling
+    /// the runtime. `0` means no count-in is armed.
+    pub count_in_bars: u32,
 }
 
 /// What a track is doing right now in launch terms.

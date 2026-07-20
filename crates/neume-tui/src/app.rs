@@ -241,6 +241,9 @@ pub struct App {
 /// retains.
 pub const SOURCE_HISTORY_CAPACITY: usize = 32;
 
+/// Bars armed by the M-c count-in key binding before the next play.
+pub const DEFAULT_COUNT_IN_BARS: u32 = 1;
+
 impl App {
     /// Build an app with a fresh empty buffer.
     #[must_use]
@@ -765,8 +768,11 @@ impl App {
                 };
                 // Match `neume play`: drop launch quantize so a
                 // Space-press fires a clip at tick 0 rather than
-                // sitting silent until the next bar boundary.
+                // sitting silent until the next bar boundary. Mirror the
+                // installed value into the improv state so the transport
+                // bar shows the same quantize the runtime is using.
                 rt.set_launch_quantize(neume_live::LaunchQuantize::None);
+                self.improv.quantize = neume_live::LaunchQuantize::None;
                 let plugins_msg = if plugin_count == 0 {
                     String::new()
                 } else {
@@ -1381,6 +1387,22 @@ impl App {
                 self.show_log = !self.show_log;
                 return;
             }
+            // M-c arms a one-bar count-in before the next play; M-k
+            // fires a MIDI panic (all-notes-off) without stopping the
+            // transport. tui-textarea binds neither chord, so they are
+            // safe everywhere including the source editor.
+            (KeyCode::Char('c'), KeyModifiers::ALT) => {
+                self.push_command(Command::ArmCountIn(DEFAULT_COUNT_IN_BARS));
+                self.snapshot.count_in_bars = DEFAULT_COUNT_IN_BARS;
+                self.snapshot
+                    .push_message(format!("count-in {DEFAULT_COUNT_IN_BARS} bar(s)"), false);
+                return;
+            }
+            (KeyCode::Char('k'), KeyModifiers::ALT) => {
+                self.push_command(Command::MidiPanic);
+                self.snapshot.push_message("midi panic", false);
+                return;
+            }
             // Language View picker. The primary chord is M-S-v (V
             // for "View"), matching the existing M-S-<letter> family
             // used by other overlay toggles (M-S-s spectrum, M-S-l
@@ -1874,21 +1896,27 @@ impl App {
                 if let Some(state) = self.snapshot.track_states.get_mut(track) {
                     state.mute = !state.mute;
                 }
-                self.push_command(Command::ToggleMute { track });
+                let cmd = Command::ToggleMute { track };
+                self.snapshot.push_message(command_label(&cmd), false);
+                self.push_command(cmd);
             }
             (KeyCode::Char('s'), KeyModifiers::NONE) => {
                 let track = self.improv.cursor_track(track_count);
                 if let Some(state) = self.snapshot.track_states.get_mut(track) {
                     state.solo = !state.solo;
                 }
-                self.push_command(Command::ToggleSolo { track });
+                let cmd = Command::ToggleSolo { track };
+                self.snapshot.push_message(command_label(&cmd), false);
+                self.push_command(cmd);
             }
             (KeyCode::Char('r'), KeyModifiers::NONE) => {
                 let track = self.improv.cursor_track(track_count);
                 if let Some(state) = self.snapshot.track_states.get_mut(track) {
                     state.armed = !state.armed;
                 }
-                self.push_command(Command::ToggleArm { track });
+                let cmd = Command::ToggleArm { track };
+                self.snapshot.push_message(command_label(&cmd), false);
+                self.push_command(cmd);
             }
             (KeyCode::Char('['), m) => self.nudge_bpm(-bpm_delta(m)),
             (KeyCode::Char(']'), m) => self.nudge_bpm(bpm_delta(m)),
@@ -1905,7 +1933,9 @@ impl App {
             }
             (KeyCode::Char('q'), KeyModifiers::NONE) => {
                 self.improv.cycle_quantize();
-                self.push_command(Command::SetLaunchQuantize(self.improv.quantize));
+                let cmd = Command::SetLaunchQuantize(self.improv.quantize);
+                self.snapshot.push_message(command_label(&cmd), false);
+                self.push_command(cmd);
             }
             _ => {}
         }
@@ -2642,6 +2672,7 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
         }
         Command::SetClickAccentOn(beat) => runtime.set_click_accent_on(beat),
         Command::ArmCountIn(bars) => runtime.arm_count_in(bars),
+        Command::MidiPanic => runtime.midi_panic(),
         Command::AddGroup { group } => runtime.add_group(group),
         Command::RemoveGroup { index } => runtime.remove_group(index),
         Command::SetGroupVolume { index, db } => runtime.set_group_volume(index, db),

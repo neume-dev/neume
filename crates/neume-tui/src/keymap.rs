@@ -171,6 +171,20 @@ pub const FOCUS: KeyBinding = KeyBinding {
     description: "cycle pane focus",
 };
 
+/// Arm a one-bar count-in before the next play.
+pub const COUNT_IN: KeyBinding = KeyBinding {
+    label: "M-c / :count-in",
+    chords: &["M-c", ":count-in"],
+    description: "arm a count-in before the next play",
+};
+
+/// Silence every sounding note without stopping the transport.
+pub const PANIC: KeyBinding = KeyBinding {
+    label: "M-k / :panic",
+    chords: &["M-k", ":panic"],
+    description: "MIDI panic: cut all notes, keep rolling",
+};
+
 /// Every advertised binding, in help-tab order. Titles, hints, and the
 /// help overlay read their chord names from these entries.
 pub const KEYMAP: &[KeyBinding] = &[
@@ -193,4 +207,6 @@ pub const KEYMAP: &[KeyBinding] = &[
     RELOAD,
     LOG,
     FOCUS,
+    COUNT_IN,
+    PANIC,
 ];
