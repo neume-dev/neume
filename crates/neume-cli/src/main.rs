@@ -15,6 +15,10 @@ fn main() {
     }
 }
 
+/// Map a [`CliError`] to a process exit status. This function is the
+/// source of truth for the exit-code table in `book/src/reference/cli.md`;
+/// update that table whenever a variant's code changes here. Success is
+/// `0`; `1` is never produced.
 fn exit_code_for(err: &CliError) -> i32 {
     match err {
         CliError::Io(_) => 2,

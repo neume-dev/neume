@@ -31,7 +31,7 @@ The invocation pattern in development is `cargo run --release -p neume-cli -- <S
 
 ### `neume parse FILE`
 
-Parses the file, walks it to the AST, runs the schedule pass, and prints a one-screen declaration summary. Returns non-zero on parse / schedule failure. Useful for syntax / sanity checks in an editor's lint pipeline.
+Parses the file, walks it to the AST, runs the schedule pass, and prints a one-screen declaration summary. A parse failure exits 5; a schedule failure prints its diagnostic and exits 8. Both write the structural counts to stdout and the diagnostic to stderr. Useful for syntax / sanity checks in an editor's lint pipeline.
 
 ### `neume play FILE [OPTIONS]`
 
@@ -77,19 +77,19 @@ Per-instance olog of the workspace registry (not the history):
 
 | Sub-action | What it does |
 | --- | --- |
-| `dot` | Emit Graphviz DOT for the workspace olog. |
-| `concepts` | List concept names, lexicographically sorted. |
-| `slice ROOT` | Olog rooted at concept name `ROOT`. |
-| `path FROM TO` | Shortest directed path between two concepts. |
-| `lenses list` | List lenses registered in the lens registry. |
+| `dot [--theories] [--root ROOT]` | Emit Graphviz DOT for the workspace olog. `--theories` adds theory projections; `--root ROOT` restricts output to the sub-olog reachable from concept `ROOT`. |
+| `concepts [--theories]` | List concept names, lexicographically sorted. `--theories` adds theory projections. |
+| `path [--theories] --from FROM --to TO` | Shortest directed path between two concepts, one concept id per line (empty output if no path). `--theories` adds theory projections. |
 
-### `neume save-project FILE -o PROJECT.json`
+The lens registry is a separate top-level command, `neume lenses list`, not an `olog` sub-action.
 
-Loads `FILE.neu`, runs a fresh session, captures the runtime state (bus levels, plugin params, scene assignments, mixer settings), writes it to `PROJECT.json`. The file is a serde-JSON `Project`.
+### `neume save-project FILE --out PROJECT.json`
+
+Loads `FILE.neu`, runs a fresh session, captures the runtime state (bus levels, plugin params, scene assignments, mixer settings), writes it to `PROJECT.json`. The `--out` flag is long-only (there is no `-o` short form); it defaults to `<source>.neume-project` next to the source file. The file is a serde-JSON `Project`.
 
 ### `neume load-project PROJECT.json`
 
-Reads `PROJECT.json`, locates the `.neu` source it references (or fails fast if the SHA does not match), boots a runtime, applies the project's overrides. Useful for restoring a live-set state.
+Reads `PROJECT.json`, locates the `.neu` source it references, warns on stderr if the recorded source SHA does not match the file on disk and continues, boots a runtime, and applies the project's overrides. Useful for restoring a live-set state.
 
 ### `neume diff-project FROM.json TO.json`
 
@@ -97,15 +97,22 @@ Prints a structural diff: which bus levels changed, which plugin params, which m
 
 ## Exit codes
 
-| Code | Meaning |
-| --- | --- |
-| 0 | Success |
-| 1 | I/O error (file not found, permission denied, EOF during read, ...) |
-| 2 | Parse / schedule failure (the `.neu` source is malformed) |
-| 3 | Plugin host error |
-| 4 | Audio device error |
-| 5 | Project apply diagnostic (sha mismatch, version drift) |
-| Other | See `CliError` in [`crates/neume-cli/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cli/src/lib.rs) |
+The mapping from `CliError` to exit status is `exit_code_for` in [`crates/neume-cli/src/main.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cli/src/main.rs); that function is the source of truth, and this table mirrors it so the two cannot drift.
+
+| Code | `CliError` variant(s) | Meaning |
+| --- | --- | --- |
+| 0 | (none) | Success |
+| 2 | `Io` | File read/write error (file not found, permission denied, EOF during read, ...) |
+| 3 | `Json` | Input pattern JSON parse error |
+| 4 | `Midi`, `MusicXml` | MIDI or MusicXML export write error |
+| 5 | `ParseFailure` | The `.neu` source did not parse |
+| 6 | `UnknownGenre`, `UnknownRecipe`, `UnknownVoice` | A named genre, recipe, or voice was not found |
+| 7 | `ComposeRequiresNames`, `Compose` | Genre composition failed (or was called with no names) |
+| 8 | `Schedule`, `NoVoices`, `AmbiguousVoice` | Schedule pass failed, no voices declared, or an ambiguous voice selection |
+| 9 | `FromProgram` | Building a live session from the program failed |
+| 10 | `Output` | Foreign-DSL output write error (Lilypond emission) |
+
+Exit code `1` is never produced; the process exits `0` on success and one of the codes above on failure.
 
 ## See also
 
