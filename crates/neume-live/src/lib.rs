@@ -62,7 +62,9 @@ pub use monitors::{
     resolve_event_source,
 };
 pub use param_runtime::{Evaluator as ParamEvaluator, LfoShape, ParamMapping, ParamRuntimeError};
-pub use project::{ApplyDiagnostic as ProjectApplyDiagnostic, Project, ProjectError, sha256_hex};
+pub use project::{
+    ApplyDiagnostic as ProjectApplyDiagnostic, Project, ProjectError, TrackPluginParams, sha256_hex,
+};
 pub use routing::MixDown;
 pub use runtime::{
     ActiveRampSnapshot, Command, FinishedRecording, LiveRuntime, RuntimeError, RuntimeOptions,

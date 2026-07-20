@@ -45,10 +45,35 @@ use sha2::{Digest, Sha256};
 /// call save in the same nanosecond.
 static SAVE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+use neume_rt::plugin_host::PluginParam;
+
 use crate::live_plugins::LivePlugins;
 use crate::runtime::{Command, LiveRuntime};
 use crate::session::{LaunchQuantize, Session};
 use crate::track::SendMode;
+
+/// Per-track source of plugin-instrument parameter snapshots for
+/// project capture and apply.
+///
+/// Implemented both by the live [`LivePlugins`] sidecar (which reads the
+/// hosts directly, used by the offline `neume save-project` / diff paths
+/// that own the plugins) and by the runtime's lock-free
+/// `WorldSnapshot` (used by [`LiveRuntime::with_world`], so capture never
+/// takes the audio-thread mutex across an introspection call).
+pub trait TrackPluginParams {
+    /// Full parameter snapshot for the plugin instrument on `track_idx`,
+    /// or `None` when the track has no plugin instrument.
+    fn track_params(&self, track_idx: usize) -> Option<Vec<PluginParam>>;
+}
+
+impl TrackPluginParams for LivePlugins {
+    fn track_params(&self, track_idx: usize) -> Option<Vec<PluginParam>> {
+        self.instruments
+            .get(track_idx)?
+            .as_ref()
+            .map(|host| host.params())
+    }
+}
 
 /// Current project-file schema version.
 pub const CURRENT_VERSION: u32 = 1;
@@ -254,7 +279,7 @@ impl Project {
     #[must_use]
     pub fn from_session(
         session: &Session,
-        plugins: &LivePlugins,
+        plugins: &dyn TrackPluginParams,
         source_file: &str,
         source_sha256: &str,
     ) -> Self {
@@ -544,7 +569,7 @@ struct TrackResolverView {
 }
 
 impl TrackResolverView {
-    fn from_session(session: &Session, plugins: &LivePlugins) -> Self {
+    fn from_session(session: &Session, plugins: &dyn TrackPluginParams) -> Self {
         let mut name_to_index = std::collections::BTreeMap::new();
         for (i, t) in session.tracks.iter().enumerate() {
             // Last-write-wins on duplicates so the deterministic apply
@@ -552,10 +577,10 @@ impl TrackResolverView {
             name_to_index.insert(t.name.clone(), i);
         }
         let mut plugin_params = std::collections::BTreeMap::new();
-        for (idx, slot) in plugins.instruments.iter().enumerate() {
-            if let Some(host) = slot {
+        for idx in 0..session.tracks.len() {
+            if let Some(params) = plugins.track_params(idx) {
                 let mut table = std::collections::BTreeMap::new();
-                for p in host.params() {
+                for p in params {
                     table.insert(p.name, p.id);
                 }
                 if !table.is_empty() {
@@ -662,15 +687,14 @@ fn diff_track(name: &str, before: &TrackState, after: &TrackState, lines: &mut V
     }
 }
 
-fn capture_plugin_params(plugins: &LivePlugins, track_idx: usize) -> Vec<PluginParamOverride> {
-    let Some(slot) = plugins.instruments.get(track_idx) else {
+fn capture_plugin_params(
+    plugins: &dyn TrackPluginParams,
+    track_idx: usize,
+) -> Vec<PluginParamOverride> {
+    let Some(params) = plugins.track_params(track_idx) else {
         return Vec::new();
     };
-    let Some(host) = slot.as_ref() else {
-        return Vec::new();
-    };
-    let mut out: Vec<PluginParamOverride> = host
-        .params()
+    let mut out: Vec<PluginParamOverride> = params
         .into_iter()
         // Drop read-only / hidden parameters: they can't be overridden,
         // they would only bloat the project file.

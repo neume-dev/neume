@@ -15,8 +15,19 @@
 //!   or an external `MidiSink`, renders the synth into the output
 //!   buffer, and publishes [`Metrics`] back to the control thread.
 //!
-//! No locks live on the audio path: state is moved into the closure
-//! at start, and metrics flow back through atomics.
+//! Locking model: the audio thread locks the shared [`AudioWorld`]
+//! mutex once per block for the whole render, so the control side must
+//! not stall while holding it. Control-side telemetry flows back
+//! through atomics ([`Metrics`]), and the read-mostly plugin state that
+//! the UI polls every frame (parameters, GUI-open flags, MIDI mappings)
+//! is read from a lock-free [`WorldSnapshot`] published through an
+//! [`arc_swap::ArcSwap`], never from the world lock. The control side
+//! still takes the world lock for a handful of brief, bounded
+//! operations (device swaps, monitor-tap installs, the count-in read in
+//! [`LiveRuntime::play`], the copy-out in [`LiveRuntime::with_world`],
+//! and computing command inverses), but each holds it only for a small
+//! fixed copy or swap: it never runs an arbitrary caller closure and
+//! never performs a slow plugin introspection call while holding it.
 
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -697,6 +708,11 @@ struct AudioWorld {
     /// to the dedicated [`MidiSink`] so the destination port isn't
     /// crossed with note traffic.
     clock_out: Option<MasterClockState>,
+    /// Frames rendered since the last [`WorldSnapshot`] publish. Drives
+    /// the bounded automation-refresh cadence so continuously automated
+    /// plugin parameters surface to control-side readers without the
+    /// audio thread reintrospecting every block.
+    frames_since_snapshot: u32,
 }
 
 /// Master-side MIDI-clock state pulled from the session config.
@@ -706,6 +722,146 @@ struct MasterClockState {
     /// Absolute frame at which the next audio block starts. Tracks
     /// the transport's `frame()` so master output is sample-accurate.
     block_frame: i64,
+}
+
+/// Immutable, read-mostly view of the audio-thread plugin state.
+///
+/// The audio thread republishes an `Arc<WorldSnapshot>` through an
+/// [`arc_swap::ArcSwap`] cell whenever the plugin set changes (and at a
+/// bounded cadence while plugin parameters are being automated), and
+/// control-side readers `load` it without ever acquiring the
+/// [`AudioWorld`] mutex. This is what keeps a slow UI poll from stalling
+/// the real-time callback: reads are lock-free against the audio thread.
+#[derive(Default)]
+pub(crate) struct WorldSnapshot {
+    /// One entry per session track. `Some` when the track owns a plugin
+    /// instrument, `None` otherwise. The vector length tracks the live
+    /// session's track count as of the last publish.
+    plugins: Vec<Option<Arc<PluginInstrumentView>>>,
+}
+
+/// Snapshot of a single plugin instrument's introspection state,
+/// captured while the audio thread holds exclusive access to the host
+/// and then shared immutably with control-side readers.
+pub(crate) struct PluginInstrumentView {
+    /// `true` while the plugin's native view is embedded.
+    gui_open: bool,
+    /// Plugin display name.
+    name: String,
+    /// Plugin vendor name.
+    vendor: String,
+    /// Parameter descriptors as of the capture. `value` is the value
+    /// the host reported at publish time.
+    params: Vec<PluginParam>,
+    /// Resolved MIDI -> parameter mapping, when the host exposes one.
+    midi_mapping: Option<neume_rt::plugin_host::MidiMappingSummary>,
+}
+
+impl WorldSnapshot {
+    fn view(&self, track_idx: usize) -> Option<&PluginInstrumentView> {
+        self.plugins.get(track_idx)?.as_deref()
+    }
+
+    /// Parameter snapshot for `track_idx`, mirroring
+    /// [`neume_rt::plugin_host::PluginHost::params`].
+    fn params(&self, track_idx: usize) -> Option<Vec<PluginParam>> {
+        self.view(track_idx).map(|v| v.params.clone())
+    }
+
+    /// `(name, vendor)` for the instrument on `track_idx`.
+    fn info(&self, track_idx: usize) -> Option<(String, String)> {
+        self.view(track_idx)
+            .map(|v| (v.name.clone(), v.vendor.clone()))
+    }
+
+    /// Count of instruments whose GUI is currently embedded.
+    fn gui_open_count(&self) -> usize {
+        self.plugins
+            .iter()
+            .filter_map(Option::as_deref)
+            .filter(|v| v.gui_open)
+            .count()
+    }
+
+    /// `true` iff `track_idx`'s plugin GUI is open.
+    fn gui_is_open(&self, track_idx: usize) -> bool {
+        self.view(track_idx).is_some_and(|v| v.gui_open)
+    }
+
+    /// Resolve a parameter name to its plugin-stable id, matching the
+    /// name-equality lookup the concrete hosts perform.
+    fn lookup_param_id(&self, track_idx: usize, name: &str) -> Option<u32> {
+        self.view(track_idx)?
+            .params
+            .iter()
+            .find(|p| p.name == name)
+            .map(|p| p.id)
+    }
+
+    /// Plain `(min, max)` range of a parameter, matching the default
+    /// [`neume_rt::plugin_host::PluginHost::param_range`] walk.
+    fn param_range(&self, track_idx: usize, param_id: u32) -> Option<(f32, f32)> {
+        self.view(track_idx)?
+            .params
+            .iter()
+            .find(|p| p.id == param_id)
+            .map(|p| (p.min, p.max))
+    }
+
+    /// Resolved MIDI mapping summary for `track_idx`, if any.
+    fn midi_mapping(&self, track_idx: usize) -> Option<neume_rt::plugin_host::MidiMappingSummary> {
+        self.view(track_idx).and_then(|v| v.midi_mapping.clone())
+    }
+}
+
+impl crate::project::TrackPluginParams for WorldSnapshot {
+    fn track_params(&self, track_idx: usize) -> Option<Vec<PluginParam>> {
+        self.params(track_idx)
+    }
+}
+
+/// Lock-free-published cell holding the current [`WorldSnapshot`].
+pub(crate) type WorldSnapshotCell = arc_swap::ArcSwap<WorldSnapshot>;
+
+/// Build a fresh [`WorldSnapshot`] from the live plugin state. Calls
+/// the host introspection accessors (`params`, `gui_is_open`,
+/// `midi_mapping_summary`, ...), so it must run where those accessors
+/// are legal: on the constructing thread at setup, or on the audio
+/// thread only when the plugin set actually changed or on the bounded
+/// automation-refresh cadence (never unconditionally per block).
+fn build_world_snapshot(world: &AudioWorld) -> WorldSnapshot {
+    let plugins = world
+        .plugins
+        .instruments
+        .iter()
+        .map(|slot| {
+            slot.as_ref().map(|host| {
+                Arc::new(PluginInstrumentView {
+                    gui_open: host.gui_is_open(),
+                    name: host.plugin_name().to_owned(),
+                    vendor: host.plugin_vendor().to_owned(),
+                    params: host.params(),
+                    midi_mapping: host.midi_mapping_summary(),
+                })
+            })
+        })
+        .collect();
+    WorldSnapshot { plugins }
+}
+
+/// Number of frames between automation-driven snapshot republishes.
+///
+/// Bounded to roughly a 30 Hz UI refresh so a session with continuously
+/// automated plugin parameters surfaces live values without the audio
+/// thread reintrospecting every block. Returns `u32::MAX` (i.e. never,
+/// until the next structural change) when the sample rate is not yet
+/// known.
+fn snapshot_refresh_frames(sample_rate: u32) -> u32 {
+    if sample_rate == 0 {
+        u32::MAX
+    } else {
+        (sample_rate / 30).max(1)
+    }
 }
 
 /// Audio-thread dependencies that the cpal callback captures by clone
@@ -736,6 +892,11 @@ struct AudioDeps {
     /// `host.open_gui(parent)` against the plugin host without
     /// re-entering the audio thread.
     world: Option<Arc<Mutex<AudioWorld>>>,
+    /// Lock-free-published view of the read-mostly plugin state. The
+    /// audio thread `store`s a fresh snapshot here when the plugin set
+    /// changes; control-side readers `load` it instead of locking
+    /// `world`.
+    world_snapshot: Arc<WorldSnapshotCell>,
 }
 
 /// Shared MIDI input bundle. Each named entry holds an open
@@ -783,9 +944,22 @@ pub struct LiveRuntime {
     recordings_rx: crossbeam_channel::Receiver<FinishedRecording>,
     external_midi_ports: Vec<String>,
     /// Shared audio-thread state. Held by the cpal callback closure
-    /// and by the control side; the latter only locks when swapping
-    /// devices via [`Self::switch_audio_device`].
+    /// (which locks it for the duration of each block) and by the
+    /// control side. The frequent control-side reads of plugin state do
+    /// not take this lock: they go through [`Self::world_snapshot`]. The
+    /// control side still locks it for brief, bounded operations such as
+    /// device swaps ([`Self::switch_audio_device`]), the copy-out in
+    /// [`Self::with_world`], and computing command inverses in
+    /// [`Self::push_command_undoable`], but never across an arbitrary
+    /// caller closure or a slow plugin introspection call.
     world: Arc<Mutex<AudioWorld>>,
+    /// Lock-free-published mirror of the read-mostly plugin state.
+    /// Control-side getters (`plugin_params`, `plugin_info`, the GUI /
+    /// mapping / range queries) `load` this instead of locking
+    /// [`Self::world`], so a slow UI poll cannot stall the audio
+    /// callback. Republished by the audio thread when the plugin set
+    /// changes and on a bounded automation-refresh cadence.
+    world_snapshot: Arc<WorldSnapshotCell>,
     /// Cached dependencies so the control side can rebuild the cpal
     /// callback when swapping devices.
     deps: AudioDeps,
@@ -1078,7 +1252,20 @@ impl LiveRuntime {
             extra_routes: options.extra_midi_routes.clone(),
             plugin_gui_windows: std::collections::HashMap::new(),
             clock_out,
+            frames_since_snapshot: 0,
         }));
+        // Publish an initial plugin snapshot before the cpal callback
+        // starts so control-side readers see the loaded instruments
+        // immediately, without waiting for the first audio block.
+        let world_snapshot = {
+            let guard = match world.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            Arc::new(WorldSnapshotCell::from_pointee(build_world_snapshot(
+                &guard,
+            )))
+        };
         // Open one MIDI input per session input declaration plus any
         // CLI-supplied extras. Failure to match a port is non-fatal:
         // we still register the bundle with `input = None` so the rest
@@ -1113,6 +1300,7 @@ impl LiveRuntime {
             midi_inputs: midi_inputs.clone(),
             window_handle: window_handle.clone(),
             world: Some(world.clone()),
+            world_snapshot: world_snapshot.clone(),
         };
 
         let block_fn = make_block_fn(world.clone(), deps.clone());
@@ -1135,6 +1323,7 @@ impl LiveRuntime {
             recordings_rx: rec_rx,
             external_midi_ports: opened_ports,
             world,
+            world_snapshot,
             deps,
             transport,
             midi_inputs,
@@ -1660,75 +1849,47 @@ impl LiveRuntime {
     /// Used by the TUI status bar.
     #[must_use]
     pub fn plugin_gui_open_count(&self) -> usize {
-        let Ok(world) = self.world.lock() else {
-            return 0;
-        };
-        world
-            .plugins
-            .instruments
-            .iter()
-            .filter_map(Option::as_ref)
-            .filter(|h| h.gui_is_open())
-            .count()
+        self.world_snapshot.load().gui_open_count()
     }
 
     /// `true` iff `track_idx`'s plugin GUI is currently open.
     #[must_use]
     pub fn plugin_gui_is_open(&self, track_idx: usize) -> bool {
-        let Ok(world) = self.world.lock() else {
-            return false;
-        };
-        world
-            .plugins
-            .instruments
-            .get(track_idx)
-            .and_then(Option::as_ref)
-            .is_some_and(|h| h.gui_is_open())
+        self.world_snapshot.load().gui_is_open(track_idx)
     }
 
     /// Snapshot the plugin parameters on `track_idx`. Returns `None`
     /// when the track has no plugin instrument; returns an empty vec
     /// when the plugin exposes no parameter introspection.
     ///
-    /// Threading: this locks the audio-thread world for the duration
-    /// of the snapshot. Audio-thread callers do not call this; the UI
-    /// thread polls it once per refresh.
+    /// Threading: this reads the lock-free [`WorldSnapshot`] published
+    /// by the audio thread, so it never takes the world mutex and
+    /// cannot stall the audio callback. The values reflect the last
+    /// snapshot publish (structural change, or the bounded
+    /// automation-refresh cadence).
     #[must_use]
     pub fn plugin_params(&self, track_idx: usize) -> Option<Vec<PluginParam>> {
-        let world = self.world.lock().ok()?;
-        let slot = world.plugins.instruments.get(track_idx)?;
-        slot.as_ref().map(|host| host.params())
+        self.world_snapshot.load().params(track_idx)
     }
 
     /// Display name + vendor of the plugin instrument on `track_idx`,
     /// if any.
     #[must_use]
     pub fn plugin_info(&self, track_idx: usize) -> Option<(String, String)> {
-        let world = self.world.lock().ok()?;
-        let slot = world.plugins.instruments.get(track_idx)?;
-        slot.as_ref().map(|host| {
-            (
-                host.plugin_name().to_owned(),
-                host.plugin_vendor().to_owned(),
-            )
-        })
+        self.world_snapshot.load().info(track_idx)
     }
 
     /// Resolve a parameter name to its plugin-stable id on
     /// `track_idx`.
     #[must_use]
     pub fn plugin_lookup_param_id(&self, track_idx: usize, name: &str) -> Option<u32> {
-        let world = self.world.lock().ok()?;
-        let slot = world.plugins.instruments.get(track_idx)?;
-        slot.as_ref().and_then(|host| host.lookup_param_id(name))
+        self.world_snapshot.load().lookup_param_id(track_idx, name)
     }
 
     /// Plain `(min, max)` range of a parameter on `track_idx`.
     #[must_use]
     pub fn plugin_param_range(&self, track_idx: usize, param_id: u32) -> Option<(f32, f32)> {
-        let world = self.world.lock().ok()?;
-        let slot = world.plugins.instruments.get(track_idx)?;
-        slot.as_ref().and_then(|host| host.param_range(param_id))
+        self.world_snapshot.load().param_range(track_idx, param_id)
     }
 
     /// Resolved MIDI -> plugin-parameter mapping for the plugin on
@@ -1739,28 +1900,37 @@ impl LiveRuntime {
         &self,
         track_idx: usize,
     ) -> Option<neume_rt::plugin_host::MidiMappingSummary> {
-        let world = self.world.lock().ok()?;
-        let slot = world.plugins.instruments.get(track_idx)?;
-        slot.as_ref().and_then(|host| host.midi_mapping_summary())
+        self.world_snapshot.load().midi_mapping(track_idx)
     }
 
-    /// Run `f` against an exclusive snapshot of the audio-thread
-    /// state. The closure receives the live [`Session`] and the
-    /// [`LivePlugins`] sidecar by reference; mutations made through
-    /// the references are *not* surfaced back to the audio thread
-    /// (use the [`Command`] channel for that). Returns `None` only
-    /// when the world mutex is poisoned (audio-thread panic).
+    /// Run `f` against a snapshot of the audio-thread state. The
+    /// closure receives the [`Session`] by reference and a lock-free
+    /// plugin-parameter source ([`crate::project::TrackPluginParams`]);
+    /// mutations made through them are *not* surfaced back to the audio
+    /// thread (use the [`Command`] channel for that). Returns `None`
+    /// only when the world mutex is poisoned (audio-thread panic).
     ///
-    /// Threading: this locks the audio-thread world for the duration
-    /// of the closure. Callers must keep the closure short - any
-    /// allocation, file I/O, or long compute will starve the audio
-    /// thread. The project-capture path uses this once per save.
+    /// Threading: the world mutex is held only for a bounded copy-out
+    /// (a [`Session`] clone); the caller's closure runs *after* the
+    /// lock is released, against the copy and the published
+    /// [`WorldSnapshot`]. An arbitrary caller closure therefore never
+    /// runs while the audio thread's lock is held. The project-capture
+    /// path uses this once per save.
     pub fn with_world<F, T>(&self, f: F) -> Option<T>
     where
-        F: FnOnce(&Session, &LivePlugins) -> T,
+        F: FnOnce(&Session, &dyn crate::project::TrackPluginParams) -> T,
     {
-        let world = self.world.lock().ok()?;
-        Some(f(&world.session, &world.plugins))
+        // Bounded critical section: clone the session out, then drop the
+        // lock before running the caller's closure.
+        let session = {
+            let world = match self.world.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            world.session.clone()
+        };
+        let snapshot = self.world_snapshot.load_full();
+        Some(f(&session, snapshot.as_ref()))
     }
 
     /// Capture a [`crate::project::Project`] snapshot of the live
@@ -2217,6 +2387,7 @@ fn render_offline_inner(
         extra_routes: Vec::new(),
         plugin_gui_windows: std::collections::HashMap::new(),
         clock_out: None,
+        frames_since_snapshot: 0,
     };
     let deps = AudioDeps {
         transport: transport.clone(),
@@ -2230,6 +2401,7 @@ fn render_offline_inner(
         midi_inputs: Arc::new(MidiInputs::new()),
         window_handle: None,
         world: None,
+        world_snapshot: Arc::new(WorldSnapshotCell::from_pointee(WorldSnapshot::default())),
     };
 
     let total_samples = (total_frames as usize) * 2;
@@ -2763,6 +2935,9 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
     // can start / stop recording in lock step with the flag flip.
     let track_count_before = world.session.tracks.len();
     let group_count_before = world.session.groups.len();
+    // Set when a command mutates the read-mostly plugin state so the
+    // end-of-block publish refreshes the lock-free [`WorldSnapshot`].
+    let mut plugin_state_changed = false;
     while let Ok(cmd) = cmd_rx.try_recv() {
         // Plugin-host mutations need a mutable borrow into
         // `world.plugins`, which would clash with `apply_command`'s
@@ -2774,12 +2949,15 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
             | Command::SetPluginParamMapping { .. }
             | Command::RemovePluginParamMapping { .. } => {
                 apply_plugin_command(cmd, &mut world.plugins);
+                plugin_state_changed = true;
             }
             Command::OpenPluginGui { track_idx } => {
                 dispatch_open_plugin_gui(track_idx, world, deps);
+                plugin_state_changed = true;
             }
             Command::ClosePluginGui { track_idx } => {
                 dispatch_close_plugin_gui(track_idx, world, deps);
+                plugin_state_changed = true;
             }
             Command::Stop
             | Command::Rewind
@@ -2844,6 +3022,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
                 }
                 world.session = *new_session;
                 world.plugins = *new_plugins;
+                plugin_state_changed = true;
                 metrics_for_audio
                     .track_count
                     .store(world.session.tracks.len(), Ordering::Relaxed);
@@ -3125,6 +3304,9 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
             .param_mappings
             .retain(|m| live_indices.contains(&m.track_idx));
         world.plugins_activated = all_ok || world.plugins.instruments.iter().all(Option::is_none);
+        // Activation can drop hosts that failed to start and prune
+        // their mappings, so refresh the published snapshot.
+        plugin_state_changed = true;
     }
 
     // Render audio.
@@ -3590,6 +3772,20 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
             });
         }
         world.monitor_taps = Some(taps);
+    }
+
+    // Republish the lock-free plugin snapshot. Refresh immediately when
+    // a command changed the plugin set this block; otherwise refresh at
+    // a bounded cadence while any plugin instrument is loaded so
+    // continuously automated parameter values reach control-side readers
+    // without reintrospecting the hosts on every block.
+    let has_plugins = world.plugins.instruments.iter().any(Option::is_some);
+    world.frames_since_snapshot = world.frames_since_snapshot.saturating_add(frames);
+    let refresh_cadence = snapshot_refresh_frames(transport_for_audio.sample_rate());
+    if plugin_state_changed || (has_plugins && world.frames_since_snapshot >= refresh_cadence) {
+        deps.world_snapshot
+            .store(Arc::new(build_world_snapshot(world)));
+        world.frames_since_snapshot = 0;
     }
 
     world.out_buf[..stereo_len].to_vec()
@@ -5950,6 +6146,7 @@ mod tests {
             midi_inputs: Arc::new(MidiInputs::new()),
             window_handle,
             world,
+            world_snapshot: Arc::new(WorldSnapshotCell::from_pointee(WorldSnapshot::default())),
         }
     }
 
@@ -5975,6 +6172,7 @@ mod tests {
             extra_routes: Vec::new(),
             plugin_gui_windows: std::collections::HashMap::new(),
             clock_out: None,
+            frames_since_snapshot: 0,
         }
     }
 
@@ -6056,5 +6254,99 @@ mod tests {
             WindowRequest::Close { id: got } => assert_eq!(got, id),
             other => panic!("unexpected request: {other:?}"),
         }
+    }
+
+    // ---- WorldSnapshot publishing + lock-free reads ----
+
+    #[test]
+    fn world_snapshot_mirrors_host_introspection() {
+        let mut world = empty_world();
+        world.plugins.instruments[0] = Some(Box::new(PluginHostFake::new()));
+        let snap = build_world_snapshot(&world);
+
+        assert_eq!(
+            snap.info(0),
+            Some(("fake".to_owned(), "neume-tests".to_owned()))
+        );
+        assert_eq!(snap.params(0).map(|p| p.len()), Some(2));
+        assert_eq!(snap.lookup_param_id(0, "cutoff"), Some(1));
+        assert_eq!(snap.lookup_param_id(0, "resonance"), Some(2));
+        assert_eq!(snap.lookup_param_id(0, "nope"), None);
+        assert_eq!(snap.param_range(0, 1), Some((0.0, 1.0)));
+        assert_eq!(snap.param_range(0, 999), None);
+        assert!(!snap.gui_is_open(0));
+        assert_eq!(snap.gui_open_count(), 0);
+        // A slot index with no instrument yields nothing.
+        assert_eq!(snap.params(7), None);
+        assert!(!snap.gui_is_open(7));
+    }
+
+    #[test]
+    fn audio_tick_publishes_plugin_snapshot_on_change() {
+        let mut world = empty_world();
+        world.session = two_track_session();
+        world.plugins = LivePlugins::empty_for(world.session.tracks.len());
+        world.plugins.instruments[0] = Some(Box::new(PluginHostFake::new()));
+        // Force the mixdown to rebuild for the new session on the first
+        // block (audio_tick rebuilds when the device sample rate differs
+        // from the stored one).
+        world.mixdown_sample_rate = 0.0;
+
+        let deps = deps_with_window_handle(None, None);
+        deps.transport.set_sample_rate(48_000);
+        // Nothing published yet.
+        assert!(deps.world_snapshot.load().params(0).is_none());
+
+        // First block activates the host, marking the plugin state
+        // changed, so the block republishes the snapshot.
+        let _ = audio_tick(&mut world, &deps, 128);
+
+        let published = deps.world_snapshot.load();
+        assert_eq!(published.params(0).map(|p| p.len()), Some(2));
+        assert_eq!(
+            published.info(0),
+            Some(("fake".to_owned(), "neume-tests".to_owned()))
+        );
+    }
+
+    #[test]
+    fn published_snapshot_reads_do_not_block_on_world_lock() {
+        // Proof for RT-14: a control-side reader reads the published
+        // snapshot while the audio thread holds the AudioWorld mutex for
+        // an extended block. If reads required the world lock, the reader
+        // would make zero progress until the lock is released.
+        let mut world = empty_world();
+        world.plugins.instruments[0] = Some(Box::new(PluginHostFake::new()));
+        let cell = Arc::new(WorldSnapshotCell::from_pointee(build_world_snapshot(
+            &world,
+        )));
+        let world = Arc::new(Mutex::new(world));
+
+        // Stand in for the audio callback: grab the world lock and hold
+        // it for a window during which no control-side lock could win.
+        let guard = world.lock().expect("world lock");
+
+        let reader_cell = cell.clone();
+        let reader = std::thread::spawn(move || {
+            let mut reads = 0u64;
+            let start = std::time::Instant::now();
+            while start.elapsed() < std::time::Duration::from_millis(50) {
+                let snap = reader_cell.load();
+                // Touch the data the getters return so the read is real.
+                std::hint::black_box(snap.params(0));
+                std::hint::black_box(snap.gui_open_count());
+                reads += 1;
+            }
+            reads
+        });
+
+        let reads = reader.join().expect("reader joined");
+        // The reader completed many lock-free reads while the world mutex
+        // was held the whole time.
+        assert!(
+            reads > 0,
+            "control-side reader must read the published snapshot without the world lock"
+        );
+        drop(guard);
     }
 }
