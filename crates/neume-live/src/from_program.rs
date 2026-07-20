@@ -70,6 +70,22 @@ pub enum FromProgramError {
         /// Comma-separated list of registered preset names.
         available: String,
     },
+    /// A `bus X : cv ...` or `bus X : device ...` declaration names a
+    /// target family the live runtime does not route. `osc` buses reach
+    /// an [`neume_rt::OscSink`], and `midi` / `synth` buses reach the
+    /// external MIDI port or the built-in synth, but there is no sink
+    /// for control-voltage pins or device profiles, so lifting such a
+    /// bus is rejected here rather than dropping its events silently.
+    #[error(
+        "bus `{bus}` targets `{family}`, which the runtime does not route; \
+         use a `midi`, `synth`, or `osc` bus"
+    )]
+    UnroutableTarget {
+        /// Bus that named the unroutable target.
+        bus: String,
+        /// Target family (`cv` or `device`).
+        family: String,
+    },
 }
 
 impl From<GroupError> for FromProgramError {
@@ -108,7 +124,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     // unchanged.
     session.meter = neume_dsl::schedule::schedule_meter(sched.meter);
 
-    let buses = collect_buses(prog);
+    let buses = collect_buses(prog)?;
 
     // 1. Add a track per scheduled voice, in source order.
     let mut track_index_by_voice: HashMap<String, usize> = HashMap::new();
@@ -539,7 +555,7 @@ fn collect_tempo_map(sched: &Schedule) -> SessionTempoMap {
     }
 }
 
-fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
+fn collect_buses(prog: &Program) -> Result<HashMap<String, BusRoute>, FromProgramError> {
     let mut map: HashMap<String, BusRoute> = HashMap::new();
     for stmt in &prog.statements {
         if let Stmt::BusDecl { name, body, attrs } = stmt {
@@ -553,18 +569,31 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
                         output: format!("midi:{}", t.value),
                         midi_channel: 0,
                     },
-                    PortKind::Osc => BusRoute {
-                        output: format!("osc:{}", t.value),
-                        midi_channel: 0,
-                    },
-                    PortKind::Device => BusRoute {
-                        output: format!("device:{}", t.value),
-                        midi_channel: 0,
-                    },
-                    PortKind::Cv => BusRoute {
-                        output: format!("cv:{}", t.value),
-                        midi_channel: 0,
-                    },
+                    PortKind::Osc => {
+                        // Encode the remote endpoint into the route so
+                        // the runtime opens one `OscSink` per remote and
+                        // the engine forwards notes to the right address.
+                        // `@ host=... port=...` bus attributes override
+                        // the default loopback endpoint.
+                        let (host, port) = osc_endpoint(attrs);
+                        let addr = normalize_osc_addr(&t.value);
+                        BusRoute {
+                            output: format!("osc:{host}:{port}{addr}"),
+                            midi_channel: 0,
+                        }
+                    }
+                    PortKind::Device => {
+                        return Err(FromProgramError::UnroutableTarget {
+                            bus: name.clone(),
+                            family: "device".to_owned(),
+                        });
+                    }
+                    PortKind::Cv => {
+                        return Err(FromProgramError::UnroutableTarget {
+                            bus: name.clone(),
+                            family: "cv".to_owned(),
+                        });
+                    }
                     PortKind::Vst3 => BusRoute {
                         output: format!("vst3:{}|{}", t.value, t.plugin.as_deref().unwrap_or("")),
                         midi_channel: 0,
@@ -616,7 +645,36 @@ fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {
             map.insert(name.clone(), route);
         }
     }
-    map
+    Ok(map)
+}
+
+/// Resolve an osc bus's remote `host` / `port` from its declaration
+/// attributes, defaulting to loopback `127.0.0.1:57110` when a field is
+/// absent. `host` accepts a quoted string or a bare identifier; `port`
+/// accepts an integer in `1..=65535`.
+fn osc_endpoint(attrs: &[neume_dsl::ast::AttrEntry]) -> (String, u16) {
+    use neume_dsl::ast::AttrValue;
+    let mut host = "127.0.0.1".to_owned();
+    let mut port: u16 = 57110;
+    for entry in attrs {
+        match (entry.key.as_str(), &entry.value) {
+            ("host", AttrValue::String(s) | AttrValue::Bare(s)) => host = s.clone(),
+            ("port", AttrValue::Integer(n)) if (1..=65535).contains(n) => port = *n as u16,
+            _ => {}
+        }
+    }
+    (host, port)
+}
+
+/// Normalize an OSC address so it always begins with `/`, matching the
+/// OSC address-pattern grammar. `synth/cutoff` becomes `/synth/cutoff`;
+/// `/note` is unchanged.
+fn normalize_osc_addr(addr: &str) -> String {
+    if addr.starts_with('/') {
+        addr.to_owned()
+    } else {
+        format!("/{addr}")
+    }
 }
 
 fn first_identifier(expr: &neume_dsl::ast::Expr) -> Option<String> {
@@ -829,6 +887,24 @@ fn ceil_bar(ticks: Ticks) -> Ticks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn osc_bus_honors_host_and_port_attributes() {
+        let src = concat!(
+            "@bpm 120\n",
+            "bus osc_out @ host='10.0.0.5', port=9001 : osc '/note'\n",
+            "voice ctrl on osc_out = \"60\"\n",
+            "section 'A' bars 0..4 voices [ctrl]\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let sess = from_program(&prog, "test").unwrap();
+        let track = sess
+            .tracks
+            .iter()
+            .find(|t| t.name == "ctrl")
+            .expect("ctrl track");
+        assert_eq!(track.output, "osc:10.0.0.5:9001/note");
+    }
 
     #[test]
     fn section_produces_arrangement_entry_with_one_shot_clip() {
@@ -1089,32 +1165,46 @@ mod tests {
 
     #[test]
     fn bus_target_osc_routes_to_osc_address() {
+        // The osc route carries the remote endpoint (the loopback
+        // default here) plus the normalized address so the runtime can
+        // open one sink per remote and the engine forward notes to the
+        // right OSC address.
         let src = concat!("bus sc : osc '/synth'\n", "voice lead on sc = \"60 62\"\n",);
         let prog = neume_dsl::parse(src).unwrap();
         let s = from_program(&prog, "test").unwrap();
-        assert_eq!(s.tracks[0].output, "osc:/synth");
+        assert_eq!(s.tracks[0].output, "osc:127.0.0.1:57110/synth");
     }
 
     #[test]
-    fn bus_target_device_routes_to_device_name() {
+    fn bus_target_device_is_rejected() {
+        // A `device` bus has no runtime sink, so lifting it is a typed
+        // error rather than a silent dead-drop.
         let src = concat!(
             "bus dt : device 'Digitakt'\n",
             "voice lead on dt = \"60 62\"\n",
         );
         let prog = neume_dsl::parse(src).unwrap();
-        let s = from_program(&prog, "test").unwrap();
-        assert_eq!(s.tracks[0].output, "device:Digitakt");
+        let err = from_program(&prog, "test").expect_err("device bus must be rejected");
+        assert!(matches!(
+            err,
+            FromProgramError::UnroutableTarget { family, .. } if family == "device"
+        ));
     }
 
     #[test]
-    fn bus_target_cv_routes_to_cv_pin() {
+    fn bus_target_cv_is_rejected() {
+        // A `cv` bus has no runtime sink, so lifting it is a typed error
+        // rather than a silent dead-drop.
         let src = concat!(
             "bus modular : cv pin1\n",
             "voice lead on modular = \"60 62\"\n",
         );
         let prog = neume_dsl::parse(src).unwrap();
-        let s = from_program(&prog, "test").unwrap();
-        assert_eq!(s.tracks[0].output, "cv:pin1");
+        let err = from_program(&prog, "test").expect_err("cv bus must be rejected");
+        assert!(matches!(
+            err,
+            FromProgramError::UnroutableTarget { family, .. } if family == "cv"
+        ));
     }
 
     #[test]

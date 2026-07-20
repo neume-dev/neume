@@ -75,6 +75,10 @@ pub use plugin_host::{
 pub use plugin_window::{
     WindowId, WindowManagerHandle, WindowManagerSendError, WindowRequest, run_main_thread,
 };
+/// Re-export of rosc so downstream crates can build and decode the
+/// [`rosc::OscMessage`] values that flow through [`osc_out::OscSink`]
+/// without taking a direct dependency.
+pub use rosc;
 pub use scheduler::{DispatchedEvent, SchedEvent, Scheduler};
 pub use stream_source::StreamSource;
 pub use tempo_map::{ActiveRamp, RampSegment, TempoCurve, TempoMap, TempoPoint};

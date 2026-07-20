@@ -42,7 +42,7 @@ use neume_rt::tempo_map::{
 use neume_rt::{
     AudioError, AudioInError, AudioInput, AudioSink, BlockFn, BlockWindow, ClockOutScheduler,
     Engine, LoopRecorder, MidiError, MidiInError, MidiInput, MidiInputEvent, MidiInputMessage,
-    MidiSink, PluginEvent, Transport, WindowId, WindowManagerHandle, WindowRequest,
+    MidiSink, OscSink, PluginEvent, Transport, WindowId, WindowManagerHandle, WindowRequest,
     clip_player::ClipSource, midi_clock::ClockInSnapshot, scheduler::SchedEvent,
 };
 use neume_synth::DefaultSynth;
@@ -1309,6 +1309,21 @@ impl LiveRuntime {
                 }
             }
         }
+
+        // Open one OSC sink per distinct remote `host:port` named by an
+        // osc bus, and register every osc-bus destination string with it
+        // so the engine forwards notes on that bus to the right address.
+        for (remote, destinations) in collect_osc_buses(&session) {
+            match OscSink::open("0.0.0.0:0", &remote) {
+                Ok(sink) => {
+                    engine_builder = engine_builder.with_osc_bus(destinations, sink);
+                }
+                Err(err) => {
+                    eprintln!("neume: OSC bus {remote} unavailable ({err}); its notes are dropped");
+                }
+            }
+        }
+
         let engine: Arc<Engine> = Arc::new(engine_builder);
 
         let metrics = Arc::new(Metrics::new());
@@ -4271,6 +4286,35 @@ fn derive_midi_ports(session: &Session, requested: &[String]) -> Vec<String> {
     auto
 }
 
+/// Group the session's osc-bus outputs by remote `host:port`. Each osc
+/// track output has the shape `osc:<host>:<port><addr>` (built by
+/// `from_program`); the remote is the substring between the `osc:`
+/// scheme and the first `/` of the address. The returned pairs list, per
+/// distinct remote in first-seen order, every full output string routed
+/// to it so one [`OscSink`] backs all buses sharing an endpoint while the
+/// engine still resolves each note to its own address.
+fn collect_osc_buses(session: &Session) -> Vec<(String, Vec<String>)> {
+    let mut grouped: Vec<(String, Vec<String>)> = Vec::new();
+    for t in &session.tracks {
+        let Some(rest) = t.output.strip_prefix("osc:") else {
+            continue;
+        };
+        let Some(slash) = rest.find('/') else {
+            continue;
+        };
+        let remote = rest[..slash].to_owned();
+        match grouped.iter_mut().find(|(r, _)| *r == remote) {
+            Some((_, dests)) => {
+                if !dests.contains(&t.output) {
+                    dests.push(t.output.clone());
+                }
+            }
+            None => grouped.push((remote, vec![t.output.clone()])),
+        }
+    }
+    grouped
+}
+
 /// Wrap [`apply_command`] with the audio-thread's recording state.
 /// Intercepts `ToggleArm` to start/stop the [`LoopRecorder`] in
 /// lock step with the flag flip; everything else passes through.
@@ -5440,6 +5484,90 @@ mod tests {
         };
         assert!(!event_goes_to_synth(&osc, true));
         assert!(!event_goes_to_synth(&osc, false));
+    }
+
+    #[test]
+    fn collect_osc_buses_groups_by_remote() {
+        let mut s = Session::new("test");
+        let mut a = Track::midi("a", 0);
+        a.output = "osc:127.0.0.1:57110/one".into();
+        s.add_track(a);
+        let mut b = Track::midi("b", 0);
+        b.output = "osc:127.0.0.1:57110/two".into();
+        s.add_track(b);
+        let mut c = Track::midi("c", 0);
+        c.output = "osc:10.0.0.5:9001/three".into();
+        s.add_track(c);
+        let mut d = Track::midi("d", 0);
+        d.output = "synth:default".into();
+        s.add_track(d);
+
+        let grouped = collect_osc_buses(&s);
+        assert_eq!(grouped.len(), 2);
+        assert_eq!(grouped[0].0, "127.0.0.1:57110");
+        assert_eq!(
+            grouped[0].1,
+            vec![
+                "osc:127.0.0.1:57110/one".to_owned(),
+                "osc:127.0.0.1:57110/two".to_owned(),
+            ]
+        );
+        assert_eq!(grouped[1].0, "10.0.0.5:9001");
+        assert_eq!(grouped[1].1, vec!["osc:10.0.0.5:9001/three".to_owned()]);
+    }
+
+    #[test]
+    fn osc_bus_reaches_udp_listener() {
+        use std::net::UdpSocket;
+        // A `bus x : osc '/note'` program whose remote points at a bound
+        // loopback receiver delivers an OSC packet at the configured
+        // address when the bus's clip fires. This drives the full lift +
+        // sink-wiring path: parse -> from_program (endpoint encoding) ->
+        // collect_osc_buses -> with_osc_bus -> engine dispatch -> UDP.
+        let recv = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let recv_addr = recv.local_addr().unwrap();
+        recv.set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
+        let port = recv_addr.port();
+        let src = format!(
+            "@bpm 120\n\
+             bus osc_out @ host='127.0.0.1', port={port} : osc '/note'\n\
+             voice ctrl on osc_out = \"60\"\n\
+             section 'A' bars 0..4 voices [ctrl]\n"
+        );
+        let prog = neume_dsl::parse(&src).unwrap();
+        let session = crate::from_program::from_program(&prog, "test").unwrap();
+
+        let buses = collect_osc_buses(&session);
+        assert_eq!(buses.len(), 1);
+        let (remote, destinations) = &buses[0];
+        assert_eq!(remote, &format!("127.0.0.1:{port}"));
+        let sink = OscSink::open("0.0.0.0:0", remote).unwrap();
+
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport).with_osc_bus(destinations.clone(), sink);
+
+        // Locate the osc voice's clip pattern and schedule it on its bus.
+        let track_idx = session
+            .tracks
+            .iter()
+            .position(|t| t.output.starts_with("osc:"))
+            .expect("osc track");
+        let scene_idx = session.arrangement[0].scene_index;
+        let Clip::Midi { pattern, .. } = session.clip(track_idx, scene_idx).unwrap() else {
+            panic!("expected MIDI clip");
+        };
+        engine.schedule_pattern(pattern, 0, &session.tracks[track_idx].output);
+        engine.pump_block(96_000);
+
+        let mut buf = [0u8; 1024];
+        let (n, _) = recv.recv_from(&mut buf).expect("osc packet delivered");
+        let (_rest, pkt) = neume_rt::rosc::decoder::decode_udp(&buf[..n]).unwrap();
+        let neume_rt::rosc::OscPacket::Message(m) = pkt else {
+            panic!("expected message, got {pkt:?}");
+        };
+        assert_eq!(m.addr, "/note");
     }
 
     #[test]

@@ -12,6 +12,7 @@
 //! 3. Each dispatched event is routed to the matching sink type,
 //!    stamped with its sub-block frame offset.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use neume_core::MidiEvent;
@@ -31,6 +32,12 @@ pub struct Engine {
     scheduler: Mutex<Scheduler>,
     midi: Option<MidiSink>,
     osc: Vec<OscSink>,
+    /// Note-destination string -> index into `osc`. Populated by
+    /// [`with_osc_bus`](Self::with_osc_bus): a note event whose
+    /// destination names an osc bus (for example
+    /// `osc:127.0.0.1:57110/note`) is forwarded to the sink at the
+    /// mapped index instead of the MIDI sink.
+    osc_routes: HashMap<String, usize>,
     /// Audio-thread click synth. Held behind a mutex because the
     /// control thread can also reach in to flip enable / volume; on
     /// the audio thread the lock is uncontended in practice.
@@ -59,6 +66,7 @@ impl Engine {
             scheduler: Mutex::new(Scheduler::new()),
             midi: None,
             osc: Vec::new(),
+            osc_routes: HashMap::new(),
             click: Mutex::new(ClickSynth::new(sr)),
         }
     }
@@ -101,9 +109,25 @@ impl Engine {
     }
 
     /// Attach an OSC sink to the engine. Multiple OSC sinks are
-    /// fanned out per dispatched event.
+    /// fanned out per dispatched [`SchedEvent::Osc`].
     pub fn with_osc(mut self, sink: OscSink) -> Self {
         self.osc.push(sink);
+        self
+    }
+
+    /// Attach an OSC sink that backs one or more osc buses. Every
+    /// `destination` string (a `Track.output` such as
+    /// `osc:127.0.0.1:57110/note`) is routed to this sink: a note
+    /// event carrying that destination is forwarded as an OSC message
+    /// whose address is the trailing OSC path and whose payload is the
+    /// note value normalized to `[0, 1]`. The sink is also part of the
+    /// [`SchedEvent::Osc`] broadcast set, like [`with_osc`](Self::with_osc).
+    pub fn with_osc_bus(mut self, destinations: Vec<String>, sink: OscSink) -> Self {
+        let idx = self.osc.len();
+        self.osc.push(sink);
+        for dest in destinations {
+            self.osc_routes.insert(dest, idx);
+        }
         self
     }
 
@@ -266,6 +290,34 @@ impl Engine {
         dest.strip_prefix("midi:").unwrap_or(dest)
     }
 
+    /// Extract the OSC address from an osc-bus destination string of
+    /// the form `osc:<host>:<port><addr>` (for example
+    /// `osc:127.0.0.1:57110/note` yields `/note`). The address is the
+    /// substring from the first `/`, so it always starts with `/`.
+    fn osc_address(destination: &str) -> Option<&str> {
+        let rest = destination.strip_prefix("osc:")?;
+        let slash = rest.find('/')?;
+        Some(&rest[slash..])
+    }
+
+    /// Forward a note event to its osc bus when `destination` is
+    /// registered through [`with_osc_bus`](Self::with_osc_bus).
+    /// `value` is the note payload normalized to `[0, 1]`. Returns
+    /// `true` when an OSC message was posted, so the caller skips the
+    /// MIDI branch; `false` leaves the note to the MIDI path.
+    fn route_osc_note(&self, destination: &str, value: f32) -> bool {
+        let Some(&idx) = self.osc_routes.get(destination) else {
+            return false;
+        };
+        let Some(address) = Self::osc_address(destination) else {
+            return false;
+        };
+        if let Some(sink) = self.osc.get(idx) {
+            let _ = sink.send_float(address, value);
+        }
+        true
+    }
+
     fn dispatch_one(&self, ev: &DispatchedEvent) {
         match &ev.event {
             SchedEvent::NoteOn {
@@ -274,16 +326,18 @@ impl Engine {
                 velocity,
                 destination,
             } => {
-                if let Some(midi) = &self.midi {
-                    let _ = midi.send(
-                        MidiMessage::note_on(
-                            *channel,
-                            *key,
-                            *velocity,
-                            Self::midi_destination(destination),
-                        )
-                        .with_offset(ev.frame_offset),
-                    );
+                if !self.route_osc_note(destination, f32::from(*velocity) / 127.0) {
+                    if let Some(midi) = &self.midi {
+                        let _ = midi.send(
+                            MidiMessage::note_on(
+                                *channel,
+                                *key,
+                                *velocity,
+                                Self::midi_destination(destination),
+                            )
+                            .with_offset(ev.frame_offset),
+                        );
+                    }
                 }
             }
             SchedEvent::NoteOff {
@@ -292,16 +346,18 @@ impl Engine {
                 velocity,
                 destination,
             } => {
-                if let Some(midi) = &self.midi {
-                    let _ = midi.send(
-                        MidiMessage::note_off(
-                            *channel,
-                            *key,
-                            *velocity,
-                            Self::midi_destination(destination),
-                        )
-                        .with_offset(ev.frame_offset),
-                    );
+                if !self.route_osc_note(destination, 0.0) {
+                    if let Some(midi) = &self.midi {
+                        let _ = midi.send(
+                            MidiMessage::note_off(
+                                *channel,
+                                *key,
+                                *velocity,
+                                Self::midi_destination(destination),
+                            )
+                            .with_offset(ev.frame_offset),
+                        );
+                    }
                 }
             }
             SchedEvent::Cc {
@@ -992,5 +1048,84 @@ mod tests {
             other => panic!("expected Cc, got {other:?}"),
         }
         assert_eq!(batch[0].tick, 42);
+    }
+
+    #[test]
+    fn osc_note_routes_to_matching_sink() {
+        use std::net::UdpSocket;
+        // A note event whose destination names an osc bus is forwarded
+        // to that bus's OSC sink, not the MIDI sink. Bind a loopback
+        // receiver, point a sink at it, register the destination, and
+        // confirm the OSC packet lands at the bus's address.
+        let recv = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let recv_addr = recv.local_addr().unwrap();
+        recv.set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
+        let sink = OscSink::open("127.0.0.1:0", &recv_addr.to_string()).unwrap();
+        let dest = format!("osc:{recv_addr}/cutoff");
+        let engine = Engine::new(transport_playing()).with_osc_bus(vec![dest.clone()], sink);
+        engine.schedule(
+            10,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 64,
+                velocity: 127,
+                destination: dest.clone(),
+            },
+        );
+        let batch = engine.pump_block_window(0, 100, 1000);
+        assert_eq!(batch.len(), 1);
+        let mut buf = [0u8; 1024];
+        let (n, _) = recv.recv_from(&mut buf).unwrap();
+        let (_rest, pkt) = rosc::decoder::decode_udp(&buf[..n]).unwrap();
+        let rosc::OscPacket::Message(OscMessage { addr, args }) = pkt else {
+            panic!("expected message, got {pkt:?}");
+        };
+        assert_eq!(addr, "/cutoff");
+        match &args[0] {
+            rosc::OscType::Float(f) => assert!((*f - 1.0).abs() < f32::EPSILON),
+            other => panic!("expected float, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn osc_route_does_not_reach_midi_sink() {
+        use crate::midi_out::MidiSink;
+        // With both a MIDI sink and an osc-bus route attached, a note on
+        // the osc bus must not be delivered to the MIDI sink. A note on a
+        // plain destination still reaches MIDI.
+        let recv = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let recv_addr = recv.local_addr().unwrap();
+        let osc_sink = OscSink::open("127.0.0.1:0", &recv_addr.to_string()).unwrap();
+        let dest = format!("osc:{recv_addr}/note");
+        let (midi_sink, captured) = MidiSink::capturing();
+        let engine = Engine::new(transport_playing())
+            .with_midi(midi_sink)
+            .with_osc_bus(vec![dest.clone()], osc_sink);
+        engine.schedule(
+            10,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100,
+                destination: dest,
+            },
+        );
+        engine.schedule(
+            20,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 62,
+                velocity: 100,
+                destination: "midi:Some Port".into(),
+            },
+        );
+        engine.pump_block_window(0, 100, 1000);
+        drop(engine);
+        let msgs = captured.lock().expect("capture buffer");
+        // Only the plain MIDI note reaches the MIDI sink; the osc-routed
+        // note does not.
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].destination, "Some Port");
     }
 }
