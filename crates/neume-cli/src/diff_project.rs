@@ -40,11 +40,6 @@ fn map_project_err(err: neume_live::ProjectError) -> CliError {
     match err {
         neume_live::ProjectError::Json(e) => CliError::Json(e),
         neume_live::ProjectError::Io(e) => CliError::Io(e),
-        neume_live::ProjectError::VersionTooNew { found, supported } => {
-            CliError::Io(std::io::Error::other(format!(
-                "project version {found} is newer than supported version {supported}"
-            )))
-        }
     }
 }
 

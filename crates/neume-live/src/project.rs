@@ -1,5 +1,5 @@
-//! `.neume-project` save / load: versioned JSON snapshot of every
-//! mutable runtime knob that lives outside the `.neu` source.
+//! `.neume-project` save / load: a JSON snapshot of every mutable
+//! runtime knob that lives outside the `.neu` source.
 //!
 //! The `.neu` file is the composition. A [`Project`] captures the
 //! state operators set live in the TUI or via CLI flags:
@@ -11,10 +11,11 @@
 //!   internal numbering shifts between loads),
 //! - transport overrides (BPM, launch quantization).
 //!
-//! The file is plain JSON with sorted keys and stable field order so
-//! two saves of the same state diff cleanly under git, and the
-//! `version` field lets the loader refuse newer-than-supported files
-//! while still accepting older files (best-effort apply).
+//! The file is plain JSON with a stable field order so two saves of the
+//! same state diff cleanly under git. The schema is strict:
+//! [`Project::load`] deserializes with every field required and
+//! rejects an unknown or missing field rather than guessing at its
+//! meaning.
 //!
 //! End-to-end:
 //!
@@ -53,20 +54,6 @@ use crate::runtime::{Command, DeliveryError, LiveRuntime};
 use crate::session::{LaunchQuantize, Session};
 use crate::track::SendMode;
 
-/// Minimal header parsed before the full document so a file whose
-/// `version` exceeds this build is refused with
-/// [`ProjectError::VersionTooNew`] rather than an opaque serde error.
-///
-/// Serde ignores every field it is not told about, so this parse
-/// succeeds even on a future file that renamed, retyped, or dropped a
-/// field the current [`Project`] still marks required. The version
-/// check therefore runs before the strict deserialize can fail.
-#[derive(Deserialize)]
-struct VersionHeader {
-    /// Schema version recorded at the top of the file.
-    version: u32,
-}
-
 /// Per-track source of plugin-instrument parameter snapshots for
 /// project capture and apply.
 ///
@@ -90,18 +77,6 @@ impl TrackPluginParams for LivePlugins {
     }
 }
 
-/// Current project-file schema version.
-///
-/// - v1: per-track mixer state, sends, plugin-param overrides, BPM,
-///   launch quantize.
-/// - v2: adds group mixer state, click state, per-channel synth
-///   programs, and the transport meter.
-/// - v3: adds per-track insert-effect chains (`Track.effects`), so a
-///   session whose insert chains were mutated live survives save and
-///   load. A v3 file is refused by a v2 build (the pre-parse version
-///   gate) rather than silently dropping its insert chains.
-pub const CURRENT_VERSION: u32 = 3;
-
 /// Errors raised by [`Project::load`] / [`Project::save`].
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectError {
@@ -111,19 +86,6 @@ pub enum ProjectError {
     /// Filesystem I/O failure.
     #[error("project I/O error: {0}")]
     Io(#[from] std::io::Error),
-    /// The project's `version` is newer than this build supports. The
-    /// runtime refuses to load it because forward fields may carry
-    /// state we do not understand.
-    #[error(
-        "project file version {found} is newer than supported version {supported}; \
-         upgrade neume or save the project from a matching version"
-    )]
-    VersionTooNew {
-        /// Version recorded in the file.
-        found: u32,
-        /// Highest version this build understands.
-        supported: u32,
-    },
 }
 
 /// Non-fatal diagnostics produced by [`Project::apply`].
@@ -134,14 +96,6 @@ pub enum ProjectError {
 /// plugin-specific override cannot be re-bound.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ApplyDiagnostic {
-    /// Project file was older than the build; some fields were
-    /// defaulted.
-    OlderVersion {
-        /// Version recorded in the file.
-        file_version: u32,
-        /// Build's supported version.
-        build_version: u32,
-    },
     /// Captured source SHA does not match the loaded source; mixer
     /// state by track name still applies, but cross-checked overrides
     /// were skipped.
@@ -198,13 +152,6 @@ impl ApplyDiagnostic {
     #[must_use]
     pub fn summary(&self) -> String {
         match self {
-            Self::OlderVersion {
-                file_version,
-                build_version,
-            } => format!(
-                "project file version {file_version} is older than build version \
-                 {build_version}; missing fields were defaulted"
-            ),
             Self::SourceMismatch { expected, actual } => format!(
                 "project source SHA mismatch (expected {}, got {}); mixer state \
                  by track name still applies, but plugin-parameter cross-checks \
@@ -240,9 +187,9 @@ impl ApplyDiagnostic {
 
 /// Transport state captured at save time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TransportState {
     /// Live BPM. `None` keeps the source's `@bpm`.
-    #[serde(default)]
     pub bpm: Option<f64>,
     /// Launch quantization.
     pub launch_quantize: LaunchQuantize,
@@ -252,6 +199,7 @@ pub struct TransportState {
 /// so a project saved against a session whose track ordering shifts
 /// still finds its target.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SendState {
     /// Destination track name (must be a `TrackKind::Send` track).
     pub target: String,
@@ -268,6 +216,7 @@ pub struct SendState {
 /// plugin that renumbers its parameters between versions still picks
 /// the right knob.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PluginParamOverride {
     /// Plugin-stable parameter id at save time. The loader prefers
     /// `param_name` (re-resolved against the live host) and falls
@@ -284,6 +233,7 @@ pub struct PluginParamOverride {
 /// shifts still re-binds. Group membership and the VCA / submix
 /// distinction live in the `.neu` source and are not captured here.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GroupState {
     /// Group name (used to re-bind on apply).
     pub name: String,
@@ -302,6 +252,7 @@ pub struct GroupState {
 /// read back through [`LiveRuntime::click_state`] at capture time and
 /// re-applied with the `SetClick*` commands.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ClickState {
     /// `true` when the click is audible.
     pub enabled: bool,
@@ -317,6 +268,7 @@ pub struct ClickState {
 
 /// Per-track captured state.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TrackState {
     /// Track name (used to re-bind on apply).
     pub name: String,
@@ -331,27 +283,21 @@ pub struct TrackState {
     /// Record-arm flag.
     pub arm: bool,
     /// Send slots in declaration order.
-    #[serde(default)]
     pub sends: Vec<SendState>,
     /// Plugin parameter overrides, sorted by `param_id` for stable
     /// diff-friendly output.
-    #[serde(default)]
     pub plugin_param_overrides: Vec<PluginParamOverride>,
     /// Insert-effect chain in slot order. Captured verbatim (name,
     /// enabled flag, typed params) because insert slots carry no
     /// cross-track index that could drift; empty when the track has no
-    /// insert effects and for pre-effect project files.
-    #[serde(default)]
+    /// insert effects.
     pub effects: Vec<EffectSlot>,
 }
 
-/// Versioned project-state document.
+/// Project-state document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Project {
-    /// Schema version. Bumped on incompatible field changes.
-    pub version: u32,
-    /// Neume crate version that wrote the file (informational).
-    pub neume_version: String,
     /// RFC3339 UTC timestamp of file creation.
     pub created_at: String,
     /// RFC3339 UTC timestamp of the most recent write.
@@ -368,33 +314,28 @@ pub struct Project {
     /// Per-track state, in source-track order so diffs read cleanly.
     pub tracks: Vec<TrackState>,
     /// VCA / submix group mixer state, in session-declaration order.
-    /// Empty for v1 files (the field is absent) and for sessions
-    /// without groups; apply leaves live groups untouched when empty.
-    #[serde(default)]
+    /// Empty for sessions without groups; apply leaves live groups
+    /// untouched when empty.
     pub groups: Vec<GroupState>,
-    /// Click-track state, or `None` when the file did not capture it
-    /// (every v1 file). Apply issues no `SetClick*` commands when
+    /// Click-track state, or `None` for a session whose metronome was
+    /// never captured. Apply issues no `SetClick*` commands when
     /// `None`, so loading a click-less project never clobbers the live
     /// metronome.
-    #[serde(default)]
     pub click: Option<ClickState>,
     /// Per-channel built-in-synth preset assignments as
     /// `(midi_channel, preset_name)`, sorted by channel. Empty when the
-    /// file did not capture them; apply issues no `SetSynthProgram`
+    /// session declared none; apply issues no `SetSynthProgram`
     /// commands then.
-    #[serde(default)]
     pub synth_programs: Vec<(u8, String)>,
     /// Transport time signature as `(beats_per_bar, beat_unit)`, or
-    /// `None` when the file did not capture it. Apply issues no
-    /// `SetMeter` command when `None`, leaving the source's `@meter`.
-    #[serde(default)]
+    /// `None` when the session left the source's `@meter` in force.
+    /// Apply issues no `SetMeter` command when `None`.
     pub meter: Option<(u32, u32)>,
 }
 
 impl Project {
     /// Build a project snapshot from a `(Session, LivePlugins)` pair.
-    /// `source_file` and `source_sha256` are recorded verbatim into the
-    /// header.
+    /// `source_file` and `source_sha256` are recorded verbatim.
     #[must_use]
     pub fn from_session(
         session: &Session,
@@ -446,8 +387,6 @@ impl Project {
             })
             .collect();
         Self {
-            version: CURRENT_VERSION,
-            neume_version: env!("CARGO_PKG_VERSION").to_owned(),
             created_at: now.clone(),
             updated_at: now,
             source_file: source_file.to_owned(),
@@ -492,23 +431,10 @@ impl Project {
         })
     }
 
-    /// Read a project from `path`. Refuses to load when the file's
-    /// `version` is newer than [`CURRENT_VERSION`].
+    /// Read a project from `path`. The schema is strict: an unknown or
+    /// missing field is a hard error rather than a silent default.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, ProjectError> {
         let text = std::fs::read_to_string(path)?;
-        // Read the version header before the strict deserialize so a
-        // file newer than this build is refused with `VersionTooNew`
-        // even if it renamed, retyped, or dropped a field the current
-        // `Project` still marks required. Serde ignores the fields the
-        // header does not name, so this parse succeeds where the full
-        // one would fail with an opaque error.
-        let header: VersionHeader = serde_json::from_str(&text)?;
-        if header.version > CURRENT_VERSION {
-            return Err(ProjectError::VersionTooNew {
-                found: header.version,
-                supported: CURRENT_VERSION,
-            });
-        }
         let project: Self = serde_json::from_str(&text)?;
         Ok(project)
     }
@@ -557,10 +483,10 @@ impl Project {
     }
 
     /// Apply this project's state to `runtime`. Returns the list of
-    /// non-fatal diagnostics (older-version warnings, unknown track
-    /// names, plugin parameters that could not be re-resolved). Mixer
-    /// state always applies for tracks that match by name; sends and
-    /// plugin overrides skip cleanly on mismatch.
+    /// non-fatal diagnostics (unknown track names, plugin parameters
+    /// that could not be re-resolved). Mixer state always applies for
+    /// tracks that match by name; sends and plugin overrides skip
+    /// cleanly on mismatch.
     pub fn apply(&self, runtime: &LiveRuntime) -> Vec<ApplyDiagnostic> {
         self.apply_with_source(runtime, &self.source_sha256)
     }
@@ -576,12 +502,6 @@ impl Project {
         actual_source_sha: &str,
     ) -> Vec<ApplyDiagnostic> {
         let mut diagnostics = Vec::new();
-        if self.version < CURRENT_VERSION {
-            diagnostics.push(ApplyDiagnostic::OlderVersion {
-                file_version: self.version,
-                build_version: CURRENT_VERSION,
-            });
-        }
         let source_matches = actual_source_sha == self.source_sha256;
         if !source_matches {
             diagnostics.push(ApplyDiagnostic::SourceMismatch {
@@ -642,9 +562,9 @@ impl Project {
 
         // Click and per-channel synth program are session-independent
         // audio-thread knobs; they resolve without the track view. Both
-        // are skipped when the file did not capture them (`None` /
-        // empty), so a click-less or synth-less v1 project never
-        // clobbers the live state.
+        // are skipped when the project did not capture them (`None` /
+        // empty), so a click-less or synth-less project never clobbers
+        // the live state.
         if let Some(click) = &self.click {
             deliver!(Command::SetClickEnabled(click.enabled), "SetClickEnabled");
             deliver!(Command::SetClickVolume(click.volume_db), "SetClickVolume");
@@ -908,9 +828,6 @@ impl TrackResolverView {
 #[must_use]
 pub fn diff(before: &Project, after: &Project) -> Vec<String> {
     let mut lines = Vec::new();
-    if before.version != after.version {
-        lines.push(format!("version: {} -> {}", before.version, after.version));
-    }
     if before.source_file != after.source_file {
         lines.push(format!(
             "source_file: {} -> {}",
@@ -1193,36 +1110,7 @@ mod tests {
         let json = serde_json::to_string_pretty(&project).unwrap();
         let restored: Project = serde_json::from_str(&json).unwrap();
         assert_eq!(restored.tracks, project.tracks);
-        assert_eq!(restored.version, CURRENT_VERSION);
         assert_eq!(restored.source_sha256, "abc");
-    }
-
-    #[test]
-    fn refuse_to_load_newer_version() {
-        let dir = tempdir();
-        let path = dir.join("p.neume-project");
-        let mut p =
-            Project::from_session(&small_session(), &LivePlugins::empty(), "piece.neu", "abc");
-        p.version = CURRENT_VERSION + 1;
-        p.save(&path).unwrap();
-        let err = Project::load(&path).unwrap_err();
-        assert!(matches!(err, ProjectError::VersionTooNew { .. }));
-    }
-
-    #[test]
-    fn older_version_warns_but_loads() {
-        let mut p =
-            Project::from_session(&small_session(), &LivePlugins::empty(), "piece.neu", "abc");
-        p.version = 0;
-        // We don't apply against a runtime here (no audio device in
-        // tests); but the per-version logic is exercised by checking
-        // that load succeeds and that an OlderVersion diagnostic would
-        // be emitted on apply.
-        let dir = tempdir();
-        let path = dir.join("p.neume-project");
-        p.save(&path).unwrap();
-        let loaded = Project::load(&path).unwrap();
-        assert_eq!(loaded.version, 0);
     }
 
     #[test]
@@ -1287,18 +1175,6 @@ mod tests {
         assert!(s.contains("abcdef012345"));
         assert!(s.contains("fedcba987654"));
         assert!(s.contains("source SHA mismatch"));
-    }
-
-    #[test]
-    fn older_version_diagnostic_summary_mentions_versions() {
-        let d = ApplyDiagnostic::OlderVersion {
-            file_version: 0,
-            build_version: 1,
-        };
-        let s = d.summary();
-        assert!(s.contains('0'));
-        assert!(s.contains('1'));
-        assert!(s.contains("older"));
     }
 
     #[test]
@@ -1507,7 +1383,6 @@ mod tests {
         assert!((project.groups[0].volume_db + 4.0).abs() < f32::EPSILON);
         assert!((project.groups[0].pan - 0.3).abs() < f32::EPSILON);
         assert!(project.groups[0].mute);
-        assert_eq!(project.version, CURRENT_VERSION);
 
         // Click / synth / meter live outside the session; populate them
         // as a capture would so the whole document survives serde.
@@ -1592,75 +1467,31 @@ mod tests {
     }
 
     #[test]
-    fn v2_with_missing_field_refused_by_version_gate() {
-        // A file whose version exceeds this build must be refused by the
-        // pre-parse version gate even when it renamed or dropped a field
-        // the current schema marks required: the strict deserialize
-        // would otherwise fail with an opaque serde error before the
-        // version check runs. `version` is CURRENT_VERSION + 1 (the next
-        // schema past this build); the body renames `source_file` and
-        // omits `tracks`.
-        let dir = tempdir();
-        let path = dir.join("future.neume-project");
-        let raw = format!(
-            "{{ \"version\": {}, \"neume_version\": \"9.9.9\", \
-             \"renamed_source\": \"piece.neu\" }}",
-            CURRENT_VERSION + 1
-        );
-        std::fs::write(&path, raw).unwrap();
-        let err = Project::load(&path).unwrap_err();
-        match err {
-            ProjectError::VersionTooNew { found, supported } => {
-                assert_eq!(found, CURRENT_VERSION + 1);
-                assert_eq!(supported, CURRENT_VERSION);
-            }
-            other => panic!("expected VersionTooNew, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn v1_still_loads() {
-        // A v1 document carries none of the group / click / synth / meter
-        // fields; serde defaults fill them and load succeeds.
+    fn load_rejects_unknown_field() {
+        // `deny_unknown_fields` makes a stray top-level key a hard
+        // error rather than a silently dropped field.
         let base =
             Project::from_session(&small_session(), &LivePlugins::empty(), "piece.neu", "abc");
         let mut value: serde_json::Value = serde_json::to_value(&base).unwrap();
-        let obj = value.as_object_mut().unwrap();
-        obj.insert("version".into(), serde_json::json!(1));
-        obj.remove("groups");
-        obj.remove("click");
-        obj.remove("synth_programs");
-        obj.remove("meter");
-        let dir = tempdir();
-        let path = dir.join("v1.neume-project");
-        std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
-        let loaded = Project::load(&path).unwrap();
-        assert_eq!(loaded.version, 1);
-        assert!(loaded.groups.is_empty());
-        assert!(loaded.click.is_none());
-        assert!(loaded.synth_programs.is_empty());
-        assert!(loaded.meter.is_none());
-        // The OlderVersion diagnostic fires on apply because
-        // loaded.version < CURRENT_VERSION.
-        assert!(loaded.version < CURRENT_VERSION);
-        if let Some(runtime) = try_start_runtime(small_session()) {
-            let diags = loaded.apply(&runtime);
-            assert!(
-                diags
-                    .iter()
-                    .any(|d| matches!(d, ApplyDiagnostic::OlderVersion { .. })),
-                "expected OlderVersion diagnostic, got {diags:?}"
-            );
-        }
+        value
+            .as_object_mut()
+            .unwrap()
+            .insert("stray".into(), serde_json::json!("nope"));
+        let text = serde_json::to_string(&value).unwrap();
+        let err = serde_json::from_str::<Project>(&text).unwrap_err();
+        assert!(err.to_string().contains("stray"), "{err}");
     }
 
-    fn tempdir() -> std::path::PathBuf {
-        let mut p = std::env::temp_dir();
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        p.push(format!("neume-project-test-{nanos}"));
-        std::fs::create_dir_all(&p).unwrap();
-        p
+    #[test]
+    fn load_rejects_missing_field() {
+        // Every field is required under the strict schema: dropping one
+        // fails the deserialize instead of defaulting it.
+        let base =
+            Project::from_session(&small_session(), &LivePlugins::empty(), "piece.neu", "abc");
+        let mut value: serde_json::Value = serde_json::to_value(&base).unwrap();
+        value.as_object_mut().unwrap().remove("groups");
+        let text = serde_json::to_string(&value).unwrap();
+        let err = serde_json::from_str::<Project>(&text).unwrap_err();
+        assert!(err.to_string().contains("groups"), "{err}");
     }
 }

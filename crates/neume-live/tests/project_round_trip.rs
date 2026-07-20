@@ -57,42 +57,22 @@ fn mutated_session_round_trips_through_json() {
 }
 
 #[test]
-fn newer_version_project_refuses_to_load() {
+fn load_rejects_unknown_field() {
+    // The schema is strict: a stray top-level key is a hard error
+    // rather than a silently dropped field.
     let session = fixture_session();
     let plugins = LivePlugins::empty();
-    let mut p = Project::from_session(&session, &plugins, "piece.neu", "abc");
-    p.version = u32::MAX;
+    let p = Project::from_session(&session, &plugins, "piece.neu", "abc");
+    let mut value: serde_json::Value = serde_json::to_value(&p).unwrap();
+    value
+        .as_object_mut()
+        .unwrap()
+        .insert("stray".into(), serde_json::json!("nope"));
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("p.neume-project");
-    p.save(&path).unwrap();
+    std::fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
     let err = Project::load(&path).unwrap_err();
-    assert!(matches!(
-        err,
-        neume_live::ProjectError::VersionTooNew { .. }
-    ));
-}
-
-#[test]
-fn older_version_project_loads_and_warns_on_apply() {
-    // We cannot exercise full `apply` without a runtime; assert that
-    // the warning path is wired by manually constructing the
-    // diagnostic that `apply_with_source` would emit.
-    let session = fixture_session();
-    let plugins = LivePlugins::empty();
-    let mut p = Project::from_session(&session, &plugins, "piece.neu", "abc");
-    p.version = 0;
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("p.neume-project");
-    p.save(&path).unwrap();
-    let loaded = Project::load(&path).unwrap();
-    assert_eq!(loaded.version, 0);
-    // The OlderVersion arm fires whenever loaded.version < CURRENT_VERSION.
-    let diag = ApplyDiagnostic::OlderVersion {
-        file_version: loaded.version,
-        build_version: neume_live::project::CURRENT_VERSION,
-    };
-    let s = diag.summary();
-    assert!(s.contains("older"), "{s}");
+    assert!(matches!(err, neume_live::ProjectError::Json(_)), "{err:?}");
 }
 
 #[test]

@@ -1,12 +1,11 @@
 //! Edge-case coverage for the `.neume-project` save / load surface.
 //!
 //! The happy-path tests live in `project_round_trip.rs`; this file
-//! locks down the corners: malformed JSON, version drift, forward-
-//! compatible unknown fields, missing optional sections, source-SHA
-//! mismatch, diagnostics for unknown tracks / sends / plugin params,
-//! byte-stable capture, drift-hash stability, the human-readable diff,
-//! the atomic-save pattern under concurrent calls, and a maximal
-//! round-trip fixture.
+//! locks down the corners: malformed JSON, strict-schema rejection of
+//! unknown and missing fields, source-SHA mismatch, diagnostics for
+//! unknown tracks / sends / plugin params, byte-stable capture,
+//! drift-hash stability, the human-readable diff, the atomic-save
+//! pattern under concurrent calls, and a maximal round-trip fixture.
 //!
 //! The handful of tests that need a live `LiveRuntime` open the
 //! default cpal output device and are gracefully skipped (with an
@@ -17,8 +16,7 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 
 use neume_live::project::{
-    ApplyDiagnostic, CURRENT_VERSION, PluginParamOverride, Project, ProjectError, SendState,
-    TrackState, diff,
+    ApplyDiagnostic, PluginParamOverride, Project, ProjectError, SendState, TrackState, diff,
 };
 use neume_live::track::Track;
 use neume_live::{
@@ -93,101 +91,59 @@ fn malformed_json_returns_typed_error() {
     let dir = tempdir();
     let path = dir.path().join("p.neume-project");
     // Truncated JSON: leading brace, partial field, no closer.
-    std::fs::write(&path, "{\"version\": 1, \"neume_versi").unwrap();
+    std::fs::write(&path, "{\"created_at\": \"2026-05-14T00").unwrap();
     let err = Project::load(&path).expect_err("load must fail");
     assert!(matches!(err, ProjectError::Json(_)), "got: {err:?}");
 }
 
-// ---------- 2. Version too new refused ----------
+// ---------- 2. Unknown field rejected ----------
 
 #[test]
-fn unknown_version_too_new_refuses() {
+fn unknown_field_rejected() {
+    // `deny_unknown_fields` turns a stray top-level key into a hard
+    // error rather than a silently dropped field.
     let dir = tempdir();
     let path = dir.path().join("p.neume-project");
-    let mut p = baseline_project();
-    p.version = CURRENT_VERSION + 1;
-    p.save(&path).unwrap();
-    let err = Project::load(&path).expect_err("load must refuse newer file");
-    match err {
-        ProjectError::VersionTooNew { found, supported } => {
-            assert_eq!(found, CURRENT_VERSION + 1);
-            assert_eq!(supported, CURRENT_VERSION);
-        }
-        other => panic!("expected VersionTooNew, got {other:?}"),
-    }
-}
-
-// ---------- 3. Older version loads and would warn on apply ----------
-
-#[test]
-fn unknown_version_older_warns_and_loads() {
-    // We can exercise the loader directly (load succeeds) and assert
-    // the `apply_with_source` warning path by constructing a v0 file
-    // and confirming the diagnostic it would produce.
-    let dir = tempdir();
-    let path = dir.path().join("p.neume-project");
-    let mut p = baseline_project();
-    p.version = 0;
-    p.save(&path).unwrap();
-    let loaded = Project::load(&path).expect("older versions still load");
-    assert_eq!(loaded.version, 0);
-    let diag = ApplyDiagnostic::OlderVersion {
-        file_version: loaded.version,
-        build_version: CURRENT_VERSION,
-    };
-    let summary = diag.summary();
-    assert!(summary.contains("older"), "{summary}");
-    assert!(summary.contains('0'));
-    assert!(summary.contains(&CURRENT_VERSION.to_string()));
-}
-
-// ---------- 4. Forward-compatible unknown fields silently ignored ----------
-
-#[test]
-fn forward_compat_unknown_fields_ignored() {
-    let dir = tempdir();
-    let path = dir.path().join("p.neume-project");
-    let mut p = baseline_project();
-    p.save(&path).unwrap();
-    let text = std::fs::read_to_string(&path).unwrap();
-    // Inject a top-level unknown field next to `version`.
-    let injected = text.replacen(
-        "\"version\":",
-        "\"future_feature\": { \"hint\": \"reserved\" },\n  \"version\":",
-        1,
+    let p = baseline_project();
+    let mut value: serde_json::Value = serde_json::to_value(&p).unwrap();
+    value.as_object_mut().unwrap().insert(
+        "future_feature".into(),
+        serde_json::json!({ "hint": "reserved" }),
     );
-    std::fs::write(&path, injected).unwrap();
-    // Without `deny_unknown_fields` serde silently drops the field.
-    let loaded = Project::load(&path).expect("forward-compat unknown field must load");
-    assert_eq!(loaded.version, p.version);
-    assert_eq!(loaded.tracks.len(), p.tracks.len());
+    std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+    let err = Project::load(&path).expect_err("load must reject unknown field");
+    assert!(matches!(err, ProjectError::Json(_)), "got: {err:?}");
 }
 
-// ---------- 5. Empty optional section is a no-op on apply ----------
+// ---------- 3. Missing field rejected ----------
 
 #[test]
-fn missing_optional_section_defaults_to_empty() {
-    // Construct minimal JSON with `tracks: []` and an empty plugin
-    // params. The loader accepts it and apply has nothing to do.
-    let minimal = serde_json::json!({
-        "version": CURRENT_VERSION,
-        "neume_version": "0.0.0",
-        "created_at": "2026-05-14T00:00:00Z",
-        "updated_at": "2026-05-14T00:00:00Z",
-        "source_file": "piece.neu",
-        "source_sha256": "abc",
-        "transport": { "bpm": null, "launch_quantize": "bar" },
-        "tracks": []
-    })
-    .to_string();
+fn missing_field_rejected() {
+    // Every field is required: dropping one fails the deserialize
+    // instead of defaulting it.
     let dir = tempdir();
     let path = dir.path().join("p.neume-project");
-    std::fs::write(&path, minimal).unwrap();
-    let p = Project::load(&path).expect("minimal file must load");
-    assert!(p.tracks.is_empty());
-    // No tracks => apply emits no UnknownTrack diagnostics. We assert
-    // this property over the data layer without a runtime.
-    assert_eq!(p.tracks.len(), 0);
+    let p = baseline_project();
+    let mut value: serde_json::Value = serde_json::to_value(&p).unwrap();
+    value.as_object_mut().unwrap().remove("groups");
+    std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+    let err = Project::load(&path).expect_err("load must reject missing field");
+    assert!(matches!(err, ProjectError::Json(_)), "got: {err:?}");
+}
+
+// ---------- 4. Empty track list is a no-op on apply ----------
+
+#[test]
+fn empty_track_list_loads_and_applies_as_no_op() {
+    // A complete document whose `tracks` list is empty loads and has
+    // nothing to apply: no UnknownTrack diagnostics can be produced.
+    let mut p = baseline_project();
+    p.tracks.clear();
+    let dir = tempdir();
+    let path = dir.path().join("p.neume-project");
+    p.save(&path).unwrap();
+    let loaded = Project::load(&path).expect("empty-track file must load");
+    assert!(loaded.tracks.is_empty());
 }
 
 // ---------- 6. Source SHA mismatch skips id-only overrides ----------

@@ -25,9 +25,8 @@ pub struct LoadProjectArgs {
 pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
     let project = neume_live::Project::load(&args.project).map_err(map_project_err)?;
     println!(
-        "neume load-project: {} (version {}, source `{}`)",
+        "neume load-project: {} (source `{}`)",
         args.project.display(),
-        project.version,
         project.source_file
     );
     // Resolve the source path: respect absolute paths, otherwise
@@ -90,11 +89,6 @@ fn map_project_err(err: neume_live::ProjectError) -> CliError {
     match err {
         neume_live::ProjectError::Json(e) => CliError::Json(e),
         neume_live::ProjectError::Io(e) => CliError::Io(e),
-        neume_live::ProjectError::VersionTooNew { found, supported } => {
-            CliError::Io(std::io::Error::other(format!(
-                "project version {found} is newer than supported version {supported}"
-            )))
-        }
     }
 }
 
