@@ -60,6 +60,28 @@ use crate::undo::{
 };
 use neume_rt::plugin_host::PluginParam;
 
+/// Seed each track's synth preset from its `synth:<preset>` (or
+/// `synth:<preset>#<bus>`) output tag. The `#<bus>` suffix only makes
+/// per-bus output strings unique even when they share a preset; the
+/// central synth keys on the preset portion alone, so it is stripped
+/// here. Shared by the live and offline setup paths so the two cannot
+/// drift on how they derive the preset key.
+///
+/// Droppable `try_send`: both call sites seed at most `tracks.len() + 1`
+/// commands into a fresh 256-slot channel before anything drains it, so
+/// the channel is never full and nothing actually drops.
+fn seed_synth_programs(session: &Session, cmd_tx: &Sender<Command>) {
+    for track in &session.tracks {
+        if let Some(rest) = track.output.strip_prefix("synth:") {
+            let preset = rest.split('#').next().unwrap_or(rest);
+            let _ = cmd_tx.try_send(Command::SetSynthProgram {
+                channel: track.midi_channel,
+                preset: preset.to_owned(),
+            });
+        }
+    }
+}
+
 /// Errors raised when constructing or driving the live runtime.
 #[derive(Debug, thiserror::Error)]
 pub enum RuntimeError {
@@ -1287,14 +1309,7 @@ impl LiveRuntime {
         // audio thread starts draining, into a fresh 256-slot channel
         // that holds at most `tracks.len() + 1` seed commands, so the
         // channel cannot be full and the send never actually drops.
-        for track in &session.tracks {
-            if let Some(preset) = track.output.strip_prefix("synth:") {
-                let _ = cmd_tx.try_send(Command::SetSynthProgram {
-                    channel: track.midi_channel,
-                    preset: preset.to_owned(),
-                });
-            }
-        }
+        seed_synth_programs(&session, &cmd_tx);
 
         // Seed the click track's global default. Per-section overrides
         // are reapplied per-block in `audio_tick`. Click off by default
@@ -1343,6 +1358,7 @@ impl LiveRuntime {
                     &session_for_audio,
                     sect.scene_index,
                     Ticks::from(sect.start_bar) * bar_ticks,
+                    sect.intensity,
                 );
             }
             if options.loop_arrangement {
@@ -1363,6 +1379,7 @@ impl LiveRuntime {
                             &session_for_audio,
                             sect.scene_index,
                             Ticks::from(sect.start_bar) * bar_ticks + total_ticks,
+                            sect.intensity,
                         );
                     }
                 }
@@ -2681,19 +2698,7 @@ fn render_offline_inner(
     // Droppable `try_send`: offline setup seeds at most `tracks.len()
     // + 1` commands into a fresh 256-slot channel before the render
     // loop drains it, so it is never full and nothing drops.
-    for track in &session.tracks {
-        if let Some(rest) = track.output.strip_prefix("synth:") {
-            // `synth:<preset>` or `synth:<preset>#<bus>` (the bus-name
-            // suffix makes per-bus output strings unique even when
-            // they share a preset); the central synth only cares
-            // about the preset portion.
-            let preset = rest.split('#').next().unwrap_or(rest);
-            let _ = cmd_tx.try_send(Command::SetSynthProgram {
-                channel: track.midi_channel,
-                preset: preset.to_owned(),
-            });
-        }
-    }
+    seed_synth_programs(&session, &cmd_tx);
     let _ = cmd_tx.try_send(Command::SetClickEnabled(session.click_default_enabled));
     // Establish the transport's play / count-in state before the render
     // loop. The loop advances the transport ahead of each `audio_tick`
@@ -2716,6 +2721,7 @@ fn render_offline_inner(
                 &session,
                 sect.scene_index,
                 Ticks::from(sect.start_bar) * bar_ticks,
+                sect.intensity,
             );
         }
         if options.loop_arrangement {
@@ -2732,6 +2738,7 @@ fn render_offline_inner(
                         &session,
                         sect.scene_index,
                         Ticks::from(sect.start_bar) * bar_ticks + total_ticks,
+                        sect.intensity,
                     );
                 }
             }
@@ -3047,7 +3054,10 @@ fn dispatch_routed_event(
             let _ = cmd_tx_for_self.try_send(cmd);
         }
         RouteTarget::Scene { index } => {
-            let _ = launcher.launch_scene_at(session, *index, 0);
+            // A route firing a scene is a live, session-view gesture: it
+            // carries no arrangement intensity even when the scene also
+            // appears in the arrangement.
+            let _ = launcher.launch_scene_at(session, *index, 0, None);
         }
         RouteTarget::LaunchClip { track, scene } => {
             if let Some(idx) = session.tracks.iter().position(|t| &t.name == track) {
@@ -4377,6 +4387,7 @@ fn apply_command(
                     session,
                     sect.scene_index,
                     Ticks::from(sect.start_bar) * bar_ticks,
+                    sect.intensity,
                 );
             }
         }
@@ -4395,7 +4406,7 @@ fn apply_command(
                     continue;
                 }
                 let fire_at = Ticks::from(sect.start_bar.max(bar)) * bar_ticks;
-                let _ = launcher.launch_scene_at(session, sect.scene_index, fire_at);
+                let _ = launcher.launch_scene_at(session, sect.scene_index, fire_at, sect.intensity);
             }
         }
         Command::SeekToTick { tick } => {
@@ -4413,7 +4424,7 @@ fn apply_command(
                     continue;
                 }
                 let fire_at = Ticks::from(sect.start_bar.max(bar)) * bar_ticks;
-                let _ = launcher.launch_scene_at(session, sect.scene_index, fire_at);
+                let _ = launcher.launch_scene_at(session, sect.scene_index, fire_at, sect.intensity);
             }
         }
         Command::SetBpm(bpm) => transport.set_bpm(bpm),
@@ -5703,6 +5714,45 @@ mod tests {
             &metrics,
         );
         assert_eq!(launcher.pending_count(), 0);
+    }
+
+    #[test]
+    fn live_seeding_strips_bus_suffix() {
+        // A `synth:<preset>#<bus>` output tag seeds `SetSynthProgram`
+        // with the preset alone; the `#<bus>` suffix is dropped. The
+        // shared `seed_synth_programs` helper backs both the live and
+        // offline setup paths, so seeding a session once and draining
+        // the channel proves both paths key on the same preset.
+        let mut session = Session::new("seed");
+        let mut piano = Track::midi("piano", 0);
+        piano.midi_channel = 3;
+        piano.output = "synth:epiano#piano_bus".into();
+        session.add_track(piano);
+        let mut plain = Track::midi("bass", 0);
+        plain.midi_channel = 4;
+        plain.output = "synth:sub".into();
+        session.add_track(plain);
+        // A non-synth output must seed nothing.
+        let mut audio = Track::midi("mic", 0);
+        audio.output = "master".into();
+        session.add_track(audio);
+
+        let (cmd_tx, cmd_rx) = bounded::<Command>(16);
+        seed_synth_programs(&session, &cmd_tx);
+        drop(cmd_tx);
+
+        let seeded: Vec<(u8, String)> = cmd_rx
+            .try_iter()
+            .filter_map(|c| match c {
+                Command::SetSynthProgram { channel, preset } => Some((channel, preset)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            seeded,
+            vec![(3, "epiano".to_owned()), (4, "sub".to_owned())],
+            "the #bus suffix is stripped and non-synth outputs seed nothing"
+        );
     }
 
     #[test]

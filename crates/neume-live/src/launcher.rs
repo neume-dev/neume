@@ -35,6 +35,28 @@ pub enum LaunchError {
     },
 }
 
+/// Result of a single-clip launch request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaunchOutcome {
+    /// The launch was queued and will fire at this absolute tick.
+    Queued(Ticks),
+    /// The track is muted, so nothing was queued. Distinguishable
+    /// from a real launch queued at `now`.
+    SkippedMuted,
+}
+
+impl LaunchOutcome {
+    /// The absolute tick the launch will fire at, or `None` when the
+    /// launch was skipped because the track is muted.
+    #[must_use]
+    pub fn queued_tick(self) -> Option<Ticks> {
+        match self {
+            LaunchOutcome::Queued(tick) => Some(tick),
+            LaunchOutcome::SkippedMuted => None,
+        }
+    }
+}
+
 /// A pending launch waiting for its grid boundary.
 #[derive(Clone, Debug)]
 struct PendingLaunch {
@@ -42,6 +64,12 @@ struct PendingLaunch {
     scene: usize,
     /// Absolute tick at which the launch should fire.
     fire_at: Ticks,
+    /// Arrangement intensity carried from the section that fired this
+    /// launch. Session-view launches (clip / scene loops) set this to
+    /// `None` so they play at their nominal velocity, independent of
+    /// any arrangement section that happens to reference the same
+    /// scene index.
+    intensity: Option<f64>,
 }
 
 /// Launch queue + scheduler-bridge.
@@ -71,16 +99,19 @@ impl Launcher {
     /// Queue a single-clip launch. Muted tracks are gated here so a
     /// direct caller (test harness, scripted automation) cannot bypass
     /// `apply_command`'s mute check and accidentally queue a clip
-    /// that the mixer would silence anyway. Returns `Ok(fire_at)`
-    /// with `fire_at == now` and no enqueue when the track is muted;
-    /// the caller observes `pending_count()` unchanged.
+    /// that the mixer would silence anyway. Returns
+    /// [`LaunchOutcome::SkippedMuted`] with no enqueue when the track
+    /// is muted (the caller observes `pending_count()` unchanged), and
+    /// [`LaunchOutcome::Queued`] carrying the fire tick otherwise.
+    /// Session-view launches carry no arrangement intensity, so the
+    /// clip plays at its nominal velocity.
     pub fn launch_clip(
         &mut self,
         session: &Session,
         track: usize,
         scene: usize,
         now: Ticks,
-    ) -> Result<Ticks, LaunchError> {
+    ) -> Result<LaunchOutcome, LaunchError> {
         let t = session
             .tracks
             .get(track)
@@ -92,9 +123,9 @@ impl Launcher {
             return Err(LaunchError::EmptySlot { track, scene });
         }
         if t.mute {
-            // Muted tracks: no-op. Match the existing apply_command
-            // contract so a re-entrant caller does not double-gate.
-            return Ok(now);
+            // Muted tracks: no-op, reported explicitly so a caller can
+            // tell a skipped launch from one queued at `now`.
+            return Ok(LaunchOutcome::SkippedMuted);
         }
         let fire_at = session
             .launch_quantize
@@ -110,9 +141,10 @@ impl Launcher {
             track,
             scene,
             fire_at,
+            intensity: None,
         });
         self.queue.sort_by_key(|p| p.fire_at);
-        Ok(fire_at)
+        Ok(LaunchOutcome::Queued(fire_at))
     }
 
     /// Queue a full-scene launch: fire every non-empty slot in
@@ -140,6 +172,7 @@ impl Launcher {
                     track: track_idx,
                     scene,
                     fire_at,
+                    intensity: None,
                 });
             }
         }
@@ -150,12 +183,17 @@ impl Launcher {
     /// Queue a full-scene launch at an exact tick, bypassing
     /// `LaunchQuantize`. Used by the arrangement scheduler so a
     /// section declared `bars 16..24` fires at tick `16 * BAR` no
-    /// matter what the launch quantize grid says.
+    /// matter what the launch quantize grid says. `intensity` is the
+    /// fired section's intensity (`None` for a session-view scene
+    /// launch); it is carried on each pending launch so a scene that
+    /// appears in several arrangement sections fires at each section's
+    /// own intensity.
     pub fn launch_scene_at(
         &mut self,
         session: &Session,
         scene: usize,
         fire_at: Ticks,
+        intensity: Option<f64>,
     ) -> Result<Ticks, LaunchError> {
         if scene >= session.scenes.len() {
             return Err(LaunchError::NoScene(scene));
@@ -173,6 +211,7 @@ impl Launcher {
                     track: track_idx,
                     scene,
                     fire_at,
+                    intensity,
                 });
             }
         }
@@ -205,6 +244,7 @@ impl Launcher {
                 launch.track,
                 launch.scene,
                 launch.fire_at,
+                launch.intensity,
                 ppq,
             );
             fired.push(launch);
@@ -226,6 +266,7 @@ impl Launcher {
                         track: launch.track,
                         scene: launch.scene,
                         fire_at: launch.fire_at + loop_len,
+                        intensity: launch.intensity,
                     });
                 }
             }
@@ -275,6 +316,7 @@ fn schedule_clip(
     track_idx: usize,
     scene_idx: usize,
     base_tick: Ticks,
+    intensity: Option<f64>,
     _ppq: u32,
 ) {
     let Some(track) = session.tracks.get(track_idx) else {
@@ -284,15 +326,11 @@ fn schedule_clip(
         return;
     };
     let destination = route_destination(track);
-    // Apply arrangement intensity: if an arrangement section covers
-    // this scene and carries an `intensity` value, scale the
-    // pattern's events' velocities. Loop scenes (session-view) have
-    // no arrangement entry and so play at their nominal velocity.
-    let intensity = session
-        .arrangement
-        .iter()
-        .find(|sect| sect.scene_index == scene_idx)
-        .and_then(|sect| sect.intensity);
+    // `intensity` is the fired section's intensity, carried on the
+    // pending launch. When present it scales the pattern's event
+    // velocities; session-view launches carry `None` and so play at
+    // their nominal velocity even if an arrangement section references
+    // the same scene index.
     match clip {
         Clip::Midi { pattern, .. } => {
             if let Some(factor) = intensity {
@@ -465,7 +503,7 @@ mod tests {
         transport.play();
         let engine = Engine::new(transport);
         let mut launcher = Launcher::new();
-        let fire_at = launcher.launch_clip(&s, 0, 0, 100).unwrap();
+        let fire_at = launcher.launch_clip(&s, 0, 0, 100).unwrap().queued_tick().unwrap();
         // Pending until tick 1920.
         launcher.flush(&s, &engine, 100);
         assert_eq!(launcher.pending_count(), 1);
@@ -482,7 +520,7 @@ mod tests {
         transport.play();
         let engine = Engine::new(transport);
         let mut launcher = Launcher::new();
-        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap().queued_tick().unwrap();
         // First fire.
         launcher.flush(&s, &engine, fire_at);
         let pending_after_first = launcher.pending_count();
@@ -524,7 +562,7 @@ mod tests {
         transport.play();
         let engine = Engine::new(transport);
         let mut launcher = Launcher::new();
-        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap().queued_tick().unwrap();
         assert_eq!(fire_at, 0);
         launcher.flush(&s, &engine, 0);
         assert_eq!(launcher.pending_count(), 0);
@@ -536,7 +574,7 @@ mod tests {
         let mut s = test_session();
         s.launch_quantize = LaunchQuantize::Bar;
         let mut launcher = Launcher::new();
-        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap().queued_tick().unwrap();
         assert_eq!(fire_at, 0);
     }
 
@@ -549,7 +587,7 @@ mod tests {
         let engine = Engine::new(transport);
         let mut launcher = Launcher::new();
         // ppq=480 -> bar=1920. now=500 sits mid-bar; fire_at=1920.
-        let fire_at = launcher.launch_clip(&s, 0, 0, 500).unwrap();
+        let fire_at = launcher.launch_clip(&s, 0, 0, 500).unwrap().queued_tick().unwrap();
         assert_eq!(fire_at, 1920);
         // A flush before the boundary leaves the queue untouched.
         launcher.flush(&s, &engine, 500);
@@ -566,7 +604,7 @@ mod tests {
         transport.play();
         let engine = Engine::new(transport);
         let mut launcher = Launcher::new();
-        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        let fire_at = launcher.launch_clip(&s, 0, 0, 0).unwrap().queued_tick().unwrap();
         launcher.flush(&s, &engine, fire_at);
         assert_eq!(launcher.pending_count(), 1);
         // Drive forward by one loop period; clip fires and re-queues
@@ -600,11 +638,14 @@ mod tests {
     fn launching_a_muted_track_clip_no_ops() {
         // `launch_clip` and `launch_scene` gate on `track.mute` so a
         // direct caller cannot bypass `apply_command`'s mute check.
-        // Verify a muted track produces no pending launch.
+        // Verify a muted track produces no pending launch and reports
+        // the explicit skipped outcome rather than a tick.
         let mut s = test_session();
         s.tracks[0].mute = true;
         let mut launcher = Launcher::new();
-        launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        let outcome = launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        assert_eq!(outcome, LaunchOutcome::SkippedMuted);
+        assert_eq!(outcome.queued_tick(), None);
         assert_eq!(launcher.pending_count(), 0);
     }
 
@@ -691,8 +732,8 @@ mod tests {
         transport.play();
         let engine = Engine::new(transport);
         let mut launcher = Launcher::new();
-        launcher.launch_scene_at(&s, 0, 0).unwrap();
-        launcher.launch_scene_at(&s, 1, 1920).unwrap();
+        launcher.launch_scene_at(&s, 0, 0, None).unwrap();
+        launcher.launch_scene_at(&s, 1, 1920, None).unwrap();
         // Both sections stay queued; the tick-0 launch is not clobbered.
         assert_eq!(launcher.pending_count(), 2);
         launcher.flush(&s, &engine, 0);
@@ -721,5 +762,86 @@ mod tests {
         launcher.launch_scene(&s, 0, 0).unwrap();
         // 2 non-empty cells -> 2 pending launches.
         assert_eq!(launcher.pending_count(), 2);
+    }
+
+    /// Read the velocity of the first `NoteOn` dispatched in the tick
+    /// window `[at, at + 1)`, without advancing the transport past the
+    /// window.
+    fn first_note_on_velocity(engine: &Engine, at: Ticks) -> u8 {
+        engine
+            .pump_block_window(at, at + 1, 1)
+            .into_iter()
+            .find_map(|e| match e.event {
+                SchedEvent::NoteOn { velocity, .. } => Some(velocity),
+                _ => None,
+            })
+            .expect("a NoteOn should fire in the window")
+    }
+
+    fn single_scene_session(loop_ticks: Option<Ticks>) -> Session {
+        let mut s = Session::new("p");
+        s.launch_quantize = LaunchQuantize::None;
+        s.add_scene("A");
+        let mut t = Track::midi("kick", 0);
+        t.clip_slots = vec![Some(Clip::Midi {
+            name: "boom".into(),
+            pattern: Pattern::from_events([MidiEvent::new(0, 240, 36, 100, 9).unwrap()], "k"),
+            loop_ticks,
+        })];
+        s.add_track(t);
+        s
+    }
+
+    #[test]
+    fn repeated_section_intensity_is_per_section() {
+        // Two arrangement sections referencing the same scene index at
+        // different intensities must each scale that scene's clip by
+        // their own intensity, not both by the first section's.
+        let s = single_scene_session(None);
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        // Section one fires at tick 0 with intensity 0.5; section two
+        // fires at tick 1920 at nominal intensity 1.0.
+        launcher.launch_scene_at(&s, 0, 0, Some(0.5)).unwrap();
+        launcher.launch_scene_at(&s, 0, 1920, Some(1.0)).unwrap();
+        launcher.flush(&s, &engine, 0);
+        let first = first_note_on_velocity(&engine, 0);
+        launcher.flush(&s, &engine, 1920);
+        let second = first_note_on_velocity(&engine, 1920);
+        // 100 * 0.5 = 50 for the first section, 100 * 1.0 = 100 for the
+        // second: the repeat does not leak the first section's intensity.
+        assert_eq!(first, 50);
+        assert_eq!(second, 100);
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn session_launch_ignores_arrangement_intensity() {
+        // A session-view launch of a scene that also appears in the
+        // arrangement (with an intensity) plays at nominal velocity:
+        // the loop launch carries no intensity, so the arrangement
+        // section's intensity does not bleed into it.
+        let mut s = single_scene_session(Some(1920));
+        s.arrangement.push(crate::session::ArrangementSection {
+            name: "verse".into(),
+            start_bar: 0,
+            end_bar: 4,
+            scene_index: 0,
+            strategy: String::new(),
+            scene_tag: String::new(),
+            intensity: Some(0.5),
+            click: None,
+        });
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        // Session-view scene launch: no arrangement intensity.
+        launcher.launch_scene(&s, 0, 0).unwrap();
+        launcher.flush(&s, &engine, 0);
+        let vel = first_note_on_velocity(&engine, 0);
+        assert_eq!(vel, 100, "session-view launch must ignore arrangement intensity");
     }
 }

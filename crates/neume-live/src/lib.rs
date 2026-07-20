@@ -53,7 +53,7 @@ pub use clip::Clip;
 pub use effect::{EffectChain, EffectKind, EffectSlot};
 pub use from_program::{FromProgramError, from_program};
 pub use kernel_runtime::RuntimeKernel;
-pub use launcher::{LaunchError, Launcher};
+pub use launcher::{LaunchError, LaunchOutcome, Launcher};
 pub use live_plugins::{Diagnostic as PluginDiagnostic, LivePlugins};
 pub use mixer::{any_solo, db_to_gain, mix_block, pan_law};
 pub use monitors::{
