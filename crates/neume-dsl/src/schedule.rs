@@ -19,7 +19,7 @@ use neume_core::{MidiEvent, Pattern};
 use neume_lens::registry::{LensArg, LensCtx};
 use thiserror::Error;
 
-use crate::ast::{BarRange, Expr, Program, SectionUnit, Stmt};
+use crate::ast::{BarRange, Expr, Program, SectionUnit, Stmt, TempoCurve, TempoKind};
 use crate::mini::{MiniError, MiniOptions, parse_mini};
 
 /// Translate a DSL [`Expr`] argument to a [`neume_lens::LensArg`] for the
@@ -121,6 +121,36 @@ pub struct ModulationPlan {
     pub channel: u8,
 }
 
+/// Outgoing ramp from a [`TempoPoint`]. When present, BPM interpolates
+/// from the owning point's `bpm` at its `at_tick` to `target_bpm` at
+/// `target_tick` under `curve`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TempoRamp {
+    /// Tick at which the ramp completes.
+    pub target_tick: Ticks,
+    /// BPM at `target_tick`.
+    pub target_bpm: f64,
+    /// Curve identifier (`hold`, `linear`, `ease-in`, `ease-out`,
+    /// `ease-in-out`).
+    pub curve: String,
+}
+
+/// One control point on a schedule's tempo timeline. Materialised from
+/// `@tempo` / `tempo at bar ...` statements. The timeline is
+/// chronological and always seeded with `(0, sched.bpm, None)` so a
+/// program that only uses ramp directives still has a defined starting
+/// BPM. The live [`crate`] and the offline MIDI exporter both derive
+/// their tempo maps from this single timeline.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TempoPoint {
+    /// Absolute tick at which this BPM applies.
+    pub at_tick: Ticks,
+    /// BPM value at `at_tick`.
+    pub bpm: f64,
+    /// Outgoing ramp, when this point opens a tempo automation segment.
+    pub ramp: Option<TempoRamp>,
+}
+
 /// A scheduled section: which voices play across which bars under
 /// which strategy and scene.
 #[derive(Clone, Debug, PartialEq)]
@@ -172,6 +202,11 @@ pub struct Schedule {
     pub meter: Option<(u32, u32)>,
     /// `@swing 0.12`. `None` when absent.
     pub swing: Option<f64>,
+    /// Chronological tempo timeline, materialised from `@tempo` /
+    /// `tempo at bar ...` statements. Always seeded with a
+    /// `(0, bpm, None)` point. Both the live `SessionTempoMap` and the
+    /// offline MIDI tempo metas derive from this one timeline.
+    pub tempo: Vec<TempoPoint>,
     /// `@root 'A2'`. Empty when absent.
     pub root: String,
     /// `on cue 'name': body` handlers. Each entry is the cue name
@@ -1101,6 +1136,8 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
         }
     }
 
+    let tempo = materialize_tempo(prog, bpm, meter, ppq);
+
     Ok(Schedule {
         bpm,
         ppq,
@@ -1110,6 +1147,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
         scale,
         meter,
         swing,
+        tempo,
         root,
         cues,
         cue_triggers,
@@ -1119,6 +1157,87 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
         composer,
         album,
     })
+}
+
+/// Materialise every `@tempo` / `tempo at bar ...` statement into a
+/// chronological [`TempoPoint`] timeline. Seeds `(0, bpm, None)` so a
+/// program that only ramps still has a defined starting BPM, then for
+/// each [`Stmt::TempoEvent`] pushes a `Set` point or a ramp start plus
+/// a post-ramp tail point. Bar positions convert to ticks through the
+/// meter-aware [`meter_bar_ticks`] so a non-4/4 program places its
+/// tempo seams on the real bar grid.
+fn materialize_tempo(
+    prog: &Program,
+    bpm: f64,
+    meter: Option<(u32, u32)>,
+    ppq: u32,
+) -> Vec<TempoPoint> {
+    let bar_ticks = meter_bar_ticks(schedule_meter(meter), ppq);
+    let mut points: Vec<TempoPoint> = vec![TempoPoint {
+        at_tick: 0,
+        bpm,
+        ramp: None,
+    }];
+    for stmt in &prog.statements {
+        if let Stmt::TempoEvent { at_bar, kind } = stmt {
+            let tick = (*at_bar * bar_ticks as f64).round() as Ticks;
+            match kind {
+                TempoKind::Set { bpm } => {
+                    push_or_replace_tempo(&mut points, tick, *bpm, None);
+                }
+                TempoKind::Ramp {
+                    from_bpm,
+                    target_bpm,
+                    over_bars,
+                    curve,
+                } => {
+                    let target_tick = tick + (*over_bars * bar_ticks as f64).round() as Ticks;
+                    let ramp = TempoRamp {
+                        target_tick,
+                        target_bpm: *target_bpm,
+                        curve: TempoCurve::as_token(*curve).to_owned(),
+                    };
+                    // Inherit the start BPM from the most recent point
+                    // (or its ramp target when the prior point was
+                    // mid-ramp) unless the source pinned it explicitly.
+                    let start_bpm = from_bpm.unwrap_or_else(|| {
+                        points
+                            .last()
+                            .map_or(bpm, |p| p.ramp.as_ref().map_or(p.bpm, |r| r.target_bpm))
+                    });
+                    push_or_replace_tempo(&mut points, tick, start_bpm, Some(ramp));
+                    // Emit a tail point at `target_tick` so the timeline
+                    // carries the post-ramp steady state as an explicit
+                    // anchor.
+                    push_or_replace_tempo(&mut points, target_tick, *target_bpm, None);
+                }
+            }
+        }
+    }
+    points
+}
+
+/// Push a [`TempoPoint`] or, when one already anchors `tick`, update its
+/// BPM (and ramp, when a new one is supplied). Mirrors the live
+/// tempo-map builder so both timelines agree point-for-point.
+fn push_or_replace_tempo(
+    points: &mut Vec<TempoPoint>,
+    tick: Ticks,
+    bpm: f64,
+    ramp: Option<TempoRamp>,
+) {
+    if let Some(idx) = points.iter().position(|p| p.at_tick == tick) {
+        points[idx].bpm = bpm;
+        if ramp.is_some() {
+            points[idx].ramp = ramp;
+        }
+        return;
+    }
+    points.push(TempoPoint {
+        at_tick: tick,
+        bpm,
+        ramp,
+    });
 }
 
 /// Rewrite a pattern's pitches using a long-form lens's rules.
@@ -1448,6 +1567,55 @@ mod tests {
         let prog = parse("@ppq 960\nvoice k on drums = \"bd\"\n").unwrap();
         let sched = schedule(&prog).unwrap();
         assert_eq!(sched.ppq, 960);
+    }
+
+    #[test]
+    fn tempo_timeline_seeds_and_materialises_ramp_points() {
+        // A single `@tempo ... from X to Y over N bars` lifts to a ramp
+        // anchored at bar 0. At 480 PPQ / 4-4 a bar is 1920 ticks, so a
+        // 4-bar ramp targets tick 7680.
+        let prog = parse(
+            "@bpm 88\n@tempo curve 'ease-in-out' from 88 to 96 over 4 bars\nvoice k on drums = \"bd\"\n",
+        )
+        .unwrap();
+        let sched = schedule(&prog).unwrap();
+        // Seed at tick 0 carrying the ramp, plus a tail anchor at the
+        // ramp target.
+        assert_eq!(sched.tempo.len(), 2, "seed + tail: {:?}", sched.tempo);
+        let seed = &sched.tempo[0];
+        assert_eq!(seed.at_tick, 0);
+        assert!((seed.bpm - 88.0).abs() < f64::EPSILON);
+        let ramp = seed.ramp.as_ref().expect("seed carries the ramp");
+        assert_eq!(ramp.target_tick, 7680);
+        assert!((ramp.target_bpm - 96.0).abs() < f64::EPSILON);
+        assert_eq!(ramp.curve, "ease-in-out");
+        let tail = &sched.tempo[1];
+        assert_eq!(tail.at_tick, 7680);
+        assert!((tail.bpm - 96.0).abs() < f64::EPSILON);
+        assert!(tail.ramp.is_none());
+    }
+
+    #[test]
+    fn tempo_set_points_land_on_meter_aware_bar_ticks() {
+        // Under 6/8 a bar is EIGHTH * 6 = 1440 ticks at 480 PPQ, so a
+        // `tempo at bar 2 = 90` set point lands at tick 2880, not the
+        // 4/4 value of 3840.
+        let prog = parse("@meter 6/8\ntempo at bar 2 = 90\nvoice k on drums = \"bd\"\n").unwrap();
+        let sched = schedule(&prog).unwrap();
+        assert_eq!(sched.tempo.len(), 2, "seed + set: {:?}", sched.tempo);
+        assert_eq!(sched.tempo[0].at_tick, 0);
+        assert_eq!(sched.tempo[1].at_tick, 2880);
+        assert!((sched.tempo[1].bpm - 90.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn program_without_tempo_events_carries_only_the_seed() {
+        let prog = parse("@bpm 100\nvoice k on drums = \"bd\"\n").unwrap();
+        let sched = schedule(&prog).unwrap();
+        assert_eq!(sched.tempo.len(), 1);
+        assert_eq!(sched.tempo[0].at_tick, 0);
+        assert!((sched.tempo[0].bpm - 100.0).abs() < f64::EPSILON);
+        assert!(sched.tempo[0].ramp.is_none());
     }
 
     #[test]

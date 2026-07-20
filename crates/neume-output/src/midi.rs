@@ -33,13 +33,29 @@ pub enum MidiWriteError {
     Io(#[from] std::io::Error),
 }
 
+/// One tempo change on a Standard MIDI File's conductor timeline.
+///
+/// A caller materialises a program's tempo automation (including ramps
+/// sampled to a staircase) into a chronological slice of these; the
+/// writer emits one `MetaMessage::Tempo` per entry at its tick.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct TempoChange {
+    /// Absolute tick at which this BPM takes effect.
+    pub tick: Ticks,
+    /// BPM in force from `tick` until the next change.
+    pub bpm: f64,
+}
+
 /// File-level metadata forwarded into a Standard MIDI File.
 ///
 /// `title`, when non-empty, is used as the track name whenever the
 /// caller passes an empty `track_name`. `composer` and `album`, when
 /// present, are emitted as a single `MetaMessage::Copyright` meta at
 /// tick 0. `meter` is emitted as a `MetaMessage::TimeSignature` meta
-/// at tick 0.
+/// at tick 0. `tempo`, when non-empty, drives the tempo timeline: the
+/// entry at tick 0 sets the header `Tempo` meta and every later entry
+/// emits an additional `Tempo` meta at its tick. An empty `tempo`
+/// falls back to a single header `Tempo` from the `bpm` argument.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct MidiMetadata<'a> {
     /// Work title. Used as the track-name fallback when the explicit
@@ -52,6 +68,9 @@ pub struct MidiMetadata<'a> {
     /// Time signature emitted as a `MetaMessage::TimeSignature` at
     /// tick 0. Defaults to 4/4 via [`Meter::standard`].
     pub meter: Meter,
+    /// Chronological tempo timeline. Empty means "one constant tempo
+    /// from the `bpm` argument".
+    pub tempo: &'a [TempoChange],
 }
 
 impl MidiMetadata<'_> {
@@ -70,9 +89,10 @@ impl MidiMetadata<'_> {
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Priority {
-    NoteOff = 0,
-    ControlChange = 1,
-    NoteOn = 2,
+    Tempo = 0,
+    NoteOff = 1,
+    ControlChange = 2,
+    NoteOn = 3,
 }
 
 #[derive(Debug)]
@@ -191,9 +211,29 @@ pub fn write_midi_with_metadata(
 
     let copyright = meta.copyright_text();
 
-    let tempo = bpm_to_tempo_us(bpm)?;
+    // The header tempo comes from the tick-0 timeline entry when a
+    // tempo timeline is supplied, falling back to the `bpm` argument.
+    let header_bpm = meta
+        .tempo
+        .iter()
+        .find(|c| c.tick <= 0)
+        .map_or(bpm, |c| c.bpm);
+    let tempo = bpm_to_tempo_us(header_bpm)?;
 
     let mut events: Vec<AbsoluteEvent<'_>> = Vec::with_capacity(pattern.len() * 2);
+    // Later tempo entries interleave into the event stream as
+    // additional `Tempo` metas; a ramp arrives here already sampled to
+    // a staircase of entries.
+    for change in meta.tempo {
+        if change.tick <= 0 {
+            continue;
+        }
+        events.push(AbsoluteEvent {
+            tick: change.tick,
+            priority: Priority::Tempo,
+            kind: TrackEventKind::Meta(MetaMessage::Tempo(bpm_to_tempo_us(change.bpm)?)),
+        });
+    }
     for ev in pattern.events() {
         if ev.velocity == 0 {
             continue;
@@ -352,6 +392,7 @@ mod tests {
             composer: "",
             album: "",
             meter: Meter::standard(),
+            tempo: &[],
         };
         write_midi_with_metadata(&pat, &path, 120.0, 480, "", &[], None, &meta).unwrap();
         let bytes = std::fs::read(&path).unwrap();
@@ -375,6 +416,7 @@ mod tests {
             composer: "",
             album: "",
             meter: Meter::standard(),
+            tempo: &[],
         };
         write_midi_with_metadata(&pat, &path, 120.0, 480, "lead", &[], None, &meta).unwrap();
         let bytes = std::fs::read(&path).unwrap();
@@ -398,6 +440,7 @@ mod tests {
             composer: "J. S. Bach",
             album: "Inventions and Sinfonias",
             meter: Meter::standard(),
+            tempo: &[],
         };
         write_midi_with_metadata(&pat, &path, 120.0, 480, "p", &[], None, &meta).unwrap();
         let bytes = std::fs::read(&path).unwrap();
@@ -468,6 +511,7 @@ mod tests {
             composer: "",
             album: "",
             meter: Meter::new(6, 8),
+            tempo: &[],
         };
         write_midi_with_metadata(&pat, &path, 120.0, 480, "p", &[], None, &meta).unwrap();
         let bytes = std::fs::read(&path).unwrap();
@@ -478,6 +522,87 @@ mod tests {
             _ => None,
         });
         assert_eq!(ts, Some((6, 3)));
+    }
+
+    /// Collect the (absolute-tick, microseconds-per-quarter) of every
+    /// `Tempo` meta in a freshly written SMF, in track order.
+    fn tempo_metas(path: &std::path::Path) -> Vec<(u32, u32)> {
+        let bytes = std::fs::read(path).unwrap();
+        let smf = Smf::parse(&bytes).unwrap();
+        let mut abs: u32 = 0;
+        let mut out = Vec::new();
+        for e in smf.tracks[0].iter() {
+            abs += u32::from(e.delta);
+            if let TrackEventKind::Meta(MetaMessage::Tempo(us)) = e.kind {
+                out.push((abs, us.as_int()));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn multi_tempo_timeline_emits_a_meta_per_point() {
+        // Two-tempo program: 120 BPM from tick 0, 90 BPM from tick 1920.
+        let pat = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "p");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("two_tempo.mid");
+        let tempo = [
+            TempoChange {
+                tick: 0,
+                bpm: 120.0,
+            },
+            TempoChange {
+                tick: 1920,
+                bpm: 90.0,
+            },
+        ];
+        let meta = MidiMetadata {
+            title: "",
+            composer: "",
+            album: "",
+            meter: Meter::standard(),
+            tempo: &tempo,
+        };
+        write_midi_with_metadata(&pat, &path, 120.0, 480, "p", &[], None, &meta).unwrap();
+        let metas = tempo_metas(&path);
+        assert_eq!(metas.len(), 2, "expected two Tempo metas, got {metas:?}");
+        assert_eq!(metas[0].0, 0);
+        assert_eq!(metas[1].0, 1920);
+        // 120 -> 90 BPM slows the tempo, so the second meta carries a
+        // larger microseconds-per-quarter value.
+        assert!(metas[1].1 > metas[0].1, "second tempo should be slower");
+    }
+
+    #[test]
+    fn tempo_ramp_staircase_is_monotonic() {
+        // A rising ramp sampled to a staircase: 60, 75, 90, 105, 120.
+        let pat = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "p");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ramp.mid");
+        let tempo: Vec<TempoChange> = [60.0, 75.0, 90.0, 105.0, 120.0]
+            .into_iter()
+            .enumerate()
+            .map(|(i, bpm)| TempoChange {
+                tick: i as Ticks * 480,
+                bpm,
+            })
+            .collect();
+        let meta = MidiMetadata {
+            title: "",
+            composer: "",
+            album: "",
+            meter: Meter::standard(),
+            tempo: &tempo,
+        };
+        write_midi_with_metadata(&pat, &path, 60.0, 480, "p", &[], None, &meta).unwrap();
+        let metas = tempo_metas(&path);
+        assert_eq!(metas.len(), 5, "expected five Tempo metas, got {metas:?}");
+        // Ticks strictly increase; microseconds-per-quarter strictly
+        // decrease as BPM rises (a monotonic staircase).
+        for w in metas.windows(2) {
+            assert!(w[1].0 > w[0].0, "ticks not increasing: {metas:?}");
+            assert!(w[1].1 < w[0].1, "tempo not rising: {metas:?}");
+        }
     }
 
     #[test]

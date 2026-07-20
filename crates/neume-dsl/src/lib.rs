@@ -44,7 +44,7 @@ pub use crate::mini::{
 };
 pub use crate::schedule::{
     AutomationPlan, DEFAULT_BPM, DEFAULT_PPQ, ModulationPlan, Schedule, ScheduleError, SectionPlan,
-    meter_bar_ticks, schedule, schedule_meter,
+    TempoPoint, TempoRamp, meter_bar_ticks, schedule, schedule_meter,
 };
 pub use crate::unparse::unparse;
 pub use crate::walk::{WalkError, errors, parse, walk};

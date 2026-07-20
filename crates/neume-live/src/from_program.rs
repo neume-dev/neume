@@ -26,8 +26,7 @@ use std::collections::HashMap;
 use neume_bus::PortKind;
 use neume_core::ticks::{BAR, Ticks};
 use neume_dsl::ast::{
-    BusBody, MidiClockBody, MidiClockRole, SectionUnit, SectionVoices, SendRouteMode, TempoCurve,
-    TempoKind,
+    BusBody, MidiClockBody, MidiClockRole, SectionUnit, SectionVoices, SendRouteMode,
 };
 use neume_dsl::{Program, Schedule, ScheduleError, Stmt, schedule};
 
@@ -101,7 +100,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     session.cues = sched.cues.clone();
     session.cue_triggers = sched.cue_triggers.clone();
     session.modulations = sched.modulations.clone();
-    session.tempo_map = collect_tempo_map(prog, &sched);
+    session.tempo_map = collect_tempo_map(&sched);
     session.midi_clocks = collect_midi_clocks(prog);
     // Carry the program's `@meter` onto the session so the launch grid
     // and arrangement scheduler quantize and fire on the real bar grid.
@@ -515,75 +514,29 @@ fn place_voice_clips(
     }
 }
 
-/// Walk the program for `@bpm`, `@tempo`, and `tempo at bar ...`
-/// statements, building a [`SessionTempoMap`] that mirrors the
-/// chronological tempo timeline the live runtime will consume.
-fn collect_tempo_map(prog: &Program, sched: &Schedule) -> SessionTempoMap {
-    let ppq = sched.ppq;
-    let bar_ticks = Ticks::from(ppq) * Ticks::from(4u32);
-    let mut points: Vec<SessionTempoPoint> = Vec::new();
-    // Seed with @bpm (or the default) at tick 0 so a program that
-    // only uses ramp directives still has a defined starting BPM.
-    points.push(SessionTempoPoint {
-        tick: 0,
-        bpm: sched.bpm,
-        ramp: None,
-    });
-    for stmt in &prog.statements {
-        if let Stmt::TempoEvent { at_bar, kind } = stmt {
-            let tick = (*at_bar * bar_ticks as f64).round() as Ticks;
-            match kind {
-                TempoKind::Set { bpm } => {
-                    push_or_replace(&mut points, tick, *bpm, None);
-                }
-                TempoKind::Ramp {
-                    from_bpm,
-                    target_bpm,
-                    over_bars,
-                    curve,
-                } => {
-                    let target_tick = tick + (*over_bars * bar_ticks as f64).round() as Ticks;
-                    let curve_token = TempoCurve::as_token(*curve).to_owned();
-                    let ramp = SessionTempoRamp {
-                        target_tick,
-                        target_bpm: *target_bpm,
-                        curve: curve_token,
-                    };
-                    let start_bpm = from_bpm.unwrap_or_else(|| {
-                        // Inherit from the most recent point's BPM (or
-                        // its ramp target when the prior point was
-                        // mid-ramp).
-                        points.last().map_or(sched.bpm, |p| {
-                            p.ramp.as_ref().map_or(p.bpm, |r| r.target_bpm)
-                        })
-                    });
-                    push_or_replace(&mut points, tick, start_bpm, Some(ramp.clone()));
-                    // Emit a tail point at `target_tick` so the
-                    // sanitized map carries the post-ramp steady state
-                    // as an explicit anchor (matches what a user would
-                    // write with `tempo at bar M = TARGET`).
-                    push_or_replace(&mut points, target_tick, *target_bpm, None);
-                }
-            }
-        }
+/// Build a [`SessionTempoMap`] from the schedule's tempo timeline. The
+/// schedule already materialised every `@tempo` / `tempo at bar ...`
+/// statement into a chronological [`neume_dsl::TempoPoint`] list
+/// (seeded with the starting BPM at tick 0), so the live and offline
+/// tempo maps share one derivation and never drift.
+fn collect_tempo_map(sched: &Schedule) -> SessionTempoMap {
+    let points = sched
+        .tempo
+        .iter()
+        .map(|p| SessionTempoPoint {
+            tick: p.at_tick,
+            bpm: p.bpm,
+            ramp: p.ramp.as_ref().map(|r| SessionTempoRamp {
+                target_tick: r.target_tick,
+                target_bpm: r.target_bpm,
+                curve: r.curve.clone(),
+            }),
+        })
+        .collect();
+    SessionTempoMap {
+        ppq: sched.ppq,
+        points,
     }
-    SessionTempoMap { ppq, points }
-}
-
-fn push_or_replace(
-    points: &mut Vec<SessionTempoPoint>,
-    tick: Ticks,
-    bpm: f64,
-    ramp: Option<SessionTempoRamp>,
-) {
-    if let Some(idx) = points.iter().position(|p| p.tick == tick) {
-        points[idx].bpm = bpm;
-        if ramp.is_some() {
-            points[idx].ramp = ramp;
-        }
-        return;
-    }
-    points.push(SessionTempoPoint { tick, bpm, ramp });
 }
 
 fn collect_buses(prog: &Program) -> HashMap<String, BusRoute> {

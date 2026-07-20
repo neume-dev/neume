@@ -51,14 +51,77 @@ pub struct ExportArgs {
 }
 
 /// File metadata (`@title`/`@composer`/`@album`) plus the program's
-/// `@meter`, forwarded from a `.neu` schedule into the export writers.
-/// Empty (and 4/4) for JSON input, which carries no directives.
+/// `@meter` and tempo timeline, forwarded from a `.neu` schedule into
+/// the export writers. Empty (and 4/4) for JSON input, which carries no
+/// directives.
 #[derive(Clone, Debug, Default)]
 struct ExportMeta {
     title: String,
     composer: String,
     album: String,
     meter: neume_core::ticks::Meter,
+    /// Sampled tempo staircase for the MIDI conductor track. Empty when
+    /// the program declares no tempo automation (a single constant BPM
+    /// then rides the `bpm` argument, honouring any `--bpm` override).
+    tempo: Vec<neume_output::TempoChange>,
+}
+
+/// Flatten a schedule's tempo timeline into a chronological staircase
+/// of [`neume_output::TempoChange`]s. Each schedule point contributes a
+/// change at its tick; a point carrying a ramp additionally samples one
+/// change per beat across the ramp span so the ramp renders as a
+/// staircase of `Tempo` metas. The per-beat BPM is read from a
+/// [`neume_rt::tempo_map::TempoMap`] built from the same timeline, so
+/// the offline metas trace the exact curve the live runtime plays.
+fn flatten_tempo(sched: &neume_dsl::Schedule) -> Vec<neume_output::TempoChange> {
+    use neume_rt::tempo_map::{RampSegment, TempoCurve, TempoMap, TempoPoint};
+
+    fn curve_from_token(token: &str) -> TempoCurve {
+        match token {
+            "hold" | "step" => TempoCurve::Hold,
+            "ease-in" => TempoCurve::EaseIn,
+            "ease-out" => TempoCurve::EaseOut,
+            "ease-in-out" => TempoCurve::EaseInOut,
+            _ => TempoCurve::Linear,
+        }
+    }
+
+    let rt_points: Vec<TempoPoint> = sched
+        .tempo
+        .iter()
+        .map(|p| TempoPoint {
+            tick: p.at_tick,
+            bpm: p.bpm,
+            ramp: p.ramp.as_ref().map(|r| RampSegment {
+                target_tick: r.target_tick,
+                target_bpm: r.target_bpm,
+                curve: curve_from_token(&r.curve),
+            }),
+        })
+        .collect();
+    let map = TempoMap::new(sched.ppq, rt_points);
+
+    let beat = neume_core::ticks::Ticks::from(sched.ppq.max(1));
+    let mut changes: Vec<neume_output::TempoChange> = Vec::new();
+    for p in &sched.tempo {
+        changes.push(neume_output::TempoChange {
+            tick: p.at_tick,
+            bpm: p.bpm,
+        });
+        if let Some(r) = &p.ramp {
+            let mut t = p.at_tick + beat;
+            // The ramp's target tick is anchored by the following
+            // schedule point, so sample only the open interior here.
+            while t < r.target_tick {
+                changes.push(neume_output::TempoChange {
+                    tick: t,
+                    bpm: map.bpm_at(t),
+                });
+                t += beat;
+            }
+        }
+    }
+    changes
 }
 
 fn read_input(input: &str) -> Result<String, CliError> {
@@ -140,11 +203,21 @@ fn load_from_neu(
         })?;
     let total = arrangement_total_ticks(&sched);
     let end_tick = if total > 0 { Some(total) } else { None };
+    // Engage the tempo staircase only when the program declares real
+    // automation (more than the seed point). A single constant tempo
+    // rides the `bpm` argument instead, which keeps `--bpm` overrides
+    // and every single-tempo golden byte-for-byte unchanged.
+    let tempo = if sched.tempo.len() > 1 {
+        flatten_tempo(&sched)
+    } else {
+        Vec::new()
+    };
     let meta = ExportMeta {
         title: sched.title.clone(),
         composer: sched.composer.clone(),
         album: sched.album.clone(),
         meter: neume_dsl::schedule_meter(sched.meter),
+        tempo,
     };
     Ok((pattern, bpm, ppq, chosen.to_owned(), end_tick, meta))
 }
@@ -189,6 +262,7 @@ fn emit(
                 composer: meta.composer.as_str(),
                 album: meta.album.as_str(),
                 meter: meta.meter,
+                tempo: &meta.tempo,
             };
             neume_output::write_midi_with_metadata(
                 pattern,
