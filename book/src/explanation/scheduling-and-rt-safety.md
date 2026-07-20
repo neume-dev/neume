@@ -6,11 +6,11 @@ The audio thread is a hard-real-time context. A glitch at 48 kHz is a deadline m
 
 Three rules govern the audio thread:
 
-1. **No allocation.** Anything the audio thread needs is preallocated at startup.
-2. **No locks.** Communication with the main / UI threads goes through lock-free channels and atomic-pointer swaps.
-3. **Bounded work per callback.** The audio callback always returns in (small constant + linear-in-buffer-size) time.
+1. **Bounded work per callback.** The audio callback always returns in (small constant + linear-in-buffer-size) time. No parsing, no plugin loading, no file I/O runs on the audio thread.
+2. **The control side never stalls the audio thread.** The audio thread locks the shared [`AudioWorld`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/runtime.rs) mutex once per block for the whole render. The control (UI / CLI) side may take that same lock only for a handful of brief, bounded operations (device swaps, monitor-tap installs, the count-in read, computing command inverses), each holding it for a small fixed copy or swap. It never runs an arbitrary caller closure and never performs a slow plugin introspection call while holding the lock.
+3. **UI-polled state is read lock-free.** The read-mostly plugin state the UI polls every frame (parameters, GUI-open flags, MIDI mappings) is published through an [`arc_swap::ArcSwap`] `WorldSnapshot`, so those reads never contend for the world lock. Commands from the UI travel the other way through a non-blocking channel that the audio thread drains at the top of each block.
 
-Everything else (parsing, scheduling, plugin loading, file I/O, GUI updates) lives off the audio thread and feeds the audio thread through the lock-free seams.
+Everything else (parsing, scheduling, plugin loading, file I/O, GUI updates) lives off the audio thread and feeds it through these seams.
 
 ## The schedule
 
@@ -20,29 +20,30 @@ When the program changes (the source is reparsed), a new schedule is built off t
 
 ## The audio callback
 
-The cpal audio output thread calls a closure with a stereo buffer to fill. The closure is at [`crates/neume-rt/src/engine.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/engine.rs):
+The cpal audio output thread calls the `block_fn` closure installed by `AudioSink::open` with a stereo buffer to fill. That closure locks the shared `AudioWorld` and calls `audio_tick` in [`crates/neume-live/src/runtime.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/runtime.rs):
 
 ```rust
-pub fn pump_master_block(
-    transport: &mut Transport,
-    scheduler: &mut Scheduler,
-    sinks: &mut [&mut dyn AudioSink],
+fn audio_tick(
+    world: &mut AudioWorld,
+    deps: &AudioDeps,
     out: &mut [f32],
-    frames: usize,
+    window: BlockWindow,
 );
 ```
 
-The pump's flow:
+The driver advances the transport before the call, so `window.start_tick` / `window.end_tick` are the authoritative tick range for this block; `audio_tick` never re-derives the range. The headless `render_offline` path drives the same `audio_tick` in a tight loop.
 
-1. **Advance transport**: `transport.advance(frames)` increments the playhead by `frames` audio samples. The transport is `lock-free` (atomic ticks).
-2. **Drain schedule**: `scheduler.drain_into(events, [tick_start, tick_end))` walks the per-voice patterns and emits every event whose start tick falls in the buffer's tick range. The drain is a binary-search per voice + a linear walk.
-3. **Dispatch events**: each drained event is delivered to its bus's host. For built-in synth voices, the event becomes a note-on in the synth's per-channel queue. For plugins, the event becomes a `PluginEvent` in the plugin's `pre_block` queue. For external MIDI, the event becomes a MIDI byte in the midir output buffer.
-4. **Render audio**: each bus's host renders into its per-bus buffer. For built-in synth this is a per-voice DSP pass (oscillator, envelope, filter, voice mix). For plugins, this is `process(in_buf, out_buf, n_frames)`. For external MIDI, no audio is produced; the events flow to the port.
-5. **Mix**: the mixer (`mix_block` in [`crates/neume-live/src/mixer.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/mixer.rs)) sums the per-bus buffers with their respective `gain`, `pan`, mute / solo state into the master.
+Inside `audio_tick`, the flow is:
+
+1. **Drain commands**: `cmd_rx.try_recv()` is polled non-blocking until empty, applying each UI command (fader moves, mutes, plugin-parameter sets) to `world` before rendering.
+2. **Pump the schedule**: `Engine::pump_block_window(start, end, block_size)` ([`crates/neume-rt/src/engine.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/engine.rs)) locks the engine's scheduler mutex, calls `scheduler.dispatch(start, end, block_size, transport)` to select every event whose start tick falls in `[start, end)`, and returns the dispatched batch as a `Vec<DispatchedEvent>`. Selection is a binary-search per voice plus a linear walk.
+3. **Dispatch events**: each dispatched event is delivered to its bus's host. For built-in synth voices, the event becomes a note-on in the synth's per-channel queue. For plugins, the event becomes a `PluginEvent` in the plugin's `pre_block` queue. For external MIDI, the event becomes a MIDI byte in the midir output buffer.
+4. **Render audio**: each bus's host renders into its per-bus buffer. For the built-in synth this is a per-voice DSP pass (oscillator, envelope, filter, voice mix). For plugins, this is `process(in_buf, out_buf, n_frames)`. For external MIDI, no audio is produced; the events flow to the port.
+5. **Mix**: the mix-down sums the per-bus buffers with their respective `gain`, `pan`, mute / solo state into the master.
 6. **Process sends**: each FX send (reverb, delay, compressor) reads its source buffer, processes it through the effect's `process_block`, returns its wet output to the master at the route's `amount` dB.
-7. **Master output**: the final stereo buffer is the master.
+7. **Publish and output**: metrics are published back to the control thread through atomics, the read-mostly plugin snapshot is refreshed through the `ArcSwap` when a command changed it, and the final stereo buffer is written to `out`.
 
-Every step above is allocation-free. The synth's voice pool, the mixer's accumulator buffer, every effect's delay line and biquad coefficients are preallocated.
+The synth's voice pool, the mix-down's accumulator buffer, and every effect's delay line and biquad coefficients are preallocated. The per-block dispatch path still returns a `Vec<DispatchedEvent>`, so the callback is not yet fully allocation-free; the render steps above allocate nothing.
 
 ## How parameter changes reach the audio thread
 

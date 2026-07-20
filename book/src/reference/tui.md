@@ -56,9 +56,9 @@ These work in any mode and any focus:
 | `Ctrl-_` | Command-level undo (emacs alias). |
 | `Alt-Shift-V` | Open the language-view picker. |
 | `Ctrl-Shift-L` | Open the language-view picker (Kitty-protocol terminals only). |
-| `Alt-e` | Effect picker. |
-| `Alt-i` | Instrument picker. |
-| `Alt-Shift-P` | Preset picker. |
+| `F4` (or `Alt-i`) | Instrument picker. |
+| `F7` (or `Alt-e`) | Effect picker. |
+| `F8` (or `Alt-Shift-P`) | Preset picker. |
 | `Alt-Shift-S` | Spectrum overlay (alt to F10). |
 | `Alt-Shift-L` | LUFS overlay (alt to F11). |
 | `Alt-Shift-W` | Scope overlay (alt to F12). |
@@ -71,10 +71,19 @@ Inside the source pane (focus on the source editor), [tui-textarea](https://gith
 
 | Key | Action |
 | --- | --- |
-| `Space` | Launch the scene under the cursor on the next quantize boundary. |
+| `Space` | Play / stop toggle whenever focus is not on the source editor. |
+| `Enter` | Launch the clip at the cursor (track + scene) on the next quantize boundary. |
+| `Shift-Enter` | Launch the whole scene under the cursor. |
+| `Ctrl-Enter` | Stop the track under the cursor. |
 | Arrow keys | Move the cursor through the scene grid. |
 | `m` | Mute the track under the cursor. |
 | `s` | Solo the track under the cursor. |
+| `r` | Arm / disarm the track under the cursor. |
+| `[` / `]` | Nudge BPM down / up (hold `Shift` for the coarse step). |
+| `+` / `-` | Nudge the track fader up / down. |
+| `,` / `.` | Nudge the track pan left / right. |
+| `1`-`9` | Launch scene N by index. |
+| `q` | Cycle the launch-quantize setting. |
 | Function keys | Same as composition mode (inspectors). |
 
 ## Ex-command bar

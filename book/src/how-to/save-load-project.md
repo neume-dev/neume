@@ -5,7 +5,7 @@ A `.neu` file is the composition; a `.neume-project` JSON snapshot is one *perfo
 ## Save the current state
 
 ```text
-cargo run --release -p neume-cli -- save-project FILE.neu -o /tmp/state.json
+cargo run --release -p neume-cli -- save-project FILE.neu --out /tmp/state.json
 ```
 
 Boots a fresh runtime against `FILE.neu`, captures the default state, writes it to `state.json`.
@@ -20,7 +20,7 @@ cargo run --release -p neume-cli -- load-project /tmp/state.json
 
 Locates the `.neu` source referenced by the project, boots a runtime against it, applies the snapshot's overrides. SHA mismatches are logged but do not abort.
 
-In the TUI: `:load-project /tmp/state.json`. The runtime applies the snapshot and continues playing from the saved transport position.
+In the TUI: `:load-project /tmp/state.json`. The runtime applies the snapshot's mixer, transport, and plugin-parameter overrides. The transport position is not part of the snapshot, so `apply` issues no seek and the transport is left where it stands.
 
 ## Diff two snapshots
 
@@ -37,10 +37,10 @@ The full schema is documented in [Reference: project file](../reference/project-
 - `version`: serialisation format version (currently 1).
 - `source_file`: the `.neu` path the project references.
 - `source_sha256`: SHA-256 of the source bytes at capture time.
-- `transport`: BPM, current bar, looping flag.
-- `tracks`: per-voice volume / pan / mute / solo / send levels / plugin state.
-- `sends`: per-send mixer state.
-- `plugin_param_overrides`: per-track / per-parameter overrides.
+- `transport`: BPM and launch quantize. No transport position is captured.
+- `tracks`: per-track mixer state (volume / pan / mute / solo / arm), the track's `sends`, and its `plugin_param_overrides`. There is no top-level `sends` field; send slots live inside each track.
+- `groups`: VCA / submix group mixer state, by name.
+- `click`: click-track / metronome state, when captured.
 
 ## See also
 

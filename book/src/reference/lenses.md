@@ -6,7 +6,7 @@ This page enumerates the registry by name with the signature each lens accepts i
 
 The pipe `|>` is the application operator: `pattern |> lens` is the lens applied to the pattern. See [Reference: composition operators](./composition-operators.md). Multiple arguments after the lens name are positional.
 
-## Catalogue (twenty-one core lenses)
+## Catalogue (twenty-two core lenses)
 
 ### `transpose(semitones: i32)`
 Shift every event's pitch by `semitones`. Negative numbers transpose down. Source: [`instances.rs#Transpose`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-lens/src/instances.rs).
@@ -50,32 +50,39 @@ Boost velocity on events landing at the given grid offsets. `strength` scales th
 ### `ghost(positions: [i64], velocity: u32, [grid: i32 = ppq/4], [duration_ticks: i64])`
 Insert low-velocity hits at the given grid positions per bar. Ghost notes inherit the bar's modal pitch. Source: [`ghost.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-lens/src/ghost.rs).
 
-### `grace(direction: :before|:after, velocity_scale: f64, offset_ticks: i64)`
-Add grace notes a short tick before / after each primary event. Velocity is scaled.
+### `grace(probability: f64, interval: i32, [pre_ticks: i64], [velocity_drop: i32 = 20], [direction: :above|:below|:either], [seed: u64])`
+With probability `probability`, add a grace note `interval` semitones from each primary event, placed `pre_ticks` before the event and dropped `velocity_drop` in velocity. `direction` chooses whether the grace note sits `:above`, `:below`, or `:either` side of the target (default `:above`). Source: [`grace.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-lens/src/grace.rs).
 
-### `approach(scale: [u8], steps: u32)`
-Add chromatic or scalar approach tones before each event, ascending or descending into the target.
+### `approach(target_pos: i64, [offset: i64 = ppq/4], [velocity: f64 = 60], [duration: i64 = ppq/4], [every: i64 = 1], [direction: i32 = -1])`
+Insert a chromatic approach tone `offset` ticks before the event at `target_pos`, one every `every` bars. `direction` (`-1` below, `+1` above) sets the approach side; `velocity` and `duration` shape the inserted tone. Source: [`approach.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-lens/src/approach.rs).
 
 ### `phrase(contour: :SYM, length_bars: u32, strength: f64)`
 Apply a phrase contour to event velocity over a window of `length_bars`. Contours: `:breathe` (sine in and out), `:swell` (slow rise, fast tail), `:accent_one` (single-bar accent), and the others defined in [`crates/neume-lens/src/dynamic.rs#DynamicShape`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-lens/src/dynamic.rs). `strength` is the fractional swing on velocity.
 
-### `noise(target: :SYM, amplitude: f64, [seed: u64])`
-Uniform noise on a chosen axis: `:onset`, `:velocity`, `:duration`. Used internally by `humanize`.
+### `noise(target: :SYM, [amplitude: f64 = 1.0], [seed: u64])`
+Uniform noise on a chosen axis: `:onset`, `:velocity`, `:pitch` (default `:velocity`). Used internally by `humanize`.
 
-### `push_pull(offsets: [(i32, i32)], scaling: i32)`
-Per-beat micro-timing displacement: a list of `(beat_index, tick_offset)` tuples; events at each beat shift by the offset divided by the scaling factor. The microhouse `el_bass` lens is `push_pull([(0, -3), (1, 2), (2, -2), (3, 1)], 6)`.
+### `push_pull(offsets: [(i32, i32)], [grid_ticks: i32 = ppq/4])`
+Per-beat micro-timing displacement: a list of `(beat_index, tick_offset)` tuples; events landing on each beat of the `grid_ticks` grid shift by that tuple's tick offset. The microhouse `el_bass` lens is `push_pull([(0, -3), (1, 2), (2, -2), (3, 1)], 6)`.
 
-### `color(notes: [(i32, f64)], chance: f64, [seed: u64])`
-Probabilistic note substitution: with probability `chance`, replace an event's pitch with one of the alternative pitches from `notes` (each tagged with a relative weight).
+### `color(notes: [i32], chance: f64, [seed: u64])`
+Probabilistic note substitution: with probability `chance`, replace an event's pitch with one of the integer pitches drawn uniformly from `notes`.
 
 ### `density(notes: [u8], grid: i32, density: f64, velocity: u32, [seed: u64])`
 Deterministic-per-seed pattern emission. Generates `density`-fraction of the grid positions filled with the given notes at the given velocity.
+
+### `note_walk(step: i32, [lo: i32, hi: i32], [seed: u64])`
+Walk each event's pitch by `±step` semitones, reflecting off the `[lo, hi]` bounds. Unlike `random_walk`, it preserves the input pattern's rhythm and only drifts the pitches. Source: [`note_walk.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-lens/src/note_walk.rs).
+
+## Library functions, not registered as DSL lenses
+
+The following functions exist in `neume-lens` but are not registered in `default_registry`, so they are not callable by name in a `|>` pipe (`instances.rs#default_registry`). They emit event streams that do not compose with the `Pattern<MidiEvent>` pipeline.
 
 ### `glide(from: u8, to: u8, over: i32)`
 Pitch bend / glide from one pitch to another over a number of ticks. Emits `PitchBend` events alongside the note-ons.
 
 ### `random_walk(step: i32, range: (i32, i32), period: u32, [seed: u64])`
-A random walk over a value range. Used for parameter automation (CC streams).
+A random walk over a value range, emitting a continuous CV / pitch-bend sequence for parameter automation.
 
 ## Composition
 
