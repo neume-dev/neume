@@ -8,8 +8,8 @@ use neume_core::{MidiEvent, Pattern};
 use neume_dsl::Schedule;
 use neume_foreign::pattern_to_lilypond;
 use neume_output::{
-    ControlEvent, ControlPattern, MusicXmlOptions, RppOptions, write_midi,
-    write_multi_voice_musicxml, write_rpp,
+    ControlEvent, ControlPattern, MidiMetadata, MusicXmlOptions, RppOptions, write_midi,
+    write_multi_voice_midi, write_multi_voice_musicxml, write_rpp,
 };
 
 use crate::commands::registry::{CommandContext, CommandRegistry};
@@ -325,11 +325,33 @@ fn export(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::E
     let ppq = kw.ppq.unwrap_or(sched.ppq);
     let title = kw.title.unwrap_or_else(|| ctx.app.label_for_status());
     match fmt {
-        "midi" => {
-            let (name, pat) = pick_pattern(sched, kw.voice.as_deref())?;
-            let controls = build_controls(sched, name, pat, bpm, ppq, pat.duration_ticks());
-            write_midi(pat, &path, bpm, ppq, name, &controls, None)?;
-        }
+        "midi" => match kw.voice.as_deref() {
+            Some(v) => {
+                let (name, pat) = pick_pattern(sched, Some(v))?;
+                let controls = build_controls(sched, name, pat, bpm, ppq, pat.duration_ticks());
+                write_midi(pat, &path, bpm, ppq, name, &controls, None)?;
+            }
+            None => {
+                let voices: Vec<(&str, &Pattern<MidiEvent>)> =
+                    sched.voices.iter().map(|(k, v)| (k.as_str(), v)).collect();
+                let controls_owned: Vec<Vec<ControlPattern>> = voices
+                    .iter()
+                    .map(|(name, pat)| {
+                        build_controls(sched, name, pat, bpm, ppq, pat.duration_ticks())
+                    })
+                    .collect();
+                let controls_per_voice: Vec<&[ControlPattern]> =
+                    controls_owned.iter().map(Vec::as_slice).collect();
+                let meta = MidiMetadata {
+                    title: title.as_str(),
+                    composer: "",
+                    album: "",
+                    meter: neume_dsl::schedule_meter(sched.meter),
+                    tempo: &[],
+                };
+                write_multi_voice_midi(&voices, &path, bpm, ppq, &controls_per_voice, &meta, None)?;
+            }
+        },
         "lilypond" => {
             // Grammar-driven AST emission via panproto-parse.
             // bpm / ppq / staff_name / title metadata are not currently

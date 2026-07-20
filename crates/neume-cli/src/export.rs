@@ -213,41 +213,57 @@ pub fn run(args: &ExportArgs) -> Result<(), CliError> {
     };
     let is_neu = path.is_some_and(|p| p.extension().is_some_and(|e| e == "neu"));
 
-    let (pattern, bpm, ppq, track_name, min_end_tick, meta) = if is_neu {
-        load_from_neu(&source, args)?
-    } else {
-        let pat: Pattern<MidiEvent> = serde_json::from_str(&source)?;
-        let bpm = args.bpm.unwrap_or(120.0);
-        let ppq = args.ppq.unwrap_or(480);
-        let name = if args.track_name.is_empty() {
-            String::new()
-        } else {
-            args.track_name.clone()
-        };
-        (pat, bpm, ppq, name, None, ExportMeta::default())
-    };
+    if is_neu {
+        return run_neu(&source, args);
+    }
 
+    let pattern: Pattern<MidiEvent> = serde_json::from_str(&source)?;
+    let bpm = args.bpm.unwrap_or(120.0);
+    let ppq = args.ppq.unwrap_or(480);
+    let track_name = if args.track_name.is_empty() {
+        String::new()
+    } else {
+        args.track_name.clone()
+    };
+    emit(
+        &pattern,
+        args,
+        bpm,
+        ppq,
+        &track_name,
+        None,
+        &ExportMeta::default(),
+    )
+}
+
+/// Export a `.neu` source. With no `--track-name` and more than one
+/// voice the whole arrangement is written at once (one MIDI track,
+/// MusicXML part, or RPP track per voice); otherwise a single voice is
+/// selected and exported.
+fn run_neu(source: &str, args: &ExportArgs) -> Result<(), CliError> {
+    let (sched, bpm, ppq) = build_schedule(source, args)?;
+    let voice_count = sched.voices.len();
+    if voice_count == 0 {
+        return Err(CliError::NoVoices);
+    }
+    if args.track_name.is_empty() && voice_count > 1 {
+        return emit_multi(&sched, args, bpm, ppq);
+    }
+    let (pattern, track_name, min_end_tick, meta) = load_single(&sched, args, bpm, ppq)?;
     emit(&pattern, args, bpm, ppq, &track_name, min_end_tick, &meta)
 }
 
-fn load_from_neu(
+/// Parse, resolve imports for, and schedule a `.neu` source, returning
+/// the schedule together with the effective BPM and PPQ (honouring any
+/// `--bpm`/`--ppq` overrides).
+fn build_schedule(
     source: &str,
     args: &ExportArgs,
-) -> Result<
-    (
-        Pattern<MidiEvent>,
-        f64,
-        u32,
-        String,
-        Option<neume_core::ticks::Ticks>,
-        ExportMeta,
-    ),
-    CliError,
-> {
+) -> Result<(neume_dsl::Schedule, f64, u32), CliError> {
     let prog = crate::source::parse_source(source, &args.input)?;
-    // `load_from_neu` runs only for a real `.neu` file (stdin JSON
-    // takes the other branch), so `import` statements resolve against
-    // the file's parent directory before scheduling.
+    // This runs only for a real `.neu` file (stdin JSON takes the other
+    // branch), so `import` statements resolve against the file's parent
+    // directory before scheduling.
     let base = Path::new(&args.input)
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -256,18 +272,34 @@ fn load_from_neu(
     let sched = crate::source::render_schedule(&prog, source, &args.input)?;
     let bpm = args.bpm.unwrap_or(sched.bpm);
     let ppq = args.ppq.unwrap_or(sched.ppq);
-    let voice_keys: Vec<&str> = sched.voices.keys().map(String::as_str).collect();
-    if voice_keys.is_empty() {
-        return Err(CliError::NoVoices);
-    }
+    Ok((sched, bpm, ppq))
+}
+
+/// Select and materialise a single voice from `sched`. With an empty
+/// `--track-name` the caller guarantees exactly one voice, which is
+/// chosen automatically; otherwise the named voice is selected (and a
+/// missing name yields [`CliError::UnknownVoice`]).
+fn load_single(
+    sched: &neume_dsl::Schedule,
+    args: &ExportArgs,
+    bpm: f64,
+    ppq: u32,
+) -> Result<
+    (
+        Pattern<MidiEvent>,
+        String,
+        Option<neume_core::ticks::Ticks>,
+        ExportMeta,
+    ),
+    CliError,
+> {
     let chosen: &str = if args.track_name.is_empty() {
-        if voice_keys.len() == 1 {
-            voice_keys[0]
-        } else {
-            return Err(CliError::AmbiguousVoice {
-                available: voice_keys.iter().map(|s| (*s).to_owned()).collect(),
-            });
-        }
+        sched
+            .voices
+            .keys()
+            .next()
+            .map(String::as_str)
+            .ok_or(CliError::NoVoices)?
     } else {
         args.track_name.as_str()
     };
@@ -278,14 +310,14 @@ fn load_from_neu(
         .ok_or_else(|| CliError::UnknownVoice {
             name: chosen.to_owned(),
         })?;
-    let total = arrangement_total_ticks(&sched);
+    let total = arrangement_total_ticks(sched);
     let end_tick = if total > 0 { Some(total) } else { None };
     // Engage the tempo staircase only when the program declares real
     // automation (more than the seed point). A single constant tempo
     // rides the `bpm` argument instead, which keeps `--bpm` overrides
     // and every single-tempo golden byte-for-byte unchanged.
     let tempo = if sched.tempo.len() > 1 {
-        flatten_tempo(&sched)
+        flatten_tempo(sched)
     } else {
         Vec::new()
     };
@@ -297,7 +329,7 @@ fn load_from_neu(
     } else {
         pattern.duration_ticks()
     };
-    let controls = build_controls(&sched, chosen, &pattern, bpm, ppq, span);
+    let controls = build_controls(sched, chosen, &pattern, bpm, ppq, span);
     let meta = ExportMeta {
         title: sched.title.clone(),
         composer: sched.composer.clone(),
@@ -306,7 +338,98 @@ fn load_from_neu(
         tempo,
         controls,
     };
-    Ok((pattern, bpm, ppq, chosen.to_owned(), end_tick, meta))
+    Ok((pattern, chosen.to_owned(), end_tick, meta))
+}
+
+/// Export every voice of `sched` in one invocation: a Type 1 SMF with
+/// one track per voice, a MusicXML document with one part per voice, or
+/// an RPP project with one track per voice. LilyPond has no multi-part
+/// writer, so a multi-voice `.neu` without `--track-name` still requires
+/// a voice selection for that format.
+fn emit_multi(
+    sched: &neume_dsl::Schedule,
+    args: &ExportArgs,
+    bpm: f64,
+    ppq: u32,
+) -> Result<(), CliError> {
+    let meter = neume_dsl::schedule_meter(sched.meter);
+    let total = arrangement_total_ticks(sched);
+    let min_end_tick = if total > 0 { Some(total) } else { None };
+    let voices: Vec<(&str, &Pattern<MidiEvent>)> =
+        sched.voices.iter().map(|(k, v)| (k.as_str(), v)).collect();
+    let project_title = if sched.title.is_empty() {
+        "neume"
+    } else {
+        sched.title.as_str()
+    };
+    match args.format {
+        Format::Midi => {
+            let tempo = if sched.tempo.len() > 1 {
+                flatten_tempo(sched)
+            } else {
+                Vec::new()
+            };
+            // One CC bundle per voice: its own `automate` plan plus every
+            // global modulation, sampled across the arrangement (or the
+            // voice's own span when the program has no section ranges).
+            let controls_owned: Vec<Vec<neume_output::ControlPattern>> = voices
+                .iter()
+                .map(|(name, pat)| {
+                    let span = if total > 0 {
+                        total
+                    } else {
+                        pat.duration_ticks()
+                    };
+                    build_controls(sched, name, pat, bpm, ppq, span)
+                })
+                .collect();
+            let controls_per_voice: Vec<&[neume_output::ControlPattern]> =
+                controls_owned.iter().map(Vec::as_slice).collect();
+            let midi_meta = neume_output::MidiMetadata {
+                title: sched.title.as_str(),
+                composer: sched.composer.as_str(),
+                album: sched.album.as_str(),
+                meter,
+                tempo: &tempo,
+            };
+            neume_output::write_multi_voice_midi(
+                &voices,
+                &args.output,
+                bpm,
+                ppq,
+                &controls_per_voice,
+                &midi_meta,
+                min_end_tick,
+            )?;
+        }
+        Format::Lilypond => {
+            return Err(CliError::AmbiguousVoice {
+                available: voices.iter().map(|(n, _)| (*n).to_owned()).collect(),
+            });
+        }
+        Format::Musicxml => {
+            let opts = neume_output::MusicXmlOptions {
+                part_name: project_title,
+                part_id: "P1",
+                divisions: ppq,
+                ppq,
+                bar_ticks: neume_dsl::meter_bar_ticks(meter, ppq),
+                meter,
+                work_title: sched.title.as_str(),
+            };
+            neume_output::write_multi_voice_musicxml(&voices, &args.output, &opts)?;
+        }
+        Format::Rpp => {
+            let opts = neume_output::RppOptions {
+                bpm,
+                ppq,
+                bar_ticks: neume_dsl::meter_bar_ticks(meter, ppq),
+                project_title,
+            };
+            neume_output::write_rpp(&voices, &args.output, &opts)?;
+        }
+    }
+    Ok(())
 }
 
 /// Compute the arrangement's total tick count from its section plans.
@@ -668,19 +791,112 @@ mod tests {
         );
     }
 
-    #[test]
-    fn export_neu_with_ambiguous_voices_requires_track_name() {
+    /// Two-voice `.neu` source shared by the multi-voice export tests.
+    const MULTI_VOICE_NEU: &str = "voice a on drums = \"60 62\"\nvoice b on drums = \"64 65\"\n";
+
+    /// Export a two-voice `.neu` with no `--track-name` for `format` and
+    /// return the raw output bytes.
+    fn export_multi_voice(format: Format, ext: &str) -> Vec<u8> {
         let dir = tempfile::tempdir().expect("tempdir");
         let in_path = dir.path().join("multi.neu");
-        std::fs::write(
-            &in_path,
-            "voice a on drums = \"60\"\nvoice b on drums = \"62\"\n",
-        )
-        .expect("write");
+        std::fs::write(&in_path, MULTI_VOICE_NEU).expect("write");
+        let out_path = dir.path().join(format!("out.{ext}"));
         let args = ExportArgs {
             input: in_path.to_string_lossy().into_owned(),
-            output: dir.path().join("out.mid"),
+            output: out_path.clone(),
+            format,
+            bpm: Some(120.0),
+            ppq: Some(480),
+            track_name: String::new(),
+        };
+        run(&args).expect("multi-voice export ok");
+        std::fs::read(&out_path).expect("read output")
+    }
+
+    #[test]
+    fn export_neu_multi_voice_midi_writes_type1_track_per_voice() {
+        use midly::{Format as SmfFormat, MetaMessage, Smf, TrackEventKind};
+        let bytes = export_multi_voice(Format::Midi, "mid");
+        let smf = Smf::parse(&bytes).expect("parse smf");
+        // Type 1 (parallel) header, one conductor track plus one per voice.
+        assert_eq!(smf.header.format, SmfFormat::Parallel);
+        assert_eq!(smf.tracks.len(), 3, "conductor + two voices");
+        let names: Vec<String> = smf
+            .tracks
+            .iter()
+            .filter_map(|t| {
+                t.iter().find_map(|e| match e.kind {
+                    TrackEventKind::Meta(MetaMessage::TrackName(b)) => {
+                        Some(String::from_utf8_lossy(b).into_owned())
+                    }
+                    _ => None,
+                })
+            })
+            .collect();
+        assert!(
+            names.iter().any(|n| n == "a"),
+            "voice a track missing: {names:?}"
+        );
+        assert!(
+            names.iter().any(|n| n == "b"),
+            "voice b track missing: {names:?}"
+        );
+    }
+
+    #[test]
+    fn export_neu_multi_voice_musicxml_writes_part_per_voice() {
+        let bytes = export_multi_voice(Format::Musicxml, "musicxml");
+        let body = String::from_utf8(bytes).expect("utf8");
+        // One `<part-name>` per score-part; the root `<score-partwise>`
+        // shares a prefix with `<score-part>`, so count the names.
+        assert_eq!(
+            body.matches("<part-name>").count(),
+            2,
+            "expected two score-part entries"
+        );
+        assert!(body.contains("<part-name>a</part-name>"));
+        assert!(body.contains("<part-name>b</part-name>"));
+    }
+
+    #[test]
+    fn export_neu_multi_voice_rpp_writes_track_per_voice() {
+        let bytes = export_multi_voice(Format::Rpp, "rpp");
+        let body = String::from_utf8(bytes).expect("utf8");
+        assert_eq!(body.matches("<TRACK").count(), 2, "expected two RPP tracks");
+    }
+
+    #[test]
+    fn export_neu_track_name_filter_selects_one_voice_across_formats() {
+        use midly::{Format as SmfFormat, Smf};
+        let dir = tempfile::tempdir().expect("tempdir");
+        let in_path = dir.path().join("multi.neu");
+        std::fs::write(&in_path, MULTI_VOICE_NEU).expect("write");
+        let out_path = dir.path().join("one.mid");
+        let args = ExportArgs {
+            input: in_path.to_string_lossy().into_owned(),
+            output: out_path.clone(),
             format: Format::Midi,
+            bpm: Some(120.0),
+            ppq: Some(480),
+            track_name: "a".to_owned(),
+        };
+        run(&args).expect("single-voice export ok");
+        let bytes = std::fs::read(&out_path).expect("read");
+        let smf = Smf::parse(&bytes).expect("parse smf");
+        // A named filter keeps the single-track Type 0 export.
+        assert_eq!(smf.header.format, SmfFormat::SingleTrack);
+        assert_eq!(smf.tracks.len(), 1);
+    }
+
+    #[test]
+    fn export_neu_multi_voice_lilypond_requires_track_name() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let in_path = dir.path().join("multi.neu");
+        std::fs::write(&in_path, MULTI_VOICE_NEU).expect("write");
+        let args = ExportArgs {
+            input: in_path.to_string_lossy().into_owned(),
+            output: dir.path().join("out.ly"),
+            format: Format::Lilypond,
             bpm: None,
             ppq: None,
             track_name: String::new(),

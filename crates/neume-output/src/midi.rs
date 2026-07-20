@@ -123,6 +123,110 @@ fn bpm_to_tempo_us(bpm: f64) -> Result<u24, MidiWriteError> {
     Ok(u24::from(tempo as u32))
 }
 
+/// Assemble the note-on/note-off and continuous-controller events for a
+/// single voice as chronologically unsorted [`AbsoluteEvent`]s. The
+/// caller sorts them (with any conductor-track metas) before emitting.
+/// Zero-velocity events are skipped; controller channels, numbers, and
+/// values are clamped to their MIDI ranges.
+fn note_and_cc_events(
+    pattern: &Pattern<MidiEvent>,
+    controls: &[ControlPattern],
+) -> Vec<AbsoluteEvent<'static>> {
+    let mut events: Vec<AbsoluteEvent<'static>> = Vec::with_capacity(pattern.len() * 2);
+    for ev in pattern.events() {
+        if ev.velocity == 0 {
+            continue;
+        }
+        events.push(AbsoluteEvent {
+            tick: ev.start_tick,
+            priority: Priority::NoteOn,
+            kind: TrackEventKind::Midi {
+                channel: u4::from(ev.channel),
+                message: MidiMessage::NoteOn {
+                    key: u7::from(ev.pitch),
+                    vel: u7::from(ev.velocity),
+                },
+            },
+        });
+        events.push(AbsoluteEvent {
+            tick: ev.end_tick(),
+            priority: Priority::NoteOff,
+            kind: TrackEventKind::Midi {
+                channel: u4::from(ev.channel),
+                message: MidiMessage::NoteOff {
+                    key: u7::from(ev.pitch),
+                    vel: u7::from(0),
+                },
+            },
+        });
+    }
+    for cp in controls {
+        for cc in &cp.events {
+            events.push(AbsoluteEvent {
+                tick: cc.start_tick,
+                priority: Priority::ControlChange,
+                kind: TrackEventKind::Midi {
+                    channel: u4::from(cc.channel.min(15)),
+                    message: MidiMessage::Controller {
+                        controller: u7::from(cc.cc_number.min(127)),
+                        value: u7::from(cc.value.min(127)),
+                    },
+                },
+            });
+        }
+    }
+    events
+}
+
+/// Assemble the interior tempo-change metas (every entry after tick 0)
+/// as [`AbsoluteEvent`]s. The tick-0 entry, when present, sets the
+/// header `Tempo` meta and is handled by the caller, so it is skipped
+/// here. A ramp arrives already sampled to a staircase of entries.
+fn tempo_change_events(
+    tempo: &[TempoChange],
+) -> Result<Vec<AbsoluteEvent<'static>>, MidiWriteError> {
+    let mut events: Vec<AbsoluteEvent<'static>> = Vec::new();
+    for change in tempo {
+        if change.tick <= 0 {
+            continue;
+        }
+        events.push(AbsoluteEvent {
+            tick: change.tick,
+            priority: Priority::Tempo,
+            kind: TrackEventKind::Meta(MetaMessage::Tempo(bpm_to_tempo_us(change.bpm)?)),
+        });
+    }
+    Ok(events)
+}
+
+/// Delta-encode `events` (already sorted chronologically) into `track`,
+/// then append an End-of-Track meta padded so the track spans at least
+/// `min_end_tick` absolute ticks. Padding keeps every track in a Type 1
+/// arrangement the same length even when a voice finishes early.
+fn finish_track<'a>(
+    track: &mut Track<'a>,
+    events: Vec<AbsoluteEvent<'a>>,
+    min_end_tick: Option<Ticks>,
+) {
+    let mut current: Ticks = 0;
+    for ev in events {
+        let delta = (ev.tick - current).max(0) as u32;
+        track.push(TrackEvent {
+            delta: u28::from(delta),
+            kind: ev.kind,
+        });
+        current = ev.tick;
+    }
+    let eot_delta = match min_end_tick {
+        Some(end) if end > current => (end - current) as u32,
+        _ => 0,
+    };
+    track.push(TrackEvent {
+        delta: u28::from(eot_delta),
+        kind: TrackEventKind::Meta(MetaMessage::EndOfTrack),
+    });
+}
+
 /// Write `pattern` (and any optional `controls`) as a Type 0 SMF at
 /// `path`.
 ///
@@ -220,64 +324,10 @@ pub fn write_midi_with_metadata(
         .map_or(bpm, |c| c.bpm);
     let tempo = bpm_to_tempo_us(header_bpm)?;
 
-    let mut events: Vec<AbsoluteEvent<'_>> = Vec::with_capacity(pattern.len() * 2);
     // Later tempo entries interleave into the event stream as
-    // additional `Tempo` metas; a ramp arrives here already sampled to
-    // a staircase of entries.
-    for change in meta.tempo {
-        if change.tick <= 0 {
-            continue;
-        }
-        events.push(AbsoluteEvent {
-            tick: change.tick,
-            priority: Priority::Tempo,
-            kind: TrackEventKind::Meta(MetaMessage::Tempo(bpm_to_tempo_us(change.bpm)?)),
-        });
-    }
-    for ev in pattern.events() {
-        if ev.velocity == 0 {
-            continue;
-        }
-        events.push(AbsoluteEvent {
-            tick: ev.start_tick,
-            priority: Priority::NoteOn,
-            kind: TrackEventKind::Midi {
-                channel: u4::from(ev.channel),
-                message: MidiMessage::NoteOn {
-                    key: u7::from(ev.pitch),
-                    vel: u7::from(ev.velocity),
-                },
-            },
-        });
-        events.push(AbsoluteEvent {
-            tick: ev.end_tick(),
-            priority: Priority::NoteOff,
-            kind: TrackEventKind::Midi {
-                channel: u4::from(ev.channel),
-                message: MidiMessage::NoteOff {
-                    key: u7::from(ev.pitch),
-                    vel: u7::from(0),
-                },
-            },
-        });
-    }
-
-    for cp in controls {
-        for cc in &cp.events {
-            events.push(AbsoluteEvent {
-                tick: cc.start_tick,
-                priority: Priority::ControlChange,
-                kind: TrackEventKind::Midi {
-                    channel: u4::from(cc.channel.min(15)),
-                    message: MidiMessage::Controller {
-                        controller: u7::from(cc.cc_number.min(127)),
-                        value: u7::from(cc.value.min(127)),
-                    },
-                },
-            });
-        }
-    }
-
+    // additional `Tempo` metas alongside the voice's note and CC events.
+    let mut events: Vec<AbsoluteEvent<'_>> = tempo_change_events(meta.tempo)?;
+    events.extend(note_and_cc_events(pattern, controls));
     events.sort_by_key(|e| (e.tick, e.priority as u8));
 
     let mut track: Track<'_> = Track::new();
@@ -301,28 +351,129 @@ pub fn write_midi_with_metadata(
         });
     }
 
-    let mut current: Ticks = 0;
-    for ev in events {
-        let delta = (ev.tick - current).max(0) as u32;
-        track.push(TrackEvent {
-            delta: u28::from(delta),
-            kind: ev.kind,
-        });
-        current = ev.tick;
-    }
-    let eot_delta = match min_end_tick {
-        Some(end) if end > current => (end - current) as u32,
-        _ => 0,
-    };
-    track.push(TrackEvent {
-        delta: u28::from(eot_delta),
-        kind: TrackEventKind::Meta(MetaMessage::EndOfTrack),
-    });
+    finish_track(&mut track, events, min_end_tick);
 
     let smf = Smf {
         header,
         tracks: vec![track],
     };
+    smf.save(path_ref)?;
+    Ok(())
+}
+
+/// Write `voices` as a Type 1 (parallel) Standard MIDI File at `path`,
+/// one track per voice behind a leading conductor track.
+///
+/// The header is [`Format::Parallel`]. Track 0 is a conductor track
+/// carrying only timeline metadata: a track name (`meta.title`, or
+/// `"neume"` when the title is empty), the tempo timeline (a header
+/// `Tempo` from the tick-0 timeline entry or the `bpm` argument, plus
+/// one `Tempo` meta per later entry), the [`MetaMessage::TimeSignature`]
+/// derived from `meta.meter`, and a [`MetaMessage::Copyright`] when
+/// `meta.composer` or `meta.album` is present. Each following track
+/// carries one voice: a [`MetaMessage::TrackName`] from the voice name
+/// followed by that voice's note and continuous-controller events.
+///
+/// `controls_per_voice[i]` supplies the CC streams merged into voice
+/// `i`'s track; a voice with no matching entry (or an empty slice) emits
+/// notes only. `min_end_tick` pads every track's End-of-Track meta to at
+/// least that absolute tick so the conductor track and all voice tracks
+/// share one length, which is what a DAW needs when importing the
+/// parallel tracks onto a shared timeline.
+pub fn write_multi_voice_midi(
+    voices: &[(&str, &Pattern<MidiEvent>)],
+    path: impl AsRef<Path>,
+    bpm: f64,
+    ppq: u32,
+    controls_per_voice: &[&[ControlPattern]],
+    meta: &MidiMetadata<'_>,
+    min_end_tick: Option<Ticks>,
+) -> Result<(), MidiWriteError> {
+    if ppq == 0 || ppq > 0x7FFF {
+        return Err(MidiWriteError::PpqOutOfRange { ppq });
+    }
+
+    let path_ref = path.as_ref();
+    if let Some(parent) = path_ref.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+
+    let header = Header::new(Format::Parallel, Timing::Metrical(u15::from(ppq as u16)));
+
+    // The header tempo comes from the tick-0 timeline entry when a
+    // tempo timeline is supplied, falling back to the `bpm` argument.
+    let header_bpm = meta
+        .tempo
+        .iter()
+        .find(|c| c.tick <= 0)
+        .map_or(bpm, |c| c.bpm);
+    let header_tempo = bpm_to_tempo_us(header_bpm)?;
+
+    let conductor_name = if !meta.title.is_empty() {
+        meta.title.to_owned()
+    } else {
+        "neume".to_owned()
+    };
+    let copyright = meta.copyright_text();
+
+    let mut conductor: Track<'_> = Track::new();
+    conductor.push(TrackEvent {
+        delta: u28::from(0u32),
+        kind: TrackEventKind::Meta(MetaMessage::TrackName(conductor_name.as_bytes())),
+    });
+    conductor.push(TrackEvent {
+        delta: u28::from(0u32),
+        kind: TrackEventKind::Meta(MetaMessage::Tempo(header_tempo)),
+    });
+    conductor.push(TrackEvent {
+        delta: u28::from(0u32),
+        kind: TrackEventKind::Meta(time_signature_meta(meta.meter)),
+    });
+    if !copyright.is_empty() {
+        conductor.push(TrackEvent {
+            delta: u28::from(0u32),
+            kind: TrackEventKind::Meta(MetaMessage::Copyright(copyright.as_bytes())),
+        });
+    }
+    let mut conductor_events = tempo_change_events(meta.tempo)?;
+    conductor_events.sort_by_key(|e| (e.tick, e.priority as u8));
+    finish_track(&mut conductor, conductor_events, min_end_tick);
+
+    // Resolve every voice's track name up front so the name storage
+    // outlives the `TrackName` metas that borrow it.
+    let resolved_names: Vec<String> = voices
+        .iter()
+        .map(|(name, pattern)| {
+            if !name.is_empty() {
+                (*name).to_owned()
+            } else if !pattern.name.is_empty() {
+                pattern.name.clone()
+            } else {
+                "neume".to_owned()
+            }
+        })
+        .collect();
+
+    let mut tracks: Vec<Track<'_>> = Vec::with_capacity(voices.len() + 1);
+    tracks.push(conductor);
+
+    for (i, (_name, pattern)) in voices.iter().enumerate() {
+        let controls: &[ControlPattern] = controls_per_voice.get(i).copied().unwrap_or(&[]);
+        let mut events = note_and_cc_events(pattern, controls);
+        events.sort_by_key(|e| (e.tick, e.priority as u8));
+
+        let mut track: Track<'_> = Track::new();
+        track.push(TrackEvent {
+            delta: u28::from(0u32),
+            kind: TrackEventKind::Meta(MetaMessage::TrackName(resolved_names[i].as_bytes())),
+        });
+        finish_track(&mut track, events, min_end_tick);
+        tracks.push(track);
+    }
+
+    let smf = Smf { header, tracks };
     smf.save(path_ref)?;
     Ok(())
 }
@@ -603,6 +754,159 @@ mod tests {
             assert!(w[1].0 > w[0].0, "ticks not increasing: {metas:?}");
             assert!(w[1].1 < w[0].1, "tempo not rising: {metas:?}");
         }
+    }
+
+    #[test]
+    fn multi_voice_writes_parallel_smf_with_conductor_and_one_track_per_voice() {
+        let lead = Pattern::from_events(
+            [
+                MidiEvent::new(0, 480, 60, 100, 0).unwrap(),
+                MidiEvent::new(480, 480, 62, 100, 0).unwrap(),
+            ],
+            "lead",
+        );
+        let bass = Pattern::from_events([MidiEvent::new(0, 960, 36, 90, 1).unwrap()], "bass");
+        let voices: Vec<(&str, &Pattern<MidiEvent>)> = vec![("lead", &lead), ("bass", &bass)];
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("quartet.mid");
+        let meta = MidiMetadata {
+            title: "Duet",
+            composer: "",
+            album: "",
+            meter: Meter::standard(),
+            tempo: &[],
+        };
+        write_multi_voice_midi(&voices, &path, 120.0, 480, &[], &meta, None).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let smf = Smf::parse(&bytes).unwrap();
+        // A Type 1 (parallel) header, one conductor track plus one track
+        // per voice: 1 + 2 = 3.
+        assert_eq!(smf.header.format, Format::Parallel);
+        assert_eq!(smf.tracks.len(), voices.len() + 1);
+
+        // The conductor track carries tempo and time-signature metas but
+        // no note-on events.
+        let conductor = &smf.tracks[0];
+        let conductor_notes = conductor
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e.kind,
+                    TrackEventKind::Midi {
+                        message: MidiMessage::NoteOn { .. },
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(conductor_notes, 0, "conductor track must hold no notes");
+        assert!(
+            conductor
+                .iter()
+                .any(|e| matches!(e.kind, TrackEventKind::Meta(MetaMessage::Tempo(_)))),
+            "conductor track must carry the tempo meta"
+        );
+        assert!(
+            conductor
+                .iter()
+                .any(|e| matches!(e.kind, TrackEventKind::Meta(MetaMessage::TimeSignature(..)))),
+            "conductor track must carry the time-signature meta"
+        );
+
+        // Each voice track names itself and carries only its own notes.
+        let track_name = |trk: &midly::Track<'_>| -> Option<String> {
+            trk.iter().find_map(|e| match e.kind {
+                TrackEventKind::Meta(MetaMessage::TrackName(b)) => {
+                    Some(String::from_utf8_lossy(b).into_owned())
+                }
+                _ => None,
+            })
+        };
+        assert_eq!(track_name(&smf.tracks[1]).as_deref(), Some("lead"));
+        assert_eq!(track_name(&smf.tracks[2]).as_deref(), Some("bass"));
+        let note_ons = |trk: &midly::Track<'_>| -> usize {
+            trk.iter()
+                .filter(|e| matches!(
+                    e.kind,
+                    TrackEventKind::Midi { message: MidiMessage::NoteOn { vel, .. }, .. } if vel.as_int() > 0
+                ))
+                .count()
+        };
+        assert_eq!(note_ons(&smf.tracks[1]), 2, "lead has two notes");
+        assert_eq!(note_ons(&smf.tracks[2]), 1, "bass has one note");
+    }
+
+    #[test]
+    fn multi_voice_min_end_tick_pads_every_track_to_the_same_length() {
+        let long = Pattern::from_events([MidiEvent::new(0, 1920, 60, 100, 0).unwrap()], "long");
+        let short = Pattern::from_events([MidiEvent::new(0, 240, 62, 100, 0).unwrap()], "short");
+        let voices: Vec<(&str, &Pattern<MidiEvent>)> = vec![("long", &long), ("short", &short)];
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("padded.mid");
+        write_multi_voice_midi(
+            &voices,
+            &path,
+            120.0,
+            480,
+            &[],
+            &MidiMetadata::default(),
+            Some(96_000),
+        )
+        .unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let smf = Smf::parse(&bytes).unwrap();
+        let total =
+            |trk: &midly::Track<'_>| -> u32 { trk.iter().map(|te| u32::from(te.delta)).sum() };
+        for trk in &smf.tracks {
+            assert_eq!(total(trk), 96_000, "every track ends at the padded tick");
+        }
+    }
+
+    #[test]
+    fn multi_voice_merges_per_voice_control_streams() {
+        use crate::control::{ControlEvent, ControlPattern};
+        let a = Pattern::from_events([MidiEvent::new(0, 480, 60, 100, 0).unwrap()], "a");
+        let b = Pattern::from_events([MidiEvent::new(0, 480, 62, 100, 1).unwrap()], "b");
+        let voices: Vec<(&str, &Pattern<MidiEvent>)> = vec![("a", &a), ("b", &b)];
+        let controls_b = vec![ControlPattern::new(
+            "b mod",
+            vec![ControlEvent {
+                start_tick: 0,
+                cc_number: 74,
+                value: 64,
+                channel: 1,
+            }],
+        )];
+        let controls_per_voice: Vec<&[ControlPattern]> = vec![&[], &controls_b];
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cc.mid");
+        write_multi_voice_midi(
+            &voices,
+            &path,
+            120.0,
+            480,
+            &controls_per_voice,
+            &MidiMetadata::default(),
+            None,
+        )
+        .unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let smf = Smf::parse(&bytes).unwrap();
+        let controllers = |trk: &midly::Track<'_>| -> usize {
+            trk.iter()
+                .filter(|e| {
+                    matches!(
+                        e.kind,
+                        TrackEventKind::Midi {
+                            message: MidiMessage::Controller { .. },
+                            ..
+                        }
+                    )
+                })
+                .count()
+        };
+        assert_eq!(controllers(&smf.tracks[1]), 0, "voice a has no controllers");
+        assert_eq!(controllers(&smf.tracks[2]), 1, "voice b carries its CC");
     }
 
     #[test]
