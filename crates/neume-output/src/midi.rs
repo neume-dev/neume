@@ -33,6 +33,37 @@ pub enum MidiWriteError {
     Io(#[from] std::io::Error),
 }
 
+/// File-level metadata forwarded into a Standard MIDI File.
+///
+/// `title`, when non-empty, is used as the track name whenever the
+/// caller passes an empty `track_name`. `composer` and `album`, when
+/// present, are emitted as a single `MetaMessage::Copyright` meta at
+/// tick 0.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct MidiMetadata<'a> {
+    /// Work title. Used as the track-name fallback when the explicit
+    /// `track_name` is empty.
+    pub title: &'a str,
+    /// Composer credit, emitted into the copyright meta.
+    pub composer: &'a str,
+    /// Album/collection credit, emitted into the copyright meta.
+    pub album: &'a str,
+}
+
+impl MidiMetadata<'_> {
+    /// Assemble the copyright-meta text from `composer`/`album`.
+    /// Returns an empty string when both are absent, in which case no
+    /// copyright meta is emitted.
+    fn copyright_text(&self) -> String {
+        match (self.composer.is_empty(), self.album.is_empty()) {
+            (false, false) => format!("{}, {}", self.composer, self.album),
+            (false, true) => self.composer.to_owned(),
+            (true, false) => self.album.to_owned(),
+            (true, true) => String::new(),
+        }
+    }
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Priority {
     NoteOff = 0,
@@ -71,6 +102,9 @@ fn bpm_to_tempo_us(bpm: f64) -> Result<u24, MidiWriteError> {
 /// same arrangement. Passing the arrangement's total tick count
 /// keeps every per-voice MIDI file the same length, which is what
 /// DAWs need when each voice is imported onto its own track.
+///
+/// This forwards no file metadata; call [`write_midi_with_metadata`]
+/// to embed a title, composer, or album.
 pub fn write_midi(
     pattern: &Pattern<MidiEvent>,
     path: impl AsRef<Path>,
@@ -79,6 +113,39 @@ pub fn write_midi(
     track_name: &str,
     controls: &[ControlPattern],
     min_end_tick: Option<Ticks>,
+) -> Result<(), MidiWriteError> {
+    write_midi_with_metadata(
+        pattern,
+        path,
+        bpm,
+        ppq,
+        track_name,
+        controls,
+        min_end_tick,
+        &MidiMetadata::default(),
+    )
+}
+
+/// Write `pattern` as a Type 0 SMF, embedding file [`MidiMetadata`].
+///
+/// Behaves exactly like [`write_midi`] for the note, control, tempo,
+/// and End-of-Track content. In addition:
+///
+/// - When `track_name` is empty and `meta.title` is non-empty, the
+///   title becomes the track name (before the `pattern.name` and
+///   `"neume"` fallbacks).
+/// - When `meta.composer` or `meta.album` is present, a
+///   `MetaMessage::Copyright` carrying `"composer, album"` (whichever
+///   are present) is emitted at tick 0.
+pub fn write_midi_with_metadata(
+    pattern: &Pattern<MidiEvent>,
+    path: impl AsRef<Path>,
+    bpm: f64,
+    ppq: u32,
+    track_name: &str,
+    controls: &[ControlPattern],
+    min_end_tick: Option<Ticks>,
+    meta: &MidiMetadata<'_>,
 ) -> Result<(), MidiWriteError> {
     if ppq == 0 || ppq > 0x7FFF {
         return Err(MidiWriteError::PpqOutOfRange { ppq });
@@ -95,11 +162,15 @@ pub fn write_midi(
 
     let resolved_name = if !track_name.is_empty() {
         track_name.to_owned()
+    } else if !meta.title.is_empty() {
+        meta.title.to_owned()
     } else if !pattern.name.is_empty() {
         pattern.name.clone()
     } else {
         "neume".to_owned()
     };
+
+    let copyright = meta.copyright_text();
 
     let tempo = bpm_to_tempo_us(bpm)?;
 
@@ -159,6 +230,12 @@ pub fn write_midi(
         delta: u28::from(0u32),
         kind: TrackEventKind::Meta(MetaMessage::Tempo(tempo)),
     });
+    if !copyright.is_empty() {
+        track.push(TrackEvent {
+            delta: u28::from(0u32),
+            kind: TrackEventKind::Meta(MetaMessage::Copyright(copyright.as_bytes())),
+        });
+    }
 
     let mut current: Ticks = 0;
     for ev in events {
@@ -239,6 +316,104 @@ mod tests {
             ))
             .count();
         assert_eq!(note_ons, 4);
+    }
+
+    #[test]
+    fn metadata_title_names_track_when_track_name_empty() {
+        let pat = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "voicepat");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("titled.mid");
+        let meta = MidiMetadata {
+            title: "Quartet in C",
+            composer: "",
+            album: "",
+        };
+        write_midi_with_metadata(&pat, &path, 120.0, 480, "", &[], None, &meta).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let smf = Smf::parse(&bytes).unwrap();
+        let name = smf.tracks[0].iter().find_map(|e| match e.kind {
+            TrackEventKind::Meta(MetaMessage::TrackName(b)) => {
+                Some(String::from_utf8_lossy(b).into_owned())
+            }
+            _ => None,
+        });
+        assert_eq!(name.as_deref(), Some("Quartet in C"));
+    }
+
+    #[test]
+    fn explicit_track_name_wins_over_metadata_title() {
+        let pat = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "voicepat");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("explicit.mid");
+        let meta = MidiMetadata {
+            title: "Quartet in C",
+            composer: "",
+            album: "",
+        };
+        write_midi_with_metadata(&pat, &path, 120.0, 480, "lead", &[], None, &meta).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let smf = Smf::parse(&bytes).unwrap();
+        let name = smf.tracks[0].iter().find_map(|e| match e.kind {
+            TrackEventKind::Meta(MetaMessage::TrackName(b)) => {
+                Some(String::from_utf8_lossy(b).into_owned())
+            }
+            _ => None,
+        });
+        assert_eq!(name.as_deref(), Some("lead"));
+    }
+
+    #[test]
+    fn composer_and_album_emit_copyright_meta_at_tick_zero() {
+        let pat = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "p");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("credited.mid");
+        let meta = MidiMetadata {
+            title: "",
+            composer: "J. S. Bach",
+            album: "Inventions and Sinfonias",
+        };
+        write_midi_with_metadata(&pat, &path, 120.0, 480, "p", &[], None, &meta).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let smf = Smf::parse(&bytes).unwrap();
+        let mut abs: u32 = 0;
+        let mut copyright: Option<(u32, String)> = None;
+        for e in smf.tracks[0].iter() {
+            abs += u32::from(e.delta);
+            if let TrackEventKind::Meta(MetaMessage::Copyright(b)) = e.kind {
+                copyright = Some((abs, String::from_utf8_lossy(b).into_owned()));
+            }
+        }
+        let (tick, text) = copyright.expect("copyright meta present");
+        assert_eq!(tick, 0);
+        assert!(text.contains("J. S. Bach"), "composer missing: {text}");
+        assert!(
+            text.contains("Inventions and Sinfonias"),
+            "album missing: {text}"
+        );
+    }
+
+    #[test]
+    fn absent_credits_emit_no_copyright_meta() {
+        let pat = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "p");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("plain.mid");
+        write_midi_with_metadata(
+            &pat,
+            &path,
+            120.0,
+            480,
+            "p",
+            &[],
+            None,
+            &MidiMetadata::default(),
+        )
+        .unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let smf = Smf::parse(&bytes).unwrap();
+        let has_copyright = smf.tracks[0]
+            .iter()
+            .any(|e| matches!(e.kind, TrackEventKind::Meta(MetaMessage::Copyright(_))));
+        assert!(!has_copyright);
     }
 
     #[test]

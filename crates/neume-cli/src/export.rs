@@ -50,6 +50,16 @@ pub struct ExportArgs {
     pub track_name: String,
 }
 
+/// File metadata (`@title`/`@composer`/`@album`) forwarded from a
+/// `.neu` schedule into the export writers. Empty for JSON input,
+/// which carries no directives.
+#[derive(Clone, Debug, Default)]
+struct ExportMeta {
+    title: String,
+    composer: String,
+    album: String,
+}
+
 fn read_input(input: &str) -> Result<String, CliError> {
     if input == "-" {
         let mut buf = String::new();
@@ -70,7 +80,7 @@ pub fn run(args: &ExportArgs) -> Result<(), CliError> {
     };
     let is_neu = path.is_some_and(|p| p.extension().is_some_and(|e| e == "neu"));
 
-    let (pattern, bpm, ppq, track_name, min_end_tick) = if is_neu {
+    let (pattern, bpm, ppq, track_name, min_end_tick, meta) = if is_neu {
         load_from_neu(&source, args)?
     } else {
         let pat: Pattern<MidiEvent> = serde_json::from_str(&source)?;
@@ -81,10 +91,10 @@ pub fn run(args: &ExportArgs) -> Result<(), CliError> {
         } else {
             args.track_name.clone()
         };
-        (pat, bpm, ppq, name, None)
+        (pat, bpm, ppq, name, None, ExportMeta::default())
     };
 
-    emit(&pattern, args, bpm, ppq, &track_name, min_end_tick)
+    emit(&pattern, args, bpm, ppq, &track_name, min_end_tick, &meta)
 }
 
 fn load_from_neu(
@@ -97,6 +107,7 @@ fn load_from_neu(
         u32,
         String,
         Option<neume_core::ticks::Ticks>,
+        ExportMeta,
     ),
     CliError,
 > {
@@ -128,7 +139,12 @@ fn load_from_neu(
         })?;
     let total = arrangement_total_ticks(&sched);
     let end_tick = if total > 0 { Some(total) } else { None };
-    Ok((pattern, bpm, ppq, chosen.to_owned(), end_tick))
+    let meta = ExportMeta {
+        title: sched.title.clone(),
+        composer: sched.composer.clone(),
+        album: sched.album.clone(),
+    };
+    Ok((pattern, bpm, ppq, chosen.to_owned(), end_tick, meta))
 }
 
 /// Compute the arrangement's total tick count from its section plans.
@@ -154,20 +170,40 @@ fn emit(
     ppq: u32,
     track_name: &str,
     min_end_tick: Option<neume_core::ticks::Ticks>,
+    meta: &ExportMeta,
 ) -> Result<(), CliError> {
     match args.format {
         Format::Midi => {
-            neume_output::write_midi(
+            // Track-name precedence: an explicit `--track-name`, then
+            // the schedule `@title`, then the voice/pattern name.
+            let midi_track_name: &str = if !args.track_name.is_empty() {
+                args.track_name.as_str()
+            } else if !meta.title.is_empty() {
+                meta.title.as_str()
+            } else {
+                track_name
+            };
+            let midi_meta = neume_output::MidiMetadata {
+                title: meta.title.as_str(),
+                composer: meta.composer.as_str(),
+                album: meta.album.as_str(),
+            };
+            neume_output::write_midi_with_metadata(
                 pattern,
                 &args.output,
                 bpm,
                 ppq,
-                track_name,
+                midi_track_name,
                 &[],
                 min_end_tick,
+                &midi_meta,
             )?;
         }
         Format::Lilypond => {
+            // LilyPond emission is grammar-driven via
+            // `pattern_to_lilypond`, which carries no header channel;
+            // `@title`/`@composer`/`@album` are not represented in the
+            // emitted `.ly` output.
             let _ = (bpm, ppq, track_name);
             let bytes = neume_foreign::pattern_to_lilypond(pattern)
                 .map_err(|e| CliError::Output(format!("lilypond emit: {e}")))?;
@@ -185,9 +221,14 @@ fn emit(
                 divisions: ppq,
                 ppq,
                 bar_ticks: neume_core::ticks::BAR,
-                work_title: "",
+                work_title: meta.title.as_str(),
             };
-            neume_output::write_musicxml(pattern, &args.output, &opts)?;
+            neume_output::write_musicxml_with_composer(
+                pattern,
+                &args.output,
+                &opts,
+                meta.composer.as_str(),
+            )?;
         }
         Format::Rpp => {
             let voice_name = if track_name.is_empty() {
@@ -195,11 +236,16 @@ fn emit(
             } else {
                 track_name
             };
+            let project_title = if meta.title.is_empty() {
+                "neume"
+            } else {
+                meta.title.as_str()
+            };
             let opts = neume_output::RppOptions {
                 bpm,
                 ppq,
                 bar_ticks: neume_core::ticks::BAR,
-                project_title: "neume",
+                project_title,
             };
             neume_output::write_rpp(&[(voice_name, pattern)], &args.output, &opts)?;
         }
@@ -279,6 +325,85 @@ mod tests {
         let bytes = run_export_to_temp(Format::Rpp, "rpp");
         let golden = include_bytes!("../tests/golden/fixture.rpp");
         assert_eq!(bytes.as_slice(), golden.as_slice());
+    }
+
+    /// Export a `.neu` carrying `@title`/`@composer`/`@album` and
+    /// return the raw output bytes for the given format.
+    fn export_metadata_neu(format: Format, ext: &str, track_name: &str) -> Vec<u8> {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let in_path = dir.path().join("meta.neu");
+        std::fs::write(
+            &in_path,
+            "@title 'Quartet in C'\n@composer 'J. S. Bach'\n@album 'Inventions'\nvoice solo on drums = \"60 62 64 65\"\n",
+        )
+        .expect("write input");
+        let out_path = dir.path().join(format!("out.{ext}"));
+        let args = ExportArgs {
+            input: in_path.to_string_lossy().into_owned(),
+            output: out_path.clone(),
+            format,
+            bpm: Some(120.0),
+            ppq: Some(480),
+            track_name: track_name.to_owned(),
+        };
+        run(&args).expect("export ok");
+        std::fs::read(&out_path).expect("read output")
+    }
+
+    #[test]
+    fn export_metadata_neu_to_musicxml_emits_work_and_creator() {
+        let bytes = export_metadata_neu(Format::Musicxml, "musicxml", "");
+        let body = String::from_utf8(bytes).expect("utf8");
+        assert!(body.contains("<work-title>Quartet in C</work-title>"));
+        assert!(body.contains(r#"<creator type="composer">J. S. Bach</creator>"#));
+    }
+
+    #[test]
+    fn export_metadata_neu_to_midi_names_track_and_credits_composer() {
+        use midly::{MetaMessage, Smf, TrackEventKind};
+        let bytes = export_metadata_neu(Format::Midi, "mid", "");
+        let smf = Smf::parse(&bytes).expect("parse smf");
+        let track = &smf.tracks[0];
+        let name = track.iter().find_map(|e| match e.kind {
+            TrackEventKind::Meta(MetaMessage::TrackName(b)) => {
+                Some(String::from_utf8_lossy(b).into_owned())
+            }
+            _ => None,
+        });
+        assert_eq!(name.as_deref(), Some("Quartet in C"));
+        let copyright = track.iter().find_map(|e| match e.kind {
+            TrackEventKind::Meta(MetaMessage::Copyright(b)) => {
+                Some(String::from_utf8_lossy(b).into_owned())
+            }
+            _ => None,
+        });
+        assert!(
+            copyright
+                .as_deref()
+                .is_some_and(|c| c.contains("J. S. Bach")),
+            "copyright meta missing composer: {copyright:?}"
+        );
+    }
+
+    #[test]
+    fn export_metadata_neu_to_midi_track_name_flag_wins() {
+        use midly::{MetaMessage, Smf, TrackEventKind};
+        let bytes = export_metadata_neu(Format::Midi, "mid", "solo");
+        let smf = Smf::parse(&bytes).expect("parse smf");
+        let name = smf.tracks[0].iter().find_map(|e| match e.kind {
+            TrackEventKind::Meta(MetaMessage::TrackName(b)) => {
+                Some(String::from_utf8_lossy(b).into_owned())
+            }
+            _ => None,
+        });
+        assert_eq!(name.as_deref(), Some("solo"));
+    }
+
+    #[test]
+    fn export_metadata_neu_to_rpp_sets_projtitle() {
+        let bytes = export_metadata_neu(Format::Rpp, "rpp", "");
+        let body = String::from_utf8(bytes).expect("utf8");
+        assert!(body.contains("PROJTITLE \"Quartet in C\""));
     }
 
     #[test]

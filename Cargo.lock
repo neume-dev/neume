@@ -1952,6 +1952,7 @@ dependencies = [
  "cpal",
  "ctrlc",
  "hound",
+ "midly",
  "neume-cat",
  "neume-core",
  "neume-dsl",

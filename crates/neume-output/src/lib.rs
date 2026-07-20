@@ -12,8 +12,9 @@ pub mod musicxml;
 pub mod rpp;
 
 pub use crate::control::{ControlEvent, ControlPattern};
-pub use crate::midi::{MidiWriteError, write_midi};
+pub use crate::midi::{MidiMetadata, MidiWriteError, write_midi, write_midi_with_metadata};
 pub use crate::musicxml::{
     MusicXmlError, MusicXmlOptions, write_multi_voice_musicxml, write_musicxml,
+    write_musicxml_with_composer,
 };
 pub use crate::rpp::{RppOptions, write_rpp};

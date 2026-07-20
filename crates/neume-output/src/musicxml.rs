@@ -81,6 +81,32 @@ fn write_text<W: std::io::Write>(
     Ok(())
 }
 
+/// Emit the optional `<work>` and `<identification>` header blocks.
+/// The `<work-title>` element appears only when `work_title` is
+/// non-empty; the `<identification><creator type="composer">` element
+/// appears only when `composer` is non-empty.
+fn write_header_meta<W: std::io::Write>(
+    w: &mut Writer<W>,
+    work_title: &str,
+    composer: &str,
+) -> quick_xml::Result<()> {
+    if !work_title.is_empty() {
+        w.write_event(XmlEvent::Start(BytesStart::new("work")))?;
+        write_text(w, "work-title", work_title)?;
+        w.write_event(XmlEvent::End(BytesEnd::new("work")))?;
+    }
+    if !composer.is_empty() {
+        w.write_event(XmlEvent::Start(BytesStart::new("identification")))?;
+        let mut creator = BytesStart::new("creator");
+        creator.push_attribute(("type", "composer"));
+        w.write_event(XmlEvent::Start(creator))?;
+        w.write_event(XmlEvent::Text(BytesText::new(composer)))?;
+        w.write_event(XmlEvent::End(BytesEnd::new("creator")))?;
+        w.write_event(XmlEvent::End(BytesEnd::new("identification")))?;
+    }
+    Ok(())
+}
+
 fn write_attributes_block<W: std::io::Write>(
     w: &mut Writer<W>,
     divisions: u32,
@@ -233,10 +259,26 @@ fn write_part<W: std::io::Write>(
 }
 
 /// Write `pattern` as a single-part MusicXML 4.0 document.
+///
+/// This emits no `<creator>` credit; call
+/// [`write_musicxml_with_composer`] to add a `<identification>` block.
 pub fn write_musicxml(
     pattern: &Pattern<MidiEvent>,
     path: impl AsRef<Path>,
     opts: &MusicXmlOptions<'_>,
+) -> Result<(), MusicXmlError> {
+    write_musicxml_with_composer(pattern, path, opts, "")
+}
+
+/// Write `pattern` as a single-part MusicXML 4.0 document, adding a
+/// `<identification><creator type="composer">` block when `composer`
+/// is non-empty. The `<work-title>` comes from `opts.work_title` as in
+/// [`write_musicxml`].
+pub fn write_musicxml_with_composer(
+    pattern: &Pattern<MidiEvent>,
+    path: impl AsRef<Path>,
+    opts: &MusicXmlOptions<'_>,
+    composer: &str,
 ) -> Result<(), MusicXmlError> {
     let path_ref = path.as_ref();
     if let Some(parent) = path_ref.parent() {
@@ -253,11 +295,7 @@ pub fn write_musicxml(
         score.push_attribute(("version", "4.0"));
         w.write_event(XmlEvent::Start(score))?;
 
-        if !opts.work_title.is_empty() {
-            w.write_event(XmlEvent::Start(BytesStart::new("work")))?;
-            write_text(&mut w, "work-title", opts.work_title)?;
-            w.write_event(XmlEvent::End(BytesEnd::new("work")))?;
-        }
+        write_header_meta(&mut w, opts.work_title, composer)?;
 
         w.write_event(XmlEvent::Start(BytesStart::new("part-list")))?;
         let mut score_part = BytesStart::new("score-part");
@@ -308,11 +346,7 @@ pub fn write_multi_voice_musicxml(
         score.push_attribute(("version", "4.0"));
         w.write_event(XmlEvent::Start(score))?;
 
-        if !opts.work_title.is_empty() {
-            w.write_event(XmlEvent::Start(BytesStart::new("work")))?;
-            write_text(&mut w, "work-title", opts.work_title)?;
-            w.write_event(XmlEvent::End(BytesEnd::new("work")))?;
-        }
+        write_header_meta(&mut w, opts.work_title, "")?;
 
         w.write_event(XmlEvent::Start(BytesStart::new("part-list")))?;
         for (i, (name, _)) in voices.iter().enumerate() {
@@ -460,6 +494,32 @@ mod tests {
         // divisions == ppq == 480, so one tick equals one division; a
         // bar of BAR ticks is BAR divisions.
         assert_eq!(total, BAR);
+    }
+
+    #[test]
+    fn composer_emits_identification_creator() {
+        let p = Pattern::from_events([MidiEvent::new(0, 480, 60, 100, 0).unwrap()], "p");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("titled.musicxml");
+        let opts = MusicXmlOptions {
+            work_title: "Quartet in C",
+            ..MusicXmlOptions::default()
+        };
+        write_musicxml_with_composer(&p, &path, &opts, "J. S. Bach").unwrap();
+        let body = std::fs::read_to_string(&path).unwrap();
+        assert!(body.contains("<work-title>Quartet in C</work-title>"));
+        assert!(body.contains("<identification>"));
+        assert!(body.contains(r#"<creator type="composer">J. S. Bach</creator>"#));
+    }
+
+    #[test]
+    fn no_composer_omits_identification() {
+        let p = Pattern::from_events([MidiEvent::new(0, 480, 60, 100, 0).unwrap()], "p");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("plain.musicxml");
+        write_musicxml(&p, &path, &MusicXmlOptions::default()).unwrap();
+        let body = std::fs::read_to_string(&path).unwrap();
+        assert!(!body.contains("<identification>"));
     }
 
     #[test]
