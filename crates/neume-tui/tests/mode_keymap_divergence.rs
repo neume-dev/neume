@@ -123,3 +123,94 @@ fn help_command_works_in_improv_mode() {
     h.run_command("help");
     assert_eq!(h.app_mut().show_help, !before);
 }
+
+/// Mutate `app` into a single overlay-open state.
+type OverlaySetup = fn(&mut neume_tui::App);
+
+/// Every shared overlay the mode renderers draw, paired with a needle
+/// that appears in that overlay's title once it is drawn. The set is
+/// deliberately exhaustive over the input-capturing overlays that used
+/// to be listed per-mode (and had drifted): the log pane was drawn
+/// only in improv and the preset picker only in composition.
+fn shared_overlay_cases() -> Vec<(&'static str, OverlaySetup, &'static str)> {
+    vec![
+        (
+            "log pane",
+            (|app| app.show_log = true) as OverlaySetup,
+            "log (",
+        ),
+        (
+            "preset picker",
+            (|app| {
+                app.preset_picker = Some(neume_tui::widgets::preset_picker::PresetPicker::new(
+                    "lead".to_owned(),
+                    0,
+                    Some("Prophet-5 V".to_owned()),
+                    "deadbeefdeadbeefdeadbeefdeadbeef".to_owned(),
+                    Vec::new(),
+                ));
+            }) as OverlaySetup,
+            "Insert Preset",
+        ),
+        (
+            "help overlay",
+            (|app| app.show_help = true) as OverlaySetup,
+            "help",
+        ),
+        (
+            "language-view picker",
+            (|app| app.show_language_view = true) as OverlaySetup,
+            "Language View",
+        ),
+    ]
+}
+
+/// Render `app` (already switched to the desired mode) with the overlay
+/// configured, and return whether its title needle is on screen.
+fn overlay_visible(mut h: E2eApp, setup: OverlaySetup, needle: &str) -> bool {
+    setup(h.app_mut());
+    h.render();
+    h.screen().contains(needle)
+}
+
+#[test]
+fn drawable_overlays_identical_across_modes() {
+    for (name, setup, needle) in shared_overlay_cases() {
+        let in_composition = overlay_visible(fresh_composition(), setup, needle);
+        let in_improv = overlay_visible(fresh_improv(), setup, needle);
+        assert!(
+            in_composition,
+            "overlay `{name}` (needle `{needle}`) not drawn in composition mode",
+        );
+        assert!(
+            in_improv,
+            "overlay `{name}` (needle `{needle}`) not drawn in improv mode",
+        );
+        assert_eq!(
+            in_composition, in_improv,
+            "overlay `{name}` visibility diverges between modes",
+        );
+    }
+}
+
+#[test]
+fn preset_picker_drawn_in_improv_mode() {
+    // Regression: opening the preset picker in improv used to trap
+    // input behind an overlay that was never drawn.
+    let case = &shared_overlay_cases()[1];
+    assert!(
+        overlay_visible(fresh_improv(), case.1, case.2),
+        "preset picker must be visible in improv mode",
+    );
+}
+
+#[test]
+fn log_pane_drawn_in_composition_mode() {
+    // Regression: M-l used to open the log pane invisibly in
+    // composition mode.
+    let case = &shared_overlay_cases()[0];
+    assert!(
+        overlay_visible(fresh_composition(), case.1, case.2),
+        "log pane must be visible in composition mode",
+    );
+}
