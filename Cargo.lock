@@ -1919,8 +1919,8 @@ name = "neume-bus"
 version = "0.1.0"
 dependencies = [
  "neume-cat",
- "panproto-gat 0.48.3",
- "panproto-schema 0.48.3",
+ "panproto-gat",
+ "panproto-schema",
  "proptest",
  "serde",
  "serde_json",
@@ -1932,12 +1932,12 @@ name = "neume-cat"
 version = "0.1.0"
 dependencies = [
  "neume-core",
- "panproto-expr 0.48.3",
- "panproto-gat 0.48.3",
- "panproto-lens 0.48.3",
+ "panproto-expr",
+ "panproto-gat",
+ "panproto-lens",
  "panproto-lens-dsl",
- "panproto-mig 0.48.3",
- "panproto-schema 0.48.3",
+ "panproto-mig",
+ "panproto-schema",
  "panproto-theory-dsl",
  "proptest",
  "serde",
@@ -1966,7 +1966,7 @@ dependencies = [
  "neume-output",
  "neume-rt",
  "neume-synth",
- "panproto-gat 0.48.3",
+ "panproto-gat",
  "panproto-vcs",
  "predicates",
  "serde",
@@ -1980,9 +1980,9 @@ dependencies = [
 name = "neume-core"
 version = "0.1.0"
 dependencies = [
- "panproto-gat 0.48.3",
- "panproto-mig 0.48.3",
- "panproto-schema 0.48.3",
+ "panproto-gat",
+ "panproto-mig",
+ "panproto-schema",
  "panproto-vcs",
  "proptest",
  "serde",
@@ -2013,11 +2013,11 @@ dependencies = [
  "neume-genres",
  "neume-grammar",
  "neume-lens",
- "panproto-expr 0.48.3",
- "panproto-gat 0.48.3",
- "panproto-lens 0.48.3",
- "panproto-mig 0.48.3",
- "panproto-schema 0.48.3",
+ "panproto-expr",
+ "panproto-gat",
+ "panproto-lens",
+ "panproto-mig",
+ "panproto-schema",
  "proptest",
  "rand 0.10.1",
  "rand_chacha 0.10.0",
@@ -2042,8 +2042,8 @@ name = "neume-effect"
 version = "0.1.0"
 dependencies = [
  "neume-cat",
- "panproto-gat 0.48.3",
- "panproto-schema 0.48.3",
+ "panproto-gat",
+ "panproto-schema",
  "proptest",
  "rand 0.10.1",
  "rand_chacha 0.10.0",
@@ -2072,12 +2072,12 @@ dependencies = [
  "neume-dsp",
  "neume-effect",
  "neume-grammar",
- "panproto-gat 0.50.0",
+ "panproto-gat",
  "panproto-grammars",
- "panproto-lens 0.50.0",
- "panproto-mig 0.50.0",
+ "panproto-lens",
+ "panproto-mig",
  "panproto-parse",
- "panproto-schema 0.50.0",
+ "panproto-schema",
  "serde",
  "serde_json",
  "thiserror 2.0.18",
@@ -2110,8 +2110,8 @@ name = "neume-hierarchy"
 version = "0.1.0"
 dependencies = [
  "neume-core",
- "panproto-gat 0.48.3",
- "panproto-schema 0.48.3",
+ "panproto-gat",
+ "panproto-schema",
  "serde",
  "serde_json",
  "thiserror 2.0.18",
@@ -2124,8 +2124,8 @@ dependencies = [
  "neume-core",
  "neume-olog",
  "panproto-check",
- "panproto-gat 0.48.3",
- "panproto-schema 0.48.3",
+ "panproto-gat",
+ "panproto-schema",
  "panproto-vcs",
  "tempfile",
  "thiserror 2.0.18",
@@ -2171,8 +2171,8 @@ version = "0.1.0"
 dependencies = [
  "neume-cat",
  "neume-core",
- "panproto-gat 0.48.3",
- "panproto-schema 0.48.3",
+ "panproto-gat",
+ "panproto-schema",
  "thiserror 2.0.18",
 ]
 
@@ -2193,10 +2193,10 @@ name = "neume-recipe"
 version = "0.1.0"
 dependencies = [
  "neume-cat",
- "panproto-gat 0.48.3",
- "panproto-lens 0.48.3",
- "panproto-mig 0.48.3",
- "panproto-schema 0.48.3",
+ "panproto-gat",
+ "panproto-lens",
+ "panproto-mig",
+ "panproto-schema",
  "proptest",
  "serde",
  "thiserror 2.0.18",
@@ -2742,15 +2742,14 @@ checksum = "d211803b9b6b570f68772237e415a029d5a50c65d382910b879fb19d3271f94d"
 
 [[package]]
 name = "panproto-check"
-version = "0.48.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8c893cefbdc4fac017db948583e5069f292dc624b9eb76f415a2652e3de29f3"
+version = "0.58.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
 dependencies = [
  "memchr",
- "panproto-gat 0.48.3",
- "panproto-lens 0.48.3",
- "panproto-mig 0.48.3",
- "panproto-schema 0.48.3",
+ "panproto-gat",
+ "panproto-lens",
+ "panproto-mig",
+ "panproto-schema",
  "rustc-hash",
  "serde",
  "serde_json",
@@ -2758,20 +2757,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "panproto-expr"
-version = "0.48.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "11ec0677b66b35bb37e9a9e15c9c38ad2b3cdacb799f9ea09b648380a29f4015"
+name = "panproto-dsl-eval"
+version = "0.58.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
 dependencies = [
- "rustc-hash",
+ "nickel-lang",
  "serde",
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.18",
+ "yaml_serde",
 ]
 
 [[package]]
 name = "panproto-expr"
-version = "0.50.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.50.0#30cd1adf1c6e1519f9ac67dea669adcca42ce934"
+version = "0.58.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
 dependencies = [
  "rustc-hash",
  "serde",
@@ -2780,35 +2781,21 @@ dependencies = [
 
 [[package]]
 name = "panproto-expr-parser"
-version = "0.48.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "557cf092b560fb743492ab0fedf92f73cde1d0db162d1355c6a20e284352ea45"
+version = "0.58.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
 dependencies = [
  "chumsky",
  "logos 0.16.1",
- "panproto-expr 0.48.3",
+ "panproto-expr",
 ]
 
 [[package]]
 name = "panproto-gat"
-version = "0.48.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e587fa8a351914e5a8025c0168c7ef62b33ded9fc9cc2734041b13bb88aeb315"
+version = "0.58.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
 dependencies = [
  "miette",
- "panproto-expr 0.48.3",
- "rustc-hash",
- "serde",
- "thiserror 2.0.18",
-]
-
-[[package]]
-name = "panproto-gat"
-version = "0.50.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.50.0#30cd1adf1c6e1519f9ac67dea669adcca42ce934"
-dependencies = [
- "miette",
- "panproto-expr 0.50.0",
+ "panproto-expr",
  "rustc-hash",
  "serde",
  "thiserror 2.0.18",
@@ -2816,8 +2803,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-grammars"
-version = "0.50.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.50.0#30cd1adf1c6e1519f9ac67dea669adcca42ce934"
+version = "0.58.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
 dependencies = [
  "cc",
  "serde",
@@ -2828,30 +2815,13 @@ dependencies = [
 
 [[package]]
 name = "panproto-inst"
-version = "0.48.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee8e39f18d060327f41596401acdf2d02acabaa855527b8d7dea33eba831bde6"
+version = "0.58.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
 dependencies = [
  "bumpalo",
- "panproto-expr 0.48.3",
- "panproto-gat 0.48.3",
- "panproto-schema 0.48.3",
- "rustc-hash",
- "serde",
- "serde_json",
- "smallvec 2.0.0-alpha.12",
- "thiserror 2.0.18",
-]
-
-[[package]]
-name = "panproto-inst"
-version = "0.50.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.50.0#30cd1adf1c6e1519f9ac67dea669adcca42ce934"
-dependencies = [
- "bumpalo",
- "panproto-expr 0.50.0",
- "panproto-gat 0.50.0",
- "panproto-schema 0.50.0",
+ "panproto-expr",
+ "panproto-gat",
+ "panproto-schema",
  "rustc-hash",
  "serde",
  "serde_json",
@@ -2861,32 +2831,14 @@ dependencies = [
 
 [[package]]
 name = "panproto-lens"
-version = "0.48.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c508585aedd5078f533aa4210f093ea7535b489603b6df4171d44d5a81e87f19"
+version = "0.58.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
 dependencies = [
- "panproto-expr 0.48.3",
- "panproto-gat 0.48.3",
- "panproto-inst 0.48.3",
- "panproto-mig 0.48.3",
- "panproto-schema 0.48.3",
- "rustc-hash",
- "serde",
- "serde_json",
- "smallvec 2.0.0-alpha.12",
- "thiserror 2.0.18",
-]
-
-[[package]]
-name = "panproto-lens"
-version = "0.50.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.50.0#30cd1adf1c6e1519f9ac67dea669adcca42ce934"
-dependencies = [
- "panproto-expr 0.50.0",
- "panproto-gat 0.50.0",
- "panproto-inst 0.50.0",
- "panproto-mig 0.50.0",
- "panproto-schema 0.50.0",
+ "panproto-expr",
+ "panproto-gat",
+ "panproto-inst",
+ "panproto-mig",
+ "panproto-schema",
  "rustc-hash",
  "serde",
  "serde_json",
@@ -2896,50 +2848,32 @@ dependencies = [
 
 [[package]]
 name = "panproto-lens-dsl"
-version = "0.48.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df7c72729fefdad66b96c7bdd09f86f40a1220943b6fa1922fa530f4ec48439a"
+version = "0.58.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
 dependencies = [
  "miette",
- "nickel-lang",
- "panproto-expr 0.48.3",
+ "panproto-dsl-eval",
+ "panproto-expr",
  "panproto-expr-parser",
- "panproto-gat 0.48.3",
- "panproto-inst 0.48.3",
- "panproto-lens 0.48.3",
+ "panproto-gat",
+ "panproto-inst",
+ "panproto-lens",
+ "panproto-schema",
  "serde",
  "serde_json",
- "tempfile",
- "thiserror 2.0.18",
- "yaml_serde",
-]
-
-[[package]]
-name = "panproto-mig"
-version = "0.48.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c20b866df4dbc9e5278f8e0f6d5afefe13c64aadb7fb345678b4a36673b519ce"
-dependencies = [
- "blake3",
- "panproto-expr 0.48.3",
- "panproto-gat 0.48.3",
- "panproto-inst 0.48.3",
- "panproto-schema 0.48.3",
- "rustc-hash",
- "serde",
  "thiserror 2.0.18",
 ]
 
 [[package]]
 name = "panproto-mig"
-version = "0.50.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.50.0#30cd1adf1c6e1519f9ac67dea669adcca42ce934"
+version = "0.58.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
 dependencies = [
  "blake3",
- "panproto-expr 0.50.0",
- "panproto-gat 0.50.0",
- "panproto-inst 0.50.0",
- "panproto-schema 0.50.0",
+ "panproto-expr",
+ "panproto-gat",
+ "panproto-inst",
+ "panproto-schema",
  "rustc-hash",
  "serde",
  "thiserror 2.0.18",
@@ -2947,16 +2881,16 @@ dependencies = [
 
 [[package]]
 name = "panproto-parse"
-version = "0.50.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.50.0#30cd1adf1c6e1519f9ac67dea669adcca42ce934"
+version = "0.58.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
 dependencies = [
  "memchr",
  "miette",
- "panproto-gat 0.50.0",
+ "panproto-gat",
  "panproto-grammars",
- "panproto-lens 0.50.0",
- "panproto-protocols 0.50.0",
- "panproto-schema 0.50.0",
+ "panproto-lens",
+ "panproto-protocols",
+ "panproto-schema",
  "rustc-hash",
  "serde",
  "serde_json",
@@ -2968,29 +2902,13 @@ dependencies = [
 
 [[package]]
 name = "panproto-protocols"
-version = "0.48.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c3d4c4fea07b957577c9adb45df2b84f8cebd17bca3b7392fb932440b733f4d"
+version = "0.58.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
 dependencies = [
  "blake3",
- "panproto-gat 0.48.3",
- "panproto-inst 0.48.3",
- "panproto-schema 0.48.3",
- "rustc-hash",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
-]
-
-[[package]]
-name = "panproto-protocols"
-version = "0.50.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.50.0#30cd1adf1c6e1519f9ac67dea669adcca42ce934"
-dependencies = [
- "blake3",
- "panproto-gat 0.50.0",
- "panproto-inst 0.50.0",
- "panproto-schema 0.50.0",
+ "panproto-gat",
+ "panproto-inst",
+ "panproto-schema",
  "rustc-hash",
  "serde",
  "serde_json",
@@ -2999,25 +2917,11 @@ dependencies = [
 
 [[package]]
 name = "panproto-schema"
-version = "0.48.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b755cefd200a58f231bfb3ed955a8f47a309562950584147f3ef9e17468d45b"
+version = "0.58.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
 dependencies = [
- "panproto-expr 0.48.3",
- "panproto-gat 0.48.3",
- "rustc-hash",
- "serde",
- "smallvec 2.0.0-alpha.12",
- "thiserror 2.0.18",
-]
-
-[[package]]
-name = "panproto-schema"
-version = "0.50.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.50.0#30cd1adf1c6e1519f9ac67dea669adcca42ce934"
-dependencies = [
- "panproto-expr 0.50.0",
- "panproto-gat 0.50.0",
+ "panproto-expr",
+ "panproto-gat",
  "rustc-hash",
  "serde",
  "smallvec 2.0.0-alpha.12",
@@ -3026,39 +2930,35 @@ dependencies = [
 
 [[package]]
 name = "panproto-theory-dsl"
-version = "0.48.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "899c41262b388cfc5495796d1aa638ab7af41290192dc75185544e1e97408fbe"
+version = "0.58.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
 dependencies = [
  "miette",
- "nickel-lang",
- "panproto-expr 0.48.3",
+ "panproto-dsl-eval",
+ "panproto-expr",
  "panproto-expr-parser",
- "panproto-gat 0.48.3",
- "panproto-lens 0.48.3",
- "panproto-protocols 0.48.3",
- "panproto-schema 0.48.3",
+ "panproto-gat",
+ "panproto-lens",
+ "panproto-protocols",
+ "panproto-schema",
  "serde",
  "serde_json",
- "tempfile",
  "thiserror 2.0.18",
- "yaml_serde",
 ]
 
 [[package]]
 name = "panproto-vcs"
-version = "0.48.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b35f92ac355f10e9b3281f01d0d6adb081f16dc5d9c9dfb72af66676a3028b9"
+version = "0.58.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
 dependencies = [
  "blake3",
  "panproto-check",
- "panproto-expr 0.48.3",
- "panproto-gat 0.48.3",
- "panproto-inst 0.48.3",
- "panproto-lens 0.48.3",
- "panproto-mig 0.48.3",
- "panproto-schema 0.48.3",
+ "panproto-expr",
+ "panproto-gat",
+ "panproto-inst",
+ "panproto-lens",
+ "panproto-mig",
+ "panproto-schema",
  "rmp-serde",
  "rustc-hash",
  "serde",
@@ -4341,9 +4241,9 @@ dependencies = [
 
 [[package]]
 name = "tree-sitter"
-version = "0.25.10"
+version = "0.26.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78f873475d258561b06f1c595d93308a7ed124d9977cb26b148c2084a4a3cc87"
+checksum = "af1c71c1c4cc0920b20d6b0f6572e7682cd07a6a2faec71067a31fa394c586df"
 dependencies = [
  "cc",
  "regex",
@@ -4361,9 +4261,9 @@ checksum = "009994f150cc0cd50ff54917d5bc8bffe8cad10ca10d81c34da2ec421ae61782"
 
 [[package]]
 name = "tree-sitter-tags"
-version = "0.25.10"
+version = "0.26.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d0f6406e002baae5cc53e41a12c8ae582a8dc8237a1fd3a5f3edf9fa06be7d0"
+checksum = "9d45f969e1d8bb7ff0ffbbf2e3d5cfda3c66a4ac213aaad5859a73b0900a01c6"
 dependencies = [
  "memchr",
  "regex",

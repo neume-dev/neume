@@ -92,7 +92,9 @@ fn handbuilt_new_voice_block_emits_with_assignment_and_string_label() {
         text.contains("kick"),
         "expected string label 'kick' in:\n{text} — this regressed in v0.48.1",
     );
-    assert!(text.contains("c,"), "expected pitch `c,` in:\n{text}");
+    // The pretty driver separates the pitch symbol from its
+    // octave-mark punctuation with a space (`c ,`).
+    assert!(text.contains("c ,"), "expected pitch `c ,` in:\n{text}");
     assert!(text.contains('4'), "expected duration `4` in:\n{text}");
 
     // Re-parse the output through the same grammar; it should

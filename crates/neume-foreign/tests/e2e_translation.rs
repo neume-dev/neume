@@ -294,10 +294,12 @@ fn lilypond_emission_uses_real_pitch_and_rest_tokens() {
         emitted.contains("\\new Voice"),
         "Lilypond emission should use real `\\new Voice` block, got:\n{emitted}",
     );
-    // `bd` -> MIDI 36 -> Lilypond `c,`.
+    // `bd` -> MIDI 36 -> Lilypond `c` pitch with a `,` octave mark.
+    // The grammar's pretty driver separates the pitch symbol from its
+    // octave-mark punctuation with a space (`c ,`).
     assert!(
-        emitted.contains("c,"),
-        "Lilypond emission should produce real `c,` pitch token (MIDI 36 = bd), got:\n{emitted}",
+        emitted.contains("c ,"),
+        "Lilypond emission should produce real `c ,` pitch token (MIDI 36 = bd), got:\n{emitted}",
     );
     // `~` rest -> Lilypond `r` token.
     assert!(

@@ -131,8 +131,13 @@ fn parse_to_tree(source: &str) -> Option<Tree> {
     // leak gigabytes. Well-formed parses finish in microseconds.
     let bytes = source.as_bytes();
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
-    let mut watchdog =
-        move |_state: &tree_sitter::ParseState| -> bool { std::time::Instant::now() >= deadline };
+    let mut watchdog = move |_state: &tree_sitter::ParseState| -> std::ops::ControlFlow<()> {
+        if std::time::Instant::now() >= deadline {
+            std::ops::ControlFlow::Break(())
+        } else {
+            std::ops::ControlFlow::Continue(())
+        }
+    };
     let opts = ParseOptions::new().progress_callback(&mut watchdog);
     parser.parse_with_options(&mut |off, _pos| &bytes[off..], None, Some(opts))
 }

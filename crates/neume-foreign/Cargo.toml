@@ -24,12 +24,12 @@ tree-sitter     = { workspace = true }
 # All panproto-* pinned to the same git tag so type identity holds
 # across crate boundaries. The crates.io distribution of panproto-grammars
 # is stub-only; the git tag bundles the actual grammar binaries.
-panproto-gat    = { git = "https://github.com/panproto/panproto.git", tag = "v0.50.0" }
-panproto-schema = { git = "https://github.com/panproto/panproto.git", tag = "v0.50.0" }
-panproto-lens   = { git = "https://github.com/panproto/panproto.git", tag = "v0.50.0" }
-panproto-mig    = { git = "https://github.com/panproto/panproto.git", tag = "v0.50.0" }
-panproto-parse  = { git = "https://github.com/panproto/panproto.git", tag = "v0.50.0", default-features = false, features = ["group-music", "lang-haskell"] }
-panproto-grammars = { git = "https://github.com/panproto/panproto.git", tag = "v0.50.0", default-features = false, features = ["group-music", "lang-haskell"] }
+panproto-gat    = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
+panproto-schema = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
+panproto-lens   = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
+panproto-mig    = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
+panproto-parse  = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0", default-features = false, features = ["group-music", "lang-haskell"] }
+panproto-grammars = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0", default-features = false, features = ["group-music", "lang-haskell"] }
 serde           = { workspace = true }
 thiserror       = { workspace = true }
 

@@ -641,8 +641,11 @@ mod tests {
         assert!(text.contains("Voice"));
         assert!(text.contains('='));
         assert!(text.contains("kick__drums"));
-        // The music tokens come out of the grammar too.
-        assert!(text.contains("c,"));
+        // The music tokens come out of the grammar too. The pretty
+        // driver separates a pitch symbol from its octave-mark
+        // punctuation with a space (`c ,`), so the assertion matches
+        // that spacing; the note and its octave mark both surface.
+        assert!(text.contains("c ,"));
         assert!(text.contains('r'));
         // Re-parsing the output through the same grammar must
         // surface a named_context — this catches the v0.48.1

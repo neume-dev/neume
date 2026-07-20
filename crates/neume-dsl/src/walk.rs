@@ -1450,11 +1450,10 @@ fn walk_device(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
 fn walk_surface(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let name = text(child_field(node, "name")?, source)?.to_owned();
     let mut body = Vec::new();
-    let total = node.child_count();
+    let total = u32::try_from(node.child_count()).unwrap_or(u32::MAX);
     for i in 0..total {
         let Some(child) = node.child(i) else { continue };
-        let Some(field_name) = node.field_name_for_child(u32::try_from(i).unwrap_or(u32::MAX))
-        else {
+        let Some(field_name) = node.field_name_for_child(i) else {
             continue;
         };
         match field_name {
@@ -2114,8 +2113,13 @@ pub fn parse(source: &str) -> Result<Program, WalkError> {
     // A wall-clock budget cancels any single parse that exceeds the
     // budget; well-formed sources finish in microseconds.
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
-    let mut watchdog =
-        move |_state: &tree_sitter::ParseState| -> bool { std::time::Instant::now() >= deadline };
+    let mut watchdog = move |_state: &tree_sitter::ParseState| -> std::ops::ControlFlow<()> {
+        if std::time::Instant::now() >= deadline {
+            std::ops::ControlFlow::Break(())
+        } else {
+            std::ops::ControlFlow::Continue(())
+        }
+    };
     let opts = ParseOptions::new().progress_callback(&mut watchdog);
     let tree = parser
         .parse_with_options(&mut |off, _pos| &source.as_bytes()[off..], None, Some(opts))

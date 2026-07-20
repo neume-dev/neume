@@ -114,7 +114,7 @@ fn assert_edit_round_trips_through(target: Language, find: &str, replace: &str) 
 #[test]
 fn edit_through_lilypond_view_round_trips_to_neume() {
     // Lilypond's emit translates neume mini-notation into real
-    // notation (`c, 4 r 4 c, 4 r 4`), not into a quoted neume body.
+    // notation (`c , 4 r 4 c , 4 r 4`), not into a quoted neume body.
     // We exercise the round-trip by editing the lilypond music
     // block itself: change one note in the kick voice and confirm
     // the edit re-encodes back through the lilypond → neume bridge.
@@ -125,8 +125,8 @@ fn edit_through_lilypond_view_round_trips_to_neume() {
         foreign_text.contains("Voice ="),
         "Lilypond view missing voice declarations; rendered:\n{foreign_text}",
     );
-    // Toggle the kick voice's first note from `c, 4` to `d, 4`.
-    let edited = foreign_text.replacen("c, 4", "d, 4", 1);
+    // Toggle the kick voice's first note from `c , 4` to `d , 4`.
+    let edited = foreign_text.replacen("c , 4", "d , 4", 1);
     assert_ne!(edited, foreign_text, "edit did not change the text");
     set_source(&mut h, &edited);
     switch_to(&mut h, LanguageView::Neume);
@@ -225,7 +225,7 @@ fn neume_edit_propagates_to_lilypond_view() {
     let foreign_text = source_text(&h);
     // Find the kick voice block and check it has no `r 4` rest.
     let kick_block = foreign_text
-        .split("Voice =\"kick__drums\"")
+        .split("Voice = \"kick__drums\"")
         .nth(1)
         .unwrap_or("");
     let kick_body = kick_block.split('}').next().unwrap_or("");
@@ -235,7 +235,7 @@ fn neume_edit_propagates_to_lilypond_view() {
          voice; got:\n{kick_body}",
     );
     assert_eq!(
-        kick_body.matches("c, 4").count(),
+        kick_body.matches("c , 4").count(),
         4,
         "Lilypond kick voice should have 4 c, notes; got:\n{kick_body}",
     );
@@ -303,17 +303,17 @@ fn full_bidirectional_chain_neume_to_tidal_to_neume_to_lilypond_to_neume_back_to
     switch_to(&mut h, LanguageView::Lilypond);
     let lily = source_text(&h);
     assert!(
-        lily.contains("Voice =\"snare__drums\""),
+        lily.contains("Voice = \"snare__drums\""),
         "Lilypond view missing snare voice block; got:\n{lily}",
     );
-    // Replace the snare voice's body (4 events: `r 4 d, 4 r 4 d, 4`)
+    // Replace the snare voice's body (4 events: `r 4 d , 4 r 4 d , 4`)
     // with four hits.
-    let snare_open = lily.find("Voice =\"snare__drums\"").unwrap();
+    let snare_open = lily.find("Voice = \"snare__drums\"").unwrap();
     let body_open = lily[snare_open..].find('{').unwrap() + snare_open + 1;
     let body_close = lily[body_open..].find('}').unwrap() + body_open;
     let mut edited_lily = String::with_capacity(lily.len());
     edited_lily.push_str(&lily[..body_open]);
-    edited_lily.push_str("\n  d, 4 d, 4 d, 4 d, 4\n");
+    edited_lily.push_str("\n  d , 4 d , 4 d , 4 d , 4\n");
     edited_lily.push_str(&lily[body_close..]);
     set_source(&mut h, &edited_lily);
 

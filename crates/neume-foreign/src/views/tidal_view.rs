@@ -8,12 +8,26 @@
 //! `p "name" $ s "..." # bus "..."` binding — and runs it through
 //! [`panproto_parse::ParserRegistry::pretty_with_protocol`]. No
 //! `format!`, no `push_str`. The Haskell grammar uses named-field
-//! edges (`function`/`argument` on `apply`,
+//! edges (`constructor`/`argument` on `apply`,
 //! `left_operand`/`operator`/`right_operand` on `infix`,
 //! `expression` on `parens`, etc.), so the SchemaBuilder
 //! construction is heavier than for grammars with simple child_of
 //! edges, but the pattern is the same: build the typed tree, hand
 //! it to the grammar.
+//!
+//! The surface kind `apply` is grammar-alias-only: four grammar
+//! rules (`_class_apply`, `_exp_apply`, `_pat_apply`, `_type_apply`)
+//! collapse to it via `alias(.., "apply")`. The pretty driver builds
+//! its alias map by iterating the grammar rules in lexical order (the
+//! rule table is a `BTreeMap`) and keeping the first source per alias,
+//! so `apply` resolves to `_class_apply`, whose head-position field is
+//! named `constructor` (only `_exp_apply`/`_pat_apply` name it
+//! `function`). Every one of these rules renders identically as
+//! `<head> <arg>`, so the head vertex is wired under a `constructor`
+//! edge to match the field the driver walks; the emitted text
+//! (`p "kick"`) is the same function-application byte sequence a
+//! `function`-field source would produce, and re-parses in expression
+//! context to an `apply` whose head the parser reports under `function`.
 //!
 //! ## Parse
 //!
@@ -155,7 +169,7 @@ fn next_id(counter: &mut usize) -> String {
 //   caller can wire it as a child / operand / argument.
 // ─────────────────────────────────────────────────────────────────────
 
-/// `function` / `argument` payload for an `apply` node.
+/// `constructor` / `argument` payload for an `apply` node.
 enum AppFn<'a> {
     Variable(&'a str),
 }
@@ -198,8 +212,8 @@ fn build_apply(
         }
     };
     take_mut(b, |bld| {
-        bld.edge(&apply_id, &fn_id, "function", None)
-            .expect("function edge")
+        bld.edge(&apply_id, &fn_id, "constructor", None)
+            .expect("constructor edge")
     });
 
     // argument
@@ -369,8 +383,8 @@ fn build_apply_owned(
             .vertex(&fn_id, "variable", None)
             .expect("variable vertex")
             .constraint(&fn_id, "literal-value", fn_name)
-            .edge(&apply_id, &fn_id, "function", None)
-            .expect("function edge")
+            .edge(&apply_id, &fn_id, "constructor", None)
+            .expect("constructor edge")
     });
     let arg_id = build_app_arg(b, counter, arg)?;
     take_mut(b, |bld| {
