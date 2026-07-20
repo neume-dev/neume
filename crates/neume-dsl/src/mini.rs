@@ -15,6 +15,7 @@
 //! tokeniser feeds a recursive-descent parser into a small AST,
 //! which a walker materialises into a [`neume_core::Pattern<MidiEvent>`].
 
+use neume_core::ticks::{BAR, Ticks};
 use neume_core::{MidiEvent, Pattern};
 use thiserror::Error;
 
@@ -486,8 +487,10 @@ fn parse_suffixes(
 pub struct MiniOptions<'a> {
     /// Number of bars the source spans (default 1).
     pub duration_bars: u32,
-    /// Pulses per quarter (default 480).
-    pub ppq: u32,
+    /// Ticks in one bar under the active meter and PPQ (default
+    /// [`neume_core::ticks::BAR`], i.e. 4/4 at 480 PPQ). The source
+    /// spans `duration_bars * bar_ticks` ticks in total.
+    pub bar_ticks: Ticks,
     /// MIDI velocity emitted on every event (default 100).
     pub velocity: u8,
     /// MIDI channel (default 9 for General-MIDI percussion).
@@ -500,7 +503,7 @@ impl Default for MiniOptions<'_> {
     fn default() -> Self {
         Self {
             duration_bars: 1,
-            ppq: 480,
+            bar_ticks: BAR,
             velocity: 100,
             channel: 9,
             name: "",
@@ -511,7 +514,7 @@ impl Default for MiniOptions<'_> {
 /// Parse mini-notation source into a [`Pattern<MidiEvent>`].
 pub fn parse_mini(source: &str, opts: &MiniOptions<'_>) -> Result<Pattern<MidiEvent>, MiniError> {
     let ast = parse_mini_ast(source)?;
-    let span = i64::from(opts.duration_bars) * 4 * i64::from(opts.ppq);
+    let span = i64::from(opts.duration_bars) * opts.bar_ticks;
     let mut events: Vec<MidiEvent> = Vec::new();
     emit_events(&ast, 0, span, opts.velocity, opts.channel, &mut events)?;
     Ok(Pattern::from_events(events, opts.name.to_owned()))

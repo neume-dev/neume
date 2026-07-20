@@ -43,8 +43,8 @@ pub use crate::mini::{
     MiniError, MiniNode, MiniOptions, drum_pitch, parse_mini, parse_mini_ast, resolve_token,
 };
 pub use crate::schedule::{
-    AutomationPlan, BEATS_PER_BAR, DEFAULT_BPM, DEFAULT_PPQ, ModulationPlan, Schedule,
-    ScheduleError, SectionPlan, schedule,
+    AutomationPlan, DEFAULT_BPM, DEFAULT_PPQ, ModulationPlan, Schedule, ScheduleError, SectionPlan,
+    meter_bar_ticks, schedule, schedule_meter,
 };
 pub use crate::unparse::unparse;
 pub use crate::walk::{WalkError, errors, parse, walk};

@@ -14,7 +14,7 @@
 
 use std::collections::BTreeMap;
 
-use neume_core::ticks::Ticks;
+use neume_core::ticks::{Meter, Ticks};
 use neume_core::{MidiEvent, Pattern};
 use neume_lens::registry::{LensArg, LensCtx};
 use thiserror::Error;
@@ -64,11 +64,24 @@ pub const DEFAULT_BPM: f64 = 120.0;
 /// Default pulses per quarter.
 pub const DEFAULT_PPQ: u32 = 480;
 
-/// Number of beats in one bar that the scheduler assumes when a
-/// piece does not declare a different meter. Today the meter axis is
-/// not yet materialised; downstream consumers may multiply through
-/// against their own meter.
-pub const BEATS_PER_BAR: u32 = 4;
+/// Ticks in one bar under `meter`, scaled to `ppq`. This is the single
+/// bar-length derivation the scheduler's pattern evaluator, the
+/// mini-notation span, the automation span, and the export bar math all
+/// consume, so that a `@meter 6/8` piece lays notes out and pads its end
+/// on the same six-eighths bar. The formula is `ppq * 4 * beats_per_bar
+/// / beat_unit`, which equals [`Meter::ticks_per_bar`] at the default
+/// 480 PPQ and scales linearly with a `@ppq` override.
+pub fn meter_bar_ticks(meter: Meter, ppq: u32) -> Ticks {
+    Ticks::from(ppq) * 4 * Ticks::from(meter.beats_per_bar) / Ticks::from(meter.beat_unit)
+}
+
+/// Resolve a schedule's `(numerator, denominator)` meter pair into a
+/// [`Meter`], defaulting to 4/4 when the program declares no `@meter`.
+pub fn schedule_meter(meter: Option<(u32, u32)>) -> Meter {
+    meter
+        .map(|(n, d)| Meter::new(n, d))
+        .unwrap_or_else(Meter::standard)
+}
 
 /// One materialised `automate :curve from FROM to TO over SPAN UNIT`
 /// expression. `points` is the sampled CC stream the launcher fires
@@ -332,13 +345,17 @@ struct PatternEnv<'a> {
     long_lenses: &'a BTreeMap<String, Vec<(Expr, Expr)>>,
     bars: u32,
     ppq: u32,
+    /// Ticks in one bar under the program's `@meter`, scaled to `ppq`.
+    /// Derived once via [`meter_bar_ticks`] and threaded here so every
+    /// bar-length computation in the evaluator agrees.
+    bar_ticks: Ticks,
     channel: u8,
     voice_name: String,
 }
 
 impl PatternEnv<'_> {
     fn bar_ticks(&self) -> Ticks {
-        Ticks::from(self.ppq) * Ticks::from(BEATS_PER_BAR)
+        self.bar_ticks
     }
 
     fn beat_ticks(&self) -> Ticks {
@@ -358,7 +375,7 @@ fn eval_pattern_expr(
         Expr::MiniString { source } => {
             let opts = MiniOptions {
                 duration_bars: env.bars,
-                ppq: env.ppq,
+                bar_ticks: env.bar_ticks(),
                 velocity: 100,
                 channel: env.channel,
                 name: "",
@@ -429,6 +446,7 @@ fn eval_pattern_expr(
                             long_lenses: env.long_lenses,
                             bars: env.bars,
                             ppq: env.ppq,
+                            bar_ticks: env.bar_ticks,
                             channel: env.channel,
                             voice_name: env.voice_name.clone(),
                         };
@@ -442,6 +460,7 @@ fn eval_pattern_expr(
                             long_lenses: env.long_lenses,
                             bars: env.bars,
                             ppq: env.ppq,
+                            bar_ticks: env.bar_ticks,
                             channel: env.channel,
                             voice_name: env.voice_name.clone(),
                         };
@@ -609,6 +628,7 @@ fn eval_pattern_expr_with_extra_bindings(
         long_lenses: base.long_lenses,
         bars: base.bars,
         ppq: base.ppq,
+        bar_ticks: base.bar_ticks,
         channel: base.channel,
         voice_name: base.voice_name.clone(),
     };
@@ -641,7 +661,7 @@ fn apply_function(
             };
             let opts = MiniOptions {
                 duration_bars: env.bars,
-                ppq: env.ppq,
+                bar_ticks: env.bar_ticks(),
                 velocity: 100,
                 channel: env.channel,
                 name: "",
@@ -922,6 +942,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     long_lenses: &long_lenses,
                     bars: bars_per_voice.max(1),
                     ppq,
+                    bar_ticks: meter_bar_ticks(schedule_meter(meter), ppq),
                     channel: 0,
                     voice_name: name.clone(),
                 };
@@ -953,6 +974,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     long_lenses: &long_lenses,
                     bars: bars_per_voice.max(1),
                     ppq,
+                    bar_ticks: meter_bar_ticks(schedule_meter(meter), ppq),
                     channel: 0,
                     voice_name: format!("cue-trigger:{name}"),
                 };
@@ -969,6 +991,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     long_lenses: &long_lenses,
                     bars: bars_per_voice.max(1),
                     ppq,
+                    bar_ticks: meter_bar_ticks(schedule_meter(meter), ppq),
                     channel: 0,
                     voice_name: format!("cue:{name}"),
                 };
@@ -992,8 +1015,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 } = body
                 {
                     let bar_t = Ticks::from(bars_per_voice.max(1))
-                        * Ticks::from(ppq)
-                        * Ticks::from(BEATS_PER_BAR);
+                        * meter_bar_ticks(schedule_meter(meter), ppq);
                     let plan =
                         build_automation_plan(curve, from, to, span, unit, &bindings, ppq, bar_t)?;
                     automations.insert(name.clone(), plan);
@@ -1006,6 +1028,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     long_lenses: &long_lenses,
                     bars: bars_per_voice.max(1),
                     ppq,
+                    bar_ticks: meter_bar_ticks(schedule_meter(meter), ppq),
                     channel,
                     voice_name: name.clone(),
                 };
@@ -1410,6 +1433,45 @@ mod tests {
         let prog = parse("@ppq 960\nvoice k on drums = \"bd\"\n").unwrap();
         let sched = schedule(&prog).unwrap();
         assert_eq!(sched.ppq, 960);
+    }
+
+    #[test]
+    fn meter_bar_ticks_honours_numerator_and_denominator() {
+        use neume_core::ticks::{BAR, EIGHTH};
+        // Default 4/4 stays at one 4/4 bar.
+        assert_eq!(meter_bar_ticks(schedule_meter(None), DEFAULT_PPQ), BAR);
+        // 6/8 is six eighth-notes, not four quarters.
+        assert_eq!(
+            meter_bar_ticks(schedule_meter(Some((6, 8))), DEFAULT_PPQ),
+            EIGHTH * 6
+        );
+        // 3/4 is three quarters.
+        assert_eq!(
+            meter_bar_ticks(schedule_meter(Some((3, 4))), DEFAULT_PPQ),
+            neume_core::ticks::QUARTER * 3
+        );
+        // A `@ppq` override scales the bar length linearly.
+        assert_eq!(
+            meter_bar_ticks(schedule_meter(Some((6, 8))), 960),
+            2 * EIGHTH * 6
+        );
+    }
+
+    #[test]
+    fn six_eight_note_layout_and_bar_span_agree() {
+        use neume_core::ticks::EIGHTH;
+        // A single mini token fills the whole bar. Under 6/8 that bar
+        // is six eighths, and the note-layout span (the event's
+        // duration) must equal the EOT-padding span (meter_bar_ticks),
+        // so both derivations agree on one source of truth.
+        let prog = parse("@meter 6/8\nvoice k on drums = \"bd\"\n").unwrap();
+        let sched = schedule(&prog).unwrap();
+        assert_eq!(sched.meter, Some((6, 8)));
+        let k = sched.voices.get("k").expect("voice k scheduled");
+        let ev = k.events().first().expect("one event");
+        let bar = meter_bar_ticks(schedule_meter(sched.meter), sched.ppq);
+        assert_eq!(bar, EIGHTH * 6);
+        assert_eq!(ev.duration_ticks, bar);
     }
 
     #[test]

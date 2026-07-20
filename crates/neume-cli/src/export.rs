@@ -50,14 +50,15 @@ pub struct ExportArgs {
     pub track_name: String,
 }
 
-/// File metadata (`@title`/`@composer`/`@album`) forwarded from a
-/// `.neu` schedule into the export writers. Empty for JSON input,
-/// which carries no directives.
+/// File metadata (`@title`/`@composer`/`@album`) plus the program's
+/// `@meter`, forwarded from a `.neu` schedule into the export writers.
+/// Empty (and 4/4) for JSON input, which carries no directives.
 #[derive(Clone, Debug, Default)]
 struct ExportMeta {
     title: String,
     composer: String,
     album: String,
+    meter: neume_core::ticks::Meter,
 }
 
 fn read_input(input: &str) -> Result<String, CliError> {
@@ -143,6 +144,7 @@ fn load_from_neu(
         title: sched.title.clone(),
         composer: sched.composer.clone(),
         album: sched.album.clone(),
+        meter: neume_dsl::schedule_meter(sched.meter),
     };
     Ok((pattern, bpm, ppq, chosen.to_owned(), end_tick, meta))
 }
@@ -152,8 +154,7 @@ fn load_from_neu(
 /// or 0 if no sections have an explicit bar range. This is the SMF
 /// EOT target so every per-voice export ends at the same tick.
 fn arrangement_total_ticks(sched: &neume_dsl::Schedule) -> neume_core::ticks::Ticks {
-    let beats_per_bar = sched.meter.map(|(num, _)| num).unwrap_or(4);
-    let bar_ticks = i64::from(beats_per_bar) * i64::from(sched.ppq);
+    let bar_ticks = neume_dsl::meter_bar_ticks(neume_dsl::schedule_meter(sched.meter), sched.ppq);
     let mut max_end_bar: i64 = 0;
     for section in &sched.sections {
         if let Some(range) = &section.range {
@@ -187,6 +188,7 @@ fn emit(
                 title: meta.title.as_str(),
                 composer: meta.composer.as_str(),
                 album: meta.album.as_str(),
+                meter: meta.meter,
             };
             neume_output::write_midi_with_metadata(
                 pattern,
@@ -220,7 +222,7 @@ fn emit(
                 part_id: "P1",
                 divisions: ppq,
                 ppq,
-                bar_ticks: neume_core::ticks::BAR,
+                bar_ticks: neume_dsl::meter_bar_ticks(meta.meter, ppq),
                 work_title: meta.title.as_str(),
             };
             neume_output::write_musicxml_with_composer(
@@ -244,7 +246,7 @@ fn emit(
             let opts = neume_output::RppOptions {
                 bpm,
                 ppq,
-                bar_ticks: neume_core::ticks::BAR,
+                bar_ticks: neume_dsl::meter_bar_ticks(meta.meter, ppq),
                 project_title,
             };
             neume_output::write_rpp(&[(voice_name, pattern)], &args.output, &opts)?;
@@ -404,6 +406,68 @@ mod tests {
         let bytes = export_metadata_neu(Format::Rpp, "rpp", "");
         let body = String::from_utf8(bytes).expect("utf8");
         assert!(body.contains("PROJTITLE \"Quartet in C\""));
+    }
+
+    /// Export an arbitrary `.neu` source string for the given format
+    /// and return the raw output bytes.
+    fn export_neu_src(src: &str, format: Format, ext: &str) -> Vec<u8> {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let in_path = dir.path().join("meter.neu");
+        std::fs::write(&in_path, src).expect("write input");
+        let out_path = dir.path().join(format!("out.{ext}"));
+        let args = ExportArgs {
+            input: in_path.to_string_lossy().into_owned(),
+            output: out_path.clone(),
+            format,
+            bpm: Some(120.0),
+            ppq: Some(480),
+            track_name: String::new(),
+        };
+        run(&args).expect("export ok");
+        std::fs::read(&out_path).expect("read output")
+    }
+
+    #[test]
+    fn export_neu_three_four_writes_matching_time_signature() {
+        use midly::{MetaMessage, Smf, TrackEventKind};
+        let bytes = export_neu_src(
+            "@meter 3/4\nvoice k on drums = \"bd\"\n",
+            Format::Midi,
+            "mid",
+        );
+        let smf = Smf::parse(&bytes).expect("parse smf");
+        let ts = smf.tracks[0].iter().find_map(|e| match e.kind {
+            TrackEventKind::Meta(MetaMessage::TimeSignature(n, d, _, _)) => Some((n, d)),
+            _ => None,
+        });
+        // 3/4: numerator 3, denominator stored as log2(4) = 2.
+        assert_eq!(ts, Some((3, 2)));
+    }
+
+    #[test]
+    fn export_neu_six_eight_musicxml_bar_uses_meter_length() {
+        // Six eighth notes fill one 6/8 bar (6 * 240 = 1440 ticks).
+        // With meter-derived bar ticks the measure holds exactly those
+        // 1440 ticks; the old fixed-4/4 bar (1920 ticks) would pad a
+        // spurious quarter rest to 1920.
+        let bytes = export_neu_src(
+            "@meter 6/8\nvoice k on drums = \"bd bd bd bd bd bd\"\n",
+            Format::Musicxml,
+            "musicxml",
+        );
+        let body = String::from_utf8(bytes).expect("utf8");
+        assert_eq!(body.matches("<measure").count(), 1, "one measure expected");
+        // divisions == ppq == 480, so an XML <duration> equals its tick
+        // count. Summed durations must equal the 6/8 bar, not a 4/4 one.
+        let total: i64 = body
+            .match_indices("<duration>")
+            .map(|(i, _)| {
+                let rest = &body[i + "<duration>".len()..];
+                let end = rest.find("</duration>").expect("closing tag");
+                rest[..end].trim().parse::<i64>().expect("duration int")
+            })
+            .sum();
+        assert_eq!(total, 1440, "measure should span exactly one 6/8 bar");
     }
 
     #[test]

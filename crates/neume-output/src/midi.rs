@@ -6,7 +6,7 @@ use midly::num::{u4, u7, u15, u24, u28};
 use midly::{
     Format, Header, MetaMessage, MidiMessage, Smf, Timing, Track, TrackEvent, TrackEventKind,
 };
-use neume_core::ticks::Ticks;
+use neume_core::ticks::{Meter, Ticks};
 use neume_core::{Event, MidiEvent, Pattern};
 
 use crate::control::ControlPattern;
@@ -38,7 +38,8 @@ pub enum MidiWriteError {
 /// `title`, when non-empty, is used as the track name whenever the
 /// caller passes an empty `track_name`. `composer` and `album`, when
 /// present, are emitted as a single `MetaMessage::Copyright` meta at
-/// tick 0.
+/// tick 0. `meter` is emitted as a `MetaMessage::TimeSignature` meta
+/// at tick 0.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct MidiMetadata<'a> {
     /// Work title. Used as the track-name fallback when the explicit
@@ -48,6 +49,9 @@ pub struct MidiMetadata<'a> {
     pub composer: &'a str,
     /// Album/collection credit, emitted into the copyright meta.
     pub album: &'a str,
+    /// Time signature emitted as a `MetaMessage::TimeSignature` at
+    /// tick 0. Defaults to 4/4 via [`Meter::standard`].
+    pub meter: Meter,
 }
 
 impl MidiMetadata<'_> {
@@ -76,6 +80,19 @@ struct AbsoluteEvent<'a> {
     tick: Ticks,
     priority: Priority,
     kind: TrackEventKind<'a>,
+}
+
+/// Build a `MetaMessage::TimeSignature` from a [`Meter`].
+///
+/// The SMF denominator is stored as a power of two: `beat_unit = 4`
+/// (quarter) encodes as `2`, `beat_unit = 8` (eighth) as `3`, and so
+/// on. Non-power-of-two beat units round down to the nearest power via
+/// `trailing_zeros`. The MIDI clock fields use the conventional `24`
+/// clocks per metronome click and `8` thirty-second notes per quarter.
+fn time_signature_meta(meter: Meter) -> MetaMessage<'static> {
+    let numerator = meter.beats_per_bar.clamp(1, 255) as u8;
+    let denominator_pow2 = meter.beat_unit.max(1).trailing_zeros().min(255) as u8;
+    MetaMessage::TimeSignature(numerator, denominator_pow2, 24, 8)
 }
 
 fn bpm_to_tempo_us(bpm: f64) -> Result<u24, MidiWriteError> {
@@ -137,6 +154,8 @@ pub fn write_midi(
 /// - When `meta.composer` or `meta.album` is present, a
 ///   `MetaMessage::Copyright` carrying `"composer, album"` (whichever
 ///   are present) is emitted at tick 0.
+/// - `meta.meter` is emitted as a `MetaMessage::TimeSignature` at
+///   tick 0 (defaulting to 4/4).
 pub fn write_midi_with_metadata(
     pattern: &Pattern<MidiEvent>,
     path: impl AsRef<Path>,
@@ -229,6 +248,11 @@ pub fn write_midi_with_metadata(
     track.push(TrackEvent {
         delta: u28::from(0u32),
         kind: TrackEventKind::Meta(MetaMessage::Tempo(tempo)),
+    });
+    let time_sig = time_signature_meta(meta.meter);
+    track.push(TrackEvent {
+        delta: u28::from(0u32),
+        kind: TrackEventKind::Meta(time_sig),
     });
     if !copyright.is_empty() {
         track.push(TrackEvent {
@@ -327,6 +351,7 @@ mod tests {
             title: "Quartet in C",
             composer: "",
             album: "",
+            meter: Meter::standard(),
         };
         write_midi_with_metadata(&pat, &path, 120.0, 480, "", &[], None, &meta).unwrap();
         let bytes = std::fs::read(&path).unwrap();
@@ -349,6 +374,7 @@ mod tests {
             title: "Quartet in C",
             composer: "",
             album: "",
+            meter: Meter::standard(),
         };
         write_midi_with_metadata(&pat, &path, 120.0, 480, "lead", &[], None, &meta).unwrap();
         let bytes = std::fs::read(&path).unwrap();
@@ -371,6 +397,7 @@ mod tests {
             title: "",
             composer: "J. S. Bach",
             album: "Inventions and Sinfonias",
+            meter: Meter::standard(),
         };
         write_midi_with_metadata(&pat, &path, 120.0, 480, "p", &[], None, &meta).unwrap();
         let bytes = std::fs::read(&path).unwrap();
@@ -414,6 +441,43 @@ mod tests {
             .iter()
             .any(|e| matches!(e.kind, TrackEventKind::Meta(MetaMessage::Copyright(_))));
         assert!(!has_copyright);
+    }
+
+    #[test]
+    fn default_write_midi_emits_four_four_time_signature() {
+        let pat = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "p");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ts.mid");
+        write_midi(&pat, &path, 120.0, 480, "p", &[], None).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let smf = Smf::parse(&bytes).unwrap();
+        let ts = smf.tracks[0].iter().find_map(|e| match e.kind {
+            TrackEventKind::Meta(MetaMessage::TimeSignature(n, d, _, _)) => Some((n, d)),
+            _ => None,
+        });
+        assert_eq!(ts, Some((4, 2)));
+    }
+
+    #[test]
+    fn meter_metadata_emits_matching_time_signature() {
+        let pat = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "p");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("six_eight.mid");
+        let meta = MidiMetadata {
+            title: "",
+            composer: "",
+            album: "",
+            meter: Meter::new(6, 8),
+        };
+        write_midi_with_metadata(&pat, &path, 120.0, 480, "p", &[], None, &meta).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let smf = Smf::parse(&bytes).unwrap();
+        // 6/8: numerator 6, denominator stored as log2(8) = 3.
+        let ts = smf.tracks[0].iter().find_map(|e| match e.kind {
+            TrackEventKind::Meta(MetaMessage::TimeSignature(n, d, _, _)) => Some((n, d)),
+            _ => None,
+        });
+        assert_eq!(ts, Some((6, 3)));
     }
 
     #[test]
