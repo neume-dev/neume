@@ -202,6 +202,7 @@ fn track_state_struct_round_trips() {
             param_name: "Vol".into(),
             value: 1.0,
         }],
+        effects: Vec::new(),
     };
     let json = serde_json::to_string(&ts).unwrap();
     let back: TrackState = serde_json::from_str(&json).unwrap();

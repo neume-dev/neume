@@ -18,17 +18,10 @@
 //!
 //! The pane reads the focused track from the improv-mode cursor row;
 //! if the focused track has no plugin instrument the pane prints a
-//! short hint instead of a parameter table. Plugin instruments on
-//! tracks that live inside the **send chain** rather than as the
-//! voice's primary output are not surfaced here yet -- the live
-//! runtime does not expose an effect-slot plugin host. The pane
-//! handles whatever the instrument path produces; an effect-slot
-//! surface is a follow-up once `LivePlugins` gains effect-slot
-//! storage.
-//
-// TODO(neume-live): once the live runtime stores plugin hosts for
-// effect slots inside `Track.sends`, walk those here in addition to
-// the instrument host and render them as additional sections.
+//! short hint instead of a parameter table. Below the instrument
+//! parameters (or the hint), the pane lists the focused track's
+//! pre-fader insert-effect chain declared with `fx <track> : <kind>`,
+//! one slot per row with its enabled state.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -81,46 +74,85 @@ fn body_lines(
     app: &App,
     theme: &crate::theme::Theme,
 ) -> Vec<Line<'static>> {
-    let Some(params) = params else {
-        let track_name = app
-            .snapshot
-            .session
-            .as_ref()
-            .and_then(|s| s.tracks.get(track_idx).map(|t| t.name.clone()))
-            .unwrap_or_else(|| format!("#{track_idx}"));
-        return vec![
-            Line::from(Span::styled(
-                format!("track `{track_name}` has no plugin instrument loaded."),
-                theme.style(Role::ForegroundDim),
-            )),
-            Line::from(Span::styled(
-                "Hint: declare a `bus ... : vst3 'path' plugin 'Name'` and",
-                theme.style(Role::ForegroundDim),
-            )),
-            Line::from(Span::styled(
-                "route a `voice` through it via `voice X on <bus>`.",
-                theme.style(Role::ForegroundDim),
-            )),
-        ];
-    };
-    if params.is_empty() {
-        return vec![Line::from(Span::styled(
+    let mut lines = match params {
+        None => {
+            let track_name = app
+                .snapshot
+                .session
+                .as_ref()
+                .and_then(|s| s.tracks.get(track_idx).map(|t| t.name.clone()))
+                .unwrap_or_else(|| format!("#{track_idx}"));
+            vec![
+                Line::from(Span::styled(
+                    format!("track `{track_name}` has no plugin instrument loaded."),
+                    theme.style(Role::ForegroundDim),
+                )),
+                Line::from(Span::styled(
+                    "Hint: declare a `bus ... : vst3 'path' plugin 'Name'` and",
+                    theme.style(Role::ForegroundDim),
+                )),
+                Line::from(Span::styled(
+                    "route a `voice` through it via `voice X on <bus>`.",
+                    theme.style(Role::ForegroundDim),
+                )),
+            ]
+        }
+        Some([]) => vec![Line::from(Span::styled(
             "(plugin exposes no parameters)",
             theme.style(Role::ForegroundDim),
-        ))];
+        ))],
+        Some(params) => {
+            let cursor = app.plugin_pane_cursor.min(params.len() - 1);
+            let mut lines = Vec::with_capacity(params.len());
+            for (i, p) in params.iter().enumerate() {
+                let highlight = i == cursor;
+                let row_style = if highlight {
+                    theme
+                        .style(Role::Foreground)
+                        .add_modifier(Modifier::REVERSED)
+                } else {
+                    theme.style(Role::Foreground)
+                };
+                lines.push(format_row(p, row_style));
+            }
+            lines
+        }
+    };
+    lines.extend(insert_effect_lines(track_idx, app, theme));
+    lines
+}
+
+/// Read-out of the focused track's pre-fader insert-effect chain, one
+/// row per slot. Returns an empty vector when the track has no insert
+/// effects so the section only appears when there is something to show.
+fn insert_effect_lines(
+    track_idx: usize,
+    app: &App,
+    theme: &crate::theme::Theme,
+) -> Vec<Line<'static>> {
+    let Some(session) = app.snapshot.session.as_ref() else {
+        return Vec::new();
+    };
+    let Some(track) = session.tracks.get(track_idx) else {
+        return Vec::new();
+    };
+    if track.effects.is_empty() {
+        return Vec::new();
     }
-    let cursor = app.plugin_pane_cursor.min(params.len() - 1);
-    let mut lines = Vec::with_capacity(params.len());
-    for (i, p) in params.iter().enumerate() {
-        let highlight = i == cursor;
-        let row_style = if highlight {
-            theme
-                .style(Role::Foreground)
-                .add_modifier(Modifier::REVERSED)
-        } else {
+    let mut lines = Vec::with_capacity(track.effects.len() + 1);
+    lines.push(Line::from(Span::styled(
+        format!("Insert chain -- {} slot(s)", track.effects.len()),
+        theme.style(Role::Voice).add_modifier(Modifier::BOLD),
+    )));
+    for (i, slot) in track.effects.iter().enumerate() {
+        let state = if slot.enabled { "on " } else { "off" };
+        let row = format!("{i:>2}. [{state}] {}", truncate(&slot.name, 24));
+        let style = if slot.enabled {
             theme.style(Role::Foreground)
+        } else {
+            theme.style(Role::ForegroundDim)
         };
-        lines.push(format_row(p, row_style));
+        lines.push(Line::from(Span::styled(row, style)));
     }
     lines
 }

@@ -95,6 +95,7 @@ module.exports = grammar({
       seq($.mod_decl,         $._newline),
       seq($.send_decl,        $._newline),
       seq($.send_route,       $._newline),
+      seq($.fx_decl,          $._newline),
       seq($.group_decl,       $._newline),
       seq($.param_mapping_decl, $._newline),
       seq($.scene_decl,       $._newline),
@@ -430,6 +431,18 @@ module.exports = grammar({
       '->',
       field('return', $.identifier),
       repeat($.kwarg),
+    ),
+
+    // `fx <track> : <effect-chain>` installs a pre-fader insert effect
+    // on a track's own signal path (in contrast to `send_decl`, whose
+    // chain lives on a separate return bus). Multiple `fx` statements on
+    // one track append in source order. Distinguished from `send_decl`
+    // by the leading `fx` keyword.
+    fx_decl: $ => seq(
+      'fx',
+      field('track', $.identifier),
+      ':',
+      field('chain', $._effect_chain),
     ),
 
     // `group NAME [submix] { m1 m2 m3 } [volume DB] [pan P] [mute] [solo]`.

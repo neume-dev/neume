@@ -142,9 +142,10 @@ fn stmt_decoration(stmt: &Stmt) -> (&'static str, Role) {
         Stmt::LoopDecl { .. } => ("⟳", Role::Section),
         Stmt::LensDecl { .. } => ("~", Role::Lens),
         Stmt::ImprovDecl { .. } => ("λ", Role::Kernel),
-        Stmt::BusDecl { .. } | Stmt::DeviceDecl { .. } | Stmt::SendDecl { .. } => {
-            ("▸", Role::Device)
-        }
+        Stmt::BusDecl { .. }
+        | Stmt::DeviceDecl { .. }
+        | Stmt::SendDecl { .. }
+        | Stmt::FxDecl { .. } => ("▸", Role::Device),
         Stmt::Directive { .. } | Stmt::HookDecl { .. } => ("@", Role::Clock),
         _ => ("·", Role::ForegroundDim),
     }
@@ -175,6 +176,7 @@ fn stmt_label(stmt: &Stmt) -> String {
         Stmt::MacroDecl { name, .. } => format!("macro {name}"),
         Stmt::ModDecl { name, .. } => format!("mod {name}"),
         Stmt::SendDecl { name, .. } => format!("send {name}"),
+        Stmt::FxDecl { track, .. } => format!("fx {track}"),
         Stmt::SceneDecl { name, .. } => format!("scene '{name}'"),
         Stmt::DeviceDecl { name, .. } => format!("device {name}"),
         Stmt::SurfaceDecl { name, .. } => format!("surface {name}"),

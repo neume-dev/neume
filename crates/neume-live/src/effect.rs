@@ -1,11 +1,136 @@
 //! Per-track effect chain: serialisable parameter slot + runtime
 //! processor that instantiates the matching `neume_dsp` effect.
 
+use neume_dsp::automate::Automatable;
 use neume_dsp::{
     CompressorParams, DelayParams, EqEightParams, LimiterParams, ReverbParams, SaturatorParams,
 };
 use neume_rt::PluginHost;
 use serde::{Deserialize, Serialize};
+
+/// Sample rate used to instantiate a DSP effect purely to read back
+/// its parameter struct in [`effect_kind_from_dsl`]. The stored
+/// parameters are sample-rate independent (times in seconds, gains in
+/// dB, frequencies in Hz), so any positive rate reads back the same
+/// values; the live chain reinstantiates each effect at the real
+/// device rate through [`EffectChain::from_slots`].
+const CONVERT_SAMPLE_RATE: f32 = 48_000.0;
+
+/// Failure modes for [`effect_kind_from_dsl`].
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum EffectBuildError {
+    /// The effect kind tag is not one of the six insert-effect kinds.
+    /// Send-return-only kinds (`bit_crush`, `coarse_pitch`, `formant`)
+    /// and unknown tags both land here.
+    #[error(
+        "`{0}` is not an insert effect kind (use one of: eq, compressor, reverb, delay, saturator, limiter)"
+    )]
+    UnknownKind(String),
+    /// A keyword argument did not resolve to any parameter on the
+    /// named effect.
+    #[error("insert effect `{kind}` has no parameter `{param}`")]
+    UnknownParam {
+        /// Effect kind tag.
+        kind: String,
+        /// Unrecognised parameter name.
+        param: String,
+    },
+}
+
+/// Apply each `(name, value)` kwarg to `effect` via its automatable
+/// surface, rejecting the first name that does not resolve.
+fn apply_kwargs(
+    kind: &str,
+    effect: &mut dyn Automatable,
+    kwargs: &[(&str, f32)],
+) -> Result<(), EffectBuildError> {
+    for (key, value) in kwargs {
+        if !effect.set_field(key, *value) {
+            return Err(EffectBuildError::UnknownParam {
+                kind: kind.to_owned(),
+                param: (*key).to_owned(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Convert a DSL `fx <track> : <kind> kw=v ...` effect declaration into
+/// a typed [`EffectKind`]. Kwarg names are resolved through the same
+/// [`Automatable`] alias table the send-return path uses, so `decay`,
+/// `Decay`, and `decay_s` all address the reverb decay field.
+///
+/// Only the six insert-effect kinds are accepted; send-return-only
+/// kinds and unknown tags produce [`EffectBuildError::UnknownKind`],
+/// and an unresolved kwarg produces [`EffectBuildError::UnknownParam`].
+///
+/// # Errors
+///
+/// See [`EffectBuildError`].
+pub fn effect_kind_from_dsl(
+    kind: &str,
+    kwargs: &[(&str, f32)],
+) -> Result<EffectKind, EffectBuildError> {
+    let tag = kind.trim().to_ascii_lowercase();
+    match tag.as_str() {
+        "reverb" => {
+            let mut e = neume_dsp::Reverb::new(CONVERT_SAMPLE_RATE);
+            e.set_params(ReverbParams {
+                predelay_ms: 12.0,
+                size: 0.65,
+                decay_s: 1.8,
+                damping: 0.45,
+                width: 1.0,
+                mix: 1.0,
+            });
+            apply_kwargs("reverb", &mut e, kwargs)?;
+            Ok(EffectKind::Reverb(*e.params()))
+        }
+        "delay" => {
+            let mut e = neume_dsp::Delay::new(CONVERT_SAMPLE_RATE);
+            e.set_params(DelayParams {
+                time_l_s: 0.375,
+                time_r_s: 0.500,
+                feedback: 0.4,
+                cross_feed: 0.15,
+                lp_hz: 8_000.0,
+                hp_hz: 80.0,
+                mix: 0.5,
+            });
+            apply_kwargs("delay", &mut e, kwargs)?;
+            Ok(EffectKind::Delay(*e.params()))
+        }
+        "compressor" => {
+            let mut e = neume_dsp::Compressor::new(CONVERT_SAMPLE_RATE);
+            e.set_params(CompressorParams::default());
+            apply_kwargs("compressor", &mut e, kwargs)?;
+            Ok(EffectKind::Compressor(*e.params()))
+        }
+        "limiter" => {
+            let mut e = neume_dsp::Limiter::new(CONVERT_SAMPLE_RATE);
+            e.set_params(LimiterParams {
+                ceiling_db: -1.0,
+                lookahead_ms: 2.0,
+                release_ms: 80.0,
+            });
+            apply_kwargs("limiter", &mut e, kwargs)?;
+            Ok(EffectKind::Limiter(*e.params()))
+        }
+        "saturator" => {
+            let mut e = neume_dsp::Saturator::new();
+            e.set_params(SaturatorParams::default());
+            apply_kwargs("saturator", &mut e, kwargs)?;
+            Ok(EffectKind::Saturator(*e.params()))
+        }
+        "eq" | "eq_eight" | "eqeight" => {
+            let mut e =
+                neume_dsp::EqEight::from_params(CONVERT_SAMPLE_RATE, &EqEightParams::default());
+            apply_kwargs("eq", &mut e, kwargs)?;
+            Ok(EffectKind::Eq(e.params_snapshot()))
+        }
+        other => Err(EffectBuildError::UnknownKind(other.to_owned())),
+    }
+}
 
 /// One stored effect's parameters, tagged by kind. Serialisable as
 /// part of a `Session`.
@@ -71,8 +196,8 @@ struct EffectNode {
     enabled: bool,
     instance: EffectInstance,
     /// Display name; populated from [`EffectSlot::name`] for DSP
-    /// effects and from the caller for plugin host slots.
-    #[allow(dead_code)]
+    /// effects and from the caller for plugin host slots. Read back
+    /// through [`EffectChain::names`].
     name: String,
 }
 
@@ -176,6 +301,15 @@ impl EffectChain {
             instance: EffectInstance::Vst3(host),
             name: name.into(),
         });
+    }
+
+    /// Display names of the effect slots in chain order. DSP slots
+    /// carry their [`EffectSlot::name`]; plugin-host slots carry the
+    /// name supplied at [`EffectChain::push_clap`] /
+    /// [`EffectChain::push_vst3`].
+    #[must_use]
+    pub fn names(&self) -> Vec<&str> {
+        self.nodes.iter().map(|n| n.name.as_str()).collect()
     }
 
     /// Number of effects in the chain.
@@ -291,6 +425,7 @@ mod tests {
         host.activate(48_000.0, 64).unwrap();
         let mut chain = EffectChain::new(48_000.0);
         chain.push_clap("Clap Pass", Box::new(host));
+        assert_eq!(chain.names(), vec!["Clap Pass"]);
         let mut l = 0.25_f32;
         let mut r = -0.5_f32;
         chain.process_frame(&mut l, &mut r);
@@ -316,5 +451,60 @@ mod tests {
         let json = serde_json::to_string(&slot).unwrap();
         let back: EffectSlot = serde_json::from_str(&json).unwrap();
         assert_eq!(slot, back);
+    }
+
+    #[test]
+    fn effect_kind_from_dsl_applies_kwargs_and_aliases() {
+        // `decay` aliases the reverb decay field; the converter must
+        // resolve it and carry the value into the typed params.
+        let kind = effect_kind_from_dsl("reverb", &[("decay", 3.5), ("mix", 0.8)]).unwrap();
+        match kind {
+            EffectKind::Reverb(p) => {
+                assert!((p.decay_s - 3.5).abs() < 1e-6);
+                assert!((p.mix - 0.8).abs() < 1e-6);
+            }
+            other => panic!("expected reverb, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn effect_kind_from_dsl_saturator_preserves_non_automatable_fields() {
+        // `curve` and `oversample` are not automatable kwargs; the
+        // converter must fall back to the saturator defaults for them
+        // while honouring the drive kwarg.
+        let kind = effect_kind_from_dsl("saturator", &[("drive", 18.0)]).unwrap();
+        match kind {
+            EffectKind::Saturator(p) => {
+                assert!((p.drive_db - 18.0).abs() < 1e-6);
+                assert_eq!(p.curve, SaturatorParams::default().curve);
+                assert_eq!(p.oversample, SaturatorParams::default().oversample);
+            }
+            other => panic!("expected saturator, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn effect_kind_from_dsl_rejects_send_only_and_unknown_kinds() {
+        // `bit_crush` is a valid send-return effect but has no typed
+        // insert `EffectKind`, so the insert path rejects it.
+        assert!(matches!(
+            effect_kind_from_dsl("bit_crush", &[]),
+            Err(EffectBuildError::UnknownKind(_))
+        ));
+        assert!(matches!(
+            effect_kind_from_dsl("nonsense", &[]),
+            Err(EffectBuildError::UnknownKind(_))
+        ));
+    }
+
+    #[test]
+    fn effect_kind_from_dsl_rejects_unknown_param() {
+        match effect_kind_from_dsl("reverb", &[("wobble", 1.0)]) {
+            Err(EffectBuildError::UnknownParam { kind, param }) => {
+                assert_eq!(kind, "reverb");
+                assert_eq!(param, "wobble");
+            }
+            other => panic!("expected UnknownParam, got {other:?}"),
+        }
     }
 }

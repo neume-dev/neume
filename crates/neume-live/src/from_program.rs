@@ -86,6 +86,36 @@ pub enum FromProgramError {
         /// Target family (`cv` or `device`).
         family: String,
     },
+    /// An `fx <track> : ...` declaration named a track that is not a
+    /// declared voice / track, so its insert chain has nowhere to land.
+    #[error("`fx` declaration references unknown track `{track}`")]
+    UnknownFxTrack {
+        /// Track name the `fx` declaration named.
+        track: String,
+    },
+    /// An `fx <track> : <kind> ...` declaration named an effect kind that
+    /// is not one of the six insert-effect kinds, or passed a parameter
+    /// the effect does not have.
+    #[error("`fx {track}`: {source}")]
+    FxEffect {
+        /// Track that declared the offending insert chain.
+        track: String,
+        /// Underlying build error (unknown kind or unknown parameter).
+        source: crate::effect::EffectBuildError,
+    },
+    /// An `fx <track> : <kind> key=<expr>` declaration passed a
+    /// non-numeric value for a parameter. Insert-effect parameters are
+    /// plain scalars (seconds, dB, Hz); LFO / envelope expressions are
+    /// not accepted on the insert surface.
+    #[error("`fx {track}`: parameter `{param}` on `{kind}` must be a numeric value")]
+    NonNumericFxParam {
+        /// Track that declared the offending insert chain.
+        track: String,
+        /// Effect kind tag.
+        kind: String,
+        /// Parameter name.
+        param: String,
+    },
 }
 
 impl From<GroupError> for FromProgramError {
@@ -407,7 +437,63 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
         }
     }
 
+    // 5. Lift every `fx <track> : <kind> kw=v ...` declaration into an
+    //    [`EffectSlot`] pushed onto the named track's insert chain.
+    //    Multiple `fx` statements on one track append in source order.
+    //    Unknown tracks, non-insert effect kinds, unknown parameters,
+    //    and non-numeric parameter values are all rejected here so the
+    //    insert surface never silently drops a declaration.
+    for stmt in &prog.statements {
+        let Stmt::FxDecl { track, chain } = stmt else {
+            continue;
+        };
+        let Some(&track_idx) = track_index_by_voice.get(track) else {
+            return Err(FromProgramError::UnknownFxTrack {
+                track: track.clone(),
+            });
+        };
+        let mut kwargs: Vec<(&str, f32)> = Vec::with_capacity(chain.kwargs.len());
+        for kw in &chain.kwargs {
+            let Some(value) = kwarg_to_f32(&kw.value) else {
+                return Err(FromProgramError::NonNumericFxParam {
+                    track: track.clone(),
+                    kind: chain.kind.clone(),
+                    param: kw.key.clone(),
+                });
+            };
+            kwargs.push((kw.key.as_str(), value));
+        }
+        let kind = crate::effect::effect_kind_from_dsl(&chain.kind, &kwargs).map_err(|source| {
+            FromProgramError::FxEffect {
+                track: track.clone(),
+                source,
+            }
+        })?;
+        session.tracks[track_idx]
+            .effects
+            .push(crate::effect::EffectSlot::new(kind));
+    }
+
     Ok(session)
+}
+
+/// Coerce a kwarg expression to a plain `f32` in parameter units.
+/// Bare numbers pass through; a `ms` unit converts to seconds; a
+/// leading unary minus negates. Anything else (identifiers, LFO /
+/// envelope expressions) yields `None` so the caller can reject it.
+fn kwarg_to_f32(expr: &neume_dsl::ast::Expr) -> Option<f32> {
+    use neume_dsl::ast::Expr;
+    match expr {
+        Expr::Number { value, unit, .. } => {
+            let v = *value as f32;
+            Some(match unit.as_str() {
+                "ms" => v / 1000.0,
+                _ => v,
+            })
+        }
+        Expr::Unary { op, operand } if op == "-" => Some(-kwarg_to_f32(operand)?),
+        _ => None,
+    }
 }
 
 /// Apply numeric `param <voice>.<field>` declarations directly to a
@@ -1399,6 +1485,64 @@ mod tests {
             .expect("room return materialised");
         assert_eq!(v.sends[0].target, room_idx);
         assert!((v.sends[0].amount_db - -12.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn fx_decl_lifts_into_track_effects() {
+        let src = concat!("voice v on s = \"60\"\n", "fx v : saturator drive=12\n",);
+        let prog = neume_dsl::parse(src).unwrap();
+        let sess = from_program(&prog, "test").unwrap();
+        let v = sess.tracks.iter().find(|t| t.name == "v").unwrap();
+        assert_eq!(v.effects.len(), 1, "insert slot missing");
+        match &v.effects[0].kind {
+            crate::effect::EffectKind::Saturator(p) => {
+                assert!((p.drive_db - 12.0).abs() < 1e-6);
+            }
+            other => panic!("expected saturator, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn two_fx_decls_append_in_source_order() {
+        let src = concat!(
+            "voice v on s = \"60\"\n",
+            "fx v : eq band3_gain_db=-6\n",
+            "fx v : saturator drive=9\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let sess = from_program(&prog, "test").unwrap();
+        let v = sess.tracks.iter().find(|t| t.name == "v").unwrap();
+        assert_eq!(v.effects.len(), 2);
+        assert!(matches!(
+            v.effects[0].kind,
+            crate::effect::EffectKind::Eq(_)
+        ));
+        assert!(matches!(
+            v.effects[1].kind,
+            crate::effect::EffectKind::Saturator(_)
+        ));
+    }
+
+    #[test]
+    fn fx_decl_unknown_kind_is_rejected() {
+        let src = concat!("voice v on s = \"60\"\n", "fx v : wobblizer amount=3\n",);
+        let prog = neume_dsl::parse(src).unwrap();
+        let err = from_program(&prog, "test").expect_err("unknown fx kind must error");
+        assert!(
+            matches!(err, FromProgramError::FxEffect { .. }),
+            "got {err:?}"
+        );
+    }
+
+    #[test]
+    fn fx_decl_unknown_track_is_rejected() {
+        let src = concat!("voice v on s = \"60\"\n", "fx ghost : reverb decay=2\n",);
+        let prog = neume_dsl::parse(src).unwrap();
+        let err = from_program(&prog, "test").expect_err("unknown fx track must error");
+        assert!(
+            matches!(&err, FromProgramError::UnknownFxTrack { track } if track == "ghost"),
+            "got {err:?}"
+        );
     }
 
     #[test]

@@ -729,6 +729,39 @@ fn send_clap_effect_slot_round_trips() {
 }
 
 #[test]
+fn fx_decl_walks_to_fxdecl_ast() {
+    // `fx <track> : <kind> kw=v` walks to `Stmt::FxDecl` carrying the
+    // track name and effect chain, distinct from a `send` declaration.
+    let src = "fx lead : saturator drive=12\n";
+    round_trip(src);
+    let prog = neume_dsl::parse(src).unwrap();
+    match &prog.statements[0] {
+        Stmt::FxDecl { track, chain } => {
+            assert_eq!(track, "lead");
+            assert_eq!(chain.kind, "saturator");
+            assert_eq!(chain.kwargs[0].key, "drive");
+        }
+        other => panic!("expected FxDecl, got {other:?}"),
+    }
+}
+
+#[test]
+fn send_named_fx_still_parses_as_send_after_fx_keyword() {
+    // The `fx` insert keyword must not steal `fx` used as a send name;
+    // `send fx : ...` still walks to a `SendDecl` named `fx`.
+    let src = "send fx : reverb decay=2\n";
+    round_trip(src);
+    let prog = neume_dsl::parse(src).unwrap();
+    match &prog.statements[0] {
+        Stmt::SendDecl { name, chain } => {
+            assert_eq!(name, "fx");
+            assert_eq!(chain.kind, "reverb");
+        }
+        other => panic!("expected SendDecl, got {other:?}"),
+    }
+}
+
+#[test]
 fn param_mapping_simple_number_round_trips() {
     let src = "param prophet.cutoff = 0.6\n";
     round_trip(src);

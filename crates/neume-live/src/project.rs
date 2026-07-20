@@ -47,6 +47,7 @@ static SAVE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 use neume_rt::plugin_host::PluginParam;
 
+use crate::effect::EffectSlot;
 use crate::live_plugins::LivePlugins;
 use crate::runtime::{Command, DeliveryError, LiveRuntime};
 use crate::session::{LaunchQuantize, Session};
@@ -90,7 +91,16 @@ impl TrackPluginParams for LivePlugins {
 }
 
 /// Current project-file schema version.
-pub const CURRENT_VERSION: u32 = 2;
+///
+/// - v1: per-track mixer state, sends, plugin-param overrides, BPM,
+///   launch quantize.
+/// - v2: adds group mixer state, click state, per-channel synth
+///   programs, and the transport meter.
+/// - v3: adds per-track insert-effect chains (`Track.effects`), so a
+///   session whose insert chains were mutated live survives save and
+///   load. A v3 file is refused by a v2 build (the pre-parse version
+///   gate) rather than silently dropping its insert chains.
+pub const CURRENT_VERSION: u32 = 3;
 
 /// Errors raised by [`Project::load`] / [`Project::save`].
 #[derive(Debug, thiserror::Error)]
@@ -327,6 +337,12 @@ pub struct TrackState {
     /// diff-friendly output.
     #[serde(default)]
     pub plugin_param_overrides: Vec<PluginParamOverride>,
+    /// Insert-effect chain in slot order. Captured verbatim (name,
+    /// enabled flag, typed params) because insert slots carry no
+    /// cross-track index that could drift; empty when the track has no
+    /// insert effects and for pre-effect project files.
+    #[serde(default)]
+    pub effects: Vec<EffectSlot>,
 }
 
 /// Versioned project-state document.
@@ -415,6 +431,7 @@ impl Project {
                 arm: track.armed,
                 sends,
                 plugin_param_overrides,
+                effects: track.effects.clone(),
             });
         }
         let groups = session
@@ -772,6 +789,22 @@ impl Project {
                 }
             }
 
+            // Reset the insert chain, then re-push the captured slots in
+            // order so the result is deterministic regardless of the live
+            // state. Each `AddEffect` carries the slot's full state
+            // (name, enabled flag, typed params), so no follow-up
+            // enable / disable command is needed.
+            deliver!(Command::ClearEffects { track: track_idx }, "ClearEffects");
+            for slot in &track_state.effects {
+                deliver!(
+                    Command::AddEffect {
+                        track: track_idx,
+                        slot: Box::new(slot.clone()),
+                    },
+                    "AddEffect"
+                );
+            }
+
             // Plugin parameter overrides: re-resolve `param_name` against
             // the live host so we tolerate renumbering. Fall back to the
             // recorded `param_id` only when the source SHA matches (so
@@ -1010,6 +1043,13 @@ fn diff_track(name: &str, before: &TrackState, after: &TrackState, lines: &mut V
             after.plugin_param_overrides.len()
         ));
     }
+    if before.effects != after.effects {
+        lines.push(format!(
+            "track `{name}`.effects: {} -> {} slot(s)",
+            before.effects.len(),
+            after.effects.len()
+        ));
+    }
 }
 
 fn capture_plugin_params(
@@ -1104,6 +1144,31 @@ mod tests {
         s.add_track(Track::midi("lead", 0));
         s.add_track(Track::send_return("reverb_bus"));
         s
+    }
+
+    #[test]
+    fn insert_effects_survive_capture_and_serde_round_trip() {
+        use crate::effect::{EffectKind, EffectSlot};
+        // Simulate a live insert-effect mutation on `lead`, then capture
+        // and JSON round-trip the project. The chain must survive.
+        let mut session = small_session();
+        session.tracks[0]
+            .effects
+            .push(EffectSlot::new(EffectKind::Saturator(
+                neume_dsp::SaturatorParams::default(),
+            )));
+        let plugins = LivePlugins::empty();
+        let project = Project::from_session(&session, &plugins, "piece.neu", "sha");
+        let lead = project.tracks.iter().find(|t| t.name == "lead").unwrap();
+        assert_eq!(lead.effects.len(), 1, "captured insert chain missing");
+
+        let json = serde_json::to_string(&project).unwrap();
+        let back: Project = serde_json::from_str(&json).unwrap();
+        let lead_back = back.tracks.iter().find(|t| t.name == "lead").unwrap();
+        assert_eq!(
+            lead_back.effects, lead.effects,
+            "insert chain lost on reload"
+        );
     }
 
     #[test]
@@ -1259,6 +1324,7 @@ mod tests {
             arm: false,
             sends: Vec::new(),
             plugin_param_overrides: Vec::new(),
+            effects: Vec::new(),
         });
         let lines = diff(&before, &after);
         assert!(
@@ -1276,6 +1342,7 @@ mod tests {
             arm: false,
             sends: Vec::new(),
             plugin_param_overrides: Vec::new(),
+            effects: Vec::new(),
         });
         let lines = diff(&before, &after);
         assert!(

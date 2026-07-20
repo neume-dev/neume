@@ -50,7 +50,7 @@ pub mod track;
 pub mod undo;
 
 pub use clip::Clip;
-pub use effect::{EffectChain, EffectKind, EffectSlot};
+pub use effect::{EffectBuildError, EffectChain, EffectKind, EffectSlot, effect_kind_from_dsl};
 pub use from_program::{FromProgramError, from_program};
 pub use kernel_runtime::RuntimeKernel;
 pub use launcher::{LaunchError, LaunchOutcome, Launcher};

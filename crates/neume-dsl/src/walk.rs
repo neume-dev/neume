@@ -1375,6 +1375,20 @@ fn walk_send(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     })
 }
 
+fn walk_fx(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let track = text(child_field(node, "track")?, source)?.to_owned();
+    let kind = text(child_field(node, "kind")?, source)?.to_owned();
+    let kwargs = named_children(node)
+        .into_iter()
+        .filter(|c| c.kind() == "kwarg")
+        .map(|c| walk_kwarg(c, source))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Stmt::FxDecl {
+        track,
+        chain: EffectChain { kind, kwargs },
+    })
+}
+
 fn walk_param_mapping(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let target_node = child_field(node, "target")?;
     let host = text(child_field(target_node, "host")?, source)?.to_owned();
@@ -1697,6 +1711,7 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "macro_decl" => walk_macro(node, source),
         "mod_decl" => walk_mod(node, source),
         "send_decl" => walk_send(node, source),
+        "fx_decl" => walk_fx(node, source),
         "param_mapping_decl" => walk_param_mapping(node, source),
         "scene_decl" => walk_scene(node, source),
         "device_decl" => walk_device(node, source),

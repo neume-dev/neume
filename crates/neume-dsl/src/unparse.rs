@@ -759,6 +759,9 @@ pub fn unparse_stmt(s: &Stmt) -> String {
         Stmt::SendDecl { name, chain } => {
             format!("send {name} : {}", unparse_effect_chain(chain))
         }
+        Stmt::FxDecl { track, chain } => {
+            format!("fx {track} : {}", unparse_effect_chain(chain))
+        }
         Stmt::SceneDecl { name, body } => {
             let actions: Vec<String> = body.iter().map(unparse_scene_action).collect();
             format!("scene '{name}' = {}", actions.join(", "))

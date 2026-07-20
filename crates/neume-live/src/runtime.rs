@@ -434,6 +434,41 @@ pub enum Command {
         /// `true` to engage the send; `false` to bypass it.
         enabled: bool,
     },
+    /// Append an insert effect slot to a track's pre-fader chain. The
+    /// slot carries its full state (name, enabled flag, typed params);
+    /// the audio thread rebuilds the track's [`EffectChain`] after the
+    /// command drain so the new slot processes on the next block.
+    AddEffect {
+        /// Track row.
+        track: usize,
+        /// Fully-specified insert effect slot.
+        slot: Box<crate::effect::EffectSlot>,
+    },
+    /// Remove the insert effect at `index` on `track`. Higher-indexed
+    /// slots shift down by one.
+    RemoveEffect {
+        /// Track row.
+        track: usize,
+        /// Index into `Track.effects`.
+        index: usize,
+    },
+    /// Enable or disable one insert effect slot without losing its
+    /// stored parameters.
+    SetEffectEnabled {
+        /// Track row.
+        track: usize,
+        /// Index into `Track.effects`.
+        index: usize,
+        /// `true` to process the slot; `false` to bypass it.
+        enabled: bool,
+    },
+    /// Drop every insert effect slot on `track`. Used by the
+    /// project-apply path before re-pushing the captured chain so the
+    /// result is independent of the live state.
+    ClearEffects {
+        /// Track row.
+        track: usize,
+    },
     /// Re-assign the synth preset on a MIDI channel.
     SetSynthProgram {
         /// 0-based channel `0..=15`.
@@ -1885,6 +1920,31 @@ impl LiveRuntime {
         self.nudge(Command::SetSendEnabled {
             track,
             send_index,
+            enabled,
+        });
+    }
+
+    /// Append an insert effect slot to `track`'s pre-fader chain. The
+    /// audio thread rebuilds the track's effect chain on the next block
+    /// so the slot processes immediately.
+    pub fn add_effect(&self, track: usize, slot: crate::effect::EffectSlot) {
+        self.nudge(Command::AddEffect {
+            track,
+            slot: Box::new(slot),
+        });
+    }
+
+    /// Remove the insert effect at `index` on `track`.
+    pub fn remove_effect(&self, track: usize, index: usize) {
+        self.nudge(Command::RemoveEffect { track, index });
+    }
+
+    /// Enable or disable one insert effect slot without losing its
+    /// stored parameters.
+    pub fn set_effect_enabled(&self, track: usize, index: usize, enabled: bool) {
+        self.nudge(Command::SetEffectEnabled {
+            track,
+            index,
             enabled,
         });
     }
@@ -3406,7 +3466,19 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     // Set when a command mutates the read-mostly plugin state so the
     // end-of-block publish refreshes the lock-free [`WorldSnapshot`].
     let mut plugin_state_changed = false;
+    // Set when a command mutates any track's insert-effect chain so the
+    // end-of-block rebuild reinstantiates the affected `EffectChain`s.
+    let mut effects_changed = false;
     while let Ok(cmd) = cmd_rx.try_recv() {
+        if matches!(
+            cmd,
+            Command::AddEffect { .. }
+                | Command::RemoveEffect { .. }
+                | Command::SetEffectEnabled { .. }
+                | Command::ClearEffects { .. }
+        ) {
+            effects_changed = true;
+        }
         // Plugin-host mutations need a mutable borrow into
         // `world.plugins`, which would clash with `apply_command`'s
         // mutable borrow of `world.synth_opt` / `world.session`.
@@ -3514,6 +3586,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     }
     if world.session.tracks.len() != track_count_before
         || world.session.groups.len() != group_count_before
+        || effects_changed
     {
         world.mixdown.rebuild(&world.session);
     }
@@ -4700,6 +4773,34 @@ fn apply_command(
                 if let Some(slot) = t.sends.get_mut(send_index) {
                     slot.enabled = enabled;
                 }
+            }
+        }
+        Command::AddEffect { track, slot } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                t.effects.push(*slot);
+            }
+        }
+        Command::RemoveEffect { track, index } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                if index < t.effects.len() {
+                    t.effects.remove(index);
+                }
+            }
+        }
+        Command::SetEffectEnabled {
+            track,
+            index,
+            enabled,
+        } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                if let Some(slot) = t.effects.get_mut(index) {
+                    slot.enabled = enabled;
+                }
+            }
+        }
+        Command::ClearEffects { track } => {
+            if let Some(t) = session.tracks.get_mut(track) {
+                t.effects.clear();
             }
         }
         Command::SetSynthProgram { channel, preset } => {

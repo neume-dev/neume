@@ -487,6 +487,11 @@ fn denote_stmt(
             b = b.vertex(&sid, "send", None)?;
             Some(sid)
         }
+        Stmt::FxDecl { track, .. } => {
+            let fid = vertex_id("fx", track, counter);
+            b = b.vertex(&fid, "fx", None)?;
+            Some(fid)
+        }
         Stmt::SceneDecl { name, .. } => {
             let sid = vertex_id("scene", name, counter);
             b = b.vertex(&sid, "scene", None)?;

@@ -4257,6 +4257,46 @@
     }
   },
   {
+    "type": "fx_decl",
+    "named": true,
+    "fields": {
+      "chain": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "kwarg",
+            "named": true
+          }
+        ]
+      },
+      "kind": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "track": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "group_decl",
     "named": true,
     "fields": {
@@ -4561,6 +4601,10 @@
           },
           {
             "type": "export_decl",
+            "named": true
+          },
+          {
+            "type": "fx_decl",
             "named": true
           },
           {
@@ -8725,6 +8769,10 @@
             "named": true
           },
           {
+            "type": "fx_decl",
+            "named": true
+          },
+          {
             "type": "group_decl",
             "named": true
           },
@@ -11356,6 +11404,10 @@
           "named": true
         },
         {
+          "type": "fx_decl",
+          "named": true
+        },
+        {
           "type": "group_decl",
           "named": true
         },
@@ -13055,6 +13107,10 @@
             "named": true
           },
           {
+            "type": "fx_decl",
+            "named": true
+          },
+          {
             "type": "group_decl",
             "named": true
           },
@@ -13613,6 +13669,10 @@
   },
   {
     "type": "from",
+    "named": false
+  },
+  {
+    "type": "fx",
     "named": false
   },
   {

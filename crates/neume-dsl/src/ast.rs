@@ -847,6 +847,16 @@ pub enum Stmt {
         /// Effect chain.
         chain: EffectChain,
     },
+    /// `fx <track> : <effect-chain>`. Installs a pre-fader insert
+    /// effect on the named track's own signal path. Multiple `fx`
+    /// declarations on one track append in source order.
+    #[serde(rename = "fx")]
+    FxDecl {
+        /// Target track (voice) name.
+        track: String,
+        /// Effect chain.
+        chain: EffectChain,
+    },
     /// `scene 'name' = <actions>`.
     #[serde(rename = "scene")]
     SceneDecl {

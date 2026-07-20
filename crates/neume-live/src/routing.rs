@@ -1026,6 +1026,45 @@ mod tests {
     }
 
     #[test]
+    fn insert_saturator_reshapes_the_track_signal() {
+        // A hard-clip saturator with high drive on a hot track must
+        // audibly change the master signal relative to the same track
+        // with no insert chain. This is the audible-difference check
+        // for the `fx <track> : saturator ...` insert path.
+        use crate::effect::{EffectKind, EffectSlot};
+        use neume_dsp::{Curve, SaturatorParams};
+
+        let render = |with_fx: bool| -> f32 {
+            let mut session = Session::new("test");
+            let mut t = track_midi("v", 0);
+            if with_fx {
+                t.effects
+                    .push(EffectSlot::new(EffectKind::Saturator(SaturatorParams {
+                        curve: Curve::Hard,
+                        drive_db: 24.0,
+                        output_db: 0.0,
+                        oversample: false,
+                        mix: 1.0,
+                    })));
+            }
+            session.tracks.push(t);
+            let mut mix = MixDown::new(48_000.0, 64);
+            mix.rebuild(&session);
+            seed_channel(&mut mix, 0, 0.9, 0.9, 64);
+            let mut out = vec![0.0_f32; 128];
+            mix.render(&session, None, 64, &mut out);
+            peak(mix.master_buffer()).0
+        };
+
+        let dry = render(false);
+        let wet = render(true);
+        assert!(
+            (dry - wet).abs() > 1e-3,
+            "insert saturator must change the master peak: dry {dry}, wet {wet}"
+        );
+    }
+
+    #[test]
     fn post_fader_send_delivers_signal_to_return_master_path() {
         let mut session = Session::new("test");
         let mut a = track_midi("a", 0);
