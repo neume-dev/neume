@@ -99,6 +99,13 @@ impl Launcher {
         let fire_at = session
             .launch_quantize
             .next_boundary(now, default_ppq(session));
+        // Single-clip-per-track: the new clip fully replaces whatever
+        // this track was doing. Drop any pending launch for the track
+        // (including a looping clip's self-requeue) and clear its
+        // currently-playing entry so the old scene cannot resurrect
+        // itself on the next flush.
+        self.queue.retain(|p| p.track != track);
+        self.playing.remove(&track);
         self.queue.push(PendingLaunch {
             track,
             scene,
@@ -125,6 +132,10 @@ impl Launcher {
             .next_boundary(now, default_ppq(session));
         for (track_idx, t) in session.tracks.iter().enumerate() {
             if t.has_clip(scene) && !t.mute {
+                // Single-clip-per-track: evict this track's prior
+                // pending launch before enqueuing the scene's clip.
+                self.queue.retain(|p| p.track != track_idx);
+                self.playing.remove(&track_idx);
                 self.queue.push(PendingLaunch {
                     track: track_idx,
                     scene,
@@ -151,6 +162,13 @@ impl Launcher {
         }
         for (track_idx, t) in session.tracks.iter().enumerate() {
             if t.has_clip(scene) && !t.mute {
+                // Arrangement sections are all enqueued up front at
+                // distinct future fire times, so a prior pending launch
+                // for this track belongs to an earlier section that
+                // fires strictly before this one; it must not be
+                // evicted here. Single-clip-per-track supersession is
+                // instead enforced in flush, which stops a superseded
+                // clip from requeuing once a later launch owns the track.
                 self.queue.push(PendingLaunch {
                     track: track_idx,
                     scene,
@@ -174,6 +192,7 @@ impl Launcher {
         // tempo automation is in flight.
         let bpm = engine.transport().bpm_at(now);
         let mut still_pending = Vec::with_capacity(self.queue.len());
+        let mut fired = Vec::new();
         for launch in self.queue.drain(..) {
             if launch.fire_at > now {
                 still_pending.push(launch);
@@ -188,9 +207,19 @@ impl Launcher {
                 launch.fire_at,
                 ppq,
             );
-            // Clips with a positive `loop_ticks` self-requeue at
-            // `fire_at + loop_ticks` (session-view behaviour).
-            // Clips with `None` play once (arrangement behaviour).
+            fired.push(launch);
+        }
+        // Clips with a positive `loop_ticks` self-requeue at
+        // `fire_at + loop_ticks` (session-view behaviour). Clips with
+        // `None` play once (arrangement behaviour). Requeue only the
+        // clip that still owns its track: if a later launch in this
+        // same flush superseded an earlier one, the earlier clip's
+        // `playing` entry no longer matches and it does not resurrect
+        // itself.
+        for launch in fired {
+            if self.playing.get(&launch.track) != Some(&launch.scene) {
+                continue;
+            }
             if let Some(loop_len) = clip_loop_ticks(session, launch.track, launch.scene, bpm, ppq) {
                 if loop_len > 0 {
                     still_pending.push(PendingLaunch {
@@ -589,6 +618,87 @@ mod tests {
         // one is skipped. test_session() has 2 tracks with clips in
         // scene 0, so pending should be 1 after muting track 0.
         assert!(launcher.pending_count() < s.tracks.iter().filter(|t| t.has_clip(0)).count());
+    }
+
+    #[test]
+    fn launch_evicts_prior_same_track_loop() {
+        // Launching a looping clip on a track that is already looping a
+        // different scene must evict the old loop: single-clip-per-track.
+        let mut s = Session::new("p");
+        s.launch_quantize = LaunchQuantize::None;
+        s.add_scene("A");
+        s.add_scene("B");
+        let mut t = Track::midi("kick", 0);
+        t.clip_slots = vec![
+            Some(Clip::Midi {
+                name: "boom".into(),
+                pattern: Pattern::from_events([MidiEvent::new(0, 240, 36, 100, 9).unwrap()], "k"),
+                loop_ticks: Some(1920),
+            }),
+            Some(Clip::Midi {
+                name: "snare".into(),
+                pattern: Pattern::from_events([MidiEvent::new(0, 240, 38, 100, 9).unwrap()], "s"),
+                loop_ticks: Some(1920),
+            }),
+        ];
+        s.add_track(t);
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        // Launch the looping clip in scene 0 and fire it at fire_at.
+        launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        launcher.flush(&s, &engine, 0);
+        assert_eq!(launcher.playing_scene(0), Some(0));
+        assert_eq!(launcher.pending_count(), 1);
+        // Launch the looping clip in scene 1 on the same track; the
+        // prior loop is evicted at enqueue time, so flushing past the
+        // next boundary leaves exactly one pending loop pointing at
+        // scene 1 rather than two concurrent loops.
+        launcher.launch_clip(&s, 0, 1, 0).unwrap();
+        launcher.flush(&s, &engine, 1920);
+        assert_eq!(launcher.pending_count(), 1);
+        assert_eq!(launcher.playing_scene(0), Some(1));
+    }
+
+    #[test]
+    fn launch_scene_at_keeps_earlier_section_pending_for_a_shared_track() {
+        // The arrangement scheduler enqueues every section up front at
+        // distinct future fire times. A track that appears in more than
+        // one section (here scene 0 at tick 0 and scene 1 at tick 1920)
+        // must keep both launches queued: the later section must not
+        // evict the earlier one, which fires strictly before it.
+        let mut s = Session::new("p");
+        s.launch_quantize = LaunchQuantize::None;
+        s.add_scene("A");
+        s.add_scene("B");
+        let mut t = Track::midi("kick", 0);
+        // Arrangement clips play once (loop_ticks None).
+        t.clip_slots = vec![
+            Some(Clip::Midi {
+                name: "boom".into(),
+                pattern: Pattern::from_events([MidiEvent::new(0, 240, 36, 100, 9).unwrap()], "k"),
+                loop_ticks: None,
+            }),
+            Some(Clip::Midi {
+                name: "snare".into(),
+                pattern: Pattern::from_events([MidiEvent::new(0, 240, 38, 100, 9).unwrap()], "s"),
+                loop_ticks: None,
+            }),
+        ];
+        s.add_track(t);
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        launcher.launch_scene_at(&s, 0, 0).unwrap();
+        launcher.launch_scene_at(&s, 1, 1920).unwrap();
+        // Both sections stay queued; the tick-0 launch is not clobbered.
+        assert_eq!(launcher.pending_count(), 2);
+        launcher.flush(&s, &engine, 0);
+        assert_eq!(launcher.playing_scene(0), Some(0));
+        launcher.flush(&s, &engine, 1920);
+        assert_eq!(launcher.playing_scene(0), Some(1));
     }
 
     #[test]
