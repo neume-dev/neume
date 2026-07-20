@@ -600,7 +600,8 @@ fn history_is_ancestor_returns_zero_for_ancestor_relation() {
         .assert()
         .success();
 
-    // And the reverse direction must fail.
+    // And the reverse direction must fail: exit 1 (the silent shell
+    // predicate) with no stdout or stderr.
     Command::cargo_bin("neume")
         .unwrap()
         .args([
@@ -614,7 +615,9 @@ fn history_is_ancestor_returns_zero_for_ancestor_relation() {
             &r1_hex,
         ])
         .assert()
-        .failure();
+        .code(1)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::is_empty());
 }
 
 #[test]

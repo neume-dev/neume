@@ -69,10 +69,10 @@ fn format_from_path(path: &std::path::Path) -> Result<PluginFormat, CliError> {
     match path.extension().and_then(|s| s.to_str()) {
         Some("vst3") => Ok(PluginFormat::Vst3),
         Some("clap") => Ok(PluginFormat::Clap),
-        _ => Err(CliError::Io(std::io::Error::other(format!(
+        _ => Err(CliError::Usage(format!(
             "unrecognized plugin extension on `{}`: expected `.vst3` or `.clap`",
             path.display()
-        )))),
+        ))),
     }
 }
 
@@ -86,7 +86,7 @@ pub fn run_list(args: &PluginListArgs) -> Result<(), CliError> {
             // from its own caller; the same trust model applies as to
             // any other file path the operator passes in.
             let descs = unsafe { vst3_load_entry(&args.path) }
-                .map_err(|e| CliError::Io(std::io::Error::other(e.to_string())))?;
+                .map_err(|e| CliError::Plugin(e.to_string()))?;
             println!(
                 "neume plugin-list: {} (VST3, {} class{})",
                 args.path.display(),
@@ -100,7 +100,7 @@ pub fn run_list(args: &PluginListArgs) -> Result<(), CliError> {
         PluginFormat::Clap => {
             // SAFETY: see VST3 arm.
             let descs = unsafe { clap_load_entry(&args.path) }
-                .map_err(|e| CliError::Io(std::io::Error::other(e.to_string())))?;
+                .map_err(|e| CliError::Plugin(e.to_string()))?;
             println!(
                 "neume plugin-list: {} (CLAP, {} plugin{})",
                 args.path.display(),
@@ -124,19 +124,19 @@ pub fn run_params(args: &PluginParamsArgs) -> Result<(), CliError> {
             let class_id = resolve_vst3_selector(&args.path, &args.selector)?;
             Box::new(
                 Vst3Host::open(&args.path, class_id)
-                    .map_err(|e| CliError::Io(std::io::Error::other(e.to_string())))?,
+                    .map_err(|e| CliError::Plugin(e.to_string()))?,
             )
         }
         PluginFormat::Clap => {
             let plugin_id = resolve_clap_selector(&args.path, &args.selector)?;
             Box::new(
                 ClapHost::open(&args.path, plugin_id)
-                    .map_err(|e| CliError::Io(std::io::Error::other(e.to_string())))?,
+                    .map_err(|e| CliError::Plugin(e.to_string()))?,
             )
         }
     };
     host.activate(args.sample_rate, args.block_size)
-        .map_err(|e| CliError::Io(std::io::Error::other(e.to_string())))?;
+        .map_err(|e| CliError::Plugin(e.to_string()))?;
     let params = host.params();
     println!(
         "neume plugin-params: {} `{}` (vendor `{}`) at {} Hz / block {} -> {} parameter{}",
@@ -187,13 +187,12 @@ fn format_flags(flags: PluginParamFlags) -> String {
 
 fn resolve_vst3_selector(path: &std::path::Path, selector: &str) -> Result<String, CliError> {
     // SAFETY: see `run_list`.
-    let descs = unsafe { vst3_load_entry(path) }
-        .map_err(|e| CliError::Io(std::io::Error::other(e.to_string())))?;
+    let descs = unsafe { vst3_load_entry(path) }.map_err(|e| CliError::Plugin(e.to_string()))?;
     if descs.is_empty() {
-        return Err(CliError::Io(std::io::Error::other(format!(
+        return Err(CliError::Plugin(format!(
             "vst3 bundle `{}` has no plugin classes",
             path.display()
-        ))));
+        )));
     }
     for d in &descs {
         if d.id.eq_ignore_ascii_case(selector) {
@@ -205,22 +204,21 @@ fn resolve_vst3_selector(path: &std::path::Path, selector: &str) -> Result<Strin
             return Ok(d.id.clone());
         }
     }
-    Err(CliError::Io(std::io::Error::other(format!(
+    Err(CliError::Plugin(format!(
         "vst3 bundle `{}` has no class id or name `{}`",
         path.display(),
         selector
-    ))))
+    )))
 }
 
 fn resolve_clap_selector(path: &std::path::Path, selector: &str) -> Result<String, CliError> {
     // SAFETY: see `run_list`.
-    let descs = unsafe { clap_load_entry(path) }
-        .map_err(|e| CliError::Io(std::io::Error::other(e.to_string())))?;
+    let descs = unsafe { clap_load_entry(path) }.map_err(|e| CliError::Plugin(e.to_string()))?;
     if descs.is_empty() {
-        return Err(CliError::Io(std::io::Error::other(format!(
+        return Err(CliError::Plugin(format!(
             "clap entry `{}` has no plugin classes",
             path.display()
-        ))));
+        )));
     }
     for d in &descs {
         if d.id == selector {
@@ -232,11 +230,11 @@ fn resolve_clap_selector(path: &std::path::Path, selector: &str) -> Result<Strin
             return Ok(d.id.clone());
         }
     }
-    Err(CliError::Io(std::io::Error::other(format!(
+    Err(CliError::Plugin(format!(
         "clap entry `{}` has no plugin id or name `{}`",
         path.display(),
         selector
-    ))))
+    )))
 }
 
 #[cfg(test)]

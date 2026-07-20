@@ -21,12 +21,12 @@ pub struct MeterArgs {
     /// Read a stereo WAV file end-to-end and print its EBU R128
     /// integrated LUFS, true-peak (dBTP), and the broadcast delivery
     /// summary. Mutually exclusive with `--realtime` and `--analyze`.
-    #[arg(long = "master", value_name = "WAV_PATH")]
+    #[arg(long = "master", value_name = "WAV_PATH", conflicts_with_all = ["realtime", "analyze"])]
     pub master: Option<PathBuf>,
     /// Run a live session (loading the given `.neu` file or audio
     /// device) and emit one meter line every 100 ms to stderr. Mutually
     /// exclusive with `--master`.
-    #[arg(long = "realtime")]
+    #[arg(long = "realtime", conflicts_with = "analyze")]
     pub realtime: bool,
     /// Render the given `.neu` file offline and print per-track LUFS,
     /// short-term loudness, and true-peak for every voice / bus / send
@@ -49,16 +49,8 @@ pub struct MeterArgs {
 
 /// Dispatch.
 pub fn run(args: &MeterArgs) -> Result<(), CliError> {
-    let mode_count = [args.master.is_some(), args.realtime, args.analyze.is_some()]
-        .iter()
-        .filter(|x| **x)
-        .count();
-    if mode_count > 1 {
-        return Err(CliError::Io(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "--master, --realtime, and --analyze are mutually exclusive",
-        )));
-    }
+    // clap `conflicts_with`/`conflicts_with_all` on the three mode
+    // flags rejects any combination before dispatch reaches here.
     if let Some(path) = &args.master {
         return run_master(path);
     }
@@ -68,10 +60,9 @@ pub fn run(args: &MeterArgs) -> Result<(), CliError> {
     if args.realtime {
         return run_realtime(args);
     }
-    Err(CliError::Io(std::io::Error::new(
-        std::io::ErrorKind::InvalidInput,
-        "specify --master <wav>, --realtime, or --analyze <neu>",
-    )))
+    Err(CliError::Usage(
+        "specify --master <wav>, --realtime, or --analyze <neu>".to_owned(),
+    ))
 }
 
 /// Offline render a `.neu` file and print per-track loudness. Useful
@@ -82,7 +73,7 @@ fn run_analyze(path: &Path, user_seconds: Option<f32>) -> Result<(), CliError> {
 
     let program = crate::source::load_program(path)?.program;
     let mut session = neume_live::from_program(&program, "analyze")
-        .map_err(|err| CliError::Io(std::io::Error::other(err.to_string())))?;
+        .map_err(|err| CliError::Runtime(err.to_string()))?;
     let plugins = neume_live::live_plugins::from_program(&program, &mut session);
 
     // Compute render length from the arrangement or fall back to 32 s.
@@ -125,7 +116,7 @@ fn run_analyze(path: &Path, user_seconds: Option<f32>) -> Result<(), CliError> {
         FRAMES_PER_BLOCK,
         total_frames,
     )
-    .map_err(|err| CliError::Io(std::io::Error::other(err.to_string())))?;
+    .map_err(|err| CliError::Runtime(err.to_string()))?;
 
     // Master loudness from the rendered samples.
     let mut master_meter = neume_dsp::LoudnessMeter::new(SAMPLE_RATE as f32);
@@ -310,14 +301,13 @@ fn run_realtime(args: &MeterArgs) -> Result<(), CliError> {
     });
 
     let Some(path) = &args.file else {
-        return Err(CliError::Io(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "--realtime requires a `.neu` source file",
-        )));
+        return Err(CliError::Usage(
+            "--realtime requires a `.neu` source file".to_owned(),
+        ));
     };
     let program = crate::source::load_program(path)?.program;
     let mut session = neume_live::from_program(&program, "meter")
-        .map_err(|err| CliError::Io(std::io::Error::other(err.to_string())))?;
+        .map_err(|err| CliError::Runtime(err.to_string()))?;
     let plugins = neume_live::live_plugins::from_program(&program, &mut session);
     let runtime = neume_live::LiveRuntime::start_with_plugins(
         session,
@@ -327,7 +317,7 @@ fn run_realtime(args: &MeterArgs) -> Result<(), CliError> {
             ..neume_live::RuntimeOptions::default()
         },
     )
-    .map_err(|err| CliError::Io(std::io::Error::other(err.to_string())))?;
+    .map_err(|err| CliError::Runtime(err.to_string()))?;
     runtime.play();
     let tick = Duration::from_millis(100);
     while !stop.load(Ordering::SeqCst) {

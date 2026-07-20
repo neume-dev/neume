@@ -59,7 +59,7 @@ pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
         ..neume_live::RuntimeOptions::default()
     };
     let runtime = neume_live::LiveRuntime::start_with_plugins(session, plugins, &options)
-        .map_err(|e| CliError::Io(std::io::Error::other(e.to_string())))?;
+        .map_err(|e| CliError::Runtime(e.to_string()))?;
     let diagnostics = project.apply_with_source(&runtime, &actual_sha);
     if diagnostics.is_empty() {
         println!("neume load-project: applied cleanly");

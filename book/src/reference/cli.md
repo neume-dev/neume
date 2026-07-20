@@ -102,6 +102,7 @@ The mapping from `CliError` to exit status is `exit_code_for` in [`crates/neume-
 | Code | `CliError` variant(s) | Meaning |
 | --- | --- | --- |
 | 0 | (none) | Success |
+| 1 | `SilentExit(1)` | A shell predicate reported false (for example `history is-ancestor` on a non-ancestor pair); nothing is printed |
 | 2 | `Io` | File read/write error (file not found, permission denied, EOF during read, ...) |
 | 3 | `Json` | Input pattern JSON parse error |
 | 4 | `Midi`, `MusicXml` | MIDI or MusicXML export write error |
@@ -112,8 +113,11 @@ The mapping from `CliError` to exit status is `exit_code_for` in [`crates/neume-
 | 9 | `FromProgram` | Building a live session from the program failed |
 | 10 | `Output` | Foreign-DSL output write error (Lilypond emission) |
 | 11 | `ImportResolution` | An `import` could not be resolved (missing module file, unparsable module, or a circular import chain) |
+| 12 | `Usage` | Invalid flag combination or argument value |
+| 13 | `Runtime` | Live or offline runtime error |
+| 14 | `Plugin` | Plugin host or bundle load error |
 
-Exit code `1` is never produced; the process exits `0` on success and one of the codes above on failure.
+Exit code `1` is produced only by `SilentExit(1)`, the false result of a shell predicate. clap's own argument-parsing failures (unknown flag, conflicting flags, missing required argument) exit with clap's conventional code `2` before any handler runs.
 
 ## See also
 

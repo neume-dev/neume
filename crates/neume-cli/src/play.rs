@@ -31,7 +31,9 @@ use crate::CliError;
 /// Arguments for `neume play`.
 #[derive(Args, Debug)]
 pub struct PlayArgs {
-    /// Path to a `.neu` source file.
+    /// Path to a `.neu` source file. Required unless `--list-devices`
+    /// is given.
+    #[arg(required_unless_present = "list_devices")]
     pub file: Option<PathBuf>,
     /// Additional external MIDI port substrings to open
     /// (case-insensitive). May be repeated.
@@ -50,7 +52,7 @@ pub struct PlayArgs {
     /// runtime schedules the entire arrangement a second time so
     /// the piece repeats once. For session / audition files,
     /// looping is already the default and the flag is a no-op.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_loop")]
     pub r#loop: bool,
     /// Force one-shot playback. For arrangement files, no effect
     /// (sections are already one-shot). For session / audition
@@ -84,7 +86,7 @@ pub struct PlayArgs {
     pub project: Option<PathBuf>,
     /// Force the click track on. Overrides the file's `@click`
     /// directive. Mutually exclusive with `--no-click`.
-    #[arg(long = "click")]
+    #[arg(long = "click", conflicts_with = "no_click")]
     pub click: bool,
     /// Force the click track off. Overrides the file's `@click`
     /// directive. Mutually exclusive with `--click`.
@@ -141,23 +143,12 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         list_devices();
         return Ok(());
     }
-    let file = args.file.as_ref().ok_or_else(|| {
-        CliError::Io(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "missing <FILE>: pass a .neu source file or use --list-devices",
-        ))
-    })?;
-
-    if args.r#loop && args.no_loop {
-        return Err(CliError::Io(std::io::Error::other(
-            "--loop and --no-loop are mutually exclusive",
-        )));
-    }
-    if args.click && args.no_click {
-        return Err(CliError::Io(std::io::Error::other(
-            "--click and --no-click are mutually exclusive",
-        )));
-    }
+    // clap enforces `required_unless_present = "list_devices"`, so the
+    // file is present on every path that reaches here.
+    let file = args
+        .file
+        .as_ref()
+        .expect("clap requires <FILE> unless --list-devices");
 
     let loaded = crate::source::load_program(file)?;
     let source_bytes = loaded.bytes;
@@ -250,16 +241,14 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
     let mut extra_midi_inputs: Vec<(String, String, Option<u8>)> = Vec::new();
     for spec in &args.midi_in {
         let (name, rest) = spec.split_once('=').ok_or_else(|| {
-            CliError::Io(std::io::Error::other(format!(
+            CliError::Usage(format!(
                 "--midi-in expects `<name>=<port>[@<channel>]`, got `{spec}`"
-            )))
+            ))
         })?;
         let (port, channel) = match rest.split_once('@') {
             Some((p, c)) => {
                 let ch: u8 = c.parse().map_err(|_| {
-                    CliError::Io(std::io::Error::other(format!(
-                        "--midi-in channel must be 1-16, got `{c}`"
-                    )))
+                    CliError::Usage(format!("--midi-in channel must be 1-16, got `{c}`"))
                 })?;
                 (p, Some(ch))
             }
@@ -457,9 +446,9 @@ fn resolve_mode(session: &Session, args: &PlayArgs) -> Result<AuditionMode, CliE
             AuditionMode::SceneLoop { scene_index }
         });
     }
-    Err(CliError::Io(std::io::Error::other(
-        "session has no arrangement and no scenes; nothing to play",
-    )))
+    Err(CliError::Usage(
+        "session has no arrangement and no scenes; nothing to play".to_owned(),
+    ))
 }
 
 fn resolve_scene(session: &Session, token: &str) -> Result<usize, CliError> {
@@ -467,17 +456,17 @@ fn resolve_scene(session: &Session, token: &str) -> Result<usize, CliError> {
         if n < session.scenes.len() {
             return Ok(n);
         }
-        return Err(CliError::Io(std::io::Error::other(format!(
+        return Err(CliError::Usage(format!(
             "scene index {n} out of range (have {} scene(s))",
             session.scenes.len()
-        ))));
+        )));
     }
     session
         .scenes
         .iter()
         .position(|s| s.name == token)
         .ok_or_else(|| {
-            CliError::Io(std::io::Error::other(format!(
+            CliError::Usage(format!(
                 "no scene named `{token}` (available: {})",
                 session
                     .scenes
@@ -485,7 +474,7 @@ fn resolve_scene(session: &Session, token: &str) -> Result<usize, CliError> {
                     .map(|s| s.name.as_str())
                     .collect::<Vec<_>>()
                     .join(", "),
-            )))
+            ))
         })
 }
 
@@ -569,7 +558,7 @@ fn list_devices() {
 }
 
 fn map_runtime_err(err: &neume_live::RuntimeError) -> CliError {
-    CliError::Io(std::io::Error::other(err.to_string()))
+    CliError::Runtime(err.to_string())
 }
 
 fn map_project_err(err: neume_live::ProjectError) -> CliError {

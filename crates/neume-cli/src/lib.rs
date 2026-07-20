@@ -155,6 +155,20 @@ pub enum CliError {
     /// Generic foreign-DSL output error (currently used by Lilypond emission).
     #[error("output error: {0}")]
     Output(String),
+    /// Invalid flag combination or argument value (usage error).
+    #[error("usage error: {0}")]
+    Usage(String),
+    /// Live or offline runtime failure.
+    #[error("runtime error: {0}")]
+    Runtime(String),
+    /// Plugin host / bundle load failure.
+    #[error("plugin host error: {0}")]
+    Plugin(String),
+    /// Exit with `code` and no printed message (shell predicate such as
+    /// `history is-ancestor`). The `main` shell exits with the carried
+    /// code without printing an `error:` line.
+    #[error("")]
+    SilentExit(i32),
 }
 
 /// Dispatch a parsed [`Cli`] to the appropriate subcommand handler.

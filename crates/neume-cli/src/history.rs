@@ -206,7 +206,10 @@ fn run_is_ancestor(args: &HistoryIsAncestorArgs) -> Result<(), CliError> {
     let descendant = parse_rev(&args.descendant)?;
     let ok = h.is_ancestor(ancestor, descendant).map_err(history_err)?;
     if !ok {
-        std::process::exit(1);
+        // Predicate false: exit 1 with no output. `main` special-cases
+        // `SilentExit` so nothing is printed, keeping this usable in a
+        // shell pipeline.
+        return Err(CliError::SilentExit(1));
     }
     Ok(())
 }
