@@ -40,7 +40,7 @@ The bass sits *off* this cycle. While the pad voices Dm7, Cmaj9, Gmaj, Dm7, the 
 
 By the end of chapter 7 you will have authored a file structurally identical to the bundled example. The chapter sequence:
 
-1. **[Foundations](./01-foundations.md)**. Project shell, theory declarations, seven buses, four FX sends. About twenty minutes.
+1. **[Foundations](./01-foundations.md)**. Project shell, theory declarations, six buses, four FX sends. About twenty minutes.
 2. **[Drums](./02-drums.md)**. Eleven one-bar atoms, eight groove lenses, eight drum voices with their fade and segment arithmetic. About thirty minutes.
 3. **[Sub bass](./03-sub-bass.md)**. Four sub atoms, two eight-bar cells, the sub voice and its groove. About fifteen minutes.
 4. **[Harmony](./04-harmony.md)**. Three chord voicings per part, three sixteen-bar cycles, the pad and air and stab voices. About twenty-five minutes.

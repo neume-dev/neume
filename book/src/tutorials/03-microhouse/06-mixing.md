@@ -59,7 +59,7 @@ cargo run -p neume-cli -- parse examples/work/microhouse.neu
 
 ## Submix groups
 
-The seven buses route into six groups, each of which has a fader (`volume`) and a pan. The grouping plan is mostly one-bus-per-group except for the drums (seven voices merging into one drums_mix) and the kick (alone on its own group so the sidechain detector can listen to it).
+The six buses route into six groups, each of which has a fader (`volume`) and a pan. The grouping plan is mostly one-bus-per-group except for the drums (seven voices merging into one drums_mix) and the kick (alone on its own group so the sidechain detector can listen to it).
 
 Append the six group declarations:
 

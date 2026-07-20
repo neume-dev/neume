@@ -2,7 +2,7 @@
 
 Time budget: about twenty minutes.
 
-You will write the file's first 84 lines: four header directives, two theory declarations, seven bus declarations, and four send declarations. At the end of the chapter the parser will accept the file and the runtime will hold seven empty buses and four FX returns, ready for the voices that follow.
+You will write the file's first 84 lines: four header directives, two theory declarations, six bus declarations, and four send declarations. At the end of the chapter the parser will accept the file and the runtime will hold six empty buses and four FX returns, ready for the voices that follow.
 
 ## Open a working file
 
@@ -48,9 +48,9 @@ theory rhythm : four_on_floor
 
 These come from [`microhouse_d_dorian.neu:43-44`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L43-L44). A `theory` declaration registers a per-axis choice that downstream lenses, recipe lookups, and the `panproto-gat` model check can read. `dorian` and `four_on_floor` are recipe names; the recipe registry tables live in `crates/neume-genres/src/pitch_recipes.rs` and `crates/neume-genres/src/rhythm_recipes.rs`. The reference page on [theory declarations](../../reference/declarations.md#theory-declarations) lists every axis. You do not need to use the choices today; they document the piece's intent for the registry and for future analysis tooling.
 
-## The seven buses
+## The six buses
 
-The piece routes audio through seven buses. The bundled file's choice of presets is the most opinionated bit of the foundations: each bus is matched to a specific synth voice tuned for a specific microhouse role.
+The piece routes audio through six buses. The bundled file's choice of presets is the most opinionated bit of the foundations: each bus is matched to a specific synth voice tuned for a specific microhouse role.
 
 | Bus | MIDI channel | Preset | Role |
 | --- | --- | --- | --- |
@@ -61,7 +61,7 @@ The piece routes audio through seven buses. The bundled file's choice of presets
 | `stab` | (default) | `fm_epiano` | True 6-operator DX7 Algorithm 5 E.PIANO 1 with 14:1 bell-tine modulator |
 | `air` | (default) | `ambient_drone` | 7-voice supersaw drone, 14 ct unison, pink noise |
 
-Write the seven `bus` declarations:
+Write the six `bus` declarations:
 
 ```neume
 bus drums @ ch=10 : synth 'default'
@@ -80,7 +80,7 @@ The presets resolve in [`crates/neume-synth/src/presets.rs`](https://github.com/
 
 The kick on its own bus is the cardinal microhouse mix decision. Three things follow from it. First, the kick can be sent dry (no reverb, no delay) while the rest of the kit goes wet, because the kick's transient is the timing reference for everything else and any reverb tail muddies the sub fundamental. Second, the bus compressor (chapter 6) can sidechain-duck the sub, pad, and stab against the kick without polluting the detector with hat or clap energy. Third, the kick's own peak / RMS targets (-8 dBFS peak, near -29 LUFS in the master) can be managed in isolation; the rest of the drum group rides at a different reference level.
 
-Parse again. The summary should now report seven buses.
+Parse again. The summary should now report six buses.
 
 ## The four FX sends
 
@@ -99,7 +99,7 @@ These match [`microhouse_d_dorian.neu:81-84`](https://github.com/aaronstevenwhit
 
 At 122 BPM one quarter note is $\frac{60}{122} \approx 0.4918\,\mathrm{s}$. A dotted-8th is $\tfrac{3}{4}$ of a quarter, which lands at 0.3689 s. The `slap` send's `time=0.369` is the dotted-8th rounded to milliseconds. Every stab hit you write in chapter 4 will throw into this delay; the dotted-8th places the echo on the and-of-three, which is the rhythmic ground tone of dub.
 
-Parse the file. The summary now reports four sends in addition to the seven buses. The runtime can hold a session built from this file even though no voice is declared yet; the bus list shows seven entries, the FX rack four.
+Parse the file. The summary now reports four sends in addition to the six buses. The runtime can hold a session built from this file even though no voice is declared yet; the bus list shows six entries, the FX rack four.
 
 ## What you have so far
 
