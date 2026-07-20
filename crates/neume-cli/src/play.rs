@@ -198,6 +198,13 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
                 );
             }
             apply_project_to_session(&p, &mut session);
+            // Reconstruct any persisted audio takes into the session so
+            // launching plays the reloaded samples. Resolve relative
+            // take WAV paths against the project file's directory.
+            let base_dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+            for d in p.inject_takes(&mut session, base_dir) {
+                eprintln!("neume play: project take: {}", d.summary());
+            }
             Some(p)
         }
         None => None,
@@ -996,6 +1003,7 @@ mod tests {
             sample_rate: 48_000,
             warp: false,
             looping: false,
+            path: None,
         });
         apply_loop_override(&mut s, AuditionMode::SceneLoop { scene_index: 0 });
         match &s.tracks[0].clip_slots[0] {

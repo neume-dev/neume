@@ -1,6 +1,6 @@
 {
-  "created_at": "2026-07-20T18:24:06Z",
-  "updated_at": "2026-07-20T18:24:06Z",
+  "created_at": "2026-07-20T19:06:13Z",
+  "updated_at": "2026-07-20T19:06:13Z",
   "source_file": "examples/compositions/night_axis/night_axis_iii_alpha.neu",
   "source_sha256": "f9e9860b902e6f6de280f7df94e48c38a44bb4d023dbd7bc7566d16cbc9f6b22",
   "transport": {
@@ -193,7 +193,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "alpha_sus",
@@ -380,7 +381,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "brush",
@@ -567,7 +569,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "burble",
@@ -773,7 +776,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "kick",
@@ -967,7 +971,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "pad_oct",
@@ -1154,7 +1159,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "pad_z0",
@@ -1341,7 +1347,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "ride",
@@ -1528,7 +1535,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "rim",
@@ -1539,7 +1547,8 @@
       "arm": false,
       "sends": [],
       "plugin_param_overrides": [],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "shaker",
@@ -1550,7 +1559,8 @@
       "arm": false,
       "sends": [],
       "plugin_param_overrides": [],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "sub_axis",
@@ -1737,7 +1747,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "wedge_high",
@@ -1924,7 +1935,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "wedge_low",
@@ -1935,7 +1947,8 @@
       "arm": false,
       "sends": [],
       "plugin_param_overrides": [],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "plate",
@@ -1977,7 +1990,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "hall",
@@ -2019,7 +2033,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "shimmer",
@@ -2061,7 +2076,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "slap",
@@ -2108,7 +2124,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "tape",
@@ -2155,7 +2172,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "glue",
@@ -2202,7 +2220,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     }
   ],
   "groups": [

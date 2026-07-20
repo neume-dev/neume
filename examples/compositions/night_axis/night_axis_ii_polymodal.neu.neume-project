@@ -1,6 +1,6 @@
 {
-  "created_at": "2026-07-20T18:24:04Z",
-  "updated_at": "2026-07-20T18:24:04Z",
+  "created_at": "2026-07-20T19:06:11Z",
+  "updated_at": "2026-07-20T19:06:11Z",
   "source_file": "examples/compositions/night_axis/night_axis_ii_polymodal.neu",
   "source_sha256": "fd30d503bbef27f5eea061d7b4a97523487628cf65a255d5a5aef83706c9d549",
   "transport": {
@@ -212,7 +212,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "brush",
@@ -399,7 +400,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "burble",
@@ -605,7 +607,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "kick",
@@ -799,7 +802,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "pad_lyd",
@@ -986,7 +990,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "pad_phr",
@@ -1173,7 +1178,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "ride",
@@ -1360,7 +1366,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "rim",
@@ -1371,7 +1378,8 @@
       "arm": false,
       "sends": [],
       "plugin_param_overrides": [],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "sub_walk",
@@ -1558,7 +1566,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "plate",
@@ -1600,7 +1609,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "hall",
@@ -1642,7 +1652,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "shimmer",
@@ -1684,7 +1695,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "slap",
@@ -1731,7 +1743,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "tape",
@@ -1778,7 +1791,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "glue",
@@ -1825,7 +1839,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     }
   ],
   "groups": [

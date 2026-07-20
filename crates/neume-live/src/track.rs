@@ -241,14 +241,24 @@ impl Track {
 
     /// Place a recording (typically the result of
     /// `neume_rt::LoopRecorder::stop`) into slot `index` as a fresh
-    /// audio clip and disarm the track. Slot kind must be audio for
-    /// the clip to be musically meaningful; the call still writes
-    /// the slot on a MIDI track but the caller is responsible for
-    /// the track-kind contract.
-    pub fn commit_recording(&mut self, index: usize, name: impl Into<String>, source: &ClipSource) {
-        let clip = Clip::from_audio_source(name, source);
+    /// audio clip, write its PCM to the WAV asset at `wav_path`, and
+    /// disarm the track. The clip records `wav_path` so a later project
+    /// capture references the asset instead of embedding raw samples.
+    /// Slot kind must be audio for the clip to be musically meaningful;
+    /// the call still writes the slot on a MIDI track but the caller is
+    /// responsible for the track-kind contract.
+    pub fn commit_recording(
+        &mut self,
+        index: usize,
+        name: impl Into<String>,
+        source: &ClipSource,
+        wav_path: impl Into<std::path::PathBuf>,
+    ) -> std::io::Result<()> {
+        let mut clip = Clip::from_audio_source(name, source);
+        clip.persist_take(wav_path)?;
         self.set_clip(index, clip);
         self.armed = false;
+        Ok(())
     }
 }
 
@@ -282,28 +292,41 @@ mod tests {
     }
 
     #[test]
-    fn commit_recording_fills_slot_and_disarms() {
+    fn commit_recording_fills_slot_writes_wav_and_disarms() {
+        let dir = std::env::temp_dir().join(format!(
+            "neume_commit_rec_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let wav = dir.join("take1.wav");
         let mut t = Track::audio("loop", 4);
         t.armed = true;
         let src = ClipSource::new(vec![0.1, 0.2, 0.3, 0.4], 1, 48_000).unwrap();
-        t.commit_recording(1, "take 1", &src);
+        t.commit_recording(1, "take 1", &src, &wav).unwrap();
         assert!(t.has_clip(1));
         assert!(!t.armed);
+        assert!(wav.exists(), "commit_recording did not write the WAV");
         match &t.clip_slots[1] {
             Some(Clip::Audio {
                 name,
                 samples,
                 channels,
                 sample_rate,
+                path,
                 ..
             }) => {
                 assert_eq!(name, "take 1");
                 assert_eq!(samples.len(), 4);
                 assert_eq!(*channels, 1);
                 assert_eq!(*sample_rate, 48_000);
+                assert_eq!(path.as_deref(), Some(wav.as_path()));
             }
             other => panic!("expected audio clip, got {other:?}"),
         }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -318,6 +341,7 @@ mod tests {
                 sample_rate: 48_000,
                 warp: false,
                 looping: false,
+                path: None,
             },
         );
         t.clear_clip(0);

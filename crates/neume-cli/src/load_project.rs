@@ -50,6 +50,16 @@ pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
         neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
         other => CliError::FromProgram(other.to_string()),
     })?;
+    // Reconstruct any persisted audio takes into the session so a
+    // launched clip plays the reloaded samples. Relative take WAV paths
+    // resolve against the project file's directory.
+    let base_dir = args
+        .project
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."));
+    for d in project.inject_takes(&mut session, base_dir) {
+        eprintln!("neume load-project: {}", d.summary());
+    }
     let plugins = neume_live::live_plugins::from_program(&program, &mut session);
 
     let options = neume_live::RuntimeOptions {

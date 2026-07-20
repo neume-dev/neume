@@ -4,8 +4,9 @@
 //!
 //! - **MIDI tracks** take audio from one of the synth's per-MIDI-channel
 //!   stereo outputs.
-//! - **Audio tracks** take audio from their own playback (sample
-//!   clips through a clip player; not exercised here but wired in).
+//! - **Audio tracks** take audio from their own playback: a launched
+//!   `Clip::Audio` drives a per-track [`neume_rt::clip_player::ClipPlayer`]
+//!   voice that the mix-down renders into the track buffer.
 //! - **Send (return) tracks** take audio from a per-send accumulator
 //!   bus. A return track may itself send to a higher-indexed return
 //!   track (return-to-return chain), exactly like Ableton allows for
@@ -36,6 +37,7 @@
 //! [`MixDown::render`] never allocates: it reuses preallocated
 //! per-channel, per-track, and per-send buffers.
 
+use neume_rt::clip_player::{ClipPlayer, ClipSource};
 use neume_synth::DefaultSynth;
 
 use crate::effect::EffectChain;
@@ -63,6 +65,13 @@ pub struct MixDown {
     /// Effects chains in track-index order. Empty chains for tracks
     /// with no effects.
     chains: Vec<EffectChain>,
+    /// Active audio-clip voice per track, indexed by absolute track
+    /// index. `Some` while a `Clip::Audio` is playing on the track;
+    /// the launcher's fire drives [`Self::activate_audio_clip`] and a
+    /// stop / eviction drives [`Self::stop_audio_clip`]. A one-shot
+    /// voice auto-stops at the end of its source but stays in the slot
+    /// (rendering silence) until superseded.
+    clip_players: Vec<Option<ClipPlayer>>,
     /// Send bus accumulator per return track. Keyed by the return
     /// track's absolute index in `Session.tracks`. Indices that do
     /// not correspond to a return track hold empty buffers but are
@@ -126,6 +135,7 @@ impl MixDown {
             channel_bufs: (0..16).map(|_| vec![0.0; stereo_len]).collect(),
             track_bufs: Vec::new(),
             chains: Vec::new(),
+            clip_players: Vec::new(),
             send_bus: Vec::new(),
             master: vec![0.0; stereo_len],
             master_limiter,
@@ -157,6 +167,12 @@ impl MixDown {
             self.chains
                 .push(EffectChain::from_slots(self.sample_rate, &t.effects));
         }
+        // Preserve any in-flight audio-clip voices across a rebuild
+        // (an effect-chain edit rebuilds mid-playback and must not cut
+        // an audio clip). Surviving track indices keep their voice;
+        // dropped tail indices release theirs. A session swap silences
+        // audio clips explicitly through [`Self::clear_all_audio_clips`].
+        self.clip_players.resize_with(n, || None);
         self.track_peaks.clear();
         self.track_peaks.resize(n, (0.0, 0.0));
         let g = session.groups.len();
@@ -189,6 +205,50 @@ impl MixDown {
         });
         self.latest_track_spectrum.clear();
         self.latest_track_spectrum.resize_with(n, || None);
+    }
+
+    /// Install and start an audio-clip voice on `track_idx` from
+    /// `source`, replacing any voice already playing there. `looping`
+    /// makes the voice repeat at the source's natural length; a
+    /// one-shot voice plays through once and auto-stops. The voice
+    /// renders at the mix-down's host sample rate, resampling the
+    /// source on the fly when the rates differ. Out-of-range indices
+    /// are ignored.
+    pub fn activate_audio_clip(&mut self, track_idx: usize, source: ClipSource, looping: bool) {
+        let Some(slot) = self.clip_players.get_mut(track_idx) else {
+            return;
+        };
+        let player = ClipPlayer::new(source, self.sample_rate as u32);
+        player.set_looping(looping);
+        player.start();
+        *slot = Some(player);
+    }
+
+    /// Drop any audio-clip voice on `track_idx`, silencing its audio
+    /// track from the next block. Out-of-range indices are ignored.
+    pub fn stop_audio_clip(&mut self, track_idx: usize) {
+        if let Some(slot) = self.clip_players.get_mut(track_idx) {
+            *slot = None;
+        }
+    }
+
+    /// Drop every audio-clip voice. Used on a session swap and on a
+    /// transport seek / rewind so stale audio never bleeds into the
+    /// freshly launched state.
+    pub fn clear_all_audio_clips(&mut self) {
+        for slot in &mut self.clip_players {
+            *slot = None;
+        }
+    }
+
+    /// `true` when `track_idx` carries an audio-clip voice that is
+    /// currently rolling.
+    #[must_use]
+    pub fn audio_clip_playing(&self, track_idx: usize) -> bool {
+        self.clip_players
+            .get(track_idx)
+            .and_then(Option::as_ref)
+            .is_some_and(ClipPlayer::is_playing)
     }
 
     /// Render one audio block with optional per-track plugin-instrument
@@ -370,9 +430,13 @@ impl MixDown {
                     }
                 }
                 TrackKind::Audio => {
-                    // Audio-clip playback is wired through a future
-                    // ClipPlayer pass; the buffer is silent today and
-                    // the routing harmlessly passes zeros through.
+                    // Render the track's active audio-clip voice (if
+                    // any) into its work buffer. The voice mix-adds into
+                    // the just-zeroed buffer; a stopped one-shot voice
+                    // contributes silence.
+                    if let Some(Some(player)) = self.clip_players.get(idx) {
+                        player.render_interleaved(&mut self.track_bufs[idx][..stereo_len]);
+                    }
                 }
                 TrackKind::Send | TrackKind::Master => {
                     continue;
@@ -711,6 +775,11 @@ impl MixDown {
             return;
         }
         self.sample_rate = sr;
+        // Audio-clip voices bake in the host rate at construction, so a
+        // rate change invalidates them. The runtime settles the device
+        // rate before any clip launches, so this only fires on a device
+        // swap while no clip is meant to be rolling.
+        self.clear_all_audio_clips();
         self.master_limiter = neume_dsp::Limiter::new(sr);
         self.master_limiter.set_params(neume_dsp::LimiterParams {
             ceiling_db: -1.0,
@@ -1369,6 +1438,88 @@ mod tests {
         let (pl, _) = peak(mix.master_buffer());
         let expected = std::f32::consts::FRAC_1_SQRT_2;
         assert!((pl - expected).abs() < 1e-3, "pre-fader muted: {pl}");
+    }
+
+    #[test]
+    fn audio_clip_renders_non_silent_track_buffer() {
+        // An audio track carrying a launched `Clip::Audio` of non-silent
+        // samples must render a non-silent master signal above a peak
+        // threshold, not the silence the audio arm produced before.
+        let mut session = Session::new("test");
+        session.tracks.push(Track::audio("take", 1));
+        let mut mix = MixDown::new(48_000.0, 64);
+        mix.rebuild(&session);
+        let source = ClipSource::new(vec![0.6; 64], 1, 48_000).unwrap();
+        mix.activate_audio_clip(0, source, false);
+        let mut out = vec![0.0_f32; 128];
+        mix.render(&session, None, 64, &mut out);
+        let (pl, pr) = peak(mix.master_buffer());
+        // 0.6 through equal-power pan lands near 0.42 per side, well
+        // above the -60 dBFS (~0.001) non-silence floor.
+        assert!(pl > 0.001 && pr > 0.001, "audio clip silent: {pl}, {pr}");
+        assert!(mix.audio_clip_playing(0), "voice should still be rolling");
+    }
+
+    #[test]
+    fn looping_audio_clip_repeats_past_its_length() {
+        // A looping audio clip keeps the track buffer non-silent well
+        // past the source's natural length, so it repeats at its
+        // computed period rather than falling silent after one pass.
+        let mut session = Session::new("test");
+        session.tracks.push(Track::audio("loop", 1));
+        let mut mix = MixDown::new(48_000.0, 64);
+        mix.rebuild(&session);
+        // 16-frame source; a 64-frame block covers four repeats.
+        let source = ClipSource::new(vec![0.5; 16], 1, 48_000).unwrap();
+        mix.activate_audio_clip(0, source, true);
+        let mut out = vec![0.0_f32; 128];
+        mix.render(&session, None, 64, &mut out);
+        // The master buffer is non-silent across the whole block, and
+        // the voice is still rolling (looping clips never auto-stop).
+        let (pl, _) = peak(mix.master_buffer());
+        assert!(pl > 0.001, "looping clip silent: {pl}");
+        assert!(mix.audio_clip_playing(0), "looping voice must not stop");
+        // Render three more blocks (192 frames, far past the 16-frame
+        // source) and confirm the last block is still non-silent.
+        for _ in 0..3 {
+            mix.render(&session, None, 64, &mut out);
+        }
+        let (pl2, _) = peak(mix.master_buffer());
+        assert!(pl2 > 0.001, "loop fell silent after several periods: {pl2}");
+    }
+
+    #[test]
+    fn one_shot_audio_clip_falls_silent_after_its_length() {
+        // A one-shot audio clip plays through once and then renders
+        // silence; the voice auto-stops at the source end.
+        let mut session = Session::new("test");
+        session.tracks.push(Track::audio("take", 1));
+        let mut mix = MixDown::new(48_000.0, 64);
+        mix.rebuild(&session);
+        let source = ClipSource::new(vec![0.5; 16], 1, 48_000).unwrap();
+        mix.activate_audio_clip(0, source, false);
+        let mut out = vec![0.0_f32; 128];
+        // First block (64 frames) exhausts the 16-frame source.
+        mix.render(&session, None, 64, &mut out);
+        assert!(!mix.audio_clip_playing(0), "one-shot voice should stop");
+        // A subsequent block is silent.
+        mix.render(&session, None, 64, &mut out);
+        let (pl, pr) = peak(mix.master_buffer());
+        assert!(pl < 1e-6 && pr < 1e-6, "one-shot leaked audio: {pl}, {pr}");
+    }
+
+    #[test]
+    fn stop_audio_clip_silences_the_track() {
+        let mut session = Session::new("test");
+        session.tracks.push(Track::audio("take", 1));
+        let mut mix = MixDown::new(48_000.0, 64);
+        mix.rebuild(&session);
+        mix.activate_audio_clip(0, ClipSource::new(vec![0.5; 64], 1, 48_000).unwrap(), true);
+        mix.stop_audio_clip(0);
+        let mut out = vec![0.0_f32; 128];
+        mix.render(&session, None, 64, &mut out);
+        assert!(out.iter().all(|s| s.abs() < 1e-6), "stop left audio");
+        assert!(!mix.audio_clip_playing(0));
     }
 
     #[test]

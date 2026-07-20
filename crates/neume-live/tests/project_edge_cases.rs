@@ -215,6 +215,7 @@ fn apply_with_unknown_track_name_pushes_diagnostic() {
         sends: Vec::new(),
         plugin_param_overrides: Vec::new(),
         effects: Vec::new(),
+        takes: Vec::new(),
     });
     let diags = p.apply(&runtime);
     assert!(
@@ -344,6 +345,7 @@ fn diff_finds_added_removed_modified() {
         sends: Vec::new(),
         plugin_param_overrides: Vec::new(),
         effects: Vec::new(),
+        takes: Vec::new(),
     });
     let lines = diff(&before, &after);
     assert!(

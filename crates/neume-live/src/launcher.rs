@@ -33,6 +33,43 @@ pub enum LaunchError {
         /// Scene index.
         scene: usize,
     },
+    /// The slot holds an audio clip with no resolvable audio (empty
+    /// samples and no loaded asset), so launching it would schedule
+    /// nothing playable. Surfaced instead of a dead marker.
+    #[error("audio clip ({track}, {scene}) has no playable samples")]
+    EmptyAudioClip {
+        /// Track index.
+        track: usize,
+        /// Scene index.
+        scene: usize,
+    },
+}
+
+/// An audio-clip playback edit produced by the launcher and drained by
+/// the audio renderer after each [`Launcher::flush`]. The renderer
+/// installs or drops the per-track [`neume_rt::clip_player::ClipPlayer`]
+/// voice these describe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioClipEvent {
+    /// An audio clip fired on `track` from `scene` at `fire_at`; the
+    /// renderer installs and starts a voice for it.
+    Activate {
+        /// Track whose audio clip fired.
+        track: usize,
+        /// Scene column the clip lives in.
+        scene: usize,
+        /// Absolute tick the launch fired at.
+        fire_at: Ticks,
+    },
+    /// Playback on `track` was stopped or superseded by a non-audio
+    /// clip; the renderer drops any voice for it.
+    Stop {
+        /// Track whose voice should stop.
+        track: usize,
+    },
+    /// Every track was cleared (transport seek / rewind); the renderer
+    /// drops all voices.
+    StopAll,
 }
 
 /// Result of a single-clip launch request.
@@ -78,6 +115,10 @@ pub struct Launcher {
     playing: HashMap<usize, usize>,
     /// Pending launches sorted by `fire_at`.
     queue: Vec<PendingLaunch>,
+    /// Audio-clip playback edits accumulated since the last
+    /// [`Self::take_audio_events`] drain, in emission order. The audio
+    /// renderer consumes these to install / drop clip-player voices.
+    audio_events: Vec<AudioClipEvent>,
 }
 
 impl Default for Launcher {
@@ -93,7 +134,15 @@ impl Launcher {
         Self {
             playing: HashMap::new(),
             queue: Vec::new(),
+            audio_events: Vec::new(),
         }
+    }
+
+    /// Drain the audio-clip playback edits accumulated since the last
+    /// call, in emission order. The audio renderer applies each one to
+    /// its per-track clip-player voices.
+    pub fn take_audio_events(&mut self) -> Vec<AudioClipEvent> {
+        std::mem::take(&mut self.audio_events)
     }
 
     /// Queue a single-clip launch. Muted tracks are gated here so a
@@ -122,6 +171,12 @@ impl Launcher {
         if !t.has_clip(scene) {
             return Err(LaunchError::EmptySlot { track, scene });
         }
+        // Reject an audio clip with no resolvable audio up front rather
+        // than queuing a launch the renderer could only turn into
+        // silence.
+        if is_unplayable_audio(t, scene) {
+            return Err(LaunchError::EmptyAudioClip { track, scene });
+        }
         if t.mute {
             // Muted tracks: no-op, reported explicitly so a caller can
             // tell a skipped launch from one queued at `now`.
@@ -138,6 +193,10 @@ impl Launcher {
         // itself on the next flush.
         self.queue.retain(|p| p.track != track);
         self.playing.remove(&track);
+        // The replacement supersedes any audio voice on the track; a
+        // fresh audio clip re-activates on the next flush, a MIDI clip
+        // leaves the track silent.
+        self.audio_events.push(AudioClipEvent::Stop { track });
         self.queue.push(PendingLaunch {
             track,
             scene,
@@ -165,11 +224,13 @@ impl Launcher {
                 .launch_quantize
                 .next_boundary(now, default_ppq(session), session.meter);
         for (track_idx, t) in session.tracks.iter().enumerate() {
-            if t.has_clip(scene) && !t.mute {
+            if t.has_clip(scene) && !t.mute && !is_unplayable_audio(t, scene) {
                 // Single-clip-per-track: evict this track's prior
                 // pending launch before enqueuing the scene's clip.
                 self.queue.retain(|p| p.track != track_idx);
                 self.playing.remove(&track_idx);
+                self.audio_events
+                    .push(AudioClipEvent::Stop { track: track_idx });
                 self.queue.push(PendingLaunch {
                     track: track_idx,
                     scene,
@@ -249,6 +310,18 @@ impl Launcher {
                 launch.intensity,
                 ppq,
             );
+            // Audio clips carry no scheduler events; instead the
+            // renderer installs a clip-player voice. Emit the activation
+            // so the audio thread starts (or restarts) the voice at this
+            // fire tick. Emitted in fire order, so a supersession within
+            // one flush is the last activation the renderer applies.
+            if clip_is_playable_audio(session, launch.track, launch.scene) {
+                self.audio_events.push(AudioClipEvent::Activate {
+                    track: launch.track,
+                    scene: launch.scene,
+                    fire_at: launch.fire_at,
+                });
+            }
             fired.push(launch);
         }
         // Clips with a positive `loop_ticks` self-requeue at
@@ -260,6 +333,14 @@ impl Launcher {
         // itself.
         for launch in fired {
             if self.playing.get(&launch.track) != Some(&launch.scene) {
+                continue;
+            }
+            // Audio clips loop inside their clip-player voice (driven by
+            // `Clip::Audio.looping`), so the launcher does not re-queue
+            // them; re-firing would restart the voice each period and
+            // fight the internal loop. MIDI / automation clips re-queue
+            // to re-dispatch their events every period.
+            if clip_is_audio(session, launch.track, launch.scene) {
                 continue;
             }
             if let Some(loop_len) = clip_loop_ticks(session, launch.track, launch.scene, bpm, ppq) {
@@ -283,6 +364,7 @@ impl Launcher {
     pub fn stop_track(&mut self, track: usize) {
         self.playing.remove(&track);
         self.queue.retain(|p| p.track != track);
+        self.audio_events.push(AudioClipEvent::Stop { track });
     }
 
     /// Number of pending (un-fired) launches.
@@ -299,6 +381,7 @@ impl Launcher {
     pub fn clear(&mut self) {
         self.queue.clear();
         self.playing.clear();
+        self.audio_events.push(AudioClipEvent::StopAll);
     }
 
     /// Which scene is currently playing on `track`, if any.
@@ -348,16 +431,10 @@ fn schedule_clip(
             }
         }
         Clip::Audio { .. } => {
-            // The dispatch side for audio clips is the responsibility
-            // of the audio renderer; we surface a marker event so
-            // callers can react.
-            engine.schedule(
-                base_tick,
-                SchedEvent::Osc {
-                    address: format!("/clip/audio/start/{track_idx}/{scene_idx}"),
-                    value: 1.0,
-                },
-            );
+            // Audio clips carry no scheduler events. `flush` emits an
+            // [`AudioClipEvent::Activate`] for the audio renderer to
+            // install a clip-player voice; there is nothing to schedule
+            // into the engine here.
         }
         Clip::Automation {
             channel,
@@ -409,6 +486,39 @@ fn clip_loop_ticks(
     let track = session.tracks.get(track_idx)?;
     let clip = track.clip_slots.get(scene_idx)?.as_ref()?;
     clip.loop_ticks(bpm, ppq)
+}
+
+/// `true` if the clip in `track`'s `scene` slot is an audio clip.
+fn clip_is_audio(session: &Session, track_idx: usize, scene_idx: usize) -> bool {
+    session
+        .tracks
+        .get(track_idx)
+        .and_then(|t| t.clip_slots.get(scene_idx))
+        .and_then(Option::as_ref)
+        .is_some_and(Clip::is_audio)
+}
+
+/// `true` if the clip in `track`'s `scene` slot is an audio clip that
+/// carries playable samples.
+fn clip_is_playable_audio(session: &Session, track_idx: usize, scene_idx: usize) -> bool {
+    matches!(
+        session
+            .tracks
+            .get(track_idx)
+            .and_then(|t| t.clip_slots.get(scene_idx))
+            .and_then(Option::as_ref),
+        Some(Clip::Audio { samples, .. }) if !samples.is_empty()
+    )
+}
+
+/// `true` if `track`'s `scene` slot holds an audio clip with no
+/// resolvable audio (empty samples). Used to reject a launch that
+/// could only render silence.
+fn is_unplayable_audio(track: &Track, scene_idx: usize) -> bool {
+    matches!(
+        track.clip_slots.get(scene_idx).and_then(Option::as_ref),
+        Some(Clip::Audio { samples, .. }) if samples.is_empty()
+    )
 }
 
 fn route_destination(track: &Track) -> String {
@@ -888,6 +998,109 @@ mod tests {
         assert_eq!(first, 50);
         assert_eq!(second, 100);
         assert_ne!(first, second);
+    }
+
+    fn audio_session(looping: bool, samples: Vec<f32>) -> Session {
+        let mut s = Session::new("p");
+        s.launch_quantize = LaunchQuantize::None;
+        s.add_scene("A");
+        let mut t = Track::audio("take", 0);
+        t.clip_slots = vec![Some(Clip::Audio {
+            name: "loop".into(),
+            samples,
+            channels: 1,
+            sample_rate: 48_000,
+            warp: false,
+            looping,
+            path: None,
+        })];
+        s.add_track(t);
+        s
+    }
+
+    #[test]
+    fn flush_emits_activation_for_audio_clip() {
+        // Firing an audio clip records an `Activate` event for the
+        // renderer and schedules no engine events (no dead marker).
+        let s = audio_session(true, vec![0.5; 480]);
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        launcher.flush(&s, &engine, 0);
+        let events = launcher.take_audio_events();
+        assert!(
+            events.iter().any(|e| matches!(
+                e,
+                AudioClipEvent::Activate {
+                    track: 0,
+                    scene: 0,
+                    ..
+                }
+            )),
+            "expected an audio activation, got {events:?}"
+        );
+        // No note / OSC events reach the engine for an audio clip.
+        let batch = engine.pump_block(48_000);
+        assert!(
+            batch.is_empty(),
+            "audio clip must schedule no engine events, got {batch:?}"
+        );
+    }
+
+    #[test]
+    fn looping_audio_clip_does_not_self_requeue() {
+        // The clip-player voice loops internally, so the launcher leaves
+        // the queue empty after firing a looping audio clip.
+        let s = audio_session(true, vec![0.5; 480]);
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        let fire_at = launcher
+            .launch_clip(&s, 0, 0, 0)
+            .unwrap()
+            .queued_tick()
+            .unwrap();
+        launcher.flush(&s, &engine, fire_at);
+        assert_eq!(
+            launcher.pending_count(),
+            0,
+            "audio clips must not re-queue; the voice loops internally"
+        );
+        assert_eq!(launcher.playing_scene(0), Some(0));
+    }
+
+    #[test]
+    fn launch_empty_audio_clip_is_rejected() {
+        // An audio clip with no samples is rejected with a typed error
+        // rather than queued as a launch that renders silence.
+        let s = audio_session(false, Vec::new());
+        let mut launcher = Launcher::new();
+        let err = launcher.launch_clip(&s, 0, 0, 0).unwrap_err();
+        assert!(matches!(err, LaunchError::EmptyAudioClip { .. }), "{err:?}");
+        assert_eq!(launcher.pending_count(), 0);
+    }
+
+    #[test]
+    fn stop_track_emits_stop_event() {
+        let s = audio_session(true, vec![0.5; 480]);
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        launcher.launch_clip(&s, 0, 0, 0).unwrap();
+        launcher.flush(&s, &engine, 0);
+        let _ = launcher.take_audio_events();
+        launcher.stop_track(0);
+        let events = launcher.take_audio_events();
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, AudioClipEvent::Stop { track: 0 })),
+            "stop_track must emit a Stop event, got {events:?}"
+        );
     }
 
     #[test]

@@ -35,7 +35,7 @@
 //! p2.apply(&runtime);
 //! ```
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
@@ -48,6 +48,7 @@ static SAVE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 use neume_rt::plugin_host::PluginParam;
 
+use crate::clip::Clip;
 use crate::effect::EffectSlot;
 use crate::live_plugins::LivePlugins;
 use crate::runtime::{Command, DeliveryError, LiveRuntime};
@@ -266,6 +267,33 @@ pub struct ClickState {
     pub accent_beat: u32,
 }
 
+/// One recorded audio take captured into a project. The take's PCM
+/// lives in the sibling WAV named by `path` (relative to the project
+/// file when possible); the project references the asset rather than
+/// embedding raw samples. On load, [`Project::inject_takes`] reads the
+/// WAV back into the session's clip slot.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioTakeState {
+    /// Clip-slot (scene) index the take occupies on its track.
+    pub slot: usize,
+    /// Display name of the take.
+    pub name: String,
+    /// WAV asset path, relative to the project file when it sits beside
+    /// or below it, absolute otherwise.
+    pub path: String,
+    /// Channel count of the take.
+    pub channels: u16,
+    /// Sample rate of the take in Hz.
+    pub sample_rate: u32,
+    /// Per-channel frame count of the take.
+    pub frame_count: usize,
+    /// `true` when the take's clip-player voice loops.
+    pub looping: bool,
+    /// `true` when warping is enabled on the take.
+    pub warp: bool,
+}
+
 /// Per-track captured state.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -292,6 +320,11 @@ pub struct TrackState {
     /// cross-track index that could drift; empty when the track has no
     /// insert effects.
     pub effects: Vec<EffectSlot>,
+    /// Recorded audio takes on this track that were persisted to a WAV
+    /// asset, in slot order. Empty for tracks with no persisted takes.
+    /// A reload restores each take from its WAV via
+    /// [`Project::inject_takes`].
+    pub takes: Vec<AudioTakeState>,
 }
 
 /// Project-state document.
@@ -363,6 +396,7 @@ impl Project {
                 })
                 .collect();
             let plugin_param_overrides = capture_plugin_params(plugins, idx);
+            let takes = capture_takes(track);
             tracks.push(TrackState {
                 name: track.name.clone(),
                 volume_db: track.volume_db,
@@ -373,6 +407,7 @@ impl Project {
                 sends,
                 plugin_param_overrides,
                 effects: track.effects.clone(),
+                takes,
             });
         }
         let groups = session
@@ -763,6 +798,63 @@ impl Project {
         diagnostics
     }
 
+    /// Reconstruct every persisted audio take into `session` by reading
+    /// its WAV asset back into the matching track's clip slot. `base_dir`
+    /// is the directory the project file lives in; relative take paths
+    /// resolve against it. Returns the non-fatal diagnostics for takes
+    /// that could not be restored (unknown track, missing / unreadable
+    /// WAV). Called before a runtime starts so a launched session plays
+    /// the reloaded samples.
+    pub fn inject_takes(&self, session: &mut Session, base_dir: &Path) -> Vec<TakeLoadDiagnostic> {
+        let mut diagnostics = Vec::new();
+        for track_state in &self.tracks {
+            if track_state.takes.is_empty() {
+                continue;
+            }
+            let Some(idx) = session
+                .tracks
+                .iter()
+                .position(|t| t.name == track_state.name)
+            else {
+                for take in &track_state.takes {
+                    diagnostics.push(TakeLoadDiagnostic::UnknownTrack {
+                        track: track_state.name.clone(),
+                        take: take.name.clone(),
+                    });
+                }
+                continue;
+            };
+            for take in &track_state.takes {
+                let candidate = PathBuf::from(&take.path);
+                let path = if candidate.is_absolute() {
+                    candidate
+                } else {
+                    base_dir.join(&candidate)
+                };
+                match Clip::from_take_wav(&take.name, &path) {
+                    Ok(mut clip) => {
+                        if let Clip::Audio { looping, warp, .. } = &mut clip {
+                            *looping = take.looping;
+                            *warp = take.warp;
+                        }
+                        let track = &mut session.tracks[idx];
+                        if take.slot >= track.clip_slots.len() {
+                            track.clip_slots.resize(take.slot + 1, None);
+                        }
+                        track.clip_slots[take.slot] = Some(clip);
+                    }
+                    Err(err) => diagnostics.push(TakeLoadDiagnostic::WavUnreadable {
+                        track: track_state.name.clone(),
+                        take: take.name.clone(),
+                        path: path.to_string_lossy().into_owned(),
+                        reason: err.to_string(),
+                    }),
+                }
+            }
+        }
+        diagnostics
+    }
+
     /// SHA-256 hex digest used to detect drift between two captures of
     /// the same project. Computed deterministically over the
     /// canonical-serialised body (excluding `created_at` / `updated_at`
@@ -967,6 +1059,90 @@ fn diff_track(name: &str, before: &TrackState, after: &TrackState, lines: &mut V
             after.effects.len()
         ));
     }
+    if before.takes != after.takes {
+        lines.push(format!(
+            "track `{name}`.takes: {} -> {} take(s)",
+            before.takes.len(),
+            after.takes.len()
+        ));
+    }
+}
+
+/// Non-fatal diagnostic from [`Project::inject_takes`]: a persisted
+/// take that could not be restored into the session.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TakeLoadDiagnostic {
+    /// The project named a track that does not exist in the session.
+    UnknownTrack {
+        /// Track name from the project file.
+        track: String,
+        /// Take name that was dropped.
+        take: String,
+    },
+    /// The take's WAV asset could not be read.
+    WavUnreadable {
+        /// Owning track name.
+        track: String,
+        /// Take name.
+        take: String,
+        /// Resolved WAV path.
+        path: String,
+        /// Underlying I/O / decode error.
+        reason: String,
+    },
+}
+
+impl TakeLoadDiagnostic {
+    /// Human-readable summary, suitable for stderr / status bars.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        match self {
+            Self::UnknownTrack { track, take } => {
+                format!("take `{take}` references unknown track `{track}`; dropped")
+            }
+            Self::WavUnreadable {
+                track,
+                take,
+                path,
+                reason,
+            } => format!(
+                "take `{take}` on track `{track}` could not load its WAV `{path}`: {reason}"
+            ),
+        }
+    }
+}
+
+/// Capture the persisted audio takes on `track`, in slot order. Only
+/// audio clips that were written to a WAV asset (`path` set) are
+/// captured; a take still held only in RAM is skipped until it is
+/// persisted.
+fn capture_takes(track: &crate::track::Track) -> Vec<AudioTakeState> {
+    let mut takes = Vec::new();
+    for (slot, clip) in track.clip_slots.iter().enumerate() {
+        if let Some(Clip::Audio {
+            name,
+            samples,
+            channels,
+            sample_rate,
+            warp,
+            looping,
+            path: Some(path),
+        }) = clip
+        {
+            let frame_count = samples.len() / usize::from((*channels).max(1));
+            takes.push(AudioTakeState {
+                slot,
+                name: name.clone(),
+                path: path.to_string_lossy().into_owned(),
+                channels: *channels,
+                sample_rate: *sample_rate,
+                frame_count,
+                looping: *looping,
+                warp: *warp,
+            });
+        }
+    }
+    takes
 }
 
 fn capture_plugin_params(
@@ -1201,6 +1377,7 @@ mod tests {
             sends: Vec::new(),
             plugin_param_overrides: Vec::new(),
             effects: Vec::new(),
+            takes: Vec::new(),
         });
         let lines = diff(&before, &after);
         assert!(
@@ -1219,6 +1396,7 @@ mod tests {
             sends: Vec::new(),
             plugin_param_overrides: Vec::new(),
             effects: Vec::new(),
+            takes: Vec::new(),
         });
         let lines = diff(&before, &after);
         assert!(

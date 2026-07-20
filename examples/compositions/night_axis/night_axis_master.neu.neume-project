@@ -1,6 +1,6 @@
 {
-  "created_at": "2026-07-20T18:24:09Z",
-  "updated_at": "2026-07-20T18:24:09Z",
+  "created_at": "2026-07-20T19:06:19Z",
+  "updated_at": "2026-07-20T19:06:19Z",
   "source_file": "examples/compositions/night_axis/night_axis_master.neu",
   "source_sha256": "cd23b0f15f33c490329ebff0dfc953be5c2c24cf34c7c4588a60b1c6f2da87c0",
   "transport": {
@@ -193,7 +193,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "brush_arc_v",
@@ -380,7 +381,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "burble_arc",
@@ -567,7 +569,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "climax_arc_v",
@@ -754,7 +757,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "counterline_v",
@@ -941,7 +945,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "kick_arc",
@@ -1128,7 +1133,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "pad_a_arc",
@@ -1315,7 +1321,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "pad_b_arc",
@@ -1502,7 +1509,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "ride_arc",
@@ -1689,7 +1697,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "rim_arc",
@@ -1700,7 +1709,8 @@
       "arm": false,
       "sends": [],
       "plugin_param_overrides": [],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "shaker_arc",
@@ -1711,7 +1721,8 @@
       "arm": false,
       "sends": [],
       "plugin_param_overrides": [],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "sub_arc",
@@ -1898,7 +1909,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "wedge_high_v",
@@ -2085,7 +2097,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "plate",
@@ -2127,7 +2140,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "hall",
@@ -2169,7 +2183,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "shimmer",
@@ -2211,7 +2226,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "slap",
@@ -2258,7 +2274,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "tape",
@@ -2305,7 +2322,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "bitcrush",
@@ -2352,7 +2370,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "glue",
@@ -2399,7 +2418,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     }
   ],
   "groups": [

@@ -1,6 +1,6 @@
 {
-  "created_at": "2026-07-20T18:24:10Z",
-  "updated_at": "2026-07-20T18:24:10Z",
+  "created_at": "2026-07-20T19:06:20Z",
+  "updated_at": "2026-07-20T19:06:20Z",
   "source_file": "examples/compositions/night_axis/night_axis_v_inversion.neu",
   "source_sha256": "b4d7e8933046d8d599111a4d5fa5b5cc7ede596bf75ef96a488fc6c351d356c0",
   "transport": {
@@ -212,7 +212,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "pad_atmos",
@@ -399,7 +400,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "pad_z5",
@@ -586,7 +588,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "sub_pedal",
@@ -773,7 +776,8 @@
           "value": 0.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "plate",
@@ -815,7 +819,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "hall",
@@ -857,7 +862,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "shimmer",
@@ -899,7 +905,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "slap",
@@ -946,7 +953,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "tape",
@@ -993,7 +1001,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     },
     {
       "name": "glue",
@@ -1040,7 +1049,8 @@
           "value": 1.0
         }
       ],
-      "effects": []
+      "effects": [],
+      "takes": []
     }
   ],
   "groups": [

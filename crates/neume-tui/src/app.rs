@@ -626,7 +626,22 @@ impl App {
             return;
         };
         while let Some(take) = runtime.try_recv_recording() {
-            let clip = neume_live::Clip::from_audio_source(&take.name, &take.source);
+            let mut clip = neume_live::Clip::from_audio_source(&take.name, &take.source);
+            // Persist the take to a WAV asset beside the source so a
+            // later project save references the file rather than
+            // embedding raw samples, and a reload restores it. When no
+            // source path is known yet the take stays in RAM (path
+            // `None`); the next save still writes it once a path exists.
+            if let Some(wav_path) = self.take_asset_path(&take) {
+                match clip.persist_take(&wav_path) {
+                    Ok(()) => self
+                        .snapshot
+                        .push_message(format!("wrote take asset {}", wav_path.display()), false),
+                    Err(err) => self
+                        .snapshot
+                        .push_message(format!("take asset write failed: {err}"), true),
+                }
+            }
             // Place into the session via a Track::set_clip on the
             // local snapshot's session. We rebuild the session from
             // the snapshot's Arc so we own the modification, then
@@ -658,6 +673,28 @@ impl App {
             self.snapshot.session = Some(arc);
             runtime.load_session(session);
         }
+    }
+
+    /// Resolve the WAV asset path for a finished take: an `.assets`
+    /// directory beside the loaded `.neu` source, named after the take
+    /// and its track so concurrent arms never collide. `None` when no
+    /// source path is loaded yet.
+    fn take_asset_path(&self, take: &neume_live::FinishedRecording) -> Option<PathBuf> {
+        let source = self.path.as_ref()?;
+        let stem = source.file_stem().map_or_else(
+            || "session".to_owned(),
+            |s| s.to_string_lossy().into_owned(),
+        );
+        let dir = source.parent().map_or_else(
+            || PathBuf::from(format!("{stem}.assets")),
+            |p| p.join(format!("{stem}.assets")),
+        );
+        let safe: String = take
+            .name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        Some(dir.join(format!("track{}_{safe}.wav", take.track)))
     }
 
     /// Pull the latest telemetry from the runtime into [`Self::snapshot`].

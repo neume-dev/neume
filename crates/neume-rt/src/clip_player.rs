@@ -210,6 +210,33 @@ impl ClipPlayer {
     /// consumed.
     pub fn render(&self, out_l: &mut [f32], out_r: &mut [f32]) -> usize {
         debug_assert_eq!(out_l.len(), out_r.len());
+        self.render_core(out_l.len(), |i, l, r| {
+            out_l[i] += l;
+            out_r[i] += r;
+        })
+    }
+
+    /// Render `out.len() / 2` frames into the interleaved-stereo
+    /// buffer `out`, mix-adding into its existing content (callers
+    /// zero the buffer before the block's first player). Returns the
+    /// number of *source* frames consumed. Companion to [`Self::render`]
+    /// for callers whose mix bus is interleaved rather than split into
+    /// separate mono channels.
+    pub fn render_interleaved(&self, out: &mut [f32]) -> usize {
+        let frames = out.len() / 2;
+        self.render_core(frames, |i, l, r| {
+            out[2 * i] += l;
+            out[2 * i + 1] += r;
+        })
+    }
+
+    /// Shared render kernel. Advances the read cursor over `frames`
+    /// output frames, calling `write(frame_index, left, right)` for
+    /// each frame that carries source audio. The playhead honors
+    /// looping and the configured loop region; a one-shot clip stops
+    /// cleanly when the source is exhausted. Returns the number of
+    /// *source* frames consumed.
+    fn render_core(&self, frames: usize, mut write: impl FnMut(usize, f32, f32)) -> usize {
         if !self.is_playing() {
             return 0;
         }
@@ -229,7 +256,7 @@ impl ClipPlayer {
         let channels = usize::from(self.source.channels);
 
         let mut consumed = 0usize;
-        for (l_slot, r_slot) in out_l.iter_mut().zip(out_r.iter_mut()) {
+        for i in 0..frames {
             // Compute integer + fractional position.
             let int_pos = (pos_q20 >> 20) as usize;
             let frac = ((pos_q20 & ((1 << 20) - 1)) as f32) / (1u32 << 20) as f32;
@@ -245,8 +272,7 @@ impl ClipPlayer {
 
             let (l, r) =
                 interpolate_stereo(&self.source.samples, channels, frame_count, int_pos, frac);
-            *l_slot += l;
-            *r_slot += r;
+            write(i, l, r);
             consumed = consumed.saturating_add(1);
 
             pos_q20 = pos_q20.saturating_add(step_q20);
@@ -619,6 +645,53 @@ mod tests {
         for w in out_l.windows(2) {
             let d = (w[1] - w[0]).abs();
             assert!(d < 0.3, "discontinuity {d} at loop boundary");
+        }
+    }
+
+    #[test]
+    fn render_interleaved_matches_split_channel_render() {
+        // The interleaved helper must produce the same per-frame stereo
+        // samples the split-channel `render` writes, so a caller with an
+        // interleaved mix bus gets identical audio.
+        let mut samples = Vec::with_capacity(24);
+        for i in 0..12 {
+            samples.push(0.1 * i as f32); // L
+            samples.push(-0.05 * i as f32); // R
+        }
+        let split = ClipPlayer::new(ClipSource::new(samples.clone(), 2, 48_000).unwrap(), 48_000);
+        split.start();
+        let mut ol = vec![0.0f32; 12];
+        let mut or = vec![0.0f32; 12];
+        let n_split = split.render(&mut ol, &mut or);
+
+        let inter = ClipPlayer::new(ClipSource::new(samples, 2, 48_000).unwrap(), 48_000);
+        inter.start();
+        let mut out = vec![0.0f32; 24];
+        let n_inter = inter.render_interleaved(&mut out);
+
+        assert_eq!(n_split, n_inter);
+        for i in 0..12 {
+            assert!((out[2 * i] - ol[i]).abs() < 1e-9, "L mismatch at {i}");
+            assert!((out[2 * i + 1] - or[i]).abs() < 1e-9, "R mismatch at {i}");
+        }
+    }
+
+    #[test]
+    fn render_interleaved_loops_past_clip_length() {
+        // A looping clip keeps producing audio after its natural length
+        // elapses, so an interleaved mix bus stays non-silent across the
+        // loop boundary.
+        let src = ClipSource::new(vec![0.4; 8], 1, 48_000).unwrap();
+        let p = ClipPlayer::new(src, 48_000);
+        p.set_looping(true);
+        p.start();
+        let mut out = vec![0.0f32; 48]; // 24 frames, three loop iterations
+        let _ = p.render_interleaved(&mut out);
+        assert!(p.is_playing(), "looping clip should not auto-stop");
+        // Every rendered frame past the 8-frame clip length is still the
+        // clip's constant value.
+        for (i, s) in out.iter().enumerate() {
+            assert!((s - 0.4).abs() < 0.01, "frame {i} silent: {s}");
         }
     }
 

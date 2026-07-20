@@ -3482,6 +3482,10 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     // Set when a command mutates any track's insert-effect chain so the
     // end-of-block rebuild reinstantiates the affected `EffectChain`s.
     let mut effects_changed = false;
+    // Set when a `Command::LoadSession` swaps the session out from under
+    // a fresh launcher, so the mix-down drops any audio-clip voices the
+    // old session was playing (the new one relaunches its own).
+    let mut session_swapped = false;
     while let Ok(cmd) = cmd_rx.try_recv() {
         if matches!(
             cmd,
@@ -3491,6 +3495,9 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 | Command::ClearEffects { .. }
         ) {
             effects_changed = true;
+        }
+        if matches!(cmd, Command::LoadSession(_)) {
+            session_swapped = true;
         }
         // Plugin-host mutations need a mutable borrow into
         // `world.plugins`, which would clash with `apply_command`'s
@@ -3557,6 +3564,10 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 // (synth + plugin instruments) before adopting the new
                 // session / plugin sidecar.
                 world.launcher = Launcher::new();
+                // The fresh launcher discards any queued audio-clip stop
+                // events, so drop the mix-down's voices directly; the new
+                // session launches its own on the next flush.
+                world.mixdown.clear_all_audio_clips();
                 if let Some(synth) = world.synth_opt.as_mut() {
                     synth.all_notes_off();
                 }
@@ -3607,6 +3618,9 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 rec_tx,
             ),
         }
+    }
+    if session_swapped {
+        world.mixdown.clear_all_audio_clips();
     }
     if world.session.tracks.len() != track_count_before
         || world.session.groups.len() != group_count_before
@@ -3715,6 +3729,43 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
         world
             .launcher
             .flush(&world.session, engine_for_audio, start);
+    }
+
+    // Apply the audio-clip playback edits the launcher produced this
+    // block: activations from `flush`, stops / evictions from the
+    // command drain above. Building a `ClipSource` clones the take's
+    // PCM into a shared buffer; clip launches are infrequent, so this
+    // never touches the hot per-sample path.
+    for ev in world.launcher.take_audio_events() {
+        match ev {
+            crate::launcher::AudioClipEvent::Activate { track, scene, .. } => {
+                let voice = world.session.tracks.get(track).and_then(|t| {
+                    match t.clip_slots.get(scene).and_then(Option::as_ref) {
+                        Some(crate::clip::Clip::Audio {
+                            samples,
+                            channels,
+                            sample_rate,
+                            looping,
+                            ..
+                        }) if !samples.is_empty() => {
+                            ClipSource::new(samples.clone(), *channels, *sample_rate)
+                                .ok()
+                                .map(|src| (src, *looping))
+                        }
+                        _ => None,
+                    }
+                });
+                if let Some((src, looping)) = voice {
+                    world.mixdown.activate_audio_clip(track, src, looping);
+                }
+            }
+            crate::launcher::AudioClipEvent::Stop { track } => {
+                world.mixdown.stop_audio_clip(track);
+            }
+            crate::launcher::AudioClipEvent::StopAll => {
+                world.mixdown.clear_all_audio_clips();
+            }
+        }
     }
 
     // Sample every `mod name = lfo ...` declaration once per block
@@ -4185,9 +4236,11 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
             .peak_r_bits
             .store(mpr.to_bits(), Ordering::Relaxed);
         publish_meters(metrics_for_audio, &world.mixdown);
-    } else if plugin_active {
-        // Synth disabled but plugin instruments live: mix the
-        // plugin buffers through the routing engine directly.
+    } else {
+        // Synth disabled: mix any plugin-instrument buffers plus the
+        // per-track audio-clip voices through the routing engine
+        // directly. Runs even with no plugins so an audio-only session
+        // (audio clips, no synth, no plugins) still renders its clips.
         let track_count = world.session.tracks.len();
         let plugin_outputs: Vec<Option<&[f32]>> = (0..track_count)
             .map(|idx| {

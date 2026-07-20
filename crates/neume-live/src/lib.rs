@@ -53,7 +53,7 @@ pub use clip::Clip;
 pub use effect::{EffectBuildError, EffectChain, EffectKind, EffectSlot, effect_kind_from_dsl};
 pub use from_program::{FromProgramError, from_program};
 pub use kernel_runtime::RuntimeKernel;
-pub use launcher::{LaunchError, LaunchOutcome, Launcher};
+pub use launcher::{AudioClipEvent, LaunchError, LaunchOutcome, Launcher};
 pub use live_plugins::{Diagnostic as PluginDiagnostic, LivePlugins};
 pub use mixer::{any_solo, db_to_gain, mix_block, pan_law};
 pub use monitors::{
@@ -63,8 +63,8 @@ pub use monitors::{
 };
 pub use param_runtime::{Evaluator as ParamEvaluator, LfoShape, ParamMapping, ParamRuntimeError};
 pub use project::{
-    ApplyDiagnostic as ProjectApplyDiagnostic, ClickState, GroupState, Project, ProjectError,
-    TrackPluginParams, sha256_hex,
+    ApplyDiagnostic as ProjectApplyDiagnostic, AudioTakeState, ClickState, GroupState, Project,
+    ProjectError, TakeLoadDiagnostic, TrackPluginParams, sha256_hex,
 };
 pub use routing::MixDown;
 pub use runtime::{

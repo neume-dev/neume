@@ -912,6 +912,7 @@ fn track_state_with_sends_round_trips_through_json_stably() {
         }],
         plugin_param_overrides: Vec::new(),
         effects: Vec::new(),
+        takes: Vec::new(),
     };
     let j1 = serde_json::to_string_pretty(&ts).unwrap();
     let back: TrackState = serde_json::from_str(&j1).unwrap();
