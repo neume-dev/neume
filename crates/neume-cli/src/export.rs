@@ -305,6 +305,7 @@ fn emit(
                 divisions: ppq,
                 ppq,
                 bar_ticks: neume_dsl::meter_bar_ticks(meta.meter, ppq),
+                meter: meta.meter,
                 work_title: meta.title.as_str(),
             };
             neume_output::write_musicxml_with_composer(
@@ -550,6 +551,42 @@ mod tests {
             })
             .sum();
         assert_eq!(total, 1440, "measure should span exactly one 6/8 bar");
+    }
+
+    #[test]
+    fn export_neu_six_eight_musicxml_time_signature_reflects_meter() {
+        // A 6/8 @meter must render <time><beats>6</beats>
+        // <beat-type>8</beat-type></time> in the MusicXML attributes.
+        let bytes = export_neu_src(
+            "@meter 6/8\nvoice k on drums = \"bd bd bd bd bd bd\"\n",
+            Format::Musicxml,
+            "musicxml",
+        );
+        let body = String::from_utf8(bytes).expect("utf8");
+        assert!(body.contains("<beats>6</beats>"), "expected 6/8 beats");
+        assert!(
+            body.contains("<beat-type>8</beat-type>"),
+            "expected 6/8 beat-type"
+        );
+        assert!(
+            !body.contains("<beats>4</beats>"),
+            "no stray 4/4 signature expected"
+        );
+    }
+
+    #[test]
+    fn export_neu_default_meter_musicxml_time_is_four_four() {
+        let bytes = export_neu_src(
+            "voice k on drums = \"bd bd bd bd\"\n",
+            Format::Musicxml,
+            "musicxml",
+        );
+        let body = String::from_utf8(bytes).expect("utf8");
+        assert!(body.contains("<beats>4</beats>"), "expected 4/4 beats");
+        assert!(
+            body.contains("<beat-type>4</beat-type>"),
+            "expected 4/4 beat-type"
+        );
     }
 
     #[test]

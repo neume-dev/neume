@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use neume_core::ticks::{BAR, QUARTER};
+use neume_core::ticks::{BAR, Meter, QUARTER};
 use neume_core::{MidiEvent, Pattern};
 use neume_output::{
     MusicXmlOptions, RppOptions, write_midi, write_multi_voice_musicxml, write_rpp,
@@ -71,6 +71,7 @@ fn main() {
         divisions: 480,
         ppq: 480,
         bar_ticks: BAR,
+        meter: Meter::standard(),
         work_title: "Fugue Fixture",
     };
     write_multi_voice_musicxml(&refs, dir.join("musicxml.musicxml"), &mxl_opts).unwrap();

@@ -286,12 +286,14 @@ fn export(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::E
                 }
                 None => sched.voices.iter().map(|(k, v)| (k.as_str(), v)).collect(),
             };
+            let meter = neume_dsl::schedule_meter(sched.meter);
             let opts = MusicXmlOptions {
                 part_name: title.as_str(),
                 part_id: "P1",
                 divisions: ppq,
                 ppq,
-                bar_ticks: neume_core::ticks::BAR,
+                bar_ticks: neume_dsl::meter_bar_ticks(meter, ppq),
+                meter,
                 work_title: title.as_str(),
             };
             write_multi_voice_musicxml(&voices, &path, &opts)?;

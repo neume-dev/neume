@@ -22,7 +22,7 @@ use std::path::Path;
 
 use neume_core::Pattern;
 use neume_core::event::MidiEvent;
-use neume_core::ticks::{BAR, Ticks};
+use neume_core::ticks::{BAR, Meter, Ticks};
 use quick_xml::Writer;
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event as XmlEvent};
 
@@ -53,6 +53,8 @@ pub struct MusicXmlOptions<'a> {
     pub ppq: u32,
     /// Tick length of one bar.
     pub bar_ticks: Ticks,
+    /// Time signature emitted as `<time><beats>` / `<beat-type>`.
+    pub meter: Meter,
     /// Optional `<work-title>` value.
     pub work_title: &'a str,
 }
@@ -65,6 +67,7 @@ impl Default for MusicXmlOptions<'_> {
             divisions: 480,
             ppq: 480,
             bar_ticks: BAR,
+            meter: Meter::standard(),
             work_title: "",
         }
     }
@@ -110,6 +113,7 @@ fn write_header_meta<W: std::io::Write>(
 fn write_attributes_block<W: std::io::Write>(
     w: &mut Writer<W>,
     divisions: u32,
+    meter: Meter,
 ) -> quick_xml::Result<()> {
     w.write_event(XmlEvent::Start(BytesStart::new("attributes")))?;
     write_text(w, "divisions", &divisions.to_string())?;
@@ -117,8 +121,8 @@ fn write_attributes_block<W: std::io::Write>(
     write_text(w, "fifths", "0")?;
     w.write_event(XmlEvent::End(BytesEnd::new("key")))?;
     w.write_event(XmlEvent::Start(BytesStart::new("time")))?;
-    write_text(w, "beats", "4")?;
-    write_text(w, "beat-type", "4")?;
+    write_text(w, "beats", &meter.beats_per_bar.to_string())?;
+    write_text(w, "beat-type", &meter.beat_unit.to_string())?;
     w.write_event(XmlEvent::End(BytesEnd::new("time")))?;
     w.write_event(XmlEvent::Start(BytesStart::new("clef")))?;
     write_text(w, "sign", "G")?;
@@ -215,6 +219,7 @@ fn write_part<W: std::io::Write>(
     bar_ticks: Ticks,
     divisions: u32,
     ppq: u32,
+    meter: Meter,
 ) -> quick_xml::Result<()> {
     let mut part_start = BytesStart::new("part");
     part_start.push_attribute(("id", part_id));
@@ -227,7 +232,7 @@ fn write_part<W: std::io::Write>(
         measure_start.push_attribute(("number", measure_no.as_str()));
         w.write_event(XmlEvent::Start(measure_start))?;
         if b == 0 {
-            write_attributes_block(w, divisions)?;
+            write_attributes_block(w, divisions, meter)?;
         }
         let mut cursor: Ticks = (b as i64) * bar_ticks;
         let mut i = 0;
@@ -315,6 +320,7 @@ pub fn write_musicxml_with_composer(
             opts.bar_ticks,
             opts.divisions,
             opts.ppq,
+            opts.meter,
         )?;
 
         w.write_event(XmlEvent::End(BytesEnd::new("score-partwise")))?;
@@ -376,6 +382,7 @@ pub fn write_multi_voice_musicxml(
                 opts.bar_ticks,
                 opts.divisions,
                 opts.ppq,
+                opts.meter,
             )?;
         }
 
@@ -494,6 +501,38 @@ mod tests {
         // divisions == ppq == 480, so one tick equals one division; a
         // bar of BAR ticks is BAR divisions.
         assert_eq!(total, BAR);
+    }
+
+    #[test]
+    fn default_meter_emits_four_four_time() {
+        let p = Pattern::from_events([MidiEvent::new(0, 480, 60, 100, 0).unwrap()], "p");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("common.musicxml");
+        write_musicxml(&p, &path, &MusicXmlOptions::default()).unwrap();
+        let body = std::fs::read_to_string(&path).unwrap();
+        assert!(body.contains("<time>"));
+        assert!(body.contains("<beats>4</beats>"));
+        assert!(body.contains("<beat-type>4</beat-type>"));
+    }
+
+    #[test]
+    fn six_eight_meter_emits_matching_time_signature() {
+        let bar = Meter::new(6, 8).ticks_per_bar();
+        let p = Pattern::from_events([MidiEvent::new(0, bar, 60, 100, 0).unwrap()], "p");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("compound.musicxml");
+        let opts = MusicXmlOptions {
+            bar_ticks: bar,
+            meter: Meter::new(6, 8),
+            ..MusicXmlOptions::default()
+        };
+        write_musicxml(&p, &path, &opts).unwrap();
+        let body = std::fs::read_to_string(&path).unwrap();
+        assert!(body.contains("<time>"));
+        assert!(body.contains("<beats>6</beats>"));
+        assert!(body.contains("<beat-type>8</beat-type>"));
+        // Exactly one measure holds a 6/8 bar.
+        assert_eq!(body.matches("<measure").count(), 1);
     }
 
     #[test]

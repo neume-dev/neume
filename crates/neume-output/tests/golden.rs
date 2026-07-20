@@ -7,7 +7,7 @@
 //! All four formats are deterministic given a fixed pattern, so no
 //! normalisation is required.
 
-use neume_core::ticks::{BAR, QUARTER};
+use neume_core::ticks::{BAR, Meter, QUARTER};
 use neume_core::{MidiEvent, Pattern};
 use neume_output::{
     MusicXmlOptions, RppOptions, write_midi, write_multi_voice_musicxml, write_musicxml, write_rpp,
@@ -78,6 +78,7 @@ fn musicxml_golden_round_trip() {
         divisions: 480,
         ppq: 480,
         bar_ticks: BAR,
+        meter: Meter::standard(),
         work_title: "Fugue Fixture",
     };
     write_multi_voice_musicxml(&refs, &path, &opts).unwrap();
