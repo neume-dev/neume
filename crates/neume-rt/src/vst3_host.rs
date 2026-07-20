@@ -54,8 +54,8 @@ use crate::vst3_preset::Vst3Preset;
 
 use crate::plugin::vst3_bundle_binary;
 use crate::plugin_host::{
-    MidiMappingEntry, MidiMappingSource, MidiMappingSummary, PluginEvent, PluginHost,
-    PluginHostError, PluginParam, PluginParamFlags, PluginWindowHandle,
+    MidiMappingEntry, MidiMappingSource, MidiMappingSummary, ParamValueCache, PluginEvent,
+    PluginHost, PluginHostError, PluginParam, PluginParamFlags, PluginWindowHandle,
 };
 
 // VST3 process-mode and sample-size constants (from
@@ -115,6 +115,15 @@ pub struct Vst3Host {
     /// at the top of `process`, so a write made between two blocks is
     /// never discarded before the plugin observes it.
     pending_params: Vec<(u32, f64)>,
+    /// Lock-free per-parameter value cache. `process` stores each
+    /// normalized value it hands the plugin here (automation points,
+    /// re-applied control writes, and MIDI-mapped controller values);
+    /// `set_param` stores control-side writes too. Control-side display
+    /// reads the last-processed value through
+    /// [`PluginHost::param_value_cache`] without a COM call or the
+    /// audio-world lock. Rebuilt at [`activate`](PluginHost::activate),
+    /// emptied at [`deactivate`](PluginHost::deactivate).
+    param_cache: Arc<ParamValueCache>,
     /// Live `IPlugView` pointer returned by
     /// `IEditController::createView("editor")`. `None` until
     /// [`Self::open_gui`] (or [`Self::has_gui`]) lazily creates the
@@ -292,6 +301,7 @@ impl Vst3Host {
             param_changes: Box::new(HostParameterChanges::new()),
             event_list: Box::new(HostEventList::new()),
             pending_params: Vec::new(),
+            param_cache: Arc::new(ParamValueCache::default()),
             plug_view: None,
             plug_frame: None,
             gui_size: None,
@@ -324,6 +334,7 @@ impl Vst3Host {
             param_changes: Box::new(HostParameterChanges::new()),
             event_list: Box::new(HostEventList::new()),
             pending_params: Vec::new(),
+            param_cache: Arc::new(ParamValueCache::default()),
             plug_view: None,
             plug_frame: None,
             gui_size: None,
@@ -515,6 +526,9 @@ impl PluginHost for Vst3Host {
                     activate_pending(&self.path, &self.class_id, sample_rate, max_block_size)?
                 };
                 self.params = activated.params;
+                self.param_cache = Arc::new(ParamValueCache::new(
+                    self.params.iter().map(|p| (p.id, p.value)),
+                ));
                 self.audio_input_count = activated.audio_input_count;
                 self.audio_output_count = activated.audio_output_count;
                 self.midi_mapping = activated.midi_mapping;
@@ -551,6 +565,7 @@ impl PluginHost for Vst3Host {
         // every `set_param` made outside `process` would be discarded.
         for &(id, value) in &self.pending_params {
             self.param_changes.add_point(id, 0, value);
+            self.param_cache.store(id, value as f32);
         }
         self.pending_params.clear();
         self.event_list.reset();
@@ -562,6 +577,7 @@ impl PluginHost for Vst3Host {
                     if let Some(slot) = self.params.iter_mut().find(|p| p.id == id) {
                         slot.value = value.clamp(slot.min, slot.max);
                     }
+                    self.param_cache.store(id, value);
                 }
                 PluginEvent::NoteOn {
                     channel,
@@ -613,6 +629,7 @@ impl PluginHost for Vst3Host {
                     {
                         self.param_changes
                             .add_point(id, frame as i32, f64::from(value) / 127.0);
+                        self.param_cache.store(id, f32::from(value) / 127.0);
                     }
                 }
                 PluginEvent::Cc {
@@ -630,6 +647,7 @@ impl PluginHost for Vst3Host {
                     {
                         self.param_changes
                             .add_point(id, frame as i32, f64::from(value) / 127.0);
+                        self.param_cache.store(id, f32::from(value) / 127.0);
                     }
                 }
                 PluginEvent::PitchBend {
@@ -651,6 +669,7 @@ impl PluginHost for Vst3Host {
                         let clamped = f64::from(unsigned.clamp(0, 16383));
                         let normalised = clamped / 16383.0;
                         self.param_changes.add_point(id, frame as i32, normalised);
+                        self.param_cache.store(id, normalised as f32);
                     }
                 }
                 PluginEvent::ChannelPressure {
@@ -667,6 +686,7 @@ impl PluginHost for Vst3Host {
                     {
                         self.param_changes
                             .add_point(id, frame as i32, f64::from(value) / 127.0);
+                        self.param_cache.store(id, f32::from(value) / 127.0);
                     }
                 }
             }
@@ -707,6 +727,7 @@ impl PluginHost for Vst3Host {
         // down host `Passthrough` would silently convert it into a wire.
         let prior = std::mem::replace(&mut self.state, State::Pending);
         self.pending_params.clear();
+        self.param_cache = Arc::new(ParamValueCache::default());
         if let State::Live {
             component_ptr,
             processor_ptr,
@@ -819,6 +840,7 @@ impl PluginHost for Vst3Host {
         };
         let v = value.clamp(slot.min, slot.max);
         slot.value = v;
+        self.param_cache.store(id, v);
         if let State::Live { controller_ptr, .. } = self.state
             && !controller_ptr.is_null()
         {
@@ -853,6 +875,10 @@ impl PluginHost for Vst3Host {
             return Some(v as f32);
         }
         self.params.iter().find(|p| p.id == id).map(|p| p.value)
+    }
+
+    fn param_value_cache(&self) -> Option<Arc<ParamValueCache>> {
+        Some(self.param_cache.clone())
     }
 
     fn lookup_param_id(&self, name: &str) -> Option<u32> {

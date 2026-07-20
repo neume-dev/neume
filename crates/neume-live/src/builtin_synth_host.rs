@@ -12,8 +12,11 @@
 //! `PluginEvent::ParamValue { id, value }`, and `set_param` writes
 //! into the channel's [`Patch`] field.
 
+use std::sync::Arc;
+
 use neume_rt::plugin_host::{
-    MidiMappingSummary, PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
+    MidiMappingSummary, ParamValueCache, PluginEvent, PluginHost, PluginHostError, PluginParam,
+    PluginParamFlags,
 };
 use neume_synth::patch::PatchField;
 use neume_synth::{DefaultSynth, presets};
@@ -27,6 +30,11 @@ pub struct BuiltinSynthHost {
     channel: u8,
     sample_rate: f32,
     activated: bool,
+    /// Lock-free per-parameter value cache. `process` mirrors the
+    /// synth's live patch fields here every block so control-side
+    /// display reads the last-processed value through
+    /// [`PluginHost::param_value_cache`] without the audio-world lock.
+    param_cache: Arc<ParamValueCache>,
 }
 
 impl BuiltinSynthHost {
@@ -50,6 +58,7 @@ impl BuiltinSynthHost {
             channel: channel.min(15),
             sample_rate: 0.0,
             activated: false,
+            param_cache: Arc::new(ParamValueCache::default()),
         })
     }
 
@@ -108,6 +117,9 @@ impl PluginHost for BuiltinSynthHost {
         synth.set_bypass_master_chain(true);
         self.synth = Some(synth);
         self.activated = true;
+        self.param_cache = Arc::new(ParamValueCache::new(
+            self.params().into_iter().map(|p| (p.id, p.value)),
+        ));
         Ok(())
     }
 
@@ -170,12 +182,21 @@ impl PluginHost for BuiltinSynthHost {
             *sample = 0.0;
         }
         synth.render_block(output, frames);
+        // Mirror the synth's live patch fields into the lock-free cache
+        // so control-side display reads the last-processed value without
+        // the audio-world lock. Plain relaxed atomic stores, no
+        // allocation.
+        for (i, field) in PatchField::ALL.iter().enumerate() {
+            self.param_cache
+                .store(i as u32, synth.patch_field(self.channel, *field));
+        }
         Ok(())
     }
 
     fn deactivate(&mut self) {
         self.synth = None;
         self.activated = false;
+        self.param_cache = Arc::new(ParamValueCache::default());
     }
 
     fn params(&self) -> Vec<PluginParam> {
@@ -211,11 +232,16 @@ impl PluginHost for BuiltinSynthHost {
         if let Some(synth) = self.synth.as_mut() {
             synth.set_patch_field(self.channel, field, value);
         }
+        self.param_cache.store(id, self.current_value(field));
         Ok(())
     }
 
     fn get_param(&self, id: u32) -> Option<f32> {
         Self::field_for_id(id).map(|f| self.current_value(f))
+    }
+
+    fn param_value_cache(&self) -> Option<Arc<ParamValueCache>> {
+        Some(self.param_cache.clone())
     }
 
     fn lookup_param_id(&self, name: &str) -> Option<u32> {

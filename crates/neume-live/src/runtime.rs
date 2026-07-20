@@ -794,11 +794,6 @@ struct AudioWorld {
     /// to the dedicated [`MidiSink`] so the destination port isn't
     /// crossed with note traffic.
     clock_out: Option<MasterClockState>,
-    /// Frames rendered since the last [`WorldSnapshot`] publish. Drives
-    /// the bounded automation-refresh cadence so continuously automated
-    /// plugin parameters surface to control-side readers without the
-    /// audio thread reintrospecting every block.
-    frames_since_snapshot: u32,
     /// Bumped on every session swap. A GUI-open `on_attach` that checks a
     /// plugin host out of its slot captures this counter and compares it
     /// on check-in; a mismatch means the session was replaced while the
@@ -894,11 +889,13 @@ struct MasterClockState {
 /// Immutable, read-mostly view of the audio-thread plugin state.
 ///
 /// The audio thread republishes an `Arc<WorldSnapshot>` through an
-/// [`arc_swap::ArcSwap`] cell whenever the plugin set changes (and at a
-/// bounded cadence while plugin parameters are being automated), and
+/// [`arc_swap::ArcSwap`] cell whenever the plugin set changes, and
 /// control-side readers `load` it without ever acquiring the
 /// [`AudioWorld`] mutex. This is what keeps a slow UI poll from stalling
 /// the real-time callback: reads are lock-free against the audio thread.
+/// Continuously-automated parameter values do not need a republish: the
+/// snapshot holds each host's lock-free value cache as an `Arc` handle
+/// and readers pull the live value from it.
 #[derive(Default)]
 pub(crate) struct WorldSnapshot {
     /// One entry per session track. `Some` when the track owns a plugin
@@ -917,9 +914,21 @@ pub(crate) struct PluginInstrumentView {
     name: String,
     /// Plugin vendor name.
     vendor: String,
-    /// Parameter descriptors as of the capture. `value` is the value
-    /// the host reported at publish time.
+    /// Parameter descriptors as of the capture. Ids, names, ranges, and
+    /// flags are stable for the life of the instrument; `value` is only
+    /// a fallback for hosts that expose no [`param_cache`]. When a cache
+    /// is present, [`WorldSnapshot::params`] overrides each `value` with
+    /// the cache's live last-processed reading.
+    ///
+    /// [`param_cache`]: PluginInstrumentView::param_cache
     params: Vec<PluginParam>,
+    /// Lock-free handle to the host's per-parameter value cache, cloned
+    /// from [`neume_rt::plugin_host::PluginHost::param_value_cache`] at
+    /// capture time. Control-side reads pull each parameter's live value
+    /// from here, so a continuously-automated value reaches the UI
+    /// without a COM call, the audio-world lock, or an audio-thread
+    /// snapshot republish. `None` for hosts that maintain no cache.
+    param_cache: Option<Arc<neume_rt::plugin_host::ParamValueCache>>,
     /// Resolved MIDI -> parameter mapping, when the host exposes one.
     midi_mapping: Option<neume_rt::plugin_host::MidiMappingSummary>,
 }
@@ -930,9 +939,21 @@ impl WorldSnapshot {
     }
 
     /// Parameter snapshot for `track_idx`, mirroring
-    /// [`neume_rt::plugin_host::PluginHost::params`].
+    /// [`neume_rt::plugin_host::PluginHost::params`]. Each parameter's
+    /// `value` is overridden with the host's live cache reading when a
+    /// cache is present, so a continuously-automated value is current as
+    /// of the last audio block without a snapshot republish.
     fn params(&self, track_idx: usize) -> Option<Vec<PluginParam>> {
-        self.view(track_idx).map(|v| v.params.clone())
+        let view = self.view(track_idx)?;
+        let mut params = view.params.clone();
+        if let Some(cache) = &view.param_cache {
+            for p in &mut params {
+                if let Some(v) = cache.get(p.id) {
+                    p.value = v;
+                }
+            }
+        }
+        Some(params)
     }
 
     /// `(name, vendor)` for the instrument on `track_idx`.
@@ -993,9 +1014,12 @@ pub(crate) type WorldSnapshotCell = arc_swap::ArcSwap<WorldSnapshot>;
 /// Build a fresh [`WorldSnapshot`] from the live plugin state. Calls
 /// the host introspection accessors (`params`, `gui_is_open`,
 /// `midi_mapping_summary`, ...), so it must run where those accessors
-/// are legal: on the constructing thread at setup, or on the audio
-/// thread only when the plugin set actually changed or on the bounded
-/// automation-refresh cadence (never unconditionally per block).
+/// are legal: on the constructing thread at setup, on a control thread
+/// (GUI open / close), or on the audio thread only when the plugin set
+/// actually changed (never on a timer and never per block). Live
+/// parameter values do not depend on rebuilding this snapshot: it
+/// captures each host's lock-free value cache as an `Arc` handle, and
+/// control-side readers pull the current value from that cache.
 fn build_world_snapshot(world: &AudioWorld) -> WorldSnapshot {
     let plugins = world
         .plugins
@@ -1008,27 +1032,13 @@ fn build_world_snapshot(world: &AudioWorld) -> WorldSnapshot {
                     name: host.plugin_name().to_owned(),
                     vendor: host.plugin_vendor().to_owned(),
                     params: host.params(),
+                    param_cache: host.param_value_cache(),
                     midi_mapping: host.midi_mapping_summary(),
                 })
             })
         })
         .collect();
     WorldSnapshot { plugins }
-}
-
-/// Number of frames between automation-driven snapshot republishes.
-///
-/// Bounded to roughly a 30 Hz UI refresh so a session with continuously
-/// automated plugin parameters surfaces live values without the audio
-/// thread reintrospecting every block. Returns `u32::MAX` (i.e. never,
-/// until the next structural change) when the sample rate is not yet
-/// known.
-fn snapshot_refresh_frames(sample_rate: u32) -> u32 {
-    if sample_rate == 0 {
-        u32::MAX
-    } else {
-        (sample_rate / 30).max(1)
-    }
 }
 
 /// Audio-thread dependencies that the cpal callback captures by clone
@@ -1131,7 +1141,8 @@ pub struct LiveRuntime {
     /// mapping / range queries) `load` this instead of locking
     /// [`Self::world`], so a slow UI poll cannot stall the audio
     /// callback. Republished by the audio thread when the plugin set
-    /// changes and on a bounded automation-refresh cadence.
+    /// changes; live parameter values flow through each host's cache
+    /// rather than a periodic republish.
     world_snapshot: Arc<WorldSnapshotCell>,
     /// Cached dependencies so the control side can rebuild the cpal
     /// callback when swapping devices.
@@ -1148,6 +1159,11 @@ pub struct LiveRuntime {
     /// present, [`LiveRuntime::open_plugin_gui`] routes through it; when
     /// absent, GUI opens surface a diagnostic and do nothing.
     window_handle: Option<WindowManagerHandle>,
+    /// `true` when a master-side `@midi-clock` was wired into this
+    /// runtime. Fixed at construction (`clock_out` is opened once and
+    /// never reopened), so [`Self::has_clock_master`] reads it without
+    /// locking the audio world.
+    has_clock_master: bool,
     /// Slave-side PLL snapshot (BPM estimate, lock state). `None`
     /// when the session has no `@midi-clock slave` decl. Updated by
     /// the dedicated slave-input thread.
@@ -1425,6 +1441,10 @@ impl LiveRuntime {
                 })
         });
         let clock_out: Option<MasterClockState> = master_cfg.as_ref().and_then(open_master_clock);
+        // Whether a master clock exists is fixed here: `clock_out` is
+        // opened once and never reopened, so the control side can read
+        // this without locking the audio world.
+        let has_clock_master = clock_out.is_some();
 
         // Resolve slave-side MIDI-clock similarly. The actual
         // connection is opened after the world is constructed so
@@ -1472,7 +1492,6 @@ impl LiveRuntime {
             extra_routes: options.extra_midi_routes.clone(),
             plugin_gui_windows: std::collections::HashMap::new(),
             clock_out,
-            frames_since_snapshot: 0,
             plugins_generation: 0,
             deferred_teardown: Vec::with_capacity(8),
         }));
@@ -1557,6 +1576,7 @@ impl LiveRuntime {
             midi_inputs,
             undo_manager: Mutex::new(UndoManager::new()),
             window_handle,
+            has_clock_master,
             clock_in_snapshot,
             _clock_in_thread: clock_in_thread,
             teardown_shutdown,
@@ -1573,11 +1593,11 @@ impl LiveRuntime {
     }
 
     /// `true` when a master-side `@midi-clock` was wired into this
-    /// runtime. Pure observation; reading the [`world`] is cheaper
-    /// than walking the session map repeatedly.
+    /// runtime. Display-only observation read from a value captured at
+    /// construction, so it never locks the audio world.
     #[must_use]
     pub fn has_clock_master(&self) -> bool {
-        self.world.lock().is_ok_and(|g| g.clock_out.is_some())
+        self.has_clock_master
     }
 
     /// Build and start a runtime wired to a main-thread window manager
@@ -2155,9 +2175,10 @@ impl LiveRuntime {
     ///
     /// Threading: this reads the lock-free [`WorldSnapshot`] published
     /// by the audio thread, so it never takes the world mutex and
-    /// cannot stall the audio callback. The values reflect the last
-    /// snapshot publish (structural change, or the bounded
-    /// automation-refresh cadence).
+    /// cannot stall the audio callback. Parameter ranges / names are as
+    /// of the last snapshot publish (structural change); each `value` is
+    /// the host's last-processed reading pulled live from its lock-free
+    /// cache, with no COM call and no audio-world lock.
     #[must_use]
     pub fn plugin_params(&self, track_idx: usize) -> Option<Vec<PluginParam>> {
         self.world_snapshot.load().params(track_idx)
@@ -2778,7 +2799,6 @@ fn render_offline_inner(
         extra_routes: Vec::new(),
         plugin_gui_windows: std::collections::HashMap::new(),
         clock_out: None,
-        frames_since_snapshot: 0,
         plugins_generation: 0,
         deferred_teardown: Vec::with_capacity(8),
     };
@@ -4206,18 +4226,17 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
         world.monitor_taps = Some(taps);
     }
 
-    // Republish the lock-free plugin snapshot. Refresh immediately when
-    // a command changed the plugin set this block; otherwise refresh at
-    // a bounded cadence while any plugin instrument is loaded so
-    // continuously automated parameter values reach control-side readers
-    // without reintrospecting the hosts on every block.
-    let has_plugins = world.plugins.instruments.iter().any(Option::is_some);
-    world.frames_since_snapshot = world.frames_since_snapshot.saturating_add(frames);
-    let refresh_cadence = snapshot_refresh_frames(transport_for_audio.sample_rate());
-    if plugin_state_changed || (has_plugins && world.frames_since_snapshot >= refresh_cadence) {
+    // Republish the lock-free plugin snapshot only when a command
+    // changed the plugin set this block. Continuously-automated
+    // parameter values no longer need a periodic republish: each plugin
+    // host stores its last-processed value into a lock-free
+    // per-parameter cache during `process`, and control-side readers
+    // pull the live value from that cache (captured in the snapshot as a
+    // cheap `Arc` handle). The audio thread therefore never reintrospects
+    // the hosts (`host.params()` COM / allocation) on a timer.
+    if plugin_state_changed {
         deps.world_snapshot
             .store(Arc::new(build_world_snapshot(world)));
-        world.frames_since_snapshot = 0;
     }
 
     // Route the rendered mix into the caller-owned buffer. The audio
@@ -6432,48 +6451,54 @@ mod tests {
 
     use crate::param_runtime::LfoShape;
     use neume_rt::plugin_host::{
-        PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
+        ParamValueCache, PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
     };
 
     /// In-process plugin host used to validate
     /// [`apply_plugin_command`]. `set_param` records the most recent
     /// `(id, value)` so the test can assert the audio thread reached
-    /// the host.
+    /// the host. It also maintains a lock-free value cache like the
+    /// real hosts, so snapshot reads exercise the cache-override path.
     struct PluginHostFake {
         params: Vec<PluginParam>,
         last_set: Option<(u32, f32)>,
+        param_cache: Arc<ParamValueCache>,
     }
 
     impl PluginHostFake {
         fn new() -> Self {
+            let params = vec![
+                PluginParam {
+                    id: 1,
+                    name: "cutoff".into(),
+                    min: 0.0,
+                    max: 1.0,
+                    default: 0.5,
+                    value: 0.5,
+                    flags: PluginParamFlags {
+                        is_automatable: true,
+                        ..Default::default()
+                    },
+                },
+                PluginParam {
+                    id: 2,
+                    name: "resonance".into(),
+                    min: 0.0,
+                    max: 1.0,
+                    default: 0.2,
+                    value: 0.2,
+                    flags: PluginParamFlags {
+                        is_automatable: true,
+                        ..Default::default()
+                    },
+                },
+            ];
+            let param_cache =
+                Arc::new(ParamValueCache::new(params.iter().map(|p| (p.id, p.value))));
             Self {
-                params: vec![
-                    PluginParam {
-                        id: 1,
-                        name: "cutoff".into(),
-                        min: 0.0,
-                        max: 1.0,
-                        default: 0.5,
-                        value: 0.5,
-                        flags: PluginParamFlags {
-                            is_automatable: true,
-                            ..Default::default()
-                        },
-                    },
-                    PluginParam {
-                        id: 2,
-                        name: "resonance".into(),
-                        min: 0.0,
-                        max: 1.0,
-                        default: 0.2,
-                        value: 0.2,
-                        flags: PluginParamFlags {
-                            is_automatable: true,
-                            ..Default::default()
-                        },
-                    },
-                ],
+                params,
                 last_set: None,
+                param_cache,
             }
         }
     }
@@ -6486,10 +6511,18 @@ mod tests {
             &mut self,
             _input: &[f32],
             output: &mut [f32],
-            _events: &[PluginEvent],
+            events: &[PluginEvent],
         ) -> Result<(), PluginHostError> {
             for s in output {
                 *s = 0.0;
+            }
+            for ev in events {
+                if let PluginEvent::ParamValue { id, value, .. } = *ev {
+                    if let Some(p) = self.params.iter_mut().find(|p| p.id == id) {
+                        p.value = value.clamp(p.min, p.max);
+                        self.param_cache.store(id, p.value);
+                    }
+                }
             }
             Ok(())
         }
@@ -6502,6 +6535,7 @@ mod tests {
                 if p.id == id {
                     p.value = value.clamp(p.min, p.max);
                     self.last_set = Some((id, p.value));
+                    self.param_cache.store(id, p.value);
                     return Ok(());
                 }
             }
@@ -6509,6 +6543,9 @@ mod tests {
         }
         fn get_param(&self, id: u32) -> Option<f32> {
             self.params.iter().find(|p| p.id == id).map(|p| p.value)
+        }
+        fn param_value_cache(&self) -> Option<Arc<ParamValueCache>> {
+            Some(self.param_cache.clone())
         }
         fn lookup_param_id(&self, name: &str) -> Option<u32> {
             self.params.iter().find(|p| p.name == name).map(|p| p.id)
@@ -7457,7 +7494,6 @@ mod tests {
             extra_routes: Vec::new(),
             plugin_gui_windows: std::collections::HashMap::new(),
             clock_out: None,
-            frames_since_snapshot: 0,
             plugins_generation: 0,
             deferred_teardown: Vec::with_capacity(8),
         }
@@ -7566,6 +7602,47 @@ mod tests {
         // A slot index with no instrument yields nothing.
         assert_eq!(snap.params(7), None);
         assert!(!snap.gui_is_open(7));
+    }
+
+    /// RT-19: a continuously-automated parameter's live value reaches a
+    /// control-side snapshot read through the host's lock-free value
+    /// cache, with no snapshot republish and no world lock. Storing into
+    /// the cache (what the audio thread does inside `process`) is
+    /// immediately visible to a reader holding an already-published
+    /// snapshot.
+    #[test]
+    fn snapshot_param_read_follows_lock_free_cache_without_republish() {
+        let host = PluginHostFake::new();
+        let cache = host
+            .param_value_cache()
+            .expect("fake host exposes a value cache");
+
+        let mut world = empty_world();
+        world.plugins.instruments[0] = Some(Box::new(host));
+        // Publish once. No further republish happens in this test.
+        let snap = build_world_snapshot(&world);
+
+        let read = |id: u32| {
+            snap.params(0)
+                .unwrap()
+                .into_iter()
+                .find(|p| p.id == id)
+                .unwrap()
+                .value
+        };
+        assert!((read(1) - 0.5).abs() < 1e-6, "seeded value should show");
+
+        // Simulate the audio thread applying automation into the cache.
+        // The snapshot itself is never rebuilt.
+        cache.store(1, 0.87);
+        assert!(
+            (read(1) - 0.87).abs() < 1e-6,
+            "cache override did not reach the snapshot read"
+        );
+        // A second parameter is independent.
+        cache.store(2, 0.11);
+        assert!((read(2) - 0.11).abs() < 1e-6);
+        assert!((read(1) - 0.87).abs() < 1e-6);
     }
 
     #[test]

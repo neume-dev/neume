@@ -30,6 +30,86 @@
 //! [`PluginHost`] trait surface.
 
 use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// Lock-free per-parameter value cache.
+///
+/// The plugin host writes each parameter's last-processed value here
+/// from inside [`PluginHost::process`] (the audio thread) with plain
+/// relaxed atomic stores. Control-side display code clones the `Arc`
+/// returned by [`PluginHost::param_value_cache`] and reads the value
+/// with [`ParamValueCache::get`], so a live automated value reaches the
+/// UI without a COM call or the audio-world lock.
+///
+/// Values are held as `f32` bit patterns in an [`AtomicU32`]. The set of
+/// parameter ids is fixed when the cache is built: a plugin's parameter
+/// list only changes across a re-activation, and the host rebuilds the
+/// cache there. `store` and `get` therefore never allocate, which is
+/// what makes `store` legal on the audio thread.
+#[derive(Debug, Default)]
+pub struct ParamValueCache {
+    entries: Vec<ParamValueSlot>,
+}
+
+#[derive(Debug)]
+struct ParamValueSlot {
+    id: u32,
+    bits: AtomicU32,
+}
+
+impl ParamValueCache {
+    /// Build a cache seeded from `(id, value)` pairs, one slot per id in
+    /// iteration order. A repeated id overwrites the earlier slot's seed
+    /// value rather than adding a second slot.
+    #[must_use]
+    pub fn new(seed: impl IntoIterator<Item = (u32, f32)>) -> Self {
+        let mut entries: Vec<ParamValueSlot> = Vec::new();
+        for (id, value) in seed {
+            if let Some(slot) = entries.iter().find(|s| s.id == id) {
+                slot.bits.store(value.to_bits(), Ordering::Relaxed);
+            } else {
+                entries.push(ParamValueSlot {
+                    id,
+                    bits: AtomicU32::new(value.to_bits()),
+                });
+            }
+        }
+        Self { entries }
+    }
+
+    /// Store the last-processed value for `id`. Audio-thread safe: a
+    /// linear id lookup plus one relaxed atomic store, no allocation.
+    /// An id the cache was not built with is ignored, so a host may call
+    /// this unconditionally as it applies parameter changes.
+    pub fn store(&self, id: u32, value: f32) {
+        if let Some(slot) = self.entries.iter().find(|s| s.id == id) {
+            slot.bits.store(value.to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    /// Read the last-processed value for `id`, or `None` when the id is
+    /// not in the cache.
+    #[must_use]
+    pub fn get(&self, id: u32) -> Option<f32> {
+        self.entries
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| f32::from_bits(s.bits.load(Ordering::Relaxed)))
+    }
+
+    /// Number of parameters the cache tracks.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// `true` when the cache tracks no parameters.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
 
 /// Per-block plugin event delivered to [`PluginHost::process`].
 ///
@@ -326,6 +406,24 @@ pub trait PluginHost: Send {
     /// when the parameter is unknown or the plugin does not expose
     /// parameter introspection.
     fn get_param(&self, id: u32) -> Option<f32>;
+
+    /// Lock-free handle to the per-parameter value cache the host
+    /// updates during [`process`](PluginHost::process).
+    ///
+    /// Control-side display code clones the returned `Arc` (a cheap
+    /// refcount bump, no COM call and no lock) and reads the
+    /// last-processed value with [`ParamValueCache::get`]. This is the
+    /// COM-free, lock-free path for showing a continuously-automated
+    /// parameter's live value: the audio thread stores into the cache
+    /// as it applies automation, and the reader never touches the
+    /// plugin or the audio-world mutex.
+    ///
+    /// Returns `None` for hosts that maintain no cache; such hosts
+    /// surface their current values only through
+    /// [`params`](PluginHost::params) / [`get_param`](PluginHost::get_param).
+    fn param_value_cache(&self) -> Option<Arc<ParamValueCache>> {
+        None
+    }
 
     /// Resolve a parameter id from its human-readable name. Returns
     /// `None` when no parameter matches.
@@ -786,6 +884,43 @@ mod tests {
             None,
             "default param_range must return None for unknown id"
         );
+    }
+
+    #[test]
+    fn param_value_cache_seeds_stores_and_reads() {
+        let cache = ParamValueCache::new([(7u32, 0.25f32), (3, -1.0)]);
+        assert_eq!(cache.len(), 2);
+        assert!(!cache.is_empty());
+        assert_eq!(cache.get(7), Some(0.25));
+        assert_eq!(cache.get(3), Some(-1.0));
+        // Unknown id reads as None and stores are ignored.
+        assert_eq!(cache.get(99), None);
+        cache.store(99, 5.0);
+        assert_eq!(cache.get(99), None);
+        // A store overwrites the last-processed value in place.
+        cache.store(7, 0.9);
+        assert_eq!(cache.get(7), Some(0.9));
+    }
+
+    #[test]
+    fn param_value_cache_repeated_seed_id_overwrites() {
+        let cache = ParamValueCache::new([(1u32, 0.1f32), (1, 0.4)]);
+        assert_eq!(cache.len(), 1);
+        assert_eq!(cache.get(1), Some(0.4));
+    }
+
+    #[test]
+    fn param_value_cache_default_is_empty() {
+        let cache = ParamValueCache::default();
+        assert!(cache.is_empty());
+        assert_eq!(cache.len(), 0);
+        assert_eq!(cache.get(0), None);
+    }
+
+    #[test]
+    fn default_param_value_cache_is_none() {
+        let h = FoundationOnlyHost;
+        assert!(h.param_value_cache().is_none());
     }
 
     fn assert_send<T: Send>() {}

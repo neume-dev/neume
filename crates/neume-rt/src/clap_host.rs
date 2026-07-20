@@ -37,6 +37,7 @@
 
 use std::ffi::CString;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use clack_extensions::audio_ports::{AudioPortInfoBuffer, PluginAudioPorts};
 use clack_extensions::gui::{GuiApiType, GuiConfiguration, GuiSize, PluginGui, Window};
@@ -54,7 +55,8 @@ use clack_host::process::StartedPluginAudioProcessor;
 use clack_host::utils::Cookie;
 
 use crate::plugin_host::{
-    PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags, PluginWindowHandle,
+    ParamValueCache, PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
+    PluginWindowHandle,
 };
 
 /// Minimal `SharedHandler`. CLAP plugins call into this for the
@@ -122,6 +124,14 @@ pub struct ClapHost {
     /// input event buffer means two writes to different ids between
     /// blocks both survive.
     pending_param_writes: Vec<(u32, f64)>,
+    /// Lock-free per-parameter value cache. After each `process` the
+    /// host mirrors the freshly-updated parameter values here so
+    /// control-side display can read the last-processed value through
+    /// [`PluginHost::param_value_cache`] without cloning the parameter
+    /// snapshot or taking the audio-world lock. Rebuilt at
+    /// [`activate`](PluginHost::activate), emptied at
+    /// [`deactivate`](PluginHost::deactivate).
+    param_cache: Arc<ParamValueCache>,
     /// Pointer to the leaked `PluginInstance` for main-thread-only
     /// re-entry into the plugin (gui extension calls). `None` for
     /// passthrough hosts and before activation. The pointer is
@@ -247,6 +257,7 @@ impl ClapHost {
             output_events: EventBuffer::new(),
             params: Vec::new(),
             pending_param_writes: Vec::new(),
+            param_cache: Arc::new(ParamValueCache::default()),
             gui_instance: None,
             gui_ext: None,
             gui_is_floating: false,
@@ -277,6 +288,7 @@ impl ClapHost {
             output_events: EventBuffer::new(),
             params: Vec::new(),
             pending_param_writes: Vec::new(),
+            param_cache: Arc::new(ParamValueCache::default()),
             gui_instance: None,
             gui_ext: None,
             gui_is_floating: false,
@@ -380,7 +392,7 @@ impl PluginHost for ClapHost {
             )));
         }
         let frames = input.len() / 2;
-        match &mut self.state {
+        let result = match &mut self.state {
             State::Passthrough => {
                 output.copy_from_slice(input);
                 // Even in passthrough, apply ParamValue cache updates
@@ -416,7 +428,17 @@ impl PluginHost for ClapHost {
                     &mut self.params,
                 )
             }
+        };
+        // Mirror the freshly-updated parameter values into the lock-free
+        // cache so control-side display reads the last-processed value
+        // without cloning the parameter snapshot or taking the audio-world
+        // lock. Plain relaxed atomic stores, no allocation.
+        if result.is_ok() {
+            for p in &self.params {
+                self.param_cache.store(p.id, p.value);
+            }
         }
+        result
     }
 
     fn deactivate(&mut self) {
@@ -429,6 +451,7 @@ impl PluginHost for ClapHost {
             let _ = self.close_gui();
         }
         self.pending_param_writes.clear();
+        self.param_cache = Arc::new(ParamValueCache::default());
         // A host that held a real plugin returns to `Pending` so a later
         // `activate` re-instantiates it. `Passthrough` is reserved for
         // hosts that never had a plugin.
@@ -489,6 +512,7 @@ impl PluginHost for ClapHost {
         };
         let v = value.clamp(slot.min, slot.max);
         slot.value = v;
+        self.param_cache.store(id, v);
         // Stash the write; the next `process` drains the pending buffer
         // into the input event queue at frame 0. Coalesce by id (last
         // write wins) so a burst on one parameter collapses to one
@@ -507,6 +531,10 @@ impl PluginHost for ClapHost {
 
     fn get_param(&self, id: u32) -> Option<f32> {
         self.params.iter().find(|p| p.id == id).map(|p| p.value)
+    }
+
+    fn param_value_cache(&self) -> Option<Arc<ParamValueCache>> {
+        Some(self.param_cache.clone())
     }
 
     fn lookup_param_id(&self, name: &str) -> Option<u32> {
@@ -900,6 +928,9 @@ fn activate_pending(
         }
     }
     host.params = params_cache;
+    host.param_cache = Arc::new(ParamValueCache::new(
+        host.params.iter().map(|p| (p.id, p.value)),
+    ));
 
     let audio_config = PluginAudioConfiguration {
         sample_rate: f64::from(sample_rate),

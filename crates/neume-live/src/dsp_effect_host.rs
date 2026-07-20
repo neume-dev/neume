@@ -8,11 +8,14 @@
 //! built-in synth. `param send.field = lfo(...)` mappings reach the
 //! audio thread as standard `PluginEvent::ParamValue` records.
 
+use std::sync::Arc;
+
 use neume_dsp::automate::{
     Automatable, AutomatableKwarg, BuildAutomatableError, build_automatable,
 };
 use neume_rt::plugin_host::{
-    MidiMappingSummary, PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
+    MidiMappingSummary, ParamValueCache, PluginEvent, PluginHost, PluginHostError, PluginParam,
+    PluginParamFlags,
 };
 
 /// A built-in DSP effect (reverb / delay / compressor / limiter /
@@ -23,6 +26,11 @@ pub struct DspEffectHost {
     kind: String,
     sample_rate: f32,
     activated: bool,
+    /// Lock-free per-parameter value cache. `process` mirrors the
+    /// effect's live field values here every block so control-side
+    /// display reads the last-processed value through
+    /// [`PluginHost::param_value_cache`] without the audio-world lock.
+    param_cache: Arc<ParamValueCache>,
 }
 
 impl DspEffectHost {
@@ -44,6 +52,7 @@ impl DspEffectHost {
             kind: kind.to_owned(),
             sample_rate,
             activated: false,
+            param_cache: Arc::new(ParamValueCache::default()),
         })
     }
 }
@@ -60,6 +69,9 @@ impl PluginHost for DspEffectHost {
             self.sample_rate = sr;
         }
         self.activated = true;
+        self.param_cache = Arc::new(ParamValueCache::new(
+            self.params().into_iter().map(|p| (p.id, p.value)),
+        ));
         Ok(())
     }
 
@@ -83,11 +95,21 @@ impl PluginHost for DspEffectHost {
             *s = 0.0;
         }
         self.effect.process_interleaved(output);
+        // Mirror the effect's live field values into the lock-free cache
+        // so control-side display reads the last-processed value without
+        // the audio-world lock. Plain relaxed atomic stores, no
+        // allocation.
+        for (i, desc) in descriptors.iter().enumerate() {
+            if let Some(v) = self.effect.get_field(desc.name) {
+                self.param_cache.store(i as u32, v);
+            }
+        }
         Ok(())
     }
 
     fn deactivate(&mut self) {
         self.activated = false;
+        self.param_cache = Arc::new(ParamValueCache::default());
     }
 
     fn params(&self) -> Vec<PluginParam> {
@@ -126,6 +148,9 @@ impl PluginHost for DspEffectHost {
                 field.name
             )));
         }
+        if let Some(v) = self.effect.get_field(field.name) {
+            self.param_cache.store(id, v);
+        }
         Ok(())
     }
 
@@ -133,6 +158,10 @@ impl PluginHost for DspEffectHost {
         let descriptors = self.effect.field_descriptors();
         let field = descriptors.get(id as usize)?;
         self.effect.get_field(field.name)
+    }
+
+    fn param_value_cache(&self) -> Option<Arc<ParamValueCache>> {
+        Some(self.param_cache.clone())
     }
 
     fn lookup_param_id(&self, name: &str) -> Option<u32> {
