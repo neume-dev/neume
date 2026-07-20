@@ -46,7 +46,7 @@
     },
     "directives": {
       "name": "storage.modifier.directive.neu",
-      "match": "@(bpm|ppq|bars|key|scale|meter|swing|root|title|composer|album|on_load|on_save|on_export|on_compile)\\b"
+      "match": "@(bpm|ppq|bars|key|scale|meter|swing|root|title|composer|album|on_load|on_save|on_export|on_compile|click|count-in|midi-clock|tempo)\\b"
     },
     "bus-decl": {
       "match": "\\b(bus)\\s+([A-Za-z_][A-Za-z0-9_]*)",
@@ -145,15 +145,15 @@
     },
     "statement-keywords": {
       "name": "keyword.declaration.neu",
-      "match": "\\b(theory|macro|mod|send|scene|device|surface|mapping|constraint|zoom|hook|album|record)\\b"
+      "match": "\\b(album|constraint|control_protocol|controls|device|group|handler|input|layout|macro|mapping|master|mod|param|phrase|plugin|record|route|scene|send|submix|surface|theory|zoom)\\b"
     },
     "expression-keywords": {
       "name": "keyword.control.neu",
-      "match": "\\b(if|then|else|match|with|do|end|yield|perform|branch|commit|quote|arc|automate|cycle|forever|weighted_choice|where|as|at|free|all|mute|unmute|in|bars|cycles|gongans|voices|strategy|seed|intensity|on)\\b"
+      "match": "\\b(all|arc|as|at|automate|bar|bars|branch|caps|channel|command|commit|complement|curve|cycle|cycles|do|else|exports|extends|forever|free|from|gongans|if|in|intensity|into|launch|match|ms|mute|note|off|on|over|perform|quote|ramp|seed|slave|solo|state|strategy|tempo|then|tick|to|track|unmute|voices|weighted_choice|where|with|yield)\\b"
     },
     "device-keywords": {
       "name": "support.type.neu",
-      "match": "\\b(lfo|env|follow|cc|trigger|osc|cv|midi|synth|preset|press|release|hold)\\b"
+      "match": "\\b(cc|clap|click|cv|env|follow|hold|lfo|midi|osc|pan|preset|press|release|synth|trigger|volume)\\b"
     },
     "composition-operators": {
       "name": "keyword.operator.composition.neu",

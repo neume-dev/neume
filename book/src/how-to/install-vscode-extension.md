@@ -1,10 +1,10 @@
 # Install the VSCode extension
 
-The neume VSCode extension provides syntax highlighting, error squigglies, and a hover-tip parameter inspector for `.neu` files.
+The neume VSCode extension provides syntax highlighting and a colour theme for `.neu` files. It is purely declarative: it contributes a language definition, a TextMate grammar, and the "neume Dark" theme. It does not run the compiler, so there are no inline diagnostics, no parameter inspector, and no settings to configure.
 
 ## Status
 
-The extension is not yet published to the VSCode marketplace. The current workflow is to install from the workspace's `editor/vscode/` directory (when present in your checkout). If `editor/vscode/` is missing in your tree, syntax highlighting is still available through tree-sitter editors that consume `crates/neume-grammar` directly (Helix, Zed, Emacs with tree-sitter-mode).
+The extension is not yet published to the VSCode marketplace. The current workflow is to install from the workspace's `editors/vscode/` directory (when present in your checkout). If `editors/vscode/` is missing in your tree, syntax highlighting is still available through tree-sitter editors that consume `crates/neume-grammar` directly (Helix, Zed, Emacs with tree-sitter-mode).
 
 ## Install locally
 
@@ -19,23 +19,13 @@ Then:
 
 1. Open the Command Palette (`Cmd/Ctrl-Shift-P`).
 2. Run `Developer: Install Extension from Location...`.
-3. Select the `editor/vscode/` directory.
+3. Select the `editors/vscode/` directory.
 
 VSCode reloads with the extension active.
 
 ## Verify
 
-Open any `.neu` file. The status bar in VSCode should report "Neume" as the file's language. Comments, keywords, mini-notation strings, and lens names should be coloured.
-
-## Configuration
-
-The extension reads `neume.cli.path` from your VSCode settings (defaults to `neume` on `PATH`). If you are running from the workspace without installing, set it to the workspace's `target/release/neume` binary:
-
-```json
-{
-  "neume.cli.path": "/path/to/neume/target/release/neume"
-}
-```
+Open any `.neu` file. The status bar in VSCode should report "Neume" as the file's language. Comments, keywords, mini-notation strings, and lens names should be coloured. Select the "neume Dark" theme from the theme picker to match the colouring the extension ships.
 
 ## Editors other than VSCode
 
