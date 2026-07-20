@@ -1,8 +1,8 @@
 # Bus targets and routing
 
-A `bus` declaration binds a name to a *target*: the destination where the bus's events flow. Targets fall into two families: synthesis targets (the built-in synth, or a CLAP / VST3 plugin) and routing targets (external MIDI, OSC, CV, or a device profile).
+A `bus` declaration binds a name to a *target*: the destination where the bus's events flow. Targets fall into two families: synthesis targets (the built-in synth, or a CLAP / VST3 plugin) and routing targets (external MIDI or OSC).
 
-This page covers the seven target forms plus the routing surface (`send`, `route`, `group`).
+This page covers the five target forms plus the routing surface (`send`, `route`, `group`).
 
 ## Target forms
 
@@ -16,8 +16,8 @@ The optional `@ KEY=VAL,...` attribute block lives between the name and the colo
 | Attribute | Meaning |
 | --- | --- |
 | `ch=N` | Pin to MIDI channel `N` (1-16). |
-| `vel=N` | Default velocity for events on this bus. |
-| `latency_ms=N` | Override the bus's render latency. |
+
+The `osc` target additionally reads `host` and `port` attributes (see below).
 
 ### `synth`
 
@@ -63,33 +63,10 @@ Sends the bus's MIDI events out through the named external MIDI port. The string
 
 ```neume
 bus osc_out : osc '/synth/cutoff'
+bus osc_out @ host='127.0.0.1', port=57120 : osc '/synth/cutoff'
 ```
 
-Sends events as OSC messages to the given address. Each event becomes one OSC bundle with `[start_tick, duration_ticks, pitch, velocity]` as float arguments. The OSC destination host:port is set globally (see [Reference: project format](./project-format.md)).
-
-### `cv`
-
-```neume
-bus cv1 : cv pin1
-bus cv2 : cv pin2
-```
-
-Sends events as control-voltage values out a named CV pin (when a CV-capable interface is configured at runtime). Each event's pitch maps to a 1V/octave voltage; velocity maps to a separate gate / trigger pin.
-
-### `device`
-
-```neume
-bus dt_out : device 'elektron.digitakt_ii'
-```
-
-Resolves the bus through a device profile (a TOML file under `devices/` or registered programmatically). The profile carries port assignments, CC tables, and channel layout; see [Reference: device profiles](./device-profiles.md).
-
-Combine with a separate `device` declaration to override profile attributes:
-
-```neume
-device dt = elektron.digitakt_ii { channel=1, latency_ms=2 }
-bus dt_out : device 'elektron.digitakt_ii'
-```
+Sends the bus's events as OSC messages to the given address. The runtime opens one UDP `OscSink` per distinct remote endpoint and forwards each note to the bus's address as a single float argument: a note-on sends the note's velocity normalized to `[0, 1]`, and the matching note-off sends `0.0`, so the address behaves as a gate. The remote endpoint comes from the bus's optional `host` and `port` attributes (`@ host='127.0.0.1', port=57120`) and defaults to `127.0.0.1:57110` when a field is omitted. The address is normalized to begin with `/`, so `osc 'synth/cutoff'` and `osc '/synth/cutoff'` are equivalent.
 
 ## Projection form
 
@@ -173,4 +150,3 @@ When the parameter is named with non-identifier characters (quotes, slashes), wr
 - [Reference: declarations](./declarations.md) for the full statement grammar.
 - [Reference: DSP effects](./dsp-effects.md) for effect parameter signatures.
 - [Reference: built-in synth presets](./synth-presets.md) for synth target presets.
-- [Reference: device profiles](./device-profiles.md) for device profile schema.
