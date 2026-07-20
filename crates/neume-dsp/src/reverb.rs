@@ -77,6 +77,9 @@ pub struct Reverb {
     diffusion_l: [AllPass; 4],
     diffusion_r: [AllPass; 4],
     fdn: [DelayLine; FDN_N],
+    /// Per-tap FDN read length in samples (the maximum lengths from
+    /// `fdn_delay` scaled by `size`).
+    fdn_len: [usize; FDN_N],
     /// Per-tap low-pass state for the damping filter.
     damp_state: [f32; FDN_N],
     /// Per-tap feedback gain (computed from `decay_s` and the tap's
@@ -101,6 +104,7 @@ impl Reverb {
             diffusion_l: std::array::from_fn(|i| AllPass::new(diffusion_delay(i), 0.7)),
             diffusion_r: std::array::from_fn(|i| AllPass::new(diffusion_delay(i) ^ 1, 0.7)),
             fdn: std::array::from_fn(|_| DelayLine::with_capacity(MAX_FDN_LEN)),
+            fdn_len: [1; FDN_N],
             damp_state: [0.0; FDN_N],
             fb_gain: [0.0; FDN_N],
             damp_coef: 0.0,
@@ -147,7 +151,7 @@ impl Reverb {
         // Read every FDN tap.
         let mut taps = [0.0_f32; FDN_N];
         for (i, line) in self.fdn.iter().enumerate() {
-            taps[i] = line.peek(fdn_delay(i));
+            taps[i] = line.peek(self.fdn_len[i]);
         }
         // Damp + apply feedback gain.
         for (i, tap) in taps.iter_mut().enumerate() {
@@ -197,11 +201,21 @@ impl Reverb {
     fn recompute(&mut self) {
         let p = self.params;
         self.predelay_len = (p.predelay_ms.max(0.0) * self.sample_rate / 1000.0) as usize;
+        // Scale the FDN read lengths by `size` (the precomputed lengths
+        // from `fdn_delay` are the maxima at `size == 1.0`). Clamp to a
+        // valid read range within the ring capacity.
+        let size = p.size.clamp(0.05, 1.0);
+        for i in 0..FDN_N {
+            let scaled = ((fdn_delay(i) as f32) * size).round() as usize;
+            self.fdn_len[i] = scaled.clamp(1, MAX_FDN_LEN);
+        }
         // Per-tap feedback gain so the tail decays by 60 dB in `decay_s`.
         // gain^(decay_s * fs / delay_len_samples) = 10^(-3) -> gain
-        // = 10^(-3 * delay / (decay_s * fs)).
+        // = 10^(-3 * delay / (decay_s * fs)). Derived from the scaled
+        // read length so shorter rooms recirculate faster without
+        // changing the RT60.
         for i in 0..FDN_N {
-            let d = fdn_delay(i) as f32;
+            let d = self.fdn_len[i] as f32;
             let decay = p.decay_s.max(0.01) * self.sample_rate;
             let exponent = -3.0 * d / decay;
             self.fb_gain[i] = 10f32.powf(exponent);
@@ -212,9 +226,6 @@ impl Reverb {
         let damping = p.damping.clamp(0.0, 1.0);
         let fc = 12_000.0 - damping * 11_000.0;
         self.damp_coef = (-2.0 * std::f32::consts::PI * fc / self.sample_rate).exp();
-        // Scale FDN delay lengths by `size` (the precomputed lengths
-        // are the maxima).
-        let _size = p.size.clamp(0.05, 1.0);
     }
 }
 
@@ -511,6 +522,61 @@ mod tests {
         assert!(
             (0.75..=1.25).contains(&ratio),
             "RT60 = {rt60_s} s, expected ~{decay_s} s (ratio {ratio})"
+        );
+    }
+
+    #[test]
+    fn size_changes_tail_behavior() {
+        // At equal decay_s, a smaller room has shorter FDN delays, so
+        // its reflections arrive and recirculate sooner: the early
+        // energy centroid lands earlier. With the `size` parameter
+        // discarded the two impulse responses would be identical.
+        fn render(size: f32) -> (Vec<f32>, Vec<f32>) {
+            let mut rv = Reverb::new(48_000.0);
+            rv.set_params(ReverbParams {
+                predelay_ms: 0.0,
+                size,
+                decay_s: 1.5,
+                damping: 0.2,
+                width: 1.0,
+                mix: 1.0,
+            });
+            impulse_response(&mut rv, 48_000)
+        }
+        // Energy-weighted time centroid over the first `win` samples.
+        fn centroid(ls: &[f32], rs: &[f32], win: usize) -> f64 {
+            let mut num = 0.0_f64;
+            let mut den = 0.0_f64;
+            for n in 0..win {
+                let e = f64::from(ls[n]) * f64::from(ls[n]) + f64::from(rs[n]) * f64::from(rs[n]);
+                num += (n as f64) * e;
+                den += e;
+            }
+            num / den.max(1e-30)
+        }
+        let (small_l, small_r) = render(0.3);
+        let (large_l, large_r) = render(1.0);
+
+        // The responses must actually differ (size is wired in).
+        let max_diff = small_l
+            .iter()
+            .zip(large_l.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(
+            max_diff > 1e-3,
+            "size had no audible effect: max_diff = {max_diff}"
+        );
+
+        // Energy-weighted time centroid over the first 100 ms window.
+        let win = 4_800; // 100 ms
+        let c_small = centroid(&small_l, &small_r, win);
+        let c_large = centroid(&large_l, &large_r, win);
+        // A margin of 100 samples (~2 ms) is well beyond any rounding
+        // noise; the measured shift is ~200 samples.
+        assert!(
+            c_small + 100.0 < c_large,
+            "smaller room should build up earlier: c_small = {c_small}, c_large = {c_large}"
         );
     }
 
