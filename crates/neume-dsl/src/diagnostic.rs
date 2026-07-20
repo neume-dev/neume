@@ -315,6 +315,14 @@ impl Diagnostic {
                 "the program's theory has an internal inconsistency; \
                  inspect `theory ... : ...` declarations and `module ... extends ...` chains",
             ),
+            ScheduleError::ParametricModule { module } => Self::scaffold_with_hint(
+                DiagnosticCode("E_PARAMETRIC_MODULE"),
+                format!("module `{module}` declares parameters that cannot be instantiated"),
+                path,
+                "the schedule layer lifts a module's body into the host scope but cannot bind \
+                 module parameters; remove the parameter list, or supply the values inline as \
+                 top-level `let` bindings",
+            ),
             ScheduleError::LensLawViolation { name, law, message } => Self::scaffold_with_hint(
                 DiagnosticCode("E_LENS_LAW"),
                 format!("lens `{name}` violates the {law} law: {message}"),

@@ -293,6 +293,15 @@ pub enum ScheduleError {
         /// Inner panproto error description.
         message: String,
     },
+    /// A `module NAME(params) ...` declared a non-empty parameter
+    /// list. Parametric instantiation is not part of the schedule
+    /// layer, so a parametric module cannot be lifted into the host
+    /// scope without silently discarding its parameters.
+    #[error("module `{module}` declares parameters that cannot be instantiated")]
+    ParametricModule {
+        /// The parametric module's name.
+        module: String,
+    },
     /// A long-form lens's declared round-trip law failed an
     /// example evaluation.
     #[error("lens `{name}` law `{law}` failed: {message}")]
@@ -818,6 +827,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
     crate::lens_laws::check_lens_laws(prog)?;
     crate::kernel::check_kernels(prog)?;
     crate::constraint_check::check_constraints(prog)?;
+    crate::module_merge::check_parametric_modules(prog)?;
     // Module body lifting precedes macro expansion so a module's
     // exported `let`-binding becomes available to any caller in the
     // host scope. The lifted decls participate in macro expansion

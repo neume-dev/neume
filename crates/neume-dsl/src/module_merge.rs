@@ -16,12 +16,12 @@
 //! a downstream `voice v on bus = subj` reference resolves when
 //! `subj` was declared inside a module body.
 //!
-//! Modules with parameters (`module foo(p1, p2)`) are inlined with
-//! their parameter list ignored: parametric instantiation is a
-//! separate macro-like operation that does not yet exist at the
-//! schedule layer. The body decls land in the top-level scope as
-//! though the module were not parametric, which is sufficient for
-//! the "library of presets" use case.
+//! Modules with parameters (`module foo(p1, p2)`) are rejected at
+//! schedule time by [`check_parametric_modules`]: lifting a
+//! parametric module's body into the host scope would discard its
+//! parameter list and silently change the program's meaning, so the
+//! merge pass runs only on programs whose modules are all
+//! parameterless.
 //!
 //! Module-on-module nesting is supported: a `Stmt::ModuleDecl` inside
 //! a module body is recursively merged at the same level.
@@ -29,6 +29,37 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{Program, Stmt};
+use crate::schedule::ScheduleError;
+
+/// Return [`ScheduleError::ParametricModule`] for the first
+/// `Stmt::ModuleDecl` (top-level or nested inside another module
+/// body) that carries a non-empty `params` list. Parametric
+/// instantiation is not part of the schedule layer, so a parametric
+/// module cannot be merged without dropping its parameters.
+///
+/// # Errors
+/// Returns [`ScheduleError::ParametricModule`] naming the first
+/// parametric module encountered in source order.
+pub fn check_parametric_modules(prog: &Program) -> Result<(), ScheduleError> {
+    check_stmts(&prog.statements)
+}
+
+fn check_stmts(stmts: &[Stmt]) -> Result<(), ScheduleError> {
+    for stmt in stmts {
+        if let Stmt::ModuleDecl {
+            name, params, body, ..
+        } = stmt
+        {
+            if !params.is_empty() {
+                return Err(ScheduleError::ParametricModule {
+                    module: name.clone(),
+                });
+            }
+            check_stmts(body)?;
+        }
+    }
+    Ok(())
+}
 
 /// Walk `prog`, replace every `Stmt::ModuleDecl` with the lifted
 /// (and `exports`-filtered) declarations from its body. The original
@@ -159,5 +190,36 @@ mod tests {
             .collect();
         assert!(let_names.contains(&"a"));
         assert!(let_names.contains(&"b"));
+    }
+
+    #[test]
+    fn parametric_module_errors() {
+        let src = concat!("module foo(x) where\n", "    let a = \"60\"\n",);
+        let prog = parse(src);
+        match check_parametric_modules(&prog) {
+            Err(ScheduleError::ParametricModule { module }) => assert_eq!(module, "foo"),
+            other => panic!("expected ParametricModule error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn non_parametric_module_passes_check() {
+        let src = concat!("module lib where\n", "    let a = \"60\"\n",);
+        let prog = parse(src);
+        assert!(check_parametric_modules(&prog).is_ok());
+    }
+
+    #[test]
+    fn nested_parametric_module_errors() {
+        let src = concat!(
+            "module outer where\n",
+            "    module inner(y) where\n",
+            "        let a = \"60\"\n",
+        );
+        let prog = parse(src);
+        match check_parametric_modules(&prog) {
+            Err(ScheduleError::ParametricModule { module }) => assert_eq!(module, "inner"),
+            other => panic!("expected ParametricModule error, got {other:?}"),
+        }
     }
 }

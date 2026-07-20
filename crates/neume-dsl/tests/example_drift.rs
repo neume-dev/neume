@@ -56,6 +56,10 @@ const EXPECT_SCHEDULE_ERR: &[&str] = &[
     // `on cue` action references `crossfade`, which is not a schedulable
     // pattern function; the file demonstrates cue and on-cue syntax.
     "examples/small/structure/cue_demo.neu",
+    // Declares `module GrooveBox(seed : Int = 7)`; a parametric module
+    // cannot be lifted into the host scope without dropping its
+    // parameters, so the schedule layer rejects it with a typed error.
+    "examples/small/structure/module_decl.neu",
     // Comprehensive grammar-surface fixture; the schedule evaluator does
     // not resolve the `humanize` lens constructor called in a `let`
     // binding position.
