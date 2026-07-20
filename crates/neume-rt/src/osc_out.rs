@@ -1,17 +1,29 @@
 //! Real-time OSC output via `rosc` + UDP.
 //!
-//! [`OscSink`] holds a UDP socket bound to an ephemeral local port
-//! and a remote address. Each [`send`] call serialises the message
-//! into an OSC packet and writes it to the socket.
+//! [`OscSink`] owns a UDP socket bound to an ephemeral local port and
+//! pointed at one remote address. Audio threads push [`OscMessage`]
+//! values into a lock-free bounded channel; a dedicated OSC sender
+//! thread drains the channel, serialises each message into an OSC
+//! packet, and writes it to the socket. Encoding and the blocking
+//! `send_to` syscall run on the sender thread, never on the caller.
 
 use std::net::{SocketAddr, UdpSocket};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
 
 use rosc::OscMessage;
 
-/// OSC sink: one outbound UDP socket pointed at one remote.
+/// OSC sink: one outbound UDP socket pointed at one remote, driven by
+/// a dedicated sender thread.
 pub struct OscSink {
-    socket: UdpSocket,
-    target: SocketAddr,
+    sender: crossbeam_channel::Sender<OscMessage>,
+    /// Local address the sender thread's socket is bound to.
+    local: SocketAddr,
+    /// Set to `true` to ask the sender thread to exit; joined in
+    /// `Drop`.
+    shutdown: Arc<AtomicBool>,
+    join: Option<JoinHandle<()>>,
 }
 
 /// Failure modes for [`OscSink`].
@@ -23,6 +35,9 @@ pub enum OscError {
     /// rosc rejected the message during encoding.
     #[error("OSC encode: {0}")]
     Encode(String),
+    /// Send buffer full or the sender thread terminated.
+    #[error("send buffer is full or receiver dropped")]
+    SendFailed,
 }
 
 impl OscSink {
@@ -33,15 +48,49 @@ impl OscSink {
         let target: SocketAddr = remote.parse().map_err(|e: std::net::AddrParseError| {
             std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string())
         })?;
-        Ok(Self { socket, target })
+        let local_addr = socket.local_addr()?;
+        Self::spawn(socket, target, local_addr)
     }
 
-    /// Send an OSC message.
+    /// Spawn the sender thread around `socket` targeting `target`.
+    /// Returns a sink whose `send` posts to the thread.
+    fn spawn(socket: UdpSocket, target: SocketAddr, local: SocketAddr) -> Result<Self, OscError> {
+        let (tx, rx) = crossbeam_channel::bounded::<OscMessage>(4096);
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let shutdown_clone = shutdown.clone();
+        let join = std::thread::Builder::new()
+            .name("neume-osc-tx".to_owned())
+            .spawn(move || {
+                while !shutdown_clone.load(Ordering::SeqCst) {
+                    match rx.recv_timeout(std::time::Duration::from_millis(50)) {
+                        Ok(message) => {
+                            let packet = rosc::OscPacket::Message(message);
+                            if let Ok(buf) = rosc::encoder::encode(&packet) {
+                                let _ = socket.send_to(&buf, target);
+                            }
+                        }
+                        Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                        Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+            })
+            .map_err(|_| OscError::SendFailed)?;
+        Ok(Self {
+            sender: tx,
+            local,
+            shutdown,
+            join: Some(join),
+        })
+    }
+
+    /// Enqueue an OSC message for the sender thread. Non-blocking:
+    /// returns [`OscError::SendFailed`] if the buffer is full or the
+    /// sender thread has terminated. Encoding and the `send_to`
+    /// syscall run on the sender thread.
     pub fn send(&self, message: OscMessage) -> Result<(), OscError> {
-        let packet = rosc::OscPacket::Message(message);
-        let buf = rosc::encoder::encode(&packet).map_err(|e| OscError::Encode(format!("{e}")))?;
-        self.socket.send_to(&buf, self.target)?;
-        Ok(())
+        self.sender
+            .try_send(message)
+            .map_err(|_| OscError::SendFailed)
     }
 
     /// Convenience: emit `/address f` with a single `f32` argument.
@@ -52,9 +101,18 @@ impl OscSink {
         })
     }
 
-    /// The local socket address we're bound to.
+    /// The local socket address the sender thread is bound to.
     pub fn local_addr(&self) -> std::io::Result<SocketAddr> {
-        self.socket.local_addr()
+        Ok(self.local)
+    }
+}
+
+impl Drop for OscSink {
+    fn drop(&mut self) {
+        self.shutdown.store(true, Ordering::SeqCst);
+        if let Some(handle) = self.join.take() {
+            let _ = handle.join();
+        }
     }
 }
 
@@ -74,6 +132,8 @@ mod tests {
     fn round_trip_through_loopback() {
         let recv = UdpSocket::bind("127.0.0.1:0").unwrap();
         let recv_addr = recv.local_addr().unwrap();
+        recv.set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
         let sink = OscSink::open("127.0.0.1:0", &recv_addr.to_string()).unwrap();
         sink.send_float("/test/value", 0.5).unwrap();
         let mut buf = [0u8; 1024];
@@ -134,13 +194,39 @@ mod tests {
     }
 
     #[test]
-    fn many_sends_in_burst_no_panic() {
-        // OscSink does not use a bounded SPSC ring; it serialises
-        // and writes synchronously per `send` call. The closest
-        // analogue to the MIDI SPSC tests is a burst that exercises
-        // many serialise + send_to round trips back to back without
-        // anyone listening (the kernel drops them at the socket
-        // buffer boundary, but `send_to` returns Ok).
+    fn burst_posts_without_blocking_and_delivers() {
+        // Posting a back-to-back burst never blocks the caller: each
+        // `send` is a non-blocking channel push handed off to the
+        // sender thread. Point at a live loopback listener and confirm
+        // the sender thread still encodes and delivers the messages.
+        let recv = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let recv_addr = recv.local_addr().unwrap();
+        recv.set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
+        let sink = OscSink::open("127.0.0.1:0", &recv_addr.to_string()).unwrap();
+        for i in 0..64 {
+            sink.send_float("/burst", i as f32).unwrap();
+        }
+        // Drain what the sender thread delivered and confirm the
+        // address/args of the first packet decode correctly. Some
+        // datagrams may be dropped at the socket buffer boundary, but
+        // at least one should arrive and decode.
+        let mut buf = [0u8; 1024];
+        let (n, _) = recv.recv_from(&mut buf).unwrap();
+        let (_rest, pkt) = rosc::decoder::decode_udp(&buf[..n]).unwrap();
+        let rosc::OscPacket::Message(m) = pkt else {
+            panic!("expected message");
+        };
+        assert_eq!(m.addr, "/burst");
+        assert!(matches!(m.args[0], rosc::OscType::Float(_)));
+    }
+
+    #[test]
+    fn send_is_non_blocking_when_no_listener() {
+        // With no one listening, `send_to` on the sender thread hits
+        // the socket buffer boundary but the caller-side `send` is a
+        // bounded channel push and returns immediately. A large burst
+        // must not block or panic on the caller thread.
         let sink = OscSink::open("127.0.0.1:0", "127.0.0.1:1").unwrap();
         for i in 0..256 {
             let _ = sink.send_float("/burst", i as f32);
@@ -148,7 +234,9 @@ mod tests {
     }
 
     #[test]
-    fn drop_sink_does_not_panic() {
+    fn drop_sink_joins_sender_thread() {
+        // Dropping the sink signals shutdown and joins the sender
+        // thread cleanly with no leaked thread and no panic.
         let sink = OscSink::open("127.0.0.1:0", "127.0.0.1:9999").unwrap();
         let _ = sink.send_float("/x", 1.0);
         drop(sink);
