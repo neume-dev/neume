@@ -190,14 +190,40 @@ impl Default for Saturator {
     }
 }
 
-/// 31-tap Kaiser-window FIR low-pass at 0.45 * fs/2. Designed
-/// offline; values reused for both interpolation and decimation.
-const FIR_TAPS: [f32; FIR_LEN] = [
+/// 31-tap Kaiser-window FIR low-pass at 0.45 * fs/2, designed
+/// offline. The raw design sums to about 1.25, so it is normalized
+/// to unit DC gain (`FIR_TAPS`) before use. The same taps are reused
+/// for both interpolation and decimation, and unit DC gain keeps the
+/// interpolate/shape/decimate cascade amplitude-neutral: a sustained
+/// input settles at the single-rate `shape` value rather than an
+/// FIR-coloured one.
+const FIR_TAPS_RAW: [f32; FIR_LEN] = [
     -0.000_211, 0.000_437, 0.001_298, 0.000_000, -0.003_276, -0.003_226, 0.004_268, 0.011_026,
     0.000_000, -0.020_894, -0.018_852, 0.022_999, 0.057_316, 0.000_000, -0.103_211, -0.099_174,
     0.135_625, 0.388_193, 0.500_000, 0.388_193, 0.135_625, -0.099_174, -0.103_211, 0.000_000,
     0.057_316, 0.022_999, -0.018_852, -0.020_894, 0.000_000, 0.011_026, 0.004_268,
 ];
+
+/// Scale a tap set so its coefficients sum to exactly 1.0 (unit DC
+/// gain).
+const fn normalize_to_unit_dc(raw: [f32; FIR_LEN]) -> [f32; FIR_LEN] {
+    let mut sum = 0.0;
+    let mut i = 0;
+    while i < FIR_LEN {
+        sum += raw[i];
+        i += 1;
+    }
+    let mut out = raw;
+    let mut j = 0;
+    while j < FIR_LEN {
+        out[j] = raw[j] / sum;
+        j += 1;
+    }
+    out
+}
+
+/// Unit-DC-gain interpolation/decimation taps.
+const FIR_TAPS: [f32; FIR_LEN] = normalize_to_unit_dc(FIR_TAPS_RAW);
 
 #[inline]
 fn fir_filter(state: &mut [f32; FIR_LEN], x: f32) -> f32 {
@@ -332,12 +358,11 @@ mod tests {
         }
     }
 
-    /// Oversampling regression: the 31-tap FIR used for both
-    /// interpolation and decimation does not have unit DC gain (its
-    /// taps sum to ~1.25), so feeding sustained DC = 0.3 settles at
-    /// the FIR-coloured value ~0.587 rather than the ideal
-    /// `tanh(0.3)/tanh(1) = 0.382`. Lock this in as a regression
-    /// so future tap changes are noticed. Tolerance +/-0.01.
+    /// The interpolation/decimation FIR is normalized to unit DC
+    /// gain, so the interpolate/shape/decimate cascade is amplitude-
+    /// neutral: feeding sustained DC = 0.3 at drive 0 dB settles at
+    /// the single-rate `shape` value `tanh(0.3)/tanh(1) ~= 0.382`,
+    /// not an FIR-coloured value. Tolerance +/-0.01.
     #[test]
     fn oversampling_dc_steady_state_is_stable() {
         let mut sat = Saturator::new();
@@ -356,11 +381,19 @@ mod tests {
             sat.process_frame(&mut l, &mut r);
             last = l;
         }
-        let expected_steady = 0.587_f32;
+        let expected_steady = 0.3_f32.tanh() / 1.0_f32.tanh();
         assert!(
             (last - expected_steady).abs() < 0.01,
             "DC steady-state drifted: got {last}, expected ~{expected_steady}"
         );
+    }
+
+    /// The normalized interpolation/decimation taps sum to 1.0 within
+    /// f32 rounding (unit DC gain).
+    #[test]
+    fn fir_taps_have_unit_dc_gain() {
+        let sum: f32 = FIR_TAPS.iter().sum();
+        assert!((sum - 1.0).abs() < 1e-6, "FIR taps sum to {sum}, want 1.0");
     }
 
     /// `output_db = -6` should halve magnitude. With a tiny signal
