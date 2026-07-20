@@ -2488,20 +2488,18 @@ fn render_offline_inner(
     let total_samples = (total_frames as usize) * 2;
     let mut out = Vec::with_capacity(total_samples);
     let mut remaining = total_frames;
+    // Reused per-block scratch that `audio_tick` fills in place; grown
+    // only if a larger block ever arrives.
+    let mut block_scratch: Vec<f32> = vec![0.0; (frames_per_block as usize) * 2];
     while remaining > 0 {
         let this_block = remaining.min(u64::from(frames_per_block)) as u32;
-        let block = audio_tick(&mut world, &deps, this_block);
-        let _ = transport.advance(this_block);
         let need = (this_block as usize) * 2;
-        // `audio_tick` returns `world.out_buf` cloned; render the
-        // first `need` samples and pad with zeros if the renderer
-        // produced fewer (it never should, but be defensive).
-        if block.len() >= need {
-            out.extend_from_slice(&block[..need]);
-        } else {
-            out.extend_from_slice(&block);
-            out.extend(std::iter::repeat_n(0.0, need - block.len()));
+        if block_scratch.len() < need {
+            block_scratch.resize(need, 0.0);
         }
+        audio_tick(&mut world, &deps, &mut block_scratch[..need], this_block);
+        let _ = transport.advance(this_block);
+        out.extend_from_slice(&block_scratch[..need]);
         remaining -= u64::from(this_block);
     }
 
@@ -2967,12 +2965,12 @@ fn pump_master_clock(state: &mut MasterClockState, transport: &Transport, frames
 }
 
 fn make_block_fn(world: Arc<Mutex<AudioWorld>>, deps: AudioDeps) -> BlockFn {
-    Box::new(move |frames: u32| {
+    Box::new(move |out: &mut [f32], frames: u32| {
         let mut guard = match world.lock() {
             Ok(g) => g,
             Err(poisoned) => poisoned.into_inner(),
         };
-        audio_tick(&mut guard, &deps, frames)
+        audio_tick(&mut guard, &deps, out, frames);
     })
 }
 
@@ -2981,7 +2979,7 @@ fn make_block_fn(world: Arc<Mutex<AudioWorld>>, deps: AudioDeps) -> BlockFn {
 /// renders the mix-down. Called from the cpal callback with `world`
 /// already locked.
 #[allow(clippy::too_many_lines)]
-fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32> {
+fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], frames: u32) {
     let transport_for_audio = &deps.transport;
     let engine_for_audio = &deps.engine;
     let metrics_for_audio = &deps.metrics;
@@ -3869,7 +3867,15 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, frames: u32) -> Vec<f32>
         world.frames_since_snapshot = 0;
     }
 
-    world.out_buf[..stereo_len].to_vec()
+    // Route the rendered mix into the caller-owned buffer. The audio
+    // path allocates nothing here: `out` is the device buffer (or the
+    // sink's reused scratch) and `world.out_buf` is a preallocated
+    // field.
+    let copy_len = stereo_len.min(out.len());
+    out[..copy_len].copy_from_slice(&world.out_buf[..copy_len]);
+    for s in out[copy_len..].iter_mut() {
+        *s = 0.0;
+    }
 }
 
 /// Translate a [`SessionTempoMap`] (the on-disk shape) into a
@@ -6521,7 +6527,8 @@ mod tests {
 
         // First block activates the host, marking the plugin state
         // changed, so the block republishes the snapshot.
-        let _ = audio_tick(&mut world, &deps, 128);
+        let mut out = vec![0.0_f32; 256];
+        audio_tick(&mut world, &deps, &mut out, 128);
 
         let published = deps.world_snapshot.load();
         assert_eq!(published.params(0).map(|p| p.len()), Some(2));

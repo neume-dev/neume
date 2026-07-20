@@ -38,12 +38,13 @@ pub struct AudioSink {
 }
 
 /// A callback that fires once per audio block, before the audio
-/// callback fills the output buffer with samples. Takes
-/// `(block_size_in_frames)` and returns the per-frame interleaved
-/// samples to write. Returning fewer samples than `block_size *
-/// channels` causes the tail of the buffer to be filled with
-/// silence.
-pub type BlockFn = Box<dyn FnMut(u32) -> Vec<f32> + Send + 'static>;
+/// callback routes the rendered samples to the device. It receives a
+/// caller-owned interleaved-stereo scratch slice of exactly
+/// `block_size_in_frames * 2` samples and the frame count, and writes
+/// the block's audio into that slice in place. The callback allocates
+/// nothing on the audio path: the buffer it fills is owned by the
+/// caller and reused across blocks.
+pub type BlockFn = Box<dyn FnMut(&mut [f32], u32) + Send + 'static>;
 
 /// Failure modes for [`AudioSink`].
 #[derive(Debug, thiserror::Error)]
@@ -128,48 +129,92 @@ impl AudioSink {
         let err_fn = |err| eprintln!("neume audio output error: {err}");
 
         let stream = match format {
-            SampleFormat::F32 => device
-                .build_output_stream(
-                    &config,
-                    move |buf: &mut [f32], _info| {
-                        let block_frames = (buf.len() / channels_usize) as u32;
-                        let samples = block_fn(block_frames);
-                        let _ = transport_cb.advance(block_frames);
-                        write_block(buf, &samples, channels_usize, &muted_cb);
-                        block_count_cb.fetch_add(1, Ordering::Relaxed);
-                    },
-                    err_fn,
-                    None,
-                )
-                .map_err(|e| AudioError::Cpal(e.to_string()))?,
-            SampleFormat::I16 => device
-                .build_output_stream(
-                    &config,
-                    move |buf: &mut [i16], _info| {
-                        let block_frames = (buf.len() / channels_usize) as u32;
-                        let samples = block_fn(block_frames);
-                        let _ = transport_cb.advance(block_frames);
-                        write_block_into::<i16>(buf, &samples, channels_usize, &muted_cb);
-                        block_count_cb.fetch_add(1, Ordering::Relaxed);
-                    },
-                    err_fn,
-                    None,
-                )
-                .map_err(|e| AudioError::Cpal(e.to_string()))?,
-            SampleFormat::U16 => device
-                .build_output_stream(
-                    &config,
-                    move |buf: &mut [u16], _info| {
-                        let block_frames = (buf.len() / channels_usize) as u32;
-                        let samples = block_fn(block_frames);
-                        let _ = transport_cb.advance(block_frames);
-                        write_block_into::<u16>(buf, &samples, channels_usize, &muted_cb);
-                        block_count_cb.fetch_add(1, Ordering::Relaxed);
-                    },
-                    err_fn,
-                    None,
-                )
-                .map_err(|e| AudioError::Cpal(e.to_string()))?,
+            SampleFormat::F32 => {
+                // Reused interleaved-stereo scratch for non-stereo
+                // device layouts. A stereo-f32 device fills `buf`
+                // directly with no intermediate buffer.
+                let mut scratch: Vec<f32> = Vec::new();
+                device
+                    .build_output_stream(
+                        &config,
+                        move |buf: &mut [f32], _info| {
+                            let block_frames = (buf.len() / channels_usize) as u32;
+                            if channels_usize == SYNTH_CHANNELS {
+                                block_fn(buf, block_frames);
+                                let _ = transport_cb.advance(block_frames);
+                                if muted_cb.load(Ordering::Relaxed) {
+                                    for s in &mut *buf {
+                                        *s = 0.0;
+                                    }
+                                }
+                            } else {
+                                let need = block_frames as usize * SYNTH_CHANNELS;
+                                if scratch.len() < need {
+                                    scratch.resize(need, 0.0);
+                                }
+                                block_fn(&mut scratch[..need], block_frames);
+                                let _ = transport_cb.advance(block_frames);
+                                write_block(buf, &scratch[..need], channels_usize, &muted_cb);
+                            }
+                            block_count_cb.fetch_add(1, Ordering::Relaxed);
+                        },
+                        err_fn,
+                        None,
+                    )
+                    .map_err(|e| AudioError::Cpal(e.to_string()))?
+            }
+            SampleFormat::I16 => {
+                let mut scratch: Vec<f32> = Vec::new();
+                device
+                    .build_output_stream(
+                        &config,
+                        move |buf: &mut [i16], _info| {
+                            let block_frames = (buf.len() / channels_usize) as u32;
+                            let need = block_frames as usize * SYNTH_CHANNELS;
+                            if scratch.len() < need {
+                                scratch.resize(need, 0.0);
+                            }
+                            block_fn(&mut scratch[..need], block_frames);
+                            let _ = transport_cb.advance(block_frames);
+                            write_block_into::<i16>(
+                                buf,
+                                &scratch[..need],
+                                channels_usize,
+                                &muted_cb,
+                            );
+                            block_count_cb.fetch_add(1, Ordering::Relaxed);
+                        },
+                        err_fn,
+                        None,
+                    )
+                    .map_err(|e| AudioError::Cpal(e.to_string()))?
+            }
+            SampleFormat::U16 => {
+                let mut scratch: Vec<f32> = Vec::new();
+                device
+                    .build_output_stream(
+                        &config,
+                        move |buf: &mut [u16], _info| {
+                            let block_frames = (buf.len() / channels_usize) as u32;
+                            let need = block_frames as usize * SYNTH_CHANNELS;
+                            if scratch.len() < need {
+                                scratch.resize(need, 0.0);
+                            }
+                            block_fn(&mut scratch[..need], block_frames);
+                            let _ = transport_cb.advance(block_frames);
+                            write_block_into::<u16>(
+                                buf,
+                                &scratch[..need],
+                                channels_usize,
+                                &muted_cb,
+                            );
+                            block_count_cb.fetch_add(1, Ordering::Relaxed);
+                        },
+                        err_fn,
+                        None,
+                    )
+                    .map_err(|e| AudioError::Cpal(e.to_string()))?
+            }
             other => {
                 return Err(AudioError::NoConfig(format!(
                     "unsupported format {other:?}"
@@ -290,7 +335,11 @@ where
 /// transport.
 #[must_use]
 pub fn silent_block_fn() -> BlockFn {
-    Box::new(|frames| vec![0.0; frames as usize * 2])
+    Box::new(|buf: &mut [f32], _frames| {
+        for s in buf.iter_mut() {
+            *s = 0.0;
+        }
+    })
 }
 
 #[cfg(test)]
@@ -298,11 +347,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn silent_block_fn_returns_zeros() {
+    fn silent_block_fn_zeros_provided_slice() {
         let mut f = silent_block_fn();
-        let s = f(64);
-        assert_eq!(s.len(), 128);
-        assert!(s.iter().all(|x| *x == 0.0));
+        let mut buf = vec![0.123_f32; 128];
+        f(&mut buf, 64);
+        assert!(buf.iter().all(|x| *x == 0.0));
     }
 
     #[test]
