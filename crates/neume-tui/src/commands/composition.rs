@@ -38,6 +38,23 @@ pub fn install(r: &mut CommandRegistry) {
         &["e"],
         Arc::new(|ctx, args| {
             let path = args.first().ok_or_else(|| anyhow!("usage: :open <path>"))?;
+            if ctx.app.modified {
+                ctx.app
+                    .snapshot
+                    .push_message("unsaved changes; :open! to discard, :w to save", true);
+                return Ok(());
+            }
+            ctx.app.open(path)?;
+            Ok(())
+        }),
+    );
+    r.register(
+        "open!",
+        &["e!"],
+        Arc::new(|ctx, args| {
+            let path = args
+                .first()
+                .ok_or_else(|| anyhow!("usage: :open! <path>"))?;
             ctx.app.open(path)?;
             Ok(())
         }),
@@ -71,6 +88,20 @@ pub fn install(r: &mut CommandRegistry) {
     r.register(
         "quit",
         &["q"],
+        Arc::new(|ctx, _args| {
+            if ctx.app.modified {
+                ctx.app
+                    .snapshot
+                    .push_message("unsaved changes; :quit! to discard, :w to save", true);
+                return Ok(());
+            }
+            ctx.app.should_quit = true;
+            Ok(())
+        }),
+    );
+    r.register(
+        "quit!",
+        &["q!"],
         Arc::new(|ctx, _args| {
             ctx.app.should_quit = true;
             Ok(())

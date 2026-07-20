@@ -62,6 +62,69 @@ fn save_without_path_uses_loaded_buffer_path() {
 }
 
 #[test]
+fn open_refuses_when_modified() {
+    let dir = tempfile::tempdir().unwrap();
+    let other = dir.path().join("other.neu");
+    std::fs::write(&other, "@bpm 90\nvoice w on bass = \"48 50\"\n").unwrap();
+
+    let mut h = E2eApp::new(120, 40);
+    h.load_source(SAMPLE_SRC);
+    h.app_mut().modified = true;
+    let before = h.app_mut().source.lines().join("\n");
+
+    h.run_command(&format!("open {}", other.display()));
+
+    // Buffer must be untouched.
+    let after = h.app_mut().source.lines().join("\n");
+    assert_eq!(
+        before, after,
+        "guarded :open must not replace a modified buffer"
+    );
+    // An error-level hint mentioning the force variant should be posted.
+    let msg = h.app_mut().snapshot.last_message().cloned().unwrap();
+    assert!(msg.error, "unsaved-changes hint must be error-level");
+    assert!(
+        msg.text.contains(":open!"),
+        "hint should mention the force variant; got {:?}",
+        msg.text
+    );
+}
+
+#[test]
+fn open_bang_replaces_modified_buffer() {
+    let dir = tempfile::tempdir().unwrap();
+    let other = dir.path().join("other.neu");
+    let other_src = "@bpm 90\nvoice w on bass = \"48 50\"\n";
+    std::fs::write(&other, other_src).unwrap();
+
+    let mut h = E2eApp::new(120, 40);
+    h.load_source(SAMPLE_SRC);
+    h.app_mut().modified = true;
+
+    h.run_command(&format!("open! {}", other.display()));
+
+    let after = h.app_mut().source.lines().join("\n");
+    assert_eq!(after, other_src.trim_end_matches('\n'));
+}
+
+#[test]
+fn open_loads_when_unmodified() {
+    let dir = tempfile::tempdir().unwrap();
+    let other = dir.path().join("other.neu");
+    let other_src = "@bpm 90\nvoice w on bass = \"48 50\"\n";
+    std::fs::write(&other, other_src).unwrap();
+
+    let mut h = E2eApp::new(120, 40);
+    h.load_source(SAMPLE_SRC);
+    h.app_mut().modified = false;
+
+    h.run_command(&format!("open {}", other.display()));
+
+    let after = h.app_mut().source.lines().join("\n");
+    assert_eq!(after, other_src.trim_end_matches('\n'));
+}
+
+#[test]
 fn modified_flag_clears_after_save() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("p.neu");
