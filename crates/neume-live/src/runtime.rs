@@ -32,7 +32,7 @@
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crossbeam_channel::{Receiver, Sender, bounded};
+use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 
 use neume_core::ticks::Ticks;
 use neume_rt::tempo_map::{
@@ -479,21 +479,6 @@ pub enum Command {
     SetClickAccentOn(u32),
     /// Arm a count-in of the given number of bars for the next play.
     ArmCountIn(u32),
-    /// Open the native plugin GUI for the plugin instrument on
-    /// `track_idx`. Routed through the main-thread
-    /// [`WindowManagerHandle`] attached to the runtime; tracks without
-    /// a plugin host, or runtimes started without a window-manager
-    /// handle, report a diagnostic message and do nothing.
-    OpenPluginGui {
-        /// Track index that owns the plugin host.
-        track_idx: usize,
-    },
-    /// Close the plugin GUI on `track_idx`. No-op if the GUI is not
-    /// currently open.
-    ClosePluginGui {
-        /// Track index that owns the plugin host.
-        track_idx: usize,
-    },
 }
 
 /// Snapshot of the active tempo ramp (target BPM + ticks remaining).
@@ -725,8 +710,8 @@ struct AudioWorld {
     extra_routes: Vec<crate::session::InputRoute>,
     /// Open plugin GUI windows: `track_idx -> WindowId`. Populated by
     /// the main-thread window manager once `open_gui` succeeds; cleared
-    /// by `ClosePluginGui`. Kept inside `AudioWorld` so the same lock
-    /// that guards `plugins` also covers GUI state.
+    /// by [`LiveRuntime::close_plugin_gui`]. Kept inside `AudioWorld` so
+    /// the same lock that guards `plugins` also covers GUI state.
     plugin_gui_windows: std::collections::HashMap<usize, WindowId>,
     /// Master-side MIDI-clock scheduler + dedicated sink. `None`
     /// unless the session declared `@midi-clock master on '<port>'`
@@ -740,6 +725,83 @@ struct AudioWorld {
     /// plugin parameters surface to control-side readers without the
     /// audio thread reintrospecting every block.
     frames_since_snapshot: u32,
+    /// Bumped on every session swap. A GUI-open `on_attach` that checks a
+    /// plugin host out of its slot captures this counter and compares it
+    /// on check-in; a mismatch means the session was replaced while the
+    /// editor was opening, so the checked-out (now stale) host is dropped
+    /// off the audio thread instead of re-entering the new session's slot.
+    plugins_generation: u64,
+    /// Old sessions / plugin sidecars the audio thread could not hand to
+    /// the teardown channel because it was momentarily full. Flushed at
+    /// the top of the next session swap. Capacity is reserved at
+    /// construction so the audio thread never grows this on the swap
+    /// path; in practice it stays empty because the teardown channel is
+    /// sized for the realistic swap rate. Keeping the old state here
+    /// (rather than dropping it) guarantees plugin deactivate / terminate
+    /// / COM release and large sample-buffer frees never run in the cpal
+    /// callback.
+    deferred_teardown: Vec<SessionTeardown>,
+}
+
+/// Old session state handed from the audio thread to the dedicated
+/// teardown thread on a session swap. Moving these values through a
+/// bounded channel keeps plugin `deactivate` / `terminate` / COM
+/// `release` and the frees of the old session's sample buffers off the
+/// cpal callback.
+struct SessionTeardown {
+    /// The replaced session (tracks, scenes, arrangement, audio clip
+    /// sample buffers). Dropped on the teardown thread.
+    session: Session,
+    /// The replaced plugin sidecar. Each instrument host is deactivated
+    /// on the teardown thread before the whole sidecar is dropped.
+    plugins: LivePlugins,
+}
+
+/// Deactivate every plugin instrument in `item` and then drop the whole
+/// old session + sidecar. Runs on the dedicated teardown thread (or, in
+/// the offline render path, on the caller), never on the cpal callback.
+fn drain_session_teardown(mut item: SessionTeardown) {
+    for host in item.plugins.instruments.iter_mut().flatten() {
+        host.deactivate();
+    }
+    // Free the old session's sample buffers on this thread.
+    drop(item.session);
+    // The plugin boxes (whose `Drop` runs each host's `terminate` / COM
+    // `release`) drop with `item.plugins` as the function returns.
+}
+
+/// Hand the replaced session + plugin sidecar to the teardown thread
+/// without ever deactivating or dropping them on the cpal callback.
+///
+/// Called from `audio_tick` on a session swap. Previously deferred
+/// items are flushed to the channel first (preserving order); if the
+/// bounded channel is momentarily full (or, on the offline path, has no
+/// receiver) the old state is held in `world.deferred_teardown` for a
+/// later flush rather than torn down inline. `deferred_teardown` is
+/// constructed with reserved capacity, so the common single-overflow
+/// case does not grow it.
+fn offload_session_teardown(
+    world: &mut AudioWorld,
+    deps: &AudioDeps,
+    session: Session,
+    plugins: LivePlugins,
+) {
+    if !world.deferred_teardown.is_empty() {
+        let pending = std::mem::take(&mut world.deferred_teardown);
+        world.deferred_teardown = pending
+            .into_iter()
+            .filter_map(|item| match deps.teardown_tx.try_send(item) {
+                Ok(()) => None,
+                Err(TrySendError::Full(back) | TrySendError::Disconnected(back)) => Some(back),
+            })
+            .collect();
+    }
+    let item = SessionTeardown { session, plugins };
+    if let Err(TrySendError::Full(back) | TrySendError::Disconnected(back)) =
+        deps.teardown_tx.try_send(item)
+    {
+        world.deferred_teardown.push(back);
+    }
 }
 
 /// Master-side MIDI-clock state pulled from the session config.
@@ -912,7 +974,7 @@ struct AudioDeps {
     midi_inputs: Arc<MidiInputs>,
     /// Optional main-thread window manager. When the runtime is
     /// started without `start_with_plugins_and_windows`, this is
-    /// `None` and `Command::OpenPluginGui` reports a diagnostic.
+    /// `None` and [`LiveRuntime::open_plugin_gui`] reports a diagnostic.
     window_handle: Option<WindowManagerHandle>,
     /// Shared lock-side reference to the AudioWorld so the GUI
     /// `on_attach` callback (which runs on the main thread) can call
@@ -924,6 +986,12 @@ struct AudioDeps {
     /// changes; control-side readers `load` it instead of locking
     /// `world`.
     world_snapshot: Arc<WorldSnapshotCell>,
+    /// Bounded hand-off to the dedicated teardown thread. On a session
+    /// swap the audio thread `try_send`s the replaced session + plugin
+    /// sidecar here so their deactivate / terminate / COM release and
+    /// sample-buffer frees run off the cpal callback. The receiver is
+    /// dropped in the offline render path (which never swaps sessions).
+    teardown_tx: Sender<SessionTeardown>,
 }
 
 /// Shared MIDI input bundle. Each named entry holds an open
@@ -999,8 +1067,8 @@ pub struct LiveRuntime {
     /// pushing / inverting; never touched from the audio thread.
     undo_manager: Mutex<UndoManager>,
     /// Optional handle to the main-thread window manager. When
-    /// present, [`Command::OpenPluginGui`] routes through it; when
-    /// absent, GUI commands surface a diagnostic and do nothing.
+    /// present, [`LiveRuntime::open_plugin_gui`] routes through it; when
+    /// absent, GUI opens surface a diagnostic and do nothing.
     window_handle: Option<WindowManagerHandle>,
     /// Slave-side PLL snapshot (BPM estimate, lock state). `None`
     /// when the session has no `@midi-clock slave` decl. Updated by
@@ -1009,6 +1077,52 @@ pub struct LiveRuntime {
     /// Handle to the slave-input thread; held so it stays alive for
     /// the runtime's lifetime and joins on drop.
     _clock_in_thread: Option<SlaveClockHandle>,
+    /// Set true in `Drop` to signal the teardown thread to finish its
+    /// remaining work and exit so the join returns.
+    teardown_shutdown: Arc<AtomicBool>,
+    /// Dedicated thread that deactivates and drops the old session +
+    /// plugin sidecar handed over on each session swap. Joined in
+    /// `Drop` so it never outlives the runtime.
+    teardown_handle: Option<std::thread::JoinHandle<()>>,
+}
+
+/// Spawn the dedicated teardown thread and return its shutdown flag,
+/// join handle, and the bounded sender the audio thread posts old
+/// session state to. The thread deactivates and drops each handed-over
+/// session + plugin sidecar off the cpal callback.
+fn spawn_teardown_thread() -> (
+    Arc<AtomicBool>,
+    std::thread::JoinHandle<()>,
+    Sender<SessionTeardown>,
+) {
+    // Sized for the realistic session-swap rate: reloads are driven by
+    // the control thread at human pace and the thread drains promptly,
+    // so this never fills in practice.
+    let (tx, rx) = bounded::<SessionTeardown>(64);
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let shutdown_thread = shutdown.clone();
+    let handle = std::thread::Builder::new()
+        .name("neume-plugin-teardown".to_owned())
+        .spawn(move || {
+            loop {
+                match rx.recv_timeout(std::time::Duration::from_millis(100)) {
+                    Ok(item) => drain_session_teardown(item),
+                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
+                        if shutdown_thread.load(Ordering::Acquire) {
+                            break;
+                        }
+                    }
+                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+                }
+            }
+            // Drain any stragglers queued right before shutdown so a
+            // swap that raced the quit still tears down cleanly.
+            while let Ok(item) = rx.try_recv() {
+                drain_session_teardown(item);
+            }
+        })
+        .expect("spawn plugin-teardown thread");
+    (shutdown, handle, tx)
 }
 
 /// Owns the midir MIDI input connection and the slave-side PLL.
@@ -1280,6 +1394,8 @@ impl LiveRuntime {
             plugin_gui_windows: std::collections::HashMap::new(),
             clock_out,
             frames_since_snapshot: 0,
+            plugins_generation: 0,
+            deferred_teardown: Vec::with_capacity(8),
         }));
         // Publish an initial plugin snapshot before the cpal callback
         // starts so control-side readers see the loaded instruments
@@ -1315,6 +1431,11 @@ impl LiveRuntime {
             }
         }
 
+        // Spawn the dedicated teardown thread before the cpal callback
+        // opens so a session swap on the very first block already has a
+        // consumer draining the hand-off channel.
+        let (teardown_shutdown, teardown_handle, teardown_tx) = spawn_teardown_thread();
+
         let deps = AudioDeps {
             transport: transport.clone(),
             engine: engine.clone(),
@@ -1328,6 +1449,7 @@ impl LiveRuntime {
             window_handle: window_handle.clone(),
             world: Some(world.clone()),
             world_snapshot: world_snapshot.clone(),
+            teardown_tx,
         };
 
         let block_fn = make_block_fn(world.clone(), deps.clone());
@@ -1358,6 +1480,8 @@ impl LiveRuntime {
             window_handle,
             clock_in_snapshot,
             _clock_in_thread: clock_in_thread,
+            teardown_shutdown,
+            teardown_handle: Some(teardown_handle),
         })
     }
 
@@ -1378,10 +1502,10 @@ impl LiveRuntime {
     }
 
     /// Build and start a runtime wired to a main-thread window manager
-    /// so [`Command::OpenPluginGui`] can actually open a plugin view.
-    /// When the caller has no main-thread loop, use
-    /// [`LiveRuntime::start_with_plugins`] instead; the GUI command
-    /// will surface a diagnostic and do nothing.
+    /// so [`LiveRuntime::open_plugin_gui`] can actually open a plugin
+    /// view. When the caller has no main-thread loop, use
+    /// [`LiveRuntime::start_with_plugins`] instead; the GUI open will
+    /// surface a diagnostic and do nothing.
     pub fn start_with_plugins_and_windows(
         session: Session,
         plugins: LivePlugins,
@@ -1914,14 +2038,29 @@ impl LiveRuntime {
     /// Routes through the runtime's window-manager handle; no-op when
     /// the runtime was started without one or the track has no plugin
     /// host.
+    ///
+    /// Runs on the control thread: it takes a brief `AudioWorld` lock to
+    /// probe the host's GUI size and post the window request, then
+    /// returns. The slow `open_gui` embedding runs later on the
+    /// main-thread window manager without holding the audio-world lock
+    /// (see `dispatch_open_plugin_gui`), so it never blocks the cpal
+    /// callback. The audio thread does no GUI work.
     pub fn open_plugin_gui(&self, track_idx: usize) {
-        let _ = self.cmd_tx.try_send(Command::OpenPluginGui { track_idx });
+        let mut world = match self.world.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        dispatch_open_plugin_gui(track_idx, &mut world, &self.deps);
     }
 
     /// Close the plugin GUI on `track_idx`. No-op when no window is
-    /// open.
+    /// open. Runs on the control thread, off the cpal callback.
     pub fn close_plugin_gui(&self, track_idx: usize) {
-        let _ = self.cmd_tx.try_send(Command::ClosePluginGui { track_idx });
+        let mut world = match self.world.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        dispatch_close_plugin_gui(track_idx, &mut world, &self.deps);
     }
 
     /// Count of currently-open plugin GUI windows across every track.
@@ -2263,6 +2402,18 @@ impl Drop for LiveRuntime {
         // forwards it before the port connections close. Without this,
         // a quit mid-note leaves external gear holding the note.
         self.deps.engine.flush_external_notes_off();
+
+        // Signal the teardown thread to finish draining any handed-over
+        // session state and exit, then join it so it never outlives the
+        // runtime. The audio sink (and its callback's `teardown_tx`
+        // clone) drops with the remaining fields after this returns; the
+        // thread stops on the shutdown flag rather than on channel
+        // disconnection, so no session swap can be lost to a dropped
+        // sender race during quit.
+        self.teardown_shutdown.store(true, Ordering::Release);
+        if let Some(handle) = self.teardown_handle.take() {
+            let _ = handle.join();
+        }
     }
 }
 
@@ -2490,7 +2641,12 @@ fn render_offline_inner(
         plugin_gui_windows: std::collections::HashMap::new(),
         clock_out: None,
         frames_since_snapshot: 0,
+        plugins_generation: 0,
+        deferred_teardown: Vec::with_capacity(8),
     };
+    // Offline rendering never swaps sessions, so no teardown thread runs
+    // here; the receiver is dropped and the sender is never used.
+    let (offline_teardown_tx, _) = bounded::<SessionTeardown>(1);
     let deps = AudioDeps {
         transport: transport.clone(),
         engine,
@@ -2504,6 +2660,7 @@ fn render_offline_inner(
         window_handle: None,
         world: None,
         world_snapshot: Arc::new(WorldSnapshotCell::from_pointee(WorldSnapshot::default())),
+        teardown_tx: offline_teardown_tx,
     };
 
     let total_samples = (total_frames as usize) * 2;
@@ -3073,14 +3230,6 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 apply_plugin_command(cmd, &mut world.plugins);
                 plugin_state_changed = true;
             }
-            Command::OpenPluginGui { track_idx } => {
-                dispatch_open_plugin_gui(track_idx, world, deps);
-                plugin_state_changed = true;
-            }
-            Command::ClosePluginGui { track_idx } => {
-                dispatch_close_plugin_gui(track_idx, world, deps);
-                plugin_state_changed = true;
-            }
             Command::Stop
             | Command::Rewind
             | Command::SeekToBar { .. }
@@ -3130,24 +3279,25 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 // old session's routing is torn down, so a swap never
                 // strands a note-on on hardware.
                 engine_for_audio.flush_external_notes_off();
-                for slot in world.plugins.instruments.iter_mut().flatten() {
-                    // Best-effort all-notes-off via CC#123 on channel
-                    // 0; plugins that don't honor it will quiesce when
-                    // we deactivate below.
-                    let _ = slot.process(
-                        &[],
-                        &mut [],
-                        &[PluginEvent::Cc {
-                            channel: 0,
-                            cc: 123,
-                            value: 0,
-                            frame: 0,
-                        }],
-                    );
-                    slot.deactivate();
-                }
-                world.session = *new_session;
-                world.plugins = *new_plugins;
+
+                // The audio thread's only work for a swap is the pointer
+                // swap plus arming plugin silence. Move the old session
+                // and old plugin sidecar out and hand them to the
+                // dedicated teardown thread: plugin `deactivate` /
+                // `terminate` / COM `release` and the frees of the old
+                // session's sample buffers all run off the cpal callback.
+                let old_session = std::mem::replace(&mut world.session, *new_session);
+                let old_plugins = std::mem::replace(&mut world.plugins, *new_plugins);
+                offload_session_teardown(world, deps, old_session, old_plugins);
+
+                // A session swap invalidates any host checked out for a
+                // GUI open in flight; bump the generation so its
+                // `on_attach` drops the stale host instead of re-entering
+                // the new session's slot.
+                world.plugins_generation = world.plugins_generation.wrapping_add(1);
+                // Arm the soft all-notes-off so the freshly loaded
+                // plugins receive CC#123 inline on their next process.
+                world.pending_plugin_silence = true;
                 plugin_state_changed = true;
                 metrics_for_audio
                     .track_count
@@ -4375,16 +4525,13 @@ fn apply_command(
         Command::SetPluginParam { .. }
         | Command::SetPluginParamMapping { .. }
         | Command::RemovePluginParamMapping { .. }
-        | Command::OpenPluginGui { .. }
-        | Command::ClosePluginGui { .. }
         | Command::LoadSessionWithPlugins { .. } => {
-            // Plugin commands (including the combined session+plugin
-            // load and GUI open / close) are routed through
-            // `apply_plugin_command`, `dispatch_open_plugin_gui`, or
-            // the audio-tick dispatcher because they need a mutable
-            // borrow into `LivePlugins` (or access to the window
-            // manager) that doesn't flow through this function. The
-            // arm exists so future direct callers get a clear no-op.
+            // Plugin-param mutations and the combined session+plugin load
+            // are routed through `apply_plugin_command` or the audio-tick
+            // swap handler because they need a mutable borrow into
+            // `LivePlugins` (or the teardown hand-off) that doesn't flow
+            // through this function. The arm exists so future direct
+            // callers get a clear no-op.
         }
         Command::AddGroup { group } => {
             session.groups.push(*group);
@@ -4549,13 +4696,20 @@ fn publish_meters(metrics: &Metrics, mix: &MixDown) {
     }
 }
 
-/// Handle `Command::OpenPluginGui` from the audio thread: look up the
-/// plugin host on `track_idx`, ask it for its preferred GUI size, and
-/// post a `WindowRequest::OpenForHost` whose `on_attach` closure locks
-/// the same `AudioWorld` on the main thread and calls
-/// [`PluginHost::open_gui`] against the plugin host. No-op when the
-/// runtime was started without a window manager or when the track has
-/// no plugin instrument.
+/// Open a plugin GUI on the control thread. Looks up the plugin host on
+/// `track_idx`, asks it for its preferred GUI size, and posts a
+/// `WindowRequest::OpenForHost` whose `on_attach` closure runs later on
+/// the main-thread window manager.
+///
+/// This runs on the control thread (from [`LiveRuntime::open_plugin_gui`])
+/// under a brief `AudioWorld` lock for the size probe and the post, never
+/// on the cpal callback. The slow embedding is deferred to `on_attach`,
+/// which checks the host out of its slot so [`PluginHost::open_gui`] runs
+/// with no audio-world lock held: the audio thread renders that track
+/// silent for the duration and every other track keeps advancing, so a
+/// multi-second editor creation never stalls the audio callback. No-op
+/// when the runtime was started without a window manager or when the
+/// track has no plugin instrument.
 fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &AudioDeps) {
     if world.plugin_gui_windows.contains_key(&track_idx) {
         // Already open; refuse to spawn a duplicate window.
@@ -4594,27 +4748,64 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
     let size = host.gui_size().unwrap_or((640, 480));
     let id = WindowId::next();
     let world_for_callback = world_arc.clone();
+    let snapshot_cell = deps.world_snapshot.clone();
     let on_attach = Box::new(
         move |parent: neume_rt::PluginWindowHandle| -> Result<(), String> {
+            // Check the host out of its slot under a brief lock, then run
+            // the slow `open_gui` embedding with NO audio-world lock held.
+            // The audio thread sees `None` in the slot and renders this
+            // track silent while every other track keeps advancing.
+            // Capture the session generation so a swap that races the open
+            // drops the now-stale host instead of re-entering the new
+            // session's slot.
+            let (mut host, generation) = {
+                let mut guard = match world_for_callback.lock() {
+                    Ok(g) => g,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                let generation = guard.plugins_generation;
+                let slot = guard
+                    .plugins
+                    .instruments
+                    .get_mut(track_idx)
+                    .ok_or_else(|| format!("track {track_idx} disappeared before GUI attach"))?;
+                let host = slot
+                    .take()
+                    .ok_or_else(|| format!("track {track_idx} lost its plugin instrument"))?;
+                (host, generation)
+            };
+
+            let result = host.open_gui(parent);
+
+            // Check the host back in (unless a session swap replaced the
+            // sidecar meanwhile) and republish the GUI-open snapshot.
             let mut guard = match world_for_callback.lock() {
                 Ok(g) => g,
                 Err(poisoned) => poisoned.into_inner(),
             };
-            let slot = guard
-                .plugins
-                .instruments
-                .get_mut(track_idx)
-                .ok_or_else(|| format!("track {track_idx} disappeared before GUI attach"))?;
-            let host = slot
-                .as_mut()
-                .ok_or_else(|| format!("track {track_idx} lost its plugin instrument"))?;
-            match host.open_gui(parent) {
-                Ok(()) => {
+            let reinstated = guard.plugins_generation == generation
+                && guard
+                    .plugins
+                    .instruments
+                    .get(track_idx)
+                    .is_some_and(Option::is_none);
+            if reinstated {
+                guard.plugins.instruments[track_idx] = Some(host);
+            }
+            // else: `host` is stale and drops here on the main thread
+            // (off the cpal callback), tearing down any view it opened.
+            let outcome = match result {
+                Ok(()) if reinstated => {
                     guard.plugin_gui_windows.insert(track_idx, id);
                     Ok(())
                 }
+                Ok(()) => Err(format!(
+                    "track {track_idx} was replaced while its editor opened"
+                )),
                 Err(err) => Err(format!("open_gui failed: {err}")),
-            }
+            };
+            snapshot_cell.store(Arc::new(build_world_snapshot(&guard)));
+            outcome
         },
     );
     if let Err(err) = handle.post(WindowRequest::OpenForHost {
@@ -4627,9 +4818,13 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
     }
 }
 
-/// Handle `Command::ClosePluginGui`: ask the plugin host to tear down
-/// its view and post a `WindowRequest::Close` to the main-thread
+/// Close a plugin GUI on the control thread: ask the plugin host to tear
+/// down its view and post a `WindowRequest::Close` to the main-thread
 /// manager so the parent window goes away.
+///
+/// Runs from [`LiveRuntime::close_plugin_gui`] on the control thread,
+/// never on the cpal callback. Republishes the plugin snapshot so
+/// `gui_open_count` / `gui_is_open` reflect the close promptly.
 fn dispatch_close_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &AudioDeps) {
     let Some(id) = world.plugin_gui_windows.remove(&track_idx) else {
         return;
@@ -4641,6 +4836,8 @@ fn dispatch_close_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Au
             }
         }
     }
+    deps.world_snapshot
+        .store(Arc::new(build_world_snapshot(world)));
     let Some(handle) = deps.window_handle.as_ref() else {
         return;
     };
@@ -6038,6 +6235,344 @@ mod tests {
         plugins
     }
 
+    /// Test host that records the thread on which its `deactivate` and
+    /// `Drop` run, so a session-swap test can prove teardown happens off
+    /// the audio thread.
+    struct DeactivateRecordingHost {
+        deactivated_on: Arc<Mutex<Option<std::thread::ThreadId>>>,
+        dropped_on: Arc<Mutex<Option<std::thread::ThreadId>>>,
+    }
+
+    impl PluginHost for DeactivateRecordingHost {
+        fn activate(&mut self, _sr: f32, _block: usize) -> Result<(), PluginHostError> {
+            Ok(())
+        }
+        fn process(
+            &mut self,
+            _input: &[f32],
+            output: &mut [f32],
+            _events: &[PluginEvent],
+        ) -> Result<(), PluginHostError> {
+            for s in output {
+                *s = 0.0;
+            }
+            Ok(())
+        }
+        fn deactivate(&mut self) {
+            *self.deactivated_on.lock().unwrap() = Some(std::thread::current().id());
+        }
+        fn params(&self) -> Vec<PluginParam> {
+            Vec::new()
+        }
+        fn set_param(&mut self, id: u32, _value: f32) -> Result<(), PluginHostError> {
+            Err(PluginHostError::HostFailure(format!("unknown {id}")))
+        }
+        fn get_param(&self, _id: u32) -> Option<f32> {
+            None
+        }
+        fn lookup_param_id(&self, _name: &str) -> Option<u32> {
+            None
+        }
+        fn plugin_name(&self) -> &'static str {
+            "recorder"
+        }
+        fn plugin_vendor(&self) -> &'static str {
+            "neume-tests"
+        }
+    }
+
+    impl Drop for DeactivateRecordingHost {
+        fn drop(&mut self) {
+            *self.dropped_on.lock().unwrap() = Some(std::thread::current().id());
+        }
+    }
+
+    /// Test host whose `open_gui` blocks until the test releases it,
+    /// recording that it was entered. Used to prove the audio callback
+    /// keeps advancing while an editor is opening.
+    struct SleepingGuiHost {
+        entered: Arc<AtomicBool>,
+        opened: Arc<AtomicBool>,
+        release_rx: Receiver<()>,
+    }
+
+    impl PluginHost for SleepingGuiHost {
+        fn activate(&mut self, _sr: f32, _block: usize) -> Result<(), PluginHostError> {
+            Ok(())
+        }
+        fn process(
+            &mut self,
+            _input: &[f32],
+            output: &mut [f32],
+            _events: &[PluginEvent],
+        ) -> Result<(), PluginHostError> {
+            for s in output {
+                *s = 0.0;
+            }
+            Ok(())
+        }
+        fn deactivate(&mut self) {}
+        fn params(&self) -> Vec<PluginParam> {
+            Vec::new()
+        }
+        fn set_param(&mut self, id: u32, _value: f32) -> Result<(), PluginHostError> {
+            Err(PluginHostError::HostFailure(format!("unknown {id}")))
+        }
+        fn get_param(&self, _id: u32) -> Option<f32> {
+            None
+        }
+        fn lookup_param_id(&self, _name: &str) -> Option<u32> {
+            None
+        }
+        fn plugin_name(&self) -> &'static str {
+            "sleepy"
+        }
+        fn plugin_vendor(&self) -> &'static str {
+            "neume-tests"
+        }
+        fn has_gui(&self) -> bool {
+            true
+        }
+        fn gui_size(&self) -> Option<(u32, u32)> {
+            Some((100, 100))
+        }
+        fn open_gui(
+            &mut self,
+            _parent: neume_rt::PluginWindowHandle,
+        ) -> Result<(), PluginHostError> {
+            self.entered.store(true, Ordering::Release);
+            // Block (with NO audio-world lock held) until the test releases
+            // us, standing in for a slow real-plugin editor creation.
+            let _ = self.release_rx.recv();
+            self.opened.store(true, Ordering::Release);
+            Ok(())
+        }
+        fn gui_is_open(&self) -> bool {
+            self.opened.load(Ordering::Acquire)
+        }
+    }
+
+    /// Build an `AudioDeps` wired to a real teardown thread's sender and a
+    /// caller-supplied command receiver, for driving `audio_tick` swaps.
+    fn teardown_deps(cmd_rx: Receiver<Command>, teardown_tx: Sender<SessionTeardown>) -> AudioDeps {
+        let (cmd_tx_self, _cmd_rx_self) = bounded::<Command>(8);
+        let (rec_tx, _rec_rx) = bounded::<FinishedRecording>(8);
+        AudioDeps {
+            transport: Transport::new(),
+            engine: Arc::new(Engine::new(Transport::new())),
+            metrics: Arc::new(Metrics::new()),
+            cmd_rx,
+            cmd_tx_self,
+            rec_tx,
+            enable_synth: false,
+            external_midi_open: false,
+            midi_inputs: Arc::new(MidiInputs::new()),
+            window_handle: None,
+            world: None,
+            world_snapshot: Arc::new(WorldSnapshotCell::from_pointee(WorldSnapshot::default())),
+            teardown_tx,
+        }
+    }
+
+    #[test]
+    fn session_swap_tears_down_old_plugins_off_the_audio_thread() {
+        let (shutdown, teardown_handle, teardown_tx) = spawn_teardown_thread();
+
+        let deactivated_on = Arc::new(Mutex::new(None));
+        let dropped_on = Arc::new(Mutex::new(None));
+
+        let (cmd_tx, cmd_rx) = bounded::<Command>(8);
+        let deps = teardown_deps(cmd_rx, teardown_tx);
+        deps.transport.set_sample_rate(48_000);
+
+        let mut world = empty_world();
+        world.mixdown_sample_rate = 0.0;
+        world.plugins.instruments[0] = Some(Box::new(DeactivateRecordingHost {
+            deactivated_on: deactivated_on.clone(),
+            dropped_on: dropped_on.clone(),
+        }));
+
+        // Queue a session swap and run one block; this thread stands in for
+        // the cpal callback.
+        let new_session = Session::new("new");
+        let new_plugins = LivePlugins::empty_for(new_session.tracks.len());
+        cmd_tx
+            .send(Command::LoadSessionWithPlugins {
+                session: Box::new(new_session),
+                plugins: Box::new(new_plugins),
+            })
+            .unwrap();
+        let audio_thread = std::thread::current().id();
+        let mut out = vec![0.0_f32; 128];
+        audio_tick(
+            &mut world,
+            &deps,
+            &mut out,
+            BlockWindow {
+                start_tick: 0,
+                end_tick: 0,
+                frames: 64,
+                count_in_elapsed: 0,
+                count_in_frames: 0,
+            },
+        );
+
+        // The audio block itself did no teardown.
+        assert!(
+            deactivated_on.lock().unwrap().is_none(),
+            "deactivate must not run inside the audio block"
+        );
+
+        // The old host is deactivated and dropped on the teardown thread.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let deact = *deactivated_on.lock().unwrap();
+            let drop_ran = dropped_on.lock().unwrap().is_some();
+            if deact.is_some() && drop_ran {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "old plugin was never torn down on the teardown thread"
+            );
+            std::thread::yield_now();
+        }
+        let ran_on = deactivated_on.lock().unwrap().unwrap();
+        let freed_on = dropped_on.lock().unwrap().unwrap();
+        assert_ne!(
+            ran_on, audio_thread,
+            "deactivate must run on the teardown thread, not the audio thread"
+        );
+        assert_ne!(
+            freed_on, audio_thread,
+            "the old host must be dropped on the teardown thread, not the audio thread"
+        );
+        assert_eq!(ran_on, freed_on, "both run on the one teardown thread");
+
+        // Criterion 4: the teardown thread joins cleanly on shutdown.
+        shutdown.store(true, Ordering::Release);
+        teardown_handle
+            .join()
+            .expect("teardown thread joins cleanly");
+    }
+
+    #[test]
+    fn open_plugin_gui_does_not_block_audio_callback() {
+        let entered = Arc::new(AtomicBool::new(false));
+        let opened = Arc::new(AtomicBool::new(false));
+        let (release_tx, release_rx) = bounded::<()>(1);
+
+        let world = Arc::new(Mutex::new({
+            let mut w = empty_world();
+            w.mixdown_sample_rate = 0.0;
+            w.plugins.instruments[0] = Some(Box::new(SleepingGuiHost {
+                entered: entered.clone(),
+                opened: opened.clone(),
+                release_rx,
+            }));
+            w
+        }));
+
+        let (win_tx, win_rx) = bounded::<WindowRequest>(4);
+        let handle = neume_rt::WindowManagerHandle::for_sender(win_tx);
+        let deps = deps_with_window_handle(Some(handle), Some(world.clone()));
+        deps.transport.set_sample_rate(48_000);
+
+        // Control-thread dispatch posts the window request.
+        {
+            let mut g = world.lock().unwrap();
+            dispatch_open_plugin_gui(0, &mut g, &deps);
+        }
+        let on_attach = match win_rx.try_recv().expect("open request posted") {
+            WindowRequest::OpenForHost { on_attach, .. } => on_attach,
+            other => panic!("unexpected request: {other:?}"),
+        };
+
+        // Run on_attach on a window-manager thread; open_gui blocks there.
+        let attach = std::thread::spawn(move || {
+            #[cfg(target_os = "macos")]
+            let parent = neume_rt::PluginWindowHandle::Cocoa(std::ptr::null_mut());
+            #[cfg(target_os = "linux")]
+            let parent = neume_rt::PluginWindowHandle::X11 {
+                display: std::ptr::null_mut(),
+                window: 0,
+            };
+            #[cfg(target_os = "windows")]
+            let parent = neume_rt::PluginWindowHandle::Win32(std::ptr::null_mut());
+            (on_attach)(parent)
+        });
+
+        // Drive audio blocks on a dedicated thread.
+        let blocks = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let audio = {
+            let world = world.clone();
+            let deps = deps.clone();
+            let blocks = blocks.clone();
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                let mut out = vec![0.0_f32; 128];
+                let window = BlockWindow {
+                    start_tick: 0,
+                    end_tick: 0,
+                    frames: 64,
+                    count_in_elapsed: 0,
+                    count_in_frames: 0,
+                };
+                while !stop.load(Ordering::Acquire) {
+                    {
+                        let mut g = match world.lock() {
+                            Ok(g) => g,
+                            Err(p) => p.into_inner(),
+                        };
+                        audio_tick(&mut g, &deps, &mut out, window);
+                    }
+                    blocks.fetch_add(1, Ordering::Release);
+                }
+            })
+        };
+
+        // Wait until open_gui is running (host checked out, lock free).
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !entered.load(Ordering::Acquire) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "open_gui was never entered"
+            );
+            std::thread::yield_now();
+        }
+
+        // While open_gui blocks, the audio callback must keep advancing.
+        let start = blocks.load(Ordering::Acquire);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while blocks.load(Ordering::Acquire) < start + 20 {
+            if std::time::Instant::now() >= deadline {
+                // Release to avoid leaking threads before failing.
+                let _ = release_tx.send(());
+                stop.store(true, Ordering::Release);
+                let _ = audio.join();
+                let _ = attach.join();
+                panic!("audio callback stalled while a plugin GUI was opening");
+            }
+            std::thread::yield_now();
+        }
+
+        // Release open_gui; the host is checked back in and the GUI opens.
+        release_tx.send(()).expect("release open_gui");
+        let result = attach.join().expect("attach thread");
+        assert!(result.is_ok(), "open_gui succeeded and host reinstated");
+
+        stop.store(true, Ordering::Release);
+        audio.join().expect("audio thread");
+
+        let g = world.lock().unwrap();
+        assert!(
+            g.plugin_gui_windows.contains_key(&0),
+            "the GUI window is recorded once the editor opened"
+        );
+        assert!(opened.load(Ordering::Acquire), "the host GUI is open");
+    }
+
     #[test]
     fn set_plugin_param_writes_into_host() {
         let mut plugins = plugins_with_one_host();
@@ -6498,6 +7033,10 @@ mod tests {
             window_handle,
             world,
             world_snapshot: Arc::new(WorldSnapshotCell::from_pointee(WorldSnapshot::default())),
+            // GUI / snapshot tests built through this helper never swap
+            // sessions, so no teardown thread is needed; the receiver is
+            // dropped and the sender is unused.
+            teardown_tx: bounded::<SessionTeardown>(1).0,
         }
     }
 
@@ -6524,6 +7063,8 @@ mod tests {
             plugin_gui_windows: std::collections::HashMap::new(),
             clock_out: None,
             frames_since_snapshot: 0,
+            plugins_generation: 0,
+            deferred_teardown: Vec::with_capacity(8),
         }
     }
 
@@ -6728,6 +7269,7 @@ mod tests {
             window_handle: None,
             world: None,
             world_snapshot: Arc::new(WorldSnapshotCell::from_pointee(WorldSnapshot::default())),
+            teardown_tx: bounded::<SessionTeardown>(1).0,
         };
 
         let mut world = empty_world();
