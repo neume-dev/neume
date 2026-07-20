@@ -932,6 +932,12 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
     let mut cue_triggers: BTreeMap<String, Pattern<MidiEvent>> = BTreeMap::new();
     let mut automations: BTreeMap<String, AutomationPlan> = BTreeMap::new();
     let mut modulations: BTreeMap<String, ModulationPlan> = BTreeMap::new();
+    // `bus name @ ch=N : ...` declarations set the zero-based MIDI
+    // channel voices on that bus play on. Building this map up front
+    // (from every `Stmt::BusDecl`'s `ch` attribute) lets the export
+    // scheduler and the live runtime derive the same channel from the
+    // one source, so `bus pads @ ch=3` plays on channel 2 either way.
+    let bus_channels = bus_channel_map(&prog.statements);
 
     for stmt in &prog.statements {
         match stmt {
@@ -1036,7 +1042,10 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     .or_insert(pattern);
             }
             Stmt::VoiceDecl { name, bus, body } => {
-                let channel = channel_for_bus(bus);
+                let channel = bus_channels
+                    .get(bus)
+                    .copied()
+                    .unwrap_or_else(|| channel_for_bus(bus));
                 // Top-level `Expr::Automate` voice body materialises
                 // as an AutomationPlan; the voice still gets an
                 // empty pattern entry so downstream tooling sees the
@@ -1472,16 +1481,42 @@ fn eval_numeric_const(e: &Expr) -> Option<f64> {
     }
 }
 
-/// Channel-9 (zero-indexed) is the General MIDI percussion channel.
-/// Buses named `drums`, `perc`, or `percussion` route there; all
-/// other buses default to channel 0. The mapping is intentionally
-/// minimal: device-aware channel resolution lands once
-/// `neume_devices` ChannelLayout is wired through.
+/// Drum-name fallback for a bus that declares no explicit `ch`
+/// attribute. Channel-9 (zero-indexed) is the General MIDI percussion
+/// channel, so buses named `drums`, `perc`, or `percussion` route
+/// there; every other undeclared bus defaults to channel 0. Buses
+/// carrying `@ ch=N` bypass this fallback via [`bus_channel_map`].
 fn channel_for_bus(bus: &str) -> u8 {
     match bus {
         "drums" | "perc" | "percussion" => 9,
         _ => 0,
     }
+}
+
+/// Build the bus-name to zero-based-channel map from a program's
+/// `bus name @ ch=N : ...` declarations. Each `ch` attribute in
+/// `1..=16` maps to `N - 1`, mirroring the live runtime's routing
+/// (`neume_live::from_program`), so a bus's export channel and its
+/// live channel derive from the same declaration. Buses without a
+/// `ch` attribute are absent from the map and fall back to
+/// [`channel_for_bus`].
+fn bus_channel_map(statements: &[Stmt]) -> BTreeMap<String, u8> {
+    let mut map = BTreeMap::new();
+    for stmt in statements {
+        let Stmt::BusDecl { name, attrs, .. } = stmt else {
+            continue;
+        };
+        for entry in attrs {
+            if entry.key == "ch" {
+                if let crate::ast::AttrValue::Integer(n) = &entry.value {
+                    if (1..=16).contains(n) {
+                        map.insert(name.clone(), (n - 1) as u8);
+                    }
+                }
+            }
+        }
+    }
+    map
 }
 
 fn expect_positive_f64(e: &Expr) -> Option<f64> {
@@ -2024,6 +2059,58 @@ mod tests {
         let pat = sched.voices.get("lead").unwrap();
         for ev in pat.events() {
             assert_eq!(ev.channel, 0);
+        }
+    }
+
+    #[test]
+    fn ch_attr_channel_resolution() {
+        // `bus pads @ ch=3` sets the zero-based channel to 2 for every
+        // voice on that bus, and the scheduler honours it in export the
+        // same way the live runtime honours it in playback.
+        let prog = parse(concat!(
+            "bus pads @ ch=3 : midi 'x'\n",
+            "voice keys on pads = \"60 62 64\"\n",
+        ))
+        .unwrap();
+        let sched = schedule(&prog).unwrap();
+        let pat = sched.voices.get("keys").unwrap();
+        assert!(!pat.events().is_empty(), "keys has events");
+        for ev in pat.events() {
+            assert_eq!(ev.channel, 2, "ch=3 maps to zero-based channel 2");
+        }
+    }
+
+    #[test]
+    fn drums_without_ch_keeps_percussion_channel() {
+        // A bus named `drums` with no explicit `ch` still falls back
+        // to the General MIDI percussion channel 9.
+        let prog = parse(concat!(
+            "bus drums : midi 'x'\n",
+            "voice kick on drums = \"bd ~\"\n",
+        ))
+        .unwrap();
+        let sched = schedule(&prog).unwrap();
+        let kick = sched.voices.get("kick").unwrap();
+        assert!(!kick.events().is_empty(), "kick has events");
+        for ev in kick.events() {
+            assert_eq!(ev.channel, 9);
+        }
+    }
+
+    #[test]
+    fn export_channel_matches_live_ch_attr() {
+        // The scheduler's exported channel for a `@ ch=N` bus equals the
+        // live runtime's `midi_channel` derivation (`N - 1`). This pins
+        // the two paths to one channel so export and playback agree.
+        for n in 1..=16u8 {
+            let src = format!("bus pads @ ch={n} : midi 'x'\nvoice keys on pads = \"60\"\n");
+            let prog = parse(&src).unwrap();
+            let sched = schedule(&prog).unwrap();
+            let pat = sched.voices.get("keys").unwrap();
+            let expected = n - 1;
+            for ev in pat.events() {
+                assert_eq!(ev.channel, expected, "ch={n} exports channel {expected}");
+            }
         }
     }
 }
