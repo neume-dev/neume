@@ -1,7 +1,7 @@
 //! Round-trip tests: parse a real `.neu` source, walk it into the
 //! AST, unparse, and confirm we get back to a structurally-equal AST.
 
-use neume_dsl::{Expr, Program, Stmt, parse, unparse};
+use neume_dsl::{Expr, Program, Span, Stmt, parse, unparse};
 
 /// Wrap `body` in a single `let x = ...` declaration, unparse the
 /// program, parse it back, and assert the resulting AST is structurally
@@ -10,6 +10,7 @@ use neume_dsl::{Expr, Program, Stmt, parse, unparse};
 fn expr_round_trips(body: Expr) {
     let prog = Program {
         statements: vec![Stmt::LetDecl {
+            span: Span::default(),
             name: "x".into(),
             value: body,
         }],
@@ -23,7 +24,10 @@ fn expr_round_trips(body: Expr) {
 }
 
 fn ident(name: &str) -> Expr {
-    Expr::Identifier { name: name.into() }
+    Expr::Identifier {
+        span: Span::default(),
+        name: name.into(),
+    }
 }
 
 #[test]
@@ -32,8 +36,10 @@ fn right_nested_pipe_round_trips() {
     // `Pipe { a, Pipe { b, c } }` must unparse with parentheses around
     // the right operand to survive a re-parse.
     expr_round_trips(Expr::Pipe {
+        span: Span::default(),
         left: Box::new(ident("a")),
         right: Box::new(Expr::Pipe {
+            span: Span::default(),
             left: Box::new(ident("b")),
             right: Box::new(ident("c")),
         }),
@@ -703,7 +709,7 @@ fn send_vst3_effect_slot_round_trips() {
     assert!(printed.contains("vst3"));
     let prog = neume_dsl::parse(src).unwrap();
     match &prog.statements[0] {
-        Stmt::SendDecl { name, chain } => {
+        Stmt::SendDecl { name, chain, .. } => {
             assert_eq!(name, "tone");
             assert_eq!(chain.kind, "vst3");
             let keys: Vec<&str> = chain.kwargs.iter().map(|k| k.key.as_str()).collect();
@@ -720,7 +726,7 @@ fn send_clap_effect_slot_round_trips() {
     round_trip(src);
     let prog = neume_dsl::parse(src).unwrap();
     match &prog.statements[0] {
-        Stmt::SendDecl { name, chain } => {
+        Stmt::SendDecl { name, chain, .. } => {
             assert_eq!(name, "fx");
             assert_eq!(chain.kind, "clap");
         }
@@ -736,7 +742,7 @@ fn fx_decl_walks_to_fxdecl_ast() {
     round_trip(src);
     let prog = neume_dsl::parse(src).unwrap();
     match &prog.statements[0] {
-        Stmt::FxDecl { track, chain } => {
+        Stmt::FxDecl { track, chain, .. } => {
             assert_eq!(track, "lead");
             assert_eq!(chain.kind, "saturator");
             assert_eq!(chain.kwargs[0].key, "drive");
@@ -753,7 +759,7 @@ fn send_named_fx_still_parses_as_send_after_fx_keyword() {
     round_trip(src);
     let prog = neume_dsl::parse(src).unwrap();
     match &prog.statements[0] {
-        Stmt::SendDecl { name, chain } => {
+        Stmt::SendDecl { name, chain, .. } => {
             assert_eq!(name, "fx");
             assert_eq!(chain.kind, "reverb");
         }
@@ -767,7 +773,9 @@ fn param_mapping_simple_number_round_trips() {
     round_trip(src);
     let prog = neume_dsl::parse(src).unwrap();
     match &prog.statements[0] {
-        Stmt::ParamMapping { host, param, expr } => {
+        Stmt::ParamMapping {
+            host, param, expr, ..
+        } => {
             assert_eq!(host, "prophet");
             assert_eq!(param, "cutoff");
             assert!(matches!(expr, neume_dsl::ast::Expr::Number { .. }));
@@ -782,7 +790,9 @@ fn param_mapping_call_expression_round_trips() {
     round_trip(src);
     let prog = neume_dsl::parse(src).unwrap();
     match &prog.statements[0] {
-        Stmt::ParamMapping { host, param, expr } => {
+        Stmt::ParamMapping {
+            host, param, expr, ..
+        } => {
             assert_eq!(host, "prophet");
             assert_eq!(param, "cutoff");
             match expr {

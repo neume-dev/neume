@@ -19,7 +19,7 @@ use neume_core::{MidiEvent, Pattern};
 use neume_lens::registry::{LensArg, LensCtx};
 use thiserror::Error;
 
-use crate::ast::{BarRange, Expr, Program, SectionUnit, Stmt, TempoCurve, TempoKind};
+use crate::ast::{BarRange, Expr, Program, SectionUnit, Span, Stmt, TempoCurve, TempoKind};
 use crate::mini::{MiniError, MiniOptions, parse_mini};
 
 /// Translate a DSL [`Expr`] argument to a [`neume_lens::LensArg`] for the
@@ -39,7 +39,7 @@ fn expr_to_lens_arg(e: &Expr) -> LensArg {
         }
         Expr::StringLit { value } => LensArg::Str(value.clone()),
         Expr::Symbol { name } => LensArg::Symbol(name.clone()),
-        Expr::Identifier { name } => LensArg::Symbol(name.clone()),
+        Expr::Identifier { name, .. } => LensArg::Symbol(name.clone()),
         Expr::ListExpr { items } => LensArg::List(items.iter().map(expr_to_lens_arg).collect()),
         Expr::TupleExpr { items } => LensArg::Tuple(items.iter().map(expr_to_lens_arg).collect()),
         _ => {
@@ -324,12 +324,16 @@ pub enum ScheduleError {
     UnknownBinding {
         /// The referenced name.
         name: String,
+        /// Exact source range of the reference, when it came from parsed input.
+        span: Option<Span>,
     },
     /// A pipe operator's right-hand side was not a known lens function.
     #[error("unknown lens `{name}`")]
     UnknownLens {
         /// The lens function name.
         name: String,
+        /// Exact source range of the lens expression, when available.
+        span: Option<Span>,
     },
     /// A lens registered in the panproto-vcs lens registry raised an error
     /// during application.
@@ -339,12 +343,16 @@ pub enum ScheduleError {
         lens: String,
         /// Renderable detail string from [`neume_lens::LensError`].
         detail: String,
+        /// Exact source range of the lens expression, when available.
+        span: Option<Span>,
     },
     /// A call expression referenced an unknown pattern function.
     #[error("unknown pattern function `{name}`")]
     UnknownFunction {
         /// The function name.
         name: String,
+        /// Exact source range of the call expression, when available.
+        span: Option<Span>,
     },
     /// A function received an argument it could not interpret.
     #[error("`{func}` expected {expected}, got {got}")]
@@ -364,6 +372,8 @@ pub enum ScheduleError {
         axis: String,
         /// Recipe name as written in the source.
         recipe: String,
+        /// Exact source range of the recipe expression, when available.
+        span: Option<Span>,
     },
     /// `panproto_gat::colimit_by_name` reported the module pushout
     /// could not be computed.
@@ -462,11 +472,15 @@ fn eval_pattern_expr(
             let span = Ticks::from(env.bars) * env.bar_ticks();
             Ok((pattern, span))
         }
-        Expr::Identifier { name } => env
-            .bindings
-            .get(name)
-            .cloned()
-            .ok_or_else(|| ScheduleError::UnknownBinding { name: name.clone() }),
+        Expr::Identifier { name, span } => {
+            env.bindings
+                .get(name)
+                .cloned()
+                .ok_or_else(|| ScheduleError::UnknownBinding {
+                    name: name.clone(),
+                    span: Some(*span),
+                })
+        }
         Expr::Compose { left, right } => {
             let (pa, sa) = eval_pattern_expr(left, env)?;
             let (pb, sb) = eval_pattern_expr(right, env)?;
@@ -478,7 +492,7 @@ fn eval_pattern_expr(
             let (pb, sb) = eval_pattern_expr(right, env)?;
             Ok((pa.merge(&pb), sa.max(sb)))
         }
-        Expr::Pipe { left, right } => {
+        Expr::Pipe { left, right, .. } => {
             let (p, span) = eval_pattern_expr(left, env)?;
             apply_lens(&p, span, right, env)
         }
@@ -503,7 +517,9 @@ fn eval_pattern_expr(
             let period = sb.max(env.bar_ticks());
             Ok((p.repeat(4, period), period * 4))
         }
-        Expr::Call { func, args, .. } => apply_function(func, args, env),
+        Expr::Call {
+            func, args, span, ..
+        } => apply_function(func, args, Some(*span), env),
         Expr::Do { body } => {
             // Sequential block: `let` steps add to the local
             // pattern-binding scope; `yield expr` and bare-expression
@@ -582,9 +598,10 @@ fn apply_lens(
     rhs: &Expr,
     env: &PatternEnv,
 ) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
+    let error_span = rhs.span();
     let (func, args) = match rhs {
         Expr::Call { func, args, .. } => (func.as_str(), args.as_slice()),
-        Expr::Identifier { name } => (name.as_str(), &[][..]),
+        Expr::Identifier { name, .. } => (name.as_str(), &[][..]),
         other => {
             return Err(ScheduleError::UnschedulableVoiceBody {
                 voice: env.voice_name.clone(),
@@ -629,6 +646,7 @@ fn apply_lens(
             .map_err(|e| ScheduleError::LensError {
                 lens: func.to_owned(),
                 detail: e.to_string(),
+                span: error_span,
             });
     }
     // Fallback: user-defined lenses (short form or long form).
@@ -641,6 +659,7 @@ fn apply_lens(
     // No built-in registry hit and no user-defined fallback: unknown lens.
     Err(ScheduleError::UnknownLens {
         name: func.to_owned(),
+        span: error_span,
     })
 }
 
@@ -713,6 +732,7 @@ fn eval_pattern_expr_with_extra_bindings(
 fn apply_function(
     name: &str,
     args: &[Expr],
+    span: Option<Span>,
     env: &PatternEnv,
 ) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
     use rand::{RngExt, SeedableRng};
@@ -840,6 +860,7 @@ fn apply_function(
         }
         other => Err(ScheduleError::UnknownFunction {
             name: other.to_owned(),
+            span,
         }),
     }
 }
@@ -981,7 +1002,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
 
     for stmt in &prog.statements {
         match stmt {
-            Stmt::Directive { name, value } => match name.as_str() {
+            Stmt::Directive { name, value, .. } => match name.as_str() {
                 "@bpm" => {
                     bpm = expect_positive_f64(value).ok_or_else(|| ScheduleError::BadBpm {
                         got: render_expr(value),
@@ -1016,7 +1037,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 "@album" => album = expect_string(value).unwrap_or_default(),
                 _ => {}
             },
-            Stmt::LetDecl { name, value } => {
+            Stmt::LetDecl { name, value, .. } => {
                 let env = PatternEnv {
                     bindings: &bindings,
                     lens_env: &lens_env,
@@ -1033,12 +1054,14 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
             Stmt::LensDecl {
                 name,
                 body: crate::ast::LensBody::Short { expr },
+                ..
             } => {
                 lens_env.insert(name.clone(), expr.clone());
             }
             Stmt::LensDecl {
                 name,
                 body: crate::ast::LensBody::Long { rules, .. },
+                ..
             } => {
                 long_lenses.insert(
                     name.clone(),
@@ -1048,7 +1071,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                         .collect(),
                 );
             }
-            Stmt::CueDecl { name, trigger } => {
+            Stmt::CueDecl { name, trigger, .. } => {
                 let env = PatternEnv {
                     bindings: &bindings,
                     lens_env: &lens_env,
@@ -1065,7 +1088,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 let (pattern, _span) = eval_pattern_expr(trigger, &env)?;
                 cue_triggers.insert(name.clone(), pattern);
             }
-            Stmt::OnCueDecl { name, body } => {
+            Stmt::OnCueDecl { name, body, .. } => {
                 let env = PatternEnv {
                     bindings: &bindings,
                     lens_env: &lens_env,
@@ -1081,7 +1104,9 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     .and_modify(|existing| *existing = existing.merge(&pattern))
                     .or_insert(pattern);
             }
-            Stmt::VoiceDecl { name, bus, body } => {
+            Stmt::VoiceDecl {
+                name, bus, body, ..
+            } => {
                 let channel = bus_channels
                     .get(bus)
                     .copied()
@@ -1124,7 +1149,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 let pattern = pattern.with_channel(channel);
                 voices.insert(name.clone(), pattern);
             }
-            Stmt::ModDecl { name, source } => {
+            Stmt::ModDecl { name, source, .. } => {
                 if let Some(plan) = build_modulation_plan(source) {
                     modulations.insert(name.clone(), plan);
                 }
@@ -1148,8 +1173,8 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 let theory = theory_override.as_ref().map(|t| {
                     let recipe_name = match &t.value {
                         Expr::StringLit { value } => value.clone(),
-                        Expr::Identifier { name } | Expr::Symbol { name } => name.clone(),
-                        Expr::QualifiedIdent { parts } => parts.join("."),
+                        Expr::Identifier { name, .. } | Expr::Symbol { name } => name.clone(),
+                        Expr::QualifiedIdent { parts, .. } => parts.join("."),
                         _ => String::new(),
                     };
                     (t.axis.clone(), recipe_name)
@@ -1228,7 +1253,7 @@ fn materialize_tempo(
         ramp: None,
     }];
     for stmt in &prog.statements {
-        if let Stmt::TempoEvent { at_bar, kind } = stmt {
+        if let Stmt::TempoEvent { at_bar, kind, .. } = stmt {
             let tick = (*at_bar * bar_ticks as f64).round() as Ticks;
             match kind {
                 TempoKind::Set { bpm } => {
@@ -1410,7 +1435,7 @@ fn build_modulation_plan(source: &crate::ast::ModSource) -> Option<ModulationPla
                 }
             }
             "shape" => match &kw.value {
-                Expr::Identifier { name } | Expr::Symbol { name } => {
+                Expr::Identifier { name, .. } | Expr::Symbol { name } => {
                     shape.clone_from(name);
                 }
                 Expr::StringLit { value } => shape.clone_from(value),
@@ -1446,7 +1471,7 @@ fn build_modulation_plan(source: &crate::ast::ModSource) -> Option<ModulationPla
 fn expect_string(e: &Expr) -> Option<String> {
     match e {
         Expr::StringLit { value } => Some(value.clone()),
-        Expr::Identifier { name } | Expr::Symbol { name } => Some(name.clone()),
+        Expr::Identifier { name, .. } | Expr::Symbol { name } => Some(name.clone()),
         _ => None,
     }
 }
@@ -1751,7 +1776,7 @@ mod tests {
         let prog = parse("voice k on drums = \"bd\" |> nonexistent_lens\n").unwrap();
         let err = schedule(&prog).unwrap_err();
         match err {
-            ScheduleError::UnknownLens { name } => assert_eq!(name, "nonexistent_lens"),
+            ScheduleError::UnknownLens { name, .. } => assert_eq!(name, "nonexistent_lens"),
             other => panic!("expected UnknownLens, got {other:?}"),
         }
     }

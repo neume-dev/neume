@@ -90,7 +90,7 @@ impl Bridge {
 
     pub(crate) fn from_lens_impl(stmt: &Stmt) -> Result<Self, BridgeError> {
         let (name, body) = match stmt {
-            Stmt::LensDecl { name, body } => (name.clone(), body),
+            Stmt::LensDecl { name, body, .. } => (name.clone(), body),
             _ => return Err(BridgeError::NotLensLong),
         };
         let (source_sort, target_sort, rules, complement) = match body {

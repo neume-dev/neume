@@ -11,7 +11,7 @@ use crate::ast::{
     MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, MidiClockBody,
     MidiClockRole, ModSource, ModuleParam, Program, RecordField, RouteFilter, RouteTarget,
     SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices, SendRouteMode, SensorIndex,
-    SensorPat, SortExpr, Stmt, SurfaceClause, TempoCurve, TempoKind, ZoomSelector,
+    SensorPat, SortExpr, Span, Stmt, SurfaceClause, TempoCurve, TempoKind, ZoomSelector,
 };
 
 /// Errors raised during the walk.
@@ -67,6 +67,13 @@ fn text<'a>(node: Node<'_>, source: &'a [u8]) -> Result<&'a str, WalkError> {
             byte: node.start_byte(),
         }
     })
+}
+
+fn source_span(node: Node<'_>) -> Span {
+    Span::new(
+        u32::try_from(node.start_byte()).unwrap_or(u32::MAX),
+        u32::try_from(node.end_byte()).unwrap_or(u32::MAX),
+    )
 }
 
 #[allow(clippy::elidable_lifetime_names)]
@@ -160,6 +167,7 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
     let kind = node.kind();
     match kind {
         "pipe_expr" => Ok(Expr::Pipe {
+            span: source_span(node),
             left: Box::new(walk_expr(child_field(node, "left")?, source)?),
             right: Box::new(walk_expr(child_field(node, "right")?, source)?),
         }),
@@ -200,7 +208,12 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
                     args.push(walk_expr(arg, source)?);
                 }
             }
-            Ok(Expr::Call { func, args, kwargs })
+            Ok(Expr::Call {
+                span: source_span(node),
+                func,
+                args,
+                kwargs,
+            })
         }
         "field_expr" => Ok(Expr::FieldAccess {
             obj: Box::new(walk_expr(child_field(node, "object")?, source)?),
@@ -310,6 +323,7 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
             })
         }
         "identifier" => Ok(Expr::Identifier {
+            span: source_span(node),
             name: text(node, source)?.to_owned(),
         }),
         "qualified_ident" => {
@@ -318,7 +332,10 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
                 .filter(|c| c.kind() == "identifier")
                 .map(|c| text(c, source).map(str::to_owned))
                 .collect::<Result<_, _>>()?;
-            Ok(Expr::QualifiedIdent { parts })
+            Ok(Expr::QualifiedIdent {
+                span: source_span(node),
+                parts,
+            })
         }
         "if_expr" => Ok(Expr::If {
             cond: Box::new(walk_expr(child_field(node, "cond")?, source)?),
@@ -440,7 +457,11 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
                 .filter(|c| c.kind() == "kwarg")
                 .map(|c| walk_kwarg(c, source))
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok(Expr::RecordExpr { name, fields })
+            Ok(Expr::RecordExpr {
+                span: source_span(node),
+                name,
+                fields,
+            })
         }
         other => Err(WalkError::UnknownNode {
             position: "expression",
@@ -567,6 +588,7 @@ fn walk_tempo_event(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         if let Some(set_node) = child_field_optional(node, "set_bpm") {
             let bpm = parse_numeric_literal(set_node, source)?;
             return Ok(Stmt::TempoEvent {
+                span: source_span(node),
                 at_bar,
                 kind: TempoKind::Set { bpm },
             });
@@ -575,6 +597,7 @@ fn walk_tempo_event(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         let target = parse_numeric_literal(child_field(node, "ramp_target")?, source)?;
         let over_bars = parse_numeric_literal(child_field(node, "ramp_over_bars")?, source)?;
         return Ok(Stmt::TempoEvent {
+            span: source_span(node),
             at_bar,
             kind: TempoKind::Ramp {
                 from_bpm: None,
@@ -593,6 +616,7 @@ fn walk_tempo_event(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let target = parse_numeric_literal(child_field(node, "ramp_target")?, source)?;
     let over_bars = parse_numeric_literal(child_field(node, "ramp_over_bars")?, source)?;
     Ok(Stmt::TempoEvent {
+        span: source_span(node),
         at_bar: 0.0,
         kind: TempoKind::Ramp {
             from_bpm: Some(from),
@@ -605,6 +629,7 @@ fn walk_tempo_event(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
 
 fn walk_directive(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     Ok(Stmt::Directive {
+        span: source_span(node),
         name: text(child_field(node, "name")?, source)?.to_owned(),
         value: walk_expr(child_field(node, "value")?, source)?,
     })
@@ -612,6 +637,7 @@ fn walk_directive(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
 
 fn walk_theory(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     Ok(Stmt::TheoryDecl {
+        span: source_span(node),
         axis: text(child_field(node, "axis")?, source)?.to_owned(),
         value: walk_expr(child_field(node, "value")?, source)?,
     })
@@ -753,11 +779,17 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         let proj_node = child_field(node, "projection")?;
         BusBody::Projection(walk_expr(proj_node, source)?)
     };
-    Ok(Stmt::BusDecl { name, body, attrs })
+    Ok(Stmt::BusDecl {
+        span: source_span(node),
+        name,
+        body,
+        attrs,
+    })
 }
 
 fn walk_voice(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     Ok(Stmt::VoiceDecl {
+        span: source_span(node),
         name: text(child_field(node, "name")?, source)?.to_owned(),
         bus: text(child_field(node, "bus")?, source)?.to_owned(),
         body: walk_expr(child_field(node, "body")?, source)?,
@@ -779,7 +811,11 @@ fn walk_loop(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     } else {
         SectionVoices::Unspecified
     };
-    Ok(Stmt::LoopDecl { name, voices })
+    Ok(Stmt::LoopDecl {
+        span: source_span(node),
+        name,
+        voices,
+    })
 }
 
 fn walk_section(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
@@ -860,6 +896,7 @@ fn walk_section(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .unwrap_or(name_raw)
         .to_owned();
     Ok(Stmt::SectionDecl {
+        span: source_span(node),
         name,
         unit,
         range,
@@ -904,6 +941,7 @@ fn walk_click_decl(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         }
     }
     Ok(Stmt::ClickDecl {
+        span: source_span(node),
         enabled,
         accent_on,
         volume_db,
@@ -919,7 +957,10 @@ fn walk_count_in_decl(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> 
         kind: node.kind().to_owned(),
         byte: node.start_byte(),
     })?;
-    Ok(Stmt::CountInDecl { bars })
+    Ok(Stmt::CountInDecl {
+        span: source_span(node),
+        bars,
+    })
 }
 
 fn walk_improv(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
@@ -956,6 +997,7 @@ fn walk_improv(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         Vec::new()
     };
     Ok(Stmt::ImprovDecl {
+        span: source_span(node),
         kind,
         voices,
         options,
@@ -1014,11 +1056,16 @@ fn walk_lens(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
             complement,
         }
     };
-    Ok(Stmt::LensDecl { name, body })
+    Ok(Stmt::LensDecl {
+        span: source_span(node),
+        name,
+        body,
+    })
 }
 
 fn walk_let(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     Ok(Stmt::LetDecl {
+        span: source_span(node),
         name: text(child_field(node, "name")?, source)?.to_owned(),
         value: walk_expr(child_field(node, "value")?, source)?,
     })
@@ -1040,6 +1087,7 @@ fn walk_import(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .transpose()?
         .unwrap_or_default();
     Ok(Stmt::ImportDecl {
+        span: source_span(node),
         source: src_text,
         alias,
     })
@@ -1051,7 +1099,10 @@ fn walk_export(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .filter(|c| c.kind() == "identifier")
         .map(|c| text(c, source).map(str::to_owned))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Stmt::ExportDecl { names })
+    Ok(Stmt::ExportDecl {
+        span: source_span(node),
+        names,
+    })
 }
 
 /// Walk a zoom-selector. The grammar's `_zoom_selector` is hidden,
@@ -1127,6 +1178,7 @@ fn strip_quotes(s: &str) -> &str {
 
 fn walk_album(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     Ok(Stmt::AlbumDecl {
+        span: source_span(node),
         name: text(child_field(node, "name")?, source)?.to_owned(),
         value: walk_expr(child_field(node, "value")?, source)?,
     })
@@ -1135,6 +1187,7 @@ fn walk_album(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
 fn walk_cue(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let raw = text(child_field(node, "name")?, source)?;
     Ok(Stmt::CueDecl {
+        span: source_span(node),
         name: strip_quotes(raw).to_owned(),
         trigger: walk_expr(child_field(node, "trigger")?, source)?,
     })
@@ -1143,6 +1196,7 @@ fn walk_cue(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
 fn walk_on_cue(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let raw = text(child_field(node, "name")?, source)?;
     Ok(Stmt::OnCueDecl {
+        span: source_span(node),
         name: strip_quotes(raw).to_owned(),
         body: walk_expr(child_field(node, "body")?, source)?,
     })
@@ -1156,7 +1210,12 @@ fn walk_constraint(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .map(|c| text(c, source).map(str::to_owned))
         .collect::<Result<Vec<_>, _>>()?;
     let body = walk_expr(child_field(node, "body")?, source)?;
-    Ok(Stmt::ConstraintDecl { name, params, body })
+    Ok(Stmt::ConstraintDecl {
+        span: source_span(node),
+        name,
+        params,
+        body,
+    })
 }
 
 fn walk_zoom(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
@@ -1165,7 +1224,11 @@ fn walk_zoom(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .into_iter()
         .map(|c| walk_stmt(c, source))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Stmt::ZoomBlock { selector, body })
+    Ok(Stmt::ZoomBlock {
+        span: source_span(node),
+        selector,
+        body,
+    })
 }
 
 fn walk_hook(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
@@ -1174,7 +1237,11 @@ fn walk_hook(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .into_iter()
         .map(|c| walk_stmt(c, source))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Stmt::HookDecl { event, body })
+    Ok(Stmt::HookDecl {
+        span: source_span(node),
+        event,
+        body,
+    })
 }
 
 fn walk_module(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
@@ -1198,6 +1265,7 @@ fn walk_module(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .map(|c| walk_stmt(c, source))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Stmt::ModuleDecl {
+        span: source_span(node),
         name,
         params,
         extends,
@@ -1268,6 +1336,7 @@ fn walk_macro(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         MacroBody::Controls { rows }
     };
     Ok(Stmt::MacroDecl {
+        span: source_span(node),
         name,
         range,
         params,
@@ -1356,6 +1425,7 @@ fn walk_mod(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         },
     };
     Ok(Stmt::ModDecl {
+        span: source_span(node),
         name,
         source: source_v,
     })
@@ -1370,6 +1440,7 @@ fn walk_send(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .map(|c| walk_kwarg(c, source))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Stmt::SendDecl {
+        span: source_span(node),
         name,
         chain: EffectChain { kind, kwargs },
     })
@@ -1384,6 +1455,7 @@ fn walk_fx(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .map(|c| walk_kwarg(c, source))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Stmt::FxDecl {
+        span: source_span(node),
         track,
         chain: EffectChain { kind, kwargs },
     })
@@ -1398,7 +1470,12 @@ fn walk_param_mapping(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> 
         _ => text(param_node, source)?.to_owned(),
     };
     let expr = walk_expr(child_field(node, "expr")?, source)?;
-    Ok(Stmt::ParamMapping { host, param, expr })
+    Ok(Stmt::ParamMapping {
+        span: source_span(node),
+        host,
+        param,
+        expr,
+    })
 }
 
 fn walk_scene(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
@@ -1409,7 +1486,11 @@ fn walk_scene(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .filter(|c| matches!(c.kind(), "scene_mute" | "scene_unmute" | "scene_set"))
         .map(|c| walk_scene_action(c, source))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Stmt::SceneDecl { name, body })
+    Ok(Stmt::SceneDecl {
+        span: source_span(node),
+        name,
+        body,
+    })
 }
 
 fn walk_scene_action(node: Node<'_>, source: &[u8]) -> Result<SceneAction, WalkError> {
@@ -1455,6 +1536,7 @@ fn walk_device(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .map(|c| walk_attr(c, source))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Stmt::DeviceDecl {
+        span: source_span(node),
         name,
         profile,
         attrs,
@@ -1486,7 +1568,11 @@ fn walk_surface(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
             _ => {}
         }
     }
-    Ok(Stmt::SurfaceDecl { name, body })
+    Ok(Stmt::SurfaceDecl {
+        span: source_span(node),
+        name,
+        body,
+    })
 }
 
 fn walk_mapping(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
@@ -1499,6 +1585,7 @@ fn walk_mapping(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .map(|c| walk_mapping_rule(c, source))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Stmt::MappingDecl {
+        span: source_span(node),
         surface,
         is_bind,
         rules,
@@ -1743,7 +1830,11 @@ fn walk_record(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
             Ok(RecordField { name: fname, sort })
         })
         .collect::<Result<Vec<_>, WalkError>>()?;
-    Ok(Stmt::RecordDecl { name, fields })
+    Ok(Stmt::RecordDecl {
+        span: source_span(node),
+        name,
+        fields,
+    })
 }
 
 fn walk_signed_number(node: Node<'_>, source: &[u8]) -> Result<f64, WalkError> {
@@ -1775,6 +1866,7 @@ fn walk_group(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         .transpose()?
         .map(|v| v as f32);
     Ok(Stmt::GroupDecl {
+        span: source_span(node),
         name,
         submix,
         members,
@@ -1814,6 +1906,7 @@ fn walk_send_route(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         }
     }
     Ok(Stmt::SendRoute {
+        span: source_span(node),
         source: src,
         return_name: ret,
         amount_db,
@@ -1831,7 +1924,7 @@ fn expr_to_number(e: &Expr) -> Option<f64> {
 
 fn expr_to_ident(e: &Expr) -> Option<String> {
     match e {
-        Expr::Identifier { name } | Expr::Symbol { name } => Some(name.clone()),
+        Expr::Identifier { name, .. } | Expr::Symbol { name } => Some(name.clone()),
         Expr::StringLit { value } => Some(value.clone()),
         _ => None,
     }
@@ -1854,6 +1947,7 @@ fn walk_input(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         None => None,
     };
     Ok(Stmt::InputDecl {
+        span: source_span(node),
         name,
         port,
         channel,
@@ -1868,6 +1962,7 @@ fn walk_route(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     };
     let target = walk_route_target(child_field(node, "target")?, source)?;
     Ok(Stmt::RouteDecl {
+        span: source_span(node),
         source: route_source,
         filter,
         target,
@@ -2057,7 +2152,10 @@ fn walk_midi_clock(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
             });
         }
     };
-    Ok(Stmt::MidiClockDecl { body })
+    Ok(Stmt::MidiClockDecl {
+        span: source_span(node),
+        body,
+    })
 }
 
 fn walk_sort_expr(node: Node<'_>, source: &[u8]) -> Result<SortExpr, WalkError> {
@@ -2203,6 +2301,74 @@ mod tests {
         }
     }
 
+    fn span_text(source: &str, span: Span) -> &str {
+        &source[span.start as usize..span.end as usize]
+    }
+
+    #[test]
+    fn spans_populated_from_walk() {
+        let source = "let shaped = Point { x=seed }\nlet voiced = seed |> humanize(4)\n";
+        let program = parse(source).expect("parse span fixture");
+        assert_eq!(program.statements.len(), 2);
+        assert!(
+            program
+                .statements
+                .iter()
+                .all(|statement| !statement.span().is_empty())
+        );
+        assert_eq!(
+            span_text(source, program.statements[0].span()),
+            "let shaped = Point { x=seed }"
+        );
+        assert_eq!(
+            span_text(source, program.statements[1].span()),
+            "let voiced = seed |> humanize(4)"
+        );
+
+        let Stmt::LetDecl {
+            value:
+                Expr::RecordExpr {
+                    fields,
+                    span: record_span,
+                    ..
+                },
+            ..
+        } = &program.statements[0]
+        else {
+            panic!("expected record expression");
+        };
+        assert_eq!(span_text(source, *record_span), "Point { x=seed }");
+        let Expr::Identifier {
+            span: field_span, ..
+        } = &fields[0].value
+        else {
+            panic!("expected identifier-valued record field");
+        };
+        assert_eq!(span_text(source, *field_span), "seed");
+
+        let Stmt::LetDecl {
+            value:
+                Expr::Pipe {
+                    left,
+                    right,
+                    span: pipe_span,
+                },
+            ..
+        } = &program.statements[1]
+        else {
+            panic!("expected pipe expression");
+        };
+        assert_eq!(span_text(source, *pipe_span), "seed |> humanize(4)");
+        assert_eq!(
+            span_text(source, left.span().expect("left identifier span")),
+            "seed"
+        );
+        assert_eq!(
+            span_text(source, right.span().expect("right call span")),
+            "humanize(4)"
+        );
+    }
+
     // ===== Stmt::Directive =====
 
     // ===== Stmt::TempoEvent =====
@@ -2210,7 +2376,7 @@ mod tests {
     #[test]
     fn tempo_event_set_at_bar() {
         let stmt = first_stmt("tempo at bar 8 = 120\n");
-        let Stmt::TempoEvent { at_bar, kind } = stmt else {
+        let Stmt::TempoEvent { at_bar, kind, .. } = stmt else {
             panic!("expected TempoEvent, got something else");
         };
         assert!((at_bar - 8.0).abs() < 1e-9);
@@ -2223,7 +2389,7 @@ mod tests {
     #[test]
     fn tempo_event_ramp_at_bar_with_curve() {
         let stmt = first_stmt("tempo at bar 16 ramp to 160 over 4 bars curve 'ease-out'\n");
-        let Stmt::TempoEvent { at_bar, kind } = stmt else {
+        let Stmt::TempoEvent { at_bar, kind, .. } = stmt else {
             panic!("expected TempoEvent");
         };
         assert!((at_bar - 16.0).abs() < 1e-9);
@@ -2245,7 +2411,7 @@ mod tests {
     #[test]
     fn tempo_directive_from_to_over() {
         let stmt = first_stmt("@tempo from 92 to 140 over 16 bars\n");
-        let Stmt::TempoEvent { at_bar, kind } = stmt else {
+        let Stmt::TempoEvent { at_bar, kind, .. } = stmt else {
             panic!("expected TempoEvent");
         };
         assert!(at_bar == 0.0);
@@ -2577,7 +2743,7 @@ mod tests {
     #[test]
     fn export_decl() {
         let s = first_stmt("export a, b, c\n");
-        let Stmt::ExportDecl { names } = s else {
+        let Stmt::ExportDecl { names, .. } = s else {
             panic!("expected ExportDecl");
         };
         assert_eq!(names, vec!["a", "b", "c"]);
@@ -2696,6 +2862,7 @@ mod tests {
             volume_db,
             frequency_hz,
             accent_frequency_hz,
+            ..
         } = s
         else {
             panic!("expected ClickDecl");
@@ -2719,7 +2886,7 @@ mod tests {
     #[test]
     fn count_in_decl_parses() {
         let s = first_stmt("@count-in 2 bars\n");
-        assert!(matches!(s, Stmt::CountInDecl { bars: 2 }));
+        assert!(matches!(s, Stmt::CountInDecl { bars: 2, .. }));
     }
 
     #[test]
@@ -2745,7 +2912,7 @@ mod tests {
     fn loop_decl() {
         assert!(matches!(
             first_stmt("loop 'A' voices all\n"),
-            Stmt::LoopDecl { name, voices: SectionVoices::All } if name == "A"
+            Stmt::LoopDecl { name, voices: SectionVoices::All, .. } if name == "A"
         ));
     }
 
@@ -2755,7 +2922,7 @@ mod tests {
     fn scene_decl() {
         assert!(matches!(
             first_stmt("scene 'drop' = mute [kick], unmute all\n"),
-            Stmt::SceneDecl { name, body } if name == "drop" && body.len() == 2
+            Stmt::SceneDecl { name, body, .. } if name == "drop" && body.len() == 2
         ));
     }
 
@@ -2785,7 +2952,7 @@ mod tests {
     fn hook_decl() {
         let src = "@on_load\n    @bpm 128\n";
         let s = first_stmt(src);
-        let Stmt::HookDecl { event, body } = s else {
+        let Stmt::HookDecl { event, body, .. } = s else {
             panic!("expected HookDecl, got {s:?}");
         };
         assert!(event.starts_with('@'));
@@ -2797,7 +2964,7 @@ mod tests {
     #[test]
     fn zoom_block() {
         let s = first_stmt("zoom section 'A' where\n    @bpm 128\n");
-        let Stmt::ZoomBlock { selector, body } = s else {
+        let Stmt::ZoomBlock { selector, body, .. } = s else {
             panic!("expected ZoomBlock");
         };
         assert!(matches!(selector, ZoomSelector::Section { .. }));
@@ -2819,7 +2986,7 @@ mod tests {
     #[test]
     fn surface_decl() {
         let s = first_stmt("surface launchpad\n    layout grid_8x8\n");
-        let Stmt::SurfaceDecl { name, body } = s else {
+        let Stmt::SurfaceDecl { name, body, .. } = s else {
             panic!("expected SurfaceDecl");
         };
         assert_eq!(name, "launchpad");
@@ -2835,6 +3002,7 @@ mod tests {
             surface,
             is_bind,
             rules,
+            ..
         } = s
         else {
             panic!("expected MappingDecl");
@@ -2860,7 +3028,7 @@ mod tests {
     fn midi_clock_master_role() {
         use crate::ast::{MidiClockBody, MidiClockRole};
         let s = first_stmt("@midi-clock master on 'IAC Driver Bus 1'\n");
-        let Stmt::MidiClockDecl { body } = s else {
+        let Stmt::MidiClockDecl { body, .. } = s else {
             panic!("expected MidiClockDecl");
         };
         match body {
@@ -2876,7 +3044,7 @@ mod tests {
     fn midi_clock_slave_role() {
         use crate::ast::{MidiClockBody, MidiClockRole};
         let s = first_stmt("@midi-clock slave on 'Octatrack MIDI'\n");
-        let Stmt::MidiClockDecl { body } = s else {
+        let Stmt::MidiClockDecl { body, .. } = s else {
             panic!("expected MidiClockDecl");
         };
         match body {
@@ -2892,7 +3060,7 @@ mod tests {
     fn midi_clock_send_transport_on() {
         use crate::ast::MidiClockBody;
         let s = first_stmt("@midi-clock send-transport on\n");
-        let Stmt::MidiClockDecl { body } = s else {
+        let Stmt::MidiClockDecl { body, .. } = s else {
             panic!("expected MidiClockDecl");
         };
         assert!(matches!(
@@ -2905,7 +3073,7 @@ mod tests {
     fn midi_clock_send_transport_off() {
         use crate::ast::MidiClockBody;
         let s = first_stmt("@midi-clock send-transport off\n");
-        let Stmt::MidiClockDecl { body } = s else {
+        let Stmt::MidiClockDecl { body, .. } = s else {
             panic!("expected MidiClockDecl");
         };
         assert!(matches!(
@@ -2918,7 +3086,7 @@ mod tests {
     fn midi_clock_pll_bandwidth() {
         use crate::ast::MidiClockBody;
         let s = first_stmt("@midi-clock pll-bandwidth 0.1\n");
-        let Stmt::MidiClockDecl { body } = s else {
+        let Stmt::MidiClockDecl { body, .. } = s else {
             panic!("expected MidiClockDecl");
         };
         match body {
@@ -2933,7 +3101,7 @@ mod tests {
     fn midi_clock_offset_ms() {
         use crate::ast::MidiClockBody;
         let s = first_stmt("@midi-clock offset-ms 3.5\n");
-        let Stmt::MidiClockDecl { body } = s else {
+        let Stmt::MidiClockDecl { body, .. } = s else {
             panic!("expected MidiClockDecl");
         };
         match body {
@@ -2960,7 +3128,7 @@ mod tests {
     fn expr_identifier() {
         assert!(matches!(
             first_let_value("let x = foo\n"),
-            Expr::Identifier { name } if name == "foo"
+            Expr::Identifier { name, .. } if name == "foo"
         ));
     }
 

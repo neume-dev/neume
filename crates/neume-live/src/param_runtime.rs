@@ -325,7 +325,10 @@ where
     let mut drum_out = Vec::new();
     let mut errors = Vec::new();
     for stmt in &program.statements {
-        let Stmt::ParamMapping { host, param, expr } = stmt else {
+        let Stmt::ParamMapping {
+            host, param, expr, ..
+        } = stmt
+        else {
             continue;
         };
         let Some(track_idx) = lookup_track(host) else {
@@ -404,18 +407,20 @@ fn compile_expr(expr: &Expr, range: (f32, f32)) -> Result<Evaluator, String> {
                 _ => Err("unary minus only applies to numeric constants".to_owned()),
             }
         }
-        Expr::Call { func, args, kwargs } => compile_call(func, args, kwargs, range),
+        Expr::Call {
+            func, args, kwargs, ..
+        } => compile_call(func, args, kwargs, range),
         Expr::FieldAccess { obj, field_name } => match obj.as_ref() {
             // `automate.lfo(...)` / `automate.ramp(...)` reach the
             // parser as a FieldAccess wrapping a Call expression.
-            Expr::Identifier { name } if name == "automate" => Err(format!(
+            Expr::Identifier { name, .. } if name == "automate" => Err(format!(
                 "`automate.{field_name}` must be applied as a call, e.g. `automate.{field_name}(...)`"
             )),
             _ => Err(
                 "only `automate.lfo` / `automate.ramp` qualified calls are supported".to_owned(),
             ),
         },
-        Expr::QualifiedIdent { parts } => {
+        Expr::QualifiedIdent { parts, .. } => {
             // `automate.lfo` as bare ident without call is also rejected.
             Err(format!(
                 "`{}` must be a call expression (e.g. `automate.lfo(rate=1.0)`)",
@@ -525,14 +530,14 @@ fn extract_duration_seconds(expr: &Expr) -> Result<f64, String> {
 fn extract_string(expr: &Expr, name: &str) -> Result<String, String> {
     match expr {
         Expr::StringLit { value } => Ok(value.clone()),
-        Expr::Identifier { name: id } | Expr::Symbol { name: id } => Ok(id.clone()),
+        Expr::Identifier { name: id, .. } | Expr::Symbol { name: id } => Ok(id.clone()),
         _ => Err(format!("`{name}` must be a string or identifier")),
     }
 }
 
 fn extract_bool(expr: &Expr, name: &str) -> Result<bool, String> {
     match expr {
-        Expr::Identifier { name: id } | Expr::Symbol { name: id } => match id.as_str() {
+        Expr::Identifier { name: id, .. } | Expr::Symbol { name: id } => match id.as_str() {
             "true" | "yes" | "on" => Ok(true),
             "false" | "no" | "off" => Ok(false),
             other => Err(format!("`{name}` must be true/false; got `{other}`")),
@@ -577,6 +582,7 @@ fn expr_kind(expr: &Expr) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use neume_dsl::Span;
 
     #[test]
     fn constant_evaluator_returns_value_clamped_to_range() {
@@ -658,6 +664,7 @@ mod tests {
     #[test]
     fn compile_lfo_with_kwargs_yields_lfo_evaluator() {
         let expr = Expr::Call {
+            span: Span::default(),
             func: "lfo".into(),
             args: Vec::new(),
             kwargs: vec![
@@ -712,6 +719,7 @@ mod tests {
     #[test]
     fn compile_qualified_automate_lfo_call() {
         let expr = Expr::Call {
+            span: Span::default(),
             func: "automate.lfo".into(),
             args: Vec::new(),
             kwargs: vec![KwArg {
@@ -730,6 +738,7 @@ mod tests {
     #[test]
     fn ramp_with_ms_unit_converts_to_seconds() {
         let expr = Expr::Call {
+            span: Span::default(),
             func: "ramp".into(),
             args: Vec::new(),
             kwargs: vec![

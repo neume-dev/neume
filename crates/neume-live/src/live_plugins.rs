@@ -220,6 +220,7 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
             name,
             body: BusBody::Target(t),
             attrs,
+            ..
         } = stmt
             && matches!(t.kind, PortKind::Vst3 | PortKind::Clap | PortKind::Synth)
         {
@@ -396,7 +397,7 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
     // synth use, so `param send.<field> = lfo(...)` mappings reach
     // the audio thread through the standard pipeline.
     for stmt in &program.statements {
-        let Stmt::SendDecl { name, chain } = stmt else {
+        let Stmt::SendDecl { name, chain, .. } = stmt else {
             continue;
         };
         let Some(&idx) = track_index.get(name) else {

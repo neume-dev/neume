@@ -12,9 +12,9 @@
 //! Violations short-circuit `schedule()` with
 //! `ScheduleError::UnknownBinding`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{Expr, Program, Stmt};
+use crate::ast::{Expr, Program, Span, Stmt};
 use crate::schedule::ScheduleError;
 
 /// Walk every `Stmt::ConstraintDecl`; for each, verify the body's
@@ -25,17 +25,21 @@ use crate::schedule::ScheduleError;
 /// keyword set for built-ins like `__in__`).
 pub fn check_constraints(prog: &Program) -> Result<(), ScheduleError> {
     for stmt in &prog.statements {
-        if let Stmt::ConstraintDecl { name, params, body } = stmt {
+        if let Stmt::ConstraintDecl {
+            name, params, body, ..
+        } = stmt
+        {
             let allowed: BTreeSet<String> = params.iter().cloned().collect();
-            let mut free: BTreeSet<String> = BTreeSet::new();
+            let mut free: BTreeMap<String, Span> = BTreeMap::new();
             collect_free_vars(body, &mut free);
-            for v in &free {
+            for (v, span) in &free {
                 if v == "__in__" {
                     continue;
                 }
                 if !allowed.contains(v) {
                     return Err(ScheduleError::UnknownBinding {
                         name: format!("constraint `{name}` references `{v}`"),
+                        span: Some(*span),
                     });
                 }
             }
@@ -45,10 +49,10 @@ pub fn check_constraints(prog: &Program) -> Result<(), ScheduleError> {
 }
 
 #[allow(clippy::match_same_arms)]
-fn collect_free_vars(e: &Expr, out: &mut BTreeSet<String>) {
+fn collect_free_vars(e: &Expr, out: &mut BTreeMap<String, Span>) {
     match e {
-        Expr::Identifier { name } => {
-            out.insert(name.clone());
+        Expr::Identifier { name, span } => {
+            out.entry(name.clone()).or_insert(*span);
         }
         Expr::BinOp { left, right, .. } => {
             collect_free_vars(left, out);
@@ -63,7 +67,7 @@ fn collect_free_vars(e: &Expr, out: &mut BTreeSet<String>) {
                 collect_free_vars(&kw.value, out);
             }
         }
-        Expr::Pipe { left, right }
+        Expr::Pipe { left, right, .. }
         | Expr::Compose { left, right }
         | Expr::Stack { left, right } => {
             collect_free_vars(left, out);
@@ -86,7 +90,7 @@ fn collect_free_vars(e: &Expr, out: &mut BTreeSet<String>) {
         Expr::Let { value, body, name } => {
             collect_free_vars(value, out);
             // `let name = ...` binds `name` in `body`.
-            let mut inner = BTreeSet::new();
+            let mut inner = BTreeMap::new();
             collect_free_vars(body, &mut inner);
             inner.remove(name);
             out.extend(inner);
@@ -119,7 +123,7 @@ mod tests {
         let prog = parse("constraint bad(x) = y\n");
         let err = check_constraints(&prog).expect_err("should fail");
         match err {
-            ScheduleError::UnknownBinding { name } => {
+            ScheduleError::UnknownBinding { name, .. } => {
                 assert!(name.contains("constraint `bad`"), "{name}");
                 assert!(name.contains("`y`"), "{name}");
             }

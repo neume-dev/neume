@@ -216,7 +216,7 @@ fn denote_stmt(
     sort_ids: &mut BTreeSet<String>,
 ) -> Result<(SchemaBuilder, Option<String>), DenoteError> {
     let top: Option<String> = match stmt {
-        Stmt::RecordDecl { name, fields } => {
+        Stmt::RecordDecl { name, fields, .. } => {
             let rid = vertex_id("record", name, counter);
             b = b.vertex(&rid, "record", None)?;
             for f in fields {
@@ -233,6 +233,7 @@ fn denote_stmt(
             extends,
             exports,
             body,
+            ..
         } => {
             let mid = vertex_id("module", name, counter);
             b = b.vertex(&mid, "module", None)?;
@@ -269,7 +270,9 @@ fn denote_stmt(
             }
             Some(mid)
         }
-        Stmt::BusDecl { name, body, attrs } => {
+        Stmt::BusDecl {
+            name, body, attrs, ..
+        } => {
             let bid = vertex_id("bus", name, counter);
             b = b.vertex(&bid, "bus", None)?;
             match body {
@@ -298,7 +301,9 @@ fn denote_stmt(
             b = attach_attrs(b, &bid, attrs)?;
             Some(bid)
         }
-        Stmt::VoiceDecl { name, bus, body } => {
+        Stmt::VoiceDecl {
+            name, bus, body, ..
+        } => {
             let vid = vertex_id("voice", name, counter);
             b = b.vertex(&vid, "voice", None)?;
             let bus_id = vertex_id_for_named("bus", bus);
@@ -311,7 +316,7 @@ fn denote_stmt(
             b = b.edge(&vid, &cid, "code", Some("body"))?;
             Some(vid)
         }
-        Stmt::LoopDecl { name, voices } => {
+        Stmt::LoopDecl { name, voices, .. } => {
             let lid = vertex_id("loop", name, counter);
             b = b.vertex(&lid, "loop", None)?;
             if let crate::ast::SectionVoices::Named { names } = voices {
@@ -369,7 +374,7 @@ fn denote_stmt(
             }
             Some(sid)
         }
-        Stmt::TheoryDecl { axis, value } => {
+        Stmt::TheoryDecl { axis, value, .. } => {
             let tid = vertex_id("theory", axis, counter);
             b = b.vertex(&tid, "theory", None)?;
             let (nb, cid) = code_vertex(b, tid.as_str(), "value", value, counter)?;
@@ -381,6 +386,7 @@ fn denote_stmt(
             name,
             profile,
             attrs,
+            ..
         } => {
             let did = vertex_id("device", name, counter);
             b = b.vertex(&did, "device", None)?;
@@ -395,7 +401,7 @@ fn denote_stmt(
             b = attach_attrs(b, &did, attrs)?;
             Some(did)
         }
-        Stmt::SurfaceDecl { name, body } => {
+        Stmt::SurfaceDecl { name, body, .. } => {
             let sid = vertex_id("surface", name, counter);
             b = b.vertex(&sid, "surface", None)?;
             for clause in body {
@@ -410,6 +416,7 @@ fn denote_stmt(
             surface,
             is_bind,
             rules,
+            ..
         } => {
             let mid = vertex_id("mapping", surface, counter);
             b = b.vertex(&mid, "mapping", None)?;
@@ -426,7 +433,7 @@ fn denote_stmt(
             }
             Some(mid)
         }
-        Stmt::LensDecl { name, body } => {
+        Stmt::LensDecl { name, body, .. } => {
             let lid = vertex_id("lens", name, counter);
             b = b.vertex(&lid, "lens", None)?;
             match body {
@@ -497,7 +504,7 @@ fn denote_stmt(
             b = b.vertex(&sid, "scene", None)?;
             Some(sid)
         }
-        Stmt::CueDecl { name, trigger } => {
+        Stmt::CueDecl { name, trigger, .. } => {
             let cid = vertex_id("cue", name, counter);
             b = b.vertex(&cid, "cue", None)?;
             let (nb, trg) = code_vertex(b, cid.as_str(), "trigger", trigger, counter)?;
@@ -505,7 +512,7 @@ fn denote_stmt(
             b = b.edge(&cid, &trg, "code", Some("trigger"))?;
             Some(cid)
         }
-        Stmt::OnCueDecl { name, body } => {
+        Stmt::OnCueDecl { name, body, .. } => {
             let cid = vertex_id("on_cue", name, counter);
             b = b.vertex(&cid, "on-cue", None)?;
             let target = vertex_id_for_named("cue", name);
@@ -532,7 +539,7 @@ fn denote_stmt(
             }
             Some(zid)
         }
-        Stmt::HookDecl { event, body } => {
+        Stmt::HookDecl { event, body, .. } => {
             let hid = vertex_id("hook", event.trim_start_matches('@'), counter);
             b = b.vertex(&hid, "hook", None)?;
             for inner in body {
@@ -546,7 +553,7 @@ fn denote_stmt(
             b = b.vertex(&aid, "album", None)?;
             Some(aid)
         }
-        Stmt::ImportDecl { source, alias } => {
+        Stmt::ImportDecl { source, alias, .. } => {
             let iid = format!("import.{}", source.replace(['/', '\''], "."));
             if !b.has_vertex(&iid) {
                 b = b.vertex(&iid, "import", None)?;
@@ -556,7 +563,7 @@ fn denote_stmt(
             }
             Some(iid)
         }
-        Stmt::ExportDecl { names } => {
+        Stmt::ExportDecl { names, .. } => {
             let mut last: Option<String> = None;
             for n in names {
                 let eid = format!("export.{n}");
@@ -567,7 +574,7 @@ fn denote_stmt(
             }
             last
         }
-        Stmt::LetDecl { name, value } => {
+        Stmt::LetDecl { name, value, .. } => {
             let lid = vertex_id("let", name, counter);
             b = b.vertex(&lid, "let", None)?;
             let (nb, cid) = code_vertex(b, lid.as_str(), "value", value, counter)?;
@@ -575,7 +582,7 @@ fn denote_stmt(
             b = b.edge(&lid, &cid, "code", Some("value"))?;
             Some(lid)
         }
-        Stmt::Directive { name, value } => {
+        Stmt::Directive { name, value, .. } => {
             let did = vertex_id("directive", name.trim_start_matches('@'), counter);
             b = b.vertex(&did, "directive", None)?;
             let (nb, cid) = code_vertex(b, did.as_str(), "value", value, counter)?;
@@ -619,12 +626,12 @@ fn denote_stmt(
             b = b.vertex(&did, "directive", None)?;
             Some(did)
         }
-        Stmt::CountInDecl { bars } => {
+        Stmt::CountInDecl { bars, .. } => {
             let did = vertex_id("directive", &format!("count_in_{bars}"), counter);
             b = b.vertex(&did, "directive", None)?;
             Some(did)
         }
-        Stmt::MidiClockDecl { body } => {
+        Stmt::MidiClockDecl { body, .. } => {
             // Identify each midi-clock decl by a stable suffix so
             // multiple settings get distinct vertices.
             let suffix = match body {
@@ -640,7 +647,9 @@ fn denote_stmt(
             b = b.vertex(&mid, "midi-clock", None)?;
             Some(mid)
         }
-        Stmt::ParamMapping { host, param, expr } => {
+        Stmt::ParamMapping {
+            host, param, expr, ..
+        } => {
             let pid = vertex_id("param", &format!("{host}.{param}"), counter);
             b = b.vertex(&pid, "param-mapping", None)?;
             let host_vid = vertex_id_for_named("bus", host);

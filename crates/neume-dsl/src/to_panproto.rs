@@ -62,8 +62,8 @@ pub fn lower(expr: &Expr) -> PExpr {
             Box::new(PExpr::Var(Arc::from("pitch"))),
             Box::new(PExpr::Lit(Literal::Int(i64::from(*midi)))),
         ),
-        Expr::Identifier { name } => PExpr::Var(Arc::from(name.clone())),
-        Expr::QualifiedIdent { parts } => PExpr::Var(Arc::from(parts.join("."))),
+        Expr::Identifier { name, .. } => PExpr::Var(Arc::from(name.clone())),
+        Expr::QualifiedIdent { parts, .. } => PExpr::Var(Arc::from(parts.join("."))),
         Expr::ListExpr { items } => PExpr::List(items.iter().map(lower).collect()),
         Expr::TupleExpr { items } => PExpr::Record(
             items
@@ -72,7 +72,7 @@ pub fn lower(expr: &Expr) -> PExpr {
                 .map(|(i, e)| (Arc::from(format!("_{i}")), lower(e)))
                 .collect(),
         ),
-        Expr::RecordExpr { name, fields } => {
+        Expr::RecordExpr { name, fields, .. } => {
             let mut rec: Vec<(Arc<str>, PExpr)> = Vec::with_capacity(fields.len() + 1);
             rec.push((
                 Arc::from("__type"),
@@ -136,7 +136,7 @@ pub fn lower(expr: &Expr) -> PExpr {
         Expr::Index { obj, index } => PExpr::Index(Box::new(lower(obj)), Box::new(lower(index))),
         // Neume-specific compositional operators lower to named
         // primitives so a downstream handler can interpret them.
-        Expr::Pipe { left, right } => prim_call_app("pipe", vec![lower(left), lower(right)]),
+        Expr::Pipe { left, right, .. } => prim_call_app("pipe", vec![lower(left), lower(right)]),
         Expr::Compose { left, right } => prim_call_app("compose", vec![lower(left), lower(right)]),
         Expr::Stack { left, right } => prim_call_app("stack", vec![lower(left), lower(right)]),
         Expr::WeightedChoice { items } => PExpr::App(

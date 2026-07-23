@@ -17,6 +17,7 @@
 //! lines. Hosts that want richer (coloured) rendering walk the
 //! struct directly and apply their own styling.
 
+use crate::ast::Span;
 use crate::schedule::ScheduleError;
 use crate::walk::WalkError;
 
@@ -216,13 +217,13 @@ impl Diagnostic {
                 path,
                 "the default is `@ppq 480`; common values are 96, 192, 480, 960",
             ),
-            ScheduleError::UnknownBinding { name } => {
+            ScheduleError::UnknownBinding { name, span } => {
                 let mut d = Self::scaffold(
                     DiagnosticCode("E_UNKNOWN_BINDING"),
                     format!("unbound identifier `{name}`"),
                     path,
                 );
-                d.set_byte(find_name_byte(name, source), source);
+                d.set_byte(diagnostic_byte(*span, name, source), source);
                 if let Some(prog) = program {
                     let candidates = binding_names(prog);
                     if let Some(close) = closest(name, &candidates) {
@@ -234,26 +235,26 @@ impl Diagnostic {
                 }
                 d
             }
-            ScheduleError::LensError { lens, detail } => {
+            ScheduleError::LensError { lens, detail, span } => {
                 let mut d = Self::scaffold(
                     DiagnosticCode("E_LENS_APPLY"),
                     format!("lens `{lens}` failed: {detail}"),
                     path,
                 );
-                d.set_byte(find_name_byte(lens, source), source);
+                d.set_byte(diagnostic_byte(*span, lens, source), source);
                 d.hints.push(format!(
                     "check the argument types and arity expected by `{lens}` \
                      (run `neume lenses show {lens}` to see its signature)",
                 ));
                 d
             }
-            ScheduleError::UnknownLens { name } => {
+            ScheduleError::UnknownLens { name, span } => {
                 let mut d = Self::scaffold(
                     DiagnosticCode("E_UNKNOWN_LENS"),
                     format!("unknown lens `{name}`"),
                     path,
                 );
-                d.set_byte(find_name_byte(name, source), source);
+                d.set_byte(diagnostic_byte(*span, name, source), source);
                 let mut candidates: Vec<String> = KNOWN_LENSES
                     .iter()
                     .map(std::string::ToString::to_string)
@@ -269,7 +270,7 @@ impl Diagnostic {
                 }
                 d
             }
-            ScheduleError::UnknownFunction { name } => {
+            ScheduleError::UnknownFunction { name, span } => {
                 let is_lens = KNOWN_LENSES.iter().any(|l| *l == name)
                     || neume_lens::default_registry().get(name).is_some();
                 let title = if is_lens {
@@ -278,7 +279,7 @@ impl Diagnostic {
                     format!("unknown pattern function `{name}`")
                 };
                 let mut d = Self::scaffold(DiagnosticCode("E_UNKNOWN_FUNCTION"), title, path);
-                d.set_byte(find_name_byte(name, source), source);
+                d.set_byte(diagnostic_byte(*span, name, source), source);
                 if is_lens {
                     // Issue 10: tell the user *how* to use a lens
                     // rather than dumping the pattern-function list.
@@ -310,13 +311,13 @@ impl Diagnostic {
                 path,
                 "check the argument's type and value range in `reference/composition-operators.md`",
             ),
-            ScheduleError::UnknownRecipe { axis, recipe } => {
+            ScheduleError::UnknownRecipe { axis, recipe, span } => {
                 let mut d = Self::scaffold(
                     DiagnosticCode("E_UNKNOWN_RECIPE"),
                     format!("`theory {axis} : {recipe}` -- recipe not in the `{axis}` registry"),
                     path,
                 );
-                d.set_byte(find_name_byte(recipe, source), source);
+                d.set_byte(diagnostic_byte(*span, recipe, source), source);
                 d.hints.push(format!(
                     "run `neume recipes -a {axis} list` to see every recipe registered for this axis",
                 ));
@@ -568,6 +569,12 @@ fn trim_snippet(s: &str) -> String {
 /// handoff: an `UnknownFunction("swing")` diagnostic landed on a
 /// comment line containing the word "swing" instead of the
 /// `lens shuffle = swing(...)` declaration).
+fn diagnostic_byte(span: Option<Span>, name: &str, source: &str) -> Option<usize> {
+    span.filter(|span| !span.is_empty())
+        .map(|span| span.start as usize)
+        .or_else(|| find_name_byte(name, source))
+}
+
 fn find_name_byte(name: &str, source: &str) -> Option<usize> {
     if name.is_empty() {
         return None;
@@ -706,6 +713,20 @@ mod tests {
         let d = Diagnostic::from_schedule_error(&err, Some(&prog), source, "scratch");
         let rendered = d.render();
         assert!(rendered.contains("did you mean `random`"), "{rendered}");
+    }
+
+    #[test]
+    fn diagnostic_points_at_correct_occurrence() {
+        let recipe = "completely_made_up";
+        let source = "let completely_made_up = 1\ntheory pitch : completely_made_up\n";
+        let prog = crate::walk::parse(source).expect("parse");
+        let err = crate::schedule::schedule(&prog).expect_err("unknown recipe");
+        let d = Diagnostic::from_schedule_error(&err, Some(&prog), source, "scratch");
+
+        assert_eq!(d.byte, source.rfind(recipe));
+        assert_ne!(d.byte, source.find(recipe));
+        assert_eq!(d.row, Some(2));
+        assert_eq!(d.col, Some("theory pitch : ".len() + 1));
     }
 
     #[test]

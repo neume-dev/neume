@@ -85,7 +85,7 @@ fn unparse_pipe(expr: &Expr) -> Vec<String> {
 }
 
 fn collect_pipe(expr: &Expr, out: &mut Vec<String>) {
-    if let Expr::Pipe { left, right } = expr {
+    if let Expr::Pipe { left, right, .. } = expr {
         collect_pipe(left, out);
         collect_pipe(right, out);
     } else {
@@ -97,7 +97,7 @@ fn short_unparse(expr: &Expr) -> String {
     match expr {
         Expr::StringLit { value } => format!("\"{value}\""),
         Expr::MiniString { source } => format!("\"{source}\""),
-        Expr::Identifier { name } => name.clone(),
+        Expr::Identifier { name, .. } => name.clone(),
         Expr::Call { func, args, .. } => {
             let argv: Vec<String> = args.iter().map(short_unparse).collect();
             format!("{}({})", func, argv.join(", "))

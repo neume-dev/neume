@@ -5,6 +5,42 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Half-open byte range `[start, end)` in the parsed source.
+///
+/// Source provenance is deliberately non-semantic: all spans compare equal so
+/// derived AST equality continues to compare program structure rather than
+/// source layout. Compare [`Self::start`] and [`Self::end`] directly when exact
+/// provenance matters.
+#[derive(Copy, Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Span {
+    /// Inclusive start byte.
+    pub start: u32,
+    /// Exclusive end byte.
+    pub end: u32,
+}
+
+impl Span {
+    /// Construct a source span.
+    #[must_use]
+    pub const fn new(start: u32, end: u32) -> Self {
+        Self { start, end }
+    }
+
+    /// Whether this is the default span with no source provenance.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.end <= self.start
+    }
+}
+
+impl PartialEq for Span {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Span {}
+
 /// One whole `.neu` file.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Program {
@@ -229,12 +265,18 @@ pub enum Expr {
     /// Bare identifier reference.
     #[serde(rename = "ident")]
     Identifier {
+        /// Source range of the identifier.
+        #[serde(skip)]
+        span: Span,
         /// Identifier text.
         name: String,
     },
     /// `left |> right` lens application.
     #[serde(rename = "pipe")]
     Pipe {
+        /// Source range of the lens application.
+        #[serde(skip)]
+        span: Span,
         /// Left operand.
         left: Box<Expr>,
         /// Right operand.
@@ -277,6 +319,9 @@ pub enum Expr {
     /// `f(arg1, key=arg2, ...)`.
     #[serde(rename = "call")]
     Call {
+        /// Source range of the call expression.
+        #[serde(skip)]
+        span: Span,
         /// Function-name token.
         func: String,
         /// Positional arguments in source order.
@@ -318,6 +363,9 @@ pub enum Expr {
     /// `a.b.c` qualified identifier path.
     #[serde(rename = "qualified")]
     QualifiedIdent {
+        /// Source range of the qualified identifier.
+        #[serde(skip)]
+        span: Span,
         /// Path components in source order; always at least two.
         parts: Vec<String>,
     },
@@ -440,11 +488,29 @@ pub enum Expr {
     /// `Name { field = value, ... }` record constructor.
     #[serde(rename = "record")]
     RecordExpr {
+        /// Source range of the record constructor.
+        #[serde(skip)]
+        span: Span,
         /// Record type name (dotted path joined with `.`).
         name: Vec<String>,
         /// Field assignments, in source order.
         fields: Vec<KwArg>,
     },
+}
+
+impl Expr {
+    /// Source range for expression variants that carry identifier provenance.
+    #[must_use]
+    pub const fn span(&self) -> Option<Span> {
+        match self {
+            Self::Identifier { span, .. }
+            | Self::Pipe { span, .. }
+            | Self::Call { span, .. }
+            | Self::QualifiedIdent { span, .. }
+            | Self::RecordExpr { span, .. } => Some(*span),
+            _ => None,
+        }
+    }
 }
 
 /// One arm of a `match ... with ... end` expression.
@@ -593,6 +659,9 @@ pub enum Stmt {
     /// `@bpm 128`, `@key C`.
     #[serde(rename = "directive")]
     Directive {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Directive name (always begins with `@`).
         name: String,
         /// Directive value expression.
@@ -605,6 +674,9 @@ pub enum Stmt {
     /// `SectionDecl::click`.
     #[serde(rename = "click")]
     ClickDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// `true` when `@click on`.
         enabled: bool,
         /// Beat index inside a bar (1-based) that receives the accent
@@ -620,12 +692,18 @@ pub enum Stmt {
     /// `@count-in <N> bars`.
     #[serde(rename = "count_in")]
     CountInDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Number of bars to count in before the transport unfreezes.
         bars: u32,
     },
     /// `theory pitch : 12-TET`.
     #[serde(rename = "theory")]
     TheoryDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Axis name.
         axis: String,
         /// Right-hand recipe expression.
@@ -634,6 +712,9 @@ pub enum Stmt {
     /// `bus drums @ ch=10 : device 'Elektron/Digitakt'`.
     #[serde(rename = "bus")]
     BusDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Bus identifier.
         name: String,
         /// `:` target or `=` projection body.
@@ -645,6 +726,9 @@ pub enum Stmt {
     /// `voice kick on drums = "bd ~" |> humanize`.
     #[serde(rename = "voice")]
     VoiceDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Voice identifier.
         name: String,
         /// Bus the voice plays on.
@@ -657,6 +741,9 @@ pub enum Stmt {
     /// `stop_track` clears it. No bar range.
     #[serde(rename = "loop")]
     LoopDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Loop identifier (quotes stripped).
         name: String,
         /// Selected voices, or all of them, or none specified.
@@ -668,6 +755,9 @@ pub enum Stmt {
     /// [theory id : expr]`.
     #[serde(rename = "section")]
     SectionDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Section identifier (quotes stripped).
         name: String,
         /// Which time-unit the range counts in, or `Free`.
@@ -700,6 +790,9 @@ pub enum Stmt {
     /// [state name = expr ...] [handler do op(...) -> body ... end]`.
     #[serde(rename = "improv")]
     ImprovDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Kernel kind.
         kind: String,
         /// One or more target voice identifiers.
@@ -720,6 +813,9 @@ pub enum Stmt {
     /// `lens name = expr`.
     #[serde(rename = "lens")]
     LensDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Lens name.
         name: String,
         /// Short or long form.
@@ -728,6 +824,9 @@ pub enum Stmt {
     /// `let name = expr`.
     #[serde(rename = "let")]
     LetDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Bound name.
         name: String,
         /// Right-hand expression.
@@ -736,6 +835,9 @@ pub enum Stmt {
     /// `import 'src' [as alias]`.
     #[serde(rename = "import")]
     ImportDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Import source (quotes stripped).
         source: String,
         /// Optional alias; empty when omitted.
@@ -745,12 +847,18 @@ pub enum Stmt {
     /// `export name1, name2`.
     #[serde(rename = "export")]
     ExportDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Exported names in source order.
         names: Vec<String>,
     },
     /// `module name [extends a, b] [exports x, y] body end`.
     #[serde(rename = "module")]
     ModuleDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Module name.
         name: String,
         /// Module parameters, in source order. Empty when the module
@@ -769,6 +877,9 @@ pub enum Stmt {
     /// `cue 'name' = trigger`.
     #[serde(rename = "cue")]
     CueDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Cue name (quotes stripped).
         name: String,
         /// Trigger expression.
@@ -777,6 +888,9 @@ pub enum Stmt {
     /// `on cue 'name' : body`.
     #[serde(rename = "on_cue")]
     OnCueDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Cue name being responded to.
         name: String,
         /// Body expression that runs when the cue fires.
@@ -785,6 +899,9 @@ pub enum Stmt {
     /// `constraint name(params) = body`.
     #[serde(rename = "constraint")]
     ConstraintDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Constraint name.
         name: String,
         /// Parameter names in source order.
@@ -796,6 +913,9 @@ pub enum Stmt {
     /// `zoom <selector> : body end`.
     #[serde(rename = "zoom")]
     ZoomBlock {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Zoom selector.
         selector: ZoomSelector,
         /// Body statements.
@@ -804,6 +924,9 @@ pub enum Stmt {
     /// `@on_load body end` (and the on_save / on_export / on_compile siblings).
     #[serde(rename = "hook")]
     HookDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Hook event tag including the leading `@`.
         event: String,
         /// Body statements.
@@ -812,6 +935,9 @@ pub enum Stmt {
     /// `album name = expr`.
     #[serde(rename = "album")]
     AlbumDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Album name.
         name: String,
         /// Album body expression.
@@ -820,6 +946,9 @@ pub enum Stmt {
     /// `macro name [range] [(params)] = body | controls ...`.
     #[serde(rename = "macro")]
     MacroDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Macro name.
         name: String,
         /// Optional `lo..hi` numeric range.
@@ -834,6 +963,9 @@ pub enum Stmt {
     /// `mod name = <mod-source>`.
     #[serde(rename = "mod")]
     ModDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Modulation name.
         name: String,
         /// Source kind.
@@ -842,6 +974,9 @@ pub enum Stmt {
     /// `send name : <effect-chain>`.
     #[serde(rename = "send")]
     SendDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Send name.
         name: String,
         /// Effect chain.
@@ -852,6 +987,9 @@ pub enum Stmt {
     /// declarations on one track append in source order.
     #[serde(rename = "fx")]
     FxDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Target track (voice) name.
         track: String,
         /// Effect chain.
@@ -860,6 +998,9 @@ pub enum Stmt {
     /// `scene 'name' = <actions>`.
     #[serde(rename = "scene")]
     SceneDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Scene name (quotes stripped).
         name: String,
         /// Scene actions in source order.
@@ -868,6 +1009,9 @@ pub enum Stmt {
     /// `device name = profile { attrs }`.
     #[serde(rename = "device")]
     DeviceDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Local device name.
         name: String,
         /// Profile path (qualified ident parts).
@@ -879,6 +1023,9 @@ pub enum Stmt {
     /// `surface name <clauses>`.
     #[serde(rename = "surface")]
     SurfaceDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Surface name.
         name: String,
         /// Surface clauses in source order.
@@ -887,6 +1034,9 @@ pub enum Stmt {
     /// `mapping surface = | := <rules> end`.
     #[serde(rename = "mapping")]
     MappingDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Surface identifier.
         surface: String,
         /// `:=` if the mapping is bind, `=` if it is declare.
@@ -901,6 +1051,9 @@ pub enum Stmt {
     /// parameter carries punctuation a bare identifier cannot).
     #[serde(rename = "param")]
     ParamMapping {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Bus or send name carrying the plugin instance.
         host: String,
         /// Plugin parameter name.
@@ -914,6 +1067,9 @@ pub enum Stmt {
     /// which lifts to `TempoEvent { at_bar: 0.0, kind: Ramp { ... } }`.
     #[serde(rename = "tempo_event")]
     TempoEvent {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Bar position where the event takes effect. Fractional bars
         /// are allowed (`tempo at bar 4.5 = 100`).
         at_bar: f64,
@@ -924,6 +1080,9 @@ pub enum Stmt {
     /// product-type sort: ADTs / records in the denotational table.
     #[serde(rename = "record")]
     RecordDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Record name.
         name: String,
         /// Field declarations in source order.
@@ -938,6 +1097,9 @@ pub enum Stmt {
     /// [`Stmt::SendRoute`] into a `send` return.
     #[serde(rename = "group")]
     GroupDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Group identifier.
         name: String,
         /// `true` if the group exposes a routable summed bus.
@@ -966,6 +1128,9 @@ pub enum Stmt {
     /// which declares the return bus itself.
     #[serde(rename = "send_route")]
     SendRoute {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Source name: a track / voice name, or a submix group name.
         source: String,
         /// Destination return-bus name (must match a `SendDecl` name).
@@ -986,6 +1151,9 @@ pub enum Stmt {
     /// admitted into the source.
     #[serde(rename = "input")]
     InputDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Local input name (used by `route <name> ...`).
         name: String,
         /// MIDI port substring; the runtime opens every port whose
@@ -1002,6 +1170,9 @@ pub enum Stmt {
     /// profile attributes).
     #[serde(rename = "route")]
     RouteDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Source name (matches an `InputDecl::name` or a `DeviceDecl::name`).
         source: String,
         /// Filter on which events from the source the route consumes.
@@ -1017,9 +1188,57 @@ pub enum Stmt {
     /// [`MidiClockConfig`].
     #[serde(rename = "midi_clock")]
     MidiClockDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
         /// Which form of `@midi-clock` this is.
         body: MidiClockBody,
     },
+}
+
+impl Stmt {
+    /// Source range of this statement.
+    #[must_use]
+    pub const fn span(&self) -> Span {
+        match self {
+            Self::Directive { span, .. }
+            | Self::ClickDecl { span, .. }
+            | Self::CountInDecl { span, .. }
+            | Self::TheoryDecl { span, .. }
+            | Self::BusDecl { span, .. }
+            | Self::VoiceDecl { span, .. }
+            | Self::LoopDecl { span, .. }
+            | Self::SectionDecl { span, .. }
+            | Self::ImprovDecl { span, .. }
+            | Self::LensDecl { span, .. }
+            | Self::LetDecl { span, .. }
+            | Self::ImportDecl { span, .. }
+            | Self::ExportDecl { span, .. }
+            | Self::ModuleDecl { span, .. }
+            | Self::CueDecl { span, .. }
+            | Self::OnCueDecl { span, .. }
+            | Self::ConstraintDecl { span, .. }
+            | Self::ZoomBlock { span, .. }
+            | Self::HookDecl { span, .. }
+            | Self::AlbumDecl { span, .. }
+            | Self::MacroDecl { span, .. }
+            | Self::ModDecl { span, .. }
+            | Self::SendDecl { span, .. }
+            | Self::FxDecl { span, .. }
+            | Self::SceneDecl { span, .. }
+            | Self::DeviceDecl { span, .. }
+            | Self::SurfaceDecl { span, .. }
+            | Self::MappingDecl { span, .. }
+            | Self::ParamMapping { span, .. }
+            | Self::TempoEvent { span, .. }
+            | Self::RecordDecl { span, .. }
+            | Self::GroupDecl { span, .. }
+            | Self::SendRoute { span, .. }
+            | Self::InputDecl { span, .. }
+            | Self::RouteDecl { span, .. }
+            | Self::MidiClockDecl { span, .. } => *span,
+        }
+    }
 }
 
 /// Pre- or post-fader tap point for a [`Stmt::SendRoute`].
@@ -1552,7 +1771,48 @@ mod tests {
     }
 
     fn ident(name: &str) -> Expr {
-        Expr::Identifier { name: name.into() }
+        Expr::Identifier {
+            span: Span::default(),
+            name: name.into(),
+        }
+    }
+
+    #[test]
+    fn source_spans_do_not_change_serde_bytes() {
+        let with_spans = Program {
+            statements: vec![Stmt::LetDecl {
+                name: "motif".into(),
+                value: Expr::Identifier {
+                    name: "seed".into(),
+                    span: Span::new(12, 16),
+                },
+                span: Span::new(3, 16),
+            }],
+        };
+        let without_spans = Program {
+            statements: vec![Stmt::LetDecl {
+                name: "motif".into(),
+                value: ident("seed"),
+                span: Span::default(),
+            }],
+        };
+
+        let populated_json = serde_json::to_vec(&with_spans).expect("serialize populated AST");
+        let default_json = serde_json::to_vec(&without_spans).expect("serialize default AST");
+        assert_eq!(populated_json, default_json);
+        assert!(
+            !String::from_utf8(populated_json.clone())
+                .expect("JSON is UTF-8")
+                .contains("\"span\"")
+        );
+
+        let decoded: Program =
+            serde_json::from_slice(&populated_json).expect("deserialize span-free AST");
+        assert!(decoded.statements[0].span().is_empty());
+        let Stmt::LetDecl { value, .. } = &decoded.statements[0] else {
+            panic!("expected let declaration");
+        };
+        assert!(value.span().expect("identifier span").is_empty());
     }
 
     // ===== Expr variants =====
@@ -1607,6 +1867,7 @@ mod tests {
     #[test]
     fn expr_pipe_round_trips() {
         round_trip(&Expr::Pipe {
+            span: Span::default(),
             left: Box::new(ident("a")),
             right: Box::new(ident("b")),
         });
@@ -1648,6 +1909,7 @@ mod tests {
     #[test]
     fn expr_call_round_trips() {
         round_trip(&Expr::Call {
+            span: Span::default(),
             func: "f".into(),
             args: vec![ident("x")],
             kwargs: vec![KwArg {
@@ -1690,6 +1952,7 @@ mod tests {
     #[test]
     fn expr_qualified_round_trips() {
         round_trip(&Expr::QualifiedIdent {
+            span: Span::default(),
             parts: vec!["a".into(), "b".into()],
         });
     }
@@ -1817,6 +2080,7 @@ mod tests {
     #[test]
     fn expr_record_round_trips() {
         round_trip(&Expr::RecordExpr {
+            span: Span::default(),
             name: vec!["Point".into()],
             fields: vec![KwArg {
                 key: "x".into(),
@@ -1960,6 +2224,7 @@ mod tests {
     #[test]
     fn stmt_directive_round_trips() {
         round_trip(&Stmt::Directive {
+            span: Span::default(),
             name: "@bpm".into(),
             value: ident("128"),
         });
@@ -1968,24 +2233,29 @@ mod tests {
     #[test]
     fn stmt_midi_clock_round_trips() {
         round_trip(&Stmt::MidiClockDecl {
+            span: Span::default(),
             body: MidiClockBody::Role {
                 role: MidiClockRole::Master,
                 port: "IAC".into(),
             },
         });
         round_trip(&Stmt::MidiClockDecl {
+            span: Span::default(),
             body: MidiClockBody::Role {
                 role: MidiClockRole::Slave,
                 port: "Octa".into(),
             },
         });
         round_trip(&Stmt::MidiClockDecl {
+            span: Span::default(),
             body: MidiClockBody::SendTransport { enabled: false },
         });
         round_trip(&Stmt::MidiClockDecl {
+            span: Span::default(),
             body: MidiClockBody::PllBandwidth { value: 0.25 },
         });
         round_trip(&Stmt::MidiClockDecl {
+            span: Span::default(),
             body: MidiClockBody::OffsetMs { value: -1.5 },
         });
     }
@@ -1993,6 +2263,7 @@ mod tests {
     #[test]
     fn stmt_bus_round_trips() {
         round_trip(&Stmt::BusDecl {
+            span: Span::default(),
             name: "drums".into(),
             body: BusBody::Target(BusTarget {
                 kind: PortKind::Midi,
@@ -2010,6 +2281,7 @@ mod tests {
     #[test]
     fn stmt_voice_round_trips() {
         round_trip(&Stmt::VoiceDecl {
+            span: Span::default(),
             name: "kick".into(),
             bus: "drums".into(),
             body: ident("x"),
@@ -2019,6 +2291,7 @@ mod tests {
     #[test]
     fn stmt_section_round_trips() {
         round_trip(&Stmt::SectionDecl {
+            span: Span::default(),
             name: "A".into(),
             unit: SectionUnit::Bars,
             range: Some(BarRange { start: 0, end: 16 }),
@@ -2034,6 +2307,7 @@ mod tests {
     #[test]
     fn stmt_click_round_trips() {
         round_trip(&Stmt::ClickDecl {
+            span: Span::default(),
             enabled: true,
             accent_on: 1,
             volume_db: -12.0,
@@ -2041,6 +2315,7 @@ mod tests {
             accent_frequency_hz: 1500.0,
         });
         round_trip(&Stmt::ClickDecl {
+            span: Span::default(),
             enabled: false,
             accent_on: 3,
             volume_db: -6.0,
@@ -2051,12 +2326,16 @@ mod tests {
 
     #[test]
     fn stmt_count_in_round_trips() {
-        round_trip(&Stmt::CountInDecl { bars: 2 });
+        round_trip(&Stmt::CountInDecl {
+            span: Span::default(),
+            bars: 2,
+        });
     }
 
     #[test]
     fn stmt_section_with_click_round_trips() {
         round_trip(&Stmt::SectionDecl {
+            span: Span::default(),
             name: "silent".into(),
             unit: SectionUnit::Bars,
             range: Some(BarRange { start: 8, end: 12 }),
@@ -2072,6 +2351,7 @@ mod tests {
     #[test]
     fn stmt_module_round_trips() {
         round_trip(&Stmt::ModuleDecl {
+            span: Span::default(),
             name: "M".into(),
             params: vec![ModuleParam {
                 name: "x".into(),
@@ -2087,6 +2367,7 @@ mod tests {
     #[test]
     fn stmt_record_round_trips() {
         round_trip(&Stmt::RecordDecl {
+            span: Span::default(),
             name: "P".into(),
             fields: vec![RecordField {
                 name: "x".into(),
@@ -2136,6 +2417,7 @@ mod tests {
     #[test]
     fn stmt_tempo_event_round_trips() {
         round_trip(&Stmt::TempoEvent {
+            span: Span::default(),
             at_bar: 0.0,
             kind: TempoKind::Ramp {
                 from_bpm: Some(92.0),
@@ -2145,6 +2427,7 @@ mod tests {
             },
         });
         round_trip(&Stmt::TempoEvent {
+            span: Span::default(),
             at_bar: 8.0,
             kind: TempoKind::Set { bpm: 100.0 },
         });
@@ -2273,10 +2556,12 @@ mod tests {
         round_trip(&Program {
             statements: vec![
                 Stmt::Directive {
+                    span: Span::default(),
                     name: "@bpm".into(),
                     value: ident("128"),
                 },
                 Stmt::ExportDecl {
+                    span: Span::default(),
                     names: vec!["a".into()],
                 },
             ],
@@ -2288,6 +2573,7 @@ mod tests {
     #[test]
     fn stmt_tag_strings_are_stable() {
         let s = Stmt::Directive {
+            span: Span::default(),
             name: "@bpm".into(),
             value: ident("1"),
         };
@@ -2298,11 +2584,13 @@ mod tests {
     #[test]
     fn stmt_input_round_trips() {
         round_trip(&Stmt::InputDecl {
+            span: Span::default(),
             name: "keys".into(),
             port: "IAC Driver Bus 1".into(),
             channel: Some(1),
         });
         round_trip(&Stmt::InputDecl {
+            span: Span::default(),
             name: "pads".into(),
             port: "Push 2".into(),
             channel: None,
@@ -2312,6 +2600,7 @@ mod tests {
     #[test]
     fn stmt_route_round_trips() {
         round_trip(&Stmt::RouteDecl {
+            span: Span::default(),
             source: "keys".into(),
             filter: RouteFilter::Any,
             target: RouteTarget::Bus {
@@ -2319,6 +2608,7 @@ mod tests {
             },
         });
         round_trip(&Stmt::RouteDecl {
+            span: Span::default(),
             source: "keys".into(),
             filter: RouteFilter::Cc {
                 number: 1,
@@ -2330,6 +2620,7 @@ mod tests {
             },
         });
         round_trip(&Stmt::RouteDecl {
+            span: Span::default(),
             source: "pads".into(),
             filter: RouteFilter::Cc {
                 number: 113,
@@ -2340,6 +2631,7 @@ mod tests {
             },
         });
         round_trip(&Stmt::RouteDecl {
+            span: Span::default(),
             source: "pads".into(),
             filter: RouteFilter::Note {
                 range: Some((36, 36)),
@@ -2348,6 +2640,7 @@ mod tests {
             target: RouteTarget::Scene { index: 0 },
         });
         round_trip(&Stmt::RouteDecl {
+            span: Span::default(),
             source: "pads".into(),
             filter: RouteFilter::Note {
                 range: Some((36, 48)),

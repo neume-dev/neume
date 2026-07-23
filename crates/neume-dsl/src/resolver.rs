@@ -151,7 +151,7 @@ fn resolve_module_path(base: &Path, source: &str) -> PathBuf {
 fn collect_exports(prog: &Program) -> std::collections::BTreeSet<String> {
     let mut out = std::collections::BTreeSet::new();
     for s in &prog.statements {
-        if let Stmt::ExportDecl { names } = s {
+        if let Stmt::ExportDecl { names, .. } = s {
             for n in names {
                 out.insert(n.clone());
             }

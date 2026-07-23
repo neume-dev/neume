@@ -171,12 +171,12 @@ pub fn unparse_expr(e: &Expr) -> String {
         Expr::Symbol { name } => format!(":{name}"),
         Expr::MiniString { source } => format!("\"{source}\""),
         Expr::StringLit { value } => format!("'{value}'"),
-        Expr::Identifier { name } => name.clone(),
+        Expr::Identifier { name, .. } => name.clone(),
         // Stack `||` binds tighter than Compose `>>`, which binds
         // tighter than Pipe `|>`. All three are left-associative, so
         // the left operand keeps strict-less wrapping and the right
         // operand takes `<=` wrapping to preserve a right-nested chain.
-        Expr::Pipe { left, right } => format!(
+        Expr::Pipe { left, right, .. } => format!(
             "{} |> {}",
             wrap_if_lower(left, PREC_PIPE),
             wrap_right(right, PREC_PIPE),
@@ -202,7 +202,9 @@ pub fn unparse_expr(e: &Expr) -> String {
         Expr::Unary { op, operand } => {
             format!("{op}{}", wrap_if_lower(operand, PREC_UNARY))
         }
-        Expr::Call { func, args, kwargs } => {
+        Expr::Call {
+            func, args, kwargs, ..
+        } => {
             let mut parts: Vec<String> = args.iter().map(unparse_expr).collect();
             for kw in kwargs {
                 parts.push(format!("{}={}", kw.key, unparse_expr(&kw.value)));
@@ -221,7 +223,7 @@ pub fn unparse_expr(e: &Expr) -> String {
             let parts: Vec<String> = items.iter().map(unparse_expr).collect();
             format!("({})", parts.join(", "))
         }
-        Expr::QualifiedIdent { parts } => parts.join("."),
+        Expr::QualifiedIdent { parts, .. } => parts.join("."),
         Expr::If {
             cond,
             then,
@@ -296,7 +298,7 @@ pub fn unparse_expr(e: &Expr) -> String {
             let parts: Vec<String> = items.iter().map(unparse_expr).collect();
             format!("weighted_choice [{}]", parts.join(", "))
         }
-        Expr::RecordExpr { name, fields } => {
+        Expr::RecordExpr { name, fields, .. } => {
             let parts: Vec<String> = fields
                 .iter()
                 .map(|kw| format!("{}={}", kw.key, unparse_expr(&kw.value)))
@@ -497,14 +499,15 @@ fn unparse_tempo_event(at_bar: f64, kind: &TempoKind) -> String {
 /// Unparse a single statement.
 pub fn unparse_stmt(s: &Stmt) -> String {
     match s {
-        Stmt::Directive { name, value } => format!("{name} {}", unparse_expr(value)),
-        Stmt::TempoEvent { at_bar, kind } => unparse_tempo_event(*at_bar, kind),
+        Stmt::Directive { name, value, .. } => format!("{name} {}", unparse_expr(value)),
+        Stmt::TempoEvent { at_bar, kind, .. } => unparse_tempo_event(*at_bar, kind),
         Stmt::ClickDecl {
             enabled,
             accent_on,
             volume_db,
             frequency_hz,
             accent_frequency_hz,
+            ..
         } => {
             let state = if *enabled { "on" } else { "off" };
             format!(
@@ -514,9 +517,11 @@ pub fn unparse_stmt(s: &Stmt) -> String {
                 af = format_float(f64::from(*accent_frequency_hz)),
             )
         }
-        Stmt::CountInDecl { bars } => format!("@count-in {bars} bars"),
-        Stmt::TheoryDecl { axis, value } => format!("theory {axis} : {}", unparse_expr(value)),
-        Stmt::BusDecl { name, body, attrs } => match body {
+        Stmt::CountInDecl { bars, .. } => format!("@count-in {bars} bars"),
+        Stmt::TheoryDecl { axis, value, .. } => format!("theory {axis} : {}", unparse_expr(value)),
+        Stmt::BusDecl {
+            name, body, attrs, ..
+        } => match body {
             BusBody::Target(t) => {
                 format!("bus {name}{} : {}", attrs_block(attrs), target(t))
             }
@@ -524,10 +529,12 @@ pub fn unparse_stmt(s: &Stmt) -> String {
                 format!("bus {name}{} = {}", attrs_block(attrs), unparse_expr(expr))
             }
         },
-        Stmt::VoiceDecl { name, bus, body } => {
+        Stmt::VoiceDecl {
+            name, bus, body, ..
+        } => {
             format!("voice {name} on {bus} = {}", unparse_expr(body))
         }
-        Stmt::LoopDecl { name, voices } => {
+        Stmt::LoopDecl { name, voices, .. } => {
             let mut head = format!("loop '{name}'");
             match voices {
                 SectionVoices::Unspecified => {}
@@ -548,6 +555,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             intensity,
             theory_override,
             click,
+            ..
         } => {
             let mut head = format!("section '{name}'");
             match (unit, range) {
@@ -596,6 +604,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             seed,
             state,
             handler,
+            ..
         } => {
             let voice_list = voices.join(", ");
             let mut head = format!(
@@ -632,7 +641,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             head.push_str(&indent_block(body));
             head
         }
-        Stmt::LensDecl { name, body } => match body {
+        Stmt::LensDecl { name, body, .. } => match body {
             LensBody::Short { expr } => format!("lens {name} = {}", unparse_expr(expr)),
             LensBody::Long {
                 source,
@@ -652,21 +661,22 @@ pub fn unparse_stmt(s: &Stmt) -> String {
                 out
             }
         },
-        Stmt::LetDecl { name, value } => format!("let {name} = {}", unparse_expr(value)),
-        Stmt::ImportDecl { source, alias } => {
+        Stmt::LetDecl { name, value, .. } => format!("let {name} = {}", unparse_expr(value)),
+        Stmt::ImportDecl { source, alias, .. } => {
             if alias.is_empty() {
                 format!("import '{source}'")
             } else {
                 format!("import '{source}' as {alias}")
             }
         }
-        Stmt::ExportDecl { names } => format!("export {}", names.join(", ")),
+        Stmt::ExportDecl { names, .. } => format!("export {}", names.join(", ")),
         Stmt::ModuleDecl {
             name,
             params,
             extends,
             exports,
             body,
+            ..
         } => {
             let mut head = format!("module {name}");
             if !params.is_empty() {
@@ -696,32 +706,34 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             head.push_str(&indent_block(body_lines));
             head
         }
-        Stmt::CueDecl { name, trigger } => {
+        Stmt::CueDecl { name, trigger, .. } => {
             format!("cue '{name}' = {}", unparse_expr(trigger))
         }
-        Stmt::OnCueDecl { name, body } => {
+        Stmt::OnCueDecl { name, body, .. } => {
             format!("on cue '{name}' : {}", unparse_expr(body))
         }
-        Stmt::ConstraintDecl { name, params, body } => {
+        Stmt::ConstraintDecl {
+            name, params, body, ..
+        } => {
             format!(
                 "constraint {name}({}) = {}",
                 params.join(", "),
                 unparse_expr(body)
             )
         }
-        Stmt::ZoomBlock { selector, body } => {
+        Stmt::ZoomBlock { selector, body, .. } => {
             let mut out = format!("zoom {} where", unparse_zoom_selector(selector));
             let lines: Vec<String> = body.iter().map(unparse_stmt).collect();
             out.push_str(&indent_block(lines));
             out
         }
-        Stmt::HookDecl { event, body } => {
+        Stmt::HookDecl { event, body, .. } => {
             let mut out = event.clone();
             let lines: Vec<String> = body.iter().map(unparse_stmt).collect();
             out.push_str(&indent_block(lines));
             out
         }
-        Stmt::AlbumDecl { name, value } => {
+        Stmt::AlbumDecl { name, value, .. } => {
             format!("album {name} = {}", unparse_expr(value))
         }
         Stmt::MacroDecl {
@@ -729,6 +741,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             range,
             params,
             body,
+            ..
         } => {
             let mut head = format!("macro {name}");
             if let Some(r) = range {
@@ -753,16 +766,16 @@ pub fn unparse_stmt(s: &Stmt) -> String {
                 }
             }
         }
-        Stmt::ModDecl { name, source } => {
+        Stmt::ModDecl { name, source, .. } => {
             format!("mod {name} = {}", unparse_mod_source(source))
         }
-        Stmt::SendDecl { name, chain } => {
+        Stmt::SendDecl { name, chain, .. } => {
             format!("send {name} : {}", unparse_effect_chain(chain))
         }
-        Stmt::FxDecl { track, chain } => {
+        Stmt::FxDecl { track, chain, .. } => {
             format!("fx {track} : {}", unparse_effect_chain(chain))
         }
-        Stmt::SceneDecl { name, body } => {
+        Stmt::SceneDecl { name, body, .. } => {
             let actions: Vec<String> = body.iter().map(unparse_scene_action).collect();
             format!("scene '{name}' = {}", actions.join(", "))
         }
@@ -770,6 +783,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             name,
             profile,
             attrs,
+            ..
         } => {
             let attr_parts: Vec<String> = attrs
                 .iter()
@@ -781,7 +795,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
                 attr_parts.join(", ")
             )
         }
-        Stmt::SurfaceDecl { name, body } => {
+        Stmt::SurfaceDecl { name, body, .. } => {
             let mut out = format!("surface {name}");
             let lines: Vec<String> = body.iter().map(unparse_surface_clause).collect();
             out.push_str(&indent_block(lines));
@@ -791,6 +805,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             surface,
             is_bind,
             rules,
+            ..
         } => {
             let op = if *is_bind { ":=" } else { "=" };
             let mut out = format!("mapping {surface} {op}");
@@ -798,7 +813,9 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             out.push_str(&indent_block(lines));
             out
         }
-        Stmt::ParamMapping { host, param, expr } => {
+        Stmt::ParamMapping {
+            host, param, expr, ..
+        } => {
             format!(
                 "param {host}.{} = {}",
                 render_param_name(param),
@@ -813,6 +830,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             pan,
             mute,
             solo,
+            ..
         } => {
             let mut out = format!("group {name}");
             if *submix {
@@ -840,6 +858,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             return_name,
             amount_db,
             mode,
+            ..
         } => {
             let mut out = format!("send {source} -> {return_name}");
             if amount_db.abs() > f32::EPSILON {
@@ -854,6 +873,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             name,
             port,
             channel,
+            ..
         } => {
             let mut out = format!("input {name} : midi '{port}'");
             if let Some(ch) = channel {
@@ -865,6 +885,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             source,
             filter,
             target,
+            ..
         } => {
             let mut out = format!("route {source}");
             match filter {
@@ -903,7 +924,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             }
             out
         }
-        Stmt::RecordDecl { name, fields } => {
+        Stmt::RecordDecl { name, fields, .. } => {
             let mut out = format!("record {name} where");
             let lines: Vec<String> = fields
                 .iter()
@@ -912,7 +933,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             out.push_str(&indent_block(lines));
             out
         }
-        Stmt::MidiClockDecl { body } => unparse_midi_clock(body),
+        Stmt::MidiClockDecl { body, .. } => unparse_midi_clock(body),
     }
 }
 
@@ -1140,11 +1161,12 @@ pub fn unparse(prog: &Program) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::{BarRange, BusTarget};
+    use crate::ast::{BarRange, BusTarget, Span};
 
     #[test]
     fn directive_unparses_with_leading_at_name() {
         let s = Stmt::Directive {
+            span: Span::default(),
             name: "@bpm".into(),
             value: Expr::Number {
                 value: 128.0,
@@ -1158,6 +1180,7 @@ mod tests {
     #[test]
     fn midi_clock_master_unparses() {
         let s = Stmt::MidiClockDecl {
+            span: Span::default(),
             body: MidiClockBody::Role {
                 role: MidiClockRole::Master,
                 port: "IAC Driver Bus 1".into(),
@@ -1169,6 +1192,7 @@ mod tests {
     #[test]
     fn midi_clock_slave_unparses() {
         let s = Stmt::MidiClockDecl {
+            span: Span::default(),
             body: MidiClockBody::Role {
                 role: MidiClockRole::Slave,
                 port: "Octatrack MIDI".into(),
@@ -1180,10 +1204,12 @@ mod tests {
     #[test]
     fn midi_clock_send_transport_unparses() {
         let s = Stmt::MidiClockDecl {
+            span: Span::default(),
             body: MidiClockBody::SendTransport { enabled: true },
         };
         assert_eq!(unparse_stmt(&s), "@midi-clock send-transport on");
         let s = Stmt::MidiClockDecl {
+            span: Span::default(),
             body: MidiClockBody::SendTransport { enabled: false },
         };
         assert_eq!(unparse_stmt(&s), "@midi-clock send-transport off");
@@ -1192,10 +1218,12 @@ mod tests {
     #[test]
     fn midi_clock_settings_unparse() {
         let s = Stmt::MidiClockDecl {
+            span: Span::default(),
             body: MidiClockBody::PllBandwidth { value: 0.1 },
         };
         assert_eq!(unparse_stmt(&s), "@midi-clock pll-bandwidth 0.1");
         let s = Stmt::MidiClockDecl {
+            span: Span::default(),
             body: MidiClockBody::OffsetMs { value: 3.5 },
         };
         assert_eq!(unparse_stmt(&s), "@midi-clock offset-ms 3.5");
@@ -1221,13 +1249,16 @@ mod tests {
     #[test]
     fn voice_decl_unparses_with_pipe_body() {
         let s = Stmt::VoiceDecl {
+            span: Span::default(),
             name: "kick".into(),
             bus: "drums".into(),
             body: Expr::Pipe {
+                span: Span::default(),
                 left: Box::new(Expr::MiniString {
                     source: "bd ~".into(),
                 }),
                 right: Box::new(Expr::Identifier {
+                    span: Span::default(),
                     name: "humanize".into(),
                 }),
             },
@@ -1241,6 +1272,7 @@ mod tests {
     #[test]
     fn section_with_voices_and_strategy_round_trips_format() {
         let s = Stmt::SectionDecl {
+            span: Span::default(),
             name: "A".into(),
             unit: SectionUnit::Bars,
             range: Some(BarRange { start: 0, end: 16 }),
@@ -1262,6 +1294,7 @@ mod tests {
     #[test]
     fn bus_decl_with_attrs_and_device_target() {
         let s = Stmt::BusDecl {
+            span: Span::default(),
             name: "drums".into(),
             body: BusBody::Target(BusTarget {
                 kind: PortKind::Device,
@@ -1283,6 +1316,7 @@ mod tests {
     #[test]
     fn bus_decl_with_synth_target_named_preset() {
         let s = Stmt::BusDecl {
+            span: Span::default(),
             name: "piano".into(),
             body: BusBody::Target(BusTarget {
                 kind: PortKind::Synth,
@@ -1298,6 +1332,7 @@ mod tests {
     #[test]
     fn bus_decl_with_synth_target_default_preset() {
         let s = Stmt::BusDecl {
+            span: Span::default(),
             name: "lead".into(),
             body: BusBody::Target(BusTarget {
                 kind: PortKind::Synth,
@@ -1313,6 +1348,7 @@ mod tests {
     #[test]
     fn bus_decl_with_vst3_plugin_and_preset() {
         let s = Stmt::BusDecl {
+            span: Span::default(),
             name: "prophet".into(),
             body: BusBody::Target(BusTarget {
                 kind: PortKind::Vst3,
@@ -1332,6 +1368,7 @@ mod tests {
     #[test]
     fn bus_decl_with_clap_preset_only() {
         let s = Stmt::BusDecl {
+            span: Span::default(),
             name: "c".into(),
             body: BusBody::Target(BusTarget {
                 kind: PortKind::Clap,
@@ -1351,6 +1388,7 @@ mod tests {
     fn unparse_emits_trailing_newline() {
         let p = Program {
             statements: vec![Stmt::ExportDecl {
+                span: Span::default(),
                 names: vec!["a".into(), "b".into()],
             }],
         };
@@ -1363,9 +1401,18 @@ mod tests {
     fn automate_expr_unparses() {
         let e = Expr::Automate {
             curve: "exp".into(),
-            from: Box::new(Expr::Identifier { name: "a".into() }),
-            to: Box::new(Expr::Identifier { name: "b".into() }),
-            span: Box::new(Expr::Identifier { name: "s".into() }),
+            from: Box::new(Expr::Identifier {
+                span: Span::default(),
+                name: "a".into(),
+            }),
+            to: Box::new(Expr::Identifier {
+                span: Span::default(),
+                name: "b".into(),
+            }),
+            span: Box::new(Expr::Identifier {
+                span: Span::default(),
+                name: "s".into(),
+            }),
             unit: "bars".into(),
         };
         assert_eq!(unparse_expr(&e), "automate :exp from a to b over s bars");
@@ -1374,11 +1421,15 @@ mod tests {
     #[test]
     fn mod_decl_lfo_unparses() {
         let s = Stmt::ModDecl {
+            span: Span::default(),
             name: "wob".into(),
             source: ModSource::Lfo {
                 kwargs: vec![KwArg {
                     key: "rate".into(),
-                    value: Expr::Identifier { name: "two".into() },
+                    value: Expr::Identifier {
+                        span: Span::default(),
+                        name: "two".into(),
+                    },
                 }],
             },
         };
@@ -1388,13 +1439,18 @@ mod tests {
     #[test]
     fn mod_decl_env_with_trigger_unparses() {
         let s = Stmt::ModDecl {
+            span: Span::default(),
             name: "e".into(),
             source: ModSource::Env {
                 kwargs: vec![KwArg {
                     key: "attack".into(),
-                    value: Expr::Identifier { name: "ten".into() },
+                    value: Expr::Identifier {
+                        span: Span::default(),
+                        name: "ten".into(),
+                    },
                 }],
                 trigger: Some(Expr::Identifier {
+                    span: Span::default(),
                     name: "gate".into(),
                 }),
             },
@@ -1409,8 +1465,14 @@ mod tests {
     fn weighted_choice_unparses() {
         let e = Expr::WeightedChoice {
             items: vec![
-                Expr::Identifier { name: "a".into() },
-                Expr::Identifier { name: "b".into() },
+                Expr::Identifier {
+                    span: Span::default(),
+                    name: "a".into(),
+                },
+                Expr::Identifier {
+                    span: Span::default(),
+                    name: "b".into(),
+                },
             ],
         };
         assert_eq!(unparse_expr(&e), "weighted_choice [a, b]");
@@ -1422,13 +1484,20 @@ mod tests {
             body: vec![
                 DoStmt::Let {
                     name: "x".into(),
-                    value: Expr::Identifier { name: "v".into() },
+                    value: Expr::Identifier {
+                        span: Span::default(),
+                        name: "v".into(),
+                    },
                 },
                 DoStmt::Yield {
-                    value: Expr::Identifier { name: "x".into() },
+                    value: Expr::Identifier {
+                        span: Span::default(),
+                        name: "x".into(),
+                    },
                 },
                 DoStmt::Expr {
                     value: Expr::Identifier {
+                        span: Span::default(),
                         name: "side".into(),
                     },
                 },
@@ -1446,14 +1515,23 @@ mod tests {
         let perform = Expr::Perform {
             op: "op".into(),
             args: vec![
-                Expr::Identifier { name: "a".into() },
-                Expr::Identifier { name: "b".into() },
+                Expr::Identifier {
+                    span: Span::default(),
+                    name: "a".into(),
+                },
+                Expr::Identifier {
+                    span: Span::default(),
+                    name: "b".into(),
+                },
             ],
         };
         assert_eq!(unparse_expr(&perform), "perform op(a, b)");
         let branch = Expr::Branch {
             tag: "left".into(),
-            body: Box::new(Expr::Identifier { name: "x".into() }),
+            body: Box::new(Expr::Identifier {
+                span: Span::default(),
+                name: "x".into(),
+            }),
         };
         assert_eq!(unparse_expr(&branch), "branch :left x");
         let commit = Expr::Commit {
@@ -1465,13 +1543,20 @@ mod tests {
     #[test]
     fn long_form_lens_unparses() {
         let s = Stmt::LensDecl {
+            span: Span::default(),
             name: "l".into(),
             body: LensBody::Long {
                 source: "S".into(),
                 target: "T".into(),
                 rules: vec![crate::ast::LensRule {
-                    lhs: Expr::Identifier { name: "a".into() },
-                    rhs: Expr::Identifier { name: "b".into() },
+                    lhs: Expr::Identifier {
+                        span: Span::default(),
+                        name: "a".into(),
+                    },
+                    rhs: Expr::Identifier {
+                        span: Span::default(),
+                        name: "b".into(),
+                    },
                 }],
                 complement: vec!["c".into()],
             },
@@ -1485,6 +1570,7 @@ mod tests {
     #[test]
     fn group_decl_unparses_and_round_trips_through_parser() {
         let s = Stmt::GroupDecl {
+            span: Span::default(),
             name: "drums".into(),
             submix: true,
             members: vec!["kick".into(), "snare".into()],
@@ -1507,6 +1593,7 @@ mod tests {
     #[test]
     fn send_route_unparses_and_round_trips() {
         let s = Stmt::SendRoute {
+            span: Span::default(),
             source: "drums".into(),
             return_name: "room".into(),
             amount_db: -12.0,
@@ -1557,12 +1644,14 @@ mod tests {
     #[test]
     fn input_decl_unparses_with_and_without_channel() {
         let s = Stmt::InputDecl {
+            span: Span::default(),
             name: "keys".into(),
             port: "IAC".into(),
             channel: Some(1),
         };
         assert_eq!(unparse_stmt(&s), "input keys : midi 'IAC' channel 1");
         let s = Stmt::InputDecl {
+            span: Span::default(),
             name: "pads".into(),
             port: "Push".into(),
             channel: None,
@@ -1574,6 +1663,7 @@ mod tests {
     fn route_decl_unparses_all_target_shapes() {
         use crate::ast::{RouteFilter, RouteTarget};
         let bus = Stmt::RouteDecl {
+            span: Span::default(),
             source: "keys".into(),
             filter: RouteFilter::Any,
             target: RouteTarget::Bus {
@@ -1582,6 +1672,7 @@ mod tests {
         };
         assert_eq!(unparse_stmt(&bus), "route keys -> lead");
         let cc = Stmt::RouteDecl {
+            span: Span::default(),
             source: "keys".into(),
             filter: RouteFilter::Cc {
                 number: 1,
@@ -1597,6 +1688,7 @@ mod tests {
             "route keys cc 1 -> lead.'Filter Frequency'"
         );
         let cmd = Stmt::RouteDecl {
+            span: Span::default(),
             source: "pads".into(),
             filter: RouteFilter::Cc {
                 number: 113,
@@ -1608,6 +1700,7 @@ mod tests {
         };
         assert_eq!(unparse_stmt(&cmd), "route pads cc 113 -> command 'play'");
         let scene = Stmt::RouteDecl {
+            span: Span::default(),
             source: "pads".into(),
             filter: RouteFilter::Note {
                 range: Some((36, 36)),
@@ -1620,6 +1713,7 @@ mod tests {
             "route pads note 36 channel 16 -> scene 0"
         );
         let launch = Stmt::RouteDecl {
+            span: Span::default(),
             source: "pads".into(),
             filter: RouteFilter::Note {
                 range: Some((36, 48)),
@@ -1675,6 +1769,7 @@ mod tests {
         assert_eq!(
             unparse_expr(&Expr::LoopForever {
                 body: Box::new(Expr::Identifier {
+                    span: Span::default(),
                     name: "step".into()
                 }),
             }),
@@ -1683,6 +1778,7 @@ mod tests {
         assert_eq!(
             unparse_expr(&Expr::Cycle {
                 body: Box::new(Expr::Identifier {
+                    span: Span::default(),
                     name: "ostinato".into(),
                 }),
             }),

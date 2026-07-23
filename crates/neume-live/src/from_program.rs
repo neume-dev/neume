@@ -180,7 +180,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
             Stmt::ClickDecl { enabled, .. } => {
                 session.click_default_enabled = *enabled;
             }
-            Stmt::CountInDecl { bars } => {
+            Stmt::CountInDecl { bars, .. } => {
                 session.count_in_bars = *bars;
             }
             Stmt::SectionDecl {
@@ -234,6 +234,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
             Stmt::LoopDecl {
                 name: loop_name,
                 voices,
+                ..
             } => {
                 let scene_idx = session.add_scene(loop_name);
                 place_voice_clips(
@@ -314,6 +315,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
             pan,
             mute,
             solo,
+            ..
         } = stmt
         {
             let mut g = if *submix {
@@ -342,6 +344,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
             return_name,
             amount_db,
             mode,
+            ..
         } = stmt
         {
             let mode_rt = match mode {
@@ -389,6 +392,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
                 name,
                 port,
                 channel,
+                ..
             } => {
                 session.inputs.push(InputSource {
                     name: name.clone(),
@@ -410,6 +414,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
                 source,
                 filter,
                 target,
+                ..
             } => {
                 session.routes.push(InputRoute {
                     source: source.clone(),
@@ -444,7 +449,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     //    and non-numeric parameter values are all rejected here so the
     //    insert surface never silently drops a declaration.
     for stmt in &prog.statements {
-        let Stmt::FxDecl { track, chain } = stmt else {
+        let Stmt::FxDecl { track, chain, .. } = stmt else {
             continue;
         };
         let Some(&track_idx) = track_index_by_voice.get(track) else {
@@ -517,7 +522,10 @@ fn apply_drum_param_overrides(
     session: &mut crate::session::Session,
 ) {
     for stmt in &prog.statements {
-        let Stmt::ParamMapping { host, param, expr } = stmt else {
+        let Stmt::ParamMapping {
+            host, param, expr, ..
+        } = stmt
+        else {
             continue;
         };
         let Some(&idx) = track_index_by_voice.get(host) else {
@@ -644,7 +652,10 @@ fn collect_tempo_map(sched: &Schedule) -> SessionTempoMap {
 fn collect_buses(prog: &Program) -> Result<HashMap<String, BusRoute>, FromProgramError> {
     let mut map: HashMap<String, BusRoute> = HashMap::new();
     for stmt in &prog.statements {
-        if let Stmt::BusDecl { name, body, attrs } = stmt {
+        if let Stmt::BusDecl {
+            name, body, attrs, ..
+        } = stmt
+        {
             let mut route = match body {
                 BusBody::Target(t) => match &t.kind {
                     PortKind::Synth => BusRoute {
@@ -766,7 +777,7 @@ fn normalize_osc_addr(addr: &str) -> String {
 fn first_identifier(expr: &neume_dsl::ast::Expr) -> Option<String> {
     use neume_dsl::ast::Expr;
     match expr {
-        Expr::Identifier { name } => Some(name.clone()),
+        Expr::Identifier { name, .. } => Some(name.clone()),
         Expr::Pipe { left, .. } | Expr::Compose { left, .. } | Expr::Stack { left, .. } => {
             first_identifier(left)
         }
@@ -787,7 +798,7 @@ fn collect_midi_clocks(prog: &Program) -> Vec<MidiClockSessionConfig> {
     let mut slave: Option<MidiClockSessionConfig> = None;
     let mut last_role: Option<MidiClockRole> = None;
     for stmt in &prog.statements {
-        let Stmt::MidiClockDecl { body } = stmt else {
+        let Stmt::MidiClockDecl { body, .. } = stmt else {
             continue;
         };
         match body {

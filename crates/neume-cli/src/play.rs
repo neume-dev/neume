@@ -279,6 +279,7 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
                 source,
                 filter,
                 target,
+                ..
             } = stmt
             {
                 extra_midi_routes.push(neume_live::InputRoute {

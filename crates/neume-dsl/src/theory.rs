@@ -34,7 +34,7 @@ pub fn theory(prog: &Program, theory_name: &str) -> Theory {
 
     for stmt in &prog.statements {
         match stmt {
-            Stmt::RecordDecl { name, fields } => {
+            Stmt::RecordDecl { name, fields, .. } => {
                 sorts.push(Sort::simple(name.as_str()));
                 for f in fields {
                     ops.push(field_to_op(name, f));
@@ -65,7 +65,7 @@ pub fn theory(prog: &Program, theory_name: &str) -> Theory {
                     extend_with(inner, &mut sorts, &mut ops, &mut extends);
                 }
             }
-            Stmt::LensDecl { name, body } => match body {
+            Stmt::LensDecl { name, body, .. } => match body {
                 LensBody::Long { source, target, .. } => {
                     if !sorts.iter().any(|s| s.name.as_ref() == source.as_str()) {
                         sorts.push(Sort::simple(source.as_str()));
@@ -124,7 +124,7 @@ fn extend_with(
     extends: &mut Vec<Arc<str>>,
 ) {
     match stmt {
-        Stmt::RecordDecl { name, fields } => {
+        Stmt::RecordDecl { name, fields, .. } => {
             sorts.push(Sort::simple(name.as_str()));
             for f in fields {
                 ops.push(field_to_op(name, f));

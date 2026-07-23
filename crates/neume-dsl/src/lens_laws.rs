@@ -40,6 +40,7 @@ pub fn check_lens_laws(prog: &Program) -> Result<(), ScheduleError> {
             body: LensBody::Long {
                 rules, complement, ..
             },
+            ..
         } = stmt
         {
             check_long_form(name, rules, complement)?;
@@ -118,7 +119,7 @@ fn collect_free_vars(e: &Expr, out: &mut BTreeSet<String>) {
 
 fn visit_idents(e: &Expr, f: &mut dyn FnMut(&str)) {
     match e {
-        Expr::Identifier { name } => f(name),
+        Expr::Identifier { name, .. } => f(name),
         Expr::Symbol { .. }
         | Expr::Number { .. }
         | Expr::StringLit { .. }
@@ -152,7 +153,7 @@ fn expr_children(e: &Expr) -> Vec<&Expr> {
                 out.push(&kw.value);
             }
         }
-        Expr::Pipe { left, right }
+        Expr::Pipe { left, right, .. }
         | Expr::Compose { left, right }
         | Expr::Stack { left, right } => {
             out.push(left);

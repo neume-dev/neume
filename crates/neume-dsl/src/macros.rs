@@ -77,25 +77,39 @@ fn expand_stmt(
     if depth > MAX_DEPTH {
         return Err(ScheduleError::UnknownFunction {
             name: format!("macro expansion exceeded depth {MAX_DEPTH}"),
+            span: Some(s.span()),
         });
     }
     Ok(match s {
-        Stmt::LetDecl { name, value } => Stmt::LetDecl {
+        Stmt::LetDecl { name, value, span } => Stmt::LetDecl {
             name: name.clone(),
             value: expand_expr(value, macros, depth)?,
+            span: *span,
         },
-        Stmt::VoiceDecl { name, bus, body } => Stmt::VoiceDecl {
+        Stmt::VoiceDecl {
+            name,
+            bus,
+            body,
+            span,
+        } => Stmt::VoiceDecl {
             name: name.clone(),
             bus: bus.clone(),
             body: expand_expr(body, macros, depth)?,
+            span: *span,
         },
-        Stmt::OnCueDecl { name, body } => Stmt::OnCueDecl {
+        Stmt::OnCueDecl { name, body, span } => Stmt::OnCueDecl {
             name: name.clone(),
             body: expand_expr(body, macros, depth)?,
+            span: *span,
         },
-        Stmt::CueDecl { name, trigger } => Stmt::CueDecl {
+        Stmt::CueDecl {
+            name,
+            trigger,
+            span,
+        } => Stmt::CueDecl {
             name: name.clone(),
             trigger: expand_expr(trigger, macros, depth)?,
+            span: *span,
         },
         other => other.clone(),
     })
@@ -109,10 +123,16 @@ fn expand_expr(
     if depth > MAX_DEPTH {
         return Err(ScheduleError::UnknownFunction {
             name: format!("macro expansion exceeded depth {MAX_DEPTH}"),
+            span: e.span(),
         });
     }
     Ok(match e {
-        Expr::Call { func, args, kwargs } => {
+        Expr::Call {
+            func,
+            args,
+            kwargs,
+            span,
+        } => {
             let expanded_args = args
                 .iter()
                 .map(|a| expand_expr(a, macros, depth + 1))
@@ -151,6 +171,7 @@ fn expand_expr(
                 func: func.clone(),
                 args: expanded_args,
                 kwargs: expanded_kwargs,
+                span: *span,
             }
         }
         Expr::BinOp { op, left, right } => Expr::BinOp {
@@ -162,9 +183,10 @@ fn expand_expr(
             op: op.clone(),
             operand: Box::new(expand_expr(operand, macros, depth + 1)?),
         },
-        Expr::Pipe { left, right } => Expr::Pipe {
+        Expr::Pipe { left, right, span } => Expr::Pipe {
             left: Box::new(expand_expr(left, macros, depth + 1)?),
             right: Box::new(expand_expr(right, macros, depth + 1)?),
+            span: *span,
         },
         Expr::Compose { left, right } => Expr::Compose {
             left: Box::new(expand_expr(left, macros, depth + 1)?),
@@ -235,7 +257,7 @@ fn expand_expr(
 /// that shadow.
 fn substitute(e: &Expr, bindings: &BTreeMap<String, Expr>) -> Expr {
     match e {
-        Expr::Identifier { name } => {
+        Expr::Identifier { name, .. } => {
             if let Some(v) = bindings.get(name) {
                 v.clone()
             } else {
@@ -251,7 +273,12 @@ fn substitute(e: &Expr, bindings: &BTreeMap<String, Expr>) -> Expr {
             op: op.clone(),
             operand: Box::new(substitute(operand, bindings)),
         },
-        Expr::Call { func, args, kwargs } => Expr::Call {
+        Expr::Call {
+            func,
+            args,
+            kwargs,
+            span,
+        } => Expr::Call {
             func: func.clone(),
             args: args.iter().map(|a| substitute(a, bindings)).collect(),
             kwargs: kwargs
@@ -261,10 +288,12 @@ fn substitute(e: &Expr, bindings: &BTreeMap<String, Expr>) -> Expr {
                     value: substitute(&kw.value, bindings),
                 })
                 .collect(),
+            span: *span,
         },
-        Expr::Pipe { left, right } => Expr::Pipe {
+        Expr::Pipe { left, right, span } => Expr::Pipe {
             left: Box::new(substitute(left, bindings)),
             right: Box::new(substitute(right, bindings)),
+            span: *span,
         },
         Expr::Compose { left, right } => Expr::Compose {
             left: Box::new(substitute(left, bindings)),
@@ -344,7 +373,7 @@ mod tests {
         let prog = parse(src);
         let err = expand_macros(&prog).expect_err("should explode");
         match err {
-            ScheduleError::UnknownFunction { name } => {
+            ScheduleError::UnknownFunction { name, .. } => {
                 assert!(name.contains("depth"), "{name}");
             }
             other => panic!("expected UnknownFunction, got {other:?}"),

@@ -36,8 +36,8 @@ pub use crate::ast::{
     AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, DoStmt, EffectChain,
     EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody,
     MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program,
-    SceneAction, SectionTheoryOverride, SectionUnit, SensorIndex, SensorPat, Stmt, SurfaceClause,
-    ZoomSelector,
+    SceneAction, SectionTheoryOverride, SectionUnit, SensorIndex, SensorPat, Span, Stmt,
+    SurfaceClause, ZoomSelector,
 };
 pub use crate::mini::{
     MiniError, MiniNode, MiniOptions, drum_pitch, parse_mini, parse_mini_ast, resolve_token,

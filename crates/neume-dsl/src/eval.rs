@@ -325,10 +325,10 @@ fn eval_full(
         Expr::StringLit { value } => Ok(Value::Str(value.clone())),
         Expr::MiniString { source } => Ok(Value::Mini(source.clone())),
         Expr::PitchAtom { midi, .. } => Ok(Value::Pitch(*midi)),
-        Expr::Identifier { name } => env
+        Expr::Identifier { name, .. } => env
             .lookup(name)
             .ok_or_else(|| EvalError::Unbound(name.clone())),
-        Expr::QualifiedIdent { parts } => {
+        Expr::QualifiedIdent { parts, .. } => {
             let key = parts.join(".");
             env.lookup(&key).ok_or(EvalError::Unbound(key))
         }
@@ -346,7 +346,7 @@ fn eval_full(
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(Value::Tuple(vs))
         }
-        Expr::RecordExpr { name, fields } => {
+        Expr::RecordExpr { name, fields, .. } => {
             let evald = fields
                 .iter()
                 .map(|KwArg { key, value }| {

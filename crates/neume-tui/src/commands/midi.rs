@@ -68,6 +68,7 @@ fn midi_route(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyho
             source,
             filter,
             target,
+            ..
         } = stmt
         {
             let Some(runtime) = ctx.app.runtime.as_ref() else {

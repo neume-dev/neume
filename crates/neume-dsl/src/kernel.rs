@@ -188,7 +188,7 @@ fn eval(
         Expr::Symbol { name } => Ok(Value::Symbol(name.clone())),
         Expr::StringLit { value } => Ok(Value::Str(value.clone())),
         Expr::MiniString { source } => Ok(Value::Str(source.clone())),
-        Expr::Identifier { name } => env
+        Expr::Identifier { name, .. } => env
             .get(name)
             .cloned()
             .or(Some(Value::Ident(name.clone())))
@@ -310,7 +310,7 @@ fn eval(
             numerator,
             denominator,
         } => Ok(Value::Number(*numerator as f64 / *denominator as f64)),
-        Expr::QualifiedIdent { parts } => Ok(Value::Ident(parts.join("."))),
+        Expr::QualifiedIdent { parts, .. } => Ok(Value::Ident(parts.join("."))),
         // Forms we honestly do not interpret yet. They are reported
         // explicitly so the caller knows what was missed instead of
         // silently producing a stub value.
@@ -377,6 +377,7 @@ pub fn check_kernels(prog: &Program) -> Result<(), ScheduleError> {
             state,
             handler,
             voices: _,
+            ..
         } = stmt
         {
             let handler_ops: std::collections::HashSet<&str> =

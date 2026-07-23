@@ -33,7 +33,7 @@ use crate::theory::theory as build_theory;
 /// resolves in the matching `neume-genres` registry.
 pub fn check_theory_decls(prog: &Program) -> Result<(), ScheduleError> {
     for stmt in &prog.statements {
-        if let Stmt::TheoryDecl { axis, value } = stmt {
+        if let Stmt::TheoryDecl { axis, value, .. } = stmt {
             let recipe = recipe_name_from_expr(value);
             if recipe.is_empty() {
                 continue;
@@ -54,6 +54,7 @@ pub fn check_theory_decls(prog: &Program) -> Result<(), ScheduleError> {
                 return Err(ScheduleError::UnknownRecipe {
                     axis: axis.clone(),
                     recipe,
+                    span: value.span(),
                 });
             }
         }
@@ -149,8 +150,10 @@ pub fn check_program_theory(prog: &Program, name: &str) -> Result<(), ScheduleEr
 fn recipe_name_from_expr(e: &crate::ast::Expr) -> String {
     match e {
         crate::ast::Expr::StringLit { value } => value.clone(),
-        crate::ast::Expr::Identifier { name } | crate::ast::Expr::Symbol { name } => name.clone(),
-        crate::ast::Expr::QualifiedIdent { parts } => parts.join("."),
+        crate::ast::Expr::Identifier { name, .. } | crate::ast::Expr::Symbol { name } => {
+            name.clone()
+        }
+        crate::ast::Expr::QualifiedIdent { parts, .. } => parts.join("."),
         _ => String::new(),
     }
 }
@@ -174,7 +177,7 @@ mod tests {
         let prog = parse("theory pitch : completely_made_up\n");
         let err = check_theory_decls(&prog).expect_err("should reject");
         match err {
-            ScheduleError::UnknownRecipe { axis, recipe } => {
+            ScheduleError::UnknownRecipe { axis, recipe, .. } => {
                 assert_eq!(axis, "pitch");
                 assert_eq!(recipe, "completely_made_up");
             }

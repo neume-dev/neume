@@ -165,7 +165,7 @@ fn stmt_label(stmt: &Stmt) -> String {
         Stmt::LensDecl { name, .. } => format!("lens {name}"),
         Stmt::LetDecl { name, .. } => format!("let {name}"),
         Stmt::ImportDecl { source, .. } => format!("import {source}"),
-        Stmt::ExportDecl { names } => format!("export {}", names.join(", ")),
+        Stmt::ExportDecl { names, .. } => format!("export {}", names.join(", ")),
         Stmt::ModuleDecl { name, .. } => format!("module {name}"),
         Stmt::CueDecl { name, .. } => format!("cue '{name}'"),
         Stmt::OnCueDecl { name, .. } => format!("on cue '{name}'"),
@@ -199,7 +199,7 @@ fn stmt_label(stmt: &Stmt) -> String {
         } => {
             format!("send {source} -> {return_name}")
         }
-        Stmt::TempoEvent { at_bar, kind } => match kind {
+        Stmt::TempoEvent { at_bar, kind, .. } => match kind {
             neume_dsl::ast::TempoKind::Set { bpm } => {
                 format!("tempo at bar {at_bar} = {bpm}")
             }
@@ -210,10 +210,10 @@ fn stmt_label(stmt: &Stmt) -> String {
         Stmt::ClickDecl { enabled, .. } => {
             format!("@click {}", if *enabled { "on" } else { "off" })
         }
-        Stmt::CountInDecl { bars } => format!("@count-in {bars} bars"),
+        Stmt::CountInDecl { bars, .. } => format!("@count-in {bars} bars"),
         Stmt::InputDecl { name, port, .. } => format!("input {name} : midi '{port}'"),
         Stmt::RouteDecl { source, .. } => format!("route {source}"),
-        Stmt::MidiClockDecl { body } => match body {
+        Stmt::MidiClockDecl { body, .. } => match body {
             neume_dsl::ast::MidiClockBody::Role { role, port } => {
                 let r = match role {
                     neume_dsl::ast::MidiClockRole::Master => "master",
