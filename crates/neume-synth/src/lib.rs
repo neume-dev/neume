@@ -23,6 +23,7 @@ pub mod patch;
 pub mod presets;
 pub mod sample;
 pub mod synth;
+pub mod tuning;
 pub mod voice;
 pub mod wavetable;
 
@@ -36,5 +37,6 @@ pub use patch::{FilterTopology, Patch, PatchParams, VoiceKindTag};
 pub use presets::{lookup, names};
 pub use sample::{SampleClip, SampleRegistry, SampleVoice};
 pub use synth::{DRUM_CHANNEL, DRUM_VOICE_COUNT, DefaultSynth, EVENT_QUEUE_LEN, VOICE_COUNT};
+pub use tuning::TuningTable;
 pub use voice::{SubtractiveVoice, Voice, note_to_hz};
 pub use wavetable::{WavetableRegistry, WavetableVoice};

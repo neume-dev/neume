@@ -478,6 +478,18 @@ impl WavetableVoice {
     /// Trigger a note. The table is fetched from `registry` via
     /// `patch.wavetable_id`; if absent the voice falls back to id `0`.
     pub fn note_on(&mut self, note: u8, velocity: u8, patch: &Patch, registry: &WavetableRegistry) {
+        self.note_on_at_frequency(note, velocity, note_to_hz(note), patch, registry);
+    }
+
+    /// Trigger a note at an explicitly realized frequency.
+    pub fn note_on_at_frequency(
+        &mut self,
+        note: u8,
+        velocity: u8,
+        frequency_hz: f32,
+        patch: &Patch,
+        registry: &WavetableRegistry,
+    ) {
         self.note = note;
         self.velocity = (f32::from(velocity) / 127.0).clamp(0.0, 1.0);
         self.params = patch.params;
@@ -502,7 +514,7 @@ impl WavetableVoice {
         self.pan_l = theta.cos();
         self.pan_r = theta.sin();
 
-        let f = note_to_hz(note);
+        let f = frequency_hz.max(1.0);
         self.base_freq = f;
         self.current_freq = f;
         self.z_pos = patch.wavetable_pos.clamp(0.0, 1.0);

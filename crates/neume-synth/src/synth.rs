@@ -14,11 +14,14 @@
 //! All buffers, voices, and FX state are preallocated at
 //! construction; the audio path performs no heap allocation.
 
+use std::sync::Arc;
+
 use crate::drums::{DrumKind, DrumModifiers, DrumVoice, gm_map};
 use crate::patch::Patch;
 use crate::presets;
 use crate::sample::SampleRegistry;
-use crate::voice::Voice;
+use crate::tuning::TuningTable;
+use crate::voice::{Voice, note_to_hz};
 use crate::wavetable::WavetableRegistry;
 
 /// Total polyphonic voice budget for tonal voices.
@@ -105,6 +108,7 @@ pub struct DefaultSynth {
     voices: Vec<Voice>,
     drums: Vec<DrumVoice>,
     channels: [ChannelState; 16],
+    channel_tunings: [Option<Arc<TuningTable>>; 16],
     events: Vec<PendingEvent>,
     voice_clock: u64,
     scratch: Vec<f32>,
@@ -165,6 +169,7 @@ impl DefaultSynth {
             voices,
             drums,
             channels,
+            channel_tunings: std::array::from_fn(|_| None),
             events: Vec::with_capacity(EVENT_QUEUE_LEN),
             voice_clock: 0,
             scratch: Vec::new(),
@@ -252,6 +257,22 @@ impl DefaultSynth {
     pub fn program_name(&self, channel: u8) -> &str {
         let idx = channel.min(15) as usize;
         &self.channels[idx].preset.name
+    }
+
+    /// Set the resolved tuning table for a MIDI channel.
+    ///
+    /// Callers prepare and share the table at setup or tuning-change time.
+    /// Note-on processing only reads the stored `Arc`; rendering performs no
+    /// table allocation or locking. `None` restores ordinary 12-EDO MIDI
+    /// note conversion.
+    pub fn set_channel_tuning(&mut self, channel: u8, tuning: Option<Arc<TuningTable>>) {
+        self.channel_tunings[channel.min(15) as usize] = tuning;
+    }
+
+    /// Borrow the tuning table currently assigned to a MIDI channel.
+    #[must_use]
+    pub fn channel_tuning(&self, channel: u8) -> Option<&Arc<TuningTable>> {
+        self.channel_tunings[channel.min(15) as usize].as_ref()
     }
 
     /// Write a single patch field on channel `channel` (0-based) to
@@ -426,6 +447,7 @@ impl DefaultSynth {
                     &mut self.voices,
                     &mut self.drums,
                     &mut self.channels,
+                    &self.channel_tunings,
                     &mut self.voice_clock,
                     &self.wavetables,
                     &self.samples,
@@ -546,6 +568,7 @@ impl DefaultSynth {
                     &mut self.voices,
                     &mut self.drums,
                     &mut self.channels,
+                    &self.channel_tunings,
                     &mut self.voice_clock,
                     &self.wavetables,
                     &self.samples,
@@ -726,6 +749,7 @@ fn apply_event(
     voices: &mut [Voice],
     drums: &mut [DrumVoice],
     channels: &mut [ChannelState; 16],
+    channel_tunings: &[Option<Arc<TuningTable>>; 16],
     clock: &mut u64,
     wavetables: &WavetableRegistry,
     samples: &SampleRegistry,
@@ -747,8 +771,21 @@ fn apply_event(
                 );
             } else {
                 let idx = pick_voice(voices);
-                let ch = &channels[channel as usize & 0x0F];
-                voices[idx].note_on(channel, key, vel, &ch.preset, age, wavetables, samples);
+                let channel_index = channel as usize & 0x0F;
+                let ch = &channels[channel_index];
+                let frequency_hz = channel_tunings[channel_index]
+                    .as_deref()
+                    .map_or_else(|| note_to_hz(key), |tuning| tuning.key_to_hz(key));
+                voices[idx].note_on_at_frequency(
+                    channel,
+                    key,
+                    vel,
+                    frequency_hz,
+                    &ch.preset,
+                    age,
+                    wavetables,
+                    samples,
+                );
             }
         }
         PendingKind::NoteOnDrum {
@@ -898,6 +935,44 @@ mod tests {
         synth.render_block(&mut buf, 2 * 1024);
         let energy: f32 = buf.iter().map(|s| s * s).sum();
         assert!(energy > 0.0, "synth produced no audio after note-on");
+    }
+
+    #[test]
+    fn channel_tuning_reaches_the_voice_trigger_without_silencing_it() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        let tuning = Arc::new(TuningTable::edo(24));
+        let expected_hz = tuning.key_to_hz(70);
+        synth.set_channel_tuning(3, Some(tuning));
+        synth.note_on(3, 70, 100, 0);
+
+        let mut buf = vec![0.0_f32; 2 * 1024];
+        synth.render_block(&mut buf, 1024);
+
+        let voice = synth
+            .voices
+            .iter()
+            .find(|voice| voice.channel() == 3 && voice.note() == 70)
+            .expect("tuned note should claim a voice");
+        assert!((voice.frequency_hz() - expected_hz).abs() < 0.000_1);
+        assert!((voice.frequency_hz() - note_to_hz(70)).abs() > 1.0);
+        assert!(buf.iter().any(|sample| sample.abs() > 1e-4));
+    }
+
+    #[test]
+    fn clearing_channel_tuning_restores_midi_frequency() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        synth.set_channel_tuning(0, Some(Arc::new(TuningTable::edo(24))));
+        synth.set_channel_tuning(0, None);
+        synth.note_on(0, 70, 100, 0);
+        let mut buf = vec![0.0_f32; 64];
+        synth.render_block(&mut buf, 32);
+
+        let voice = synth
+            .voices
+            .iter()
+            .find(|voice| voice.channel() == 0 && voice.note() == 70)
+            .expect("note should claim a voice");
+        assert!((voice.frequency_hz() - note_to_hz(70)).abs() < f32::EPSILON);
     }
 
     #[test]

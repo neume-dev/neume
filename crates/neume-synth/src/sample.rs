@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use crate::env::Adsr;
 use crate::patch::{Patch, PatchParams};
+use crate::voice::note_to_hz;
 
 /// One immutable mono PCM clip plus its tuning metadata.
 #[derive(Clone, Debug)]
@@ -165,6 +166,18 @@ impl SampleVoice {
     /// Trigger a note. Pulls the clip identified by `patch.sample_clip_id`
     /// from `registry`; if missing, the voice stays idle.
     pub fn note_on(&mut self, note: u8, velocity: u8, patch: &Patch, registry: &SampleRegistry) {
+        self.note_on_at_frequency(note, velocity, note_to_hz(note), patch, registry);
+    }
+
+    /// Trigger a sample at an explicitly realized target frequency.
+    pub fn note_on_at_frequency(
+        &mut self,
+        _note: u8,
+        velocity: u8,
+        frequency_hz: f32,
+        patch: &Patch,
+        registry: &SampleRegistry,
+    ) {
         self.params = patch.params;
         self.velocity = (f32::from(velocity) / 127.0).clamp(0.0, 1.0);
         self.playhead = 0.0;
@@ -178,8 +191,7 @@ impl SampleVoice {
         let clip = registry.get(patch.sample_clip_id).cloned();
         if let Some(c) = clip {
             // Playback rate combines pitch shift and source-vs-host rate.
-            let semis = f64::from(i32::from(note) - i32::from(c.root_note));
-            let pitch_ratio = 2.0_f64.powf(semis / 12.0);
+            let pitch_ratio = f64::from(frequency_hz.max(1.0)) / f64::from(note_to_hz(c.root_note));
             let sr_ratio = f64::from(c.sample_rate) / f64::from(self.sample_rate);
             self.rate = pitch_ratio * sr_ratio;
             self.clip = Some(c);

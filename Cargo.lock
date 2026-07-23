@@ -1658,6 +1658,7 @@ name = "neume-recipe"
 version = "0.1.0"
 dependencies = [
  "neume-cat",
+ "neume-synth",
  "panproto-gat",
  "proptest",
 ]

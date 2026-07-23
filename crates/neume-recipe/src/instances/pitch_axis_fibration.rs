@@ -23,7 +23,7 @@
 
 use std::sync::Arc;
 
-use crate::dyn_traits::{DynGis, GisAdapter};
+use crate::dyn_traits::{DynGis, DynTuning, GisAdapter, tuning_for_gis};
 use crate::laws::FibrationValueRoundTrip;
 use neume_cat::instances::n_edo::PitchClassN;
 use neume_cat::instances::zn::Zn;
@@ -40,6 +40,8 @@ pub struct PitchAxisBundle {
     pub name: String,
     /// Resolved pitch-axis `DynGis` instance.
     pub pitch: Arc<dyn DynGis>,
+    /// Frequency interpretation registered under the same recipe name.
+    pub tuning: Arc<dyn DynTuning>,
 }
 
 impl std::fmt::Debug for PitchAxisBundle {
@@ -47,6 +49,7 @@ impl std::fmt::Debug for PitchAxisBundle {
         f.debug_struct("PitchAxisBundle")
             .field("name", &self.name)
             .field("pitch", &self.pitch.name())
+            .field("tuning", &self.tuning.name())
             .finish()
     }
 }
@@ -96,6 +99,16 @@ fn lift_name(name: &str) -> Result<Arc<dyn DynGis>, String> {
     Ok(pitch)
 }
 
+fn lift_bundle(name: &str) -> Result<PitchAxisBundle, String> {
+    let pitch = lift_name(name)?;
+    let tuning = tuning_for_gis(Arc::clone(&pitch))?;
+    Ok(PitchAxisBundle {
+        name: name.to_owned(),
+        pitch,
+        tuning,
+    })
+}
+
 /// All registered pitch recipes — the closed Genre carrier.
 #[must_use]
 pub fn registered_recipes() -> Vec<RecipeName> {
@@ -112,10 +125,7 @@ pub fn registered_recipes() -> Vec<RecipeName> {
 pub fn registered_bundles() -> Vec<PitchAxisBundle> {
     registered_recipes()
         .into_iter()
-        .map(|name| PitchAxisBundle {
-            pitch: lift_name(&name).expect("registered recipe"),
-            name,
-        })
+        .map(|name| lift_bundle(&name).expect("registered recipe"))
         .collect()
 }
 
@@ -147,19 +157,13 @@ impl FibrationValueRoundTrip for PitchAxisFibration {
 
     fn bundle_from_value(v: &panproto_gat::ModelValue) -> Result<Self::Bundle, String> {
         match v {
-            panproto_gat::ModelValue::Str(s) => Ok(PitchAxisBundle {
-                pitch: lift_name(s)?,
-                name: s.clone(),
-            }),
+            panproto_gat::ModelValue::Str(s) => lift_bundle(s),
             other => Err(format!("PitchAxisBundle: expected Str, got {other:?}")),
         }
     }
 
     fn lift(g: &Self::Genre) -> Result<Self::Bundle, Self::LiftError> {
-        Ok(PitchAxisBundle {
-            pitch: lift_name(g)?,
-            name: g.clone(),
-        })
+        lift_bundle(g)
     }
 
     fn project(b: &Self::Bundle) -> Self::Genre {
@@ -186,7 +190,19 @@ mod tests {
     fn registered_bundles_each_resolve_to_their_name() {
         for b in registered_bundles() {
             assert_eq!(b.pitch.name(), b.name);
+            assert_eq!(b.tuning.name(), b.name);
         }
+    }
+
+    #[test]
+    fn lifted_tuning_produces_the_synth_table() {
+        let bundle = PitchAxisFibration::lift(&"24edo".to_owned()).unwrap();
+        assert!((bundle.tuning.cents(1).unwrap() - 50.0).abs() < f64::EPSILON);
+        assert_eq!(bundle.tuning.reference_hz(), 440.0);
+
+        let table = bundle.tuning.tuning_table();
+        assert_eq!(table.name, "24edo");
+        assert!((table.key_to_hz(70) - 440.0 * 2.0_f32.powf(50.0 / 1200.0)).abs() < 0.000_1);
     }
 
     #[test]

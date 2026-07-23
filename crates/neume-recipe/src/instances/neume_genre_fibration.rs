@@ -30,7 +30,8 @@ use std::sync::Arc;
 
 use crate::bridge::{BridgeRegistry, RecipeBridge};
 use crate::dyn_traits::{
-    AbelianGroupAdapter, CyclicTowerAdapter, DynAbelianGroup, DynCyclicTower, DynGis, GisAdapter,
+    AbelianGroupAdapter, CyclicTowerAdapter, DynAbelianGroup, DynCyclicTower, DynGis, DynTuning,
+    GisAdapter, tuning_for_gis,
 };
 use crate::laws::FibrationValueRoundTrip;
 use neume_cat::instances::cyclic_tower2::CyclicTower2;
@@ -56,6 +57,8 @@ pub struct NeumeBundle {
     pub genre: NeumeGenre,
     /// Resolved pitch instance.
     pub pitch: Option<Arc<dyn DynGis>>,
+    /// Concrete cents/frequency interpretation of the pitch instance.
+    pub tuning: Option<Arc<dyn DynTuning>>,
     /// Resolved rhythm instance.
     pub rhythm: Option<Arc<dyn DynCyclicTower>>,
     /// Resolved space instance.
@@ -67,6 +70,7 @@ impl std::fmt::Debug for NeumeBundle {
         f.debug_struct("NeumeBundle")
             .field("genre", &self.genre)
             .field("pitch", &self.pitch.as_ref().map(|p| p.name().to_owned()))
+            .field("tuning", &self.tuning.as_ref().map(|t| t.name().to_owned()))
             .field("rhythm", &self.rhythm.as_ref().map(|r| r.name().to_owned()))
             .field("space", &self.space.as_ref().map(|s| s.name().to_owned()))
             .finish()
@@ -85,10 +89,27 @@ fn bundle_fingerprint(bundle: &NeumeBundle) -> panproto_gat::ModelValue {
     use panproto_gat::ModelValue::{Int, List, Null, Str};
 
     let pitch = bundle.pitch.as_ref().map_or(Null, |value| {
+        let tuning = bundle.tuning.as_ref().map_or(Null, |tuning| {
+            let table = tuning.tuning_table();
+            List(vec![
+                Str(tuning.name().to_owned()),
+                Int(i64::from(table.base_key)),
+                Int(table.base_hz.to_bits().into()),
+                Int(table.period_cents.to_bits() as i64),
+                List(
+                    table
+                        .cents
+                        .iter()
+                        .map(|cents| Int(cents.to_bits() as i64))
+                        .collect(),
+                ),
+            ])
+        });
         List(vec![
             Str(value.name().to_owned()),
             List(value.carrier()),
             List(value.group_carrier()),
+            tuning,
         ])
     });
     let rhythm = bundle.rhythm.as_ref().map_or(Null, |value| {
@@ -308,9 +329,17 @@ impl FibrationValueRoundTrip for NeumeGenreFibration {
     }
 
     fn lift(g: &Self::Genre) -> Result<Self::Bundle, Self::LiftError> {
+        let pitch = g.pitch.as_deref().map(lift_pitch).transpose()?;
+        let tuning = pitch
+            .as_ref()
+            .map(|pitch| {
+                tuning_for_gis(Arc::clone(pitch)).map_err(|_| unknown("pitch tuning", pitch.name()))
+            })
+            .transpose()?;
         Ok(NeumeBundle {
             genre: g.clone(),
-            pitch: g.pitch.as_deref().map(lift_pitch).transpose()?,
+            pitch,
+            tuning,
             rhythm: g.rhythm.as_deref().map(lift_rhythm).transpose()?,
             space: g.space.as_deref().map(lift_space).transpose()?,
         })

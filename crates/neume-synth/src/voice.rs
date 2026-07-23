@@ -44,6 +44,8 @@ pub struct Voice {
     pub(crate) channel: u8,
     pub(crate) note: u8,
     pub(crate) age: u64,
+    /// Fundamental frequency selected at trigger time.
+    frequency_hz: f32,
     /// `true` when a NoteOff arrived while the channel's sustain pedal
     /// (CC64) was down: the gate stays held until the pedal lifts.
     /// Cleared on the next trigger and by a pedal-up or force-release.
@@ -75,6 +77,7 @@ impl Voice {
             channel: 0,
             note: 0,
             age: 0,
+            frequency_hz: note_to_hz(0),
             sustained: false,
             active: VoiceKindTag::Subtractive,
             subtractive: Box::new(SubtractiveVoice::new(sample_rate)),
@@ -102,6 +105,12 @@ impl Voice {
     #[must_use]
     pub fn age(&self) -> u64 {
         self.age
+    }
+
+    /// Fundamental frequency selected for the current trigger.
+    #[must_use]
+    pub fn frequency_hz(&self) -> f32 {
+        self.frequency_hz
     }
 
     /// Which engine kind is currently parked or playing in this slot.
@@ -162,27 +171,75 @@ impl Voice {
         wavetables: &WavetableRegistry,
         samples: &SampleRegistry,
     ) {
+        self.note_on_at_frequency(
+            channel,
+            key,
+            velocity,
+            note_to_hz(key),
+            patch,
+            age,
+            wavetables,
+            samples,
+        );
+    }
+
+    /// Trigger a note at an explicitly realized frequency.
+    ///
+    /// This is the tuning-aware counterpart to [`Self::note_on`]. The MIDI
+    /// key remains attached to the voice for note-off matching and sample
+    /// selection, while every pitched engine receives `frequency_hz`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn note_on_at_frequency(
+        &mut self,
+        channel: u8,
+        key: u8,
+        velocity: u8,
+        frequency_hz: f32,
+        patch: &Patch,
+        age: u64,
+        wavetables: &WavetableRegistry,
+        samples: &SampleRegistry,
+    ) {
         self.channel = channel;
         self.note = key;
         self.age = age;
+        self.frequency_hz = frequency_hz.max(1.0);
         // A fresh trigger is gated normally; drop any pedal-hold state
         // carried over from the note that previously used this slot.
         self.sustained = false;
         self.active = patch.voice_kind;
         match patch.voice_kind {
             VoiceKindTag::Subtractive => {
-                self.subtractive.note_on(channel, key, velocity, patch, age);
+                self.subtractive.note_on_at_frequency(
+                    channel,
+                    key,
+                    velocity,
+                    self.frequency_hz,
+                    patch,
+                    age,
+                );
             }
             VoiceKindTag::Wavetable => {
-                self.wavetable.note_on(key, velocity, patch, wavetables);
+                self.wavetable.note_on_at_frequency(
+                    key,
+                    velocity,
+                    self.frequency_hz,
+                    patch,
+                    wavetables,
+                );
             }
             VoiceKindTag::Sample => {
-                self.sample.note_on(key, velocity, patch, samples);
+                self.sample
+                    .note_on_at_frequency(key, velocity, self.frequency_hz, patch, samples);
             }
             VoiceKindTag::Fm => {
-                let f = note_to_hz(key);
-                self.fm
-                    .note_on(f, velocity, &patch.fm_config, patch.pan, patch.gain);
+                self.fm.note_on(
+                    self.frequency_hz,
+                    velocity,
+                    &patch.fm_config,
+                    patch.pan,
+                    patch.gain,
+                );
             }
             VoiceKindTag::Drum => {
                 // The patch's `drum_mods` carries tune / brightness /
@@ -425,7 +482,20 @@ impl SubtractiveVoice {
     }
 
     /// Trigger a note.
-    pub fn note_on(&mut self, _channel: u8, note: u8, velocity: u8, patch: &Patch, age: u64) {
+    pub fn note_on(&mut self, channel: u8, note: u8, velocity: u8, patch: &Patch, age: u64) {
+        self.note_on_at_frequency(channel, note, velocity, note_to_hz(note), patch, age);
+    }
+
+    /// Trigger a subtractive voice at an explicitly realized frequency.
+    pub fn note_on_at_frequency(
+        &mut self,
+        _channel: u8,
+        note: u8,
+        velocity: u8,
+        frequency_hz: f32,
+        patch: &Patch,
+        age: u64,
+    ) {
         // Voice-steal declick: if this voice is still sounding, seed a
         // short fade from its exact last output level. The oscillator
         // phase, filter memory, and envelopes are all reset below,
@@ -538,7 +608,7 @@ impl SubtractiveVoice {
         self.pan_l = theta.cos();
         self.pan_r = theta.sin();
 
-        let f = note_to_hz(note);
+        let f = frequency_hz.max(1.0);
         self.base_freq = f;
         self.target_freq = f;
         if !self.amp_env.is_active() || self.params.portamento <= 0.0 {

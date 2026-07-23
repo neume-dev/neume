@@ -33,5 +33,6 @@ pub use bridge::{
 
 pub use dyn_traits::{
     AbelianGroupAdapter, CyclicTowerAdapter, DynAbelianGroup, DynCyclicTower, DynGis, DynGroupoid,
-    DynOperad, GisAdapter, GroupoidAdapter, OperadAdapter,
+    DynOperad, DynTuning, GisAdapter, GroupoidAdapter, OperadAdapter, TuningAdapter,
+    tuning_for_gis,
 };

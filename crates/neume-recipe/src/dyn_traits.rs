@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use neume_cat::laws::{GroupoidValueRoundTrip, ValueRoundTrip};
 use neume_cat::traits::{AbelianGroup, CyclicTower, Gis, Group, Groupoid, Operad};
+use neume_synth::TuningTable;
 use panproto_gat::ModelValue;
 
 /// Object-safe view of a [`neume_cat::traits::Gis`] instance.
@@ -46,6 +47,89 @@ pub trait DynGis: Send + Sync {
 
     /// The finite carrier of the `G` (interval group) sort.
     fn group_carrier(&self) -> Vec<ModelValue>;
+}
+
+/// Object-safe frequency interpretation attached to a [`DynGis`].
+///
+/// The GIS continues to define pitch-class identity and translation. This
+/// companion supplies the concrete cents and frequency realization used by
+/// playback, without creating a second recipe-name registry.
+pub trait DynTuning: DynGis {
+    /// Signed degree offset in cents from the tuning reference.
+    fn cents(&self, degree: i32) -> Result<f64, String>;
+
+    /// Reference frequency in Hz.
+    fn reference_hz(&self) -> f32;
+
+    /// Clone the resolved table for assignment to a synth channel.
+    fn tuning_table(&self) -> Arc<TuningTable>;
+}
+
+/// A tuning interpretation that delegates its categorical operations to an
+/// already-resolved [`DynGis`].
+pub struct TuningAdapter {
+    gis: Arc<dyn DynGis>,
+    table: Arc<TuningTable>,
+}
+
+impl TuningAdapter {
+    /// Pair a resolved GIS with a table carrying the same recipe name.
+    #[must_use]
+    pub fn new(gis: Arc<dyn DynGis>, table: TuningTable) -> Self {
+        debug_assert_eq!(gis.name(), table.name);
+        Self {
+            gis,
+            table: Arc::new(table),
+        }
+    }
+}
+
+impl DynGis for TuningAdapter {
+    fn name(&self) -> &str {
+        self.gis.name()
+    }
+
+    fn interval(&self, a: &ModelValue, b: &ModelValue) -> Result<ModelValue, String> {
+        self.gis.interval(a, b)
+    }
+
+    fn translate(&self, a: &ModelValue, g: &ModelValue) -> Result<ModelValue, String> {
+        self.gis.translate(a, g)
+    }
+
+    fn carrier(&self) -> Vec<ModelValue> {
+        self.gis.carrier()
+    }
+
+    fn group_carrier(&self) -> Vec<ModelValue> {
+        self.gis.group_carrier()
+    }
+}
+
+impl DynTuning for TuningAdapter {
+    fn cents(&self, degree: i32) -> Result<f64, String> {
+        Ok(self.table.degree_to_cents(degree))
+    }
+
+    fn reference_hz(&self) -> f32 {
+        self.table.base_hz
+    }
+
+    fn tuning_table(&self) -> Arc<TuningTable> {
+        Arc::clone(&self.table)
+    }
+}
+
+/// Resolve the tuning interpretation registered under a GIS recipe name.
+///
+/// # Errors
+///
+/// Returns an error when the GIS has no frequency interpretation.
+pub fn tuning_for_gis(gis: Arc<dyn DynGis>) -> Result<Arc<dyn DynTuning>, String> {
+    let name = gis.name().to_owned();
+    let table = TuningTable::named(&name)
+        .ok_or_else(|| format!("pitch recipe `{name}` has no tuning interpretation"))?;
+    Ok(Arc::new(TuningAdapter::new(gis, table)))
 }
 
 /// Wrapper bridging a generic [`Gis`] impl into the object-safe [`DynGis`].
