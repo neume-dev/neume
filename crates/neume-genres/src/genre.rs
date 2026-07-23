@@ -5,10 +5,10 @@
 //! orthogonal axes plus optional parameter bindings, idiom
 //! preferences, and a list of parent genres it refines.
 //!
-//! This crate ships only the data carrier and the registry of named
-//! genre inhabitations. The colimit-based `compose_genres` operator
-//! (panproto pushout over a shared sub-genre) lives on top of the
-//! panproto Theory layer and is a separate piece of work.
+//! The [`crate::compose::compose_genres`] operator combines these
+//! records with the crate's certified default-mediated pushout
+//! algebra. That operation is a fixed-shape feature monoid, not a
+//! categorical colimit over a shared sub-genre.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -70,8 +70,8 @@ pub struct Genre {
     /// generators per role.
     pub generator_preferences: HashMap<String, Vec<String>>,
 
-    /// Names of genres this one refines; the colimit operator walks
-    /// the transitive closure.
+    /// Names of genres this one refines; composition walks the
+    /// transitive closure in encounter order.
     pub refines: Vec<String>,
     /// Bibliographic / scholarly references.
     pub references: Vec<String>,

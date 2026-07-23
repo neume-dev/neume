@@ -77,7 +77,7 @@ $\mathbf{Sch}$ is small (every Schema is finite), so colimits and limits exist. 
 
 Objects are `Genre` values (records over an axis-set). Morphisms are *refinement arrows*: a morphism $g_1 \to g_2$ exists when $g_2$'s axis bindings refine $g_1$'s. The category's terminal object is the *generic* genre (no axis bindings); initial object does not exist (no genre is below all others).
 
-Pushouts in $\mathbf{Genre}$ implement genre composition (see [Explanation: genre pushout](../genre-pushout.md) and the formal treatment in this chapter under "Limits and colimits" below).
+The runtime `Genre` record composition is a default-mediated, right-biased monoid on fixed-shape feature values. It is deliberately scoped more narrowly than a categorical pushout; see [Genre pushout algebra](../genre-pushout.md). The recipe fibration carries a separate abstract `Pushout3` model.
 
 ## The category $\mathbf{Bundle}$
 
@@ -131,11 +131,11 @@ The implementation is in [`crates/neume-dsl/src/eval.rs::Value`](https://github.
 
 We work in finitely complete and cocomplete categories where possible:
 
-- $\mathbf{Set}$, $\mathbf{Pat}$, $\mathbf{Lens}$, $\mathbf{Sch}$, $\mathbf{Genre}$, $\mathbf{Bundle}$ all have finite products, finite coproducts, pushouts, and pullbacks.
-- Pushouts are used for: genre composition ($\mathbf{Genre}$), three-way merge of revisions ($\mathbf{Sch}$), recipe-bundle composition ($\mathbf{Bundle}$).
+- The categorical models for $\mathbf{Set}$, $\mathbf{Pat}$, $\mathbf{Lens}$, $\mathbf{Sch}$, and $\mathbf{Bundle}$ provide the finite constructions used by their implementations.
+- Certified categorical pushouts are used for three-way schema merge ($\mathbf{Sch}$) and recipe-bundle composition ($\mathbf{Bundle}$). Concrete `Genre` feature records use the separately certified default-mediated monoid described above.
 - Coproducts (disjoint sums) are used for: handler chains ($\mathbf{Set}$ of `Handler`s), olog union ($\mathbf{Olog}$).
 
-For each pushout, the universal property gives the unique mediating morphism. The implementation verifies this by `panproto_gat::check_model` against the colimit axioms.
+Where a categorical pushout is claimed, the model is checked against its declared colimit equations. The concrete genre merge instead checks identity and associativity with `check_monoid_model`; it makes no universal-property claim.
 
 ## Partiality
 

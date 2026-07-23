@@ -1,105 +1,114 @@
-# Genre pushout composition
+# Genre pushout algebra
 
-`neume genres compose techno dub` produces a new genre that is the *pushout* of techno and dub in the category of genres. The result has techno's beat structure and dub's effect routing; the shared bindings agree because they overlap on the same recipes. This chapter explains what the pushout means categorically and what the implementation guarantees.
+`neume genres compose techno dub` combines registered genres with a default-mediated merge. The result keeps equal values, fills default-valued fields from either side, recursively merges records, and preserves the encounter order of list-valued preferences.
 
-## In plain terms
+The implementation calls this operation a pushout because the default value mediates the two inputs. Its certified claim is an algebraic one: on closed, fixed-shape feature values under the default `take_right` policy, it is an associative monoid with the feature default as identity. It does not claim that arbitrary JSON merging constructs a categorical colimit with a universal mediating arrow.
 
-Two genres can be combined. The result inherits each genre's per-axis choices, with a *policy* deciding what happens when both genres bind the same axis to different recipes. The default policy is "right wins" (the second operand takes precedence); other policies pick the more specialised recipe, left-wins, or fail loudly.
+## The certified laws
 
-The categorical name for this operation is the *pushout*. The interesting bit is that pushouts compose associatively and respect lifts, so a chain of compositions does not depend on grouping.
-
-## The pushout in $\mathbf{Genre}$
-
-A *pushout* is a colimit shape:
+Write the merge as $x \star y$ and the feature default as $e$. The checked equations are:
 
 $$
 \begin{aligned}
-\text{given } & f: A \to B, \quad g: A \to C, \\
-\text{construct } & B +_A C \quad \text{with maps } i: B \to B+_A C, \quad j: C \to B+_A C, \\
-\text{satisfying } & i \circ f = j \circ g, \\
-\text{and universally:} & \\
-& \text{for any other }(D, i', j')\text{ with } i' \circ f = j' \circ g, \\
-& \text{there is a unique } h: B+_A C \to D \text{ with } h \circ i = i' \text{ and } h \circ j = j'.
+e \star x &= x, \\
+x \star e &= x, \\
+(x \star y) \star z &= x \star (y \star z).
 \end{aligned}
 $$
 
-In $\mathbf{Genre}$, $A$ is the *shared parent* of two genres (their common ancestor in the inheritance tree). $B$ and $C$ are the two genres being composed. The pushout $B +_A C$ is the colimit: the smallest genre containing both $B$'s specialisations and $C$'s specialisations consistent with the shared parent $A$.
-
-When $A$ is empty (the two genres have no common parent), the pushout reduces to a *coproduct* (disjoint union of bindings). When $A$ is exactly one of $B$ or $C$, the pushout reduces to the more specialised one.
-
-## The conflict policy
-
-When `B` and `C` both bind axis $X$ to different recipes, the policy chooses. The conflict policies live in [`crates/neume-genres/src/conflict_policies.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/conflict_policies.rs):
-
-| Policy | What it does on `B.X` vs `C.X` conflict |
-| --- | --- |
-| `right_wins` | Choose `C.X`. Default. |
-| `left_wins` | Choose `B.X`. |
-| `prefer_specialised` | If `C.X` refines `B.X` (or vice versa), choose the refinement. |
-| `fail` | Error and refuse the composition. |
-
-User-defined policies are registered through `register_policy(name, fn)`.
-
-The policy is *not* part of the categorical pushout proper; the categorical pushout *requires* the two genres to agree on their shared restriction (the diagram must commute). The policy is a pragma that resolves what would otherwise be a refusal: "we'd refuse to compose, but with a policy of 'right_wins' the composition proceeds with C's binding".
-
-## The colimit-preservation axiom
-
-The fibration in [Recipe fibration](./recipe-fibration.md) lifts recipes through genre morphisms. The colimit-preservation axiom says: lifting through a pushout gives the same result as pushing out lifts.
-
-Formally: if `b1` is a bundle over `B` and `b2` is a bundle over `C`, with their restrictions to `A` agreeing, then
+The implementation also preserves equal inputs:
 
 $$
-\mathsf{lift}_{B+_A C}(b_1 \cup b_2) \;=\; \mathsf{lift}_B(b_1) \cup \mathsf{lift}_C(b_2).
+x \star x = x.
 $$
 
-The check-model harness in [`crates/neume-recipe/src/laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/laws.rs) verifies this on the registered fibration instances.
+The operation is not commutative. Scalar conflicts use the later value under `take_right`, and array merging preserves first encounter order.
 
-## Why pushouts are the right operation
+`compose_is_certified_monoid` in `crates/neume-genres/src/compose.rs` uses `neume_cat::laws::check_monoid_model` to enumerate every assignment over a finite, merge-closed `PitchFeatures` carrier. The carrier varies scalar names and ordered tag arrays, so the model exercises recursive record merging, default mediation, right-biased scalar conflicts, and ordered deduplicating array union. The test separately checks idempotence for every carrier element.
 
-A naive "union of bindings" would be commutative but not associative for refinement-respecting compositions. A pushout is associative and respects the parent relation: composing `techno` and `dub` then composing the result with `minimal` produces the same genre as `techno` composed with the pushout of `dub` and `minimal`.
+The scope matters. `serde_json::Value` permits a path to change type between operands, such as an object on one side and a number on the other. The fixed-shape feature types do not do that, and the monoid certification does not extend to arbitrary type-changing JSON.
 
-This matters because the registry's user-defined genres are organised as a *tree* (each genre extends one or more parents). Composing two leaves of the tree should walk up to their common ancestor, then combine; the pushout is exactly that walk.
+## Recursive merge rules
+
+For `pushout_value(left, right, default, policy)`:
+
+1. Equal sides keep their shared value.
+2. A side equal to `default` yields to the other side.
+3. `null` yields to a non-null value.
+4. Two objects merge key by key, using the corresponding nested default.
+5. Two arrays concatenate with order-preserving deduplication.
+6. Every other unequal pair is a scalar conflict handled by the selected policy.
+
+Omitting a policy selects `take_right`.
+
+## Conflict policies
+
+The six built-in policies have precise scalar behavior:
+
+| Policy | Result for unequal `left`, `right` | Scalar laws |
+| --- | --- | --- |
+| `take_left` | `left` | Associative and idempotent; not commutative. |
+| `take_right` | `right` | Associative and idempotent; not commutative. |
+| `mean_numeric` | Arithmetic mean | Commutative and idempotent; not associative. Rejects non-numbers. |
+| `min_numeric` | Smaller number | Associative, commutative, and idempotent. Rejects non-numbers. |
+| `max_numeric` | Larger number | Associative, commutative, and idempotent. Rejects non-numbers. |
+| `error` | No value | Keeps equal values and rejects unequal ones, so it is an idempotent partial operation rather than a total monoid. |
+
+These laws describe the scalar resolver itself. The recursive merge adds ordered array union, so choosing a commutative numeric resolver does not make arbitrary feature documents commutative. Custom registered policies provide their own callback and carry no law guarantee unless their owner supplies one.
+
+## Refinement order
+
+`compose_genres` first expands each named genre's transitive `refines` closure. It deduplicates that flattened sequence in encounter order, then folds the pushout algebra from left to right. Under `take_right`, later refinements override earlier scalar choices while retaining non-conflicting fields and ordered preferences.
+
+This is why the operation's order is visible and intentional:
+
+```text
+neume genres compose techno dub
+neume genres compose dub techno
+```
+
+The two commands may differ when both genres provide unequal non-default scalar values.
 
 ## CLI
 
 ```text
 neume genres compose techno dub
+neume genres compose techno dub --policy take_left
+neume genres compose techno dub --policy error
+neume genres compose techno dub --name techno-dub
 ```
 
-Walks the genre tree, finds the common ancestor (or `null` if disjoint), constructs the pushout. Output is a `Genre` value printed as JSON.
-
-```text
-neume genres compose techno dub --policy right_wins
-neume genres compose techno dub --policy left_wins
-neume genres compose techno dub --policy fail
-```
-
-The `--policy` flag selects the conflict resolution.
-
-## Why this matters for performance / composition
-
-Real-world tracks live in the pushout of several genres. The Rominimal lineage is the pushout of `microhouse` and `dub`; an Afro-Cuban / disco fusion is the pushout of `salsa_dura` and `nu_disco`. By giving these compositions a formal name, neume can:
-
-- Verify the composition is well-formed (the pushout is non-trivial, the policies resolve).
-- Project the composition onto a specific axis (the pad's pitch recipe is the lifted pushout pitch recipe).
-- Bridge between the composed genre and a sibling composed genre (e.g. *rominimal* to *afrohouse*) by composing the bridges through the pushout's universal arrow.
-
-Without the categorical structure, the workspace would have to bake every such fusion into a separate hand-rolled genre value. With it, fusion is a one-line `compose` call.
+The command prints a transient `Genre` as JSON. It does not mutate the built-in registry.
 
 ## Implementation
 
-The pushout function lives at [`crates/neume-genres/src/compose.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/compose.rs):
+The public functions live in `crates/neume-genres/src/compose.rs`:
 
-```rust
-pub fn pushout(g1: &Genre, g2: &Genre, policy: ConflictPolicy) -> Result<Genre, ComposeError>;
-pub fn compose_genres(g1_name: &str, g2_name: &str) -> Result<Genre, ComposeError>;
+```rust,ignore
+pub fn pushout<T>(
+    left: &T,
+    right: &T,
+    policy: Option<&str>,
+) -> Result<T, ComposeError>
+where
+    T: Default + Serialize + DeserializeOwned;
+
+pub fn pushout_genres(
+    left: &Genre,
+    right: &Genre,
+    name: &str,
+    policy: Option<&str>,
+) -> Result<Genre, ComposeError>;
+
+pub fn compose_genres(
+    names: &[&str],
+    result_name: Option<&str>,
+    policy: Option<&str>,
+) -> Result<Genre, ComposeError>;
 ```
-
-The implementation walks the genre tree to find the common ancestor, takes the union of bindings, applies the policy on conflicts. The result is registered as a transient `Genre` value (it does not modify the registry).
 
 ## See also
 
 - [Reference: genres](../reference/genres.md)
+- [How-to: compose genres](../how-to/compose-genres.md)
 - [Explanation: recipe fibration](./recipe-fibration.md)
-- [Explanation: semantics — domains](./semantics/02-domains.md) for the formal $\mathbf{Genre}$ category.
-- Implementation: [`crates/neume-genres/src/compose.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/compose.rs).

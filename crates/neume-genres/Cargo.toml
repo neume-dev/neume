@@ -19,3 +19,6 @@ neume-lens     = { path = "../neume-lens" }
 serde          = { workspace = true }
 serde_json     = { workspace = true }
 thiserror      = { workspace = true }
+
+[dev-dependencies]
+neume-cat = { path = "../neume-cat" }

@@ -116,7 +116,7 @@ Terms used across the book, with one-sentence definitions and pointers to the ch
 
 **Projection bus.** A bus defined as `bus NAME = EXPR` (an expression over other buses), rather than bound to an external target. See [Bus targets](./reference/bus-targets.md).
 
-**Pushout.** A colimit shape. Used for genre composition, recipe-bundle composition, and three-way schema merge. See [Genre pushout](./explanation/genre-pushout.md).
+**Pushout.** A colimit shape in category theory. Neume uses certified categorical pushouts for recipe-bundle and schema composition, and a separately scoped default-mediated pushout algebra for genre feature merging. See [Genre pushout algebra](./explanation/genre-pushout.md).
 
 ## R
 

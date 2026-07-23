@@ -1,4 +1,4 @@
-# Compose genres by pushout
+# Compose genres with the pushout algebra
 
 To combine two registered genres into a hybrid:
 
@@ -6,47 +6,41 @@ To combine two registered genres into a hybrid:
 neume genres compose techno dub
 ```
 
-Output is a JSON description of the resulting `Genre` (pulled from each genre's recipe bindings, with conflicts resolved by the default `right_wins` policy).
+Output is a JSON description of the resulting transient `Genre`, with scalar conflicts resolved by the default `take_right` policy.
 
 ## Choose a policy
 
 ```text
-neume genres compose techno dub --policy right_wins
-neume genres compose techno dub --policy left_wins
-neume genres compose techno dub --policy prefer_specialised
-neume genres compose techno dub --policy fail
+neume genres compose techno dub --policy take_right
+neume genres compose techno dub --policy take_left
+neume genres compose techno dub --policy mean_numeric
+neume genres compose techno dub --policy min_numeric
+neume genres compose techno dub --policy max_numeric
+neume genres compose techno dub --policy error
 ```
 
-`right_wins` (default): the second operand's binding takes precedence on conflicts.
-`left_wins`: first operand wins.
-`prefer_specialised`: if one binding refines the other, choose the refinement.
-`fail`: error and refuse.
+`take_right` (default) chooses the second operand, while `take_left` chooses the first. The three numeric policies require numeric conflicting values and compute their mean, minimum, or maximum. `error` refuses unequal conflicts.
 
 ## Inspect the result
 
-```text
-neume genres show 'techno+dub'
-```
-
-Prints the per-axis bindings of the composed genre. The composition's name follows the convention `parent1+parent2` unless explicitly named.
+The compose command prints the result directly. It does not mutate the registry, so a later `genres show` command cannot retrieve it unless application code registers it separately. The default name is the input names joined with ` + `; `--name` supplies another name.
 
 ## Programmatic API
 
-```rust
-use neume_genres::{compose_genres, ConflictPolicy};
+```rust,ignore
+use neume_genres::compose_genres;
 
-let combined = compose_genres("techno", "dub")?;
+let combined = compose_genres(&["techno", "dub"], None, None)?;
 ```
 
 Or with policy:
 
-```rust
-use neume_genres::{pushout, genre, policy};
+```rust,ignore
+use neume_genres::{genre, pushout_genres};
 
-let g1 = genre("techno")?;
-let g2 = genre("dub")?;
-let p  = policy("prefer_specialised")?;
-let combined = pushout(g1, g2, p)?;
+let g1 = genre("techno").expect("registered genre");
+let g2 = genre("dub").expect("registered genre");
+let combined = pushout_genres(&g1, &g2, "techno + dub", Some("take_left"))?;
 ```
 
 ## In a `.neu` file
@@ -62,11 +56,11 @@ theory groove : dub.groove           # dub's groove recipe
 theory rhythm : techno.rhythm
 ```
 
-Or use a composed genre directly through `theory genre : techno+dub` (if it has been registered as a named genre under that name).
+Application code may serialize or explicitly register the returned genre if it needs to reuse that transient result later.
 
 ## See also
 
 - [Reference: genres](../reference/genres.md)
 - [Reference: recipes](../reference/recipes.md)
-- [Explanation: genre pushout](../explanation/genre-pushout.md)
+- [Explanation: genre pushout algebra](../explanation/genre-pushout.md)
 - [Explanation: recipe fibration](../explanation/recipe-fibration.md)

@@ -32,7 +32,7 @@ The round-trip axiom is: `project(genre, lift(genre, value)) = value`. The check
 
 ### `pushout(g1, g2)`
 
-Compose two genres at their shared refinement. Formally a pushout in $\mathbf{Genre}$; intuitively the "least upper bound" of two genres' bindings.
+Compose two abstract `GenreKey` values at their shared refinement. This is the recipe fibration's checked `Pushout3` algebra, distinct from the recursive concrete `Genre` feature merge documented in [Genre pushout algebra](./genre-pushout.md).
 
 The colimit-preservation axiom is: if `b1` is a bundle over `g1` and `b2` is a bundle over `g2`, then the pushout of `b1` and `b2` (in $\mathbf{Bundle}$) projects to `pushout(g1, g2)` under the fibration.
 
@@ -78,6 +78,6 @@ The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aar
 
 - [Reference: recipes](../reference/recipes.md)
 - [Reference: genres](../reference/genres.md)
-- [Explanation: genre pushout](./genre-pushout.md)
+- [Explanation: genre pushout algebra](./genre-pushout.md)
 - [Explanation: semantics — statements](./semantics/04-statements.md) for the theory-binding semantics.
 - Implementation: [`crates/neume-recipe/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-recipe).

@@ -1,21 +1,23 @@
-//! Genre composition by colimit-pushout.
+//! Genre composition by a certified default-mediated pushout algebra.
 //!
 //! [`compose_genres`] takes a list of genre names and returns their
-//! pushout in the genre schema category. The transitive
-//! `refines`-closure of every input is flattened, deduplicated in
-//! encounter order, and pushed-out left to right; the result's
-//! per-axis features are the colimit of every contributor's, its
-//! parameter bindings merge field-by-field with conflicts routed
-//! through the registered conflict policies, and its preferences
-//! and references concatenate (deduplicated, preserving order).
+//! merged genre. The transitive `refines`-closure of every input is
+//! flattened, deduplicated in encounter order, and merged left to
+//! right; the result's per-axis features combine every contributor,
+//! parameter-binding conflicts go through the registered policies,
+//! and preferences and references concatenate with
+//! order-preserving deduplication.
 //!
-//! Per-axis Features values are pushed out by serialising both
-//! sides plus the type's `Default::default()` to `serde_json::Value`
-//! and recursing through the JSON tree: equal values keep, default
-//! values yield to non-default ones, nested objects merge
-//! recursively against their nested defaults, arrays dedup-concat,
-//! and scalar conflicts go through `apply_policy` (default
-//! `take_right`).
+//! Per-axis `Features` values are serialized with their
+//! `Default::default()` value and merged recursively. On a
+//! fixed-shape feature carrier, the default `take_right` policy is
+//! certified by `neume_cat::laws::check_monoid_model`: the default
+//! value is a two-sided identity and the merge is associative.
+//! Equal operands are also idempotent. It is intentionally not
+//! commutative because later refinements win scalar conflicts and
+//! array order is retained. The certification does not claim the
+//! universal property of a categorical colimit, nor does it cover
+//! arbitrary JSON values whose types change at the same path.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -46,7 +48,7 @@ pub enum ComposeError {
     Serde(#[from] serde_json::Error),
 }
 
-/// Pushout three-way over `(left, right, default)` JSON values.
+/// Default-mediated merge over `(left, right, default)` JSON values.
 ///
 /// - Equal sides keep that value.
 /// - If `left` matches `default`, the result is `right` (and vice versa).
@@ -105,7 +107,7 @@ pub fn pushout_value(
     }
 }
 
-/// Pushout two values of any `Default + serde`-derived type.
+/// Merge two values of any `Default + serde`-derived type.
 pub fn pushout<T>(left: &T, right: &T, policy: Option<&str>) -> Result<T, ComposeError>
 where
     T: Default + Serialize + DeserializeOwned,
@@ -179,7 +181,7 @@ fn merge_generator_prefs(
     out
 }
 
-/// Pushout of two genres into one named result.
+/// Merge two genres into one named result.
 pub fn pushout_genres(
     left: &Genre,
     right: &Genre,
@@ -245,7 +247,7 @@ fn flatten_refines(
     Ok(())
 }
 
-/// Compose a chain of registered genres by colimit pushout.
+/// Compose a chain of registered genres with the pushout algebra.
 ///
 /// `result_name = None` defaults the resulting genre's name to
 /// `names.join(" + ")`. `policy = None` resolves scalar conflicts
@@ -282,6 +284,72 @@ pub fn compose_genres(
 mod tests {
     use super::*;
     use crate::genre::genre;
+    use neume_cat::laws::check_monoid_model;
+    use neume_cat::theories::section_metadata;
+    use neume_features::PitchFeatures;
+
+    fn finite_pitch_feature_carrier() -> Vec<PitchFeatures> {
+        let names = ["", "alpha", "beta"];
+        let tag_lists: [Option<&[&str]>; 6] = [
+            None,
+            Some(&[]),
+            Some(&["a"]),
+            Some(&["b"]),
+            Some(&["a", "b"]),
+            Some(&["b", "a"]),
+        ];
+        let mut carrier = Vec::with_capacity(names.len() * tag_lists.len());
+        for name in names {
+            for tags in tag_lists {
+                let mut feature = PitchFeatures {
+                    name: name.to_owned(),
+                    ..PitchFeatures::default()
+                };
+                if let Some(tags) = tags {
+                    feature
+                        .parameters
+                        .insert("tags".to_owned(), serde_json::json!(tags));
+                }
+                carrier.push(feature);
+            }
+        }
+        carrier
+    }
+
+    #[test]
+    fn compose_is_certified_monoid() {
+        let carrier = finite_pitch_feature_carrier();
+        // SectionMetadata is the workspace's existing
+        // noncommutative-monoid theory: its sort and operation names
+        // are domain labels, while its equations are exactly the
+        // two identity laws plus associativity required here.
+        let violations = check_monoid_model(
+            "GenreFeaturePushout-finite",
+            &section_metadata::theory(),
+            section_metadata::METADATA,
+            section_metadata::EMPTY_OP,
+            section_metadata::MERGE_OP,
+            &carrier,
+            PitchFeatures::default(),
+            |left, right| {
+                pushout(left, right, Some("take_right"))
+                    .expect("take_right is total on the fixed-shape carrier")
+            },
+        )
+        .expect("check finite feature model");
+
+        assert!(
+            violations.is_empty(),
+            "genre feature pushout violates monoid axioms: {violations:#?}"
+        );
+        for feature in &carrier {
+            assert_eq!(
+                pushout(feature, feature, Some("take_right")).unwrap(),
+                *feature,
+                "pushout must be idempotent"
+            );
+        }
+    }
 
     #[test]
     fn pushout_value_takes_non_default_side() {

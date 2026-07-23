@@ -1,6 +1,6 @@
 # Device profiles
 
-A *device profile* describes a piece of external hardware: USB identity, MIDI port roles, channel layout, CC table, capabilities. Profiles live in TOML files and compose by pushout (the same colimit mechanism as genres).
+A *device profile* describes a piece of external hardware: USB identity, MIDI port roles, channel layout, CC table, capabilities. Profiles live in TOML files and compose by their own profile pushout rules.
 
 The schema is defined in [`crates/neume-devices/src/profile.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-devices/src/profile.rs).
 

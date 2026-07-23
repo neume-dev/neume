@@ -12,6 +12,28 @@
 //! source string is stored verbatim, and a callback resolves
 //! conflicts. When the panproto-expr crate is wired in, the
 //! source-string evaluation path will replace the callback.
+//!
+//! The built-in scalar policies have these algebraic properties:
+//!
+//! - `take_left`: returns the left value; associative and idempotent,
+//!   but not commutative.
+//! - `take_right`: returns the right value; associative and
+//!   idempotent, but not commutative. This is the default used by
+//!   genre composition.
+//! - `mean_numeric`: returns the arithmetic mean of two numbers;
+//!   commutative and idempotent, but not associative.
+//! - `min_numeric`: returns the smaller number; associative,
+//!   commutative, and idempotent.
+//! - `max_numeric`: returns the larger number; associative,
+//!   commutative, and idempotent.
+//! - `error`: returns an equal pair unchanged and rejects every
+//!   unequal pair, so it is an idempotent partial operation rather
+//!   than a total monoid operation.
+//!
+//! These are properties of the scalar conflict resolvers. The whole
+//! recursive merge also includes ordered array union, so only the
+//! fixed-shape `take_right` feature algebra is currently certified
+//! as a monoid.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, RwLock};
@@ -321,6 +343,63 @@ mod tests {
             apply_policy("error", &l, &r),
             Err(PolicyError::Refused { .. })
         ));
+    }
+
+    #[test]
+    fn built_in_scalar_law_profiles_are_pinned() {
+        let a = serde_json::json!(1.0);
+        let b = serde_json::json!(3.0);
+        let c = serde_json::json!(7.0);
+
+        for name in ["take_left", "take_right", "min_numeric", "max_numeric"] {
+            let ab = apply_policy(name, &a, &b).unwrap();
+            let bc = apply_policy(name, &b, &c).unwrap();
+            assert_eq!(
+                apply_policy(name, &ab, &c).unwrap(),
+                apply_policy(name, &a, &bc).unwrap(),
+                "{name} must be associative"
+            );
+        }
+
+        for name in [
+            "take_left",
+            "take_right",
+            "mean_numeric",
+            "min_numeric",
+            "max_numeric",
+        ] {
+            assert_eq!(
+                apply_policy(name, &a, &a).unwrap(),
+                a,
+                "{name} must be idempotent"
+            );
+        }
+
+        for name in ["mean_numeric", "min_numeric", "max_numeric"] {
+            assert_eq!(
+                apply_policy(name, &a, &b).unwrap(),
+                apply_policy(name, &b, &a).unwrap(),
+                "{name} must be commutative"
+            );
+        }
+
+        let mean_ab = apply_policy("mean_numeric", &a, &b).unwrap();
+        let mean_bc = apply_policy("mean_numeric", &b, &c).unwrap();
+        assert_ne!(
+            apply_policy("mean_numeric", &mean_ab, &c).unwrap(),
+            apply_policy("mean_numeric", &a, &mean_bc).unwrap(),
+            "mean_numeric is intentionally not associative"
+        );
+        assert_ne!(
+            apply_policy("take_left", &a, &b).unwrap(),
+            apply_policy("take_left", &b, &a).unwrap(),
+            "take_left is intentionally not commutative"
+        );
+        assert_ne!(
+            apply_policy("take_right", &a, &b).unwrap(),
+            apply_policy("take_right", &b, &a).unwrap(),
+            "take_right is intentionally not commutative"
+        );
     }
 
     #[test]

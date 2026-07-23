@@ -2,7 +2,7 @@
 
 A *genre* is a coherent multi-axis bundle of recipes plus a few axis-spanning parameters (groove templates, bass cells, position patterns). The registry lives at [`crates/neume-genres/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-genres).
 
-Genres are first-class composable: two genres can be combined via pushout (a colimit) to produce a hybrid genre that retains the agreement of both.
+Genres are first-class composable: two genres can be combined with a default-mediated pushout algebra to produce a hybrid genre.
 
 ## Surface
 
@@ -24,7 +24,7 @@ neume genres list --parent house        -- list children of `house`
 neume genres show techno                -- dump techno's recipe bindings
 neume genres tree techno                -- inheritance / extension chain
 neume genres path techno detroit_techno -- shared ancestors between two genres
-neume genres compose techno dub         -- pushout of two genres
+neume genres compose techno dub         -- merge two genres
 ```
 
 ## Genre as a record
@@ -58,40 +58,42 @@ The registry ships mathematical primitives only; specific cultural conventions l
 
 User-defined genres (techno, house, microhouse, jazz, fugue, raga, ...) live in `.neu` files that compose these mathematical primitives. See [How-to: add a recipe](../how-to/add-recipe.md).
 
-## Composition by pushout
+## Composition by pushout algebra
 
-Two genres compose via pushout (colimit):
+Two genres compose with a recursive, default-mediated merge:
 
 ```text
 neume genres compose techno dub
 ```
 
-The pushout takes the union of both genres' axis bindings; axis conflicts are resolved by a `ConflictPolicy`. Default policy is `right_wins`: the second genre's binding takes precedence on conflicts.
+Equal values remain unchanged, default-valued fields yield to non-default fields, objects merge recursively, and arrays concatenate with order-preserving deduplication. Scalar conflicts are resolved by a `ConflictPolicy`. The default is `take_right`, so the later genre wins scalar conflicts.
 
 ```text
-neume genres compose techno dub --policy right_wins
-neume genres compose techno dub --policy left_wins
-neume genres compose techno dub --policy fail        -- error on conflict
+neume genres compose techno dub --policy take_right
+neume genres compose techno dub --policy take_left
+neume genres compose techno dub --policy error
 ```
 
-The categorical claim is that the result is the colimit in the category of genres, witnessed by `check_model` of the colimit axioms (round-trip, colimit-preservation under lift). See [Explanation: genre pushout](../explanation/genre-pushout.md).
+On a closed, fixed-shape `PitchFeatures` carrier, the default merge is exhaustively checked with `check_monoid_model`: `Default::default()` is a two-sided identity and composition is associative. Equal operands are idempotent. The operation is not commutative, and this certification is not a claim that arbitrary JSON merging satisfies the universal property of a categorical colimit. See [Explanation: genre pushout algebra](../explanation/genre-pushout.md).
 
 ## Conflict policies
 
 Registered in [`crates/neume-genres/src/conflict_policies.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/conflict_policies.rs):
 
-| Policy | Conflict resolution |
-| --- | --- |
-| `right_wins` | Right operand's binding wins (default). |
-| `left_wins` | Left operand's binding wins. |
-| `fail` | Error on conflict; require explicit resolution. |
-| `prefer_specialised` | If one binding subsumes the other, choose the specialised one. |
+| Policy | Conflict resolution | Scalar laws |
+| --- | --- | --- |
+| `take_left` | Return the left value. | Associative and idempotent; not commutative. |
+| `take_right` | Return the right value (default). | Associative and idempotent; not commutative. |
+| `mean_numeric` | Return the arithmetic mean; reject non-numbers. | Commutative and idempotent; not associative. |
+| `min_numeric` | Return the smaller number; reject non-numbers. | Associative, commutative, and idempotent. |
+| `max_numeric` | Return the larger number; reject non-numbers. | Associative, commutative, and idempotent. |
+| `error` | Keep equal values and reject unequal values. | Idempotent partial operation, not a total monoid. |
 
-User-defined policies are registered through `register_policy(name, fn)`.
+These laws describe the scalar resolvers. Ordered array union remains noncommutative. User-defined policies are registered through `register_policy` and carry no automatic law guarantee.
 
 ## See also
 
 - [Reference: recipes](./recipes.md) for per-axis recipes.
-- [Explanation: genre pushout](../explanation/genre-pushout.md)
-- [How-to: compose genres by pushout](../how-to/compose-genres.md)
+- [Explanation: genre pushout algebra](../explanation/genre-pushout.md)
+- [How-to: compose genres](../how-to/compose-genres.md)
 - Implementation: [`crates/neume-genres/src/genre.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/genre.rs).

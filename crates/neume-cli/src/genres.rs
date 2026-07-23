@@ -25,8 +25,8 @@ pub enum GenresAction {
         /// Genre identifier.
         name: String,
     },
-    /// Compose a chain of named genres by colimit pushout and print
-    /// the resulting JSON.
+    /// Compose a chain of named genres with the certified pushout
+    /// algebra and print the resulting JSON.
     Compose {
         /// Genre identifiers to compose; order matters under the
         /// `take_right` default conflict policy.
