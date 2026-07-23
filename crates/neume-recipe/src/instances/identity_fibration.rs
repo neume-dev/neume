@@ -24,6 +24,7 @@ pub struct IdentityFibration;
 impl FibrationValueRoundTrip for IdentityFibration {
     type Genre = i64;
     type Bundle = i64;
+    type LiftError = std::convert::Infallible;
 
     fn genre_to_value(g: &Self::Genre) -> panproto_gat::ModelValue {
         panproto_gat::ModelValue::Int(*g)
@@ -47,8 +48,8 @@ impl FibrationValueRoundTrip for IdentityFibration {
         }
     }
 
-    fn lift(g: &Self::Genre) -> Self::Bundle {
-        *g
+    fn lift(g: &Self::Genre) -> Result<Self::Bundle, Self::LiftError> {
+        Ok(*g)
     }
 
     fn project(b: &Self::Bundle) -> Self::Genre {
@@ -71,7 +72,10 @@ mod tests {
     #[test]
     fn round_trip_is_identity() {
         for g in -2..=2_i64 {
-            assert_eq!(IdentityFibration::project(&IdentityFibration::lift(&g)), g);
+            assert_eq!(
+                IdentityFibration::project(&IdentityFibration::lift(&g).unwrap()),
+                g
+            );
         }
     }
 
@@ -92,10 +96,11 @@ mod tests {
     fn lift_commutes_with_pushout() {
         for a in -2..=2_i64 {
             for b in -2..=2_i64 {
-                let lhs = IdentityFibration::lift(&IdentityFibration::pushout_genre(&a, &b));
+                let lhs =
+                    IdentityFibration::lift(&IdentityFibration::pushout_genre(&a, &b)).unwrap();
                 let rhs = IdentityFibration::pushout_bundle(
-                    &IdentityFibration::lift(&a),
-                    &IdentityFibration::lift(&b),
+                    &IdentityFibration::lift(&a).unwrap(),
+                    &IdentityFibration::lift(&b).unwrap(),
                 );
                 assert_eq!(lhs, rhs);
             }

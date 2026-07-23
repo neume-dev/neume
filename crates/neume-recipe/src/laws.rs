@@ -21,6 +21,8 @@ pub trait FibrationValueRoundTrip: Send + Sync + 'static {
     type Genre: Clone + Send + Sync + 'static;
     /// Carrier of the `Bundle` sort.
     type Bundle: Clone + Send + Sync + 'static;
+    /// Failure raised when a base value cannot be resolved into its fibre.
+    type LiftError: std::fmt::Display + Send + Sync + 'static;
 
     /// Project a `Genre` value to a [`panproto_gat::ModelValue`].
     fn genre_to_value(g: &Self::Genre) -> ModelValue;
@@ -41,7 +43,7 @@ pub trait FibrationValueRoundTrip: Send + Sync + 'static {
     fn bundle_from_value(v: &ModelValue) -> Result<Self::Bundle, String>;
 
     /// Cartesian lift from base to total category.
-    fn lift(g: &Self::Genre) -> Self::Bundle;
+    fn lift(g: &Self::Genre) -> Result<Self::Bundle, Self::LiftError>;
     /// Forgetful projection from total category to base.
     fn project(b: &Self::Bundle) -> Self::Genre;
     /// Three-way pushout in the base.
@@ -69,7 +71,8 @@ pub fn fibration_model<F: FibrationValueRoundTrip>(
 
     model.add_op(fibration::LIFT_OP, |args: &[ModelValue]| {
         let g = F::genre_from_value(&args[0]).map_err(GatError::ModelError)?;
-        Ok(F::bundle_to_value(&F::lift(&g)))
+        let bundle = F::lift(&g).map_err(|error| GatError::ModelError(error.to_string()))?;
+        Ok(F::bundle_to_value(&bundle))
     });
     model.add_op(fibration::PROJECT_OP, |args: &[ModelValue]| {
         let b = F::bundle_from_value(&args[0]).map_err(GatError::ModelError)?;

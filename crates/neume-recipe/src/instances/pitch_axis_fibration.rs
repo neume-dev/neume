@@ -69,40 +69,41 @@ impl Eq for PitchAxisBundle {}
 ///
 /// Panics on unknown names (the carrier we test against is closed under
 /// the pushout, so the panic is unreachable from any `check_model` run).
-fn lift_name(name: &str) -> Arc<dyn DynGis> {
-    match name {
-        "twelve_tet" => Arc::new(GisAdapter::<PitchClassN<12>, Zn<12>>::new(
-            "twelve_tet",
+fn lift_name(name: &str) -> Result<Arc<dyn DynGis>, String> {
+    let pitch: Arc<dyn DynGis> = match name {
+        "12tet" => Arc::new(GisAdapter::<PitchClassN<12>, Zn<12>>::new(
+            "12tet",
             PitchClassN::<12>::carrier,
             Zn::<12>::carrier,
         )),
-        "nineteen_edo" => Arc::new(GisAdapter::<PitchClassN<19>, Zn<19>>::new(
-            "nineteen_edo",
+        "19edo" => Arc::new(GisAdapter::<PitchClassN<19>, Zn<19>>::new(
+            "19edo",
             PitchClassN::<19>::carrier,
             Zn::<19>::carrier,
         )),
-        "twenty_two_edo" => Arc::new(GisAdapter::<PitchClassN<22>, Zn<22>>::new(
-            "twenty_two_edo",
+        "22edo" => Arc::new(GisAdapter::<PitchClassN<22>, Zn<22>>::new(
+            "22edo",
             PitchClassN::<22>::carrier,
             Zn::<22>::carrier,
         )),
-        "twenty_four_edo" => Arc::new(GisAdapter::<PitchClassN<24>, Zn<24>>::new(
-            "twenty_four_edo",
+        "24edo" => Arc::new(GisAdapter::<PitchClassN<24>, Zn<24>>::new(
+            "24edo",
             PitchClassN::<24>::carrier,
             Zn::<24>::carrier,
         )),
-        other => panic!("PitchAxisFibration: unknown recipe `{other}`"),
-    }
+        other => return Err(format!("unknown pitch recipe `{other}`")),
+    };
+    Ok(pitch)
 }
 
 /// All registered pitch recipes — the closed Genre carrier.
 #[must_use]
 pub fn registered_recipes() -> Vec<RecipeName> {
     vec![
-        "nineteen_edo".into(),
-        "twelve_tet".into(),
-        "twenty_four_edo".into(),
-        "twenty_two_edo".into(),
+        "12tet".into(),
+        "19edo".into(),
+        "22edo".into(),
+        "24edo".into(),
     ]
 }
 
@@ -112,7 +113,7 @@ pub fn registered_bundles() -> Vec<PitchAxisBundle> {
     registered_recipes()
         .into_iter()
         .map(|name| PitchAxisBundle {
-            pitch: lift_name(&name),
+            pitch: lift_name(&name).expect("registered recipe"),
             name,
         })
         .collect()
@@ -125,6 +126,7 @@ pub struct PitchAxisFibration;
 impl FibrationValueRoundTrip for PitchAxisFibration {
     type Genre = RecipeName;
     type Bundle = PitchAxisBundle;
+    type LiftError = String;
 
     fn genre_to_value(g: &Self::Genre) -> panproto_gat::ModelValue {
         panproto_gat::ModelValue::Str(g.clone())
@@ -146,18 +148,18 @@ impl FibrationValueRoundTrip for PitchAxisFibration {
     fn bundle_from_value(v: &panproto_gat::ModelValue) -> Result<Self::Bundle, String> {
         match v {
             panproto_gat::ModelValue::Str(s) => Ok(PitchAxisBundle {
-                pitch: lift_name(s),
+                pitch: lift_name(s)?,
                 name: s.clone(),
             }),
             other => Err(format!("PitchAxisBundle: expected Str, got {other:?}")),
         }
     }
 
-    fn lift(g: &Self::Genre) -> Self::Bundle {
-        PitchAxisBundle {
-            pitch: lift_name(g),
+    fn lift(g: &Self::Genre) -> Result<Self::Bundle, Self::LiftError> {
+        Ok(PitchAxisBundle {
+            pitch: lift_name(g)?,
             name: g.clone(),
-        }
+        })
     }
 
     fn project(b: &Self::Bundle) -> Self::Genre {
@@ -172,7 +174,7 @@ impl FibrationValueRoundTrip for PitchAxisFibration {
     /// `lift ∘ pushout_genre`, the unique definition that satisfies
     /// `colimit_preservation`.
     fn pushout_bundle(a: &Self::Bundle, b: &Self::Bundle) -> Self::Bundle {
-        Self::lift(&Self::pushout_genre(&a.name, &b.name))
+        Self::lift(&Self::pushout_genre(&a.name, &b.name)).expect("registered recipe")
     }
 }
 
@@ -190,7 +192,7 @@ mod tests {
     #[test]
     fn lift_then_project_is_identity_on_registered_recipes() {
         for name in registered_recipes() {
-            let bundle = PitchAxisFibration::lift(&name);
+            let bundle = PitchAxisFibration::lift(&name).unwrap();
             assert_eq!(PitchAxisFibration::project(&bundle), name);
         }
     }
@@ -200,10 +202,11 @@ mod tests {
         for a in registered_recipes() {
             for b in registered_recipes() {
                 let lhs = PitchAxisFibration::pushout_bundle(
-                    &PitchAxisFibration::lift(&a),
-                    &PitchAxisFibration::lift(&b),
+                    &PitchAxisFibration::lift(&a).unwrap(),
+                    &PitchAxisFibration::lift(&b).unwrap(),
                 );
-                let rhs = PitchAxisFibration::lift(&PitchAxisFibration::pushout_genre(&a, &b));
+                let rhs =
+                    PitchAxisFibration::lift(&PitchAxisFibration::pushout_genre(&a, &b)).unwrap();
                 assert_eq!(lhs, rhs);
             }
         }

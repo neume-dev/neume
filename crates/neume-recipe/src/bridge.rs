@@ -34,7 +34,7 @@ pub type BridgeFn = Arc<dyn Fn(&ModelValue) -> Result<ModelValue, String> + Send
 
 /// A typed cross-recipe bridge.
 pub struct RecipeBridge {
-    /// Bridge name (e.g. `"twelve_tet_to_twenty_four_edo"`).
+    /// Bridge name (e.g. `"12tet_to_24edo"`).
     pub name: String,
     /// Source domain (its `name()` is the source recipe).
     pub src: Arc<dyn DynGis>,
@@ -181,7 +181,7 @@ use neume_cat::instances::zn::Zn;
 
 fn dyn_gis_twelve() -> Arc<dyn DynGis> {
     Arc::new(GisAdapter::<PitchClassN<12>, Zn<12>>::new(
-        "twelve_tet",
+        "12tet",
         PitchClassN::<12>::carrier,
         Zn::<12>::carrier,
     ))
@@ -189,7 +189,7 @@ fn dyn_gis_twelve() -> Arc<dyn DynGis> {
 
 fn dyn_gis_nineteen() -> Arc<dyn DynGis> {
     Arc::new(GisAdapter::<PitchClassN<19>, Zn<19>>::new(
-        "nineteen_edo",
+        "19edo",
         PitchClassN::<19>::carrier,
         Zn::<19>::carrier,
     ))
@@ -197,7 +197,7 @@ fn dyn_gis_nineteen() -> Arc<dyn DynGis> {
 
 fn dyn_gis_twenty_four() -> Arc<dyn DynGis> {
     Arc::new(GisAdapter::<PitchClassN<24>, Zn<24>>::new(
-        "twenty_four_edo",
+        "24edo",
         PitchClassN::<24>::carrier,
         Zn::<24>::carrier,
     ))
@@ -218,7 +218,7 @@ fn as_i64(v: &ModelValue) -> Result<i64, String> {
 #[must_use]
 pub fn twelve_to_twenty_four_edo() -> RecipeBridge {
     RecipeBridge::exact(
-        "twelve_tet_to_twenty_four_edo",
+        "12tet_to_24edo",
         dyn_gis_twelve(),
         dyn_gis_twenty_four(),
         Arc::new(|v: &ModelValue| {
@@ -268,14 +268,7 @@ pub fn twelve_to_nineteen_edo() -> RecipeBridge {
         }
     }
 
-    RecipeBridge::approximate(
-        "twelve_tet_to_nineteen_edo",
-        src,
-        tgt,
-        forward,
-        backward,
-        complement,
-    )
+    RecipeBridge::approximate("12tet_to_19edo", src, tgt, forward, backward, complement)
 }
 
 /// The lossy bridge `twenty_four_edo → twelve_tet` via halving
@@ -305,14 +298,7 @@ pub fn twenty_four_edo_to_twelve_tet() -> RecipeBridge {
         }
     }
 
-    RecipeBridge::approximate(
-        "twenty_four_edo_to_twelve_tet",
-        src,
-        tgt,
-        forward,
-        backward,
-        complement,
-    )
+    RecipeBridge::approximate("24edo_to_12tet", src, tgt, forward, backward, complement)
 }
 
 /// The lossy bridge `nineteen_edo → twelve_tet` via nearest-degree
@@ -342,14 +328,7 @@ pub fn nineteen_edo_to_twelve_tet() -> RecipeBridge {
         }
     }
 
-    RecipeBridge::approximate(
-        "nineteen_edo_to_twelve_tet",
-        src,
-        tgt,
-        forward,
-        backward,
-        complement,
-    )
+    RecipeBridge::approximate("19edo_to_12tet", src, tgt, forward, backward, complement)
 }
 
 // ============================================================================
@@ -495,11 +474,11 @@ mod tests {
     fn registry_contains_all_four_bundled_bridges() {
         let reg = default_registry();
         assert_eq!(reg.len(), 4);
-        assert!(reg.get("twelve_tet", "twenty_four_edo").is_some());
-        assert!(reg.get("twenty_four_edo", "twelve_tet").is_some());
-        assert!(reg.get("twelve_tet", "nineteen_edo").is_some());
-        assert!(reg.get("nineteen_edo", "twelve_tet").is_some());
-        assert!(reg.get("twelve_tet", "nonexistent").is_none());
+        assert!(reg.get("12tet", "24edo").is_some());
+        assert!(reg.get("24edo", "12tet").is_some());
+        assert!(reg.get("12tet", "19edo").is_some());
+        assert!(reg.get("19edo", "12tet").is_some());
+        assert!(reg.get("12tet", "nonexistent").is_none());
     }
 
     #[test]
@@ -509,8 +488,8 @@ mod tests {
         // forward image lies in the even sublattice of 24-EDO where the
         // inverse halve is exact.
         let reg = default_registry();
-        let fwd = reg.get("twelve_tet", "twenty_four_edo").unwrap();
-        let bwd = reg.get("twenty_four_edo", "twelve_tet").unwrap();
+        let fwd = reg.get("12tet", "24edo").unwrap();
+        let bwd = reg.get("24edo", "12tet").unwrap();
         for x in fwd.src.carrier() {
             let y = fwd.apply_forward(&x).unwrap();
             let xx = bwd.apply_forward(&y).unwrap();

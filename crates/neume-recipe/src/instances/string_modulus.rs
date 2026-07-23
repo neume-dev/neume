@@ -2,7 +2,7 @@
 //! `Bundle = (RecipeName, Modulus)`.
 //!
 //! Models the simplest real fibration over neume Genre: a pitch recipe is
-//! a string name (`"twelve_tet"`, `"sruti_22"`, etc.); the bundle is the
+//! a string name (`"12tet"`, `"sruti_22"`, etc.); the bundle is the
 //! name plus the resolved cyclic-group modulus (`12`, `22`, ...). The lift
 //! is a pure function on names; the projection is the first projection; the
 //! pushout on Genres is lex-max on names; the pushout on Bundles must be
@@ -32,10 +32,10 @@ fn registry() -> &'static HashMap<&'static str, u32> {
     static REG: OnceLock<HashMap<&'static str, u32>> = OnceLock::new();
     REG.get_or_init(|| {
         let mut m = HashMap::new();
-        m.insert("twelve_tet", 12);
-        m.insert("nineteen_edo", 19);
-        m.insert("twenty_two_edo", 22);
-        m.insert("twenty_four_edo", 24);
+        m.insert("12tet", 12);
+        m.insert("19edo", 19);
+        m.insert("22edo", 22);
+        m.insert("24edo", 24);
         m
     })
 }
@@ -53,6 +53,7 @@ pub struct StringModulusFibration;
 impl FibrationValueRoundTrip for StringModulusFibration {
     type Genre = RecipeName;
     type Bundle = ResolvedRecipe;
+    type LiftError = std::convert::Infallible;
 
     fn genre_to_value(g: &Self::Genre) -> panproto_gat::ModelValue {
         panproto_gat::ModelValue::Str(g.clone())
@@ -101,9 +102,9 @@ impl FibrationValueRoundTrip for StringModulusFibration {
     /// Lift looks up the modulus in the registry. Names absent from the
     /// registry get modulus 0 (a sentinel that the carrier guards against
     /// by only including registered names).
-    fn lift(g: &Self::Genre) -> Self::Bundle {
+    fn lift(g: &Self::Genre) -> Result<Self::Bundle, Self::LiftError> {
         let modulus = registry().get(g.as_str()).copied().unwrap_or(0);
-        (g.clone(), modulus)
+        Ok((g.clone(), modulus))
     }
 
     fn project(b: &Self::Bundle) -> Self::Genre {
@@ -123,7 +124,7 @@ impl FibrationValueRoundTrip for StringModulusFibration {
     /// whenever the picked Genre's registered modulus differs from
     /// `max(m1, m2)`.
     fn pushout_bundle(a: &Self::Bundle, b: &Self::Bundle) -> Self::Bundle {
-        Self::lift(&Self::pushout_genre(&a.0, &b.0))
+        Self::lift(&Self::pushout_genre(&a.0, &b.0)).unwrap()
     }
 }
 
@@ -153,15 +154,18 @@ mod tests {
 
     #[test]
     fn lift_returns_known_modulus() {
-        assert_eq!(StringModulusFibration::lift(&"twelve_tet".into()).1, 12);
-        assert_eq!(StringModulusFibration::lift(&"sruti_22".into()).1, 0); // unregistered
-        assert_eq!(StringModulusFibration::lift(&"twenty_two_edo".into()).1, 22);
+        assert_eq!(StringModulusFibration::lift(&"12tet".into()).unwrap().1, 12);
+        assert_eq!(
+            StringModulusFibration::lift(&"sruti_22".into()).unwrap().1,
+            0
+        ); // unregistered
+        assert_eq!(StringModulusFibration::lift(&"22edo".into()).unwrap().1, 22);
     }
 
     #[test]
     fn round_trip_holds_on_registered_names() {
         for name in registered_names() {
-            let bundle = StringModulusFibration::lift(&name);
+            let bundle = StringModulusFibration::lift(&name).unwrap();
             assert_eq!(StringModulusFibration::project(&bundle), name);
         }
     }
@@ -170,11 +174,12 @@ mod tests {
     fn pushout_bundle_is_lift_of_genre_pushout() {
         for n1 in registered_names() {
             for n2 in registered_names() {
-                let b1 = StringModulusFibration::lift(&n1);
-                let b2 = StringModulusFibration::lift(&n2);
+                let b1 = StringModulusFibration::lift(&n1).unwrap();
+                let b2 = StringModulusFibration::lift(&n2).unwrap();
                 let lhs = StringModulusFibration::pushout_bundle(&b1, &b2);
                 let rhs =
-                    StringModulusFibration::lift(&StringModulusFibration::pushout_genre(&n1, &n2));
+                    StringModulusFibration::lift(&StringModulusFibration::pushout_genre(&n1, &n2))
+                        .unwrap();
                 assert_eq!(lhs, rhs);
             }
         }

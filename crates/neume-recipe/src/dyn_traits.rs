@@ -30,7 +30,7 @@ use panproto_gat::ModelValue;
 /// `group_carrier` enumerate the finite carriers used by `check_model`
 /// certifications and by neume's recipe-bridge synthesis.
 pub trait DynGis: Send + Sync {
-    /// Registered recipe name (e.g. `"twelve_tet"`, `"n_shruti:22"`).
+    /// Registered recipe name (e.g. `"12tet"`, `"n_shruti:22"`).
     fn name(&self) -> &str;
 
     /// The unique group element `g` such that `translate(a, g) = b`.
@@ -126,12 +126,12 @@ mod tests {
     #[test]
     fn twelve_tet_adapter_round_trips_interval_and_translate() {
         let adapter: Arc<dyn DynGis> = Arc::new(GisAdapter::<PitchClassN<12>, Z12>::new(
-            "twelve_tet",
+            "12tet",
             PitchClassN::<12>::carrier,
             Z12::carrier,
         ));
 
-        assert_eq!(adapter.name(), "twelve_tet");
+        assert_eq!(adapter.name(), "12tet");
         assert_eq!(adapter.carrier().len(), 12);
         assert_eq!(adapter.group_carrier().len(), 12);
 
@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn twelve_tet_adapter_translate_then_interval_round_trips() {
         let adapter: Arc<dyn DynGis> = Arc::new(GisAdapter::<PitchClassN<12>, Z12>::new(
-            "twelve_tet",
+            "12tet",
             PitchClassN::<12>::carrier,
             Z12::carrier,
         ));
