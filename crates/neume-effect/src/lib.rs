@@ -2,15 +2,10 @@
 //!
 //! Effect Theory + free-monad Term + Handler trait for neume's DSL.
 //!
-//! Unifies the four DSL interpreters (kernel free-monad in
-//! `neume-dsl/src/kernel.rs`, schedule evaluator in
-//! `neume-dsl/src/schedule.rs`, bridge interpreter in
-//! `neume-dsl/src/bridge.rs`, denote-to-schema in
-//! `neume-dsl/src/denote.rs`) under one free-monad evaluator: a
-//! [`Term`] built over [`panproto_gat::ModelValue`] effect results,
-//! parameterized by [`Handler`]. Each interpreter becomes a
-//! `Handler` implementation that interprets the relevant subset of the
-//! effect signature.
+//! Provides a shared effect vocabulary and a [`Term`] free monad over
+//! [`panproto_gat::ModelValue`] results, parameterized by [`Handler`].
+//! Handlers can wrap the schedule, lens, bridge, schema, and kernel
+//! interpreters while preserving their domain-specific result types.
 //!
 //! The Effect signature has eight families:
 //!

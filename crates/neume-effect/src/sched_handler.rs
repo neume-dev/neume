@@ -7,8 +7,8 @@
 //! - `emit(value)`: record `value` as an event observed at the
 //!   current cursor; returns `Null`.
 //!
-//! Rejects every other operation kind, and every effect from a
-//! different family, so it composes cleanly with
+//! Leaves every other operation kind and every effect from a
+//! different family unhandled, so it composes cleanly with
 //! [`crate::handler::Chain`].
 //!
 //! # Mathematical content
@@ -53,17 +53,14 @@ impl SchedHandler {
 impl Handler for SchedHandler {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Sched {
-            return Err(HandlerError::Rejected(format!(
-                "SchedHandler rejects {:?}",
-                effect.family
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         match effect.kind.as_str() {
             "advance" => {
                 let n = match effect.args {
                     ModelValue::Int(n) => n,
                     _ => {
-                        return Err(HandlerError::Rejected("advance: expected Int".into()));
+                        return Err(HandlerError::failed(effect, "expected Int argument"));
                     }
                 };
                 self.tick = self.tick.saturating_add(n);
@@ -73,9 +70,7 @@ impl Handler for SchedHandler {
                 self.emitted.push((self.tick, effect.args.clone()));
                 Ok(ModelValue::Null)
             }
-            other => Err(HandlerError::Rejected(format!(
-                "SchedHandler unknown kind: {other}"
-            ))),
+            _ => Err(HandlerError::unhandled(effect)),
         }
     }
 }
@@ -186,7 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_kind_is_rejected() {
+    fn unknown_kind_is_unhandled() {
         let mut h = SchedHandler::new();
         let err = h
             .handle(&Effect::new(
@@ -195,11 +190,11 @@ mod tests {
                 ModelValue::Null,
             ))
             .unwrap_err();
-        assert!(matches!(err, HandlerError::Rejected(_)));
+        assert!(matches!(err, HandlerError::Unhandled { .. }));
     }
 
     #[test]
-    fn wrong_family_is_rejected() {
+    fn wrong_family_is_unhandled() {
         let mut h = SchedHandler::new();
         let err = h
             .handle(&Effect::new(
@@ -208,11 +203,11 @@ mod tests {
                 ModelValue::Null,
             ))
             .unwrap_err();
-        assert!(matches!(err, HandlerError::Rejected(_)));
+        assert!(matches!(err, HandlerError::Unhandled { .. }));
     }
 
     #[test]
-    fn non_int_advance_is_rejected() {
+    fn non_int_advance_fails() {
         let mut h = SchedHandler::new();
         let err = h
             .handle(&Effect::new(
@@ -221,6 +216,6 @@ mod tests {
                 ModelValue::Str("not-int".into()),
             ))
             .unwrap_err();
-        assert!(matches!(err, HandlerError::Rejected(_)));
+        assert!(matches!(err, HandlerError::Failed { .. }));
     }
 }

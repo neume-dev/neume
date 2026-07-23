@@ -9,8 +9,8 @@
 //! - `next() -> Int`: produce the next deterministic 63-bit
 //!   value from the PRNG and update the internal state.
 //!
-//! Rejects every other operation kind, and every effect from a
-//! different family, so it composes cleanly with
+//! Leaves every other operation kind and every effect from a
+//! different family unhandled, so it composes cleanly with
 //! [`crate::handler::Chain`].
 //!
 //! # Mathematical content
@@ -77,17 +77,14 @@ impl KernelHandler {
 impl Handler for KernelHandler {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Kernel {
-            return Err(HandlerError::Rejected(format!(
-                "KernelHandler rejects {:?}",
-                effect.family
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         match effect.kind.as_str() {
             "seed" => {
                 let n = match effect.args {
                     ModelValue::Int(n) => n,
                     _ => {
-                        return Err(HandlerError::Rejected("seed: expected Int".into()));
+                        return Err(HandlerError::failed(effect, "expected Int argument"));
                     }
                 };
                 self.reseed(n as u64);
@@ -100,9 +97,7 @@ impl Handler for KernelHandler {
                 let masked = (raw >> 1) as i64;
                 Ok(ModelValue::Int(masked))
             }
-            other => Err(HandlerError::Rejected(format!(
-                "KernelHandler unknown kind: {other}"
-            ))),
+            _ => Err(HandlerError::unhandled(effect)),
         }
     }
 }
@@ -216,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_kind_is_rejected() {
+    fn unknown_kind_is_unhandled() {
         let mut h = KernelHandler::new();
         let err = h
             .handle(&Effect::new(
@@ -225,11 +220,11 @@ mod tests {
                 ModelValue::Null,
             ))
             .unwrap_err();
-        assert!(matches!(err, HandlerError::Rejected(_)));
+        assert!(matches!(err, HandlerError::Unhandled { .. }));
     }
 
     #[test]
-    fn wrong_family_is_rejected() {
+    fn wrong_family_is_unhandled() {
         let mut h = KernelHandler::new();
         let err = h
             .handle(&Effect::new(
@@ -238,6 +233,19 @@ mod tests {
                 ModelValue::Int(1),
             ))
             .unwrap_err();
-        assert!(matches!(err, HandlerError::Rejected(_)));
+        assert!(matches!(err, HandlerError::Unhandled { .. }));
+    }
+
+    #[test]
+    fn non_int_seed_fails() {
+        let mut h = KernelHandler::new();
+        let err = h
+            .handle(&Effect::new(
+                EffectFamily::Kernel,
+                "seed",
+                ModelValue::Str("not-int".into()),
+            ))
+            .unwrap_err();
+        assert!(matches!(err, HandlerError::Failed { .. }));
     }
 }

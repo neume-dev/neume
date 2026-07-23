@@ -28,8 +28,8 @@
 //!
 //! ## Composition with other handlers
 //!
-//! `ParamHandler` rejects every non-`Param` Effect via
-//! [`crate::HandlerError::Rejected`]. Compose with other family
+//! `ParamHandler` leaves every non-`Param` Effect
+//! [`crate::HandlerError::Unhandled`]. Compose with other family
 //! handlers using [`crate::handler::Chain`] to build a unified
 //! evaluator.
 
@@ -136,10 +136,7 @@ impl ParamHandler {
 impl Handler for ParamHandler {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if !matches!(effect.family, EffectFamily::Param) {
-            return Err(HandlerError::Rejected(format!(
-                "ParamHandler does not accept effects from family `{}`",
-                effect.family.tag()
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         // Decode the wire form: constant (`Str("const:<float>")`) or
         // automation (JSON-encoded `Str`).
@@ -148,10 +145,10 @@ impl Handler for ParamHandler {
         } else if let Some(a) = effect.as_param_automation() {
             ParamValue::Automation(a)
         } else {
-            return Err(HandlerError::Rejected(format!(
-                "ParamHandler: Param Effect `{}` has unrecognised payload shape",
-                effect.kind
-            )));
+            return Err(HandlerError::failed(
+                effect,
+                "unrecognized parameter payload shape",
+            ));
         };
         self.params.insert(effect.kind.clone(), value);
         Ok(ModelValue::Null)
@@ -205,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn handle_rejects_non_param_family_effects() {
+    fn handle_leaves_non_param_family_effects_unhandled() {
         let mut h = ParamHandler::new();
         let e = Effect::new(
             EffectFamily::Lens,
@@ -213,7 +210,7 @@ mod tests {
             panproto_gat::ModelValue::Str("0.5".into()),
         );
         let err = h.handle(&e).unwrap_err();
-        assert!(matches!(err, HandlerError::Rejected(_)));
+        assert!(matches!(err, HandlerError::Unhandled { .. }));
     }
 
     #[test]
@@ -327,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn malformed_param_payload_is_rejected() {
+    fn malformed_param_payload_fails() {
         let mut h = ParamHandler::new();
         // A Param-family Effect with an unrecognised payload shape:
         // a bare Int (neither "const:" string nor JSON automation).
@@ -337,7 +334,7 @@ mod tests {
             panproto_gat::ModelValue::Int(42),
         );
         let err = h.handle(&bad).unwrap_err();
-        assert!(matches!(err, HandlerError::Rejected(_)));
+        assert!(matches!(err, HandlerError::Failed { .. }));
         // Registry unchanged.
         assert!(h.is_empty());
     }

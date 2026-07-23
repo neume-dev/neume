@@ -83,10 +83,7 @@ impl<'a> DslSchedHandler<'a> {
 impl<'a> Handler for DslSchedHandler<'a> {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Sched {
-            return Err(HandlerError::Rejected(format!(
-                "DslSchedHandler rejects {:?}",
-                effect.family
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         match effect.kind.as_str() {
             "schedule_program" => match schedule_impl(self.program) {
@@ -97,12 +94,10 @@ impl<'a> Handler for DslSchedHandler<'a> {
                 Err(e) => {
                     let msg = e.to_string();
                     self.last_error = Some(e);
-                    Err(HandlerError::Rejected(msg))
+                    Err(HandlerError::failed(effect, msg))
                 }
             },
-            other => Err(HandlerError::Rejected(format!(
-                "DslSchedHandler unknown kind: {other}"
-            ))),
+            _ => Err(HandlerError::unhandled(effect)),
         }
     }
 }
@@ -155,22 +150,17 @@ impl DslLensHandler {
 impl Handler for DslLensHandler {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Lens {
-            return Err(HandlerError::Rejected(format!(
-                "DslLensHandler rejects {:?}",
-                effect.family
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         if effect.kind != "apply" {
-            return Err(HandlerError::Rejected(format!(
-                "DslLensHandler unknown kind: {}",
-                effect.kind
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         let name = match &effect.args {
             ModelValue::Str(s) => s.clone(),
             _ => {
-                return Err(HandlerError::Rejected(
-                    "lens apply: expected Str args (lens name)".into(),
+                return Err(HandlerError::failed(
+                    effect,
+                    "expected Str args containing a lens name",
                 ));
             }
         };
@@ -182,7 +172,7 @@ impl Handler for DslLensHandler {
         let (new_pattern, new_span) = self
             .registry
             .apply(&name, &self.pattern, args, &self.ctx)
-            .map_err(|e| HandlerError::Rejected(format!("lens `{name}`: {e}")))?;
+            .map_err(|e| HandlerError::failed(effect, format!("lens `{name}`: {e}")))?;
         self.pattern = new_pattern;
         self.span = new_span;
         Ok(ModelValue::Int(new_span))
@@ -224,22 +214,17 @@ impl<'a> DslBridgeHandler<'a> {
 impl<'a> Handler for DslBridgeHandler<'a> {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Bridge {
-            return Err(HandlerError::Rejected(format!(
-                "DslBridgeHandler rejects {:?}",
-                effect.family
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         if effect.kind != "compile" {
-            return Err(HandlerError::Rejected(format!(
-                "DslBridgeHandler unknown kind: {}",
-                effect.kind
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         let name = match &effect.args {
             ModelValue::Str(s) => s.clone(),
             _ => {
-                return Err(HandlerError::Rejected(
-                    "bridge compile: expected Str args (lens name)".into(),
+                return Err(HandlerError::failed(
+                    effect,
+                    "expected Str args containing a lens name",
                 ));
             }
         };
@@ -249,10 +234,10 @@ impl<'a> Handler for DslBridgeHandler<'a> {
             .iter()
             .find(|s| matches!(s, Stmt::LensDecl { name: n, .. } if n == &name))
             .ok_or_else(|| {
-                HandlerError::Rejected(format!("lens decl `{name}` not found in program"))
+                HandlerError::failed(effect, format!("lens decl `{name}` not found in program"))
             })?;
         let bridge = Bridge::from_lens_impl(stmt)
-            .map_err(|e| HandlerError::Rejected(format!("Bridge::from_lens: {e}")))?;
+            .map_err(|e| HandlerError::failed(effect, format!("Bridge::from_lens: {e}")))?;
         self.compiled.push(bridge);
         Ok(ModelValue::Str(format!("compiled:{name}")))
     }
@@ -286,16 +271,10 @@ impl DslBridgeDirectHandler {
 impl Handler for DslBridgeDirectHandler {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Bridge {
-            return Err(HandlerError::Rejected(format!(
-                "DslBridgeDirectHandler rejects {:?}",
-                effect.family
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         if effect.kind != "compile_stmt" {
-            return Err(HandlerError::Rejected(format!(
-                "DslBridgeDirectHandler unknown kind: {}",
-                effect.kind
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         match Bridge::from_lens_impl(&self.stmt) {
             Ok(bridge) => {
@@ -305,7 +284,7 @@ impl Handler for DslBridgeDirectHandler {
             Err(e) => {
                 let msg = e.to_string();
                 self.last_error = Some(e);
-                Err(HandlerError::Rejected(msg))
+                Err(HandlerError::failed(effect, msg))
             }
         }
     }
@@ -349,22 +328,17 @@ impl<'a> DslKernelHandler<'a> {
 impl<'a> Handler for DslKernelHandler<'a> {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Kernel {
-            return Err(HandlerError::Rejected(format!(
-                "DslKernelHandler rejects {:?}",
-                effect.family
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         if effect.kind != "interpret" {
-            return Err(HandlerError::Rejected(format!(
-                "DslKernelHandler unknown kind: {}",
-                effect.kind
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         let kind = match &effect.args {
             ModelValue::Str(s) => s.clone(),
             _ => {
-                return Err(HandlerError::Rejected(
-                    "kernel interpret: expected Str args (kernel kind)".into(),
+                return Err(HandlerError::failed(
+                    effect,
+                    "expected Str args containing a kernel kind",
                 ));
             }
         };
@@ -384,7 +358,10 @@ impl<'a> Handler for DslKernelHandler<'a> {
             }
         }
         let (k, state, handler) = found.ok_or_else(|| {
-            HandlerError::Rejected(format!("improv kernel `{kind}` not found in program"))
+            HandlerError::failed(
+                effect,
+                format!("improv kernel `{kind}` not found in program"),
+            )
         })?;
         match interpret_kernel_impl(k, state, handler) {
             Ok(result) => {
@@ -394,7 +371,7 @@ impl<'a> Handler for DslKernelHandler<'a> {
             Err(e) => {
                 let msg = e.to_string();
                 self.last_error = Some(e);
-                Err(HandlerError::Rejected(msg))
+                Err(HandlerError::failed(effect, msg))
             }
         }
     }
@@ -434,16 +411,10 @@ impl DslKernelDirectHandler {
 impl Handler for DslKernelDirectHandler {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Kernel {
-            return Err(HandlerError::Rejected(format!(
-                "DslKernelDirectHandler rejects {:?}",
-                effect.family
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         if effect.kind != "interpret_direct" {
-            return Err(HandlerError::Rejected(format!(
-                "DslKernelDirectHandler unknown kind: {}",
-                effect.kind
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         match interpret_kernel_impl(&self.kind, &self.state, &self.handler) {
             Ok(result) => {
@@ -453,7 +424,7 @@ impl Handler for DslKernelDirectHandler {
             Err(e) => {
                 let msg = e.to_string();
                 self.last_error = Some(e);
-                Err(HandlerError::Rejected(msg))
+                Err(HandlerError::failed(effect, msg))
             }
         }
     }
@@ -496,16 +467,10 @@ impl<'a> DslSchemaHandler<'a> {
 impl<'a> Handler for DslSchemaHandler<'a> {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Schema {
-            return Err(HandlerError::Rejected(format!(
-                "DslSchemaHandler rejects {:?}",
-                effect.family
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         if effect.kind != "denote_program" {
-            return Err(HandlerError::Rejected(format!(
-                "DslSchemaHandler unknown kind: {}",
-                effect.kind
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         match denote_impl(self.program) {
             Ok(schema) => {
@@ -515,7 +480,7 @@ impl<'a> Handler for DslSchemaHandler<'a> {
             Err(e) => {
                 let msg = e.to_string();
                 self.last_error = Some(e);
-                Err(HandlerError::Rejected(msg))
+                Err(HandlerError::failed(effect, msg))
             }
         }
     }

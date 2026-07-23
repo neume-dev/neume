@@ -7,28 +7,71 @@ use panproto_gat::ModelValue;
 use thiserror::Error;
 
 /// Errors raised during handler-driven evaluation.
-#[derive(Debug, Error)]
+#[derive(Debug, Error, PartialEq, Eq)]
 pub enum HandlerError {
-    /// The handler rejected an effect (wrong family, unknown kind, bad args).
-    #[error("handler error: {0}")]
-    Rejected(String),
+    /// This handler does not interpret the effect's family or kind.
+    ///
+    /// A [`Chain`] responds by trying its next handler.
+    #[error("unhandled effect {family:?}/{kind}")]
+    Unhandled {
+        /// Effect family that was not handled.
+        family: crate::effect::EffectFamily,
+        /// Effect kind that was not handled.
+        kind: String,
+    },
+    /// A handler recognized the effect but could not interpret it.
+    ///
+    /// A [`Chain`] propagates this error immediately.
+    #[error("effect {family:?}/{kind} failed: {reason}")]
+    Failed {
+        /// Effect family whose interpretation failed.
+        family: crate::effect::EffectFamily,
+        /// Effect kind whose interpretation failed.
+        kind: String,
+        /// Human-readable failure detail.
+        reason: String,
+    },
+}
+
+impl HandlerError {
+    /// Construct an error indicating that a handler does not own this
+    /// effect's family or kind.
+    #[must_use]
+    pub fn unhandled(effect: &Effect) -> Self {
+        Self::Unhandled {
+            family: effect.family,
+            kind: effect.kind.clone(),
+        }
+    }
+
+    /// Construct an error indicating that interpretation of a recognized
+    /// effect failed.
+    #[must_use]
+    pub fn failed(effect: &Effect, reason: impl Into<String>) -> Self {
+        Self::Failed {
+            family: effect.family,
+            kind: effect.kind.clone(),
+            reason: reason.into(),
+        }
+    }
 }
 
 /// A handler interprets effects, producing `ModelValue` results that get
 /// fed back into the [`Term`]'s continuations.
 ///
 /// Handlers are responsible for ONE (or several) effect families; an
-/// effect from a family the handler doesn't support should be passed
-/// upstream via [`HandlerError::Rejected`]. Handler composition (run
-/// `handler_a` first, fall back to `handler_b` on rejection) is the
+/// effect from a family or kind the handler doesn't support should be passed
+/// upstream via [`HandlerError::Unhandled`]. Handler composition (run
+/// `handler_a` first, fall back to `handler_b` when unhandled) is the
 /// canonical pattern for combining handlers — see [`Chain`].
 pub trait Handler: Send {
     /// Interpret the supplied effect.
     ///
     /// # Errors
     ///
-    /// Returns [`HandlerError::Rejected`] if the handler doesn't support
-    /// the effect.
+    /// Returns [`HandlerError::Unhandled`] if the handler doesn't support
+    /// the effect, or [`HandlerError::Failed`] if it recognizes the effect
+    /// but cannot interpret it.
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError>;
 }
 
@@ -37,8 +80,7 @@ pub trait Handler: Send {
 ///
 /// # Errors
 ///
-/// Returns [`HandlerError::Rejected`] if any effect along the way is
-/// rejected by the handler.
+/// Returns the first [`HandlerError`] produced while interpreting an effect.
 pub fn run<R: 'static + Send, H: Handler>(
     mut term: Term<R>,
     handler: &mut H,
@@ -57,7 +99,8 @@ pub fn run<R: 'static + Send, H: Handler>(
     }
 }
 
-/// Compose two handlers: try `first` first; if it rejects, try `second`.
+/// Compose two handlers: try `first` first; if the effect is unhandled,
+/// try `second`. Interpretation failures propagate immediately.
 pub struct Chain<A: Handler, B: Handler> {
     /// First handler tried.
     pub first: A,
@@ -76,7 +119,8 @@ impl<A: Handler, B: Handler> Handler for Chain<A, B> {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         match self.first.handle(effect) {
             Ok(v) => Ok(v),
-            Err(HandlerError::Rejected(_)) => self.second.handle(effect),
+            Err(HandlerError::Unhandled { .. }) => self.second.handle(effect),
+            Err(error @ HandlerError::Failed { .. }) => Err(error),
         }
     }
 }
@@ -112,10 +156,8 @@ impl Handler for TracingHandler {
 pub struct NeverHandler;
 
 impl Handler for NeverHandler {
-    fn handle(&mut self, _effect: &Effect) -> Result<ModelValue, HandlerError> {
-        Err(HandlerError::Rejected(
-            "NeverHandler rejects every effect".to_owned(),
-        ))
+    fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
+        Err(HandlerError::unhandled(effect))
     }
 }
 
@@ -141,10 +183,7 @@ impl<H: Handler> Handler for FamilyHandler<H> {
         if effect.family == self.family {
             self.inner.handle(effect)
         } else {
-            Err(HandlerError::Rejected(format!(
-                "FamilyHandler<{:?}> rejects family {:?}",
-                self.family, effect.family
-            )))
+            Err(HandlerError::unhandled(effect))
         }
     }
 }
@@ -186,15 +225,15 @@ mod tests {
     }
 
     #[test]
-    fn family_handler_rejects_off_family_effects() {
+    fn family_handler_leaves_off_family_effects_unhandled() {
         let mut h = FamilyHandler::new(EffectFamily::Lens, TracingHandler::new());
         let off_family = Effect::new(EffectFamily::Sched, "advance", ModelValue::Null);
         let err = h.handle(&off_family).unwrap_err();
-        matches!(err, HandlerError::Rejected(_));
+        assert!(matches!(err, HandlerError::Unhandled { .. }));
     }
 
     #[test]
-    fn chain_falls_through_on_rejection() {
+    fn chain_falls_through_when_unhandled() {
         // First handler only accepts Lens; second is a global tracer.
         let lens_only = FamilyHandler::new(EffectFamily::Lens, TracingHandler::new());
         let global = TracingHandler::new();
@@ -209,5 +248,35 @@ mod tests {
         // lens_eff went to first (lens-only); sched_eff fell through to second.
         assert_eq!(chain.first.inner.trace.len(), 1);
         assert_eq!(chain.second.trace.len(), 1);
+    }
+
+    #[test]
+    fn chain_propagates_in_family_failure() {
+        struct FailingHandler;
+
+        impl Handler for FailingHandler {
+            fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
+                Err(HandlerError::failed(effect, "malformed payload"))
+            }
+        }
+
+        let fallback = TracingHandler::new();
+        let mut chain = Chain::new(FailingHandler, fallback);
+        let effect = Effect::new(
+            EffectFamily::Sched,
+            "advance",
+            ModelValue::Str("bad".into()),
+        );
+        let error = chain.handle(&effect).unwrap_err();
+
+        assert!(matches!(
+            error,
+            HandlerError::Failed {
+                family: EffectFamily::Sched,
+                ref kind,
+                ref reason,
+            } if kind == "advance" && reason == "malformed payload"
+        ));
+        assert!(chain.second.trace.is_empty());
     }
 }

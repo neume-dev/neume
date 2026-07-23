@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 /// The eight effect families neume's DSL evaluator dispatches over.
 ///
-/// Each variant corresponds to one of the interpreters that this
-/// crate's unified evaluator replaces.
+/// Each variant identifies an interpreter family that can participate in
+/// a handler chain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EffectFamily {

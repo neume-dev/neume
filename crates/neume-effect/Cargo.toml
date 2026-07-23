@@ -7,7 +7,7 @@ license      = { workspace = true }
 authors      = { workspace = true }
 repository   = { workspace = true }
 homepage     = { workspace = true }
-description  = "Effect Theory + free-monad Term + Handler trait for neume's unified DSL evaluator. Collapses the four interpreters (kernel, schedule, bridge, denote) into one free-monad evaluator over panproto-gat ModelValue results, parameterized by Handler."
+description  = "A handler-parameterized free monad over panproto-gat ModelValue for composing neume effect families."
 
 [lints]
 workspace = true

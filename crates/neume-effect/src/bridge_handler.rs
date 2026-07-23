@@ -6,8 +6,8 @@
 //!   the chronological dispatch log; returns the string
 //!   `"bridged:<name>"` so the caller can confirm the bridge fired.
 //!
-//! Rejects every other operation kind, and every effect from a
-//! different family, so it composes cleanly with
+//! Leaves every other operation kind and every effect from a
+//! different family unhandled, so it composes cleanly with
 //! [`crate::handler::Chain`].
 //!
 //! # Mathematical content
@@ -42,21 +42,15 @@ impl BridgeHandler {
 impl Handler for BridgeHandler {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Bridge {
-            return Err(HandlerError::Rejected(format!(
-                "BridgeHandler rejects {:?}",
-                effect.family
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         if effect.kind != "apply" {
-            return Err(HandlerError::Rejected(format!(
-                "BridgeHandler unknown kind: {}",
-                effect.kind
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         let name = match &effect.args {
             ModelValue::Str(s) => s.clone(),
             _ => {
-                return Err(HandlerError::Rejected("bridge apply: expected Str".into()));
+                return Err(HandlerError::failed(effect, "expected Str argument"));
             }
         };
         self.applied.push(name.clone());
@@ -96,7 +90,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_kind_is_rejected() {
+    fn unknown_kind_is_unhandled() {
         let mut h = BridgeHandler::new();
         let err = h
             .handle(&Effect::new(
@@ -105,11 +99,11 @@ mod tests {
                 ModelValue::Null,
             ))
             .unwrap_err();
-        assert!(matches!(err, HandlerError::Rejected(_)));
+        assert!(matches!(err, HandlerError::Unhandled { .. }));
     }
 
     #[test]
-    fn wrong_family_is_rejected() {
+    fn wrong_family_is_unhandled() {
         let mut h = BridgeHandler::new();
         let err = h
             .handle(&Effect::new(
@@ -118,11 +112,11 @@ mod tests {
                 ModelValue::Int(1),
             ))
             .unwrap_err();
-        assert!(matches!(err, HandlerError::Rejected(_)));
+        assert!(matches!(err, HandlerError::Unhandled { .. }));
     }
 
     #[test]
-    fn non_str_args_are_rejected() {
+    fn non_str_args_fail() {
         let mut h = BridgeHandler::new();
         let err = h
             .handle(&Effect::new(
@@ -131,6 +125,6 @@ mod tests {
                 ModelValue::Int(1),
             ))
             .unwrap_err();
-        assert!(matches!(err, HandlerError::Rejected(_)));
+        assert!(matches!(err, HandlerError::Failed { .. }));
     }
 }

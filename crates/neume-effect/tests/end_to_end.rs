@@ -1,4 +1,4 @@
-//! End-to-end integration tests for the unified evaluator: build a Term
+//! End-to-end integration tests for handler composition: build a Term
 //! that exercises multiple effect families, drive it through a composed
 //! handler chain, and verify the result + the per-handler traces.
 
@@ -25,20 +25,14 @@ impl SchedHandler {
 impl Handler for SchedHandler {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Sched {
-            return Err(HandlerError::Rejected(format!(
-                "SchedHandler rejects {:?}",
-                effect.family
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         if effect.kind != "advance" {
-            return Err(HandlerError::Rejected(format!(
-                "SchedHandler unknown kind: {}",
-                effect.kind
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         let n = match effect.args {
             ModelValue::Int(n) => n,
-            _ => return Err(HandlerError::Rejected("advance: expected Int".into())),
+            _ => return Err(HandlerError::failed(effect, "expected Int argument")),
         };
         self.tick += n;
         Ok(ModelValue::Int(self.tick))
@@ -62,14 +56,11 @@ impl LensHandler {
 impl Handler for LensHandler {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Lens {
-            return Err(HandlerError::Rejected(format!(
-                "LensHandler rejects {:?}",
-                effect.family
-            )));
+            return Err(HandlerError::unhandled(effect));
         }
         let name = match &effect.args {
             ModelValue::Str(s) => s.clone(),
-            _ => return Err(HandlerError::Rejected("lens: expected Str".into())),
+            _ => return Err(HandlerError::failed(effect, "expected Str argument")),
         };
         self.applied.push(name.clone());
         Ok(ModelValue::Str(format!("applied:{name}")))
@@ -77,7 +68,7 @@ impl Handler for LensHandler {
 }
 
 #[test]
-fn unified_evaluator_drives_multi_family_term_through_chain() {
+fn handler_chain_drives_multi_family_term() {
     // Build a Term: advance(10) ; advance(5) ; apply("transpose") ; pure(0).
     let term: Term<i64> = Term::perform(
         Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(10)),
@@ -117,7 +108,7 @@ fn unified_evaluator_drives_multi_family_term_through_chain() {
 }
 
 #[test]
-fn unrecognized_effect_propagates_as_rejection() {
+fn unrecognized_effect_propagates_as_unhandled() {
     // Build a term that fires a Bridge effect; we install only Sched + Lens
     // handlers, so the chain rejects.
     let term: Term<i64> = Term::perform(
@@ -126,7 +117,7 @@ fn unrecognized_effect_propagates_as_rejection() {
     );
     let mut chain = Chain::new(SchedHandler::new(), LensHandler::new());
     let err = run(term, &mut chain).unwrap_err();
-    matches!(err, HandlerError::Rejected(_));
+    assert!(matches!(err, HandlerError::Unhandled { .. }));
 }
 
 #[test]
