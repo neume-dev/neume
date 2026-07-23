@@ -49,6 +49,35 @@ fn group_theory_each_operation_contributes_one_edge_per_input() {
 }
 
 #[test]
+fn theory_projection_builds_adjacency_indices() {
+    let th = neume_cat::theories::group::theory();
+    let olog = Olog::from_theory(&th);
+    let schema = olog.schema();
+
+    assert_eq!(
+        schema
+            .outgoing
+            .values()
+            .fold(0, |count, edges| count + edges.len()),
+        schema.edges.len()
+    );
+    assert_eq!(
+        schema
+            .incoming
+            .values()
+            .fold(0, |count, edges| count + edges.len()),
+        schema.edges.len()
+    );
+    assert_eq!(
+        schema
+            .between
+            .values()
+            .fold(0, |count, edges| count + edges.len()),
+        schema.edges.len()
+    );
+}
+
+#[test]
 fn theory_projection_uses_sort_kind() {
     let th = neume_cat::theories::group::theory();
     let olog = Olog::from_theory(&th);

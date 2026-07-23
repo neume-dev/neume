@@ -183,6 +183,131 @@ fn out_and_in_degree_are_consistent_with_edges() {
     );
 }
 
+fn assert_adjacency_indices_consistent(olog: &Olog) {
+    let schema = olog.schema();
+    for edge in schema.edges.keys() {
+        assert!(
+            schema
+                .outgoing
+                .get(&edge.src)
+                .is_some_and(|edges| edges.contains(edge)),
+            "outgoing index is missing {edge:?}"
+        );
+        assert!(
+            schema
+                .incoming
+                .get(&edge.tgt)
+                .is_some_and(|edges| edges.contains(edge)),
+            "incoming index is missing {edge:?}"
+        );
+        assert!(
+            schema
+                .between
+                .get(&(edge.src.clone(), edge.tgt.clone()))
+                .is_some_and(|edges| edges.contains(edge)),
+            "between index is missing {edge:?}"
+        );
+    }
+
+    let outgoing_count = schema
+        .outgoing
+        .values()
+        .fold(0, |count, edges| count + edges.len());
+    let incoming_count = schema
+        .incoming
+        .values()
+        .fold(0, |count, edges| count + edges.len());
+    let between_count = schema
+        .between
+        .values()
+        .fold(0, |count, edges| count + edges.len());
+    assert_eq!(outgoing_count, schema.edges.len());
+    assert_eq!(incoming_count, schema.edges.len());
+    assert_eq!(between_count, schema.edges.len());
+}
+
+#[test]
+fn indices_consistent_after_union() {
+    let merged = midi().union(pat()).expect("union");
+    assert!(!merged.schema().edges.is_empty());
+    assert_adjacency_indices_consistent(&merged);
+}
+
+#[test]
+fn indices_consistent_after_intersect() {
+    let intersection = midi().intersect(midi());
+    assert!(!intersection.schema().edges.is_empty());
+    assert_adjacency_indices_consistent(&intersection);
+}
+
+#[test]
+fn indices_consistent_after_rename() {
+    let renamed = midi()
+        .rename(&rename_map(&[("midi_event", "renamed_event")]))
+        .expect("rename");
+    assert!(!renamed.schema().edges.is_empty());
+    assert_adjacency_indices_consistent(&renamed);
+}
+
+#[test]
+fn indices_consistent_after_reverse() {
+    let original = pat();
+    let edge = original
+        .schema()
+        .edges
+        .keys()
+        .next()
+        .expect("pattern edge")
+        .clone();
+    let reversed = original.reverse();
+    let flipped = panproto_schema::Edge {
+        src: edge.tgt,
+        tgt: edge.src,
+        kind: edge.kind,
+        name: edge.name,
+    };
+
+    assert!(
+        reversed
+            .schema()
+            .outgoing
+            .get(&flipped.src)
+            .is_some_and(|edges| edges.contains(&flipped))
+    );
+    assert_adjacency_indices_consistent(&reversed);
+}
+
+#[test]
+fn indices_rebuilt_when_wrapping_a_schema() {
+    let mut schema = pattern_schema().expect("pattern schema");
+    assert!(!schema.edges.is_empty());
+    schema.outgoing.clear();
+    schema.incoming.clear();
+    schema.between.clear();
+
+    let wrapped = Olog::from_schema(schema);
+    assert_adjacency_indices_consistent(&wrapped);
+}
+
+#[test]
+fn indices_consistent_after_root_and_transitive_closure() {
+    let original = pat();
+    let root = original
+        .schema()
+        .edges
+        .keys()
+        .next()
+        .expect("pattern edge")
+        .src
+        .as_str()
+        .to_owned();
+    let rooted = original.rooted_at(&root).expect("rooted");
+    let closed = rooted.clone().transitive_closure();
+
+    assert_adjacency_indices_consistent(&rooted);
+    assert_adjacency_indices_consistent(&closed);
+}
+
 /// Distributivity of `rooted_at` over `union`: for any concept `v`
 /// present in both ologs, the rooted-at sub-olog of the union equals
 /// (on its concept set) the union of the rooted-at sub-ologs.

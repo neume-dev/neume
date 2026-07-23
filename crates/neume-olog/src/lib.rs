@@ -74,6 +74,30 @@ pub struct Olog {
     schema: Schema,
 }
 
+fn rebuild_indices(schema: &mut Schema) {
+    schema.outgoing.clear();
+    schema.incoming.clear();
+    schema.between.clear();
+
+    for edge in schema.edges.keys() {
+        schema
+            .outgoing
+            .entry(edge.src.clone())
+            .or_default()
+            .push(edge.clone());
+        schema
+            .incoming
+            .entry(edge.tgt.clone())
+            .or_default()
+            .push(edge.clone());
+        schema
+            .between
+            .entry((edge.src.clone(), edge.tgt.clone()))
+            .or_default()
+            .push(edge.clone());
+    }
+}
+
 impl Olog {
     /// Construct the empty olog (no concepts, no relations).
     #[must_use]
@@ -157,6 +181,7 @@ impl Olog {
             }
         }
         out.protocol = OLOG_PROTOCOL.to_owned();
+        rebuild_indices(&mut out);
         Olog { schema: out }
     }
 
@@ -164,6 +189,7 @@ impl Olog {
     /// rewritten to `OLOG_PROTOCOL`; everything else is preserved.
     pub fn from_schema(mut schema: Schema) -> Self {
         OLOG_PROTOCOL.clone_into(&mut schema.protocol);
+        rebuild_indices(&mut schema);
         Self { schema }
     }
 
@@ -273,6 +299,7 @@ impl Olog {
             out.nsids.entry(vid).or_insert(nsid);
         }
         out.protocol = OLOG_PROTOCOL.to_owned();
+        rebuild_indices(&mut out);
         Ok(Olog { schema: out })
     }
 
@@ -361,6 +388,7 @@ impl Olog {
         }
 
         out.protocol = OLOG_PROTOCOL.to_owned();
+        rebuild_indices(&mut out);
         Ok(Olog { schema: out })
     }
 
@@ -445,6 +473,7 @@ impl Olog {
             }
         }
         out.protocol = OLOG_PROTOCOL.to_owned();
+        rebuild_indices(&mut out);
         Olog { schema: out }
     }
 
@@ -501,6 +530,7 @@ impl Olog {
                 out.edges.insert(edge.clone(), kind.clone());
             }
         }
+        rebuild_indices(&mut out);
         Ok(Olog { schema: out })
     }
 }
@@ -543,6 +573,7 @@ impl Olog {
             out.required.insert(vid.clone(), flipped);
         }
         out.protocol = OLOG_PROTOCOL.to_owned();
+        rebuild_indices(&mut out);
         Olog { schema: out }
     }
 
@@ -583,6 +614,7 @@ impl Olog {
             }
         }
         out.protocol = OLOG_PROTOCOL.to_owned();
+        rebuild_indices(&mut out);
         Olog { schema: out }
     }
 
