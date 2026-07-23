@@ -64,23 +64,24 @@ too_many_lines           = "allow"
 format_push_string       = "allow"
 
 [workspace.dependencies]
-# panproto stack (pinned to a single minor; bump in lockstep)
-panproto-core        = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
-panproto-schema      = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
-panproto-gat         = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
-panproto-vcs         = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
-panproto-mig         = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
-panproto-lens        = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
-panproto-lens-dsl    = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
-panproto-parse       = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
-panproto-grammars    = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
-panproto-expr        = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
-panproto-inst        = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
-panproto-io          = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
-panproto-project     = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
-panproto-theory-dsl  = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
-panproto-check       = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
-panproto-protocols   = { git = "https://github.com/panproto/panproto.git", tag = "v0.58.0" }
+# panproto stack: one upstream git tag for cross-crate type identity.
+# The grammar crate comes from git because its crates.io package omits grammar binaries.
+panproto-core        = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0" }
+panproto-schema      = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0" }
+panproto-gat         = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0" }
+panproto-vcs         = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0" }
+panproto-mig         = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0" }
+panproto-lens        = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0" }
+panproto-lens-dsl    = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0" }
+panproto-parse       = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0", default-features = false, features = ["group-music", "lang-haskell"] }
+panproto-grammars    = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0", default-features = false, features = ["group-music", "lang-haskell"] }
+panproto-expr        = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0" }
+panproto-inst        = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0" }
+panproto-io          = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0" }
+panproto-project     = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0" }
+panproto-theory-dsl  = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0" }
+panproto-check       = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0" }
+panproto-protocols   = { git = "https://github.com/panproto/panproto.git", tag = "v0.63.0" }
 
 # core ecosystem
 serde      = { version = "1", features = ["derive"] }

@@ -2743,8 +2743,8 @@ checksum = "d211803b9b6b570f68772237e415a029d5a50c65d382910b879fb19d3271f94d"
 
 [[package]]
 name = "panproto-check"
-version = "0.58.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
+version = "0.63.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
 dependencies = [
  "memchr",
  "panproto-gat",
@@ -2759,8 +2759,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-dsl-eval"
-version = "0.58.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
+version = "0.63.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
 dependencies = [
  "nickel-lang",
  "serde",
@@ -2772,8 +2772,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-expr"
-version = "0.58.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
+version = "0.63.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
 dependencies = [
  "rustc-hash",
  "serde",
@@ -2782,8 +2782,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-expr-parser"
-version = "0.58.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
+version = "0.63.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
 dependencies = [
  "chumsky",
  "logos 0.16.1",
@@ -2792,8 +2792,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-gat"
-version = "0.58.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
+version = "0.63.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
 dependencies = [
  "miette",
  "panproto-expr",
@@ -2804,8 +2804,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-grammars"
-version = "0.58.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
+version = "0.63.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
 dependencies = [
  "cc",
  "serde",
@@ -2816,8 +2816,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-inst"
-version = "0.58.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
+version = "0.63.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
 dependencies = [
  "bumpalo",
  "panproto-expr",
@@ -2832,8 +2832,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-lens"
-version = "0.58.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
+version = "0.63.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
 dependencies = [
  "panproto-expr",
  "panproto-gat",
@@ -2849,8 +2849,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-lens-dsl"
-version = "0.58.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
+version = "0.63.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
 dependencies = [
  "miette",
  "panproto-dsl-eval",
@@ -2867,8 +2867,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-mig"
-version = "0.58.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
+version = "0.63.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
 dependencies = [
  "blake3",
  "panproto-expr",
@@ -2882,8 +2882,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-parse"
-version = "0.58.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
+version = "0.63.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
 dependencies = [
  "memchr",
  "miette",
@@ -2903,8 +2903,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-protocols"
-version = "0.58.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
+version = "0.63.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
 dependencies = [
  "blake3",
  "panproto-gat",
@@ -2918,8 +2918,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-schema"
-version = "0.58.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
+version = "0.63.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
 dependencies = [
  "panproto-expr",
  "panproto-gat",
@@ -2931,8 +2931,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-theory-dsl"
-version = "0.58.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
+version = "0.63.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
 dependencies = [
  "miette",
  "panproto-dsl-eval",
@@ -2949,8 +2949,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-vcs"
-version = "0.58.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.58.0#1d9c8254d9677bc632a0093033c86862071026e3"
+version = "0.63.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
 dependencies = [
  "blake3",
  "panproto-check",
