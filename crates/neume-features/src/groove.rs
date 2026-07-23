@@ -59,34 +59,59 @@ pub struct GrooveFeatures {
     pub deviation_kind: DeviationKind,
     /// Determinism of the groove process.
     pub determinism: GrooveDeterminism,
-    /// Different voices feel different timing offsets.
-    pub is_voice_specific: bool,
-    /// Beat subdivisions are uneven.
+    /// Beat subdivisions are uneven. This is orthogonal to
+    /// [`DeviationKind`]: swing can accompany voice-specific or irregular
+    /// deviations as well as [`DeviationKind::UnevenSubdivision`].
     pub has_swing: bool,
     /// Swing ratio: 0.5 even, 0.67 jazz, 0.75 shuffle.
     pub swing_ratio: Option<f64>,
-    /// Voices land slightly before the beat.
+    /// Voices land slightly before the beat. This may accompany deviation
+    /// kinds other than [`DeviationKind::UniformPush`].
     pub has_anticipation: bool,
-    /// Voices land slightly after the beat.
+    /// Voices land slightly after the beat. This may accompany deviation
+    /// kinds other than [`DeviationKind::UniformLag`].
     pub has_lag: bool,
     /// Mean push (negative) or lag (positive) in milliseconds.
     pub offset_ms: Option<f64>,
     /// Standard deviation of stochastic timing jitter, in ms.
     pub jitter_stddev_ms: Option<f64>,
-    /// Tempo wobbles slowly (vinyl flutter).
-    pub has_low_freq_drift: bool,
     /// Drift period in seconds.
     pub drift_period_seconds: Option<f64>,
     /// Drift depth as a percentage (0.3 == 30%).
     pub drift_depth_pct: Option<f64>,
-    /// Continuous tempo bending; phrasing-driven.
-    pub is_rubato: bool,
-    /// Timing curve sampled from a live performance.
-    pub is_captured_replay: bool,
     /// Open extension point.
     pub parameters: Parameters,
     /// Free-form notes.
     pub notes: String,
+}
+
+impl GrooveFeatures {
+    /// Whether different voices use distinct timing deviations.
+    #[must_use]
+    pub const fn is_voice_specific(&self) -> bool {
+        matches!(
+            self.deviation_kind,
+            DeviationKind::VoiceSpecificJitter | DeviationKind::VoiceSpecificLag
+        )
+    }
+
+    /// Whether tempo has low-frequency drift.
+    #[must_use]
+    pub const fn has_low_freq_drift(&self) -> bool {
+        matches!(self.deviation_kind, DeviationKind::LowFreqTempoModulation)
+    }
+
+    /// Whether timing follows continuous rubato.
+    #[must_use]
+    pub const fn is_rubato(&self) -> bool {
+        matches!(self.deviation_kind, DeviationKind::ContinuousTempoDrift)
+    }
+
+    /// Whether timing replays a captured performance.
+    #[must_use]
+    pub const fn is_captured_replay(&self) -> bool {
+        matches!(self.deviation_kind, DeviationKind::CapturedMicroTiming)
+    }
 }
 
 #[cfg(test)]

@@ -12,7 +12,6 @@ fn finite_quotient(n: i64, kind: Option<QuotientKind>) -> Cardinality {
     Cardinality {
         kind: CardinalityKind::Finite,
         n: Some(n),
-        is_quotient: kind.is_some(),
         quotient_kind: kind,
     }
 }
@@ -135,8 +134,7 @@ pub static PITCH_RECIPES: LazyLock<HashMap<&'static str, PitchFeatures>> = LazyL
             cardinality: Cardinality {
                 kind: CardinalityKind::Finite,
                 n: Some(22),
-                is_quotient: true,
-                quotient_kind: None,
+                quotient_kind: Some(QuotientKind::Free),
             },
             interval_group: group_abelian(&[]),
             octave_equivalence: true,
@@ -183,7 +181,6 @@ pub static PITCH_RECIPES: LazyLock<HashMap<&'static str, PitchFeatures>> = LazyL
             },
             interval_group: group_abelian(&[]),
             is_spectral: true,
-            is_continuous: true,
             notes: "Pitches indexed by harmonic-series partials.".into(),
             ..PitchFeatures::new()
         },
@@ -198,7 +195,6 @@ pub static PITCH_RECIPES: LazyLock<HashMap<&'static str, PitchFeatures>> = LazyL
                 ..Cardinality::default()
             },
             interval_group: group_free(),
-            is_continuous: true,
             notes: "Xenakis-style probability-driven pitch sets.".into(),
             ..PitchFeatures::new()
         },
@@ -213,7 +209,6 @@ pub static PITCH_RECIPES: LazyLock<HashMap<&'static str, PitchFeatures>> = LazyL
                 ..Cardinality::default()
             },
             interval_group: group_free(),
-            is_continuous: true,
             notes: "Graphical scores; tuning deferred to performer.".into(),
             ..PitchFeatures::new()
         },
@@ -441,7 +436,6 @@ pub static PITCH_RECIPES: LazyLock<HashMap<&'static str, PitchFeatures>> = LazyL
             },
             interval_group: group_abelian(&[]),
             is_spectral: true,
-            is_continuous: true,
             notes: "Mongolian / Tuvan khoomei: overtone-singing partial-emphasis pitch domain."
                 .into(),
             ..PitchFeatures::new()

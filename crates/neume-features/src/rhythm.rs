@@ -66,8 +66,6 @@ pub struct RhythmFeatures {
     pub accent_discipline: AccentDiscipline,
     /// Whether the cycle starts with an upbeat.
     pub has_anacrusis: bool,
-    /// Multiple simultaneous meters.
-    pub is_polymetric: bool,
     /// Pulse counts of each polymetric layer.
     pub polymetric_layers: Vec<i64>,
     /// Pulse offset between two interlocking voices.
@@ -76,8 +74,6 @@ pub struct RhythmFeatures {
     pub is_swung: bool,
     /// Swing ratio: 0.5 even, 0.67 jazz, 0.75 heavy shuffle.
     pub swing_ratio: Option<f64>,
-    /// Hasty's continuous re-projection of meter.
-    pub has_metric_projection: bool,
     /// Open extension point.
     pub parameters: Parameters,
     /// Free-form notes.
@@ -91,6 +87,18 @@ impl RhythmFeatures {
             pulse_unit: "beat".into(),
             ..Self::default()
         }
+    }
+
+    /// Whether multiple meters run simultaneously.
+    #[must_use]
+    pub const fn is_polymetric(&self) -> bool {
+        matches!(self.grouping_discipline, GroupingDiscipline::Polymetric)
+    }
+
+    /// Whether meter is continuously re-projected.
+    #[must_use]
+    pub const fn has_metric_projection(&self) -> bool {
+        matches!(self.grouping_discipline, GroupingDiscipline::Projected)
     }
 }
 

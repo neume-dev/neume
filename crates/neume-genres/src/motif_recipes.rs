@@ -323,7 +323,6 @@ pub static MOTIF_RECIPES: LazyLock<HashMap<&'static str, MotifFeatures>> = LazyL
             transformation_group: ops(&["derive", "rewrite", "expand"]),
             has_pitch_content: true,
             has_rhythmic_content: true,
-            is_grammatical: true,
             notes: "Generative-grammar non-terminal (Steedman, Conklin).".into(),
             ..MotifFeatures::default()
         },

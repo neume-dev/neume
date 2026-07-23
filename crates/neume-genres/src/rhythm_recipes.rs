@@ -5,15 +5,14 @@ use std::sync::LazyLock;
 
 use neume_features::{
     AccentDiscipline, Cardinality, CardinalityKind, GroupingDiscipline, Order, OrderKind,
-    Parameters, RhythmFeatures,
+    Parameters, QuotientKind, RhythmFeatures,
 };
 
 fn finite_quotient(n: i64) -> Cardinality {
     Cardinality {
         kind: CardinalityKind::Finite,
         n: Some(n),
-        is_quotient: true,
-        quotient_kind: None,
+        quotient_kind: Some(QuotientKind::Free),
     }
 }
 
@@ -263,7 +262,6 @@ pub static RHYTHM_RECIPES: LazyLock<HashMap<&'static str, RhythmFeatures>> = Laz
             order: cyclic(6.0, None),
             cycle_length: Some(6),
             grouping_discipline: GroupingDiscipline::Polymetric,
-            is_polymetric: true,
             polymetric_layers: vec![3, 2],
             notes: "3-against-2; common in Reich / Ligeti.".into(),
             ..RhythmFeatures::new()
@@ -278,7 +276,6 @@ pub static RHYTHM_RECIPES: LazyLock<HashMap<&'static str, RhythmFeatures>> = Laz
             order: cyclic(12.0, None),
             cycle_length: Some(12),
             grouping_discipline: GroupingDiscipline::Polymetric,
-            is_polymetric: true,
             polymetric_layers: vec![4, 3],
             ..RhythmFeatures::new()
         },
@@ -317,7 +314,6 @@ pub static RHYTHM_RECIPES: LazyLock<HashMap<&'static str, RhythmFeatures>> = Laz
             },
             pulse_unit: "seconds".into(),
             grouping_discipline: GroupingDiscipline::Projected,
-            has_metric_projection: true,
             notes: "Hasty: meter emerges from projected event groupings.".into(),
             ..RhythmFeatures::default()
         },

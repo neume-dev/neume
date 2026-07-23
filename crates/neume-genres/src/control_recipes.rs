@@ -15,10 +15,14 @@ fn build(
     let mut c = ControlFeatures {
         name: name.to_owned(),
         shape,
-        determinism,
         smoothness,
         ..Default::default()
     };
+    debug_assert_eq!(
+        c.determinism(),
+        determinism,
+        "control recipe shape and determinism disagree"
+    );
     tweak(&mut c);
     c
 }
@@ -120,7 +124,6 @@ pub static CONTROL_RECIPES: LazyLock<HashMap<&'static str, ControlFeatures>> =
                 Stochastic,
                 NowhereDifferentiable,
                 |c| {
-                    c.is_stochastic_process = true;
                     let mut p = Parameters::new();
                     p.insert("step_stddev".into(), serde_json::json!(0.05));
                     c.parameters = p;
@@ -135,7 +138,6 @@ pub static CONTROL_RECIPES: LazyLock<HashMap<&'static str, ControlFeatures>> =
                 Stochastic,
                 NowhereDifferentiable,
                 |c| {
-                    c.is_stochastic_process = true;
                     c.is_mean_reverting = true;
                     let mut p = Parameters::new();
                     p.insert("theta".into(), serde_json::json!(0.5));
@@ -152,9 +154,7 @@ pub static CONTROL_RECIPES: LazyLock<HashMap<&'static str, ControlFeatures>> =
                 S::ExprLambda,
                 Deterministic,
                 Smoothness::Free,
-                |c| {
-                    c.is_expr_driven = true;
-                },
+                |_| {},
             ),
         );
         m.insert(
@@ -164,9 +164,7 @@ pub static CONTROL_RECIPES: LazyLock<HashMap<&'static str, ControlFeatures>> =
                 S::Recorded,
                 Playback,
                 Smoothness::Free,
-                |c| {
-                    c.is_playback = true;
-                },
+                |_| {},
             ),
         );
 
@@ -249,7 +247,6 @@ pub static CONTROL_RECIPES: LazyLock<HashMap<&'static str, ControlFeatures>> =
                 Stochastic,
                 NowhereDifferentiable,
                 |c| {
-                    c.is_stochastic_process = true;
                     let mut p = Parameters::new();
                     p.insert("step_stddev".into(), serde_json::json!(0.005));
                     p.insert("rate_hz".into(), serde_json::json!(0.25));
@@ -315,6 +312,7 @@ mod tests {
     fn ornstein_uhlenbeck_carries_three_parameters() {
         let c = control_recipe("ornstein_uhlenbeck").unwrap();
         assert!(c.is_mean_reverting);
+        assert!(c.is_stochastic_process());
         assert_eq!(c.parameters.len(), 3);
     }
 }

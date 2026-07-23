@@ -55,10 +55,6 @@ pub struct FormFeatures {
     pub has_repetition: bool,
     /// Material evolves continuously rather than alternating.
     pub has_processual_evolution: bool,
-    /// Section sequence is a derivation tree.
-    pub has_generative_grammar: bool,
-    /// Section ordering is determined at performance time.
-    pub is_open_form: bool,
     /// Whether the form has an explicit climax.
     pub has_explicit_climax: bool,
     /// Whether the form has an explicit introduction.
@@ -79,6 +75,18 @@ impl FormFeatures {
             is_deterministic: true,
             ..Self::default()
         }
+    }
+
+    /// Whether the section sequence is a generative-grammar derivation.
+    #[must_use]
+    pub const fn has_generative_grammar(&self) -> bool {
+        matches!(self.discipline, FormDiscipline::GenerativeGrammar)
+    }
+
+    /// Whether section ordering is determined at performance time.
+    #[must_use]
+    pub const fn is_open_form(&self) -> bool {
+        matches!(self.discipline, FormDiscipline::Indeterminate)
     }
 }
 

@@ -99,7 +99,6 @@ pub static GROOVE_RECIPES: LazyLock<HashMap<&'static str, GrooveFeatures>> = Laz
     m.insert(
         "vinyl_drift",
         build("vinyl_drift", LowFreqTempoModulation, Stochastic, |g| {
-            g.has_low_freq_drift = true;
             g.drift_period_seconds = Some(8.0);
             g.drift_depth_pct = Some(0.3);
         }),
@@ -115,34 +114,26 @@ pub static GROOVE_RECIPES: LazyLock<HashMap<&'static str, GrooveFeatures>> = Laz
     );
     m.insert(
         "deep_house_pocket",
-        build("deep_house_pocket", VoiceSpecificJitter, Stochastic, |g| {
-            g.is_voice_specific = true;
-        }),
+        build("deep_house_pocket", VoiceSpecificJitter, Stochastic, |_| {}),
     );
     m.insert(
         "hip_hop_pocket",
         build("hip_hop_pocket", VoiceSpecificLag, Stochastic, |g| {
-            g.is_voice_specific = true;
             g.has_lag = true;
         }),
     );
     m.insert(
         "free_rubato",
-        build("free_rubato", ContinuousTempoDrift, Deterministic, |g| {
-            g.is_rubato = true;
-        }),
+        build("free_rubato", ContinuousTempoDrift, Deterministic, |_| {}),
     );
     m.insert(
         "recorded_groove",
-        build("recorded_groove", CapturedMicroTiming, Playback, |g| {
-            g.is_captured_replay = true;
-        }),
+        build("recorded_groove", CapturedMicroTiming, Playback, |_| {}),
     );
     // J Dilla / Slum Village wonky drunk-clock swing.
     m.insert(
         "dilla_swing",
         build("dilla_swing", VoiceSpecificLag, Stochastic, |g| {
-            g.is_voice_specific = true;
             g.has_lag = true;
             g.has_swing = true;
             g.swing_ratio = Some(0.58);
@@ -172,7 +163,6 @@ pub static GROOVE_RECIPES: LazyLock<HashMap<&'static str, GrooveFeatures>> = Laz
             LowFreqTempoModulation,
             Stochastic,
             |g| {
-                g.has_low_freq_drift = true;
                 g.drift_period_seconds = Some(16.0);
                 g.drift_depth_pct = Some(0.15);
                 g.has_lag = true;
@@ -193,7 +183,6 @@ pub static GROOVE_RECIPES: LazyLock<HashMap<&'static str, GrooveFeatures>> = Laz
     m.insert(
         "boom_bap_pocket",
         build("boom_bap_pocket", VoiceSpecificJitter, Stochastic, |g| {
-            g.is_voice_specific = true;
             g.has_swing = true;
             g.swing_ratio = Some(0.58);
             g.jitter_stddev_ms = Some(5.0);
@@ -203,7 +192,6 @@ pub static GROOVE_RECIPES: LazyLock<HashMap<&'static str, GrooveFeatures>> = Laz
     m.insert(
         "mbalax_pocket",
         build("mbalax_pocket", VoiceSpecificJitter, Stochastic, |g| {
-            g.is_voice_specific = true;
             g.has_anticipation = true;
             g.offset_ms = Some(-6.0);
         }),
@@ -212,7 +200,6 @@ pub static GROOVE_RECIPES: LazyLock<HashMap<&'static str, GrooveFeatures>> = Laz
     m.insert(
         "halftime_pocket",
         build("halftime_pocket", VoiceSpecificJitter, Stochastic, |g| {
-            g.is_voice_specific = true;
             g.jitter_stddev_ms = Some(3.0);
         }),
     );
@@ -237,7 +224,7 @@ mod tests {
     #[test]
     fn dilla_swing_is_voice_specific_lagging() {
         let g = groove_recipe("dilla_swing").unwrap();
-        assert!(g.is_voice_specific);
+        assert!(g.is_voice_specific());
         assert!(g.has_lag);
     }
 
@@ -251,6 +238,7 @@ mod tests {
     #[test]
     fn vinyl_drift_carries_period_and_depth() {
         let g = groove_recipe("vinyl_drift").unwrap();
+        assert!(g.has_low_freq_drift());
         assert_eq!(g.drift_period_seconds, Some(8.0));
         assert_eq!(g.drift_depth_pct, Some(0.3));
     }

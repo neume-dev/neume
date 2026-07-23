@@ -70,6 +70,19 @@ pub enum Determinism {
     Free,
 }
 
+impl ShapeKind {
+    /// Determinism implied by this trajectory shape.
+    #[must_use]
+    pub const fn determinism(self) -> Determinism {
+        match self {
+            Self::Stochastic => Determinism::Stochastic,
+            Self::Recorded => Determinism::Playback,
+            Self::Free => Determinism::Free,
+            _ => Determinism::Deterministic,
+        }
+    }
+}
+
 /// Smoothness class of a control trajectory.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Smoothness {
@@ -101,26 +114,46 @@ pub struct ControlFeatures {
     pub name: String,
     /// Trajectory shape.
     pub shape: ShapeKind,
-    /// Determinism class.
-    pub determinism: Determinism,
     /// Smoothness class.
     pub smoothness: Smoothness,
-    /// Periodic LFO-style trajectory.
+    /// Periodic trajectory. This is orthogonal to shape because non-LFO
+    /// trajectories such as side-chain envelopes can also repeat.
     pub is_periodic: bool,
     /// Period in seconds when periodic.
     pub period_seconds: Option<f64>,
-    /// Wiener / OU process driving the trajectory.
-    pub is_stochastic_process: bool,
-    /// OU-style drift toward a target.
+    /// OU-style drift toward a target. This distinguishes mean-reverting
+    /// stochastic processes from other [`ShapeKind::Stochastic`] processes.
     pub is_mean_reverting: bool,
-    /// panproto-Expr lambda computes the value.
-    pub is_expr_driven: bool,
-    /// Captured live gesture replayed at performance.
-    pub is_playback: bool,
     /// Open extension point.
     pub parameters: Parameters,
     /// Free-form notes.
     pub notes: String,
+}
+
+impl ControlFeatures {
+    /// Determinism derived from the trajectory shape.
+    #[must_use]
+    pub const fn determinism(&self) -> Determinism {
+        self.shape.determinism()
+    }
+
+    /// Whether a stochastic process drives the trajectory.
+    #[must_use]
+    pub const fn is_stochastic_process(&self) -> bool {
+        matches!(self.shape, ShapeKind::Stochastic)
+    }
+
+    /// Whether a panproto expression computes the trajectory.
+    #[must_use]
+    pub const fn is_expr_driven(&self) -> bool {
+        matches!(self.shape, ShapeKind::ExprLambda)
+    }
+
+    /// Whether the trajectory replays a captured live gesture.
+    #[must_use]
+    pub const fn is_playback(&self) -> bool {
+        matches!(self.shape, ShapeKind::Recorded)
+    }
 }
 
 #[cfg(test)]
@@ -144,5 +177,22 @@ mod tests {
         );
         assert_eq!(serde_json::to_string(&Smoothness::C2).unwrap(), "\"C_2\"");
         assert_eq!(serde_json::to_string(&Smoothness::C0).unwrap(), "\"C_0\"");
+    }
+
+    #[test]
+    fn determinism_is_derived_from_shape() {
+        let stochastic = ControlFeatures {
+            shape: ShapeKind::Stochastic,
+            ..ControlFeatures::default()
+        };
+        assert_eq!(stochastic.determinism(), Determinism::Stochastic);
+        assert!(stochastic.is_stochastic_process());
+
+        let recorded = ControlFeatures {
+            shape: ShapeKind::Recorded,
+            ..ControlFeatures::default()
+        };
+        assert_eq!(recorded.determinism(), Determinism::Playback);
+        assert!(recorded.is_playback());
     }
 }

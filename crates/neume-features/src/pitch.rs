@@ -52,8 +52,6 @@ pub struct PitchFeatures {
     pub is_spectral: bool,
     /// Step size strictly smaller than 100 cents.
     pub is_microtonal: bool,
-    /// Pitches are real-valued without a discrete step grid.
-    pub is_continuous: bool,
     /// The theory carries pitch at all (`false` for sound-object work).
     pub has_pitch_content: bool,
     /// Open extension point for variant-specific scalars.
@@ -69,6 +67,12 @@ impl PitchFeatures {
             has_pitch_content: true,
             ..Self::default()
         }
+    }
+
+    /// Whether pitches are real-valued without a discrete step grid.
+    #[must_use]
+    pub const fn is_continuous(&self) -> bool {
+        matches!(self.cardinality.kind, crate::CardinalityKind::Continuous)
     }
 }
 

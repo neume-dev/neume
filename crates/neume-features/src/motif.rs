@@ -50,8 +50,6 @@ pub struct MotifFeatures {
     /// Whether the motif theory carries an explicit ornamentation
     /// vocabulary (alankara, cengkok, mordent, ...).
     pub has_ornamentation_algebra: bool,
-    /// Whether motifs are derivations of a generative grammar.
-    pub is_grammatical: bool,
     /// Open extension point.
     pub parameters: Parameters,
     /// Free-form notes.
@@ -66,6 +64,12 @@ impl MotifFeatures {
             has_rhythmic_content: true,
             ..Self::default()
         }
+    }
+
+    /// Whether motifs are derivations of a generative grammar.
+    #[must_use]
+    pub const fn is_grammatical(&self) -> bool {
+        matches!(self.content_domain, ContentDomain::GenerativeGrammar)
     }
 }
 

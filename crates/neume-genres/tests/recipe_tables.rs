@@ -9,11 +9,9 @@
 //! 3. One representative recipe per axis has its documented dimension
 //!    values asserted to lock in the numerical contract.
 //!
-//! The recipe data lives in `neume-genres`, which depends on
-//! `neume-features` for the feature struct definitions. This file
-//! sits in `neume-features/tests/` and reaches across via a
-//! dev-dependency on `neume-genres`; Cargo permits this because
-//! `dev-dependencies` are not part of the normal dependency graph.
+//! The recipe data and this integration test live in `neume-genres`,
+//! which consumes the lower-level feature definitions from
+//! `neume-features`.
 
 use std::collections::HashSet;
 

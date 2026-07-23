@@ -137,7 +137,6 @@ pub static FORM_RECIPES: LazyLock<HashMap<&'static str, FormFeatures>> = LazyLoc
             discipline: FormDiscipline::Indeterminate,
             section_kinds: sections(&["module", "ordering_arc"]),
             is_deterministic: false,
-            is_open_form: true,
             ..FormFeatures::default()
         },
     );
@@ -400,7 +399,6 @@ pub static FORM_RECIPES: LazyLock<HashMap<&'static str, FormFeatures>> = LazyLoc
             section_kinds: sections(&["axiom", "production", "derivation", "terminal"]),
             is_hierarchical: true,
             is_deterministic: false,
-            has_generative_grammar: true,
             ..FormFeatures::default()
         },
     );
@@ -441,7 +439,7 @@ mod tests {
     fn indeterminate_mobile_is_open_form() {
         let f = form_recipe("indeterminate_mobile").unwrap();
         assert!(!f.is_deterministic);
-        assert!(f.is_open_form);
+        assert!(f.is_open_form());
     }
 
     #[test]

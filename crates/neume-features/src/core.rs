@@ -44,7 +44,7 @@ pub enum QuotientKind {
     Tree,
     /// Graph quotient.
     Graph,
-    /// No quotient distinction made (default sentinel).
+    /// The domain is known to be a quotient, but its kind is unspecified.
     #[default]
     Free,
 }
@@ -56,10 +56,17 @@ pub struct Cardinality {
     pub kind: CardinalityKind,
     /// The cardinality when `kind == Finite`.
     pub n: Option<i64>,
-    /// Whether the domain is a quotient of a covering space.
-    pub is_quotient: bool,
-    /// If `is_quotient`, which kind.
+    /// Quotient kind. `None` means the domain is not represented as a
+    /// quotient; `Some(Free)` means it is a quotient of unspecified kind.
     pub quotient_kind: Option<QuotientKind>,
+}
+
+impl Cardinality {
+    /// Whether the domain is represented as a quotient of a covering space.
+    #[must_use]
+    pub const fn is_quotient(&self) -> bool {
+        self.quotient_kind.is_some()
+    }
 }
 
 /// Algebraic structure of the transformation set.
@@ -106,8 +113,6 @@ impl Algebra {
 /// How an algebra acts on a domain.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Action {
-    /// Transitive and free; matches Lewin's GIS condition.
-    pub is_regular: bool,
     /// Every pair of points connected by some transformation.
     pub is_transitive: bool,
     /// No nontrivial fixed points.
@@ -119,11 +124,18 @@ pub struct Action {
 impl Default for Action {
     fn default() -> Self {
         Self {
-            is_regular: false,
             is_transitive: false,
             is_free: false,
             has_fundamental_domain: true,
         }
+    }
+}
+
+impl Action {
+    /// Whether the action is regular, meaning both transitive and free.
+    #[must_use]
+    pub const fn is_regular(&self) -> bool {
+        self.is_transitive && self.is_free
     }
 }
 
@@ -193,7 +205,8 @@ pub enum OrderKind {
 pub struct Order {
     /// Kind of order.
     pub kind: OrderKind,
-    /// Whether events repeat with a fixed period.
+    /// Whether events repeat with a fixed period. This is independent of
+    /// [`OrderKind`]: a cyclic ordering need not specify a numeric period.
     pub is_periodic: bool,
     /// Period length (in `period_unit` units).
     pub period: Option<f64>,
@@ -210,7 +223,7 @@ mod tests {
         let c = Cardinality::default();
         assert_eq!(c.kind, CardinalityKind::Free);
         assert!(c.n.is_none());
-        assert!(!c.is_quotient);
+        assert!(!c.is_quotient());
     }
 
     #[test]
@@ -224,7 +237,7 @@ mod tests {
     fn action_default_has_fundamental_domain() {
         let a = Action::default();
         assert!(a.has_fundamental_domain);
-        assert!(!a.is_regular);
+        assert!(!a.is_regular());
     }
 
     #[test]
