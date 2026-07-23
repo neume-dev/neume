@@ -92,6 +92,51 @@ fn eval_command_schedules_mini_notation() {
 }
 
 #[test]
+fn eval_binding_commits_loaded_program_history_once_per_state() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let source_path = directory.path().join("piece.neu");
+    std::fs::write(&source_path, SAMPLE_SRC).expect("write source");
+    let mut h = E2eApp::new(140, 40);
+    h.app_mut().open(&source_path).expect("open source");
+    assert_eq!(
+        h.app()
+            .session_history
+            .as_ref()
+            .expect("session history")
+            .history()
+            .revisions()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    h.run_command("eval let d = 60");
+    assert_eq!(
+        h.app()
+            .session_history
+            .as_ref()
+            .unwrap()
+            .history()
+            .revisions()
+            .unwrap()
+            .len(),
+        2
+    );
+    h.run_command("eval let d = 60");
+    assert_eq!(
+        h.app()
+            .session_history
+            .as_ref()
+            .unwrap()
+            .history()
+            .revisions()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
 fn eval_command_with_empty_arg_surfaces_error() {
     let mut h = fresh();
     let before_msgs = h.app_mut().snapshot.messages.len();

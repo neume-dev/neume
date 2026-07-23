@@ -11,7 +11,7 @@ use neume_core::{MidiEvent, Pattern};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 
-use crate::ast::Stmt;
+use crate::ast::{Program, Stmt};
 use crate::eval::{Env, EvalError, HandlerStack, Value, eval_with_handlers};
 use crate::mini::{MiniError, MiniOptions, parse_mini};
 use crate::unparse::unparse_expr;
@@ -41,6 +41,12 @@ impl EvalOutcome {
         match self {
             Self::Bound { value, .. } | Self::Value(value) => value,
         }
+    }
+
+    /// Whether this outcome changed the session's program state.
+    #[must_use]
+    pub const fn changes_program(&self) -> bool {
+        matches!(self, Self::Bound { .. })
     }
 }
 
@@ -88,9 +94,11 @@ pub enum SessionError {
 
 /// Persistent evaluator state for a live-coding session.
 pub struct EvalSession {
+    seed: u64,
     env: Env,
     rng: ChaCha8Rng,
     handlers: HandlerStack,
+    program: Program,
 }
 
 impl EvalSession {
@@ -98,9 +106,11 @@ impl EvalSession {
     #[must_use]
     pub fn new(seed: u64) -> Self {
         Self {
+            seed,
             env: Env::empty(),
             rng: ChaCha8Rng::seed_from_u64(seed),
             handlers: HandlerStack::new(),
+            program: Program::default(),
         }
     }
 
@@ -127,6 +137,16 @@ impl EvalSession {
                     let evaluated =
                         eval_with_handlers(&self.env, value, &mut self.rng, &mut self.handlers)?;
                     self.env = self.env.bind(name, evaluated.clone());
+                    let statement = program.statements[0].clone();
+                    if let Some(existing) =
+                        self.program.statements.iter_mut().find(|statement| {
+                            matches!(statement, Stmt::LetDecl { name: bound, .. } if bound == name)
+                        })
+                    {
+                        *existing = statement;
+                    } else {
+                        self.program.statements.push(statement);
+                    }
                     return Ok(EvalOutcome::Bound {
                         name: name.clone(),
                         value: evaluated,
@@ -157,6 +177,35 @@ impl EvalSession {
     #[must_use]
     pub const fn env(&self) -> &Env {
         &self.env
+    }
+
+    /// Borrow the current whole-program state used for revision
+    /// commits.
+    #[must_use]
+    pub const fn program(&self) -> &Program {
+        &self.program
+    }
+
+    /// Replace the program context and rebuild its top-level lexical
+    /// bindings from the original session seed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvalError`] if a top-level `let` initializer cannot
+    /// be evaluated.
+    pub fn load_program(&mut self, program: Program) -> Result<(), EvalError> {
+        self.env = Env::empty();
+        self.rng = ChaCha8Rng::seed_from_u64(self.seed);
+        self.handlers = HandlerStack::new();
+        for statement in &program.statements {
+            if let Stmt::LetDecl { name, value, .. } = statement {
+                let evaluated =
+                    eval_with_handlers(&self.env, value, &mut self.rng, &mut self.handlers)?;
+                self.env = self.env.bind(name, evaluated);
+            }
+        }
+        self.program = program;
+        Ok(())
     }
 
     /// Materialize a mini-notation or stream value as MIDI.
@@ -281,6 +330,23 @@ mod tests {
             EvalOutcome::Value(Value::Number(4.0))
         );
         assert_eq!(session.env().lookup("x"), Some(Value::Number(3.0)));
+        assert_eq!(session.program().statements.len(), 1);
+        session.eval_line("let x = 4").unwrap();
+        assert_eq!(session.program().statements.len(), 1);
+        assert_eq!(session.env().lookup("x"), Some(Value::Number(4.0)));
+    }
+
+    #[test]
+    fn load_program_rebuilds_the_program_scope() {
+        let mut session = EvalSession::new(19);
+        session.eval_line("let stale = 1").unwrap();
+        let program = parse("let root = 48\n").unwrap();
+        session.load_program(program).unwrap();
+        assert_eq!(session.env().lookup("stale"), None);
+        assert_eq!(
+            session.eval_line("root + 12").unwrap(),
+            EvalOutcome::Value(Value::Number(60.0))
+        );
     }
 
     proptest! {

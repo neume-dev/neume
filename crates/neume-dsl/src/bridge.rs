@@ -21,14 +21,14 @@
 //! values. Callers can then run [`panproto_mig::compile`] to obtain
 //! a `CompiledMigration` (which feeds into `panproto_lens::Lens`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use panproto_gat::Name;
 use panproto_mig::Migration;
 use panproto_schema::{EdgeRule, Protocol, Schema, SchemaBuilder, SchemaError};
 
-use crate::ast::{LensBody, Stmt};
-use crate::unparse::unparse_expr;
+use crate::ast::{LensBody, Program, SectionUnit, Stmt};
+use crate::unparse::{unparse_expr, unparse_stmt};
 
 /// Three-piece bridge built from a long-form lens declaration.
 #[derive(Debug, Clone)]
@@ -54,6 +54,67 @@ pub enum BridgeError {
     /// The given statement was not a long-form lens declaration.
     #[error("not a long-form lens declaration")]
     NotLensLong,
+}
+
+/// Lower a whole neume program into a deterministic history schema.
+///
+/// Every top-level statement becomes an ordered child of the program
+/// root. The statement's canonical source is its nominal identity,
+/// so content edits and reordering produce distinct schemas while
+/// equal programs remain byte-for-byte stable. Voice bodies also get
+/// an expression vertex whose identity comes from the shared
+/// panproto expression lowering. Bar-ranged sections introduce
+/// `bar.N` vertices used by history blame.
+///
+/// # Errors
+///
+/// Returns [`BridgeError::Schema`] when the builder rejects a vertex
+/// or structural edge.
+pub fn program_schema(program: &Program) -> Result<Schema, BridgeError> {
+    let protocol = program_protocol();
+    let mut builder = SchemaBuilder::new(&protocol).vertex("program", "program", None)?;
+    let mut bars = HashSet::new();
+
+    for (index, statement) in program.statements.iter().enumerate() {
+        let statement_id = format!("stmt.{index}");
+        let source = unparse_stmt(statement);
+        builder = builder
+            .vertex(&statement_id, "statement", Some(&source))?
+            .edge(
+                "program",
+                &statement_id,
+                "contains",
+                Some(&index.to_string()),
+            )?;
+
+        if let Stmt::VoiceDecl { body, .. } = statement {
+            let body_id = format!("{statement_id}.body");
+            let lowered = format!("{:?}", crate::to_panproto::lower(body));
+            builder = builder
+                .vertex(&body_id, "expression", Some(&lowered))?
+                .edge(&statement_id, &body_id, "body", None)?;
+        }
+
+        if let Stmt::SectionDecl {
+            unit: SectionUnit::Bars,
+            range: Some(range),
+            ..
+        } = statement
+        {
+            for bar in range.start..range.end {
+                if bar < 0 {
+                    continue;
+                }
+                let bar_id = format!("bar.{bar}");
+                if bars.insert(bar_id.clone()) {
+                    builder = builder.vertex(&bar_id, "bar", Some(&bar.to_string()))?;
+                }
+                builder = builder.edge(&statement_id, &bar_id, "covers", None)?;
+            }
+        }
+    }
+
+    Ok(builder.build()?)
 }
 
 impl Bridge {
@@ -201,6 +262,49 @@ fn bridge_protocol(name: &str) -> Protocol {
     }
 }
 
+fn program_protocol() -> Protocol {
+    Protocol {
+        name: "neume.program.history".to_owned(),
+        schema_theory: "ThNeumeProgram".to_owned(),
+        instance_theory: "ThNeumeProgramModel".to_owned(),
+        schema_composition: None,
+        instance_composition: None,
+        edge_rules: vec![
+            EdgeRule {
+                edge_kind: "contains".to_owned(),
+                src_kinds: vec!["program".to_owned()],
+                tgt_kinds: vec!["statement".to_owned()],
+            },
+            EdgeRule {
+                edge_kind: "body".to_owned(),
+                src_kinds: vec!["statement".to_owned()],
+                tgt_kinds: vec!["expression".to_owned()],
+            },
+            EdgeRule {
+                edge_kind: "covers".to_owned(),
+                src_kinds: vec!["statement".to_owned()],
+                tgt_kinds: vec!["bar".to_owned()],
+            },
+        ],
+        obj_kinds: vec![
+            "program".to_owned(),
+            "statement".to_owned(),
+            "expression".to_owned(),
+            "bar".to_owned(),
+        ],
+        constraint_sorts: Vec::new(),
+        has_order: true,
+        has_coproducts: false,
+        has_recursion: false,
+        has_causal: false,
+        nominal_identity: true,
+        has_defaults: false,
+        has_coercions: false,
+        has_mergers: false,
+        has_policies: false,
+    }
+}
+
 fn sanitize_id(s: &str) -> String {
     s.chars()
         .map(|c| {
@@ -245,6 +349,32 @@ mod tests {
             bridge.migration.vertex_map.get(&src_rule0),
             Some(&tgt_rule0)
         );
+    }
+
+    #[test]
+    fn program_schema_is_deterministic_and_tracks_voice_bodies() {
+        let program = parse("@bpm 120\nvoice lead on synth = \"60 64\"\n").unwrap();
+        let left = program_schema(&program).unwrap();
+        let right = program_schema(&program.clone()).unwrap();
+        assert_eq!(left.protocol, right.protocol);
+        assert_eq!(left.vertices, right.vertices);
+        assert_eq!(left.edges, right.edges);
+        assert_eq!(left.nsids, right.nsids);
+        assert_eq!(left.orderings, right.orderings);
+        assert!(left.has_vertex("program"));
+        assert!(left.has_vertex("stmt.1"));
+        assert!(left.has_vertex("stmt.1.body"));
+    }
+
+    #[test]
+    fn program_schema_exposes_section_bar_vertices() {
+        let program =
+            parse("section 'verse' bars 2..5 voices all\n").expect("parse bar-ranged section");
+        let schema = program_schema(&program).unwrap();
+        assert!(!schema.has_vertex("bar.1"));
+        assert!(schema.has_vertex("bar.2"));
+        assert!(schema.has_vertex("bar.4"));
+        assert!(!schema.has_vertex("bar.5"));
     }
 
     #[test]

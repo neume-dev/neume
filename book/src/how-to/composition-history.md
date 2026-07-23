@@ -45,6 +45,14 @@ neume history blame --dir .neume-history/ --vertex VID [--rev REV]
 
 Walks the commit DAG backwards from `REV` (or HEAD) and reports every revision that touched the named vertex. Vertex ids are stable across renames, so the chain follows a voice through name changes.
 
+For a bar-ranged section:
+
+```text
+neume history blame-bar --dir .neume-history/ --bar 16
+```
+
+This prints the revision that introduced the statement covering bar 16.
+
 ## Merge base
 
 ```text
@@ -76,11 +84,24 @@ Union across every revision:
 neume history olog --dir .neume-history/ --union --format concepts
 ```
 
-## Three-way merge
+## Branch and three-way merge
 
-Three-way merge is invoked through the `History::merge(branch, author)` API; the CLI does not currently expose it. The implementation lives in [`crates/neume-history/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-history/src/lib.rs).
+```text
+neume history branch --dir .neume-history/ --name alternate --at REV
+neume history merge --dir .neume-history/ --branch alternate --author arranger
+```
+
+The implementation lives in [`crates/neume-history/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-history/src/lib.rs).
 
 The merge takes two branch tips and their common merge base, computes the pushout of the schemas in $\mathbf{Sch}$, surfaces any conflicts as `MergeOutcome::Conflicting { vertex_ids: ... }`.
+
+## Bisect a structural regression
+
+```text
+neume history bisect --dir .neume-history/ --good GOOD --bad BAD --vertex stmt.4
+```
+
+This prints the first revision on the path where `stmt.4` exists.
 
 ## See also
 

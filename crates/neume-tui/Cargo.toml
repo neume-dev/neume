@@ -24,6 +24,7 @@ neume-core   = { path = "../neume-core" }
 neume-dsl    = { path = "../neume-dsl" }
 neume-dsp    = { path = "../neume-dsp" }
 neume-genres = { path = "../neume-genres" }
+neume-history = { path = "../neume-history" }
 neume-live   = { path = "../neume-live" }
 neume-output  = { path = "../neume-output" }
 neume-foreign = { path = "../neume-foreign" }

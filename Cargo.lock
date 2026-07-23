@@ -1590,6 +1590,7 @@ name = "neume-history"
 version = "0.1.0"
 dependencies = [
  "neume-core",
+ "neume-dsl",
  "neume-olog",
  "panproto-check",
  "panproto-gat",
@@ -1718,6 +1719,7 @@ dependencies = [
  "neume-foreign",
  "neume-genres",
  "neume-grammar",
+ "neume-history",
  "neume-live",
  "neume-output",
  "neume-rt",

@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 neume-core      = { path = "../neume-core" }
+neume-dsl       = { path = "../neume-dsl" }
 neume-olog      = { path = "../neume-olog" }
 panproto-check  = { workspace = true }
 panproto-schema = { workspace = true }

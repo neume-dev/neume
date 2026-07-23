@@ -44,6 +44,7 @@ use crate::widgets::preset_picker::{
 use crate::widgets::scope::{Scope, ScopeSource};
 use neume_core::ticks::BAR;
 use neume_dsl::{BusBody, EvalMusic, EvalSession, PortKind, Stmt};
+use neume_history::session::SessionHistory;
 use neume_live::monitors::{MonitorReaders, pair as monitor_pair};
 use neume_live::{LiveRuntime, RuntimeOptions};
 use neume_rt::discovery::{PluginDescriptor, PresetDescriptor, enumerate_presets_for};
@@ -107,6 +108,8 @@ pub struct App {
     pub command_text: String,
     /// Persistent seeded evaluator behind `:eval`.
     pub eval_session: EvalSession,
+    /// On-disk revision writer for the loaded source file.
+    pub session_history: Option<SessionHistory>,
     /// Help overlay visibility.
     pub show_help: bool,
     /// Currently selected help-overlay tab index.
@@ -292,6 +295,7 @@ impl App {
             improv: ImprovMode::new(),
             command_text: String::new(),
             eval_session: EvalSession::new(0x00C0_FFEE),
+            session_history: None,
             show_help: false,
             help_tab: 0,
             help_scroll: 0,
@@ -380,6 +384,18 @@ impl App {
             runtime.load_session(session);
             runtime.launch_clip(track, scene);
         }
+    }
+
+    /// Commit the evaluator's current program state to its on-disk
+    /// content-addressed history.
+    pub fn commit_eval_history(&mut self) -> Result<(), anyhow::Error> {
+        let Some(history) = self.session_history.as_mut() else {
+            return Ok(());
+        };
+        history
+            .commit_program(self.eval_session.program(), "interactive eval")
+            .map_err(anyhow::Error::from)?;
+        Ok(())
     }
 
     /// Kick off a background plugin-discovery scan if the cache is
@@ -909,6 +925,27 @@ impl App {
     fn set_loaded(&mut self, path: Option<PathBuf>, loaded: LoadedProgram) {
         self.source = TextArea::from(loaded.source.lines().map(str::to_owned).collect::<Vec<_>>());
         self.path = path;
+        if let Err(error) = self.eval_session.load_program((*loaded.program).clone()) {
+            self.snapshot
+                .push_message(format!("eval context: {error}"), true);
+        }
+        self.session_history = None;
+        if let Some(source_path) = self.path.as_ref() {
+            let store_path = history_path_for_source(source_path);
+            match SessionHistory::open(&store_path, "neume-tui") {
+                Ok(mut history) => {
+                    match history.commit_program(loaded.program.as_ref(), "open composition") {
+                        Ok(_) => self.session_history = Some(history),
+                        Err(error) => self
+                            .snapshot
+                            .push_message(format!("history: {error}"), true),
+                    }
+                }
+                Err(error) => self
+                    .snapshot
+                    .push_message(format!("history: {error}"), true),
+            }
+        }
         self.modified = false;
         self.snapshot.program = Some(Arc::clone(&loaded.program));
         self.snapshot.schedule = loaded.schedule.as_ref().map(Arc::clone);
@@ -1040,6 +1077,25 @@ impl App {
         std::fs::write(&path, self.current_source())?;
         self.checkpoint_source(format!("save {}", path.display()));
         self.path = Some(path.clone());
+        if let Ok(program) = neume_dsl::parse(&self.current_source()) {
+            self.eval_session
+                .load_program(program)
+                .map_err(|error| AppError::Bridge(anyhow!(error)))?;
+            if self.session_history.is_none() {
+                let store_path = history_path_for_source(&path);
+                self.session_history = Some(
+                    SessionHistory::open(&store_path, "neume-tui")
+                        .map_err(|error| AppError::Bridge(anyhow!(error)))?,
+                );
+            }
+            let history = self
+                .session_history
+                .as_mut()
+                .ok_or_else(|| AppError::Bridge(anyhow!("history initialization failed")))?;
+            history
+                .commit_program(self.eval_session.program(), "save composition")
+                .map_err(|error| AppError::Bridge(anyhow!(error)))?;
+        }
         self.modified = false;
         self.snapshot
             .push_message(format!("saved {}", path.display()), false);
@@ -2853,6 +2909,14 @@ fn default_project_path(source: &Path) -> PathBuf {
     let name = source.file_name().and_then(|s| s.to_str()).unwrap_or("out");
     out.set_file_name(format!("{name}.neume-project"));
     out
+}
+
+/// Conventional hidden history directory next to a source file.
+fn history_path_for_source(source: &Path) -> PathBuf {
+    source
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join(".neume-history")
 }
 
 /// Resolve a project file's `source_file` field to an absolute path:

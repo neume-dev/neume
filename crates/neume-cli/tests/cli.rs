@@ -567,6 +567,33 @@ fn history_blame_attributes_vertex_to_introducing_author() {
 }
 
 #[test]
+fn history_blame_bar_uses_program_session_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let revision = {
+        let mut session =
+            neume_history::session::SessionHistory::open(dir.path(), "alice").expect("open");
+        let program = neume_dsl::parse("section 'verse' bars 4..8 voices all\n").expect("program");
+        session
+            .commit_program(&program, "introduce verse")
+            .expect("commit")
+    };
+
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "history",
+            "blame-bar",
+            "--dir",
+            dir.path().to_str().unwrap(),
+            "--bar",
+            "6",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(revision.object_id().to_string()));
+}
+
+#[test]
 fn olog_dot_with_root_restricts_to_slice() {
     Command::cargo_bin("neume")
         .unwrap()

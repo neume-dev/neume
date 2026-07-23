@@ -19,7 +19,7 @@ The invocation pattern in development is `cargo run --release -p neume-cli -- <S
 | `recipes` | List or print per-axis named recipes (pitch / rhythm / groove / ...). |
 | `tunings` | List/show soundable tuning tables or import a Scala `.scl` file. |
 | `lenses` | Enumerate the panproto-lens-backed lens registry. |
-| `history` | Inspect a panproto-vcs-backed composition history: `log`, `concepts`, `diff`, `blame`, `merge-base`, `is-ancestor`, `olog`. |
+| `history` | Inspect and edit a panproto-vcs-backed composition history: `log`, `concepts`, `diff`, `blame`, `blame-bar`, `branch`, `merge`, `bisect`, `merge-base`, `is-ancestor`, `olog`. |
 | `olog` | Inspect the workspace olog (categorical knowledge graph of schemas / theories / lenses): emit DOT or list concept names. |
 | `midi` | MIDI port helpers (`list-inputs`, `list-outputs`). |
 | `plugin-list` | List plugin classes inside a VST3 bundle or CLAP entry. |
@@ -82,6 +82,10 @@ The panproto-vcs facade. Sub-actions:
 | `concepts --dir <DIR> [--rev REV]` | Print the olog concepts at the given revision (default HEAD). |
 | `diff --dir <DIR> --from REV1 --to REV2` | Print structural diff between two revisions. |
 | `blame --dir <DIR> --vertex VID [--rev REV]` | Walk the commit DAG and print attribution for a schema element. |
+| `blame-bar --dir <DIR> --bar N` | Print the revision that introduced the section covering bar N. |
+| `branch --dir <DIR> --name NAME --at REV` | Create a branch at a revision. |
+| `merge --dir <DIR> --branch NAME [--author AUTHOR]` | Merge a branch into the current branch. |
+| `bisect --dir <DIR> --good REV --bad REV --vertex VID` | Find the first revision that contains a schema vertex. |
 | `merge-base --dir <DIR> --a REV1 --b REV2` | Print the lowest common ancestor of two revisions. |
 | `is-ancestor --dir <DIR> --ancestor REV1 --descendant REV2` | Exit 0 if first is an ancestor of second, else exit 1. |
 | `olog --dir <DIR> [--rev REV] [--union] [--format concepts\|dot]` | Emit the olog at a revision (or the union of all revisions). |

@@ -8,11 +8,14 @@
 //!   reverse-chronological order
 //! - `concepts`: print the olog concepts at HEAD or at an
 //!   explicit revision, one per line
+//! - `branch`, `merge`, `blame-bar`, and `bisect`: operate on the
+//!   program-shaped session history facade
 
 use std::path::PathBuf;
 use std::str::FromStr;
 
 use clap::{Args, Subcommand};
+use neume_history::session::SessionHistory;
 use neume_history::{History, Revision};
 use neume_olog::Olog;
 use panproto_vcs::ObjectId;
@@ -48,6 +51,14 @@ pub enum HistoryAction {
     /// Emit the olog at a revision (default HEAD), or the union
     /// olog across every revision when `--union` is set.
     Olog(HistoryOlogArgs),
+    /// Create a named branch at a revision.
+    Branch(HistoryBranchArgs),
+    /// Merge a named branch into the current branch.
+    Merge(HistoryMergeArgs),
+    /// Blame the statement that introduced a covered bar.
+    BlameBar(HistoryBlameBarArgs),
+    /// Find the first revision introducing a schema vertex.
+    Bisect(HistoryBisectArgs),
 }
 
 /// Shared "history directory" argument.
@@ -144,6 +155,62 @@ pub struct HistoryOlogArgs {
     pub format: HistoryOlogFormat,
 }
 
+/// Arguments for `history branch`.
+#[derive(Args, Debug)]
+pub struct HistoryBranchArgs {
+    /// Path to a panproto-vcs-backed history directory.
+    #[arg(long)]
+    pub dir: PathBuf,
+    /// Branch name.
+    #[arg(long)]
+    pub name: String,
+    /// Revision at which the branch starts.
+    #[arg(long)]
+    pub at: String,
+}
+
+/// Arguments for `history merge`.
+#[derive(Args, Debug)]
+pub struct HistoryMergeArgs {
+    /// Path to a panproto-vcs-backed history directory.
+    #[arg(long)]
+    pub dir: PathBuf,
+    /// Branch to merge into the current branch.
+    #[arg(long)]
+    pub branch: String,
+    /// Commit author.
+    #[arg(long, default_value = "neume-cli")]
+    pub author: String,
+}
+
+/// Arguments for `history blame-bar`.
+#[derive(Args, Debug)]
+pub struct HistoryBlameBarArgs {
+    /// Path to a panproto-vcs-backed history directory.
+    #[arg(long)]
+    pub dir: PathBuf,
+    /// One-based bar number to attribute.
+    #[arg(long)]
+    pub bar: u32,
+}
+
+/// Arguments for `history bisect`.
+#[derive(Args, Debug)]
+pub struct HistoryBisectArgs {
+    /// Path to a panproto-vcs-backed history directory.
+    #[arg(long)]
+    pub dir: PathBuf,
+    /// Known-good revision.
+    #[arg(long)]
+    pub good: String,
+    /// Known-bad revision.
+    #[arg(long)]
+    pub bad: String,
+    /// Schema vertex whose introduction defines the regression.
+    #[arg(long)]
+    pub vertex: String,
+}
+
 /// Output format selector for `history olog`.
 #[derive(Clone, Copy, Debug, clap::ValueEnum)]
 pub enum HistoryOlogFormat {
@@ -163,7 +230,46 @@ pub fn run(args: &HistoryArgs) -> Result<(), CliError> {
         HistoryAction::MergeBase(a) => run_merge_base(a),
         HistoryAction::IsAncestor(a) => run_is_ancestor(a),
         HistoryAction::Olog(a) => run_olog(a),
+        HistoryAction::Branch(a) => run_branch(a),
+        HistoryAction::Merge(a) => run_merge(a),
+        HistoryAction::BlameBar(a) => run_blame_bar(a),
+        HistoryAction::Bisect(a) => run_bisect(a),
     }
+}
+
+fn run_branch(args: &HistoryBranchArgs) -> Result<(), CliError> {
+    let mut session = SessionHistory::open(&args.dir, "neume-cli").map_err(session_history_err)?;
+    session
+        .branch_jam(&args.name, parse_rev(&args.at)?)
+        .map_err(session_history_err)?;
+    Ok(())
+}
+
+fn run_merge(args: &HistoryMergeArgs) -> Result<(), CliError> {
+    let mut session = SessionHistory::open(&args.dir, &args.author).map_err(session_history_err)?;
+    let outcome = session
+        .merge_take(&args.branch)
+        .map_err(session_history_err)?;
+    println!("merge conflicts: {}", outcome.conflicts.len());
+    Ok(())
+}
+
+fn run_blame_bar(args: &HistoryBlameBarArgs) -> Result<(), CliError> {
+    let session = SessionHistory::open(&args.dir, "neume-cli").map_err(session_history_err)?;
+    let revision = session.blame_bar(args.bar).map_err(session_history_err)?;
+    println!("{}", revision.object_id());
+    Ok(())
+}
+
+fn run_bisect(args: &HistoryBisectArgs) -> Result<(), CliError> {
+    let history = History::open(&args.dir).map_err(history_err)?;
+    let revision = history
+        .bisect(parse_rev(&args.good)?, parse_rev(&args.bad)?, |schema| {
+            schema.has_vertex(&args.vertex)
+        })
+        .map_err(history_err)?;
+    println!("{}", revision.object_id());
+    Ok(())
 }
 
 fn run_olog(args: &HistoryOlogArgs) -> Result<(), CliError> {
@@ -343,5 +449,10 @@ fn resolve_rev(h: &History, rev: Option<&str>) -> Result<Revision, CliError> {
 }
 
 fn history_err(e: neume_history::HistoryError) -> CliError {
+    CliError::Output(e.to_string())
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn session_history_err(e: neume_history::session::SessionHistoryError) -> CliError {
     CliError::Output(e.to_string())
 }

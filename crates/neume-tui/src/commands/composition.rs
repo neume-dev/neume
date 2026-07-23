@@ -525,6 +525,9 @@ fn eval_expr(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow
     }
     let source = args.join(" ");
     let outcome = ctx.app.eval_session.eval_line(&source)?;
+    if outcome.changes_program() {
+        ctx.app.commit_eval_history()?;
+    }
     let rendered = outcome.to_string();
     if let Some(music) = ctx
         .app

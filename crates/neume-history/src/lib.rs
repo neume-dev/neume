@@ -21,6 +21,8 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-history/0.1.0")]
 
+pub mod session;
+
 use std::path::Path;
 
 use neume_olog::{Olog, olog_union};
@@ -176,6 +178,11 @@ impl History {
         Ok(Self { repo })
     }
 
+    /// Return the revision currently named by HEAD.
+    pub fn head(&self) -> Result<Option<Revision>> {
+        Ok(panproto_vcs::store::resolve_head(self.repo.store())?.map(Revision))
+    }
+
     /// Stage a Schema and commit it to the active branch.
     pub fn commit_schema(
         &mut self,
@@ -220,9 +227,8 @@ impl History {
     /// parents, sorting by commit timestamp descending so merge
     /// commits and their ancestors interleave correctly.
     pub fn revisions(&self) -> Result<Vec<RevisionRecord>> {
-        let head = match panproto_vcs::store::resolve_head(self.repo.store())? {
-            Some(id) => id,
-            None => return Ok(Vec::new()),
+        let Some(head) = panproto_vcs::store::resolve_head(self.repo.store())? else {
+            return Ok(Vec::new());
         };
 
         let mut records: Vec<RevisionRecord> = Vec::new();
@@ -242,7 +248,7 @@ impl History {
                 records.push(RevisionRecord::from_commit(id, &c));
             }
         }
-        records.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+        records.sort_by_key(|record| std::cmp::Reverse(record.timestamp));
         Ok(records)
     }
 
