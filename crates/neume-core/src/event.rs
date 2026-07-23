@@ -251,6 +251,138 @@ impl Event for MidiEvent {
     }
 }
 
+/// A tuning-relative note whose pitch is a signed scale degree.
+///
+/// Unlike [`MidiEvent`], this event does not commit to a 12-EDO MIDI key.
+/// A realization pass combines it with a tuning table and produces concrete
+/// notes plus pitch-bend events for a fixed MIDI sink.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "RawDegreeEvent")]
+pub struct DegreeEvent {
+    start_tick: Ticks,
+    duration_ticks: Ticks,
+    degree: i32,
+    velocity: u8,
+    channel: u8,
+}
+
+#[derive(Deserialize)]
+struct RawDegreeEvent {
+    start_tick: Ticks,
+    duration_ticks: Ticks,
+    degree: i32,
+    velocity: u8,
+    channel: u8,
+}
+
+impl TryFrom<RawDegreeEvent> for DegreeEvent {
+    type Error = CoreError;
+
+    fn try_from(raw: RawDegreeEvent) -> Result<Self> {
+        Self::new(
+            raw.start_tick,
+            raw.duration_ticks,
+            raw.degree,
+            raw.velocity,
+            raw.channel,
+        )
+    }
+}
+
+impl DegreeEvent {
+    /// Construct a validated degree event.
+    pub fn new(
+        start_tick: Ticks,
+        duration_ticks: Ticks,
+        degree: i32,
+        velocity: u8,
+        channel: u8,
+    ) -> Result<Self> {
+        if start_tick < 0 {
+            return Err(CoreError::InvalidField {
+                field: "start_tick",
+                reason: "must be >= 0".into(),
+            });
+        }
+        if duration_ticks < 0 {
+            return Err(CoreError::InvalidField {
+                field: "duration_ticks",
+                reason: "must be >= 0".into(),
+            });
+        }
+        if velocity == 0 || velocity > 127 {
+            return Err(CoreError::InvalidField {
+                field: "velocity",
+                reason: "must be in 1..=127".into(),
+            });
+        }
+        if channel > 15 {
+            return Err(CoreError::InvalidField {
+                field: "channel",
+                reason: "must be in 0..=15".into(),
+            });
+        }
+        Ok(Self {
+            start_tick,
+            duration_ticks,
+            degree,
+            velocity,
+            channel,
+        })
+    }
+
+    /// Absolute tick where the note begins.
+    #[must_use]
+    pub const fn start_tick(&self) -> Ticks {
+        self.start_tick
+    }
+
+    /// Length of the note in ticks.
+    #[must_use]
+    pub const fn duration_ticks(&self) -> Ticks {
+        self.duration_ticks
+    }
+
+    /// Signed scale degree relative to the tuning reference.
+    #[must_use]
+    pub const fn degree(&self) -> i32 {
+        self.degree
+    }
+
+    /// MIDI velocity in `1..=127`.
+    #[must_use]
+    pub const fn velocity(&self) -> u8 {
+        self.velocity
+    }
+
+    /// Preferred logical MIDI channel.
+    #[must_use]
+    pub const fn channel(&self) -> u8 {
+        self.channel
+    }
+}
+
+impl Event for DegreeEvent {
+    fn start_tick(&self) -> Ticks {
+        self.start_tick
+    }
+
+    fn duration_ticks(&self) -> Ticks {
+        self.duration_ticks
+    }
+
+    fn shift(&self, ticks: Ticks) -> Self {
+        Self {
+            start_tick: (self.start_tick + ticks).max(0),
+            ..*self
+        }
+    }
+
+    fn event_sort_name() -> &'static str {
+        "DegreeEvent"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,5 +446,21 @@ mod tests {
             r#"{"start_tick":120,"duration_ticks":240,"pitch":64,"velocity":96,"channel":3}"#
         );
         assert_eq!(serde_json::from_str::<MidiEvent>(&json).unwrap(), event);
+    }
+
+    #[test]
+    fn degree_event_supports_negative_degrees_and_event_operations() {
+        let event = DegreeEvent::new(120, 240, -3, 96, 2).unwrap();
+        assert_eq!(event.degree(), -3);
+        assert_eq!(Event::end_tick(&event), 360);
+        assert_eq!(Event::shift(&event, -200).start_tick(), 0);
+        assert_eq!(DegreeEvent::event_sort_name(), "DegreeEvent");
+    }
+
+    #[test]
+    fn degree_event_validates_transport_fields_on_deserialize() {
+        let invalid =
+            r#"{"start_tick":0,"duration_ticks":240,"degree":1,"velocity":0,"channel":0}"#;
+        assert!(serde_json::from_str::<DegreeEvent>(invalid).is_err());
     }
 }

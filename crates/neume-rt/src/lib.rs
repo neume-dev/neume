@@ -35,6 +35,7 @@ pub mod osc_out;
 pub mod plugin;
 pub mod plugin_host;
 pub mod plugin_window;
+pub mod retune;
 pub mod scheduler;
 pub mod stream_source;
 pub mod tempo_map;
@@ -75,6 +76,7 @@ pub use plugin_host::{
 pub use plugin_window::{
     WindowId, WindowManagerHandle, WindowManagerSendError, WindowRequest, run_main_thread,
 };
+pub use retune::{ChannelPool, RetuneError, retune, try_retune};
 /// Re-export of rosc so downstream crates can build and decode the
 /// [`rosc::OscMessage`] values that flow through [`osc_out::OscSink`]
 /// without taking a direct dependency.

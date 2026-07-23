@@ -1677,6 +1677,7 @@ dependencies = [
  "libloading 0.9.0",
  "midir",
  "neume-core",
+ "neume-synth",
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",

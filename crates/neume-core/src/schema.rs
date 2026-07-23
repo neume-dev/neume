@@ -86,6 +86,54 @@ pub fn midi_event_schema() -> Result<Schema, SchemaError> {
         .build()
 }
 
+/// `DegreeEvent` Schema, parallel to [`midi_event_schema`] with a signed
+/// tuning-relative `degree` in place of concrete MIDI `pitch`.
+///
+/// # Errors
+///
+/// As [`midi_event_schema`].
+pub fn degree_event_schema() -> Result<Schema, SchemaError> {
+    let proto = neume_core_protocol();
+    SchemaBuilder::new(&proto)
+        .vertex("degree_event", "record", None)?
+        .vertex("degree_event.start_tick", "primitive", None)?
+        .vertex("degree_event.duration_ticks", "primitive", None)?
+        .vertex("degree_event.degree", "primitive", None)?
+        .vertex("degree_event.velocity", "primitive", None)?
+        .vertex("degree_event.channel", "primitive", None)?
+        .edge(
+            "degree_event",
+            "degree_event.start_tick",
+            "prop",
+            Some("start_tick"),
+        )?
+        .edge(
+            "degree_event",
+            "degree_event.duration_ticks",
+            "prop",
+            Some("duration_ticks"),
+        )?
+        .edge(
+            "degree_event",
+            "degree_event.degree",
+            "prop",
+            Some("degree"),
+        )?
+        .edge(
+            "degree_event",
+            "degree_event.velocity",
+            "prop",
+            Some("velocity"),
+        )?
+        .edge(
+            "degree_event",
+            "degree_event.channel",
+            "prop",
+            Some("channel"),
+        )?
+        .build()
+}
+
 /// `PitchBendEvent` Schema:
 ///
 /// * `pitch_bend_event` (record)
@@ -924,6 +972,7 @@ mod tests {
     #[test]
     fn every_neume_core_schema_constructs_without_error() {
         midi_event_schema().expect("midi_event");
+        degree_event_schema().expect("degree_event");
         pitch_bend_event_schema().expect("pitch_bend_event");
         annotated_midi_event_schema().expect("annotated_midi_event");
         pattern_schema().expect("pattern");
@@ -958,6 +1007,7 @@ mod tests {
     fn root_vertex_kinds_match_type_names() {
         for (name, schema) in [
             ("midi_event", midi_event_schema().unwrap()),
+            ("degree_event", degree_event_schema().unwrap()),
             ("pitch_bend_event", pitch_bend_event_schema().unwrap()),
             (
                 "annotated_midi_event",
@@ -990,6 +1040,7 @@ mod tests {
     fn every_schema_has_at_least_one_edge() {
         for schema in [
             midi_event_schema().unwrap(),
+            degree_event_schema().unwrap(),
             pitch_bend_event_schema().unwrap(),
             annotated_midi_event_schema().unwrap(),
             pattern_schema().unwrap(),

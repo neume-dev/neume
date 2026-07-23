@@ -43,7 +43,7 @@ pub use crate::articulation::{
 pub use crate::composition::Composition;
 pub use crate::context::{HarmonicContext, RhythmicContext};
 pub use crate::dynamics::{Direction, Dynamic, DynamicMark, DynamicTimeline};
-pub use crate::event::{Event, MidiEvent};
+pub use crate::event::{DegreeEvent, Event, MidiEvent};
 pub use crate::migrations::{
     album_to_composition_migration, annotated_to_midi_migration, composition_to_album_migration,
     composition_to_section_migration, midi_to_annotated_migration, pattern_to_voice_migration,
@@ -54,10 +54,10 @@ pub use crate::pitch_bend::PitchBendEvent;
 pub use crate::sample_bank::{GeneralMidiDrumResolver, Resolve, SampleBankRef, SampleBankResolver};
 pub use crate::schema::{
     album_schema, annotated_midi_event_schema, articulation_schema, composition_schema,
-    direction_schema, dynamic_schema, dynamic_timeline_schema, event_decoration_schema,
-    midi_event_schema, neume_core_protocol, pattern_schema, pitch_bend_event_schema,
-    sample_bank_ref_schema, section_metadata_schema, section_schema, side_schema,
-    time_pattern_schema, timeline_meter_schema, voice_schema,
+    degree_event_schema, direction_schema, dynamic_schema, dynamic_timeline_schema,
+    event_decoration_schema, midi_event_schema, neume_core_protocol, pattern_schema,
+    pitch_bend_event_schema, sample_bank_ref_schema, section_metadata_schema, section_schema,
+    side_schema, time_pattern_schema, timeline_meter_schema, voice_schema,
 };
 pub use crate::section::Section;
 pub use crate::section_metadata::SectionMetadata;
