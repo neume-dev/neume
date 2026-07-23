@@ -35,6 +35,7 @@ fn exit_code_for(err: &CliError) -> i32 {
         CliError::ParseFailure => 5,
         CliError::UnknownGenre { .. }
         | CliError::UnknownRecipe { .. }
+        | CliError::UnknownTuning { .. }
         | CliError::UnknownVoice { .. } => 6,
         CliError::ComposeRequiresNames | CliError::Compose(_) => 7,
         CliError::Schedule(_) | CliError::NoVoices | CliError::AmbiguousVoice { .. } => 8,
@@ -79,6 +80,12 @@ mod tests {
             ),
             (
                 CliError::UnknownRecipe {
+                    name: "x".to_owned(),
+                },
+                6,
+            ),
+            (
+                CliError::UnknownTuning {
                     name: "x".to_owned(),
                 },
                 6,

@@ -138,10 +138,12 @@ pub static PITCH_RECIPES: LazyLock<HashMap<&'static str, PitchFeatures>> = LazyL
             },
             interval_group: group_abelian(&[]),
             octave_equivalence: true,
-            cents_per_step: Some(1200.0 / 22.0),
+            cents_per_step: None,
             pc_modulus: Some(22),
             is_microtonal: true,
-            notes: "Hindustani / Carnatic 22-śruti grid.".into(),
+            notes: "Hindustani / Carnatic unequal 22-śruti tuning; realized by the \
+                    sruti_22 TuningTable."
+                .into(),
             ..PitchFeatures::new()
         },
     );
@@ -491,6 +493,13 @@ mod tests {
     fn twenty_four_edo_uses_50_cents_per_step() {
         let p = pitch_recipe("24edo").unwrap();
         assert_eq!(p.cents_per_step, Some(50.0));
+    }
+
+    #[test]
+    fn sruti_22_does_not_claim_equal_steps() {
+        let p = pitch_recipe("sruti_22").unwrap();
+        assert_eq!(p.cents_per_step, None);
+        assert!(p.notes.contains("unequal"));
     }
 
     #[test]

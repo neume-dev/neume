@@ -319,6 +319,9 @@ pub struct Session {
     /// grid. Defaults to 4/4 when the program declares no `@meter`.
     #[serde(default)]
     pub meter: Meter,
+    /// Global built-in-synth tuning table name from `@tuning`.
+    #[serde(default)]
+    pub tuning: Option<String>,
     /// Default loop length (ticks) used when creating new MIDI clips.
     pub default_loop_ticks: Ticks,
     /// Global click-track default from `@click on / off`. The
@@ -465,6 +468,7 @@ impl Session {
             tempo_map: SessionTempoMap::default(),
             launch_quantize: LaunchQuantize::Bar,
             meter: Meter::standard(),
+            tuning: None,
             default_loop_ticks: BAR,
             click_default_enabled: false,
             count_in_bars: 0,

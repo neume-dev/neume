@@ -6,6 +6,21 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Canonical built-in tuning-table registry keys.
+pub const BUILTIN_TUNING_NAMES: &[&str] = &[
+    "12tet",
+    "19edo",
+    "22edo",
+    "24edo",
+    "maqam_24edo",
+    "makam_53edo",
+    "sruti_22",
+    "slendro",
+    "pelog",
+    "ji_3_limit",
+    "ji_5_limit",
+];
+
 /// A repeating degree-to-frequency realization.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TuningTable {
@@ -22,6 +37,12 @@ pub struct TuningTable {
 }
 
 impl TuningTable {
+    /// Canonical built-in registry keys.
+    #[must_use]
+    pub const fn names() -> &'static [&'static str] {
+        BUILTIN_TUNING_NAMES
+    }
+
     /// Construct an equal division of the octave.
     ///
     /// # Panics

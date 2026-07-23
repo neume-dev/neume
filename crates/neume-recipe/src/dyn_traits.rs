@@ -19,6 +19,7 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use neume_cat::instances::free_abelian::FreeAbelian;
 use neume_cat::laws::{GroupoidValueRoundTrip, ValueRoundTrip};
 use neume_cat::traits::{AbelianGroup, CyclicTower, Gis, Group, Groupoid, Operad};
 use neume_synth::TuningTable;
@@ -127,9 +128,67 @@ impl DynTuning for TuningAdapter {
 /// Returns an error when the GIS has no frequency interpretation.
 pub fn tuning_for_gis(gis: Arc<dyn DynGis>) -> Result<Arc<dyn DynTuning>, String> {
     let name = gis.name().to_owned();
-    let table = TuningTable::named(&name)
+    let table = tuning_table_for_name(&name)
         .ok_or_else(|| format!("pitch recipe `{name}` has no tuning interpretation"))?;
     Ok(Arc::new(TuningAdapter::new(gis, table)))
+}
+
+fn tuning_table_for_name(name: &str) -> Option<TuningTable> {
+    match name {
+        "ji_3_limit" => Some(
+            TuningTable::from_ratios(&lattice_ratios::<2>(
+                &[[0, 0], [-3, 2], [-6, 4], [2, -1], [-1, 1], [-4, 3], [-7, 5]],
+                [2, 3],
+            ))
+            .with_name(name),
+        ),
+        "ji_5_limit" => Some(
+            TuningTable::from_ratios(&lattice_ratios::<3>(
+                &[
+                    [0, 0, 0],
+                    [-3, 2, 0],
+                    [-2, 0, 1],
+                    [2, -1, 0],
+                    [-1, 1, 0],
+                    [0, -1, 1],
+                    [-3, 1, 1],
+                ],
+                [2, 3, 5],
+            ))
+            .with_name(name),
+        ),
+        _ => TuningTable::named(name),
+    }
+}
+
+fn lattice_ratios<const RANK: usize>(
+    coordinates: &[[i64; RANK]],
+    primes: [u32; RANK],
+) -> Vec<(u32, u32)> {
+    coordinates
+        .iter()
+        .map(|coordinates| {
+            let point = FreeAbelian::<RANK>::from_coords(*coordinates);
+            let mut numerator = 1_u64;
+            let mut denominator = 1_u64;
+            for (&exponent, &prime) in point.coords().iter().zip(primes.iter()) {
+                let factor = u64::from(prime).pow(exponent.unsigned_abs() as u32);
+                if exponent >= 0 {
+                    numerator = numerator
+                        .checked_mul(factor)
+                        .expect("built-in JI numerator fits u64");
+                } else {
+                    denominator = denominator
+                        .checked_mul(factor)
+                        .expect("built-in JI denominator fits u64");
+                }
+            }
+            (
+                u32::try_from(numerator).expect("built-in JI numerator fits u32"),
+                u32::try_from(denominator).expect("built-in JI denominator fits u32"),
+            )
+        })
+        .collect()
 }
 
 /// Wrapper bridging a generic [`Gis`] impl into the object-safe [`DynGis`].

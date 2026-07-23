@@ -32,6 +32,7 @@ panproto-gat  = { workspace = true }
 panproto-vcs  = { workspace = true }
 neume-output  = { path = "../neume-output" }
 neume-rt      = { path = "../neume-rt" }
+neume-synth   = { path = "../neume-synth" }
 clap          = { workspace = true }
 ctrlc         = "3"
 cpal          = { workspace = true }

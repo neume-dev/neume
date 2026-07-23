@@ -311,6 +311,17 @@ impl Diagnostic {
                 path,
                 "check the argument's type and value range in `reference/composition-operators.md`",
             ),
+            ScheduleError::UnknownTuning { name, span } => {
+                let mut d = Self::scaffold(
+                    DiagnosticCode("E_UNKNOWN_TUNING"),
+                    format!("`@tuning {name}` is not a registered tuning table"),
+                    path,
+                );
+                d.set_byte(diagnostic_byte(*span, name, source), source);
+                d.hints
+                    .push("run `neume tunings list` to see available tunings".into());
+                d
+            }
             ScheduleError::UnknownRecipe { axis, recipe, span } => {
                 let mut d = Self::scaffold(
                     DiagnosticCode("E_UNKNOWN_RECIPE"),

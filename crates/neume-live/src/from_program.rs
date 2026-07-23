@@ -153,6 +153,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     // Absent `@meter`, `schedule_meter` yields 4/4, leaving 4/4 sessions
     // unchanged.
     session.meter = neume_dsl::schedule::schedule_meter(sched.meter);
+    session.tuning = sched.tuning.clone();
 
     let buses = collect_buses(prog)?;
 
@@ -1050,6 +1051,17 @@ mod tests {
         let s = from_program(&prog, "test").unwrap();
         assert_eq!(s.meter, neume_core::ticks::Meter::standard());
         assert_eq!(s.bar_ticks(480), neume_core::ticks::BAR);
+    }
+
+    #[test]
+    fn tuning_declaration_reaches_the_session() {
+        let prog = neume_dsl::parse(concat!(
+            "@tuning '24edo'\n",
+            "voice lead on keys = \"60 62 64 65\"\n",
+        ))
+        .unwrap();
+        let session = from_program(&prog, "test").unwrap();
+        assert_eq!(session.tuning.as_deref(), Some("24edo"));
     }
 
     #[test]

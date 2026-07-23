@@ -155,7 +155,7 @@ module.exports = grammar({
 
     directive_name: _ => choice(
       '@bpm', '@key', '@scale', '@meter', '@swing', '@root',
-      '@title', '@composer', '@album', '@ppq', '@bars',
+      '@title', '@composer', '@album', '@ppq', '@bars', '@tuning',
     ),
 
     // ─────────────────────────────────────────────────────────────────

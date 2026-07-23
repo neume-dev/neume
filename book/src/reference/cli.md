@@ -17,6 +17,7 @@ The invocation pattern in development is `cargo run --release -p neume-cli -- <S
 | `meta` | Print the program's tempo automation map. |
 | `genres` | List or print named genres from the registry. |
 | `recipes` | List or print per-axis named recipes (pitch / rhythm / groove / ...). |
+| `tunings` | List/show soundable tuning tables or import a Scala `.scl` file. |
 | `lenses` | Enumerate the panproto-lens-backed lens registry. |
 | `history` | Inspect a panproto-vcs-backed composition history: `log`, `concepts`, `diff`, `blame`, `merge-base`, `is-ancestor`, `olog`. |
 | `olog` | Inspect the workspace olog (categorical knowledge graph of schemas / theories / lenses): emit DOT or list concept names. |
@@ -63,6 +64,13 @@ Three mutually-exclusive modes:
 | `--master <WAV>` | Read a stereo WAV, print integrated LUFS, true-peak, EBU R128 / streaming / ATSC / podcast delivery summary. |
 | `--analyze <NEU>` | Render the `.neu` file offline, print per-voice and per-bus LUFS / short-term / true-peak. |
 | `--realtime` | Live session, one meter line per 100 ms to stderr. |
+
+### `neume tunings`
+
+`neume tunings list` prints the built-in tuning registry. `neume tunings show NAME`
+prints one `TuningTable` as JSON. `neume tunings import SCALE.scl [--name NAME]`
+parses Scala cents and ratio entries, inserts the implicit unison, and prints
+the resulting table as JSON.
 
 ### `neume history <SUBACTION>`
 

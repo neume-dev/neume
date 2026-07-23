@@ -237,6 +237,8 @@ pub struct Schedule {
     pub key: String,
     /// `@scale 'dorian'`. Empty when absent.
     pub scale: String,
+    /// `@tuning '24edo'`. `None` restores ordinary MIDI 12-EDO.
+    pub tuning: Option<String>,
     /// `@meter 4/4` parsed as `(beats_per_bar, beat_unit)`. `None`
     /// when absent.
     pub meter: Option<(u32, u32)>,
@@ -318,6 +320,14 @@ pub enum ScheduleError {
     BadPpq {
         /// Best-effort string rendering of the offending value.
         got: String,
+    },
+    /// An `@tuning` directive did not name a registered tuning table.
+    #[error("unknown tuning `{name}`")]
+    UnknownTuning {
+        /// Name as written in the directive.
+        name: String,
+        /// Exact directive source range when available.
+        span: Option<Span>,
     },
     /// A voice or `let` body referenced a name that was not bound.
     #[error("unknown pattern binding `{name}`")]
@@ -961,6 +971,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
     let mut sections: Vec<SectionPlan> = Vec::new();
     let mut key = String::new();
     let mut scale = String::new();
+    let mut tuning: Option<String> = None;
     let mut meter: Option<(u32, u32)> = None;
     let mut swing: Option<f64> = None;
     let mut root = String::new();
@@ -1002,7 +1013,9 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
 
     for stmt in &prog.statements {
         match stmt {
-            Stmt::Directive { name, value, .. } => match name.as_str() {
+            Stmt::Directive {
+                name, value, span, ..
+            } => match name.as_str() {
                 "@bpm" => {
                     bpm = expect_positive_f64(value).ok_or_else(|| ScheduleError::BadBpm {
                         got: render_expr(value),
@@ -1021,6 +1034,16 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 }
                 "@key" => key = expect_string(value).unwrap_or_default(),
                 "@scale" => scale = expect_string(value).unwrap_or_default(),
+                "@tuning" => {
+                    let tuning_name = expect_string(value).unwrap_or_else(|| render_expr(value));
+                    if neume_synth::TuningTable::named(&tuning_name).is_none() {
+                        return Err(ScheduleError::UnknownTuning {
+                            name: tuning_name,
+                            span: Some(*span),
+                        });
+                    }
+                    tuning = Some(tuning_name);
+                }
                 "@root" => root = expect_string(value).unwrap_or_default(),
                 "@meter" => {
                     if let Some((n, d)) = expect_meter(value) {
@@ -1219,6 +1242,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
         sections,
         key,
         scale,
+        tuning,
         meter,
         swing,
         tempo,
@@ -1839,6 +1863,7 @@ mod tests {
             "@bars 4\n",
             "@key 'C minor'\n",
             "@scale 'dorian'\n",
+            "@tuning '24edo'\n",
             "@meter 7/8\n",
             "@swing 0.18\n",
             "@root 'A2'\n",
@@ -1849,9 +1874,19 @@ mod tests {
         assert_eq!(s.ppq, 480);
         assert_eq!(s.key, "C minor");
         assert_eq!(s.scale, "dorian");
+        assert_eq!(s.tuning.as_deref(), Some("24edo"));
         assert_eq!(s.meter, Some((7, 8)));
         assert!(s.swing.is_some_and(|x| (x - 0.18).abs() < 1e-9));
         assert_eq!(s.root, "A2");
+    }
+
+    #[test]
+    fn unknown_tuning_is_a_schedule_error() {
+        let prog = parse("@tuning 'not-a-tuning'\n").unwrap();
+        assert!(matches!(
+            schedule(&prog),
+            Err(ScheduleError::UnknownTuning { name, .. }) if name == "not-a-tuning"
+        ));
     }
 
     #[test]

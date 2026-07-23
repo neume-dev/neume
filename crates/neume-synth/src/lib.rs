@@ -37,6 +37,6 @@ pub use patch::{FilterTopology, Patch, PatchParams, VoiceKindTag};
 pub use presets::{lookup, names};
 pub use sample::{SampleClip, SampleRegistry, SampleVoice};
 pub use synth::{DRUM_CHANNEL, DRUM_VOICE_COUNT, DefaultSynth, EVENT_QUEUE_LEN, VOICE_COUNT};
-pub use tuning::TuningTable;
+pub use tuning::{BUILTIN_TUNING_NAMES, TuningTable};
 pub use voice::{SubtractiveVoice, Voice, note_to_hz};
 pub use wavetable::{WavetableRegistry, WavetableVoice};

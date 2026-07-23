@@ -1,0 +1,6 @@
+@bpm 90
+@tuning 'maqam_24edo'
+
+bus lead : synth 'soft_lead'
+voice quarter_tones on lead = "69 70 71 72"
+section 'A' bars 0..1 voices [quarter_tones]

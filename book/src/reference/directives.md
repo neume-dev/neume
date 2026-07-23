@@ -12,6 +12,7 @@ The value of a directive is an expression (the grammar uses `_expr`). In practic
 | `@meter` | Fraction (`4/4`, `6/8`, `7/16`) | The global time signature. Default: `4/4`. |
 | `@key` | String (`'D minor'`, `'F# major'`) | The key for documentation; informational. |
 | `@scale` | String | The scale name (informational, useful for analysis tools). |
+| `@tuning` | String | Built-in synth tuning table. Keys advance by table degree; absent means ordinary MIDI 12-EDO. |
 | `@root` | String (`'C'`, `'D'`) | The tonic pitch class for tonal analysis. |
 | `@swing` | Float (0.50..0.75) | Global swing ratio for downstream lens defaults. |
 | `@title` | String | The track title (carried into MIDI / MusicXML / Reaper exports). |
@@ -26,6 +27,7 @@ A typical header:
 @bpm 122
 @meter 4/4
 @key 'D dorian'
+@tuning '24edo'
 @title 'Microhouse, D Dorian'
 @composer 'Your Name Here'
 ```

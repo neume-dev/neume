@@ -21,6 +21,7 @@ neume-genres    = { path = "../neume-genres" }
 neume-grammar   = { path = "../neume-grammar" }
 neume-lens      = { path = "../neume-lens" }
 neume-recipe    = { path = "../neume-recipe" }
+neume-synth     = { path = "../neume-synth" }
 panproto-expr   = { workspace = true }
 panproto-gat    = { workspace = true }
 panproto-mig    = { workspace = true }

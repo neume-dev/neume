@@ -24,6 +24,7 @@ pub mod plugin;
 pub mod recipes;
 pub mod save_project;
 pub mod source;
+pub mod tunings;
 
 use clap::{Parser, Subcommand};
 
@@ -55,6 +56,8 @@ pub enum Command {
     Genres(genres::GenresArgs),
     /// List or print per-axis named recipes.
     Recipes(recipes::RecipesArgs),
+    /// List, inspect, or import tuning tables.
+    Tunings(tunings::TuningsArgs),
     /// Play a `.neu` file live through the built-in synth + audio output.
     Play(play::PlayArgs),
     /// Print the program's tempo automation map.
@@ -124,6 +127,12 @@ pub enum CliError {
         /// The name the user asked for.
         name: String,
     },
+    /// `tunings show` could not resolve the requested table name.
+    #[error("unknown tuning `{name}`")]
+    UnknownTuning {
+        /// The name the user asked for.
+        name: String,
+    },
     /// `genres compose` was called with no genre names.
     #[error("genres compose requires at least one genre name")]
     ComposeRequiresNames,
@@ -183,6 +192,7 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::Convert(args) => convert::run(args),
         Command::Genres(args) => genres::run(args),
         Command::Recipes(args) => recipes::run(args),
+        Command::Tunings(args) => tunings::run(args),
         Command::Play(args) => play::run(args),
         Command::Meta(args) => meta::run(args),
         Command::PluginList(args) => plugin::run_list(args),

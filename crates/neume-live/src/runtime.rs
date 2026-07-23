@@ -45,7 +45,7 @@ use neume_rt::{
     MidiSink, OscSink, PluginEvent, Transport, WindowId, WindowManagerHandle, WindowRequest,
     clip_player::ClipSource, midi_clock::ClockInSnapshot, scheduler::SchedEvent,
 };
-use neume_synth::DefaultSynth;
+use neume_synth::{DefaultSynth, TuningTable};
 
 use crate::launcher::Launcher;
 use crate::live_plugins::LivePlugins;
@@ -79,6 +79,23 @@ fn seed_synth_programs(session: &Session, cmd_tx: &Sender<Command>) {
                 preset: preset.to_owned(),
             });
         }
+    }
+}
+
+/// Resolve the session's global tuning on the control thread and queue one
+/// pointer assignment per MIDI channel. The audio thread never constructs a
+/// table or clones its degree vector.
+fn seed_synth_tunings(session: &Session, cmd_tx: &Sender<Command>) {
+    let tuning = session
+        .tuning
+        .as_deref()
+        .and_then(TuningTable::named)
+        .map(Arc::new);
+    for channel in 0..16 {
+        let _ = cmd_tx.try_send(Command::SetSynthTuning {
+            channel,
+            tuning: tuning.as_ref().map(Arc::clone),
+        });
     }
 }
 
@@ -475,6 +492,13 @@ pub enum Command {
         channel: u8,
         /// Preset key (see `neume_synth::presets::names`).
         preset: String,
+    },
+    /// Re-assign the resolved tuning table on a MIDI channel.
+    SetSynthTuning {
+        /// 0-based channel `0..=15`.
+        channel: u8,
+        /// Resolved table, or `None` for ordinary MIDI 12-EDO.
+        tuning: Option<Arc<TuningTable>>,
     },
     /// Swap the currently-loaded session for a new one. The audio
     /// thread silences in-flight notes, drops launches, and adopts the
@@ -1382,6 +1406,7 @@ impl LiveRuntime {
         // that holds at most `tracks.len() + 1` seed commands, so the
         // channel cannot be full and the send never actually drops.
         seed_synth_programs(&session, &cmd_tx);
+        seed_synth_tunings(&session, &cmd_tx);
 
         // Seed the click track's global default. Per-section overrides
         // are reapplied per-block in `audio_tick`. Click off by default
@@ -1996,6 +2021,7 @@ impl LiveRuntime {
 
     /// Adopt a new session on the audio thread.
     pub fn load_session(&self, session: Session) {
+        seed_synth_tunings(&session, &self.cmd_tx);
         self.nudge(Command::LoadSession(Box::new(session)));
     }
 
@@ -2005,6 +2031,7 @@ impl LiveRuntime {
     /// any `param host.param = expr` mapping; otherwise
     /// [`LiveRuntime::load_session`] is sufficient.
     pub fn load_session_with_plugins(&self, session: Session, plugins: LivePlugins) {
+        seed_synth_tunings(&session, &self.cmd_tx);
         self.nudge(Command::LoadSessionWithPlugins {
             session: Box::new(session),
             plugins: Box::new(plugins),
@@ -2017,6 +2044,11 @@ impl LiveRuntime {
             channel,
             preset: preset.into(),
         });
+    }
+
+    /// Re-assign a resolved synth tuning table on a MIDI channel.
+    pub fn set_synth_tuning(&self, channel: u8, tuning: Option<Arc<TuningTable>>) {
+        self.nudge(Command::SetSynthTuning { channel, tuning });
     }
 
     /// Fire an `on cue 'name'` handler.
@@ -2809,6 +2841,7 @@ fn render_offline_inner(
     // + 1` commands into a fresh 256-slot channel before the render
     // loop drains it, so it is never full and nothing drops.
     seed_synth_programs(&session, &cmd_tx);
+    seed_synth_tunings(&session, &cmd_tx);
     let _ = cmd_tx.try_send(Command::SetClickEnabled(session.click_default_enabled));
     // Establish the transport's play / count-in state before the render
     // loop. The loop advances the transport ahead of each `audio_tick`
@@ -4890,6 +4923,11 @@ fn apply_command(
                 let _ = s.set_program(channel.min(15), &preset);
             }
         }
+        Command::SetSynthTuning { channel, tuning } => {
+            if let Some(s) = synth {
+                s.set_channel_tuning(channel.min(15), tuning);
+            }
+        }
         Command::SetClickEnabled(enabled) => engine.set_click_enabled(enabled),
         Command::SetClickVolume(db) => engine.set_click_volume_db(db),
         Command::SetClickFrequency { regular, accent } => {
@@ -6537,6 +6575,26 @@ mod tests {
             &metrics,
         );
         assert_eq!(s.program_name(1), "default");
+    }
+
+    #[test]
+    fn set_synth_tuning_assigns_resolved_table() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        let mut synth = synth();
+        apply_command(
+            Command::SetSynthTuning {
+                channel: 0,
+                tuning: Some(Arc::new(TuningTable::edo(24))),
+            },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            Some(&mut synth),
+            &metrics,
+        );
+        assert_eq!(synth.channel_tuning(0).unwrap().cents.len(), 24);
     }
 
     #[test]

@@ -2,14 +2,16 @@
 //!
 //! This is the *first concrete* fibration where the bundle field is a real
 //! `Arc<dyn DynGis>` resolved against the bundled `neume-cat` instances.
-//! It supports four recipe names:
+//! It supports equal-divided and just-intonation recipe names:
 //!
 //! | Recipe name        | `DynGis` instance               | Modulus |
 //! |--------------------|---------------------------------|---------|
-//! | `twelve_tet`       | `PitchClassN<12>` over `Z12`    | 12      |
-//! | `nineteen_edo`     | `PitchClassN<19>` over `Z19`    | 19      |
-//! | `twenty_two_edo`   | `PitchClassN<22>` over `Z22`    | 22      |
-//! | `twenty_four_edo`  | `PitchClassN<24>` over `Z24`    | 24      |
+//! | `12tet`            | `PitchClassN<12>` over `Z12`    | 12      |
+//! | `19edo`            | `PitchClassN<19>` over `Z19`    | 19      |
+//! | `22edo`            | `PitchClassN<22>` over `Z22`    | 22      |
+//! | `24edo`            | `PitchClassN<24>` over `Z24`    | 24      |
+//! | `ji_3_limit`       | `PitchClassN<7>` over `Z7`      | 7       |
+//! | `ji_5_limit`       | `PitchClassN<7>` over `Z7`      | 7       |
 //!
 //! The pushout on Genre is lexicographic max on names (associative,
 //! commutative, idempotent — the smallest set of properties the
@@ -94,6 +96,16 @@ fn lift_name(name: &str) -> Result<Arc<dyn DynGis>, String> {
             PitchClassN::<24>::carrier,
             Zn::<24>::carrier,
         )),
+        "ji_3_limit" => Arc::new(GisAdapter::<PitchClassN<7>, Zn<7>>::new(
+            "ji_3_limit",
+            PitchClassN::<7>::carrier,
+            Zn::<7>::carrier,
+        )),
+        "ji_5_limit" => Arc::new(GisAdapter::<PitchClassN<7>, Zn<7>>::new(
+            "ji_5_limit",
+            PitchClassN::<7>::carrier,
+            Zn::<7>::carrier,
+        )),
         other => return Err(format!("unknown pitch recipe `{other}`")),
     };
     Ok(pitch)
@@ -117,6 +129,8 @@ pub fn registered_recipes() -> Vec<RecipeName> {
         "19edo".into(),
         "22edo".into(),
         "24edo".into(),
+        "ji_3_limit".into(),
+        "ji_5_limit".into(),
     ]
 }
 
@@ -196,13 +210,18 @@ mod tests {
 
     #[test]
     fn lifted_tuning_produces_the_synth_table() {
-        let bundle = PitchAxisFibration::lift(&"24edo".to_owned()).unwrap();
-        assert!((bundle.tuning.cents(1).unwrap() - 50.0).abs() < f64::EPSILON);
-        assert_eq!(bundle.tuning.reference_hz(), 440.0);
+        let twelve = PitchAxisFibration::lift(&"12tet".to_owned()).unwrap();
+        assert!((twelve.tuning.cents(1).unwrap() - 100.0).abs() < f64::EPSILON);
 
-        let table = bundle.tuning.tuning_table();
+        let twenty_four = PitchAxisFibration::lift(&"24edo".to_owned()).unwrap();
+        assert!((twenty_four.tuning.cents(1).unwrap() - 50.0).abs() < f64::EPSILON);
+        assert_eq!(twenty_four.tuning.reference_hz(), 440.0);
+        let table = twenty_four.tuning.tuning_table();
         assert_eq!(table.name, "24edo");
         assert!((table.key_to_hz(70) - 440.0 * 2.0_f32.powf(50.0 / 1200.0)).abs() < 0.000_1);
+
+        let just = PitchAxisFibration::lift(&"ji_5_limit".to_owned()).unwrap();
+        assert!((just.tuning.cents(4).unwrap() - 701.955).abs() < 0.001);
     }
 
     #[test]

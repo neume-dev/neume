@@ -940,13 +940,32 @@ mod tests {
     #[test]
     fn channel_tuning_reaches_the_voice_trigger_without_silencing_it() {
         let mut synth = DefaultSynth::new(48_000.0);
+        let mut patch = Patch::default();
+        patch.params.osc1_wave = crate::Waveform::Sine;
+        patch.params.osc1_level = 1.0;
+        patch.params.osc2_level = 0.0;
+        patch.params.sub_level = 0.0;
+        patch.params.noise_level = 0.0;
+        patch.params.cutoff_hz = 18_000.0;
+        patch.params.resonance = 0.0;
+        patch.params.filt_env_amount = 0.0;
+        patch.params.key_track = 0.0;
+        patch.params.amp_env.attack = 0.001;
+        patch.params.amp_env.decay = 0.0;
+        patch.params.amp_env.sustain = 1.0;
+        patch.params.lfo_to_pitch = 0.0;
+        patch.params.voice_drift = 0.0;
+        synth.channels[3].preset = patch;
+        synth.set_bypass_master_chain(true);
         let tuning = Arc::new(TuningTable::edo(24));
         let expected_hz = tuning.key_to_hz(70);
         synth.set_channel_tuning(3, Some(tuning));
         synth.note_on(3, 70, 100, 0);
 
-        let mut buf = vec![0.0_f32; 2 * 1024];
-        synth.render_block(&mut buf, 1024);
+        let mut warmup = vec![0.0_f32; 2 * 1024];
+        synth.render_block(&mut warmup, 1024);
+        let mut buf = vec![0.0_f32; 2 * 9_600];
+        synth.render_block(&mut buf, 9_600);
 
         let voice = synth
             .voices
@@ -956,6 +975,17 @@ mod tests {
         assert!((voice.frequency_hz() - expected_hz).abs() < 0.000_1);
         assert!((voice.frequency_hz() - note_to_hz(70)).abs() > 1.0);
         assert!(buf.iter().any(|sample| sample.abs() > 1e-4));
+
+        let left: Vec<_> = buf.chunks_exact(2).map(|frame| frame[0]).collect();
+        let crossings = left
+            .windows(2)
+            .filter(|pair| (pair[0] <= 0.0 && pair[1] > 0.0) || (pair[0] >= 0.0 && pair[1] < 0.0))
+            .count();
+        let estimated_hz = crossings as f32 / 2.0 * 48_000.0 / left.len() as f32;
+        assert!(
+            (estimated_hz - expected_hz).abs() < 3.0,
+            "expected tuned render near {expected_hz} Hz, got {estimated_hz}"
+        );
     }
 
     #[test]

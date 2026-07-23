@@ -32,7 +32,7 @@ Each is documented in [Reference: declarations](./declarations.md) and [Referenc
 ## Directives
 
 ```text
-@bpm | @key | @scale | @meter | @swing | @root | @title | @composer | @album | @ppq | @bars
+@bpm | @key | @scale | @tuning | @meter | @swing | @root | @title | @composer | @album | @ppq | @bars
 ```
 
 Plus `@click on | off [KWARGS]`, `@count-in N bars`, `@midi-clock master | slave on 'PORT' | ...`, `@on_load`, `@on_save`, `@on_export`, `@on_compile` (the hook directives, which take an indented body).
