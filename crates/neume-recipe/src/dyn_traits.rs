@@ -385,6 +385,8 @@ pub trait DynGroupoid: Send + Sync {
     /// Identity morphism at an object.
     fn id(&self, a: &ModelValue) -> Result<ModelValue, String>;
     /// Composition of two morphisms.
+    ///
+    /// Returns an error when the target of `f` does not match the source of `g`.
     fn compose(&self, f: &ModelValue, g: &ModelValue) -> Result<ModelValue, String>;
     /// Inverse of a morphism.
     fn inverse(&self, f: &ModelValue) -> Result<ModelValue, String>;
@@ -426,7 +428,11 @@ impl<G: Groupoid + GroupoidValueRoundTrip + Default> DynGroupoid for GroupoidAda
     fn compose(&self, f: &ModelValue, g: &ModelValue) -> Result<ModelValue, String> {
         let fv = G::mor_from_value(f)?;
         let gv = G::mor_from_value(g)?;
-        Ok(G::mor_to_value(&self.inner.compose(&fv, &gv)))
+        let composed = self
+            .inner
+            .compose(&fv, &gv)
+            .ok_or_else(|| "morphisms are not composable".to_owned())?;
+        Ok(G::mor_to_value(&composed))
     }
     fn inverse(&self, f: &ModelValue) -> Result<ModelValue, String> {
         let fv = G::mor_from_value(f)?;
@@ -526,5 +532,9 @@ mod dyn_others_tests {
         let composed = adapter.compose(&fv, &inv).unwrap();
         let expected = adapter.id(&src).unwrap();
         assert_eq!(composed, expected);
+
+        let unrelated = IndMor::<4>::new(0, 2);
+        let unrelated_value = IndiscreteGroupoid::<4>::mor_to_value(&unrelated);
+        assert!(adapter.compose(&fv, &unrelated_value).is_err());
     }
 }

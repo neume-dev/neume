@@ -132,6 +132,19 @@ pub struct PlrMor {
 }
 
 impl PlrMor {
+    /// Every morphism between the 24 consonant triads.
+    #[must_use]
+    pub fn carrier() -> Vec<Self> {
+        let objects = Triad::carrier();
+        let mut morphisms = Vec::with_capacity(objects.len() * objects.len());
+        for src in &objects {
+            for tgt in &objects {
+                morphisms.push(Self::new(*src, *tgt));
+            }
+        }
+        morphisms
+    }
+
     /// Construct a morphism from explicit source and target.
     #[must_use]
     pub const fn new(src: Triad, tgt: Triad) -> Self {
@@ -192,15 +205,11 @@ impl Groupoid for PlrGroupoid {
         PlrMor::id_at(*a)
     }
 
-    /// Composition. Defined when `tgt(f) == src(g)`. For ill-typed inputs we
-    /// return the identity at `src(f)` as a sentinel; the groupoid theory
-    /// equations are only checked on well-typed pairs, so this choice does
-    /// not produce spurious violations in [`panproto_gat::check_model`].
-    fn compose(&self, f: &Self::Mor, g: &Self::Mor) -> Self::Mor {
+    fn compose(&self, f: &Self::Mor, g: &Self::Mor) -> Option<Self::Mor> {
         if f.tgt == g.src {
-            PlrMor::new(f.src, g.tgt)
+            Some(PlrMor::new(f.src, g.tgt))
         } else {
-            PlrMor::id_at(f.src)
+            None
         }
     }
 
@@ -335,7 +344,7 @@ mod tests {
         let c_major = Triad::new(0, Quality::Major);
         let p_step = PlrMor::p(c_major);
         let r_step = PlrMor::r(p_step.tgt);
-        let composed = g.compose(&p_step, &r_step);
+        let composed = g.compose(&p_step, &r_step).expect("composable PLR path");
         assert_eq!(composed.src, c_major);
         assert_eq!(composed.tgt, r_step.tgt);
     }
@@ -348,9 +357,19 @@ mod tests {
                 let inv = g.inverse(&f);
                 let lhs = g.compose(&inv, &f);
                 let rhs = g.compose(&f, &inv);
-                assert_eq!(lhs, PlrMor::id_at(g.tgt(&f)));
-                assert_eq!(rhs, PlrMor::id_at(g.src(&f)));
+                assert_eq!(lhs, Some(PlrMor::id_at(g.tgt(&f))));
+                assert_eq!(rhs, Some(PlrMor::id_at(g.src(&f))));
             }
         }
+    }
+
+    #[test]
+    fn compose_non_composable_is_none() {
+        let groupoid = PlrGroupoid;
+        let c_major = Triad::new(0, Quality::Major);
+        let p = PlrMor::p(c_major);
+        let unrelated = PlrMor::r(Triad::new(7, Quality::Major));
+        assert_ne!(p.tgt, unrelated.src);
+        assert_eq!(groupoid.compose(&p, &unrelated), None);
     }
 }

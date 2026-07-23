@@ -76,11 +76,11 @@ pub trait Groupoid: Sized + Send + Sync + 'static {
     #[must_use]
     fn id(&self, a: &Self::Obj) -> Self::Mor;
 
-    /// Composition of two morphisms. Implementations may return `None` (or a
-    /// sentinel — implementations choose) when `tgt(f) != src(g)`. Callers that
-    /// want totality should arrange a typed wrapper.
+    /// Composition of two morphisms.
+    ///
+    /// Returns `None` exactly when `tgt(f) != src(g)`.
     #[must_use]
-    fn compose(&self, f: &Self::Mor, g: &Self::Mor) -> Self::Mor;
+    fn compose(&self, f: &Self::Mor, g: &Self::Mor) -> Option<Self::Mor>;
 
     /// The (two-sided) inverse.
     #[must_use]

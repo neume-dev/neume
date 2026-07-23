@@ -350,7 +350,10 @@ where
         let f = Gd::mor_from_value(&args[0]).map_err(GatError::ModelError)?;
         let h = Gd::mor_from_value(&args[1]).map_err(GatError::ModelError)?;
         let g = Gd::default();
-        Ok(Gd::mor_to_value(&g.compose(&f, &h)))
+        let composed = g.compose(&f, &h).ok_or_else(|| {
+            GatError::ModelError("compose received non-composable morphisms".to_owned())
+        })?;
+        Ok(Gd::mor_to_value(&composed))
     });
     model.add_op(groupoid::INVERSE_OP, |args: &[ModelValue]| {
         let f = Gd::mor_from_value(&args[0]).map_err(GatError::ModelError)?;
@@ -361,32 +364,173 @@ where
     model
 }
 
-/// Run [`panproto_gat::check_model`] against the groupoid theory.
+/// Check the groupoid laws over finite object and morphism carriers.
 ///
-/// `panproto_gat::check_model` evaluates each equation on every combination of
-/// values drawn from the relevant carriers. For groupoid equations that
-/// quantify only over morphisms (e.g. `assoc`), `check_model` enumerates every
-/// triple `(f, g, h)` drawn from `morphisms`. The composition operation is
-/// total by convention (ill-typed pairs return the identity at `src(f)` as a
-/// sentinel, per the groupoid impl); equations like `assoc` are universally
-/// quantified, so any *true* failure on a well-typed triple is reported. Since
-/// no groupoid axiom asserts a fact about ill-typed compositions, the sentinel
-/// is mathematically inert.
+/// Composition equations are evaluated only on assignments satisfying the
+/// source/target typing predicate. The checker also verifies that implementations
+/// return `None` for non-composable pairs and `Some` for composable pairs.
 ///
 /// # Errors
 ///
 /// As [`check_group_model`].
 pub fn check_groupoid_model<Gd>(
-    name: impl Into<String>,
+    _name: impl Into<String>,
     objects: &[Gd::Obj],
     morphisms: &[Gd::Mor],
 ) -> Result<Vec<EquationViolation>, GatError>
 where
     Gd: GroupoidValueRoundTrip + Default,
 {
-    let theory = groupoid::theory();
-    let model = groupoid_model::<Gd>(name, objects, morphisms);
-    check_unbounded(&model, &theory)
+    let groupoid = Gd::default();
+    let mut violations = Vec::new();
+    let mut record = |equation: &str,
+                      values: Vec<(&str, ModelValue)>,
+                      lhs_value: ModelValue,
+                      rhs_value: ModelValue| {
+        violations.push(EquationViolation {
+            equation: Arc::from(equation),
+            assignment: values
+                .into_iter()
+                .map(|(name, value)| (Arc::from(name), value))
+                .collect(),
+            lhs_value,
+            rhs_value,
+        });
+    };
+
+    for object in objects {
+        let identity = groupoid.id(object);
+        let object_value = Gd::obj_to_value(object);
+        let src_value = Gd::obj_to_value(&groupoid.src(&identity));
+        let tgt_value = Gd::obj_to_value(&groupoid.tgt(&identity));
+        if src_value != object_value {
+            record(
+                "id_src",
+                vec![("a", object_value.clone())],
+                src_value,
+                object_value.clone(),
+            );
+        }
+        if tgt_value != object_value {
+            record(
+                "id_tgt",
+                vec![("a", object_value.clone())],
+                tgt_value,
+                object_value,
+            );
+        }
+    }
+
+    for f in morphisms {
+        let f_value = Gd::mor_to_value(f);
+        let src = groupoid.src(f);
+        let tgt = groupoid.tgt(f);
+        let inverse = groupoid.inverse(f);
+
+        let inverse_src = Gd::obj_to_value(&groupoid.src(&inverse));
+        let inverse_tgt = Gd::obj_to_value(&groupoid.tgt(&inverse));
+        let expected_inverse_src = Gd::obj_to_value(&tgt);
+        let expected_inverse_tgt = Gd::obj_to_value(&src);
+        if inverse_src != expected_inverse_src {
+            record(
+                "inv_src",
+                vec![("f", f_value.clone())],
+                inverse_src,
+                expected_inverse_src,
+            );
+        }
+        if inverse_tgt != expected_inverse_tgt {
+            record(
+                "inv_tgt",
+                vec![("f", f_value.clone())],
+                inverse_tgt,
+                expected_inverse_tgt,
+            );
+        }
+
+        let expected = Some(f.clone());
+        for (equation, actual) in [
+            ("left_id", groupoid.compose(&groupoid.id(&src), f)),
+            ("right_id", groupoid.compose(f, &groupoid.id(&tgt))),
+        ] {
+            if actual != expected {
+                record(
+                    equation,
+                    vec![("f", f_value.clone())],
+                    actual.as_ref().map_or(ModelValue::Null, Gd::mor_to_value),
+                    f_value.clone(),
+                );
+            }
+        }
+
+        for (equation, actual, identity) in [
+            ("left_inv", groupoid.compose(&inverse, f), groupoid.id(&tgt)),
+            (
+                "right_inv",
+                groupoid.compose(f, &inverse),
+                groupoid.id(&src),
+            ),
+        ] {
+            if actual.as_ref() != Some(&identity) {
+                record(
+                    equation,
+                    vec![("f", f_value.clone())],
+                    actual.as_ref().map_or(ModelValue::Null, Gd::mor_to_value),
+                    Gd::mor_to_value(&identity),
+                );
+            }
+        }
+    }
+
+    for f in morphisms {
+        for g in morphisms {
+            let composable = groupoid.tgt(f) == groupoid.src(g);
+            let actual = groupoid.compose(f, g);
+            if actual.is_some() != composable {
+                record(
+                    "compose_defined",
+                    vec![("f", Gd::mor_to_value(f)), ("g", Gd::mor_to_value(g))],
+                    actual.as_ref().map_or(ModelValue::Null, Gd::mor_to_value),
+                    if composable {
+                        ModelValue::Str("defined".to_owned())
+                    } else {
+                        ModelValue::Null
+                    },
+                );
+            }
+
+            if !composable {
+                continue;
+            }
+            for h in morphisms {
+                if groupoid.tgt(g) != groupoid.src(h) {
+                    continue;
+                }
+                let fg = groupoid.compose(f, g);
+                let gh = groupoid.compose(g, h);
+                let lhs = fg
+                    .as_ref()
+                    .and_then(|composed| groupoid.compose(composed, h));
+                let rhs = gh
+                    .as_ref()
+                    .and_then(|composed| groupoid.compose(f, composed));
+                if lhs != rhs {
+                    record(
+                        "assoc",
+                        vec![
+                            ("f", Gd::mor_to_value(f)),
+                            ("g", Gd::mor_to_value(g)),
+                            ("h", Gd::mor_to_value(h)),
+                        ],
+                        lhs.as_ref().map_or(ModelValue::Null, Gd::mor_to_value),
+                        rhs.as_ref().map_or(ModelValue::Null, Gd::mor_to_value),
+                    );
+                }
+            }
+        }
+    }
+
+    Ok(violations)
 }
 
 /// Build a [`panproto_gat::Model`] of [`crate::theories::cyclic_tower::theory`].
@@ -470,7 +614,7 @@ where
 ///
 /// Carrier is supplied as a vector; the default value is supplied separately and
 /// must be in the carrier. Composition closure handles the merge.
-pub fn pushout3_model<V, D, P>(
+pub fn pushout3_model<V, D, P, E>(
     name: impl Into<String>,
     carrier: &[V],
     default: D,
@@ -479,7 +623,8 @@ pub fn pushout3_model<V, D, P>(
 where
     V: ValueRoundTrip + 'static,
     D: Fn() -> V + Send + Sync + Copy + 'static,
-    P: Fn(&V, &V) -> V + Send + Sync + Copy + 'static,
+    P: Fn(&V, &V) -> Result<V, E> + Send + Sync + Copy + 'static,
+    E: std::fmt::Display,
 {
     let mut model = Model::new(name);
     model.add_sort(
@@ -490,7 +635,8 @@ where
     model.add_op(colimit::PUSHOUT_OP, move |args: &[ModelValue]| {
         let a = V::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
         let b = V::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
-        Ok(merge(&a, &b).to_modelvalue())
+        let merged = merge(&a, &b).map_err(|error| GatError::ModelError(error.to_string()))?;
+        Ok(merged.to_modelvalue())
     });
     model
 }
@@ -500,7 +646,7 @@ where
 /// # Errors
 ///
 /// As [`check_group_model`].
-pub fn check_pushout3_model<V, D, P>(
+pub fn check_pushout3_model<V, D, P, E>(
     name: impl Into<String>,
     carrier: &[V],
     default: D,
@@ -509,10 +655,11 @@ pub fn check_pushout3_model<V, D, P>(
 where
     V: ValueRoundTrip + 'static,
     D: Fn() -> V + Send + Sync + Copy + 'static,
-    P: Fn(&V, &V) -> V + Send + Sync + Copy + 'static,
+    P: Fn(&V, &V) -> Result<V, E> + Send + Sync + Copy + 'static,
+    E: std::fmt::Display,
 {
     let theory = colimit::theory();
-    let model = pushout3_model::<V, D, P>(name, carrier, default, merge);
+    let model = pushout3_model::<V, D, P, E>(name, carrier, default, merge);
     check_unbounded(&model, &theory)
 }
 
@@ -580,6 +727,10 @@ pub fn check_temporal_media_model(
 /// under `compose_arr` (so that the result of every composition is itself a
 /// carrier element); test-side helpers like
 /// `crate::instances::option_monad::EndoArr::assert_closed` certify this.
+///
+/// # Errors
+///
+/// Returns [`GatError::ModelError`] when `arrow_carrier` has no identity arrow.
 pub fn functor_model<A, FA, Arr, Ap, Cp, Mp>(
     name: impl Into<String>,
     base_carrier: &[A],
@@ -588,7 +739,7 @@ pub fn functor_model<A, FA, Arr, Ap, Cp, Mp>(
     apply: Ap,
     compose_arr: Cp,
     map: Mp,
-) -> Model
+) -> Result<Model, GatError>
 where
     A: ValueRoundTrip + PartialEq + 'static,
     FA: ValueRoundTrip + 'static,
@@ -604,7 +755,7 @@ where
     let id_arrow = arrow_carrier
         .iter()
         .find(|cand| base.iter().all(|c| apply(cand, c) == *c))
-        .expect("no identity arrow in carrier")
+        .ok_or_else(|| GatError::ModelError("no identity arrow in carrier".to_owned()))?
         .clone();
 
     let mut model = Model::new(name);
@@ -639,7 +790,7 @@ where
         Ok(map(&f, &fa).to_modelvalue())
     });
 
-    model
+    Ok(model)
 }
 
 /// Run [`panproto_gat::check_model`] against the endofunctor theory.
@@ -674,7 +825,7 @@ where
         apply,
         compose_arr,
         map,
-    );
+    )?;
     check_unbounded(&model, &theory)
 }
 
@@ -685,6 +836,10 @@ where
 /// the Kleisli identity `λx. pure(x)` and must be closed under Kleisli
 /// composition (`compose_k`); the bundled `option_monad::KArr` instance
 /// asserts this in tests.
+///
+/// # Errors
+///
+/// Returns [`GatError::ModelError`] when `karr_carrier` has no Kleisli identity.
 #[allow(clippy::too_many_arguments)]
 pub fn monad_model<A, TA, KArr, Pure, ApplyK, Bind, ComposeK>(
     name: impl Into<String>,
@@ -695,7 +850,7 @@ pub fn monad_model<A, TA, KArr, Pure, ApplyK, Bind, ComposeK>(
     apply_k: ApplyK,
     bind: Bind,
     compose_k: ComposeK,
-) -> Model
+) -> Result<Model, GatError>
 where
     A: ValueRoundTrip + 'static,
     TA: ValueRoundTrip + PartialEq + 'static,
@@ -710,7 +865,7 @@ where
     let pure_k = karr_carrier
         .iter()
         .find(|k| base_carrier.iter().all(|x| apply_k(k, x) == pure(x)))
-        .expect("no Kleisli identity in carrier")
+        .ok_or_else(|| GatError::ModelError("no Kleisli identity in carrier".to_owned()))?
         .clone();
 
     let mut model = Model::new(name);
@@ -749,7 +904,7 @@ where
         Ok(compose_k(&g, &f).to_modelvalue())
     });
 
-    model
+    Ok(model)
 }
 
 /// Run [`panproto_gat::check_model`] against the monad theory.
@@ -787,7 +942,7 @@ where
         apply_k,
         bind,
         compose_k,
-    );
+    )?;
     check_unbounded(&model, &theory)
 }
 
@@ -800,6 +955,11 @@ where
 /// `extend(f, ·)` for every `f` in the co-Kleisli carrier; otherwise
 /// `check_model` will report violations from `extend` returning out-of-carrier
 /// values.
+///
+/// # Errors
+///
+/// Returns [`GatError::ModelError`] when `cokarr_carrier` has no co-Kleisli
+/// identity.
 #[allow(clippy::too_many_arguments)]
 pub fn comonad_model<A, WA, CoKArr, Ex, ApplyCk, Extend, ComposeCk>(
     name: impl Into<String>,
@@ -810,7 +970,7 @@ pub fn comonad_model<A, WA, CoKArr, Ex, ApplyCk, Extend, ComposeCk>(
     apply_ck: ApplyCk,
     extend: Extend,
     compose_ck: ComposeCk,
-) -> Model
+) -> Result<Model, GatError>
 where
     A: ValueRoundTrip + PartialEq + 'static,
     WA: ValueRoundTrip + 'static,
@@ -829,7 +989,7 @@ where
                 .iter()
                 .all(|wa| apply_ck(k, wa) == extract(wa))
         })
-        .expect("no co-Kleisli identity in carrier")
+        .ok_or_else(|| GatError::ModelError("no co-Kleisli identity in carrier".to_owned()))?
         .clone();
 
     let mut model = Model::new(name);
@@ -868,7 +1028,7 @@ where
         Ok(compose_ck(&g, &f).to_modelvalue())
     });
 
-    model
+    Ok(model)
 }
 
 /// Run [`panproto_gat::check_model`] against the comonad theory.
@@ -906,7 +1066,7 @@ where
         apply_ck,
         extend,
         compose_ck,
-    );
+    )?;
     check_unbounded(&model, &theory)
 }
 
@@ -918,6 +1078,10 @@ where
 /// endomorphism of `A`. The `const_arr(c)` must produce the constant-`c`
 /// arrow for every `c ∈ base_carrier`, and the result must lie in
 /// `arr_carrier`.
+///
+/// # Errors
+///
+/// Returns [`GatError::ModelError`] when `arr_carrier` has no identity arrow.
 #[allow(clippy::too_many_arguments)]
 pub fn applicative_model<A, FA, Arr, FArr, P, PA, App, Ap, Ca>(
     name: impl Into<String>,
@@ -930,7 +1094,7 @@ pub fn applicative_model<A, FA, Arr, FArr, P, PA, App, Ap, Ca>(
     apply: App,
     ap: Ap,
     const_arr: Ca,
-) -> Model
+) -> Result<Model, GatError>
 where
     A: ValueRoundTrip + PartialEq + Clone + 'static,
     FA: ValueRoundTrip + 'static,
@@ -947,7 +1111,7 @@ where
     let id_arrow = arr_carrier
         .iter()
         .find(|arr| base_carrier.iter().all(|x| apply(arr, x) == *x))
-        .expect("no identity arrow in carrier")
+        .ok_or_else(|| GatError::ModelError("no identity arrow in carrier".to_owned()))?
         .clone();
 
     let mut model = Model::new(name);
@@ -993,7 +1157,7 @@ where
         Ok(const_arr(&c).to_modelvalue())
     });
 
-    model
+    Ok(model)
 }
 
 /// Run [`panproto_gat::check_model`] against the applicative theory.
@@ -1037,7 +1201,7 @@ where
         apply,
         ap,
         const_arr,
-    );
+    )?;
     check_unbounded(&model, &theory)
 }
 
@@ -1426,8 +1590,12 @@ mod group_law_proptests {
                     carrier.push(z);
                 }
             }
-            let violations = check_group_model("Z12-random-subcarrier", &carrier)
-                .expect("check_model evaluation");
+            let result = check_group_model("Z12-random-subcarrier", &carrier);
+            prop_assert!(
+                result.is_ok(),
+                "check_model evaluation failed: {result:?}"
+            );
+            let violations = result.unwrap_or_default();
             prop_assert!(
                 violations.is_empty(),
                 "group axioms violated on {carrier:?}: {violations:#?}"

@@ -1,12 +1,12 @@
 //! The indiscrete (connected) groupoid on a finite object set.
 //!
 //! Given `N` objects, the indiscrete groupoid has exactly one morphism between
-//! every ordered pair `(a, b)`, including `a = b`. Composition is total:
-//! `compose(a -> b, b' -> c)` is defined for *every* pair, by setting it equal
-//! to the unique morphism `a -> c`. The morphism between `(a, b)` is encoded
-//! by the pair itself.
+//! every ordered pair `(a, b)`, including `a = b`. Composition of
+//! `a -> b` and `b -> c` is the unique morphism `a -> c`; pairs whose
+//! middle objects differ are not composable. The morphism between `(a, b)`
+//! is encoded by the pair itself.
 //!
-//! This is the canonical *total* groupoid; every other small groupoid is a
+//! This is the canonical connected groupoid; every other small groupoid is a
 //! subgroupoid of an indiscrete groupoid by selecting a subset of morphisms
 //! while keeping the source/target/identity/inverse structure intact. Where
 //! [`crate::instances::plr_groupoid`] models PLR as a *partial* structure (only
@@ -89,12 +89,8 @@ impl<const N: u32> Groupoid for IndiscreteGroupoid<N> {
         Mor::new(a.0, a.0)
     }
 
-    /// Composition is total: produce the unique morphism `src(f) -> tgt(g)`
-    /// regardless of whether `tgt(f) == src(g)`. This is the universal property
-    /// of the indiscrete groupoid as the terminal connected groupoid on the
-    /// object set.
-    fn compose(&self, f: &Self::Mor, g: &Self::Mor) -> Self::Mor {
-        Mor::new(f.src, g.tgt)
+    fn compose(&self, f: &Self::Mor, g: &Self::Mor) -> Option<Self::Mor> {
+        (f.tgt == g.src).then(|| Mor::new(f.src, g.tgt))
     }
 
     fn inverse(&self, f: &Self::Mor) -> Self::Mor {
@@ -151,13 +147,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compose_is_total_and_universal() {
+    fn compose_is_defined_exactly_for_matching_middle_objects() {
         let g = IndiscreteGroupoid::<4>;
         for f in Mor::<4>::carrier() {
             for h in Mor::<4>::carrier() {
                 let c = g.compose(&f, &h);
-                assert_eq!(c.src, f.src);
-                assert_eq!(c.tgt, h.tgt);
+                if f.tgt == h.src {
+                    assert_eq!(c, Some(Mor::new(f.src, h.tgt)));
+                } else {
+                    assert_eq!(c, None);
+                }
             }
         }
     }

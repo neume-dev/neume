@@ -20,12 +20,13 @@ use neume_cat::instances::twelve_tet::{PitchClass12, Z12};
 use neume_cat::instances::z3_coalgebra::{Z3FX, Z3StepCoalgebra, Z3X};
 use neume_cat::instances::zn::Zn;
 use neume_cat::laws::{
-    check_abelian_group_model, check_applicative_model, check_coalgebra_model, check_comonad_model,
-    check_cyclic_tower2_model, check_functor_model, check_gis_model, check_group_action_model,
-    check_group_model, check_groupoid_model, check_monad_model, check_pushout3_model,
-    check_temporal_media_model,
+    applicative_model, check_abelian_group_model, check_applicative_model, check_coalgebra_model,
+    check_comonad_model, check_cyclic_tower2_model, check_functor_model, check_gis_model,
+    check_group_action_model, check_group_model, check_groupoid_model, check_monad_model,
+    check_pushout3_model, check_temporal_media_model, comonad_model, functor_model, monad_model,
 };
 use neume_cat::traits::{Coalgebra, Functor, Gis, GroupAction, Groupoid, Monad, Operad};
+use panproto_gat::GatError;
 
 #[test]
 fn z12_satisfies_group_axioms() {
@@ -131,11 +132,9 @@ fn free_abelian_rank_3_satisfies_abelian_axioms() {
 
 #[test]
 fn indiscrete_groupoid_satisfies_groupoid_axioms() {
-    // The indiscrete (connected) groupoid is the canonical total groupoid:
-    // exactly one morphism per ordered pair of objects, composition always
-    // defined. `check_model` enumerates the FULL carrier (4 objects + 16
-    // morphisms = 4096 associativity triples + smaller equation supports) and
-    // certifies every groupoid axiom universally.
+    // The indiscrete connected groupoid has exactly one morphism per ordered
+    // pair of objects. The checker verifies composition only for matching
+    // endpoints and also verifies that every non-composable pair returns None.
     let objects = IndObj::<4>::carrier();
     let morphisms = IndMor::<4>::carrier();
     let violations =
@@ -366,6 +365,74 @@ fn option_applicative_satisfies_applicative_axioms() {
 }
 
 #[test]
+fn law_model_builders_report_missing_identities() {
+    let base = EndoArr::base();
+    let wrapped = option_carrier();
+    let functor = functor_model(
+        "OptionFunctorMissingIdentity",
+        &base,
+        &wrapped,
+        &[EndoArr::Succ],
+        |arr: &EndoArr, x: &i64| arr.apply(*x),
+        |g: &EndoArr, f: &EndoArr| EndoArr::compose(*g, *f),
+        |arr: &EndoArr, fa: &Option<i64>| OptionFm::fmap(fa, |x| arr.apply(*x)),
+    );
+    assert!(matches!(
+        functor,
+        Err(GatError::ModelError(message)) if message.contains("identity arrow")
+    ));
+
+    let monad = monad_model(
+        "OptionMonadMissingIdentity",
+        &base,
+        &wrapped,
+        &[KArr::Fail],
+        |x: &i64| Some(*x),
+        |k: &KArr, x: &i64| k.apply(*x),
+        |m: &Option<i64>, k: &KArr| OptionFm::bind(m, |x| k.apply(*x)),
+        |g: &KArr, f: &KArr| KArr::compose(*g, *f),
+    );
+    assert!(matches!(
+        monad,
+        Err(GatError::ModelError(message)) if message.contains("Kleisli identity")
+    ));
+
+    let cyclic_base = cyclic_base();
+    let cyclic_wrapped = cyclic_carrier();
+    let comonad = comonad_model(
+        "CyclicListComonadMissingIdentity",
+        &cyclic_base,
+        &cyclic_wrapped,
+        &[CoKArr::Second],
+        |wa: &CycList3| wa.extract(),
+        |k: &CoKArr, wa: &CycList3| k.apply(wa),
+        |k: &CoKArr, wa: &CycList3| wa.extend(|w| k.apply(w)),
+        |g: &CoKArr, f: &CoKArr| CoKArr::compose(*g, *f),
+    );
+    assert!(matches!(
+        comonad,
+        Err(GatError::ModelError(message)) if message.contains("co-Kleisli identity")
+    ));
+
+    let applicative = applicative_model(
+        "OptionApplicativeMissingIdentity",
+        &ap_base(),
+        &ap_wrapped(),
+        &[AppArr::Succ],
+        &farr_carrier(),
+        |x: &i64| Some(*x),
+        |a: &AppArr| pure_arr_concrete(a),
+        |a: &AppArr, x: &i64| a.apply(*x),
+        |ff: &Option<AppArr>, fa: &Option<i64>| ap_concrete(ff, fa),
+        |c: &i64| AppArr::const_of(*c),
+    );
+    assert!(matches!(
+        applicative,
+        Err(GatError::ModelError(message)) if message.contains("identity arrow")
+    ));
+}
+
+#[test]
 fn z3_step_coalgebra_satisfies_coalgebra_axioms() {
     let x_carrier = Z3X::carrier();
     let fx_carrier = Z3FX::carrier();
@@ -388,11 +455,11 @@ fn z3_step_coalgebra_satisfies_coalgebra_axioms() {
 #[test]
 fn option_pushout_satisfies_pushout3_axioms() {
     let carrier = OptionPushout::small_carrier();
-    let violations = check_pushout3_model::<OptionPushout, _, _>(
+    let violations = check_pushout3_model::<OptionPushout, _, _, _>(
         "OptionPushout",
         &carrier,
         OptionPushout::default_value,
-        |a, b| OptionPushout::pushout(a, b),
+        OptionPushout::pushout,
     )
     .expect("check_model");
     assert!(
@@ -402,29 +469,15 @@ fn option_pushout_satisfies_pushout3_axioms() {
 }
 
 #[test]
-fn plr_atomic_morphisms_satisfy_hand_rolled_partial_groupoid_axioms() {
-    // PLR is a *partial* groupoid: compose(f, g) is mathematically defined only
-    // when tgt(f) == src(g). check_model's flat enumeration cannot certify
-    // partial structures without dependent sorts; instead we verify the
-    // groupoid laws restricted to well-typed pairs by hand. The
-    // Cohn cycles ((LP)^3 = id, (PR)^4 = id, (LR)^12 = id) are certified by
-    // unit tests in the plr_groupoid module; here we assert the local
-    // groupoid identity and inverse properties on the atomic PLR generators.
-    let gd = PlrGroupoid;
-    for t in Triad::carrier() {
-        for f in [PlrMor::p(t), PlrMor::l(t), PlrMor::r(t)] {
-            assert_eq!(gd.src(&f), t);
-            let inv = gd.inverse(&f);
-            assert_eq!(gd.tgt(&inv), gd.src(&f));
-            assert_eq!(gd.src(&inv), gd.tgt(&f));
-            // Composition with inverse, on well-typed pairs, returns identity.
-            assert_eq!(gd.compose(&f, &inv), PlrMor::new(t, t));
-            assert_eq!(gd.compose(&inv, &f), PlrMor::new(gd.tgt(&f), gd.tgt(&f)));
-        }
-    }
-    // Suppress unused-import warning on Quality if no other test in the file
-    // touches it directly.
-    let _ = Quality::Major;
+fn plr_groupoid_satisfies_typed_groupoid_axioms() {
+    let objects = Triad::carrier();
+    let morphisms = PlrMor::carrier();
+    let violations =
+        check_groupoid_model::<PlrGroupoid>("PLR", &objects, &morphisms).expect("law checker");
+    assert!(
+        violations.is_empty(),
+        "PLR violates typed groupoid axioms: {violations:#?}"
+    );
 }
 
 #[test]

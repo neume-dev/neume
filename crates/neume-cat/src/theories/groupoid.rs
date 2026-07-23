@@ -10,7 +10,7 @@
 //!   - `src : Mor -> Obj` (source object)
 //!   - `tgt : Mor -> Obj` (target object)
 //!   - `id : Obj -> Mor` (identity morphism at an object)
-//!   - `compose : (Mor, Mor) -> Mor` (composition; partial — see equations)
+//!   - `compose : (Mor, Mor) -> Mor` (composition; partial, see equations)
 //!   - `inverse : Mor -> Mor` (inverse morphism)
 //!
 //! Equations encoding the groupoid axioms:
@@ -24,11 +24,10 @@
 //!   - `left_inv`: `compose(inverse(f), f) = id(tgt(f))`
 //!   - `right_inv`: `compose(f, inverse(f)) = id(src(f))`
 //!
-//! Partiality of `compose` is enforced at the model level: a candidate model
-//! must arrange its `compose` interpretation to return a sentinel value
-//! whenever the typing condition `tgt(f) == src(g)` fails. The equations above
-//! are universally quantified over typed pairs, so a complete model checks
-//! them on every well-typed pair drawn from its finite carriers.
+//! The panproto signature cannot express the dependent morphism sort
+//! `Mor(a, b)` directly. [`crate::laws::check_groupoid_model`] therefore
+//! applies the `tgt(f) == src(g)` typing predicate while checking composition
+//! equations over finite carriers.
 
 use panproto_gat::{Equation, Operation, Sort, SortExpr, Term, Theory};
 
