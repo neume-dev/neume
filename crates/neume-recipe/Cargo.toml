@@ -13,13 +13,8 @@ description  = "Grothendieck fibration over neume Genre as a panproto-gat Theory
 workspace = true
 
 [dependencies]
-neume-cat          = { path = "../neume-cat" }
-panproto-gat       = { workspace = true }
-panproto-schema    = { workspace = true }
-panproto-lens      = { workspace = true }
-panproto-mig       = { workspace = true }
-serde              = { workspace = true }
-thiserror          = { workspace = true }
+neume-cat    = { path = "../neume-cat" }
+panproto-gat = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }

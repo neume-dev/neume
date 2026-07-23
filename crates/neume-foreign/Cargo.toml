@@ -14,8 +14,6 @@ workspace = true
 
 [dependencies]
 neume-core      = { path = "../neume-core" }
-neume-cat       = { path = "../neume-cat" }
-neume-bus       = { path = "../neume-bus" }
 neume-dsp       = { path = "../neume-dsp" }
 neume-effect    = { path = "../neume-effect" }
 neume-grammar   = { path = "../neume-grammar" }
@@ -24,7 +22,6 @@ tree-sitter     = { workspace = true }
 panproto-gat      = { workspace = true }
 panproto-schema   = { workspace = true }
 panproto-lens     = { workspace = true }
-panproto-mig      = { workspace = true }
 panproto-parse    = { workspace = true }
 panproto-grammars = { workspace = true }
 serde           = { workspace = true }

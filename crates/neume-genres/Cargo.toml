@@ -14,7 +14,6 @@ publish     = false
 workspace = true
 
 [dependencies]
-neume-core     = { path = "../neume-core" }
 neume-features = { path = "../neume-features" }
 neume-lens     = { path = "../neume-lens" }
 serde          = { workspace = true }

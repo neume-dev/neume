@@ -24,7 +24,6 @@ neume-dsl     = { path = "../neume-dsl" }
 neume-foreign = { path = "../neume-foreign" }
 neume-dsp     = { path = "../neume-dsp" }
 neume-genres  = { path = "../neume-genres" }
-neume-grammar = { path = "../neume-grammar" }
 neume-history = { path = "../neume-history" }
 neume-lens    = { path = "../neume-lens" }
 neume-live    = { path = "../neume-live" }
@@ -33,7 +32,6 @@ panproto-gat  = { workspace = true }
 panproto-vcs  = { workspace = true }
 neume-output  = { path = "../neume-output" }
 neume-rt      = { path = "../neume-rt" }
-neume-synth   = { path = "../neume-synth" }
 clap          = { workspace = true }
 ctrlc         = "3"
 cpal          = { workspace = true }
@@ -41,7 +39,6 @@ hound         = { workspace = true }
 serde         = { workspace = true }
 serde_json    = { workspace = true }
 thiserror     = { workspace = true }
-tree-sitter   = { workspace = true }
 
 [dev-dependencies]
 assert_cmd = "2"

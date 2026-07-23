@@ -13,14 +13,7 @@ description  = "Categorical primitives for neume: Theories, models, and Rust tra
 workspace = true
 
 [dependencies]
-panproto-gat        = { workspace = true }
-panproto-expr       = { workspace = true }
-panproto-schema     = { workspace = true }
-panproto-lens       = { workspace = true }
-panproto-mig        = { workspace = true }
-panproto-theory-dsl = { workspace = true }
-panproto-lens-dsl   = { workspace = true }
-serde               = { workspace = true }
+panproto-gat = { workspace = true }
 
 [dev-dependencies]
 neume-core = { path = "../neume-core" }

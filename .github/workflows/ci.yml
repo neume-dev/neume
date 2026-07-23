@@ -32,6 +32,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
+  machete:
+    name: unused dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: install cargo-machete
+        run: cargo install --locked cargo-machete
+      - run: cargo machete
+
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

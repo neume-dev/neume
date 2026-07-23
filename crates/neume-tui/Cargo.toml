@@ -24,20 +24,17 @@ neume-core   = { path = "../neume-core" }
 neume-dsl    = { path = "../neume-dsl" }
 neume-dsp    = { path = "../neume-dsp" }
 neume-genres = { path = "../neume-genres" }
-neume-lens   = { path = "../neume-lens" }
 neume-live   = { path = "../neume-live" }
 neume-output  = { path = "../neume-output" }
 neume-foreign = { path = "../neume-foreign" }
 neume-grammar = { path = "../neume-grammar" }
 neume-rt      = { path = "../neume-rt" }
-neume-synth  = { path = "../neume-synth" }
 cpal         = { workspace = true }
 tree-sitter  = { workspace = true }
 
 ratatui              = { workspace = true }
 crossterm            = { workspace = true }
 tui-textarea         = { workspace = true }
-tui-logger           = { workspace = true, default-features = false, features = ["crossterm"] }
 
 crossbeam-channel    = { workspace = true }
 ringbuf              = { workspace = true }

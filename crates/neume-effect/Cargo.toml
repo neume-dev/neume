@@ -13,7 +13,6 @@ description  = "Effect Theory + free-monad Term + Handler trait for neume's unif
 workspace = true
 
 [dependencies]
-neume-cat       = { path = "../neume-cat" }
 panproto-gat    = { workspace = true }
 panproto-schema = { workspace = true }
 rand            = { workspace = true }

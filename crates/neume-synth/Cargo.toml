@@ -16,7 +16,6 @@ workspace = true
 [dependencies]
 neume-dsp = { path = "../neume-dsp" }
 serde     = { workspace = true }
-thiserror = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
