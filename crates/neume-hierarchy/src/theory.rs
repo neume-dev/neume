@@ -1,14 +1,18 @@
 //! panproto-gat Theory declaration for `FreeHierarchy`.
 //!
-//! Sorts: `Leaf`, `Hierarchy`.
+//! Sorts: `Leaf`, `Label`, `Hierarchy`, `Children`.
 //! Operations:
 //!
-//! * `leaf : (Leaf) -> Hierarchy` — embed an event as a hierarchy.
-//! * `node : (Hierarchy) -> Hierarchy` — wrap a hierarchy as a
-//!   labelled internal node. Variadic node composition is realised
-//!   by repeated application of this single-child constructor; the
-//!   tree's branching shape is recovered at the Rust carrier level
-//!   (`FreeHierarchy::Node { children: Vec<_> }`).
+//! * `leaf : (Leaf) -> Hierarchy` embeds an event as a hierarchy.
+//! * `empty_children : () -> Children` constructs an empty child list.
+//! * `prepend_child : (Hierarchy, Children) -> Children` constructs an
+//!   ordered child list.
+//! * `node : (Label, Children) -> Hierarchy` constructs a labelled internal
+//!   node with any number of children.
+//!
+//! The explicit list algebra matches
+//! `FreeHierarchy::Node { label, children: Vec<_> }`, including empty and
+//! branching nodes.
 //!
 //! The Theory has no axioms: the free hierarchy IS the initial
 //! algebra of the underlying functor, and the only equations one
@@ -25,21 +29,53 @@ pub const LEAF_SORT: &str = "Leaf";
 /// Sort name for the hierarchy carrier.
 pub const HIERARCHY_SORT: &str = "Hierarchy";
 
+/// Sort name for node labels.
+pub const LABEL_SORT: &str = "Label";
+
+/// Sort name for ordered lists of child hierarchies.
+pub const CHILDREN_SORT: &str = "Children";
+
 /// Operation name for the leaf-embedding constructor.
 pub const LEAF_OP: &str = "leaf";
 
-/// Operation name for the single-child node constructor.
+/// Operation name for the empty child-list constructor.
+pub const EMPTY_CHILDREN_OP: &str = "empty_children";
+
+/// Operation name for prepending a hierarchy to a child list.
+pub const PREPEND_CHILD_OP: &str = "prepend_child";
+
+/// Operation name for the labelled variadic node constructor.
 pub const NODE_OP: &str = "node";
 
 /// Build the canonical FreeHierarchy Theory.
 #[must_use]
 pub fn free_hierarchy_theory() -> Theory {
     let leaf = SortExpr::app(LEAF_SORT, Vec::new());
+    let label = SortExpr::app(LABEL_SORT, Vec::new());
     let hierarchy = SortExpr::app(HIERARCHY_SORT, Vec::new());
-    let sorts = vec![Sort::simple(LEAF_SORT), Sort::simple(HIERARCHY_SORT)];
+    let children = SortExpr::app(CHILDREN_SORT, Vec::new());
+    let sorts = vec![
+        Sort::simple(LEAF_SORT),
+        Sort::simple(LABEL_SORT),
+        Sort::simple(HIERARCHY_SORT),
+        Sort::simple(CHILDREN_SORT),
+    ];
     let ops = vec![
         Operation::unary(LEAF_OP, "e", leaf, hierarchy.clone()),
-        Operation::unary(NODE_OP, "h", hierarchy.clone(), hierarchy),
+        Operation::nullary(EMPTY_CHILDREN_OP, children.clone()),
+        Operation::new(
+            PREPEND_CHILD_OP,
+            vec![
+                ("head".into(), hierarchy.clone()),
+                ("tail".into(), children.clone()),
+            ],
+            children.clone(),
+        ),
+        Operation::new(
+            NODE_OP,
+            vec![("label".into(), label), ("children".into(), children)],
+            hierarchy,
+        ),
     ];
     Theory::new("FreeHierarchy", sorts, ops, Vec::new())
 }
@@ -129,9 +165,31 @@ mod tests {
         let th = free_hierarchy_theory();
         assert_eq!(&*th.name, "FreeHierarchy");
         assert!(th.has_sort(LEAF_SORT));
+        assert!(th.has_sort(LABEL_SORT));
         assert!(th.has_sort(HIERARCHY_SORT));
+        assert!(th.has_sort(CHILDREN_SORT));
         assert!(th.has_op(LEAF_OP));
+        assert!(th.has_op(EMPTY_CHILDREN_OP));
+        assert!(th.has_op(PREPEND_CHILD_OP));
         assert!(th.has_op(NODE_OP));
+        let empty_children = th
+            .ops
+            .iter()
+            .find(|operation| operation.name.as_ref() == EMPTY_CHILDREN_OP)
+            .expect("empty_children operation");
+        assert_eq!(empty_children.arity(), 0);
+        let node = th
+            .ops
+            .iter()
+            .find(|operation| operation.name.as_ref() == NODE_OP)
+            .expect("node operation");
+        assert_eq!(node.arity(), 2, "node takes a label and child list");
+        let prepend = th
+            .ops
+            .iter()
+            .find(|operation| operation.name.as_ref() == PREPEND_CHILD_OP)
+            .expect("prepend_child operation");
+        assert_eq!(prepend.arity(), 2);
         // Initial algebra: no axioms beyond the functor structure.
         assert!(th.eqs.is_empty());
     }

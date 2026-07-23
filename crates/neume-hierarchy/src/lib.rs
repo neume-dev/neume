@@ -57,6 +57,13 @@
 //! separate modules under `analytical::` that consume `FreeHierarchy<E>`
 //! via the fold; this crate ships the foundational data and the
 //! structurally-clean reductions.
+//!
+//! ## Integration status
+//!
+//! This crate is currently a certified standalone library with no production
+//! consumer in the workspace. FPC-05 `TimeTree` and FAN-05
+//! `SkeletonProfile` are the planned consumers of its existing hierarchy and
+//! reduction abstractions.
 
 #![doc(html_root_url = "https://docs.rs/neume-hierarchy/0.1.0")]
 #![warn(missing_docs)]
