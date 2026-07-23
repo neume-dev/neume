@@ -26,6 +26,7 @@ Every file here is verified to parse with
 - `bus_projection.neu` - `bus NAME = <expr>` projection form
 - `bus_attrs.neu` - `bus NAME @ ch=10 : ...` attribute block
 - `bus_midi.neu` - `: midi 'Port Name'` target
+- `bus_audio_target.neu` - raw PCM-audio sink target
 - `bus_osc_target.neu` - `: osc '/addr'` target
 - `bus_cv_target.neu` - `: cv <pin>` target
 - `bus_device_target.neu` - `device ... { ... }` + `bus ... : device 'profile'`

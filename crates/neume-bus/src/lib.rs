@@ -32,6 +32,6 @@ pub mod bus;
 pub mod port;
 pub mod schema;
 
-pub use bus::{TypedBus, TypedBusOperad};
-pub use port::{Port, PortKind};
+pub use bus::{TypeError, TypedBus, TypedBusOperad};
+pub use port::{PORT_KIND_VARIANTS, Port, PortKind};
 pub use schema::{neume_bus_protocol, port_schema, typed_bus_schema};

@@ -483,6 +483,22 @@
     }
   },
   {
+    "type": "audio_target",
+    "named": true,
+    "fields": {
+      "port": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "automate_expr",
     "named": true,
     "fields": {
@@ -1757,6 +1773,10 @@
         "multiple": false,
         "required": false,
         "types": [
+          {
+            "type": "audio_target",
+            "named": true
+          },
           {
             "type": "clap_target",
             "named": true
@@ -13536,6 +13556,10 @@
   },
   {
     "type": "at",
+    "named": false
+  },
+  {
+    "type": "audio",
     "named": false
   },
   {

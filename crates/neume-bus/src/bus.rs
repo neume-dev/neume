@@ -115,9 +115,9 @@ impl TypedBus {
         }
     }
 
-    /// Type-check the bus: series requires `left.output_kind() ==
-    /// right.input_kind()`; parallel requires both branches to carry the
-    /// same kind.
+    /// Type-check the bus: series requires the upstream kind to flow
+    /// into the downstream kind; parallel requires both branches to
+    /// carry the same kind.
     ///
     /// # Errors
     ///
@@ -128,7 +128,7 @@ impl TypedBus {
             Self::Series { left, right } => {
                 left.type_check()?;
                 right.type_check()?;
-                if !left.output_kind().compatible_with(right.input_kind()) {
+                if !left.output_kind().can_flow_to(right.input_kind()) {
                     return Err(TypeError::SeriesMismatch {
                         upstream: left.output_kind().clone(),
                         downstream: right.input_kind().clone(),
@@ -279,6 +279,20 @@ impl TypedBus {
         let out = self.substitute_inner(&mut iter);
         debug_assert!(iter.next().is_none(), "leftover substitutes");
         out
+    }
+
+    /// Return the terminal sink for a single-destination diagram.
+    ///
+    /// Series diagrams terminate at their right branch. Parallel
+    /// diagrams intentionally return `None` because they have more
+    /// than one terminal destination.
+    #[must_use]
+    pub fn terminal_sink(&self) -> Option<(&str, &PortKind)> {
+        match self {
+            Self::Sink { name, kind } => Some((name, kind)),
+            Self::Series { right, .. } => right.terminal_sink(),
+            Self::Hole { .. } | Self::Parallel { .. } => None,
+        }
     }
 
     fn substitute_inner<I: Iterator<Item = Self>>(self, iter: &mut I) -> Self {

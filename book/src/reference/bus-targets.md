@@ -68,6 +68,14 @@ bus drums : device 'dt'
 
 Loads `elektron/digitakt_ii.toml` from the runtime's `devices/` profile directory, composes its `refines` chain, and routes the bus through the profile's output or duplex MIDI port role. The declaration's `channel` override wins; otherwise the profile's auto channel or first per-track channel is used. A quoted profile key can be used directly when no local declaration overrides are needed.
 
+### `audio`
+
+```neume
+bus speakers : audio 'main'
+```
+
+Names a raw PCM-audio sink. MIDI-producing voices and MIDI input routes cannot feed this target directly; the typed wiring check reports a load-time mismatch instead of creating a silent route.
+
 ### `osc`
 
 ```neume

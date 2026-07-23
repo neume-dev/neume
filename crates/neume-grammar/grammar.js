@@ -204,7 +204,7 @@ module.exports = grammar({
 
     _bus_target: $ => choice(
       $.device_target, $.osc_target, $.cv_target, $.midi_target, $.synth_target,
-      $.vst3_target, $.clap_target,
+      $.vst3_target, $.clap_target, $.audio_target,
     ),
     device_target: $ => seq('device', field('profile', $.string)),
     osc_target:    $ => seq('osc',    field('addr', $.string)),
@@ -217,6 +217,7 @@ module.exports = grammar({
     clap_target:   $ => seq('clap',   field('path', $.string),
                             optional(seq('plugin', field('plugin', $.string))),
                             optional(seq('preset', field('preset', $.string)))),
+    audio_target:  $ => seq('audio',  field('port', $.string)),
 
     voice_decl: $ => seq(
       'voice',

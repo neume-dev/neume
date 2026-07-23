@@ -25,11 +25,12 @@
 //! ### PortKind schema
 //!
 //! - `port_kind` (record, the union)
-//! - `port_kind.midi`, `port_kind.osc`, `port_kind.cv`, `port_kind.audio`,
-//!   `port_kind.custom` (enum_variants); `port_kind.custom` has a
-//!   `tag` field for the user-defined kind tag.
+//! - one `port_kind.<name>` enum variant for every Rust `PortKind`
+//!   variant; `port_kind.custom` has a `tag` field for its opaque tag.
 
 use panproto_schema::{Protocol, Schema, SchemaBuilder, SchemaError};
+
+use crate::port::PORT_KIND_VARIANTS;
 
 /// Build the canonical `neume_bus` Protocol — an open protocol with no
 /// per-kind constraints; the builder's structural construction is the
@@ -52,25 +53,23 @@ pub fn neume_bus_protocol() -> Protocol {
 /// validation (should not happen for the hand-constructed schema below).
 pub fn port_schema() -> Result<Schema, SchemaError> {
     let protocol = neume_bus_protocol();
-    SchemaBuilder::new(&protocol)
+    let mut builder = SchemaBuilder::new(&protocol)
         .vertex("port", "record", None)?
         .vertex("port.name", "primitive", None)?
         .vertex("port.kind", "enum_variant", None)?
-        .vertex("port_kind", "record", None)?
-        .vertex("port_kind.midi", "enum_variant", None)?
-        .vertex("port_kind.osc", "enum_variant", None)?
-        .vertex("port_kind.cv", "enum_variant", None)?
-        .vertex("port_kind.audio", "enum_variant", None)?
-        .vertex("port_kind.custom", "enum_variant", None)?
+        .vertex("port_kind", "record", None)?;
+    for (_, vertex) in PORT_KIND_VARIANTS {
+        builder = builder.vertex(vertex, "enum_variant", None)?;
+    }
+    builder = builder
         .vertex("port_kind.custom.tag", "primitive", None)?
         .edge("port", "port.name", "prop", Some("name"))?
         .edge("port", "port.kind", "prop", Some("kind"))?
-        .edge("port.kind", "port_kind", "type", Some("kind_type"))?
-        .edge("port_kind", "port_kind.midi", "variant", Some("midi"))?
-        .edge("port_kind", "port_kind.osc", "variant", Some("osc"))?
-        .edge("port_kind", "port_kind.cv", "variant", Some("cv"))?
-        .edge("port_kind", "port_kind.audio", "variant", Some("audio"))?
-        .edge("port_kind", "port_kind.custom", "variant", Some("custom"))?
+        .edge("port.kind", "port_kind", "type", Some("kind_type"))?;
+    for (variant, vertex) in PORT_KIND_VARIANTS {
+        builder = builder.edge("port_kind", vertex, "variant", Some(variant))?;
+    }
+    builder
         .edge(
             "port_kind.custom",
             "port_kind.custom.tag",
@@ -191,7 +190,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn port_schema_builds() {
+    fn port_schema_covers_every_portkind_variant() {
         let schema = port_schema().expect("port_schema");
         // Spot-check structural content: every named vertex is present.
         for v in [
@@ -203,6 +202,10 @@ mod tests {
             "port_kind.osc",
             "port_kind.cv",
             "port_kind.audio",
+            "port_kind.synth",
+            "port_kind.device",
+            "port_kind.vst3",
+            "port_kind.clap",
             "port_kind.custom",
             "port_kind.custom.tag",
         ] {
@@ -211,9 +214,25 @@ mod tests {
                 "port schema missing vertex {v}"
             );
         }
-        // Edge count: 6 prop / variant / type edges for Port + 5 variant
-        // edges on PortKind + 1 prop edge on Custom = 9.
-        assert!(schema.edges.len() >= 9, "edges = {}", schema.edges.len());
+        let variants: Vec<_> = schema
+            .edges
+            .keys()
+            .filter(|edge| {
+                let kind: &str = edge.kind.as_ref();
+                let src: &str = edge.src.as_ref();
+                kind == "variant" && src == "port_kind"
+            })
+            .collect();
+        assert_eq!(variants.len(), PORT_KIND_VARIANTS.len());
+        for (variant, vertex) in PORT_KIND_VARIANTS {
+            assert!(
+                variants.iter().any(|edge| {
+                    let target: &str = edge.tgt.as_ref();
+                    target == vertex
+                }),
+                "port schema missing variant edge for {variant}"
+            );
+        }
     }
 
     #[test]

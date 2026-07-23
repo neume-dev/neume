@@ -1,0 +1,6 @@
+# A raw audio target is available for audio-producing routes. MIDI
+# voices and MIDI inputs cannot feed it directly; the typed bus
+# checker reports that mismatch at load time.
+@bpm 120
+
+bus speakers : audio 'main'

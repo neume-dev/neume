@@ -23,7 +23,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use neume_bus::PortKind;
+use neume_bus::{PortKind, TypedBus};
 use neume_core::ticks::{BAR, Ticks};
 use neume_dsl::ast::{
     BusBody, MidiClockBody, MidiClockRole, SectionUnit, SectionVoices, SendRouteMode,
@@ -84,6 +84,18 @@ pub enum FromProgramError {
         /// Target family (`cv`).
         family: String,
     },
+    /// A MIDI-producing voice or input route targets an incompatible
+    /// typed bus.
+    #[error("route `{input}` -> `{target}` is not type-correct: {cause}")]
+    BusType {
+        /// Voice or input source name.
+        input: String,
+        /// Target bus or voice name.
+        target: String,
+        /// Typed wiring-diagram error.
+        #[source]
+        cause: neume_bus::TypeError,
+    },
     /// An `fx <track> : ...` declaration named a track that is not a
     /// declared voice / track, so its insert chain has nowhere to land.
     #[error("`fx` declaration references unknown track `{track}`")]
@@ -130,10 +142,27 @@ impl From<GroupError> for FromProgramError {
 /// Resolved bus destination + channel.
 #[derive(Clone, Debug)]
 struct BusRoute {
-    /// `Track.output` routing string (e.g. `"synth:default"`).
-    output: String,
+    /// Checked wiring diagram whose terminal sink becomes
+    /// `Track.output`.
+    wiring: TypedBus,
     /// MIDI channel (`0..=15`).
     midi_channel: u8,
+}
+
+impl BusRoute {
+    fn sink(name: String, kind: PortKind) -> Self {
+        Self {
+            wiring: TypedBus::Sink { name, kind },
+            midi_channel: 0,
+        }
+    }
+
+    fn output(&self) -> &str {
+        self.wiring
+            .terminal_sink()
+            .map(|(name, _)| name)
+            .expect("runtime bus routes have exactly one terminal sink")
+    }
 }
 
 /// Build a `Session` from a parsed `Program`.
@@ -154,15 +183,16 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     session.tuning = sched.tuning.clone();
 
     let buses = collect_buses(prog)?;
+    let voice_buses = collect_voice_buses(prog);
+    validate_bus_wiring(prog, &buses, &voice_buses)?;
 
     // 1. Add a track per scheduled voice, in source order.
     let mut track_index_by_voice: HashMap<String, usize> = HashMap::new();
-    let voice_buses = collect_voice_buses(prog);
     for voice_name in sched.voices.keys() {
         let bus_name = voice_buses.get(voice_name);
         let route = bus_name.map_or_else(default_synth_route, |bn| resolve_route(bn, &buses));
         let mut track = Track::midi(voice_name, 0);
-        track.output = route.output;
+        track.output = route.output().to_owned();
         track.midi_channel = route.midi_channel;
         let idx = session.add_track(track);
         track_index_by_voice.insert(voice_name.clone(), idx);
@@ -455,7 +485,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
                 let route = resolve_route(bus, &buses);
                 let scenes = session.scene_count();
                 let mut track = Track::midi(name, scenes);
-                track.output = route.output;
+                track.output = route.output().to_owned();
                 track.midi_channel = route.midi_channel;
                 let idx = session.add_track(track);
                 track_index_by_voice.insert(name.clone(), idx);
@@ -679,14 +709,10 @@ fn collect_buses(prog: &Program) -> Result<HashMap<String, BusRoute>, FromProgra
         {
             let mut route = match body {
                 BusBody::Target(t) => match &t.kind {
-                    PortKind::Synth => BusRoute {
-                        output: synth_output_for(name, &t.value),
-                        midi_channel: 0,
-                    },
-                    PortKind::Midi => BusRoute {
-                        output: format!("midi:{}", t.value),
-                        midi_channel: 0,
-                    },
+                    PortKind::Synth => {
+                        BusRoute::sink(synth_output_for(name, &t.value), PortKind::Synth)
+                    }
+                    PortKind::Midi => BusRoute::sink(format!("midi:{}", t.value), PortKind::Midi),
                     PortKind::Osc => {
                         // Encode the remote endpoint into the route so
                         // the runtime opens one `OscSink` per remote and
@@ -695,37 +721,32 @@ fn collect_buses(prog: &Program) -> Result<HashMap<String, BusRoute>, FromProgra
                         // the default loopback endpoint.
                         let (host, port) = osc_endpoint(attrs);
                         let addr = normalize_osc_addr(&t.value);
-                        BusRoute {
-                            output: format!("osc:{host}:{port}{addr}"),
-                            midi_channel: 0,
-                        }
+                        BusRoute::sink(format!("osc:{host}:{port}{addr}"), PortKind::Osc)
                     }
-                    PortKind::Device => BusRoute {
-                        output: format!("device:{}", normalize_device_profile(&t.value)),
-                        midi_channel: 0,
-                    },
+                    PortKind::Device => BusRoute::sink(
+                        format!("device:{}", normalize_device_profile(&t.value)),
+                        PortKind::Device,
+                    ),
                     PortKind::Cv => {
                         return Err(FromProgramError::UnroutableTarget {
                             bus: name.clone(),
                             family: "cv".to_owned(),
                         });
                     }
-                    PortKind::Vst3 => BusRoute {
-                        output: format!("vst3:{}|{}", t.value, t.plugin.as_deref().unwrap_or("")),
-                        midi_channel: 0,
-                    },
-                    PortKind::Clap => BusRoute {
-                        output: format!("clap:{}|{}", t.value, t.plugin.as_deref().unwrap_or("")),
-                        midi_channel: 0,
-                    },
-                    PortKind::Audio => BusRoute {
-                        output: format!("audio:{}", t.value),
-                        midi_channel: 0,
-                    },
-                    PortKind::Custom(tag) => BusRoute {
-                        output: format!("{tag}:{}", t.value),
-                        midi_channel: 0,
-                    },
+                    PortKind::Vst3 => BusRoute::sink(
+                        format!("vst3:{}|{}", t.value, t.plugin.as_deref().unwrap_or("")),
+                        PortKind::Vst3,
+                    ),
+                    PortKind::Clap => BusRoute::sink(
+                        format!("clap:{}|{}", t.value, t.plugin.as_deref().unwrap_or("")),
+                        PortKind::Clap,
+                    ),
+                    PortKind::Audio => {
+                        BusRoute::sink(format!("audio:{}", t.value), PortKind::Audio)
+                    }
+                    PortKind::Custom(tag) => {
+                        BusRoute::sink(format!("{tag}:{}", t.value), PortKind::Custom(tag.clone()))
+                    }
                 },
                 BusBody::Projection(expr) => {
                     // Projections walk to the first declared bus name
@@ -736,19 +757,21 @@ fn collect_buses(prog: &Program) -> Result<HashMap<String, BusRoute>, FromProgra
                         if let Some(existing) = map.get(&target_name) {
                             existing.clone()
                         } else {
-                            BusRoute {
-                                output: synth_output_default_for(name),
-                                midi_channel: 0,
-                            }
+                            BusRoute::sink(synth_output_default_for(name), PortKind::Synth)
                         }
                     } else {
-                        BusRoute {
-                            output: synth_output_default_for(name),
-                            midi_channel: 0,
-                        }
+                        BusRoute::sink(synth_output_default_for(name), PortKind::Synth)
                     }
                 }
             };
+            route
+                .wiring
+                .type_check()
+                .map_err(|cause| FromProgramError::BusType {
+                    input: name.clone(),
+                    target: name.clone(),
+                    cause,
+                })?;
             for entry in attrs {
                 if entry.key == "ch" {
                     if let neume_dsl::ast::AttrValue::Integer(n) = &entry.value {
@@ -887,6 +910,51 @@ fn collect_voice_buses(prog: &Program) -> HashMap<String, String> {
     map
 }
 
+fn validate_midi_flow(input: &str, target: &str, route: &BusRoute) -> Result<(), FromProgramError> {
+    let wiring = TypedBus::Series {
+        left: Box::new(TypedBus::Sink {
+            name: format!("input:{input}"),
+            kind: PortKind::Midi,
+        }),
+        right: Box::new(route.wiring.clone()),
+    };
+    wiring
+        .type_check()
+        .map_err(|cause| FromProgramError::BusType {
+            input: input.to_owned(),
+            target: target.to_owned(),
+            cause,
+        })
+}
+
+fn validate_bus_wiring(
+    prog: &Program,
+    buses: &HashMap<String, BusRoute>,
+    voice_buses: &HashMap<String, String>,
+) -> Result<(), FromProgramError> {
+    for stmt in &prog.statements {
+        match stmt {
+            Stmt::VoiceDecl { name, bus, .. } => {
+                if let Some(route) = buses.get(bus) {
+                    validate_midi_flow(name, bus, route)?;
+                }
+            }
+            Stmt::RouteDecl {
+                source,
+                target: neume_dsl::ast::RouteTarget::Bus { name },
+                ..
+            } => {
+                let bus = voice_buses.get(name).map_or(name.as_str(), String::as_str);
+                if let Some(route) = buses.get(bus) {
+                    validate_midi_flow(source, name, route)?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn resolve_route(bus_name: &str, registry: &HashMap<String, BusRoute>) -> BusRoute {
     if let Some(route) = registry.get(bus_name) {
         return route.clone();
@@ -897,17 +965,11 @@ fn resolve_route(bus_name: &str, registry: &HashMap<String, BusRoute>) -> BusRou
     // preset on distinct tracks. To opt in to GM drum dispatch,
     // declare the bus explicitly: `bus drums : synth 'default' @
     // ch=10`.
-    BusRoute {
-        output: synth_output_default_for(bus_name),
-        midi_channel: 0,
-    }
+    BusRoute::sink(synth_output_default_for(bus_name), PortKind::Synth)
 }
 
 fn default_synth_route() -> BusRoute {
-    BusRoute {
-        output: "synth:default".to_owned(),
-        midi_channel: 0,
-    }
+    BusRoute::sink("synth:default".to_owned(), PortKind::Synth)
 }
 
 /// Normalize DSL-qualified device profile names to registry keys.
@@ -1406,6 +1468,30 @@ mod tests {
             matches!(clip, Clip::Automation { .. }),
             "expected Automation clip, got {clip:?}"
         );
+    }
+
+    #[test]
+    fn midi_input_into_audio_is_type_error() {
+        let src = concat!(
+            "bus monitor : synth 'default'\n",
+            "bus speakers : audio 'main'\n",
+            "voice lead on monitor = \"60\"\n",
+            "input keys : midi 'Controller'\n",
+            "route keys -> speakers\n",
+        );
+        let prog = neume_dsl::parse(src).expect("parse");
+        let err = from_program(&prog, "test").expect_err("MIDI cannot feed raw audio");
+        assert!(matches!(
+            err,
+            FromProgramError::BusType {
+                input,
+                target,
+                cause: neume_bus::TypeError::SeriesMismatch {
+                    upstream: PortKind::Midi,
+                    downstream: PortKind::Audio,
+                },
+            } if input == "keys" && target == "speakers"
+        ));
     }
 
     #[test]

@@ -907,6 +907,10 @@
         {
           "type": "SYMBOL",
           "name": "clap_target"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "audio_target"
         }
       ]
     },
@@ -1134,6 +1138,23 @@
               "type": "BLANK"
             }
           ]
+        }
+      ]
+    },
+    "audio_target": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "audio"
+        },
+        {
+          "type": "FIELD",
+          "name": "port",
+          "content": {
+            "type": "SYMBOL",
+            "name": "string"
+          }
         }
       ]
     },

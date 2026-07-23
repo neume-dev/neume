@@ -81,7 +81,9 @@ fn named_children<'tree>(node: Node<'tree>) -> Vec<Node<'tree>> {
     let mut out = Vec::with_capacity(node.named_child_count());
     let mut walker = node.walk();
     for child in node.named_children(&mut walker) {
-        out.push(child);
+        if !matches!(child.kind(), "line_comment" | "block_comment") {
+            out.push(child);
+        }
     }
     out
 }
@@ -710,6 +712,15 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                 let raw = text(child_field(target_node, "port")?, source)?;
                 BusTarget {
                     kind: PortKind::Midi,
+                    value: strip_quotes(raw).to_owned(),
+                    plugin: None,
+                    preset: None,
+                }
+            }
+            "audio_target" => {
+                let raw = text(child_field(target_node, "port")?, source)?;
+                BusTarget {
+                    kind: PortKind::Audio,
                     value: strip_quotes(raw).to_owned(),
                     plugin: None,
                     preset: None,
@@ -2589,6 +2600,18 @@ mod tests {
         assert!(matches!(
             body,
             BusBody::Target(t) if t.kind == PortKind::Cv
+        ));
+    }
+
+    #[test]
+    fn bus_decl_audio() {
+        let s = first_stmt("bus speakers : audio 'main'\n");
+        let Stmt::BusDecl { body, .. } = s else {
+            panic!("expected BusDecl");
+        };
+        assert!(matches!(
+            body,
+            BusBody::Target(t) if t.kind == PortKind::Audio && t.value == "main"
         ));
     }
 
