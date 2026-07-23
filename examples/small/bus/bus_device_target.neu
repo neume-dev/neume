@@ -5,7 +5,7 @@
 @bpm 120
 
 device dt = elektron.digitakt_ii { channel = 1 }
-bus dt_out : device 'elektron.digitakt_ii'
+bus dt_out : device 'dt'
 
 voice kick on dt_out = "bd ~ bd ~"
 section 'A' bars 0..4 voices [kick]

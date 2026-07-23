@@ -1,9 +1,6 @@
 //! Integration tests: load real TOML profile fixtures.
 
-use neume_devices::{
-    clear_registry, compose_profile, compose_profiles, list_devices, profile_from_toml,
-    register_device, resolve_capabilities, test_lock,
-};
+use neume_devices::{DeviceRegistry, compose_profiles, profile_from_toml, resolve_capabilities};
 
 const GENERIC: &str = include_str!("data/generic.toml");
 const DIGITAKT: &str = include_str!("data/digitakt_ii.toml");
@@ -70,17 +67,16 @@ fn novation_base_loads_cleanly() {
 
 #[test]
 fn registry_compose_walks_three_level_refines_chain() {
-    let _g = test_lock();
-    clear_registry();
-    register_device(profile_from_toml("elektron/_base", ELEKTRON_BASE).unwrap());
-    register_device(profile_from_toml("elektron/_modern_workflow", MODERN).unwrap());
-    register_device(profile_from_toml("elektron/digitakt_ii", DIGITAKT).unwrap());
+    let mut registry = DeviceRegistry::new();
+    registry.register(profile_from_toml("elektron/_base", ELEKTRON_BASE).unwrap());
+    registry.register(profile_from_toml("elektron/_modern_workflow", MODERN).unwrap());
+    registry.register(profile_from_toml("elektron/digitakt_ii", DIGITAKT).unwrap());
 
-    let listed = list_devices();
+    let listed = registry.names();
     assert!(listed.contains(&"elektron/_modern_workflow".to_string()));
     assert!(listed.contains(&"elektron/digitakt_ii".to_string()));
 
-    let composed = compose_profile("elektron/digitakt_ii").unwrap();
+    let composed = registry.compose("elektron/digitakt_ii").unwrap();
     assert_eq!(composed.name, "elektron/digitakt_ii");
     assert!(composed.refines.is_empty());
     assert_eq!(composed.identity.model_name, "Digitakt II");

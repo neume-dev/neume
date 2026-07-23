@@ -22,6 +22,26 @@ pub struct InputSource {
     /// channel-voice messages on other channels are dropped at the
     /// input boundary.
     pub channel: Option<u8>,
+    /// Device-profile key for sources declared with `device`. `None`
+    /// identifies an ad-hoc `input` declaration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+}
+
+/// One named `device` declaration retained until runtime startup,
+/// when its profile resolves to concrete MIDI port and channel data.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeviceBinding {
+    /// Local name used by routes and `device` bus targets.
+    pub name: String,
+    /// Slash-separated key in the device registry.
+    pub profile: String,
+    /// Optional explicit MIDI port override from the declaration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<String>,
+    /// Optional explicit source-level channel override (`1..=16`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<u8>,
 }
 
 /// One `route <source> [filter] -> <target>` declaration lifted into
@@ -341,6 +361,11 @@ pub struct Session {
     /// resolved from a device profile (`device <name> = ...`).
     #[serde(default)]
     pub inputs: Vec<InputSource>,
+    /// Named device instances awaiting profile resolution at runtime
+    /// startup. The registry itself stays runtime-owned and is not
+    /// serialized into project/session data.
+    #[serde(default)]
+    pub devices: Vec<DeviceBinding>,
     /// `route ...` declarations: how to dispatch events from each
     /// input to bus / parameter / command / launch destinations.
     #[serde(default)]
@@ -473,6 +498,7 @@ impl Session {
             click_default_enabled: false,
             count_in_bars: 0,
             inputs: Vec::new(),
+            devices: Vec::new(),
             routes: Vec::new(),
             midi_clocks: Vec::new(),
         }

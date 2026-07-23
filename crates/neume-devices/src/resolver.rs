@@ -10,7 +10,7 @@
 //!    handshake.
 //!
 //! [`resolve_profile`] consumes all three and returns the
-//! fully-flattened ([`compose_profile`]'d) profile whose identity
+//! fully-flattened ([`DeviceRegistry::compose`]'d) profile whose identity
 //! matches best. Resolution order:
 //!
 //! 1. USB VID/PID exact match (strongest signal).
@@ -23,7 +23,7 @@
 //! profile and never raises.
 
 use crate::profile::{DeviceProfile, USBIdentity};
-use crate::registry::{compose_profile, device, list_devices};
+use crate::registry::DeviceRegistry;
 use crate::udi::{UDIInfo, parse_universal_device_inquiry};
 
 /// Registry name used for the catch-all profile.
@@ -33,9 +33,9 @@ pub const GENERIC_PROFILE_NAME: &str = "generic";
 /// matches the runtime descriptors. When `generic` is registered,
 /// returns its composed form; otherwise returns an in-memory
 /// minimal profile with `name = "generic"` and a `Generic` vendor.
-pub fn generic_profile() -> DeviceProfile {
-    if device(GENERIC_PROFILE_NAME).is_some() {
-        if let Ok(p) = compose_profile(GENERIC_PROFILE_NAME) {
+pub fn generic_profile(registry: &DeviceRegistry) -> DeviceProfile {
+    if registry.get(GENERIC_PROFILE_NAME).is_some() {
+        if let Ok(p) = registry.compose(GENERIC_PROFILE_NAME) {
             return p;
         }
     }
@@ -49,10 +49,15 @@ pub fn generic_profile() -> DeviceProfile {
     }
 }
 
-fn match_by_vid_pid(vid_pid: Option<(u32, u32)>) -> Option<DeviceProfile> {
+fn match_by_vid_pid(
+    registry: &DeviceRegistry,
+    vid_pid: Option<(u32, u32)>,
+) -> Option<DeviceProfile> {
     let (vid, pid) = vid_pid?;
-    for name in list_devices() {
-        let composed = compose_or_skip(&name)?;
+    for name in registry.names() {
+        let Some(composed) = compose_or_skip(registry, &name) else {
+            continue;
+        };
         if composed.identity.vendor_id == vid && composed.identity.product_ids.contains(&pid) {
             return Some(composed);
         }
@@ -60,10 +65,12 @@ fn match_by_vid_pid(vid_pid: Option<(u32, u32)>) -> Option<DeviceProfile> {
     None
 }
 
-fn match_by_udi(udi: Option<&UDIInfo>) -> Option<DeviceProfile> {
+fn match_by_udi(registry: &DeviceRegistry, udi: Option<&UDIInfo>) -> Option<DeviceProfile> {
     let udi = udi?;
-    for name in list_devices() {
-        let composed = compose_or_skip(&name)?;
+    for name in registry.names() {
+        let Some(composed) = compose_or_skip(registry, &name) else {
+            continue;
+        };
         let family_ok = composed
             .identity
             .udi_family
@@ -79,14 +86,16 @@ fn match_by_udi(udi: Option<&UDIInfo>) -> Option<DeviceProfile> {
     None
 }
 
-fn match_by_port_name(port_name: Option<&str>) -> Option<DeviceProfile> {
+fn match_by_port_name(registry: &DeviceRegistry, port_name: Option<&str>) -> Option<DeviceProfile> {
     let name = port_name?;
     if name.is_empty() {
         return None;
     }
     let name_lower = name.to_lowercase();
-    for entry in list_devices() {
-        let composed = compose_or_skip(&entry)?;
+    for entry in registry.names() {
+        let Some(composed) = compose_or_skip(registry, &entry) else {
+            continue;
+        };
         for role in &composed.ports.role {
             let glob = role.name_glob.to_lowercase();
             if !glob.is_empty() && name_lower.contains(&glob) {
@@ -97,8 +106,8 @@ fn match_by_port_name(port_name: Option<&str>) -> Option<DeviceProfile> {
     None
 }
 
-fn compose_or_skip(name: &str) -> Option<DeviceProfile> {
-    compose_profile(name).ok()
+fn compose_or_skip(registry: &DeviceRegistry, name: &str) -> Option<DeviceProfile> {
+    registry.compose(name).ok()
 }
 
 /// Runtime descriptors carried into [`resolve_profile`].
@@ -117,32 +126,35 @@ pub struct DeviceDescriptors<'a> {
 /// Always returns a profile: when no signal matches a registered
 /// entry, [`generic_profile`] is returned. A malformed UDI reply is
 /// treated as no information.
-pub fn resolve_profile(descriptors: &DeviceDescriptors<'_>) -> DeviceProfile {
+pub fn resolve_profile(
+    registry: &DeviceRegistry,
+    descriptors: &DeviceDescriptors<'_>,
+) -> DeviceProfile {
     let udi = descriptors
         .udi_reply
         .and_then(|bytes| parse_universal_device_inquiry(bytes).ok());
 
-    if let Some(p) = match_by_vid_pid(descriptors.vid_pid) {
+    if let Some(p) = match_by_vid_pid(registry, descriptors.vid_pid) {
         return p;
     }
-    if let Some(p) = match_by_udi(udi.as_ref()) {
+    if let Some(p) = match_by_udi(registry, udi.as_ref()) {
         return p;
     }
-    if let Some(p) = match_by_port_name(descriptors.port_name) {
+    if let Some(p) = match_by_port_name(registry, descriptors.port_name) {
         return p;
     }
-    generic_profile()
+    generic_profile(registry)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::profile::{PortRole, PortRoles};
-    use crate::registry::{clear_registry, register_device, test_lock};
+    use crate::registry::DeviceRegistry;
 
-    fn populated_registry() {
-        clear_registry();
-        register_device(DeviceProfile {
+    fn populated_registry() -> DeviceRegistry {
+        let mut registry = DeviceRegistry::new();
+        registry.register(DeviceProfile {
             name: "generic".into(),
             identity: USBIdentity {
                 vendor_name: "Generic".into(),
@@ -150,7 +162,7 @@ mod tests {
             },
             ..DeviceProfile::default()
         });
-        register_device(DeviceProfile {
+        registry.register(DeviceProfile {
             name: "elektron/digitakt_ii".into(),
             identity: USBIdentity {
                 vendor_name: "Elektron".into(),
@@ -169,75 +181,111 @@ mod tests {
             },
             ..DeviceProfile::default()
         });
+        registry
     }
 
     #[test]
     fn vid_pid_exact_match_wins() {
-        let _g = test_lock();
-        populated_registry();
-        let p = resolve_profile(&DeviceDescriptors {
-            vid_pid: Some((0x1935, 0x2F)),
-            ..DeviceDescriptors::default()
-        });
+        let registry = populated_registry();
+        let p = resolve_profile(
+            &registry,
+            &DeviceDescriptors {
+                vid_pid: Some((0x1935, 0x2F)),
+                ..DeviceDescriptors::default()
+            },
+        );
         assert_eq!(p.name, "elektron/digitakt_ii");
     }
 
     #[test]
     fn port_name_substring_match_falls_through_to_correct_profile() {
-        let _g = test_lock();
-        populated_registry();
-        let p = resolve_profile(&DeviceDescriptors {
-            port_name: Some("Digitakt II MIDI Port 1"),
-            ..DeviceDescriptors::default()
-        });
+        let registry = populated_registry();
+        let p = resolve_profile(
+            &registry,
+            &DeviceDescriptors {
+                port_name: Some("Digitakt II MIDI Port 1"),
+                ..DeviceDescriptors::default()
+            },
+        );
         assert_eq!(p.name, "elektron/digitakt_ii");
     }
 
     #[test]
     fn unknown_signals_resolve_to_generic_profile() {
-        let _g = test_lock();
-        populated_registry();
-        let p = resolve_profile(&DeviceDescriptors {
-            port_name: Some("Some Random Device"),
-            ..DeviceDescriptors::default()
-        });
+        let registry = populated_registry();
+        let p = resolve_profile(
+            &registry,
+            &DeviceDescriptors {
+                port_name: Some("Some Random Device"),
+                ..DeviceDescriptors::default()
+            },
+        );
         assert_eq!(p.name, "generic");
     }
 
     #[test]
     fn malformed_udi_reply_does_not_panic_and_falls_through() {
-        let _g = test_lock();
-        populated_registry();
-        let p = resolve_profile(&DeviceDescriptors {
-            udi_reply: Some(&[0x00, 0x01, 0x02]),
-            ..DeviceDescriptors::default()
-        });
+        let registry = populated_registry();
+        let p = resolve_profile(
+            &registry,
+            &DeviceDescriptors {
+                udi_reply: Some(&[0x00, 0x01, 0x02]),
+                ..DeviceDescriptors::default()
+            },
+        );
         assert_eq!(p.name, "generic");
     }
 
     #[test]
     fn udi_family_member_match_resolves_when_no_vid_pid() {
-        let _g = test_lock();
-        populated_registry();
+        let registry = populated_registry();
         // Construct a valid UDI reply with family=12, member=26 in
         // the LSB-first 14-bit encoding: lo=12 hi=0, lo=26 hi=0.
         let reply = [
             0xF0, 0x7E, 0x00, 0x06, 0x02, 0x00, 0x20, 0x3C, 0x0C, 0x00, 0x1A, 0x00, 0x01, 0x00,
             0x00, 0x00, 0xF7,
         ];
-        let p = resolve_profile(&DeviceDescriptors {
-            udi_reply: Some(&reply),
-            ..DeviceDescriptors::default()
-        });
+        let p = resolve_profile(
+            &registry,
+            &DeviceDescriptors {
+                udi_reply: Some(&reply),
+                ..DeviceDescriptors::default()
+            },
+        );
         assert_eq!(p.name, "elektron/digitakt_ii");
     }
 
     #[test]
     fn empty_registry_returns_in_memory_generic_profile() {
-        let _g = test_lock();
-        clear_registry();
-        let p = resolve_profile(&DeviceDescriptors::default());
+        let registry = DeviceRegistry::new();
+        let p = resolve_profile(&registry, &DeviceDescriptors::default());
         assert_eq!(p.name, "generic");
         assert_eq!(p.identity.vendor_name, "Generic");
+    }
+
+    #[test]
+    fn resolve_skips_broken_profile() {
+        let mut registry = populated_registry();
+        registry.register(DeviceProfile {
+            name: "aaa_broken".into(),
+            refines: vec!["missing_parent".into()],
+            ports: PortRoles {
+                role: vec![PortRole {
+                    kind: "midi".into(),
+                    name_glob: "unrelated".into(),
+                    direction: "duplex".into(),
+                }],
+            },
+            ..DeviceProfile::default()
+        });
+
+        let profile = resolve_profile(
+            &registry,
+            &DeviceDescriptors {
+                port_name: Some("Digitakt II MIDI Port 1"),
+                ..DeviceDescriptors::default()
+            },
+        );
+        assert_eq!(profile.name, "elektron/digitakt_ii");
     }
 }

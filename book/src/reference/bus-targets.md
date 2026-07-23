@@ -59,6 +59,15 @@ bus ext : midi 'IAC Driver Bus 1'
 
 Sends the bus's MIDI events out through the named external MIDI port. The string is matched case-insensitively as a substring against available output ports; the first match wins. Use `neume midi list-outputs` to enumerate available ports.
 
+### `device`
+
+```neume
+device dt = elektron.digitakt_ii { channel=1 }
+bus drums : device 'dt'
+```
+
+Loads `elektron/digitakt_ii.toml` from the runtime's `devices/` profile directory, composes its `refines` chain, and routes the bus through the profile's output or duplex MIDI port role. The declaration's `channel` override wins; otherwise the profile's auto channel or first per-track channel is used. A quoted profile key can be used directly when no local declaration overrides are needed.
+
 ### `osc`
 
 ```neume

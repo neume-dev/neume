@@ -7,11 +7,10 @@ The schema is defined in [`crates/neume-devices/src/profile.rs`](https://github.
 ## TOML schema
 
 ```toml
-[device]
-name = "elektron.digitakt_ii"
 description = "Elektron Digitakt II drum machine"
+refines = ["elektron/_base"]
 
-[device.usb]
+[identity]
 vendor_name = "Elektron"
 model_name = "Digitakt II"
 vendor_id = 5689
@@ -19,39 +18,32 @@ product_ids = [16, 17]
 udi_family = 26
 udi_family_member = 3
 
-[[device.ports]]
-kind = "daw"
-name_glob = "Digitakt II"
-direction = "duplex"
-
-[[device.ports]]
+[ports]
+[[ports.role]]
 kind = "midi"
 name_glob = "Digitakt II MIDI"
 direction = "duplex"
 
-[device.channels]
-auto_channel_default = 16
+[channel_layout]
+auto_channel_default = 15
 per_track = [
-  { track = 1, channel = 1 },
-  { track = 2, channel = 2 },
+  { track = 1, channel = 0 },
+  { track = 2, channel = 1 },
   # ...
 ]
 
-[[device.cc]]
-param = "filter_freq"
-cc = 70
-
-[[device.cc]]
-param = "filter_resonance"
-cc = 71
-
-[device.capabilities]
-poly = 8
-voices_per_track = 1
-supports_nrpn = true
-supports_program_change = true
-supports_song_position = true
+[[capabilities]]
+firmware_min = [0, 0, 0, 0]
+cc = [
+  { param = "filter_freq", cc = 70, value_range = [0, 127] },
+  { param = "filter_resonance", cc = 71, value_range = [0, 127] },
+]
 ```
+
+Registry names come from paths relative to the profile directory, so
+`devices/elektron/digitakt_ii.toml` is registered as
+`elektron/digitakt_ii`. Stored channels are zero-based; DSL `channel`
+overrides remain the familiar one-based MIDI values.
 
 ## Loading profiles
 
@@ -62,16 +54,17 @@ neume <subcommand>
 Profiles in the workspace's `devices/` directory load automatically on startup. Programmatically:
 
 ```rust
-use neume_devices::{load_profiles_from_dir, register_device};
+use neume_devices::DeviceRegistry;
 
-load_profiles_from_dir("./devices")?;
+let mut registry = DeviceRegistry::new();
+registry.load_dir(std::path::Path::new("./devices"))?;
 ```
 
 Or one at a time:
 
 ```rust
-let profile = profile_from_toml(&toml_text)?;
-register_device(profile);
+let profile = profile_from_toml("elektron/digitakt_ii", &toml_text)?;
+registry.register(profile);
 ```
 
 ## DSL surface
@@ -86,17 +79,17 @@ device dt2 = elektron.digitakt_ii { channel=2 }
 The `{ KEY=VAL, ... }` block overrides specific profile fields for this instance. A bus then targets the device:
 
 ```neume
-bus dt_out : device 'elektron.digitakt_ii'
+bus dt_out : device 'dt'
 ```
 
-The bus's events flow through the profile's port + CC mapping. Pitched events become note messages; `param` mappings on the bus become CC sends.
+At runtime startup the named profile composes its `refines` chain, selects a compatible output or duplex port role, and applies the declaration's `channel` override or the profile's default channel layout. The resulting route uses the existing external-MIDI sink. A device used as a `route` source similarly selects an input or duplex role.
 
 ## Profile composition
 
 Two profiles compose via pushout:
 
 ```rust
-let combined = compose_profiles(&base, &override)?;
+let combined = compose_profiles(&base, &override_profile, "combined", None)?;
 ```
 
 The base profile's bindings are taken; the override's bindings replace conflicting fields (right-takes-precedence). Used to add a per-firmware-version patch to a stock device profile.
@@ -110,20 +103,13 @@ universal_device_inquiry_request() -> Vec<u8>
 parse_universal_device_inquiry(reply: &[u8]) -> Result<UDIInfo, UdiError>
 ```
 
-let the engine auto-probe a connected device on startup. The `UDIInfo` carries vendor id, family code, family-member code, and software revision; matching these against the profile registry's USB identity fields resolves the device's profile automatically.
+parse and identify a reply. The `UDIInfo` carries vendor id, family code, family-member code, and software revision; callers can pass those descriptors to `resolve_profile` to select the matching profile. Explicit DSL device declarations resolve their named profile directly.
 
 ## Built-in profiles
 
-The workspace's `devices/` directory ships profiles for:
-
-- Elektron Digitakt, Digitakt II, Digitone, Digitone II, Analog Rytm
-- Novation Launchpad Pro, Launchkey Mk3
-- Arturia BeatStep Pro, KeyStep Pro, Drumbrute Impact
-- Akai MPK261, MPK Mini Mk3
-- Ableton Push 2
-- Behringer BCR2000
-
-Plus a `generic` fallback. New profiles are PRs to the `devices/` directory.
+The `neume-devices` test fixtures include representative Elektron,
+Novation, and generic profiles. Projects can supply any number of
+profiles under their own `devices/` directory.
 
 ## See also
 

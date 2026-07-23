@@ -166,6 +166,7 @@ fn offline_options() -> RuntimeOptions {
         extra_midi_routes: Vec::new(),
         midi_clock_master: None,
         midi_clock_slave: None,
+        device_profile_dir: "devices".into(),
     }
 }
 

@@ -86,6 +86,7 @@ fn render_fixture(fixture: &str, total_seconds: f64) -> Vec<f32> {
         extra_midi_routes: Vec::new(),
         midi_clock_master: None,
         midi_clock_slave: None,
+        device_profile_dir: "devices".into(),
     };
 
     let total_frames = (total_seconds * f64::from(SAMPLE_RATE)).round() as u64;

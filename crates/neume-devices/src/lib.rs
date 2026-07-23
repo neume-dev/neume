@@ -28,10 +28,7 @@ pub use crate::profile::{
     LedPalette, PortRole, PortRoles, ProfileError, USBIdentity, compose_profiles,
     profile_from_toml,
 };
-pub use crate::registry::{
-    RegistryError, clear_registry, compose_profile, device, list_devices, load_profiles_from_dir,
-    profile_name_from_path, register_device, test_lock,
-};
+pub use crate::registry::{DeviceRegistry, RegistryError, profile_name_from_path};
 pub use crate::resolve::{Firmware, resolve_capabilities};
 pub use crate::resolver::{
     DeviceDescriptors, GENERIC_PROFILE_NAME, generic_profile, resolve_profile,

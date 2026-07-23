@@ -56,6 +56,7 @@ fn render_offline_advances_play_head_by_tempo_map() {
         extra_midi_routes: Vec::new(),
         midi_clock_master: None,
         midi_clock_slave: None,
+        device_profile_dir: "devices".into(),
     };
     let sample_rate: u32 = 48_000;
     let block: u32 = 256;

@@ -306,6 +306,10 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         extra_midi_routes,
         midi_clock_master: args.midi_clock_master.clone(),
         midi_clock_slave: args.midi_clock_slave.clone(),
+        device_profile_dir: file
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join("devices"),
     };
 
     // Branch: offline render to a WAV file, or open the live device.

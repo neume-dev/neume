@@ -1620,6 +1620,7 @@ dependencies = [
  "midir",
  "neume-bus",
  "neume-core",
+ "neume-devices",
  "neume-dsl",
  "neume-dsp",
  "neume-rt",

@@ -21,7 +21,7 @@
 //! the arrangement plays through automatically, and the loops remain
 //! reachable from the session-view side of the runtime.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use neume_bus::PortKind;
 use neume_core::ticks::{BAR, Ticks};
@@ -33,8 +33,9 @@ use neume_dsl::{Program, Schedule, ScheduleError, Stmt, schedule};
 use crate::clip::Clip;
 use crate::kernel_runtime::RuntimeKernel;
 use crate::session::{
-    ArrangementSection, Group, GroupError, InputRoute, InputSource, MidiClockSessionConfig,
-    SendRoute, Session, SessionTempoMap, SessionTempoPoint, SessionTempoRamp,
+    ArrangementSection, DeviceBinding, Group, GroupError, InputRoute, InputSource,
+    MidiClockSessionConfig, SendRoute, Session, SessionTempoMap, SessionTempoPoint,
+    SessionTempoRamp,
 };
 use crate::track::{DrumMods, SendMode, SendSlot, Track};
 use neume_synth::DRUM_CHANNEL;
@@ -70,20 +71,17 @@ pub enum FromProgramError {
         /// Comma-separated list of registered preset names.
         available: String,
     },
-    /// A `bus X : cv ...` or `bus X : device ...` declaration names a
-    /// target family the live runtime does not route. `osc` buses reach
-    /// an [`neume_rt::OscSink`], and `midi` / `synth` buses reach the
-    /// external MIDI port or the built-in synth, but there is no sink
-    /// for control-voltage pins or device profiles, so lifting such a
-    /// bus is rejected here rather than dropping its events silently.
+    /// A `bus X : cv ...` declaration names a target family the live
+    /// runtime does not route. Device profiles resolve to MIDI at
+    /// runtime, but there is no control-voltage sink.
     #[error(
         "bus `{bus}` targets `{family}`, which the runtime does not route; \
-         use a `midi`, `synth`, or `osc` bus"
+         use a `midi`, `device`, `synth`, or `osc` bus"
     )]
     UnroutableTarget {
         /// Bus that named the unroutable target.
         bus: String,
-        /// Target family (`cv` or `device`).
+        /// Target family (`cv`).
         family: String,
     },
     /// An `fx <track> : ...` declaration named a track that is not a
@@ -380,13 +378,20 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     //     built so the caller still has the diagnostic context.
     session.resolve_group_state()?;
 
-    // 3.5. Collect MIDI input sources and routes in source order so
+    // 3.5. Retain device bindings, then collect MIDI input sources and
+    //      routes in source order so
     //      the runtime can open ports and dispatch events. A source
     //      may be either an ad-hoc `input <name> : midi '<port>'`
-    //      declaration or a `device <name> = profile { midi:
-    //      '<port>', channel: N }` declaration whose `midi` attribute
-    //      resolves to the same `(port, channel)` pair the input
-    //      runtime needs.
+    //      declaration or a named device profile. Explicit `midi` and
+    //      `channel` attributes override the profile at runtime.
+    let routed_sources: HashSet<&str> = prog
+        .statements
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::RouteDecl { source, .. } => Some(source.as_str()),
+            _ => None,
+        })
+        .collect();
     for stmt in &prog.statements {
         match stmt {
             Stmt::InputDecl {
@@ -399,15 +404,30 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
                     name: name.clone(),
                     port: port.clone(),
                     channel: *channel,
+                    profile: None,
                 });
             }
-            Stmt::DeviceDecl { name, attrs, .. } => {
-                if let Some(port) = device_attr_string(attrs, "midi") {
-                    let channel = device_attr_u8(attrs, "channel");
+            Stmt::DeviceDecl {
+                name,
+                profile,
+                attrs,
+                ..
+            } => {
+                let profile = normalize_device_profile(&profile.join("/"));
+                let port = device_attr_string(attrs, "midi");
+                let channel = device_attr_u8(attrs, "channel");
+                session.devices.push(DeviceBinding {
+                    name: name.clone(),
+                    profile: profile.clone(),
+                    port: port.clone(),
+                    channel,
+                });
+                if port.is_some() || routed_sources.contains(name.as_str()) {
                     session.inputs.push(InputSource {
                         name: name.clone(),
-                        port,
+                        port: port.unwrap_or_default(),
                         channel,
+                        profile: Some(profile),
                     });
                 }
             }
@@ -680,12 +700,10 @@ fn collect_buses(prog: &Program) -> Result<HashMap<String, BusRoute>, FromProgra
                             midi_channel: 0,
                         }
                     }
-                    PortKind::Device => {
-                        return Err(FromProgramError::UnroutableTarget {
-                            bus: name.clone(),
-                            family: "device".to_owned(),
-                        });
-                    }
+                    PortKind::Device => BusRoute {
+                        output: format!("device:{}", normalize_device_profile(&t.value)),
+                        midi_channel: 0,
+                    },
                     PortKind::Cv => {
                         return Err(FromProgramError::UnroutableTarget {
                             bus: name.clone(),
@@ -890,6 +908,15 @@ fn default_synth_route() -> BusRoute {
         output: "synth:default".to_owned(),
         midi_channel: 0,
     }
+}
+
+/// Normalize DSL-qualified device profile names to registry keys.
+///
+/// Declarations use `vendor.model` identifiers while the directory
+/// loader derives `vendor/model` keys from paths. Quoted bus targets
+/// accept either spelling.
+fn normalize_device_profile(name: &str) -> String {
+    name.replace('.', "/")
 }
 
 /// Return the string value of attribute `key` on a device declaration.
@@ -1285,19 +1312,14 @@ mod tests {
     }
 
     #[test]
-    fn bus_target_device_is_rejected() {
-        // A `device` bus has no runtime sink, so lifting it is a typed
-        // error rather than a silent dead-drop.
+    fn bus_target_device_is_retained_for_runtime_resolution() {
         let src = concat!(
-            "bus dt : device 'Digitakt'\n",
+            "bus dt : device 'elektron.digitakt_ii'\n",
             "voice lead on dt = \"60 62\"\n",
         );
         let prog = neume_dsl::parse(src).unwrap();
-        let err = from_program(&prog, "test").expect_err("device bus must be rejected");
-        assert!(matches!(
-            err,
-            FromProgramError::UnroutableTarget { family, .. } if family == "device"
-        ));
+        let session = from_program(&prog, "test").expect("device route");
+        assert_eq!(session.tracks[0].output, "device:elektron/digitakt_ii");
     }
 
     #[test]
@@ -1603,6 +1625,7 @@ mod tests {
         assert_eq!(sess.inputs[0].name, "keys");
         assert_eq!(sess.inputs[0].port, "IAC");
         assert_eq!(sess.inputs[0].channel, Some(1));
+        assert_eq!(sess.inputs[0].profile, None);
         assert_eq!(sess.inputs[1].channel, None);
         assert_eq!(sess.routes.len(), 5);
         assert!(matches!(
@@ -1634,6 +1657,12 @@ mod tests {
         assert_eq!(sess.inputs[0].name, "octatrack");
         assert_eq!(sess.inputs[0].port, "IAC Driver Bus 1");
         assert_eq!(sess.inputs[0].channel, Some(5));
+        assert_eq!(
+            sess.inputs[0].profile.as_deref(),
+            Some("elektron/octatrack")
+        );
+        assert_eq!(sess.devices[0].name, "octatrack");
+        assert_eq!(sess.devices[0].profile, "elektron/octatrack");
         assert_eq!(sess.routes.len(), 1);
         assert_eq!(sess.routes[0].source, "octatrack");
         assert!(matches!(
@@ -1655,6 +1684,25 @@ mod tests {
         let prog = neume_dsl::parse(src).expect("parse");
         let sess = from_program(&prog, "test").expect("from_program");
         assert!(sess.inputs.is_empty());
+        assert_eq!(sess.devices.len(), 1);
+        assert_eq!(sess.devices[0].profile, "generic/cv");
+    }
+
+    #[test]
+    fn routed_device_without_overrides_becomes_profile_input() {
+        let src = concat!(
+            "voice lead on keys = \"60\"\n",
+            "device keys = novation.launchpad_pro_mk3 {}\n",
+            "route keys -> lead\n",
+        );
+        let prog = neume_dsl::parse(src).expect("parse");
+        let session = from_program(&prog, "test").expect("from_program");
+        assert_eq!(session.inputs.len(), 1);
+        assert_eq!(session.inputs[0].port, "");
+        assert_eq!(
+            session.inputs[0].profile.as_deref(),
+            Some("novation/launchpad_pro_mk3")
+        );
     }
 
     #[test]

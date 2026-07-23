@@ -29,12 +29,16 @@
 //! fixed copy or swap: it never runs an arbitrary caller closure and
 //! never performs a slow plugin introspection call while holding it.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crossbeam_channel::{Receiver, SendTimeoutError, Sender, TrySendError, bounded};
 
 use neume_core::ticks::Ticks;
+use neume_devices::{
+    DeviceDescriptors, DeviceProfile, DeviceRegistry, RegistryError, resolve_profile,
+};
 use neume_rt::tempo_map::{
     RampSegment as RtRampSegment, TempoCurve as RtTempoCurve, TempoMap as RtTempoMap,
     TempoPoint as RtTempoPoint,
@@ -114,6 +118,17 @@ pub enum RuntimeError {
     /// midir failed to open a requested input port.
     #[error(transparent)]
     MidiIn(#[from] MidiInError),
+    /// A device profile could not be loaded or composed.
+    #[error(transparent)]
+    DeviceRegistry(#[from] RegistryError),
+    /// A resolved device profile has no usable MIDI port role.
+    #[error("device profile `{profile}` has no {direction} MIDI port role")]
+    DeviceRoute {
+        /// Registry key of the resolved profile.
+        profile: String,
+        /// Required direction (`input` or `output`).
+        direction: &'static str,
+    },
 }
 
 /// Failure to hand a must-deliver [`Command`] to the audio thread.
@@ -215,6 +230,10 @@ pub struct RuntimeOptions {
     /// port. When `Some`, overrides any `@midi-clock slave on ...`
     /// declaration in the program.
     pub midi_clock_slave: Option<String>,
+    /// Directory of device-profile TOML files loaded into this
+    /// runtime at startup. A missing directory is treated as an empty
+    /// registry. Defaults to `devices/`.
+    pub device_profile_dir: PathBuf,
 }
 
 impl Default for RuntimeOptions {
@@ -231,6 +250,7 @@ impl Default for RuntimeOptions {
             extra_midi_routes: Vec::new(),
             midi_clock_master: None,
             midi_clock_slave: None,
+            device_profile_dir: PathBuf::from("devices"),
         }
     }
 }
@@ -1315,11 +1335,13 @@ impl LiveRuntime {
     }
 
     fn start_with_plugins_inner(
-        session: Session,
+        mut session: Session,
         plugins: LivePlugins,
         options: &RuntimeOptions,
         window_handle: Option<WindowManagerHandle>,
     ) -> Result<Self, RuntimeError> {
+        let registry = load_device_registry(&options.device_profile_dir)?;
+        resolve_session_devices(&mut session, &registry)?;
         let transport = Transport::new();
         // Seed the tempo map first: if the session carries any tempo
         // points the runtime adopts the full map. An explicit
@@ -4454,6 +4476,123 @@ fn parse_curve_token(token: &str) -> RtTempoCurve {
     }
 }
 
+fn load_device_registry(path: &std::path::Path) -> Result<DeviceRegistry, RegistryError> {
+    let mut registry = DeviceRegistry::new();
+    if path.is_dir() {
+        registry.load_dir(path)?;
+    }
+    Ok(registry)
+}
+
+fn resolve_device_profile(
+    registry: &DeviceRegistry,
+    profile_or_port: &str,
+) -> Result<DeviceProfile, RegistryError> {
+    let key = profile_or_port.replace('.', "/");
+    if registry.get(&key).is_some() {
+        return registry.compose(&key);
+    }
+
+    let detected = resolve_profile(
+        registry,
+        &DeviceDescriptors {
+            port_name: Some(profile_or_port),
+            ..DeviceDescriptors::default()
+        },
+    );
+    if detected.name == neume_devices::GENERIC_PROFILE_NAME
+        && key != neume_devices::GENERIC_PROFILE_NAME
+    {
+        return Err(RegistryError::Unknown(key));
+    }
+    Ok(detected)
+}
+
+fn profile_port(profile: &DeviceProfile, input: bool) -> Option<&str> {
+    profile
+        .ports
+        .role
+        .iter()
+        .find(|role| {
+            let direction = role.direction.to_ascii_lowercase();
+            direction == "duplex" || (input && direction == "in") || (!input && direction == "out")
+        })
+        .map(|role| role.name_glob.as_str())
+        .filter(|name| !name.is_empty())
+}
+
+fn profile_channel(profile: &DeviceProfile) -> Option<u8> {
+    let layout = profile.channel_layout.as_ref()?;
+    layout
+        .auto_channel_default
+        .or_else(|| {
+            layout
+                .per_track
+                .first()
+                .map(|assignment| assignment.channel)
+        })
+        .filter(|channel| *channel <= 15)
+}
+
+/// Resolve the session's retained device declarations and `device:`
+/// track destinations through one runtime-owned registry. Explicit
+/// declaration attributes win over profile defaults.
+fn resolve_session_devices(
+    session: &mut Session,
+    registry: &DeviceRegistry,
+) -> Result<(), RuntimeError> {
+    for source in &mut session.inputs {
+        let Some(profile_key) = source.profile.as_deref() else {
+            continue;
+        };
+        let profile = resolve_device_profile(registry, profile_key)?;
+        if source.port.is_empty() {
+            source.port = profile_port(&profile, true)
+                .ok_or_else(|| RuntimeError::DeviceRoute {
+                    profile: profile.name.clone(),
+                    direction: "input",
+                })?
+                .to_owned();
+        }
+        if source.channel.is_none() {
+            source.channel = profile_channel(&profile).map(|channel| channel + 1);
+        }
+    }
+
+    for track in &mut session.tracks {
+        let Some(target) = track.output.strip_prefix("device:") else {
+            continue;
+        };
+        let binding = session
+            .devices
+            .iter()
+            .find(|binding| binding.name == target)
+            .cloned();
+        let profile_key = binding
+            .as_ref()
+            .map_or_else(|| target.to_owned(), |binding| binding.profile.clone());
+        let profile = resolve_device_profile(registry, &profile_key)?;
+        let port = binding
+            .as_ref()
+            .and_then(|binding| binding.port.as_deref())
+            .or_else(|| profile_port(&profile, false))
+            .ok_or_else(|| RuntimeError::DeviceRoute {
+                profile: profile.name.clone(),
+                direction: "output",
+            })?;
+        if let Some(channel) = binding
+            .as_ref()
+            .and_then(|binding| binding.channel)
+            .and_then(|channel| channel.checked_sub(1))
+            .or_else(|| profile_channel(&profile))
+        {
+            track.midi_channel = channel;
+        }
+        track.output = format!("midi:{port}");
+    }
+    Ok(())
+}
+
 fn derive_midi_ports(session: &Session, requested: &[String]) -> Vec<String> {
     if !requested.is_empty() {
         return requested.to_vec();
@@ -5591,6 +5730,7 @@ mod tests {
             extra_midi_routes: Vec::new(),
             midi_clock_master: None,
             midi_clock_slave: None,
+            device_profile_dir: PathBuf::from("devices"),
         };
         // 1 bar at 120 BPM 4/4 @ 48 kHz = 96_000 frames; render 8
         // bars = 768_000 frames so we cross the bar-4 boundary at
@@ -5649,6 +5789,85 @@ mod tests {
 
         let derived = derive_midi_ports(&session, &[]);
         assert_eq!(derived, vec!["IAC".to_owned(), "USB-Synth".to_owned()]);
+    }
+
+    #[test]
+    fn device_bindings_resolve_profile_port_and_channel() {
+        use neume_devices::{ChannelLayout, DeviceProfile, PortRole, PortRoles, USBIdentity};
+
+        let program = neume_dsl::parse(concat!(
+            "device keys = vendor.controller {}\n",
+            "bus hardware : device 'keys'\n",
+            "voice lead on hardware = \"60\"\n",
+            "route keys -> lead\n",
+        ))
+        .expect("parse");
+        let mut session =
+            crate::from_program::from_program(&program, "device-routing").expect("session");
+        let mut registry = DeviceRegistry::new();
+        registry.register(DeviceProfile {
+            name: "vendor/controller".into(),
+            identity: USBIdentity {
+                vendor_name: "Vendor".into(),
+                model_name: "Controller".into(),
+                ..USBIdentity::default()
+            },
+            ports: PortRoles {
+                role: vec![PortRole {
+                    kind: "midi".into(),
+                    name_glob: "Controller MIDI".into(),
+                    direction: "duplex".into(),
+                }],
+            },
+            channel_layout: Some(ChannelLayout {
+                auto_channel_default: Some(4),
+                per_track: Vec::new(),
+            }),
+            ..DeviceProfile::default()
+        });
+
+        resolve_session_devices(&mut session, &registry).expect("resolve devices");
+
+        assert_eq!(session.inputs[0].port, "Controller MIDI");
+        assert_eq!(session.inputs[0].channel, Some(5));
+        assert_eq!(session.tracks[0].output, "midi:Controller MIDI");
+        assert_eq!(session.tracks[0].midi_channel, 4);
+        assert_eq!(
+            derive_midi_ports(&session, &[]),
+            vec!["Controller MIDI".to_owned()]
+        );
+    }
+
+    #[test]
+    fn runtime_registry_loads_profiles_from_devices_directory() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let vendor = temp.path().join("vendor");
+        std::fs::create_dir(&vendor).expect("vendor dir");
+        std::fs::write(
+            vendor.join("controller.toml"),
+            concat!(
+                "[identity]\n",
+                "vendor_name = 'Vendor'\n",
+                "[ports]\n",
+                "[[ports.role]]\n",
+                "kind = 'midi'\n",
+                "name_glob = 'Controller MIDI'\n",
+                "direction = 'duplex'\n",
+            ),
+        )
+        .expect("profile");
+
+        let registry = load_device_registry(temp.path()).expect("load devices");
+        assert_eq!(registry.names(), vec!["vendor/controller".to_owned()]);
+        assert_eq!(
+            registry
+                .compose("vendor/controller")
+                .expect("compose")
+                .ports
+                .role[0]
+                .name_glob,
+            "Controller MIDI"
+        );
     }
 
     #[test]

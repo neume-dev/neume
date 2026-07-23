@@ -7,36 +7,33 @@ To make an external piece of hardware reachable as a `bus : device 'NAME'` targe
 Profiles are TOML files. Create one under your workspace (or under the project's `devices/` directory):
 
 ```toml
-[device]
-name = "elektron.digitakt_ii"
 description = "Elektron Digitakt II drum machine"
 
-[device.usb]
+[identity]
 vendor_name  = "Elektron"
 model_name   = "Digitakt II"
 vendor_id    = 5689
 product_ids  = [16, 17]
 
-[[device.ports]]
+[ports]
+[[ports.role]]
 kind       = "midi"
 name_glob  = "Digitakt II MIDI"
 direction  = "duplex"
 
-[device.channels]
-auto_channel_default = 16
+[channel_layout]
+auto_channel_default = 15
 per_track = [
-  { track = 1, channel = 1 },
-  { track = 2, channel = 2 },
-  { track = 3, channel = 3 },
+  { track = 1, channel = 0 },
+  { track = 2, channel = 1 },
+  { track = 3, channel = 2 },
 ]
 
-[[device.cc]]
-param = "filter_freq"
-cc = 70
-
-[device.capabilities]
-poly = 8
-supports_nrpn = true
+[[capabilities]]
+firmware_min = [0, 0, 0, 0]
+cc = [
+  { param = "filter_freq", cc = 70, value_range = [0, 127] },
+]
 ```
 
 The full schema lives in [Reference: device profiles](../reference/device-profiles.md).
@@ -48,18 +45,19 @@ Place the TOML file under `devices/` in the workspace root; the CLI / TUI loads 
 Programmatic registration in a Rust integration:
 
 ```rust
-use neume_devices::{profile_from_toml, register_device};
+use neume_devices::{DeviceRegistry, profile_from_toml};
 
 let toml_text = std::fs::read_to_string("devices/elektron.digitakt_ii.toml")?;
-let profile   = profile_from_toml(&toml_text)?;
-register_device(profile);
+let profile = profile_from_toml("elektron/digitakt_ii", &toml_text)?;
+let mut registry = DeviceRegistry::new();
+registry.register(profile);
 ```
 
 ## Use in `.neu`
 
 ```neume
 device dt2 = elektron.digitakt_ii { channel=1 }
-bus dt_out : device 'elektron.digitakt_ii'
+bus dt_out : device 'dt2'
 
 voice kick on dt_out = "bd ~ bd ~"
 ```
