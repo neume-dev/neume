@@ -25,7 +25,7 @@
 
 use std::collections::BTreeSet;
 
-use neume_core::{Event, MidiEvent, Pattern, SourceSpan, ticks::Ticks};
+use neume_core::{MidiEvent, Pattern, SourceSpan, ticks::Ticks};
 use neume_dsl::Schedule;
 use neume_dsl::voice_spans::VoiceEventSpans;
 

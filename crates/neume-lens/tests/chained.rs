@@ -61,7 +61,7 @@ fn strip_then_repeat_produces_empty_first_bar_in_each_repeat() {
     let in_first_bar = repeated
         .events()
         .iter()
-        .filter(|e| e.start_tick < BAR)
+        .filter(|e| e.start_tick() < BAR)
         .count();
     assert_eq!(in_first_bar, 0, "first bar of first repeat must be empty");
 }
@@ -117,9 +117,9 @@ fn uniform_noise_targeted_axis_only() {
     let q = uniform_noise(&p, LensTarget::Pitch, 5.0, Some(SEED));
     // Velocities and start_ticks unchanged.
     for (orig, new_ev) in p.events().iter().zip(q.events()) {
-        assert_eq!(orig.start_tick, new_ev.start_tick);
-        assert_eq!(orig.velocity, new_ev.velocity);
-        assert_eq!(orig.duration_ticks, new_ev.duration_ticks);
+        assert_eq!(orig.start_tick(), new_ev.start_tick());
+        assert_eq!(orig.velocity(), new_ev.velocity());
+        assert_eq!(orig.duration_ticks(), new_ev.duration_ticks());
     }
 }
 
@@ -136,6 +136,6 @@ fn phrase_zero_strength_breathe_keeps_velocity() {
     let q = apply_phrase_contour(&p, 1, PhraseContour::Breathe, 0.0, BAR);
     // strength = 0 means scale = 1.0 + 0 * (sin - 0.5) = 1.0 (no change).
     for (orig, new_ev) in p.events().iter().zip(q.events()) {
-        assert_eq!(orig.velocity, new_ev.velocity);
+        assert_eq!(orig.velocity(), new_ev.velocity());
     }
 }

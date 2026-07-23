@@ -131,19 +131,19 @@ impl StreamSource {
             }
             for ev in &step.events {
                 let on = SchedEvent::NoteOn {
-                    channel: ev.channel,
-                    key: ev.pitch,
-                    velocity: ev.velocity,
+                    channel: ev.channel(),
+                    key: ev.pitch(),
+                    velocity: ev.velocity(),
                     destination: self.destination.clone(),
                 };
                 let off = SchedEvent::NoteOff {
-                    channel: ev.channel,
-                    key: ev.pitch,
+                    channel: ev.channel(),
+                    key: ev.pitch(),
                     velocity: 0,
                     destination: self.destination.clone(),
                 };
-                scheduler.schedule(ev.start_tick, on);
-                scheduler.schedule(ev.start_tick + ev.duration_ticks, off);
+                scheduler.schedule(ev.start_tick(), on);
+                scheduler.schedule(ev.start_tick() + ev.duration_ticks(), off);
                 scheduled += 1;
             }
             self.cursor += step.step_ticks;

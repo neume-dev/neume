@@ -736,9 +736,9 @@ mod tests {
         let schema = parse_tidal("bd");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pat.len(), 1);
-        assert_eq!(pat.events()[0].event.pitch, 36); // bd → kick
-        assert_eq!(pat.events()[0].event.start_tick, 0);
-        assert_eq!(pat.events()[0].event.duration_ticks, BAR);
+        assert_eq!(pat.events()[0].event.pitch(), 36); // bd → kick
+        assert_eq!(pat.events()[0].event.start_tick(), 0);
+        assert_eq!(pat.events()[0].event.duration_ticks(), BAR);
     }
 
     #[test]
@@ -746,7 +746,7 @@ mod tests {
         let schema = parse_tidal("bd sn cp hh");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pat.len(), 4);
-        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick).collect();
+        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick()).collect();
         assert_eq!(starts, vec![0, BAR / 4, BAR / 2, 3 * (BAR / 4)]);
     }
 
@@ -755,7 +755,7 @@ mod tests {
         let schema = parse_tidal("bd ~ sn ~");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pat.len(), 2);
-        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick).collect();
+        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick()).collect();
         assert_eq!(starts, vec![0, BAR / 2]);
     }
 
@@ -766,7 +766,7 @@ mod tests {
         let schema = parse_tidal("bd _ sn");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pat.len(), 2);
-        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick).collect();
+        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick()).collect();
         let bd_span = (BAR as f64 * 2.0 / 3.0).round() as i64;
         assert_eq!(starts[0], 0);
         assert_eq!(starts[1], bd_span);
@@ -779,7 +779,7 @@ mod tests {
         let schema = parse_tidal("[bd sn]");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pat.len(), 2);
-        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick).collect();
+        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick()).collect();
         assert_eq!(starts, vec![0, BAR / 2]);
     }
 
@@ -790,7 +790,7 @@ mod tests {
         let schema = parse_tidal("bd [sn cp]");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pat.len(), 3);
-        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick).collect();
+        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick()).collect();
         assert_eq!(starts, vec![0, BAR / 2, 3 * (BAR / 4)]);
     }
 
@@ -801,7 +801,7 @@ mod tests {
         let schema = parse_tidal("<bd sn cp>");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pat.len(), 1);
-        assert_eq!(pat.events()[0].event.pitch, 36); // bd
+        assert_eq!(pat.events()[0].event.pitch(), 36); // bd
     }
 
     #[test]
@@ -810,7 +810,7 @@ mod tests {
         let schema = parse_tidal("bd*4");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pat.len(), 4);
-        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick).collect();
+        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick()).collect();
         assert_eq!(starts, vec![0, BAR / 4, BAR / 2, 3 * (BAR / 4)]);
     }
 
@@ -822,23 +822,25 @@ mod tests {
         // `bd/2 sn` gives bd weight 2 and sn weight 1 (total 3), so bd
         // spans two thirds of the bar and sn begins at that boundary.
         let plain = tidal_mini_to_annotated_pattern(&parse_tidal("bd sn")).unwrap();
-        assert_eq!(plain.events()[0].event.duration_ticks, BAR / 2);
-        assert_eq!(plain.events()[1].event.start_tick, BAR / 2);
+        assert_eq!(plain.events()[0].event.duration_ticks(), BAR / 2);
+        assert_eq!(plain.events()[1].event.start_tick(), BAR / 2);
 
         let divided = tidal_mini_to_annotated_pattern(&parse_tidal("bd/2 sn")).unwrap();
         let bd_span = (BAR as f64 * 2.0 / 3.0).round() as i64;
         assert_eq!(divided.events().len(), 2);
-        assert_eq!(divided.events()[0].event.duration_ticks, bd_span);
-        assert_eq!(divided.events()[1].event.start_tick, bd_span);
+        assert_eq!(divided.events()[0].event.duration_ticks(), bd_span);
+        assert_eq!(divided.events()[1].event.start_tick(), bd_span);
         // The divided bd is strictly wider than the plain bd, so the
         // operator is no longer a silent no-op.
-        assert!(divided.events()[0].event.duration_ticks > plain.events()[0].event.duration_ticks);
+        assert!(
+            divided.events()[0].event.duration_ticks() > plain.events()[0].event.duration_ticks()
+        );
 
         // `%n` (ratio_suffix) parses to the same `Divide` node, so it
         // shares the slot-width semantics.
         let ratio = tidal_mini_to_annotated_pattern(&parse_tidal("bd%2 sn")).unwrap();
-        assert_eq!(ratio.events()[0].event.duration_ticks, bd_span);
-        assert_eq!(ratio.events()[1].event.start_tick, bd_span);
+        assert_eq!(ratio.events()[0].event.duration_ticks(), bd_span);
+        assert_eq!(ratio.events()[1].event.start_tick(), bd_span);
     }
 
     #[test]
@@ -846,7 +848,7 @@ mod tests {
         let schema = parse_tidal("bd!3");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pat.len(), 3);
-        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick).collect();
+        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick()).collect();
         assert_eq!(starts, vec![0, BAR / 3, 2 * (BAR / 3)]);
     }
 
@@ -856,7 +858,7 @@ mod tests {
         let schema = parse_tidal("bd@3 sn");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pat.len(), 2);
-        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick).collect();
+        let starts: Vec<i64> = pat.events().iter().map(|e| e.event.start_tick()).collect();
         assert_eq!(starts[0], 0);
         assert_eq!(starts[1], 3 * BAR / 4);
     }
@@ -920,7 +922,7 @@ mod tests {
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
         // Total events: bd + sn + cp + hh + sn + bd = 6.
         assert_eq!(pat.len(), 6);
-        let pitches: Vec<u8> = pat.events().iter().map(|e| e.event.pitch).collect();
+        let pitches: Vec<u8> = pat.events().iter().map(|e| e.event.pitch()).collect();
         assert_eq!(pitches, vec![36, 38, 39, 42, 38, 36]);
     }
 
@@ -938,8 +940,8 @@ mod tests {
         // We assert nonempty + each event is in-bar.
         assert!(!pat.events().is_empty());
         for e in pat.events() {
-            assert!(e.event.start_tick >= 0);
-            assert!(e.event.start_tick < BAR);
+            assert!(e.event.start_tick() >= 0);
+            assert!(e.event.start_tick() < BAR);
         }
     }
 }

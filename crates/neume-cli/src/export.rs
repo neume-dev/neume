@@ -93,7 +93,7 @@ fn build_controls(
     let mut controls: Vec<ControlPattern> = Vec::new();
 
     if let Some(plan) = sched.automations.get(voice_name) {
-        let channel = pattern.events().first().map_or(0, |e| e.channel);
+        let channel = pattern.events().first().map_or(0, MidiEvent::channel);
         let events = plan
             .points
             .iter()
@@ -596,7 +596,7 @@ mod tests {
             .parse(Language::Lilypond, &bytes, "x.ly")
             .expect("parse roundtrip");
         let pat = lilypond_to_pattern(&schema).expect("schema->pattern");
-        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
+        let pitches: Vec<u8> = pat.events().iter().map(MidiEvent::pitch).collect();
         assert_eq!(pitches, vec![60, 62, 64, 65]);
     }
 

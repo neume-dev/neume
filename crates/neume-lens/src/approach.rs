@@ -26,21 +26,25 @@ pub fn chromatic_approach(
     };
     let mut out: Vec<MidiEvent> = pattern.events().to_vec();
     for ev in pattern.events() {
-        let bar = ev.start_tick.div_euclid(BAR);
+        let bar = ev.start_tick().div_euclid(BAR);
         if every_n_bars == 0 || bar % every_n_bars != 0 {
             continue;
         }
-        if (ev.start_tick - bar * BAR) != target_offset {
+        if (ev.start_tick() - bar * BAR) != target_offset {
             continue;
         }
-        let approach_start = ev.start_tick - approach_offset_ticks;
+        let approach_start = ev.start_tick() - approach_offset_ticks;
         if approach_start < 0 {
             continue;
         }
-        let new_pitch = (i32::from(ev.pitch) + direction).clamp(0, 127) as u8;
-        if let Ok(approach_ev) =
-            MidiEvent::new(approach_start, dur, new_pitch, velocity.max(1), ev.channel)
-        {
+        let new_pitch = (i32::from(ev.pitch()) + direction).clamp(0, 127) as u8;
+        if let Ok(approach_ev) = MidiEvent::new(
+            approach_start,
+            dur,
+            new_pitch,
+            velocity.max(1),
+            ev.channel(),
+        ) {
             out.push(approach_ev);
         }
     }
@@ -55,7 +59,7 @@ mod tests {
     fn approach_lands_one_chromatic_below_target() {
         let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "p");
         let q = chromatic_approach(&p, 0, 60, 35, SIXTYFOURTH, 1, -1);
-        let approaches: Vec<_> = q.events().iter().filter(|e| e.velocity == 35).collect();
+        let approaches: Vec<_> = q.events().iter().filter(|e| e.velocity() == 35).collect();
         assert_eq!(
             approaches.len(),
             0,
@@ -67,10 +71,10 @@ mod tests {
     fn approach_after_sufficient_offset_appears() {
         let p = Pattern::from_events([MidiEvent::new(BAR, 240, 60, 100, 0).unwrap()], "p");
         let q = chromatic_approach(&p, 0, 60, 35, SIXTYFOURTH, 1, -1);
-        let approaches: Vec<_> = q.events().iter().filter(|e| e.velocity == 35).collect();
+        let approaches: Vec<_> = q.events().iter().filter(|e| e.velocity() == 35).collect();
         assert_eq!(approaches.len(), 1);
-        assert_eq!(approaches[0].pitch, 59);
-        assert_eq!(approaches[0].start_tick, BAR - 60);
+        assert_eq!(approaches[0].pitch(), 59);
+        assert_eq!(approaches[0].start_tick(), BAR - 60);
     }
 
     #[test]
@@ -88,7 +92,7 @@ mod tests {
     fn approach_direction_up_yields_plus_one_semitone() {
         let p = Pattern::from_events([MidiEvent::new(BAR, 240, 60, 100, 0).unwrap()], "p");
         let q = chromatic_approach(&p, 0, 60, 35, SIXTYFOURTH, 1, 1);
-        let approach = q.events().iter().find(|e| e.velocity == 35).unwrap();
-        assert_eq!(approach.pitch, 61);
+        let approach = q.events().iter().find(|e| e.velocity() == 35).unwrap();
+        assert_eq!(approach.pitch(), 61);
     }
 }

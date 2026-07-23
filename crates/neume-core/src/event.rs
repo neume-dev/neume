@@ -55,17 +55,41 @@ pub trait Event:
 /// [`MidiEvent::new`] constructor rejects it. Pitch ranges are 0..=127,
 /// channel 0..=15.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "RawMidiEvent")]
 pub struct MidiEvent {
     /// Absolute tick where the note begins; non-negative.
-    pub start_tick: Ticks,
+    start_tick: Ticks,
     /// Length in ticks; non-negative.
-    pub duration_ticks: Ticks,
+    duration_ticks: Ticks,
     /// MIDI note number, 0..=127.
-    pub pitch: u8,
+    pitch: u8,
     /// MIDI velocity, 1..=127.
-    pub velocity: u8,
+    velocity: u8,
     /// MIDI channel, 0..=15.
-    pub channel: u8,
+    channel: u8,
+}
+
+#[derive(Deserialize)]
+struct RawMidiEvent {
+    start_tick: Ticks,
+    duration_ticks: Ticks,
+    pitch: u8,
+    velocity: u8,
+    channel: u8,
+}
+
+impl TryFrom<RawMidiEvent> for MidiEvent {
+    type Error = CoreError;
+
+    fn try_from(raw: RawMidiEvent) -> Result<Self> {
+        Self::new(
+            raw.start_tick,
+            raw.duration_ticks,
+            raw.pitch,
+            raw.velocity,
+            raw.channel,
+        )
+    }
 }
 
 impl MidiEvent {
@@ -116,22 +140,34 @@ impl MidiEvent {
         })
     }
 
-    /// Convenience constructor that elides validation; intended for
-    /// internal call-sites that have just produced known-valid values.
-    pub const fn new_unchecked(
-        start_tick: Ticks,
-        duration_ticks: Ticks,
-        pitch: u8,
-        velocity: u8,
-        channel: u8,
-    ) -> Self {
-        Self {
-            start_tick,
-            duration_ticks,
-            pitch,
-            velocity,
-            channel,
-        }
+    /// Absolute tick where the note begins.
+    #[must_use]
+    pub const fn start_tick(&self) -> Ticks {
+        self.start_tick
+    }
+
+    /// Length of the note in ticks.
+    #[must_use]
+    pub const fn duration_ticks(&self) -> Ticks {
+        self.duration_ticks
+    }
+
+    /// MIDI note number in `0..=127`.
+    #[must_use]
+    pub const fn pitch(&self) -> u8 {
+        self.pitch
+    }
+
+    /// MIDI velocity in `1..=127`.
+    #[must_use]
+    pub const fn velocity(&self) -> u8 {
+        self.velocity
+    }
+
+    /// MIDI channel in `0..=15`.
+    #[must_use]
+    pub const fn channel(&self) -> u8 {
+        self.channel
     }
 
     /// Return a copy with the pitch transposed, clamped to 0..=127.
@@ -159,6 +195,33 @@ impl MidiEvent {
     pub fn with_channel(self, channel: u8) -> Self {
         Self {
             channel: channel.min(15),
+            ..self
+        }
+    }
+
+    /// Return a copy with a non-negative absolute start tick.
+    #[must_use]
+    pub fn with_start_tick(self, start_tick: Ticks) -> Self {
+        Self {
+            start_tick: start_tick.max(0),
+            ..self
+        }
+    }
+
+    /// Return a copy with a non-negative duration.
+    #[must_use]
+    pub fn with_duration_ticks(self, duration_ticks: Ticks) -> Self {
+        Self {
+            duration_ticks: duration_ticks.max(0),
+            ..self
+        }
+    }
+
+    /// Return a copy with `pitch` clamped to the MIDI range.
+    #[must_use]
+    pub fn with_pitch(self, pitch: u8) -> Self {
+        Self {
+            pitch: pitch.min(127),
             ..self
         }
     }
@@ -228,5 +291,28 @@ mod tests {
         let e = MidiEvent::new(0, 240, 60, 100, 0).unwrap();
         assert_eq!(e.transpose(200).pitch, 127);
         assert_eq!(e.transpose(-200).pitch, 0);
+    }
+
+    #[test]
+    fn deserialize_invalid_midi_event_is_err() {
+        for json in [
+            r#"{"start_tick":0,"duration_ticks":0,"pitch":60,"velocity":0,"channel":0}"#,
+            r#"{"start_tick":0,"duration_ticks":0,"pitch":200,"velocity":100,"channel":0}"#,
+            r#"{"start_tick":0,"duration_ticks":0,"pitch":60,"velocity":100,"channel":200}"#,
+            r#"{"start_tick":-1,"duration_ticks":0,"pitch":60,"velocity":100,"channel":0}"#,
+        ] {
+            assert!(serde_json::from_str::<MidiEvent>(json).is_err(), "{json}");
+        }
+    }
+
+    #[test]
+    fn valid_midi_event_serde_shape_is_stable() {
+        let event = MidiEvent::new(120, 240, 64, 96, 3).unwrap();
+        let json = serde_json::to_string(&event).unwrap();
+        assert_eq!(
+            json,
+            r#"{"start_tick":120,"duration_ticks":240,"pitch":64,"velocity":96,"channel":3}"#
+        );
+        assert_eq!(serde_json::from_str::<MidiEvent>(&json).unwrap(), event);
     }
 }

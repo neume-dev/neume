@@ -61,8 +61,8 @@ mod tests {
     fn two_step_glide_emits_endpoints() {
         let p = glide(0, BAR, 0.0, 2.0, 2.0, 2, 0);
         assert_eq!(p.len(), 2);
-        assert_eq!(p.events()[0].value, 0);
-        assert_eq!(p.events()[1].value, PitchBendEvent::MAX_BEND);
+        assert_eq!(p.events()[0].value(), 0);
+        assert_eq!(p.events()[1].value(), PitchBendEvent::MAX_BEND);
     }
 
     #[test]
@@ -76,10 +76,10 @@ mod tests {
         let p = glide(0, BAR, -2.0, 2.0, 2.0, 16, 0);
         for win in p.events().windows(2) {
             assert!(
-                win[1].value >= win[0].value,
+                win[1].value() >= win[0].value(),
                 "non-monotonic: {} → {}",
-                win[0].value,
-                win[1].value
+                win[0].value(),
+                win[1].value()
             );
         }
     }
@@ -89,10 +89,10 @@ mod tests {
         let p = glide(0, BAR, 2.0, -2.0, 2.0, 16, 0);
         for win in p.events().windows(2) {
             assert!(
-                win[1].value <= win[0].value,
+                win[1].value() <= win[0].value(),
                 "non-decreasing: {} → {}",
-                win[0].value,
-                win[1].value
+                win[0].value(),
+                win[1].value()
             );
         }
     }
@@ -101,7 +101,7 @@ mod tests {
     fn unit_glide_no_change_emits_zero_bends_throughout() {
         let p = glide(0, BAR, 0.0, 0.0, 2.0, 8, 0);
         for ev in p.events() {
-            assert_eq!(ev.value, 0);
+            assert_eq!(ev.value(), 0);
         }
     }
 
@@ -112,20 +112,20 @@ mod tests {
         // Last point: 2 / 12 ≈ 0.167 of 8192 ≈ 1365.
         let last = p.events().last().unwrap();
         let expected_approx = (8192.0_f32 * 2.0 / 12.0).round() as i16;
-        assert!((last.value - expected_approx).abs() <= 1);
+        assert!((last.value() - expected_approx).abs() <= 1);
     }
 
     #[test]
     fn channel_propagates_to_every_bend() {
         let p = glide(0, BAR, 0.0, 1.0, 2.0, 4, 7);
         for ev in p.events() {
-            assert_eq!(ev.channel, 7);
+            assert_eq!(ev.channel(), 7);
         }
     }
 
     #[test]
     fn start_tick_anchors_first_emission() {
         let p = glide(QUARTER, BAR, 0.0, 1.0, 2.0, 4, 0);
-        assert_eq!(p.events()[0].start_tick, QUARTER);
+        assert_eq!(p.events()[0].start_tick(), QUARTER);
     }
 }

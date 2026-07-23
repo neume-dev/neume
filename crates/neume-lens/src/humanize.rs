@@ -83,8 +83,12 @@ mod tests {
         let q = humanize(&p, 30, 0, Some(42));
         // Pattern::from_events sorts by start_tick; match events by pitch instead.
         for orig in p.events() {
-            let new_ev = q.events().iter().find(|e| e.pitch == orig.pitch).unwrap();
-            let delta = (new_ev.start_tick - orig.start_tick).abs();
+            let new_ev = q
+                .events()
+                .iter()
+                .find(|e| e.pitch() == orig.pitch())
+                .unwrap();
+            let delta = (new_ev.start_tick() - orig.start_tick()).abs();
             assert!(delta <= 30, "delta {delta} exceeds 30");
         }
     }
@@ -94,7 +98,7 @@ mod tests {
         let p = fixture();
         let q = humanize(&p, 0, 15, Some(42));
         for (orig, new_ev) in p.events().iter().zip(q.events()) {
-            let delta = (i32::from(orig.velocity) - i32::from(new_ev.velocity)).abs();
+            let delta = (i32::from(orig.velocity()) - i32::from(new_ev.velocity())).abs();
             assert!(delta <= 15, "delta {delta} exceeds 15");
         }
     }

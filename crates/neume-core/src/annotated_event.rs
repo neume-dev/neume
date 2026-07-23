@@ -156,13 +156,13 @@ impl AnnotatedMidiEvent {
         steps: u32,
     ) -> Self {
         self.bends = PitchBendEvent::glide(
-            self.event.start_tick,
-            self.event.duration_ticks,
+            self.event.start_tick(),
+            self.event.duration_ticks(),
             from_semitones,
             to_semitones,
             bend_range,
             steps,
-            self.event.channel,
+            self.event.channel(),
         );
         self
     }
@@ -186,33 +186,30 @@ impl AnnotatedMidiEvent {
             .sample
             .as_ref()
             .and_then(|s| resolver.resolve(s))
-            .unwrap_or(self.event.pitch);
+            .unwrap_or(self.event.pitch());
 
         let bump = decoration_velocity_bump(&self.decoration);
-        let raw_vel = i32::from(self.event.velocity).saturating_add(bump);
+        let raw_vel = i32::from(self.event.velocity()).saturating_add(bump);
         let velocity = raw_vel.clamp(1, 127) as u8;
 
         let factor = decoration_duration_factor(&self.decoration);
-        let raw_dur = (self.event.duration_ticks as f64 * factor).round() as i64;
+        let raw_dur = (self.event.duration_ticks() as f64 * factor).round() as i64;
         let duration_ticks = raw_dur.max(0);
 
-        MidiEvent {
-            start_tick: self.event.start_tick,
-            duration_ticks,
-            pitch,
-            velocity,
-            channel: self.event.channel,
-        }
+        self.event
+            .with_duration_ticks(duration_ticks)
+            .with_pitch(pitch)
+            .with_velocity(velocity)
     }
 }
 
 impl Event for AnnotatedMidiEvent {
     fn start_tick(&self) -> Ticks {
-        self.event.start_tick
+        self.event.start_tick()
     }
 
     fn duration_ticks(&self) -> Ticks {
-        self.event.duration_ticks
+        self.event.duration_ticks()
     }
 
     fn shift(&self, ticks: Ticks) -> Self {
@@ -260,11 +257,11 @@ mod tests {
             .with_decoration(EventDecoration::from_articulations([Articulation::Accent]));
         let rendered = a.render_to_midi(&GeneralMidiDrumResolver);
         // Accent: velocity bump +20.
-        assert_eq!(rendered.velocity, 100);
+        assert_eq!(rendered.velocity(), 100);
         // Duration unchanged (Accent has factor 1.0).
-        assert_eq!(rendered.duration_ticks, e.duration_ticks);
+        assert_eq!(rendered.duration_ticks(), e.duration_ticks());
         // Pitch unchanged (no sample reference).
-        assert_eq!(rendered.pitch, e.pitch);
+        assert_eq!(rendered.pitch(), e.pitch());
     }
 
     #[test]
@@ -274,7 +271,7 @@ mod tests {
             EventDecoration::from_articulations([Articulation::Staccato]),
         );
         let rendered = a.render_to_midi(&GeneralMidiDrumResolver);
-        assert_eq!(rendered.duration_ticks, e.duration_ticks / 2);
+        assert_eq!(rendered.duration_ticks(), e.duration_ticks() / 2);
     }
 
     #[test]
@@ -285,7 +282,7 @@ mod tests {
         );
         let rendered = a.render_to_midi(&GeneralMidiDrumResolver);
         // 120 + 20 + 30 = 170 → clamped to 127.
-        assert_eq!(rendered.velocity, 127);
+        assert_eq!(rendered.velocity(), 127);
     }
 
     #[test]
@@ -295,7 +292,7 @@ mod tests {
             AnnotatedMidiEvent::from_midi(e).with_sample(SampleBankRef::new("dirt-samples", "bd"));
         let rendered = a.render_to_midi(&GeneralMidiDrumResolver);
         // GM Channel-10 kick = 36.
-        assert_eq!(rendered.pitch, 36);
+        assert_eq!(rendered.pitch(), 36);
     }
 
     #[test]
@@ -304,7 +301,7 @@ mod tests {
         let a = AnnotatedMidiEvent::from_midi(e)
             .with_sample(SampleBankRef::new("dirt-samples", "weird_unknown"));
         let rendered = a.render_to_midi(&GeneralMidiDrumResolver);
-        assert_eq!(rendered.pitch, e.pitch);
+        assert_eq!(rendered.pitch(), e.pitch());
     }
 
     #[test]
@@ -313,7 +310,7 @@ mod tests {
             .with_decoration(EventDecoration::from_articulations([Articulation::Tenuto]))
             .with_sample(SampleBankRef::new("dirt-samples", "sn"));
         let shifted = Event::shift(&a, QUARTER);
-        assert_eq!(shifted.event.start_tick, QUARTER);
+        assert_eq!(shifted.event.start_tick(), QUARTER);
         assert_eq!(shifted.decoration, a.decoration);
         assert_eq!(shifted.sample, a.sample);
     }
@@ -339,20 +336,20 @@ mod tests {
         let a = AnnotatedMidiEvent::from_midi(base_event()).with_glide(0.0, 2.0, 2.0, 8);
         assert_eq!(a.bends.len(), 8);
         // First bend value at 0, last at MAX_BEND.
-        assert_eq!(a.bends[0].value, 0);
-        assert_eq!(a.bends[7].value, PitchBendEvent::MAX_BEND);
+        assert_eq!(a.bends[0].value(), 0);
+        assert_eq!(a.bends[7].value(), PitchBendEvent::MAX_BEND);
         // First bend's start_tick matches the host event.
-        assert_eq!(a.bends[0].start_tick, base_event().start_tick);
+        assert_eq!(a.bends[0].start_tick(), base_event().start_tick());
     }
 
     #[test]
     fn shift_propagates_to_attached_bends() {
         let a = AnnotatedMidiEvent::from_midi(base_event()).with_glide(0.0, 2.0, 2.0, 4);
         let shifted = Event::shift(&a, QUARTER);
-        assert_eq!(shifted.event.start_tick, QUARTER);
+        assert_eq!(shifted.event.start_tick(), QUARTER);
         // Every bend shifted by the same delta.
         for (orig, new) in a.bends.iter().zip(shifted.bends.iter()) {
-            assert_eq!(new.start_tick - orig.start_tick, QUARTER);
+            assert_eq!(new.start_tick() - orig.start_tick(), QUARTER);
         }
     }
 
@@ -373,10 +370,10 @@ mod tests {
         // Every event has 4 bends, each event's bends start at the event's start_tick.
         for (i, ev) in pat.events().iter().enumerate() {
             assert_eq!(ev.bends.len(), 4);
-            assert_eq!(ev.bends[0].start_tick, (i as i64) * QUARTER);
+            assert_eq!(ev.bends[0].start_tick(), (i as i64) * QUARTER);
             // Bends are sequential within the event's span.
             for win in ev.bends.windows(2) {
-                assert!(win[1].start_tick >= win[0].start_tick);
+                assert!(win[1].start_tick() >= win[0].start_tick());
             }
         }
         // Round-trip through serde.

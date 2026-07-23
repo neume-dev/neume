@@ -27,19 +27,16 @@ pub fn fade_in(
     let span = (end_tick - start_tick).max(1);
     let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
-        let new_vel = if ev.start_tick < start_tick {
+        let new_vel = if ev.start_tick() < start_tick {
             min_velocity
-        } else if ev.start_tick >= end_tick {
-            ev.velocity
+        } else if ev.start_tick() >= end_tick {
+            ev.velocity()
         } else {
-            let progress = (ev.start_tick - start_tick) as f64 / span as f64;
-            let v = (f64::from(ev.velocity) * progress) as i64;
+            let progress = (ev.start_tick() - start_tick) as f64 / span as f64;
+            let v = (f64::from(ev.velocity()) * progress) as i64;
             clamp_vel_signed(v, min_velocity.max(1))
         };
-        out.push(MidiEvent {
-            velocity: new_vel.max(1),
-            ..*ev
-        });
+        out.push((*ev).with_velocity(new_vel.max(1)));
     }
     Pattern::from_events(out, pattern.name.clone())
 }
@@ -60,19 +57,16 @@ pub fn fade_out(
     let span = (end_tick - start_tick).max(1);
     let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
-        let new_vel = if ev.start_tick < start_tick {
-            ev.velocity
-        } else if ev.start_tick >= end_tick {
+        let new_vel = if ev.start_tick() < start_tick {
+            ev.velocity()
+        } else if ev.start_tick() >= end_tick {
             min_velocity
         } else {
-            let progress = (ev.start_tick - start_tick) as f64 / span as f64;
-            let v = (f64::from(ev.velocity) * (1.0 - progress)) as i64;
+            let progress = (ev.start_tick() - start_tick) as f64 / span as f64;
+            let v = (f64::from(ev.velocity()) * (1.0 - progress)) as i64;
             clamp_vel_signed(v, min_velocity.max(1))
         };
-        out.push(MidiEvent {
-            velocity: new_vel.max(1),
-            ..*ev
-        });
+        out.push((*ev).with_velocity(new_vel.max(1)));
     }
     Pattern::from_events(out, pattern.name.clone())
 }
@@ -95,7 +89,7 @@ pub fn velocity_arc(
     let peak = peak_bar.unwrap_or_else(|| start_bar + ((end_bar - start_bar) as f64 * 0.6) as i64);
     let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
-        let bar = ev.start_tick.div_euclid(bar_ticks);
+        let bar = ev.start_tick().div_euclid(bar_ticks);
         if start_bar <= bar && bar < end_bar {
             let progress = if bar <= peak {
                 (bar - start_bar) as f64 / (peak - start_bar).max(1) as f64
@@ -103,8 +97,8 @@ pub fn velocity_arc(
                 1.0 - (bar - peak) as f64 / (end_bar - peak).max(1) as f64
             };
             let scale = min_scale + (1.0 - min_scale) * progress;
-            let v = ((f64::from(ev.velocity) * scale) as i64).clamp(1, 127) as u8;
-            out.push(MidiEvent { velocity: v, ..*ev });
+            let v = ((f64::from(ev.velocity()) * scale) as i64).clamp(1, 127) as u8;
+            out.push((*ev).with_velocity(v));
         } else {
             out.push(*ev);
         }
@@ -128,24 +122,24 @@ mod tests {
     fn fade_in_minimum_at_start_full_at_end() {
         let p = p_4_events_one_per_bar();
         let q = fade_in(&p, 0, 4, 1, BAR);
-        assert_eq!(q.events()[0].velocity, 1);
-        assert!(q.events()[3].velocity <= 100);
+        assert_eq!(q.events()[0].velocity(), 1);
+        assert!(q.events()[3].velocity() <= 100);
     }
 
     #[test]
     fn fade_out_full_at_start_minimum_at_end() {
         let p = p_4_events_one_per_bar();
         let q = fade_out(&p, 0, 4, 1, BAR);
-        assert!(q.events()[0].velocity >= 90);
-        assert!(q.events()[3].velocity <= 30);
+        assert!(q.events()[0].velocity() >= 90);
+        assert!(q.events()[3].velocity() <= 30);
     }
 
     #[test]
     fn velocity_arc_outside_window_is_unchanged() {
         let p = p_4_events_one_per_bar();
         let q = velocity_arc(&p, 1, 3, Some(2), 0.5, BAR);
-        assert_eq!(q.events()[0].velocity, 100);
-        assert_eq!(q.events()[3].velocity, 100);
+        assert_eq!(q.events()[0].velocity(), 100);
+        assert_eq!(q.events()[3].velocity(), 100);
     }
 
     fn many_events_in_window() -> Pattern<MidiEvent> {
@@ -170,8 +164,8 @@ mod tests {
         let in_window: Vec<u8> = q
             .events()
             .iter()
-            .filter(|e| e.start_tick < 4 * BAR)
-            .map(|e| e.velocity)
+            .filter(|e| e.start_tick() < 4 * BAR)
+            .map(|e| e.velocity())
             .collect();
         for w in in_window.windows(2) {
             assert!(w[0] <= w[1], "fade_in not monotonic: {} > {}", w[0], w[1]);
@@ -184,7 +178,7 @@ mod tests {
         let min = 5u8;
         let q = fade_in(&p, 0, 4, min, BAR);
         // earliest event in window starts at progress 0; clamps to min.
-        assert_eq!(q.events()[0].velocity, min);
+        assert_eq!(q.events()[0].velocity(), min);
     }
 
     #[test]
@@ -201,8 +195,8 @@ mod tests {
         let in_window: Vec<u8> = q
             .events()
             .iter()
-            .filter(|e| e.start_tick < 4 * BAR)
-            .map(|e| e.velocity)
+            .filter(|e| e.start_tick() < 4 * BAR)
+            .map(|e| e.velocity())
             .collect();
         for w in in_window.windows(2) {
             assert!(w[0] >= w[1], "fade_out not monotonic decreasing");
@@ -223,8 +217,8 @@ mod tests {
         let by_bar = |b: i64| {
             q.events()
                 .iter()
-                .find(|e| e.start_tick.div_euclid(BAR) == b)
-                .map(|e| e.velocity)
+                .find(|e| e.start_tick().div_euclid(BAR) == b)
+                .map(|e| e.velocity())
                 .unwrap()
         };
         let peak = by_bar(2);
@@ -246,11 +240,11 @@ mod tests {
         );
         let q = fade_in(&p, 0, 2, 1, half);
         // Event at 0 is at window start: clamps to the minimum.
-        assert_eq!(q.events()[0].velocity, 1);
+        assert_eq!(q.events()[0].velocity(), 1);
         // Event at BAR is at/after the window end (2 * half = BAR): kept.
-        assert_eq!(q.events()[1].velocity, 100);
+        assert_eq!(q.events()[1].velocity(), 100);
         // Under a full 4/4 bar the window would reach 2 * BAR and scale it.
         let r = fade_in(&p, 0, 2, 1, BAR);
-        assert!(r.events()[1].velocity < 100);
+        assert!(r.events()[1].velocity() < 100);
     }
 }

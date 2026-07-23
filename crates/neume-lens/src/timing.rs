@@ -25,15 +25,12 @@ pub fn push_pull_beats<S: BuildHasher>(
     let grid = if grid == 0 { QUARTER } else { grid };
     let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
-        let beat_idx = ev.start_tick.rem_euclid(BAR).div_euclid(grid);
+        let beat_idx = ev.start_tick().rem_euclid(BAR).div_euclid(grid);
         let offset = beat_offsets.get(&beat_idx).copied().unwrap_or(0);
         if offset == 0 {
             out.push(*ev);
         } else {
-            out.push(MidiEvent {
-                start_tick: (ev.start_tick + offset).max(0),
-                ..*ev
-            });
+            out.push((*ev).with_start_tick(ev.start_tick() + offset));
         }
     }
     Pattern::from_events(out, pattern.name.clone())
@@ -76,8 +73,8 @@ mod tests {
         let mut offsets = HashMap::new();
         offsets.insert(1_i64, 30_i64);
         let q = push_pull_beats(&p, &offsets, QUARTER);
-        assert_eq!(q.events()[0].start_tick, 0);
-        assert_eq!(q.events()[1].start_tick, QUARTER + 30);
+        assert_eq!(q.events()[0].start_tick(), 0);
+        assert_eq!(q.events()[1].start_tick(), QUARTER + 30);
     }
 
     #[test]
@@ -112,8 +109,12 @@ mod tests {
         let jitter: u32 = 25;
         let q = apply_vinyl_drift(&p, jitter, Some(42));
         for orig in p.events() {
-            let new_ev = q.events().iter().find(|e| e.pitch == orig.pitch).unwrap();
-            let delta = (new_ev.start_tick - orig.start_tick).abs();
+            let new_ev = q
+                .events()
+                .iter()
+                .find(|e| e.pitch() == orig.pitch())
+                .unwrap();
+            let delta = (new_ev.start_tick() - orig.start_tick()).abs();
             assert!(delta <= i64::from(jitter), "delta {delta} exceeds {jitter}");
         }
     }
@@ -148,7 +149,7 @@ mod tests {
         let q = push_pull_beats(&p, &offsets, QUARTER);
         for (i, e) in q.events().iter().enumerate() {
             let expected = i as i64 * QUARTER + if i as i64 == 2 { 17 } else { 0 };
-            assert_eq!(e.start_tick, expected);
+            assert_eq!(e.start_tick(), expected);
         }
     }
 }

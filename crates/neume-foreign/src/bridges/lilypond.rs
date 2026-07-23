@@ -642,7 +642,6 @@ pub fn lilypond_to_pattern(schema: &Schema) -> Result<Pattern<MidiEvent>, Lilypo
 mod tests {
     use super::*;
     use crate::{Language, Registry};
-    use neume_core::Event;
 
     fn parse_ly(src: &str) -> Schema {
         Registry::global()
@@ -709,7 +708,7 @@ mod tests {
         let schema = parse_ly("{ c'4 d'4 e'4 f'4 }");
         let pattern = lilypond_to_pattern(&schema).unwrap();
         assert_eq!(pattern.len(), 4);
-        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch).collect();
+        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch()).collect();
         // Lilypond absolute: bare c is C3 (48); c' adds 12 → middle C = 60,
         // d' = 62, e' = 64, f' = 65.
         assert_eq!(pitches, vec![60, 62, 64, 65]);
@@ -746,7 +745,7 @@ mod tests {
         // cis'4 = C♯4 above middle C = 61; bes'4 = B♭4 = 70.
         let schema = parse_ly("{ cis'4 bes'4 }");
         let pattern = lilypond_to_pattern(&schema).unwrap();
-        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch).collect();
+        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch()).collect();
         assert_eq!(pitches, vec![61, 70]);
     }
 
@@ -755,7 +754,7 @@ mod tests {
         // Bare c is C3 (48); c, drops by 12 → C2 = MIDI 36.
         let schema = parse_ly("{ c,4 }");
         let pattern = lilypond_to_pattern(&schema).unwrap();
-        assert_eq!(pattern.events()[0].pitch, 36);
+        assert_eq!(pattern.events()[0].pitch(), 36);
     }
 
     #[test]
@@ -800,7 +799,7 @@ mod tests {
         let schema = parse_ly("{ c'4 d'4 e'4 f'4 }");
         let pattern = lilypond_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pattern.len(), 4);
-        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.event.pitch).collect();
+        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.event.pitch()).collect();
         assert_eq!(pitches, vec![60, 62, 64, 65]);
         for e in pattern.events() {
             assert!(e.decoration.is_empty(), "expected empty decoration");
@@ -852,7 +851,7 @@ mod tests {
         let schema = parse_ly("{ c'4-> d'4-. }");
         let pattern = lilypond_to_pattern(&schema).unwrap();
         assert_eq!(pattern.len(), 2);
-        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch).collect();
+        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch()).collect();
         assert_eq!(pitches, vec![60, 62]);
     }
 
@@ -908,7 +907,7 @@ mod tests {
         let arts: Vec<Articulation> = pattern.events()[0].decoration.articulations().to_vec();
         assert_eq!(arts, vec![Articulation::Grace(60)]);
         // Host pitch is d' = 62.
-        assert_eq!(pattern.events()[0].event.pitch, 62);
+        assert_eq!(pattern.events()[0].event.pitch(), 62);
     }
 
     #[test]

@@ -45,10 +45,7 @@ pub fn color(
         let r: f64 = rng.random_range(0.0..1.0);
         if r < chance {
             let idx: usize = rng.random_range(0..notes.len());
-            out.push(MidiEvent {
-                pitch: notes[idx],
-                ..*ev
-            });
+            out.push((*ev).with_pitch(notes[idx]));
         } else {
             out.push(*ev);
         }
@@ -86,7 +83,7 @@ mod tests {
         let p = fixture();
         let q = color(&p, &[64, 67], 1.0, Some(7));
         for e in q.events() {
-            assert!(matches!(e.pitch, 64 | 67));
+            assert!(matches!(e.pitch(), 64 | 67));
         }
     }
 
@@ -111,10 +108,10 @@ mod tests {
         let p = fixture();
         let q = color(&p, &[64, 67, 71], 1.0, Some(1));
         for (a, b) in p.events().iter().zip(q.events().iter()) {
-            assert_eq!(a.start_tick, b.start_tick);
-            assert_eq!(a.duration_ticks, b.duration_ticks);
-            assert_eq!(a.velocity, b.velocity);
-            assert_eq!(a.channel, b.channel);
+            assert_eq!(a.start_tick(), b.start_tick());
+            assert_eq!(a.duration_ticks(), b.duration_ticks());
+            assert_eq!(a.velocity(), b.velocity());
+            assert_eq!(a.channel(), b.channel());
         }
     }
 }

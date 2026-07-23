@@ -71,7 +71,7 @@ pub fn nested_cyclic(pattern: &Pattern<MidiEvent>, beats_per_bar: u32) -> FreeHi
     let max_tick = pattern
         .events()
         .iter()
-        .map(|e| e.start_tick)
+        .map(|e| e.start_tick())
         .max()
         .unwrap_or(0);
     let total_bars = (max_tick / BAR + 1) as u32;
@@ -86,7 +86,7 @@ pub fn nested_cyclic(pattern: &Pattern<MidiEvent>, beats_per_bar: u32) -> FreeHi
             let leaves: Vec<FreeHierarchy<MidiEvent>> = pattern
                 .events()
                 .iter()
-                .filter(|e| e.start_tick >= beat_start && e.start_tick < beat_end)
+                .filter(|e| e.start_tick() >= beat_start && e.start_tick() < beat_end)
                 .copied()
                 .map(FreeHierarchy::leaf)
                 .collect();
@@ -171,7 +171,7 @@ pub fn gttm_time_span(pattern: &Pattern<MidiEvent>) -> FreeHierarchy<MidiEvent> 
         let mut best_idx = 0usize;
         let mut best_weight = u32::MAX;
         for i in 0..subtrees.len() - 1 {
-            let join_tick = subtrees[i + 1].1.start_tick;
+            let join_tick = subtrees[i + 1].1.start_tick();
             let w = metric_weight(join_tick);
             if w < best_weight {
                 best_weight = w;
@@ -182,7 +182,11 @@ pub fn gttm_time_span(pattern: &Pattern<MidiEvent>) -> FreeHierarchy<MidiEvent> 
         let (left_tree, left_head) = subtrees.remove(best_idx);
         let (right_tree, right_head) = subtrees.remove(best_idx);
         let merged_head = head_of(left_head, right_head);
-        let label = format!("ts({:03}@{})", merged_head.pitch, merged_head.start_tick);
+        let label = format!(
+            "ts({:03}@{})",
+            merged_head.pitch(),
+            merged_head.start_tick()
+        );
         let merged_tree = FreeHierarchy::node(label, vec![left_tree, right_tree]);
         subtrees.insert(best_idx, (merged_tree, merged_head));
     }
@@ -194,13 +198,13 @@ pub fn gttm_time_span(pattern: &Pattern<MidiEvent>) -> FreeHierarchy<MidiEvent> 
 /// Select the head event of a binary merge: prefer higher metric
 /// weight; break ties with higher pitch.
 fn head_of(a: MidiEvent, b: MidiEvent) -> MidiEvent {
-    let wa = metric_weight(a.start_tick);
-    let wb = metric_weight(b.start_tick);
+    let wa = metric_weight(a.start_tick());
+    let wb = metric_weight(b.start_tick());
     if wa > wb {
         a
     } else if wb > wa {
         b
-    } else if a.pitch >= b.pitch {
+    } else if a.pitch() >= b.pitch() {
         a
     } else {
         b
@@ -233,7 +237,7 @@ pub fn gttm_prolongational(pattern: &Pattern<MidiEvent>) -> FreeHierarchy<MidiEv
         return FreeHierarchy::node("gttm_prolongational", Vec::new());
     }
     // Compute the prolongation target = median pitch.
-    let mut pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch).collect();
+    let mut pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch()).collect();
     pitches.sort_unstable();
     let target = pitches[pitches.len() / 2];
     relabel_prolongational(&time_span, target, "gttm_prolongational")
@@ -256,8 +260,8 @@ fn relabel_prolongational(
             let label = match head {
                 Some(e) => format!(
                     "{root_label}({:03}|d={})",
-                    e.pitch,
-                    (i32::from(e.pitch) - i32::from(target)).abs()
+                    e.pitch(),
+                    (i32::from(e.pitch()) - i32::from(target)).abs()
                 ),
                 None => root_label.to_owned(),
             };
@@ -270,7 +274,7 @@ fn nearest_to_target(children: &[FreeHierarchy<MidiEvent>], target: u8) -> Optio
     let mut best: Option<(MidiEvent, i32)> = None;
     for c in children {
         if let Some(e) = leftmost_leaf(c) {
-            let d = (i32::from(e.pitch) - i32::from(target)).abs();
+            let d = (i32::from(e.pitch()) - i32::from(target)).abs();
             match &best {
                 None => best = Some((e, d)),
                 Some((_, bd)) if d < *bd => best = Some((e, d)),
@@ -354,9 +358,9 @@ fn find_passing_tone(events: &[MidiEvent]) -> Option<usize> {
 }
 
 fn is_passing_tone(prev: MidiEvent, mid: MidiEvent, next: MidiEvent) -> bool {
-    let p = i32::from(prev.pitch);
-    let m = i32::from(mid.pitch);
-    let n = i32::from(next.pitch);
+    let p = i32::from(prev.pitch());
+    let m = i32::from(mid.pitch());
+    let n = i32::from(next.pitch());
     let strictly_between = (p < m && m < n) || (n < m && m < p);
     if !strictly_between {
         return false;
@@ -406,8 +410,8 @@ pub enum NarmourCategory {
 /// follows the standard 8-category table.
 #[must_use]
 pub fn classify_narmour(prev: MidiEvent, mid: MidiEvent, next: MidiEvent) -> NarmourCategory {
-    let impl_int = i32::from(mid.pitch) - i32::from(prev.pitch);
-    let real_int = i32::from(next.pitch) - i32::from(mid.pitch);
+    let impl_int = i32::from(mid.pitch()) - i32::from(prev.pitch());
+    let real_int = i32::from(next.pitch()) - i32::from(mid.pitch());
     if impl_int == 0 || real_int == 0 {
         return NarmourCategory::None;
     }
@@ -553,8 +557,8 @@ mod tests {
         // are always adjacent in source order.
         assert_eq!(out.len(), p.len());
         for (a, b) in out.iter().zip(p.events().iter()) {
-            assert_eq!(a.start_tick, b.start_tick);
-            assert_eq!(a.pitch, b.pitch);
+            assert_eq!(a.start_tick(), b.start_tick());
+            assert_eq!(a.pitch(), b.pitch());
         }
     }
 
@@ -621,8 +625,8 @@ mod tests {
         let out = events(&h);
         // D removed; left with C and E.
         assert_eq!(out.len(), 2);
-        assert_eq!(out[0].pitch, 60);
-        assert_eq!(out[1].pitch, 64);
+        assert_eq!(out[0].pitch(), 60);
+        assert_eq!(out[1].pitch(), 64);
     }
 
     #[test]
@@ -651,11 +655,14 @@ mod tests {
         let p = fourbar_pat();
         let h = schenker(&p);
         let out = events(&h);
-        let in_set: std::collections::HashSet<(Ticks, u8)> =
-            p.events().iter().map(|e| (e.start_tick, e.pitch)).collect();
+        let in_set: std::collections::HashSet<(Ticks, u8)> = p
+            .events()
+            .iter()
+            .map(|e| (e.start_tick(), e.pitch()))
+            .collect();
         for e in &out {
             assert!(
-                in_set.contains(&(e.start_tick, e.pitch)),
+                in_set.contains(&(e.start_tick(), e.pitch())),
                 "schenker output {e:?} not in input"
             );
         }

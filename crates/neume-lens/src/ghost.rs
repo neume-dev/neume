@@ -28,12 +28,12 @@ pub fn ghost(
 
     let mut by_bar: HashMap<i64, Vec<MidiEvent>> = HashMap::new();
     for ev in pattern.events() {
-        let bar = ev.start_tick.div_euclid(BAR);
+        let bar = ev.start_tick().div_euclid(BAR);
         by_bar.entry(bar).or_default().push(*ev);
     }
     let last_bar = *by_bar.keys().max().unwrap_or(&0);
-    let primary_channel = pattern.events()[0].channel;
-    let primary_pitch = pattern.events()[0].pitch;
+    let primary_channel = pattern.events()[0].channel();
+    let primary_pitch = pattern.events()[0].pitch();
 
     let mut out: Vec<MidiEvent> = pattern.events().to_vec();
     for bar in 0..=last_bar {
@@ -43,13 +43,13 @@ pub fn ghost(
         } else {
             let mut counts: HashMap<u8, usize> = HashMap::new();
             for ev in &bar_events {
-                *counts.entry(ev.pitch).or_insert(0) += 1;
+                *counts.entry(ev.pitch()).or_insert(0) += 1;
             }
             let p = counts
                 .into_iter()
                 .max_by_key(|(pitch, count)| (*count, std::cmp::Reverse(*pitch)))
                 .map_or(primary_pitch, |(pitch, _)| pitch);
-            (p, bar_events[0].channel)
+            (p, bar_events[0].channel())
         };
         let bar_offset = bar * BAR;
         for &pos in positions {
@@ -88,9 +88,9 @@ mod tests {
         let in_bar_0_ghosts: Vec<_> = q
             .events()
             .iter()
-            .filter(|e| e.velocity == 20 && e.start_tick.div_euclid(BAR) == 0)
+            .filter(|e| e.velocity() == 20 && e.start_tick().div_euclid(BAR) == 0)
             .collect();
-        assert!(in_bar_0_ghosts.iter().all(|e| e.pitch == 60));
+        assert!(in_bar_0_ghosts.iter().all(|e| e.pitch() == 60));
     }
 
     #[test]
@@ -116,9 +116,9 @@ mod tests {
     fn ghost_velocity_not_exceeding_configured() {
         let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "p");
         let q = ghost(&p, &[2, 6, 10, 14], 20, SIXTEENTH, None);
-        let ghosts: Vec<&MidiEvent> = q.events().iter().filter(|e| e.start_tick != 0).collect();
+        let ghosts: Vec<&MidiEvent> = q.events().iter().filter(|e| e.start_tick() != 0).collect();
         for g in &ghosts {
-            assert!(g.velocity <= 20, "ghost velocity {} > 20", g.velocity);
+            assert!(g.velocity() <= 20, "ghost velocity {} > 20", g.velocity());
         }
     }
 

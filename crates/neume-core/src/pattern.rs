@@ -216,9 +216,8 @@ impl Pattern<MidiEvent> {
     /// When `loop_length_ticks` is `Some(n)` with `n > 0`, the pattern is
     /// treated as an endlessly repeating loop of length `n` and every
     /// emitted event has its `start_tick` shifted into the absolute
-    /// timeline. (MIDI-specific because the absolute-tick rewrite uses
-    /// [`MidiEvent::new_unchecked`] to construct events; the generic case
-    /// uses [`Pattern::shift`] over a sliding window.)
+    /// timeline. The generic case uses [`Pattern::shift`] over a sliding
+    /// window.
     pub fn events_in(
         &self,
         start_tick: Ticks,
@@ -230,7 +229,7 @@ impl Pattern<MidiEvent> {
                 .events
                 .iter()
                 .copied()
-                .filter(|e| start_tick <= e.start_tick && e.start_tick < end_tick)
+                .filter(|e| start_tick <= e.start_tick() && e.start_tick() < end_tick)
                 .collect(),
             Some(loop_len) => {
                 let mut out = Vec::new();
@@ -241,14 +240,8 @@ impl Pattern<MidiEvent> {
                     let local_start = cur - cycle_start;
                     let local_end = loop_len.min(end_tick - cycle_start);
                     for ev in &self.events {
-                        if local_start <= ev.start_tick && ev.start_tick < local_end {
-                            out.push(MidiEvent::new_unchecked(
-                                ev.start_tick + cycle_start,
-                                ev.duration_ticks,
-                                ev.pitch,
-                                ev.velocity,
-                                ev.channel,
-                            ));
+                        if local_start <= ev.start_tick() && ev.start_tick() < local_end {
+                            out.push((*ev).with_start_tick(ev.start_tick() + cycle_start));
                         }
                     }
                     cur = cycle_start + loop_len;
@@ -283,23 +276,23 @@ mod tests {
     fn from_events_sorts_by_start_tick() {
         let p: Pattern<MidiEvent> =
             Pattern::from_events([ev(200, 60), ev(0, 64), ev(100, 62)], "p");
-        let starts: Vec<_> = p.events().iter().map(|e| e.start_tick).collect();
+        let starts: Vec<_> = p.events().iter().map(|e| e.start_tick()).collect();
         assert_eq!(starts, vec![0, 100, 200]);
     }
 
     #[test]
     fn shift_translates_uniformly() {
         let p: Pattern<MidiEvent> = Pattern::from_events([ev(0, 60), ev(100, 62)], "p").shift(50);
-        assert_eq!(p.events()[0].start_tick, 50);
-        assert_eq!(p.events()[1].start_tick, 150);
+        assert_eq!(p.events()[0].start_tick(), 50);
+        assert_eq!(p.events()[1].start_tick(), 150);
     }
 
     #[test]
     fn transpose_clamps_each_event() {
         let p: Pattern<MidiEvent> =
             Pattern::from_events([ev(0, 60), ev(100, 120)], "p").transpose(20);
-        assert_eq!(p.events()[0].pitch, 80);
-        assert_eq!(p.events()[1].pitch, 127);
+        assert_eq!(p.events()[0].pitch(), 80);
+        assert_eq!(p.events()[1].pitch(), 127);
     }
 
     #[test]
@@ -307,7 +300,7 @@ mod tests {
         let a: Pattern<MidiEvent> = Pattern::from_events([ev(0, 60), ev(200, 62)], "a");
         let b: Pattern<MidiEvent> = Pattern::from_events([ev(100, 64)], "b");
         let m = a.merge(&b);
-        let starts: Vec<_> = m.events().iter().map(|e| e.start_tick).collect();
+        let starts: Vec<_> = m.events().iter().map(|e| e.start_tick()).collect();
         assert_eq!(starts, vec![0, 100, 200]);
     }
 
@@ -354,7 +347,7 @@ mod tests {
         let a: Pattern<MidiEvent> = Pattern::from_events([ev(100, 60)], "a");
         let b: Pattern<MidiEvent> = Pattern::from_events([ev(100, 61)], "b");
         let m = a.merge(&b);
-        let pitches: Vec<_> = m.events().iter().map(|e| e.pitch).collect();
+        let pitches: Vec<_> = m.events().iter().map(|e| e.pitch()).collect();
         assert_eq!(pitches, vec![60, 61]);
     }
 
@@ -367,7 +360,7 @@ mod tests {
     #[test]
     fn repeat_offsets_each_cycle_by_period() {
         let p: Pattern<MidiEvent> = Pattern::from_events([ev(0, 60)], "p").repeat(3, 480);
-        let starts: Vec<_> = p.events().iter().map(|e| e.start_tick).collect();
+        let starts: Vec<_> = p.events().iter().map(|e| e.start_tick()).collect();
         assert_eq!(starts, vec![0, 480, 960]);
     }
 
@@ -377,14 +370,14 @@ mod tests {
             Pattern::from_events([ev(0, 60), ev(100, 62), ev(200, 64)], "p");
         let win = p.events_in(0, 100, None);
         assert_eq!(win.len(), 1);
-        assert_eq!(win[0].start_tick, 0);
+        assert_eq!(win[0].start_tick(), 0);
     }
 
     #[test]
     fn events_in_loop_unrolls_into_absolute_time() {
         let p: Pattern<MidiEvent> = Pattern::from_events([ev(0, 60), ev(240, 62)], "p");
         let win = p.events_in(0, 960, Some(480));
-        let starts: Vec<_> = win.iter().map(|e| e.start_tick).collect();
+        let starts: Vec<_> = win.iter().map(|e| e.start_tick()).collect();
         assert_eq!(starts, vec![0, 240, 480, 720]);
     }
 

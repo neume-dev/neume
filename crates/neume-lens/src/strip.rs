@@ -17,7 +17,7 @@ pub fn strip(
 ) -> Pattern<MidiEvent> {
     let lo = start_bar * bar_ticks;
     let hi = end_bar * bar_ticks;
-    pattern.filter(|e| !(lo <= e.start_tick && e.start_tick < hi))
+    pattern.filter(|e| !(lo <= e.start_tick() && e.start_tick() < hi))
 }
 
 #[cfg(test)]
@@ -34,7 +34,7 @@ mod tests {
         );
         let q = strip(&p, 1, 2, BAR);
         for e in q.events() {
-            assert!(e.start_tick < BAR || e.start_tick >= 2 * BAR);
+            assert!(e.start_tick() < BAR || e.start_tick() >= 2 * BAR);
         }
     }
 
@@ -46,7 +46,7 @@ mod tests {
         );
         let q = strip(&p, 1, 2, BAR);
         for orig in p.events() {
-            let outside = orig.start_tick < BAR || orig.start_tick >= 2 * BAR;
+            let outside = orig.start_tick() < BAR || orig.start_tick() >= 2 * BAR;
             if outside {
                 assert!(q.events().iter().any(|e| e == orig));
             }
@@ -84,7 +84,7 @@ mod tests {
             "p",
         );
         let q = strip(&p, 1, 2, half);
-        let starts: Vec<i64> = q.events().iter().map(|e| e.start_tick).collect();
+        let starts: Vec<i64> = q.events().iter().map(|e| e.start_tick()).collect();
         assert_eq!(starts, vec![0, BAR]);
     }
 }

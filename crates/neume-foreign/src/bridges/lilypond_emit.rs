@@ -19,7 +19,7 @@
 
 use neume_core::articulation::{Articulation, Side};
 use neume_core::ticks::{BAR, Ticks};
-use neume_core::{AnnotatedMidiEvent, Event, MidiEvent, Pattern};
+use neume_core::{AnnotatedMidiEvent, MidiEvent, Pattern};
 use panproto_parse::{LayoutPolicy, ParserRegistry};
 use panproto_schema::{Protocol, SchemaBuilder};
 use thiserror::Error;
@@ -140,8 +140,8 @@ pub fn pattern_to_lilypond(pattern: &Pattern<MidiEvent>) -> Result<Vec<u8>, Lily
     let mut cursor_tick: Ticks = 0;
     let mut tok_counter: usize = 0;
     for ev in pattern.events().iter() {
-        if ev.pitch > 127 {
-            return Err(LilypondEmitError::UnsupportedPitch(ev.pitch));
+        if ev.pitch() > 127 {
+            return Err(LilypondEmitError::UnsupportedPitch(ev.pitch()));
         }
 
         // Emit `r<dur>` rests to bridge any gap between the cursor and
@@ -173,7 +173,7 @@ pub fn pattern_to_lilypond(pattern: &Pattern<MidiEvent>) -> Result<Vec<u8>, Lily
             cursor_tick = ev.start_tick();
         }
 
-        let (letter, accidental, octave_punct) = midi_pitch_to_lilypond(ev.pitch);
+        let (letter, accidental, octave_punct) = midi_pitch_to_lilypond(ev.pitch());
         let symbol_literal: String = if accidental.is_empty() {
             letter.to_string()
         } else {
@@ -454,8 +454,8 @@ pub fn annotated_pattern_to_lilypond(
 
     let mut tok_counter: usize = 0;
     for ev in pattern.events().iter() {
-        if ev.event.pitch > 127 {
-            return Err(LilypondEmitError::UnsupportedPitch(ev.event.pitch));
+        if ev.event.pitch() > 127 {
+            return Err(LilypondEmitError::UnsupportedPitch(ev.event.pitch()));
         }
 
         // Grace prefix(es): emit a `\grace <pitch>8` block before the
@@ -472,7 +472,7 @@ pub fn annotated_pattern_to_lilypond(
         }
 
         // Host note: symbol + octave punctuation + duration.
-        let (letter, accidental, octave_punct) = midi_pitch_to_lilypond(ev.event.pitch);
+        let (letter, accidental, octave_punct) = midi_pitch_to_lilypond(ev.event.pitch());
         let symbol_literal: String = if accidental.is_empty() {
             letter.to_string()
         } else {
@@ -613,7 +613,7 @@ mod tests {
         let reg = Registry::global();
         let reparsed = reg.parse(Language::Lilypond, &bytes, "rt.ly").unwrap();
         let recovered = crate::bridges::lilypond::lilypond_to_pattern(&reparsed).unwrap();
-        let pitches: Vec<u8> = recovered.events().iter().map(|e| e.pitch).collect();
+        let pitches: Vec<u8> = recovered.events().iter().map(|e| e.pitch()).collect();
         assert_eq!(
             pitches,
             vec![60, 62, 64, 65],
@@ -720,7 +720,7 @@ mod tests {
         let arts = recovered.events()[0].decoration.articulations().to_vec();
         assert_eq!(arts, vec![Articulation::Grace(60)]);
         // Host pitch preserved.
-        assert_eq!(recovered.events()[0].event.pitch, 62);
+        assert_eq!(recovered.events()[0].event.pitch(), 62);
     }
 
     /// Round-trip law: parse(annotated_emit(p)) ≡ p modulo articulations
@@ -758,7 +758,7 @@ mod tests {
             "events lost; bytes: {:?}",
             String::from_utf8_lossy(&bytes)
         );
-        let pitches: Vec<u8> = recovered.events().iter().map(|e| e.event.pitch).collect();
+        let pitches: Vec<u8> = recovered.events().iter().map(|e| e.event.pitch()).collect();
         assert_eq!(pitches, vec![60, 62, 64, 65], "pitches lost");
 
         let arts: Vec<Vec<Articulation>> = recovered

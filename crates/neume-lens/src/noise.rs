@@ -34,22 +34,15 @@ pub fn uniform_noise(
     for ev in pattern.events() {
         let jitter = rng.uniform(-amplitude, amplitude);
         let new_event = match target {
-            LensTarget::Onset => MidiEvent {
-                start_tick: (ev.start_tick + jitter.round() as i64).max(0),
-                ..*ev
-            },
-            LensTarget::Velocity => MidiEvent {
-                velocity: clamp_velocity(f64::from(ev.velocity) + jitter),
-                ..*ev
-            },
-            LensTarget::Pitch => MidiEvent {
-                pitch: (i32::from(ev.pitch) + jitter.round() as i32).clamp(0, 127) as u8,
-                ..*ev
-            },
-            LensTarget::Duration => MidiEvent {
-                duration_ticks: ((ev.duration_ticks as f64) + jitter).max(0.0).round() as i64,
-                ..*ev
-            },
+            LensTarget::Onset => (*ev).with_start_tick(ev.start_tick() + jitter.round() as i64),
+            LensTarget::Velocity => {
+                (*ev).with_velocity(clamp_velocity(f64::from(ev.velocity()) + jitter))
+            }
+            LensTarget::Pitch => (*ev)
+                .with_pitch((i32::from(ev.pitch()) + jitter.round() as i32).clamp(0, 127) as u8),
+            LensTarget::Duration => (*ev).with_duration_ticks(
+                ((ev.duration_ticks() as f64) + jitter).max(0.0).round() as i64,
+            ),
         };
         out.push(new_event);
     }
@@ -112,17 +105,21 @@ mod tests {
         let amp: f64 = 25.0;
         let q = uniform_noise(&p, LensTarget::Onset, amp, Some(42));
         for orig in p.events() {
-            let new_ev = q.events().iter().find(|e| e.pitch == orig.pitch).unwrap();
-            let delta = (new_ev.start_tick - orig.start_tick).abs();
+            let new_ev = q
+                .events()
+                .iter()
+                .find(|e| e.pitch() == orig.pitch())
+                .unwrap();
+            let delta = (new_ev.start_tick() - orig.start_tick()).abs();
             // Account for rounding +/- 1.
             assert!(
                 delta <= amp.round() as i64 + 1,
                 "delta {delta} exceeds amplitude"
             );
             // Untargeted axes unchanged.
-            assert_eq!(orig.pitch, new_ev.pitch);
-            assert_eq!(orig.velocity, new_ev.velocity);
-            assert_eq!(orig.duration_ticks, new_ev.duration_ticks);
+            assert_eq!(orig.pitch(), new_ev.pitch());
+            assert_eq!(orig.velocity(), new_ev.velocity());
+            assert_eq!(orig.duration_ticks(), new_ev.duration_ticks());
         }
     }
 
@@ -131,9 +128,9 @@ mod tests {
         let p = Pattern::from_events([ev(0, 60), ev(240, 62), ev(480, 64), ev(720, 66)], "p");
         let q = uniform_noise(&p, LensTarget::Velocity, 10.0, Some(42));
         for (orig, new_ev) in p.events().iter().zip(q.events()) {
-            assert_eq!(orig.start_tick, new_ev.start_tick);
-            assert_eq!(orig.pitch, new_ev.pitch);
-            assert_eq!(orig.duration_ticks, new_ev.duration_ticks);
+            assert_eq!(orig.start_tick(), new_ev.start_tick());
+            assert_eq!(orig.pitch(), new_ev.pitch());
+            assert_eq!(orig.duration_ticks(), new_ev.duration_ticks());
         }
     }
 
@@ -142,7 +139,7 @@ mod tests {
         let p = Pattern::from_events([ev(0, 60), ev(240, 62), ev(480, 64), ev(720, 66)], "p");
         let q = uniform_noise(&p, LensTarget::Velocity, 200.0, Some(1));
         for e in q.events() {
-            assert!((1..=127).contains(&e.velocity));
+            assert!((1..=127).contains(&e.velocity()));
         }
     }
 
@@ -198,7 +195,7 @@ mod tests {
             let p = pattern_from(&raw);
             let q = uniform_noise(&p, LensTarget::Velocity, amp, Some(seed));
             for e in q.events() {
-                prop_assert!((1..=127).contains(&e.velocity), "velocity {} out of range", e.velocity);
+                prop_assert!((1..=127).contains(&e.velocity()), "velocity {} out of range", e.velocity());
             }
         }
 
@@ -213,7 +210,7 @@ mod tests {
             let p = pattern_from(&raw);
             let q = uniform_noise(&p, LensTarget::Pitch, amp, Some(seed));
             for e in q.events() {
-                prop_assert!(e.pitch <= 127, "pitch {} out of range", e.pitch);
+                prop_assert!(e.pitch() <= 127, "pitch {} out of range", e.pitch());
             }
         }
     }

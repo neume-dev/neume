@@ -52,7 +52,7 @@ pub fn note_walk(
     let step = step.unsigned_abs() as i32;
     if step == 0
         && pattern.events().iter().all(|e| {
-            let p = i32::from(e.pitch);
+            let p = i32::from(e.pitch());
             p >= lo && p <= hi
         })
     {
@@ -65,13 +65,13 @@ pub fn note_walk(
     };
 
     let mut by_time: Vec<MidiEvent> = pattern.events().to_vec();
-    by_time.sort_by_key(|e| e.start_tick);
+    by_time.sort_by_key(|e| e.start_tick());
 
     let mut walked: Vec<MidiEvent> = Vec::with_capacity(by_time.len());
     let mut current_pitch: Option<i32> = None;
     for ev in by_time {
         let target = match current_pitch {
-            None => i32::from(ev.pitch).clamp(lo, hi),
+            None => i32::from(ev.pitch()).clamp(lo, hi),
             Some(prev) => {
                 let delta: i32 = if step == 0 {
                     0
@@ -82,13 +82,7 @@ pub fn note_walk(
             }
         };
         current_pitch = Some(target);
-        walked.push(MidiEvent {
-            start_tick: ev.start_tick,
-            duration_ticks: ev.duration_ticks,
-            pitch: target as u8,
-            velocity: ev.velocity,
-            channel: ev.channel,
-        });
+        walked.push(ev.with_pitch(target as u8));
     }
     Pattern::from_events(walked, pattern.name.clone())
 }
@@ -142,9 +136,9 @@ mod tests {
         let q = note_walk(&p, 7, 55, 70, Some(13));
         for e in q.events() {
             assert!(
-                (55..=70).contains(&i32::from(e.pitch)),
+                (55..=70).contains(&i32::from(e.pitch())),
                 "pitch {} escaped bounds",
-                e.pitch
+                e.pitch()
             );
         }
     }
@@ -161,10 +155,10 @@ mod tests {
         let q = note_walk(&p, 2, 48, 84, Some(5));
         assert_eq!(p.events().len(), q.events().len());
         for (orig, walked) in p.events().iter().zip(q.events()) {
-            assert_eq!(orig.start_tick, walked.start_tick);
-            assert_eq!(orig.duration_ticks, walked.duration_ticks);
-            assert_eq!(orig.velocity, walked.velocity);
-            assert_eq!(orig.channel, walked.channel);
+            assert_eq!(orig.start_tick(), walked.start_tick());
+            assert_eq!(orig.duration_ticks(), walked.duration_ticks());
+            assert_eq!(orig.velocity(), walked.velocity());
+            assert_eq!(orig.channel(), walked.channel());
         }
     }
 
@@ -172,14 +166,14 @@ mod tests {
     fn first_pitch_kept_when_in_bounds() {
         let p = Pattern::from_events([ev(0, 65)], "p");
         let q = note_walk(&p, 3, 60, 70, Some(1));
-        assert_eq!(q.events()[0].pitch, 65);
+        assert_eq!(q.events()[0].pitch(), 65);
     }
 
     #[test]
     fn first_pitch_clamped_when_out_of_bounds() {
         let p = Pattern::from_events([ev(0, 30)], "p");
         let q = note_walk(&p, 3, 60, 70, Some(1));
-        assert_eq!(q.events()[0].pitch, 60);
+        assert_eq!(q.events()[0].pitch(), 60);
     }
 
     #[test]

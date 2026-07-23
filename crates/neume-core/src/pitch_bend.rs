@@ -46,16 +46,33 @@ use crate::{CoreError, Result};
 /// One MIDI pitch-bend value held for a span of ticks on a single
 /// channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "RawPitchBendEvent")]
 pub struct PitchBendEvent {
     /// Absolute tick where the bend takes effect; non-negative.
-    pub start_tick: Ticks,
+    start_tick: Ticks,
     /// Length in ticks; non-negative. A duration of 0 is an
     /// instantaneous bend update.
-    pub duration_ticks: Ticks,
+    duration_ticks: Ticks,
     /// Bend value in `[-8192, +8191]` (signed 14-bit). 0 = no bend.
-    pub value: i16,
+    value: i16,
     /// MIDI channel `0..=15`.
-    pub channel: u8,
+    channel: u8,
+}
+
+#[derive(Deserialize)]
+struct RawPitchBendEvent {
+    start_tick: Ticks,
+    duration_ticks: Ticks,
+    value: i16,
+    channel: u8,
+}
+
+impl TryFrom<RawPitchBendEvent> for PitchBendEvent {
+    type Error = CoreError;
+
+    fn try_from(raw: RawPitchBendEvent) -> Result<Self> {
+        Self::new(raw.start_tick, raw.duration_ticks, raw.value, raw.channel)
+    }
 }
 
 impl PitchBendEvent {
@@ -103,9 +120,31 @@ impl PitchBendEvent {
         })
     }
 
-    /// Construct without validation (internal use).
+    /// Absolute tick where the bend takes effect.
     #[must_use]
-    pub const fn new_unchecked(
+    pub const fn start_tick(&self) -> Ticks {
+        self.start_tick
+    }
+
+    /// Length of the bend event in ticks.
+    #[must_use]
+    pub const fn duration_ticks(&self) -> Ticks {
+        self.duration_ticks
+    }
+
+    /// Signed 14-bit bend value in `[-8192, +8191]`.
+    #[must_use]
+    pub const fn value(&self) -> i16 {
+        self.value
+    }
+
+    /// MIDI channel in `0..=15`.
+    #[must_use]
+    pub const fn channel(&self) -> u8 {
+        self.channel
+    }
+
+    const fn from_validated_parts(
         start_tick: Ticks,
         duration_ticks: Ticks,
         value: i16,
@@ -123,12 +162,12 @@ impl PitchBendEvent {
     /// Useful as a register-reset between notes.
     #[must_use]
     pub const fn neutral(start_tick: Ticks, channel: u8) -> Self {
-        Self {
-            start_tick,
-            duration_ticks: 0,
-            value: 0,
-            channel,
-        }
+        Self::from_validated_parts(
+            if start_tick < 0 { 0 } else { start_tick },
+            0,
+            0,
+            if channel > 15 { 15 } else { channel },
+        )
     }
 
     /// Encode the signed bend as a 14-bit MIDI unsigned integer
@@ -152,7 +191,16 @@ impl PitchBendEvent {
     ) -> Self {
         let clipped = if midi14 > 16383 { 16383 } else { midi14 };
         let value = (clipped as i32 - 8192) as i16;
-        Self::new_unchecked(start_tick, duration_ticks, value, channel)
+        Self::from_validated_parts(
+            if start_tick < 0 { 0 } else { start_tick },
+            if duration_ticks < 0 {
+                0
+            } else {
+                duration_ticks
+            },
+            value,
+            if channel > 15 { 15 } else { channel },
+        )
     }
 
     /// Convert the bend to a semitone offset given the synth's
@@ -178,7 +226,12 @@ impl PitchBendEvent {
         let normalised = (semitones / bend_range).clamp(-1.0, 1.0);
         let raw = (normalised * 8192.0).round() as i32;
         let clamped = raw.clamp(Self::MIN_BEND as i32, Self::MAX_BEND as i32) as i16;
-        Self::new_unchecked(start_tick, duration_ticks, clamped, channel)
+        Self::from_validated_parts(
+            start_tick.max(0),
+            duration_ticks.max(0),
+            clamped,
+            channel.min(15),
+        )
     }
 
     /// Linearly interpolate a glide between `from_semitones` and
@@ -279,7 +332,7 @@ mod tests {
     #[test]
     fn midi14_round_trip_through_zero_center() {
         // 0 → 8192 → 0
-        let p = PitchBendEvent::new_unchecked(0, 0, 0, 0);
+        let p = PitchBendEvent::from_validated_parts(0, 0, 0, 0);
         assert_eq!(p.to_midi14(), 8192);
         let q = PitchBendEvent::from_midi14(0, 0, 8192, 0);
         assert_eq!(q.value, 0);
@@ -287,12 +340,12 @@ mod tests {
 
     #[test]
     fn midi14_round_trip_at_bounds() {
-        let max = PitchBendEvent::new_unchecked(0, 0, PitchBendEvent::MAX_BEND, 0);
+        let max = PitchBendEvent::from_validated_parts(0, 0, PitchBendEvent::MAX_BEND, 0);
         assert_eq!(max.to_midi14(), 16383);
         let recovered = PitchBendEvent::from_midi14(0, 0, 16383, 0);
         assert_eq!(recovered.value, PitchBendEvent::MAX_BEND);
 
-        let min = PitchBendEvent::new_unchecked(0, 0, PitchBendEvent::MIN_BEND, 0);
+        let min = PitchBendEvent::from_validated_parts(0, 0, PitchBendEvent::MIN_BEND, 0);
         assert_eq!(min.to_midi14(), 0);
         let recovered = PitchBendEvent::from_midi14(0, 0, 0, 0);
         assert_eq!(recovered.value, PitchBendEvent::MIN_BEND);
@@ -371,5 +424,53 @@ mod tests {
         let j = serde_json::to_string(&p).unwrap();
         let q: PitchBendEvent = serde_json::from_str(&j).unwrap();
         assert_eq!(p, q);
+    }
+
+    #[test]
+    fn deserialize_invalid_pitch_bend_event_is_err() {
+        for json in [
+            r#"{"start_tick":-1,"duration_ticks":0,"value":0,"channel":0}"#,
+            r#"{"start_tick":0,"duration_ticks":-1,"value":0,"channel":0}"#,
+            r#"{"start_tick":0,"duration_ticks":0,"value":9000,"channel":0}"#,
+            r#"{"start_tick":0,"duration_ticks":0,"value":0,"channel":16}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<PitchBendEvent>(json).is_err(),
+                "{json}"
+            );
+        }
+    }
+
+    #[test]
+    fn valid_pitch_bend_event_serde_shape_is_stable() {
+        let event = PitchBendEvent::new(120, 240, -2048, 3).unwrap();
+        let json = serde_json::to_string(&event).unwrap();
+        assert_eq!(
+            json,
+            r#"{"start_tick":120,"duration_ticks":240,"value":-2048,"channel":3}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<PitchBendEvent>(&json).unwrap(),
+            event
+        );
+    }
+
+    #[test]
+    fn infallible_constructors_preserve_invariants() {
+        let neutral = PitchBendEvent::neutral(-1, 200);
+        assert_eq!(neutral.start_tick(), 0);
+        assert_eq!(neutral.channel(), 15);
+
+        let midi = PitchBendEvent::from_midi14(-1, -1, u16::MAX, 200);
+        assert_eq!(midi.start_tick(), 0);
+        assert_eq!(midi.duration_ticks(), 0);
+        assert_eq!(midi.value(), PitchBendEvent::MAX_BEND);
+        assert_eq!(midi.channel(), 15);
+
+        let semitones = PitchBendEvent::from_semitones(-1, -1, 100.0, 2.0, 200);
+        assert_eq!(semitones.start_tick(), 0);
+        assert_eq!(semitones.duration_ticks(), 0);
+        assert_eq!(semitones.value(), PitchBendEvent::MAX_BEND);
+        assert_eq!(semitones.channel(), 15);
     }
 }

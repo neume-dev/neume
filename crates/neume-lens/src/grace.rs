@@ -56,10 +56,10 @@ pub fn add_grace_notes(
                 }
             }
         };
-        let grace_pitch = (i32::from(ev.pitch) + d).clamp(0, 127) as u8;
-        let grace_tick = (ev.start_tick - pre).max(0);
-        let new_vel = (i32::from(ev.velocity) - velocity_drop).clamp(1, 127) as u8;
-        if let Ok(g) = MidiEvent::new(grace_tick, pre, grace_pitch, new_vel, ev.channel) {
+        let grace_pitch = (i32::from(ev.pitch()) + d).clamp(0, 127) as u8;
+        let grace_tick = (ev.start_tick() - pre).max(0);
+        let new_vel = (i32::from(ev.velocity()) - velocity_drop).clamp(1, 127) as u8;
+        if let Ok(g) = MidiEvent::new(grace_tick, pre, grace_pitch, new_vel, ev.channel()) {
             out.push(g);
         }
     }
@@ -142,9 +142,9 @@ mod tests {
         let grace = q
             .events()
             .iter()
-            .find(|e| e.start_tick != BAR)
+            .find(|e| e.start_tick() != BAR)
             .expect("grace not found");
-        assert_eq!(grace.pitch, 63);
+        assert_eq!(grace.pitch(), 63);
     }
 
     #[test]
@@ -162,8 +162,8 @@ mod tests {
         let grace = q
             .events()
             .iter()
-            .find(|e| e.start_tick != BAR)
+            .find(|e| e.start_tick() != BAR)
             .expect("grace not found");
-        assert_eq!(grace.pitch, 57);
+        assert_eq!(grace.pitch(), 57);
     }
 }

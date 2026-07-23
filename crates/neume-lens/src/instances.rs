@@ -758,8 +758,8 @@ mod tests {
             .apply("transpose", &p, &[LensArg::Int(5)], &ctx())
             .unwrap();
         assert_eq!(span, ctx().span);
-        assert_eq!(out.events()[0].pitch, 65);
-        assert_eq!(out.events()[1].pitch, 67);
+        assert_eq!(out.events()[0].pitch(), 65);
+        assert_eq!(out.events()[1].pitch(), 67);
     }
 
     #[test]
@@ -790,10 +790,10 @@ mod tests {
         };
         let args = [LensArg::Int(0), LensArg::Int(2), LensArg::UInt(1)];
         let (out, _) = reg.apply("fade_in", &p, &args, &ctx_half).unwrap();
-        assert_eq!(out.events()[0].velocity, 1);
-        assert_eq!(out.events()[1].velocity, 100);
+        assert_eq!(out.events()[0].velocity(), 1);
+        assert_eq!(out.events()[1].velocity(), 100);
         let (out_full, _) = reg.apply("fade_in", &p, &args, &ctx()).unwrap();
-        assert!(out_full.events()[1].velocity < 100);
+        assert!(out_full.events()[1].velocity() < 100);
     }
 
     #[test]

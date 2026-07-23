@@ -38,7 +38,7 @@ pub fn apply_phrase_contour(
     let phrase_ticks = i64::from(phrase_bars) * bar_ticks;
     let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
-        let pos_in_phrase = ev.start_tick.rem_euclid(phrase_ticks);
+        let pos_in_phrase = ev.start_tick().rem_euclid(phrase_ticks);
         let progress = pos_in_phrase as f64 / phrase_ticks as f64;
         let scale = match contour {
             PhraseContour::Breathe => 1.0 + strength * ((PI * progress).sin() - 0.5),
@@ -51,11 +51,8 @@ pub fn apply_phrase_contour(
                 }
             }
         };
-        let new_v = clamp_velocity(f64::from(ev.velocity) * scale);
-        out.push(MidiEvent {
-            velocity: new_v,
-            ..*ev
-        });
+        let new_v = clamp_velocity(f64::from(ev.velocity()) * scale);
+        out.push((*ev).with_velocity(new_v));
     }
     Pattern::from_events(out, pattern.name.clone())
 }
@@ -94,7 +91,7 @@ mod tests {
             "p",
         );
         let q = apply_phrase_contour(&p, 4, PhraseContour::Breathe, 0.5, BAR);
-        let v: Vec<u8> = q.events().iter().map(|e| e.velocity).collect();
+        let v: Vec<u8> = q.events().iter().map(|e| e.velocity()).collect();
         assert!(v[1] > v[0], "mid {} should exceed edge {}", v[1], v[0]);
         assert!(v[1] > v[2], "mid {} should exceed edge {}", v[1], v[2]);
     }
@@ -109,8 +106,8 @@ mod tests {
             "p",
         );
         let q = apply_phrase_contour(&p, 1, PhraseContour::AccentOne, 0.5, BAR);
-        assert!(q.events()[0].velocity > 80);
-        assert_eq!(q.events()[1].velocity, 80);
+        assert!(q.events()[0].velocity() > 80);
+        assert_eq!(q.events()[1].velocity(), 80);
     }
 
     #[test]
@@ -121,8 +118,8 @@ mod tests {
         let half = BAR / 2;
         let p = Pattern::from_events([MidiEvent::new(BAR / 6, 240, 60, 80, 0).unwrap()], "p");
         let q = apply_phrase_contour(&p, 1, PhraseContour::AccentOne, 0.5, half);
-        assert_eq!(q.events()[0].velocity, 80);
+        assert_eq!(q.events()[0].velocity(), 80);
         let r = apply_phrase_contour(&p, 1, PhraseContour::AccentOne, 0.5, BAR);
-        assert!(r.events()[0].velocity > 80);
+        assert!(r.events()[0].velocity() > 80);
     }
 }

@@ -260,7 +260,6 @@ fn emit_pattern_into_block(
     pattern: &Pattern<neume_core::MidiEvent>,
     counter: &mut usize,
 ) -> Result<SchemaBuilder, String> {
-    use neume_core::Event;
     use neume_core::ticks::{BAR, Ticks};
     let mut cursor: Ticks = 0;
     for ev in pattern.events().iter() {
@@ -274,7 +273,7 @@ fn emit_pattern_into_block(
             cursor = ev.start_tick();
         }
         // Pitch letter (+ optional accidental suffix) + octave puncts + duration.
-        let (letter, accidental, octave_punct) = midi_pitch_to_lilypond(ev.pitch);
+        let (letter, accidental, octave_punct) = midi_pitch_to_lilypond(ev.pitch());
         let mut symbol_literal = letter.to_string();
         if !accidental.is_empty() {
             symbol_literal.push_str(accidental);

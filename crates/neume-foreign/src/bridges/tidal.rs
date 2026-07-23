@@ -216,7 +216,7 @@ mod tests {
         // The extracted pattern has 2 kick events.
         assert_eq!(patterns[0].len(), 2);
         for ev in patterns[0].events() {
-            assert_eq!(ev.pitch, 36);
+            assert_eq!(ev.pitch(), 36);
         }
     }
 
@@ -228,7 +228,7 @@ mod tests {
         assert_eq!(patterns[0].len(), 2); // 2 kicks
         assert_eq!(patterns[1].len(), 4); // 4 hi-hats
         for ev in patterns[1].events() {
-            assert_eq!(ev.pitch, 42); // GM closed hi-hat
+            assert_eq!(ev.pitch(), 42); // GM closed hi-hat
         }
     }
 
@@ -241,7 +241,7 @@ mod tests {
         let patterns = tidal_to_patterns(source).unwrap();
         assert_eq!(patterns.len(), 1);
         assert_eq!(patterns[0].len(), 4);
-        let pitches: Vec<u8> = patterns[0].events().iter().map(|e| e.pitch).collect();
+        let pitches: Vec<u8> = patterns[0].events().iter().map(|e| e.pitch()).collect();
         assert_eq!(pitches, vec![36, 38, 39, 42]);
     }
 

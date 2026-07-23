@@ -28,13 +28,10 @@ pub fn apply_accent_pattern(
     let n = accents.len() as i64;
     let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
-        let idx = (ev.start_tick.rem_euclid(bar_ticks).div_euclid(grid)).rem_euclid(n) as usize;
+        let idx = (ev.start_tick().rem_euclid(bar_ticks).div_euclid(grid)).rem_euclid(n) as usize;
         let offset = (f64::from(accents[idx]) * strength) as i32;
-        let new_v = clamp_velocity(f64::from(ev.velocity) + f64::from(offset));
-        out.push(MidiEvent {
-            velocity: new_v,
-            ..*ev
-        });
+        let new_v = clamp_velocity(f64::from(ev.velocity()) + f64::from(offset));
+        out.push((*ev).with_velocity(new_v));
     }
     Pattern::from_events(out, pattern.name.clone())
 }
@@ -55,7 +52,7 @@ mod tests {
     fn first_position_gets_first_accent_offset() {
         let p = Pattern::from_events([MidiEvent::new(0, 240, 60, 80, 0).unwrap()], "p");
         let q = apply_accent_pattern(&p, &[10, -5, 0, 5], SIXTEENTH, 1.0, BAR);
-        assert_eq!(q.events()[0].velocity, 90);
+        assert_eq!(q.events()[0].velocity(), 90);
     }
 
     #[test]
@@ -82,7 +79,7 @@ mod tests {
             "p",
         );
         let q = apply_accent_pattern(&p, &[20, -10], SIXTEENTH, 1.0, BAR);
-        let vs: Vec<u8> = q.events().iter().map(|e| e.velocity).collect();
+        let vs: Vec<u8> = q.events().iter().map(|e| e.velocity()).collect();
         assert!(vs[0] > vs[1]);
         assert!(vs[2] > vs[3]);
     }
@@ -98,7 +95,7 @@ mod tests {
         );
         let q = apply_accent_pattern(&p, &[20, -10], SIXTEENTH, 1.0, SIXTEENTH);
         for e in q.events() {
-            assert_eq!(e.velocity, 100);
+            assert_eq!(e.velocity(), 100);
         }
     }
 }

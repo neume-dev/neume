@@ -91,20 +91,20 @@ fn pattern_to_event_nodes(pat: &Pattern<MidiEvent>, ppq: u32) -> Vec<RppNode> {
     }
     let mut msgs: Vec<Msg> = Vec::with_capacity(pat.len() * 2);
     for ev in pat.events() {
-        let on_status = 0x90 | (ev.channel & 0x0F);
-        let off_status = 0x80 | (ev.channel & 0x0F);
+        let on_status = 0x90 | (ev.channel() & 0x0F);
+        let off_status = 0x80 | (ev.channel() & 0x0F);
         msgs.push(Msg {
-            tick: ticks_to_rppq(ev.start_tick, ppq),
+            tick: ticks_to_rppq(ev.start_tick(), ppq),
             priority: 0,
             status: on_status,
-            data1: ev.pitch,
-            data2: ev.velocity,
+            data1: ev.pitch(),
+            data2: ev.velocity(),
         });
         msgs.push(Msg {
-            tick: ticks_to_rppq(ev.start_tick + ev.duration_ticks, ppq),
+            tick: ticks_to_rppq(ev.start_tick() + ev.duration_ticks(), ppq),
             priority: 1,
             status: off_status,
-            data1: ev.pitch,
+            data1: ev.pitch(),
             data2: 0,
         });
     }
@@ -135,7 +135,7 @@ fn pattern_to_event_nodes(pat: &Pattern<MidiEvent>, ppq: u32) -> Vec<RppNode> {
 fn end_ticks(pat: &Pattern<MidiEvent>, fallback: Ticks) -> Ticks {
     pat.events()
         .iter()
-        .map(|e| e.start_tick + e.duration_ticks)
+        .map(|e| e.start_tick() + e.duration_ticks())
         .max()
         .unwrap_or(fallback)
 }

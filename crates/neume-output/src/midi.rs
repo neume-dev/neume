@@ -134,17 +134,17 @@ fn note_and_cc_events(
 ) -> Vec<AbsoluteEvent<'static>> {
     let mut events: Vec<AbsoluteEvent<'static>> = Vec::with_capacity(pattern.len() * 2);
     for ev in pattern.events() {
-        if ev.velocity == 0 {
+        if ev.velocity() == 0 {
             continue;
         }
         events.push(AbsoluteEvent {
-            tick: ev.start_tick,
+            tick: ev.start_tick(),
             priority: Priority::NoteOn,
             kind: TrackEventKind::Midi {
-                channel: u4::from(ev.channel),
+                channel: u4::from(ev.channel()),
                 message: MidiMessage::NoteOn {
-                    key: u7::from(ev.pitch),
-                    vel: u7::from(ev.velocity),
+                    key: u7::from(ev.pitch()),
+                    vel: u7::from(ev.velocity()),
                 },
             },
         });
@@ -152,9 +152,9 @@ fn note_and_cc_events(
             tick: ev.end_tick(),
             priority: Priority::NoteOff,
             kind: TrackEventKind::Midi {
-                channel: u4::from(ev.channel),
+                channel: u4::from(ev.channel()),
                 message: MidiMessage::NoteOff {
-                    key: u7::from(ev.pitch),
+                    key: u7::from(ev.pitch()),
                     vel: u7::from(0),
                 },
             },

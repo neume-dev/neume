@@ -223,19 +223,19 @@ impl Scheduler {
     ) {
         for ev in pattern.events() {
             let on = SchedEvent::NoteOn {
-                channel: ev.channel,
-                key: ev.pitch,
-                velocity: ev.velocity,
+                channel: ev.channel(),
+                key: ev.pitch(),
+                velocity: ev.velocity(),
                 destination: destination.to_owned(),
             };
             let off = SchedEvent::NoteOff {
-                channel: ev.channel,
-                key: ev.pitch,
+                channel: ev.channel(),
+                key: ev.pitch(),
                 velocity: 0,
                 destination: destination.to_owned(),
             };
-            self.schedule(base_tick + ev.start_tick, on);
-            self.schedule(base_tick + ev.start_tick + ev.duration_ticks, off);
+            self.schedule(base_tick + ev.start_tick(), on);
+            self.schedule(base_tick + ev.start_tick() + ev.duration_ticks(), off);
         }
     }
 }

@@ -20,13 +20,10 @@ pub fn swing(
     let g = if grid == 0 { SIXTEENTH } else { grid };
     let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
-        let pos_in_bar = ev.start_tick.rem_euclid(bar_ticks);
+        let pos_in_bar = ev.start_tick().rem_euclid(bar_ticks);
         let grid_index = pos_in_bar.div_euclid(g);
         if grid_index % 2 == 1 {
-            out.push(MidiEvent {
-                start_tick: ev.start_tick + swing_ticks,
-                ..*ev
-            });
+            out.push((*ev).with_start_tick(ev.start_tick() + swing_ticks));
         } else {
             out.push(*ev);
         }
@@ -47,7 +44,7 @@ mod tests {
     fn even_positions_unaffected() {
         let p = Pattern::from_events([ev(0), ev(SIXTEENTH * 2), ev(SIXTEENTH * 4)], "p");
         let q = swing(&p, 15, SIXTEENTH, BAR);
-        let starts: Vec<_> = q.events().iter().map(|e| e.start_tick).collect();
+        let starts: Vec<_> = q.events().iter().map(|e| e.start_tick()).collect();
         assert_eq!(starts, vec![0, SIXTEENTH * 2, SIXTEENTH * 4]);
     }
 
@@ -58,7 +55,7 @@ mod tests {
             "p",
         );
         let q = swing(&p, 15, SIXTEENTH, BAR);
-        let starts: Vec<_> = q.events().iter().map(|e| e.start_tick).collect();
+        let starts: Vec<_> = q.events().iter().map(|e| e.start_tick()).collect();
         assert_eq!(
             starts,
             vec![0, SIXTEENTH + 15, SIXTEENTH * 2, SIXTEENTH * 3 + 15]
@@ -89,7 +86,7 @@ mod tests {
         let q = swing(&p, 15, SIXTEENTH, BAR);
         for (i, e) in q.events().iter().enumerate() {
             let expected = i as i64 * SIXTEENTH + if i % 2 == 1 { 15 } else { 0 };
-            assert_eq!(e.start_tick, expected);
+            assert_eq!(e.start_tick(), expected);
         }
     }
 
@@ -101,7 +98,7 @@ mod tests {
         let bar = SIXTEENTH * 3;
         let p = Pattern::from_events((0..6).map(|i| ev(i * SIXTEENTH)), "p");
         let q = swing(&p, 15, SIXTEENTH, bar);
-        let starts: Vec<_> = q.events().iter().map(|e| e.start_tick).collect();
+        let starts: Vec<_> = q.events().iter().map(|e| e.start_tick()).collect();
         assert_eq!(
             starts,
             vec![

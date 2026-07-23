@@ -377,8 +377,8 @@ fn event_firing_window_is_half_open_start_inclusive_end_exclusive() {
     // event is firing; at tick d - 1 still firing; at tick d not.
     let pattern = sched.voices.get("kick").unwrap();
     let first_ev = pattern.events().first().unwrap();
-    let start = first_ev.start_tick;
-    let end_exclusive = start + first_ev.duration_ticks;
+    let start = first_ev.start_tick();
+    let end_exclusive = start + first_ev.duration_ticks();
 
     let at_start = active_event_spans(&sched, &event_spans, &voice_spans, start);
     assert!(!at_start.is_empty(), "event should fire at start tick");

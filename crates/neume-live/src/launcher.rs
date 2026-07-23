@@ -469,10 +469,10 @@ fn scale_velocities(
 ) -> neume_core::Pattern<MidiEvent> {
     let factor = factor.clamp(0.0, 2.0);
     pattern.map(|ev| {
-        let mut e = ev;
-        let scaled = (f64::from(ev.velocity) * factor).round().clamp(0.0, 127.0);
-        e.velocity = scaled as u8;
-        e
+        let scaled = (f64::from(ev.velocity()) * factor)
+            .round()
+            .clamp(0.0, 127.0);
+        ev.with_velocity(scaled as u8)
     })
 }
 

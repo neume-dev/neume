@@ -204,8 +204,8 @@ mod tests {
         // Take first half-bar: only first two events qualify.
         let observed = tp.take(2 * QUARTER);
         assert_eq!(observed.len(), 2);
-        assert_eq!(observed[0].pitch, 60);
-        assert_eq!(observed[1].pitch, 62);
+        assert_eq!(observed[0].pitch(), 60);
+        assert_eq!(observed[1].pitch(), 62);
     }
 
     #[test]
@@ -218,8 +218,8 @@ mod tests {
         let observed = tp.take(BAR);
         assert_eq!(observed.len(), 4);
         for (i, e) in observed.iter().enumerate() {
-            assert_eq!(e.pitch, 60);
-            assert_eq!(e.start_tick, (i as Ticks) * QUARTER);
+            assert_eq!(e.pitch(), 60);
+            assert_eq!(e.start_tick(), (i as Ticks) * QUARTER);
         }
     }
 

@@ -1325,11 +1325,11 @@ fn apply_long_lens_rules(
         return pattern.clone();
     }
     pattern.map(|ev| {
-        let mut e = ev;
-        if let Some(new_p) = map.get(&ev.pitch) {
-            e.pitch = *new_p;
+        if let Some(new_p) = map.get(&ev.pitch()) {
+            ev.with_pitch(*new_p)
+        } else {
+            ev
         }
-        e
     })
 }
 
@@ -1729,7 +1729,7 @@ mod tests {
         let ev = k.events().first().expect("one event");
         let bar = meter_bar_ticks(schedule_meter(sched.meter), sched.ppq);
         assert_eq!(bar, EIGHTH * 6);
-        assert_eq!(ev.duration_ticks, bar);
+        assert_eq!(ev.duration_ticks(), bar);
     }
 
     #[test]
@@ -1761,7 +1761,7 @@ mod tests {
         let prog = parse("voice v on drums = \"60 62 64 65\" |> transpose(7)\n").unwrap();
         let sched = schedule(&prog).unwrap();
         let pat = sched.voices.get("v").unwrap();
-        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
+        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch()).collect();
         assert_eq!(pitches, vec![67, 69, 71, 72]);
     }
 
@@ -1777,8 +1777,8 @@ mod tests {
         let events = pat.events();
         // 8 notes total, second half starts at bar 1 (1920 ticks at PPQ 480).
         assert_eq!(events.len(), 8);
-        assert_eq!(events[0].start_tick, 0);
-        assert_eq!(events[4].start_tick, 1920);
+        assert_eq!(events[0].start_tick(), 0);
+        assert_eq!(events[4].start_tick(), 1920);
     }
 
     #[test]
@@ -1803,7 +1803,7 @@ mod tests {
         let sched = schedule(&prog).unwrap();
         let pat = sched.voices.get("v").unwrap();
         // First event starts at bar 2 (2 bars of rest = 3840 ticks).
-        assert_eq!(pat.events()[0].start_tick, 3840);
+        assert_eq!(pat.events()[0].start_tick(), 3840);
     }
 
     #[test]
@@ -1850,11 +1850,11 @@ mod tests {
         for (i, e) in pat.events().iter().enumerate() {
             let base = i as i64 * grid;
             let expected = base + if i % 2 == 1 { swing_ticks } else { 0 };
-            assert_eq!(e.start_tick, expected, "event {i}");
+            assert_eq!(e.start_tick(), expected, "event {i}");
         }
         // A concrete odd position moved; the adjacent even one did not.
-        assert_eq!(pat.events()[1].start_tick, grid + swing_ticks);
-        assert_eq!(pat.events()[2].start_tick, grid * 2);
+        assert_eq!(pat.events()[1].start_tick(), grid + swing_ticks);
+        assert_eq!(pat.events()[2].start_tick(), grid * 2);
     }
 
     #[test]
@@ -1868,7 +1868,7 @@ mod tests {
         let grid = i64::from(s.ppq / 4);
         let pat = s.voices.get("v").unwrap();
         for (i, e) in pat.events().iter().enumerate() {
-            assert_eq!(e.start_tick, i as i64 * grid, "event {i}");
+            assert_eq!(e.start_tick(), i as i64 * grid, "event {i}");
         }
     }
 
@@ -1877,7 +1877,7 @@ mod tests {
         let prog = parse("voice v on drums = \"60 62 64 65\" |> transpose(5 + 2)\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
-        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
+        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch()).collect();
         assert_eq!(pitches, vec![67, 69, 71, 72]);
     }
 
@@ -1892,7 +1892,7 @@ mod tests {
             parse("voice v on drums = weighted_choice [(1, \"60 62\"), (1, \"64 65\")]\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
-        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
+        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch()).collect();
         assert!(pitches == vec![60, 62] || pitches == vec![64, 65]);
     }
 
@@ -1901,7 +1901,7 @@ mod tests {
         let prog = parse("voice v on drums = random([\"60 62\", \"64 65\", \"67 69\"])\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
-        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
+        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch()).collect();
         assert!(
             pitches == vec![60, 62] || pitches == vec![64, 65] || pitches == vec![67, 69],
             "got {pitches:?}"
@@ -1917,7 +1917,7 @@ mod tests {
             .unwrap()
             .events()
             .iter()
-            .map(|e| e.pitch)
+            .map(|e| e.pitch())
             .collect();
         assert_eq!(pitches, p2);
     }
@@ -1995,7 +1995,7 @@ mod tests {
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         // Every event's pitch is rewritten from 72 to 60.
-        assert!(pat.events().iter().all(|ev| ev.pitch == 60));
+        assert!(pat.events().iter().all(|ev| ev.pitch() == 60));
     }
 
     #[test]
@@ -2017,9 +2017,9 @@ mod tests {
         assert_eq!(pat.events().len(), 4);
         for ev in pat.events() {
             assert!(
-                matches!(ev.pitch, 64 | 67 | 71),
+                matches!(ev.pitch(), 64 | 67 | 71),
                 "pitch {} not in substitution set",
-                ev.pitch
+                ev.pitch()
             );
         }
     }
@@ -2033,7 +2033,7 @@ mod tests {
         let pat = s.voices.get("v").unwrap();
         assert_eq!(pat.events().len(), 8);
         for ev in pat.events() {
-            assert_eq!(ev.pitch, 60);
+            assert_eq!(ev.pitch(), 60);
         }
     }
 
@@ -2043,7 +2043,7 @@ mod tests {
         let prog = parse("voice v on drums = \"60 62 64 65\" |> color([99], 0.0, 0)\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
-        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
+        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch()).collect();
         assert_eq!(pitches, vec![60, 62, 64, 65]);
     }
 
@@ -2056,7 +2056,7 @@ mod tests {
         .unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
-        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch).collect();
+        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch()).collect();
         assert_eq!(pitches, vec![67, 69, 71, 72]);
     }
 
@@ -2088,7 +2088,7 @@ mod tests {
         let sched = schedule(&prog).unwrap();
         let kick = sched.voices.get("k").unwrap();
         for ev in kick.events() {
-            assert_eq!(ev.channel, 9);
+            assert_eq!(ev.channel(), 9);
         }
     }
 
@@ -2098,7 +2098,7 @@ mod tests {
         let sched = schedule(&prog).unwrap();
         let pat = sched.voices.get("lead").unwrap();
         for ev in pat.events() {
-            assert_eq!(ev.channel, 0);
+            assert_eq!(ev.channel(), 0);
         }
     }
 
@@ -2116,7 +2116,7 @@ mod tests {
         let pat = sched.voices.get("keys").unwrap();
         assert!(!pat.events().is_empty(), "keys has events");
         for ev in pat.events() {
-            assert_eq!(ev.channel, 2, "ch=3 maps to zero-based channel 2");
+            assert_eq!(ev.channel(), 2, "ch=3 maps to zero-based channel 2");
         }
     }
 
@@ -2133,7 +2133,7 @@ mod tests {
         let kick = sched.voices.get("kick").unwrap();
         assert!(!kick.events().is_empty(), "kick has events");
         for ev in kick.events() {
-            assert_eq!(ev.channel, 9);
+            assert_eq!(ev.channel(), 9);
         }
     }
 
@@ -2149,7 +2149,7 @@ mod tests {
             let pat = sched.voices.get("keys").unwrap();
             let expected = n - 1;
             for ev in pat.events() {
-                assert_eq!(ev.channel, expected, "ch={n} exports channel {expected}");
+                assert_eq!(ev.channel(), expected, "ch={n} exports channel {expected}");
             }
         }
     }

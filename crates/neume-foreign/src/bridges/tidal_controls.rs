@@ -747,11 +747,11 @@ pub fn apply_controls_to_pattern(
                 events = events
                     .iter()
                     .map(|ev| {
-                        if let Some(g) = nearest_value_at(&values, ev.event.start_tick) {
-                            let new_vel =
-                                (f64::from(ev.event.velocity) * g).round().clamp(1.0, 127.0) as u8;
-                            let mut new_midi = ev.event;
-                            new_midi.velocity = new_vel;
+                        if let Some(g) = nearest_value_at(&values, ev.event.start_tick()) {
+                            let new_vel = (f64::from(ev.event.velocity()) * g)
+                                .round()
+                                .clamp(1.0, 127.0) as u8;
+                            let new_midi = ev.event.with_velocity(new_vel);
                             AnnotatedMidiEvent::new(
                                 new_midi,
                                 ev.decoration.clone(),
@@ -770,13 +770,12 @@ pub fn apply_controls_to_pattern(
                 events = events
                     .iter()
                     .map(|ev| {
-                        if let Some(rate) = nearest_value_at(&values, ev.event.start_tick) {
+                        if let Some(rate) = nearest_value_at(&values, ev.event.start_tick()) {
                             if rate > 0.0 {
                                 let semis = (12.0 * rate.log2()).round() as i32;
                                 let new_pitch =
-                                    (i32::from(ev.event.pitch) + semis).clamp(0, 127) as u8;
-                                let mut new_midi = ev.event;
-                                new_midi.pitch = new_pitch;
+                                    (i32::from(ev.event.pitch()) + semis).clamp(0, 127) as u8;
+                                let new_midi = ev.event.with_pitch(new_pitch);
                                 AnnotatedMidiEvent::new(
                                     new_midi,
                                     ev.decoration.clone(),
@@ -967,7 +966,7 @@ fn emit_cc_events(
         return;
     };
     // Find the channel from the first event; default to 0.
-    let channel = events.first().map(|e| e.event.channel).unwrap_or(0);
+    let channel = events.first().map(|e| e.event.channel()).unwrap_or(0);
     for (tick, value) in values {
         out.push(TidalControlEvent {
             tick: *tick,
@@ -1083,7 +1082,7 @@ mod tests {
         let (scaled, ccs, _dsps) = apply_controls_to_pattern(&base, &ctrls, BAR).unwrap();
         // Both events get their velocity halved.
         for ev in scaled.events() {
-            assert_eq!(ev.event.velocity, 40);
+            assert_eq!(ev.event.velocity(), 40);
         }
         // CC 7 events emitted at the control-pattern's ticks.
         assert!(ccs.iter().any(|e| e.cc == 7));
@@ -1108,7 +1107,7 @@ mod tests {
         let mut ctrls = BTreeMap::new();
         ctrls.insert("speed".to_owned(), "2".to_owned());
         let (shifted, _, _dsps) = apply_controls_to_pattern(&base, &ctrls, BAR).unwrap();
-        assert_eq!(shifted.events()[0].event.pitch, 72);
+        assert_eq!(shifted.events()[0].event.pitch(), 72);
     }
 
     #[test]
@@ -1117,7 +1116,7 @@ mod tests {
         let mut ctrls = BTreeMap::new();
         ctrls.insert("speed".to_owned(), "0.5".to_owned());
         let (shifted, _, _dsps) = apply_controls_to_pattern(&base, &ctrls, BAR).unwrap();
-        assert_eq!(shifted.events()[0].event.pitch, 48);
+        assert_eq!(shifted.events()[0].event.pitch(), 48);
     }
 
     #[test]
@@ -1141,7 +1140,7 @@ mod tests {
         ctrls.insert("lpf".to_owned(), "1000".to_owned());
         let (scaled, ccs, _dsps) = apply_controls_to_pattern(&base, &ctrls, BAR).unwrap();
         // Velocity scaled.
-        assert_eq!(scaled.events()[0].event.velocity, 50);
+        assert_eq!(scaled.events()[0].event.velocity(), 50);
         // CC events for each emitting control.
         let unique_ccs: std::collections::HashSet<u8> = ccs.iter().map(|e| e.cc).collect();
         assert!(unique_ccs.contains(&7)); // gain
@@ -1156,7 +1155,7 @@ mod tests {
         ctrls.insert("vendorx".to_owned(), "0.7".to_owned());
         let (out, ccs, _dsps) = apply_controls_to_pattern(&base, &ctrls, BAR).unwrap();
         // Pattern unchanged (no recognised semantic).
-        assert_eq!(out.events()[0].event.velocity, 100);
+        assert_eq!(out.events()[0].event.velocity(), 100);
         // No CC events emitted (Unknown has no MIDI CC).
         assert!(ccs.is_empty());
     }
@@ -1169,8 +1168,8 @@ mod tests {
         let mut ctrls = BTreeMap::new();
         ctrls.insert("gain".to_owned(), "0.5 1.0".to_owned());
         let (scaled, _, _dsps) = apply_controls_to_pattern(&base, &ctrls, BAR).unwrap();
-        assert_eq!(scaled.events()[0].event.velocity, 50);
-        assert_eq!(scaled.events()[1].event.velocity, 100);
+        assert_eq!(scaled.events()[0].event.velocity(), 50);
+        assert_eq!(scaled.events()[1].event.velocity(), 100);
     }
 
     #[test]
@@ -1676,6 +1675,6 @@ mod tests {
         assert!(dsps.iter().any(|e| e.target == DspTarget::HpfCutoff));
         assert!(dsps.iter().any(|e| e.target == DspTarget::BitCrushBits));
         // Gain still scaled the velocity.
-        assert!(scaled.events()[0].event.velocity < 100);
+        assert!(scaled.events()[0].event.velocity() < 100);
     }
 }

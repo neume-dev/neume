@@ -139,7 +139,7 @@ fn write_note<W: std::io::Write>(
     ppq: u32,
     is_chord: bool,
 ) -> quick_xml::Result<()> {
-    let (step, alter, octave) = midi_to_pitch_xml(ev.pitch);
+    let (step, alter, octave) = midi_to_pitch_xml(ev.pitch());
     w.write_event(XmlEvent::Start(BytesStart::new("note")))?;
     if is_chord {
         w.write_event(XmlEvent::Empty(BytesStart::new("chord")))?;
@@ -154,7 +154,7 @@ fn write_note<W: std::io::Write>(
     write_text(
         w,
         "duration",
-        &ticks_to_xml_duration(ev.duration_ticks, divisions, ppq).to_string(),
+        &ticks_to_xml_duration(ev.duration_ticks(), divisions, ppq).to_string(),
     )?;
     write_text(w, "voice", "1")?;
     w.write_event(XmlEvent::End(BytesEnd::new("note")))?;
@@ -187,7 +187,7 @@ fn pattern_end(pattern: &Pattern<MidiEvent>, bar_ticks: Ticks) -> Ticks {
     pattern
         .events()
         .iter()
-        .map(|e| e.start_tick + e.duration_ticks)
+        .map(|e| e.start_tick() + e.duration_ticks())
         .max()
         .unwrap_or(bar_ticks)
 }
@@ -199,14 +199,14 @@ fn bucket_by_bar(
 ) -> Vec<Vec<&MidiEvent>> {
     let mut buckets: Vec<Vec<&MidiEvent>> = (0..bar_count).map(|_| Vec::new()).collect();
     for ev in pattern.events() {
-        let mut idx = ev.start_tick.div_euclid(bar_ticks) as usize;
+        let mut idx = ev.start_tick().div_euclid(bar_ticks) as usize;
         if idx >= bar_count {
             idx = bar_count - 1;
         }
         buckets[idx].push(ev);
     }
     for bucket in &mut buckets {
-        bucket.sort_by_key(|e| e.start_tick);
+        bucket.sort_by_key(|e| e.start_tick());
     }
     buckets
 }
@@ -237,15 +237,15 @@ fn write_part<W: std::io::Write>(
         let mut cursor: Ticks = (b as i64) * bar_ticks;
         let mut i = 0;
         while i < bucket.len() {
-            let group_start = bucket[i].start_tick;
+            let group_start = bucket[i].start_tick();
             let mut j = i;
-            while j < bucket.len() && bucket[j].start_tick == group_start {
+            while j < bucket.len() && bucket[j].start_tick() == group_start {
                 j += 1;
             }
             if group_start > cursor {
                 write_rest(w, group_start - cursor, divisions, ppq)?;
             }
-            let group_duration = bucket[i].duration_ticks;
+            let group_duration = bucket[i].duration_ticks();
             for (k, ev) in bucket[i..j].iter().enumerate() {
                 write_note(w, ev, divisions, ppq, k > 0)?;
             }

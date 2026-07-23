@@ -3803,7 +3803,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 let block_end = (t + (period - phase)).min(end);
                 let window = block_end - t;
                 for ev in trigger_pat.events() {
-                    let ev_tick = Ticks::from(ev.start_tick);
+                    let ev_tick = Ticks::from(ev.start_tick());
                     if ev_tick >= phase && ev_tick < (phase + window) {
                         let offset = ev_tick - phase;
                         engine_for_audio.schedule_pattern(response, t + offset, "synth:default");

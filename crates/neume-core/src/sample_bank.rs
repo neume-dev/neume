@@ -28,9 +28,9 @@
 //! Composition law: `bankOf(pitchOnly(s)) ≡ Some(s)`. That is, taking
 //! a SampleBankRef, resolving it through `pitchOnly` to a MIDI pitch,
 //! and then asking which bank the result came from must recover the
-//! original `s`. This holds because `pitchOnly` is implemented as
-//! `MidiEvent { pitch: resolver(s), sample: Some(s) }` — the resolver
-//! sets the pitch, the original ref is preserved alongside.
+//! original `s`. This holds because `pitchOnly` sets the validated MIDI
+//! event pitch from `resolver(s)` while preserving the original sample
+//! reference alongside it.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

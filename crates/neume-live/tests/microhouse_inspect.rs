@@ -26,10 +26,10 @@ fn dump_microhouse_schedule_and_session() {
     for name in names {
         let pat = &sched.voices[&name];
         let events = pat.events();
-        let last_tick = events.last().map(|e| e.start_tick).unwrap_or(0);
-        let first_tick = events.first().map(|e| e.start_tick).unwrap_or(0);
-        let channels: std::collections::BTreeSet<u8> = events.iter().map(|e| e.channel).collect();
-        let pitches: std::collections::BTreeSet<u8> = events.iter().map(|e| e.pitch).collect();
+        let last_tick = events.last().map(|e| e.start_tick()).unwrap_or(0);
+        let first_tick = events.first().map(|e| e.start_tick()).unwrap_or(0);
+        let channels: std::collections::BTreeSet<u8> = events.iter().map(|e| e.channel()).collect();
+        let pitches: std::collections::BTreeSet<u8> = events.iter().map(|e| e.pitch()).collect();
         eprintln!(
             "  {:20} events={:5}  first_tick={:>6}  last_tick={:>8}  channels={:?}  distinct_pitches={}",
             name,

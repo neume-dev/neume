@@ -21,7 +21,7 @@
 //! registry exposes.
 
 use neume_core::ticks::{BAR, Ticks};
-use neume_core::{Event, MidiEvent, Pattern};
+use neume_core::{MidiEvent, Pattern};
 use panproto_gat::Name;
 use panproto_schema::{Constraint, Schema, Vertex};
 use thiserror::Error;
@@ -295,7 +295,7 @@ pub fn pattern_to_mini_string_for_bus(pattern: &Pattern<MidiEvent>, bus: &str) -
     for i in 0..slots {
         let t: Ticks = slot_ticks * i as i64;
         match events.iter().find(|e| e.start_tick() == t) {
-            Some(ev) => tokens.push(name_event_for_bus(ev.pitch, ev.channel, drum_bus)),
+            Some(ev) => tokens.push(name_event_for_bus(ev.pitch(), ev.channel(), drum_bus)),
             None => tokens.push("~".into()),
         }
     }
@@ -402,7 +402,6 @@ pub fn midi_pitch_to_sample_name(pitch: u8, _channel: u8) -> &'static str {
 mod tests {
     use super::*;
     use crate::{Language, Registry};
-    use neume_core::Event;
 
     fn parse_tidal(src: &str) -> Schema {
         Registry::global()
@@ -431,8 +430,8 @@ mod tests {
         assert_eq!(pattern.len(), 1);
         let e = &pattern.events()[0];
         assert_eq!(e.start_tick(), 0);
-        assert_eq!(e.pitch, 36); // bd → GM kick
-        assert_eq!(e.channel, 9);
+        assert_eq!(e.pitch(), 36); // bd → GM kick
+        assert_eq!(e.channel(), 9);
     }
 
     #[test]
@@ -445,7 +444,7 @@ mod tests {
         assert_eq!(starts, vec![0, BAR / 2]);
         // Both are kicks.
         for e in pattern.events() {
-            assert_eq!(e.pitch, 36);
+            assert_eq!(e.pitch(), 36);
         }
     }
 
@@ -454,7 +453,7 @@ mod tests {
         let schema = parse_tidal("bd sn cp hh");
         let pattern = tidal_mini_to_pattern(&schema).unwrap();
         assert_eq!(pattern.len(), 4);
-        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch).collect();
+        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch()).collect();
         assert_eq!(pitches, vec![36, 38, 39, 42]);
     }
 
@@ -473,10 +472,10 @@ mod tests {
         assert_eq!(pattern.len(), 2);
         let arpy_ev = &pattern.events()[0];
         let bd_ev = &pattern.events()[1];
-        assert_eq!(arpy_ev.pitch, 60);
-        assert_eq!(arpy_ev.channel, 0);
-        assert_eq!(bd_ev.pitch, 36);
-        assert_eq!(bd_ev.channel, 9);
+        assert_eq!(arpy_ev.pitch(), 60);
+        assert_eq!(arpy_ev.channel(), 0);
+        assert_eq!(bd_ev.pitch(), 36);
+        assert_eq!(bd_ev.channel(), 9);
     }
 
     #[test]
@@ -492,11 +491,11 @@ mod tests {
             let pattern = tidal_mini_to_pattern(&schema).unwrap();
             assert_eq!(pattern.len(), 1, "for src `{src}`");
             assert_eq!(
-                pattern.events()[0].pitch,
+                pattern.events()[0].pitch(),
                 *expected_pitch,
                 "for src `{src}`"
             );
-            assert_eq!(pattern.events()[0].channel, 0);
+            assert_eq!(pattern.events()[0].channel(), 0);
         }
     }
 
@@ -505,8 +504,8 @@ mod tests {
         // bd:3 selects a kit variant; the pitch and channel stay drum-typed.
         let schema = parse_tidal("bd:3");
         let pattern = tidal_mini_to_pattern(&schema).unwrap();
-        assert_eq!(pattern.events()[0].pitch, 36);
-        assert_eq!(pattern.events()[0].channel, 9);
+        assert_eq!(pattern.events()[0].pitch(), 36);
+        assert_eq!(pattern.events()[0].channel(), 9);
     }
 
     #[test]
