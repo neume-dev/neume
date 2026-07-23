@@ -23,6 +23,8 @@
 //! on the first violation found; the caller decides whether to
 //! abort the whole schedule or just report.
 
+use neume_recipe::instances::neume_genre_fibration::{NeumeGenre, NeumeGenreFibration};
+use neume_recipe::laws::FibrationValueRoundTrip;
 use panproto_gat::{Model, Theory, check_model, colimit_by_name};
 
 use crate::ast::{Program, Stmt};
@@ -39,7 +41,15 @@ pub fn check_theory_decls(prog: &Program) -> Result<(), ScheduleError> {
                 continue;
             }
             let resolved = match axis.as_str() {
-                "pitch" => neume_genres::pitch_recipe(&recipe).is_some(),
+                "pitch" => {
+                    let binding = NeumeGenre {
+                        pitch: Some(recipe.clone()),
+                        rhythm: None,
+                        space: None,
+                    };
+                    NeumeGenreFibration::lift(&binding).is_ok()
+                        || neume_genres::pitch_recipe(&recipe).is_some()
+                }
                 "rhythm" => neume_genres::rhythm_recipe(&recipe).is_some(),
                 "form" => neume_genres::form_recipe(&recipe).is_some(),
                 "motif" => neume_genres::motif_recipe(&recipe).is_some(),
@@ -170,6 +180,16 @@ mod tests {
     fn known_pitch_recipe_passes() {
         let prog = parse("theory pitch : 12tet\n");
         check_theory_decls(&prog).expect("12tet should resolve");
+    }
+
+    #[test]
+    fn fibration_pitch_recipe_passes() {
+        assert!(
+            neume_genres::pitch_recipe("22edo").is_none(),
+            "fixture must exercise the fibration rather than the genre fallback"
+        );
+        let prog = parse("theory pitch : 22edo\n");
+        check_theory_decls(&prog).expect("22edo should resolve through neume-recipe");
     }
 
     #[test]

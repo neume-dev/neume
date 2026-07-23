@@ -74,13 +74,35 @@ impl std::fmt::Debug for NeumeBundle {
 }
 
 impl PartialEq for NeumeBundle {
-    /// Bundle equality is Genre equality (lift is a pure function of Genre).
     fn eq(&self, other: &Self) -> bool {
-        self.genre == other.genre
+        bundle_fingerprint(self) == bundle_fingerprint(other)
     }
 }
 
 impl Eq for NeumeBundle {}
+
+fn bundle_fingerprint(bundle: &NeumeBundle) -> panproto_gat::ModelValue {
+    use panproto_gat::ModelValue::{Int, List, Null, Str};
+
+    let pitch = bundle.pitch.as_ref().map_or(Null, |value| {
+        List(vec![
+            Str(value.name().to_owned()),
+            List(value.carrier()),
+            List(value.group_carrier()),
+        ])
+    });
+    let rhythm = bundle.rhythm.as_ref().map_or(Null, |value| {
+        let periods = (0..value.depth())
+            .map(|level| Int(i64::from(value.period(level))))
+            .collect();
+        List(vec![Str(value.name().to_owned()), List(periods)])
+    });
+    let space = bundle.space.as_ref().map_or(Null, |value| {
+        List(vec![Str(value.name().to_owned()), List(value.generators())])
+    });
+
+    List(vec![pitch, rhythm, space])
+}
 
 // -- Per-axis lift functions --------------------------------------------------
 
@@ -264,14 +286,25 @@ impl FibrationValueRoundTrip for NeumeGenreFibration {
     }
 
     fn bundle_to_value(b: &Self::Bundle) -> panproto_gat::ModelValue {
-        // Encode by the underlying Genre; the lift is a pure function so two
-        // bundles agree iff their Genres agree.
-        Self::genre_to_value(&b.genre)
+        panproto_gat::ModelValue::List(vec![Self::genre_to_value(&b.genre), bundle_fingerprint(b)])
     }
 
     fn bundle_from_value(v: &panproto_gat::ModelValue) -> Result<Self::Bundle, String> {
-        let g = Self::genre_from_value(v)?;
-        Self::lift(&g).map_err(|error| error.to_string())
+        let panproto_gat::ModelValue::List(items) = v else {
+            return Err(format!("NeumeBundle: expected List, got {v:?}"));
+        };
+        if items.len() != 2 {
+            return Err(format!(
+                "NeumeBundle: expected genre and carrier fingerprint, got {} fields",
+                items.len()
+            ));
+        }
+        let genre = Self::genre_from_value(&items[0])?;
+        let bundle = Self::lift(&genre).map_err(|error| error.to_string())?;
+        if bundle_fingerprint(&bundle) != items[1] {
+            return Err("NeumeBundle carrier fingerprint does not match its genre".into());
+        }
+        Ok(bundle)
     }
 
     fn lift(g: &Self::Genre) -> Result<Self::Bundle, Self::LiftError> {
@@ -528,6 +561,25 @@ mod tests {
                 axis: "pitch",
                 name: "not_registered".into(),
             })
+        );
+    }
+
+    #[test]
+    fn bundle_encoding_detects_broken_carrier_resolution() {
+        let genre = NeumeGenre {
+            pitch: Some("12tet".into()),
+            rhythm: None,
+            space: None,
+        };
+        let expected = NeumeGenreFibration::lift(&genre).unwrap();
+        let mut broken = expected.clone();
+        broken.pitch = Some(lift_pitch("24edo").unwrap());
+
+        assert_ne!(broken, expected);
+        let encoded = NeumeGenreFibration::bundle_to_value(&broken);
+        assert!(
+            NeumeGenreFibration::bundle_from_value(&encoded).is_err(),
+            "carrier mutation must not certify through genre-only encoding"
         );
     }
 

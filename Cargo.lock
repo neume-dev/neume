@@ -1484,6 +1484,7 @@ dependencies = [
  "neume-genres",
  "neume-grammar",
  "neume-lens",
+ "neume-recipe",
  "panproto-expr",
  "panproto-gat",
  "panproto-mig",
