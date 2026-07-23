@@ -275,7 +275,7 @@ fn composition(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         ),
         kv(
             ":eval EXPR",
-            "evaluate an expression in the current scope",
+            "evaluate persistently; music becomes a live clip",
             t,
         ),
     ]

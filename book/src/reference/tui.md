@@ -101,8 +101,8 @@ Inside the source pane (focus on the source editor), [tui-textarea](https://gith
 | `:schedule` | Dump the schedule pass output. |
 | `:denote` | Dump the denote-to-Schema output. |
 | `:theory` | Print the active theory model with axiom-check results. |
-| `:eval EXPR` | Evaluate an expression in the program's environment. |
-| `:goto SECTION_NAME` | Jump the transport to the named section on next bar boundary. |
+| `:eval EXPR` | Evaluate in a persistent seeded session; music becomes a live clip. |
+| `:goto BAR` | Move the composition timeline highlight to a bar number. |
 | `:help` (alias `:h`) | Help overlay. |
 | `:language` (aliases `:lang`, `:view`) | Open the language-view picker. |
 | `:run` | Re-run the live runtime against the current buffer. |

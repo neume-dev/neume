@@ -63,8 +63,8 @@ Type `:` to open the command bar; the registry supports tab completion.
 | `:schedule` | — | Print Schedule structure |
 | `:denote` | — | Print Schema denotation |
 | `:theory` | — | Print resolved Theories |
-| `:eval <expr>` | — | Evaluate expression in current scope |
-| `:goto <pos>` | — | Jump cursor to position |
+| `:eval <expr>` | n/a | Evaluate persistently; schedule music as a live clip |
+| `:goto <bar>` | n/a | Move the composition timeline highlight to a bar number |
 | `:help` | `:h` | Toggle help overlay |
 | `:language` | `:lang`, `:view` | Open language-view picker |
 | `:run` | — | Toggle to improv mode |

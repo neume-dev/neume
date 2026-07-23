@@ -523,12 +523,22 @@ fn eval_expr(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow
     if args.is_empty() {
         bail!("usage: :eval <expression>");
     }
-    let src = format!("let __eval__ = {}\n", args.join(" "));
-    let prog = neume_dsl::parse(&src)?;
-    ctx.app.snapshot.push_message(
-        format!("eval ok: {} statements", prog.statements.len()),
-        false,
-    );
+    let source = args.join(" ");
+    let outcome = ctx.app.eval_session.eval_line(&source)?;
+    let rendered = outcome.to_string();
+    if let Some(music) = ctx
+        .app
+        .eval_session
+        .lower_music(outcome.value(), "__eval__")?
+    {
+        let events = music.pattern.len();
+        ctx.app.schedule_eval_music(music);
+        ctx.app
+            .snapshot
+            .push_message(format!("scheduled {events} events: {rendered}"), false);
+    } else {
+        ctx.app.snapshot.push_message(rendered, false);
+    }
     Ok(())
 }
 
@@ -542,9 +552,7 @@ fn goto(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Err
             .snapshot
             .push_message(format!("goto bar {bar}"), false);
     } else {
-        ctx.app
-            .snapshot
-            .push_message(format!("goto voice {target}"), false);
+        bail!("goto by voice name is not supported; pass a bar number");
     }
     Ok(())
 }

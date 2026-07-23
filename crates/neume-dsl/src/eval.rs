@@ -138,12 +138,19 @@ impl Value {
     }
 }
 
-/// Lexical environment threaded through evaluation. `Env` is cheap
-/// to clone: bindings are stored behind an `Arc` so `extend` and
-/// `lookup` are O(1) up to scope.
+/// Lexical environment threaded through evaluation.
+///
+/// Bindings live in persistent parent-linked frames. Cloning and
+/// extending an environment are O(1); lookup is O(scope depth).
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Env {
-    bindings: Arc<HashMap<String, Value>>,
+    frame: Option<Arc<EnvFrame>>,
+}
+
+#[derive(Debug, PartialEq)]
+struct EnvFrame {
+    bindings: HashMap<String, Value>,
+    parent: Option<Arc<EnvFrame>>,
 }
 
 impl Env {
@@ -157,10 +164,12 @@ impl Env {
     /// the original frame.
     #[must_use]
     pub fn bind(&self, name: &str, value: Value) -> Self {
-        let mut next = (*self.bindings).clone();
-        next.insert(name.to_owned(), value);
+        let bindings = HashMap::from([(name.to_owned(), value)]);
         Self {
-            bindings: Arc::new(next),
+            frame: Some(Arc::new(EnvFrame {
+                bindings,
+                parent: self.frame.clone(),
+            })),
         }
     }
 
@@ -171,19 +180,29 @@ impl Env {
         I: IntoIterator<Item = (S, Value)>,
         S: Into<String>,
     {
-        let mut next = (*self.bindings).clone();
+        let mut bindings = HashMap::new();
         for (k, v) in pairs {
-            next.insert(k.into(), v);
+            bindings.insert(k.into(), v);
         }
         Self {
-            bindings: Arc::new(next),
+            frame: Some(Arc::new(EnvFrame {
+                bindings,
+                parent: self.frame.clone(),
+            })),
         }
     }
 
     /// Look up `name`; returns the bound value clone if any.
     #[must_use]
     pub fn lookup(&self, name: &str) -> Option<Value> {
-        self.bindings.get(name).cloned()
+        let mut frame = self.frame.as_deref();
+        while let Some(current) = frame {
+            if let Some(value) = current.bindings.get(name) {
+                return Some(value.clone());
+            }
+            frame = current.parent.as_deref();
+        }
+        None
     }
 }
 

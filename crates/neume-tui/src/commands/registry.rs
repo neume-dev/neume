@@ -61,9 +61,11 @@ impl CommandRegistry {
         }
     }
 
-    /// Dispatch a single command line. The line is tokenised by
-    /// whitespace; the leading token is the command name and the
-    /// remainder become positional arguments.
+    /// Dispatch a single command line.
+    ///
+    /// Most command arguments are tokenised with quote-aware
+    /// whitespace handling. `eval` receives its source remainder
+    /// verbatim so DSL quotes and spacing retain their meaning.
     pub fn dispatch(&self, line: &str, ctx: &mut CommandContext<'_>) -> Result<(), anyhow::Error> {
         let mut tokens = tokenize(line);
         if tokens.is_empty() {
@@ -74,7 +76,23 @@ impl CommandRegistry {
             .entries
             .get(&head)
             .ok_or_else(|| anyhow!("unknown command `{head}`"))?;
-        (entry.handler)(ctx, &tokens)
+        if head == "eval" {
+            // Evaluation consumes DSL source, so preserve quotes and
+            // spacing instead of handing it shell-like path tokens.
+            let source = line
+                .trim_start()
+                .strip_prefix(&head)
+                .unwrap_or_default()
+                .trim_start();
+            let args = if source.is_empty() {
+                Vec::new()
+            } else {
+                vec![source.to_owned()]
+            };
+            (entry.handler)(ctx, &args)
+        } else {
+            (entry.handler)(ctx, &tokens)
+        }
     }
 
     /// True when `name` resolves to a registered command or alias.
@@ -149,6 +167,21 @@ mod tests {
         assert_eq!(
             tokenize(r#"open "my piece.neu""#),
             vec!["open".to_owned(), "my piece.neu".to_owned()]
+        );
+    }
+
+    #[test]
+    fn dispatch_eval_preserves_dsl_quotes() {
+        let registry = CommandRegistry::with_defaults();
+        let mut app = App::new();
+        let mut ctx = CommandContext { app: &mut app };
+        registry
+            .dispatch("eval \"60 64\"", &mut ctx)
+            .expect("evaluate mini notation");
+        assert!(
+            app.snapshot
+                .last_message()
+                .is_some_and(|message| message.text.contains("scheduled"))
         );
     }
 

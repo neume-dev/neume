@@ -42,7 +42,8 @@ use crate::widgets::preset_picker::{
     PresetPicker, bus_at_cursor, resolve_vst3_class_id, rewrite_bus_preset,
 };
 use crate::widgets::scope::{Scope, ScopeSource};
-use neume_dsl::{BusBody, PortKind, Stmt};
+use neume_core::ticks::BAR;
+use neume_dsl::{BusBody, EvalMusic, EvalSession, PortKind, Stmt};
 use neume_live::monitors::{MonitorReaders, pair as monitor_pair};
 use neume_live::{LiveRuntime, RuntimeOptions};
 use neume_rt::discovery::{PluginDescriptor, PresetDescriptor, enumerate_presets_for};
@@ -104,6 +105,8 @@ pub struct App {
     pub improv: ImprovMode,
     /// Current command-bar text.
     pub command_text: String,
+    /// Persistent seeded evaluator behind `:eval`.
+    pub eval_session: EvalSession,
     /// Help overlay visibility.
     pub show_help: bool,
     /// Currently selected help-overlay tab index.
@@ -288,6 +291,7 @@ impl App {
             composition: CompositionMode::new(),
             improv: ImprovMode::new(),
             command_text: String::new(),
+            eval_session: EvalSession::new(0x00C0_FFEE),
             show_help: false,
             help_tab: 0,
             help_scroll: 0,
@@ -327,6 +331,54 @@ impl App {
             show_midi_monitor: false,
             source_history: std::collections::VecDeque::new(),
             undo_list: None,
+        }
+    }
+
+    /// Install an evaluated music value as a reusable live clip.
+    ///
+    /// The dedicated `__eval__` track and scene are reused across
+    /// commands. When a runtime is attached, session replacement and
+    /// clip launch are queued in order; without a runtime the updated
+    /// snapshot remains directly inspectable by tests and the UI.
+    pub fn schedule_eval_music(&mut self, music: EvalMusic) {
+        const EVAL_NAME: &str = "__eval__";
+
+        let mut session = self.snapshot.session.as_ref().map_or_else(
+            || neume_live::Session::new("live eval"),
+            |session| (**session).clone(),
+        );
+        let scene = session
+            .scenes
+            .iter()
+            .position(|scene| scene.name == EVAL_NAME)
+            .unwrap_or_else(|| session.add_scene(EVAL_NAME));
+        let track = session
+            .tracks
+            .iter()
+            .position(|track| track.name == EVAL_NAME)
+            .unwrap_or_else(|| {
+                let mut track = neume_live::Track::midi(EVAL_NAME, session.scene_count());
+                track.output = String::from("synth:default");
+                session.add_track(track)
+            });
+        let loop_ticks = music
+            .looping
+            .then_some(music.pattern.duration_ticks().max(BAR));
+        session.set_clip(
+            track,
+            scene,
+            neume_live::Clip::Midi {
+                name: EVAL_NAME.to_owned(),
+                pattern: music.pattern,
+                loop_ticks,
+            },
+        );
+
+        self.snapshot.track_states = track_states_from_session(&session);
+        self.snapshot.session = Some(Arc::new(session.clone()));
+        if let Some(runtime) = self.runtime.as_ref() {
+            runtime.load_session(session);
+            runtime.launch_clip(track, scene);
         }
     }
 

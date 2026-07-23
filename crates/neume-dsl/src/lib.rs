@@ -17,6 +17,7 @@ pub mod constraint_check;
 pub mod denote;
 pub mod diagnostic;
 pub mod eval;
+pub mod eval_session;
 pub mod handlers;
 pub mod kernel;
 pub mod lens_laws;
@@ -39,6 +40,7 @@ pub use crate::ast::{
     SceneAction, SectionTheoryOverride, SectionUnit, SensorIndex, SensorPat, Span, Stmt,
     SurfaceClause, ZoomSelector,
 };
+pub use crate::eval_session::{EvalMusic, EvalOutcome, EvalSession, SessionError, render_value};
 pub use crate::mini::{
     MiniError, MiniNode, MiniOptions, drum_pitch, parse_mini, parse_mini_ast, resolve_token,
 };

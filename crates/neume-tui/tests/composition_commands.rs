@@ -27,11 +27,13 @@ fn goto_with_bar_number_sets_current_bar() {
 }
 
 #[test]
-fn goto_with_voice_name_posts_message() {
+fn goto_with_voice_name_surfaces_an_honest_error() {
     let mut h = fresh();
-    let before_msgs = h.app_mut().snapshot.messages.len();
     h.run_command("goto kick");
-    assert!(h.app_mut().snapshot.messages.len() > before_msgs);
+    h.assert_status(
+        true,
+        "goto by voice name is not supported; pass a bar number",
+    );
 }
 
 #[test]
@@ -47,9 +49,46 @@ fn goto_without_arg_surfaces_error() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn eval_command_with_expression_does_not_panic() {
+fn eval_command_with_expression_renders_value() {
     let mut h = fresh();
     h.run_command("eval 1 + 2");
+    h.assert_status(false, "3");
+}
+
+#[test]
+fn eval_command_persists_bindings() {
+    let mut h = fresh();
+    h.run_command("eval let d = 60")
+        .assert_status(false, "d = 60");
+    h.run_command("eval d + 7").assert_status(false, "67");
+}
+
+#[test]
+fn eval_command_schedules_mini_notation() {
+    let mut h = fresh();
+    h.run_command("eval \"60 ~ 64 ~\"")
+        .assert_status(false, "scheduled 2 events");
+    let session = h
+        .app()
+        .snapshot
+        .session
+        .as_ref()
+        .expect("eval session snapshot");
+    let track = session
+        .tracks
+        .iter()
+        .position(|track| track.name == "__eval__")
+        .expect("eval track");
+    let scene = session
+        .scenes
+        .iter()
+        .position(|scene| scene.name == "__eval__")
+        .expect("eval scene");
+    let neume_live::Clip::Midi { pattern, .. } = session.clip(track, scene).expect("eval clip")
+    else {
+        panic!("expected MIDI eval clip");
+    };
+    assert_eq!(pattern.len(), 2);
 }
 
 #[test]
