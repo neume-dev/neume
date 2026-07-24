@@ -42,6 +42,8 @@ pub struct LinkSnapshot {
     pub beat: f64,
     /// Current phase within the quantum (`0.0..quantum`).
     pub phase: f64,
+    /// Quantum used to compute `beat` and `phase`.
+    pub quantum: f64,
     /// `true` when the session timeline is rolling.
     pub is_playing: bool,
 }
@@ -54,6 +56,7 @@ impl Default for LinkSnapshot {
             bpm: crate::transport::DEFAULT_BPM,
             beat: 0.0,
             phase: 0.0,
+            quantum: DEFAULT_QUANTUM,
             is_playing: false,
         }
     }
@@ -120,6 +123,7 @@ impl LinkState {
             bpm: self.bpm_micros.load(Ordering::SeqCst) as f64 / 1_000_000.0,
             beat: self.beat_milli.load(Ordering::SeqCst) as i64 as f64 / 1000.0,
             phase: self.phase_milli.load(Ordering::SeqCst) as i64 as f64 / 1000.0,
+            quantum: f64::from(self.quantum_milli.load(Ordering::SeqCst)) / 1000.0,
             is_playing: self.is_playing.load(Ordering::SeqCst),
         }
     }
@@ -221,6 +225,7 @@ impl LinkSync {
                         bpm: effective_bpm,
                         beat,
                         phase,
+                        quantum,
                         is_playing: effective_playing,
                     };
                     state_thread.store(&snap);

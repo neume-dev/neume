@@ -44,10 +44,11 @@ use neume_rt::tempo_map::{
     TempoPoint as RtTempoPoint,
 };
 use neume_rt::{
-    AudioError, AudioInError, AudioInput, AudioSink, BlockFn, BlockWindow, ClockOutScheduler,
-    Engine, LoopRecorder, MidiError, MidiInError, MidiInput, MidiInputEvent, MidiInputMessage,
-    MidiSink, OscSink, PluginEvent, Transport, WindowId, WindowManagerHandle, WindowRequest,
-    clip_player::ClipSource, midi_clock::ClockInSnapshot, scheduler::SchedEvent,
+    AudioError, AudioInError, AudioInput, AudioSink, BlockFn, BlockWindow, ClockAuthority,
+    ClockOutScheduler, Engine, LinkSync, LoopRecorder, MidiError, MidiInError, MidiInput,
+    MidiInputEvent, MidiInputMessage, MidiSink, OscSink, PluginEvent, PulseClock, Transport,
+    WindowId, WindowManagerHandle, WindowRequest, clip_player::ClipSource,
+    midi_clock::ClockInSnapshot, scheduler::SchedEvent,
 };
 use neume_synth::{DefaultSynth, TuningTable};
 
@@ -307,6 +308,14 @@ pub enum Command {
     },
     /// Replace the session's launch quantization.
     SetLaunchQuantize(crate::session::LaunchQuantize),
+    /// Select which beat authority drives launch quantization.
+    SetClockAuthority(ClockAuthority),
+    /// Enable Ableton Link and select it as beat authority.
+    EnableLink,
+    /// Disable Ableton Link, returning to internal timing if active.
+    DisableLink,
+    /// Set the phase / launch quantum in quarter-note beats.
+    SetClockQuantum(f64),
     /// Schedule a single clip launch.
     LaunchClip {
         /// Track row.
@@ -1130,6 +1139,7 @@ fn build_world_snapshot(world: &AudioWorld) -> WorldSnapshot {
 #[derive(Clone)]
 struct AudioDeps {
     transport: Transport,
+    pulse: Arc<PulseClock>,
     engine: Arc<Engine>,
     metrics: Arc<Metrics>,
     cmd_rx: Receiver<Command>,
@@ -1234,6 +1244,8 @@ pub struct LiveRuntime {
     /// Transport handle retained on the control side so device-swap
     /// can re-stamp the new sink's sample rate onto it.
     transport: Transport,
+    /// Selectable, lock-free beat authority shared with the launcher.
+    pulse: Arc<PulseClock>,
     /// MIDI input registry, shared with the audio thread.
     midi_inputs: Arc<MidiInputs>,
     /// Command-level undo manager. Locked on the control thread when
@@ -1343,6 +1355,7 @@ impl LiveRuntime {
         let registry = load_device_registry(&options.device_profile_dir)?;
         resolve_session_devices(&mut session, &registry)?;
         let transport = Transport::new();
+        transport.set_meter(session.meter.beats_per_bar, session.meter.beat_unit);
         // Seed the tempo map first: if the session carries any tempo
         // points the runtime adopts the full map. An explicit
         // `initial_bpm` override (live UI knob) then collapses the
@@ -1436,7 +1449,12 @@ impl LiveRuntime {
         // as the synth-program seeds above: an empty channel at setup.
         let _ = cmd_tx.try_send(Command::SetClickEnabled(session.click_default_enabled));
 
-        let mut launcher = Launcher::new();
+        // Link is always constructed in the production runtime, but remains
+        // disabled until requested. All timing consumers see it through the
+        // same selectable pulse coproduct.
+        let link = Arc::new(LinkSync::new(transport.clone()));
+        let pulse = Arc::new(PulseClock::with_link(transport.clone(), link));
+        let mut launcher = Launcher::with_pulse(pulse.clone());
         let session_for_audio = session;
 
         // Optionally open the default cpal input device and a
@@ -1638,6 +1656,7 @@ impl LiveRuntime {
 
         let deps = AudioDeps {
             transport: transport.clone(),
+            pulse: pulse.clone(),
             engine: engine.clone(),
             metrics: metrics.clone(),
             cmd_rx,
@@ -1663,6 +1682,10 @@ impl LiveRuntime {
             Some(cfg) => open_slave_clock(cfg, &transport, &cmd_tx),
             None => (None, None),
         };
+        if let Some(snapshot) = clock_in_snapshot.as_ref() {
+            pulse.install_midi_clock(snapshot.clone());
+            pulse.set_authority(ClockAuthority::MidiClock);
+        }
 
         Ok(Self {
             audio_sink,
@@ -1675,6 +1698,7 @@ impl LiveRuntime {
             world_snapshot,
             deps,
             transport,
+            pulse,
             midi_inputs,
             undo_manager: Mutex::new(UndoManager::new()),
             window_handle,
@@ -1913,6 +1937,32 @@ impl LiveRuntime {
     /// Replace the launch quantization.
     pub fn set_launch_quantize(&self, q: crate::session::LaunchQuantize) {
         self.nudge(Command::SetLaunchQuantize(q));
+    }
+
+    /// Select the beat authority used for launch quantization.
+    pub fn set_clock_authority(&self, authority: ClockAuthority) {
+        self.nudge(Command::SetClockAuthority(authority));
+    }
+
+    /// Return the currently selected beat authority.
+    #[must_use]
+    pub fn clock_authority(&self) -> ClockAuthority {
+        self.pulse.authority()
+    }
+
+    /// Enable Ableton Link and select it as beat authority.
+    pub fn enable_link(&self) {
+        self.nudge(Command::EnableLink);
+    }
+
+    /// Disable Ableton Link.
+    pub fn disable_link(&self) {
+        self.nudge(Command::DisableLink);
+    }
+
+    /// Set the beat quantum used by Link and launch quantization.
+    pub fn set_clock_quantum(&self, quantum: f64) {
+        self.nudge(Command::SetClockQuantum(quantum));
     }
 
     /// Toggle a track's mute flag.
@@ -2833,6 +2883,7 @@ fn render_offline_inner(
         )));
     }
     let transport = Transport::new();
+    transport.set_meter(session.meter.beats_per_bar, session.meter.beat_unit);
     let session_tempo = build_runtime_tempo_map(&session.tempo_map);
     if session_tempo.point_count() > 1
         || session_tempo
@@ -2877,7 +2928,8 @@ fn render_offline_inner(
     }
     transport.play();
 
-    let mut launcher = Launcher::new();
+    let pulse = Arc::new(PulseClock::new(transport.clone()));
+    let mut launcher = Launcher::with_pulse(pulse.clone());
 
     if options.auto_start_arrangement && !session.arrangement.is_empty() {
         let bar_ticks = session.bar_ticks(transport.ppq());
@@ -2950,6 +3002,7 @@ fn render_offline_inner(
     let (offline_teardown_tx, _) = bounded::<SessionTeardown>(1);
     let deps = AudioDeps {
         transport: transport.clone(),
+        pulse,
         engine,
         metrics,
         cmd_rx,
@@ -3360,6 +3413,7 @@ fn open_slave_clock(
                     }
                 }
                 MIDI_START => {
+                    snapshot_cb.note_spp(0);
                     // Rewind + play, with the offset baked in by
                     // pre-discounting wall time. Droppable `try_send`:
                     // these are MIDI-clock transport nudges from the
@@ -3542,6 +3596,31 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     // old session was playing (the new one relaunches its own).
     let mut session_swapped = false;
     while let Ok(cmd) = cmd_rx.try_recv() {
+        // Keep the active external authority coherent with transport
+        // controls before the command is consumed by the normal handler.
+        match &cmd {
+            Command::Play => deps.pulse.start_active(),
+            Command::Stop
+            | Command::Rewind
+            | Command::SeekToBar { .. }
+            | Command::SeekToTick { .. } => deps.pulse.stop_active(),
+            Command::SetBpm(bpm) => deps.pulse.set_active_bpm(*bpm),
+            Command::SetMeter {
+                beats_per_bar,
+                beat_unit,
+            } => deps
+                .pulse
+                .set_quantum(f64::from(*beats_per_bar) * 4.0 / f64::from((*beat_unit).max(1))),
+            Command::LoadSession(session) | Command::LoadSessionWithPlugins { session, .. } => {
+                let meter = session.meter;
+                deps.transport
+                    .set_meter(meter.beats_per_bar, meter.beat_unit);
+                deps.pulse.set_quantum(
+                    f64::from(meter.beats_per_bar) * 4.0 / f64::from(meter.beat_unit.max(1)),
+                );
+            }
+            _ => {}
+        }
         if matches!(
             cmd,
             Command::AddEffect { .. }
@@ -3560,6 +3639,10 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
         // Route the plugin variants directly here so each command
         // holds exactly one mutable borrow at a time.
         match cmd {
+            Command::SetClockAuthority(authority) => deps.pulse.set_authority(authority),
+            Command::EnableLink => deps.pulse.enable_link(),
+            Command::DisableLink => deps.pulse.disable_link(),
+            Command::SetClockQuantum(quantum) => deps.pulse.set_quantum(quantum),
             Command::SetPluginParam { .. }
             | Command::SetPluginParamMapping { .. }
             | Command::RemovePluginParamMapping { .. } => {
@@ -3618,7 +3701,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 // Drop pending launches and silence every active note
                 // (synth + plugin instruments) before adopting the new
                 // session / plugin sidecar.
-                world.launcher = Launcher::new();
+                world.launcher.reset();
                 // The fresh launcher discards any queued audio-clip stop
                 // events, so drop the mix-down's voices directly; the new
                 // session launches its own on the next flush.
@@ -5088,13 +5171,13 @@ fn apply_command(
         | Command::SetPluginParamMapping { .. }
         | Command::RemovePluginParamMapping { .. }
         | Command::LoadSessionWithPlugins { .. }
-        | Command::MidiPanic => {
-            // Plugin-param mutations, the combined session+plugin load, and
-            // the MIDI-panic silence are routed through
-            // `apply_plugin_command` or the audio-tick command loop because
-            // they need a mutable borrow into `LivePlugins` /
-            // `pending_plugin_silence` (or the teardown hand-off) that
-            // doesn't flow through this function. The arm exists so future
+        | Command::MidiPanic
+        | Command::SetClockAuthority(_)
+        | Command::EnableLink
+        | Command::DisableLink
+        | Command::SetClockQuantum(_) => {
+            // Plugin and pulse mutations are routed through `audio_tick`,
+            // which owns their shared sidecars. The arm exists so future
             // direct callers get a clear no-op.
         }
         Command::AddGroup { group } => {
@@ -5126,7 +5209,7 @@ fn apply_command(
         Command::LoadSession(new_session) => {
             // Drop the launcher's pending queue and silence held notes
             // before adopting the new track / scene layout.
-            *launcher = Launcher::new();
+            launcher.reset();
             if let Some(s) = synth {
                 s.all_notes_off();
             }
@@ -7291,6 +7374,7 @@ mod tests {
         let (rec_tx, _rec_rx) = bounded::<FinishedRecording>(8);
         AudioDeps {
             transport: Transport::new(),
+            pulse: Arc::new(PulseClock::new(Transport::new())),
             engine: Arc::new(Engine::new(Transport::new())),
             metrics: Arc::new(Metrics::new()),
             cmd_rx,
@@ -8146,6 +8230,7 @@ mod tests {
         let (rec_tx, _rec_rx) = bounded::<FinishedRecording>(8);
         AudioDeps {
             transport: Transport::new(),
+            pulse: Arc::new(PulseClock::new(Transport::new())),
             engine: Arc::new(Engine::new(Transport::new())),
             metrics: Arc::new(Metrics::new()),
             cmd_rx,
@@ -8422,6 +8507,7 @@ mod tests {
         let (rec_tx, _rec_rx) = bounded::<FinishedRecording>(8);
         let deps = AudioDeps {
             transport: transport.clone(),
+            pulse: Arc::new(PulseClock::new(transport.clone())),
             engine: engine.clone(),
             metrics: Arc::new(Metrics::new()),
             cmd_rx,

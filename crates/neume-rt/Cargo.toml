@@ -40,4 +40,5 @@ objc2-foundation      = { workspace = true, features = ["NSGeometry", "NSString"
 objc2-core-foundation = { workspace = true, features = ["CFRunLoop"] }
 
 [dev-dependencies]
+panproto-gat = { workspace = true }
 proptest = { workspace = true }

@@ -6,10 +6,12 @@
 //! launches whose grid boundary has passed.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use neume_core::MidiEvent;
 use neume_core::ticks::Ticks;
 use neume_rt::Engine;
+use neume_rt::PulseSource;
 use neume_rt::SchedEvent;
 
 use crate::clip::Clip;
@@ -111,6 +113,9 @@ struct PendingLaunch {
 
 /// Launch queue + scheduler-bridge.
 pub struct Launcher {
+    /// Active beat authority. `None` retains the explicit `now` tick
+    /// behavior used by isolated callers and test harnesses.
+    pulse: Option<Arc<dyn PulseSource>>,
     /// Per-track "currently-playing scene index" map.
     playing: HashMap<usize, usize>,
     /// Pending launches sorted by `fire_at`.
@@ -132,10 +137,70 @@ impl Launcher {
     #[must_use]
     pub fn new() -> Self {
         Self {
+            pulse: None,
             playing: HashMap::new(),
             queue: Vec::new(),
             audio_events: Vec::new(),
         }
+    }
+
+    /// Construct a launcher whose quantization follows `pulse`.
+    #[must_use]
+    pub fn with_pulse(pulse: Arc<dyn PulseSource>) -> Self {
+        Self {
+            pulse: Some(pulse),
+            ..Self::new()
+        }
+    }
+
+    /// Clear all launch state while retaining the wired pulse source.
+    pub fn reset(&mut self) {
+        self.playing.clear();
+        self.queue.clear();
+        self.audio_events.clear();
+    }
+
+    fn quantized_tick(&self, session: &Session, now: Ticks) -> Ticks {
+        let Some(pulse) = self.pulse.as_ref() else {
+            return session
+                .launch_quantize
+                .next_boundary(now, default_ppq(session), session.meter);
+        };
+        if matches!(
+            session.launch_quantize,
+            crate::session::LaunchQuantize::None
+        ) {
+            return now;
+        }
+
+        let frame = pulse.sample();
+        let step = match session.launch_quantize {
+            crate::session::LaunchQuantize::None => return now,
+            crate::session::LaunchQuantize::Bar => frame.quantum,
+            crate::session::LaunchQuantize::HalfBar => frame.quantum / 2.0,
+            crate::session::LaunchQuantize::Beat => 1.0,
+            crate::session::LaunchQuantize::Sixteenth => 0.25,
+        }
+        .max(1.0 / f64::from(default_ppq(session).max(1)));
+        let phase = if matches!(
+            session.launch_quantize,
+            crate::session::LaunchQuantize::Bar | crate::session::LaunchQuantize::HalfBar
+        ) {
+            frame.phase.rem_euclid(step)
+        } else {
+            frame.beat.rem_euclid(step)
+        };
+        let epsilon = 1e-7;
+        let beats_until = if phase <= epsilon || step - phase <= epsilon {
+            0.0
+        } else {
+            step - phase
+        };
+        now.saturating_add(
+            (beats_until * f64::from(default_ppq(session)))
+                .ceil()
+                .max(0.0) as Ticks,
+        )
     }
 
     /// Drain the audio-clip playback edits accumulated since the last
@@ -182,10 +247,7 @@ impl Launcher {
             // tell a skipped launch from one queued at `now`.
             return Ok(LaunchOutcome::SkippedMuted);
         }
-        let fire_at =
-            session
-                .launch_quantize
-                .next_boundary(now, default_ppq(session), session.meter);
+        let fire_at = self.quantized_tick(session, now);
         // Single-clip-per-track: the new clip fully replaces whatever
         // this track was doing. Drop any pending launch for the track
         // (including a looping clip's self-requeue) and clear its
@@ -219,10 +281,7 @@ impl Launcher {
         if scene >= session.scenes.len() {
             return Err(LaunchError::NoScene(scene));
         }
-        let fire_at =
-            session
-                .launch_quantize
-                .next_boundary(now, default_ppq(session), session.meter);
+        let fire_at = self.quantized_tick(session, now);
         for (track_idx, t) in session.tracks.iter().enumerate() {
             if t.has_clip(scene) && !t.mute && !is_unplayable_audio(t, scene) {
                 // Single-clip-per-track: evict this track's prior
@@ -729,6 +788,31 @@ mod tests {
         // A flush before the boundary leaves the queue untouched.
         launcher.flush(&s, &engine, 500);
         assert_eq!(launcher.pending_count(), 1);
+    }
+
+    #[test]
+    fn internal_pulse_boundaries_match_transport_quantization() {
+        let mut s = test_session();
+        s.launch_quantize = LaunchQuantize::Bar;
+        let transport = Transport::new();
+        transport.set_ppq(480);
+        transport.set_meter(4, 4);
+
+        for now in [0, 1, 100, 500, 1919, 1920, 1921, 3839] {
+            transport.set_tick(now);
+            let pulse: Arc<dyn PulseSource> = Arc::new(transport.clone());
+            let mut launcher = Launcher::with_pulse(pulse);
+            let fire_at = launcher
+                .launch_clip(&s, 0, 0, now)
+                .unwrap()
+                .queued_tick()
+                .unwrap();
+            assert_eq!(
+                fire_at,
+                s.launch_quantize.next_boundary(now, 480, s.meter),
+                "boundary mismatch at tick {now}",
+            );
+        }
     }
 
     #[test]

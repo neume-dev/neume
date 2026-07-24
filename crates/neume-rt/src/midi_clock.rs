@@ -534,6 +534,9 @@ pub struct ClockInSnapshot {
     /// Most recent transport tick the slave received via SPP, or `-1`
     /// when no SPP has been seen this session.
     pub last_spp_tick: AtomicI64,
+    /// Clock-byte count captured with `last_spp_tick`, used to advance
+    /// the MIDI pulse position from that seek point.
+    pub spp_samples_consumed: AtomicU64,
 }
 
 impl ClockInSnapshot {
@@ -545,6 +548,7 @@ impl ClockInSnapshot {
             estimated_bpm_micro: AtomicU64::new(0),
             samples_consumed: AtomicU64::new(0),
             last_spp_tick: AtomicI64::new(-1),
+            spp_samples_consumed: AtomicU64::new(0),
         })
     }
 
@@ -566,7 +570,11 @@ impl ClockInSnapshot {
 
     /// Record the most recent SPP-driven tick jump.
     pub fn note_spp(&self, tick: i64) {
-        self.last_spp_tick.store(tick, Ordering::Relaxed);
+        self.spp_samples_consumed.store(
+            self.samples_consumed.load(Ordering::Relaxed),
+            Ordering::Relaxed,
+        );
+        self.last_spp_tick.store(tick, Ordering::Release);
     }
 }
 
