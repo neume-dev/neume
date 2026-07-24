@@ -24,6 +24,7 @@ pub mod lattice;
 pub mod monad;
 pub mod operad;
 pub mod sample_bank;
+pub mod schedule_delta;
 pub mod section_metadata;
 pub mod time_pattern;
 pub mod timeline_meter;

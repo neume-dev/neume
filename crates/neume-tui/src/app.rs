@@ -81,6 +81,47 @@ pub enum AppError {
     Bridge(#[from] anyhow::Error),
 }
 
+enum ReparseRuntimeUpdate {
+    Delta {
+        delta: neume_live::ScheduleDelta,
+        policy: neume_live::SwapPolicy,
+    },
+    Full {
+        program: Arc<neume_dsl::Program>,
+        name: String,
+    },
+}
+
+fn plan_reparse_runtime_update(
+    previous_schedule: Option<&neume_dsl::Schedule>,
+    new_schedule: Option<&neume_dsl::Schedule>,
+    previous_session: Option<&neume_live::Session>,
+    new_session: &neume_live::Session,
+    program: &Arc<neume_dsl::Program>,
+    label: &str,
+) -> Option<ReparseRuntimeUpdate> {
+    match (previous_schedule, new_schedule, previous_session) {
+        (Some(old_schedule), Some(new_schedule), Some(old_session)) => {
+            let delta = neume_live::diff_schedules(old_schedule, new_schedule);
+            if neume_live::swap::session_matches_delta(old_session, new_session, &delta) {
+                (!delta.is_identity()).then_some(ReparseRuntimeUpdate::Delta {
+                    delta,
+                    policy: neume_live::SwapPolicy::Boundary(new_session.launch_quantize),
+                })
+            } else {
+                Some(ReparseRuntimeUpdate::Full {
+                    program: Arc::clone(program),
+                    name: label.to_owned(),
+                })
+            }
+        }
+        _ => Some(ReparseRuntimeUpdate::Full {
+            program: Arc::clone(program),
+            name: label.to_owned(),
+        }),
+    }
+}
+
 /// Mode discriminator re-exported as a convenience for callers; the
 /// canonical type lives on [`crate::bridge::snapshot::Mode`].
 pub use crate::bridge::snapshot::Mode as TuiMode;
@@ -1097,8 +1138,18 @@ impl App {
                 .map_err(|error| AppError::Bridge(anyhow!(error)))?;
         }
         self.modified = false;
-        self.snapshot
-            .push_message(format!("saved {}", path.display()), false);
+        match self.reparse() {
+            Ok(()) => self
+                .snapshot
+                .push_message(format!("saved {}", path.display()), false),
+            Err(error) => self.snapshot.push_message(
+                format!(
+                    "saved {}; live reparse failed, runtime unchanged: {error}",
+                    path.display()
+                ),
+                true,
+            ),
+        }
         Ok(())
     }
 
@@ -1200,6 +1251,8 @@ impl App {
     pub fn reparse(&mut self) -> Result<(), AppError> {
         let label = self.label_for_status();
         let source = self.current_source();
+        let previous_schedule = self.snapshot.schedule.clone();
+        let previous_session = self.snapshot.session.clone();
         // Refresh the playback-highlight span tables. Both helpers
         // walk `neume_grammar::LANGUAGE` directly via tree-sitter;
         // neither touches the panproto registry, so this is cheap
@@ -1248,8 +1301,19 @@ impl App {
         self.snapshot.program = Some(Arc::clone(&loaded.program));
         self.snapshot.schedule = loaded.schedule.as_ref().map(Arc::clone);
         self.snapshot.loaded = Some(loaded.clone());
+        let mut runtime_update = None;
         match session_from_program(loaded.program.as_ref(), &label) {
             Ok(session) => {
+                if loaded.schedule_error.is_none() {
+                    runtime_update = plan_reparse_runtime_update(
+                        previous_schedule.as_deref(),
+                        loaded.schedule.as_deref(),
+                        previous_session.as_deref(),
+                        &session,
+                        &loaded.program,
+                        &label,
+                    );
+                }
                 let session = Arc::new(session);
                 let count = session.track_count();
                 if self.snapshot.track_states.len() != count {
@@ -1265,6 +1329,23 @@ impl App {
         if let Some(err) = &loaded.schedule_error {
             self.snapshot.push_message(err.clone(), true);
         } else {
+            if let (Some(runtime), Some(update)) = (self.runtime.as_ref(), runtime_update) {
+                match update {
+                    ReparseRuntimeUpdate::Delta { delta, policy } => {
+                        runtime.apply_delta(delta, policy);
+                    }
+                    ReparseRuntimeUpdate::Full { program, name } => {
+                        match session_and_plugins_from_program(program.as_ref(), &name) {
+                            Ok((session, plugins)) => {
+                                runtime.load_session_with_plugins(session, plugins);
+                            }
+                            Err(error) => self
+                                .snapshot
+                                .push_message(format!("runtime reload: {error}"), true),
+                        }
+                    }
+                }
+            }
             self.snapshot.push_message("reparsed", false);
         }
         self.checkpoint_source("reparse");
@@ -2939,6 +3020,60 @@ fn resolve_project_source(project_path: &Path, source_file: &str) -> PathBuf {
 mod tests {
     use super::*;
     use crate::event::key;
+
+    fn scheduled_program(source: &str) -> (Arc<neume_dsl::Program>, Arc<neume_dsl::Schedule>) {
+        let program = Arc::new(neume_dsl::parse(source).unwrap());
+        let schedule = Arc::new(neume_dsl::schedule(program.as_ref()).unwrap());
+        (program, schedule)
+    }
+
+    #[test]
+    fn reparse_plan_changes_only_the_edited_voice() {
+        let (old_program, old_schedule) =
+            scheduled_program("voice a on default = \"60\"\nvoice b on default = \"62\"\n");
+        let (new_program, new_schedule) =
+            scheduled_program("voice a on default = \"60\"\nvoice b on default = \"64\"\n");
+        let old_session = session_from_program(old_program.as_ref(), "same").unwrap();
+        let new_session = session_from_program(new_program.as_ref(), "same").unwrap();
+
+        let plan = plan_reparse_runtime_update(
+            Some(&old_schedule),
+            Some(&new_schedule),
+            Some(&old_session),
+            &new_session,
+            &new_program,
+            "same",
+        );
+        let Some(ReparseRuntimeUpdate::Delta { delta, policy }) = plan else {
+            panic!("body-only edit should take sparse delta path");
+        };
+        assert_eq!(delta.changed_voices().collect::<Vec<_>>(), vec!["b"]);
+        assert_eq!(
+            policy,
+            neume_live::SwapPolicy::Boundary(new_session.launch_quantize)
+        );
+    }
+
+    #[test]
+    fn reparse_plan_uses_full_reload_for_structural_edit() {
+        let (old_program, old_schedule) = scheduled_program("voice a on default = \"60\"\n");
+        let (new_program, new_schedule) =
+            scheduled_program("voice a on default = \"60\"\nvoice b on default = \"62\"\n");
+        let old_session = session_from_program(old_program.as_ref(), "same").unwrap();
+        let new_session = session_from_program(new_program.as_ref(), "same").unwrap();
+
+        assert!(matches!(
+            plan_reparse_runtime_update(
+                Some(&old_schedule),
+                Some(&new_schedule),
+                Some(&old_session),
+                &new_session,
+                &new_program,
+                "same",
+            ),
+            Some(ReparseRuntimeUpdate::Full { .. })
+        ));
+    }
 
     #[test]
     fn open_command_bar_changes_focus() {

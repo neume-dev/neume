@@ -58,6 +58,7 @@ use crate::monitors::{MonitorEvent, MonitorTaps, resolve_event_source};
 use crate::param_runtime::{Evaluator, ParamMapping};
 use crate::routing::MixDown;
 use crate::session::{MidiClockSessionConfig, Session, SessionTempoMap};
+use crate::swap::{ScheduleDelta, SwapPolicy};
 use crate::track::SendMode;
 use crate::undo::{
     EditRecord, LauncherTrackState, ParamMappingSnapshot, UndoManager, UndoableCommand,
@@ -316,6 +317,13 @@ pub enum Command {
     DisableLink,
     /// Set the phase / launch quantum in quarter-note beats.
     SetClockQuantum(f64),
+    /// Stage a sparse per-voice schedule edit under a musical swap policy.
+    ApplyDelta {
+        /// Sparse schedule change.
+        delta: Box<ScheduleDelta>,
+        /// Boundary / transition policy.
+        policy: SwapPolicy,
+    },
     /// Schedule a single clip launch.
     LaunchClip {
         /// Track row.
@@ -834,6 +842,8 @@ struct AudioWorld {
     mixdown: MixDown,
     mixdown_sample_rate: f32,
     launcher: Launcher,
+    /// Sparse edits waiting for their policy-resolved musical boundary.
+    pending_swaps: Vec<PendingScheduleSwap>,
     session: Session,
     audio_recorder: Option<LoopRecorder>,
     active_recording: Option<usize>,
@@ -903,6 +913,11 @@ struct AudioWorld {
     /// / COM release and large sample-buffer frees never run in the cpal
     /// callback.
     deferred_teardown: Vec<SessionTeardown>,
+}
+
+struct PendingScheduleSwap {
+    delta: ScheduleDelta,
+    fire_at: Ticks,
 }
 
 /// Old session state handed from the audio thread to the dedicated
@@ -1597,6 +1612,7 @@ impl LiveRuntime {
             mixdown,
             mixdown_sample_rate: 0.0,
             launcher,
+            pending_swaps: Vec::new(),
             session: session_for_audio,
             audio_recorder,
             active_recording,
@@ -1963,6 +1979,17 @@ impl LiveRuntime {
     /// Set the beat quantum used by Link and launch quantization.
     pub fn set_clock_quantum(&self, quantum: f64) {
         self.nudge(Command::SetClockQuantum(quantum));
+    }
+
+    /// Stage a sparse schedule edit without replacing the live session.
+    pub fn apply_delta(&self, delta: ScheduleDelta, policy: SwapPolicy) {
+        if delta.is_identity() {
+            return;
+        }
+        self.nudge(Command::ApplyDelta {
+            delta: Box::new(delta),
+            policy,
+        });
     }
 
     /// Toggle a track's mute flag.
@@ -2979,6 +3006,7 @@ fn render_offline_inner(
         mixdown,
         mixdown_sample_rate: 0.0,
         launcher,
+        pending_swaps: Vec::new(),
         session,
         audio_recorder: None,
         active_recording: None,
@@ -3538,6 +3566,71 @@ fn make_block_fn(world: Arc<Mutex<AudioWorld>>, deps: AudioDeps) -> BlockFn {
     })
 }
 
+fn apply_due_schedule_swaps(world: &mut AudioWorld, engine: &Engine, now: Ticks) {
+    let first_future = world
+        .pending_swaps
+        .iter()
+        .position(|swap| swap.fire_at > now)
+        .unwrap_or(world.pending_swaps.len());
+    let due: Vec<PendingScheduleSwap> = world.pending_swaps.drain(..first_future).collect();
+    for swap in due {
+        let mut playing = Vec::new();
+        for (voice_name, voice_delta) in &swap.delta.per_voice {
+            let Some((track_index, track)) = world
+                .session
+                .tracks
+                .iter()
+                .enumerate()
+                .find(|(_, track)| track.name == *voice_name)
+            else {
+                continue;
+            };
+            if let Some(scene) = world.launcher.playing_scene(track_index) {
+                playing.push((track_index, scene));
+            }
+            let mut released = std::collections::HashSet::new();
+            for event in voice_delta.removed.events() {
+                if !released.insert((event.channel(), event.pitch())) {
+                    continue;
+                }
+                engine.schedule(
+                    now,
+                    SchedEvent::NoteOff {
+                        channel: event.channel(),
+                        key: event.pitch(),
+                        velocity: 0,
+                        destination: track.output.clone(),
+                    },
+                );
+            }
+        }
+
+        let changed_tracks = swap.delta.apply_to_session(&mut world.session);
+        for (track, scene) in playing {
+            if !changed_tracks.contains(&track) {
+                continue;
+            }
+            world.launcher.stop_track(track);
+            let _ = world
+                .launcher
+                .launch_clip_at(&world.session, track, scene, now);
+        }
+    }
+}
+
+fn schedule_swap_fire_tick(
+    policy: SwapPolicy,
+    launcher: &Launcher,
+    session: &Session,
+    ppq: u32,
+    now: Ticks,
+) -> Ticks {
+    match policy {
+        SwapPolicy::Cut | SwapPolicy::Crossfade { .. } => now,
+        SwapPolicy::Boundary(quantize) => launcher.next_boundary(quantize, session.meter, ppq, now),
+    }
+}
+
 /// One audio-block step. Drains the command channel, services
 /// modulations and cue triggers, dispatches events to the synth, and
 /// renders the mix-down. Called from the cpal callback with `world`
@@ -3632,6 +3725,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
         }
         if matches!(cmd, Command::LoadSession(_)) {
             session_swapped = true;
+            world.pending_swaps.clear();
         }
         // Plugin-host mutations need a mutable borrow into
         // `world.plugins`, which would clash with `apply_command`'s
@@ -3639,6 +3733,38 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
         // Route the plugin variants directly here so each command
         // holds exactly one mutable borrow at a time.
         match cmd {
+            Command::ApplyDelta { delta, policy } => {
+                let delta = *delta;
+                if let SwapPolicy::Crossfade { over } = policy
+                    && over > 0
+                {
+                    let (transition, finish) = delta.crossfade_steps(over);
+                    if !transition.is_identity() {
+                        world.pending_swaps.push(PendingScheduleSwap {
+                            delta: transition,
+                            fire_at: window.start_tick,
+                        });
+                    }
+                    if !finish.is_identity() {
+                        world.pending_swaps.push(PendingScheduleSwap {
+                            delta: finish,
+                            fire_at: window.start_tick.saturating_add(over),
+                        });
+                    }
+                } else {
+                    let fire_at = schedule_swap_fire_tick(
+                        policy,
+                        &world.launcher,
+                        &world.session,
+                        transport_for_audio.ppq(),
+                        window.start_tick,
+                    );
+                    world
+                        .pending_swaps
+                        .push(PendingScheduleSwap { delta, fire_at });
+                }
+                world.pending_swaps.sort_by_key(|swap| swap.fire_at);
+            }
             Command::SetClockAuthority(authority) => deps.pulse.set_authority(authority),
             Command::EnableLink => deps.pulse.enable_link(),
             Command::DisableLink => deps.pulse.disable_link(),
@@ -3702,6 +3828,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 // (synth + plugin instruments) before adopting the new
                 // session / plugin sidecar.
                 world.launcher.reset();
+                world.pending_swaps.clear();
                 // The fresh launcher discards any queued audio-clip stop
                 // events, so drop the mix-down's voices directly; the new
                 // session launches its own on the next flush.
@@ -3766,6 +3893,8 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     {
         world.mixdown.rebuild(&world.session);
     }
+
+    apply_due_schedule_swaps(world, engine_for_audio, window.start_tick);
 
     // Drain every open MIDI input ring and dispatch matched routes.
     // We hold the lock only long enough to copy out the per-input
@@ -5175,7 +5304,8 @@ fn apply_command(
         | Command::SetClockAuthority(_)
         | Command::EnableLink
         | Command::DisableLink
-        | Command::SetClockQuantum(_) => {
+        | Command::SetClockQuantum(_)
+        | Command::ApplyDelta { .. } => {
             // Plugin and pulse mutations are routed through `audio_tick`,
             // which owns their shared sidecars. The arm exists so future
             // direct callers get a clear no-op.
@@ -6325,6 +6455,26 @@ mod tests {
             &metrics,
         );
         assert_eq!(session.launch_quantize, LaunchQuantize::Bar);
+    }
+
+    #[test]
+    fn schedule_swap_bar_policy_resolves_next_bar() {
+        let session = two_track_session();
+        let launcher = Launcher::new();
+        assert_eq!(
+            schedule_swap_fire_tick(
+                SwapPolicy::Boundary(LaunchQuantize::Bar),
+                &launcher,
+                &session,
+                480,
+                500,
+            ),
+            1920,
+        );
+        assert_eq!(
+            schedule_swap_fire_tick(SwapPolicy::Cut, &launcher, &session, 480, 500),
+            500,
+        );
     }
 
     #[test]
@@ -8256,6 +8406,7 @@ mod tests {
             mixdown: MixDown::new(48_000.0, 256),
             mixdown_sample_rate: 48_000.0,
             launcher: Launcher::new(),
+            pending_swaps: Vec::new(),
             session: Session::new("t"),
             audio_recorder: None,
             active_recording: None,

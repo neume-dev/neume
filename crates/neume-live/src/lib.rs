@@ -46,6 +46,7 @@ pub mod project;
 pub mod routing;
 pub mod runtime;
 pub mod session;
+pub mod swap;
 pub mod track;
 pub mod undo;
 
@@ -75,6 +76,7 @@ pub use session::{
     ArrangementSection, DeviceBinding, InputRoute, InputSource, LaunchQuantize,
     MidiClockSessionConfig, Scene, Session, SessionTempoMap, SessionTempoPoint, SessionTempoRamp,
 };
+pub use swap::{ScheduleDelta, SwapPolicy, VoiceDelta, diff as diff_schedules};
 pub use track::{SendMode, SendSlot, Track, TrackKind};
 pub use undo::{
     DEFAULT_CAPACITY as UNDO_DEFAULT_CAPACITY, EditRecord, LauncherTrackState,

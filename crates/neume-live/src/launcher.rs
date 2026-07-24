@@ -160,30 +160,33 @@ impl Launcher {
         self.audio_events.clear();
     }
 
-    fn quantized_tick(&self, session: &Session, now: Ticks) -> Ticks {
+    /// Resolve a launch-grid boundary through the wired pulse authority.
+    #[must_use]
+    pub fn next_boundary(
+        &self,
+        quantize: crate::session::LaunchQuantize,
+        meter: neume_core::Meter,
+        ppq: u32,
+        now: Ticks,
+    ) -> Ticks {
         let Some(pulse) = self.pulse.as_ref() else {
-            return session
-                .launch_quantize
-                .next_boundary(now, default_ppq(session), session.meter);
+            return quantize.next_boundary(now, ppq, meter);
         };
-        if matches!(
-            session.launch_quantize,
-            crate::session::LaunchQuantize::None
-        ) {
+        if matches!(quantize, crate::session::LaunchQuantize::None) {
             return now;
         }
 
         let frame = pulse.sample();
-        let step = match session.launch_quantize {
+        let step = match quantize {
             crate::session::LaunchQuantize::None => return now,
             crate::session::LaunchQuantize::Bar => frame.quantum,
             crate::session::LaunchQuantize::HalfBar => frame.quantum / 2.0,
             crate::session::LaunchQuantize::Beat => 1.0,
             crate::session::LaunchQuantize::Sixteenth => 0.25,
         }
-        .max(1.0 / f64::from(default_ppq(session).max(1)));
+        .max(1.0 / f64::from(ppq.max(1)));
         let phase = if matches!(
-            session.launch_quantize,
+            quantize,
             crate::session::LaunchQuantize::Bar | crate::session::LaunchQuantize::HalfBar
         ) {
             frame.phase.rem_euclid(step)
@@ -196,10 +199,15 @@ impl Launcher {
         } else {
             step - phase
         };
-        now.saturating_add(
-            (beats_until * f64::from(default_ppq(session)))
-                .ceil()
-                .max(0.0) as Ticks,
+        now.saturating_add((beats_until * f64::from(ppq)).ceil().max(0.0) as Ticks)
+    }
+
+    fn quantized_tick(&self, session: &Session, now: Ticks) -> Ticks {
+        self.next_boundary(
+            session.launch_quantize,
+            session.meter,
+            default_ppq(session),
+            now,
         )
     }
 
@@ -248,6 +256,42 @@ impl Launcher {
             return Ok(LaunchOutcome::SkippedMuted);
         }
         let fire_at = self.quantized_tick(session, now);
+        self.enqueue_clip(track, scene, fire_at);
+        Ok(LaunchOutcome::Queued(fire_at))
+    }
+
+    /// Queue one clip at an exact tick, bypassing launch quantization.
+    ///
+    /// Used by schedule swaps after their policy has already resolved the
+    /// shared musical boundary.
+    pub fn launch_clip_at(
+        &mut self,
+        session: &Session,
+        track: usize,
+        scene: usize,
+        fire_at: Ticks,
+    ) -> Result<LaunchOutcome, LaunchError> {
+        let t = session
+            .tracks
+            .get(track)
+            .ok_or(LaunchError::NoTrack(track))?;
+        if scene >= session.scenes.len() {
+            return Err(LaunchError::NoScene(scene));
+        }
+        if !t.has_clip(scene) {
+            return Err(LaunchError::EmptySlot { track, scene });
+        }
+        if is_unplayable_audio(t, scene) {
+            return Err(LaunchError::EmptyAudioClip { track, scene });
+        }
+        if t.mute {
+            return Ok(LaunchOutcome::SkippedMuted);
+        }
+        self.enqueue_clip(track, scene, fire_at);
+        Ok(LaunchOutcome::Queued(fire_at))
+    }
+
+    fn enqueue_clip(&mut self, track: usize, scene: usize, fire_at: Ticks) {
         // Single-clip-per-track: the new clip fully replaces whatever
         // this track was doing. Drop any pending launch for the track
         // (including a looping clip's self-requeue) and clear its
@@ -266,7 +310,6 @@ impl Launcher {
             intensity: None,
         });
         self.queue.sort_by_key(|p| p.fire_at);
-        Ok(LaunchOutcome::Queued(fire_at))
     }
 
     /// Queue a full-scene launch: fire every non-empty slot in
