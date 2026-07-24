@@ -23,6 +23,7 @@ pub mod groupoid;
 pub mod lattice;
 pub mod monad;
 pub mod operad;
+pub mod perf_log;
 pub mod sample_bank;
 pub mod schedule_delta;
 pub mod section_metadata;

@@ -3,6 +3,94 @@
 use assert_cmd::Command;
 use predicates::prelude::*;
 
+#[test]
+fn replay_help_documents_performance_source_and_output() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["replay", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("<PERFORMANCE>"))
+        .stdout(predicate::str::contains("--source <SOURCE>"))
+        .stdout(predicate::str::contains("--output <OUTPUT>"));
+}
+
+#[test]
+fn replay_writes_identical_midi_and_prints_transcript() {
+    let dir = tempfile::tempdir().unwrap();
+    let source_path = dir.path().join("set.neu");
+    let log_path = dir.path().join("set.neume-perf");
+    let first_midi = dir.path().join("first.mid");
+    let second_midi = dir.path().join("second.mid");
+    let source = "@bpm 120\nvoice lead on default = \"60 62\"\n";
+    std::fs::write(&source_path, source).unwrap();
+
+    let log = neume_live::PerformanceLog {
+        header: neume_live::LogHeader {
+            source_hash: neume_live::sha256_hex(source.as_bytes()),
+            project_hash: "cli-replay-test".to_owned(),
+            seed: 7,
+            head_revision: None,
+            created_ns: 1,
+        },
+        entries: vec![
+            neume_live::LogEntry {
+                tick: 0,
+                wall_ns: 0,
+                cmd: neume_live::LoggedCommand::Play,
+            },
+            neume_live::LogEntry {
+                tick: 0,
+                wall_ns: 1,
+                cmd: neume_live::LoggedCommand::SetLaunchQuantize {
+                    quantize: neume_live::LaunchQuantize::None,
+                },
+            },
+            neume_live::LogEntry {
+                tick: 0,
+                wall_ns: 2,
+                cmd: neume_live::LoggedCommand::LaunchClip { track: 0, scene: 0 },
+            },
+            neume_live::LogEntry {
+                tick: 480,
+                wall_ns: 3,
+                cmd: neume_live::LoggedCommand::SetVolume { track: 0, db: -6.0 },
+            },
+            neume_live::LogEntry {
+                tick: 960,
+                wall_ns: 4,
+                cmd: neume_live::LoggedCommand::Stop,
+            },
+        ],
+    };
+    log.save(&log_path).unwrap();
+
+    for output in [&first_midi, &second_midi] {
+        Command::cargo_bin("neume")
+            .unwrap()
+            .args([
+                "replay",
+                log_path.to_str().unwrap(),
+                "--source",
+                source_path.to_str().unwrap(),
+                "-o",
+                output.to_str().unwrap(),
+            ])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("play"))
+            .stdout(predicate::str::contains("launch clip 0:0"))
+            .stdout(predicate::str::contains("volume 0 -6 dB"))
+            .stdout(predicate::str::contains("stop"));
+    }
+
+    let first = std::fs::read(first_midi).unwrap();
+    let second = std::fs::read(second_midi).unwrap();
+    assert!(!first.is_empty());
+    assert!(first.starts_with(b"MThd"));
+    assert_eq!(first, second);
+}
+
 fn sample_pattern_json() -> String {
     r#"{
         "events": [

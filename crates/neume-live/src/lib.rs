@@ -42,6 +42,7 @@ pub mod live_plugins;
 pub mod mixer;
 pub mod monitors;
 pub mod param_runtime;
+pub mod perf_log;
 pub mod project;
 pub mod routing;
 pub mod runtime;
@@ -63,6 +64,9 @@ pub use monitors::{
     resolve_event_source,
 };
 pub use param_runtime::{Evaluator as ParamEvaluator, LfoShape, ParamMapping, ParamRuntimeError};
+pub use perf_log::{
+    LogEntry, LogHeader, LoggedCommand, PerfLogError, PerformanceLog, ReplayResult,
+};
 pub use project::{
     ApplyDiagnostic as ProjectApplyDiagnostic, AudioTakeState, ClickState, GroupState, Project,
     ProjectError, TakeLoadDiagnostic, TrackPluginParams, sha256_hex,

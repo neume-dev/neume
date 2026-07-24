@@ -28,6 +28,7 @@
 
 use neume_dsl::ast::{Expr, KwArg, Stmt};
 use neume_rt::plugin_host::PluginHost;
+use serde::{Deserialize, Serialize};
 
 /// Errors raised while compiling a parameter-mapping expression.
 #[derive(Debug, Clone, thiserror::Error)]
@@ -152,7 +153,8 @@ pub struct DrumModMapping {
 }
 
 /// A compiled evaluator that produces a parameter value on demand.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Evaluator {
     /// Constant value (already in plain parameter units).
     Constant(f32),
@@ -183,7 +185,8 @@ pub enum Evaluator {
 }
 
 /// LFO waveform identifier.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LfoShape {
     /// Sine wave (default).
     Sine,

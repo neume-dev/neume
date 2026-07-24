@@ -29,6 +29,8 @@
 use std::collections::VecDeque;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
+
 use crate::param_runtime::Evaluator;
 use crate::runtime::Command;
 use crate::session::{LaunchQuantize, Session};
@@ -40,7 +42,7 @@ pub const DEFAULT_CAPACITY: usize = 100;
 /// Snapshot of a track's launcher state captured before a launch /
 /// stop so the inverse can restore the prior playing / pending
 /// configuration.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LauncherTrackState {
     /// Track index.
     pub track: usize,

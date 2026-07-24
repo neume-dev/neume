@@ -22,6 +22,7 @@ pub mod parse;
 pub mod play;
 pub mod plugin;
 pub mod recipes;
+pub mod replay;
 pub mod save_project;
 pub mod source;
 pub mod tunings;
@@ -91,6 +92,8 @@ pub enum Command {
     History(history::HistoryArgs),
     /// Enumerate the panproto-lens-backed lens registry.
     Lenses(lenses::LensesArgs),
+    /// Replay a recorded performance and write a deterministic MIDI rendering.
+    Replay(replay::ReplayArgs),
 }
 
 /// Errors surfaced by the CLI library.
@@ -206,5 +209,6 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::Olog(args) => olog::run(args),
         Command::History(args) => history::run(args),
         Command::Lenses(args) => lenses::run(args),
+        Command::Replay(args) => replay::run(args),
     }
 }

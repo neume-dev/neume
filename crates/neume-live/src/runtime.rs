@@ -32,6 +32,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use crossbeam_channel::{Receiver, SendTimeoutError, Sender, TrySendError, bounded};
 
@@ -56,6 +57,7 @@ use crate::launcher::Launcher;
 use crate::live_plugins::LivePlugins;
 use crate::monitors::{MonitorEvent, MonitorTaps, resolve_event_source};
 use crate::param_runtime::{Evaluator, ParamMapping};
+use crate::perf_log::{LogEntry, LogHeader, LoggedCommand, PerformanceLog};
 use crate::routing::MixDown;
 use crate::session::{MidiClockSessionConfig, Session, SessionTempoMap};
 use crate::swap::{ScheduleDelta, SwapPolicy};
@@ -1266,6 +1268,10 @@ pub struct LiveRuntime {
     /// Command-level undo manager. Locked on the control thread when
     /// pushing / inverting; never touched from the audio thread.
     undo_manager: Mutex<UndoManager>,
+    /// Optional append-only performance recorder. This mutex is touched
+    /// only by control-thread command delivery and never by the audio
+    /// callback.
+    performance_recorder: Mutex<Option<ActivePerformanceRecorder>>,
     /// Optional handle to the main-thread window manager. When
     /// present, [`LiveRuntime::open_plugin_gui`] routes through it; when
     /// absent, GUI opens surface a diagnostic and do nothing.
@@ -1289,6 +1295,11 @@ pub struct LiveRuntime {
     /// plugin sidecar handed over on each session swap. Joined in
     /// `Drop` so it never outlives the runtime.
     teardown_handle: Option<std::thread::JoinHandle<()>>,
+}
+
+struct ActivePerformanceRecorder {
+    log: PerformanceLog,
+    started: Instant,
 }
 
 /// Spawn the dedicated teardown thread and return its shutdown flag,
@@ -1717,6 +1728,7 @@ impl LiveRuntime {
             pulse,
             midi_inputs,
             undo_manager: Mutex::new(UndoManager::new()),
+            performance_recorder: Mutex::new(None),
             window_handle,
             has_clock_master,
             clock_in_snapshot,
@@ -1740,6 +1752,45 @@ impl LiveRuntime {
     #[must_use]
     pub fn has_clock_master(&self) -> bool {
         self.has_clock_master
+    }
+
+    /// Arm append-only performance recording on the control thread.
+    ///
+    /// Starting again replaces the prior in-memory recording. Call
+    /// [`Self::stop_recording`] first when the current word must be kept.
+    pub fn start_recording(&self, header: LogHeader) {
+        if let Ok(mut recorder) = self.performance_recorder.lock() {
+            *recorder = Some(ActivePerformanceRecorder {
+                log: PerformanceLog::new(header),
+                started: Instant::now(),
+            });
+        }
+    }
+
+    /// Stop recording and return the completed command word.
+    #[must_use]
+    pub fn stop_recording(&self) -> Option<PerformanceLog> {
+        self.performance_recorder
+            .lock()
+            .ok()
+            .and_then(|mut recorder| recorder.take().map(|active| active.log))
+    }
+
+    fn record_delivered_command(&self, command: Option<LoggedCommand>) {
+        let Some(command) = command else {
+            return;
+        };
+        let Ok(mut recorder) = self.performance_recorder.lock() else {
+            return;
+        };
+        let Some(active) = recorder.as_mut() else {
+            return;
+        };
+        active.log.entries.push(LogEntry {
+            tick: self.transport.tick(),
+            wall_ns: u64::try_from(active.started.elapsed().as_nanos()).unwrap_or(u64::MAX),
+            cmd: command,
+        });
     }
 
     /// Build and start a runtime wired to a main-thread window manager
@@ -2495,9 +2546,12 @@ impl LiveRuntime {
     /// bursts and undo inverses use [`Self::send`] / [`Self::deliver`]
     /// instead, which block briefly and surface a typed error.
     fn nudge(&self, cmd: Command) {
+        let logged = LoggedCommand::from_command(&cmd);
         // Droppable by design: single interactive gesture, user repeats
         // if the channel is transiently full.
-        let _ = self.cmd_tx.try_send(cmd);
+        if self.cmd_tx.try_send(cmd).is_ok() {
+            self.record_delivered_command(logged);
+        }
     }
 
     /// Hand a must-deliver [`Command`] to the audio thread, blocking
@@ -2506,12 +2560,17 @@ impl LiveRuntime {
     /// saturated past [`MUST_DELIVER_TIMEOUT`], so callers can surface
     /// the failure instead of silently losing state.
     fn deliver(&self, cmd: Command) -> Result<(), DeliveryError> {
-        deliver_command(
+        let logged = LoggedCommand::from_command(&cmd);
+        let result = deliver_command(
             &self.cmd_tx,
             self.audio_stream_failed(),
             MUST_DELIVER_TIMEOUT,
             cmd,
-        )
+        );
+        if result.is_ok() {
+            self.record_delivered_command(logged);
+        }
+        result
     }
 
     /// Send a raw [`Command`] with must-deliver semantics. Use the
@@ -5351,6 +5410,26 @@ fn apply_command(
     }
 }
 
+/// Apply one deterministic command against the existing runtime state
+/// transition without constructing an audio device or synth.
+pub(crate) fn apply_headless_command(
+    cmd: Command,
+    transport: &Transport,
+    engine: &Engine,
+    launcher: &mut Launcher,
+    session: &mut Session,
+) {
+    apply_command(
+        cmd,
+        transport,
+        engine,
+        launcher,
+        session,
+        None,
+        &Metrics::new(),
+    );
+}
+
 /// Dispatch the plugin-host commands against the runtime's
 /// [`LivePlugins`] sidecar. Returns `true` when the command was a
 /// plugin variant (and therefore handled); `false` lets the caller
@@ -6474,6 +6553,55 @@ mod tests {
         assert_eq!(
             schedule_swap_fire_tick(SwapPolicy::Cut, &launcher, &session, 480, 500),
             500,
+        );
+    }
+
+    #[test]
+    fn performance_recorder_taps_successful_control_commands_in_order() {
+        let Ok(runtime) = LiveRuntime::start(two_track_session(), &RuntimeOptions::default())
+        else {
+            // Headless CI hosts may expose no cpal output device.
+            return;
+        };
+        runtime.start_recording(LogHeader {
+            source_hash: "source".to_owned(),
+            project_hash: "project".to_owned(),
+            seed: 42,
+            head_revision: None,
+            created_ns: 1,
+        });
+
+        runtime.play();
+        runtime.launch_clip(0, 0);
+        runtime.set_volume(0, -6.0);
+        runtime.fire_cue("drop");
+        runtime.stop();
+
+        let log = runtime.stop_recording().expect("recording was armed");
+        assert_eq!(
+            log.entries
+                .iter()
+                .map(|entry| &entry.cmd)
+                .collect::<Vec<_>>(),
+            vec![
+                &LoggedCommand::Play,
+                &LoggedCommand::LaunchClip { track: 0, scene: 0 },
+                &LoggedCommand::SetVolume { track: 0, db: -6.0 },
+                &LoggedCommand::FireCue {
+                    name: "drop".to_owned(),
+                },
+                &LoggedCommand::Stop,
+            ]
+        );
+        assert!(
+            log.entries
+                .windows(2)
+                .all(|pair| pair[0].tick <= pair[1].tick)
+        );
+        assert!(
+            log.entries
+                .windows(2)
+                .all(|pair| pair[0].wall_ns <= pair[1].wall_ns)
         );
     }
 

@@ -475,6 +475,15 @@ impl Launcher {
         self.queue.len()
     }
 
+    /// Earliest queued launch tick, if any.
+    ///
+    /// Headless replay uses this to advance directly between musical
+    /// boundaries without scanning every intervening tick.
+    #[must_use]
+    pub fn next_pending_tick(&self) -> Option<Ticks> {
+        self.queue.first().map(|pending| pending.fire_at)
+    }
+
     /// Drop every pending launch and clear the "currently-playing"
     /// state. Used by transport seek / rewind to reset the launcher
     /// to a clean slate; the caller is responsible for re-arming
