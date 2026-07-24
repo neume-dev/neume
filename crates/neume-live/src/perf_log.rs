@@ -6,7 +6,7 @@ use std::io::{BufReader, BufWriter};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use neume_core::ticks::{BAR, Ticks};
+use neume_core::ticks::Ticks;
 use neume_core::{MidiEvent, Pattern};
 use neume_rt::{DEFAULT_PPQ, Engine, SchedEvent, TempoMap, Transport};
 use serde::{Deserialize, Serialize};
@@ -806,6 +806,7 @@ pub fn replay(log: &PerformanceLog, source: &str) -> Result<ReplayResult, PerfLo
     let transport = Transport::new();
     transport.set_ppq(DEFAULT_PPQ);
     transport.set_meter(session.meter.beats_per_bar, session.meter.beat_unit);
+    transport.set_cycle_ticks(session.bar_ticks(transport.ppq()));
     transport.set_bpm(schedule.bpm);
     let engine = Engine::new(transport.clone());
     let mut launcher = Launcher::new();
@@ -826,7 +827,7 @@ pub fn replay(log: &PerformanceLog, source: &str) -> Result<ReplayResult, PerfLo
     let end_tick = if final_is_stop {
         max_logged_tick.saturating_add(1)
     } else {
-        max_logged_tick.saturating_add(session.bar_ticks(DEFAULT_PPQ).max(BAR))
+        max_logged_tick.saturating_add(session.bar_ticks(DEFAULT_PPQ))
     };
 
     let mut cursor = 0;

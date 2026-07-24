@@ -54,12 +54,15 @@ pub struct ExportArgs {
 /// `@meter` and tempo timeline, forwarded from a `.neu` schedule into
 /// the export writers. Empty (and 4/4) for JSON input, which carries no
 /// directives.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 struct ExportMeta {
     title: String,
     composer: String,
     album: String,
     meter: neume_core::ticks::Meter,
+    cycle: Option<neume_core::CycleForm>,
+    /// Authoritative grouped-cycle length, scaled to the output PPQ.
+    bar_ticks: neume_core::ticks::Ticks,
     /// Sampled tempo staircase for the MIDI conductor track. Empty when
     /// the program declares no tempo automation (a single constant BPM
     /// then rides the `bpm` argument, honouring any `--bpm` override).
@@ -69,6 +72,21 @@ struct ExportMeta {
     /// sampled across the arrangement. Empty for JSON input and for a
     /// program that declares no automation or modulation.
     controls: Vec<neume_output::ControlPattern>,
+}
+
+impl Default for ExportMeta {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            composer: String::new(),
+            album: String::new(),
+            meter: neume_core::ticks::Meter::standard(),
+            cycle: None,
+            bar_ticks: neume_core::ticks::BAR,
+            tempo: Vec::new(),
+            controls: Vec::new(),
+        }
+    }
 }
 
 /// Build the CC control streams the MIDI exporter merges into the
@@ -310,7 +328,7 @@ fn load_single(
         .ok_or_else(|| CliError::UnknownVoice {
             name: chosen.to_owned(),
         })?;
-    let total = arrangement_total_ticks(sched);
+    let total = arrangement_total_ticks(sched, ppq);
     let end_tick = if total > 0 { Some(total) } else { None };
     // Engage the tempo staircase only when the program declares real
     // automation (more than the seed point). A single constant tempo
@@ -335,6 +353,8 @@ fn load_single(
         composer: sched.composer.clone(),
         album: sched.album.clone(),
         meter: neume_dsl::schedule_meter(sched.meter),
+        cycle: Some(scaled_cycle(sched, ppq)),
+        bar_ticks: scaled_cycle_ticks(sched, ppq),
         tempo,
         controls,
     };
@@ -353,7 +373,7 @@ fn emit_multi(
     ppq: u32,
 ) -> Result<(), CliError> {
     let meter = neume_dsl::schedule_meter(sched.meter);
-    let total = arrangement_total_ticks(sched);
+    let total = arrangement_total_ticks(sched, ppq);
     let min_end_tick = if total > 0 { Some(total) } else { None };
     let voices: Vec<(&str, &Pattern<MidiEvent>)> =
         sched.voices.iter().map(|(k, v)| (k.as_str(), v)).collect();
@@ -362,6 +382,7 @@ fn emit_multi(
     } else {
         sched.title.as_str()
     };
+    let output_cycle = scaled_cycle(sched, ppq);
     match args.format {
         Format::Midi => {
             let tempo = if sched.tempo.len() > 1 {
@@ -390,6 +411,7 @@ fn emit_multi(
                 composer: sched.composer.as_str(),
                 album: sched.album.as_str(),
                 meter,
+                cycle: Some(&output_cycle),
                 tempo: &tempo,
             };
             neume_output::write_multi_voice_midi(
@@ -413,7 +435,7 @@ fn emit_multi(
                 part_id: "P1",
                 divisions: ppq,
                 ppq,
-                bar_ticks: neume_dsl::meter_bar_ticks(meter, ppq),
+                bar_ticks: scaled_cycle_ticks(sched, ppq),
                 meter,
                 work_title: sched.title.as_str(),
             };
@@ -423,7 +445,7 @@ fn emit_multi(
             let opts = neume_output::RppOptions {
                 bpm,
                 ppq,
-                bar_ticks: neume_dsl::meter_bar_ticks(meter, ppq),
+                bar_ticks: scaled_cycle_ticks(sched, ppq),
                 project_title,
             };
             neume_output::write_rpp(&voices, &args.output, &opts)?;
@@ -436,15 +458,34 @@ fn emit_multi(
 /// Returns the rightmost section's end-bar times the bar tick count,
 /// or 0 if no sections have an explicit bar range. This is the SMF
 /// EOT target so every per-voice export ends at the same tick.
-fn arrangement_total_ticks(sched: &neume_dsl::Schedule) -> neume_core::ticks::Ticks {
-    let bar_ticks = neume_dsl::meter_bar_ticks(neume_dsl::schedule_meter(sched.meter), sched.ppq);
+fn scaled_cycle(sched: &neume_dsl::Schedule, ppq: u32) -> neume_core::CycleForm {
+    let pulse_count = sched.cycle.pulse_count().max(1);
+    let scaled =
+        i128::from(sched.cycle.pulse_ticks()) * i128::from(ppq) / i128::from(sched.ppq.max(1));
+    let max_pulse = neume_core::ticks::Ticks::MAX / neume_core::ticks::Ticks::from(pulse_count);
+    let pulse_ticks = scaled.clamp(1, i128::from(max_pulse)) as neume_core::ticks::Ticks;
+    neume_core::CycleForm::new(
+        pulse_ticks,
+        sched.cycle.groups().to_vec(),
+        sched.cycle.anchor(),
+        sched.cycle.group_labels().to_vec(),
+    )
+    .expect("scaling a validated cycle preserves its invariants")
+}
+
+fn scaled_cycle_ticks(sched: &neume_dsl::Schedule, ppq: u32) -> neume_core::ticks::Ticks {
+    scaled_cycle(sched, ppq).cycle_ticks()
+}
+
+fn arrangement_total_ticks(sched: &neume_dsl::Schedule, ppq: u32) -> neume_core::ticks::Ticks {
+    let bar_ticks = scaled_cycle_ticks(sched, ppq);
     let mut max_end_bar: i64 = 0;
     for section in &sched.sections {
         if let Some(range) = &section.range {
             max_end_bar = max_end_bar.max(range.end);
         }
     }
-    max_end_bar * bar_ticks
+    max_end_bar.saturating_mul(bar_ticks)
 }
 
 fn emit(
@@ -472,6 +513,7 @@ fn emit(
                 composer: meta.composer.as_str(),
                 album: meta.album.as_str(),
                 meter: meta.meter,
+                cycle: meta.cycle.as_ref(),
                 tempo: &meta.tempo,
             };
             neume_output::write_midi_with_metadata(
@@ -506,7 +548,7 @@ fn emit(
                 part_id: "P1",
                 divisions: ppq,
                 ppq,
-                bar_ticks: neume_dsl::meter_bar_ticks(meta.meter, ppq),
+                bar_ticks: meta.bar_ticks,
                 meter: meta.meter,
                 work_title: meta.title.as_str(),
             };
@@ -531,7 +573,7 @@ fn emit(
             let opts = neume_output::RppOptions {
                 bpm,
                 ppq,
-                bar_ticks: neume_dsl::meter_bar_ticks(meta.meter, ppq),
+                bar_ticks: meta.bar_ticks,
                 project_title,
             };
             neume_output::write_rpp(&[(voice_name, pattern)], &args.output, &opts)?;
@@ -727,6 +769,56 @@ mod tests {
         });
         // 3/4: numerator 3, denominator stored as log2(4) = 2.
         assert_eq!(ts, Some((3, 2)));
+    }
+
+    #[test]
+    fn export_additive_meter_writes_aggregate_time_signature() {
+        use midly::{MetaMessage, Smf, TrackEventKind};
+        let bytes = export_neu_src(
+            "@meter 2+2+3/8\nvoice k on drums = \"bd\"\n",
+            Format::Midi,
+            "mid",
+        );
+        let smf = Smf::parse(&bytes).expect("parse smf");
+        let ts = smf.tracks[0].iter().find_map(|event| match event.kind {
+            TrackEventKind::Meta(MetaMessage::TimeSignature(n, d, _, _)) => Some((n, d)),
+            _ => None,
+        });
+        assert_eq!(ts, Some((7, 3)));
+    }
+
+    #[test]
+    fn export_teental_preserves_khali_cycle_marker() {
+        use midly::{MetaMessage, Smf, TrackEventKind};
+        let bytes = export_neu_src(
+            "@cycle hindustani_teental\nvoice tabla on drums = \"bd\"\n",
+            Format::Midi,
+            "mid",
+        );
+        let smf = Smf::parse(&bytes).expect("parse smf");
+        let mut tick = 0_u32;
+        let khali = smf.tracks[0].iter().find_map(|event| {
+            tick += u32::from(event.delta);
+            match event.kind {
+                TrackEventKind::Meta(MetaMessage::Marker(text)) if text == b"cycle:khali" => {
+                    Some(tick)
+                }
+                _ => None,
+            }
+        });
+        assert_eq!(khali, Some(8 * 480));
+    }
+
+    #[test]
+    fn arrangement_padding_uses_grouped_cycle_length() {
+        use neume_core::ticks::EIGHTH;
+
+        let prog = neume_dsl::parse(
+            "@meter 2+2+3/8\nvoice k on drums = \"bd\"\nsection 'A' cycles 0..2 voices [k]\n",
+        )
+        .unwrap();
+        let sched = neume_dsl::schedule(&prog).unwrap();
+        assert_eq!(arrangement_total_ticks(&sched, 480), 2 * 7 * EIGHTH);
     }
 
     #[test]

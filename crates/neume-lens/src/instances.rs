@@ -75,7 +75,7 @@ impl crate::registry::Lens for Delay {
         ctx: &LensCtx,
     ) -> Result<(Pattern<MidiEvent>, Ticks), LensError> {
         let bars = expect_i32(args, 0, self.name())?;
-        let offset = bars_to_ticks(bars, ctx.bar_ticks);
+        let offset = bars_to_ticks(bars, ctx.bar_ticks());
         Ok((p.shift(offset), ctx.span + offset))
     }
 }
@@ -93,7 +93,7 @@ impl crate::registry::Lens for Repeat {
         ctx: &LensCtx,
     ) -> Result<(Pattern<MidiEvent>, Ticks), LensError> {
         let n = expect_u32(args, 0, self.name())?;
-        let period = ctx.span.max(ctx.bar_ticks);
+        let period = ctx.span.max(ctx.bar_ticks());
         Ok((p.repeat(n, period), ctx.span * Ticks::from(n)))
     }
 }
@@ -164,7 +164,7 @@ impl crate::registry::Lens for Swing {
             })
             .unwrap_or_else(|| Ticks::from(ctx.ppq));
         Ok((
-            crate::swing::swing(p, swing_ticks, grid, ctx.bar_ticks),
+            crate::swing::swing(p, swing_ticks, grid, ctx.bar_ticks()),
             ctx.span,
         ))
     }
@@ -186,7 +186,7 @@ impl crate::registry::Lens for FadeIn {
         let end_bar = i64::from(expect_i32(args, 1, self.name())?);
         let min_velocity = expect_u32(args, 2, self.name())? as u8;
         Ok((
-            crate::fade::fade_in(p, start_bar, end_bar, min_velocity, ctx.bar_ticks),
+            crate::fade::fade_in(p, start_bar, end_bar, min_velocity, ctx.bar_ticks()),
             ctx.span,
         ))
     }
@@ -208,7 +208,7 @@ impl crate::registry::Lens for FadeOut {
         let end_bar = i64::from(expect_i32(args, 1, self.name())?);
         let min_velocity = expect_u32(args, 2, self.name())? as u8;
         Ok((
-            crate::fade::fade_out(p, start_bar, end_bar, min_velocity, ctx.bar_ticks),
+            crate::fade::fade_out(p, start_bar, end_bar, min_velocity, ctx.bar_ticks()),
             ctx.span,
         ))
     }
@@ -245,7 +245,7 @@ impl crate::registry::Lens for VelocityArc {
             .unwrap_or(0.5)
             .clamp(0.0, 2.0);
         Ok((
-            crate::fade::velocity_arc(p, start_bar, end_bar, peak_bar, min_scale, ctx.bar_ticks),
+            crate::fade::velocity_arc(p, start_bar, end_bar, peak_bar, min_scale, ctx.bar_ticks()),
             ctx.span,
         ))
     }
@@ -289,7 +289,7 @@ impl crate::registry::Lens for Strip {
         let start_bar = i64::from(expect_i32(args, 0, self.name())?);
         let end_bar = i64::from(expect_i32(args, 1, self.name())?);
         Ok((
-            crate::strip::strip(p, start_bar, end_bar, ctx.bar_ticks),
+            crate::strip::strip(p, start_bar, end_bar, ctx.bar_ticks()),
             ctx.span,
         ))
     }
@@ -320,7 +320,7 @@ impl crate::registry::Lens for Accent {
         let grid = opt_i64(args, 1).unwrap_or_else(|| Ticks::from(ctx.ppq) / 4);
         let strength = opt_f64(args, 2).unwrap_or(1.0);
         Ok((
-            crate::accent::apply_accent_pattern(p, &offsets, grid, strength, ctx.bar_ticks),
+            crate::accent::apply_accent_pattern(p, &offsets, grid, strength, ctx.bar_ticks()),
             ctx.span,
         ))
     }
@@ -452,7 +452,7 @@ impl crate::registry::Lens for Phrase {
         let phrase_bars = opt_f64(args, 1).map_or(1, |v| v.max(1.0) as u32);
         let strength = opt_f64(args, 2).unwrap_or(0.5).clamp(0.0, 1.0);
         Ok((
-            crate::phrase::apply_phrase_contour(p, phrase_bars, contour, strength, ctx.bar_ticks),
+            crate::phrase::apply_phrase_contour(p, phrase_bars, contour, strength, ctx.bar_ticks()),
             ctx.span,
         ))
     }
@@ -705,12 +705,12 @@ pub fn default_registry() -> LensRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neume_core::ticks::{BAR, PPQ};
+    use neume_core::ticks::{BAR, Meter, PPQ};
 
     fn ctx() -> LensCtx {
         LensCtx {
             span: BAR,
-            bar_ticks: BAR,
+            cycle: Meter::standard().to_cycle(),
             ppq: PPQ as u32,
             channel: 0,
             voice_name: "test".into(),
@@ -767,7 +767,7 @@ mod tests {
         let reg = default_registry();
         let p: Pattern<MidiEvent> = Pattern::from_events([ev(0, 60)], "p");
         let (_out, span) = reg.apply("delay", &p, &[LensArg::Int(2)], &ctx()).unwrap();
-        assert_eq!(span, ctx().span + Ticks::from(2) * ctx().bar_ticks);
+        assert_eq!(span, ctx().span + Ticks::from(2) * ctx().bar_ticks());
     }
 
     #[test]
@@ -783,7 +783,7 @@ mod tests {
         let p: Pattern<MidiEvent> = Pattern::from_events([ev(0, 60), ev(BAR, 60)], "p");
         let ctx_half = LensCtx {
             span: half,
-            bar_ticks: half,
+            cycle: Meter::new(2, 4).to_cycle(),
             ppq: PPQ as u32,
             channel: 0,
             voice_name: "test".into(),

@@ -109,6 +109,27 @@ fn n_edo_22_is_a_gis() {
 }
 
 #[test]
+fn additive_cycle_phase_rings_are_gis_models() {
+    for (name, violations) in [
+        (
+            "CyclePhase<11>",
+            check_gis_model::<PitchClassN<11>>("CyclePhase<11>", &PitchClassN::<11>::carrier())
+                .expect("check_model"),
+        ),
+        (
+            "CyclePhase<16>",
+            check_gis_model::<PitchClassN<16>>("CyclePhase<16>", &PitchClassN::<16>::carrier())
+                .expect("check_model"),
+        ),
+    ] {
+        assert!(
+            violations.is_empty(),
+            "{name} violates GIS axioms: {violations:#?}"
+        );
+    }
+}
+
+#[test]
 fn free_abelian_rank_2_satisfies_abelian_axioms() {
     let carrier = FreeAbelian::<2>::box_carrier(2);
     let violations =

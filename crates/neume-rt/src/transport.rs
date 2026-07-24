@@ -58,6 +58,8 @@ struct Inner {
     beats_per_bar: AtomicU32,
     /// Beat unit (e.g. 4 for 4/4, 8 for 6/8).
     beat_unit: AtomicU32,
+    /// Authoritative grouped-cycle length in transport ticks.
+    cycle_ticks: AtomicU64,
     /// Remaining frames of count-in. While non-zero, [`advance`] still
     /// emits click triggers but does **not** advance the play-head
     /// tick: the count-in keeps the transport's musical time at 0
@@ -108,6 +110,7 @@ impl Transport {
                 tick_position: AtomicU64::new(0),
                 beats_per_bar: AtomicU32::new(4),
                 beat_unit: AtomicU32::new(4),
+                cycle_ticks: AtomicU64::new(1_920),
                 count_in_remaining: AtomicU64::new(0),
                 count_in_total: AtomicU64::new(0),
             }),
@@ -146,9 +149,9 @@ impl Transport {
         }
         let sr = f64::from(self.sample_rate());
         let bpm = self.bpm().max(0.001);
-        let bpb = f64::from(self.beats_per_bar().max(1));
         let bps = bpm / 60.0;
-        let beats = f64::from(bars) * bpb;
+        let quarter_beats = self.cycle_ticks() as f64 / f64::from(self.ppq().max(1));
+        let beats = f64::from(bars) * quarter_beats;
         ((beats / bps) * sr).round().max(0.0) as u64
     }
 
@@ -245,7 +248,12 @@ impl Transport {
     /// Set the pulses-per-quarter. Only safe to change while
     /// transport is stopped.
     pub fn set_ppq(&self, ppq: u32) {
-        self.inner.ppq.store(ppq.max(1), Ordering::SeqCst);
+        let old = self.ppq().max(1);
+        let next = ppq.max(1);
+        let scaled = (i128::from(self.cycle_ticks().max(1)) * i128::from(next) / i128::from(old))
+            .clamp(1, i128::from(Ticks::MAX)) as Ticks;
+        self.inner.ppq.store(next, Ordering::SeqCst);
+        self.set_cycle_ticks(scaled);
     }
 
     /// Beats per bar (numerator of the time signature).
@@ -266,6 +274,34 @@ impl Transport {
         self.inner
             .beat_unit
             .store(beat_unit.max(1), Ordering::SeqCst);
+        let ticks = (u128::from(self.ppq()) * 4 * u128::from(beats_per_bar.max(1))
+            / u128::from(beat_unit.max(1)))
+        .clamp(1, Ticks::MAX as u128) as u64;
+        self.inner.cycle_ticks.store(ticks, Ordering::SeqCst);
+    }
+
+    /// Authoritative ticks in the active grouped cycle.
+    #[must_use]
+    pub fn cycle_ticks(&self) -> Ticks {
+        self.inner
+            .cycle_ticks
+            .load(Ordering::SeqCst)
+            .min(Ticks::MAX as u64) as Ticks
+    }
+
+    /// Set the grouped-cycle length without erasing the displayed time signature.
+    pub fn set_cycle_ticks(&self, cycle_ticks: Ticks) {
+        self.inner
+            .cycle_ticks
+            .store(cycle_ticks.max(1) as u64, Ordering::SeqCst);
+    }
+
+    /// Zero-based cycle index and tick offset within that cycle.
+    #[must_use]
+    pub fn bar_position(&self) -> (u64, Ticks) {
+        let cycle = self.cycle_ticks().max(1);
+        let tick = self.tick().max(0);
+        ((tick / cycle) as u64, tick.rem_euclid(cycle))
     }
 
     /// `true` if the transport is rolling.
@@ -474,6 +510,18 @@ mod tests {
     }
 
     #[test]
+    fn grouped_cycle_drives_bar_position_and_count_in_length() {
+        let t = Transport::new();
+        t.set_meter(7, 8);
+        t.set_cycle_ticks(7 * 240);
+        t.set_tick(7 * 240 + 120);
+        assert_eq!(t.bar_position(), (1, 120));
+        // 7/8 is 3.5 quarter-note beats. At 120 BPM and 48 kHz one
+        // cycle lasts 1.75 seconds.
+        assert_eq!(t.count_in_frames(1), 84_000);
+    }
+
+    #[test]
     fn state_transition_play_then_stop() {
         let t = Transport::new();
         assert!(!t.is_playing());
@@ -619,6 +667,21 @@ mod tests {
         t.set_meter(3, 4);
         assert_eq!(t.beats_per_bar(), 3);
         assert_eq!(t.beat_unit(), 4);
+    }
+
+    #[test]
+    fn extreme_meter_saturates_cycle_without_signed_wraparound() {
+        let t = Transport::new();
+        t.set_ppq(u32::MAX);
+        t.set_meter(u32::MAX, 1);
+
+        assert_eq!(t.cycle_ticks(), Ticks::MAX);
+        assert!(t.cycle_ticks().is_positive());
+
+        t.set_tick(Ticks::MAX - 1);
+        assert_eq!(t.bar_position(), (0, Ticks::MAX - 1));
+        t.set_tick(Ticks::MAX);
+        assert_eq!(t.bar_position(), (1, 0));
     }
 
     #[test]

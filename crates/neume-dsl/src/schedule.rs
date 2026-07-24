@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 
 use neume_core::ticks::{Meter, Ticks};
-use neume_core::{MidiEvent, Pattern};
+use neume_core::{CycleForm, MidiEvent, Pattern, StrokeClass};
 use neume_lens::registry::{LensArg, LensCtx};
 use thiserror::Error;
 
@@ -72,15 +72,61 @@ pub const DEFAULT_PPQ: u32 = 480;
 /// / beat_unit`, which equals [`Meter::ticks_per_bar`] at the default
 /// 480 PPQ and scales linearly with a `@ppq` override.
 pub fn meter_bar_ticks(meter: Meter, ppq: u32) -> Ticks {
-    Ticks::from(ppq) * 4 * Ticks::from(meter.beats_per_bar) / Ticks::from(meter.beat_unit)
+    let ticks = i128::from(ppq) * 4 * i128::from(meter.beats_per_bar.max(1))
+        / i128::from(meter.beat_unit.max(1));
+    ticks.clamp(1, i128::from(Ticks::MAX)) as Ticks
 }
 
 /// Resolve a schedule's `(numerator, denominator)` meter pair into a
 /// [`Meter`], defaulting to 4/4 when the program declares no `@meter`.
 pub fn schedule_meter(meter: Option<(u32, u32)>) -> Meter {
-    meter
-        .map(|(n, d)| Meter::new(n, d))
-        .unwrap_or_else(Meter::standard)
+    meter.map_or_else(Meter::standard, |(n, d)| Meter::new(n, d))
+}
+
+fn meter_cycle(
+    groups: Vec<u32>,
+    denominator: u32,
+    ppq: u32,
+) -> Result<CycleForm, neume_core::CycleError> {
+    let pulse_ticks = Ticks::from(ppq)
+        .checked_mul(4)
+        .and_then(|ticks| ticks.checked_div(Ticks::from(denominator)))
+        .filter(|ticks| *ticks > 0)
+        .ok_or(neume_core::CycleError::ZeroPulseTicks)?;
+    let labels = (0..groups.len())
+        .map(|index| {
+            if index == 0 {
+                StrokeClass::Anchor
+            } else {
+                StrokeClass::Stressed
+            }
+        })
+        .collect();
+    CycleForm::new(pulse_ticks, groups, 0, labels)
+}
+
+fn standard_cycle(ppq: u32) -> CycleForm {
+    meter_cycle(vec![1, 1, 1, 1], 4, ppq)
+        .expect("the standard meter is valid at every positive u32 PPQ")
+}
+
+fn rescale_cycle(
+    cycle: &CycleForm,
+    old_ppq: u32,
+    new_ppq: u32,
+) -> Result<CycleForm, neume_core::CycleError> {
+    let pulse_ticks = cycle
+        .pulse_ticks()
+        .checked_mul(Ticks::from(new_ppq))
+        .and_then(|ticks| ticks.checked_div(Ticks::from(old_ppq)))
+        .filter(|ticks| *ticks > 0)
+        .ok_or(neume_core::CycleError::ZeroPulseTicks)?;
+    CycleForm::new(
+        pulse_ticks,
+        cycle.groups().to_vec(),
+        cycle.anchor(),
+        cycle.group_labels().to_vec(),
+    )
 }
 
 /// One materialised `automate :curve from FROM to TO over SPAN UNIT`
@@ -242,6 +288,9 @@ pub struct Schedule {
     /// `@meter 4/4` parsed as `(beats_per_bar, beat_unit)`. `None`
     /// when absent.
     pub meter: Option<(u32, u32)>,
+    /// Pointed, grouped cycle active for every bar-denominated
+    /// scheduler and downstream operation.
+    pub cycle: CycleForm,
     /// `@swing 0.12`. `None` when absent.
     pub swing: Option<f64>,
     /// Chronological tempo timeline, materialised from `@tempo` /
@@ -319,6 +368,12 @@ pub enum ScheduleError {
     #[error("`@ppq` requires a positive integer, got {got}")]
     BadPpq {
         /// Best-effort string rendering of the offending value.
+        got: String,
+    },
+    /// An `@meter` expression did not form a positive representable cycle.
+    #[error("`@meter` requires a positive representable meter, got {got}")]
+    BadMeter {
+        /// Best-effort rendering of the invalid expression.
         got: String,
     },
     /// An `@tuning` directive did not name a registered tuning table.
@@ -440,17 +495,15 @@ struct PatternEnv<'a> {
     long_lenses: &'a BTreeMap<String, Vec<(Expr, Expr)>>,
     bars: u32,
     ppq: u32,
-    /// Ticks in one bar under the program's `@meter`, scaled to `ppq`.
-    /// Derived once via [`meter_bar_ticks`] and threaded here so every
-    /// bar-length computation in the evaluator agrees.
-    bar_ticks: Ticks,
+    /// Pointed, grouped cycle in force for the current pattern.
+    cycle: CycleForm,
     channel: u8,
     voice_name: String,
 }
 
 impl PatternEnv<'_> {
     fn bar_ticks(&self) -> Ticks {
-        self.bar_ticks
+        self.cycle.cycle_ticks()
     }
 
     fn beat_ticks(&self) -> Ticks {
@@ -547,7 +600,7 @@ fn eval_pattern_expr(
                             long_lenses: env.long_lenses,
                             bars: env.bars,
                             ppq: env.ppq,
-                            bar_ticks: env.bar_ticks,
+                            cycle: env.cycle.clone(),
                             channel: env.channel,
                             voice_name: env.voice_name.clone(),
                         };
@@ -561,7 +614,7 @@ fn eval_pattern_expr(
                             long_lenses: env.long_lenses,
                             bars: env.bars,
                             ppq: env.ppq,
-                            bar_ticks: env.bar_ticks,
+                            cycle: env.cycle.clone(),
                             channel: env.channel,
                             voice_name: env.voice_name.clone(),
                         };
@@ -644,7 +697,7 @@ fn apply_lens(
     let registry = neume_lens::default_registry();
     let ctx = LensCtx {
         span,
-        bar_ticks: env.bar_ticks(),
+        cycle: env.cycle.clone(),
         ppq: env.ppq,
         channel: env.channel,
         voice_name: env.voice_name.clone(),
@@ -732,7 +785,7 @@ fn eval_pattern_expr_with_extra_bindings(
         long_lenses: base.long_lenses,
         bars: base.bars,
         ppq: base.ppq,
-        bar_ticks: base.bar_ticks,
+        cycle: base.cycle.clone(),
         channel: base.channel,
         voice_name: base.voice_name.clone(),
     };
@@ -973,6 +1026,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
     let mut scale = String::new();
     let mut tuning: Option<String> = None;
     let mut meter: Option<(u32, u32)> = None;
+    let mut cycle = standard_cycle(ppq);
     let mut swing: Option<f64> = None;
     let mut root = String::new();
     let mut title = String::new();
@@ -1019,12 +1073,19 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 "@bpm" => {
                     bpm = expect_positive_f64(value).ok_or_else(|| ScheduleError::BadBpm {
                         got: render_expr(value),
-                    })?
+                    })?;
                 }
                 "@ppq" => {
-                    ppq = expect_positive_u32(value).ok_or_else(|| ScheduleError::BadPpq {
-                        got: render_expr(value),
+                    let next_ppq =
+                        expect_positive_u32(value).ok_or_else(|| ScheduleError::BadPpq {
+                            got: render_expr(value),
+                        })?;
+                    cycle = rescale_cycle(&cycle, ppq, next_ppq).map_err(|_| {
+                        ScheduleError::BadPpq {
+                            got: render_expr(value),
+                        }
                     })?;
+                    ppq = next_ppq;
                 }
                 "@bars" => {
                     bars_per_voice =
@@ -1046,9 +1107,33 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 }
                 "@root" => root = expect_string(value).unwrap_or_default(),
                 "@meter" => {
-                    if let Some((n, d)) = expect_meter(value) {
-                        meter = Some((n, d));
-                    }
+                    let (groups, d) =
+                        expect_meter(value).ok_or_else(|| ScheduleError::BadMeter {
+                            got: render_expr(value),
+                        })?;
+                    let n = groups
+                        .iter()
+                        .try_fold(0_u32, |sum, group| sum.checked_add(*group))
+                        .ok_or_else(|| ScheduleError::BadMeter {
+                            got: render_expr(value),
+                        })?;
+                    cycle = meter_cycle(groups, d, ppq).map_err(|_| ScheduleError::BadMeter {
+                        got: render_expr(value),
+                    })?;
+                    meter = Some((n, d));
+                }
+                "@cycle" => {
+                    let name = expect_string(value).unwrap_or_else(|| render_expr(value));
+                    let (resolved, beat_unit) = neume_recipe::cycle_form_from_rhythm_recipe_at_ppq(
+                        &name, ppq,
+                    )
+                    .map_err(|_| ScheduleError::UnknownRecipe {
+                        axis: "rhythm".to_owned(),
+                        recipe: name,
+                        span: Some(*span),
+                    })?;
+                    cycle = resolved;
+                    meter = Some((cycle.pulse_count(), beat_unit));
                 }
                 "@swing" => {
                     if let Some(v) = expect_f64(value) {
@@ -1067,7 +1152,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     long_lenses: &long_lenses,
                     bars: bars_per_voice.max(1),
                     ppq,
-                    bar_ticks: meter_bar_ticks(schedule_meter(meter), ppq),
+                    cycle: cycle.clone(),
                     channel: 0,
                     voice_name: name.clone(),
                 };
@@ -1101,7 +1186,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     long_lenses: &long_lenses,
                     bars: bars_per_voice.max(1),
                     ppq,
-                    bar_ticks: meter_bar_ticks(schedule_meter(meter), ppq),
+                    cycle: cycle.clone(),
                     channel: 0,
                     voice_name: format!("cue-trigger:{name}"),
                 };
@@ -1118,7 +1203,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     long_lenses: &long_lenses,
                     bars: bars_per_voice.max(1),
                     ppq,
-                    bar_ticks: meter_bar_ticks(schedule_meter(meter), ppq),
+                    cycle: cycle.clone(),
                     channel: 0,
                     voice_name: format!("cue:{name}"),
                 };
@@ -1146,8 +1231,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     unit,
                 } = body
                 {
-                    let bar_t = Ticks::from(bars_per_voice.max(1))
-                        * meter_bar_ticks(schedule_meter(meter), ppq);
+                    let bar_t = Ticks::from(bars_per_voice.max(1)) * cycle.cycle_ticks();
                     let plan =
                         build_automation_plan(curve, from, to, span, unit, &bindings, ppq, bar_t)?;
                     automations.insert(name.clone(), plan);
@@ -1160,7 +1244,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     long_lenses: &long_lenses,
                     bars: bars_per_voice.max(1),
                     ppq,
-                    bar_ticks: meter_bar_ticks(schedule_meter(meter), ppq),
+                    cycle: cycle.clone(),
                     channel,
                     voice_name: name.clone(),
                 };
@@ -1176,6 +1260,19 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 if let Some(plan) = build_modulation_plan(source) {
                     modulations.insert(name.clone(), plan);
                 }
+            }
+            Stmt::TheoryDecl { axis, value, span } if axis == "rhythm" => {
+                let name = expect_string(value).unwrap_or_else(|| render_expr(value));
+                let (resolved, beat_unit) = neume_recipe::cycle_form_from_rhythm_recipe_at_ppq(
+                    &name, ppq,
+                )
+                .map_err(|_| ScheduleError::UnknownRecipe {
+                    axis: axis.clone(),
+                    recipe: name,
+                    span: Some(*span),
+                })?;
+                cycle = resolved;
+                meter = Some((cycle.pulse_count(), beat_unit));
             }
             Stmt::SectionDecl {
                 name,
@@ -1227,13 +1324,13 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
     if let Some(ratio) = swing {
         let grid: Ticks = Ticks::from(ppq / 4);
         let swing_ticks = (ratio * grid as f64).round() as Ticks;
-        let bar_ticks = meter_bar_ticks(schedule_meter(meter), ppq);
+        let bar_ticks = cycle.cycle_ticks();
         for pattern in voices.values_mut() {
             *pattern = neume_lens::swing::swing(pattern, swing_ticks, grid, bar_ticks);
         }
     }
 
-    let tempo = materialize_tempo(prog, bpm, meter, ppq);
+    let tempo = materialize_tempo(prog, bpm, cycle.cycle_ticks());
 
     Ok(Schedule {
         bpm,
@@ -1244,6 +1341,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
         scale,
         tuning,
         meter,
+        cycle,
         swing,
         tempo,
         root,
@@ -1264,13 +1362,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
 /// a post-ramp tail point. Bar positions convert to ticks through the
 /// meter-aware [`meter_bar_ticks`] so a non-4/4 program places its
 /// tempo seams on the real bar grid.
-fn materialize_tempo(
-    prog: &Program,
-    bpm: f64,
-    meter: Option<(u32, u32)>,
-    ppq: u32,
-) -> Vec<TempoPoint> {
-    let bar_ticks = meter_bar_ticks(schedule_meter(meter), ppq);
+fn materialize_tempo(prog: &Program, bpm: f64, bar_ticks: Ticks) -> Vec<TempoPoint> {
     let mut points: Vec<TempoPoint> = vec![TempoPoint {
         at_tick: 0,
         bpm,
@@ -1514,7 +1606,7 @@ fn expect_f64(e: &Expr) -> Option<f64> {
     }
 }
 
-fn expect_meter(e: &Expr) -> Option<(u32, u32)> {
+fn expect_meter(e: &Expr) -> Option<(Vec<u32>, u32)> {
     match e {
         Expr::Fraction {
             numerator,
@@ -1523,9 +1615,31 @@ fn expect_meter(e: &Expr) -> Option<(u32, u32)> {
             if *numerator <= 0 || *denominator <= 0 {
                 return None;
             }
-            Some((*numerator as u32, *denominator as u32))
+            Some((
+                vec![u32::try_from(*numerator).ok()?],
+                u32::try_from(*denominator).ok()?,
+            ))
+        }
+        Expr::BinOp { op, left, right } if op == "/" => {
+            let denominator = expect_positive_u32(right)?;
+            let mut groups = Vec::new();
+            collect_additive_meter_groups(left, &mut groups)?;
+            (!groups.is_empty()).then_some((groups, denominator))
         }
         _ => None,
+    }
+}
+
+fn collect_additive_meter_groups(expr: &Expr, groups: &mut Vec<u32>) -> Option<()> {
+    match expr {
+        Expr::BinOp { op, left, right } if op == "+" => {
+            collect_additive_meter_groups(left, groups)?;
+            collect_additive_meter_groups(right, groups)
+        }
+        other => {
+            groups.push(expect_positive_u32(other)?);
+            Some(())
+        }
     }
 }
 
@@ -1779,6 +1893,68 @@ mod tests {
         let bar = meter_bar_ticks(schedule_meter(sched.meter), sched.ppq);
         assert_eq!(bar, EIGHTH * 6);
         assert_eq!(ev.duration_ticks(), bar);
+    }
+
+    #[test]
+    fn additive_meter_builds_grouped_seven_eight_cycle() {
+        use neume_core::ticks::EIGHTH;
+
+        let prog = parse("@meter 2+2+3/8\nvoice k on drums = \"bd\"\n").unwrap();
+        let sched = schedule(&prog).unwrap();
+        assert_eq!(sched.meter, Some((7, 8)));
+        assert_eq!(sched.cycle.groups(), &[2, 2, 3]);
+        assert_eq!(sched.cycle.cycle_ticks(), 7 * EIGHTH);
+        let event = sched.voices["k"].events().first().unwrap();
+        assert_eq!(event.duration_ticks(), 7 * EIGHTH);
+    }
+
+    #[test]
+    fn cycle_directive_realises_adi_recipe() {
+        use neume_core::ticks::QUARTER;
+
+        let prog = parse("@cycle carnatic_adi\nvoice k on drums = \"bd\"\n").unwrap();
+        let sched = schedule(&prog).unwrap();
+        assert_eq!(sched.cycle.groups(), &[4, 2, 2]);
+        assert_eq!(sched.cycle.cycle_ticks(), 8 * QUARTER);
+        assert_eq!(
+            sched.voices["k"].events().first().unwrap().duration_ticks(),
+            8 * QUARTER
+        );
+    }
+
+    #[test]
+    fn kopanitsa_cycle_uses_eighth_note_pulses() {
+        let prog = parse("@cycle kopanitsa\nvoice k on drums = \"bd\"\n").unwrap();
+        let sched = schedule(&prog).unwrap();
+        assert_eq!(sched.meter, Some((11, 8)));
+        assert_eq!(sched.cycle.groups(), &[2, 2, 3, 2, 2]);
+        assert_eq!(sched.cycle.cycle_ticks(), 2_640);
+    }
+
+    #[test]
+    fn rhythm_theory_realises_teental_khali_cycle() {
+        let prog =
+            parse("theory rhythm : hindustani_teental\nvoice k on drums = \"bd\"\n").unwrap();
+        let sched = schedule(&prog).unwrap();
+        assert_eq!(sched.cycle.groups(), &[4, 4, 4, 4]);
+        assert_eq!(sched.cycle.group_labels()[2], StrokeClass::Khali);
+    }
+
+    #[test]
+    fn strip_lens_uses_grouped_cycle_length() {
+        use neume_core::ticks::EIGHTH;
+
+        let prog =
+            parse("@meter 2+2+3/8\n@bars 3\nvoice v on default = \"60 61 62\" |> strip(1, 2)\n")
+                .unwrap();
+        let sched = schedule(&prog).unwrap();
+        let bar = 7 * EIGHTH;
+        let starts: Vec<Ticks> = sched.voices["v"]
+            .events()
+            .iter()
+            .map(MidiEvent::start_tick)
+            .collect();
+        assert_eq!(starts, vec![0, 2 * bar]);
     }
 
     #[test]

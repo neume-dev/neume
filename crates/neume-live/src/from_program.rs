@@ -24,7 +24,7 @@
 use std::collections::{HashMap, HashSet};
 
 use neume_bus::{PortKind, TypedBus};
-use neume_core::ticks::{BAR, Ticks};
+use neume_core::ticks::Ticks;
 use neume_dsl::ast::{
     BusBody, MidiClockBody, MidiClockRole, SectionUnit, SectionVoices, SendRouteMode,
 };
@@ -180,6 +180,9 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     // Absent `@meter`, `schedule_meter` yields 4/4, leaving 4/4 sessions
     // unchanged.
     session.meter = neume_dsl::schedule::schedule_meter(sched.meter);
+    session.cycle = sched.cycle.clone();
+    session.cycle_ppq = sched.ppq;
+    session.default_loop_ticks = sched.cycle.cycle_ticks();
     session.tuning = sched.tuning.clone();
 
     let buses = collect_buses(prog)?;
@@ -659,12 +662,20 @@ fn place_voice_clips(
                 cc: plan.cc,
                 points: plan.points.clone(),
                 span_ticks: plan.span_ticks,
-                loop_ticks: looping.map(|()| plan.span_ticks),
+                loop_ticks: looping.map(|()| {
+                    ceil_cycle(
+                        plan.span_ticks.max(session.default_loop_ticks),
+                        session.default_loop_ticks,
+                    )
+                }),
             };
             session.set_clip(track_idx, scene_idx, clip);
             continue;
         }
-        let period = ceil_bar(pattern.duration_ticks().max(BAR));
+        let period = ceil_cycle(
+            pattern.duration_ticks().max(session.default_loop_ticks),
+            session.default_loop_ticks,
+        );
         let loop_ticks = looping.map(|()| period);
         let clip = Clip::Midi {
             name: voice_name.clone(),
@@ -1066,9 +1077,10 @@ fn synth_output_default_for(bus_name: &str) -> String {
     synth_output_for(bus_name, "default")
 }
 
-fn ceil_bar(ticks: Ticks) -> Ticks {
-    let bars = (ticks + BAR - 1) / BAR;
-    bars * BAR
+fn ceil_cycle(ticks: Ticks, cycle_ticks: Ticks) -> Ticks {
+    let cycle_ticks = cycle_ticks.max(1);
+    let cycles = (ticks + cycle_ticks - 1) / cycle_ticks;
+    cycles * cycle_ticks
 }
 
 #[cfg(test)]
@@ -1128,6 +1140,28 @@ mod tests {
         let s = from_program(&prog, "test").unwrap();
         assert_eq!(s.meter, neume_core::ticks::Meter::new(3, 4));
         assert_eq!(s.bar_ticks(480), 1440);
+    }
+
+    #[test]
+    fn additive_cycle_reaches_session_and_default_loop_length() {
+        use neume_core::ticks::EIGHTH;
+
+        let prog = neume_dsl::parse("@meter 2+2+3/8\nvoice k on drums = \"bd\"\n").unwrap();
+        let session = from_program(&prog, "additive").unwrap();
+        assert_eq!(session.cycle.groups(), &[2, 2, 3]);
+        assert_eq!(session.bar_ticks(480), 7 * EIGHTH);
+        assert_eq!(session.default_loop_ticks, 7 * EIGHTH);
+    }
+
+    #[test]
+    fn rhythm_recipe_cycle_reaches_live_session() {
+        use neume_core::StrokeClass;
+
+        let prog =
+            neume_dsl::parse("@cycle hindustani_teental\nvoice tabla on drums = \"bd\"\n").unwrap();
+        let session = from_program(&prog, "teental").unwrap();
+        assert_eq!(session.cycle.groups(), &[4, 4, 4, 4]);
+        assert_eq!(session.cycle.group_labels()[2], StrokeClass::Khali);
     }
 
     #[test]

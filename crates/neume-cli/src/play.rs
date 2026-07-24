@@ -70,13 +70,18 @@ pub struct PlayArgs {
     /// regression-testing examples (peak / RMS measurement) and for
     /// rendering plugin-instrument sessions on headless machines.
     /// The render runs in tight-loop mode at 48 kHz with a 512-frame
-    /// block size; duration is taken from `--render-seconds`.
-    #[arg(long = "render-to", value_name = "WAV_PATH")]
+    /// block size; duration is taken from `--seconds`.
+    #[arg(
+        short = 'o',
+        long = "output",
+        alias = "render-to",
+        value_name = "WAV_PATH"
+    )]
     pub render_to: Option<PathBuf>,
     /// Render duration in seconds. Defaults to the arrangement's
     /// total bar length at the file's BPM, or 16 seconds for
-    /// session-mode files. Ignored when `--render-to` is not given.
-    #[arg(long = "render-seconds", value_name = "SECS")]
+    /// session-mode files. Ignored when `--output` is not given.
+    #[arg(long = "seconds", alias = "render-seconds", value_name = "SECS")]
     pub render_seconds: Option<f32>,
     /// Apply a `.neume-project` file's runtime overrides on start.
     /// The project's `source_file` is informational; the source we
@@ -142,6 +147,13 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
     if args.list_devices {
         list_devices();
         return Ok(());
+    }
+    // Validate CLI-only input before reading source/project files or
+    // activating plugin hosts, so a usage error cannot be masked by
+    // unrelated I/O and has no runtime side effects.
+    let mut extra_midi_inputs: Vec<(String, String, Option<u8>)> = Vec::new();
+    for spec in &args.midi_in {
+        extra_midi_inputs.push(parse_midi_input_spec(spec)?);
     }
     // clap enforces `required_unless_present = "list_devices"`, so the
     // file is present on every path that reaches here.
@@ -244,26 +256,6 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
     // internally; this is a cheap second pass over the same program.
     let sched = neume_dsl::schedule(&program).ok();
     let file_bpm = sched.as_ref().map_or(0.0, |s| s.bpm);
-    // Parse `--midi-in name=port[@channel]` flags.
-    let mut extra_midi_inputs: Vec<(String, String, Option<u8>)> = Vec::new();
-    for spec in &args.midi_in {
-        let (name, rest) = spec.split_once('=').ok_or_else(|| {
-            CliError::Usage(format!(
-                "--midi-in expects `<name>=<port>[@<channel>]`, got `{spec}`"
-            ))
-        })?;
-        let (port, channel) = match rest.split_once('@') {
-            Some((p, c)) => {
-                let ch: u8 = c.parse().map_err(|_| {
-                    CliError::Usage(format!("--midi-in channel must be 1-16, got `{c}`"))
-                })?;
-                (p, Some(ch))
-            }
-            None => (rest, None),
-        };
-        extra_midi_inputs.push((name.to_owned(), port.to_owned(), channel));
-    }
-
     // Parse `--midi-route` expressions by re-using the DSL parser on
     // a synthetic single-statement program.
     let mut extra_midi_routes: Vec<neume_live::InputRoute> = Vec::new();
@@ -428,6 +420,31 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
     std::thread::sleep(Duration::from_millis(150));
     runtime.shutdown();
     Ok(())
+}
+
+fn parse_midi_input_spec(spec: &str) -> Result<(String, String, Option<u8>), CliError> {
+    let (name, rest) = spec.split_once('=').ok_or_else(|| {
+        CliError::Usage(format!(
+            "--midi-in expects `<name>=<port>[@<channel>]`, got `{spec}`"
+        ))
+    })?;
+    let (port, channel) = match rest.split_once('@') {
+        Some((port, raw_channel)) => {
+            let channel: u8 = raw_channel.parse().map_err(|_| {
+                CliError::Usage(format!(
+                    "--midi-in channel must be 1-16, got `{raw_channel}`"
+                ))
+            })?;
+            if !(1..=16).contains(&channel) {
+                return Err(CliError::Usage(format!(
+                    "--midi-in channel must be 1-16, got `{channel}`"
+                )));
+            }
+            (port, Some(channel))
+        }
+        None => (rest, None),
+    };
+    Ok((name.to_owned(), port.to_owned(), channel))
 }
 
 fn resolve_mode(session: &Session, args: &PlayArgs) -> Result<AuditionMode, CliError> {
@@ -786,9 +803,12 @@ fn peak_and_rms(samples: &[f32]) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
     use neume_core::Pattern;
     use neume_live::track::Track;
     use neume_live::{ArrangementSection, Clip, Scene, Session};
+
+    use crate::{Cli, Command};
 
     fn empty_args() -> PlayArgs {
         PlayArgs {
@@ -838,6 +858,88 @@ mod tests {
             click: None,
         });
         s
+    }
+
+    #[test]
+    fn canonical_render_flags_and_legacy_aliases_parse_equivalently() {
+        let canonical = Cli::try_parse_from([
+            "neume",
+            "play",
+            "song.neu",
+            "--output",
+            "out.wav",
+            "--seconds",
+            "8",
+        ])
+        .unwrap();
+        let legacy = Cli::try_parse_from([
+            "neume",
+            "play",
+            "song.neu",
+            "--render-to",
+            "out.wav",
+            "--render-seconds",
+            "8",
+        ])
+        .unwrap();
+        let (Command::Play(canonical), Command::Play(legacy)) = (canonical.command, legacy.command)
+        else {
+            panic!("expected play commands");
+        };
+        assert_eq!(canonical.render_to, legacy.render_to);
+        assert_eq!(canonical.render_seconds, legacy.render_seconds);
+    }
+
+    #[test]
+    fn save_project_output_flag_keeps_out_alias() {
+        let canonical = Cli::try_parse_from([
+            "neume",
+            "save-project",
+            "song.neu",
+            "--output",
+            "song.neume-project",
+        ])
+        .unwrap();
+        let legacy = Cli::try_parse_from([
+            "neume",
+            "save-project",
+            "song.neu",
+            "--out",
+            "song.neume-project",
+        ])
+        .unwrap();
+        let (Command::SaveProject(canonical), Command::SaveProject(legacy)) =
+            (canonical.command, legacy.command)
+        else {
+            panic!("expected save-project commands");
+        };
+        assert_eq!(canonical.out, legacy.out);
+    }
+
+    #[test]
+    fn midi_input_channel_is_checked_against_one_based_midi_range() {
+        for channel in [1, 16] {
+            let parsed = parse_midi_input_spec(&format!("keys=Port@{channel}")).unwrap();
+            assert_eq!(parsed.2, Some(channel));
+        }
+        for channel in [0, 20] {
+            let error = parse_midi_input_spec(&format!("keys=Port@{channel}")).unwrap_err();
+            let CliError::Usage(message) = error else {
+                panic!("expected usage error");
+            };
+            assert!(message.contains(&channel.to_string()));
+            assert!(message.contains("1-16"));
+        }
+    }
+
+    #[test]
+    fn invalid_midi_input_is_rejected_before_source_io() {
+        let mut args = empty_args();
+        args.file = Some(PathBuf::from("definitely-missing.neu"));
+        args.midi_in.push("keys=Port@20".to_owned());
+
+        let error = run(&args).unwrap_err();
+        assert!(matches!(error, CliError::Usage(message) if message.contains("20")));
     }
 
     #[test]

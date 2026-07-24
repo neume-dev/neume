@@ -19,6 +19,7 @@ pub mod annotated_event;
 pub mod articulation;
 pub mod composition;
 pub mod context;
+pub mod cycle;
 pub mod dynamics;
 pub mod event;
 pub mod migrations;
@@ -42,6 +43,7 @@ pub use crate::articulation::{
 };
 pub use crate::composition::Composition;
 pub use crate::context::{HarmonicContext, RhythmicContext};
+pub use crate::cycle::{CycleError, CycleForm, CycleFormWire, CyclePhase, MeterSpec, StrokeClass};
 pub use crate::dynamics::{Direction, Dynamic, DynamicMark, DynamicTimeline};
 pub use crate::event::{DegreeEvent, Event, MidiEvent};
 pub use crate::migrations::{

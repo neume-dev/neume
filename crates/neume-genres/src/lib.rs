@@ -29,6 +29,7 @@ pub mod interaction_recipes;
 pub mod motif_recipes;
 pub mod pitch_recipes;
 pub mod positions;
+pub mod registry;
 pub mod rhythm_recipes;
 pub mod space_recipes;
 pub mod timbre_recipes;
@@ -36,7 +37,10 @@ pub mod timbre_recipes;
 pub use crate::bass_cells::{
     BassCell, DEEPTECH_CELLS, DEEPTECH_SPARSE_CELLS, VelTier, deeptech_cell, deeptech_sparse_cell,
 };
-pub use crate::compose::{ComposeError, compose_genres, pushout, pushout_genres, pushout_value};
+pub use crate::compose::{
+    ComposeError, compose_genres, compose_genres_with_fallible_resolver,
+    compose_genres_with_resolver, pushout, pushout_genres, pushout_value,
+};
 pub use crate::conflict_policies::{
     ConflictPolicy, PolicyError, apply_policy, list_policies, policy, register_policy,
 };
@@ -52,6 +56,7 @@ pub use crate::positions::{
     BASS_VOICING_PATTERNS, BassVoicingPattern, BassVoicingTriple, POSITION_PATTERNS,
     PositionPattern, bass_voicing, position_pattern,
 };
+pub use crate::registry::{GenreLayerInfo, GenreRegistry, PackError, PackReport, RecipeBundle};
 pub use crate::rhythm_recipes::{RHYTHM_RECIPES, rhythm_recipe};
 pub use crate::space_recipes::{SPACE_RECIPES, space_recipe};
 pub use crate::timbre_recipes::{TIMBRE_RECIPES, timbre_recipe};

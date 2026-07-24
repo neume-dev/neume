@@ -67,24 +67,28 @@ pub enum Command {
     PluginList(plugin::PluginListArgs),
     /// List parameters exposed by a plugin class.
     PluginParams(plugin::PluginParamsArgs),
-    /// Offline LUFS / true-peak analysis of a WAV file, or one-line
-    /// realtime meter readouts streamed to stderr during a live
-    /// session.
+    /// Analyze loudness or stream live meter readouts.
+    ///
+    /// Supports offline LUFS / true-peak analysis of a WAV file and
+    /// one-line realtime readouts during a live session.
     Meter(meter::MeterArgs),
-    /// Capture the default project state for a `.neu` file and write
-    /// it to a `.neume-project` JSON file.
+    /// Capture a `.neu` file's default project state.
+    ///
+    /// Writes the captured state to a `.neume-project` JSON file.
     SaveProject(save_project::SaveProjectArgs),
-    /// Read a `.neume-project` file, locate its `.neu` source, and
-    /// apply the project's overrides through a fresh runtime.
+    /// Load and apply a `.neume-project` file.
+    ///
+    /// Locates its `.neu` source and applies the saved overrides
+    /// through a fresh runtime.
     LoadProject(load_project::LoadProjectArgs),
     /// Print a human-readable diff between two `.neume-project` files.
     DiffProject(diff_project::DiffProjectArgs),
     /// MIDI port helpers (list-inputs / list-outputs).
     Midi(midi::MidiArgs),
-    /// Open the native plugin GUI for one track of a `.neu` session.
-    /// Boots the live runtime, posts an `OpenPluginGui` command for
-    /// the named track, and parks until the user closes the window
-    /// or sends SIGINT.
+    /// Open one track's native plugin GUI.
+    ///
+    /// Boots the live runtime, opens the named track's plugin view,
+    /// and waits until the window closes or the user sends SIGINT.
     Gui(gui::GuiArgs),
     /// Inspect the workspace olog: emit DOT or list concept names.
     Olog(olog::OlogArgs),

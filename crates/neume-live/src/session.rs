@@ -1,7 +1,7 @@
 //! Session model: tracks + scenes + clip-slot matrix.
 
-use neume_core::MidiEvent;
 use neume_core::ticks::{BAR, Meter, Ticks};
+use neume_core::{CycleForm, MidiEvent};
 use serde::{Deserialize, Serialize};
 
 use crate::clip::Clip;
@@ -277,7 +277,7 @@ pub enum GroupError {
 
 /// The full session model. One `Session` corresponds to one Ableton
 /// `.als` project (without the audio engine state).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Session {
     /// Display name.
     pub name: String,
@@ -339,6 +339,12 @@ pub struct Session {
     /// grid. Defaults to 4/4 when the program declares no `@meter`.
     #[serde(default)]
     pub meter: Meter,
+    /// Pointed, grouped cycle from the active meter or rhythm recipe.
+    #[serde(default = "default_cycle", skip_serializing_if = "is_default_cycle")]
+    pub cycle: CycleForm,
+    /// PPQ at which the cycle's tick values were materialised.
+    #[serde(default = "default_ppq_field", skip_serializing_if = "is_default_ppq")]
+    pub cycle_ppq: u32,
     /// Global built-in-synth tuning table name from `@tuning`.
     #[serde(default)]
     pub tuning: Option<String>,
@@ -377,6 +383,91 @@ pub struct Session {
     /// agnostic.
     #[serde(default)]
     pub midi_clocks: Vec<MidiClockSessionConfig>,
+}
+
+#[derive(Deserialize)]
+struct SessionWire {
+    name: String,
+    tracks: Vec<Track>,
+    scenes: Vec<Scene>,
+    #[serde(default)]
+    arrangement: Vec<ArrangementSection>,
+    #[serde(default = "default_scene_loop")]
+    scenes_loop: bool,
+    #[serde(default)]
+    cues: std::collections::BTreeMap<String, neume_core::Pattern<MidiEvent>>,
+    #[serde(default)]
+    cue_triggers: std::collections::BTreeMap<String, neume_core::Pattern<MidiEvent>>,
+    #[serde(default)]
+    modulations: std::collections::BTreeMap<String, neume_dsl::ModulationPlan>,
+    #[serde(default)]
+    groups: Vec<Group>,
+    #[serde(default)]
+    tempo_map: SessionTempoMap,
+    launch_quantize: LaunchQuantize,
+    #[serde(default)]
+    meter: Meter,
+    #[serde(default)]
+    cycle: Option<CycleForm>,
+    #[serde(default)]
+    cycle_ppq: Option<u32>,
+    #[serde(default)]
+    tuning: Option<String>,
+    default_loop_ticks: Ticks,
+    #[serde(default)]
+    click_default_enabled: bool,
+    #[serde(default)]
+    count_in_bars: u32,
+    #[serde(default)]
+    inputs: Vec<InputSource>,
+    #[serde(default)]
+    devices: Vec<DeviceBinding>,
+    #[serde(default)]
+    routes: Vec<InputRoute>,
+    #[serde(default)]
+    midi_clocks: Vec<MidiClockSessionConfig>,
+}
+
+impl<'de> Deserialize<'de> for Session {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let wire = SessionWire::deserialize(deserializer)?;
+        let cycle_ppq = wire.cycle_ppq.unwrap_or_else(default_ppq_field).max(1);
+        let cycle = match wire.cycle {
+            Some(cycle) => cycle,
+            None => wire
+                .meter
+                .try_to_cycle_at_ppq(cycle_ppq)
+                .map_err(serde::de::Error::custom)?,
+        };
+        Ok(Self {
+            name: wire.name,
+            tracks: wire.tracks,
+            scenes: wire.scenes,
+            arrangement: wire.arrangement,
+            scenes_loop: wire.scenes_loop,
+            cues: wire.cues,
+            cue_triggers: wire.cue_triggers,
+            modulations: wire.modulations,
+            kernels: Vec::new(),
+            groups: wire.groups,
+            tempo_map: wire.tempo_map,
+            launch_quantize: wire.launch_quantize,
+            meter: wire.meter,
+            cycle,
+            cycle_ppq,
+            tuning: wire.tuning,
+            default_loop_ticks: wire.default_loop_ticks,
+            click_default_enabled: wire.click_default_enabled,
+            count_in_bars: wire.count_in_bars,
+            inputs: wire.inputs,
+            devices: wire.devices,
+            routes: wire.routes,
+            midi_clocks: wire.midi_clocks,
+        })
+    }
 }
 
 /// Serializable form of a `MidiClockConfig` for sessions. Mirrors
@@ -431,6 +522,26 @@ impl MidiClockSessionConfig {
 
 fn default_scene_loop() -> bool {
     true
+}
+
+fn default_cycle() -> CycleForm {
+    cycle_for_meter(Meter::standard(), default_ppq_field())
+}
+
+fn cycle_for_meter(meter: Meter, ppq: u32) -> CycleForm {
+    meter.try_to_cycle_at_ppq(ppq.max(1)).unwrap_or_else(|_| {
+        Meter::standard()
+            .try_to_cycle_at_ppq(ppq.max(1))
+            .expect("the standard meter is a valid bounded session cycle")
+    })
+}
+
+fn is_default_cycle(cycle: &CycleForm) -> bool {
+    *cycle == default_cycle()
+}
+
+fn is_default_ppq(ppq: &u32) -> bool {
+    *ppq == default_ppq_field()
 }
 
 /// Serializable form of a [`neume_rt::TempoMap`] carried on a Session.
@@ -493,6 +604,8 @@ impl Session {
             tempo_map: SessionTempoMap::default(),
             launch_quantize: LaunchQuantize::Bar,
             meter: Meter::standard(),
+            cycle: default_cycle(),
+            cycle_ppq: default_ppq_field(),
             tuning: None,
             default_loop_ticks: BAR,
             click_default_enabled: false,
@@ -512,8 +625,16 @@ impl Session {
     /// a `@meter 3/4` or `@meter 7/8` session lands on real meter bars.
     #[must_use]
     pub fn bar_ticks(&self, ppq: u32) -> Ticks {
-        Ticks::from(ppq) * 4 * Ticks::from(self.meter.beats_per_bar)
-            / Ticks::from(self.meter.beat_unit)
+        let scaled = i128::from(self.cycle.cycle_ticks()) * i128::from(ppq)
+            / i128::from(self.cycle_ppq.max(1));
+        scaled.clamp(1, i128::from(Ticks::MAX)) as Ticks
+    }
+
+    /// Replace the session meter and its uniform cycle together.
+    pub fn set_meter(&mut self, meter: Meter, ppq: u32) {
+        self.meter = Meter::new(meter.beats_per_bar.max(1), meter.beat_unit.max(1));
+        self.cycle = cycle_for_meter(self.meter, ppq);
+        self.cycle_ppq = ppq.max(1);
     }
 
     /// Number of tracks.
@@ -784,10 +905,43 @@ mod tests {
     fn bar_ticks_reads_session_meter() {
         let mut s = Session::new("p");
         assert_eq!(s.bar_ticks(480), BAR);
-        s.meter = Meter::new(3, 4);
+        s.set_meter(Meter::new(3, 4), 480);
         assert_eq!(s.bar_ticks(480), 1440);
-        s.meter = Meter::new(7, 8);
+        s.set_meter(Meter::new(7, 8), 480);
         assert_eq!(s.bar_ticks(480), 7 * (BAR / 8));
+    }
+
+    #[test]
+    fn legacy_json_derives_missing_cycle_from_stored_meter() {
+        let mut original = Session::new("legacy");
+        original.set_meter(Meter::new(7, 8), 480);
+        let mut value = serde_json::to_value(&original).unwrap();
+        let object = value.as_object_mut().unwrap();
+        object.remove("cycle");
+        object.remove("cycle_ppq");
+        let restored: Session = serde_json::from_value(value).unwrap();
+        assert_eq!(restored.meter, Meter::new(7, 8));
+        assert_eq!(restored.cycle.groups(), &[1, 1, 1, 1, 1, 1, 1]);
+        assert_eq!(restored.bar_ticks(480), 7 * (BAR / 8));
+    }
+
+    #[test]
+    fn legacy_json_rejects_huge_meter_before_cycle_allocation() {
+        let original = Session::new("malicious");
+        let mut value = serde_json::to_value(&original).unwrap();
+        let object = value.as_object_mut().unwrap();
+        object.remove("cycle");
+        object.remove("cycle_ppq");
+        object.insert(
+            "meter".into(),
+            serde_json::json!({
+                "beats_per_bar": u32::MAX,
+                "beat_unit": 1
+            }),
+        );
+
+        let error = serde_json::from_value::<Session>(value).unwrap_err();
+        assert!(error.to_string().contains("maximum supported"));
     }
 
     #[test]

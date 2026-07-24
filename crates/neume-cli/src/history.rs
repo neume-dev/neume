@@ -11,7 +11,7 @@
 //! - `branch`, `merge`, `blame-bar`, and `bisect`: operate on the
 //!   program-shaped session history facade
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use clap::{Args, Subcommand};
@@ -66,7 +66,7 @@ pub enum HistoryAction {
 pub struct HistoryDirArgs {
     /// Path to a panproto-vcs-backed history directory.
     #[arg(long)]
-    pub dir: PathBuf,
+    pub dir: Option<PathBuf>,
 }
 
 /// Arguments for `history concepts`.
@@ -74,7 +74,7 @@ pub struct HistoryDirArgs {
 pub struct HistoryConceptsArgs {
     /// Path to a panproto-vcs-backed history directory.
     #[arg(long)]
-    pub dir: PathBuf,
+    pub dir: Option<PathBuf>,
     /// Revision (64-char hex object id). Defaults to HEAD.
     #[arg(long)]
     pub rev: Option<String>,
@@ -85,7 +85,7 @@ pub struct HistoryConceptsArgs {
 pub struct HistoryDiffArgs {
     /// Path to a panproto-vcs-backed history directory.
     #[arg(long)]
-    pub dir: PathBuf,
+    pub dir: Option<PathBuf>,
     /// Revision to diff from (64-char hex object id).
     #[arg(long)]
     pub from: String,
@@ -99,7 +99,7 @@ pub struct HistoryDiffArgs {
 pub struct HistoryBlameArgs {
     /// Path to a panproto-vcs-backed history directory.
     #[arg(long)]
-    pub dir: PathBuf,
+    pub dir: Option<PathBuf>,
     /// Vertex id (concept name) to blame.
     #[arg(long)]
     pub vertex: String,
@@ -113,7 +113,7 @@ pub struct HistoryBlameArgs {
 pub struct HistoryMergeBaseArgs {
     /// Path to a panproto-vcs-backed history directory.
     #[arg(long)]
-    pub dir: PathBuf,
+    pub dir: Option<PathBuf>,
     /// First revision (64-char hex).
     #[arg(long)]
     pub a: String,
@@ -127,7 +127,7 @@ pub struct HistoryMergeBaseArgs {
 pub struct HistoryIsAncestorArgs {
     /// Path to a panproto-vcs-backed history directory.
     #[arg(long)]
-    pub dir: PathBuf,
+    pub dir: Option<PathBuf>,
     /// Candidate ancestor revision (64-char hex).
     #[arg(long)]
     pub ancestor: String,
@@ -141,7 +141,7 @@ pub struct HistoryIsAncestorArgs {
 pub struct HistoryOlogArgs {
     /// Path to a panproto-vcs-backed history directory.
     #[arg(long)]
-    pub dir: PathBuf,
+    pub dir: Option<PathBuf>,
     /// Revision (64-char hex). Ignored when `--union` is set;
     /// defaults to HEAD otherwise.
     #[arg(long)]
@@ -160,7 +160,7 @@ pub struct HistoryOlogArgs {
 pub struct HistoryBranchArgs {
     /// Path to a panproto-vcs-backed history directory.
     #[arg(long)]
-    pub dir: PathBuf,
+    pub dir: Option<PathBuf>,
     /// Branch name.
     #[arg(long)]
     pub name: String,
@@ -174,7 +174,7 @@ pub struct HistoryBranchArgs {
 pub struct HistoryMergeArgs {
     /// Path to a panproto-vcs-backed history directory.
     #[arg(long)]
-    pub dir: PathBuf,
+    pub dir: Option<PathBuf>,
     /// Branch to merge into the current branch.
     #[arg(long)]
     pub branch: String,
@@ -188,7 +188,7 @@ pub struct HistoryMergeArgs {
 pub struct HistoryBlameBarArgs {
     /// Path to a panproto-vcs-backed history directory.
     #[arg(long)]
-    pub dir: PathBuf,
+    pub dir: Option<PathBuf>,
     /// One-based bar number to attribute.
     #[arg(long)]
     pub bar: u32,
@@ -199,7 +199,7 @@ pub struct HistoryBlameBarArgs {
 pub struct HistoryBisectArgs {
     /// Path to a panproto-vcs-backed history directory.
     #[arg(long)]
-    pub dir: PathBuf,
+    pub dir: Option<PathBuf>,
     /// Known-good revision.
     #[arg(long)]
     pub good: String,
@@ -238,7 +238,8 @@ pub fn run(args: &HistoryArgs) -> Result<(), CliError> {
 }
 
 fn run_branch(args: &HistoryBranchArgs) -> Result<(), CliError> {
-    let mut session = SessionHistory::open(&args.dir, "neume-cli").map_err(session_history_err)?;
+    let dir = resolve_history_dir(args.dir.as_deref())?;
+    let mut session = SessionHistory::open(&dir, "neume-cli").map_err(session_history_err)?;
     session
         .branch_jam(&args.name, parse_rev(&args.at)?)
         .map_err(session_history_err)?;
@@ -246,7 +247,8 @@ fn run_branch(args: &HistoryBranchArgs) -> Result<(), CliError> {
 }
 
 fn run_merge(args: &HistoryMergeArgs) -> Result<(), CliError> {
-    let mut session = SessionHistory::open(&args.dir, &args.author).map_err(session_history_err)?;
+    let dir = resolve_history_dir(args.dir.as_deref())?;
+    let mut session = SessionHistory::open(&dir, &args.author).map_err(session_history_err)?;
     let outcome = session
         .merge_take(&args.branch)
         .map_err(session_history_err)?;
@@ -255,14 +257,16 @@ fn run_merge(args: &HistoryMergeArgs) -> Result<(), CliError> {
 }
 
 fn run_blame_bar(args: &HistoryBlameBarArgs) -> Result<(), CliError> {
-    let session = SessionHistory::open(&args.dir, "neume-cli").map_err(session_history_err)?;
+    let dir = resolve_history_dir(args.dir.as_deref())?;
+    let session = SessionHistory::open(&dir, "neume-cli").map_err(session_history_err)?;
     let revision = session.blame_bar(args.bar).map_err(session_history_err)?;
     println!("{}", revision.object_id());
     Ok(())
 }
 
 fn run_bisect(args: &HistoryBisectArgs) -> Result<(), CliError> {
-    let history = History::open(&args.dir).map_err(history_err)?;
+    let dir = resolve_history_dir(args.dir.as_deref())?;
+    let history = History::open(&dir).map_err(history_err)?;
     let revision = history
         .bisect(parse_rev(&args.good)?, parse_rev(&args.bad)?, |schema| {
             schema.has_vertex(&args.vertex)
@@ -273,7 +277,8 @@ fn run_bisect(args: &HistoryBisectArgs) -> Result<(), CliError> {
 }
 
 fn run_olog(args: &HistoryOlogArgs) -> Result<(), CliError> {
-    let h = History::open(&args.dir).map_err(history_err)?;
+    let dir = resolve_history_dir(args.dir.as_deref())?;
+    let h = History::open(&dir).map_err(history_err)?;
     let olog = if args.union {
         h.olog_of_all_revisions().map_err(history_err)?
     } else {
@@ -297,7 +302,8 @@ fn run_olog(args: &HistoryOlogArgs) -> Result<(), CliError> {
 }
 
 fn run_merge_base(args: &HistoryMergeBaseArgs) -> Result<(), CliError> {
-    let h = History::open(&args.dir).map_err(history_err)?;
+    let dir = resolve_history_dir(args.dir.as_deref())?;
+    let h = History::open(&dir).map_err(history_err)?;
     let a = parse_rev(&args.a)?;
     let b = parse_rev(&args.b)?;
     if let Some(base) = h.merge_base(a, b).map_err(history_err)? {
@@ -307,7 +313,8 @@ fn run_merge_base(args: &HistoryMergeBaseArgs) -> Result<(), CliError> {
 }
 
 fn run_is_ancestor(args: &HistoryIsAncestorArgs) -> Result<(), CliError> {
-    let h = History::open(&args.dir).map_err(history_err)?;
+    let dir = resolve_history_dir(args.dir.as_deref())?;
+    let h = History::open(&dir).map_err(history_err)?;
     let ancestor = parse_rev(&args.ancestor)?;
     let descendant = parse_rev(&args.descendant)?;
     let ok = h.is_ancestor(ancestor, descendant).map_err(history_err)?;
@@ -321,7 +328,8 @@ fn run_is_ancestor(args: &HistoryIsAncestorArgs) -> Result<(), CliError> {
 }
 
 fn run_diff(args: &HistoryDiffArgs) -> Result<(), CliError> {
-    let h = History::open(&args.dir).map_err(history_err)?;
+    let dir = resolve_history_dir(args.dir.as_deref())?;
+    let h = History::open(&dir).map_err(history_err)?;
     let from = parse_rev(&args.from)?;
     let to = parse_rev(&args.to)?;
     let d = h.diff(from, to).map_err(history_err)?;
@@ -379,6 +387,34 @@ fn label_suffix(name: &Option<panproto_gat::Name>) -> String {
     }
 }
 
+/// Resolve the history directory from an explicit override or by walking
+/// upward from the process working directory.
+fn resolve_history_dir(explicit: Option<&Path>) -> Result<PathBuf, CliError> {
+    if let Some(dir) = explicit {
+        return Ok(dir.to_path_buf());
+    }
+    let cwd = std::env::current_dir()?;
+    resolve_history_dir_from(None, &cwd)
+}
+
+fn resolve_history_dir_from(explicit: Option<&Path>, cwd: &Path) -> Result<PathBuf, CliError> {
+    if let Some(dir) = explicit {
+        return Ok(dir.to_path_buf());
+    }
+
+    for ancestor in cwd.ancestors() {
+        let candidate = ancestor.join(".neume-history");
+        if candidate.is_dir() {
+            return Ok(candidate);
+        }
+    }
+
+    Err(CliError::Usage(format!(
+        "no history found (looked for .neume-history from {} upward); pass --dir",
+        cwd.display()
+    )))
+}
+
 fn parse_rev(hex: &str) -> Result<Revision, CliError> {
     let id = ObjectId::from_str(hex)
         .map_err(|e| CliError::Output(format!("invalid revision `{hex}`: {e}")))?;
@@ -386,7 +422,8 @@ fn parse_rev(hex: &str) -> Result<Revision, CliError> {
 }
 
 fn run_blame(args: &HistoryBlameArgs) -> Result<(), CliError> {
-    let h = History::open(&args.dir).map_err(history_err)?;
+    let dir = resolve_history_dir(args.dir.as_deref())?;
+    let h = History::open(&dir).map_err(history_err)?;
     let rev = resolve_rev(&h, args.rev.as_deref())?;
     let attr = h.blame_vertex(rev, &args.vertex).map_err(history_err)?;
     println!(
@@ -400,7 +437,8 @@ fn run_blame(args: &HistoryBlameArgs) -> Result<(), CliError> {
 }
 
 fn run_log(args: &HistoryDirArgs) -> Result<(), CliError> {
-    let h = History::open(&args.dir).map_err(history_err)?;
+    let dir = resolve_history_dir(args.dir.as_deref())?;
+    let h = History::open(&dir).map_err(history_err)?;
     let revs = h.revisions().map_err(history_err)?;
     for r in revs {
         let parent_summary = if r.parents.is_empty() {
@@ -425,7 +463,8 @@ fn run_log(args: &HistoryDirArgs) -> Result<(), CliError> {
 }
 
 fn run_concepts(args: &HistoryConceptsArgs) -> Result<(), CliError> {
-    let h = History::open(&args.dir).map_err(history_err)?;
+    let dir = resolve_history_dir(args.dir.as_deref())?;
+    let h = History::open(&dir).map_err(history_err)?;
     let rev = resolve_rev(&h, args.rev.as_deref())?;
     let olog: Olog = h.olog_at(rev).map_err(history_err)?;
     let mut names: Vec<String> = olog.concepts().map(|v| v.id.as_str().to_owned()).collect();
@@ -455,4 +494,44 @@ fn history_err(e: neume_history::HistoryError) -> CliError {
 #[allow(clippy::needless_pass_by_value)]
 fn session_history_err(e: neume_history::session::SessionHistoryError) -> CliError {
     CliError::Output(e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_dir_discovery_finds_nearest_ancestor() {
+        let root = tempfile::tempdir().unwrap();
+        let history = root.path().join(".neume-history");
+        let nested = root.path().join("project").join("movement");
+        std::fs::create_dir(&history).unwrap();
+        std::fs::create_dir_all(&nested).unwrap();
+
+        assert_eq!(resolve_history_dir_from(None, &nested).unwrap(), history);
+    }
+
+    #[test]
+    fn explicit_history_dir_overrides_discovery() {
+        let root = tempfile::tempdir().unwrap();
+        let discovered = root.path().join(".neume-history");
+        let explicit = root.path().join("elsewhere");
+        std::fs::create_dir(&discovered).unwrap();
+
+        assert_eq!(
+            resolve_history_dir_from(Some(&explicit), root.path()).unwrap(),
+            explicit
+        );
+    }
+
+    #[test]
+    fn missing_history_reports_search_origin() {
+        let root = tempfile::tempdir().unwrap();
+        let error = resolve_history_dir_from(None, root.path()).unwrap_err();
+        let CliError::Usage(message) = error else {
+            panic!("expected usage error");
+        };
+        assert!(message.contains(&root.path().display().to_string()));
+        assert!(message.contains("pass --dir"));
+    }
 }

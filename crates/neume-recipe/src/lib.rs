@@ -20,6 +20,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bridge;
+pub mod cycle;
 pub mod dyn_traits;
 pub mod instances;
 pub mod laws;
@@ -29,6 +30,10 @@ pub use bridge::{
     BridgeFn, BridgeRegistry, RecipeBridge, default_registry as default_bridge_registry,
     nineteen_edo_to_twelve_tet, twelve_to_nineteen_edo, twelve_to_twenty_four_edo,
     twenty_four_edo_to_twelve_tet,
+};
+pub use cycle::{
+    RhythmCycleError, cycle_form_from_rhythm_recipe, cycle_form_from_rhythm_recipe_at_ppq,
+    rhythm_recipe_beat_unit,
 };
 
 pub use dyn_traits::{

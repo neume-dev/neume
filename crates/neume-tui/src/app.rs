@@ -157,6 +157,10 @@ pub struct App {
     pub help_tab: usize,
     /// Body scroll offset for the help overlay.
     pub help_scroll: u16,
+    /// Vertical scroll offset for the AST inspector.
+    pub ast_scroll: usize,
+    /// Vertical scroll offset for the generic popup overlay.
+    pub popup_scroll: usize,
     /// Log pane visibility.
     pub show_log: bool,
     /// Language-view picker visibility (Ctrl-Shift-L toggles).
@@ -340,6 +344,8 @@ impl App {
             show_help: false,
             help_tab: 0,
             help_scroll: 0,
+            ast_scroll: 0,
+            popup_scroll: 0,
             show_log: false,
             show_language_view: false,
             language_view_menu: crate::language_view::LanguageMenu::new(),
@@ -965,6 +971,7 @@ impl App {
 
     fn set_loaded(&mut self, path: Option<PathBuf>, loaded: LoadedProgram) {
         self.source = TextArea::from(loaded.source.lines().map(str::to_owned).collect::<Vec<_>>());
+        self.ast_scroll = 0;
         self.path = path;
         if let Err(error) = self.eval_session.load_program((*loaded.program).clone()) {
             self.snapshot
@@ -1413,6 +1420,10 @@ impl App {
         if trimmed.is_empty() {
             return;
         }
+        // Commands that open a popup should always start at the top,
+        // even when they replace another popup without an intervening
+        // dismissal.
+        self.popup_scroll = 0;
         let registry = self.registry.clone();
         let mut ctx = CommandContext { app: self };
         if let Err(err) = registry.dispatch(trimmed, &mut ctx) {
@@ -1434,16 +1445,51 @@ impl App {
     }
 
     fn handle_key(&mut self, key: KeyEvent) {
+        // Input priority follows render priority from front to back:
+        // undo-list is painted last, then the effect picker, then the
+        // generic popup. Every other overlay and workspace pane is
+        // visually beneath those three.
+        if self.undo_list.is_some() {
+            self.handle_undo_list_key(key);
+            return;
+        }
+        if self.effect_picker.open {
+            self.handle_effect_picker_key(key);
+            return;
+        }
+        if self.snapshot.popup.is_some() {
+            match (key.code, key.modifiers) {
+                (KeyCode::Up | KeyCode::Char('k'), _) => {
+                    self.popup_scroll_by(-1);
+                    return;
+                }
+                (KeyCode::Down | KeyCode::Char('j'), _) => {
+                    self.popup_scroll_by(1);
+                    return;
+                }
+                (KeyCode::PageUp, _) => {
+                    self.popup_scroll_by(-8);
+                    return;
+                }
+                (KeyCode::PageDown, _) => {
+                    self.popup_scroll_by(8);
+                    return;
+                }
+                (KeyCode::Esc, _) => {
+                    self.snapshot.popup = None;
+                    self.popup_scroll = 0;
+                    return;
+                }
+                _ => {}
+            }
+            // A popup is modal even for keys it does not handle.
+            // Never leak arbitrary input, focus changes, or global
+            // overlay toggles into the workspace underneath it.
+            return;
+        }
         // Global keys (command bar must consume Esc first).
         if self.command_bar_open() {
             self.handle_command_bar_key(key);
-            return;
-        }
-        // The effect picker, when open, intercepts every key (including
-        // Esc, Tab, /, Enter, characters for the filter) so the
-        // composition / improv keymaps never see them.
-        if self.effect_picker.open {
-            self.handle_effect_picker_key(key);
             return;
         }
         // Instrument picker captures everything while open, except
@@ -1524,11 +1570,6 @@ impl App {
             self.handle_preset_picker_key(key);
             return;
         }
-        // Undo-list modal captures input while open.
-        if self.undo_list.is_some() {
-            self.handle_undo_list_key(key);
-            return;
-        }
         // Esc dismisses overlay popups + the diagnostic pane.
         if matches!(key.code, KeyCode::Esc) {
             if self.show_diagnostic {
@@ -1537,6 +1578,7 @@ impl App {
             }
             if self.snapshot.popup.is_some() {
                 self.snapshot.popup = None;
+                self.popup_scroll = 0;
                 return;
             }
         }
@@ -2061,6 +2103,27 @@ impl App {
             }
             return;
         }
+        if self.focus == Focus::Ast {
+            match key.code {
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.ast_scroll_by(-1);
+                    return;
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    self.ast_scroll_by(1);
+                    return;
+                }
+                KeyCode::PageUp => {
+                    self.ast_scroll_by(-8);
+                    return;
+                }
+                KeyCode::PageDown => {
+                    self.ast_scroll_by(8);
+                    return;
+                }
+                _ => {}
+            }
+        }
         if let KeyCode::Char(']') = key.code {
             self.composition.bar_forward();
             return;
@@ -2068,6 +2131,16 @@ impl App {
         if let KeyCode::Char('[') = key.code {
             self.composition.bar_back();
         }
+    }
+
+    /// Move the AST inspector viewport by a signed row delta.
+    pub fn ast_scroll_by(&mut self, delta: i32) {
+        self.ast_scroll = scroll_offset_by(self.ast_scroll, delta);
+    }
+
+    /// Move the generic popup viewport by a signed row delta.
+    pub fn popup_scroll_by(&mut self, delta: i32) {
+        self.popup_scroll = scroll_offset_by(self.popup_scroll, delta);
     }
 
     fn handle_improv_key(&mut self, key: KeyEvent) {
@@ -2926,6 +2999,15 @@ fn default_focus(mode: Mode) -> Focus {
     }
 }
 
+fn scroll_offset_by(offset: usize, delta: i32) -> usize {
+    let magnitude = usize::try_from(delta.unsigned_abs()).unwrap_or(usize::MAX);
+    if delta.is_negative() {
+        offset.saturating_sub(magnitude)
+    } else {
+        offset.saturating_add(magnitude)
+    }
+}
+
 /// Build the per-track play-state vector for a session, seeding the
 /// optimistic UI-side mixer mirror from each track's declared fader,
 /// pan, mute, solo, and arm values.
@@ -3198,6 +3280,104 @@ mod tests {
         assert_eq!(app.snapshot.mode, Mode::Improv);
         app.handle_event(&key(KeyCode::F(2)));
         assert_eq!(app.snapshot.mode, Mode::Composition);
+    }
+
+    #[test]
+    fn ast_focus_navigation_updates_scroll_offset() {
+        let mut app = App::new();
+        app.focus = Focus::Ast;
+
+        app.handle_event(&key(KeyCode::Char('j')));
+        app.handle_event(&key(KeyCode::Down));
+        assert_eq!(app.ast_scroll, 2);
+
+        app.handle_event(&key(KeyCode::PageDown));
+        assert_eq!(app.ast_scroll, 10);
+        app.handle_event(&key(KeyCode::PageUp));
+        app.handle_event(&key(KeyCode::Char('k')));
+        assert_eq!(app.ast_scroll, 1);
+    }
+
+    #[test]
+    fn popup_captures_scroll_navigation_and_resets_on_dismissal() {
+        let mut app = App::new();
+        app.snapshot.popup = Some("popup".to_owned());
+
+        app.handle_event(&key(KeyCode::Char('j')));
+        app.handle_event(&key(KeyCode::Down));
+        assert_eq!(app.popup_scroll, 2);
+
+        app.handle_event(&key(KeyCode::Esc));
+        assert!(app.snapshot.popup.is_none());
+        assert_eq!(app.popup_scroll, 0);
+    }
+
+    #[test]
+    fn popup_captures_unhandled_workspace_and_global_keys() {
+        let mut app = App::new();
+        app.snapshot.popup = Some("popup".to_owned());
+        let source_before = app.current_source();
+        let focus_before = app.focus;
+
+        app.handle_event(&key(KeyCode::Char('x')));
+        app.handle_event(&key(KeyCode::Tab));
+        app.handle_event(&key(KeyCode::F(1)));
+        app.handle_event(&key(KeyCode::F(4)));
+
+        assert_eq!(app.current_source(), source_before);
+        assert_eq!(app.focus, focus_before);
+        assert!(!app.show_help);
+        assert!(!app.instrument_picker.open);
+        assert!(app.snapshot.popup.is_some());
+    }
+
+    #[test]
+    fn popup_precedes_overlays_rendered_beneath_it() {
+        let mut app = App::new();
+        app.snapshot.popup = Some("popup".to_owned());
+        app.popup_scroll = 3;
+        app.show_help = true;
+        app.help_scroll = 4;
+        app.show_language_view = true;
+        let language_selection = app.language_view_menu.selected;
+        app.instrument_picker.open = true;
+        app.preset_picker = Some(PresetPicker::new(
+            "bus".to_owned(),
+            0,
+            None,
+            String::new(),
+            Vec::new(),
+        ));
+        let focus_before = app.focus;
+        let source_before = app.current_source();
+
+        app.handle_event(&key(KeyCode::Up));
+        app.handle_event(&key(KeyCode::Char('x')));
+        app.handle_event(&key(KeyCode::Tab));
+
+        assert_eq!(app.popup_scroll, 2);
+        assert_eq!(app.help_scroll, 4);
+        assert_eq!(app.language_view_menu.selected, language_selection);
+        assert!(app.instrument_picker.open);
+        assert!(app.preset_picker.is_some());
+        assert_eq!(app.focus, focus_before);
+        assert_eq!(app.current_source(), source_before);
+    }
+
+    #[test]
+    fn undo_and_effect_modals_precede_popup_when_rendered_above_it() {
+        let mut app = App::new();
+        app.snapshot.popup = Some("popup".to_owned());
+        app.effect_picker.open = true;
+
+        app.handle_event(&key(KeyCode::Esc));
+        assert!(!app.effect_picker.open);
+        assert!(app.snapshot.popup.is_some());
+
+        app.undo_list = Some(crate::widgets::undo_list::UndoListState::new(Vec::new()));
+        app.handle_event(&key(KeyCode::Esc));
+        assert!(app.undo_list.is_none());
+        assert!(app.snapshot.popup.is_some());
     }
 
     #[test]

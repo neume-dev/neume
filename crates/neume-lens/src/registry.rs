@@ -10,7 +10,7 @@
 //! the DSL evaluator no longer needs to know about specific lens names.
 
 use neume_core::ticks::Ticks;
-use neume_core::{MidiEvent, Pattern};
+use neume_core::{CycleForm, MidiEvent, Pattern};
 use std::collections::HashMap;
 use std::sync::Arc;
 use thiserror::Error;
@@ -52,14 +52,22 @@ pub enum LensArg {
 pub struct LensCtx {
     /// The current input pattern's declared span.
     pub span: Ticks,
-    /// Ticks per bar in the active meter.
-    pub bar_ticks: Ticks,
+    /// Pointed, grouped cycle active at this application.
+    pub cycle: CycleForm,
     /// Pulses per quarter note.
     pub ppq: u32,
     /// Default MIDI channel for the current voice.
     pub channel: u8,
     /// Voice name (for diagnostics and deterministic RNG seeding).
     pub voice_name: String,
+}
+
+impl LensCtx {
+    /// Authoritative ticks per bar from the active cycle.
+    #[must_use]
+    pub fn bar_ticks(&self) -> Ticks {
+        self.cycle.cycle_ticks()
+    }
 }
 
 /// Errors raised by lens application.

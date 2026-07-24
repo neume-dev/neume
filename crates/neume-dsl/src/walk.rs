@@ -310,6 +310,57 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
                 denominator: nums[1],
             })
         }
+        "additive_meter" => {
+            let groups = children_field(node, "group")
+                .into_iter()
+                .map(|child| {
+                    text(child, source).and_then(|raw| {
+                        raw.parse::<i64>().map_err(|_| WalkError::UnknownNode {
+                            position: "additive_meter",
+                            kind: child.kind().to_owned(),
+                            byte: child.start_byte(),
+                        })
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let denominator = text(child_field(node, "denominator")?, source)?
+                .parse::<i64>()
+                .map_err(|_| WalkError::UnknownNode {
+                    position: "additive_meter",
+                    kind: "denominator".to_owned(),
+                    byte: node.start_byte(),
+                })?;
+            let mut groups = groups.into_iter();
+            let first = groups.next().ok_or_else(|| WalkError::MissingField {
+                kind: "additive_meter".to_owned(),
+                field: "group",
+            })?;
+            let numerator = groups.fold(
+                Expr::Number {
+                    value: first as f64,
+                    is_float: false,
+                    unit: String::new(),
+                },
+                |left, group| Expr::BinOp {
+                    op: "+".to_owned(),
+                    left: Box::new(left),
+                    right: Box::new(Expr::Number {
+                        value: group as f64,
+                        is_float: false,
+                        unit: String::new(),
+                    }),
+                },
+            );
+            Ok(Expr::BinOp {
+                op: "/".to_owned(),
+                left: Box::new(numerator),
+                right: Box::new(Expr::Number {
+                    value: denominator as f64,
+                    is_float: false,
+                    unit: String::new(),
+                }),
+            })
+        }
         "pitch_atom" => {
             let raw = text(node, source)?.to_owned();
             let midi = pitch_to_midi(&raw)?;
@@ -1786,7 +1837,7 @@ fn walk_binding_modifier(node: Node<'_>, source: &[u8]) -> Result<BindingModifie
 
 fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     match node.kind() {
-        "directive" => walk_directive(node, source),
+        "directive" | "meter_directive" => walk_directive(node, source),
         "click_decl" => walk_click_decl(node, source),
         "count_in_decl" => walk_count_in_decl(node, source),
         "theory_decl" => walk_theory(node, source),
@@ -2494,6 +2545,40 @@ mod tests {
         assert!(matches!(
             first_stmt("@meter 4/4\n"),
             Stmt::Directive { name, .. } if name == "@meter"
+        ));
+    }
+
+    #[test]
+    fn directive_additive_meter_preserves_groups() {
+        let Stmt::Directive { name, value, .. } = first_stmt("@meter 2+2+3/8\n") else {
+            panic!("expected directive");
+        };
+        assert_eq!(name, "@meter");
+        assert_eq!(crate::unparse::unparse_expr(&value), "(2 + 2 + 3) / 8");
+    }
+
+    #[test]
+    fn additive_meter_syntax_does_not_change_expression_precedence() {
+        let expr = first_let_value("let x = 2+2+3/8\n");
+        let Expr::BinOp { op, left, right } = expr else {
+            panic!("expected outer addition");
+        };
+        assert_eq!(op, "+");
+        assert!(matches!(*left, Expr::BinOp { ref op, .. } if op == "+"));
+        assert!(matches!(
+            *right,
+            Expr::Fraction {
+                numerator: 3,
+                denominator: 8
+            }
+        ));
+    }
+
+    #[test]
+    fn directive_cycle() {
+        assert!(matches!(
+            first_stmt("@cycle carnatic_adi\n"),
+            Stmt::Directive { name, .. } if name == "@cycle"
         ));
     }
 

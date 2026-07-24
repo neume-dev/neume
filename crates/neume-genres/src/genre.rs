@@ -31,6 +31,7 @@ use crate::timbre_recipes::timbre_recipe;
 
 /// A point in joint axis-feature-space.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Genre {
     /// Unique genre identifier.
     pub name: String,

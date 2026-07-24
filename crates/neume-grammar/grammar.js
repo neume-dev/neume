@@ -82,6 +82,7 @@ module.exports = grammar({
     // block's closing _dedent and so don't need one.
     _statement: $ => choice(
       seq($.directive,        $._newline),
+      seq($.meter_directive,  $._newline),
       seq($.click_decl,       $._newline),
       seq($.count_in_decl,    $._newline),
       seq($.theory_decl,      $._newline),
@@ -154,8 +155,17 @@ module.exports = grammar({
     ),
 
     directive_name: _ => choice(
-      '@bpm', '@key', '@scale', '@meter', '@swing', '@root',
+      '@bpm', '@key', '@scale', '@swing', '@root',
       '@title', '@composer', '@album', '@ppq', '@bars', '@tuning',
+      '@cycle',
+    ),
+
+    // Additive-meter syntax is deliberately scoped to @meter. It is
+    // not an expression atom: `2+2+3/8` elsewhere retains ordinary
+    // arithmetic precedence as `2 + 2 + (3/8)`.
+    meter_directive: $ => seq(
+      field('name', alias('@meter', $.directive_name)),
+      field('value', choice($.additive_meter, $._expr)),
     ),
 
     // ─────────────────────────────────────────────────────────────────
@@ -996,6 +1006,13 @@ module.exports = grammar({
     )),
 
     unit_suffix: _ => token.immediate(/[a-zA-Z]+/),
+
+    additive_meter: $ => prec(2, seq(
+      field('group', $.integer),
+      repeat1(seq('+', field('group', $.integer))),
+      '/',
+      field('denominator', $.integer),
+    )),
 
     fraction: $ => prec(1, seq($.integer, '/', $.integer)),
 

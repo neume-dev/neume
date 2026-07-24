@@ -1,4 +1,4 @@
-//! `neume save-project <file.neu> [--out path]`: capture the
+//! `neume save-project <file.neu> [--output path]`: capture the
 //! default-state project for a `.neu` source.
 //!
 //! The capture starts a fresh in-process [`LiveRuntime`] just long
@@ -25,7 +25,7 @@ pub struct SaveProjectArgs {
     pub file: PathBuf,
     /// Output path. Defaults to `<source>.neume-project` next to the
     /// source file.
-    #[arg(long, value_name = "PATH")]
+    #[arg(short = 'o', long = "output", alias = "out", value_name = "PATH")]
     pub out: Option<PathBuf>,
 }
 

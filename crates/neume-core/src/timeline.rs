@@ -38,6 +38,7 @@
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 
+use crate::cycle::CycleForm;
 use crate::ticks::{Meter, Ticks};
 
 /// Tempo in beats per minute. Carried as `f64` so non-integer tempi
@@ -111,12 +112,16 @@ impl TickRange {
 
 /// One labelled segment in a timeline: a tick range with an attached
 /// `(meter, bpm)` pair.
-#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TimelineSegment {
     /// Tick range the segment covers.
     pub range: TickRange,
     /// Time signature in force during the segment.
     pub meter: Meter,
+    /// Grouped cycle in force during the segment. `None` means the
+    /// uniform cycle derived from [`meter`](Self::meter).
+    #[serde(default)]
+    pub cycle: Option<CycleForm>,
     /// Tempo in BPM during the segment.
     pub bpm: Bpm,
 }
@@ -125,7 +130,27 @@ impl TimelineSegment {
     /// Construct a segment.
     #[must_use]
     pub const fn new(range: TickRange, meter: Meter, bpm: Bpm) -> Self {
-        Self { range, meter, bpm }
+        Self {
+            range,
+            meter,
+            cycle: None,
+            bpm,
+        }
+    }
+
+    /// Attach an explicit grouped cycle to this segment.
+    #[must_use]
+    pub fn with_cycle(mut self, cycle: CycleForm) -> Self {
+        self.cycle = Some(cycle);
+        self
+    }
+
+    /// Authoritative bar or cycle length for the segment.
+    #[must_use]
+    pub fn cycle_ticks(&self) -> Ticks {
+        self.cycle
+            .as_ref()
+            .map_or_else(|| self.meter.ticks_per_bar(), CycleForm::cycle_ticks)
     }
 }
 
@@ -275,7 +300,7 @@ impl TimelineMeter {
             .iter()
             .map(|s| TimelineSegment {
                 range: TickRange::new(s.range.start + delta, s.range.end + delta),
-                ..*s
+                ..s.clone()
             })
             .collect();
         Self { segments }
@@ -292,6 +317,7 @@ impl TimelineMeter {
                 s.range.intersect(window).map(|r| TimelineSegment {
                     range: r,
                     meter: s.meter,
+                    cycle: s.cycle.clone(),
                     bpm: s.bpm,
                 })
             })
@@ -308,7 +334,7 @@ impl TimelineMeter {
     pub fn compose(&self, other: &Self) -> Result<Self, TimelineError> {
         let mut out = self.clone();
         for s in &other.segments {
-            out.push(*s)?;
+            out.push(s.clone())?;
         }
         Ok(out)
     }
@@ -407,6 +433,33 @@ mod tests {
         assert!(t.at(3 * BAR - 1).is_none());
         // Beyond last segment.
         assert!(t.at(5 * BAR).is_none());
+    }
+
+    #[test]
+    fn segment_cycle_payload_widens_meter_without_changing_timeline_algebra() {
+        use crate::cycle::{CycleForm, StrokeClass};
+        use crate::ticks::EIGHTH;
+
+        let cycle = CycleForm::new(
+            EIGHTH,
+            vec![2, 2, 3],
+            0,
+            vec![
+                StrokeClass::Anchor,
+                StrokeClass::Stressed,
+                StrokeClass::Stressed,
+            ],
+        )
+        .unwrap();
+        let segment = TimelineSegment::new(
+            TickRange::new(0, cycle.cycle_ticks()),
+            Meter::new(7, 8),
+            120.0,
+        )
+        .with_cycle(cycle);
+        assert_eq!(segment.cycle_ticks(), 7 * EIGHTH);
+        let timeline = TimelineMeter::from_segments([segment]).unwrap();
+        assert_eq!(timeline.at(0).unwrap().cycle_ticks(), 7 * EIGHTH);
     }
 
     #[test]

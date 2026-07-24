@@ -217,6 +217,12 @@ impl Diagnostic {
                 path,
                 "the default is `@ppq 480`; common values are 96, 192, 480, 960",
             ),
+            ScheduleError::BadMeter { got } => Self::scaffold_with_hint(
+                DiagnosticCode("E_BAD_METER"),
+                format!("`@meter` requires a positive representable meter, got `{got}`"),
+                path,
+                "use a simple meter such as `7/8` or additive meter such as `2+2+3/8`",
+            ),
             ScheduleError::UnknownBinding { name, span } => {
                 let mut d = Self::scaffold(
                     DiagnosticCode("E_UNKNOWN_BINDING"),

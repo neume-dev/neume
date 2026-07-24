@@ -31,7 +31,7 @@ multiple directives
     name: (directive_name)
     value: (number_atom
       value: (integer)))
-  (directive
+  (meter_directive
     name: (directive_name)
     value: (fraction
       (integer)

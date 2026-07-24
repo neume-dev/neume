@@ -188,15 +188,9 @@ pub fn pushout_genres(
     name: &str,
     policy: Option<&str>,
 ) -> Result<Genre, ComposeError> {
-    let description = if right.description.is_empty() {
-        left.description.clone()
-    } else {
-        right.description.clone()
-    };
-
     Ok(Genre {
         name: name.to_owned(),
-        description,
+        description: pushout(&left.description, &right.description, policy)?,
         pitch: pushout_optional(left.pitch.as_ref(), right.pitch.as_ref(), policy)?,
         rhythm: pushout_optional(left.rhythm.as_ref(), right.rhythm.as_ref(), policy)?,
         form: pushout_optional(left.form.as_ref(), right.form.as_ref(), policy)?,
@@ -221,24 +215,27 @@ pub fn pushout_genres(
             &left.generator_preferences,
             &right.generator_preferences,
         ),
-        refines: Vec::new(),
+        refines: dedup_concat(&left.refines, &right.refines),
         references: dedup_concat(&left.references, &right.references),
     })
 }
 
-fn flatten_refines(
+fn flatten_refines_with<R>(
     name: &str,
     out: &mut Vec<String>,
     seen: &mut HashSet<String>,
-) -> Result<(), ComposeError> {
+    resolve: &R,
+) -> Result<(), ComposeError>
+where
+    R: Fn(&str) -> Result<Option<Genre>, ComposeError>,
+{
     if seen.contains(name) {
         return Err(ComposeError::RefinesCycle(name.to_owned()));
     }
     seen.insert(name.to_owned());
-    let g = genre(name).ok_or_else(|| ComposeError::Unknown(name.to_owned()))?;
-    let parents = g.refines.clone();
-    for parent in &parents {
-        flatten_refines(parent, out, seen)?;
+    let g = resolve(name)?.ok_or_else(|| ComposeError::Unknown(name.to_owned()))?;
+    for parent in &g.refines {
+        flatten_refines_with(parent, out, seen, resolve)?;
     }
     seen.remove(name);
     if !out.iter().any(|n| n == name) {
@@ -257,22 +254,56 @@ pub fn compose_genres(
     result_name: Option<&str>,
     policy: Option<&str>,
 ) -> Result<Genre, ComposeError> {
+    compose_genres_with_resolver(names, result_name, policy, |name| genre(name).cloned())
+}
+
+/// Compose genres through an owned lookup function.
+///
+/// This is the resolver-aware form of [`compose_genres`]. It keeps
+/// refinement traversal independent of the built-in static registry,
+/// allowing layered registries to participate without removing or
+/// changing the stable static API.
+pub fn compose_genres_with_resolver<R>(
+    names: &[&str],
+    result_name: Option<&str>,
+    policy: Option<&str>,
+    resolve: R,
+) -> Result<Genre, ComposeError>
+where
+    R: Fn(&str) -> Option<Genre>,
+{
+    compose_genres_with_fallible_resolver(names, result_name, policy, |name| Ok(resolve(name)))
+}
+
+/// Compose genres through a fallible owned lookup function.
+///
+/// Unlike [`compose_genres_with_resolver`], this form preserves
+/// errors raised while constructing a layered genre value.
+pub fn compose_genres_with_fallible_resolver<R>(
+    names: &[&str],
+    result_name: Option<&str>,
+    policy: Option<&str>,
+    resolve: R,
+) -> Result<Genre, ComposeError>
+where
+    R: Fn(&str) -> Result<Option<Genre>, ComposeError>,
+{
     if names.is_empty() {
         return Err(ComposeError::Empty);
     }
     let mut chain: Vec<String> = Vec::new();
     for n in names {
-        flatten_refines(n, &mut chain, &mut HashSet::new())?;
+        flatten_refines_with(n, &mut chain, &mut HashSet::new(), &resolve)?;
     }
 
     let composed_name = result_name.map_or_else(|| names.join(" + "), str::to_owned);
 
-    let first = genre(&chain[0]).ok_or_else(|| ComposeError::Unknown(chain[0].clone()))?;
-    let mut composed = first.clone();
+    let mut composed =
+        resolve(&chain[0])?.ok_or_else(|| ComposeError::Unknown(chain[0].clone()))?;
 
     for n in chain.iter().skip(1) {
-        let g = genre(n).ok_or_else(|| ComposeError::Unknown(n.clone()))?;
-        composed = pushout_genres(&composed, g, &composed_name, policy)?;
+        let g = resolve(n)?.ok_or_else(|| ComposeError::Unknown(n.clone()))?;
+        composed = pushout_genres(&composed, &g, &composed_name, policy)?;
     }
 
     composed.name = composed_name;

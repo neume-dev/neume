@@ -1382,6 +1382,7 @@ impl LiveRuntime {
         resolve_session_devices(&mut session, &registry)?;
         let transport = Transport::new();
         transport.set_meter(session.meter.beats_per_bar, session.meter.beat_unit);
+        transport.set_cycle_ticks(session.bar_ticks(transport.ppq()));
         // Seed the tempo map first: if the session carries any tempo
         // points the runtime adopts the full map. An explicit
         // `initial_bpm` override (live UI knob) then collapses the
@@ -2970,6 +2971,7 @@ fn render_offline_inner(
     }
     let transport = Transport::new();
     transport.set_meter(session.meter.beats_per_bar, session.meter.beat_unit);
+    transport.set_cycle_ticks(session.bar_ticks(transport.ppq()));
     let session_tempo = build_runtime_tempo_map(&session.tempo_map);
     if session_tempo.point_count() > 1
         || session_tempo
@@ -3767,6 +3769,8 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 let meter = session.meter;
                 deps.transport
                     .set_meter(meter.beats_per_bar, meter.beat_unit);
+                deps.transport
+                    .set_cycle_ticks(session.bar_ticks(deps.transport.ppq()));
                 deps.pulse.set_quantum(
                     f64::from(meter.beats_per_bar) * 4.0 / f64::from(meter.beat_unit.max(1)),
                 );
@@ -5065,7 +5069,12 @@ fn apply_command(
         Command::SetMeter {
             beats_per_bar,
             beat_unit,
-        } => transport.set_meter(beats_per_bar, beat_unit),
+        } => {
+            let meter = neume_core::Meter::new(beats_per_bar.max(1), beat_unit.max(1));
+            session.set_meter(meter, transport.ppq());
+            transport.set_meter(meter.beats_per_bar, meter.beat_unit);
+            transport.set_cycle_ticks(session.bar_ticks(transport.ppq()));
+        }
         Command::SetLaunchQuantize(q) => session.launch_quantize = q,
         Command::LaunchClip { track, scene } => {
             if track < session.tracks.len() && !session.tracks[track].mute {
@@ -5403,6 +5412,8 @@ fn apply_command(
                 s.all_notes_off();
             }
             *session = *new_session;
+            transport.set_meter(session.meter.beats_per_bar, session.meter.beat_unit);
+            transport.set_cycle_ticks(session.bar_ticks(transport.ppq()));
             metrics
                 .track_count
                 .store(session.tracks.len(), Ordering::Relaxed);
@@ -6517,6 +6528,23 @@ mod tests {
         );
         assert_eq!(transport.beats_per_bar(), 3);
         assert_eq!(transport.beat_unit(), 4);
+        assert_eq!(session.meter, neume_core::Meter::new(3, 4));
+        assert_eq!(session.bar_ticks(transport.ppq()), 1_440);
+        assert_eq!(transport.cycle_ticks(), 1_440);
+        assert_eq!(
+            launcher.next_boundary(LaunchQuantize::Bar, session.meter, transport.ppq(), 1,),
+            1_440
+        );
+        apply_command(
+            Command::SeekToBar { bar: 2 },
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert_eq!(transport.tick(), 2_880);
     }
 
     #[test]
@@ -7187,6 +7215,7 @@ mod tests {
 
         // Build a different session (one track, one scene).
         let mut new_session = Session::new("loaded");
+        new_session.set_meter(neume_core::Meter::new(7, 8), 480);
         new_session.add_scene("X");
         new_session.add_track(Track::midi("only", 0));
 
@@ -7204,6 +7233,7 @@ mod tests {
         assert_eq!(session.name, "loaded");
         assert_eq!(session.tracks.len(), 1);
         assert_eq!(metrics.track_count.load(Ordering::Relaxed), 1);
+        assert_eq!(transport.cycle_ticks(), 7 * 240);
     }
 
     #[test]

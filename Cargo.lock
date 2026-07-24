@@ -1561,7 +1561,9 @@ dependencies = [
  "neume-lens",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.18",
+ "toml 1.1.2+spec-1.1.0",
 ]
 
 [[package]]
@@ -1667,9 +1669,12 @@ name = "neume-recipe"
 version = "0.1.0"
 dependencies = [
  "neume-cat",
+ "neume-core",
+ "neume-genres",
  "neume-synth",
  "panproto-gat",
  "proptest",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

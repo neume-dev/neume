@@ -1029,7 +1029,7 @@ mod tests {
         // `Session::bar_ticks`, which reads the session meter.
         let mut s = Session::new("p");
         s.launch_quantize = LaunchQuantize::None;
-        s.meter = Meter::new(3, 4);
+        s.set_meter(Meter::new(3, 4), 480);
         s.add_scene("A");
         let mut t = Track::midi("kick", 0);
         t.clip_slots = vec![Some(Clip::Midi {

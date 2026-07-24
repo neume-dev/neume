@@ -7,7 +7,7 @@ use midly::{
     Format, Header, MetaMessage, MidiMessage, Smf, Timing, Track, TrackEvent, TrackEventKind,
 };
 use neume_core::ticks::{Meter, Ticks};
-use neume_core::{Event, MidiEvent, Pattern};
+use neume_core::{CycleForm, Event, MidiEvent, Pattern, StrokeClass};
 
 use crate::control::ControlPattern;
 
@@ -68,6 +68,8 @@ pub struct MidiMetadata<'a> {
     /// Time signature emitted as a `MetaMessage::TimeSignature` at
     /// tick 0. Defaults to 4/4 via [`Meter::standard`].
     pub meter: Meter,
+    /// Optional grouped cycle emitted as marker metadata at group onsets.
+    pub cycle: Option<&'a CycleForm>,
     /// Chronological tempo timeline. Empty means "one constant tempo
     /// from the `bpm` argument".
     pub tempo: &'a [TempoChange],
@@ -89,10 +91,11 @@ impl MidiMetadata<'_> {
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Priority {
-    Tempo = 0,
-    NoteOff = 1,
-    ControlChange = 2,
-    NoteOn = 3,
+    Marker = 0,
+    Tempo = 1,
+    NoteOff = 2,
+    ControlChange = 3,
+    NoteOn = 4,
 }
 
 #[derive(Debug)]
@@ -113,6 +116,28 @@ fn time_signature_meta(meter: Meter) -> MetaMessage<'static> {
     let numerator = meter.beats_per_bar.clamp(1, 255) as u8;
     let denominator_pow2 = meter.beat_unit.max(1).trailing_zeros().min(255) as u8;
     MetaMessage::TimeSignature(numerator, denominator_pow2, 24, 8)
+}
+
+fn cycle_marker_events(cycle: &CycleForm) -> Vec<AbsoluteEvent<'_>> {
+    cycle
+        .group_boundaries()
+        .into_iter()
+        .zip(cycle.group_labels())
+        .map(|(tick, label)| {
+            let text: &[u8] = match label {
+                StrokeClass::Anchor => b"cycle:anchor",
+                StrokeClass::Stressed => b"cycle:stressed",
+                StrokeClass::Unstressed => b"cycle:unstressed",
+                StrokeClass::Khali => b"cycle:khali",
+                StrokeClass::Open(name) => name.as_bytes(),
+            };
+            AbsoluteEvent {
+                tick,
+                priority: Priority::Marker,
+                kind: TrackEventKind::Meta(MetaMessage::Marker(text)),
+            }
+        })
+        .collect()
 }
 
 fn bpm_to_tempo_us(bpm: f64) -> Result<u24, MidiWriteError> {
@@ -327,6 +352,9 @@ pub fn write_midi_with_metadata(
     // Later tempo entries interleave into the event stream as
     // additional `Tempo` metas alongside the voice's note and CC events.
     let mut events: Vec<AbsoluteEvent<'_>> = tempo_change_events(meta.tempo)?;
+    if let Some(cycle) = meta.cycle {
+        events.extend(cycle_marker_events(cycle));
+    }
     events.extend(note_and_cc_events(pattern, controls));
     events.sort_by_key(|e| (e.tick, e.priority as u8));
 
@@ -438,6 +466,9 @@ pub fn write_multi_voice_midi(
         });
     }
     let mut conductor_events = tempo_change_events(meta.tempo)?;
+    if let Some(cycle) = meta.cycle {
+        conductor_events.extend(cycle_marker_events(cycle));
+    }
     conductor_events.sort_by_key(|e| (e.tick, e.priority as u8));
     finish_track(&mut conductor, conductor_events, min_end_tick);
 
@@ -543,6 +574,7 @@ mod tests {
             composer: "",
             album: "",
             meter: Meter::standard(),
+            cycle: None,
             tempo: &[],
         };
         write_midi_with_metadata(&pat, &path, 120.0, 480, "", &[], None, &meta).unwrap();
@@ -567,6 +599,7 @@ mod tests {
             composer: "",
             album: "",
             meter: Meter::standard(),
+            cycle: None,
             tempo: &[],
         };
         write_midi_with_metadata(&pat, &path, 120.0, 480, "lead", &[], None, &meta).unwrap();
@@ -591,6 +624,7 @@ mod tests {
             composer: "J. S. Bach",
             album: "Inventions and Sinfonias",
             meter: Meter::standard(),
+            cycle: None,
             tempo: &[],
         };
         write_midi_with_metadata(&pat, &path, 120.0, 480, "p", &[], None, &meta).unwrap();
@@ -662,6 +696,7 @@ mod tests {
             composer: "",
             album: "",
             meter: Meter::new(6, 8),
+            cycle: None,
             tempo: &[],
         };
         write_midi_with_metadata(&pat, &path, 120.0, 480, "p", &[], None, &meta).unwrap();
@@ -673,6 +708,48 @@ mod tests {
             _ => None,
         });
         assert_eq!(ts, Some((6, 3)));
+    }
+
+    #[test]
+    fn grouped_cycle_emits_khali_marker_at_output_boundary() {
+        let pattern = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 0).unwrap()], "tabla");
+        let cycle = CycleForm::new(
+            480,
+            vec![4, 4, 4, 4],
+            0,
+            vec![
+                StrokeClass::Anchor,
+                StrokeClass::Stressed,
+                StrokeClass::Khali,
+                StrokeClass::Stressed,
+            ],
+        )
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("teental.mid");
+        let metadata = MidiMetadata {
+            title: "",
+            composer: "",
+            album: "",
+            meter: Meter::new(16, 4),
+            cycle: Some(&cycle),
+            tempo: &[],
+        };
+        write_midi_with_metadata(&pattern, &path, 120.0, 480, "tabla", &[], None, &metadata)
+            .unwrap();
+        let bytes = std::fs::read(path).unwrap();
+        let smf = Smf::parse(&bytes).unwrap();
+        let mut tick = 0_u32;
+        let khali = smf.tracks[0].iter().find_map(|event| {
+            tick += u32::from(event.delta);
+            match event.kind {
+                TrackEventKind::Meta(MetaMessage::Marker(text)) if text == b"cycle:khali" => {
+                    Some(tick)
+                }
+                _ => None,
+            }
+        });
+        assert_eq!(khali, Some(8 * 480));
     }
 
     /// Collect the (absolute-tick, microseconds-per-quarter) of every
@@ -712,6 +789,7 @@ mod tests {
             composer: "",
             album: "",
             meter: Meter::standard(),
+            cycle: None,
             tempo: &tempo,
         };
         write_midi_with_metadata(&pat, &path, 120.0, 480, "p", &[], None, &meta).unwrap();
@@ -743,6 +821,7 @@ mod tests {
             composer: "",
             album: "",
             meter: Meter::standard(),
+            cycle: None,
             tempo: &tempo,
         };
         write_midi_with_metadata(&pat, &path, 60.0, 480, "p", &[], None, &meta).unwrap();
@@ -774,6 +853,7 @@ mod tests {
             composer: "",
             album: "",
             meter: Meter::standard(),
+            cycle: None,
             tempo: &[],
         };
         write_multi_voice_midi(&voices, &path, 120.0, 480, &[], &meta, None).unwrap();

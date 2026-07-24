@@ -38,7 +38,11 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
             theme.style(Role::ForegroundDim),
         ))],
     };
-    frame.render_widget(Paragraph::new(lines).block(block), area);
+    let visible_rows = usize::from(area.height.saturating_sub(2)).max(1);
+    let max_scroll = lines.len().saturating_sub(visible_rows);
+    app.ast_scroll = app.ast_scroll.min(max_scroll);
+    let scroll = u16::try_from(app.ast_scroll).unwrap_or(u16::MAX);
+    frame.render_widget(Paragraph::new(lines).block(block).scroll((scroll, 0)), area);
 }
 
 fn program_to_lines(prog: &Program, theme: &crate::theme::Theme) -> Vec<Line<'static>> {
@@ -258,5 +262,36 @@ mod tests {
         let mut app = App::new();
         let _ = app.load_buffer("test", "voice v on drums = \"60 62 64 65\"\n");
         terminal.draw(|f| draw(f, f.area(), &mut app)).unwrap();
+    }
+
+    #[test]
+    fn applies_and_clamps_vertical_scroll() {
+        let backend = TestBackend::new(60, 7);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut app = App::new();
+        let source = (0..12)
+            .map(|i| format!("voice v{i} on drums = \"60\""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        app.load_buffer("test", &source).unwrap();
+        app.ast_scroll = 4;
+
+        terminal.draw(|f| draw(f, f.area(), &mut app)).unwrap();
+
+        let rendered = terminal.backend().buffer();
+        let body = (1..rendered.area().height.saturating_sub(1))
+            .map(|y| {
+                (0..rendered.area().width)
+                    .map(|x| rendered[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(!body.contains("voice v0 on drums"));
+        assert!(body.contains("voice v4 on drums"));
+
+        app.ast_scroll = usize::MAX;
+        terminal.draw(|f| draw(f, f.area(), &mut app)).unwrap();
+        assert!(app.ast_scroll < usize::MAX);
     }
 }

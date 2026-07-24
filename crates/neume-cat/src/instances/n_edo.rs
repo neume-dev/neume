@@ -75,6 +75,7 @@ impl<const N: u32> Gis for PitchClassN<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::laws::check_gis_model;
 
     fn interval_then_translate<const N: u32>() {
         for a in PitchClassN::<N>::carrier() {
@@ -103,5 +104,38 @@ mod tests {
     #[test]
     fn round_trip_24() {
         interval_then_translate::<24>();
+    }
+
+    fn certify_cycle_rotation<const P: u32>() {
+        let cycle =
+            neume_core::CycleForm::new(1, vec![P], 0, vec![neume_core::StrokeClass::Anchor])
+                .unwrap();
+        let carrier = PitchClassN::<P>::carrier();
+        let violations = check_gis_model::<PitchClassN<P>>(format!("CyclePhase<{P}>"), &carrier)
+            .expect("finite phase ring evaluates");
+        assert!(
+            violations.is_empty(),
+            "CyclePhase<{P}> violates the GIS axioms: {violations:#?}"
+        );
+        let anchor = PitchClassN::<P>::new(0);
+        for phase in carrier {
+            let rotation = PitchClassN::<P>::interval(&phase, &anchor);
+            assert_eq!(
+                cycle.rotation_to_anchor(phase.value()),
+                rotation.value(),
+                "production CyclePhase adapter must match certified Zn<{P}>"
+            );
+            assert_eq!(PitchClassN::<P>::translate(&phase, &rotation), anchor);
+        }
+    }
+
+    #[test]
+    fn additive_cycle_phase_11_rotation_is_certified() {
+        certify_cycle_rotation::<11>();
+    }
+
+    #[test]
+    fn additive_cycle_phase_16_rotation_is_certified() {
+        certify_cycle_rotation::<16>();
     }
 }

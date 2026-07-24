@@ -390,6 +390,7 @@ fn export(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::E
                     composer: "",
                     album: "",
                     meter: neume_dsl::schedule_meter(sched.meter),
+                    cycle: Some(&sched.cycle),
                     tempo: &[],
                 };
                 write_multi_voice_midi(&voices, &path, bpm, ppq, &controls_per_voice, &meta, None)?;
