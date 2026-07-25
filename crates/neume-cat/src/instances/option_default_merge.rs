@@ -1,62 +1,61 @@
-//! The three-way pushout on `Option<T>` with `None` as the default.
+//! A partial default-mediated merge on `Option<i64>`.
 //!
-//! `OptionPushout::pushout(a, b)` returns the non-`None` of the two when one
+//! `OptionDefaultMerge::merge(a, b)` returns the non-`None` of the two when one
 //! is `None`, returns the shared value when both are `Some(x)`, and reports a
-//! [`PushoutConflict`] for conflicting `Some(x)` / `Some(y)` values.
+//! [`MergeConflict`] for conflicting `Some(x)` / `Some(y)` values.
 //!
-//! This is the simplest non-trivial pushout: every neume Genre is composed
-//! pointwise from this scheme over a record schema. The mathematical content
+//! This is a small pointed partial algebra, not a categorical pushout. The
+//! mathematical content
 //! is verified by [`panproto_gat::check_model`] against
-//! [`crate::theories::colimit::theory`] on a small carrier `{None, Some(0)}`
+//! [`crate::theories::default_merge::theory`] on `{None, Some(0)}`
 //! (the smallest carrier on which all three axioms have at least one true
 //! distinguishing assignment).
 
 use crate::laws::ValueRoundTrip;
 
-/// Two concrete values that cannot be merged by [`OptionPushout`].
+/// Two concrete values that cannot be merged by [`OptionDefaultMerge`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PushoutConflict {
+pub struct MergeConflict {
     /// The value supplied by the left branch.
     pub left: i64,
     /// The value supplied by the right branch.
     pub right: i64,
 }
 
-impl std::fmt::Display for PushoutConflict {
+impl std::fmt::Display for MergeConflict {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "cannot push out conflicting values {} and {}",
+            "cannot merge conflicting values {} and {}",
             self.left, self.right
         )
     }
 }
 
-impl std::error::Error for PushoutConflict {}
+impl std::error::Error for MergeConflict {}
 
-/// A wrapper around `Option<i64>` carrying the three-way pushout operation.
+/// A wrapper around `Option<i64>` carrying a default-mediated merge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct OptionPushout(pub Option<i64>);
+pub struct OptionDefaultMerge(pub Option<i64>);
 
-impl OptionPushout {
+impl OptionDefaultMerge {
     /// The default value (`None`).
     #[must_use]
     pub const fn default_value() -> Self {
         Self(None)
     }
 
-    /// The three-way pushout: `pushout(default, x) = x`, `pushout(x, default) = x`,
-    /// and `pushout(x, x) = x`.
+    /// Merge compatible values with `None` as a two-sided default.
     ///
     /// # Errors
     ///
-    /// Returns [`PushoutConflict`] when both inputs contain different values.
-    pub fn pushout(a: &Self, b: &Self) -> Result<Self, PushoutConflict> {
+    /// Returns [`MergeConflict`] when both inputs contain different values.
+    pub fn merge(a: &Self, b: &Self) -> Result<Self, MergeConflict> {
         match (a.0, b.0) {
             (None, _) => Ok(*b),
             (_, None) => Ok(*a),
             (Some(x), Some(y)) if x == y => Ok(*a),
-            (Some(left), Some(right)) => Err(PushoutConflict { left, right }),
+            (Some(left), Some(right)) => Err(MergeConflict { left, right }),
         }
     }
 
@@ -70,7 +69,7 @@ impl OptionPushout {
     }
 }
 
-impl ValueRoundTrip for OptionPushout {
+impl ValueRoundTrip for OptionDefaultMerge {
     fn to_modelvalue(&self) -> panproto_gat::ModelValue {
         match self.0 {
             None => panproto_gat::ModelValue::Null,
@@ -83,7 +82,7 @@ impl ValueRoundTrip for OptionPushout {
             panproto_gat::ModelValue::Null => Ok(Self(None)),
             panproto_gat::ModelValue::Int(n) => Ok(Self(Some(*n))),
             other => Err(format!(
-                "OptionPushout::from_modelvalue: expected Null or Int, got {other:?}"
+                "OptionDefaultMerge::from_modelvalue: expected Null or Int, got {other:?}"
             )),
         }
     }
@@ -95,24 +94,25 @@ mod tests {
 
     #[test]
     fn default_cedes_to_value() {
-        let n = OptionPushout(None);
-        let s = OptionPushout(Some(7));
-        assert_eq!(OptionPushout::pushout(&n, &s), Ok(s));
-        assert_eq!(OptionPushout::pushout(&s, &n), Ok(s));
+        let n = OptionDefaultMerge(None);
+        let s = OptionDefaultMerge(Some(7));
+        assert_eq!(OptionDefaultMerge::merge(&n, &s), Ok(s));
+        assert_eq!(OptionDefaultMerge::merge(&s, &n), Ok(s));
     }
 
     #[test]
     fn idempotent() {
-        let s = OptionPushout(Some(42));
-        assert_eq!(OptionPushout::pushout(&s, &s), Ok(s));
-        let n = OptionPushout(None);
-        assert_eq!(OptionPushout::pushout(&n, &n), Ok(n));
+        let s = OptionDefaultMerge(Some(42));
+        assert_eq!(OptionDefaultMerge::merge(&s, &s), Ok(s));
+        let n = OptionDefaultMerge(None);
+        assert_eq!(OptionDefaultMerge::merge(&n, &n), Ok(n));
     }
 
     #[test]
-    fn pushout_conflict_is_err() {
-        let error = OptionPushout::pushout(&OptionPushout(Some(1)), &OptionPushout(Some(2)))
-            .expect_err("different concrete values must conflict");
-        assert_eq!(error, PushoutConflict { left: 1, right: 2 });
+    fn incompatible_values_conflict() {
+        let error =
+            OptionDefaultMerge::merge(&OptionDefaultMerge(Some(1)), &OptionDefaultMerge(Some(2)))
+                .expect_err("different concrete values must conflict");
+        assert_eq!(error, MergeConflict { left: 1, right: 2 });
     }
 }

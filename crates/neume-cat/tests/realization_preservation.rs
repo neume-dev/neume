@@ -153,10 +153,11 @@ fn sequential_artifacts(earlier: &TemporalArtifact, later: &TemporalArtifact) ->
     let mut order = earlier.order.clone();
     order.extend_from_slice(&later.order);
     TemporalArtifact {
-        tree: TemporalMedia::compose(
+        tree: TemporalMedia::substitute(
             &Tree::Seq(Box::new(Tree::Hole), Box::new(Tree::Hole)),
             &[earlier.tree.clone(), later.tree.clone()],
-        ),
+        )
+        .unwrap(),
         support: RegionObservation {
             start: 0,
             end: earlier.support.end + later.support.end,
@@ -170,10 +171,11 @@ fn parallel_artifacts(left: &TemporalArtifact, right: &TemporalArtifact) -> Temp
     order.extend_from_slice(&right.order);
     order.sort_unstable();
     TemporalArtifact {
-        tree: TemporalMedia::compose(
+        tree: TemporalMedia::substitute(
             &Tree::Par(Box::new(Tree::Hole), Box::new(Tree::Hole)),
             &[left.tree.clone(), right.tree.clone()],
-        ),
+        )
+        .unwrap(),
         support: RegionObservation {
             start: 0,
             end: left.support.end.max(right.support.end),

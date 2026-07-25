@@ -57,9 +57,9 @@ fn check_unbounded(
 
 use crate::instances::sieve::SieveNormal;
 use crate::theories::{
-    applicative, boolean_algebra, category, coalgebra, colimit, comonad, cyclic_tower,
-    ensemble_operad, functor, gis, group, group_action, groupoid, lattice, monad, operad,
-    query_pattern, signal, weighted_path,
+    applicative, boolean_algebra, category, coalgebra, comonad, cyclic_tower, default_merge,
+    ensemble_operad, functor, gis, group, group_action, groupoid, lattice, monad, query_pattern,
+    signal, temporal_media_algebra, weighted_path,
 };
 use crate::traits::{
     AbelianGroup, Category, DistributiveWeightedPathAlgebra, Gis, Group, GroupAction, Groupoid,
@@ -1312,11 +1312,12 @@ where
     check_unbounded(&model, &theory)
 }
 
-/// Build a [`panproto_gat::Model`] of [`crate::theories::colimit::theory`].
+/// Build a [`panproto_gat::Model`] of
+/// [`crate::theories::default_merge::theory`].
 ///
 /// Carrier is supplied as a vector; the default value is supplied separately and
 /// must be in the carrier. Composition closure handles the merge.
-pub fn pushout3_model<V, D, P, E>(
+pub fn default_merge_model<V, D, P, E>(
     name: impl Into<String>,
     carrier: &[V],
     default: D,
@@ -1330,11 +1331,13 @@ where
 {
     let mut model = Model::new(name);
     model.add_sort(
-        colimit::V_SORT,
+        default_merge::V_SORT,
         carrier.iter().map(V::to_modelvalue).collect(),
     );
-    model.add_op(colimit::DEFAULT_OP, move |_| Ok(default().to_modelvalue()));
-    model.add_op(colimit::PUSHOUT_OP, move |args: &[ModelValue]| {
+    model.add_op(default_merge::DEFAULT_OP, move |_| {
+        Ok(default().to_modelvalue())
+    });
+    model.add_op(default_merge::MERGE_OP, move |args: &[ModelValue]| {
         let a = V::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
         let b = V::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
         let merged = merge(&a, &b).map_err(|error| GatError::ModelError(error.to_string()))?;
@@ -1343,12 +1346,13 @@ where
     model
 }
 
-/// Run [`panproto_gat::check_model`] against the three-way pushout theory.
+/// Run [`panproto_gat::check_model`] against the default-mediated merge
+/// theory.
 ///
 /// # Errors
 ///
 /// As [`check_group_model`].
-pub fn check_pushout3_model<V, D, P, E>(
+pub fn check_default_merge_model<V, D, P, E>(
     name: impl Into<String>,
     carrier: &[V],
     default: D,
@@ -1360,14 +1364,15 @@ where
     P: Fn(&V, &V) -> Result<V, E> + Send + Sync + Copy + 'static,
     E: std::fmt::Display,
 {
-    let theory = colimit::theory();
-    let model = pushout3_model::<V, D, P, E>(name, carrier, default, merge);
+    let theory = default_merge::theory();
+    let model = default_merge_model::<V, D, P, E>(name, carrier, default, merge);
     check_unbounded(&model, &theory)
 }
 
-/// Build a [`panproto_gat::Model`] of [`crate::theories::operad::theory`] (the
-/// temporal-media operad) from the [`crate::instances::temporal_media`]
-/// instance over a finite normalised tree carrier.
+/// Build a [`panproto_gat::Model`] of
+/// [`crate::theories::temporal_media_algebra::theory`] from the
+/// [`crate::instances::temporal_media`] instance over a finite normalised tree
+/// carrier.
 ///
 /// The carrier MUST be closed under normalised `seq` and `par` of its
 /// elements, otherwise the operations may return values outside the
@@ -1375,7 +1380,7 @@ where
 /// violations. Use [`crate::instances::temporal_media::normalized_carrier`]
 /// for a depth-bounded closed carrier, and pass a `max_depth` at least 1
 /// greater than the structural depth of the equations being checked.
-pub fn temporal_media_model(
+pub fn temporal_media_algebra_model(
     name: impl Into<String>,
     carrier: &[crate::instances::temporal_media::Tree],
 ) -> Model {
@@ -1383,20 +1388,26 @@ pub fn temporal_media_model(
 
     let mut model = Model::new(name);
     model.add_sort(
-        operad::T_SORT,
+        temporal_media_algebra::T_SORT,
         carrier.iter().map(Tree::to_modelvalue).collect(),
     );
 
-    model.add_op(operad::LEAF_A_OP, |_| Ok(Tree::LeafA.to_modelvalue()));
-    model.add_op(operad::LEAF_B_OP, |_| Ok(Tree::LeafB.to_modelvalue()));
-    model.add_op(operad::LEAF_C_OP, |_| Ok(Tree::LeafC.to_modelvalue()));
-    model.add_op(operad::SEQ_OP, |args: &[ModelValue]| {
+    model.add_op(temporal_media_algebra::LEAF_A_OP, |_| {
+        Ok(Tree::LeafA.to_modelvalue())
+    });
+    model.add_op(temporal_media_algebra::LEAF_B_OP, |_| {
+        Ok(Tree::LeafB.to_modelvalue())
+    });
+    model.add_op(temporal_media_algebra::LEAF_C_OP, |_| {
+        Ok(Tree::LeafC.to_modelvalue())
+    });
+    model.add_op(temporal_media_algebra::SEQ_OP, |args: &[ModelValue]| {
         let a = Tree::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
         let b = Tree::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
         let t = Tree::Seq(Box::new(a), Box::new(b)).normalize();
         Ok(t.to_modelvalue())
     });
-    model.add_op(operad::PAR_OP, |args: &[ModelValue]| {
+    model.add_op(temporal_media_algebra::PAR_OP, |args: &[ModelValue]| {
         let a = Tree::from_modelvalue(&args[0]).map_err(GatError::ModelError)?;
         let b = Tree::from_modelvalue(&args[1]).map_err(GatError::ModelError)?;
         let t = Tree::Par(Box::new(a), Box::new(b)).normalize();
@@ -1406,17 +1417,18 @@ pub fn temporal_media_model(
     model
 }
 
-/// Run [`panproto_gat::check_model`] against the temporal-media operad theory.
+/// Run [`panproto_gat::check_model`] against the one-sorted temporal-media
+/// algebra theory.
 ///
 /// # Errors
 ///
 /// As [`check_group_model`].
-pub fn check_temporal_media_model(
+pub fn check_temporal_media_algebra_model(
     name: impl Into<String>,
     carrier: &[crate::instances::temporal_media::Tree],
 ) -> Result<Vec<EquationViolation>, GatError> {
-    let theory = operad::theory();
-    let model = temporal_media_model(name, carrier);
+    let theory = temporal_media_algebra::theory();
+    let model = temporal_media_algebra_model(name, carrier);
     check_unbounded(&model, &theory)
 }
 

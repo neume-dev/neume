@@ -15,20 +15,21 @@
 //!
 //! For the panproto-gat presentation we encode the *two-level* case
 //! (`Z/m -> Z/n` with `n | m`) as the theory `CyclicTower2`; the general
-//! `k`-level case is the iterated colimit of two-level towers and is therefore
-//! captured by the Colimit theory in [`super::colimit`] applied to a chain of
-//! `CyclicTower2` instances. The Rust trait surface exposes the full `k`-level
-//! tower for ergonomic use; `check_model` is performed on individual two-level
-//! steps and on the chain composition.
+//! `k`-level case is a chain of these quotient homomorphisms. The Rust trait
+//! surface exposes the full `k`-level tower for ergonomic use; `check_model`
+//! is performed on individual two-level steps and on composition along the
+//! chain. No categorical colimit is claimed.
 //!
 //! Sorts: `Top`, `Bot` (the two cyclic groups).
 //! Operations:
+//!
 //!   - `id_top : Top`, `id_bot : Bot`
 //!   - `op_top : (Top, Top) -> Top`, `op_bot : (Bot, Bot) -> Bot`
 //!   - `inv_top : Top -> Top`, `inv_bot : Bot -> Bot`
 //!   - `q : Top -> Bot` (the quotient map)
 //! Equations: each sort has the full group axioms, plus the homomorphism
 //! laws for `q`:
+//!
 //!   - `q_id`: `q(id_top()) = id_bot()`
 //!   - `q_op`: `q(op_top(a, b)) = op_bot(q(a), q(b))`
 //! These two are equivalent to `q` preserving inverses since

@@ -25,7 +25,7 @@
 ### Test totals after slice 5
 
 - **All 13 of 13 planned theories certified** via `panproto_gat::check_model`: Group, GroupAction, Gis, Groupoid, AbelianGroup, CyclicTower2, Pushout3, TemporalMedia, Endofunctor, Monad, Comonad, Applicative, Coalgebra.
-- 13 mathematical instances shipped: Zn, PitchClassN, TwelveTet, FreeAbelian, IndiscreteGroupoid, PlrGroupoid, CyclicTower2, OptionPushout, TemporalMedia, OptionFm, OptionAp, CycListComonad, Z3StepCoalgebra.
+- 13 mathematical instances shipped: Zn, PitchClassN, TwelveTet, FreeAbelian, IndiscreteGroupoid, PlrGroupoid, CyclicTower2, OptionDefaultMerge, TemporalMedia, OptionFm, OptionAp, CycListComonad, Z3StepCoalgebra.
 - 23 integration tests + ~70 unit tests passing in 0.2s combined. Zero violations across every axiom on every carrier.
 
 ## Phase 1 slice 4
@@ -35,19 +35,19 @@
 - `Operad` Rust trait capturing May's (1972) definition of a non-symmetric, set-based operad: associated `Op` type carrying arity, `id`, parallel-substitution `compose`.
 - `TemporalMedia` panproto-gat theory: the algebra of Hudak (2004)'s `:+:` and `:=:` operations on three leaf generators with axioms `seq_assoc`, `par_assoc`, `par_comm`.
 - `TemporalMedia` Rust instance: trees with `Hole`, `LeafA`, `LeafB`, `LeafC`, `Seq`, `Par` nodes; substitution-based `compose`; full normalisation pipeline (right-association of seq/par chains + lex-sort of par operands) producing canonical equivalence-class representatives.
-- `check_temporal_media_model` bridge in `laws.rs`.
+- `check_temporal_media_algebra_model` bridge in `laws.rs`.
 - Integration tests certifying TemporalMedia satisfies seq_assoc / par_assoc / par_comm via `check_model` on the depth-1 normalised carrier (~15 trees, ~3400 associativity triples enumerated).
 - Hand-rolled operad-unit-law tests (`compose(id, [x]) = x`, `compose(x, [id;n]) = x`) and asymmetric-subset operad-associativity test (the symmetric case requires Σ-action quotient handling, documented).
 
 ### Mathematical notes
 
-- The temporal-media operad is a *symmetric* operad: `par`'s commutativity makes the input slots of par unordered modulo the Σ_n action. The standard operad-associativity diagram commutes only up to a permutation σ ∈ Σ_n on inputs. The bundled `Tree::normalize` chooses a canonical representative by lexicographic ordering of par operands, but this representative does NOT commute on the nose with the input ordering chosen by the operad substitution — a fact that surfaces as a Σ-twist when associativity is tested across mixed seq/par outers. The asymmetric (seq-only) subset satisfies on-the-nose associativity and is tested directly; the full symmetric case is correctly handled by the `check_temporal_media_model` test which verifies the algebra equations (seq_assoc, par_assoc, par_comm) directly, certifying the equivalence-class identifications that the symmetric operad quotients by.
+- The temporal-media `seq`/`par` algebra is checked separately from the `Operad` implementation. The algebra checker establishes `seq_assoc`, `par_assoc`, and `par_comm`; it does not claim operadic substitution laws.
 
 ### Test totals after slice 4
 
 - 46 unit tests + 18 integration tests (64 total), all passing in <1s combined.
 - 8 of 13 planned theories shipped: Group, GroupAction, Gis, Groupoid, AbelianGroup, CyclicTower2, Pushout3, TemporalMedia.
-- 9 instances shipped: Zn, PitchClassN, TwelveTet/PitchClass12, FreeAbelian, IndiscreteGroupoid, PlrGroupoid, CyclicTower2, OptionPushout, TemporalMedia.
+- 9 instances shipped: Zn, PitchClassN, TwelveTet/PitchClass12, FreeAbelian, IndiscreteGroupoid, PlrGroupoid, CyclicTower2, OptionDefaultMerge, TemporalMedia.
 
 ## Phase 1 slice 3
 
@@ -56,16 +56,16 @@
 - `CyclicTower` Rust trait modelling nested cyclic metric structures (gamelan, tala, usul, western bar/beat).
 - `CyclicTower2` panproto-gat theory: two-level tower `Z/M -> Z/N` with `N | M`, encoding both group structures plus quotient homomorphism laws (12 equations total).
 - `CyclicTower2<const M, const N>` instance with quotient map `x -> x mod N`.
-- `Pushout3` panproto-gat theory: three-way pushout (default mediation) with three axioms (default cedes left, default cedes right, idempotent).
-- `OptionPushout` instance: `Option<i64>` with `None` as default; non-conflicting carrier `{None, Some(0)}` for full `check_model` certification.
-- `check_cyclic_tower2_model` and `check_pushout3_model` bridges in `laws.rs`.
-- Integration tests certifying `Z16->Z4` and `Z24->Z8` cyclic towers and `OptionPushout` against their respective theories via `check_model` with zero violations.
+- `DefaultMediatedMerge` panproto-gat theory with three axioms (default cedes left, default cedes right, idempotent); no categorical pushout is claimed.
+- `OptionDefaultMerge` instance: `Option<i64>` with `None` as default; non-conflicting carrier `{None, Some(0)}` for full `check_model` certification.
+- `check_cyclic_tower2_model` and `check_default_merge_model` bridges in `laws.rs`.
+- Integration tests certifying `Z16->Z4` and `Z24->Z8` cyclic towers and `OptionDefaultMerge` against their respective theories via `check_model` with zero violations.
 
 ### Test totals after slice 3
 
 - 37 unit tests + 15 integration tests (52 total), all passing.
 - 7 of 13 planned theories shipped: Group, GroupAction, Gis, Groupoid, AbelianGroup, CyclicTower2, Pushout3.
-- 8 of 8+ planned instances shipped (some additional ones beyond the original list): Zn, PitchClassN, TwelveTet/PitchClass12, FreeAbelian, IndiscreteGroupoid, PlrGroupoid, CyclicTower2, OptionPushout.
+- 8 of 8+ planned instances shipped (some additional ones beyond the original list): Zn, PitchClassN, TwelveTet/PitchClass12, FreeAbelian, IndiscreteGroupoid, PlrGroupoid, CyclicTower2, OptionDefaultMerge.
 
 ## Phase 1 slice 2
 
@@ -94,7 +94,7 @@
 
 ### Pending in subsequent Phase 1 slices
 
-- Theory declarations and instances for `CyclicTower`, `Operad` (with `TemporalMedia`, `WiringDiagram`, `MultiPattern` models), `Functor`, `Applicative`, `Monad`, `Comonad`, `Coalgebra`, `Colimit`.
+- Theory declarations and instances for `CyclicTower`, one-color and colored operads, the temporal-media algebra, `Functor`, `Applicative`, `Monad`, `Comonad`, `Coalgebra`, and default-mediated merge.
 - `FreeProduct` instance for non-abelian additive spaces.
 - Proptest law harness behind `feature = "laws"`.
 - Book chapter under `book/categorical-primitives/`.

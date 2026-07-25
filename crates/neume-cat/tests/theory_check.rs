@@ -13,8 +13,8 @@ use neume_cat::instances::option_applicative::{
     AppArr, ap_concrete, base_carrier as ap_base, farr_carrier, pure_arr_concrete,
     wrapped_carrier as ap_wrapped,
 };
+use neume_cat::instances::option_default_merge::OptionDefaultMerge;
 use neume_cat::instances::option_monad::{EndoArr, KArr, OptionFm, option_carrier};
-use neume_cat::instances::option_pushout::OptionPushout;
 use neume_cat::instances::plr_groupoid::{PlrGroupoid, PlrMor, Quality, Triad};
 use neume_cat::instances::sieve::SieveNormal;
 use neume_cat::instances::temporal_media::{TemporalMedia, Tree, normalized_carrier};
@@ -24,10 +24,10 @@ use neume_cat::instances::zn::Zn;
 use neume_cat::laws::{
     applicative_model, check_abelian_group_model, check_applicative_model,
     check_boolean_algebra_model, check_coalgebra_model, check_comonad_model,
-    check_cyclic_tower2_model, check_ensemble_operad_model, check_functor_model, check_gis_model,
-    check_group_action_model, check_group_model, check_groupoid_model, check_monad_model,
-    check_pushout3_model, check_query_pattern_model, check_signal_model,
-    check_temporal_media_model, comonad_model, functor_model, monad_model,
+    check_cyclic_tower2_model, check_default_merge_model, check_ensemble_operad_model,
+    check_functor_model, check_gis_model, check_group_action_model, check_group_model,
+    check_groupoid_model, check_monad_model, check_query_pattern_model, check_signal_model,
+    check_temporal_media_algebra_model, comonad_model, functor_model, monad_model,
 };
 use neume_cat::traits::{Coalgebra, Functor, Gis, GroupAction, Groupoid, Monad, Operad};
 use panproto_gat::GatError;
@@ -257,7 +257,7 @@ fn cyclic_tower_z24_to_z8_satisfies_homomorphism_axioms() {
 }
 
 #[test]
-fn temporal_media_operad_satisfies_seq_par_axioms() {
+fn temporal_media_algebra_satisfies_seq_par_axioms() {
     // The temporal-media carrier at depth 1 contains the three leaves plus
     // every Seq/Par combination of leaves: 3 + 2 * (3 * 3) = 21 candidates
     // before deduplication. After normalising and dedup the carrier is the
@@ -270,28 +270,20 @@ fn temporal_media_operad_satisfies_seq_par_axioms() {
     // sufficient because the equations are stable under sub-tree truncation:
     // a depth-1 violation would be visible at depth 1.
     let carrier = normalized_carrier(1);
-    let violations = check_temporal_media_model("TemporalMedia", &carrier).expect("check_model");
+    let violations =
+        check_temporal_media_algebra_model("TemporalMediaAlgebra", &carrier).expect("check_model");
     assert!(
         violations.is_empty(),
-        "TemporalMedia violates operad axioms ({} violations): {:#?}",
+        "TemporalMedia violates seq/par algebra axioms ({} violations): {:#?}",
         violations.len(),
         &violations[..violations.len().min(5)]
     );
 }
 
 #[test]
-fn temporal_media_operad_associativity_on_asymmetric_subset() {
-    // The temporal-media operad is *symmetric*: par_comm makes the input slots
-    // of par unordered modulo the Σ-action. For symmetric operads, the
-    // standard "compose associativity" diagram commutes only up to a
-    // permutation σ ∈ Σ_n on the leaves; the canonical normal form chosen by
-    // `Tree::normalize` is determined by the lexicographic sort of par
-    // operands and so does not commute on the nose with the input ordering.
-    //
-    // We therefore verify associativity on the asymmetric subset where neither
-    // the outer nor the intermediate composition contains a par node. On this
-    // subset (only seq), the operad is non-symmetric and ordinary
-    // associativity holds on the nose.
+fn temporal_media_sequential_substitution_is_associative_on_this_bounded_fixture() {
+    // Position-sensitive mixed seq/par substitution is not claimed as an
+    // operad. This fixture checks the useful ordered sequential subset.
     let outer = Tree::Seq(Box::new(Tree::Hole), Box::new(Tree::Hole)); // arity 2
     let g1 = Tree::Seq(Box::new(Tree::Hole), Box::new(Tree::Hole)); // arity 2
     let g2 = Tree::Hole; // arity 1
@@ -299,33 +291,33 @@ fn temporal_media_operad_associativity_on_asymmetric_subset() {
     let h12 = Tree::LeafB; // arity 0
     let h21 = Tree::LeafC; // arity 0
 
-    let inner_left = TemporalMedia::compose(&outer, &[g1.clone(), g2.clone()]);
-    let lhs = TemporalMedia::compose(&inner_left, &[h11.clone(), h12.clone(), h21.clone()]);
+    let inner_left = TemporalMedia::substitute(&outer, &[g1.clone(), g2.clone()]).unwrap();
+    let lhs =
+        TemporalMedia::substitute(&inner_left, &[h11.clone(), h12.clone(), h21.clone()]).unwrap();
 
-    let g1_filled = TemporalMedia::compose(&g1, &[h11, h12]);
-    let g2_filled = TemporalMedia::compose(&g2, &[h21]);
-    let rhs = TemporalMedia::compose(&outer, &[g1_filled, g2_filled]);
+    let g1_filled = TemporalMedia::substitute(&g1, &[h11, h12]).unwrap();
+    let g2_filled = TemporalMedia::substitute(&g2, &[h21]).unwrap();
+    let rhs = TemporalMedia::substitute(&outer, &[g1_filled, g2_filled]).unwrap();
 
     assert_eq!(
         lhs, rhs,
-        "asymmetric operad associativity failed:\n  lhs={lhs:?}\n  rhs={rhs:?}"
+        "sequential substitution associativity failed:\n  lhs={lhs:?}\n  rhs={rhs:?}"
     );
 }
 
 #[test]
-fn temporal_media_compose_units() {
-    // Operad unit laws: compose(id, [x]) = x and compose(x, [id; arity(x)]) = x.
+fn temporal_media_substitution_units() {
     let x = Tree::Seq(
         Box::new(Tree::LeafA),
         Box::new(Tree::Par(Box::new(Tree::LeafB), Box::new(Tree::LeafC))),
     );
-    let id = TemporalMedia::id();
-    assert_eq!(TemporalMedia::compose(&id, &[x.clone()]), x);
+    let id = TemporalMedia::identity();
+    assert_eq!(TemporalMedia::substitute(&id, &[x.clone()]), Some(x));
 
     let arity2 = Tree::Seq(Box::new(Tree::Hole), Box::new(Tree::Hole));
     assert_eq!(
-        TemporalMedia::compose(&arity2, &[id.clone(), id.clone()]),
-        arity2
+        TemporalMedia::substitute(&arity2, &[id.clone(), id]),
+        Some(arity2)
     );
 }
 
@@ -550,18 +542,18 @@ fn z3_step_coalgebra_satisfies_coalgebra_axioms() {
 }
 
 #[test]
-fn option_pushout_satisfies_pushout3_axioms() {
-    let carrier = OptionPushout::small_carrier();
-    let violations = check_pushout3_model::<OptionPushout, _, _, _>(
-        "OptionPushout",
+fn option_merge_satisfies_default_mediation_axioms() {
+    let carrier = OptionDefaultMerge::small_carrier();
+    let violations = check_default_merge_model::<OptionDefaultMerge, _, _, _>(
+        "OptionDefaultMerge",
         &carrier,
-        OptionPushout::default_value,
-        OptionPushout::pushout,
+        OptionDefaultMerge::default_value,
+        OptionDefaultMerge::merge,
     )
     .expect("check_model");
     assert!(
         violations.is_empty(),
-        "OptionPushout violates Pushout3 axioms: {violations:#?}"
+        "OptionDefaultMerge violates default mediation axioms: {violations:#?}"
     );
 }
 

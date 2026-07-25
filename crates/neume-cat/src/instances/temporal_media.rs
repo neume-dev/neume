@@ -1,7 +1,9 @@
-//! The temporal-media operad (Hudak 2004) as a Rust [`crate::traits::Operad`]
-//! instance and as a model of [`crate::theories::operad::theory`].
+//! Temporal-media trees with ordered-hole substitution.
 //!
-//! # Operad structure
+//! The separate `seq`/`par` operations model
+//! [`crate::theories::temporal_media_algebra::theory`].
+//!
+//! # Substitution structure
 //!
 //! Operations are binary trees with three kinds of internal/leaf nodes:
 //! `LeafA`, `LeafB`, `LeafC` (the three generators of the bundled theory),
@@ -11,9 +13,8 @@
 //! `LeafC`) are 0-ary. The arity is therefore exactly the number of `Hole`
 //! leaves.
 //!
-//! - `id` is `Hole` (arity 1; substituting at the single hole returns the
-//!   substituted tree, so it is the unit for `compose`).
-//! - `compose(outer, inners)` substitutes `inners[i]` for the `i`-th hole of
+//! - `Hole` is the unary identity.
+//! - `substitute(outer, inners)` substitutes `inners[i]` for the `i`-th hole of
 //!   `outer` (left-to-right traversal). The result has arity equal to the
 //!   sum of arities of the inners.
 //!
@@ -25,8 +26,8 @@
 //! relations: they identify trees that are syntactically distinct but
 //! semantically equal. For a finite carrier to pass `check_model`, every
 //! element of the carrier must be the *normal form* of its equivalence class
-//! under the equations, and the [`crate::traits::Operad::compose`] result must
-//! always be normalised before being returned.
+//! under the equations, and substitution results are normalised before being
+//! returned.
 //!
 //! Normal form:
 //!   - Right-associate every `Seq` chain: `Seq(Seq(a, b), c)` rewrites to
@@ -35,21 +36,26 @@
 //!   - Within a right-associated `Par` chain, sort the operands by the total
 //!     order [`Tree::cmp_canonical`] so that `Par(b, a)` becomes `Par(a, b)`.
 //!
-//! Two normalised trees are equal iff they represent the same operad
-//! element. This is the standard term-rewriting completion of the three
+//! Two normalised trees are equal iff they represent the same temporal-media
+//! algebra element. This is the standard term-rewriting completion of the three
 //! axioms; confluence and termination of the rewrite system are both
 //! immediate (right-association is decreasing in the left-spine length;
 //! sorting is decreasing in inversion count; the two are jointly terminating
 //! because right-association on a sorted chain preserves sortedness).
+//!
+//! This type deliberately does not implement [`crate::Operad`]. Sorting
+//! parallel branches can permute indistinguishable holes, so mixed
+//! `seq`/`par` heterogeneous substitution is not associative on the nose.
+//! Uniform substitution and the dedicated sequential/parallel preservation
+//! checkers remain valid.
 
 use crate::laws::ValueRoundTrip;
-use crate::traits::Operad;
 use std::cmp::Ordering;
 
 /// A temporal-media tree.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Tree {
-    /// A placeholder (arity-1 unit of the operad).
+    /// A placeholder and unary substitution identity.
     Hole,
     /// The leaf `a`.
     LeafA,
@@ -200,24 +206,30 @@ impl Tree {
     }
 }
 
-/// The temporal-media operad as a unit struct.
+/// Stateless temporal-media substitution operations.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TemporalMedia;
 
-impl Operad for TemporalMedia {
-    type Op = Tree;
-
-    fn arity(op: &Self::Op) -> usize {
-        op.arity()
+impl TemporalMedia {
+    /// Number of ordered holes in an operation.
+    #[must_use]
+    pub fn arity(operation: &Tree) -> usize {
+        operation.arity()
     }
 
-    fn id() -> Self::Op {
+    /// Unary substitution identity.
+    #[must_use]
+    pub const fn identity() -> Tree {
         Tree::Hole
     }
 
-    fn compose(outer: &Self::Op, inners: &[Self::Op]) -> Self::Op {
-        debug_assert_eq!(outer.arity(), inners.len(), "compose arity mismatch");
-        outer.clone().substitute(inners).normalize()
+    /// Substitute one tree into each ordered hole.
+    ///
+    /// Returns `None` when the replacement count does not equal the outer
+    /// arity.
+    #[must_use]
+    pub fn substitute(outer: &Tree, inners: &[Tree]) -> Option<Tree> {
+        (outer.arity() == inners.len()).then(|| outer.clone().substitute(inners).normalize())
     }
 }
 
@@ -365,25 +377,28 @@ mod tests {
     }
 
     #[test]
-    fn compose_left_unit() {
+    fn substitution_left_unit() {
         let t = Tree::Seq(Box::new(Tree::LeafA), Box::new(Tree::LeafB));
         assert_eq!(
-            TemporalMedia::compose(&TemporalMedia::id(), &[t.clone()]),
-            t
+            TemporalMedia::substitute(&TemporalMedia::identity(), &[t.clone()]),
+            Some(t)
         );
     }
 
     #[test]
-    fn compose_right_unit() {
+    fn substitution_right_unit() {
         let outer = Tree::Seq(Box::new(Tree::Hole), Box::new(Tree::Hole));
         assert_eq!(
-            TemporalMedia::compose(&outer, &[TemporalMedia::id(), TemporalMedia::id()]),
-            outer
+            TemporalMedia::substitute(
+                &outer,
+                &[TemporalMedia::identity(), TemporalMedia::identity()],
+            ),
+            Some(outer)
         );
     }
 
     #[test]
-    fn compose_arity_is_sum_of_inner_arities() {
+    fn substitution_arity_is_sum_of_inner_arities() {
         // outer = Seq(Hole, Par(Hole, Hole)), arity 3
         let outer = Tree::Seq(
             Box::new(Tree::Hole),
@@ -395,7 +410,7 @@ mod tests {
             Tree::Hole,                                             // arity 1
         ];
         let total_arity: usize = inners.iter().map(Tree::arity).sum();
-        let result = TemporalMedia::compose(&outer, &inners);
+        let result = TemporalMedia::substitute(&outer, &inners).unwrap();
         assert_eq!(result.arity(), total_arity);
     }
 

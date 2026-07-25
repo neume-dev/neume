@@ -1,19 +1,23 @@
 # neume-cat
 
-Categorical primitives for neume. Provides every categorical structure two ways:
+Categorical and algebraic primitives for neume. Depending on the structure,
+evidence is supplied by a pure-Rust bounded checker, a `panproto_gat::Theory`,
+or both:
 
-1. As a `panproto_gat::Theory` (sorts, operations, equations).
-2. As a Rust trait surface.
-
-The bridge between them is `panproto_gat::check_model`, called from `crate::laws`.
-Every bundled mathematical instance is verified against its theory by enumerating
-the full finite carrier (or a representative sample for infinite carriers).
+- Rust traits define runtime domains and operations.
+- Pure checkers enumerate named laws over declared finite slices.
+- GAT theories encode first-order equational fragments where that encoding is
+  faithful.
+- Registration records whether evidence is complete finite, bounded, sampled,
+  or explicitly infinite.
 
 ## Crate layout
 
 - `traits.rs` — Rust traits: `Group`, `GroupAction`, `Gis` (the first slice;
   `Lattice`, `CyclicTower`, `Operad`, `Functor`, `Applicative`, `Monad`,
-  `Comonad`, `Coalgebra`, `Colimit` extend the same pattern).
+  `Comonad`, and `Coalgebra` extend the same pattern).
+- `operad.rs` — one-color and colored operad domains plus bounded
+  heterogeneous-substitution law checking.
 - `theories/` — one module per theory; each exports a `theory() -> Theory`
   function returning the canonical panproto-gat encoding with all axioms.
 - `instances/` — bundled mathematical realizations: `Zn<N>` (cyclic group of
@@ -22,6 +26,30 @@ the full finite carrier (or a representative sample for infinite carriers).
   bridge Rust impls to `panproto_gat::check_model`.
 - `tests/theory_check.rs` — integration tests asserting every bundled instance
   satisfies every axiom of its theory.
+
+## Operads and typed substitution
+
+`Operad` is the one-color interface. `ColoredOperad` exposes an ordered input
+profile and output color for every operation, an identity at every color, and
+partial composition that rejects arity or color mismatches.
+
+`check_bounded_operad_laws` and `check_bounded_colored_operad_laws` enumerate
+units, exact composition domains, result profiles, and full heterogeneous
+substitution associativity. Existing one-color implementations use
+`UncoloredOperad`; they are not duplicated or erased.
+
+Temporal-media `seq`/`par` normalization is intentionally separate. The GAT
+theory proves associativity of `seq` and associativity/commutativity of `par`,
+but not operad laws. Parallel normalization can reorder indistinguishable
+holes, so `TemporalMedia` retains explicit bounded substitution without
+implementing the position-sensitive one-color `Operad` trait.
+
+## Default-mediated merge
+
+`theories::default_merge` and `instances::option_default_merge` describe a
+pointed partial binary merge. The checked laws are left default, right
+default, and idempotence. This is not called a pushout: no cospan, cocone, or
+unique mediator is represented.
 
 ## Weighted paths
 

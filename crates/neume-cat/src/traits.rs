@@ -251,16 +251,18 @@ pub trait CyclicTower: Sized + Send + Sync + 'static {
     }
 }
 
-/// A (non-symmetric, set-based) operad in the sense of May (1972).
+/// A one-color, non-symmetric set-based operad in the sense of May (1972).
 ///
 /// `Self::Op` is the disjoint union of operation sets at every arity; the
 /// arity of a concrete operation is recovered by [`Self::arity`]. The operad
-/// laws (left unit, right unit, parallel-substitution associativity) are
-/// stated in [`crate::theories::operad`] for the specific case of the
-/// temporal-media operad and verified by `check_model` on finite tree
-/// carriers. Implementations are responsible for enforcing the call-site
-/// invariant that `inners.len() == arity(outer)` and for returning an
-/// operation whose arity equals `sum(arity(g) for g in inners)`.
+/// laws (left unit, right unit, arity preservation, and heterogeneous
+/// parallel-substitution associativity) can be checked on a bounded carrier
+/// with [`crate::operad::check_bounded_operad_laws`].
+///
+/// Use [`crate::ColoredOperad`] when operations have typed input and output
+/// colors. A colored identity exists at every color and ill-typed
+/// substitution is outside the composition domain; choosing one arbitrary
+/// identity does not make a typed substitution system an operad.
 pub trait Operad: Send + Sync + 'static {
     /// The underlying operation set (a disjoint union over arities).
     type Op: Clone + PartialEq + Eq + Debug + Send + Sync + 'static;

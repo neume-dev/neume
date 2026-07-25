@@ -417,7 +417,7 @@ impl fmt::Display for PreservationViolation {
 
 /// Exhaustively check sequential realization on all pairs in `operations`.
 ///
-/// This constructs abstract composition through [`TemporalMedia::compose`]
+/// This constructs abstract composition through [`TemporalMedia::substitute`]
 /// with the binary `Seq(Hole, Hole)` operation, then compares concrete
 /// composition, support, and order observations. The chosen-lift foundation
 /// must pass before capability methods are invoked.
@@ -447,10 +447,11 @@ where
 
     for (left_index, left) in operations.iter().enumerate() {
         for (right_index, right) in operations.iter().enumerate() {
-            let abstract_composite = TemporalMedia::compose(
+            let abstract_composite = TemporalMedia::substitute(
                 &Tree::Seq(Box::new(Tree::Hole), Box::new(Tree::Hole)),
                 &[left.clone(), right.clone()],
-            );
+            )
+            .expect("binary sequential tree has two holes");
             let left_artifact = system.realize_temporal(left);
             let right_artifact = system.realize_temporal(right);
             let actual = system.realize_temporal(&abstract_composite);
@@ -502,7 +503,8 @@ where
 
 /// Exhaustively check independent parallel realization on all operation pairs.
 ///
-/// Abstract parallel combination is built through [`TemporalMedia::compose`].
+/// Abstract parallel combination is built through
+/// [`TemporalMedia::substitute`].
 /// The checker verifies the homomorphism equation, concrete commutativity on
 /// the declared carrier, and the declared support equation. It does not claim
 /// an interchange law with sequential composition.
@@ -532,10 +534,11 @@ where
 
     for (left_index, left) in operations.iter().enumerate() {
         for (right_index, right) in operations.iter().enumerate() {
-            let abstract_composite = TemporalMedia::compose(
+            let abstract_composite = TemporalMedia::substitute(
                 &Tree::Par(Box::new(Tree::Hole), Box::new(Tree::Hole)),
                 &[left.clone(), right.clone()],
-            );
+            )
+            .expect("binary parallel tree has two holes");
             let left_artifact = system.realize_temporal(left);
             let right_artifact = system.realize_temporal(right);
             let actual = system.realize_temporal(&abstract_composite);
