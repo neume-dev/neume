@@ -115,8 +115,12 @@ fn every_bundled_theory_projects_to_a_wellformed_olog() {
         ("groupoid", theories::groupoid::theory()),
         ("lattice", theories::lattice::theory()),
         ("cyclic_tower", theories::cyclic_tower::theory()),
-        ("colimit", theories::colimit::theory()),
-        ("operad", theories::operad::theory()),
+        ("default_merge", theories::default_merge::theory()),
+        ("ensemble_operad", theories::ensemble_operad::theory()),
+        (
+            "temporal_media_algebra",
+            theories::temporal_media_algebra::theory(),
+        ),
         ("functor", theories::functor::theory()),
         ("monad", theories::monad::theory()),
         ("comonad", theories::comonad::theory()),
@@ -181,13 +185,12 @@ fn every_bundled_theory_projects_to_a_wellformed_olog() {
 }
 
 #[test]
-fn operad_theory_projects_to_one_sort_with_seq_and_par_edges() {
-    let th = neume_cat::theories::operad::theory();
+fn temporal_media_algebra_projects_to_one_sort_with_seq_and_par_edges() {
+    let th = neume_cat::theories::temporal_media_algebra::theory();
     let olog = Olog::from_theory(&th);
-    // The Operad theory carries a single sort (Carrier) plus the
-    // operad operations (id, seq, par, compose, ...). Every input
-    // sort and output sort is Carrier, so the olog has one vertex
-    // and a number of edges equal to the total arity across ops.
+    // The temporal-media algebra carries a single media sort plus seq/par
+    // operations. Every input and output is that sort, so the olog has one
+    // vertex and a number of edges equal to the total arity across ops.
     let total_arity: usize = th.ops.iter().map(|o| o.inputs.len()).sum();
     assert_eq!(olog.concept_count(), th.sorts.len());
     assert_eq!(olog.relation_count(), total_arity);
