@@ -1,19 +1,18 @@
-//! Free-monad `Term` over the [`crate::Effect`] signature.
+//! Sequential effect `Term` over the [`crate::Effect`] signature.
 //!
-//! The standard free-monad encoding: `Pure(value)` holds a final result;
+//! The standard free-term shape: `Pure(value)` holds a final result;
 //! `Impure(effect, continuation)` holds an effect to perform and a
 //! continuation describing what to do with its result.
 //!
-//! Monad laws (left identity, right identity, associativity) are
-//! certified at the algebra level by `neume_cat::theories::monad::theory`
-//! in . `Term` is the concrete free-monad realisation; the laws
-//! transport here by construction (the free monad is, by definition, the
-//! initial algebra of the relevant signature).
+//! The concrete monad laws are tested observationally with deterministic
+//! scripted handlers. See [`crate::observe`] and [`crate::ScriptedHandler`].
+//! This crate does not infer those laws from a separate algebra or category
+//! implementation.
 
 use crate::effect::Effect;
 use panproto_gat::ModelValue;
 
-/// A free-monad term over the effect signature.
+/// A sequential free-term encoding over the effect signature.
 ///
 /// `R` is the result type the term ultimately produces; the continuation
 /// receives a `ModelValue` (the untyped effect result) and decides what
@@ -49,13 +48,26 @@ impl<R: 'static + Send> Term<R> {
         Self::Pure(r)
     }
 
+    /// Construct one effect request with a continuation that may itself
+    /// produce more requests.
+    ///
+    /// This is the primitive reusable hook for interpreters that need to
+    /// construct a multi-effect term directly. [`Self::perform`] is the
+    /// special case whose continuation immediately returns [`Self::Pure`].
+    pub fn request(
+        effect: Effect,
+        continuation: impl FnOnce(ModelValue) -> Term<R> + Send + 'static,
+    ) -> Self {
+        Self::Impure {
+            effect,
+            continuation: Box::new(continuation),
+        }
+    }
+
     /// Lift an effect into an `Impure` term whose continuation just returns
     /// the effect's `ModelValue` result mapped through `f`.
     pub fn perform(effect: Effect, f: impl FnOnce(ModelValue) -> R + Send + 'static) -> Self {
-        Self::Impure {
-            effect,
-            continuation: Box::new(|v| Self::Pure(f(v))),
-        }
+        Self::request(effect, |value| Self::Pure(f(value)))
     }
 
     /// Monadic bind: `bind(m, k) = match m { Pure(x) => k(x), Impure(e, c) => Impure(e, λv. bind(c(v), k)) }`.

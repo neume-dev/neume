@@ -9,7 +9,7 @@ use rand::RngExt;
 use thiserror::Error;
 
 /// Errors raised during handler-driven evaluation.
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum HandlerError {
     /// This handler does not interpret the effect's family or kind.
     ///
@@ -33,6 +33,133 @@ pub enum HandlerError {
         /// Human-readable failure detail.
         reason: String,
     },
+}
+
+/// One observed effect request and the handler response it produced.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EffectTraceEntry {
+    /// Effect presented to the handler stack.
+    pub effect: Effect,
+    /// Successful result or terminal handler error.
+    pub response: Result<ModelValue, HandlerError>,
+}
+
+/// Finite observable behavior of one term evaluation.
+///
+/// Continuations cannot be compared directly. This value supplies the
+/// reusable extensional boundary used by law tests and higher-level handler
+/// wiring: the ordered effect/response trace plus the final result.
+#[derive(Debug, PartialEq)]
+pub struct TermObservation<R> {
+    /// Ordered requests and responses, including a terminal error response.
+    pub trace: Vec<EffectTraceEntry>,
+    /// Pure result or terminal handler error.
+    pub result: Result<R, HandlerError>,
+}
+
+/// One deterministic response in a [`ScriptedHandler`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScriptedResponse {
+    effect: Effect,
+    response: Result<ModelValue, HandlerError>,
+}
+
+impl ScriptedResponse {
+    /// Script a successful response for `effect`.
+    #[must_use]
+    pub const fn success(effect: Effect, result: ModelValue) -> Self {
+        Self {
+            effect,
+            response: Ok(result),
+        }
+    }
+
+    /// Script an explicit unhandled response for `effect`.
+    #[must_use]
+    pub fn unhandled(effect: Effect) -> Self {
+        let error = HandlerError::unhandled(&effect);
+        Self {
+            effect,
+            response: Err(error),
+        }
+    }
+
+    /// Script an interpretation failure for `effect`.
+    #[must_use]
+    pub fn failed(effect: Effect, reason: impl Into<String>) -> Self {
+        let error = HandlerError::failed(&effect, reason);
+        Self {
+            effect,
+            response: Err(error),
+        }
+    }
+
+    /// Effect this response expects.
+    #[must_use]
+    pub const fn effect(&self) -> &Effect {
+        &self.effect
+    }
+
+    /// Borrow the scripted response.
+    pub const fn response(&self) -> &Result<ModelValue, HandlerError> {
+        &self.response
+    }
+}
+
+/// Deterministic finite handler used for observation, testing, and replayable
+/// upper-layer evaluation.
+///
+/// The next scripted entry is consumed only when its effect exactly matches
+/// the request. A mismatch or exhausted script returns
+/// [`HandlerError::Unhandled`] without advancing, allowing this handler to
+/// participate in a left-biased [`Chain`]. A matching entry may return
+/// success, unhandled, or failure exactly as scripted.
+#[derive(Clone, Debug)]
+pub struct ScriptedHandler {
+    script: Vec<ScriptedResponse>,
+    position: usize,
+}
+
+impl ScriptedHandler {
+    /// Construct a handler at the beginning of `script`.
+    #[must_use]
+    pub const fn new(script: Vec<ScriptedResponse>) -> Self {
+        Self {
+            script,
+            position: 0,
+        }
+    }
+
+    /// Number of entries consumed.
+    #[must_use]
+    pub const fn position(&self) -> usize {
+        self.position
+    }
+
+    /// Number of entries not yet consumed.
+    #[must_use]
+    pub fn remaining(&self) -> usize {
+        self.script.len().saturating_sub(self.position)
+    }
+
+    /// Whether every scripted entry was consumed.
+    #[must_use]
+    pub fn is_complete(&self) -> bool {
+        self.remaining() == 0
+    }
+}
+
+impl Handler for ScriptedHandler {
+    fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
+        let Some(entry) = self.script.get(self.position) else {
+            return Err(HandlerError::unhandled(effect));
+        };
+        if entry.effect != *effect {
+            return Err(HandlerError::unhandled(effect));
+        }
+        self.position += 1;
+        entry.response.clone()
+    }
 }
 
 impl HandlerError {
@@ -84,9 +211,31 @@ pub trait Handler: Send {
 ///
 /// Returns the first [`HandlerError`] produced while interpreting an effect.
 pub fn run<R: 'static + Send, H: Handler>(
-    mut term: Term<R>,
+    term: Term<R>,
     handler: &mut H,
 ) -> Result<R, HandlerError> {
+    run_with_observer(term, handler, |_, _| {})
+}
+
+/// Drive a term while observing every handler response.
+///
+/// The observer runs once for each effect, including the effect whose
+/// response terminates evaluation with an error. It may inspect but cannot
+/// change the response.
+///
+/// # Errors
+///
+/// Returns the first handler error after presenting it to `observer`.
+pub fn run_with_observer<R, H, O>(
+    mut term: Term<R>,
+    handler: &mut H,
+    mut observer: O,
+) -> Result<R, HandlerError>
+where
+    R: 'static + Send,
+    H: Handler,
+    O: FnMut(&Effect, &Result<ModelValue, HandlerError>),
+{
     loop {
         match term {
             Term::Pure(r) => return Ok(r),
@@ -94,11 +243,28 @@ pub fn run<R: 'static + Send, H: Handler>(
                 effect,
                 continuation,
             } => {
-                let result = handler.handle(&effect)?;
-                term = continuation(result);
+                let response = handler.handle(&effect);
+                observer(&effect, &response);
+                term = continuation(response?);
             }
         }
     }
+}
+
+/// Evaluate a term into its finite observable trace and final result.
+#[must_use]
+pub fn observe<R: 'static + Send, H: Handler>(
+    term: Term<R>,
+    handler: &mut H,
+) -> TermObservation<R> {
+    let mut trace = Vec::new();
+    let result = run_with_observer(term, handler, |effect, response| {
+        trace.push(EffectTraceEntry {
+            effect: effect.clone(),
+            response: response.clone(),
+        });
+    });
+    TermObservation { trace, result }
 }
 
 /// Compose two handlers: try `first` first; if the effect is unhandled,

@@ -1,8 +1,8 @@
 //! # neume-effect
 //!
-//! Effect Theory + free-monad Term + Handler trait for neume's DSL.
+//! Effect Theory + sequential free-term + Handler trait for neume's DSL.
 //!
-//! Provides a shared effect vocabulary and a [`Term`] free monad over
+//! Provides a shared effect vocabulary and a [`Term`] free-term encoding over
 //! [`panproto_gat::ModelValue`] results, parameterized by [`Handler`].
 //! Handlers can wrap the schedule, lens, bridge, schema, and kernel
 //! interpreters while preserving their domain-specific result types.
@@ -20,11 +20,10 @@
 //!   piecewise-constant value over tick ranges.
 //! - `rand`: reproducible random draws with record/replay support.
 //!
-//! Each effect family is a sort in the [`effect_theory`]; the free-monad
-//! `pure` / `bind` are operations satisfying the standard monad laws (left
-//! identity, right identity, associativity), already certified by
-//! `neume_cat::theories::monad::theory`. The Effect Theory adds the
-//! per-family signature without re-deriving the monad laws.
+//! Each effect family is a sort in the [`effect_theory`]. The effect theory is
+//! a signature, not a monad certificate. [`Term`]'s left identity, right
+//! identity, and associativity are checked extensionally over bounded
+//! multi-effect programs with [`observe`] and [`ScriptedHandler`].
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
@@ -42,8 +41,9 @@ pub mod term;
 pub use bridge_handler::BridgeHandler;
 pub use effect::{Effect, EffectFamily, EffectKind, effect_theory};
 pub use handler::{
-    Chain, FamilyHandler, Handler, HandlerError, NeverHandler, RandHandler, RecordingHandler,
-    ReplayHandler, TracingHandler, run,
+    Chain, EffectTraceEntry, FamilyHandler, Handler, HandlerError, NeverHandler, RandHandler,
+    RecordingHandler, ReplayHandler, ScriptedHandler, ScriptedResponse, TermObservation,
+    TracingHandler, observe, run, run_with_observer,
 };
 pub use kernel_handler::KernelHandler;
 pub use lens_handler::LensHandler;

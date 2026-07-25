@@ -5,21 +5,31 @@
 ### Added
 
 - New crate `neume-effect`.
-- `EffectFamily` enum: `Sched`, `Lens`, `Bridge`, `Schema`, `Kernel`, `Recipe`, `Bus`, `Param`.
+- `EffectFamily` enum: `Sched`, `Lens`, `Bridge`, `Schema`, `Kernel`, `Recipe`, `Bus`, `Param`, `Rand`.
 - `Effect { family, kind, args: ModelValue }` typed effect surface.
-- `effect_theory()` returning a `panproto_gat::Theory` with one `Result` sort plus eight family sorts and one `perform_<family>` operation per family.
-- `Term<R>` free-monad data type with `pure_value`, `perform`, and `bind`. The standard monad laws are inherited from the `neume_cat::theories::monad::theory` certification because the free monad is the initial algebra of its signature.
+- `effect_theory()` returning a `panproto_gat::Theory` with one `Result` sort plus nine family sorts and one `perform_<family>` operation per family.
+- `Term<R>` sequential free-term data type with `pure_value`, `request`, `perform`, and `bind`.
 - `Handler` trait with object-safe `handle(&Effect) -> Result<ModelValue, HandlerError>`.
 - `run(term, &mut handler)` driver loop walking the Term to a `Pure(r)` result.
+- `run_with_observer` and `observe` evaluation hooks that expose ordered
+  effect/response traces and final results without changing handler behavior.
+- `ScriptedHandler` and `ScriptedResponse` for finite deterministic
+  observational semantics, including explicit success, unhandled, and failed
+  responses.
 - `Chain<A, B>` handler composition. Unhandled effects fall through, while recognized interpretation failures propagate.
 - `FamilyHandler<H>` isolating one effect family for fine-grained dispatch.
 - `TracingHandler` fixture recording every observed effect in a `Vec` and returning `Null`.
 
 ### Mathematical content
 
-- Free-monad laws (left identity, right identity, associativity) hold by construction since `Term<R>` is the initial algebra of the Effect functor. Unit tests reproduce all three on `Term` directly.
+- Left identity, right identity, and associativity are checked extensionally
+  over generated bounded multi-effect terms and continuations under
+  deterministic scripts. The claim is observational and scoped to that test
+  model; it is not inherited from a separate category-theory certificate.
 - The `Chain` handler composition is a fold over the handler list with `HandlerError::Unhandled` as the fall-through signal. `HandlerError::Failed` is absorbing, so malformed in-family effects cannot be masked by a later handler.
-- The integration test `handler_chain_drives_multi_family_term` builds a three-effect term and verifies that schedule effects and lens effects route to their respective handlers.
+- Generated bounded tests compare both associations of three-handler chains,
+  both `NeverHandler` identity placements, left-biased success, and the
+  distinction between unhandled fallback and terminal failure.
 
 ### Current interpreter integration
 

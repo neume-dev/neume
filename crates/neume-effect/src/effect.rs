@@ -195,15 +195,12 @@ pub const RESULT_SORT: &str = "Result";
 ///
 /// Has nine sorts (one per family) plus a `Result` sort, and a `perform`
 /// operation per family (`perform_sched : Sched -> Result`, etc.). The
-/// free-monad pure/bind structure that unifies the families is the
-/// `Monad` theory parameterized by the `Effect` functor; that's a
-/// separate composition layered on top, not part of `effect_theory`
-/// itself.
+/// [`crate::Term`] pure/bind structure that sequences the families is a
+/// separate layer, not part of `effect_theory` itself.
 ///
-/// No axioms: the effect signature is a pure data declaration; the
-/// monad laws (left identity, right identity, associativity) are checked
-/// against the parameterized monad in `neume_cat::theories::monad::theory`
-/// once a concrete handler instantiates the Effect functor.
+/// No axioms: the effect signature is a pure data declaration. The concrete
+/// term's monad laws are tested extensionally with deterministic handlers via
+/// [`crate::observe`]; they are not certified by this theory.
 #[must_use]
 pub fn effect_theory() -> Theory {
     let result = SortExpr::app(RESULT_SORT, Vec::new());
