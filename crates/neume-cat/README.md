@@ -106,6 +106,30 @@ An empty result is a complete proof only when both supplied finite carriers are
 complete. The semantic interface and diagnostics contain no Panproto values;
 a later adapter can translate stable law names and indices.
 
+## Admissible realization lifts
+
+`realization_lift` separates three increasingly strong claims for a projection
+`p : Concrete -> Abstract`:
+
+1. `Existence`: every eligible abstract arrow and concrete source has at least
+   one hard-admissible concrete arrow above it.
+2. `Chosen`: the system declares one such arrow and the checker verifies its
+   carrier membership, source, projection, and admissibility.
+3. `Cocartesian`: the chosen arrow additionally satisfies the bounded
+   opcartesian factorization property. Every applicable competing concrete
+   arrow must factor through it by exactly one mediator above the residual
+   abstract arrow, and the system must return that explicit mediator witness.
+
+Constructing a target object or concrete arrow alone is not called a cartesian
+or cocartesian lift. Passing the third check supports an opfibration claim only
+on complete carriers and only over the checked finite scope.
+
+`check_admissible_lifts` first reuses the projection-functor checker, then
+enumerates lift and factorization witnesses procedurally. Its stable
+`LiftViolation` diagnostics reuse the named abstract/concrete carrier scope and
+indices. No optimization or cost ranking occurs here; selecting among lawful
+admissible lifts is a separate concern.
+
 ## Adding a new instance
 
 Two-step process per the no-stubs constraint:
