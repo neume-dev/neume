@@ -15,11 +15,13 @@ workspace = true
 
 [dependencies]
 neume-bus       = { path = "../neume-bus" }
+neume-cat       = { path = "../neume-cat" }
 neume-core      = { path = "../neume-core" }
 neume-effect    = { path = "../neume-effect" }
 neume-genres    = { path = "../neume-genres" }
 neume-grammar   = { path = "../neume-grammar" }
 neume-harmony   = { path = "../neume-harmony" }
+neume-hierarchy = { path = "../neume-hierarchy" }
 neume-lens      = { path = "../neume-lens" }
 neume-recipe    = { path = "../neume-recipe" }
 neume-synth     = { path = "../neume-synth" }

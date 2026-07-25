@@ -60,9 +60,8 @@
 //!
 //! ## Integration status
 //!
-//! This crate is currently a certified standalone library with no production
-//! consumer in the workspace. FPC-05 `TimeTree` and FAN-05
-//! `SkeletonProfile` are the planned consumers of its existing hierarchy and
+//! `neume-analysis` consumes these folds through `SkeletonProfile`.
+//! `TimeTree` is the other production consumer of the same hierarchy and
 //! reduction abstractions.
 
 #![doc(html_root_url = "https://docs.rs/neume-hierarchy/0.1.0")]
@@ -73,6 +72,8 @@ pub mod analytical;
 pub mod free;
 pub mod reductions;
 pub mod theory;
+pub mod timed;
+pub mod timed_theory;
 
 pub use analytical::{
     NarmourCategory, classify_narmour, gttm_prolongational, gttm_time_span, metric_weight, narmour,
@@ -83,3 +84,8 @@ pub use reductions::{
     ReductionError, collapse_unary_chains, depth, events, leaf_count, prune_to_depth,
 };
 pub use theory::{free_hierarchy_schema, free_hierarchy_theory, neume_hierarchy_protocol};
+pub use timed::{
+    TimeTree, TimeTreeError, TimeTreeNode, allocate_weighted_spans, graft, quantize, realise,
+    skeleton, try_graft,
+};
+pub use timed_theory::time_tree_theory;

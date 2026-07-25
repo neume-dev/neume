@@ -21,10 +21,12 @@ pub mod composition;
 pub mod context;
 pub mod cycle;
 pub mod dynamics;
+pub mod ease;
 pub mod event;
 pub mod migrations;
 pub mod pattern;
 pub mod pitch_bend;
+pub mod query;
 pub mod sample_bank;
 pub mod schema;
 pub mod section;
@@ -34,6 +36,7 @@ pub mod ticks;
 pub mod time_pattern;
 pub mod timeline;
 pub mod voice;
+pub mod warp;
 
 pub use crate::album::Album;
 pub use crate::annotated_event::AnnotatedMidiEvent;
@@ -45,6 +48,7 @@ pub use crate::composition::Composition;
 pub use crate::context::{HarmonicContext, RhythmicContext};
 pub use crate::cycle::{CycleError, CycleForm, CycleFormWire, CyclePhase, MeterSpec, StrokeClass};
 pub use crate::dynamics::{Direction, Dynamic, DynamicMark, DynamicTimeline};
+pub use crate::ease::{Ease, seconds_eased_ramp, seconds_linear_ramp};
 pub use crate::event::{DegreeEvent, Event, MidiEvent};
 pub use crate::migrations::{
     album_to_composition_migration, annotated_to_midi_migration, composition_to_album_migration,
@@ -53,6 +57,7 @@ pub use crate::migrations::{
 };
 pub use crate::pattern::Pattern;
 pub use crate::pitch_bend::PitchBendEvent;
+pub use crate::query::{QueryPattern, SpanQuery};
 pub use crate::sample_bank::{GeneralMidiDrumResolver, Resolve, SampleBankRef, SampleBankResolver};
 pub use crate::schema::{
     album_schema, annotated_midi_event_schema, articulation_schema, composition_schema,
@@ -68,6 +73,7 @@ pub use crate::ticks::{BAR, EIGHTH, HALF, Meter, PPQ, QUARTER, SIXTEENTH, Ticks,
 pub use crate::time_pattern::{Patternable, StreamQuery, StreamStep, TimePattern};
 pub use crate::timeline::{Bpm, TickRange, TimelineError, TimelineMeter, TimelineSegment};
 pub use crate::voice::Voice;
+pub use crate::warp::{Warp, WarpCurve, WarpSegment};
 
 /// Errors produced by `neume-core` constructors.
 #[derive(Debug, thiserror::Error)]

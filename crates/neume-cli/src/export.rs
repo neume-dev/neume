@@ -50,6 +50,10 @@ pub struct ExportArgs {
     /// Required when a `.neu` file declares more than one voice.
     #[arg(long = "track-name", default_value = "")]
     pub track_name: String,
+    /// Commit the parsed program, render trace, and artifact digest to this
+    /// panproto history directory. Available for `.neu` inputs.
+    #[arg(long = "provenance")]
+    pub provenance: Option<PathBuf>,
 }
 
 /// File metadata (`@title`/`@composer`/`@album`) plus the program's
@@ -245,6 +249,11 @@ pub fn run(args: &ExportArgs) -> Result<(), CliError> {
     if is_neu {
         return run_neu(&source, args);
     }
+    if args.provenance.is_some() {
+        return Err(CliError::Usage(
+            "--provenance requires a `.neu` input file".to_owned(),
+        ));
+    }
 
     let pattern: Pattern<MidiEvent> = serde_json::from_str(&source)?;
     let bpm = args.bpm.unwrap_or(120.0);
@@ -270,16 +279,103 @@ pub fn run(args: &ExportArgs) -> Result<(), CliError> {
 /// MusicXML part, or RPP track per voice); otherwise a single voice is
 /// selected and exported.
 fn run_neu(source: &str, args: &ExportArgs) -> Result<(), CliError> {
-    let (sched, bpm, ppq) = build_schedule(source, args)?;
+    let (sched, render_trace, bpm, ppq) = build_schedule(source, args)?;
     let voice_count = sched.voices.len();
     if voice_count == 0 {
         return Err(CliError::NoVoices);
     }
     if args.track_name.is_empty() && voice_count > 1 {
-        return emit_multi(&sched, args, bpm, ppq);
+        emit_multi(&sched, args, bpm, ppq)?;
+    } else {
+        let (pattern, track_name, min_end_tick, meta) = load_single(&sched, args, bpm, ppq)?;
+        emit(&pattern, args, bpm, ppq, &track_name, min_end_tick, &meta)?;
     }
-    let (pattern, track_name, min_end_tick, meta) = load_single(&sched, args, bpm, ppq)?;
-    emit(&pattern, args, bpm, ppq, &track_name, min_end_tick, &meta)
+    if let Some(directory) = &args.provenance {
+        commit_provenance(source, args, bpm, ppq, &render_trace, directory)?;
+    }
+    Ok(())
+}
+
+fn commit_provenance(
+    source: &str,
+    args: &ExportArgs,
+    bpm: f64,
+    ppq: u32,
+    render_trace: &neume_dsl::RenderTrace,
+    directory: &Path,
+) -> Result<(), CliError> {
+    use neume_history::derivation::{
+        ArtifactDigest, BridgeRecord, Derivation, LensApplication, PushoutRecord, Trace, TraceInput,
+    };
+
+    let program = neume_foreign::Registry::global()
+        .parse(
+            neume_foreign::Language::Neume,
+            source.as_bytes(),
+            &args.input,
+        )
+        .map_err(|error| CliError::Output(format!("provenance parse: {error}")))?;
+    let artifact = ArtifactDigest::from_file(&args.output, format_name(args.format))
+        .map_err(|error| CliError::Output(error.to_string()))?;
+    let mut versions = std::collections::BTreeMap::new();
+    for crate_name in ["neume-cli", "neume-foreign", "neume-output"] {
+        versions.insert(crate_name.to_owned(), env!("CARGO_PKG_VERSION").to_owned());
+    }
+    let trace = Trace::from_input(
+        bpm,
+        ppq,
+        TraceInput {
+            lens_applications: render_trace
+                .lens_applications
+                .iter()
+                .map(|application| LensApplication {
+                    voice: application.voice.clone(),
+                    lens: application.lens.clone(),
+                    args: application.args.clone(),
+                    seed: application.seed,
+                })
+                .collect(),
+            genre_pushouts: render_trace
+                .genre_pushouts
+                .iter()
+                .map(|pushout| PushoutRecord {
+                    inputs: pushout.inputs.clone(),
+                    policy: pushout.policy.clone(),
+                })
+                .collect(),
+            bridge_invocations: vec![BridgeRecord {
+                language: "neume".to_owned(),
+                source_path: args.input.clone(),
+            }],
+            crate_versions: versions,
+            ..TraceInput::default()
+        },
+    );
+    let derivation = Derivation {
+        program,
+        trace,
+        artifacts: vec![artifact],
+    };
+    let mut history = if directory.join(".panproto").is_dir() {
+        neume_history::History::open(directory)
+    } else {
+        neume_history::History::init(directory)
+    }
+    .map_err(|error| CliError::Output(format!("provenance history: {error}")))?;
+    history
+        .commit_derivation(&derivation, "render artifact", "neume-cli")
+        .map_err(|error| CliError::Output(format!("provenance commit: {error}")))?;
+    Ok(())
+}
+
+const fn format_name(format: Format) -> &'static str {
+    match format {
+        Format::Midi => "midi",
+        Format::Mpe => "mpe",
+        Format::Lilypond => "lilypond",
+        Format::Musicxml => "musicxml",
+        Format::Rpp => "rpp",
+    }
 }
 
 /// Parse, resolve imports for, and schedule a `.neu` source, returning
@@ -288,7 +384,7 @@ fn run_neu(source: &str, args: &ExportArgs) -> Result<(), CliError> {
 fn build_schedule(
     source: &str,
     args: &ExportArgs,
-) -> Result<(neume_dsl::Schedule, f64, u32), CliError> {
+) -> Result<(neume_dsl::Schedule, neume_dsl::RenderTrace, f64, u32), CliError> {
     let prog = crate::source::parse_source(source, &args.input)?;
     // This runs only for a real `.neu` file (stdin JSON takes the other
     // branch), so `import` statements resolve against the file's parent
@@ -298,10 +394,11 @@ fn build_schedule(
         .filter(|p| !p.as_os_str().is_empty())
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     let prog = crate::source::resolve_program(prog, &base)?;
-    let sched = crate::source::render_schedule(&prog, source, &args.input)?;
+    let traced = crate::source::render_schedule_traced(&prog, source, &args.input)?;
+    let sched = traced.schedule;
     let bpm = args.bpm.unwrap_or(sched.bpm);
     let ppq = args.ppq.unwrap_or(sched.ppq);
-    Ok((sched, bpm, ppq))
+    Ok((sched, traced.trace, bpm, ppq))
 }
 
 /// Select and materialise a single voice from `sched`. With an empty
@@ -722,6 +819,7 @@ mod tests {
             bpm: Some(120.0),
             ppq: Some(480),
             track_name: "melody".to_owned(),
+            provenance: None,
         };
         run(&args).expect("export ok");
         std::fs::read(&out_path).expect("read output")
@@ -766,6 +864,34 @@ mod tests {
         assert_eq!(bytes.as_slice(), golden.as_slice());
     }
 
+    #[test]
+    fn export_provenance_writes_one_content_noop_revision() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("provenance.neu");
+        let output = directory.path().join("render.mid");
+        let history_dir = directory.path().join("history");
+        std::fs::write(&input, "voice lead on drums = \"60 62 64\"\n").unwrap();
+        let args = ExportArgs {
+            input: input.to_string_lossy().into_owned(),
+            output: output.clone(),
+            format: Format::Midi,
+            bpm: Some(120.0),
+            ppq: Some(480),
+            track_name: String::new(),
+            provenance: Some(history_dir.clone()),
+        };
+        run(&args).unwrap();
+        assert!(output.is_file());
+        run(&args).unwrap();
+
+        let history = neume_history::History::open(&history_dir).unwrap();
+        assert_eq!(history.revisions().unwrap().len(), 1);
+        let schema = history.schema_at(history.head().unwrap().unwrap()).unwrap();
+        assert!(schema.vertices.values().any(|vertex| {
+            vertex.kind.as_ref() == "artifact_digest" || vertex.kind.as_ref() == "render_derivation"
+        }));
+    }
+
     /// Export a `.neu` carrying `@title`/`@composer`/`@album` and
     /// return the raw output bytes for the given format.
     fn export_metadata_neu(format: Format, ext: &str, track_name: &str) -> Vec<u8> {
@@ -784,6 +910,7 @@ mod tests {
             bpm: Some(120.0),
             ppq: Some(480),
             track_name: track_name.to_owned(),
+            provenance: None,
         };
         run(&args).expect("export ok");
         std::fs::read(&out_path).expect("read output")
@@ -859,6 +986,7 @@ mod tests {
             bpm: Some(120.0),
             ppq: Some(480),
             track_name: String::new(),
+            provenance: None,
         };
         run(&args).expect("export ok");
         std::fs::read(&out_path).expect("read output")
@@ -1054,6 +1182,7 @@ mod tests {
             bpm: Some(120.0),
             ppq: Some(480),
             track_name: String::new(),
+            provenance: None,
         };
         run(&args).expect("multi-voice export ok");
         std::fs::read(&out_path).expect("read output")
@@ -1125,6 +1254,7 @@ mod tests {
             bpm: Some(120.0),
             ppq: Some(480),
             track_name: "a".to_owned(),
+            provenance: None,
         };
         run(&args).expect("single-voice export ok");
         let bytes = std::fs::read(&out_path).expect("read");
@@ -1146,6 +1276,7 @@ mod tests {
             bpm: None,
             ppq: None,
             track_name: String::new(),
+            provenance: None,
         };
         match run(&args) {
             Err(CliError::AmbiguousVoice { available }) => {
@@ -1168,6 +1299,7 @@ mod tests {
             bpm: None,
             ppq: None,
             track_name: "ghost".to_owned(),
+            provenance: None,
         };
         match run(&args) {
             Err(CliError::UnknownVoice { name }) => assert_eq!(name, "ghost"),
@@ -1188,6 +1320,7 @@ mod tests {
             bpm: Some(120.0),
             ppq: Some(480),
             track_name: String::new(),
+            provenance: None,
         };
         run(&args).expect("auto-selects the lone voice");
         let bytes = std::fs::read(&out_path).expect("read");

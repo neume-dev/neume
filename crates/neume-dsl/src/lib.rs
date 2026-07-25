@@ -42,11 +42,14 @@ pub use crate::ast::{
 };
 pub use crate::eval_session::{EvalMusic, EvalOutcome, EvalSession, SessionError, render_value};
 pub use crate::mini::{
-    MiniError, MiniNode, MiniOptions, drum_pitch, parse_mini, parse_mini_ast, resolve_token,
+    MiniError, MiniNode, MiniOptions, drum_pitch, mini_to_timetree, mini_to_timetree_with_options,
+    parse_mini, parse_mini_ast, resolve_token,
 };
 pub use crate::schedule::{
-    AutomationPlan, DEFAULT_BPM, DEFAULT_PPQ, ModulationPlan, Schedule, ScheduleError, SectionPlan,
-    TempoPoint, TempoRamp, meter_bar_ticks, schedule, schedule_meter,
+    AutomationPlan, DEFAULT_BPM, DEFAULT_PPQ, LensApplicationTrace, ModulationPlan, PushoutTrace,
+    RenderTrace, Schedule, ScheduleError, SectionPlan, TempoPoint, TempoRamp, TracedSchedule,
+    meter_bar_ticks, schedule, schedule_meter, schedule_traced, schedule_traced_with_registry,
+    schedule_with_registry,
 };
 pub use crate::unparse::unparse;
 pub use crate::walk::{WalkError, errors, parse, walk};

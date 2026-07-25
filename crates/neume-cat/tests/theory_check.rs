@@ -15,15 +15,18 @@ use neume_cat::instances::option_applicative::{
 use neume_cat::instances::option_monad::{EndoArr, KArr, OptionFm, option_carrier};
 use neume_cat::instances::option_pushout::OptionPushout;
 use neume_cat::instances::plr_groupoid::{PlrGroupoid, PlrMor, Quality, Triad};
+use neume_cat::instances::sieve::SieveNormal;
 use neume_cat::instances::temporal_media::{TemporalMedia, Tree, normalized_carrier};
 use neume_cat::instances::twelve_tet::{PitchClass12, Z12};
 use neume_cat::instances::z3_coalgebra::{Z3FX, Z3StepCoalgebra, Z3X};
 use neume_cat::instances::zn::Zn;
 use neume_cat::laws::{
-    applicative_model, check_abelian_group_model, check_applicative_model, check_coalgebra_model,
-    check_comonad_model, check_cyclic_tower2_model, check_functor_model, check_gis_model,
-    check_group_action_model, check_group_model, check_groupoid_model, check_monad_model,
-    check_pushout3_model, check_temporal_media_model, comonad_model, functor_model, monad_model,
+    applicative_model, check_abelian_group_model, check_applicative_model,
+    check_boolean_algebra_model, check_coalgebra_model, check_comonad_model,
+    check_cyclic_tower2_model, check_functor_model, check_gis_model, check_group_action_model,
+    check_group_model, check_groupoid_model, check_monad_model, check_pushout3_model,
+    check_query_pattern_model, check_temporal_media_model, comonad_model, functor_model,
+    monad_model,
 };
 use neume_cat::traits::{Coalgebra, Functor, Gis, GroupAction, Groupoid, Monad, Operad};
 use panproto_gat::GatError;
@@ -148,6 +151,42 @@ fn free_abelian_rank_3_satisfies_abelian_axioms() {
     assert!(
         violations.is_empty(),
         "FreeAbelian<3> violates abelian-group axioms: {violations:#?}"
+    );
+}
+
+#[test]
+fn free_abelian_translation_is_a_group_action() {
+    let carrier = FreeAbelian::<2>::box_carrier(1);
+    let violations = check_group_action_model::<FreeAbelian<2>, FreeAbelian<2>>(
+        "FreeAbelian<2>-translation",
+        &carrier,
+        &carrier,
+    )
+    .expect("check_model");
+    assert!(
+        violations.is_empty(),
+        "FreeAbelian translation violates group-action axioms: {violations:#?}"
+    );
+}
+
+#[test]
+fn period_six_sieves_form_a_complete_boolean_algebra() {
+    let carrier = SieveNormal::period_six_carrier();
+    assert_eq!(carrier.len(), 64);
+    let violations =
+        check_boolean_algebra_model("PeriodDividingSixSieves", &carrier).expect("check_model");
+    assert!(
+        violations.is_empty(),
+        "period-dividing-six sieves violate Boolean-algebra axioms: {violations:#?}"
+    );
+}
+
+#[test]
+fn query_patterns_satisfy_locality_and_periodicity() {
+    let violations = check_query_pattern_model("SmallPeriodicQueries").expect("check_model");
+    assert!(
+        violations.is_empty(),
+        "query-pattern carrier violates its laws: {violations:#?}"
     );
 }
 

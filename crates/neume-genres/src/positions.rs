@@ -14,6 +14,18 @@ pub type BarPositions = &'static [i32];
 /// A multi-bar position cycle: one [`BarPositions`] per bar.
 pub type PositionPattern = &'static [BarPositions];
 
+/// Lossless phase-ring form of a multi-bar [`PositionPattern`].
+///
+/// `phases` are absolute within the complete cycle: with a 16-step bar,
+/// bar two begins at phase 16 rather than restarting at zero.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CyclePositionPattern {
+    /// Number of phases in the complete multi-bar cycle.
+    pub pulse_count: u32,
+    /// Sorted onset phases in that cycle.
+    pub phases: Vec<u32>,
+}
+
 /// Triple used by bass voicings: `(step_position, semitone_offset_from_root, velocity_delta)`.
 pub type BassVoicingTriple = (i32, i32, i32);
 
@@ -22,6 +34,15 @@ pub type BarVoicing = &'static [BassVoicingTriple];
 
 /// A multi-bar bass voicing cycle.
 pub type BassVoicingPattern = &'static [BarVoicing];
+
+/// Lossless phase-ring form of a multi-bar bass voicing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CycleVoicingPattern {
+    /// Number of phases in the complete multi-bar cycle.
+    pub pulse_count: u32,
+    /// `(phase, semitone_offset, velocity_delta)` triples.
+    pub voices: Vec<BassVoicingTriple>,
+}
 
 // Afro-Cuban claves --------------------------------------------------------
 
@@ -65,6 +86,30 @@ pub fn position_pattern(name: &str) -> Option<PositionPattern> {
     POSITION_PATTERNS.get(name).copied()
 }
 
+/// Look up and flatten a bar-oriented position pattern into one phase ring.
+///
+/// `steps_per_bar` is explicit so the original tables remain usable on grids
+/// other than sixteenths without losing their bar boundary.
+#[must_use]
+pub fn position_cycle(name: &str, steps_per_bar: u32) -> Option<CyclePositionPattern> {
+    let bars = position_pattern(name)?;
+    let mut phases = Vec::new();
+    for (bar, positions) in bars.iter().enumerate() {
+        let bar_start = u32::try_from(bar).ok()?.checked_mul(steps_per_bar)?;
+        for position in *positions {
+            let position = u32::try_from(*position).ok()?;
+            if position >= steps_per_bar {
+                return None;
+            }
+            phases.push(bar_start.checked_add(position)?);
+        }
+    }
+    Some(CyclePositionPattern {
+        pulse_count: u32::try_from(bars.len()).ok()?.checked_mul(steps_per_bar)?,
+        phases,
+    })
+}
+
 // Bass voicings ------------------------------------------------------------
 
 const TRESILLO_BASS_BAR_0: BarVoicing = &[(0, 0, 0), (3, 0, 0), (6, 0, 0)];
@@ -86,6 +131,28 @@ pub static BASS_VOICING_PATTERNS: LazyLock<HashMap<&'static str, BassVoicingPatt
 /// Look up a [`BassVoicingPattern`] by name.
 pub fn bass_voicing(name: &str) -> Option<BassVoicingPattern> {
     BASS_VOICING_PATTERNS.get(name).copied()
+}
+
+/// Look up and flatten a bar-oriented bass pattern into one phase ring.
+#[must_use]
+pub fn bass_voicing_cycle(name: &str, steps_per_bar: u32) -> Option<CycleVoicingPattern> {
+    let bars = bass_voicing(name)?;
+    let mut voices = Vec::new();
+    for (bar, positions) in bars.iter().enumerate() {
+        let bar_start = u32::try_from(bar).ok()?.checked_mul(steps_per_bar)?;
+        for (position, semitone, velocity) in *positions {
+            let position = u32::try_from(*position).ok()?;
+            if position >= steps_per_bar {
+                return None;
+            }
+            let phase = i32::try_from(bar_start.checked_add(position)?).ok()?;
+            voices.push((phase, *semitone, *velocity));
+        }
+    }
+    Some(CycleVoicingPattern {
+        pulse_count: u32::try_from(bars.len()).ok()?.checked_mul(steps_per_bar)?,
+        voices,
+    })
 }
 
 #[cfg(test)]
@@ -111,5 +178,16 @@ mod tests {
         let v = bass_voicing("tumbao").unwrap();
         assert_eq!(v.len(), 2);
         assert!(v[1].iter().any(|&(_, semi, _)| semi == 7));
+    }
+
+    #[test]
+    fn two_bar_tables_flatten_without_losing_the_bar_boundary() {
+        let clave = position_cycle("son_clave_3_2", 16).unwrap();
+        assert_eq!(clave.pulse_count, 32);
+        assert_eq!(clave.phases, vec![0, 3, 6, 20, 26]);
+
+        let tumbao = bass_voicing_cycle("tumbao", 16).unwrap();
+        assert_eq!(tumbao.pulse_count, 32);
+        assert!(tumbao.voices.contains(&(30, 7, -6)));
     }
 }

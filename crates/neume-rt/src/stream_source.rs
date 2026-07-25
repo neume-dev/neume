@@ -24,7 +24,7 @@
 //! loops when a misconfigured query function fails to advance.
 
 use neume_core::time_pattern::{StreamQuery, TimePattern};
-use neume_core::{MidiEvent, ticks::Ticks};
+use neume_core::{MidiEvent, QueryPattern, ticks::Ticks};
 
 use crate::scheduler::{SchedEvent, Scheduler};
 
@@ -63,6 +63,21 @@ impl StreamSource {
             }),
             TimePattern::Finite(_) => None,
         }
+    }
+
+    /// Construct from a random-access [`QueryPattern`].
+    ///
+    /// The query is lowered through [`QueryPattern::into_stream`], preserving
+    /// its stateless span denotation. Consequently [`Self::seek`] can move
+    /// backward or forward without replaying any intermediate stream state.
+    #[must_use]
+    pub fn from_query_pattern(
+        pattern: &QueryPattern<MidiEvent>,
+        step: Ticks,
+        destination: &str,
+    ) -> Self {
+        Self::from_time_pattern(&pattern.into_stream(step), destination)
+            .expect("QueryPattern::into_stream always returns the stream variant")
     }
 
     /// Construct directly from a stream query closure.
@@ -155,8 +170,10 @@ impl StreamSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neume_core::ticks::QUARTER;
     use neume_core::time_pattern::StreamStep;
+    use neume_core::{Event, Pattern, TickRange, ticks::QUARTER};
+
+    use crate::transport::Transport;
 
     /// A stream that emits one C4 quarter-note every QUARTER ticks.
     fn quarter_pulse() -> StreamSource {
@@ -274,6 +291,33 @@ mod tests {
     }
 
     #[test]
+    fn markov_stream_drives_the_runtime_adapter() {
+        use std::collections::BTreeMap;
+
+        use neume_stoch::{MarkovChain, Mass, SeedPath, StochKernel};
+
+        let kernel = StochKernel::new(
+            BTreeMap::from([
+                (vec![60_u8], Mass::point(64_u8)),
+                (vec![64_u8], Mass::point(60_u8)),
+            ]),
+            Mass::point(60_u8),
+        );
+        let chain = MarkovChain::new(1, kernel).expect("valid order");
+        let pattern = chain
+            .stream(vec![60], SeedPath::root(7), |pitch| {
+                MidiEvent::new(0, QUARTER, *pitch, 96, 0).expect("valid event")
+            })
+            .expect("valid initial state");
+        let mut source =
+            StreamSource::from_time_pattern(&pattern, "markov").expect("stream adapter");
+        let mut scheduler = Scheduler::new();
+        assert_eq!(source.advance(&mut scheduler, QUARTER * 4), 4);
+        assert_eq!(scheduler.len(), 8);
+        assert_eq!(source.cursor(), QUARTER * 4);
+    }
+
+    #[test]
     fn seek_resets_cursor_without_touching_scheduler() {
         let mut src = quarter_pulse();
         let mut sched = Scheduler::new();
@@ -284,5 +328,81 @@ mod tests {
         // Scheduler events were not removed; seek is local to the
         // stream cursor.
         assert_eq!(sched.len(), scheduled);
+    }
+
+    #[test]
+    fn query_pattern_seek_requeries_the_exact_span() {
+        let finite = Pattern::from_events(
+            [
+                MidiEvent::new(0, 60, 60, 100, 0).expect("event"),
+                MidiEvent::new(120, 60, 62, 100, 0).expect("event"),
+            ],
+            "ostinato",
+        );
+        let query = QueryPattern::from_pattern(&finite, Some(QUARTER));
+        let mut source = StreamSource::from_query_pattern(&query, 120, "query");
+
+        let mut first_pass = Scheduler::new();
+        source.seek(QUARTER);
+        assert_eq!(source.advance(&mut first_pass, QUARTER * 2), 2);
+
+        let mut after_backward_seek = Scheduler::new();
+        source.seek(QUARTER);
+        assert_eq!(source.advance(&mut after_backward_seek, QUARTER * 2), 2);
+
+        let expected = query.query(TickRange::new(QUARTER, QUARTER * 2));
+        assert_eq!(
+            expected.iter().map(Event::start_tick).collect::<Vec<_>>(),
+            vec![QUARTER, QUARTER + 120]
+        );
+        assert_eq!(first_pass.len(), after_backward_seek.len());
+        assert_eq!(first_pass.len(), expected.len() * 2);
+        let transport = Transport::new();
+        assert_eq!(
+            first_pass.dispatch(QUARTER, QUARTER * 2, QUARTER as u32, &transport),
+            after_backward_seek.dispatch(QUARTER, QUARTER * 2, QUARTER as u32, &transport)
+        );
+        assert_eq!(source.cursor(), QUARTER * 2);
+    }
+
+    #[test]
+    fn query_pattern_every_three_reverse_golden() {
+        let finite = Pattern::from_events(
+            [
+                MidiEvent::new(0, 60, 60, 100, 0).expect("event"),
+                MidiEvent::new(120, 60, 62, 100, 0).expect("event"),
+                MidiEvent::new(240, 60, 64, 100, 0).expect("event"),
+                MidiEvent::new(360, 60, 65, 100, 0).expect("event"),
+            ],
+            "four-note ostinato",
+        );
+        let query = QueryPattern::from_pattern(&finite, Some(QUARTER))
+            .every(3, |pattern| pattern.rev_within(QUARTER));
+        let mut source = StreamSource::from_query_pattern(&query, QUARTER, "golden");
+        let mut scheduler = Scheduler::new();
+        assert_eq!(source.advance(&mut scheduler, QUARTER * 3), 12);
+
+        let signatures = query
+            .query(TickRange::new(0, QUARTER * 3))
+            .into_iter()
+            .map(|event| (event.start_tick(), event.pitch()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            signatures,
+            vec![
+                (0, 60),
+                (120, 62),
+                (240, 64),
+                (360, 65),
+                (480, 60),
+                (600, 62),
+                (720, 64),
+                (840, 65),
+                (1_020, 65),
+                (1_140, 64),
+                (1_260, 62),
+                (1_380, 60),
+            ]
+        );
     }
 }

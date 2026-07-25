@@ -23,9 +23,11 @@ pub mod glide;
 pub mod grace;
 pub mod groove;
 pub mod humanize;
+pub mod interlock;
 pub mod noise;
 pub mod note_walk;
 pub mod phrase;
+pub mod punctuate;
 pub mod random_walk;
 pub mod strip;
 pub mod swing;
@@ -53,9 +55,16 @@ pub use crate::glide::glide;
 pub use crate::grace::{GraceDirection, add_grace_notes};
 pub use crate::groove::{GrooveTemplate, apply_groove, apply_groove_template};
 pub use crate::humanize::humanize;
+pub use crate::interlock::{
+    ChromaticNeighbor, ModalNeighborResolver, Role, RoleRule, RoleScheme, RoleSpec, derive_roles,
+    derive_roles_with_neighbor,
+};
 pub use crate::noise::uniform_noise;
 pub use crate::note_walk::note_walk;
 pub use crate::phrase::{PhraseContour, apply_phrase_contour};
+pub use crate::punctuate::{
+    Punctuate, StrokeBinding, StrokeHit, realize_punctuation, rotate_strokes,
+};
 pub use crate::random_walk::{RandomWalkPoint, random_walk};
 pub use crate::strip::strip;
 pub use crate::swing::swing;

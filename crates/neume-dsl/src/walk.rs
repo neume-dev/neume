@@ -164,6 +164,66 @@ fn walk_kwarg(node: Node<'_>, source: &[u8]) -> Result<KwArg, WalkError> {
     Ok(KwArg { key, value })
 }
 
+fn walk_sieve(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
+    let call = |func: &str, args: Vec<Expr>| Expr::Call {
+        span: source_span(node),
+        func: func.to_owned(),
+        args,
+        kwargs: Vec::new(),
+    };
+    match node.kind() {
+        "sieve_expr" | "sieve_paren" => walk_sieve(child_field(node, "body")?, source),
+        "sieve_union" => Ok(call(
+            "sieve_union",
+            vec![
+                walk_sieve(child_field(node, "left")?, source)?,
+                walk_sieve(child_field(node, "right")?, source)?,
+            ],
+        )),
+        "sieve_intersection" => Ok(call(
+            "sieve_intersection",
+            vec![
+                walk_sieve(child_field(node, "left")?, source)?,
+                walk_sieve(child_field(node, "right")?, source)?,
+            ],
+        )),
+        "sieve_complement" => Ok(call(
+            "sieve_complement",
+            vec![walk_sieve(child_field(node, "body")?, source)?],
+        )),
+        "sieve_class" => {
+            let number = |field| -> Result<Expr, WalkError> {
+                let child = child_field(node, field)?;
+                let value =
+                    text(child, source)?
+                        .parse::<u64>()
+                        .map_err(|_| WalkError::UnknownNode {
+                            position: "sieve residue",
+                            kind: child.kind().to_owned(),
+                            byte: child.start_byte(),
+                        })?;
+                Ok(Expr::Number {
+                    value: value as f64,
+                    is_float: false,
+                    unit: String::new(),
+                })
+            };
+            Ok(call(
+                "sieve_class",
+                vec![number("modulus")?, number("shift")?],
+            ))
+        }
+        "sieve_empty" => Ok(call("sieve_empty", Vec::new())),
+        "sieve_full" => Ok(call("sieve_full", Vec::new())),
+        "identifier" => walk_expr(node, source),
+        other => Err(WalkError::UnknownNode {
+            position: "sieve expression",
+            kind: other.to_owned(),
+            byte: node.start_byte(),
+        }),
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
     let kind = node.kind();
@@ -561,19 +621,44 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
             kwargs: Vec::new(),
         }),
         "condition_expr" => {
-            let predicate = text(child_field(node, "predicate")?, source)?
-                .trim_start_matches(':')
-                .to_owned();
+            let predicate_node = child_field(node, "predicate")?;
+            let predicate = if predicate_node.kind() == "symbol" {
+                Expr::Symbol {
+                    name: text(predicate_node, source)?
+                        .trim_start_matches(':')
+                        .to_owned(),
+                }
+            } else if predicate_node.kind() == "identifier" {
+                walk_expr(predicate_node, source)?
+            } else {
+                walk_sieve(predicate_node, source)?
+            };
             Ok(Expr::Call {
                 span: source_span(node),
                 func: "condition".to_owned(),
-                args: vec![
-                    walk_expr(child_field(node, "dist")?, source)?,
-                    Expr::Symbol { name: predicate },
-                ],
+                args: vec![walk_expr(child_field(node, "dist")?, source)?, predicate],
                 kwargs: Vec::new(),
             })
         }
+        "sieve_expr" => walk_sieve(node, source),
+        "sieve_rhythm_expr" => Ok(Expr::Call {
+            span: source_span(node),
+            func: "sieve_rhythm".to_owned(),
+            args: vec![
+                walk_sieve(child_field(node, "sieve")?, source)?,
+                walk_expr(child_field(node, "unit")?, source)?,
+            ],
+            kwargs: Vec::new(),
+        }),
+        "sieve_field_expr" => Ok(Expr::Call {
+            span: source_span(node),
+            func: "sieve_field".to_owned(),
+            args: vec![
+                walk_sieve(child_field(node, "sieve")?, source)?,
+                walk_expr(child_field(node, "carrier")?, source)?,
+            ],
+            kwargs: Vec::new(),
+        }),
         "temper_expr" => Ok(Expr::Call {
             span: source_span(node),
             func: "temper".to_owned(),
@@ -589,6 +674,51 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
             args: vec![walk_expr(child_field(node, "dist")?, source)?],
             kwargs: Vec::new(),
         }),
+        "unfold_markov_expr" => {
+            let chain_node = child_field(node, "chain")?;
+            let steps_node = child_field(node, "steps")?;
+            let steps =
+                text(steps_node, source)?
+                    .parse::<u64>()
+                    .map_err(|_| WalkError::UnknownNode {
+                        position: "markov unfold steps",
+                        kind: steps_node.kind().to_owned(),
+                        byte: steps_node.start_byte(),
+                    })?;
+            Ok(Expr::Call {
+                span: source_span(node),
+                func: "markov_unfold".to_owned(),
+                args: vec![
+                    Expr::Identifier {
+                        span: source_span(chain_node),
+                        name: text(chain_node, source)?.to_owned(),
+                    },
+                    walk_expr(child_field(node, "init")?, source)?,
+                    Expr::Number {
+                        value: steps as f64,
+                        is_float: false,
+                        unit: String::new(),
+                    },
+                ],
+                kwargs: Vec::new(),
+            })
+        }
+        "stream_markov_expr" => {
+            let chain_node = child_field(node, "chain")?;
+            let mut args = vec![Expr::Identifier {
+                span: source_span(chain_node),
+                name: text(chain_node, source)?.to_owned(),
+            }];
+            if let Some(init) = child_field_optional(node, "init") {
+                args.push(walk_expr(init, source)?);
+            }
+            Ok(Expr::Call {
+                span: source_span(node),
+                func: "markov_stream".to_owned(),
+                args,
+                kwargs: Vec::new(),
+            })
+        }
         "seed_expr" => {
             let label = text(child_field(node, "label")?, source)?
                 .trim_start_matches(':')
@@ -1415,6 +1545,131 @@ fn walk_constraint(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     })
 }
 
+fn walk_markov_symbol(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
+    let inner = if node.kind() == "markov_symbol" {
+        named_children(node)
+            .into_iter()
+            .next()
+            .ok_or_else(|| WalkError::MissingField {
+                kind: node.kind().to_owned(),
+                field: "<symbol>",
+            })?
+    } else {
+        node
+    };
+    match inner.kind() {
+        "dist_integer" | "integer" => {
+            let raw = text(inner, source)?;
+            let value = raw.parse::<i64>().map_err(|_| WalkError::UnknownNode {
+                position: "markov symbol",
+                kind: inner.kind().to_owned(),
+                byte: inner.start_byte(),
+            })?;
+            Ok(Expr::Number {
+                value: value as f64,
+                is_float: false,
+                unit: String::new(),
+            })
+        }
+        "string" | "mini_string" => {
+            let raw = text(inner, source)?;
+            Ok(Expr::StringLit {
+                value: raw
+                    .strip_prefix('\'')
+                    .and_then(|value| value.strip_suffix('\''))
+                    .or_else(|| {
+                        raw.strip_prefix('"')
+                            .and_then(|value| value.strip_suffix('"'))
+                    })
+                    .unwrap_or(raw)
+                    .to_owned(),
+            })
+        }
+        other => Err(WalkError::UnknownNode {
+            position: "markov symbol",
+            kind: other.to_owned(),
+            byte: inner.start_byte(),
+        }),
+    }
+}
+
+fn walk_markov(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let order_node = child_field(node, "order")?;
+    let order = text(order_node, source)?
+        .parse::<u64>()
+        .map_err(|_| WalkError::UnknownNode {
+            position: "markov order",
+            kind: order_node.kind().to_owned(),
+            byte: order_node.start_byte(),
+        })?;
+    let mut args = vec![Expr::Number {
+        value: order as f64,
+        is_float: false,
+        unit: String::new(),
+    }];
+    let func = if let Some(voice) = child_field_optional(node, "voice") {
+        let axis = text(child_field(node, "axis")?, source)?
+            .trim_start_matches(':')
+            .to_owned();
+        args.push(Expr::Symbol { name: axis });
+        args.push(Expr::Identifier {
+            span: source_span(voice),
+            name: text(voice, source)?.to_owned(),
+        });
+        "markov_estimate"
+    } else {
+        let table = child_field(node, "table")?;
+        let states = named_children(table)
+            .into_iter()
+            .filter(|child| child.kind() == "markov_state_entry")
+            .map(|entry| {
+                let state = walk_markov_symbol(child_field(entry, "state")?, source)?;
+                let transitions = named_children(entry)
+                    .into_iter()
+                    .filter(|child| child.kind() == "markov_transition")
+                    .map(|transition| {
+                        let next = walk_markov_symbol(child_field(transition, "next")?, source)?;
+                        let weight_node = child_field(transition, "weight")?;
+                        let weight = text(weight_node, source)?.parse::<u64>().map_err(|_| {
+                            WalkError::UnknownNode {
+                                position: "markov weight",
+                                kind: weight_node.kind().to_owned(),
+                                byte: weight_node.start_byte(),
+                            }
+                        })?;
+                        Ok(Expr::TupleExpr {
+                            items: vec![
+                                next,
+                                Expr::Number {
+                                    value: weight as f64,
+                                    is_float: false,
+                                    unit: String::new(),
+                                },
+                            ],
+                        })
+                    })
+                    .collect::<Result<Vec<_>, WalkError>>()?;
+                Ok(Expr::TupleExpr {
+                    items: vec![state, Expr::ListExpr { items: transitions }],
+                })
+            })
+            .collect::<Result<Vec<_>, WalkError>>()?;
+        args.push(Expr::ListExpr { items: states });
+        "markov_inline"
+    };
+    Ok(Stmt::LetDecl {
+        span: source_span(node),
+        name,
+        value: Expr::Call {
+            span: source_span(node),
+            func: func.to_owned(),
+            args,
+            kwargs: Vec::new(),
+        },
+    })
+}
+
 fn walk_zoom(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let selector = walk_zoom_selector(node, source)?;
     let body = children_field(node, "body")
@@ -1977,6 +2232,7 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "count_in_decl" => walk_count_in_decl(node, source),
         "theory_decl" => walk_theory(node, source),
         "harmony_decl" => walk_harmony(node, source),
+        "markov_decl" => walk_markov(node, source),
         "bus_decl" => walk_bus(node, source),
         "voice_decl" => walk_voice(node, source),
         "section_decl" => walk_section(node, source),
@@ -2917,6 +3173,70 @@ mod tests {
         assert!(matches!(
             first_stmt("let x = 1\n"),
             Stmt::LetDecl { name, .. } if name == "x"
+        ));
+    }
+
+    #[test]
+    fn markov_declarations_lower_to_value_level_calls() {
+        let estimated = first_stmt("markov mel order 2 over :pitch from voice bass\n");
+        assert!(matches!(
+            estimated,
+            Stmt::LetDecl {
+                name,
+                value: Expr::Call { func, .. },
+                ..
+            } if name == "mel" && func == "markov_estimate"
+        ));
+
+        let inline = first_stmt(
+            "markov drums order 1 { \"k\": { \"k\": 1, \"s\": 3 }, \"s\": { \"k\": 2 } }\n",
+        );
+        assert!(matches!(
+            inline,
+            Stmt::LetDecl {
+                name,
+                value: Expr::Call { func, .. },
+                ..
+            } if name == "drums" && func == "markov_inline"
+        ));
+    }
+
+    #[test]
+    fn markov_realization_surface_lowers_to_calls() {
+        assert!(matches!(
+            first_stmt("voice lead on synth = unfold mel from [60, 62] for 32 steps\n"),
+            Stmt::VoiceDecl {
+                body: Expr::Call { func, .. },
+                ..
+            } if func == "markov_unfold"
+        ));
+        assert!(matches!(
+            first_stmt("voice lead on synth = stream mel from [60, 62]\n"),
+            Stmt::VoiceDecl {
+                body: Expr::Call { func, .. },
+                ..
+            } if func == "markov_stream"
+        ));
+    }
+
+    #[test]
+    fn sieve_island_lowers_without_pattern_operator_collisions() {
+        let statement = first_stmt("let s = sieve (3@0 | 4@1) & ~(12@5)\n");
+        assert!(matches!(
+            statement,
+            Stmt::LetDecl {
+                value: Expr::Call { ref func, .. },
+                ..
+            } if func == "sieve_intersection"
+        ));
+
+        let statement = first_stmt("voice drums on kit = rhythm sieve (3@0 | 4@1) on 1/16\n");
+        assert!(matches!(
+            statement,
+            Stmt::VoiceDecl {
+                body: Expr::Call { ref func, .. },
+                ..
+            } if func == "sieve_rhythm"
         ));
     }
 

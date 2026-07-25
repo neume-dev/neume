@@ -709,6 +709,8 @@ pub fn default_registry() -> LensRegistry {
     reg.insert(Arc::new(Density));
     reg.insert(Arc::new(NoteWalk));
     reg.insert(Arc::new(crate::chord::Chord));
+    reg.insert(Arc::new(crate::punctuate::Punctuate));
+    reg.insert(Arc::new(crate::interlock::Role));
     reg
 }
 
@@ -716,6 +718,7 @@ pub fn default_registry() -> LensRegistry {
 mod tests {
     use super::*;
     use neume_core::ticks::{BAR, Meter, PPQ};
+    use neume_core::{QueryPattern, TickRange};
     use neume_stoch::SeedPath;
 
     fn ctx() -> LensCtx {
@@ -776,6 +779,31 @@ mod tests {
         assert_eq!(span, ctx().span);
         assert_eq!(out.events()[0].pitch(), 65);
         assert_eq!(out.events()[1].pitch(), 67);
+    }
+
+    #[test]
+    fn registry_lens_lifts_through_query_map_span() {
+        let registry = default_registry();
+        let lens = Arc::clone(registry.get("transpose").expect("registered transpose"));
+        let args = vec![LensArg::Int(5)];
+        let context = ctx();
+        let source = QueryPattern::from_pattern(
+            &Pattern::from_events([ev(0, 60), ev(100, 62)], "query"),
+            Some(BAR),
+        );
+        let lifted = source.map_span(move |pattern| {
+            lens.apply(&pattern, &args, &context)
+                .expect("validated transpose invocation")
+                .0
+        });
+        assert_eq!(
+            lifted
+                .query(TickRange::new(0, BAR))
+                .iter()
+                .map(MidiEvent::pitch)
+                .collect::<Vec<_>>(),
+            [65, 67]
+        );
     }
 
     #[test]

@@ -1,0 +1,25 @@
+[package]
+name = "neume-steer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Deterministic objective-guided search over neume lens-chain genomes."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-analysis = { path = "../neume-analysis" }
+neume-dsl = { path = "../neume-dsl" }
+neume-lens = { path = "../neume-lens" }
+neume-stoch = { path = "../neume-stoch" }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

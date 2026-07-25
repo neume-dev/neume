@@ -222,6 +222,21 @@ impl Event for AnnotatedMidiEvent {
         }
     }
 
+    fn with_timing(&self, start_tick: Ticks, duration_ticks: Ticks) -> Self {
+        let delta = start_tick.max(0) - self.event.start_tick();
+        Self {
+            event: Event::with_timing(&self.event, start_tick, duration_ticks),
+            decoration: self.decoration.clone(),
+            sample: self.sample.clone(),
+            bends: self
+                .bends
+                .iter()
+                .map(|bend| Event::shift(bend, delta))
+                .collect(),
+            source_span: self.source_span,
+        }
+    }
+
     fn event_sort_name() -> &'static str {
         "AnnotatedMidiEvent"
     }
@@ -236,6 +251,17 @@ mod tests {
 
     fn base_event() -> MidiEvent {
         MidiEvent::new(0, QUARTER, 60, 80, 0).unwrap()
+    }
+
+    #[test]
+    fn with_timing_retimes_carrier_and_preserves_relative_bends() {
+        let annotated = AnnotatedMidiEvent::from_midi(base_event())
+            .with_bends(vec![PitchBendEvent::new(120, 60, 1024, 0).unwrap()]);
+        let retimed = Event::with_timing(&annotated, 480, 960);
+        assert_eq!(retimed.start_tick(), 480);
+        assert_eq!(retimed.duration_ticks(), 960);
+        assert_eq!(retimed.bends[0].start_tick(), 600);
+        assert_eq!(retimed.bends[0].duration_ticks(), 60);
     }
 
     /// Identity law: embedding a MidiEvent with empty decoration and

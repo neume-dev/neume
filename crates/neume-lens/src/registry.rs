@@ -52,6 +52,76 @@ pub enum LensArg {
     Tuple(Vec<LensArg>),
 }
 
+/// Canonical ordered key for a [`LensArg`].
+///
+/// Registry arguments intentionally retain ordinary `f64` semantics and
+/// therefore cannot implement `Ord`. Sequential stochastic processes use this
+/// wrapper as their alphabet key: floats are represented by their exact IEEE
+/// bit pattern and nested values are ordered recursively.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LensArgKey {
+    /// Signed integer.
+    Int(i32),
+    /// Unsigned integer.
+    UInt(u32),
+    /// Exact IEEE-754 bit pattern.
+    Float(u64),
+    /// String argument.
+    Str(String),
+    /// Opaque expression source.
+    Expr(String),
+    /// Symbol argument.
+    Symbol(String),
+    /// Ordered homogeneous list.
+    List(Vec<LensArgKey>),
+    /// Ordered tuple.
+    Tuple(Vec<LensArgKey>),
+}
+
+impl From<&LensArg> for LensArgKey {
+    fn from(argument: &LensArg) -> Self {
+        match argument {
+            LensArg::Int(value) => Self::Int(*value),
+            LensArg::UInt(value) => Self::UInt(*value),
+            LensArg::Float(value) => Self::Float(value.to_bits()),
+            LensArg::Str(value) => Self::Str(value.clone()),
+            LensArg::Expr(value) => Self::Expr(value.clone()),
+            LensArg::Symbol(value) => Self::Symbol(value.clone()),
+            LensArg::List(values) => Self::List(values.iter().map(Self::from).collect()),
+            LensArg::Tuple(values) => Self::Tuple(values.iter().map(Self::from).collect()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod lens_arg_key_tests {
+    use std::collections::BTreeSet;
+
+    use super::{LensArg, LensArgKey};
+
+    #[test]
+    fn canonical_key_preserves_float_bits_and_nested_structure() {
+        let negative_zero = LensArgKey::from(&LensArg::Float(-0.0));
+        let positive_zero = LensArgKey::from(&LensArg::Float(0.0));
+        assert_ne!(negative_zero, positive_zero);
+
+        let keys = [
+            LensArg::Tuple(vec![
+                LensArg::Symbol("transpose".to_owned()),
+                LensArg::Int(7),
+            ]),
+            LensArg::Tuple(vec![
+                LensArg::Symbol("transpose".to_owned()),
+                LensArg::Int(12),
+            ]),
+        ]
+        .iter()
+        .map(LensArgKey::from)
+        .collect::<BTreeSet<_>>();
+        assert_eq!(keys.len(), 2);
+    }
+}
+
 /// Context every lens application receives.
 #[derive(Clone)]
 pub struct LensCtx {

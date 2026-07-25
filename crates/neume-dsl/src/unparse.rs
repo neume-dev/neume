@@ -138,6 +138,37 @@ fn wrap_right(e: &Expr, parent_prec: u8) -> String {
     }
 }
 
+fn unparse_sieve_core(expression: &Expr) -> Option<String> {
+    let Expr::Call {
+        func, args, kwargs, ..
+    } = expression
+    else {
+        return None;
+    };
+    if !kwargs.is_empty() {
+        return None;
+    }
+    match (func.as_str(), args.as_slice()) {
+        ("sieve_class", [modulus, shift]) => {
+            Some(format!("{}@{}", unparse_expr(modulus), unparse_expr(shift)))
+        }
+        ("sieve_union", [left, right]) => Some(format!(
+            "({} | {})",
+            unparse_sieve_core(left)?,
+            unparse_sieve_core(right)?
+        )),
+        ("sieve_intersection", [left, right]) => Some(format!(
+            "({} & {})",
+            unparse_sieve_core(left)?,
+            unparse_sieve_core(right)?
+        )),
+        ("sieve_complement", [body]) => Some(format!("~({})", unparse_sieve_core(body)?)),
+        ("sieve_empty", []) => Some("empty".to_owned()),
+        ("sieve_full", []) => Some("full".to_owned()),
+        _ => None,
+    }
+}
+
 /// Unparse a single expression.
 pub fn unparse_expr(e: &Expr) -> String {
     match e {
@@ -227,11 +258,47 @@ pub fn unparse_expr(e: &Expr) -> String {
                     ("condition", [dist, Expr::Symbol { name }]) => {
                         return format!("condition {} by :{name}", unparse_expr(dist));
                     }
+                    ("condition", [dist, sieve]) => {
+                        if let Some(sieve) = unparse_sieve_core(sieve) {
+                            return format!("condition {} by sieve {sieve}", unparse_expr(dist));
+                        }
+                    }
                     ("temper", [dist, beta]) => {
                         return format!("temper {} by {}", unparse_expr(dist), unparse_expr(beta));
                     }
                     ("draw", [dist]) => return format!("draw {}", unparse_expr(dist)),
+                    ("markov_unfold", [chain, init, steps]) => {
+                        return format!(
+                            "unfold {} from {} for {} steps",
+                            unparse_expr(chain),
+                            unparse_expr(init),
+                            unparse_expr(steps)
+                        );
+                    }
+                    ("markov_stream", [chain]) => {
+                        return format!("stream {}", unparse_expr(chain));
+                    }
+                    ("markov_stream", [chain, init]) => {
+                        return format!(
+                            "stream {} from {}",
+                            unparse_expr(chain),
+                            unparse_expr(init)
+                        );
+                    }
+                    ("sieve_rhythm", [sieve, unit]) => {
+                        if let Some(sieve) = unparse_sieve_core(sieve) {
+                            return format!("rhythm sieve {sieve} on {}", unparse_expr(unit));
+                        }
+                    }
+                    ("sieve_field", [sieve, carrier]) => {
+                        if let Some(sieve) = unparse_sieve_core(sieve) {
+                            return format!("field sieve {sieve} on {}", unparse_expr(carrier));
+                        }
+                    }
                     _ => {}
+                }
+                if let Some(sieve) = unparse_sieve_core(e) {
+                    return format!("sieve {sieve}");
                 }
             }
             let mut parts: Vec<String> = args.iter().map(unparse_expr).collect();
@@ -342,6 +409,74 @@ pub fn unparse_expr(e: &Expr) -> String {
                 format!("{} {{ {} }}", name.join("."), parts.join(", "))
             }
         }
+    }
+}
+
+fn unparse_markov_symbol(expression: &Expr) -> String {
+    match expression {
+        Expr::StringLit { value } => format!("\"{value}\""),
+        _ => unparse_expr(expression),
+    }
+}
+
+fn unparse_markov_decl(name: &str, value: &Expr) -> Option<String> {
+    let Expr::Call {
+        func, args, kwargs, ..
+    } = value
+    else {
+        return None;
+    };
+    if !kwargs.is_empty() {
+        return None;
+    }
+    match (func.as_str(), args.as_slice()) {
+        (
+            "markov_estimate",
+            [
+                order,
+                Expr::Symbol { name: axis },
+                Expr::Identifier { name: voice, .. },
+            ],
+        ) => Some(format!(
+            "markov {name} order {} over :{axis} from voice {voice}",
+            unparse_expr(order)
+        )),
+        ("markov_inline", [order, Expr::ListExpr { items: states }]) => {
+            let mut rendered_states = Vec::with_capacity(states.len());
+            for state in states {
+                let Expr::TupleExpr { items } = state else {
+                    return None;
+                };
+                let [symbol, Expr::ListExpr { items: transitions }] = items.as_slice() else {
+                    return None;
+                };
+                let mut rendered_transitions = Vec::with_capacity(transitions.len());
+                for transition in transitions {
+                    let Expr::TupleExpr { items } = transition else {
+                        return None;
+                    };
+                    let [next, weight] = items.as_slice() else {
+                        return None;
+                    };
+                    rendered_transitions.push(format!(
+                        "{}: {}",
+                        unparse_markov_symbol(next),
+                        unparse_expr(weight)
+                    ));
+                }
+                rendered_states.push(format!(
+                    "{}: {{ {} }}",
+                    unparse_markov_symbol(symbol),
+                    rendered_transitions.join(", ")
+                ));
+            }
+            Some(format!(
+                "markov {name} order {} {{ {} }}",
+                unparse_expr(order),
+                rendered_states.join(", ")
+            ))
+        }
+        _ => None,
     }
 }
 
@@ -704,7 +839,8 @@ pub fn unparse_stmt(s: &Stmt) -> String {
                 out
             }
         },
-        Stmt::LetDecl { name, value, .. } => format!("let {name} = {}", unparse_expr(value)),
+        Stmt::LetDecl { name, value, .. } => unparse_markov_decl(name, value)
+            .unwrap_or_else(|| format!("let {name} = {}", unparse_expr(value))),
         Stmt::ImportDecl { source, alias, .. } => {
             if alias.is_empty() {
                 format!("import '{source}'")

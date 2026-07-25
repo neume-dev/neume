@@ -12,15 +12,16 @@
 //! drive the pre-evaluated subset from here or signal back to the
 //! user that an expression form falls outside this materialiser.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use neume_cat::instances::sieve::Sieve;
 use neume_core::ticks::{Meter, Ticks};
-use neume_core::{CycleForm, HarmonicContext, MidiEvent, Pattern, StrokeClass};
+use neume_core::{CycleForm, HarmonicContext, MidiEvent, Pattern, StrokeClass, TickRange};
 use neume_harmony::{HarmonicTimeline, parse_chord_symbol};
 use neume_lens::registry::{LensArg, LensCtx};
-use neume_stoch::{Mass, SeedLabel, SeedPath};
+use neume_stoch::{MarkovChain, Mass, SeedLabel, SeedPath, Smoothing, StochKernel};
 use thiserror::Error;
 
 use crate::ast::{BarRange, Expr, Program, SectionUnit, Span, Stmt, TempoCurve, TempoKind};
@@ -345,6 +346,46 @@ pub struct Schedule {
     pub album: String,
 }
 
+/// One lens invocation observed while materialising a schedule.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LensApplicationTrace {
+    /// Voice whose pattern was transformed.
+    pub voice: String,
+    /// Registry or source-defined lens name.
+    pub lens: String,
+    /// Canonical source forms of the supplied arguments.
+    pub args: Vec<String>,
+    /// Explicit effective seed, when the invocation supplies one.
+    pub seed: Option<u64>,
+}
+
+/// One schema pushout performed for a module with multiple parents.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PushoutTrace {
+    /// Parent modules in source order.
+    pub inputs: Vec<String>,
+    /// Conflict policy, when one is explicitly selected.
+    pub policy: Option<String>,
+}
+
+/// Deterministic semantic decisions made during scheduling.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RenderTrace {
+    /// Lens applications in voice and pipe evaluation order.
+    pub lens_applications: Vec<LensApplicationTrace>,
+    /// Module schema pushouts in source order.
+    pub genre_pushouts: Vec<PushoutTrace>,
+}
+
+/// A materialised schedule paired with its semantic render trace.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TracedSchedule {
+    /// Concrete schedule.
+    pub schedule: Schedule,
+    /// Decisions that produced the schedule.
+    pub trace: RenderTrace,
+}
+
 /// Errors raised by [`schedule`].
 #[derive(Debug, Error)]
 pub enum ScheduleError {
@@ -460,6 +501,26 @@ pub enum ScheduleError {
         /// Exact distribution expression source range, when available.
         span: Option<Span>,
     },
+    /// A Markov declaration or realization was invalid.
+    #[error("markov `{name}` failed: {detail}")]
+    Markov {
+        /// Chain binding or operation name.
+        name: String,
+        /// Checked kernel diagnostic.
+        detail: String,
+        /// Exact source range, when available.
+        span: Option<Span>,
+    },
+    /// A residue-class sieve expression or interpretation was invalid.
+    #[error("sieve `{op}` failed: {detail}")]
+    Sieve {
+        /// Sieve binding or interpretation name.
+        op: String,
+        /// Checked construction or evaluation diagnostic.
+        detail: String,
+        /// Exact source range, when available.
+        span: Option<Span>,
+    },
     /// A `theory axis : recipe` declaration named a recipe that is
     /// not in any known registry.
     #[error("`theory {axis} : {recipe}`: recipe not found in any registry")]
@@ -524,8 +585,16 @@ pub enum ScheduleError {
 /// the current bar / ppq / channel context.
 struct PatternEnv<'a> {
     bindings: &'a BTreeMap<String, (Pattern<MidiEvent>, Ticks)>,
+    /// Registry used for built-in and extension-provided lens dispatch.
+    registry: &'a neume_lens::registry::LensRegistry,
+    /// Ordered semantic trace shared by nested evaluators.
+    lens_trace: &'a RefCell<Vec<LensApplicationTrace>>,
     /// Exact finite distributions introduced by earlier `let` declarations.
     distributions: &'a BTreeMap<String, Mass<i64>>,
+    /// Named sequential stochastic processes introduced by `markov`.
+    markov_chains: &'a BTreeMap<String, MarkovChain<u8>>,
+    /// Named residue-class Boolean expressions.
+    sieves: &'a BTreeMap<String, Sieve>,
     /// User-defined lenses registered by `lens name = expr`. The
     /// expression's body is evaluated when the user pipes a pattern
     /// through the lens: `pat |> mylens` rebinds the pattern to a
@@ -667,7 +736,11 @@ fn eval_pattern_expr(
             let seed_path = env.seed_path.child(SeedLabel::Name(label.clone()));
             let inner = PatternEnv {
                 bindings: env.bindings,
+                registry: env.registry,
+                lens_trace: env.lens_trace,
                 distributions: env.distributions,
+                markov_chains: env.markov_chains,
+                sieves: env.sieves,
                 lens_env: env.lens_env,
                 long_lenses: env.long_lenses,
                 harmonic_fields: env.harmonic_fields,
@@ -695,7 +768,11 @@ fn eval_pattern_expr(
                     crate::ast::DoStmt::Let { name, value } => {
                         let inner_env = PatternEnv {
                             bindings: &local_bindings,
+                            registry: env.registry,
+                            lens_trace: env.lens_trace,
                             distributions: env.distributions,
+                            markov_chains: env.markov_chains,
+                            sieves: env.sieves,
                             lens_env: env.lens_env,
                             long_lenses: env.long_lenses,
                             harmonic_fields: env.harmonic_fields,
@@ -714,7 +791,11 @@ fn eval_pattern_expr(
                     crate::ast::DoStmt::Yield { value } | crate::ast::DoStmt::Expr { value } => {
                         let inner_env = PatternEnv {
                             bindings: &local_bindings,
+                            registry: env.registry,
+                            lens_trace: env.lens_trace,
                             distributions: env.distributions,
+                            markov_chains: env.markov_chains,
+                            sieves: env.sieves,
                             lens_env: env.lens_env,
                             long_lenses: env.long_lenses,
                             harmonic_fields: env.harmonic_fields,
@@ -821,7 +902,11 @@ fn apply_lens(
         );
         let compose_env = PatternEnv {
             bindings: env.bindings,
+            registry: env.registry,
+            lens_trace: env.lens_trace,
             distributions: env.distributions,
+            markov_chains: env.markov_chains,
+            sieves: env.sieves,
             lens_env: env.lens_env,
             long_lenses: env.long_lenses,
             harmonic_fields: env.harmonic_fields,
@@ -848,7 +933,7 @@ fn apply_lens(
     // short-form `let f = humanize(...)` lenses (which expand to expression
     // bodies that re-enter the evaluator) and long-form `lens NAME : src -> tgt`
     // rule tables (which apply pitch rewrites against a recipe domain).
-    let registry = neume_lens::default_registry();
+    let registry = env.registry;
     let harmonic_context = if func == "chord" {
         lens_args_field(args)
             .and_then(|name| env.harmonic_fields.get(name))
@@ -872,6 +957,7 @@ fn apply_lens(
     };
     let lens_args: Vec<LensArg> = args.iter().map(expr_to_lens_arg).collect();
     if let Some(_lens) = registry.get(func) {
+        record_lens_application(env, func, args, kwargs, seed_override);
         return registry
             .apply(func, p, &lens_args, &ctx)
             .map_err(|e| ScheduleError::LensError {
@@ -882,6 +968,7 @@ fn apply_lens(
     }
     // Fallback: user-defined lenses (short form or long form).
     if let Some(body) = env.lens_env.get(func).cloned() {
+        record_lens_application(env, func, args, kwargs, seed_override);
         let invocation_path = seed_override.map_or_else(
             || {
                 env.seed_path
@@ -900,6 +987,7 @@ fn apply_lens(
         );
     }
     if let Some(rules) = env.long_lenses.get(func) {
+        record_lens_application(env, func, args, kwargs, seed_override);
         return Ok((apply_long_lens_rules(p, rules), span));
     }
     // No built-in registry hit and no user-defined fallback: unknown lens.
@@ -907,6 +995,27 @@ fn apply_lens(
         name: func.to_owned(),
         span: error_span,
     })
+}
+
+fn record_lens_application(
+    env: &PatternEnv<'_>,
+    lens: &str,
+    args: &[Expr],
+    kwargs: &[crate::ast::KwArg],
+    seed: Option<u64>,
+) {
+    let mut canonical_args = args.iter().map(render_expr).collect::<Vec<_>>();
+    canonical_args.extend(
+        kwargs
+            .iter()
+            .map(|kwarg| format!("{}={}", kwarg.key, render_expr(&kwarg.value))),
+    );
+    env.lens_trace.borrow_mut().push(LensApplicationTrace {
+        voice: env.voice_name.clone(),
+        lens: lens.to_owned(),
+        args: canonical_args,
+        seed,
+    });
 }
 
 /// Evaluate a `weighted_choice [(p1, x1), (p2, x2), ...]` expression.
@@ -999,7 +1108,11 @@ fn eval_pattern_expr_with_extra_bindings(
     let seed_sites = stochastic_site_spans(expr);
     let env = PatternEnv {
         bindings: &bindings,
+        registry: base.registry,
+        lens_trace: base.lens_trace,
         distributions: base.distributions,
+        markov_chains: base.markov_chains,
+        sieves: base.sieves,
         lens_env: base.lens_env,
         long_lenses: base.long_lenses,
         harmonic_fields: base.harmonic_fields,
@@ -1025,9 +1138,196 @@ fn is_distribution_expr(expr: &Expr, distributions: &BTreeMap<String, Mass<i64>>
     }
 }
 
+fn is_markov_expr(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Call { func, .. } if matches!(func.as_str(), "markov_estimate" | "markov_inline")
+    )
+}
+
+fn is_sieve_expr(expr: &Expr, sieves: &BTreeMap<String, Sieve>) -> bool {
+    match expr {
+        Expr::Identifier { name, .. } => sieves.contains_key(name),
+        Expr::Call { func, .. } => matches!(
+            func.as_str(),
+            "sieve_class"
+                | "sieve_union"
+                | "sieve_intersection"
+                | "sieve_complement"
+                | "sieve_empty"
+                | "sieve_full"
+        ),
+        _ => false,
+    }
+}
+
+fn eval_sieve_expr(expression: &Expr, sieves: &BTreeMap<String, Sieve>) -> Result<Sieve, String> {
+    match expression {
+        Expr::Identifier { name, .. } => sieves
+            .get(name)
+            .cloned()
+            .ok_or_else(|| format!("unknown sieve binding `{name}`")),
+        Expr::Call { func, args, .. } => match (func.as_str(), args.as_slice()) {
+            ("sieve_class", [modulus, shift]) => {
+                let modulus = expect_u64(modulus)
+                    .and_then(|value| u32::try_from(value).ok())
+                    .ok_or_else(|| "sieve modulus must fit a positive u32".to_owned())?;
+                let shift = expect_u64(shift)
+                    .and_then(|value| u32::try_from(value).ok())
+                    .ok_or_else(|| "sieve shift must fit u32".to_owned())?;
+                Sieve::class(modulus, shift).map_err(|error| error.to_string())
+            }
+            ("sieve_union", [left, right]) => {
+                Ok(eval_sieve_expr(left, sieves)?.union(eval_sieve_expr(right, sieves)?))
+            }
+            ("sieve_intersection", [left, right]) => {
+                Ok(eval_sieve_expr(left, sieves)?.intersection(eval_sieve_expr(right, sieves)?))
+            }
+            ("sieve_complement", [body]) => Ok(eval_sieve_expr(body, sieves)?.complement()),
+            ("sieve_empty", []) => Ok(Sieve::Empty),
+            ("sieve_full", []) => Ok(Sieve::Full),
+            _ => Err(format!("malformed sieve operation `{func}`")),
+        },
+        other => Err(format!(
+            "expected a sieve expression, got {}",
+            render_expr(other)
+        )),
+    }
+}
+
+fn markov_pitch(expression: &Expr) -> Result<u8, String> {
+    match expression {
+        Expr::Number {
+            value, is_float, ..
+        } if !is_float
+            && value.fract() == 0.0
+            && value.is_finite()
+            && (0.0..=127.0).contains(value) =>
+        {
+            Ok(*value as u8)
+        }
+        Expr::PitchAtom { midi, .. } => u8::try_from(*midi)
+            .ok()
+            .filter(|pitch| *pitch <= 127)
+            .ok_or_else(|| format!("pitch {midi} is outside MIDI range")),
+        Expr::StringLit { value } | Expr::MiniString { source: value } => {
+            let canonical = match value.as_str() {
+                "k" => "bd",
+                "s" => "sd",
+                "h" => "hh",
+                other => other,
+            };
+            crate::mini::drum_pitch(canonical)
+                .ok_or_else(|| format!("unknown Markov drum symbol `{value}`"))
+        }
+        other => Err(format!(
+            "expected MIDI pitch or drum symbol, got {}",
+            render_expr(other)
+        )),
+    }
+}
+
+fn eval_markov_expr(
+    expression: &Expr,
+    patterns: &BTreeMap<String, (Pattern<MidiEvent>, Ticks)>,
+    voices: &BTreeMap<String, Pattern<MidiEvent>>,
+) -> Result<MarkovChain<u8>, String> {
+    let Expr::Call { func, args, .. } = expression else {
+        return Err("expected a Markov declaration".to_owned());
+    };
+    let order = args
+        .first()
+        .and_then(expect_u64)
+        .and_then(|value| usize::try_from(value).ok())
+        .ok_or_else(|| "order must be a non-negative platform-sized integer".to_owned())?;
+    match (func.as_str(), args.as_slice()) {
+        (
+            "markov_estimate",
+            [
+                _,
+                Expr::Symbol { name: axis },
+                Expr::Identifier { name: voice, .. },
+            ],
+        ) => {
+            if axis != "pitch" {
+                return Err(format!(
+                    "unsupported estimation axis :{axis}; only :pitch is defined"
+                ));
+            }
+            let pattern = voices
+                .get(voice)
+                .or_else(|| patterns.get(voice).map(|(pattern, _)| pattern))
+                .ok_or_else(|| format!("source voice `{voice}` must be declared earlier"))?;
+            let corpus = vec![
+                pattern
+                    .events()
+                    .iter()
+                    .map(MidiEvent::pitch)
+                    .collect::<Vec<_>>(),
+            ];
+            let kernel = StochKernel::estimate(order, &corpus, Smoothing::None)
+                .map_err(|error| error.to_string())?;
+            MarkovChain::new(order, kernel).map_err(|error| error.to_string())
+        }
+        ("markov_inline", [_, Expr::ListExpr { items: states }]) => {
+            if order != 1 {
+                return Err(
+                    "inline scalar-key tables currently require order 1; use estimation for higher orders"
+                        .to_owned(),
+                );
+            }
+            let mut table = BTreeMap::new();
+            let mut fallback_weights = BTreeMap::<u8, u64>::new();
+            for state in states {
+                let Expr::TupleExpr { items } = state else {
+                    return Err(
+                        "inline table state must be a (state, transitions) tuple".to_owned()
+                    );
+                };
+                let [state_symbol, Expr::ListExpr { items: transitions }] = items.as_slice() else {
+                    return Err("inline table state must contain a transition list".to_owned());
+                };
+                let state_pitch = markov_pitch(state_symbol)?;
+                let mut weighted = Vec::with_capacity(transitions.len());
+                for transition in transitions {
+                    let Expr::TupleExpr { items } = transition else {
+                        return Err("transition must be a (symbol, weight) tuple".to_owned());
+                    };
+                    let [next_symbol, weight_expr] = items.as_slice() else {
+                        return Err("transition must contain a symbol and weight".to_owned());
+                    };
+                    let next = markov_pitch(next_symbol)?;
+                    let weight = expect_u64(weight_expr).ok_or_else(|| {
+                        "transition weight must be a non-negative integer".to_owned()
+                    })?;
+                    let total = fallback_weights.entry(next).or_default();
+                    *total = total
+                        .checked_add(weight)
+                        .ok_or_else(|| "transition weight total overflowed".to_owned())?;
+                    weighted.push((weight, next));
+                }
+                let mass = Mass::weighted(weighted).map_err(|error| error.to_string())?;
+                if table.insert(vec![state_pitch], mass).is_some() {
+                    return Err(format!("duplicate inline state {state_pitch}"));
+                }
+            }
+            let fallback = Mass::weighted(
+                fallback_weights
+                    .into_iter()
+                    .map(|(symbol, weight)| (weight, symbol)),
+            )
+            .map_err(|error| error.to_string())?;
+            MarkovChain::new(order, StochKernel::new(table, fallback))
+                .map_err(|error| error.to_string())
+        }
+        _ => Err("malformed Markov declaration".to_owned()),
+    }
+}
+
 fn eval_distribution_expr(
     expr: &Expr,
     distributions: &BTreeMap<String, Mass<i64>>,
+    sieves: &BTreeMap<String, Sieve>,
     harmonic_fields: &BTreeMap<String, HarmonicTimeline>,
 ) -> Result<Mass<i64>, String> {
     match expr {
@@ -1056,16 +1356,29 @@ fn eval_distribution_expr(
                     })
                     .ok_or_else(|| "mix weights must be non-negative integers".to_owned())?
                     as u64;
-                let part = eval_distribution_expr(&tuple[1], distributions, harmonic_fields)?;
+                let part =
+                    eval_distribution_expr(&tuple[1], distributions, sieves, harmonic_fields)?;
                 parts.push((weight, part));
             }
             Mass::mix(&parts).map_err(|error| error.to_string())
         }
         Expr::Call { func, args, .. } if func == "condition" => {
-            let [dist_expr, Expr::Symbol { name: predicate }] = args.as_slice() else {
-                return Err("condition expects a distribution and predicate symbol".to_owned());
+            let [dist_expr, predicate_expr] = args.as_slice() else {
+                return Err("condition expects a distribution and predicate".to_owned());
             };
-            let dist = eval_distribution_expr(dist_expr, distributions, harmonic_fields)?;
+            let dist = eval_distribution_expr(dist_expr, distributions, sieves, harmonic_fields)?;
+            if is_sieve_expr(predicate_expr, sieves) {
+                let sieve = eval_sieve_expr(predicate_expr, sieves)?;
+                return dist
+                    .condition(|value| sieve.contains(*value))
+                    .map_err(|error| error.to_string())?
+                    .ok_or_else(|| {
+                        "condition by sieve removed all distribution support".to_owned()
+                    });
+            }
+            let Expr::Symbol { name: predicate } = predicate_expr else {
+                return Err("condition predicate must be a symbol or sieve".to_owned());
+            };
             let selected = match predicate.as_str() {
                 "even" => dist.condition(|value| value.rem_euclid(2) == 0),
                 "odd" => dist.condition(|value| value.rem_euclid(2) == 1),
@@ -1107,7 +1420,7 @@ fn eval_distribution_expr(
             let [dist_expr, beta_expr] = args.as_slice() else {
                 return Err("temper expects a distribution and non-negative exponent".to_owned());
             };
-            let dist = eval_distribution_expr(dist_expr, distributions, harmonic_fields)?;
+            let dist = eval_distribution_expr(dist_expr, distributions, sieves, harmonic_fields)?;
             let beta = eval_numeric_const(beta_expr)
                 .filter(|value| value.is_finite() && *value >= 0.0)
                 .ok_or_else(|| "temper exponent must be non-negative and finite".to_owned())?;
@@ -1148,6 +1461,216 @@ fn apply_function(
 ) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
     use rand::RngExt;
     match name {
+        "sieve_rhythm" => {
+            let [sieve_expression, unit_expression] = args else {
+                return Err(ScheduleError::BadArg {
+                    func: name.to_owned(),
+                    expected: "a sieve and rhythmic fraction",
+                    got: format!("{} args", args.len()),
+                });
+            };
+            let sieve = eval_sieve_expr(sieve_expression, env.sieves).map_err(|detail| {
+                ScheduleError::Sieve {
+                    op: name.to_owned(),
+                    detail,
+                    span,
+                }
+            })?;
+            let unit = eval_numeric_const(unit_expression)
+                .filter(|value| value.is_finite() && *value > 0.0)
+                .map(|value| (value * f64::from(env.ppq) * 4.0).round() as Ticks)
+                .filter(|ticks| *ticks > 0)
+                .ok_or_else(|| ScheduleError::BadArg {
+                    func: name.to_owned(),
+                    expected: "a positive rhythmic fraction",
+                    got: render_expr(unit_expression),
+                })?;
+            let total_span = Ticks::from(env.bars) * env.bar_ticks();
+            let events = sieve
+                .onsets_in(TickRange::new(0, total_span), unit)
+                .into_iter()
+                .map(|tick| {
+                    MidiEvent::new(
+                        tick,
+                        unit.min(total_span.saturating_sub(tick)).max(1),
+                        36,
+                        100,
+                        env.channel,
+                    )
+                    .expect("sieve realization uses bounded MIDI fields")
+                });
+            Ok((
+                Pattern::from_events(events, env.voice_name.clone()),
+                total_span,
+            ))
+        }
+        "sieve_field" => {
+            let [sieve_expression, Expr::Symbol { name: carrier }] = args else {
+                return Err(ScheduleError::BadArg {
+                    func: name.to_owned(),
+                    expected: "a sieve and :pc12",
+                    got: args.iter().map(render_expr).collect::<Vec<_>>().join(", "),
+                });
+            };
+            if carrier != "pc12" {
+                return Err(ScheduleError::BadArg {
+                    func: name.to_owned(),
+                    expected: "the certified :pc12 carrier",
+                    got: format!(":{carrier}"),
+                });
+            }
+            let sieve = eval_sieve_expr(sieve_expression, env.sieves).map_err(|detail| {
+                ScheduleError::Sieve {
+                    op: name.to_owned(),
+                    detail,
+                    span,
+                }
+            })?;
+            let classes = sieve.pitch_classes::<12>();
+            let total_span = Ticks::from(env.bars) * env.bar_ticks();
+            if classes.is_empty() {
+                return Ok((Pattern::empty(env.voice_name.clone()), total_span));
+            }
+            let grid = (total_span / Ticks::try_from(classes.len()).unwrap_or(1)).max(1);
+            let events = classes.into_iter().enumerate().map(|(index, pitch_class)| {
+                MidiEvent::new(
+                    Ticks::try_from(index)
+                        .unwrap_or(Ticks::MAX)
+                        .saturating_mul(grid),
+                    grid,
+                    60 + pitch_class.value() as u8,
+                    100,
+                    env.channel,
+                )
+                .expect("pitch-class sieve realization uses bounded MIDI fields")
+            });
+            Ok((
+                Pattern::from_events(events, env.voice_name.clone()),
+                total_span,
+            ))
+        }
+        "markov_unfold" | "markov_stream" => {
+            let (chain_expr, init_expr, requested_steps) = match (name, args) {
+                ("markov_unfold", [chain, init, steps]) => {
+                    let steps = expect_u64(steps)
+                        .and_then(|value| usize::try_from(value).ok())
+                        .filter(|steps| *steps > 0)
+                        .ok_or_else(|| ScheduleError::BadArg {
+                            func: name.to_owned(),
+                            expected: "a positive step count",
+                            got: render_expr(steps),
+                        })?;
+                    (chain, Some(init), Some(steps))
+                }
+                ("markov_stream", [chain]) => (chain, None, None),
+                ("markov_stream", [chain, init]) => (chain, Some(init), None),
+                _ => {
+                    return Err(ScheduleError::BadArg {
+                        func: name.to_owned(),
+                        expected: if name == "markov_unfold" {
+                            "chain, initial list, and step count"
+                        } else {
+                            "chain and optional initial list"
+                        },
+                        got: format!("{} args", args.len()),
+                    });
+                }
+            };
+            let Expr::Identifier {
+                name: chain_name, ..
+            } = chain_expr
+            else {
+                return Err(ScheduleError::BadArg {
+                    func: name.to_owned(),
+                    expected: "a named Markov chain",
+                    got: render_expr(chain_expr),
+                });
+            };
+            let chain = env
+                .markov_chains
+                .get(chain_name)
+                .ok_or_else(|| ScheduleError::Markov {
+                    name: chain_name.clone(),
+                    detail: "unknown chain binding".to_owned(),
+                    span,
+                })?;
+            let init = match init_expr {
+                Some(Expr::ListExpr { items }) => items
+                    .iter()
+                    .map(markov_pitch)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|detail| ScheduleError::Markov {
+                        name: chain_name.clone(),
+                        detail,
+                        span,
+                    })?,
+                Some(other) => {
+                    return Err(ScheduleError::BadArg {
+                        func: name.to_owned(),
+                        expected: "an initial symbol list",
+                        got: render_expr(other),
+                    });
+                }
+                None => chain.initial_state().map(<[u8]>::to_vec).ok_or_else(|| {
+                    ScheduleError::Markov {
+                        name: chain_name.clone(),
+                        detail: "chain has no explicit state to use as an initial window"
+                            .to_owned(),
+                        span,
+                    }
+                })?,
+            };
+            let total_span = Ticks::from(env.bars) * env.bar_ticks();
+            let steps = requested_steps.unwrap_or_else(|| {
+                usize::try_from(env.bars.max(1))
+                    .unwrap_or(1)
+                    .saturating_mul(16)
+            });
+            let symbols = if name == "markov_stream" {
+                let grid = (total_span / Ticks::try_from(steps).unwrap_or(1)).max(1);
+                let channel = env.channel;
+                let stream = chain
+                    .stream(init, env.draw_path(name, None, span), move |pitch| {
+                        MidiEvent::new(0, grid, *pitch, 100, channel)
+                            .expect("Markov realization clamps MIDI fields")
+                    })
+                    .map_err(|error| ScheduleError::Markov {
+                        name: chain_name.clone(),
+                        detail: error.to_string(),
+                        span,
+                    })?;
+                let events = stream.take(total_span);
+                return Ok((Pattern::from_events(events, chain_name), total_span));
+            } else if steps <= init.len() {
+                init[..steps].to_vec()
+            } else {
+                chain
+                    .unfold(
+                        init.clone(),
+                        steps - init.len(),
+                        &env.draw_path(name, None, span),
+                    )
+                    .map_err(|error| ScheduleError::Markov {
+                        name: chain_name.clone(),
+                        detail: error.to_string(),
+                        span,
+                    })?
+            };
+            let grid = (total_span / Ticks::try_from(symbols.len()).unwrap_or(1)).max(1);
+            let events = symbols.into_iter().enumerate().map(|(index, pitch)| {
+                MidiEvent::new(
+                    Ticks::try_from(index)
+                        .unwrap_or(Ticks::MAX)
+                        .saturating_mul(grid),
+                    grid,
+                    pitch,
+                    100,
+                    env.channel,
+                )
+                .expect("Markov realization clamps MIDI fields")
+            });
+            Ok((Pattern::from_events(events, chain_name), total_span))
+        }
         "draw" => {
             let [dist_expr] = args else {
                 return Err(ScheduleError::BadArg {
@@ -1156,12 +1679,17 @@ fn apply_function(
                     got: format!("{} args", args.len()),
                 });
             };
-            let dist = eval_distribution_expr(dist_expr, env.distributions, env.harmonic_fields)
-                .map_err(|detail| ScheduleError::Distribution {
-                    op: "draw".to_owned(),
-                    detail,
-                    span,
-                })?;
+            let dist = eval_distribution_expr(
+                dist_expr,
+                env.distributions,
+                env.sieves,
+                env.harmonic_fields,
+            )
+            .map_err(|detail| ScheduleError::Distribution {
+                op: "draw".to_owned(),
+                detail,
+                span,
+            })?;
             let pitch = dist.sample(&env.draw_path("draw", None, span));
             let pitch = u8::try_from(pitch)
                 .ok()
@@ -1372,10 +1900,22 @@ fn render_expr_opt(arg: Option<&Expr>) -> String {
 /// canonical execution path; this function is its only entry point
 /// from outside `neume-dsl`.
 pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
+    let registry = neume_lens::default_registry();
+    schedule_with_registry(prog, &registry)
+}
+
+/// Materialise a program using a caller-supplied lens registry.
+///
+/// This is the extension-aware scheduling entry point. Registry lenses are
+/// dispatched before source-defined short and long lens fallbacks.
+pub fn schedule_with_registry(
+    prog: &Program,
+    registry: &neume_lens::registry::LensRegistry,
+) -> Result<Schedule, ScheduleError> {
     use neume_effect::{Effect, EffectFamily, Term, run};
     use panproto_gat::ModelValue;
 
-    let mut handler = crate::handlers::DslSchedHandler::new(prog);
+    let mut handler = crate::handlers::DslSchedHandler::with_registry(prog, registry);
     let term: Term<()> = Term::perform(
         Effect::new(EffectFamily::Sched, "schedule_program", ModelValue::Null),
         |_| (),
@@ -1398,10 +1938,51 @@ pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
     }
 }
 
+/// Materialise a program and retain the ordered semantic render trace.
+pub fn schedule_traced(prog: &Program) -> Result<TracedSchedule, ScheduleError> {
+    let registry = neume_lens::default_registry();
+    schedule_traced_with_registry(prog, &registry)
+}
+
+/// Materialise and trace a program using a caller-supplied lens registry.
+pub fn schedule_traced_with_registry(
+    prog: &Program,
+    registry: &neume_lens::registry::LensRegistry,
+) -> Result<TracedSchedule, ScheduleError> {
+    schedule_impl_traced_with_registry(prog, registry)
+}
+
 /// Direct interpreter for `schedule`. Called by
 /// [`crate::handlers::DslSchedHandler`]; never invoked directly
 /// from outside `neume-dsl` (use [`schedule`] instead).
 pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
+    let registry = neume_lens::default_registry();
+    schedule_impl_with_registry(prog, &registry)
+}
+
+/// Direct scheduler interpreter with an explicit lens registry.
+pub(crate) fn schedule_impl_with_registry(
+    prog: &Program,
+    registry: &neume_lens::registry::LensRegistry,
+) -> Result<Schedule, ScheduleError> {
+    schedule_impl_traced_with_registry(prog, registry).map(|traced| traced.schedule)
+}
+
+fn schedule_impl_traced_with_registry(
+    prog: &Program,
+    registry: &neume_lens::registry::LensRegistry,
+) -> Result<TracedSchedule, ScheduleError> {
+    let genre_pushouts = prog
+        .statements
+        .iter()
+        .filter_map(|statement| match statement {
+            Stmt::ModuleDecl { extends, .. } if extends.len() > 1 => Some(PushoutTrace {
+                inputs: extends.clone(),
+                policy: None,
+            }),
+            _ => None,
+        })
+        .collect();
     crate::theory_check::check_theory_decls(prog)?;
     crate::theory_check::check_module_pushouts(prog)?;
     crate::theory_check::check_program_theory(prog, "schedule")?;
@@ -1446,6 +2027,13 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
     // pattern map because `Mass<i64>` is a value-level abstraction. `draw`
     // bridges the two at a deterministic SeedPath site.
     let mut distributions: BTreeMap<String, Mass<i64>> = BTreeMap::new();
+    // Named Markov chains are value-level stochastic programs. They are
+    // estimated or decoded when their declaration is encountered and consumed
+    // by later `unfold`/`stream` voice expressions.
+    let mut markov_chains: BTreeMap<String, MarkovChain<u8>> = BTreeMap::new();
+    // Residue-class expressions remain value-level until a rhythm, field, or
+    // distribution condition interprets them.
+    let mut sieves: BTreeMap<String, Sieve> = BTreeMap::new();
     // User-defined lens bindings: every `lens name = body` registers
     // its body here. When `apply_lens` sees an unknown lens name, it
     // falls back to evaluating the stored body with `__in__` bound
@@ -1466,6 +2054,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
     let mut cue_triggers: BTreeMap<String, Pattern<MidiEvent>> = BTreeMap::new();
     let mut automations: BTreeMap<String, AutomationPlan> = BTreeMap::new();
     let mut modulations: BTreeMap<String, ModulationPlan> = BTreeMap::new();
+    let lens_trace = RefCell::new(Vec::new());
     // `bus name @ ch=N : ...` declarations set the zero-based MIDI
     // channel voices on that bus play on. Building this map up front
     // (from every `Stmt::BusDecl`'s `ch` attribute) lets the export
@@ -1616,14 +2205,34 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
             Stmt::LetDecl {
                 name, value, span, ..
             } => {
-                if is_distribution_expr(value, &distributions) {
-                    let mass = eval_distribution_expr(value, &distributions, &harmonies).map_err(
-                        |error| ScheduleError::Distribution {
+                if is_sieve_expr(value, &sieves) {
+                    let sieve =
+                        eval_sieve_expr(value, &sieves).map_err(|detail| ScheduleError::Sieve {
                             op: name.clone(),
-                            detail: error.to_string(),
+                            detail,
                             span: Some(*span),
-                        },
-                    )?;
+                        })?;
+                    sieves.insert(name.clone(), sieve);
+                    continue;
+                }
+                if is_markov_expr(value) {
+                    let chain = eval_markov_expr(value, &bindings, &voices).map_err(|detail| {
+                        ScheduleError::Markov {
+                            name: name.clone(),
+                            detail,
+                            span: Some(*span),
+                        }
+                    })?;
+                    markov_chains.insert(name.clone(), chain);
+                    continue;
+                }
+                if is_distribution_expr(value, &distributions) {
+                    let mass = eval_distribution_expr(value, &distributions, &sieves, &harmonies)
+                        .map_err(|error| ScheduleError::Distribution {
+                        op: name.clone(),
+                        detail: error.to_string(),
+                        span: Some(*span),
+                    })?;
                     distributions.insert(name.clone(), mass);
                     continue;
                 }
@@ -1631,7 +2240,11 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 let seed_sites = stochastic_site_spans(value);
                 let env = PatternEnv {
                     bindings: &bindings,
+                    registry,
+                    lens_trace: &lens_trace,
                     distributions: &distributions,
+                    markov_chains: &markov_chains,
+                    sieves: &sieves,
                     lens_env: &lens_env,
                     long_lenses: &long_lenses,
                     harmonic_fields: &harmonies,
@@ -1673,7 +2286,11 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 let voice_name = format!("cue-trigger:{name}");
                 let env = PatternEnv {
                     bindings: &bindings,
+                    registry,
+                    lens_trace: &lens_trace,
                     distributions: &distributions,
+                    markov_chains: &markov_chains,
+                    sieves: &sieves,
                     lens_env: &lens_env,
                     long_lenses: &long_lenses,
                     harmonic_fields: &harmonies,
@@ -1698,7 +2315,11 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 let voice_name = format!("cue:{name}");
                 let env = PatternEnv {
                     bindings: &bindings,
+                    registry,
+                    lens_trace: &lens_trace,
                     distributions: &distributions,
+                    markov_chains: &markov_chains,
+                    sieves: &sieves,
                     lens_env: &lens_env,
                     long_lenses: &long_lenses,
                     harmonic_fields: &harmonies,
@@ -1746,7 +2367,11 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 let seed_sites = stochastic_site_spans(body);
                 let env = PatternEnv {
                     bindings: &bindings,
+                    registry,
+                    lens_trace: &lens_trace,
                     distributions: &distributions,
+                    markov_chains: &markov_chains,
+                    sieves: &sieves,
                     lens_env: &lens_env,
                     long_lenses: &long_lenses,
                     harmonic_fields: &harmonies,
@@ -1843,7 +2468,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
 
     let tempo = materialize_tempo(prog, bpm, cycle.cycle_ticks());
 
-    Ok(Schedule {
+    let schedule = Schedule {
         bpm,
         ppq,
         voices,
@@ -1864,6 +2489,13 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
         title,
         composer,
         album,
+    };
+    Ok(TracedSchedule {
+        schedule,
+        trace: RenderTrace {
+            lens_applications: lens_trace.into_inner(),
+            genre_pushouts,
+        },
     })
 }
 
@@ -2340,6 +2972,25 @@ mod tests {
     use super::*;
     use crate::parse;
     use neume_core::HarmonicContext;
+    use neume_lens::registry::{Lens, LensArg, LensCtx, LensError, LensRegistry};
+    use std::sync::Arc;
+
+    struct ExtensionIdentity;
+
+    impl Lens for ExtensionIdentity {
+        fn name(&self) -> &str {
+            "extension_identity"
+        }
+
+        fn apply(
+            &self,
+            pattern: &Pattern<MidiEvent>,
+            _args: &[LensArg],
+            ctx: &LensCtx,
+        ) -> Result<(Pattern<MidiEvent>, Ticks), LensError> {
+            Ok((pattern.clone(), ctx.span))
+        }
+    }
 
     #[test]
     fn mini_voice_schedules() {
@@ -2349,6 +3000,51 @@ mod tests {
         assert_eq!(sched.ppq, DEFAULT_PPQ);
         let kick = sched.voices.get("kick").expect("kick scheduled");
         assert!(!kick.events().is_empty(), "kick has events");
+    }
+
+    #[test]
+    fn caller_registry_lenses_flow_through_the_scheduler() {
+        let prog = parse("voice lead on synth = \"60 62\" |> extension_identity\n").expect("parse");
+        assert!(matches!(
+            schedule(&prog),
+            Err(ScheduleError::UnknownLens { .. })
+        ));
+
+        let mut registry = neume_lens::default_registry();
+        registry.insert(Arc::new(ExtensionIdentity));
+        let sched = schedule_with_registry(&prog, &registry).expect("extension lens schedules");
+        assert_eq!(sched.voices["lead"].events().len(), 2);
+
+        let mut empty = LensRegistry::new();
+        empty.insert(Arc::new(ExtensionIdentity));
+        let sched = schedule_with_registry(&prog, &empty).expect("custom-only registry schedules");
+        assert_eq!(sched.voices["lead"].events().len(), 2);
+    }
+
+    #[test]
+    fn traced_schedule_records_canonical_lens_order_and_seed() {
+        let prog = parse(concat!(
+            "voice lead on synth = \"60 62\"",
+            " |> transpose(12)",
+            " |> humanize(10, 5, seed=7)\n",
+        ))
+        .expect("parse");
+        let traced = schedule_traced(&prog).expect("schedule");
+        assert_eq!(
+            traced
+                .trace
+                .lens_applications
+                .iter()
+                .map(|application| application.lens.as_str())
+                .collect::<Vec<_>>(),
+            ["transpose", "humanize"]
+        );
+        assert_eq!(traced.trace.lens_applications[0].args, ["12"]);
+        assert_eq!(
+            traced.trace.lens_applications[1].args,
+            ["10", "5", "seed=7"]
+        );
+        assert_eq!(traced.trace.lens_applications[1].seed, Some(7));
     }
 
     #[test]
@@ -2806,6 +3502,80 @@ mod tests {
                 .iter()
                 .all(|event| matches!(event.pitch(), 60 | 64))
         );
+    }
+
+    #[test]
+    fn estimated_markov_unfold_is_reproducible_and_prefix_stable() {
+        let source = concat!(
+            "@seed 23\n",
+            "@bars 2\n",
+            "voice bass on synth = \"60 62 64 62 60 67 64 62\"\n",
+            "markov mel order 2 over :pitch from voice bass\n",
+            "voice lead on synth = unfold mel from [60, 62] for 32 steps\n",
+        );
+        let first = schedule(&parse(source).unwrap()).unwrap();
+        let second = schedule(&parse(source).unwrap()).unwrap();
+        assert_eq!(first.voices["lead"], second.voices["lead"]);
+        assert_eq!(first.voices["lead"].events().len(), 32);
+
+        let longer =
+            schedule(&parse(&source.replace("for 32 steps", "for 64 steps")).unwrap()).unwrap();
+        let first_pitches = first.voices["lead"]
+            .events()
+            .iter()
+            .map(MidiEvent::pitch)
+            .collect::<Vec<_>>();
+        let longer_prefix = longer.voices["lead"]
+            .events()
+            .iter()
+            .take(32)
+            .map(MidiEvent::pitch)
+            .collect::<Vec<_>>();
+        assert_eq!(first_pitches, longer_prefix);
+    }
+
+    #[test]
+    fn inline_markov_stream_accepts_drum_symbols() {
+        let source = concat!(
+            "@seed 4\n",
+            "markov drums order 1 { \"k\": { \"k\": 1, \"s\": 3 }, \"s\": { \"k\": 3, \"h\": 1 } }\n",
+            "voice generated on drums = stream drums from [\"k\"]\n",
+        );
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        let pitches = rendered.voices["generated"]
+            .events()
+            .iter()
+            .map(MidiEvent::pitch)
+            .collect::<Vec<_>>();
+        assert_eq!(pitches.len(), 16);
+        assert!(pitches.iter().all(|pitch| [36, 38, 42].contains(pitch)));
+    }
+
+    #[test]
+    fn sieve_rhythm_realizes_union_on_sixteenth_grid() {
+        let source = concat!(
+            "let s = sieve (3@0 | 4@1)\n",
+            "voice drums on kit = rhythm s on 1/16\n",
+        );
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        let starts = rendered.voices["drums"]
+            .events()
+            .iter()
+            .map(MidiEvent::start_tick)
+            .collect::<Vec<_>>();
+        assert_eq!(starts, [0, 120, 360, 600, 720, 1080, 1440, 1560, 1800]);
+    }
+
+    #[test]
+    fn sieve_conditions_exact_distributions() {
+        let source = concat!(
+            "let odds = sieve 2@1\n",
+            "let raw = dist { 60: 1, 61: 1, 62: 1, 63: 1 }\n",
+            "let selected = condition raw by odds\n",
+            "voice lead on synth = draw selected\n",
+        );
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        assert!([61, 63].contains(&rendered.voices["lead"].events()[0].pitch()));
     }
 
     #[test]

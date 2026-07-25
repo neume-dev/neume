@@ -7,8 +7,9 @@
                             ┌ tutorial - Welcome to neume ─────────────────────────────────┐
                             │neume is a live-coding environment with a typed DSL on the    │
                             │left and a real-time audio session on the right. This         │
-                            │walkthrough takes about a minute. Press Enter to advance,     │
-                            │Backspace to go back, or Esc to dismiss.                      │
+                            │walkthrough takes about a minute. BackTab moves focus out of  │
+                            │the source editor; then Enter advances, Backspace goes back,  │
+                            │and Esc dismisses.                                            │
                             │                                                              │
                             │                                                              │
                             │                                                              │
@@ -17,8 +18,7 @@
                             │                                                              │
                             │                                                              │
                             │                                                              │
-                            │                                                              │
-                            │→ Press Enter to begin.                                       │
+                            │→ Press BackTab, then Enter to begin.                         │
                             │● ○ ○ ○ ○ ○ ○ ○                                               │
                             │ Enter/→ next   ←/Backspace prev   Esc dismiss                │
                             └──────────────────────────────────────────────────────────────┘

@@ -96,6 +96,44 @@ fn normalize_ws(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Remove field annotations emitted by newer Tree-sitter generators.
+///
+/// Corpus fixtures describe syntax-tree structure, so generated metadata such
+/// as `name:` and `body:` is normalized away before comparison.
+fn strip_field_labels(sexp: &str) -> String {
+    let bytes = sexp.as_bytes();
+    let mut normalized = Vec::with_capacity(bytes.len());
+    let mut cursor = 0;
+
+    while cursor < bytes.len() {
+        let begins_identifier = bytes[cursor].is_ascii_alphabetic() || bytes[cursor] == b'_';
+        let follows_space = cursor == 0 || bytes[cursor - 1].is_ascii_whitespace();
+
+        if begins_identifier && follows_space {
+            let mut end = cursor + 1;
+            while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
+                end += 1;
+            }
+
+            if end < bytes.len() && bytes[end] == b':' {
+                let mut after_label = end + 1;
+                if after_label < bytes.len() && bytes[after_label].is_ascii_whitespace() {
+                    while after_label < bytes.len() && bytes[after_label].is_ascii_whitespace() {
+                        after_label += 1;
+                    }
+                    cursor = after_label;
+                    continue;
+                }
+            }
+        }
+
+        normalized.push(bytes[cursor]);
+        cursor += 1;
+    }
+
+    String::from_utf8(normalized).expect("s-expression is valid UTF-8")
+}
+
 /// Parse `src` under a watchdog so a recovery-mode blowup fails the test
 /// rather than hanging the suite; mirrors the pattern in `src/lib.rs`.
 fn parse_watchdog(src: &str) -> tree_sitter::Tree {
@@ -154,8 +192,8 @@ fn corpus_blocks_parse_and_match_expected_sexp() {
                 tree.root_node().to_sexp(),
             );
 
-            let got = normalize_ws(&tree.root_node().to_sexp());
-            let want = normalize_ws(&block.expected);
+            let got = normalize_ws(&strip_field_labels(&tree.root_node().to_sexp()));
+            let want = normalize_ws(&strip_field_labels(&block.expected));
             assert_eq!(
                 got, want,
                 "corpus block '{stem}: {}' s-expression mismatch\nsource:\n{}",

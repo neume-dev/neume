@@ -103,6 +103,28 @@ pub fn render_schedule(
     }
 }
 
+/// Run the traced schedule pass with the same diagnostic rendering as
+/// [`render_schedule`].
+pub fn render_schedule_traced(
+    program: &neume_dsl::Program,
+    source: &str,
+    path_label: &str,
+) -> Result<neume_dsl::TracedSchedule, CliError> {
+    match neume_dsl::schedule_traced(program) {
+        Ok(traced) => Ok(traced),
+        Err(error) => {
+            let diagnostic = neume_dsl::diagnostic::Diagnostic::from_schedule_error(
+                &error,
+                Some(program),
+                source,
+                path_label,
+            );
+            eprintln!("{}", diagnostic.render());
+            Err(CliError::Schedule(error))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

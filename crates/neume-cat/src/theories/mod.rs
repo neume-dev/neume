@@ -10,6 +10,7 @@
 
 pub mod applicative;
 pub mod articulation;
+pub mod boolean_algebra;
 pub mod coalgebra;
 pub mod colimit;
 pub mod comonad;
@@ -24,6 +25,7 @@ pub mod lattice;
 pub mod monad;
 pub mod operad;
 pub mod perf_log;
+pub mod query_pattern;
 pub mod sample_bank;
 pub mod schedule_delta;
 pub mod section_metadata;

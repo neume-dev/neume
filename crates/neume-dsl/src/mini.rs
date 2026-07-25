@@ -16,7 +16,8 @@
 //! which a walker materialises into a [`neume_core::Pattern<MidiEvent>`].
 
 use neume_core::ticks::{BAR, Ticks};
-use neume_core::{MidiEvent, Pattern};
+use neume_core::{MidiEvent, Pattern, TickRange};
+use neume_hierarchy::{TimeTree, allocate_weighted_spans};
 use thiserror::Error;
 
 const TIDAL_DRUMS: &[(&str, u8)] = &[
@@ -520,6 +521,57 @@ pub fn parse_mini(source: &str, opts: &MiniOptions<'_>) -> Result<Pattern<MidiEv
     Ok(Pattern::from_events(events, opts.name.to_owned()))
 }
 
+/// Convert a parsed mini-notation node into its weighted hierarchical form.
+pub fn mini_to_timetree(node: &MiniNode) -> Result<TimeTree<MidiEvent>, MiniError> {
+    mini_to_timetree_with_options(node, &MiniOptions::default())
+}
+
+/// Convert a parsed mini-notation node into a weighted time tree using the
+/// event attributes from `options`.
+pub fn mini_to_timetree_with_options(
+    node: &MiniNode,
+    options: &MiniOptions<'_>,
+) -> Result<TimeTree<MidiEvent>, MiniError> {
+    match node {
+        MiniNode::Rest => Ok(TimeTree::rest(1)),
+        MiniNode::Token { text, byte } => {
+            let Some(pitch) = resolve_token(text) else {
+                return Err(MiniError::UnknownToken {
+                    token: text.clone(),
+                    byte: *byte,
+                });
+            };
+            let event = MidiEvent::new(0, 1, pitch, options.velocity, options.channel).map_err(
+                |error| MiniError::EventConstruction {
+                    token: text.clone(),
+                    byte: *byte,
+                    detail: error.to_string(),
+                },
+            )?;
+            Ok(TimeTree::event(1, event))
+        }
+        MiniNode::Group(children) => Ok(TimeTree::node(
+            1,
+            children
+                .iter()
+                .map(|child| mini_to_timetree_with_options(child, options))
+                .collect::<Result<Vec<_>, _>>()?,
+        )),
+        MiniNode::Repeat(inner, count) => {
+            let child = mini_to_timetree_with_options(inner, options)?;
+            Ok(TimeTree::node(
+                1,
+                std::iter::repeat_n(child, (*count).max(1) as usize).collect(),
+            ))
+        }
+        MiniNode::Slow(inner, divisor) => {
+            let mut child = mini_to_timetree_with_options(inner, options)?;
+            child.weight = child.weight.saturating_mul((*divisor).max(1));
+            Ok(TimeTree::node(1, vec![child]))
+        }
+    }
+}
+
 fn emit_events(
     node: &MiniNode,
     start_tick: i64,
@@ -552,21 +604,28 @@ fn emit_events(
             if children.is_empty() {
                 return Ok(());
             }
-            let n = children.len() as i64;
-            let slot = span_ticks / n;
-            for (idx, child) in children.iter().enumerate() {
-                let base = start_tick + (idx as i64) * slot;
-                emit_events(child, base, slot.max(1), velocity, channel, out)?;
+            let span = TickRange::new(start_tick, start_tick.saturating_add(span_ticks));
+            let weights = vec![1; children.len()];
+            for (child, child_span) in children.iter().zip(allocate_weighted_spans(span, &weights))
+            {
+                emit_events(
+                    child,
+                    child_span.start,
+                    child_span.length().max(1),
+                    velocity,
+                    channel,
+                    out,
+                )?;
             }
         }
         MiniNode::Repeat(inner, count) => {
-            let n = i64::from(*count).max(1);
-            let inner_span = (span_ticks / n).max(1);
-            for r in 0..n {
+            let count = (*count).max(1) as usize;
+            let span = TickRange::new(start_tick, start_tick.saturating_add(span_ticks));
+            for inner_span in allocate_weighted_spans(span, &vec![1; count]) {
                 emit_events(
                     inner,
-                    start_tick + r * inner_span,
-                    inner_span,
+                    inner_span.start,
+                    inner_span.length().max(1),
                     velocity,
                     channel,
                     out,
@@ -707,6 +766,40 @@ mod tests {
         let p = parse_mini("bd ~ bd cp", &MiniOptions::default()).unwrap();
         let starts: Vec<i64> = p.events().iter().map(|e| e.start_tick()).collect();
         assert_eq!(starts, vec![0, 960, 1440]);
+    }
+
+    #[test]
+    fn hierarchical_realisation_matches_flat_mini_semantics() {
+        for source in ["bd ~ cp", "bd [sn cp] hh", "[bd [sn cp]]*2", "bd*3", "bd/2"] {
+            let options = MiniOptions::default();
+            let flat = parse_mini(source, &options).unwrap();
+            let ast = parse_mini_ast(source).unwrap();
+            let tree = mini_to_timetree_with_options(&ast, &options).unwrap();
+            let hierarchical =
+                neume_hierarchy::realise(&tree, TickRange::new(0, options.bar_ticks));
+            assert_eq!(
+                flat.events(),
+                hierarchical.events(),
+                "hierarchical semantics drifted for `{source}`"
+            );
+        }
+    }
+
+    #[test]
+    fn weighted_allocation_preserves_every_tick() {
+        let options = MiniOptions {
+            bar_ticks: 10,
+            ..MiniOptions::default()
+        };
+        let pattern = parse_mini("60 61 62", &options).unwrap();
+        assert_eq!(
+            pattern
+                .events()
+                .iter()
+                .map(|event| (event.start_tick(), event.duration_ticks()))
+                .collect::<Vec<_>>(),
+            [(0, 4), (4, 3), (7, 3)]
+        );
     }
 
     #[test]

@@ -29,11 +29,94 @@ fn check_unbounded(
     check_model_with_options(model, theory, &opts)
 }
 
+use crate::instances::sieve::SieveNormal;
 use crate::theories::{
-    applicative, coalgebra, colimit, comonad, cyclic_tower, functor, gis, group, group_action,
-    groupoid, lattice, monad, operad,
+    applicative, boolean_algebra, coalgebra, colimit, comonad, cyclic_tower, functor, gis, group,
+    group_action, groupoid, lattice, monad, operad, query_pattern,
 };
 use crate::traits::{AbelianGroup, Gis, Group, GroupAction, Groupoid};
+
+/// Build the complete finite model used to certify query locality and
+/// periodicity.
+///
+/// Query `0` is silence and query `1` emits one event in each of two adjacent
+/// unit spans. Span `2` is their join, event observations are two-bit masks,
+/// and the sole shift represents an integer multiple of the declared period.
+#[must_use]
+pub fn query_pattern_model(name: impl Into<String>) -> Model {
+    let mut model = Model::new(name);
+    model.add_sort(
+        query_pattern::QUERY,
+        vec![ModelValue::Int(0), ModelValue::Int(1)],
+    );
+    model.add_sort(query_pattern::ADJACENT_PAIR, vec![ModelValue::Int(0)]);
+    model.add_sort(
+        query_pattern::SPAN,
+        vec![ModelValue::Int(0), ModelValue::Int(1), ModelValue::Int(2)],
+    );
+    model.add_sort(
+        query_pattern::EVENTS,
+        (0..=3).map(ModelValue::Int).collect(),
+    );
+    model.add_sort(query_pattern::SHIFT, vec![ModelValue::Int(0)]);
+    model.add_op(query_pattern::QUERY_OP, |args| {
+        let [ModelValue::Int(query), ModelValue::Int(span)] = args else {
+            return Err(GatError::ModelError(
+                "query expects integer query and span".into(),
+            ));
+        };
+        let events = if *query == 0 {
+            0
+        } else {
+            match span {
+                0 => 1,
+                1 => 2,
+                2 => 3,
+                _ => return Err(GatError::ModelError("unknown span".into())),
+            }
+        };
+        Ok(ModelValue::Int(events))
+    });
+    model.add_op(query_pattern::LEFT_OP, |_| Ok(ModelValue::Int(0)));
+    model.add_op(query_pattern::RIGHT_OP, |_| Ok(ModelValue::Int(1)));
+    model.add_op(query_pattern::JOIN_OP, |_| Ok(ModelValue::Int(2)));
+    model.add_op(query_pattern::EVENTS_CONCAT_OP, |args| {
+        let [ModelValue::Int(left), ModelValue::Int(right)] = args else {
+            return Err(GatError::ModelError(
+                "events_concat expects integer masks".into(),
+            ));
+        };
+        Ok(ModelValue::Int(left | right))
+    });
+    model.add_op(query_pattern::SHIFT_SPAN_OP, |args| {
+        let [span, ModelValue::Int(0)] = args else {
+            return Err(GatError::ModelError(
+                "shift_span expects the certified period shift".into(),
+            ));
+        };
+        Ok(span.clone())
+    });
+    model.add_op(query_pattern::SHIFT_EVENTS_OP, |args| {
+        let [events, ModelValue::Int(0)] = args else {
+            return Err(GatError::ModelError(
+                "shift_events expects the certified period shift".into(),
+            ));
+        };
+        Ok(events.clone())
+    });
+    model
+}
+
+/// Exhaustively certify the bundled finite query-pattern carrier.
+///
+/// # Errors
+///
+/// Returns any model-construction or equation-checking error.
+pub fn check_query_pattern_model(
+    name: impl Into<String>,
+) -> Result<Vec<EquationViolation>, GatError> {
+    check_unbounded(&query_pattern_model(name), &query_pattern::theory())
+}
 
 /// Build a [`panproto_gat::Model`] of [`crate::theories::group::theory`] from a
 /// Rust [`Group`] impl and a finite sub-carrier.
@@ -91,6 +174,80 @@ pub fn check_group_model<G: Group>(
 ) -> Result<Vec<EquationViolation>, GatError> {
     let theory = group::theory();
     let model = group_model::<G>(name, carrier);
+    check_unbounded(&model, &theory)
+}
+
+/// Build a model of [`crate::theories::boolean_algebra::theory`] backed by
+/// canonical sieve normal forms.
+///
+/// The supplied carrier must be closed under union, intersection, and
+/// complement. [`SieveNormal::period_six_carrier`] is the complete
+/// 64-element carrier used by the bundled certification.
+pub fn boolean_algebra_model(name: impl Into<String>, carrier: &[SieveNormal]) -> Model {
+    let mut model = Model::new(name);
+    model.add_sort(
+        boolean_algebra::CARRIER,
+        carrier.iter().map(SieveNormal::to_model_value).collect(),
+    );
+    model.add_op(boolean_algebra::EMPTY_OP, |_args: &[ModelValue]| {
+        Ok(SieveNormal::empty().to_model_value())
+    });
+    model.add_op(boolean_algebra::FULL_OP, |_args: &[ModelValue]| {
+        Ok(SieveNormal::full().to_model_value())
+    });
+    model.add_op(boolean_algebra::UNION_OP, |args: &[ModelValue]| {
+        let [left, right] = args else {
+            return Err(GatError::ModelError(format!(
+                "union expects 2 args, got {}",
+                args.len()
+            )));
+        };
+        let left = SieveNormal::from_model_value(left).map_err(GatError::ModelError)?;
+        let right = SieveNormal::from_model_value(right).map_err(GatError::ModelError)?;
+        left.union(&right)
+            .map(|value| value.to_model_value())
+            .map_err(|error| GatError::ModelError(error.to_string()))
+    });
+    model.add_op(boolean_algebra::INTER_OP, |args: &[ModelValue]| {
+        let [left, right] = args else {
+            return Err(GatError::ModelError(format!(
+                "inter expects 2 args, got {}",
+                args.len()
+            )));
+        };
+        let left = SieveNormal::from_model_value(left).map_err(GatError::ModelError)?;
+        let right = SieveNormal::from_model_value(right).map_err(GatError::ModelError)?;
+        left.intersection(&right)
+            .map(|value| value.to_model_value())
+            .map_err(|error| GatError::ModelError(error.to_string()))
+    });
+    model.add_op(boolean_algebra::COMPL_OP, |args: &[ModelValue]| {
+        let [value] = args else {
+            return Err(GatError::ModelError(format!(
+                "compl expects 1 arg, got {}",
+                args.len()
+            )));
+        };
+        SieveNormal::from_model_value(value)
+            .map(|value| value.complement().to_model_value())
+            .map_err(GatError::ModelError)
+    });
+    model
+}
+
+/// Exhaustively check canonical sieve normal forms against the Boolean-algebra
+/// theory on a finite closed carrier.
+///
+/// # Errors
+///
+/// Returns any model-construction or evaluation error from
+/// [`panproto_gat::check_model`].
+pub fn check_boolean_algebra_model(
+    name: impl Into<String>,
+    carrier: &[SieveNormal],
+) -> Result<Vec<EquationViolation>, GatError> {
+    let theory = boolean_algebra::theory();
+    let model = boolean_algebra_model(name, carrier);
     check_unbounded(&model, &theory)
 }
 

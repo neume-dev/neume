@@ -293,6 +293,14 @@ impl Event for PitchBendEvent {
         }
     }
 
+    fn with_timing(&self, start_tick: Ticks, duration_ticks: Ticks) -> Self {
+        Self {
+            start_tick: start_tick.max(0),
+            duration_ticks: duration_ticks.max(0),
+            ..*self
+        }
+    }
+
     fn event_sort_name() -> &'static str {
         "PitchBendEvent"
     }
@@ -307,6 +315,16 @@ mod tests {
     fn constructor_rejects_out_of_range_bend() {
         assert!(PitchBendEvent::new(0, QUARTER, 9000, 0).is_err());
         assert!(PitchBendEvent::new(0, QUARTER, -9000, 0).is_err());
+    }
+
+    #[test]
+    fn with_timing_replaces_only_time_fields() {
+        let event = PitchBendEvent::new(120, 240, 2048, 3).unwrap();
+        let retimed = Event::with_timing(&event, 480, 960);
+        assert_eq!(retimed.start_tick(), 480);
+        assert_eq!(retimed.duration_ticks(), 960);
+        assert_eq!(retimed.value(), 2048);
+        assert_eq!(retimed.channel(), 3);
     }
 
     #[test]

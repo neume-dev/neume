@@ -87,6 +87,7 @@ module.exports = grammar({
       seq($.count_in_decl,    $._newline),
       seq($.theory_decl,      $._newline),
       seq($.harmony_decl,     $._newline),
+      seq($.markov_decl,      $._newline),
       seq($.bus_decl,         $._newline),
       seq($.voice_decl,       $._newline),
       seq($.section_decl,     $._newline),
@@ -210,6 +211,41 @@ module.exports = grammar({
         ),
       ),
     ),
+
+    markov_decl: $ => seq(
+      'markov',
+      field('name', $.identifier),
+      'order', field('order', $.integer),
+      choice(
+        seq(
+          'over', field('axis', $.symbol),
+          'from', 'voice', field('voice', $.identifier),
+        ),
+        field('table', $.markov_table),
+      ),
+    ),
+
+    markov_table: $ => seq(
+      '{',
+      optional(commaSep1($.markov_state_entry)),
+      '}',
+    ),
+
+    markov_state_entry: $ => seq(
+      field('state', $.markov_symbol),
+      ':',
+      '{',
+      optional(commaSep1($.markov_transition)),
+      '}',
+    ),
+
+    markov_transition: $ => seq(
+      field('next', $.markov_symbol),
+      ':',
+      field('weight', $.integer),
+    ),
+
+    markov_symbol: $ => choice($.dist_integer, $.string, $.mini_string),
 
     // ─────────────────────────────────────────────────────────────────
     // buses, voices, sections, improv, lens, let
@@ -819,6 +855,8 @@ module.exports = grammar({
       $.arc_expr, $.automate_expr, $.loop_expr, $.cycle_expr,
       $.weighted_choice_expr, $.seed_expr,
       $.dist_expr, $.mix_expr, $.condition_expr, $.temper_expr, $.draw_expr,
+      $.unfold_markov_expr, $.stream_markov_expr,
+      $.sieve_expr, $.sieve_rhythm_expr, $.sieve_field_expr,
       $.record_expr,
       $._atom_expr,
     ),
@@ -902,7 +940,7 @@ module.exports = grammar({
       'condition',
       field('dist', $._dist_operand),
       'by',
-      field('predicate', $.symbol),
+      field('predicate', choice($.symbol, $.sieve_expr, $.identifier)),
     )),
 
     temper_expr: $ => prec.right(seq(
@@ -915,6 +953,85 @@ module.exports = grammar({
     draw_expr: $ => prec.right(seq(
       'draw',
       field('dist', $._dist_operand),
+    )),
+
+    unfold_markov_expr: $ => prec.right(seq(
+      'unfold',
+      field('chain', $.identifier),
+      'from', field('init', $.list_expr),
+      'for', field('steps', $.integer), 'steps',
+    )),
+
+    stream_markov_expr: $ => prec.right(seq(
+      'stream',
+      field('chain', $.identifier),
+      optional(seq('from', field('init', $.list_expr))),
+    )),
+
+    // Residue-class Boolean algebra is a delimited precedence island.
+    // Its `|`, `&`, and `~` tokens cannot escape into pattern `|>` or `||`.
+    sieve_expr: $ => prec.right(seq(
+      'sieve',
+      field('body', $._sieve_union),
+    )),
+
+    _sieve_union: $ => choice(
+      $.sieve_union,
+      $._sieve_intersection,
+    ),
+
+    sieve_union: $ => prec.left(1, seq(
+      field('left', $._sieve_union),
+      '|',
+      field('right', $._sieve_intersection),
+    )),
+
+    _sieve_intersection: $ => choice(
+      $.sieve_intersection,
+      $._sieve_prefix,
+    ),
+
+    sieve_intersection: $ => prec.left(2, seq(
+      field('left', $._sieve_intersection),
+      '&',
+      field('right', $._sieve_prefix),
+    )),
+
+    _sieve_prefix: $ => choice(
+      $.sieve_complement,
+      $.sieve_class,
+      $.sieve_empty,
+      $.sieve_full,
+      $.sieve_paren,
+    ),
+
+    sieve_complement: $ => prec(3, seq(
+      '~',
+      field('body', $._sieve_prefix),
+    )),
+
+    sieve_class: $ => seq(
+      field('modulus', $.integer),
+      '@',
+      field('shift', $.integer),
+    ),
+
+    sieve_empty: _ => 'empty',
+    sieve_full: _ => 'full',
+    sieve_paren: $ => seq('(', field('body', $._sieve_union), ')'),
+
+    sieve_rhythm_expr: $ => prec.right(seq(
+      'rhythm',
+      field('sieve', choice($.sieve_expr, $.identifier)),
+      'on',
+      field('unit', $.fraction),
+    )),
+
+    sieve_field_expr: $ => prec.right(seq(
+      'field',
+      field('sieve', choice($.sieve_expr, $.identifier)),
+      'on',
+      field('carrier', $.symbol),
     )),
 
     _dist_operand: $ => choice(

@@ -21,6 +21,7 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-history/0.1.0")]
 
+pub mod derivation;
 pub mod session;
 
 use std::path::Path;
@@ -42,6 +43,9 @@ pub enum HistoryError {
     /// A panproto-vcs operation failed.
     #[error("vcs error: {0}")]
     Vcs(#[from] panproto_vcs::VcsError),
+    /// A derivation could not be validated or converted to a Schema.
+    #[error(transparent)]
+    Derivation(#[from] derivation::DerivationError),
 }
 
 /// Result alias used throughout the crate.
@@ -193,6 +197,26 @@ impl History {
         self.repo.add(schema)?;
         let id = self.repo.commit(message, author)?;
         Ok(Revision(id))
+    }
+
+    /// Convert and commit a render derivation.
+    ///
+    /// If `HEAD` already stores the same semantic Schema, return its revision
+    /// instead of asking panproto-vcs to create a rejected no-op commit.
+    pub fn commit_derivation(
+        &mut self,
+        derivation: &derivation::Derivation,
+        message: &str,
+        author: &str,
+    ) -> Result<Revision> {
+        let schema = derivation.to_schema()?;
+        if let Some(head) = self.head()? {
+            let current = self.schema_at(head)?;
+            if schema_diff(&current, &schema).is_empty() {
+                return Ok(head);
+            }
+        }
+        self.commit_schema(&schema, message, author)
     }
 
     /// Create a branch named `name` pointing at `at`.

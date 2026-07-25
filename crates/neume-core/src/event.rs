@@ -43,6 +43,15 @@ pub trait Event:
     #[must_use]
     fn shift(&self, ticks: Ticks) -> Self;
 
+    /// Return a copy retimed to an absolute `start_tick` and `duration_ticks`.
+    ///
+    /// Both values saturate at zero.  This is the duration-aware counterpart
+    /// to [`Event::shift`]: structural time representations such as weighted
+    /// rhythm trees need to interpret one payload over a newly allocated
+    /// span without knowing its concrete event type.
+    #[must_use]
+    fn with_timing(&self, start_tick: Ticks, duration_ticks: Ticks) -> Self;
+
     /// The name of the panproto sort under which this event type registers.
     /// Used by [`crate::pattern::Pattern`] when emitting a parallel panproto
     /// `Schema` for the pattern.
@@ -246,6 +255,14 @@ impl Event for MidiEvent {
         }
     }
 
+    fn with_timing(&self, start_tick: Ticks, duration_ticks: Ticks) -> Self {
+        Self {
+            start_tick: start_tick.max(0),
+            duration_ticks: duration_ticks.max(0),
+            ..*self
+        }
+    }
+
     fn event_sort_name() -> &'static str {
         "MidiEvent"
     }
@@ -378,6 +395,14 @@ impl Event for DegreeEvent {
         }
     }
 
+    fn with_timing(&self, start_tick: Ticks, duration_ticks: Ticks) -> Self {
+        Self {
+            start_tick: start_tick.max(0),
+            duration_ticks: duration_ticks.max(0),
+            ..*self
+        }
+    }
+
     fn event_sort_name() -> &'static str {
         "DegreeEvent"
     }
@@ -410,6 +435,28 @@ mod tests {
     fn end_tick_is_start_plus_duration() {
         let e = MidiEvent::new(100, 240, 60, 100, 0).unwrap();
         assert_eq!(Event::end_tick(&e), 340);
+    }
+
+    #[test]
+    fn midi_with_timing_replaces_only_time_fields_and_saturates() {
+        let event = MidiEvent::new(120, 240, 64, 91, 3).unwrap();
+        let retimed = Event::with_timing(&event, -10, -20);
+        assert_eq!(retimed.start_tick(), 0);
+        assert_eq!(retimed.duration_ticks(), 0);
+        assert_eq!(retimed.pitch(), 64);
+        assert_eq!(retimed.velocity(), 91);
+        assert_eq!(retimed.channel(), 3);
+    }
+
+    #[test]
+    fn degree_with_timing_replaces_only_time_fields() {
+        let event = DegreeEvent::new(120, 240, -2, 91, 3).unwrap();
+        let retimed = Event::with_timing(&event, 480, 960);
+        assert_eq!(retimed.start_tick(), 480);
+        assert_eq!(retimed.duration_ticks(), 960);
+        assert_eq!(retimed.degree(), -2);
+        assert_eq!(retimed.velocity(), 91);
+        assert_eq!(retimed.channel(), 3);
     }
 
     #[test]

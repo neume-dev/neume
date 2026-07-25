@@ -42,7 +42,7 @@ use crate::ast::{HandlerClause, ImprovState, Program, Stmt};
 use crate::bridge::{Bridge, BridgeError};
 use crate::denote::{DenoteError, denote_impl};
 use crate::kernel::{KernelError, Value as KernelValue, interpret_kernel_impl};
-use crate::schedule::{Schedule, ScheduleError, schedule_impl};
+use crate::schedule::{Schedule, ScheduleError, schedule_impl, schedule_impl_with_registry};
 
 // ---------------------------------------------------------------------------
 // DslSchedHandler: drives `schedule::schedule(program)`.
@@ -60,6 +60,8 @@ use crate::schedule::{Schedule, ScheduleError, schedule_impl};
 pub struct DslSchedHandler<'a> {
     /// Reference to the program being scheduled.
     pub program: &'a Program,
+    /// Optional caller-supplied registry used for extension-aware scheduling.
+    pub registry: Option<&'a LensRegistry>,
     /// Latest Schedule produced by a `schedule_program` dispatch.
     pub last_schedule: Option<Schedule>,
     /// Latest ScheduleError captured when an internal dispatch
@@ -74,6 +76,18 @@ impl<'a> DslSchedHandler<'a> {
     pub fn new(program: &'a Program) -> Self {
         Self {
             program,
+            registry: None,
+            last_schedule: None,
+            last_error: None,
+        }
+    }
+
+    /// Construct a handler using an explicit lens registry.
+    #[must_use]
+    pub fn with_registry(program: &'a Program, registry: &'a LensRegistry) -> Self {
+        Self {
+            program,
+            registry: Some(registry),
             last_schedule: None,
             last_error: None,
         }
@@ -86,7 +100,10 @@ impl<'a> Handler for DslSchedHandler<'a> {
             return Err(HandlerError::unhandled(effect));
         }
         match effect.kind.as_str() {
-            "schedule_program" => match schedule_impl(self.program) {
+            "schedule_program" => match self.registry.map_or_else(
+                || schedule_impl(self.program),
+                |registry| schedule_impl_with_registry(self.program, registry),
+            ) {
                 Ok(sched) => {
                     self.last_schedule = Some(sched);
                     Ok(ModelValue::Str("ok".into()))

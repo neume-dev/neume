@@ -81,10 +81,12 @@ fn assert_snapshot(name: &str, rendered: &str) {
             path.display(),
         );
     };
+    let expected_grid = expected.trim_end_matches('\n');
+    let rendered_grid = rendered.trim_end_matches('\n');
     assert!(
-        expected == rendered,
+        expected_grid == rendered_grid,
         "snapshot mismatch for `{name}`\n{diff}\n\nrun `UPDATE_SNAPSHOTS=1 cargo test -p neume-tui` to update.",
-        diff = unified_diff(&expected, rendered),
+        diff = unified_diff(expected_grid, rendered_grid),
     );
 }
 

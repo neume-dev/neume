@@ -336,6 +336,34 @@ impl Diagnostic {
                 );
                 d
             }
+            ScheduleError::Markov { name, detail, span } => {
+                let mut d = Self::scaffold(
+                    DiagnosticCode("E_MARKOV"),
+                    format!("markov `{name}` failed: {detail}"),
+                    path,
+                );
+                d.set_byte(diagnostic_byte(*span, name, source), source);
+                d.hints.push(
+                    "declare the source voice before estimation, use an initial window at least as \
+                     long as the chain order, and give every table row positive total weight"
+                        .to_owned(),
+                );
+                d
+            }
+            ScheduleError::Sieve { op, detail, span } => {
+                let mut d = Self::scaffold(
+                    DiagnosticCode("E_SIEVE"),
+                    format!("sieve `{op}` failed: {detail}"),
+                    path,
+                );
+                d.set_byte(diagnostic_byte(*span, op, source), source);
+                d.hints.push(
+                    "use positive moduli in residue classes such as `3@0`, and delimit Boolean \
+                     combinations with the `sieve` keyword"
+                        .to_owned(),
+                );
+                d
+            }
             ScheduleError::UnknownTuning { name, span } => {
                 let mut d = Self::scaffold(
                     DiagnosticCode("E_UNKNOWN_TUNING"),

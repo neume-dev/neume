@@ -93,4 +93,21 @@ mod tests {
     fn highlights_query_is_present() {
         assert!(HIGHLIGHTS_QUERY.contains('@') || !HIGHLIGHTS_QUERY.is_empty());
     }
+
+    #[test]
+    fn sieve_island_does_not_conflict_with_pattern_operators() {
+        let mut parser = parser();
+        for source in [
+            "let s = sieve (3@0 | 4@1) & ~(12@5)\n",
+            "voice drums on kit = rhythm sieve (3@0 | 4@1) on 1/16\n",
+            "voice a on synth = \"60\" |> transpose(2) || \"64\"\n",
+        ] {
+            let tree = parse_with_watchdog(&mut parser, source).expect("parse completes");
+            assert!(
+                !tree.root_node().has_error(),
+                "unexpected conflict for `{source}`: {}",
+                tree.root_node().to_sexp()
+            );
+        }
+    }
 }

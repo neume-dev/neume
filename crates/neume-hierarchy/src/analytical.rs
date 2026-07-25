@@ -22,7 +22,7 @@
 //! the choice per function.
 
 use neume_core::ticks::{BAR, Ticks};
-use neume_core::{MidiEvent, Pattern};
+use neume_core::{CycleForm, MidiEvent, Pattern};
 
 use crate::free::FreeHierarchy;
 
@@ -71,7 +71,7 @@ pub fn nested_cyclic(pattern: &Pattern<MidiEvent>, beats_per_bar: u32) -> FreeHi
     let max_tick = pattern
         .events()
         .iter()
-        .map(|e| e.start_tick())
+        .map(neume_core::MidiEvent::start_tick)
         .max()
         .unwrap_or(0);
     let total_bars = (max_tick / BAR + 1) as u32;
@@ -101,26 +101,28 @@ pub fn nested_cyclic(pattern: &Pattern<MidiEvent>, beats_per_bar: u32) -> FreeHi
 // metric weight (shared between gttm_time_span and gttm_prolongational)
 // ────────────────────────────────────────────────────────────────────
 
-/// Metric weight of a tick under a uniform 4/4 grid: stronger beats
-/// have higher weight.
+/// Metric weight of a tick under an explicit cyclic meter.
 ///
-/// * Downbeat (tick % BAR == 0): weight 4.
-/// * Half-bar (tick % (BAR / 2) == 0 and not downbeat): weight 3.
-/// * Quarter (tick % (BAR / 4) == 0 and not above): weight 2.
-/// * Eighth: weight 1.
-/// * Otherwise: weight 0.
+/// The cycle anchor has weight 4, an exact half-cycle boundary has weight 3,
+/// pulse boundaries have weight 2, and configured binary subdivisions of a
+/// pulse have weight 1. Other ticks have weight 0. A simple 4/4 cycle at one
+/// subdivision level therefore preserves the historical downbeat, half-bar,
+/// quarter, and eighth-note weights.
 #[must_use]
-pub fn metric_weight(tick: Ticks) -> u32 {
-    if tick % BAR == 0 {
+pub fn metric_weight(tick: Ticks, meter: &CycleForm, subdivision_depth: u8) -> u32 {
+    let cycle_ticks = meter.cycle_ticks();
+    let anchor_tick = Ticks::from(meter.anchor()) * meter.pulse_ticks();
+    let local = (tick - anchor_tick).rem_euclid(cycle_ticks);
+    if local == 0 {
         4
-    } else if tick % (BAR / 2) == 0 {
+    } else if cycle_ticks % 2 == 0 && local == cycle_ticks / 2 {
         3
-    } else if tick % (BAR / 4) == 0 {
+    } else if local % meter.pulse_ticks() == 0 {
         2
-    } else if tick % (BAR / 8) == 0 {
-        1
     } else {
-        0
+        let subdivisions = 1_i64 << subdivision_depth.min(16);
+        let quantum = (meter.pulse_ticks() / subdivisions).max(1);
+        u32::from(local % quantum == 0)
     }
 }
 
@@ -153,7 +155,11 @@ pub fn metric_weight(tick: Ticks) -> u32 {
 /// * **Empty input → empty hierarchy**: witnessed by
 ///   `gttm_time_span_empty_input`.
 #[must_use]
-pub fn gttm_time_span(pattern: &Pattern<MidiEvent>) -> FreeHierarchy<MidiEvent> {
+pub fn gttm_time_span(
+    pattern: &Pattern<MidiEvent>,
+    meter: &CycleForm,
+    subdivision_depth: u8,
+) -> FreeHierarchy<MidiEvent> {
     if pattern.is_empty() {
         return FreeHierarchy::node("gttm_time_span", Vec::new());
     }
@@ -172,7 +178,7 @@ pub fn gttm_time_span(pattern: &Pattern<MidiEvent>) -> FreeHierarchy<MidiEvent> 
         let mut best_weight = u32::MAX;
         for i in 0..subtrees.len() - 1 {
             let join_tick = subtrees[i + 1].1.start_tick();
-            let w = metric_weight(join_tick);
+            let w = metric_weight(join_tick, meter, subdivision_depth);
             if w < best_weight {
                 best_weight = w;
                 best_idx = i;
@@ -181,7 +187,7 @@ pub fn gttm_time_span(pattern: &Pattern<MidiEvent>) -> FreeHierarchy<MidiEvent> 
         // Merge subtrees[best_idx] and subtrees[best_idx + 1].
         let (left_tree, left_head) = subtrees.remove(best_idx);
         let (right_tree, right_head) = subtrees.remove(best_idx);
-        let merged_head = head_of(left_head, right_head);
+        let merged_head = head_of(left_head, right_head, meter, subdivision_depth);
         let label = format!(
             "ts({:03}@{})",
             merged_head.pitch(),
@@ -197,9 +203,9 @@ pub fn gttm_time_span(pattern: &Pattern<MidiEvent>) -> FreeHierarchy<MidiEvent> 
 
 /// Select the head event of a binary merge: prefer higher metric
 /// weight; break ties with higher pitch.
-fn head_of(a: MidiEvent, b: MidiEvent) -> MidiEvent {
-    let wa = metric_weight(a.start_tick());
-    let wb = metric_weight(b.start_tick());
+fn head_of(a: MidiEvent, b: MidiEvent, meter: &CycleForm, subdivision_depth: u8) -> MidiEvent {
+    let wa = metric_weight(a.start_tick(), meter, subdivision_depth);
+    let wb = metric_weight(b.start_tick(), meter, subdivision_depth);
     if wa > wb {
         a
     } else if wb > wa {
@@ -231,13 +237,21 @@ fn head_of(a: MidiEvent, b: MidiEvent) -> MidiEvent {
 /// * **Event preservation**: same leaves, same order. Witnessed by
 ///   `gttm_prolongational_preserves_events`.
 #[must_use]
-pub fn gttm_prolongational(pattern: &Pattern<MidiEvent>) -> FreeHierarchy<MidiEvent> {
-    let time_span = gttm_time_span(pattern);
+pub fn gttm_prolongational(
+    pattern: &Pattern<MidiEvent>,
+    meter: &CycleForm,
+    subdivision_depth: u8,
+) -> FreeHierarchy<MidiEvent> {
+    let time_span = gttm_time_span(pattern, meter, subdivision_depth);
     if pattern.is_empty() {
         return FreeHierarchy::node("gttm_prolongational", Vec::new());
     }
     // Compute the prolongation target = median pitch.
-    let mut pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch()).collect();
+    let mut pitches: Vec<u8> = pattern
+        .events()
+        .iter()
+        .map(neume_core::MidiEvent::pitch)
+        .collect();
     pitches.sort_unstable();
     let target = pitches[pitches.len() / 2];
     relabel_prolongational(&time_span, target, "gttm_prolongational")
@@ -333,12 +347,8 @@ pub fn schenker(pattern: &Pattern<MidiEvent>) -> FreeHierarchy<MidiEvent> {
         return FreeHierarchy::node("schenker", Vec::new());
     }
     let mut events: Vec<MidiEvent> = pattern.events().to_vec();
-    loop {
-        if let Some(idx) = find_passing_tone(&events) {
-            events.remove(idx);
-        } else {
-            break;
-        }
+    while let Some(idx) = find_passing_tone(&events) {
+        events.remove(idx);
     }
     let leaves: Vec<FreeHierarchy<MidiEvent>> =
         events.into_iter().map(FreeHierarchy::leaf).collect();
@@ -349,12 +359,7 @@ fn find_passing_tone(events: &[MidiEvent]) -> Option<usize> {
     if events.len() < 3 {
         return None;
     }
-    for i in 1..events.len() - 1 {
-        if is_passing_tone(events[i - 1], events[i], events[i + 1]) {
-            return Some(i);
-        }
-    }
-    None
+    (1..events.len() - 1).find(|&i| is_passing_tone(events[i - 1], events[i], events[i + 1]))
 }
 
 fn is_passing_tone(prev: MidiEvent, mid: MidiEvent, next: MidiEvent) -> bool {
@@ -476,6 +481,7 @@ pub fn narmour(pattern: &Pattern<MidiEvent>) -> FreeHierarchy<MidiEvent> {
 mod tests {
     use super::*;
     use crate::reductions::{depth, events, leaf_count};
+    use neume_core::Meter;
     use neume_core::ticks::QUARTER;
 
     fn ev(t: Ticks, p: u8) -> MidiEvent {
@@ -489,6 +495,12 @@ mod tests {
                 .collect::<Vec<_>>(),
             "p",
         )
+    }
+
+    fn meter(beats_per_bar: u32) -> CycleForm {
+        Meter::new(beats_per_bar, 4)
+            .try_to_cycle()
+            .expect("test meter is valid")
     }
 
     // ───────── nested_cyclic ─────────
@@ -530,12 +542,22 @@ mod tests {
 
     #[test]
     fn metric_weight_hierarchy() {
-        assert_eq!(metric_weight(0), 4);
-        assert_eq!(metric_weight(BAR), 4);
-        assert_eq!(metric_weight(BAR / 2), 3);
-        assert_eq!(metric_weight(BAR / 4), 2);
-        assert_eq!(metric_weight(BAR / 8), 1);
-        assert_eq!(metric_weight(BAR / 16), 0);
+        let four_four = meter(4);
+        assert_eq!(metric_weight(0, &four_four, 1), 4);
+        assert_eq!(metric_weight(BAR, &four_four, 1), 4);
+        assert_eq!(metric_weight(BAR / 2, &four_four, 1), 3);
+        assert_eq!(metric_weight(BAR / 4, &four_four, 1), 2);
+        assert_eq!(metric_weight(BAR / 8, &four_four, 1), 1);
+        assert_eq!(metric_weight(BAR / 16, &four_four, 1), 0);
+    }
+
+    #[test]
+    fn metric_weight_tracks_three_beat_grid() {
+        let three_four = meter(3);
+        assert_eq!(metric_weight(0, &three_four, 1), 4);
+        assert_eq!(metric_weight(QUARTER, &three_four, 1), 2);
+        assert_eq!(metric_weight(2 * QUARTER, &three_four, 1), 2);
+        assert_eq!(metric_weight(QUARTER / 2, &three_four, 1), 1);
     }
 
     // ───────── gttm_time_span ─────────
@@ -543,14 +565,14 @@ mod tests {
     #[test]
     fn gttm_time_span_empty_input() {
         let p: Pattern<MidiEvent> = Pattern::empty("e");
-        let h = gttm_time_span(&p);
+        let h = gttm_time_span(&p, &meter(4), 1);
         assert_eq!(leaf_count(&h), 0);
     }
 
     #[test]
     fn gttm_time_span_preserves_events() {
         let p = fourbar_pat();
-        let h = gttm_time_span(&p);
+        let h = gttm_time_span(&p, &meter(4), 1);
         let out = events(&h);
         // Source order preserved because the merge picks the
         // weakest *boundary* (not the weakest event), and merges
@@ -565,7 +587,7 @@ mod tests {
     #[test]
     fn gttm_time_span_leaf_count_matches_input() {
         let p = fourbar_pat();
-        let h = gttm_time_span(&p);
+        let h = gttm_time_span(&p, &meter(4), 1);
         assert_eq!(leaf_count(&h), p.len());
     }
 
@@ -585,7 +607,7 @@ mod tests {
             }
         }
         let p = fourbar_pat();
-        let h = gttm_time_span(&p);
+        let h = gttm_time_span(&p, &meter(4), 1);
         // Top-level: 1 wrapper child (the agglomerative root).
         match &h {
             FreeHierarchy::Node { children, .. } => assert_eq!(children.len(), 1),
@@ -600,8 +622,8 @@ mod tests {
     #[test]
     fn gttm_prolongational_preserves_skeleton() {
         let p = fourbar_pat();
-        let ts = gttm_time_span(&p);
-        let pr = gttm_prolongational(&p);
+        let ts = gttm_time_span(&p, &meter(4), 1);
+        let pr = gttm_prolongational(&p, &meter(4), 1);
         // Same shape (same leaf count, same depth).
         assert_eq!(leaf_count(&ts), leaf_count(&pr));
         assert_eq!(depth(&ts), depth(&pr));
@@ -610,9 +632,31 @@ mod tests {
     #[test]
     fn gttm_prolongational_preserves_events() {
         let p = fourbar_pat();
-        let pr = gttm_prolongational(&p);
+        let pr = gttm_prolongational(&p, &meter(4), 1);
         let out = events(&pr);
         assert_eq!(out.len(), p.len());
+    }
+
+    #[test]
+    fn gttm_builders_follow_the_supplied_meter() {
+        let p = Pattern::from_events(
+            [
+                ev(0, 60),
+                ev(QUARTER, 72),
+                ev(2 * QUARTER, 61),
+                ev(3 * QUARTER, 71),
+                ev(4 * QUARTER, 62),
+                ev(5 * QUARTER, 70),
+            ],
+            "meter-sensitive",
+        );
+        let time_four = gttm_time_span(&p, &meter(4), 1);
+        let time_three = gttm_time_span(&p, &meter(3), 1);
+        assert_ne!(time_four, time_three);
+
+        let prolong_four = gttm_prolongational(&p, &meter(4), 1);
+        let prolong_three = gttm_prolongational(&p, &meter(3), 1);
+        assert_ne!(prolong_four, prolong_three);
     }
 
     // ───────── schenker ─────────

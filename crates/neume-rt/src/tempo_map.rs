@@ -39,69 +39,13 @@
 //! transport. The map itself is read-only after construction.
 
 use neume_core::ticks::Ticks;
+use neume_core::{
+    seconds_eased_ramp as core_seconds_eased_ramp, seconds_linear_ramp as core_seconds_linear_ramp,
+};
 use serde::{Deserialize, Serialize};
 
 pub use crate::transport::{DEFAULT_BPM, DEFAULT_PPQ};
-
-/// Sample interval for ease-curve integration, in seconds.
-///
-/// 1 ms is well below the smallest tick at common sequencing tempos
-/// (`120 BPM, 480 PPQ -> 1.04 ms / tick`); halving or doubling this
-/// does not change downstream test outcomes by more than a tick.
-const SAMPLE_DT_SECONDS: f64 = 0.001;
-
-/// Ramp shape for a [`RampSegment`]. `Hold` denotes a step function:
-/// the next point's BPM applies immediately at the segment end.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum TempoCurve {
-    /// Step: BPM jumps at the segment end.
-    Hold,
-    /// Constant slope `b(u) = b0 + (b1 - b0) * u`.
-    Linear,
-    /// Slow-in, fast-out cubic ease.
-    EaseIn,
-    /// Fast-in, slow-out cubic ease.
-    EaseOut,
-    /// S-curve.
-    EaseInOut,
-}
-
-impl TempoCurve {
-    /// Map the normalised position `u in [0, 1]` to the curve's
-    /// eased position `e(u) in [0, 1]`. `Hold` returns 0 for the
-    /// entire span and snaps to 1 at the endpoint; the integrator
-    /// treats `Hold` as a special case so the eased value never
-    /// reaches 1 inside the segment.
-    #[must_use]
-    pub fn ease(self, u: f64) -> f64 {
-        let u = u.clamp(0.0, 1.0);
-        match self {
-            Self::Hold => 0.0,
-            Self::Linear => u,
-            // Cubic-bezier approximations matching the Live / Logic
-            // ease shapes. We use the closed-form cubic, not the
-            // generic four-control-point bezier evaluator, because
-            // these named shapes are degenerate (start/end points are
-            // (0,0) and (1,1) with the off-axis controls colinear).
-            // The cubic-out / in / in-out forms below are the same
-            // as CSS easing functions of the same names.
-            Self::EaseIn => u * u * u,
-            Self::EaseOut => {
-                let inv = 1.0 - u;
-                1.0 - inv * inv * inv
-            }
-            Self::EaseInOut => {
-                if u < 0.5 {
-                    4.0 * u * u * u
-                } else {
-                    let f = 2.0 * u - 2.0;
-                    1.0 + f * f * f / 2.0
-                }
-            }
-        }
-    }
-}
+pub use neume_core::Ease as TempoCurve;
 
 /// The active ramp leaving a [`TempoPoint`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -307,7 +251,7 @@ impl TempoMap {
                 }
                 let span = (ramp.target_tick - point.tick).max(1) as f64;
                 let u = (tick - point.tick) as f64 / span;
-                let e = ramp.curve.ease(u);
+                let e = ramp.curve.apply(u);
                 return (point.bpm + (ramp.target_bpm - point.bpm) * e).max(1.0);
             }
             // At or past the ramp's end. If the next point is present
@@ -494,18 +438,7 @@ fn seconds_linear_ramp(
     end: Ticks,
     ppq_f: f64,
 ) -> f64 {
-    if (b1 - b0).abs() < 1e-9 {
-        return constant_seconds(b0, start, end, ppq_f);
-    }
-    let span = (t1 - t0).max(1) as f64;
-    let u_start = ((start - t0) as f64 / span).clamp(0.0, 1.0);
-    let u_end = ((end - t0) as f64 / span).clamp(0.0, 1.0);
-    let b_start = (b0 + (b1 - b0) * u_start).max(1e-6);
-    let b_end = (b0 + (b1 - b0) * u_end).max(1e-6);
-    // dt = 60 / (b(u) * ppq) * d(ticks); d(ticks) = span * du.
-    // Integrate b(u) = b0 + (b1-b0)*u: int(1/b(u))du = 1/(b1-b0) * ln(b(u)).
-    // seconds = span * 60 / ppq * 1/(b1-b0) * (ln(b_end) - ln(b_start)).
-    span * 60.0 / ppq_f / (b1 - b0) * (b_end / b_start).ln()
+    core_seconds_linear_ramp(b0, b1, t0, t1, start, end, ppq_f)
 }
 
 /// Sampled integral for ease curves. The sampler steps by
@@ -524,37 +457,7 @@ fn seconds_eased_ramp(
     end: Ticks,
     ppq_f: f64,
 ) -> f64 {
-    // For numerical stability on tiny spans (less than one sample
-    // tick), fall back to a midpoint-rule evaluation.
-    let span_ticks = (end - start) as f64;
-    if span_ticks <= 1.0 {
-        let mid_u = (((start as f64) + span_ticks * 0.5) - t0 as f64) / ((t1 - t0).max(1) as f64);
-        let e = curve.ease(mid_u.clamp(0.0, 1.0));
-        let bpm = (b0 + (b1 - b0) * e).max(1e-6);
-        return span_ticks * 60.0 / (bpm * ppq_f);
-    }
-    // Trapezoidal sum over uniform tick steps.
-    let segment_span = (t1 - t0).max(1) as f64;
-    // Choose tick step that maps to ~SAMPLE_DT_SECONDS at the segment
-    // midpoint's BPM. This stays accurate without over-sampling slow
-    // tempos.
-    let mid_u = ((start as f64 + end as f64) * 0.5 - t0 as f64) / segment_span;
-    let mid_bpm = (b0 + (b1 - b0) * curve.ease(mid_u.clamp(0.0, 1.0))).max(1e-6);
-    let dt_seconds = SAMPLE_DT_SECONDS;
-    let tick_step = (dt_seconds * mid_bpm * ppq_f / 60.0).max(1.0);
-    let mut total = 0.0;
-    let mut cur = start as f64;
-    let end_f = end as f64;
-    while cur < end_f {
-        let next = (cur + tick_step).min(end_f);
-        let mid = (cur + next) * 0.5;
-        let u = ((mid - t0 as f64) / segment_span).clamp(0.0, 1.0);
-        let e = curve.ease(u);
-        let bpm = (b0 + (b1 - b0) * e).max(1e-6);
-        total += (next - cur) * 60.0 / (bpm * ppq_f);
-        cur = next;
-    }
-    total
+    core_seconds_eased_ramp(b0, b1, t0, t1, curve, start, end, ppq_f)
 }
 
 /// Solve for the tick at which `seconds_for_ticks(cursor, T) == remaining`

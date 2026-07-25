@@ -15,6 +15,8 @@ pub mod option_applicative;
 pub mod option_monad;
 pub mod option_pushout;
 pub mod plr_groupoid;
+pub mod rational_warp;
+pub mod sieve;
 pub mod temporal_media;
 pub mod twelve_tet;
 pub mod z3_coalgebra;

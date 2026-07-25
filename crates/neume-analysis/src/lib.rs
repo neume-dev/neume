@@ -12,6 +12,7 @@ pub mod analyzer;
 pub mod builtins;
 pub mod laws;
 pub mod objective;
+pub mod structural;
 
 pub use analyzer::{
     AnalysisCtx, AnalysisError, Analyzer, AnalyzerRegistry, Axis, FeatureSpace, FeatureVec,
@@ -26,3 +27,4 @@ pub use objective::{
     CURRENT_OBJECTIVE_VERSION, DistKind, Objective, ObjectiveError, Target, Term, distance,
     mahalanobis_distance, project_genre_target, score,
 };
+pub use structural::{ReductionAnalyzer, TreeBuilder, TreeFold, skeleton_distance};

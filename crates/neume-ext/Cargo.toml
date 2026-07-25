@@ -1,0 +1,26 @@
+[package]
+name = "neume-ext"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Fuel-metered WebAssembly component extensions for neume lenses."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-core = { path = "../neume-core" }
+neume-lens = { path = "../neume-lens" }
+serde = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
+wasmtime = { workspace = true }
+
+[dev-dependencies]
+neume-stoch = { path = "../neume-stoch" }
+proptest = { workspace = true }

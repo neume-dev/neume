@@ -180,7 +180,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -201,6 +217,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -382,7 +402,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -403,6 +439,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -937,7 +977,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -958,6 +1014,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -1212,7 +1272,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -1233,6 +1309,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -1388,7 +1468,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -1409,6 +1505,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -1608,7 +1708,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -1629,6 +1745,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -1784,7 +1904,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -1805,6 +1941,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -1990,7 +2130,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -2011,6 +2167,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -2212,7 +2372,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -2233,6 +2409,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -2500,7 +2680,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -2521,6 +2717,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -2670,7 +2870,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -2691,6 +2907,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -2739,6 +2959,14 @@
         "multiple": false,
         "required": true,
         "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "sieve_expr",
+            "named": true
+          },
           {
             "type": "symbol",
             "named": true
@@ -2892,7 +3120,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -2913,6 +3157,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -3118,7 +3366,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -3139,6 +3403,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -3310,7 +3578,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -3331,6 +3615,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -3548,7 +3836,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -3569,6 +3873,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -3795,7 +4103,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -3816,6 +4140,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -3966,7 +4294,23 @@
           "named": true
         },
         {
+          "type": "sieve_expr",
+          "named": true
+        },
+        {
+          "type": "sieve_field_expr",
+          "named": true
+        },
+        {
+          "type": "sieve_rhythm_expr",
+          "named": true
+        },
+        {
           "type": "stack_expr",
+          "named": true
+        },
+        {
+          "type": "stream_markov_expr",
           "named": true
         },
         {
@@ -3987,6 +4331,10 @@
         },
         {
           "type": "unary_expr",
+          "named": true
+        },
+        {
+          "type": "unfold_markov_expr",
           "named": true
         },
         {
@@ -4181,7 +4529,23 @@
           "named": true
         },
         {
+          "type": "sieve_expr",
+          "named": true
+        },
+        {
+          "type": "sieve_field_expr",
+          "named": true
+        },
+        {
+          "type": "sieve_rhythm_expr",
+          "named": true
+        },
+        {
           "type": "stack_expr",
+          "named": true
+        },
+        {
+          "type": "stream_markov_expr",
           "named": true
         },
         {
@@ -4202,6 +4566,10 @@
         },
         {
           "type": "unary_expr",
+          "named": true
+        },
+        {
+          "type": "unfold_markov_expr",
           "named": true
         },
         {
@@ -4356,7 +4724,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -4377,6 +4761,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -4526,7 +4914,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -4547,6 +4951,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -4824,7 +5232,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -4845,6 +5269,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -5000,7 +5428,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -5021,6 +5465,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -5332,7 +5780,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -5353,6 +5817,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -5533,6 +6001,10 @@
           },
           {
             "type": "mapping_decl",
+            "named": true
+          },
+          {
+            "type": "markov_decl",
             "named": true
           },
           {
@@ -5789,7 +6261,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -5810,6 +6298,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -5959,7 +6451,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -5980,6 +6488,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -6129,7 +6641,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -6150,6 +6678,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -6365,7 +6897,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -6386,6 +6934,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -6575,7 +7127,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -6596,6 +7164,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -6751,7 +7323,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -6772,6 +7360,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -6921,7 +7513,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -6942,6 +7550,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -7143,7 +7755,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -7164,6 +7792,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -7327,7 +7959,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -7348,6 +7996,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -7527,7 +8179,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -7548,6 +8216,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -7771,7 +8443,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -7792,6 +8480,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -7941,7 +8633,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -7962,6 +8670,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -8127,7 +8839,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -8148,6 +8876,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -8303,7 +9035,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -8324,6 +9072,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -8483,7 +9235,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -8504,6 +9272,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -8674,7 +9446,23 @@
           "named": true
         },
         {
+          "type": "sieve_expr",
+          "named": true
+        },
+        {
+          "type": "sieve_field_expr",
+          "named": true
+        },
+        {
+          "type": "sieve_rhythm_expr",
+          "named": true
+        },
+        {
           "type": "stack_expr",
+          "named": true
+        },
+        {
+          "type": "stream_markov_expr",
           "named": true
         },
         {
@@ -8695,6 +9483,10 @@
         },
         {
           "type": "unary_expr",
+          "named": true
+        },
+        {
+          "type": "unfold_markov_expr",
           "named": true
         },
         {
@@ -8885,7 +9677,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -8906,6 +9714,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -9061,7 +9873,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -9082,6 +9910,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -9231,7 +10063,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -9252,6 +10100,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -9427,7 +10279,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -9448,6 +10316,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -9647,7 +10519,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -9668,6 +10556,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -9755,6 +10647,152 @@
         "types": [
           {
             "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "markov_decl",
+    "named": true,
+    "fields": {
+      "axis": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "symbol",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "order": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "table": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "markov_table",
+            "named": true
+          }
+        ]
+      },
+      "voice": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "markov_state_entry",
+    "named": true,
+    "fields": {
+      "state": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "markov_symbol",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "markov_transition",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "markov_symbol",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "dist_integer",
+          "named": true
+        },
+        {
+          "type": "mini_string",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "markov_table",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "markov_state_entry",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "markov_transition",
+    "named": true,
+    "fields": {
+      "next": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "markov_symbol",
+            "named": true
+          }
+        ]
+      },
+      "weight": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
             "named": true
           }
         ]
@@ -9906,7 +10944,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -9927,6 +10981,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -10108,7 +11166,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -10129,6 +11203,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -10308,7 +11386,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -10329,6 +11423,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -10643,7 +11741,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -10664,6 +11778,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -10764,6 +11882,10 @@
           },
           {
             "type": "mapping_decl",
+            "named": true
+          },
+          {
+            "type": "markov_decl",
             "named": true
           },
           {
@@ -11035,7 +12157,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -11056,6 +12194,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -11261,7 +12403,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -11282,6 +12440,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -11478,7 +12640,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -11499,6 +12677,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -11664,7 +12846,23 @@
           "named": true
         },
         {
+          "type": "sieve_expr",
+          "named": true
+        },
+        {
+          "type": "sieve_field_expr",
+          "named": true
+        },
+        {
+          "type": "sieve_rhythm_expr",
+          "named": true
+        },
+        {
           "type": "stack_expr",
+          "named": true
+        },
+        {
+          "type": "stream_markov_expr",
           "named": true
         },
         {
@@ -11685,6 +12883,10 @@
         },
         {
           "type": "unary_expr",
+          "named": true
+        },
+        {
+          "type": "unfold_markov_expr",
           "named": true
         },
         {
@@ -11843,7 +13045,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -11864,6 +13082,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -12029,7 +13251,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -12050,6 +13288,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -12199,7 +13441,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -12220,6 +13478,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -12439,7 +13701,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -12460,6 +13738,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -12999,7 +14281,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -13020,6 +14318,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -13205,7 +14507,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -13226,6 +14544,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -13425,7 +14747,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -13446,6 +14784,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -13576,6 +14918,336 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "sieve_class",
+    "named": true,
+    "fields": {
+      "modulus": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "shift": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "sieve_complement",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "sieve_class",
+            "named": true
+          },
+          {
+            "type": "sieve_complement",
+            "named": true
+          },
+          {
+            "type": "sieve_empty",
+            "named": true
+          },
+          {
+            "type": "sieve_full",
+            "named": true
+          },
+          {
+            "type": "sieve_paren",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "sieve_expr",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "sieve_class",
+            "named": true
+          },
+          {
+            "type": "sieve_complement",
+            "named": true
+          },
+          {
+            "type": "sieve_empty",
+            "named": true
+          },
+          {
+            "type": "sieve_full",
+            "named": true
+          },
+          {
+            "type": "sieve_intersection",
+            "named": true
+          },
+          {
+            "type": "sieve_paren",
+            "named": true
+          },
+          {
+            "type": "sieve_union",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "sieve_field_expr",
+    "named": true,
+    "fields": {
+      "carrier": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "symbol",
+            "named": true
+          }
+        ]
+      },
+      "sieve": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "sieve_expr",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "sieve_intersection",
+    "named": true,
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "sieve_class",
+            "named": true
+          },
+          {
+            "type": "sieve_complement",
+            "named": true
+          },
+          {
+            "type": "sieve_empty",
+            "named": true
+          },
+          {
+            "type": "sieve_full",
+            "named": true
+          },
+          {
+            "type": "sieve_intersection",
+            "named": true
+          },
+          {
+            "type": "sieve_paren",
+            "named": true
+          }
+        ]
+      },
+      "right": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "sieve_class",
+            "named": true
+          },
+          {
+            "type": "sieve_complement",
+            "named": true
+          },
+          {
+            "type": "sieve_empty",
+            "named": true
+          },
+          {
+            "type": "sieve_full",
+            "named": true
+          },
+          {
+            "type": "sieve_paren",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "sieve_paren",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "sieve_class",
+            "named": true
+          },
+          {
+            "type": "sieve_complement",
+            "named": true
+          },
+          {
+            "type": "sieve_empty",
+            "named": true
+          },
+          {
+            "type": "sieve_full",
+            "named": true
+          },
+          {
+            "type": "sieve_intersection",
+            "named": true
+          },
+          {
+            "type": "sieve_paren",
+            "named": true
+          },
+          {
+            "type": "sieve_union",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "sieve_rhythm_expr",
+    "named": true,
+    "fields": {
+      "sieve": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "sieve_expr",
+            "named": true
+          }
+        ]
+      },
+      "unit": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "fraction",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "sieve_union",
+    "named": true,
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "sieve_class",
+            "named": true
+          },
+          {
+            "type": "sieve_complement",
+            "named": true
+          },
+          {
+            "type": "sieve_empty",
+            "named": true
+          },
+          {
+            "type": "sieve_full",
+            "named": true
+          },
+          {
+            "type": "sieve_intersection",
+            "named": true
+          },
+          {
+            "type": "sieve_paren",
+            "named": true
+          },
+          {
+            "type": "sieve_union",
+            "named": true
+          }
+        ]
+      },
+      "right": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "sieve_class",
+            "named": true
+          },
+          {
+            "type": "sieve_complement",
+            "named": true
+          },
+          {
+            "type": "sieve_empty",
+            "named": true
+          },
+          {
+            "type": "sieve_full",
+            "named": true
+          },
+          {
+            "type": "sieve_intersection",
+            "named": true
+          },
+          {
+            "type": "sieve_paren",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -13741,6 +15413,10 @@
         },
         {
           "type": "mapping_decl",
+          "named": true
+        },
+        {
+          "type": "markov_decl",
           "named": true
         },
         {
@@ -13959,7 +15635,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -13980,6 +15672,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -14129,7 +15825,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -14153,7 +15865,37 @@
             "named": true
           },
           {
+            "type": "unfold_markov_expr",
+            "named": true
+          },
+          {
             "type": "weighted_choice_expr",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "stream_markov_expr",
+    "named": true,
+    "fields": {
+      "chain": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "init": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "list_expr",
             "named": true
           }
         ]
@@ -14322,7 +16064,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -14343,6 +16101,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -14492,7 +16254,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -14513,6 +16291,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -14662,7 +16444,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -14683,6 +16481,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -15016,7 +16818,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -15037,6 +16855,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -15192,7 +17014,23 @@
           "named": true
         },
         {
+          "type": "sieve_expr",
+          "named": true
+        },
+        {
+          "type": "sieve_field_expr",
+          "named": true
+        },
+        {
+          "type": "sieve_rhythm_expr",
+          "named": true
+        },
+        {
           "type": "stack_expr",
+          "named": true
+        },
+        {
+          "type": "stream_markov_expr",
           "named": true
         },
         {
@@ -15213,6 +17051,10 @@
         },
         {
           "type": "unary_expr",
+          "named": true
+        },
+        {
+          "type": "unfold_markov_expr",
           "named": true
         },
         {
@@ -15381,7 +17223,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -15405,7 +17263,47 @@
             "named": true
           },
           {
+            "type": "unfold_markov_expr",
+            "named": true
+          },
+          {
             "type": "weighted_choice_expr",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "unfold_markov_expr",
+    "named": true,
+    "fields": {
+      "chain": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "init": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "list_expr",
+            "named": true
+          }
+        ]
+      },
+      "steps": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
             "named": true
           }
         ]
@@ -15557,7 +17455,23 @@
             "named": true
           },
           {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
             "named": true
           },
           {
@@ -15578,6 +17492,10 @@
           },
           {
             "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
             "named": true
           },
           {
@@ -15760,6 +17678,10 @@
           },
           {
             "type": "mapping_decl",
+            "named": true
+          },
+          {
+            "type": "markov_decl",
             "named": true
           },
           {
@@ -15952,6 +17874,10 @@
   },
   {
     "type": "\"",
+    "named": false
+  },
+  {
+    "type": "&",
     "named": false
   },
   {
@@ -16300,11 +18226,19 @@
     "named": false
   },
   {
+    "type": "field",
+    "named": false
+  },
+  {
     "type": "float",
     "named": true
   },
   {
     "type": "follow",
+    "named": false
+  },
+  {
+    "type": "for",
     "named": false
   },
   {
@@ -16421,6 +18355,10 @@
     "named": false
   },
   {
+    "type": "markov",
+    "named": false
+  },
+  {
     "type": "master",
     "named": false
   },
@@ -16466,6 +18404,10 @@
   },
   {
     "type": "on",
+    "named": false
+  },
+  {
+    "type": "order",
     "named": false
   },
   {
@@ -16541,6 +18483,10 @@
     "named": false
   },
   {
+    "type": "rhythm",
+    "named": false
+  },
+  {
     "type": "route",
     "named": false
   },
@@ -16565,6 +18511,18 @@
     "named": false
   },
   {
+    "type": "sieve",
+    "named": false
+  },
+  {
+    "type": "sieve_empty",
+    "named": true
+  },
+  {
+    "type": "sieve_full",
+    "named": true
+  },
+  {
     "type": "slave",
     "named": false
   },
@@ -16581,7 +18539,15 @@
     "named": false
   },
   {
+    "type": "steps",
+    "named": false
+  },
+  {
     "type": "strategy",
+    "named": false
+  },
+  {
+    "type": "stream",
     "named": false
   },
   {
@@ -16633,6 +18599,10 @@
     "named": false
   },
   {
+    "type": "unfold",
+    "named": false
+  },
+  {
     "type": "unit_suffix",
     "named": true
   },
@@ -16681,6 +18651,10 @@
     "named": false
   },
   {
+    "type": "|",
+    "named": false
+  },
+  {
     "type": "|>",
     "named": false
   },
@@ -16690,6 +18664,10 @@
   },
   {
     "type": "}",
+    "named": false
+  },
+  {
+    "type": "~",
     "named": false
   },
   {

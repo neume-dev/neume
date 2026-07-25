@@ -13,8 +13,8 @@ description  = "Categorical primitives for neume: Theories, models, and Rust tra
 workspace = true
 
 [dependencies]
+neume-core = { path = "../neume-core" }
 panproto-gat = { workspace = true }
 
 [dev-dependencies]
-neume-core = { path = "../neume-core" }
 proptest = { workspace = true }

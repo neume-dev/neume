@@ -18,7 +18,7 @@
 //! also a separate, recipe-level concern. The bare `FreeAbelian` carries no
 //! such quotient.
 
-use crate::traits::{AbelianGroup, Group};
+use crate::traits::{AbelianGroup, Group, GroupAction};
 
 /// Elements of `Z^RANK`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -143,6 +143,12 @@ impl<const RANK: usize> Group for FreeAbelian<RANK> {
 impl<const RANK: usize> AbelianGroup for FreeAbelian<RANK> {
     fn generators() -> Vec<Self> {
         (0..RANK).map(Self::basis).collect()
+    }
+}
+
+impl<const RANK: usize> GroupAction<FreeAbelian<RANK>> for FreeAbelian<RANK> {
+    fn act(&self, g: &FreeAbelian<RANK>) -> Self {
+        self.op(g)
     }
 }
 

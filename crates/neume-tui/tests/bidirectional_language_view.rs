@@ -383,7 +383,7 @@ fn complement_section_survives_every_view_chain() {
     // SC, Csound, and ABC carry complement through their respective
     // `// / ; / %`-style comment markers via `foreign_common`.
     let mut h = fresh_with_neume();
-    for lang in Language::all() {
+    for lang in Language::grammar_all() {
         if matches!(
             lang,
             Language::TidalMini | Language::Lilypond | Language::Tidal

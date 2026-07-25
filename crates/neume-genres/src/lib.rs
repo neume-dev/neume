@@ -30,8 +30,10 @@ pub mod interaction_recipes;
 pub mod motif_recipes;
 pub mod pitch_recipes;
 pub mod positions;
+pub mod punctuation;
 pub mod registry;
 pub mod rhythm_recipes;
+pub mod role_schemes;
 pub mod rule_sets;
 pub mod space_recipes;
 pub mod timbre_recipes;
@@ -56,11 +58,16 @@ pub use crate::interaction_recipes::{INTERACTION_RECIPES, interaction_recipe};
 pub use crate::motif_recipes::{MOTIF_RECIPES, motif_recipe};
 pub use crate::pitch_recipes::{PITCH_RECIPES, pitch_recipe};
 pub use crate::positions::{
-    BASS_VOICING_PATTERNS, BassVoicingPattern, BassVoicingTriple, POSITION_PATTERNS,
-    PositionPattern, bass_voicing, position_pattern,
+    BASS_VOICING_PATTERNS, BassVoicingPattern, BassVoicingTriple, CyclePositionPattern,
+    CycleVoicingPattern, POSITION_PATTERNS, PositionPattern, bass_voicing, bass_voicing_cycle,
+    position_cycle, position_pattern,
+};
+pub use crate::punctuation::{
+    PUNCTUATIONS, Punctuation, StrokeAssign, punctuation, punctuation_cycle, punctuation_lens_args,
 };
 pub use crate::registry::{GenreLayerInfo, GenreRegistry, PackError, PackReport, RecipeBundle};
 pub use crate::rhythm_recipes::{RHYTHM_RECIPES, rhythm_recipe};
+pub use crate::role_schemes::{ROLE_SCHEMES, role_lens_args, role_scheme};
 pub use crate::rule_sets::{RULE_SETS, list_rule_sets, rule_set};
 pub use crate::space_recipes::{SPACE_RECIPES, space_recipe};
 pub use crate::timbre_recipes::{TIMBRE_RECIPES, timbre_recipe};

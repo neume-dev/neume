@@ -55,7 +55,7 @@ pub fn leaf_count<E>(h: &FreeHierarchy<E>) -> usize {
 #[must_use]
 pub fn depth<E>(h: &FreeHierarchy<E>) -> usize {
     h.fold(&|_| 0usize, &|_, k: Vec<usize>| {
-        k.iter().copied().max().map(|d| d + 1).unwrap_or(0)
+        k.iter().copied().max().map_or(0, |d| d + 1)
     })
 }
 
