@@ -60,6 +60,31 @@ distributive laws. Structural `ModelValue` encoding allows derived exact sums
 outside the input bound, so the checker does not pretend that the infinite
 natural-cost carrier is finite and closed.
 
+## Finite correspondences
+
+`correspondence` is the Panproto-independent semantic core for identity across
+changing finite structures. It uses a sparse typed relation rather than a span
+or cospan. Relation degree represents continuations, splits, merges, entries,
+and exits uniformly, while strict relational identity and composition avoid
+quotienting span apex renamings.
+
+Branch labels must form an idempotent semiring because correspondence
+composition is sparse matrix multiplication. Two adapters make that
+requirement explicit:
+
+- `WitnessAlgebra<D, C>` derives the needed semiring from independent lawful
+  sequential monoids for typed decorations and exact costs. Parallel witnesses
+  remain in a deterministic finite set.
+- `WeightedCorrespondenceAlgebra<A>` accepts only
+  `DistributiveWeightedPathAlgebra`, not an arbitrary weighted-path algebra.
+  The stronger bound prevents a non-translation-invariant choice policy from
+  breaking correspondence associativity.
+
+`check_finite_category_laws` exhaustively checks endpoints, identities,
+composition, closure, and associativity on caller-supplied bounded carriers.
+It returns stable pure-Rust `FiniteCategoryLaw` names for a later Panproto
+adapter; the correspondence carrier itself contains no Panproto values.
+
 ## Adding a new instance
 
 Two-step process per the no-stubs constraint:

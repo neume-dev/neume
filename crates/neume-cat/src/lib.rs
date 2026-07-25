@@ -32,6 +32,7 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod correspondence;
 pub mod instances;
 pub mod laws;
 pub mod theories;
