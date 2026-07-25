@@ -765,7 +765,7 @@ Acceptance:
 
 ## Epic DSL — Clean language replacement
 
-### [ ] DSL-001 — Write the final language ADR
+### [x] DSL-001 — Write the final language ADR
 
 Priority: P0.
 Depends on: ARC-002, TRN-001, RZN-001.
