@@ -107,6 +107,7 @@
 
 - [Overview](explanation/index.md)
 - [Architecture](explanation/architecture.md)
+- [Theory-indexed musical structure](explanation/generalized-musical-structure.md)
 - [Why panproto?](explanation/why-panproto.md)
 - [Arrangement vs session](explanation/arrangement-vs-session.md)
 - [Ergonomic syntax and explicit core](explanation/ergonomic-surface.md)

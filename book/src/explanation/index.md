@@ -8,7 +8,8 @@ Each chapter follows the panproto convention of opening with an *In plain terms*
 
 | Chapter | What you will understand |
 | --- | --- |
-| [Architecture](./architecture.md) | The dataflow through the 22 workspace crates: from `.neu` text to a `Pattern<MidiEvent>`, then to a `LiveRuntime`, then to audio samples. |
+| [Architecture](./architecture.md) | The current source-to-sound dataflow and the structural compilation boundary being introduced before materialization. |
+| [Theory-indexed musical structure](./generalized-musical-structure.md) | Why diagrams, regions, typed transforms, correspondences, and realization form a tradition-neutral kernel with tradition-rich packages. |
 | [Why panproto?](./why-panproto.md) | What changes when every musical object is a panproto Schema rather than a hand-rolled data type. |
 | [Arrangement vs session](./arrangement-vs-session.md) | The two ways a `.neu` file can describe a piece, and when to choose each. |
 | [Ergonomic syntax and explicit core](./ergonomic-surface.md) | Why concise authoring forms lower to explicit routing and lens operations without discarding registry-backed abstractions. |
