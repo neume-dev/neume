@@ -6,7 +6,7 @@
 //! one-line lookup-table addition; there is no class hierarchy and
 //! no logic above the data.
 //!
-//! Today the crate ships:
+//! The crate provides:
 //!
 //! - groove templates (used by [`neume_lens::apply_groove_template`]),
 //!   bass velocity-tier cells, and named per-bar step-position

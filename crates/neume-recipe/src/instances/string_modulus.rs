@@ -128,7 +128,7 @@ impl FibrationValueRoundTrip for StringModulusFibration {
     }
 }
 
-/// All registered recipe names — the closed Genre carrier for `check_model`.
+/// All registered recipe names: the closed Genre carrier for `check_model`.
 #[must_use]
 pub fn registered_names() -> Vec<RecipeName> {
     let mut names: Vec<String> = registry().keys().map(|s| (*s).to_owned()).collect();
@@ -136,7 +136,7 @@ pub fn registered_names() -> Vec<RecipeName> {
     names
 }
 
-/// The corresponding `Bundle` carrier — every registered name's lift.
+/// The corresponding `Bundle` carrier: every registered name's lift.
 #[must_use]
 pub fn registered_bundles() -> Vec<ResolvedRecipe> {
     registered_names()

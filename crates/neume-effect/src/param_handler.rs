@@ -1,4 +1,4 @@
-//! `ParamHandler` — operational interpreter for the `Param` effect
+//! `ParamHandler`: operational interpreter for the `Param` effect
 //! family.
 //!
 //! Consumes `Param`-family [`crate::Effect`]s through the

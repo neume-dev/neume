@@ -342,7 +342,7 @@ fn tokenise(source: &str) -> Vec<Token> {
 ///
 /// The materialising parser in [`parse_mini`] returns a
 /// [`Pattern<MidiEvent>`] whose events are sorted by `start_tick`
-/// — for a linear sequence the order matches the order of Word
+/// For a linear sequence the order matches the order of Word
 /// tokens in `source`. Callers can therefore zip the
 /// [`Pattern`]'s events with this function's output 1-to-1 and
 /// know the byte range each event came from. The fine-grained

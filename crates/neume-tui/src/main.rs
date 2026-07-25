@@ -15,8 +15,7 @@ use clap::Parser;
 use crossbeam_channel::bounded;
 use crossterm::ExecutableCommand;
 use crossterm::event::{
-    DisableMouseCapture, EnableMouseCapture, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
-    PushKeyboardEnhancementFlags,
+    KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -52,12 +51,11 @@ fn main() -> Result<()> {
 }
 
 /// Best-effort emit the escape sequences that undo the terminal setup done
-/// in [`worker_main`]: leave the alternate screen, disable mouse capture, and
-/// pop the kitty keyboard-enhancement flags. Each write ignores its error so a
-/// caller (in particular the panic hook) cannot itself panic while restoring.
+/// in [`worker_main`]: leave the alternate screen and pop the kitty
+/// keyboard-enhancement flags. Each write ignores its error so a caller
+/// (in particular the panic hook) cannot itself panic while restoring.
 fn emit_terminal_restore<W: Write>(out: &mut W) {
     let _ = out.execute(LeaveAlternateScreen);
-    let _ = out.execute(DisableMouseCapture);
     let _ = out.execute(PopKeyboardEnhancementFlags);
 }
 
@@ -66,8 +64,8 @@ fn emit_terminal_restore<W: Write>(out: &mut W) {
 /// normal-return restore sequence and leave the terminal in raw mode inside the
 /// alternate screen, hiding the message. The hook disables raw mode first so the
 /// escape sequences that follow are interpreted by a cooked terminal, emits the
-/// restore sequences against `stdout`, then delegates to the previously
-/// installed hook so the message still prints. Every step ignores its error so
+/// restore sequences against `stdout`, then delegates to the captured
+/// outer hook so the message still prints. Every step ignores its error so
 /// the hook cannot panic.
 fn install_panic_hook() {
     let prev = std::panic::take_hook();
@@ -86,9 +84,8 @@ fn worker_main(cli: Cli, window_handle: WindowManagerHandle) -> Result<()> {
     enable_raw_mode()?;
     let mut out: Stdout = stdout();
     out.execute(EnterAlternateScreen)?;
-    out.execute(EnableMouseCapture)?;
     // Request the kitty keyboard protocol so the terminal disambiguates
-    // chords the legacy xterm protocol collapses (Ctrl-I vs Tab,
+    // chords the classic xterm protocol collapses (Ctrl-I vs Tab,
     // Ctrl-M vs Enter, Ctrl-Shift-<letter>, Shift+function-keys, key
     // release events). Supported by kitty, WezTerm, foot, ghostty, and
     // iTerm2 >= 3.5. macOS Terminal.app and the VSCode integrated
@@ -105,6 +102,7 @@ fn worker_main(cli: Cli, window_handle: WindowManagerHandle) -> Result<()> {
     let mut terminal = Terminal::new(CrosstermBackend::new(out))?;
 
     let mut app = App::new_with_window_manager(window_handle);
+    app.load_theme_from_env();
     if let Some(path) = cli.file {
         if let Err(err) = app.open(&path) {
             app.snapshot.push_message(err.to_string(), true);
@@ -120,7 +118,6 @@ fn worker_main(cli: Cli, window_handle: WindowManagerHandle) -> Result<()> {
     if keyboard_enhanced {
         let _ = out.execute(PopKeyboardEnhancementFlags);
     }
-    let _ = out.execute(DisableMouseCapture);
     let _ = out.execute(LeaveAlternateScreen);
     let _ = disable_raw_mode();
     drop(terminal);
@@ -149,16 +146,9 @@ mod tests {
             out.contains("<1u"),
             "pop-keyboard-enhancement sequence missing: {out:?}"
         );
-        // Disable-mouse-capture emits the normal-tracking `?1000l` reset.
         assert!(
-            out.contains("1000"),
-            "disable-mouse-capture sequence missing: {out:?}"
-        );
-        // Disable-mouse-capture emits at least one further escape sequence, so
-        // the buffer holds more than the two sequences asserted above.
-        assert!(
-            out.matches('\u{1b}').count() >= 3,
-            "expected three restore escape sequences: {out:?}"
+            out.matches('\u{1b}').count() >= 2,
+            "expected two restore escape sequences: {out:?}"
         );
     }
 
@@ -177,7 +167,7 @@ mod tests {
         assert!(result.is_err(), "the induced panic must unwind");
         assert!(
             PREV_CALLED.load(Ordering::SeqCst),
-            "the panic hook must delegate to the previously installed hook"
+            "the panic hook must delegate to the captured outer hook"
         );
     }
 }

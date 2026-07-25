@@ -8,7 +8,7 @@
 //! The carrier is [`neume_core::EventDecoration`]; `append` is
 //! [`neume_core::EventDecoration::append`]. The "notation hint" field
 //! is right-biased (last write wins), so the resulting algebra is a
-//! monoid in the `Vec<Articulation> × Last<NotationHint>` product —
+//! monoid in the `Vec<Articulation> × Last<NotationHint>` product:  //! both components are monoids, hence so is the product.
 //! both components are monoids, hence so is the product.
 
 use panproto_gat::{Equation, Operation, Sort, SortExpr, Term, Theory};

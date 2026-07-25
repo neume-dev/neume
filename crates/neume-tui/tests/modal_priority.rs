@@ -71,7 +71,9 @@ fn tutorial_priority_over_help_overlay() {
     let mut h = E2eApp::new(140, 40);
     h.app_mut().show_help = true;
     h.app_mut().tutorial_step = Some(0);
+    h.app_mut().focus = neume_tui::Focus::Ast;
     h.press(&k(KeyCode::Esc));
     // Tutorial dismissed first; help still open.
-    assert!(h.app_mut().tutorial_step.is_none() || h.app_mut().show_help);
+    assert!(h.app_mut().tutorial_step.is_none());
+    assert!(h.app_mut().show_help);
 }

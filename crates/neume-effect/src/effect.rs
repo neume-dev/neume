@@ -188,7 +188,7 @@ pub const RESULT_SORT: &str = "Result";
 /// separate composition layered on top, not part of `effect_theory`
 /// itself.
 ///
-/// No axioms — the effect signature is a pure data declaration; the
+/// No axioms: the effect signature is a pure data declaration; the
 /// monad laws (left identity, right identity, associativity) are checked
 /// against the parameterized monad in `neume_cat::theories::monad::theory`
 /// once a concrete handler instantiates the Effect functor.

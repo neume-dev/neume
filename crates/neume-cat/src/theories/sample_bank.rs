@@ -4,10 +4,10 @@
 //! Sorts: `Resolver`, `Ref`, `Pitch`.
 //! Operations:
 //!
-//! * `empty : Resolver` — the everywhere-undefined resolver.
-//! * `insert : (Bank, Name, Pitch, Resolver) -> Resolver` — extend
+//! * `empty : Resolver`: the everywhere-undefined resolver.
+//! * `insert : (Bank, Name, Pitch, Resolver) -> Resolver`: extend
 //!   a resolver with one new mapping.
-//! * `merge : (Resolver, Resolver) -> Resolver` — right-biased union
+//! * `merge : (Resolver, Resolver) -> Resolver`: right-biased union
 //!   (the right operand's entries override the left's on conflicting
 //!   keys). Forms a monoid with `empty`.
 //!

@@ -111,7 +111,7 @@ fn module_param_to_op(module_name: &str, p: &ModuleParam) -> Operation {
 }
 
 fn lower_sort(s: &SortExpr) -> GatSortExpr {
-    // Today panproto-gat's `SortExpr` accepts atoms by name; complex
+    // panproto-gat's `SortExpr` accepts atoms by name; complex
     // indexed sorts collapse into their unparse spelling so they
     // round-trip through the GAT's identifier space without loss.
     sort_atom(unparse_sort_expr(s).as_str())

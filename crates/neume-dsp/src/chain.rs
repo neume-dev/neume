@@ -1,4 +1,4 @@
-//! `EffectChain` — operational composition of the neume-dsp modules
+//! `EffectChain`: operational composition of the neume-dsp modules
 //! into a canonical signal-flow chain.
 //!
 //! Every audio sample is processed through the chain in the order:
@@ -60,7 +60,7 @@ pub enum ChainTarget {
     ReverbWet,
 }
 
-/// Stereo biquad — used for both the HPF and BPF slots. Cookbook
+/// Stereo biquad: used for both the HPF and BPF slots. Cookbook
 /// formulae (Bristow-Johnson). At cutoff = 0 the filter is bypassed
 /// (output = input).
 #[derive(Copy, Clone, Debug, Default)]

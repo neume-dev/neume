@@ -37,12 +37,11 @@ fn midi_input(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyho
             if args.len() < 2 {
                 bail!("usage: :midi-input open <substring>");
             }
-            // Runtime hot-open isn't part of the audio thread today;
-            // surface a clear message rather than silently doing
-            // nothing.
+            // Runtime hot-open is unsupported, so surface a clear
+            // message rather than silently doing nothing.
             ctx.app.snapshot.push_message(
                 format!(
-                    "midi-input open `{}`: not supported at runtime yet; \
+                    "midi-input open `{}`: unsupported while the runtime is active; \
                      declare `input <name> : midi '{}'` in the source",
                     args[1], args[1]
                 ),

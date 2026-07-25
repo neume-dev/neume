@@ -298,7 +298,7 @@ pub fn session_and_plugins_from_program(
 /// / `Quit`).
 #[derive(Debug)]
 pub enum CommandClass {
-    /// Will be paired with an inverse and pushed via
+    /// Paired with an inverse through
     /// `LiveRuntime::push_command_undoable`.
     Undoable(UndoableCommand),
     /// Recorded in the edit log only.
@@ -432,13 +432,9 @@ pub fn classify_command(cmd: &Command) -> CommandClass {
             })
         }
         // Program load / device switch / quit are not session-level
-        // mutations the operator would want to undo with M-z, and the
-        // payloads carry handles that don't round-trip cleanly.
-        // Program load / device switch / quit are not session-level
-        // mutations the operator would want to undo with M-z. The new
-        // tempo automation / click / count-in / group commands aren't
-        // wrapped through the undo system yet; they fall through as
-        // untracked so the dispatcher can call their typed helpers.
+        // mutations the operator would want to undo with M-z. Tempo
+        // automation, click, count-in, and group commands are untracked
+        // so the dispatcher can call their typed helpers directly.
         Command::LoadProgram { .. }
         | Command::SwitchAudioDevice(_)
         | Command::Quit

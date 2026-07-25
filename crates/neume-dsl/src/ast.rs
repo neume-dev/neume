@@ -83,11 +83,9 @@ pub struct AttrEntry {
     pub value: AttrValue,
 }
 
-/// A bus target: where a bus's events land. The `kind` field is a
-/// [`neume_bus::PortKind`] — the same typed-port machinery the
-/// wiring-diagram operad uses. The `PortKind` enum that
-/// previously discriminated bus targets has been deleted; every
-/// call-site uses `PortKind` directly.
+/// A bus target: where a bus's events land. The `kind` field uses
+/// [`neume_bus::PortKind`], the same typed-port machinery as the
+/// wiring-diagram operad. Every call site uses `PortKind` directly.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BusTarget {
     /// Target discriminator (typed port kind).
@@ -1473,7 +1471,7 @@ pub struct RecordField {
 }
 
 /// A sort (type) expression. Bare identifiers, qualified paths, and
-/// parametric indexing (`Pattern[T]`) cover the surface today.
+/// parametric indexing (`Pattern[T]`) cover the supported surface.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "sort")]
 pub enum SortExpr {

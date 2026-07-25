@@ -1,9 +1,9 @@
-//! Csound view — fully grammar-driven emit.
+//! Csound view: fully grammar-driven emit.
 //!
 //! Canonical neume markers ride inside `; @neume voice ...` comments.
 //! Emit builds a [`panproto_schema::AbstractSchema`] over the
-//! registered `csound` grammar — one `comment` vertex per marker
-//! line — and runs it through
+//! registered `csound` grammar, one `comment` vertex per marker
+//! line, and runs it through
 //! [`panproto_parse::ParserRegistry::pretty_with_protocol`]. No
 //! string concatenation produces source bytes; the only `format!`
 //! usage builds the marker text inside a `literal-value` constraint

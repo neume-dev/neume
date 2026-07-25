@@ -14,14 +14,13 @@
 //! | `ji_5_limit`       | `PitchClassN<7>` over `Z7`      | 7       |
 //!
 //! The pushout on Genre is lexicographic max on names (associative,
-//! commutative, idempotent — the smallest set of properties the
+//! commutative, idempotent: the smallest set of properties the
 //! `Pushout3` axioms require implicitly). The pushout on Bundle is
 //! `lift ∘ pushout_genre`, the unique definition `colimit_preservation`
 //! admits.
 //!
-//! Future slices extend `Bundle` with additional `Arc<dyn DynTrait>`
-//! fields (one per neume axis) and grow the registry; the structure of
-//! lift / project / pushout stays the same.
+//! `Bundle` carries the pitch-axis dynamic traits resolved by the
+//! registry; lift, project, and pushout operate on that structure.
 
 use std::sync::Arc;
 
@@ -33,9 +32,7 @@ use neume_cat::instances::zn::Zn;
 /// Recipe name (the `Genre` carrier for this fibration).
 pub type RecipeName = String;
 
-/// Pitch-axis bundle. Currently a single resolved `Arc<dyn DynGis>`; future
-/// slices add `Arc<dyn DynCyclicTower>`, `Arc<dyn DynOperad>`, etc. for the
-/// other axes.
+/// Pitch-axis bundle containing one resolved [`DynGis`] instance.
 #[derive(Clone)]
 pub struct PitchAxisBundle {
     /// Recipe name (so `project` is well-defined).
@@ -121,7 +118,7 @@ fn lift_bundle(name: &str) -> Result<PitchAxisBundle, String> {
     })
 }
 
-/// All registered pitch recipes — the closed Genre carrier.
+/// All registered pitch recipes: the closed Genre carrier.
 #[must_use]
 pub fn registered_recipes() -> Vec<RecipeName> {
     vec![
@@ -134,7 +131,7 @@ pub fn registered_recipes() -> Vec<RecipeName> {
     ]
 }
 
-/// All registered bundles — the closed Bundle carrier (one per recipe).
+/// All registered bundles: the closed Bundle carrier (one per recipe).
 #[must_use]
 pub fn registered_bundles() -> Vec<PitchAxisBundle> {
     registered_recipes()

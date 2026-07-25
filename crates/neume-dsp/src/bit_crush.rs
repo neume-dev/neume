@@ -2,11 +2,11 @@
 //!
 //! Two independent degradations applied in series:
 //!
-//! 1. **Bit-depth quantisation** — each sample is rounded to the
+//! 1. **Bit-depth quantisation**: each sample is rounded to the
 //!    nearest grid of `2^bits` levels in `[-1, +1]`. `bits = 1` gives
 //!    one-bit square-wave-style output; `bits = 16` is transparent at
 //!    audio-card precision; `bits ∈ [4, 8]` is the classic lo-fi sound.
-//! 2. **Sample-rate decimation** — the output is held constant for
+//! 2. **Sample-rate decimation**: the output is held constant for
 //!    `hold_samples = round(sample_rate / decim_rate)` samples, so
 //!    `decim_rate = 8000` Hz at 48 kHz produces 6-sample-wide steps,
 //!    aliasing the high-frequency content downward (the SuperDirt
@@ -178,7 +178,7 @@ mod tests {
             decim_rate: 12_000.0, // hold for 4 input samples
         });
         let (l1, _) = bc.process_stereo(0.5, 0.5);
-        let (l2, _) = bc.process_stereo(0.0, 0.0); // ignored — held
+        let (l2, _) = bc.process_stereo(0.0, 0.0); // ignored: held
         let (l3, _) = bc.process_stereo(0.0, 0.0);
         let (l4, _) = bc.process_stereo(0.0, 0.0);
         // After 4 samples the next call re-samples.

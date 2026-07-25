@@ -13,7 +13,7 @@
 //! Equations:
 //!
 //! * `take_finite_total`: `take(from_finite(p), horizon) = events_of(p)`
-//!   for any horizon ≥ end_tick(p) — the finite-case observation is
+//!   for any horizon ≥ end_tick(p): the finite-case observation is
 //!   the carrier's own event list once the horizon covers it.
 //! * `step_idempotent_on_stationary`:  `step(step(s)) = step(s)`
 //!   restricted to "stationary" streams (those whose next state equals

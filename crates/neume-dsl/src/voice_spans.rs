@@ -5,7 +5,7 @@
 //! This module is the gold-standard path for the TUI's strudel-style
 //! "currently playing" highlight when the editor pane is showing native
 //! `.neu` source. It walks the **same tree-sitter grammar** that
-//! `neume_dsl::parse` uses — `neume_grammar::LANGUAGE` — and reads
+//! `neume_dsl::parse` uses, `neume_grammar::LANGUAGE`, and reads
 //! byte offsets directly from the tree-sitter `Node` API. There is no
 //! intermediate Schema, no `panproto_parse::ParserRegistry`, no
 //! aggregated grammar registration cost.
@@ -17,7 +17,7 @@
 //! span; its `name` field is read off as the voice identifier.
 //!
 //! Why not reuse [`crate::walk::parse`]? That entry point builds the
-//! full evaluated `Program` AST — type checks, theory checks,
+//! full evaluated `Program` AST: type checks, theory checks,
 //! diagnostics. It throws away byte positions in the process: the AST
 //! `Stmt::VoiceDecl` struct carries `name`, `bus`, and a body
 //! `Expr`, but no source coordinates (see `crates/neume-dsl/src/ast.rs`).
@@ -34,25 +34,21 @@
 //! feature transitively activates `panproto-grammars/default`,
 //! pulling in 11 mainstream-programming grammars beyond the 9 we
 //! actually use). For the native neume case there is no need to
-//! involve panproto at all — `neume-grammar` already exports the
+//! involve panproto at all: `neume-grammar` already exports the
 //! tree-sitter `Language` directly.
 //!
-//! The foreign-view path (Lilypond, Tidal, etc.) still goes through
-//! the panproto registry today because each foreign view requires a
-//! different grammar; that path is the natural place to bear the
-//! aggregated-registry cost while panproto issue #114 is open and the
-//! per-grammar-tree-sitter alternative is unscoped. See
+//! The foreign-view path (Lilypond, Tidal, etc.) goes through the
+//! panproto registry because each view requires a different grammar.
+//! See
 //! `notes/playback-highlight-plan.md` for the dispatch architecture.
 //!
 //! ## Output shape
 //!
 //! Each entry is a `(voice_name, SourceSpan)` pair. The span is the
-//! byte range of the full `voice NAME on BUS = BODY` declaration —
-//! the coarse granularity the TUI uses for its first cut of the
-//! highlight: when any of a voice's events fires during playback,
-//! the whole voice line lights up. The data type does not change
-//! when a future refinement attaches per-mini-token spans; consumers
-//! of [`voice_spans`] can swap the granularity in place.
+//! byte range of the full `voice NAME on BUS = BODY` declaration,
+//! the granularity the TUI uses for highlighting. When any event in
+//! a voice fires, the whole voice line lights up. Consumers treat the
+//! span granularity as opaque.
 //!
 //! ## Determinism
 //!
@@ -77,7 +73,7 @@ use crate::mini::linear_event_token_offsets;
 /// per-token spans here. Voices whose body uses complex
 /// mini-notation (brackets, multipliers, slowdowns) or is an
 /// expression (let-references, lens chains, combinators) are
-/// absent from this map — the TUI then falls back to the
+/// absent from this map: the TUI then falls back to the
 /// voice-level coarse highlight returned by [`voice_spans`].
 pub type VoiceEventSpans = BTreeMap<String, Vec<SourceSpan>>;
 
@@ -115,7 +111,7 @@ pub fn voice_spans(source: &str) -> Vec<(String, SourceSpan)> {
 /// Set up a tree-sitter parser with `neume_grammar::LANGUAGE` and
 /// parse `source`. Returns `None` on linkage failure (the language
 /// pointer is invalid for this tree-sitter ABI) or on a parser
-/// timeout/cancellation — both of which are degenerate cases that
+/// timeout/cancellation: both of which are degenerate cases that
 /// indicate misconfiguration, not user input we should crash on.
 fn parse_to_tree(source: &str) -> Option<Tree> {
     let mut parser = Parser::new();
@@ -147,11 +143,10 @@ fn parse_to_tree(source: &str) -> Option<Tree> {
 /// field resolves to a valid UTF-8 identifier with a non-empty byte
 /// range.
 ///
-/// We descend into every named child (rather than special-casing
-/// only the top-level `source_file` -> `voice_decl` path) so future
-/// grammar extensions that nest `voice_decl` inside module bodies
-/// or section blocks don't silently drop those voices from the
-/// highlight. The cost is proportional to AST size and runs only
+/// We descend into every named child rather than special-casing the
+/// top-level `source_file` -> `voice_decl` path. This includes nested
+/// `voice_decl` nodes inside module bodies or section blocks. The
+/// cost is proportional to AST size and runs only
 /// when the user is editing native `.neu` source; in practice it's
 /// well under a millisecond for the microhouse-scale fixtures the
 /// TUI exercises.
@@ -177,7 +172,7 @@ fn walk_for_voice_decls(node: Node<'_>, src_bytes: &[u8], out: &mut Vec<(String,
 /// `name` identifier field plus the surrounding declaration byte
 /// range.
 ///
-/// `bus` and `body` are deliberately not read here — the only
+/// `bus` and `body` are deliberately not read here: the only
 /// consumer of this output (the TUI's playback highlight) needs the
 /// voice name to look up the schedule entry, and the span to know
 /// what to paint. The `bus` and `body` are reachable from the
@@ -236,16 +231,16 @@ fn voice_decl_entry(node: Node<'_>, src_bytes: &[u8]) -> Option<(String, SourceS
 /// active, the TUI's source pane displays foreign text but the
 /// canonical neume body is preserved *verbatim* inside that
 /// foreign text. The per-event token offsets *within the body
-/// string* are identical to the neume case — only the body's
+/// string* are identical to the neume case: only the body's
 /// absolute byte position in the displayed source is different.
 /// A view-aware projection therefore re-uses this function's
 /// output by shifting every relative span by the body's start in
 /// the active view. See `notes/playback-highlight-plan.md` for the
 /// architecture.
 ///
-/// Lilypond and (eventually) MusicXML views translate the body to
-/// real music notation; they require a separate per-event emit
-/// projection map (also documented in the plan).
+/// Lilypond translates the body to music notation and therefore uses
+/// a separate per-event emit projection map. MusicXML projection is
+/// outside this source-span walker.
 #[must_use]
 pub fn voice_event_spans(source: &str) -> VoiceEventSpans {
     if source.trim().is_empty() {
@@ -431,7 +426,7 @@ mod tests {
 
     #[test]
     fn voice_event_spans_omits_voices_with_expression_bodies() {
-        // An expression body is not a mini_string — the linear path
+        // An expression body is not a mini_string: the linear path
         // doesn't apply.
         let src = "let kick_pat = \"bd ~ bd ~\"\n\
                    voice kick on drums = kick_pat\n";

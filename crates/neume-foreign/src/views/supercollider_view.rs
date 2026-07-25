@@ -1,10 +1,10 @@
-//! SuperCollider view — fully grammar-driven emit.
+//! SuperCollider view: fully grammar-driven emit.
 //!
 //! Canonical neume markers ride inside `// @neume voice ...`
 //! single-line comments. Emit builds a
 //! [`panproto_schema::AbstractSchema`] over the registered
-//! `supercollider` grammar — one `line_comment` vertex per marker
-//! line — and runs it through
+//! `supercollider` grammar, one `line_comment` vertex per marker
+//! line, and runs it through
 //! [`panproto_parse::ParserRegistry::pretty_with_protocol`]. No
 //! `format!`-as-codegen, no `push_str`. Building marker text into a
 //! `literal-value` constraint is the explicit R2 exception (see

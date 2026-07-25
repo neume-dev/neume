@@ -22,9 +22,8 @@
 //! in RMS mode - and drives both channels with the same gain
 //! reduction (the standard behavior for a stereo bus compressor). A
 //! mono sum would let an L-only or `l = -r` signal cancel to near
-//! zero and escape compression; the link functions do not. A future
-//! `Compressor::set_link` method can expose unlinked / mid-side
-//! variants.
+//! zero and escape compression; the link functions do not. The
+//! compressor uses linked peak or RMS detection.
 //!
 //! Sidechain input: [`Compressor::process_frame_with_sidechain`]
 //! takes an external `(l, r)` pair to drive the detector while the

@@ -3,22 +3,22 @@
 //!
 //! Covers the full grammar surface:
 //!
-//! * **Atoms** — `event` (with optional `:sample_index`), `number`,
+//! * **Atoms**: `event` (with optional `:sample_index`), `number`,
 //!   `rest` (`~`), `elongation` (`_`).
-//! * **Grouping** — `[...]` (sub-sequence within one slot),
+//! * **Grouping**: `[...]` (sub-sequence within one slot),
 //!   `<...>` (alternation: one element per parent slot, cycling),
 //!   `{...}%n` (polymetric: overlay scaled to ratio).
-//! * **Suffixes** —
+//! * **Suffixes**:  //!   `*n` (repeat n times within slot),
 //!   `*n` (repeat n times within slot),
 //!   `/n` (stretch to n slots),
 //!   `@n` (weight n: occupies n of the sequence's W total weight units),
 //!   `!n` (literal n copies of the step),
-//!   `?p` (probability — emitted deterministically against the
+//!   `?p` (probability: emitted deterministically against the
 //!   pattern's PRNG seed; the seed is part of the bridge context),
 //!   `%n` (polymeter ratio on `polymetric`),
 //!   `(k,n,?rot)` (Euclidean rhythm: k beats over n steps via
 //!   Bjorklund's algorithm).
-//! * **Dot-grouping** — `a . b c` is parsed as flat children at the
+//! * **Dot-grouping**: `a . b c` is parsed as flat children at the
 //!   schema level; we recover the boundary by inspecting which child
 //!   indices the source-byte `.` token falls between.
 //!
@@ -38,7 +38,7 @@
 //! literal `,`; this bridge does so for `polymetric` (where the
 //! comma is semantically load-bearing for stack overlay) and treats
 //! plain `group` (`[...]`) as a pure sequence (which matches Tidal's
-//! Haskell-side default — `,` inside `[]` is rare and is replaced by
+//! Haskell-side default: `,` inside `[]` is rare and is replaced by
 //! `{}` in modern usage).
 
 use neume_core::articulation::EventDecoration;
@@ -68,7 +68,7 @@ pub enum TidalMiniFullError {
     InvalidMidi(String),
 }
 
-/// Mini-notation AST node — a faithful Rust reflection of the
+/// Mini-notation AST node: a faithful Rust reflection of the
 /// `tidal_mini` grammar's structural shape.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MiniNode {
@@ -84,15 +84,15 @@ pub enum MiniNode {
     Number(f64),
     /// A rest (`~`).
     Rest,
-    /// An elongation token (`_`) — extends the previous step's slot.
+    /// An elongation token (`_`): extends the previous step's slot.
     Elongation,
     /// A sequence of children dividing one slot equally
     /// (`a b c` at the top level, or `[a b c]`).
     Sequence(Vec<MiniNode>),
-    /// An alternation `<a b c>` — one child per outer cycle, rotating.
+    /// An alternation `<a b c>`: one child per outer cycle, rotating.
     /// The bridge cycles through children deterministically.
     Alternation(Vec<MiniNode>),
-    /// A polymetric `{a b, c d}%n` — every sub-pattern is overlaid,
+    /// A polymetric `{a b, c d}%n`: every sub-pattern is overlaid,
     /// each scaled so its `cycle_ticks` equals `n` slot-widths of the
     /// outer span. `subdivision = None` means use the first
     /// sub-pattern's length as the ratio.
@@ -102,24 +102,24 @@ pub enum MiniNode {
         /// Optional `%n` ratio.
         subdivision: Option<u32>,
     },
-    /// `*n` — repeat the inner pattern `n` times within one slot.
+    /// `*n`: repeat the inner pattern `n` times within one slot.
     Repeat(Box<MiniNode>, f64),
-    /// `/n` — slow the inner pattern to `n` slot-widths.
+    /// `/n`: slow the inner pattern to `n` slot-widths.
     Divide(Box<MiniNode>, f64),
-    /// `@n` — give the inner pattern `n` weight units.
+    /// `@n`: give the inner pattern `n` weight units.
     Elongate(Box<MiniNode>, f64),
-    /// `!n` — emit `n` literal copies of the inner pattern.
+    /// `!n`: emit `n` literal copies of the inner pattern.
     Replicate(Box<MiniNode>, u32),
-    /// `?p` — emit with probability `p` (default 0.5).
+    /// `?p`: emit with probability `p` (default 0.5).
     Probability(Box<MiniNode>, f64),
-    /// `(k,n,?rot)` — Euclidean rhythm: `k` beats over `n` steps,
+    /// `(k,n,?rot)`: Euclidean rhythm: `k` beats over `n` steps,
     /// optionally rotated by `rot`.
     Euclidean {
         /// Inner step pattern.
         inner: Box<MiniNode>,
-        /// `k` — beats.
+        /// `k`: beats.
         beats: u32,
-        /// `n` — steps.
+        /// `n`: steps.
         steps: u32,
         /// Optional rotation in steps.
         rotation: Option<u32>,
@@ -169,7 +169,7 @@ fn ordered_structural_children<'a>(schema: &'a Schema, parent_id: &str) -> Vec<&
             continue;
         }
         // Skip the `name` / `sample` / `subdivision` / `beats` / `steps`
-        // edges that are field-named per the grammar — those carry
+        // edges that are field-named per the grammar: those carry
         // semantic content for the event/euclid/polymetric, not
         // structural sequence membership.
         if matches!(
@@ -432,7 +432,7 @@ impl Default for EvalContext {
 
 impl EvalContext {
     fn next_u64(&mut self) -> u64 {
-        // SplitMix64 — high-quality, deterministic, no external state.
+        // SplitMix64: high-quality, deterministic, no external state.
         self.seed = self.seed.wrapping_add(0x9E3779B97F4A7C15);
         let mut z = self.seed;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
@@ -761,7 +761,7 @@ mod tests {
 
     #[test]
     fn elongation_extends_preceding_step() {
-        // bd _ sn: bd takes 2 weights, sn takes 1 — total 3. bd
+        // bd _ sn: bd takes 2 weights, sn takes 1: total 3. bd
         // spans 2/3 of BAR, sn spans 1/3.
         let schema = parse_tidal("bd _ sn");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
@@ -774,7 +774,7 @@ mod tests {
 
     #[test]
     fn group_acts_as_nested_sequence_in_slot() {
-        // [bd sn] inside a parent slot — at the top level the group
+        // [bd sn] inside a parent slot: at the top level the group
         // IS the only step, so it spans the whole bar.
         let schema = parse_tidal("[bd sn]");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
@@ -785,7 +785,7 @@ mod tests {
 
     #[test]
     fn group_nested_in_sequence_takes_one_slot() {
-        // bd [sn cp] — 2 slots. Slot 0 = bd (full); slot 1 = [sn cp]
+        // bd [sn cp]: 2 slots. Slot 0 = bd (full); slot 1 = [sn cp]
         // which divides its half-bar into two quarter-bars.
         let schema = parse_tidal("bd [sn cp]");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
@@ -806,7 +806,7 @@ mod tests {
 
     #[test]
     fn repeat_suffix_subdivides_slot() {
-        // bd*4 — four kicks in one bar.
+        // bd*4: four kicks in one bar.
         let schema = parse_tidal("bd*4");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pat.len(), 4);
@@ -854,7 +854,7 @@ mod tests {
 
     #[test]
     fn elongate_suffix_changes_weight_in_sequence() {
-        // bd@3 sn — bd gets 3 weights, sn 1, total 4. bd spans 3/4 of BAR.
+        // bd@3 sn: bd gets 3 weights, sn 1, total 4. bd spans 3/4 of BAR.
         let schema = parse_tidal("bd@3 sn");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pat.len(), 2);
@@ -865,7 +865,7 @@ mod tests {
 
     #[test]
     fn probability_suffix_is_deterministic_given_seed() {
-        // bd? — with the default seed, the outcome is deterministic.
+        // bd?: with the default seed, the outcome is deterministic.
         // Two invocations of the bridge on the same source must produce
         // the same pattern.
         let schema = parse_tidal("bd?");
@@ -876,7 +876,7 @@ mod tests {
 
     #[test]
     fn euclidean_three_in_eight_emits_three_events() {
-        // bd(3,8) — three kicks distributed across eight slots.
+        // bd(3,8): three kicks distributed across eight slots.
         let schema = parse_tidal("bd(3,8)");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pat.len(), 3, "expected 3 beats from euclidean (3,8)");
@@ -903,11 +903,11 @@ mod tests {
 
     #[test]
     fn bjorklund_correctness_on_canonical_patterns() {
-        // (3, 8) — classic "tresillo" rhythm.
+        // (3, 8): classic "tresillo" rhythm.
         let p = bjorklund(3, 8);
         assert_eq!(p.iter().filter(|x| **x).count(), 3);
         assert_eq!(p.len(), 8);
-        // (5, 8) — Cuban "cinquillo".
+        // (5, 8): Cuban "cinquillo".
         let p = bjorklund(5, 8);
         assert_eq!(p.iter().filter(|x| **x).count(), 5);
         // Degenerate cases.
@@ -917,7 +917,7 @@ mod tests {
 
     #[test]
     fn deeply_nested_pattern_evaluates_cleanly() {
-        // bd [sn [cp hh] sn] bd — a 3-level nesting.
+        // bd [sn [cp hh] sn] bd: a 3-level nesting.
         let schema = parse_tidal("bd [sn [cp hh] sn] bd");
         let pat = tidal_mini_to_annotated_pattern(&schema).unwrap();
         // Total events: bd + sn + cp + hh + sn + bd = 6.

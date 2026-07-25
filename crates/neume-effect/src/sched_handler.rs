@@ -14,7 +14,7 @@
 //! # Mathematical content
 //!
 //! After any well-typed sequence of `advance` calls with
-//! non-negative `n`, the tick counter is non-decreasing — the
+//! non-negative `n`, the tick counter is non-decreasing: the
 //! standard monotonicity invariant of a forward-only scheduler.
 //! Furthermore, advance composes additively:
 //!

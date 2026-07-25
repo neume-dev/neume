@@ -6,8 +6,8 @@
 //! A *Grothendieck fibration* `p : E → B` is a functor whose strict structure
 //! lets one *lift* a base arrow `f : b₁ → b₂` to a *cartesian* arrow above it.
 //! In our case the base `B` is the category of Genres (objects are Genre
-//! values; the only arrow we care about for now is identity, plus the
-//! three-way pushout described below) and the total category `E` is the
+//! values; its arrows are identity and the three-way pushout described
+//! below) and the total category `E` is the
 //! category of *bundles* (resolved per-axis trait-object collections).
 //!
 //! Three operations and two equations:
@@ -26,7 +26,7 @@
 //! Axioms:
 //!
 //! - `round_trip`: `project(lift(g)) = g`. Lifting is a section of the
-//!   forgetful projection — bundle construction is total information.
+//!   forgetful projection: bundle construction is total information.
 //! - `colimit_preservation`:
 //!   `lift(pushout(g1, g2)) = pushout_bundle(lift(g1), lift(g2))`.
 //!   The fibration is colimit-preserving on the Genre pushout, so a Genre

@@ -542,7 +542,7 @@ impl crate::registry::Lens for PushPull {
 
 /// Construct a registry populated with every built-in lens.
 #[must_use]
-/// `color(notes: list<int>, chance: f64, seed?: u64)` — probabilistic
+/// `color(notes: list<int>, chance: f64, seed?: u64)`: probabilistic
 /// per-event pitch substitution.
 pub struct Color;
 impl crate::registry::Lens for Color {
@@ -576,7 +576,7 @@ impl crate::registry::Lens for Color {
 }
 
 /// `density(notes: list<int>, grid: u32, density: f64, velocity: u32,
-/// seed?: u64)` — deterministic per-seed pattern emission.
+/// seed?: u64)`: deterministic per-seed pattern emission.
 ///
 /// As a registry Lens, density *ignores* the input pattern and
 /// produces its output from the parameters alone. Composes
@@ -617,7 +617,7 @@ impl crate::registry::Lens for Density {
     }
 }
 
-/// `note_walk(step: i32, [lo: i32, hi: i32], [seed: u64])` — walk
+/// `note_walk(step: i32, [lo: i32, hi: i32], [seed: u64])`: walk
 /// each event's pitch by `±step` semitones reflecting off `[lo, hi]`.
 ///
 /// Use as a melodic-drift lens on a deterministic sequencer pattern,

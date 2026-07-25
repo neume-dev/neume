@@ -4,7 +4,7 @@
 //! `Bus` and `Port` values can flow through `panproto-lens`,
 //! `panproto-mig`, and `panproto-vcs` pipelines without ad-hoc serialisation. The protocol is open
 //! (`obj_kinds` and `edge_rules` empty), which permits any vertex/edge
-//! kind — the discipline is provided by the construction here.
+//! kind: the discipline is provided by the construction here.
 //!
 //! ### Port schema
 //!
@@ -14,7 +14,7 @@
 //!
 //! ### TypedBus schema
 //!
-//! Tagged-union shape — one record per `TypedBus` variant:
+//! Tagged-union shape: one record per `TypedBus` variant:
 //!
 //! - `typed_bus` (record, the union)
 //! - `typed_bus.hole` (record): edge `kind` → port-kind
@@ -32,7 +32,7 @@ use panproto_schema::{Protocol, Schema, SchemaBuilder, SchemaError};
 
 use crate::port::PORT_KIND_VARIANTS;
 
-/// Build the canonical `neume_bus` Protocol — an open protocol with no
+/// Build the canonical `neume_bus` Protocol: an open protocol with no
 /// per-kind constraints; the builder's structural construction is the
 /// discipline.
 #[must_use]

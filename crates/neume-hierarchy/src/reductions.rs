@@ -1,13 +1,13 @@
-//! Reductions on [`FreeHierarchy<E>`] — folds plus structural
+//! Reductions on [`FreeHierarchy<E>`]: folds plus structural
 //! transforms that preserve the algebraic shape.
 //!
 //! Every reduction in this module is either:
 //!
-//! * A **catamorphic projection** — a fold into a smaller value type
+//! * A **catamorphic projection**: a fold into a smaller value type
 //!   (`Vec<E>`, `usize`, ...). These satisfy: same input always
 //!   yields the same output, and the output is determined by the
 //!   `(leaf, node)` semantic algebra alone.
-//! * A **structural transform** — a `FreeHierarchy<E> →
+//! * A **structural transform**: a `FreeHierarchy<E> →
 //!   FreeHierarchy<E>` rewrite that satisfies an explicit law
 //!   relating the input and output shapes. Stated per-function.
 
@@ -71,7 +71,7 @@ pub fn depth<E>(h: &FreeHierarchy<E>) -> usize {
 ///
 /// [`ReductionError::BadParam`] if `d == 0` for a non-leaf input;
 /// pruning to depth 0 of a non-leaf would discard every event,
-/// which is rarely the user's intent — prefer `events(h)[0]`
+/// which is rarely the user's intent: prefer `events(h)[0]`
 /// explicitly. Pruning a leaf at any depth is allowed and returns
 /// the leaf unchanged.
 pub fn prune_to_depth<E: Clone>(
@@ -156,7 +156,7 @@ pub fn collapse_unary_chains<E: Clone>(h: &FreeHierarchy<E>) -> FreeHierarchy<E>
                         children: inner_children.clone(),
                     },
                     leaf @ FreeHierarchy::Leaf(_) => {
-                        // Don't fuse a leaf upward — leaves keep their
+                        // Don't fuse a leaf upward: leaves keep their
                         // identity and the parent's label is dropped
                         // when its only child is a leaf. (Alternative
                         // contracts are possible; this one preserves

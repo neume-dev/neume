@@ -3,7 +3,7 @@
 //! Writes a single-part [`Pattern<MidiEvent>`] (or a multi-voice ordered set) as
 //! a `score-partwise` MusicXML 4.0 document. Every byte is emitted
 //! through `quick_xml::Writer` operating on a typed
-//! `quick_xml::events::Event` stream — the AST-emission pipeline
+//! `quick_xml::events::Event` stream: the AST-emission pipeline
 //! specialised to XML. No `format!`-as-source, no string
 //! concatenation against the output buffer.
 //!

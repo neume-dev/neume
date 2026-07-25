@@ -63,7 +63,7 @@ impl HandlerError {
 /// effect from a family or kind the handler doesn't support should be passed
 /// upstream via [`HandlerError::Unhandled`]. Handler composition (run
 /// `handler_a` first, fall back to `handler_b` when unhandled) is the
-/// canonical pattern for combining handlers — see [`Chain`].
+/// canonical pattern for combining handlers: see [`Chain`].
 pub trait Handler: Send {
     /// Interpret the supplied effect.
     ///

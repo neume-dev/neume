@@ -1,11 +1,11 @@
-//! Tidal Cycles view — fully grammar-driven emit, real Tidal parse.
+//! Tidal Cycles view: fully grammar-driven emit, real Tidal parse.
 //!
 //! ## Emit
 //!
 //! `emit` builds a single [`panproto_schema::AbstractSchema`] over
 //! the registered `haskell` grammar covering the entire Tidal
-//! program — the `setcps (N/60/4)` tempo preamble, every
-//! `p "name" $ s "..." # bus "..."` binding — and runs it through
+//! program: the `setcps (N/60/4)` tempo preamble, every
+//! `p "name" $ s "..." # bus "..."` binding, and runs it through
 //! [`panproto_parse::ParserRegistry::pretty_with_protocol`]. No
 //! `format!`, no `push_str`. The Haskell grammar uses named-field
 //! edges (`constructor`/`argument` on `apply`,
@@ -33,7 +33,7 @@
 //!
 //! `parse` delegates to the existing
 //! [`crate::bridges::tidal_full::tidal_to_connections`] schema
-//! walker — same grammar, same canonical Tidal idioms it has
+//! walker: same grammar, same canonical Tidal idioms it has
 //! always recognised (`p "name"` / `d1` channel bindings, the `s`
 //! / `n` / `note` / `sound` / `neume` pattern-source functions,
 //! the `$`-chained transform stack, the `#`-chained control
@@ -176,7 +176,7 @@ enum AppFn<'a> {
 }
 
 enum AppArg {
-    /// `arg "literal-text-incl-quotes"`  — a `literal` -> `string` chain.
+    /// `arg "literal-text-incl-quotes"`: a `literal` -> `string` chain.
     StringLit(String),
 }
 
@@ -474,7 +474,7 @@ fn quote(s: &str) -> String {
 /// an expression and rides the `neume "..."` sentinel.
 ///
 /// No string-prefix or quote-detection heuristics on the body
-/// text — the grammar tells us what shape it is.
+/// text: the grammar tells us what shape it is.
 fn decompose_body(body: &str) -> (String, String) {
     if body_is_mini_string(body) {
         // The inner content is the mini-source we want as the `s`
@@ -579,7 +579,7 @@ fn mini_string_inner(body: &str) -> Option<String> {
 fn neume_probe(body: &str) -> String {
     // The probe text is built by concatenation here because we are
     // synthesising *neume* source for the registered neume grammar
-    // to parse — this is encoding into a grammar's input, not
+    // to parse: this is encoding into a grammar's input, not
     // pattern-matching a grammar's output. Compare with the
     // strictly forbidden case: scanning Tidal source for `setcps `
     // by string prefix.
@@ -675,10 +675,10 @@ fn recompose_body(source_fn: &str, mini_source: &str) -> String {
 ///
 /// Two equivalent shapes are recognised, both purely structural:
 ///
-/// - `setcps (<bpm> / 60 / 4)` — idiomatic parenthesised form. In
+/// - `setcps (<bpm> / 60 / 4)`: idiomatic parenthesised form. In
 ///   the haskell AST this is `apply(function=variable("setcps"),
 ///   argument=parens(infix_chain))`.
-/// - `setcps $ <bpm> / 60 / 4` — workspace's own emit form (see
+/// - `setcps $ <bpm> / 60 / 4`: workspace's own emit form (see
 ///   `emit_inner`). In the AST: `infix(left=variable("setcps"),
 ///   operator="$", right=infix_chain)`.
 ///

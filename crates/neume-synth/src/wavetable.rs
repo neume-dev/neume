@@ -139,7 +139,7 @@ pub struct Wavetable {
 }
 
 impl Wavetable {
-    /// Construct a single-frame table (the legacy shape).
+    /// Construct a single-frame table.
     pub fn single(frame: WavetableFrame, frame_len: usize) -> Self {
         Self {
             frames: vec![frame],
@@ -283,7 +283,7 @@ impl WavetableRegistry {
     }
 
     /// Build the standard table set. The first 8 IDs match the
-    /// legacy single-cycle catalogue (sine, saw, square, triangle,
+    /// single-cycle catalogue (sine, saw, square, triangle,
     /// 4 additive harmonic blends). IDs 8..14 are new multi-frame
     /// MORPHING tables - the flagship feature wavetable synths
     /// are best known for.
@@ -418,9 +418,8 @@ pub struct WavetableVoice {
     pan_l: f32,
     pan_r: f32,
     note: u8,
-    /// Z position used by the morphing read. Defaults to
-    /// `patch.wavetable_pos`; in a future revision the mod matrix
-    /// can write to it per-block for animated morph effects.
+    /// Z position used by the morphing read. It is initialized from
+    /// `patch.wavetable_pos` and remains fixed between note triggers.
     z_pos: f32,
     samples_since_trigger: u32,
     /// Audible default used when a registry lookup finds neither the

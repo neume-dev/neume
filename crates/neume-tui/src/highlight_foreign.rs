@@ -10,14 +10,9 @@
 //! [`crate::highlight`] tokeniser, so the TUI palette stays consistent
 //! across views.
 //!
-//! Rationale: tree-sitter highlighting through panproto-grammars is
-//! the strategic endpoint, but the editor pane needs *some*
-//! highlighting today for every supported language so the user can
-//! visually distinguish keywords, comments, strings, and numbers
-//! while authoring in any view. The regex tokeniser here mirrors the
-//! native highlighter's approach so the two stay structurally
-//! parallel; switching to tree-sitter later is a pure replacement of
-//! [`highlight_lines`] without touching call-sites.
+//! The regex tokeniser gives each authoring view consistent keyword,
+//! comment, string, number, and operator roles without coupling the
+//! editor widget to a particular parser implementation.
 
 use std::sync::OnceLock;
 

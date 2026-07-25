@@ -4,12 +4,12 @@
 //!
 //! The mathematical structure (panproto/panproto#102):
 //!
-//! 1. Build an [`AbstractSchema`] over the Lilypond grammar — vertex
+//! 1. Build an [`AbstractSchema`] over the Lilypond grammar: vertex
 //!    kinds, `child_of` edges, leaf `literal-value` constraints only.
 //!    No layout decoration (no `start-byte`, no `interstitial-*`, no
 //!    `chose-alt-*`).
 //! 2. Call [`ParserRegistry::pretty_with_protocol`], which is the
-//!    canonical pretty-printer `pretty = emit ∘ decorate` — the right
+//!    canonical pretty-printer `pretty = emit ∘ decorate`: the right
 //!    inverse of the forgetful functor `U: DecoratedSchema → AbstractSchema`.
 //!
 //! `pretty` satisfies the section law `U ∘ decorate = id_AST` and the
@@ -301,8 +301,8 @@ impl LilypondToken {
 /// Encode an articulation as the tokens Lilypond uses for it.
 ///
 /// Returns the trailing tokens that follow a note's duration. `None`
-/// only for `Grace`, which is structurally a *prefix* not a suffix
-/// — see [`grace_prefix_tokens`].
+/// only for `Grace`, which is structurally a *prefix*, not a suffix.
+/// See [`grace_prefix_tokens`].
 ///
 /// Full encoding table:
 ///

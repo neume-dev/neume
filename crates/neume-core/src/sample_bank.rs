@@ -241,8 +241,8 @@ mod tests {
         let r = GeneralMidiDrumResolver;
         let s = SampleBankRef::new("dirt-samples", "bd");
         let pitch = r.resolve(&s).unwrap();
-        // A future MidiEvent variant carrying `sample: Option<SampleBankRef>`
-        // would set both `pitch` and `sample` from the resolver call.
+        // A sample-aware event carrier sets both `pitch` and `sample`
+        // from the resolver call.
         // The "bankOf" projection reads the carrier's sample field back;
         // its identity-preservation is enforced by construction (the
         // field is the source of truth, never derived from the pitch).

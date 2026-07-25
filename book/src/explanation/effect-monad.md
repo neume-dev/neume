@@ -10,7 +10,7 @@ The advantage is composability: you can swap one handler for another (a denote h
 
 ## The Effect theory
 
-Seven families, declared as sorts in `effect_theory()` at [`crates/neume-effect/src/effect.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-effect/src/effect.rs):
+Eight families, declared as sorts in `effect_theory()` at [`crates/neume-effect/src/effect.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-effect/src/effect.rs):
 
 | Sort | What its operations do |
 | --- | --- |
@@ -21,6 +21,7 @@ Seven families, declared as sorts in `effect_theory()` at [`crates/neume-effect/
 | `kernel` | Run an improv-kernel step (state read / write, branch, commit). |
 | `recipe` | Look up a recipe by axis name. |
 | `bus` | Route a value to a bus or read a bus parameter. |
+| `param` | Set a parameter once or automate it across tick ranges. |
 
 Each operation is an `Effect` value carrying:
 
@@ -29,7 +30,7 @@ Each operation is an `Effect` value carrying:
 - Arguments (a `Vec<Value>` where `Value` is the universal panproto-expr value type).
 - A return-sort tag.
 
-The Theory's signature is the disjoint union of the seven families' operation lists. The Theory's equations include the standard monad laws, inherited from `neume_cat::theories::monad::theory`.
+The Theory's signature is the disjoint union of the eight families' operation lists. The Theory's equations include the standard monad laws, inherited from `neume_cat::theories::monad::theory`.
 
 ## The free monad
 
@@ -92,9 +93,10 @@ Tested at [`crates/neume-effect/tests/end_to_end.rs`](https://github.com/aaronst
 
 ## Why algebraic effects
 
-The legacy implementation had four interpreters (kernel free-monad, schedule evaluator, bridge interpreter, denote-to-schema). Each was bespoke; each duplicated the monadic machinery. Refactoring meant touching four places.
-
-The effect-monad implementation collapses them to one generic kernel + per-family handlers. New effects are new handlers, not new interpreters. Effect interactions (e.g. a kernel step that schedules an event) compose through `Chain` rather than through cross-interpreter calls.
+The evaluator has one generic kernel plus per-family handlers. Each handler owns one effect
+family's behavior, and `Chain` combines those handlers through fall-through dispatch. Adding an
+effect extends the relevant handler without duplicating the sequencing machinery. Effect
+interactions, such as a kernel step that schedules an event, compose through the same chain.
 
 The downside is one layer of indirection at every `Perform`: the kernel dispatches through a trait-object call. The handlers are designed to be cheap-to-dispatch (the family tag is checked first; mismatches reject fast).
 
@@ -129,6 +131,6 @@ The `branch :tag` / `commit :tag` operations open alternative continuations in t
 ## See also
 
 - [Reference: effect families](../reference/effect-families.md)
-- [Explanation: semantics — effect monad](./semantics/07-effects.md) for the formal treatment.
+- [Explanation: semantics: effect monad](./semantics/07-effects.md) for the formal treatment.
 - [Reference: declarations (improv kernel)](../reference/declarations.md)
 - Implementation: [`crates/neume-effect/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-effect).

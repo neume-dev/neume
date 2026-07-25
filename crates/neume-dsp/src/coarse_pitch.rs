@@ -2,7 +2,7 @@
 //! crossfaded read heads.
 //!
 //! The classical SuperDirt `coarse` semantic is "step the sample
-//! through the buffer every `coarse` samples" — a sample-rate-style
+//! through the buffer every `coarse` samples": a sample-rate-style
 //! downsampling whose pitch artefact is the desired effect. We
 //! implement the equivalent at standard rate via a granular delay
 //! line: two read heads spaced half a grain apart traverse a 200 ms
@@ -118,7 +118,7 @@ impl CoarsePitch {
         let (la, ra) = sample_at(&self.buffer, cap, self.read_a);
         let (lb, rb) = sample_at(&self.buffer, cap, self.read_b);
 
-        // Crossfade weights — Hann window.
+        // Crossfade weights: Hann window.
         let wa = hann(self.read_a / self.grain_samples);
         let wb = hann(self.read_b / self.grain_samples);
 
@@ -187,7 +187,7 @@ mod tests {
         let mut cp = CoarsePitch::new(48_000.0);
         cp.set_params(CoarsePitchParams { semitones: 12.0 });
         // After feeding many samples, the output is no longer
-        // identity — it's pitched up by an octave.
+        // identity: it's pitched up by an octave.
         let mut last = (0.0, 0.0);
         for i in 0..2000 {
             let phase = (i as f32) * 0.001;

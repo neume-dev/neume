@@ -42,22 +42,22 @@ pub enum Direction {
     Decrescendo,
 }
 
-/// A dynamic symbol — either a discrete level or a gradual transition.
+/// A dynamic symbol: either a discrete level or a gradual transition.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Dynamic {
-    /// `pp` — pianissimo (very soft).
+    /// `pp`: pianissimo (very soft).
     Pianissimo,
-    /// `p` — piano (soft).
+    /// `p`: piano (soft).
     Piano,
-    /// `mp` — mezzo-piano (moderately soft).
+    /// `mp`: mezzo-piano (moderately soft).
     MezzoPiano,
-    /// `mf` — mezzo-forte (moderately loud).
+    /// `mf`: mezzo-forte (moderately loud).
     MezzoForte,
-    /// `f` — forte (loud).
+    /// `f`: forte (loud).
     Forte,
-    /// `ff` — fortissimo (very loud).
+    /// `ff`: fortissimo (very loud).
     Fortissimo,
-    /// `fff` — fortississimo (extremely loud).
+    /// `fff`: fortississimo (extremely loud).
     Fortississimo,
     /// Open a hairpin (linear ramp) in the named direction.
     HairpinStart(Direction),

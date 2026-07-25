@@ -4,7 +4,7 @@
 //! given an `Env` of named bindings and a primitive registry, each
 //! call to [`eval`] reduces one expression to a [`Value`]. The
 //! supported operations cover the closed subset of the DSL's
-//! expression surface that has a single canonical meaning today:
+//! expression surface that has a single canonical meaning:
 //!
 //! - numeric / string / symbol / pitch / fraction literals
 //! - identifier and qualified-identifier lookup

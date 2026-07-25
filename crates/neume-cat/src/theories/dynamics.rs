@@ -8,7 +8,7 @@
 //! [`neume_core::DynamicTimeline`] sorts by tick at construction).
 //!
 //! This makes `Marks` a free commutative monoid on `(Tick, Dynamic)`
-//! pairs — equivalently the natural-number-valued counting measure
+//! pairs: equivalently the natural-number-valued counting measure
 //! over the discrete set `Tick × Dynamic` (every multiset is finite).
 
 use panproto_gat::{Equation, Operation, Sort, SortExpr, Term, Theory};

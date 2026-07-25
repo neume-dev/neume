@@ -4,6 +4,7 @@
 //! resolver.
 
 use neume_tui::theme::{Role, Theme};
+use ratatui::style::Color;
 
 const ALL_ROLES: &[Role] = &[
     Role::Background,
@@ -113,4 +114,43 @@ fn fresh_app_has_default_theme() {
     for role in ALL_ROLES {
         let _ = app.theme.style(*role);
     }
+}
+
+#[test]
+fn app_loads_theme_from_toml_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("theme.toml");
+    std::fs::write(
+        &path,
+        "[colors]\naccent_voice = \"#123456\"\nbg = \"#010203\"\n",
+    )
+    .unwrap();
+    let mut app = neume_tui::App::new();
+
+    app.load_theme_path(&path);
+
+    assert_eq!(
+        app.theme.palette().accent_voice,
+        Color::Rgb(0x12, 0x34, 0x56)
+    );
+    assert_eq!(app.theme.palette().bg, Color::Rgb(0x01, 0x02, 0x03));
+    assert!(!app.snapshot.last_message().unwrap().error);
+}
+
+#[test]
+fn bad_theme_falls_back_to_default_with_status_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bad-theme.toml");
+    std::fs::write(&path, "[colors]\naccent_voice = \"not-a-color\"\n").unwrap();
+    let mut app = neume_tui::App::new();
+
+    app.load_theme_path(&path);
+
+    assert_eq!(
+        app.theme.palette().accent_voice,
+        Theme::default().palette().accent_voice
+    );
+    let message = app.snapshot.last_message().unwrap();
+    assert!(message.error);
+    assert!(message.text.contains("using default"));
 }

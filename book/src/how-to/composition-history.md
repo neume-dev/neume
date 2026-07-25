@@ -107,4 +107,4 @@ This prints the first revision on the path where `stmt.4` exists.
 
 - [Reference: CLI (`history`)](../reference/cli.md)
 - [Explanation: composition history and merge](../explanation/composition-history.md)
-- [Explanation: semantics — history](../explanation/semantics/10-history.md)
+- [Explanation: semantics: history](../explanation/semantics/10-history.md)

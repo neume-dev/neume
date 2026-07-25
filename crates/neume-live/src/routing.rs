@@ -533,9 +533,8 @@ impl MixDown {
             if group.mute && !group.solo {
                 continue;
             }
-            // Effects on the group bus are future wiring; for now the
-            // bus is the raw sum. Apply group fader + pan and mix
-            // into the master.
+            // The group bus is a dry sum. Apply the group fader and
+            // pan, then mix it into the master.
             let lpan_rpan = pan_law(group.pan);
             let g_db = db_to_gain(group.volume_db);
             let l_gain = g_db * lpan_rpan.0;

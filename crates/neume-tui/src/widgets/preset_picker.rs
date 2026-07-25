@@ -21,8 +21,8 @@
 //! Selecting a preset rewrites the bus declaration in the source buffer
 //! to append `preset '<path>'` (or replace the existing clause).
 //!
-//! Bus-at-cursor detection uses a robust text-search fallback because
-//! the typed AST does not carry tree-sitter spans yet: the picker scans
+//! Bus-at-cursor detection uses text search because the typed AST does
+//! not carry tree-sitter spans. The picker scans
 //! the buffer for `bus <ident>` declaration prefixes and walks
 //! continuation lines until the next top-level declaration, matching
 //! the bus the cursor sits inside (or the nearest preceding one if the

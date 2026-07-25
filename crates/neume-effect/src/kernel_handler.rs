@@ -20,7 +20,7 @@
 //! `state -> (state', output)` where `state'` is the PRNG advanced
 //! by one block and `output` is the resulting 63-bit integer.
 //! Re-seeding with the same value produces the same `next()`
-//! sequence — the seed-reproducibility law witnessed in the
+//! sequence: the seed-reproducibility law witnessed in the
 //! per-module tests.
 
 use panproto_gat::ModelValue;

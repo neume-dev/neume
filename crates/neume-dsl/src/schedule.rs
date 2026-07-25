@@ -616,9 +616,8 @@ fn eval_pattern_expr(
             Ok((p.repeat(n, period), period * Ticks::from(n)))
         }
         Expr::Cycle { body } => {
-            // Same expansion as LoopForever for now; the distinction
-            // matters only when the runtime can lazily generate
-            // events on demand.
+            // A cycle expands to four repetitions for the finite
+            // schedule materialiser.
             let (p, sb) = eval_pattern_expr(body, env)?;
             let period = sb.max(env.bar_ticks());
             Ok((p.repeat(4, period), period * 4))
@@ -1102,7 +1101,7 @@ fn render_expr_opt(arg: Option<&Expr>) -> String {
 /// mapping, lens, let, import, export, module, cue, on_cue,
 /// constraint, zoom, hook, album, macro, mod, send, scene, improv)
 /// are recorded only insofar as they affect downstream voice/section
-/// rendering, which today means they are visible but skipped.
+/// rendering, so they are visible but skipped.
 /// Materialise a `Program` into a `Schedule` via the unified
 /// Term/Handler pipeline.
 ///
@@ -1857,7 +1856,7 @@ fn eval_numeric_top(
     e: &Expr,
     bindings: &BTreeMap<String, (Pattern<MidiEvent>, Ticks)>,
 ) -> Option<f64> {
-    let _ = bindings; // Reserved for a future numeric-binding lookup.
+    let _ = bindings; // Numeric bindings are not consulted here.
     eval_numeric_const(e)
 }
 

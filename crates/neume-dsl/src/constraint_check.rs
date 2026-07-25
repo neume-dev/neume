@@ -3,7 +3,7 @@
 //! A constraint is a *declarative invariant* the host program asserts
 //! about its data: `constraint in_range(x) = x >= 0 && x <= 127` says
 //! that any place the schedule binds a value to `x`, that value must
-//! satisfy the body. The runtime does not yet invoke constraints
+//! satisfy the body. The runtime does not invoke constraints
 //! point-of-use; the schedule-time check below catches the more
 //! tractable class of mistakes: a constraint body that references a
 //! free variable other than its declared params (a typo or shadowed

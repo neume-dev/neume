@@ -45,7 +45,7 @@
 //!   - `extract_k_def`: `apply_ck(extract_k(), wa) = extract(wa)`.
 //!   - `compose_ck_def`:
 //!     `apply_ck(compose_ck(g, f), wa) = apply_ck(g, extend(f, wa))`.
-//!   - `left_identity`: `apply_ck(f, extend(f, wa)) = apply_ck(f, wa)` —
+//!   - `left_identity`: `apply_ck(f, extend(f, wa)) = apply_ck(f, wa)`:  //!     comonadic left unit reformulated co-Kleisli: extracting from an
 //!     comonadic left unit reformulated co-Kleisli: extracting from an
 //!     extension by `f` recovers what `f` would have produced directly.
 //!     (Standard form: `extract(extend(f, wa)) = apply_ck(f, wa)`. We use the

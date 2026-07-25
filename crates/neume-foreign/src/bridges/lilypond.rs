@@ -18,12 +18,10 @@
 //!   is middle C (MIDI 60); `c''` is C5 (MIDI 72). Apostrophes raise by
 //!   12 semitones each; commas lower by 12.
 //!
-//! Duration `n` maps to `4 * BAR / n` ticks: `4 → BAR` (full bar at 4/4
-//! is one whole note, so a quarter note is BAR/4 — wait, let me reconsider).
-//! Actually Lilypond's `4` means *quarter note*. With `BAR = PPQ * 4`
-//! (one bar = 4 quarter notes at 4/4), `quarter = BAR / 4`. The mapping
-//! is `duration_n_to_ticks(n) = BAR / n` because Lilypond's notation
-//! treats `1` as whole, `2` as half, `4` as quarter, `8` as eighth.
+//! Lilypond's `4` means a quarter note. With `BAR = PPQ * 4` (one bar
+//! is four quarter notes at 4/4), `quarter = BAR / 4`. Therefore
+//! `duration_n_to_ticks(n) = BAR / n`: `1` is whole, `2` is half, `4`
+//! is quarter, and `8` is eighth.
 
 use std::collections::HashSet;
 
@@ -84,7 +82,7 @@ pub fn parse_lilypond_pitch(sym: &str) -> Option<i32> {
         } else if cursor == "s" && (bytes[0] == b'a' || bytes[0] == b'e') {
             // `as` = a-flat; `es` would be parsed in the loop above so the
             // remaining single `s` here only matches if input had like `bes`
-            // — actually `bes` matches the `es` branch. `as` parses as
+            // `bes` matches the `es` branch. `as` parses as
             // a-letter + `s` (flat shorthand for a). Same for `es` (which
             // we'd hit in branch above). So this branch only fires for a
             // *single* `s` after `a` or after the whole accidental chain.
@@ -226,10 +224,10 @@ pub fn articulation_from_lilypond_escaped(word: &str) -> Option<Articulation> {
 /// in `children`. Returns `(next_index, articulations)`.
 ///
 /// Recognises:
-///   * `-X` (dash-X) where X ∈ {>, ^, ., _, !}  — `punctuation` pairs
-///   * `~` (tie marker — bare punctuation after the duration)
-///   * `(` and `)` (slur start / slur end — bare punctuation)
-///   * `\trill`, `\turn`, `\mordent`, `\fermata` — `escaped_word`
+///   * `-X` (dash-X) where X ∈ {>, ^, ., _, !}: `punctuation` pairs
+///   * `~` (tie marker: bare punctuation after the duration)
+///   * `(` and `)` (slur start / slur end: bare punctuation)
+///   * `\trill`, `\turn`, `\mordent`, `\fermata`: `escaped_word`
 ///     vertices following the note's duration. `\grace` is *not*
 ///     consumed here; see [`consume_grace_prefix`] for its handling.
 fn consume_articulation_run<'a>(
@@ -378,8 +376,7 @@ fn consume_grace_prefix<'a>(
 /// [`lilypond_to_pattern`] but, after each note's duration, consumes
 /// the run of trailing `-X` / `~` / `(` / `)` punctuation pairs and
 /// attaches them to the note's decoration. Unrecognised marks are
-/// silently skipped (a future revision will preserve them as a
-/// NotationHint complement).
+/// silently skipped.
 ///
 /// # Errors
 ///
@@ -759,7 +756,7 @@ mod tests {
 
     #[test]
     fn implicit_duration_carries_forward() {
-        // c'4 d' e' — only first has explicit duration; subsequent inherit.
+        // c'4 d' e': only first has explicit duration; subsequent inherit.
         let schema = parse_ly("{ c'4 d' e' }");
         let pattern = lilypond_to_pattern(&schema).unwrap();
         assert_eq!(pattern.len(), 3);
@@ -829,7 +826,7 @@ mod tests {
     #[test]
     fn annotated_bridge_handles_slurs_and_ties() {
         use neume_core::{Articulation, Side};
-        // c'4( d'4) e'4~ f'4 — slur over c-d, tie on e to next note.
+        // c'4( d'4) e'4~ f'4: slur over c-d, tie on e to next note.
         let schema = parse_ly("{ c'4( d'4) e'4~ f'4 }");
         let pattern = lilypond_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pattern.len(), 4);
@@ -847,7 +844,7 @@ mod tests {
 
     #[test]
     fn plain_bridge_ignores_articulations_but_preserves_pitches() {
-        // c'4-> d'4-. — the plain bridge drops articulations; pitches still recovered.
+        // c'4-> d'4-.: the plain bridge drops articulations; pitches still recovered.
         let schema = parse_ly("{ c'4-> d'4-. }");
         let pattern = lilypond_to_pattern(&schema).unwrap();
         assert_eq!(pattern.len(), 2);
@@ -874,8 +871,7 @@ mod tests {
             articulation_from_lilypond_escaped("\\fermata"),
             Some(Articulation::Fermata)
         );
-        // Unsupported escaped-word; preserved by complement in a
-        // future revision.
+        // Unsupported escaped words are not mapped to articulations.
         assert!(articulation_from_lilypond_escaped("\\fortissimo").is_none());
     }
 
@@ -899,7 +895,7 @@ mod tests {
     #[test]
     fn annotated_bridge_attaches_grace_prefix_to_host_note() {
         use neume_core::Articulation;
-        // \grace c'8 d'4 — the d'4 is the host; the grace is c' (= MIDI 60).
+        // \grace c'8 d'4: the d'4 is the host; the grace is c' (= MIDI 60).
         let schema = parse_ly("{ \\grace c'8 d'4 }");
         let pattern = lilypond_to_annotated_pattern(&schema).unwrap();
         // One host note in the output (the grace is a decoration).
@@ -913,7 +909,7 @@ mod tests {
     #[test]
     fn annotated_bridge_attaches_glissando_to_host_note() {
         use neume_core::Articulation;
-        // c'4\glissando d'4 — c' carries a Glissando articulation;
+        // c'4\glissando d'4: c' carries a Glissando articulation;
         // the d' is the glide target (handled by the renderer or a
         // post-pass that populates `bends`).
         let schema = parse_ly("{ c'4\\glissando d'4 }");
@@ -943,7 +939,7 @@ mod tests {
     #[test]
     fn grace_combines_with_trailing_articulation() {
         use neume_core::Articulation;
-        // \grace c'8 d'4\trill — host d' carries Grace(60) and Trill.
+        // \grace c'8 d'4\trill: host d' carries Grace(60) and Trill.
         let schema = parse_ly("{ \\grace c'8 d'4\\trill }");
         let pattern = lilypond_to_annotated_pattern(&schema).unwrap();
         assert_eq!(pattern.len(), 1);

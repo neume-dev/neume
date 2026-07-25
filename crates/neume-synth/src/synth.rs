@@ -120,7 +120,7 @@ pub struct DefaultSynth {
     samples: SampleRegistry,
     /// When `true`, [`Self::render_block`] omits the synth's internal
     /// reverb and master limiter so the caller can apply their own.
-    /// The legacy central-synth path keeps the chain on; per-track
+    /// The central-synth path keeps the chain on; per-track
     /// hosts (one DefaultSynth per bus) set it off so the engine's
     /// master / send-bus chain stays singular.
     bypass_master_chain: bool,

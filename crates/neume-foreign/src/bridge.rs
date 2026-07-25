@@ -1,6 +1,6 @@
 //! AST-to-AST bridges between foreign-DSL Schemas and neume Schemas.
 //!
-//! Each bridge is a `panproto-lens` lens between two Schemas — one for
+//! Each bridge is a `panproto-lens` lens between two Schemas: one for
 //! the foreign DSL's parsed AST (built by `panproto-parse` from a
 //! `panproto-grammars` tree-sitter grammar) and one for the neume side.
 //! Forward and backward translations operate purely on Schema instances;
@@ -10,7 +10,7 @@
 //! ## Current bridges
 //!
 //! Bundled in slice 1: structural translations from `Lilypond` and
-//! `Abc` to the bare neume Schema (vertex-counting only — useful as
+//! `Abc` to the bare neume Schema (vertex-counting only: useful as
 //! the smallest end-to-end witness that the bridge architecture works).
 //! Fuller bridges (e.g. Lilypond note → MidiEvent, Tidal pattern →
 //! neume Pattern) land in subsequent slices once the corresponding

@@ -27,7 +27,7 @@ Six lines. Reading top to bottom:
 
 - `@bpm 120` sets the global tempo to 120 beats per minute.
 - `@key 'C'` is composition metadata; it documents the key but does not constrain anything (the file would play identically without it).
-- `bus drums @ ch=10 : synth 'default'` declares a bus named `drums`, routed to the built-in synth's drum kit on MIDI channel 10. The neume engine's drum dispatch keys on channel 10 specifically; any voice playing on this bus will be interpreted as drum hits.
+- `bus drums @ ch=10 : synth 'default'` declares a bus named `drums`, routed to the built-in synth's drum kit on MIDI channel 10. The neume engine's drum dispatch keys on channel 10 specifically; any voice playing on this bus is interpreted as drum hits.
 - `voice kick on drums = "bd ~ bd ~"` declares a voice. `kick` is the voice's name; `drums` is the bus it plays on; `"bd ~ bd ~"` is a mini-notation pattern: four equally-spaced slots, with `bd` (bass drum) on the first and third, `~` (silence) on the second and fourth. That works out to a kick on beats 1 and 3 of a bar in 4/4. The mini-notation `bd` and other named drum tokens get resolved in the engine; see [Reference: mini-notation](../reference/mini-notation.md) for the full alias table.
 - `section 'A' bars 0..4 voices [kick]` declares a four-bar section that includes the kick voice. With this section in place the playback knows when to start and stop.
 

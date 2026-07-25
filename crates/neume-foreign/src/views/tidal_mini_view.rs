@@ -1,4 +1,4 @@
-//! Tidal mini-notation view — fully grammar-driven both directions.
+//! Tidal mini-notation view: fully grammar-driven both directions.
 //!
 //! Mini-notation has no comment syntax in its grammar (verified by
 //! probing the registered `tidal_mini` parser's vertex kinds: only
@@ -9,7 +9,7 @@
 //! source through the real `tidal_mini` grammar and wraps the whole
 //! input as a single anonymous voice.
 //!
-//! Both directions route bytes through the registered grammar — emit
+//! Both directions route bytes through the registered grammar: emit
 //! parses the body through `tidal_mini` and re-emits via
 //! [`panproto_parse::ParserRegistry::pretty_with_protocol`]; parse
 //! likewise runs the source through the grammar before forming the

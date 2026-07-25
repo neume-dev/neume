@@ -1,4 +1,4 @@
-//! Five-vowel formant filter — three band-pass resonators tuned to
+//! Five-vowel formant filter: three band-pass resonators tuned to
 //! the formant frequencies of a chosen vowel.
 //!
 //! Each of the five canonical English vowels (`a`, `e`, `i`, `o`, `u`)
@@ -18,7 +18,7 @@
 //! Tidal's `# vowel "a"` selects vowel 0 (`a`). String vowels round
 //! to the nearest letter; numeric values 0..=4 select directly.
 //! Anything else collapses to vowel 0 (no formant change is
-//! impossible — the resonators always resonate at some triple, so
+//! impossible: the resonators always resonate at some triple, so
 //! values 5+ wrap modulo 5).
 
 use serde::{Deserialize, Serialize};
@@ -87,7 +87,7 @@ impl Vowel {
     /// F2 carries vowel discrimination, F3 adds presence.
     #[must_use]
     pub const fn formant_gains(self) -> [f32; 3] {
-        // Equal-loudness weighting — F1 highest because of acoustic
+        // Equal-loudness weighting: F1 highest because of acoustic
         // dominance at low frequencies; F2 slightly lower; F3 lower
         // still to keep the band rolled off.
         [1.0, 0.5, 0.25]

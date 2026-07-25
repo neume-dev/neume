@@ -10,7 +10,7 @@
 //! materialise vertex IDs in the schema's reference space.
 //!
 //! The translation is *total but partial-information*: every
-//! statement that can be denoted today is denoted; expression-level
+//! supported statement is denoted; expression-level
 //! bodies are recorded as opaque `body` edges into a `code` vertex
 //! tagged with the unparsed source so later panproto passes
 //! (panproto-gat, panproto-mig, panproto-vcs) can pick them up.
@@ -830,7 +830,7 @@ fn vertex_id(kind: &str, name: &str, counter: &mut u64) -> String {
             }
         })
         .collect();
-    let _ = counter; // names are unique enough today; the counter is reserved for synthetics
+    let _ = counter; // Source names are unique; synthetic names do not use this counter.
     format!("{kind}.{cleaned}")
 }
 

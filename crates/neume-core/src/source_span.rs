@@ -11,9 +11,8 @@
 //! Granularity is up to the scheduler. The current implementation
 //! attaches each voice's declaration span (`voice NAME on BUS =
 //! BODY`) to every event the voice emits, so when any of the voice's
-//! events fire the whole voice line lights up. A future refinement
-//! can stamp finer spans per mini-notation token; the data shape
-//! does not need to change.
+//! events fire the whole voice line lights up. The data shape also
+//! supports finer spans per mini-notation token.
 
 use serde::{Deserialize, Serialize};
 

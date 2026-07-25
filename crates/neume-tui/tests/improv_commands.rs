@@ -5,6 +5,7 @@
 mod harness;
 
 use harness::E2eApp;
+use neume_tui::bridge::live::Command;
 
 fn fresh() -> E2eApp {
     E2eApp::new(140, 40)
@@ -179,4 +180,47 @@ fn rewind_command_resets_transport_tick() {
 fn tap_command_does_not_panic() {
     let mut h = fresh();
     h.run_command("tap");
+}
+
+#[test]
+fn rec_arm_and_disarm_are_idempotent() {
+    let mut h = fresh();
+    h.load_source("voice kick on drums = \"bd ~ bd ~\"\n");
+    while h.app_mut().command_rx.try_recv().is_ok() {}
+    let track = h
+        .app()
+        .snapshot
+        .session
+        .as_ref()
+        .unwrap()
+        .tracks
+        .iter()
+        .position(|track| track.name == "kick")
+        .unwrap();
+
+    h.run_command("rec disarm kick");
+    assert!(h.app_mut().command_rx.try_recv().is_err());
+    assert!(!h.app().snapshot.track_states[track].armed);
+
+    h.run_command("rec arm kick");
+    assert!(matches!(
+        h.app_mut().command_rx.try_recv(),
+        Ok(Command::ToggleArm { track: queued }) if queued == track
+    ));
+    assert!(h.app().snapshot.track_states[track].armed);
+
+    h.run_command("rec arm kick");
+    assert!(h.app_mut().command_rx.try_recv().is_err());
+    assert!(h.app().snapshot.track_states[track].armed);
+
+    h.run_command("rec disarm kick");
+    assert!(matches!(
+        h.app_mut().command_rx.try_recv(),
+        Ok(Command::ToggleArm { track: queued }) if queued == track
+    ));
+    assert!(!h.app().snapshot.track_states[track].armed);
+
+    h.run_command("rec disarm kick");
+    assert!(h.app_mut().command_rx.try_recv().is_err());
+    assert!(!h.app().snapshot.track_states[track].armed);
 }

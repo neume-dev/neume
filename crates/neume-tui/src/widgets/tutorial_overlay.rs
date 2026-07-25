@@ -4,9 +4,9 @@
 //! presents a sequence of [`TutorialStep`]s, each a titled card with
 //! a body paragraph and a "next action" hint. Navigation:
 //!
-//! - **Enter** / **→** : advance
-//! - **←** : go back
-//! - **Esc** : dismiss (the tutorial state is dropped)
+//! - **Enter** / **→** : advance when focus is outside the source editor
+//! - **←** : go back when focus is outside the source editor
+//! - **Esc** : dismiss when focus is outside the source editor
 //!
 //! The card is rendered as a centred bordered box, with progress
 //! pips along the bottom. The tutorial does not block ordinary
@@ -41,9 +41,10 @@ pub fn steps() -> Vec<TutorialStep> {
         TutorialStep {
             title: "Welcome to neume",
             body: "neume is a live-coding environment with a typed DSL on the left and a real-time \
-                 audio session on the right. This walkthrough takes about a minute. Press Enter \
-                 to advance, Backspace to go back, or Esc to dismiss.",
-            action: Some("Press Enter to begin."),
+                 audio session on the right. This walkthrough takes about a minute. BackTab moves \
+                 focus out of the source editor; then Enter advances, Backspace goes back, and Esc \
+                 dismisses.",
+            action: Some("Press BackTab, then Enter to begin."),
         },
         TutorialStep {
             title: "1 of 7 - Two modes",

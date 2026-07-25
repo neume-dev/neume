@@ -24,11 +24,11 @@
 //!   - `Arr`: the set of sampled endomorphisms `A → A`.
 //!
 //! Operations:
-//!   - `apply : (Arr, A) -> A` — application of an arrow to a base value.
-//!   - `id_arr : Arr` — the identity endomorphism.
-//!   - `compose_arr : (Arr, Arr) -> Arr` — function composition (first arg
+//!   - `apply : (Arr, A) -> A`: application of an arrow to a base value.
+//!   - `id_arr : Arr`: the identity endomorphism.
+//!   - `compose_arr : (Arr, Arr) -> Arr`: function composition (first arg
 //!     is the outer / applied-second).
-//!   - `map : (Arr, FA) -> FA` — the functor's action on arrows.
+//!   - `map : (Arr, FA) -> FA`: the functor's action on arrows.
 //!
 //! Equations:
 //!   - `arr_left_id`: `apply(id_arr(), x) = x`

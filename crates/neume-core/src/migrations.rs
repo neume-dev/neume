@@ -73,12 +73,12 @@ pub fn midi_to_annotated_migration() -> Result<Migration, SchemaError> {
         if target.vertices.contains_key(src_id) {
             vertex_map.insert(src_id.clone(), src_id.clone());
         } else {
-            // Schema mismatch — the embedded type's vertex isn't
+            // Schema mismatch: the embedded type's vertex isn't
             // present in the target. The MidiEvent's `.start_tick`
             // and other field vertices DO have the same id in both
             // schemas because AnnotatedMidiEvent's schema declares
-            // them as cross-reference placeholders. If a vertex is
-            // missing, the schemas have drifted; for now we drop it.
+            // them as cross-reference placeholders. A missing vertex
+            // indicates schema drift and is dropped.
             let _ = src_str;
         }
     }
@@ -350,7 +350,7 @@ mod tests {
 
     /// Projection drops the host wrapper's specific field vertices
     /// (`annotated_midi_event.event`, `.decoration`, `.sample`,
-    /// `.bends`) — they have no preimage in `midi_event_schema`.
+    /// `.bends`): they have no preimage in `midi_event_schema`.
     #[test]
     fn projection_drops_host_wrapper_fields() {
         let project = annotated_to_midi_migration().unwrap();
@@ -390,7 +390,7 @@ mod tests {
 
     /// The cross-reference design implies that
     /// `midi_event.<field>` vertices are not duplicated in the
-    /// target Schema — they're reached through the type-edge.
+    /// target Schema: they're reached through the type-edge.
     /// The embedding's vertex_map should therefore *not* contain
     /// those field keys (they have no preimage in the target's
     /// vertex set).
@@ -546,7 +546,7 @@ mod tests {
     /// further embedded into the Album schema (since Album doesn't
     /// declare `section` as a cross-reference; only `composition`).
     /// The chain `section → composition → album` therefore loses
-    /// the section root at the album step — which is the
+    /// the section root at the album step, which is the
     /// mathematically correct behaviour and is asserted here.
     #[test]
     fn chain_section_to_album_loses_section_at_album_step() {

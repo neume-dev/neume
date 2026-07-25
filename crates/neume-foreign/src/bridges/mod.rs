@@ -3,7 +3,7 @@
 //!
 //! Each bridge walks the parsed Schema's vertex/edge graph and constructs
 //! a `Pattern<MidiEvent>` (the canonical neume runtime carrier). The
-//! reverse direction — neume → foreign — uses
+//! reverse direction, neume → foreign, uses
 //! `panproto_parse::emit_with_protocol` against the parsed Schema (slice
 //! 4); slice 3 ships forward-only translations.
 

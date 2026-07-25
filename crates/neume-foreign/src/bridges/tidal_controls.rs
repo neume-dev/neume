@@ -5,35 +5,35 @@
 //! raw mini-notation string (for round-trip preservation), this
 //! module turns those strings into observable neume effects:
 //!
-//! 1. **[`TidalControl`]** — a typed enum of the 24 recognised
+//! 1. **[`TidalControl`]**: a typed enum of the 24 recognised
 //!    SuperDirt control names with their playback semantics
 //!    documented per-variant.
-//! 2. **[`control_midi_cc`]** — total mapping from each control
+//! 2. **[`control_midi_cc`]**: total mapping from each control
 //!    that has a standard MIDI Continuous-Controller number to its
 //!    CC index (CC 7 for `gain`, CC 10 for `pan`, CC 74 for `lpf`,
 //!    etc.). Returns `None` for controls that have no standard MIDI
 //!    encoding (SuperDirt-specific effect names like `vowel`,
 //!    `crush`, `shape`).
-//! 3. **[`parse_control_pattern`]** — parses a Tidal control's
+//! 3. **[`parse_control_pattern`]**: parses a Tidal control's
 //!    mini-notation as a [`Pattern<f64>`] (a floating-point pattern
 //!    over time). Reuses `tidal_mini_full`'s grammar: each step
 //!    becomes one numeric value; rest produces no value.
-//! 4. **[`apply_controls_to_pattern`]** — the operational
+//! 4. **[`apply_controls_to_pattern`]**: the operational
 //!    interpreter. Given a base [`Pattern<AnnotatedMidiEvent>`] and
 //!    a `BTreeMap<String, String>` of control name → mini-notation
 //!    source (as produced by `tidal_full::TidalConnection.controls`),
 //!    apply each control's semantics:
 //!
-//!    * `gain x` — scale event velocity by `x` (clamped to 1..=127).
-//!    * `pan x` — encode `x ∈ [0,1]` as MIDI Pan CC 10 (0..=127);
+//!    * `gain x`: scale event velocity by `x` (clamped to 1..=127).
+//!    * `pan x`: encode `x ∈ [0,1]` as MIDI Pan CC 10 (0..=127);
 //!      emitted as auxiliary CC events at every host event's tick.
-//!    * `speed x` — apply as semitone-style pitch shift
+//!    * `speed x`: apply as semitone-style pitch shift
 //!      `round(12 * log2(x))` on the event's MIDI pitch.
 //!    * Every other control with a CC mapping emits a CC event
 //!      keyed at the corresponding event tick.
 //!
 //!    Returns the modified `Pattern<AnnotatedMidiEvent>` plus a
-//!    `Vec<TidalControlEvent>` — auxiliary CC events the renderer
+//!    `Vec<TidalControlEvent>`: auxiliary CC events the renderer
 //!    sends alongside the note stream.
 //!
 //! This is the *playback* lens. Round-trip fidelity is handled by
@@ -84,7 +84,7 @@ pub enum TidalControl {
     Speed,
     /// Formant filter (vowel sound). SuperDirt-specific.
     Vowel,
-    /// Cut / choke group — voice-management, not a CC.
+    /// Cut / choke group: voice-management, not a CC.
     Cut,
     /// Waveshaper amount.
     Shape,
@@ -281,7 +281,7 @@ impl From<DspTarget> for neume_dsp::ChainTarget {
             DspTarget::DelayTime => ChainTarget::DelayTime,
             DspTarget::DelayFeedback => ChainTarget::DelayFeedback,
             // Envelope parameters live on the synth voice, not the
-            // effects chain — they have no `ChainTarget` mirror.
+            // effects chain: they have no `ChainTarget` mirror.
             // The runtime renderer dispatches these separately on
             // its `Adsr` instance. We project them to ReverbRoom as
             // a placeholder; consumers should call
@@ -387,7 +387,7 @@ pub fn control_to_param_automation_named(
 /// whose target is chain-applicable.
 ///
 /// Non-chain targets (envelope parameters, voice cut groups, output
-/// orbit) are silently skipped — the caller dispatches them to the
+/// orbit) are silently skipped: the caller dispatches them to the
 /// right destination separately.
 ///
 /// Returns the number of events that were applied to the chain.
@@ -555,7 +555,7 @@ fn eval_numeric(node: &MiniNode, cursor: Ticks, span: Ticks, out: &mut Vec<(Tick
             }
         }
         MiniNode::Probability(inner, _p) => {
-            // Control patterns are deterministic — probability is
+            // Control patterns are deterministic: probability is
             // dropped (the control should reflect a stable
             // automation curve, not a stochastic one).
             eval_numeric(inner, cursor, span, out);
@@ -640,7 +640,7 @@ fn eval_numeric_sequence(
 /// For `resonance`: linear 0..=1 → 0..=127.
 ///
 /// Other controls (vowel, crush, shape, coarse, orbit, cut, speed,
-/// Unknown) return the rounded raw value clamped to 0..=127 — they
+/// Unknown) return the rounded raw value clamped to 0..=127: they
 /// have no canonical scaling.
 #[must_use]
 pub fn value_to_cc_byte(c: &TidalControl, value: f64) -> u8 {
@@ -675,12 +675,12 @@ pub fn value_to_cc_byte(c: &TidalControl, value: f64) -> u8 {
 ///
 /// Per-control behaviour:
 ///
-/// * `gain` — multiply each event's velocity by the control value,
+/// * `gain`: multiply each event's velocity by the control value,
 ///   clamped to 1..=127. Also emits CC 7 events tracking the curve.
-/// * `pan` — emit CC 10 events at each control-pattern tick.
-/// * `speed` — pitch-shift each event by `round(12 * log2(rate))`
+/// * `pan`: emit CC 10 events at each control-pattern tick.
+/// * `speed`: pitch-shift each event by `round(12 * log2(rate))`
 ///   semitones (clamped to MIDI range).
-/// * Other controls — emit their CC index (if one exists) at the
+/// * Other controls: emit their CC index (if one exists) at the
 ///   control-pattern's ticks; otherwise drop (renderer-specific).
 ///
 /// # Errors
@@ -1162,7 +1162,7 @@ mod tests {
 
     #[test]
     fn pattern_control_evolves_velocity_over_time() {
-        // gain "0.5 1.0" — half-volume on the first half-bar event,
+        // gain "0.5 1.0": half-volume on the first half-bar event,
         // full-volume on the second.
         let base = Pattern::from_events([mk_event(0, 60, 100), mk_event(BAR / 2, 62, 100)], "p");
         let mut ctrls = BTreeMap::new();
@@ -1174,7 +1174,7 @@ mod tests {
 
     #[test]
     fn euclidean_control_pattern_emits_at_each_beat() {
-        // gain "1.0(3,8)" — Euclidean rhythm on the gain pattern.
+        // gain "1.0(3,8)": Euclidean rhythm on the gain pattern.
         // Should emit 3 CC events at the bjorklund positions.
         let base = Pattern::from_events([mk_event(0, 60, 100)], "p");
         let mut ctrls = BTreeMap::new();
@@ -1185,7 +1185,7 @@ mod tests {
     }
 
     // ───────────────────────────────────────────────────────────────
-    // DSP-routing tests — controls that target native neume-dsp
+    // DSP-routing tests: controls that target native neume-dsp
     // modules rather than MIDI CCs.
     // ───────────────────────────────────────────────────────────────
 
@@ -1454,7 +1454,7 @@ mod tests {
         assert_eq!(auto.segments().len(), 3);
         // Sample values preserved at their sample ticks (the
         // `parse_control_pattern` evaluator quantises ticks to
-        // integer offsets via `(span * w/total).round()` — the
+        // integer offsets via `(span * w/total).round()`: the
         // values at the start of each segment match the source).
         let first = auto.segments()[0];
         let second = auto.segments()[1];
@@ -1566,7 +1566,7 @@ mod tests {
         // Step 5: verify the handler captured both parameters with
         // their automation curves.
         assert_eq!(handler.len(), 2);
-        // hpf: 3 samples — at(0)=200, at(BAR/3-ish)=800, at(2*BAR/3-ish)=2000.
+        // hpf: 3 samples: at(0)=200, at(BAR/3-ish)=800, at(2*BAR/3-ish)=2000.
         let hpf_at_zero = handler.value_at("hpf", 0).unwrap();
         let hpf_at_end = handler.value_at("hpf", BAR - 1).unwrap();
         assert_eq!(hpf_at_zero, 200.0);
@@ -1591,7 +1591,7 @@ mod tests {
             if let Some(v) = handler.value_at("vowel", block_tick) {
                 chain.set_param(neume_dsp::ChainTarget::FormantVowel, v);
             }
-            // Process 1024 samples per block — full audio-rate
+            // Process 1024 samples per block: full audio-rate
             // exercise of the chain at the active parameters.
             for _ in 0..1024 {
                 let (l, r) = chain.process_stereo(0.3, 0.3);

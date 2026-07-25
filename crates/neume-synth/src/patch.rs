@@ -345,21 +345,21 @@ pub enum PatchField {
     ModToCutoff,
     /// `portamento`.
     Portamento,
-    /// `drum_mods.tune_semis` — for `VoiceKindTag::Drum` presets.
+    /// `drum_mods.tune_semis`: for `VoiceKindTag::Drum` presets.
     DrumTune,
-    /// `drum_mods.brightness` — for `VoiceKindTag::Drum` presets.
+    /// `drum_mods.brightness`: for `VoiceKindTag::Drum` presets.
     DrumBrightness,
-    /// `drum_mods.decay_scale` — for `VoiceKindTag::Drum` presets.
+    /// `drum_mods.decay_scale`: for `VoiceKindTag::Drum` presets.
     DrumDecay,
-    /// `drum_mods.drive_scale` — for `VoiceKindTag::Drum` presets.
+    /// `drum_mods.drive_scale`: for `VoiceKindTag::Drum` presets.
     DrumDrive,
-    /// `drum_mods.click_level` — for `VoiceKindTag::Drum` presets.
+    /// `drum_mods.click_level`: for `VoiceKindTag::Drum` presets.
     DrumClick,
-    /// `drum_mods.noise_level` — for `VoiceKindTag::Drum` presets.
+    /// `drum_mods.noise_level`: for `VoiceKindTag::Drum` presets.
     DrumNoise,
-    /// `drum_mods.gain_scale` — for `VoiceKindTag::Drum` presets.
+    /// `drum_mods.gain_scale`: for `VoiceKindTag::Drum` presets.
     DrumGain,
-    /// `drum_mods.pan_offset` — for `VoiceKindTag::Drum` presets.
+    /// `drum_mods.pan_offset`: for `VoiceKindTag::Drum` presets.
     DrumPan,
 }
 

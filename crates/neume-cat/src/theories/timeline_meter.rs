@@ -3,7 +3,7 @@
 //! Sorts: `Timeline`, `Segment`, `Tick`, `Meter`, `BPM`.
 //! Operations: `empty : Timeline`, `compose : (Timeline, Timeline) -> Timeline`.
 //! Equations: `compose` is associative and has `empty` as two-sided
-//! identity (partial — only when the two timelines are range-disjoint;
+//! identity (partial, only when the two timelines are range-disjoint;
 //! the partiality is enforced on the model side, not as a Theory
 //! equation, since panproto-gat equations are unconditional).
 //!

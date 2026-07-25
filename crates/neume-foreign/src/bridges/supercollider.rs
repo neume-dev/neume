@@ -81,7 +81,7 @@ fn ordered_children<'a>(schema: &'a Schema, parent_id: &str) -> Vec<&'a Vertex> 
 /// # Errors
 ///
 /// Returns [`SuperColliderBridgeError::NoSourceFile`] if the Schema lacks
-/// a `source_file` vertex (defensive — the grammar always emits one).
+/// a `source_file` vertex (defensive: the grammar always emits one).
 pub fn supercollider_to_synthdefs(
     schema: &Schema,
 ) -> Result<Vec<SynthDef>, SuperColliderBridgeError> {

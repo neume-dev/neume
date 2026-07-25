@@ -4,7 +4,7 @@
 //! Lifts [`neume_core::PitchBendEvent::glide`] into the lens
 //! vocabulary so the foreign-DSL bridges can compose it with the
 //! other registered transformations. The output is a
-//! `Pattern<PitchBendEvent>` — when interleaved with the host
+//! `Pattern<PitchBendEvent>`: when interleaved with the host
 //! `Pattern<MidiEvent>` at scheduling time, the bend stream plays
 //! alongside the note.
 //!

@@ -530,6 +530,7 @@ fn snapshot_command_bar_open_with_text() {
     let mut app = App::new();
     app.open_command_bar();
     app.command_text.push_str("vol kick -3");
+    app.command_cursor = app.command_text.chars().count();
     let s = render_to_string(120, 3, |f| widgets::command_bar::draw(f, f.area(), &app));
     assert_snapshot("command_bar_open_with_text", &s);
 }
@@ -539,6 +540,7 @@ fn snapshot_command_bar_open_with_pending_status() {
     let mut app = App::new();
     app.open_command_bar();
     app.command_text.push_str("save-project");
+    app.command_cursor = app.command_text.chars().count();
     app.snapshot.push_message("saving project …", false);
     let s = render_to_string(120, 3, |f| widgets::command_bar::draw(f, f.area(), &app));
     assert_snapshot("command_bar_open_with_pending_status", &s);

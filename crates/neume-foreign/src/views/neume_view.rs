@@ -23,11 +23,10 @@ use super::{ProgramView, VoiceView};
 /// resulting Schema for `voice_decl` vertices.
 ///
 /// Each span is the byte range of the entire `voice NAME on BUS =
-/// BODY` declaration in the source — the coarse granularity used by
+/// BODY` declaration in the source: the coarse granularity used by
 /// the TUI's strudel-style "now playing" highlight: when any of a
 /// voice's events fires during playback, the whole voice line lights
-/// up. A future refinement can split this into per-mini-token spans;
-/// the return type does not need to change.
+/// up. The return type also supports finer per-token spans.
 #[must_use]
 pub fn extract_voice_spans(src: &str) -> Vec<(String, SourceSpan)> {
     let reg = Registry::global();
@@ -85,11 +84,11 @@ pub fn emit(pv: &ProgramView) -> String {
 ///
 /// Vertex kinds the walk recognises:
 ///
-/// - `voice_decl` — fields `name` / `bus` (identifiers) and `body`
+/// - `voice_decl`: fields `name` / `bus` (identifiers) and `body`
 ///   (arbitrary expression). The body's source slice is captured
 ///   verbatim via the body vertex's `start-byte` / `end-byte`
 ///   constraints.
-/// - `directive` whose `name` child resolves to `@bpm` — the `value`
+/// - `directive` whose `name` child resolves to `@bpm`: the `value`
 ///   child's literal-value is parsed as the bpm `u32`.
 ///
 /// Every other top-level node lands in `complement` as its raw

@@ -1,7 +1,7 @@
 //! Piecewise-constant timelines for meter and tempo.
 //!
-//! `TimelineMeter` generalises the workspace's previously-global tempo
-//! and time-signature into a piecewise-constant function over
+//! `TimelineMeter` represents tempo and time signature as a
+//! piecewise-constant function over
 //! `Range<Ticks>`. Every foreign DSL with mid-piece meter or tempo
 //! changes (Lilypond `\time 6/8`, ABC `M:`, MusicXML `<time>`,
 //! MIDI tempo metas) now has a first-class neume target, so the
@@ -13,19 +13,19 @@
 //! A [`TimelineMeter`] is a finite list of [`TimelineSegment`]s whose
 //! `range` fields are pairwise disjoint. Operations:
 //!
-//! * [`TimelineMeter::at`] — point query, the partial denotation
+//! * [`TimelineMeter::at`]: point query, the partial denotation
 //!   `Tick → Option<(Meter, BPM)>`.
-//! * [`TimelineMeter::push`] — extend with a non-overlapping segment.
+//! * [`TimelineMeter::push`]: extend with a non-overlapping segment.
 //!   Rejects overlaps; the partition invariant is enforced.
-//! * [`TimelineMeter::shift`] — translate every segment by a constant
+//! * [`TimelineMeter::shift`]: translate every segment by a constant
 //!   tick offset.
-//! * [`TimelineMeter::restrict`] — clip every segment to an enclosing
+//! * [`TimelineMeter::restrict`]: clip every segment to an enclosing
 //!   range (intersection on each entry, drops empties).
-//! * [`TimelineMeter::compose`] — left-biased disjoint union; the
+//! * [`TimelineMeter::compose`]: left-biased disjoint union; the
 //!   right argument's segments must not overlap any segment in the
 //!   left argument. (Total-cover is not required; gaps mean "ambient
 //!   default applies", in keeping with how Lilypond `\tempo` and
-//!   MusicXML `<sound tempo>` work — a piece without an explicit mark
+//!   MusicXML `<sound tempo>` work: a piece without an explicit mark
 //!   defaults to the parent or the session ambient.)
 //!
 //! ## Theory

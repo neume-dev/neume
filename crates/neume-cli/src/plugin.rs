@@ -92,7 +92,7 @@ pub struct PluginParamsArgs {
     pub json: bool,
 }
 
-/// Dispatch a grouped plugin action to the legacy shared handlers.
+/// Dispatch a grouped plugin action to the shared flat-command handlers.
 pub fn run(args: &PluginArgs) -> Result<(), CliError> {
     match &args.action {
         PluginCommand::List(args) => run_list(args),

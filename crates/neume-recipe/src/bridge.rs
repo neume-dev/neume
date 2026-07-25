@@ -21,7 +21,7 @@
 //! enumerates the source carrier and certifies that every non-complement
 //! element round-trips exactly. This is the bridge analogue of the
 //! `panproto_lens::check_laws` GetPut/PutGet check; the complement is the
-//! categorical *complement* in the Foster-Pierce lens sense — the
+//! categorical *complement* in the Foster-Pierce lens sense: the
 //! information dropped by `forward` and restored by `backward`.
 
 use std::sync::Arc;
@@ -332,7 +332,7 @@ pub fn nineteen_edo_to_twelve_tet() -> RecipeBridge {
 }
 
 // ============================================================================
-// BridgeRegistry — keyed by (src_recipe_name, tgt_recipe_name).
+// BridgeRegistry: keyed by (src_recipe_name, tgt_recipe_name).
 // ============================================================================
 
 use std::collections::HashMap;
@@ -439,8 +439,8 @@ mod tests {
             .expect("non-complement round-trip");
         bridge.check_dual_round_trip().expect("non-complement dual");
         // Complement is non-trivial (the approximation is genuinely lossy).
-        // We don't pin the exact size — it depends on rounding direction
-        // — but it must be smaller than the source cardinality.
+        // We don't pin the exact size because it depends on rounding
+        // direction, but it must be smaller than the source cardinality.
         assert!(bridge.complement.len() < bridge.src.carrier().len());
     }
 

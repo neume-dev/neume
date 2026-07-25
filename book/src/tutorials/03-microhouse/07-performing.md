@@ -22,7 +22,7 @@ The transport keys are designed to work from any focus, including when the curso
 
 | Key | What it does |
 | --- | --- |
-| **F5** | Play / stop toggle. Universal — works with focus in the source editor. |
+| **F5** | Play / stop toggle. Universal: works with focus in the source editor. |
 | **Ctrl-Space** | Same as F5, alternative chord. |
 | **F6** | Rewind transport to bar 0. |
 | **F2** | Switch between composition mode and improv mode. |
@@ -88,11 +88,11 @@ The shape is `:export <format> <path> [--voice NAME] [--bpm N] [--ppq N]`. The o
 
 A few other useful ex-commands:
 
-- `:parse` — re-runs the parser and shows the declaration summary at the bottom of the screen.
-- `:goto SECTION_NAME` — jumps the transport to the start of the named section on the next bar boundary.
-- `:save` / `:open PATH` — write or read the current source.
-- `:schedule` — dumps the schedule pass output (every voice's resolved `Pattern<MidiEvent>`).
-- `:theory` — shows the active theory model with axiom check results.
+- `:parse`: re-runs the parser and shows the declaration summary at the bottom of the screen.
+- `:goto SECTION_NAME`: jumps the transport to the start of the named section on the next bar boundary.
+- `:save` / `:open PATH`: write or read the current source.
+- `:schedule`: dumps the schedule pass output (every voice's resolved `Pattern<MidiEvent>`).
+- `:theory`: shows the active theory model with axiom check results.
 
 ## Exporting from the shell
 

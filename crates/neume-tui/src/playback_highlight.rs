@@ -8,20 +8,16 @@
 //!
 //! ## Granularity
 //!
-//! Each span is the byte range of the entire `voice NAME on BUS =
-//! BODY` declaration (the coarse granularity supplied by
-//! [`neume_foreign::views::neume_view::extract_voice_spans`]). A
-//! future refinement can split this into per-mini-token spans; the
-//! return type does not need to change.
+//! Linear mini-notation voices use per-event token spans. Expressions
+//! without a linear token map use the byte range of the entire
+//! `voice NAME on BUS = BODY` declaration.
 //!
 //! ## No runtime modification
 //!
 //! The whole computation is TUI-side. It consumes the [`Schedule`]
 //! that the runtime already publishes via the snapshot and the
 //! transport tick that the audio thread publishes alongside it. No
-//! per-event source-span tagging is required for this layer; the
-//! event model in `neume-core` carries an optional [`SourceSpan`]
-//! field for a future fine-grained refinement.
+//! runtime-side source-span mutation is required for this layer.
 
 use std::collections::BTreeSet;
 
@@ -87,13 +83,13 @@ pub fn active_source_spans(
 ///    [`neume_dsl::voice_spans::voice_event_spans`]), emit the
 ///    fine-grained span for each currently-active event index.
 ///    The lookup uses **modular** indexing into the per-event span
-///    table — `spans[event_idx % spans.len()]` — so repetitions
+///    table: `spans[event_idx % spans.len()]`, so repetitions
 ///    (`repeat(N)`, looped sections, scheduling multipliers) all
 ///    point back to the *same* source token each time it fires.
 ///    Strudel and Tidal display the same UX: the editor token
 ///    lights up every time any of its derived events plays.
 ///
-/// 2. Otherwise (no per-event table for this voice — its body is
+/// 2. Otherwise (no per-event table for this voice because its body is
 ///    an expression, or uses non-linear mini-notation, or the
 ///    voice fell off the linear path for any reason), fall back
 ///    to the voice-level coarse span from `voice_spans`. The

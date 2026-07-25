@@ -28,18 +28,18 @@
 //!
 //! ## Reductions shipped in this crate
 //!
-//! 1. **`events`** — `fold(leaf = singleton, node = concat)`: project
+//! 1. **`events`**: `fold(leaf = singleton, node = concat)`: project
 //!    a hierarchy to its leaf event sequence in source order. The
 //!    free-operad left adjoint to the forgetful functor that drops
 //!    structure.
-//! 2. **`leaf_count`** — `fold(leaf = 1, node = sum)`: count leaves.
-//! 3. **`depth`** — `fold(leaf = 0, node = 1 + max_child)`: depth of
+//! 2. **`leaf_count`**: `fold(leaf = 1, node = sum)`: count leaves.
+//! 3. **`depth`**: `fold(leaf = 0, node = 1 + max_child)`: depth of
 //!    the deepest leaf.
-//! 4. **`prune_to_depth(d)`** — replace any sub-hierarchy at depth
+//! 4. **`prune_to_depth(d)`**: replace any sub-hierarchy at depth
 //!    `≥ d` with a synthetic leaf containing only its first event;
 //!    if the sub-hierarchy contains no events, replace with a node
 //!    carrying its leftover label and an empty child list.
-//! 5. **`collapse_unary_chains`** — repeatedly fuse any node whose
+//! 5. **`collapse_unary_chains`**: repeatedly fuse any node whose
 //!    child list has length 1: `Node(l, [Node(m, cs)]) → Node(l ++ "/" ++ m, cs)`.
 //!    Idempotent and event-preserving.
 //!
@@ -53,7 +53,7 @@
 //! `<measure>` nesting both map directly to `FreeHierarchy`. The
 //! same data structure carries GTTM time-span trees, Schenkerian
 //! prolongation graphs (cycle-checked first), and Narmour
-//! implication-realisation lists — the analytical models are
+//! implication-realisation lists: the analytical models are
 //! separate modules under `analytical::` that consume `FreeHierarchy<E>`
 //! via the fold; this crate ships the foundational data and the
 //! structurally-clean reductions.

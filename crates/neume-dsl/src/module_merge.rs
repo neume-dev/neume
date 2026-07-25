@@ -82,9 +82,8 @@ pub fn merge_modules(prog: &Program) -> Program {
                     // Statements that introduce no single name (e.g.
                     // a nested module decl, a section) are always
                     // forwarded so the host program can still see
-                    // them. A nested ModuleDecl will be merged in
-                    // turn by a recursive pass on the merged
-                    // program.
+                    // them. The recursive pass on the merged program
+                    // handles nested ModuleDecl values in turn.
                     out.push(inner.clone());
                 }
             }

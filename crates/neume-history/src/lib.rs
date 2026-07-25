@@ -452,7 +452,7 @@ impl History {
         Ok(out)
     }
 
-    /// Lowest common ancestor of two revisions in the commit DAG —
+    /// Lowest common ancestor of two revisions in the commit DAG:      /// the merge base used by three-way merges.
     /// the merge base used by three-way merges.
     ///
     /// Returns `None` iff the two revisions have disjoint histories
@@ -492,8 +492,8 @@ impl History {
     }
 
     /// Escape hatch: borrow the underlying `panproto_vcs::Repository`
-    /// for advanced operations not yet exposed by this facade. Use
-    /// sparingly — direct vcs calls bypass the neume vocabulary.
+    /// for advanced operations outside this facade. Use
+    /// sparingly: direct vcs calls bypass the neume vocabulary.
     pub fn repository(&self) -> &Repository {
         &self.repo
     }

@@ -111,4 +111,4 @@ The trade-off is that the type cannot directly express analytical structures wit
 - @lerdahl1983generative for GTTM.
 - @schenker1979free / @schenker1935freie for Schenkerian analysis.
 - @narmour1990analysis for the implication-realisation model.
-- [Explanation: semantics — patterns and events](./semantics/05-patterns.md) for the formal pattern type.
+- [Explanation: semantics: patterns and events](./semantics/05-patterns.md) for the formal pattern type.

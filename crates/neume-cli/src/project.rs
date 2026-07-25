@@ -30,7 +30,7 @@ pub enum ProjectCommand {
     Diff(crate::diff_project::DiffProjectArgs),
 }
 
-/// Dispatch a grouped project action to the legacy shared handlers.
+/// Dispatch a grouped project action to the shared flat-command handlers.
 pub fn run(args: &ProjectArgs) -> Result<(), CliError> {
     match &args.action {
         ProjectCommand::Save(args) => crate::save_project::run(args),

@@ -4,7 +4,7 @@
 //! by labelled variants):
 //!
 //! - `Hole` is the unit-arity placeholder (gets substituted at compose).
-//! - `Sink { name, kind }` is a 0-arity leaf — a routing endpoint.
+//! - `Sink { name, kind }` is a 0-arity leaf: a routing endpoint.
 //! - `Series(a, b)` connects `a`'s output to `b`'s input.
 //! - `Parallel(a, b)` runs `a` and `b` together.
 //!

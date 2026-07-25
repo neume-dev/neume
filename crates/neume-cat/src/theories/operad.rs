@@ -34,7 +34,7 @@
 //!
 //! Sort: `T` (a single sort of "media").
 //! Operations:
-//!   - `leaf_a`, `leaf_b`, `leaf_c` : `T` (three distinct constants — the
+//!   - `leaf_a`, `leaf_b`, `leaf_c` : `T` (three distinct constants: the
 //!     minimum number to make `par_comm` non-trivial)
 //!   - `seq : (T, T) -> T`
 //!   - `par : (T, T) -> T`

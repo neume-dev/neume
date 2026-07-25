@@ -1,4 +1,4 @@
-//! ABC notation view — fully grammar-driven emit.
+//! ABC notation view: fully grammar-driven emit.
 //!
 //! ABC has no first-class comment node the pretty driver renders from
 //! a hand-built `COMMENT` vertex (verified by the
@@ -8,8 +8,8 @@
 //! `notes` type-edge and a `noCommentText` child_of carrying the
 //! marker text as `literal-value`.
 //!
-//! Emit builds the full tune shape — `X:1` reference-number line, one
-//! `N:` line per marker, a closing `K:C` key line — via
+//! Emit builds the full tune shape: `X:1` reference-number line, one
+//! `N:` line per marker, and a closing `K:C` key line via
 //! [`panproto_schema::SchemaBuilder`] and runs it through
 //! [`panproto_parse::ParserRegistry::pretty_with_protocol`].
 //!

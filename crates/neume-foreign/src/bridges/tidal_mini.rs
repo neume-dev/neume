@@ -9,7 +9,7 @@
 //! - Each `event` vertex has an `identifier` child whose `literal-value`
 //!   constraint records the sample name (`"bd"`, `"sn"`, `"cp"`, etc.).
 //! - The bridge maps each sample name to a General-MIDI drum-kit pitch
-//!   (channel 10, the GM drum channel — though channel 9 in 0-indexed
+//!   (channel 10, the GM drum channel, though channel 9 in 0-indexed
 //!   MIDI) via [`sample_name_to_drum_pitch`].
 //! - Each token is allocated a uniform `1/N`-cycle slice of one bar, with
 //!   `N` = number of tokens. Rests advance the time cursor without
@@ -90,7 +90,7 @@ pub fn resolve_sample_fields(name: &str, suffix: Option<&str>) -> ResolvedSample
             channel: 9,
         };
     }
-    // Try the pitched-note form (`c2`, `ds5`, `a#3`, `db5`) — the
+    // Try the pitched-note form (`c2`, `ds5`, `a#3`, `db5`): the
     // neume DSL's mini parser knows how to read it. This is the
     // path that makes voices like `voice bass on synth = "c2 e2 g2
     // c3"` round-trip through Lilypond / ABC / any view that
@@ -230,8 +230,7 @@ pub fn tidal_mini_to_pattern(schema: &Schema) -> Result<Pattern<MidiEvent>, Tida
                 events.push(event);
             }
             _ => {
-                // Unknown child kind (e.g. nested grouping); skipped.
-                // Future slices extend handling here.
+                // Unknown child kinds, such as nested groupings, are skipped.
             }
         }
     }
@@ -313,7 +312,7 @@ fn name_event_for_bus(pitch: u8, channel: u8, drum_bus: bool) -> String {
         if s != "?" {
             return s.to_owned();
         }
-        // Drum bus but the pitch isn't in the drum table — fall
+        // Drum bus but the pitch isn't in the drum table: fall
         // through to the pitched form so we at least round-trip
         // back to *some* note rather than `?`.
     }
@@ -325,7 +324,7 @@ fn name_event_for_bus(pitch: u8, channel: u8, drum_bus: bool) -> String {
 /// The channel argument is informational: when it is the GM percussion
 /// channel (9) we trust the pitch and resolve from the drum table.
 /// When it is 0, the event came from a foreign view that does not
-/// encode MIDI channels (Lilypond, ABC) — in that case we still
+/// encode MIDI channels (Lilypond, ABC): in that case we still
 /// resolve drum-kit pitches from the table, since the pitches
 /// themselves are unambiguous on the GM mapping. Pitches not in the
 /// table return `"?"` (the canonical unknown-sample placeholder).

@@ -120,7 +120,7 @@ impl SectionMetadata {
             && self.extra.is_empty()
     }
 
-    /// Monoid merge — right-biased on conflicting fields.
+    /// Monoid merge: right-biased on conflicting fields.
     ///
     /// A field's value in the result is `other.field` if present,
     /// else `self.field`. `extra` entries from `other` overwrite

@@ -28,9 +28,8 @@ use crate::walk::WalkError;
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct DiagnosticCode(pub &'static str);
 
-/// Severity of a diagnostic. The schedule layer never surfaces
-/// warnings today; this enum exists so callers (e.g. the TUI) can
-/// pick colours and icons uniformly.
+/// Severity of a diagnostic. The schedule layer surfaces errors;
+/// callers such as the TUI use this enum for uniform colours and icons.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Severity {
     /// Fatal: prevents the program from being loaded or run.
@@ -163,7 +162,7 @@ impl Diagnostic {
                             .to_string(),
                     ),
                     _ => d.hints.push(format!(
-                        "the form `{form}` is not yet evaluated by the schedule layer; \
+                        "the form `{form}` is not evaluated by the schedule layer; \
                          try wrapping it in a `let` or replacing it with a mini-string \
                          literal like \"60 62 64 65\"",
                     )),

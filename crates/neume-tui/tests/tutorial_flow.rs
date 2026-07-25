@@ -7,10 +7,12 @@ mod harness;
 
 use crossterm::event::KeyCode;
 use harness::{E2eApp, k};
+use neume_tui::Focus;
 
 fn fresh_with_tutorial() -> E2eApp {
     let mut h = E2eApp::new(120, 40);
     h.app_mut().tutorial_step = Some(0);
+    h.app_mut().focus = Focus::Ast;
     h
 }
 
@@ -72,4 +74,21 @@ fn tutorial_captures_arrow_keys_when_active() {
     h.press(&k(KeyCode::Right));
     assert_eq!(h.app_mut().show_log, before_log);
     assert_eq!(h.app_mut().tutorial_step, Some(2));
+}
+
+#[test]
+fn tutorial_does_not_block_source_editing() {
+    let mut h = E2eApp::new(120, 40);
+    h.app_mut().tutorial_step = Some(0);
+    h.app_mut().focus = Focus::Source;
+    h.app_mut().source.insert_char('a');
+    h.press(&k(KeyCode::Home));
+
+    h.press(&k(KeyCode::Right));
+    assert_eq!(h.app_mut().source.cursor(), (0, 1));
+    assert_eq!(h.app_mut().tutorial_step, Some(0));
+
+    h.press(&k(KeyCode::Enter));
+    assert_eq!(h.app_mut().source.lines().len(), 2);
+    assert_eq!(h.app_mut().tutorial_step, Some(0));
 }

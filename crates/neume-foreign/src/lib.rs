@@ -1,7 +1,7 @@
 //! # neume-foreign
 //!
-//! Cross-language AST bridges. Every supported DSL — including native
-//! neume — is registered with `panproto_parse::ParserRegistry` and
+//! Cross-language AST bridges. Every supported DSL, including native
+//! neume, is registered with `panproto_parse::ParserRegistry` and
 //! parsed through its real tree-sitter grammar into a
 //! `panproto_schema::Schema`. The native `neume` grammar is wired in
 //! at construction time via
@@ -40,7 +40,7 @@
 //! reference implementation: [`views::lilypond_view::emit`] builds
 //! the entire `\version` / `\tempo` / `\new Voice = "label" {
 //! ... }` program as a single SchemaBuilder schema and runs it
-//! through the grammar's pretty driver — no `format!`, no
+//! through the grammar's pretty driver: no `format!`, no
 //! `push_str`, no string-level wrapper assembly. The other foreign
 //! views (Tidal full / tidal_mini / ABC / SuperCollider / Csound)
 //! retain their comment-marker carriers because mini-notation IS

@@ -12,7 +12,7 @@ use crate::timeline::TimelineMeter;
 /// piecewise-constant timeline of meter / tempo changes, and free-form
 /// header metadata.
 ///
-/// `bpm` and `meter` are the *ambient* defaults — the values in force
+/// `bpm` and `meter` are the *ambient* defaults: the values in force
 /// when no [`TimelineMeter`] segment covers a query tick. `timeline`
 /// records explicit overrides (Lilypond `\time` / `\tempo`, ABC mid-
 /// piece `M:` and `Q:`, MusicXML `<sound>` tempo, MIDI tempo metas).

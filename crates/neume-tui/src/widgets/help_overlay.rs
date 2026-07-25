@@ -253,7 +253,11 @@ fn composition(t: &crate::theme::Theme) -> Vec<Line<'static>> {
             crate::keymap::REPARSE.description,
             t,
         ),
-        kv("Tab / Shift-Tab", "cycle pane focus", t),
+        kv(
+            crate::keymap::FOCUS.label,
+            crate::keymap::FOCUS.description,
+            t,
+        ),
         kv("[ / ]", "previous / next bar", t),
         blank(),
         header("File commands", t),

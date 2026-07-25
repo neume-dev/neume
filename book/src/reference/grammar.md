@@ -92,7 +92,7 @@ In order of decreasing precedence:
 | 10 | `<`, `<=`, `>`, `>=` |
 | 9 | `==`, `!=` |
 | 8 | `&&` |
-| 7 | `\|\|` (stack — patterns) / boolean OR (other contexts) |
+| 7 | `\|\|` (pattern stack) / boolean OR (other contexts) |
 | 6 | `>>` (sequential composition) |
 | 5 | `\|>` (pipe / lens application) |
 | 14 | `bind` (the `let`/`do` binding, `at` selector) |

@@ -16,7 +16,7 @@ pub struct CyclicTower2<const M: u32, const N: u32>;
 
 impl<const M: u32, const N: u32> CyclicTower2<M, N> {
     /// Compile-time check that `N` divides `M`. Panics at runtime if not.
-    /// (Const generic bounds for divisibility are not yet stable.)
+    /// (Stable Rust does not support the required const-generic divisibility bounds.)
     pub fn assert_divisibility() {
         assert!(N > 0 && M % N == 0, "CyclicTower2: N={N} must divide M={M}");
     }

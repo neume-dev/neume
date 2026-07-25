@@ -71,7 +71,7 @@ pub fn tidal_to_patterns(source: &[u8]) -> Result<Vec<Pattern<MidiEvent>>, Tidal
 }
 
 /// Extract every embedded mini-notation pattern from a parsed Haskell
-/// Schema. Internal entry point — exposed for testing.
+/// Schema. Internal entry point: exposed for testing.
 pub fn extract_mini_patterns(
     host_schema: &Schema,
     source: &[u8],
@@ -145,7 +145,7 @@ pub fn extract_mini_patterns(
     spans.sort_by_key(|(s, _)| *s);
 
     // Step 3: for each span, slice the source bytes (excluding the
-    // surrounding quotes — `start` points at the opening `"`, `end` at
+    // surrounding quotes: `start` points at the opening `"`, `end` at
     // the closing `"`) and parse them through tidal_mini.
     let mut patterns = Vec::new();
     for (start, end) in spans {
@@ -256,7 +256,7 @@ mod tests {
         // `n` accepts mini-notation too (numeric or string).
         let source = b"d1 $ n \"bd sn\" # s \"arpy\"\n";
         let patterns = tidal_to_patterns(source).unwrap();
-        // We find at least 2 string literals — one for `n`, one for `s`.
+        // We find at least 2 string literals: one for `n`, one for `s`.
         assert!(patterns.len() >= 1);
     }
 }

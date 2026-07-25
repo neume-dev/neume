@@ -8,7 +8,7 @@
 //!
 //! Requires Csound source in CSD (Csound Document) form with the
 //! `<CsoundSynthesizer>` wrapper. Bare `.orc` files parse as a single
-//! opaque `cs_legacy_file` vertex — the tree-sitter Csound grammar
+//! opaque compatibility vertex because the tree-sitter Csound grammar
 //! shipped in panproto-grammars only structures the CSD format.
 
 use panproto_gat::Name;

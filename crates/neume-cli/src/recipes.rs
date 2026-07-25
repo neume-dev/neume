@@ -267,7 +267,7 @@ mod tests {
     }
 
     /// Smoke-test every axis: each registry must produce a
-    /// non-empty list. This guards against future additions /
+    /// non-empty list. This guards additions and
     /// renames silently dropping a registry.
     #[test]
     fn every_axis_list_is_non_empty() {

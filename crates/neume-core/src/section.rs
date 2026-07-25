@@ -17,7 +17,7 @@ use crate::voice::Voice;
 ///
 /// `metadata` carries free-form per-section header data (composer,
 /// performer, instrument hint, copyright) used by foreign-DSL bridges
-/// that emit section-scoped headers — Lilypond `\header { }` in a
+/// that emit section-scoped headers: Lilypond `\header { }` in a
 /// `\score { }`, ABC `T:`/`C:`/`O:` per tune, MusicXML `<work>` /
 /// `<identification>`. Defaults to the empty record so existing
 /// serialised fixtures deserialise unchanged.

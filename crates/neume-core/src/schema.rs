@@ -4,7 +4,7 @@
 //! Each Rust carrier in this crate has a parallel `Schema` here so
 //! values can flow through `panproto-lens`, `panproto-mig`, and
 //! `panproto-vcs` pipelines without ad-hoc serialisation. The
-//! Schemas reflect the structural shape of the Rust types — vertex
+//! Schemas reflect the structural shape of the Rust types: vertex
 //! kinds mirror the type name, edges mirror the field relations.
 //!
 //! ## Naming convention
@@ -25,7 +25,7 @@
 use panproto_schema::{Protocol, Schema, SchemaBuilder, SchemaError};
 
 /// The canonical `neume_core` Protocol shared by every Schema in
-/// this module. Open at the protocol level — kind discipline lives
+/// this module. Open at the protocol level: kind discipline lives
 /// in the per-type constructors.
 #[must_use]
 pub fn neume_core_protocol() -> Protocol {
@@ -263,7 +263,7 @@ pub fn annotated_midi_event_schema() -> Result<Schema, SchemaError> {
 /// `Pattern<E>` Schema:
 ///
 /// * `pattern` (record)
-/// * `pattern.events` (primitive list — the event sequence)
+/// * `pattern.events` (primitive list: the event sequence)
 /// * `pattern.name` (primitive string)
 ///
 /// The element type `E` is left polymorphic at the schema level;
@@ -289,7 +289,7 @@ pub fn pattern_schema() -> Result<Schema, SchemaError> {
 ///
 /// * `voice` (record)
 /// * `voice.name` (primitive string)
-/// * `voice.pattern` (primitive — pattern reference)
+/// * `voice.pattern` (primitive: pattern reference)
 /// * `voice.channel`, `voice.role` (primitives)
 ///
 /// # Errors
@@ -417,7 +417,7 @@ pub fn composition_schema() -> Result<Schema, SchemaError> {
 
 /// `Album<E>` Schema:
 ///
-/// * `album` (record) — title, list of compositions.
+/// * `album` (record): title, list of compositions.
 ///
 /// # Errors
 ///
@@ -447,7 +447,7 @@ pub fn album_schema() -> Result<Schema, SchemaError> {
 /// `TimelineMeter` Schema:
 ///
 /// * `timeline_meter` (record)
-/// * `timeline_meter.segments` — list of `timeline_segment`
+/// * `timeline_meter.segments`: list of `timeline_segment`
 /// * `timeline_segment` (record) with range start/end, meter
 ///   numerator/denominator, bpm.
 ///

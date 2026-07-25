@@ -79,5 +79,5 @@ The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aar
 - [Reference: recipes](../reference/recipes.md)
 - [Reference: genres](../reference/genres.md)
 - [Explanation: genre pushout algebra](./genre-pushout.md)
-- [Explanation: semantics — statements](./semantics/04-statements.md) for the theory-binding semantics.
+- [Explanation: semantics: statements](./semantics/04-statements.md) for the theory-binding semantics.
 - Implementation: [`crates/neume-recipe/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-recipe).

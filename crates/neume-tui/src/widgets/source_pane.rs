@@ -58,7 +58,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
     let scroll_row = compute_scroll_row(line_count, cursor_row, inner.height as usize);
     let scroll_col = compute_scroll_col(cursor_col, inner.width as usize);
 
-    // No base `.style()` — every Span carries its own foreground, and
+    // No base `.style()`: every Span carries its own foreground, and
     // setting a base would patch over those spans on terminals that
     // resolve `Style::default()` to a concrete reset code.
     let paragraph = Paragraph::new(lines).scroll((scroll_row as u16, scroll_col as u16));
@@ -89,24 +89,15 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
 ///
 /// The byte→line resolution below is line-granular (one whole
 /// editor line gets the background tint if any of its bytes
-/// intersect any active span). Future refinement could narrow to
-/// column ranges by patching mid-line Span boundaries; for the
-/// initial UX, lighting up the whole *line* a token lives on is
-/// the visible feedback the user is looking for.
-///
-/// See `notes/playback-highlight-plan.md` for the architecture
-/// behind why this lives in the source pane and what the
-/// foreign-view path looks like.
+/// intersect any active span). The line-level tint keeps the
+/// highlighter independent of mid-line span boundaries.
 fn overlay_playing_spans(lines: &mut [Line<'static>], app: &App, theme: &Theme) {
     let Some(schedule) = app.snapshot.schedule.as_ref() else {
         return;
     };
-    // Native neume view is the only view with a working highlight
-    // path today. Foreign views (Lilypond, Tidal, etc.) require the
-    // projection map from `notes/playback-highlight-plan.md`'s
-    // Layer 3, which is a separate slice; until that lands we
-    // intentionally do not paint anything in foreign views — the
-    // wrong highlight is worse than no highlight.
+    // Native neume spans refer directly to the displayed buffer.
+    // Foreign-view spans use different byte coordinates, so the
+    // source pane leaves their playback background unchanged.
     if !matches!(
         app.active_language_view,
         crate::language_view::LanguageView::Neume
@@ -146,7 +137,7 @@ fn overlay_playing_spans(lines: &mut [Line<'static>], app: &App, theme: &Theme) 
                 span.style = span.style.bg(playing_bg);
             }
             // If the line was empty (no spans, e.g. trailing blank),
-            // skip — there's nothing to paint a background on without
+            // skip: there's nothing to paint a background on without
             // adding characters. Skipping keeps the buffer faithful.
             let _ = Style::default();
         }

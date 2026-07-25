@@ -19,7 +19,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     frame.render_widget(Clear, centred);
 
     let block = Block::default().borders(Borders::ALL).title(Span::styled(
-        " Language View — Ctrl-Shift-L ",
+        " Language View - Ctrl-Shift-L ",
         theme.style(Role::BorderActive),
     ));
 

@@ -573,10 +573,9 @@ fn start_tutorial_cmd(
     Ok(())
 }
 
-// The CommandRegistry trait demands `Result<(), anyhow::Error>`; the
-// `unnecessary_wraps` lint fires because every show_* helper happens
-// to return `Ok(())` today. Silencing the lint at the module level
-// keeps the trait signature symmetric across every command handler.
+// The CommandRegistry trait demands `Result<(), anyhow::Error>`.
+// These read-only helpers always return `Ok(())`, so the lint is
+// suppressed to keep every command handler's signature symmetric.
 #[allow(clippy::unnecessary_wraps)]
 fn show_metadata(
     ctx: &mut crate::commands::registry::CommandContext<'_>,
@@ -1047,7 +1046,19 @@ fn rec(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Erro
     let track = parse_track(&args[1..], ctx)?;
     match sub.as_str() {
         "arm" | "disarm" => {
-            ctx.app.push_command(Command::ToggleArm { track });
+            let desired = sub == "arm";
+            let current = ctx
+                .app
+                .snapshot
+                .track_states
+                .get(track)
+                .is_some_and(|state| state.armed);
+            if current != desired {
+                ctx.app.push_command(Command::ToggleArm { track });
+                if let Some(state) = ctx.app.snapshot.track_states.get_mut(track) {
+                    state.armed = desired;
+                }
+            }
             Ok(())
         }
         other => bail!("unknown rec subcommand `{other}`"),

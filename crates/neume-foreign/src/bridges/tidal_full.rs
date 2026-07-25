@@ -68,13 +68,13 @@ impl From<LanguageError> for TidalFullError {
 /// faithful round-trip needs the source string.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PatternTransform {
-    /// `fast n` — speed up the pattern by factor `n`.
+    /// `fast n`: speed up the pattern by factor `n`.
     Fast(f64),
-    /// `slow n` — slow down by factor `n`.
+    /// `slow n`: slow down by factor `n`.
     Slow(f64),
-    /// `rev` — reverse the pattern.
+    /// `rev`: reverse the pattern.
     Rev,
-    /// `every n f` — apply transformation `f` to every nth cycle.
+    /// `every n f`: apply transformation `f` to every nth cycle.
     /// The inner transform's source is captured as a free-form name +
     /// optional argument; nested `every n (fast 2)` is preserved.
     Every {
@@ -83,25 +83,25 @@ pub enum PatternTransform {
         /// Inner transform applied on the period boundary.
         inner: Box<PatternTransform>,
     },
-    /// `jux f` — apply `f` to the right channel, leave the left alone.
+    /// `jux f`: apply `f` to the right channel, leave the left alone.
     Jux(Box<PatternTransform>),
-    /// `ply n` — repeat each event `n` times in its slot.
+    /// `ply n`: repeat each event `n` times in its slot.
     Ply(u32),
-    /// `chop n` — chop each event into `n` sub-events.
+    /// `chop n`: chop each event into `n` sub-events.
     Chop(u32),
-    /// `striate n` — chop + reorder.
+    /// `striate n`: chop + reorder.
     Striate(u32),
-    /// `sometimes f` — apply f with 50% probability per event.
+    /// `sometimes f`: apply f with 50% probability per event.
     Sometimes(Box<PatternTransform>),
-    /// `often f` — apply f with 75% probability per event.
+    /// `often f`: apply f with 75% probability per event.
     Often(Box<PatternTransform>),
-    /// `rarely f` — apply f with 25% probability per event.
+    /// `rarely f`: apply f with 25% probability per event.
     Rarely(Box<PatternTransform>),
-    /// `degrade` — drop events with 50% probability.
+    /// `degrade`: drop events with 50% probability.
     Degrade,
-    /// `degradeBy p` — drop events with probability `p`.
+    /// `degradeBy p`: drop events with probability `p`.
     DegradeBy(f64),
-    /// Unknown transform — preserved as `name` + optional numeric arg.
+    /// Unknown transform: preserved as `name` + optional numeric arg.
     /// The reverse bridge re-emits it verbatim.
     Unknown {
         /// Function name as it appeared in source.
@@ -267,7 +267,7 @@ fn discover_channel_bindings(schema: &Schema) -> Vec<(String, i64)> {
         }
         // The `p` form also requires a following string literal that
         // names the connection; we look for it later in the body
-        // scanner. For now, treat `p` as a generic binding marker.
+        // scanner. `p` is treated as a generic binding marker.
         let Some(start) = parse_constraint_i64(constraints, "start-byte") else {
             continue;
         };
@@ -284,8 +284,8 @@ fn discover_channel_bindings(schema: &Schema) -> Vec<(String, i64)> {
 /// `d1` blocks; we use the next `d?`/`p` literal (or EOF) as the
 /// terminator.
 fn binding_range(schema: &Schema, anchor_byte: i64, source: &[u8]) -> (i64, i64) {
-    // The end byte is the start of the NEXT channel binding (if any)
-    // — or EOF.
+    // The end byte is the start of the next channel binding, if any,
+    // or EOF.
     let mut next_start: Option<i64> = None;
     for (_, constraints) in &schema.constraints {
         let Some(lit) = literal_value(constraints) else {
@@ -726,7 +726,7 @@ fn locate_base_pattern(
     };
     // The `neume` source-fn is a workspace-local sentinel for voice
     // bodies that aren't mini-notation (e.g. lens-chain expressions).
-    // Skip the mini-notation parse for those — the caller only needs
+    // Skip the mini-notation parse for those: the caller only needs
     // `source_fn` and `body` round-tripped verbatim; the parsed
     // pattern field is conventionally empty for non-mini sources.
     if source_fn == "neume" {
@@ -734,7 +734,7 @@ fn locate_base_pattern(
     }
     // Other source-fns require a mini-notation parse; if that fails
     // (e.g. the user authored an unparseable mini string), fall back
-    // to an empty pattern rather than failing the whole walk — the
+    // to an empty pattern rather than failing the whole walk: the
     // caller still gets the mini_source back verbatim.
     match registry.parse(Language::TidalMini, body.as_bytes(), "embedded.tidal") {
         Ok(mini_schema) => match tidal_mini_to_annotated_pattern(&mini_schema) {
@@ -760,7 +760,7 @@ pub fn extract_connections(
         // the string scan honours its bounds.
         let range = binding_range(host, anchor_byte, source);
         let (channel_kind, channel_label) = if channel == "p" {
-            // Look up the first string literal in the range — that's
+            // Look up the first string literal in the range: that's
             // the user-supplied connection name. The schema walker
             // reaches it via the same vertex/byte lookup the other
             // schema-walking helpers use.
@@ -909,10 +909,8 @@ fn maybe_parenthesise(t: &PatternTransform) -> String {
 ///    large; the visible round-trip behaviour identical.
 ///
 /// The forward direction *does* go through `parse_with_protocol`
-/// against the Haskell grammar — the bridge is grammar-driven on
-/// the get-side, mechanical on the put-side. Future work: build
-/// the Haskell abstract-schema templater once panproto-grammars
-/// stabilises its FIELD-edge conventions across grammar revisions.
+/// against the Haskell grammar: the bridge is grammar-driven on
+/// the get-side and mechanical on the put-side.
 ///
 /// The output has the canonical Tidal shape:
 ///

@@ -255,7 +255,7 @@ pub enum CliError {
 pub fn run(cli: &Cli) -> Result<(), CliError> {
     let Some(command) = &cli.command else {
         println!(
-            "neume — composable composition and live performance\n\
+            "neume: composable composition and live performance\n\
              Start with: neume play FILE, neume parse FILE, neume export ..., \
              neume convert ..., or neume genres list\n\
              Learn more: neume --help\n\

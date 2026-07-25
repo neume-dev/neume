@@ -15,7 +15,7 @@
                     │   F6                    rewind to tick 0                                     │
                     │   M-s / :w              save source to disk                                  │
                     │   M-r / :parse          reparse & reschedule (with diagnostics)              │
-                    │   Tab / Shift-Tab       cycle pane focus                                     │
+                    │   Tab (panes) / BackTab cycle focus; Tab edits source                        │
                     │   [ / ]                 previous / next bar                                  │
                     │                                                                              │
                     │ File commands                                                                │
@@ -24,7 +24,6 @@
                     │   :export -f FMT FILE   render as midi / lilypond / musicxml / rpp           │
                     │                                                                              │
                     └──────────────────────────────────────────────────────────────────────────────┘
-
 
 
 

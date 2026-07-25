@@ -1,12 +1,12 @@
-//! Lilypond view — fully grammar-driven, both directions.
+//! Lilypond view: fully grammar-driven, both directions.
 //!
 //! ## Emit
 //!
 //! `emit` builds a single
 //! [`panproto_schema::AbstractSchema`] for the entire Lilypond
-//! program — `\version` preamble, optional `\tempo`, every
+//! program: the `\version` preamble, optional `\tempo`, every
 //! `\new Voice = "label" { music }` block, the music tokens
-//! inside each — and runs it through
+//! inside each, and runs it through
 //! [`panproto_parse::ParserRegistry::pretty_with_protocol`]. There
 //! is no `format!`, no `push_str`, no string-level wrapper
 //! assembly. Every byte of the output is produced by the grammar's
@@ -633,7 +633,7 @@ mod tests {
         };
         let text = emit(&pv).expect("emit lilypond");
         eprintln!("EMITTED:\n{text}");
-        // The wrapper tokens — \new, =, "kick__drums" — must
+        // The wrapper tokens (\new, =, "kick__drums") must
         // surface; v0.50.0 of panproto-parse is where this became
         // possible.
         assert!(text.contains("\\new"));
@@ -647,7 +647,7 @@ mod tests {
         assert!(text.contains("c ,"));
         assert!(text.contains('r'));
         // Re-parsing the output through the same grammar must
-        // surface a named_context — this catches the v0.48.1
+        // surface a named_context: this catches the v0.48.1
         // regression where the wrapper was dropped.
         let parsed = Registry::global()
             .parse(Language::Lilypond, text.as_bytes(), "rt.ly")

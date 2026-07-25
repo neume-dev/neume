@@ -14,7 +14,7 @@
 //! `articulations` field is a `Vec<Articulation>` whose concatenation
 //! is the monoid operation and whose empty list is the identity. The
 //! `notation` field carries an opaque engraver-only hint that
-//! round-trip lenses preserve verbatim — these are the "notation-only,
+//! round-trip lenses preserve verbatim: these are the "notation-only,
 //! complement-acceptable" hints from the workspace's homogenization
 //! discussion (page-break, stem direction, beaming policy, font choice,
 //! Lilypond-specific `\layout {}` blocks).
@@ -84,7 +84,7 @@ pub enum Articulation {
 
 /// Opaque engraver-only hint carried verbatim through round-trip lenses.
 ///
-/// The `Vec<u8>` is the raw bytes of the foreign DSL's complement —
+/// The `Vec<u8>` is the raw bytes of the foreign DSL's complement:  /// e.g. Lilypond's `\stemUp`, MusicXML's `<print page-break="yes"/>`.
 /// e.g. Lilypond's `\stemUp`, MusicXML's `<print page-break="yes"/>`.
 /// neume-core does not interpret these; the bridge that produced them
 /// is the only consumer, and its inverse on the same bytes round-trips.

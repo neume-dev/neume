@@ -96,7 +96,7 @@ The parser is also *error-tolerant*: tree-sitter recovery means partial source s
 
 Three deliberate gaps:
 
-- **Layout-sensitive comments**: tree-sitter's `extras` mechanism absorbs comments transparently. The abstract syntax loses comment positions. Comments are not part of $\llbracket P \rrbracket$ and are not round-trippable through the canonical unparser (a future revision would carry them on AST nodes as decorations).
+- **Layout-sensitive comments**: tree-sitter's `extras` mechanism absorbs comments transparently. The abstract syntax loses comment positions. Comments are not part of $\llbracket P \rrbracket$ and are not round-trippable through the canonical unparser because the AST does not carry them as decorations.
 - **External-scanner internal state**: the indent / dedent / newline state machine is part of the parser but not part of the AST; the walker reads only the typed tree.
 - **Whitespace variation**: leading / trailing whitespace and the exact column position of operators are not part of $\llbracket P \rrbracket$.
 

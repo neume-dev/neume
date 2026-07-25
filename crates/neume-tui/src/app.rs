@@ -11,6 +11,7 @@
 //! `App::handle_event` is the single entry point for any input; tests
 //! drive the same dispatch path the runtime uses.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -147,6 +148,14 @@ pub struct App {
     pub improv: ImprovMode,
     /// Current command-bar text.
     pub command_text: String,
+    /// Character-indexed insertion cursor inside [`Self::command_text`].
+    pub command_cursor: usize,
+    /// Submitted command lines, oldest first.
+    pub command_history: VecDeque<String>,
+    /// Selected entry inside [`Self::command_history`] while browsing.
+    command_history_index: Option<usize>,
+    /// In-progress command restored after the newest history entry.
+    command_history_draft: String,
     /// Persistent seeded evaluator behind `:eval`.
     pub eval_session: EvalSession,
     /// On-disk revision writer for the loaded source file.
@@ -258,7 +267,7 @@ pub struct App {
     /// pattern events: the i-th span is the byte range of the i-th
     /// event's source token. Lookup wraps modulo the Vec length so
     /// pattern repeats / multiplication cycle back to the same
-    /// source tokens — the live-coding UX where editing the source
+    /// source tokens: the live-coding UX where editing the source
     /// token immediately changes which slot lights up.
     ///
     /// Recomputed alongside [`Self::voice_spans`] by
@@ -291,6 +300,9 @@ pub struct App {
 /// Maximum number of source-buffer snapshots [`App::source_history`]
 /// retains.
 pub const SOURCE_HISTORY_CAPACITY: usize = 32;
+
+/// Maximum number of submitted command lines retained for recall.
+pub const COMMAND_HISTORY_CAPACITY: usize = 64;
 
 /// Bars armed by the M-c count-in key binding before the next play.
 pub const DEFAULT_COUNT_IN_BARS: u32 = 1;
@@ -339,6 +351,10 @@ impl App {
             composition: CompositionMode::new(),
             improv: ImprovMode::new(),
             command_text: String::new(),
+            command_cursor: 0,
+            command_history: VecDeque::new(),
+            command_history_index: None,
+            command_history_draft: String::new(),
             eval_session: EvalSession::new(0x00C0_FFEE),
             session_history: None,
             show_help: false,
@@ -1261,20 +1277,13 @@ impl App {
         // (sub-millisecond on microhouse-scale fixtures) and runs
         // every reparse without any background-load concern.
         //
-        // Per `notes/playback-highlight-plan.md`, this is the
-        // gold-standard native-neume highlight path. Future
-        // foreign-view fine-grained highlights will add their own
-        // per-view extraction here once the projection-map work in
-        // the plan's Layer 3 lands.
         // Voice spans: the byte ranges of each voice in the displayed
         // source, used by the source-pane "now playing" overlay. The
         // displayed source is whichever language the active view is
         // rendering, so we dispatch on `active_language_view`. Native
         // neume uses the tree-sitter `voice_decl`-walker; SC, Csound,
         // and ABC walk their respective marker-carrier vertices.
-        // Lilypond / Tidal don't yet carry voice markers (see
-        // `neume_foreign::views::voice_spans` docs) and return an
-        // empty set.
+        // Views without voice markers return an empty set.
         self.voice_spans = if self.active_language_view == crate::language_view::LanguageView::Neume
         {
             neume_dsl::voice_spans::voice_spans(&source)
@@ -1285,7 +1294,7 @@ impl App {
             )
         };
         // Per-event fine-grained spans: Neume + Tidal both produce
-        // them today (Tidal via the mini-notation tokens inside
+        // them (Tidal via the mini-notation tokens inside
         // each binding's `s "..."` argument). Other foreign views
         // return an empty map and the overlay falls back to the
         // voice-level coarse highlight.
@@ -1386,6 +1395,9 @@ impl App {
     pub fn open_command_bar(&mut self) {
         self.focus = Focus::CommandBar;
         self.command_text.clear();
+        self.command_cursor = 0;
+        self.command_history_index = None;
+        self.command_history_draft.clear();
     }
 
     /// Close the command bar; does not run anything.
@@ -1397,13 +1409,49 @@ impl App {
             };
         }
         self.command_text.clear();
+        self.command_cursor = 0;
+        self.command_history_index = None;
+        self.command_history_draft.clear();
     }
 
     /// Execute the line currently in the command bar.
     pub fn submit_command(&mut self) {
         let line = std::mem::take(&mut self.command_text);
+        if !line.trim().is_empty() {
+            if self.command_history.len() == COMMAND_HISTORY_CAPACITY {
+                self.command_history.pop_front();
+            }
+            self.command_history.push_back(line.clone());
+        }
         self.close_command_bar();
         self.run_command_line(&line);
+    }
+
+    /// Load and apply a theme file. Invalid or unreadable files reset
+    /// the palette to the default and add an error to the status log.
+    pub fn load_theme_path(&mut self, path: &Path) {
+        match Theme::from_toml_file(path) {
+            Ok(theme) => {
+                self.theme = theme;
+                self.snapshot
+                    .push_message(format!("theme loaded: {}", path.display()), false);
+            }
+            Err(error) => {
+                self.theme = Theme::default();
+                self.snapshot.push_message(
+                    format!("theme {}: {error}; using default", path.display()),
+                    true,
+                );
+            }
+        }
+    }
+
+    /// Apply the theme named by `NEUME_THEME`, if the variable is set.
+    pub fn load_theme_from_env(&mut self) {
+        let Some(path) = std::env::var_os("NEUME_THEME") else {
+            return;
+        };
+        self.load_theme_path(Path::new(&path));
     }
 
     /// Parse and run a single command line (no leading `:`).
@@ -1505,7 +1553,7 @@ impl App {
             return;
         }
         // Tutorial captures Enter / arrows / Esc when active.
-        if self.tutorial_step.is_some() {
+        if self.tutorial_step.is_some() && self.focus != Focus::Source {
             match (key.code, key.modifiers) {
                 (KeyCode::Enter | KeyCode::Right, _) => {
                     self.tutorial_next();
@@ -1712,9 +1760,9 @@ impl App {
             //
             // Ctrl-Shift-L is accepted as a secondary chord on
             // terminals that speak the kitty keyboard protocol
-            // (which disambiguates Ctrl-Shift-<letter>). Legacy
+            // (which disambiguates Ctrl-Shift-<letter>). Classic
             // xterm-protocol terminals collapse Shift into the
-            // character, so this chord is fragile there — the
+            // character, so this chord is fragile there. The
             // Alt-Shift-V primary always works, and the `:language`
             // ex-command is the keyboard-free fallback for terminals
             // that intercept the M-S-v chord at the OS level.
@@ -1854,7 +1902,9 @@ impl App {
                 self.open_preset_picker();
                 return;
             }
-            (KeyCode::Tab, _) => {
+            // Source-focused Tab inserts a literal tab character.
+            // BackTab remains available to leave the source pane.
+            (KeyCode::Tab, _) if self.focus != Focus::Source => {
                 self.cycle_focus_forward();
                 return;
             }
@@ -2101,21 +2151,97 @@ impl App {
         match key.code {
             KeyCode::Esc => self.close_command_bar(),
             KeyCode::Enter => self.submit_command(),
-            KeyCode::Backspace => {
-                self.command_text.pop();
+            KeyCode::Left => {
+                self.command_cursor = self.command_cursor.saturating_sub(1);
             }
+            KeyCode::Right => {
+                self.command_cursor =
+                    (self.command_cursor + 1).min(self.command_text.chars().count());
+            }
+            KeyCode::Home => self.command_cursor = 0,
+            KeyCode::End => self.command_cursor = self.command_text.chars().count(),
+            KeyCode::Backspace => self.command_backspace(),
+            KeyCode::Delete => self.command_delete(),
+            KeyCode::Up => self.command_history_up(),
+            KeyCode::Down => self.command_history_down(),
             KeyCode::Tab => self.command_complete(),
-            KeyCode::Char(c) => self.command_text.push(c),
+            KeyCode::Char(c) => self.command_insert(c),
             _ => {}
         }
+    }
+
+    fn command_insert(&mut self, c: char) {
+        self.stop_command_history_browse();
+        let byte = char_to_byte_index(&self.command_text, self.command_cursor);
+        self.command_text.insert(byte, c);
+        self.command_cursor += 1;
+    }
+
+    fn command_backspace(&mut self) {
+        if self.command_cursor == 0 {
+            return;
+        }
+        self.stop_command_history_browse();
+        let start = char_to_byte_index(&self.command_text, self.command_cursor - 1);
+        let end = char_to_byte_index(&self.command_text, self.command_cursor);
+        self.command_text.replace_range(start..end, "");
+        self.command_cursor -= 1;
+    }
+
+    fn command_delete(&mut self) {
+        if self.command_cursor >= self.command_text.chars().count() {
+            return;
+        }
+        self.stop_command_history_browse();
+        let start = char_to_byte_index(&self.command_text, self.command_cursor);
+        let end = char_to_byte_index(&self.command_text, self.command_cursor + 1);
+        self.command_text.replace_range(start..end, "");
+    }
+
+    fn command_history_up(&mut self) {
+        if self.command_history.is_empty() {
+            return;
+        }
+        let next = match self.command_history_index {
+            Some(index) => index.saturating_sub(1),
+            None => {
+                self.command_history_draft.clone_from(&self.command_text);
+                self.command_history.len() - 1
+            }
+        };
+        self.command_history_index = Some(next);
+        self.command_text.clone_from(&self.command_history[next]);
+        self.command_cursor = self.command_text.chars().count();
+    }
+
+    fn command_history_down(&mut self) {
+        let Some(index) = self.command_history_index else {
+            return;
+        };
+        if index + 1 < self.command_history.len() {
+            let next = index + 1;
+            self.command_history_index = Some(next);
+            self.command_text.clone_from(&self.command_history[next]);
+        } else {
+            self.command_history_index = None;
+            self.command_text = std::mem::take(&mut self.command_history_draft);
+        }
+        self.command_cursor = self.command_text.chars().count();
+    }
+
+    fn stop_command_history_browse(&mut self) {
+        self.command_history_index = None;
+        self.command_history_draft.clear();
     }
 
     fn command_complete(&mut self) {
         let prefix = self.command_text.clone();
         let matches = self.registry.completions(&prefix);
         if matches.len() == 1 {
+            self.stop_command_history_browse();
             self.command_text.clone_from(&matches[0]);
             self.command_text.push(' ');
+            self.command_cursor = self.command_text.chars().count();
         } else if !matches.is_empty() {
             let summary = matches.join("  ");
             self.snapshot
@@ -2126,9 +2252,16 @@ impl App {
     fn handle_composition_key(&mut self, key: KeyEvent) {
         if self.focus == Focus::Source {
             let before = self.source.lines().join("\n");
-            let input: Input = key.into();
-            // tui-textarea returns false if it ignored the input.
-            let _ = self.source.input(input);
+            if matches!(
+                (key.code, key.modifiers),
+                (KeyCode::Tab, KeyModifiers::NONE)
+            ) {
+                self.source.insert_char('\t');
+            } else {
+                let input: Input = key.into();
+                // tui-textarea returns false if it ignored the input.
+                let _ = self.source.input(input);
+            }
             let after = self.source.lines().join("\n");
             if before != after {
                 self.modified = true;
@@ -3010,9 +3143,9 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
         Command::SetGroupPan { index, pan } => runtime.set_group_pan(index, pan),
         Command::ToggleGroupMute { index } => runtime.toggle_group_mute(index),
         Command::ToggleGroupSolo { index } => runtime.toggle_group_solo(index),
-        // The undoable / visibility commands are short-circuited by
-        // the classifier above; any future variant added to Command
-        // without a classification falls through here.
+        // The undoable and visibility commands are short-circuited by
+        // the classifier above. The fallback keeps classification
+        // exhaustive even when a command has no direct runtime action.
         _ => {}
     }
 }
@@ -3038,6 +3171,12 @@ fn scroll_offset_by(offset: usize, delta: i32) -> usize {
     } else {
         offset.saturating_add(magnitude)
     }
+}
+
+fn char_to_byte_index(text: &str, char_index: usize) -> usize {
+    text.char_indices()
+        .nth(char_index)
+        .map_or(text.len(), |(byte, _)| byte)
 }
 
 /// Build the per-track play-state vector for a session, seeding the
@@ -3219,8 +3358,8 @@ mod tests {
     #[test]
     fn space_toggles_play_in_composition_mode_when_not_on_source() {
         let mut app = App::new();
-        // Tab away from Source so Space is not treated as text input.
-        app.handle_event(&key(KeyCode::Tab));
+        // BackTab leaves Source so Space is not treated as text input.
+        app.handle_event(&key(KeyCode::BackTab));
         assert_ne!(app.focus, Focus::Source);
         app.handle_event(&key(KeyCode::Char(' ')));
         assert!(

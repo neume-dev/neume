@@ -1,4 +1,4 @@
-//! `PitchBendEvent` — continuous-pitch automation on a single MIDI
+//! `PitchBendEvent`: continuous-pitch automation on a single MIDI
 //! channel, encoded as a 14-bit signed bend value plus a span over
 //! which the bend is held.
 //!
@@ -30,7 +30,7 @@
 //!
 //! ## Identity
 //!
-//! `value == 0` is the neutral / no-bend event — emitted at note
+//! `value == 0` is the neutral / no-bend event: emitted at note
 //! boundaries to reset the bend register so subsequent notes start
 //! cleanly. The renderer can elide trailing zero-bend events when
 //! they're a no-op, but the *Event* identity is preserved

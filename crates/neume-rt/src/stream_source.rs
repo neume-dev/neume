@@ -77,8 +77,8 @@ impl StreamSource {
         }
     }
 
-    /// The current tick cursor: the next tick the stream will be
-    /// queried at. Monotone non-decreasing across `advance` calls.
+    /// The current tick cursor used for the next stream query.
+    /// Monotone non-decreasing across `advance` calls.
     #[must_use]
     pub const fn cursor(&self) -> Ticks {
         self.cursor

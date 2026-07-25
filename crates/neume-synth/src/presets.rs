@@ -2225,7 +2225,7 @@ fn fm_bell_chain() -> Patch {
         env: mod_env_fast,
         ..FmOperator::default()
     };
-    // Carrier 2 (Op3) — Op4 -> Op5 -> Op6 chain modulates this carrier.
+    // Carrier 2 (Op3): Op4 -> Op5 -> Op6 chain modulates this carrier.
     config.operators[2] = FmOperator {
         ratio: 2.01,
         level: 0.7,
@@ -2329,7 +2329,7 @@ fn morph_pad() -> Patch {
 
 /// Sine-to-saw morph lead. Mod wheel sweeps the timbre from clean
 /// sine (clean low pitches) all the way to bright saw (full
-/// harmonic content) — the iconic flagship-wavetable expressivity.
+/// harmonic content): the iconic flagship-wavetable expressivity.
 fn morph_lead() -> Patch {
     Patch {
         name: "morph_lead".into(),
@@ -2657,7 +2657,7 @@ mod tests {
         // The flagship-quality presets must (a) resolve, (b) match
         // their name, and (c) actually use one of the new Patch
         // features (unison, drift, drive, ladder, pink noise, LFO2,
-        // or FM voice kind) so a future refactor cannot accidentally
+        // or FM voice kind) so refactors cannot accidentally
         // strip the upgrades.
         let flagships = [
             "supersaw",
@@ -2715,7 +2715,7 @@ mod tests {
     #[test]
     fn supersaw_uses_seven_voice_stack() {
         // Specifically: the supersaw preset is the JP-8000 7-osc
-        // stack. If a future edit drops the unison count, this
+        // stack. If an edit drops the unison count, this
         // test catches it.
         let p = unwrap_preset("supersaw");
         assert_eq!(p.unison_voices, 7);

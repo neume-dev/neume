@@ -109,5 +109,5 @@ The olog projection is the *answer key* to "what is in this program?". Three use
 
 - [Reference: CLI (`olog`)](../reference/cli.md)
 - [Explanation: composition history](./composition-history.md) for the per-revision olog workflow.
-- [Explanation: semantics — domains](./semantics/02-domains.md) for the categorical foundation.
+- [Explanation: semantics: domains](./semantics/02-domains.md) for the categorical foundation.
 - @spivak2012olog for the original olog paper.

@@ -42,7 +42,7 @@
 //! Equations encoding self-consistency for a *self-dual* coalgebra where the
 //! step relation is well-formed:
 //!   - `head_c_id`: `head(c(x)) = x`
-//!     (the structure map's "head" is the input — true for the cofree
+//!     (the structure map's "head" is the input: true for the cofree
 //!     comonad's split-on-itself construction).
 //!   - `step_def`: `step(x) = tail(c(x))`
 //!     (the step function is defined by the structure map and tail).

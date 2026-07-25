@@ -1,16 +1,16 @@
 //! Five analytical reductions over `FreeHierarchy<MidiEvent>`:
 //!
-//! * [`nested_cyclic`] — periodic bar / beat / subdivision tree.
-//! * [`gttm_time_span`] — bottom-up agglomerative binary tree with
+//! * [`nested_cyclic`]: periodic bar / beat / subdivision tree.
+//! * [`gttm_time_span`]: bottom-up agglomerative binary tree with
 //!   metrically-weighted head selection (Lerdahl-Jackendoff 1983,
 //!   *A Generative Theory of Tonal Music*; the well-formedness
 //!   part of the time-span reduction).
-//! * [`gttm_prolongational`] — relabels a time-span tree so each
+//! * [`gttm_prolongational`]: relabels a time-span tree so each
 //!   internal node's head is recomputed by the prolongation
 //!   selector (proximity to surrounding pitch context).
-//! * [`schenker`] — iterative passing-tone elimination producing
+//! * [`schenker`]: iterative passing-tone elimination producing
 //!   a reduced event sequence at the next structural level.
-//! * [`narmour`] — implication-realisation classification of every
+//! * [`narmour`]: implication-realisation classification of every
 //!   consecutive event triple, labelled per Narmour 1990
 //!   (*The Analysis and Cognition of Basic Melodic Structures*).
 //!
@@ -217,7 +217,7 @@ fn head_of(a: MidiEvent, b: MidiEvent) -> MidiEvent {
 
 /// Prolongational reduction: starts from the time-span tree and
 /// relabels each internal node so its head is chosen by the
-/// **prolongation selector** — the child whose head event has the
+/// **prolongation selector**: the child whose head event has the
 /// least pitch distance to the immediately-surrounding tonal
 /// context (here approximated as the median pitch of the entire
 /// pattern, an objective stand-in for Lerdahl's prolongational
@@ -378,27 +378,27 @@ fn is_passing_tone(prev: MidiEvent, mid: MidiEvent, next: MidiEvent) -> bool {
 /// Narmour implication-realisation category for one event triple.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum NarmourCategory {
-    /// **Process (P)** — small intervallic difference, same registral
+    /// **Process (P)**: small intervallic difference, same registral
     /// direction. The realisation continues the implication.
     Process,
-    /// **Intervallic Process (IP)** — same intervallic difference,
+    /// **Intervallic Process (IP)**: same intervallic difference,
     /// direction reversed.
     IntervallicProcess,
-    /// **Reversal (R)** — large intervallic difference, direction
+    /// **Reversal (R)**: large intervallic difference, direction
     /// reversed.
     Reversal,
-    /// **Intervallic Reversal (IR)** — large intervallic difference,
+    /// **Intervallic Reversal (IR)**: large intervallic difference,
     /// same direction.
     IntervallicReversal,
-    /// **Duplication (D)** — same interval, same direction.
+    /// **Duplication (D)**: same interval, same direction.
     Duplication,
-    /// **Intervallic Duplication (ID)** — same interval, direction
+    /// **Intervallic Duplication (ID)**: same interval, direction
     /// reversed.
     IntervallicDuplication,
-    /// **Registral Process (VP)** — different interval, same
+    /// **Registral Process (VP)**: different interval, same
     /// direction (small or large).
     RegistralProcess,
-    /// **Registral Reversal (VR)** — different interval, direction
+    /// **Registral Reversal (VR)**: different interval, direction
     /// reversed.
     RegistralReversal,
     /// No classification (zero or undefined interval).
@@ -632,7 +632,7 @@ mod tests {
     #[test]
     fn schenker_keeps_arpeggiation() {
         // C → E → G: E is NOT a passing tone (steps of 4 and 3
-        // — neither is stepwise).
+        // neither is stepwise).
         let p = Pattern::from_events([ev(0, 60), ev(QUARTER, 64), ev(2 * QUARTER, 67)], "p");
         let h = schenker(&p);
         let out = events(&h);
@@ -718,7 +718,7 @@ mod tests {
     fn narmour_classifies_canonical_processes() {
         // Process requires small intervals AND non-identical
         // intervallic sizes (per Krumhansl-Schmuckler 1990). Use
-        // C → D → F: step of 2, then step of 3 — small, same
+        // C → D → F: step of 2, then step of 3: small, same
         // direction, close but distinct sizes → Process.
         let cat = classify_narmour(ev(0, 60), ev(QUARTER, 62), ev(2 * QUARTER, 65));
         assert_eq!(cat, NarmourCategory::Process);

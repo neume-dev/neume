@@ -141,7 +141,7 @@ fn find_child_of_kind<'a>(
 /// # Errors
 ///
 /// Returns [`AbcBridgeError::NoSourceFile`] if the parsed Schema lacks a
-/// `source_file` vertex (defensive — the grammar always emits one);
+/// `source_file` vertex (defensive: the grammar always emits one);
 /// [`AbcBridgeError::UnknownNoteLetter`] if a `note_letter`'s literal
 /// fails [`note_letter_to_pitch`]; [`AbcBridgeError::InvalidMidi`] for
 /// out-of-range pitches.
@@ -220,7 +220,7 @@ mod tests {
 
     #[test]
     fn full_c_scale_yields_eight_notes() {
-        // X:1 T:T M:4/4 K:C CDEFGABc | — 8 notes ascending C3 to C4.
+        // X:1 T:T M:4/4 K:C CDEFGABc |: 8 notes ascending C3 to C4.
         let schema = parse_abc("X:1\nT:T\nM:4/4\nK:C\nCDEF GABc|\n");
         let pattern = abc_to_pattern(&schema).unwrap();
         assert_eq!(pattern.len(), 8);

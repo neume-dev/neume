@@ -41,9 +41,7 @@ fn command_bar_open_and_cancel() {
 fn tab_cycles_focus_through_composition_panes() {
     let mut app = app();
     assert_eq!(app.focus, Focus::Source);
-    app.handle_event(&key(KeyCode::Tab));
-    assert_eq!(app.focus, Focus::Ast);
-    app.handle_event(&key(KeyCode::Tab));
+    app.handle_event(&key(KeyCode::BackTab));
     assert_eq!(app.focus, Focus::Timeline);
     app.handle_event(&key(KeyCode::Tab));
     assert_eq!(app.focus, Focus::Source);
@@ -247,6 +245,7 @@ fn fingerprint(app: &App) -> String {
             format!("{:?}", app.snapshot.mode),
             app.snapshot.transport.playing.to_string(),
             app.snapshot.messages.len().to_string(),
+            app.modified.to_string(),
         ]
     )
 }

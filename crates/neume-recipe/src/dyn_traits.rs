@@ -388,7 +388,7 @@ impl<T: CyclicTower> DynCyclicTower for CyclicTowerAdapter<T> {
 }
 
 // ============================================================================
-// DynAbelianGroup (covers DynLattice — the JI lattice is a free abelian group)
+// DynAbelianGroup (covers DynLattice: the JI lattice is a free abelian group)
 // ============================================================================
 
 /// Object-safe view of a [`neume_cat::traits::AbelianGroup`] instance.

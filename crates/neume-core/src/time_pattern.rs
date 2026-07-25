@@ -1,6 +1,6 @@
 //! Finite and stream-of-events patterns as a sum type.
 //!
-//! [`crate::Pattern`] is a finite, eagerly-materialised event list — the
+//! [`crate::Pattern`] is a finite, eagerly-materialised event list: the
 //! shape every realisation pipeline currently consumes. Tidal's pattern
 //! semantics is denotationally different: a `Pattern a` in Tidal is a
 //! function `Time → [a]` that can be queried at any tick, producing
@@ -22,7 +22,7 @@
 //! active in the next time-slice and a successor state `s'`. The
 //! [`TimePattern::take`] operation is the canonical "observe the first
 //! N ticks" projection that turns a `Stream` back into a finite event
-//! list — the unfold's right inverse on finite prefixes.
+//! list: the unfold's right inverse on finite prefixes.
 //!
 //! ## Why a sum type and not a typeclass
 //!
@@ -55,7 +55,7 @@ pub struct StreamStep<E: Event> {
 ///
 /// The closure receives the current tick cursor and returns a
 /// [`StreamStep`] holding the events that fire in the next slice and
-/// the slice width. Statelessness is not required — the closure is
+/// the slice width. Statelessness is not required: the closure is
 /// boxed and held by an `Arc`, so callers can wrap a `Mutex` or
 /// `RwLock` internally.
 pub type StreamQuery<E> = Arc<dyn Fn(Ticks) -> StreamStep<E> + Send + Sync>;

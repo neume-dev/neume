@@ -1,6 +1,6 @@
 # Why panproto?
 
-The neume workspace pins [panproto](https://github.com/aaronstevenwhite/panproto) v0.50.0 across nineteen of its twenty-two crates. The remaining three (the binaries and the tree-sitter grammar) consume panproto transitively. This chapter explains why.
+The neume workspace pins [panproto](https://github.com/aaronstevenwhite/panproto) v0.63.0 from one upstream source across all direct consumers. Other crates consume panproto transitively. This chapter explains why.
 
 ## In plain terms
 
@@ -25,9 +25,9 @@ Implementation: [`crates/neume-history/`](https://github.com/aaronstevenwhite/ne
 
 A `panproto-lens::Lens<A, B>` is a pair of functions (`get: A -> B`, `put: A -> B -> A`) satisfying the GetPut, PutGet, PutPut laws of @foster2007combinators. The bridge between neume and Lilypond is exactly such a lens: `get` projects the neume schema into the Lilypond schema; `put` folds a Lilypond edit back into the neume schema. The laws guarantee:
 
-- **GetPut**: `put(s, get(s)) = s` — re-emitting the foreign source from the projection of a neume program does not change the neume program.
-- **PutGet**: `get(put(s, v)) = v` — projecting back after a foreign edit recovers the edit.
-- **PutPut**: `put(put(s, v1), v2) = put(s, v2)` — two foreign edits compose like one.
+- **GetPut**: `put(s, get(s)) = s`. Re-emitting the foreign source from the projection of a neume program does not change the neume program.
+- **PutGet**: `get(put(s, v)) = v`. Projecting back after a foreign edit recovers the edit.
+- **PutPut**: `put(put(s, v1), v2) = put(s, v2)`. Two foreign edits compose like one.
 
 The neume-foreign crate's tests in [`crates/neume-foreign/src/views/laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/laws.rs) verify every bridge against the laws as a property test. Without the lens framework this would be hand-rolled and brittle; with it, the law violations become test failures rather than silent data loss.
 

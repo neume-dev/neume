@@ -1674,9 +1674,8 @@ unsafe fn configure_buses(component_ptr: *mut IComponent, processor_ptr: *mut IA
             )
         };
     }
-    // `BusInfo` is unused here but kept imported so future bus-shape
-    // inspection (e.g. picking mono vs stereo from the bus type)
-    // can reuse the import.
+    // `BusInfo` remains imported beside the bus activation code so
+    // the SDK bus-shape type stays visible at this boundary.
     let _ = std::mem::size_of::<BusInfo>();
 }
 

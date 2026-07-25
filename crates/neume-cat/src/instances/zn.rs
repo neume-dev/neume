@@ -9,7 +9,7 @@ use crate::traits::Group;
 ///
 /// The invariant `0 <= value < N` is maintained by every constructor and by
 /// every method that returns a `Zn<N>`. Calls to [`Self::new`] reduce the input
-/// mod `N`; `N == 0` is forbidden at compile time (Rust does not yet support a
+/// mod `N`; `N == 0` is forbidden at compile time (stable Rust lacks a
 /// `where` clause on const generics with the necessary expressivity, so we
 /// panic in [`Self::new`] for `N == 0`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

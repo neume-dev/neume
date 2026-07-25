@@ -90,6 +90,6 @@ In categorical terms: the TidalMini lens is a *partial* projection rather than a
 ## See also
 
 - [Reference: foreign-language bridges](../reference/foreign-languages.md) for the user surface.
-- [Explanation: semantics — cross-language bridges](./semantics/09-bridges.md) for the formal treatment.
+- [Explanation: semantics: cross-language bridges](./semantics/09-bridges.md) for the formal treatment.
 - [Tutorial: switching language views](../tutorials/04-language-views.md) for a worked example.
 - @foster2007combinators for the lens-law foundation.

@@ -15,22 +15,22 @@
 //!
 //! ## Per-language strategy
 //!
-//! * **Neume** — delegate to [`super::neume_view::extract_voice_spans`].
-//! * **SuperCollider / Csound / ABC** — parse through the grammar,
+//! * **Neume**: delegate to [`super::neume_view::extract_voice_spans`].
+//! * **SuperCollider / Csound / ABC**: parse through the grammar,
 //!   walk for the language's marker-carrier vertex kind, slice the
 //!   recorded byte range, parse the `@neume voice NAME on BUS = ...`
 //!   marker text inside to recover the voice name. Per-event spans
 //!   tokenise the quoted `"MINI"` body inside each marker line and
 //!   shift the relative offsets to absolute byte positions.
-//! * **TidalMini** — the view is a documented one-voice lossy
+//! * **TidalMini**: the view is a documented one-voice lossy
 //!   projection. The whole source is the single anonymous voice's
 //!   span; per-event spans tokenise the source directly.
-//! * **Tidal Cycles** — Strudel-parity. Walk the Haskell host AST
+//! * **Tidal Cycles**: Strudel-parity. Walk the Haskell host AST
 //!   for every `p "name"` / `d1..d16` binding; locate the
 //!   `s "MINI"` (or `n`/`note`/`sound`/`midinote`) call inside the
 //!   binding range; per-event spans tokenise that mini-string and
 //!   shift the offsets to absolute byte positions.
-//! * **Lilypond** — walk the lilypond AST for every
+//! * **Lilypond**: walk the lilypond AST for every
 //!   `\new Voice = "name__bus" { music }` block. Per-event spans
 //!   cover each non-rest `symbol` (pitch letter) plus its octave
 //!   punctuation and duration integer, in source order.
@@ -354,7 +354,7 @@ fn byte_of(schema: &Schema, vid: &panproto_gat::Name, sort: &str) -> Option<i64>
 }
 
 // ---------------------------------------------------------------
-// Tidal Cycles — per-binding voice + per-token spans.
+// Tidal Cycles: per-binding voice + per-token spans.
 //
 // Strudel pioneered the "currently playing" token highlight for
 // Tidal mini-notation: while the transport advances, the editor
@@ -646,15 +646,15 @@ fn name_occurrences(schema: &Schema, name: &str, range: (i64, i64)) -> Vec<i64> 
 }
 
 // ---------------------------------------------------------------
-// Lilypond — `\new Voice = "name__bus" { music }` blocks.
+// Lilypond: `\new Voice = "name__bus" { music }` blocks.
 //
-// Lilypond's view does not carry voice markers in comments — it
+// Lilypond's view does not carry voice markers in comments: it
 // transcribes neume mini-notation into real notation. The block
 // shape is canonical though: `\new Voice = "name__bus" { tokens }`
 // where `tokens` is a stream of `symbol` vertices (pitch letters,
 // rests) optionally followed by `punctuation` (octave shifts) and
 // `unsigned_integer` (duration). Each non-rest pitch symbol is one
-// firing event in source order — the lilypond AST is structured
+// firing event in source order: the lilypond AST is structured
 // enough to give us per-note spans without re-tokenising text.
 // ---------------------------------------------------------------
 

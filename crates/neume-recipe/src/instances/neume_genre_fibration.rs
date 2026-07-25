@@ -375,7 +375,7 @@ impl FibrationValueRoundTrip for NeumeGenreFibration {
 /// the complement size (zero for exact bridges).
 #[derive(Clone)]
 pub enum AxisBridge {
-    /// No translation needed — the two recipes are equal or one is `None`.
+    /// No translation needed: the two recipes are equal or one is `None`.
     Identity {
         /// Axis name (`"pitch"` / `"rhythm"` / `"space"`).
         axis: &'static str,

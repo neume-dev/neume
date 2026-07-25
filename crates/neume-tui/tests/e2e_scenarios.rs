@@ -166,13 +166,14 @@ fn space_in_improv_toggles_play() {
 
 // 9.
 #[test]
-fn tab_cycles_focus_forward() {
+fn tab_in_source_edits_and_backtab_leaves_source() {
     use neume_tui::Focus;
     let mut app = E2eApp::new(120, 30);
     assert_eq!(app.app().focus, Focus::Source);
     app.press(&k(KeyCode::Tab));
-    assert_eq!(app.app().focus, Focus::Ast);
-    app.press(&k(KeyCode::Tab));
+    assert_eq!(app.app().focus, Focus::Source);
+    assert_eq!(app.app().source.lines()[0], "\t");
+    app.press(&k(KeyCode::BackTab));
     assert_eq!(app.app().focus, Focus::Timeline);
     app.press(&k(KeyCode::Tab));
     assert_eq!(app.app().focus, Focus::Source);

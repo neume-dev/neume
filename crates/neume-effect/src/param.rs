@@ -14,18 +14,18 @@
 //! [`ParamAutomation`] is a finite list of [`ParamSegment`]s whose
 //! `range` fields are pairwise disjoint. Operations:
 //!
-//! * [`ParamAutomation::at`] — point query, total function
+//! * [`ParamAutomation::at`]: point query, total function
 //!   `Tick → f64` returning the segment's value when one covers
 //!   the tick, the most-recently-active segment's value when not
 //!   (hold-last semantics), or the ambient default if no segment
 //!   has yet fired.
-//! * [`ParamAutomation::push`] — extend with a non-overlapping
+//! * [`ParamAutomation::push`]: extend with a non-overlapping
 //!   segment.
-//! * [`ParamAutomation::shift`] — translate every segment by a
+//! * [`ParamAutomation::shift`]: translate every segment by a
 //!   tick offset.
-//! * [`ParamAutomation::restrict`] — intersect every segment with
+//! * [`ParamAutomation::restrict`]: intersect every segment with
 //!   a window, dropping empties.
-//! * [`ParamAutomation::compose`] — left-biased disjoint union;
+//! * [`ParamAutomation::compose`]: left-biased disjoint union;
 //!   the right argument's segments must not overlap any segment in
 //!   the left. Forms a partial monoid (identity = empty,
 //!   associative on disjoint arguments).
@@ -41,7 +41,7 @@ use panproto_gat::{Equation, Operation, Sort, SortExpr, Term, Theory};
 
 /// Local alias for `neume_core::ticks::Ticks`. Mirrored to keep
 /// `neume-effect` independent of `neume-core` at the dep-graph
-/// level — every concrete tick type in the workspace is `i64`.
+/// level: every concrete tick type in the workspace is `i64`.
 pub type Ticks = i64;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -850,7 +850,7 @@ mod tests {
 
     // ──────────────────────────────────────────────────────────────
 
-    /// At-query is monotonically determined by segment list — no
+    /// At-query is monotonically determined by segment list: no
     /// random observation. Two `ParamAutomation`s built from the same
     /// inputs give identical at-curves.
     #[test]

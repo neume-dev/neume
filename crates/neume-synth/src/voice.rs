@@ -301,10 +301,8 @@ impl Voice {
                     .process_block(out, frames, pitch_bend_semi, mod_wheel, channel_gain);
             }
             VoiceKindTag::Fm => {
-                // Channel pan is composed with the trigger-time
-                // pan inside the FM voice; for now the FM path
-                // uses only the trigger-time pan. (Live CC#10
-                // for FM voices is a near-future addition.)
+                // The FM path uses only the trigger-time pan; channel
+                // pan is not applied to FM voices.
                 let _ = channel_pan;
                 self.fm
                     .process_block(out, frames, pitch_bend_semi, mod_wheel, channel_gain);

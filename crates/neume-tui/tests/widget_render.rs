@@ -68,6 +68,7 @@ fn command_bar_focus_shows_prompt_through_full_draw() {
     let mut app = App::new();
     app.open_command_bar();
     app.command_text.push_str("help");
+    app.command_cursor = app.command_text.chars().count();
     let buf = render(&mut app, 120, 40);
     assert!(buf.contains(":help"));
 }

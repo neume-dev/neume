@@ -119,5 +119,5 @@ The trade-off is that the repository is opaque to a text-diff tool: a developer 
 
 - [Reference: CLI (`history`)](../reference/cli.md)
 - [Explanation: olog projection](./olog-projection.md)
-- [Explanation: semantics — history and three-way merge](./semantics/10-history.md)
+- [Explanation: semantics: history and three-way merge](./semantics/10-history.md)
 - Implementation: [`crates/neume-history/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-history).

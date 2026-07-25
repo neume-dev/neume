@@ -134,7 +134,7 @@ impl CycList3 {
 /// the result of `extend(f, [x, y, z])` is `[f([x, y, z]), f([y, z, x]),
 /// f([z, x, y])]`; applying `g = Head` to this list returns the head, which
 /// equals `f([x, y, z]) = f` applied to the input. So `Head ∘ck f = f` for
-/// any `f` — exactly the comonad left-unit law in Kleisli form.
+/// any `f`: exactly the comonad left-unit law in Kleisli form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CoKArr {
     /// `[x, y, z] ↦ x` (Kleisli identity).
@@ -233,7 +233,7 @@ impl ValueRoundTrip for CoKArr {
 }
 
 /// A small carrier of CycList3 values. We use lists drawn from
-/// `{[0,0,0], [1,2,3], [3,1,2], [2,3,1]}` — the three non-identity ones are
+/// `{[0,0,0], [1,2,3], [3,1,2], [2,3,1]}`: the three non-identity ones are
 /// cyclic permutations of each other under `rotate_left`, so the action of
 /// `extend(f, ·)` for any `f ∈ CoKArr` stays inside this carrier.
 #[must_use]
@@ -282,7 +282,7 @@ mod tests {
         let l = CycList3::new([5, 6, 7]);
         for arr in CoKArr::all() {
             let e = l.extend(|wa| arr.apply(wa));
-            // extract(extend(f, wa)) should equal apply_ck(f, wa) — the
+            // extract(extend(f, wa)) should equal apply_ck(f, wa): the
             // comonad left-identity in Kleisli form.
             assert_eq!(e.extract(), arr.apply(&l));
         }

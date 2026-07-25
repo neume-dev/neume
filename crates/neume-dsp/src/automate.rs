@@ -17,8 +17,8 @@ use crate::{
 };
 
 /// One addressable field on an automatable effect: its canonical
-/// name, its plain `(min, max)` range, and the value the effect
-/// holds today (snapshot returned by [`Automatable::current_value`]).
+/// name, its plain `(min, max)` range, and the value currently held by
+/// the effect (returned by [`Automatable::current_value`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AutomatableField {
     /// Canonical lowercase identifier (the recommended DSL

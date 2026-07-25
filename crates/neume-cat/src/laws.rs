@@ -1301,7 +1301,7 @@ pub fn _arc_str(s: &str) -> Arc<str> {
 // sweep gives a complete proof of the monoid laws on that sample.
 //
 // A model that passes this check is a witness that the Rust carrier
-// satisfies the same equations the theory declares — the bridge
+// satisfies the same equations the theory declares: the bridge
 // between `theories/<name>.rs` (axioms) and `<name>.rs` (carrier).
 
 /// Build a single-sort monoid Model from a Rust carrier.
@@ -1379,7 +1379,7 @@ where
             .position(|x| x == &result)
             .ok_or_else(|| {
                 GatError::ModelError(
-                    "monoid carrier not closed under combine — result missing from sample".into(),
+                    "monoid carrier not closed under combine: result missing from sample".into(),
                 )
             })?;
         Ok(ModelValue::Int(r_idx as i64))
@@ -1498,7 +1498,7 @@ mod structural_law_harness_tests {
         }
         // Note: we restrict to a *bounded* alternative set per key so
         // the carrier is closed under right-biased merge. If both
-        // operands set bd to Some(36), the merge result is Some(36) —
+        // operands set bd to Some(36), the merge result is Some(36):          // still in carrier. If one sets bd=Some(36) and the other
         // still in carrier. If one sets bd=Some(36) and the other
         // bd=None, the right-biased winner is whichever is on the
         // right; both Some(36) and None are in carrier. There is no
@@ -1540,7 +1540,7 @@ mod structural_law_harness_tests {
     /// `check_model` requires carrier closure (it samples assignments
     /// from the carrier and demands every `op` result lie within it),
     /// so a panproto-gat-level proof of the monoid laws over the free
-    /// algebra is *categorically inadmissible* — the algebra is
+    /// algebra is *categorically inadmissible*: the algebra is
     /// genuinely infinite. The corresponding finite-quotient algebra
     /// (idempotent / length-truncated) would satisfy `check_model` but
     /// would not be the algebra `EventDecoration` actually carries.

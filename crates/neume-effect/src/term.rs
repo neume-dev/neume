@@ -44,7 +44,7 @@ impl<R> std::fmt::Debug for Term<R> {
 }
 
 impl<R: 'static + Send> Term<R> {
-    /// Lift a value into a `Pure` term — the monadic `return` / `pure`.
+    /// Lift a value into a `Pure` term: the monadic `return` / `pure`.
     pub fn pure_value(r: R) -> Self {
         Self::Pure(r)
     }
@@ -116,7 +116,7 @@ mod tests {
     fn bind_chains_impure_continuations() {
         let eff = Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(10));
         // perform(eff, identity) then bind(_, k) should still be Impure
-        // carrying the same effect at the head — the bind just composes
+        // carrying the same effect at the head: the bind just composes
         // the continuations.
         let term: Term<i32> = Term::perform(eff.clone(), |v| match v {
             ModelValue::Int(n) => n as i32,

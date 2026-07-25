@@ -26,7 +26,7 @@ We always write syntactic categories with `\mathsf` and categorical objects (the
 | --- | --- |
 | $\mathbf{Set}$ | The category of sets. |
 | $\mathbf{Sch}$ | The category of panproto schemas: objects are `Schema` values; morphisms are panproto-mig migrations. |
-| $\mathbf{CwF}$ | Categories with families (Dybjer's setting for dependent types) — the target of theory interpretation. |
+| $\mathbf{CwF}$ | Categories with families (Dybjer's setting for dependent types), the target of theory interpretation. |
 | $\mathbf{Lens}$ | The category of asymmetric lenses (Foster et al.'s monoidal category). |
 | $\mathbf{Pat}$ | The category of patterns and pattern transformations. |
 | $\mathbf{Genre}$ | The category of genres; morphisms are refinement arrows. |

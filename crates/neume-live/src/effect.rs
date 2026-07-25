@@ -281,9 +281,8 @@ impl EffectChain {
     /// stereo blocks through `process` on each
     /// [`EffectChain::process_frame`] call.
     ///
-    /// TODO(perf): per-frame block calls are convenient but slow for
-    /// plugins that prefer larger blocks. A future revision should
-    /// switch to buffered block-mode dispatch in `process_buffer`.
+    /// Per-frame block calls keep dispatch simple but can be slow for
+    /// plugins that prefer larger blocks.
     pub fn push_clap(&mut self, name: impl Into<String>, host: Box<dyn PluginHost>) {
         self.nodes.push(EffectNode {
             enabled: true,

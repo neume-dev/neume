@@ -1,11 +1,11 @@
-//! `FreeHierarchy<E>` — the initial algebra of `F(X) = E + (Label × [X])`.
+//! `FreeHierarchy<E>`: the initial algebra of `F(X) = E + (Label × [X])`.
 //!
 //! Two constructors:
 //!
-//! * [`FreeHierarchy::Leaf`] — a single event `E`.
-//! * [`FreeHierarchy::Node`] — a labelled internal node carrying a
+//! * [`FreeHierarchy::Leaf`]: a single event `E`.
+//! * [`FreeHierarchy::Node`]: a labelled internal node carrying a
 //!   non-leaf list of sub-hierarchies. The node's child list may be
-//!   empty (a "silent" node carrying only a label) — this is allowed
+//!   empty (a "silent" node carrying only a label): this is allowed
 //!   so the data type can represent empty-section structural markers
 //!   and the catamorphism is total.
 //!

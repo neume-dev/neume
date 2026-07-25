@@ -952,8 +952,9 @@ fn drain_session_teardown(mut item: SessionTeardown) {
 /// Hand the replaced session + plugin sidecar to the teardown thread
 /// without ever deactivating or dropping them on the cpal callback.
 ///
-/// Called from `audio_tick` on a session swap. Previously deferred
-/// items are flushed to the channel first (preserving order); if the
+/// Called from `audio_tick` on a session swap. Items already held in
+/// the deferred queue are flushed to the channel first, preserving
+/// order. If the
 /// bounded channel is momentarily full (or, on the offline path, has no
 /// receiver) the old state is held in `world.deferred_teardown` for a
 /// later flush rather than torn down inline. `deferred_teardown` is
@@ -1499,7 +1500,7 @@ impl LiveRuntime {
                     audio_recorder = Some(LoopRecorder::new(consumer, sr));
                 }
                 Err(err) => {
-                    eprintln!("neume: audio input unavailable ({err}); `:rec` will be a no-op");
+                    eprintln!("neume: audio input unavailable ({err}); `:rec` is a no-op");
                 }
             }
         }
@@ -1558,8 +1559,8 @@ impl LiveRuntime {
 
         let track_count = session_for_audio.tracks.len();
         // Sanity-resize the plugin sidecar to the session's track
-        // count: from_program guarantees parity, but defensive code on
-        // the audio path makes future refactors safer.
+        // count: from_program guarantees parity, while this defensive
+        // audio-path check preserves that invariant.
         let mut plugins = plugins;
         if plugins.instruments.len() < track_count {
             plugins.instruments.resize_with(track_count, || None);
@@ -5425,8 +5426,7 @@ fn apply_command(
         | Command::SetClockQuantum(_)
         | Command::ApplyDelta { .. } => {
             // Plugin and pulse mutations are routed through `audio_tick`,
-            // which owns their shared sidecars. The arm exists so future
-            // direct callers get a clear no-op.
+            // which owns their shared sidecars. Direct calls are a no-op.
         }
         Command::AddGroup { group } => {
             session.groups.push(*group);
@@ -6008,7 +6008,7 @@ mod tests {
     #[test]
     fn plugin_event_no_override_keeps_sched_channel() {
         // When override is None, the SchedEvent's own channel is
-        // used (legacy callers).
+        // used for callers that do not provide a route override.
         let ev = SchedEvent::Cc {
             channel: 5,
             cc: 7,

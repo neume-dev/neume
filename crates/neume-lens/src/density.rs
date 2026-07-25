@@ -107,7 +107,7 @@ mod tests {
 
     #[test]
     fn different_seeds_diverge() {
-        // 16 slots at density 0.5 — by the pigeonhole principle two
+        // 16 slots at density 0.5: by the pigeonhole principle two
         // different seeds will produce different bit-patterns with
         // overwhelming probability.
         let a = density(&[60], 16, 0.5, 100, Some(1));

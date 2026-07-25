@@ -48,7 +48,7 @@ pub struct ConflictPolicy {
     pub name: String,
     /// Free-form description.
     pub description: String,
-    /// Haskell-style lambda source (informational; future runtimes evaluate it through panproto-expr).
+    /// Haskell-style lambda source retained as informational text.
     pub source: String,
 }
 

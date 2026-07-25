@@ -137,8 +137,8 @@ pub struct Snapshot {
     /// launcher. Mirrors `Session.tracks` index order.
     pub track_states: Vec<TrackPlayState>,
     /// Most-recent multiline popup body. Rendered by the
-    /// [`crate::widgets::genre_tree`] overlay (and any future
-    /// JSON-dump overlays). `None` hides the overlay.
+    /// [`crate::widgets::genre_tree`] overlay and other multiline
+    /// inspection overlays. `None` hides the overlay.
     pub popup: Option<String>,
     /// Active synth voices reported by the live runtime.
     pub voice_count: usize,

@@ -8,7 +8,7 @@
 //! continuous-modulation target.
 //!
 //! Parallel to Tidal's `rand` / `irand` generators but with explicit
-//! step size and clipping range. The sequence is bounded — the walk
+//! step size and clipping range. The sequence is bounded: the walk
 //! reflects off the `[0, range]` walls, so the output stays inside
 //! the legal range without drift.
 //!

@@ -166,9 +166,9 @@ pub const LOG: KeyBinding = KeyBinding {
 
 /// Cycle pane focus forward / backward.
 pub const FOCUS: KeyBinding = KeyBinding {
-    label: "Tab / BackTab",
+    label: "Tab (panes) / BackTab",
     chords: &["Tab", "BackTab"],
-    description: "cycle pane focus",
+    description: "cycle focus; Tab edits source",
 };
 
 /// Arm a one-bar count-in before the next play.

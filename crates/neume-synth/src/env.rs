@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// Parameter snapshot for an ADSR with an optional **hold** stage
 /// between attack and decay (AHDSR). Setting `hold = 0.0` keeps the
-/// envelope a plain ADSR — the hold stage transitions out
+/// envelope a plain ADSR: the hold stage transitions out
 /// immediately and the curve is byte-identical to the older
 /// no-hold envelope.
 ///
@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 pub struct AdsrParams {
     /// Attack time in seconds.
     pub attack: f32,
-    /// Hold time in seconds — duration the envelope stays at peak
+    /// Hold time in seconds: duration the envelope stays at peak
     /// level after attack completes before decay starts. Default 0.
     #[serde(default)]
     pub hold: f32,

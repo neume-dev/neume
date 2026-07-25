@@ -6,8 +6,8 @@ A neume program can describe its timeline in two complementary modes: as an *arr
 
 The same voices can be:
 
-- Played in order, with explicit start / end bars per section — that is an **arrangement**.
-- Held in cells that the operator triggers manually — that is a **session**.
+- Played in order, with explicit start / end bars per section. That is an **arrangement**.
+- Held in cells that the operator triggers manually. That is a **session**.
 
 Most studio composition uses arrangement. Most live performance uses session. Both modes live in the same `LiveRuntime`; the difference is which declarations are in your `.neu` file.
 

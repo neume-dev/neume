@@ -18,8 +18,8 @@
 //! that scales the read cursor independently of the source sample
 //! rate. Setting `playback_rate = 1.0` plays at the clip's natural
 //! pitch + tempo; 2.0 doubles tempo + octave; 0.5 halves both. A
-//! tempo-preserving warp algorithm (elastique / phase vocoder) is a
-//! future addition; today the resampler is rate-coupled.
+//! tempo-preserving warp is not implemented; the resampler is
+//! rate-coupled.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};

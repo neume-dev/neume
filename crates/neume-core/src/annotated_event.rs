@@ -14,10 +14,10 @@
 //!
 //! Two pure conversions sit between `MidiEvent` and `AnnotatedMidiEvent`:
 //!
-//! * [`AnnotatedMidiEvent::from_midi`] — embed a plain event with
+//! * [`AnnotatedMidiEvent::from_midi`]: embed a plain event with
 //!   empty decoration and no sample reference. This is the source
 //!   side of the lens get-direction.
-//! * [`AnnotatedMidiEvent::render_to_midi`] — apply the decoration's
+//! * [`AnnotatedMidiEvent::render_to_midi`]: apply the decoration's
 //!   playback layers (velocity bump + duration factor) to the inner
 //!   event, drop the decoration, and resolve the sample reference's
 //!   pitch through a [`Resolve`]r when present. This is the put-side:
@@ -52,14 +52,14 @@ use crate::ticks::Ticks;
 ///
 /// Implements [`Event`] so it can flow through `Pattern<E>`,
 /// `Voice<E>`, `Section<E>`, etc. uniformly. The serde representation
-/// omits empty fields so round-trips with legacy `MidiEvent`-shaped
+/// omits empty fields so round-trips with minimal `MidiEvent`-shaped
 /// JSON cost no bytes.
 ///
 /// The `bends` field is the structural carrier for continuous-pitch
 /// automation (Tidal `~>`, Lilypond `\glissando`, ABC `~`, MusicXML
 /// `<pitch-bend>`). Each [`PitchBendEvent`] in the list is anchored
 /// at an absolute tick and held for `duration_ticks`. An empty list
-/// means "no bend automation" — the default for plain MIDI notes.
+/// means "no bend automation": the default for plain MIDI notes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnnotatedMidiEvent {
     /// The carrier MIDI event.

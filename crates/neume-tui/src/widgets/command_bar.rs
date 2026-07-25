@@ -24,11 +24,21 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .title_style(theme.style(Role::Lens));
 
     let prompt = if focused { ":" } else { "" };
-    let cursor = if focused { "_" } else { "" };
+    let cursor = app.command_cursor.min(app.command_text.chars().count());
+    let cursor_byte = app
+        .command_text
+        .char_indices()
+        .nth(cursor)
+        .map_or(app.command_text.len(), |(byte, _)| byte);
+    let (before_cursor, after_cursor) = app.command_text.split_at(cursor_byte);
     let line = Line::from(vec![
         Span::styled(prompt.to_owned(), theme.style(Role::Lens)),
-        Span::styled(app.command_text.clone(), theme.style(Role::Foreground)),
-        Span::styled(cursor.to_owned(), theme.style(Role::Voice)),
+        Span::styled(before_cursor.to_owned(), theme.style(Role::Foreground)),
+        Span::styled(
+            if focused { "_" } else { "" }.to_owned(),
+            theme.style(Role::Voice),
+        ),
+        Span::styled(after_cursor.to_owned(), theme.style(Role::Foreground)),
     ]);
     frame.render_widget(Paragraph::new(line).block(block), area);
 }
@@ -71,8 +81,22 @@ mod tests {
         let mut app = App::new();
         app.open_command_bar();
         app.command_text.push_str("help");
+        app.command_cursor = app.command_text.chars().count();
         terminal.draw(|f| draw(f, f.area(), &app)).unwrap();
         let rows = row_strings(terminal.backend().buffer());
         assert!(rows.iter().any(|r| r.contains(":help")));
+    }
+
+    #[test]
+    fn renders_cursor_inside_command_text() {
+        let backend = TestBackend::new(120, 5);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut app = App::new();
+        app.open_command_bar();
+        app.command_text.push_str("help");
+        app.command_cursor = 2;
+        terminal.draw(|f| draw(f, f.area(), &app)).unwrap();
+        let rows = row_strings(terminal.backend().buffer());
+        assert!(rows.iter().any(|r| r.contains(":he_lp")));
     }
 }

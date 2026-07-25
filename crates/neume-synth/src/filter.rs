@@ -76,7 +76,7 @@ impl Svf {
     ///
     /// Presets that want textbook Butterworth at fc should set
     /// `resonance ~= 0.293`. Heavy damping (the default at
-    /// `resonance = 0`) is preserved as the legacy behaviour.
+    /// `resonance = 0`) is preserved as compatibility behaviour.
     pub fn set(&mut self, cutoff_hz: f32, resonance: f32) {
         let nyq = 0.5 * self.sample_rate;
         let f = cutoff_hz.clamp(20.0, nyq - 100.0);

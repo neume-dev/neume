@@ -138,12 +138,12 @@ pub struct ArrangementSection {
     pub scene_index: usize,
     /// `section ... strategy <id>` value. Empty when omitted.
     /// Strategy registries (e.g. drone, fill, ostinato) are honored
-    /// by the launcher when known; unknown strategies are passed
-    /// through verbatim so a future registry can pick them up.
+    /// by the launcher when known; unknown strategies pass through
+    /// verbatim for downstream interpretation.
     #[serde(default)]
     pub strategy: String,
     /// `section ... scene <id>` value. Empty when omitted. Carries
-    /// the legacy scene tag from the source so downstream tooling
+    /// the compatibility scene tag from the source so downstream tooling
     /// can match against it.
     #[serde(default)]
     pub scene_tag: String,

@@ -19,7 +19,7 @@
 //! These rules are inviolable. Any PR that adds code to a `*_view`
 //! module under this `views/` tree, or to any `bridges/` module
 //! consumed by these views, must satisfy them. Breaking them is a
-//! correctness regression, not a style nit — the workspace's
+//! correctness regression, not a style nit: the workspace's
 //! cross-language fidelity (`parse(emit(pv)) ≡ pv` for every
 //! lossless pair) relies on this discipline.
 //!

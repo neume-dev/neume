@@ -41,12 +41,12 @@ voice sub on sub = (rest(8) >> ((sub_phr >> sub_phr >> sub_phr >> sub_phr2 >> su
 
 Read this with the bar grid from the index open. The arithmetic is $8 + 40 + 8 + 40 + 8 + 24 = 128$:
 
-- `rest(8)` — bars 0-7 (intro), the sub is silent while the kick and shaker carry the intro.
-- The first big block — bars 8-47 (40 bars: the start of `bass_in` through `clap_in`). The phrase plan inside is `sub_phr >> sub_phr >> sub_phr >> sub_phr2 >> sub_phr`, that is, 8+8+8+8+8 = 40 bars, four runs of `sub_phr` and one run of `sub_phr2` in the middle to give the listener one different bar in the otherwise mantric cycle.
-- `rest(8)` — bars 48-55 (`break_1`), the breakdown.
-- The second big block — bars 56-95 (40 bars: `main`). Same internal phrase plan.
-- `rest(8)` — bars 96-103 (`break_2`).
-- The final block — bars 104-127 (24 bars: `rebuild` + `outro`). Three runs of `sub_phr` (3 × 8 = 24) with a four-bar fade-out at the end.
+- `rest(8)`: bars 0-7 (intro), the sub is silent while the kick and shaker carry the intro.
+- The first big block spans bars 8-47 (40 bars: the start of `bass_in` through `clap_in`). The phrase plan inside is `sub_phr >> sub_phr >> sub_phr >> sub_phr2 >> sub_phr`, that is, 8+8+8+8+8 = 40 bars, four runs of `sub_phr` and one run of `sub_phr2` in the middle to give the listener one different bar in the otherwise mantric cycle.
+- `rest(8)`: bars 48-55 (`break_1`), the breakdown.
+- The second big block spans bars 56-95 (40 bars: `main`). It uses the same internal phrase plan.
+- `rest(8)`: bars 96-103 (`break_2`).
+- The final block spans bars 104-127 (24 bars: `rebuild` + `outro`). Three runs of `sub_phr` (3 × 8 = 24) end with a four-bar fade-out.
 
 The whole bass line above runs through `sub_groove` (defined in chapter 2):
 
