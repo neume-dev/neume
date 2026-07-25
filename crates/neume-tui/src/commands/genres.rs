@@ -28,8 +28,24 @@ fn genres(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::E
         "tree" => tree_subcmd(ctx, rest),
         "compose" => compose_subcmd(ctx, rest),
         "path" => path_subcmd(ctx, rest),
+        "punctuations" => activation_subcmd(
+            ctx,
+            rest,
+            "punctuation",
+            &neume_genres::punctuation_names(),
+            neume_genres::punctuation_view,
+        ),
+        "role-schemes" => activation_subcmd(
+            ctx,
+            rest,
+            "role scheme",
+            &neume_genres::role_scheme_names(),
+            neume_genres::role_scheme_view,
+        ),
         other => {
-            bail!("unknown :genres subcommand `{other}` (try list / show / tree / compose / path)")
+            bail!(
+                "unknown :genres subcommand `{other}` (try list / show / tree / compose / path / punctuations / role-schemes)"
+            )
         }
     }
 }
@@ -168,6 +184,37 @@ fn path_subcmd(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyh
     Ok(())
 }
 
+fn activation_subcmd(
+    ctx: &mut CommandContext<'_>,
+    args: &[String],
+    kind: &str,
+    names: &[&'static str],
+    lookup: impl Fn(&str) -> Option<serde_json::Value>,
+) -> Result<(), anyhow::Error> {
+    match args.first().map_or("list", String::as_str) {
+        "list" => {
+            let title = format!("{} {kind}s registered", names.len());
+            ctx.app.snapshot.popup = Some(format!("{title}\n\n{}", names.join("\n")));
+            ctx.app.snapshot.push_message(title, false);
+            Ok(())
+        }
+        "show" => {
+            let name = args
+                .get(1)
+                .ok_or_else(|| anyhow!("usage: :genres {kind}s show NAME"))?;
+            let value = lookup(name).ok_or_else(|| anyhow!("unknown {kind} `{name}`"))?;
+            let body =
+                serde_json::to_string_pretty(&value).map_err(|error| anyhow!("serde: {error}"))?;
+            ctx.app.snapshot.popup = Some(format!("{kind} {name}\n\n{body}"));
+            ctx.app
+                .snapshot
+                .push_message(format!("{kind} {name}: see popup"), false);
+            Ok(())
+        }
+        action => bail!("unknown {kind} action `{action}` (try list / show)"),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
@@ -247,8 +294,12 @@ fn recipe_names(axis: &str) -> Result<Vec<String>, anyhow::Error> {
             .keys()
             .map(|s| (*s).to_owned())
             .collect(),
+        "series" => neume_recipe::SERIES_OPERATIONS
+            .iter()
+            .map(|operation| operation.name.to_owned())
+            .collect(),
         other => bail!(
-            "unknown axis `{other}` (pitch | rhythm | form | motif | interaction | timbre | space | control | groove)"
+            "unknown axis `{other}` (pitch | rhythm | form | motif | interaction | timbre | space | control | groove | series)"
         ),
     };
     v.sort();
@@ -266,6 +317,7 @@ fn recipe_json(axis: &str, name: &str) -> Result<String, anyhow::Error> {
         "space" => serde_json::to_value(neume_genres::space_recipe(name)),
         "control" => serde_json::to_value(neume_genres::control_recipe(name)),
         "groove" => serde_json::to_value(neume_genres::groove_recipe(name)),
+        "series" => serde_json::to_value(neume_recipe::series_operation(name)),
         other => bail!("unknown axis `{other}`"),
     }
     .map_err(|e| anyhow!("serde: {e}"))?;
@@ -330,6 +382,43 @@ mod tests {
     }
 
     #[test]
+    fn punctuation_commands_use_their_own_namespace() {
+        let listed = run("genres punctuations list");
+        assert!(
+            listed
+                .snapshot
+                .popup
+                .as_ref()
+                .unwrap()
+                .contains("theka_teental")
+        );
+
+        let shown = run("genres punctuations show theka_teental");
+        let body = shown.snapshot.popup.as_ref().unwrap();
+        assert!(body.contains("\"namespace\": \"punctuation\""));
+        assert!(body.contains("\"stroke\": \"tin\""));
+    }
+
+    #[test]
+    fn role_scheme_commands_use_their_own_namespace() {
+        let listed = run("genres role-schemes list");
+        assert!(
+            listed
+                .snapshot
+                .popup
+                .as_ref()
+                .unwrap()
+                .contains("kotekan_polos_sangsih")
+        );
+
+        let shown = run("genres role-schemes show kotekan_polos_sangsih");
+        let body = shown.snapshot.popup.as_ref().unwrap();
+        assert!(body.contains("\"namespace\": \"role_scheme\""));
+        assert!(body.contains("\"arity\": 2"));
+        assert!(body.contains("\"name\": \"sangsih\""));
+    }
+
+    #[test]
     fn recipes_axis_pitch_lists_12tet() {
         let mut app = App::new();
         app.run_command_line("recipes -a pitch");
@@ -342,5 +431,14 @@ mod tests {
         let app = run("recipes -a pitch 12tet");
         let body = app.snapshot.popup.as_ref().unwrap();
         assert!(body.contains("12tet"));
+    }
+
+    #[test]
+    fn recipes_axis_series_lists_and_describes_operations() {
+        let listed = run("recipes -a series");
+        assert!(listed.snapshot.last_message().unwrap().text.contains("ri"));
+        let shown = run("recipes -a series m");
+        let body = shown.snapshot.popup.as_ref().unwrap();
+        assert!(body.contains("\"argument\": \"unit\""));
     }
 }

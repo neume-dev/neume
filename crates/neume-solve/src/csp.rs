@@ -264,6 +264,10 @@ impl ScoreCsp {
         self.props.len()
     }
 
+    pub(crate) fn propagators(&self) -> &[Box<dyn Propagator>] {
+        &self.props
+    }
+
     /// Post a built-in constraint and propagate the root state.
     ///
     /// # Errors

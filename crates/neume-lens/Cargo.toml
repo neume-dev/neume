@@ -14,8 +14,12 @@ publish     = false
 workspace = true
 
 [dependencies]
+neume-cat = { path = "../neume-cat" }
 neume-core = { path = "../neume-core" }
+neume-ornament = { path = "../neume-ornament" }
+neume-solve = { path = "../neume-solve" }
 neume-stoch = { path = "../neume-stoch" }
+neume-synth = { path = "../neume-synth" }
 serde      = { workspace = true }
 rand       = { workspace = true }
 rand_chacha = { workspace = true }

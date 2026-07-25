@@ -340,6 +340,10 @@ fn eval(
         | Expr::LoopForever { .. }
         | Expr::Cycle { .. }
         | Expr::WeightedChoice { .. }
+        | Expr::Solve { .. }
+        | Expr::SolveChain { .. }
+        | Expr::GisWalk { .. }
+        | Expr::PlrWalk { .. }
         | Expr::RecordExpr { .. } => Err(KernelError::Unsupported {
             kernel: kernel.name.clone(),
             form: "structural",

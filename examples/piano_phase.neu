@@ -1,0 +1,5 @@
+@bpm 120
+@bars 1
+
+voice reference on synth = "60 64 67 72" |> repeat(8)
+voice phase on synth = "60 64 67 72" |> process(:phase, 8, 15)

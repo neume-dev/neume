@@ -13,7 +13,9 @@ use neume_core::ticks::Ticks;
 use neume_rt::Engine;
 use neume_rt::PulseSource;
 use neume_rt::SchedEvent;
+use neume_solve::Edit;
 
+use crate::anytime_runtime::AnytimeRuntimeError;
 use crate::clip::Clip;
 use crate::session::Session;
 use crate::track::Track;
@@ -209,6 +211,23 @@ impl Launcher {
             default_ppq(session),
             now,
         )
+    }
+
+    /// Schedule an edit on a live solver at the same musical boundary
+    /// used for clip and scene launches.
+    ///
+    /// The returned tick is the exact commit boundary stamped onto the
+    /// worker command.
+    pub fn edit_anytime_solver(
+        &self,
+        session: &Session,
+        voice: &str,
+        now: Ticks,
+        edit: Edit,
+    ) -> Result<Ticks, AnytimeRuntimeError> {
+        let fire_at = self.quantized_tick(session, now);
+        session.edit_anytime_solver_at(voice, fire_at, edit)?;
+        Ok(fire_at)
     }
 
     /// Drain the audio-clip playback edits accumulated since the last
@@ -540,6 +559,9 @@ fn schedule_clip(
             } else {
                 engine.schedule_pattern(pattern, base_tick, &destination);
             }
+            if let Some(bends) = session.ornament_bends.get(&track.name) {
+                engine.schedule_pitch_bends(bends, base_tick, destination.as_str());
+            }
         }
         Clip::Audio { .. } => {
             // Audio clips carry no scheduler events. `flush` emits an
@@ -566,7 +588,7 @@ fn schedule_clip(
                         channel: *channel,
                         cc: *cc,
                         value: scaled,
-                        destination: destination.clone(),
+                        destination,
                     },
                 );
             }
@@ -632,11 +654,11 @@ fn is_unplayable_audio(track: &Track, scene_idx: usize) -> bool {
     )
 }
 
-fn route_destination(track: &Track) -> String {
+fn route_destination(track: &Track) -> neume_rt::Destination {
     if track.output.is_empty() {
-        track.name.clone()
+        neume_rt::Destination::EMPTY
     } else {
-        track.output.clone()
+        track.output
     }
 }
 
@@ -685,6 +707,33 @@ mod tests {
                 .any(|e| matches!(e.event, SchedEvent::NoteOn { .. }))
         );
         assert_eq!(launcher.playing_scene(0), Some(0));
+    }
+
+    #[test]
+    fn launch_clip_interleaves_ornament_pitch_bends() {
+        let mut session = test_session();
+        session.ornament_bends.insert(
+            "kick".to_owned(),
+            Pattern::from_events(
+                [neume_core::PitchBendEvent::new(12, 0, 1024, 9).unwrap()],
+                "kick:bends",
+            ),
+        );
+        let transport = Transport::new();
+        transport.play();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        launcher.launch_clip(&session, 0, 0, 0).unwrap();
+        launcher.flush(&session, &engine, 0);
+        let batch = engine.pump_block(48_000);
+        assert!(batch.iter().any(|event| matches!(
+            event.event,
+            SchedEvent::PitchBend {
+                channel: 9,
+                value: 1024,
+                ..
+            }
+        )));
     }
 
     #[test]

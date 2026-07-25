@@ -40,6 +40,8 @@ objc2-foundation      = { workspace = true, features = ["NSGeometry", "NSString"
 objc2-core-foundation = { workspace = true, features = ["CFRunLoop"] }
 
 [dev-dependencies]
+neume-cat = { path = "../neume-cat" }
 neume-stoch = { path = "../neume-stoch" }
 panproto-gat = { workspace = true }
 proptest = { workspace = true }
+serde_json = { workspace = true }

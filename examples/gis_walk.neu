@@ -1,0 +1,9 @@
+@title 'Typed GIS Pitch Walk'
+@seed 23
+@bars 4
+
+bus synth : synth 'default'
+
+voice bass on synth = walk bass over :twelve_tet from 48 step { -2:1, 0:2, +2:1 } bounds 36..60 reflect every 1/8
+voice pads on synth = walk pads over :plr from 'C' step { P:1, L:2, R:2 } every 1 bar
+voice lattice on synth = walk lattice over :ji_5_limit from [0, 0, 0] step { [0, 0, 0]:2, [0, 1, -1]:1, [0, -1, 1]:1 } every 1/4

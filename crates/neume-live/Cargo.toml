@@ -25,6 +25,7 @@ neume-dsl   = { path = "../neume-dsl" }
 neume-dsp   = { path = "../neume-dsp" }
 neume-output = { path = "../neume-output" }
 neume-rt    = { path = "../neume-rt" }
+neume-solve = { path = "../neume-solve" }
 neume-synth = { path = "../neume-synth" }
 ringbuf     = { workspace = true }
 serde       = { workspace = true }

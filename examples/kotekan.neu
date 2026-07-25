@@ -1,0 +1,10 @@
+@bpm 132
+@bars 1
+
+bus polos @ ch=1 : synth 'default'
+bus sangsih @ ch=2 : synth 'default'
+
+let figure = "60 62 64 65 67 69 71 72"
+
+voice polos_part on polos = figure |> role(:kotekan_polos_sangsih, :polos)
+voice sangsih_part on sangsih = figure |> role(:kotekan_polos_sangsih, :sangsih)

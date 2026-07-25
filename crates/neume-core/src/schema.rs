@@ -526,11 +526,12 @@ pub fn side_schema() -> Result<Schema, SchemaError> {
         .build()
 }
 
-/// `Articulation` Schema: enum of the 12 CMN articulation variants.
+/// `Articulation` Schema: CMN variants plus a named ornament reference.
 ///
 /// Variants: `accent`, `marcato`, `staccato`, `tenuto`, `tie`,
 /// `slur` (carries `side`), `grace` (carries `pitch`), `trill`,
-/// `turn`, `mordent`, `fermata`, `glissando`.
+/// `turn`, `mordent`, `fermata`, `glissando`, and `ornament` (carrying
+/// a registry family and ordered numeric parameters).
 ///
 /// # Errors
 ///
@@ -553,6 +554,9 @@ pub fn articulation_schema() -> Result<Schema, SchemaError> {
         .vertex("articulation.mordent", "enum_variant", None)?
         .vertex("articulation.fermata", "enum_variant", None)?
         .vertex("articulation.glissando", "enum_variant", None)?
+        .vertex("articulation.ornament", "enum_variant", None)?
+        .vertex("articulation.ornament.family", "primitive", None)?
+        .vertex("articulation.ornament.params", "primitive", None)?
         .edge(
             "articulation",
             "articulation.accent",
@@ -621,6 +625,24 @@ pub fn articulation_schema() -> Result<Schema, SchemaError> {
             "articulation.glissando",
             "variant",
             Some("glissando"),
+        )?
+        .edge(
+            "articulation",
+            "articulation.ornament",
+            "variant",
+            Some("ornament"),
+        )?
+        .edge(
+            "articulation.ornament",
+            "articulation.ornament.family",
+            "prop",
+            Some("family"),
+        )?
+        .edge(
+            "articulation.ornament",
+            "articulation.ornament.params",
+            "prop",
+            Some("params"),
         )?
         .build()
 }
@@ -1076,6 +1098,7 @@ mod tests {
             "articulation.mordent",
             "articulation.fermata",
             "articulation.glissando",
+            "articulation.ornament",
         ] {
             assert!(
                 schema.vertices.values().any(|v| {

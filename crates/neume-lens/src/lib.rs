@@ -17,18 +17,26 @@ pub mod color;
 pub mod common;
 pub mod density;
 pub mod dynamic;
+pub mod euclid;
 pub mod fade;
+pub mod figuration;
 pub mod ghost;
 pub mod glide;
 pub mod grace;
 pub mod groove;
 pub mod humanize;
 pub mod interlock;
+pub mod laya;
 pub mod noise;
 pub mod note_walk;
+pub mod ornament;
 pub mod phrase;
+pub mod process;
 pub mod punctuate;
+pub mod quantize;
 pub mod random_walk;
+pub mod series;
+pub mod solve;
 pub mod strip;
 pub mod swing;
 pub mod timing;
@@ -49,7 +57,12 @@ pub use crate::color::color;
 pub use crate::common::{LensTarget, clamp_velocity};
 pub use crate::density::density;
 pub use crate::dynamic::{DynamicShape, velocity_at_position};
+pub use crate::euclid::{Euclid, Onsets, bjorklund, realize_onsets};
 pub use crate::fade::{fade_in, fade_out, velocity_arc};
+pub use crate::figuration::{
+    FigurationCell, FigurationStep, Figure, Flags, Selector, VelMap,
+    VelocityTier as FigurationVelocityTier, realize_cell,
+};
 pub use crate::ghost::ghost;
 pub use crate::glide::glide;
 pub use crate::grace::{GraceDirection, add_grace_notes};
@@ -59,13 +72,25 @@ pub use crate::interlock::{
     ChromaticNeighbor, ModalNeighborResolver, Role, RoleRule, RoleScheme, RoleSpec, derive_roles,
     derive_roles_with_neighbor,
 };
+pub use crate::laya::{Irama, Laya, LevelMode, density_level, irama_directive};
 pub use crate::noise::uniform_noise;
 pub use crate::note_walk::note_walk;
+pub use crate::ornament::{Ornament, OrnamentedPattern, realize_ornament_pattern};
 pub use crate::phrase::{PhraseContour, apply_phrase_contour};
+pub use crate::process::{
+    CycleArgs, CycleObservation, Process, ProcessError, ProcessTrace, StepFn, SymbolMap, observe,
+    unfold,
+};
 pub use crate::punctuate::{
     Punctuate, StrokeBinding, StrokeHit, realize_punctuation, rotate_strokes,
 };
+pub use crate::quantize::{
+    ModalDirection, ModeWalk, Quantize, mode_walk, quantize, traverse_pitch,
+};
 pub use crate::random_walk::{RandomWalkPoint, random_walk};
+pub use crate::series::{Row, SeriesTransform, realize_degree_series};
+pub use crate::solve::Solve;
 pub use crate::strip::strip;
 pub use crate::swing::swing;
-pub use crate::timing::{apply_vinyl_drift, push_pull_beats};
+pub use crate::timing::{apply_vinyl_drift, apply_vinyl_drift_periodic, push_pull_beats};
+pub use neume_ornament::OrnamentRegistry;

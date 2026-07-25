@@ -1,8 +1,20 @@
-use neume_dsl::{AutomationPlan, Program, Schedule};
+use neume_core::{MidiEvent, Pattern};
+use neume_dsl::{AutomationPlan, CueBody, Program, Schedule};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use crate::pattern::PyPattern;
+
+fn cue_pattern(body: &CueBody) -> Option<Pattern<MidiEvent>> {
+    match body {
+        CueBody::Pattern(pattern) => Some(pattern.clone()),
+        CueBody::Solver(_) => None,
+        CueBody::Composite(bodies) => bodies
+            .iter()
+            .filter_map(cue_pattern)
+            .reduce(|left, right| left.merge(&right)),
+    }
+}
 
 /// Parsed neume syntax tree.
 #[pyclass(module = "neume", name = "Program", frozen)]
@@ -114,8 +126,10 @@ impl PySchedule {
     #[getter]
     fn cues<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let cues = PyDict::new(py);
-        for (name, pattern) in &self.inner.cues {
-            cues.set_item(name, Py::new(py, PyPattern::wrap(pattern.clone()))?)?;
+        for (name, body) in &self.inner.cues {
+            if let Some(pattern) = cue_pattern(body) {
+                cues.set_item(name, Py::new(py, PyPattern::wrap(pattern))?)?;
+            }
         }
         Ok(cues)
     }

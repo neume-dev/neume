@@ -254,6 +254,61 @@ pub enum Expr {
         /// Mini-notation source (quotes stripped).
         source: String,
     },
+    /// `solve { slots N of '?d'; where [all_different]; plan lex; seed S }`.
+    #[serde(rename = "solve")]
+    Solve {
+        /// Number of event slots to realize.
+        slots: u32,
+        /// Typed hole placed in each slot.
+        hole: SolveHole,
+        /// Constraint names in source order.
+        #[serde(default)]
+        constraints: Vec<String>,
+        /// Search-plan identifier.
+        plan: String,
+        /// Deterministic solution-selection seed.
+        seed: u64,
+        /// Optional shared analysis objective and optimization interpreter.
+        #[serde(default)]
+        objective: Option<Box<crate::objective_solve::ObjectiveSolveSpec>>,
+        /// Optional bounded live-search activation.
+        #[serde(default)]
+        live: Option<SolveLiveSpec>,
+    },
+    /// `solve chain { level skeleton: ...; level surface: ... }`.
+    #[serde(rename = "solve_chain")]
+    SolveChain {
+        /// Ordered coarse-to-fine refinement levels.
+        levels: Vec<SolveChainLevel>,
+    },
+    /// `walk name over :space from N step { delta: weight, ... } ...`.
+    #[serde(rename = "gis_walk")]
+    GisWalk {
+        /// Source-level walk name used in deterministic seed derivation.
+        name: String,
+        /// Pitch-GIS recipe name.
+        space: String,
+        /// Initial scalar or free-abelian coordinate value.
+        start: GisWalkValue,
+        /// Typed steps paired with positive exact weights.
+        steps: Vec<(GisWalkValue, u64)>,
+        /// Optional ordered boundary request.
+        boundary: Option<GisWalkBoundary>,
+        /// Event step as `(numerator, denominator)` whole notes.
+        every: (u32, u32),
+    },
+    /// `walk name over :plr from 'C' step { P:1, L:2, R:2 } every 1 bar`.
+    #[serde(rename = "plr_walk")]
+    PlrWalk {
+        /// Source-level walk name used in deterministic seed derivation.
+        name: String,
+        /// Starting major/minor triad spelling.
+        start: String,
+        /// PLR operation labels paired with positive exact weights.
+        steps: Vec<(String, u64)>,
+        /// Number of bars per realized triad.
+        every_bars: u32,
+    },
     /// `'plain text'`.
     #[serde(rename = "string")]
     StringLit {
@@ -507,6 +562,90 @@ pub enum Expr {
         name: Vec<String>,
         /// Field assignments, in source order.
         fields: Vec<KwArg>,
+    },
+}
+
+/// Typed unknown accepted by a [`Expr::Solve`] or refinement-chain template.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SolveHole {
+    /// `?`: a concrete MIDI-pitch variable.
+    Pitch,
+    /// `?d`: a harmonic-field pitch variable.
+    Degree,
+}
+
+/// Runtime activation attached to a finite `solve` expression.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SolveLiveSpec {
+    /// Number of bars kept ahead of the audible commit frontier.
+    pub horizon_bars: u32,
+}
+
+/// Boundary request on a source-level GIS walk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GisWalkBoundaryKind {
+    /// Reflect at both inclusive endpoints.
+    Reflect,
+    /// Clamp to the nearest inclusive endpoint.
+    Clamp,
+}
+
+/// Inclusive endpoints and policy for a source-level GIS walk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GisWalkBoundary {
+    /// Inclusive lower endpoint.
+    pub lower: i64,
+    /// Inclusive upper endpoint.
+    pub upper: i64,
+    /// Ordered projection policy.
+    pub kind: GisWalkBoundaryKind,
+}
+
+/// A scalar equal-division value or a free-abelian coordinate vector.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum GisWalkValue {
+    /// Signed scalar pitch or interval.
+    Scalar(i64),
+    /// Signed basis coordinates for a free-abelian recipe.
+    Coordinates(Vec<i64>),
+}
+
+/// One coarse-to-fine level in a `solve chain` expression.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SolveChainLevel {
+    /// Source-level name retained for diagnostics and generated pattern names.
+    pub name: String,
+    /// Explicit root template or per-parent elaboration.
+    pub template: SolveChainTemplate,
+    /// Constraint spellings in source order.
+    #[serde(default)]
+    pub constraints: Vec<String>,
+    /// Search-plan identifier.
+    pub plan: String,
+}
+
+/// Template source written by a `solve chain` level.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "form")]
+pub enum SolveChainTemplate {
+    /// `slots N of '?d'`.
+    #[serde(rename = "slots")]
+    Slots {
+        /// Number of event slots.
+        slots: u32,
+        /// Typed hole placed in every slot.
+        hole: SolveHole,
+    },
+    /// `elaborate each A..B`.
+    #[serde(rename = "elaborate")]
+    ElaborateEach {
+        /// Minimum positive child arity.
+        arity_start: u16,
+        /// Maximum positive child arity.
+        arity_end: u16,
     },
 }
 
@@ -940,6 +1079,17 @@ pub enum Stmt {
         /// Body expression that runs when the cue fires.
         body: Expr,
     },
+    /// `solver name = strategy(var: ..., val: ..., explore: ..., seed: ...)`.
+    #[serde(rename = "solver")]
+    SolverDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
+        /// Plan binding name.
+        name: String,
+        /// Serializable search strategy.
+        plan: neume_solve::SearchPlan,
+    },
     /// `constraint name(params) = body`.
     #[serde(rename = "constraint")]
     ConstraintDecl {
@@ -1262,6 +1412,7 @@ impl Stmt {
             | Self::ModuleDecl { span, .. }
             | Self::CueDecl { span, .. }
             | Self::OnCueDecl { span, .. }
+            | Self::SolverDecl { span, .. }
             | Self::ConstraintDecl { span, .. }
             | Self::ZoomBlock { span, .. }
             | Self::HookDecl { span, .. }

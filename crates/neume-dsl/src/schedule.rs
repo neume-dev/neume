@@ -13,18 +13,32 @@
 //! user that an expression form falls outside this materialiser.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use neume_cat::instances::sieve::Sieve;
 use neume_core::ticks::{Meter, Ticks};
-use neume_core::{CycleForm, HarmonicContext, MidiEvent, Pattern, StrokeClass, TickRange};
+use neume_core::{
+    CycleForm, HarmonicContext, MidiEvent, Pattern, PitchBendEvent, RhythmicContext, SignalSpec,
+    StrokeClass, TickRange,
+};
 use neume_harmony::{HarmonicTimeline, parse_chord_symbol};
+use neume_lens::StrokeBinding;
 use neume_lens::registry::{LensArg, LensCtx};
+use neume_solve::{
+    AnytimeError, AnytimeHandle, AnytimeSolver, ConstraintId, ConstraintInstance, Dom, Edit,
+    ElaborationRule, ElaborationRuleId, ElaborationRuleRegistry, FieldKind, InterfaceBindingId,
+    InterfaceBindingRegistry, LevelSpec, PatternTemplate, PostError, RefinementProblem, ScoreCsp,
+    ShapeEnum, Slot, SlotValue, TemplateSource, VarId, VarSpec, VoiceTemplate,
+    solve_chain_with_context, to_hierarchy,
+};
 use neume_stoch::{MarkovChain, Mass, SeedLabel, SeedPath, Smoothing, StochKernel};
 use thiserror::Error;
 
-use crate::ast::{BarRange, Expr, Program, SectionUnit, Span, Stmt, TempoCurve, TempoKind};
+use crate::ast::{
+    BarRange, Expr, Program, SectionUnit, SolveChainLevel, SolveChainTemplate, SolveHole, Span,
+    Stmt, TempoCurve, TempoKind,
+};
 use crate::mini::{MiniError, MiniOptions, parse_mini};
 
 /// Translate a DSL [`Expr`] argument to a [`neume_lens::LensArg`] for the
@@ -70,6 +84,33 @@ fn lens_args_field(args: &[Expr]) -> Option<&str> {
     }
 }
 
+fn symbol_argument(args: &[Expr], index: usize) -> Option<&str> {
+    match args.get(index) {
+        Some(Expr::Symbol { name } | Expr::Identifier { name, .. }) => Some(name),
+        _ => None,
+    }
+}
+
+fn punctuation_stroke_pitch(stroke: &str) -> Option<u8> {
+    crate::mini::drum_pitch(stroke).or_else(|| {
+        Some(match stroke {
+            "dha" => 36,
+            "dhin" => 35,
+            "tin" => 42,
+            "ta" => 39,
+            "gankogui" => 67,
+            "claves" => 75,
+            "dum" => 36,
+            "tek" => 42,
+            "ketuk" => 76,
+            "kempul" => 52,
+            "kenong" => 56,
+            "gong" => 49,
+            _ => return None,
+        })
+    })
+}
+
 /// Default tempo, in beats per minute.
 pub const DEFAULT_BPM: f64 = 120.0;
 
@@ -93,6 +134,85 @@ pub fn meter_bar_ticks(meter: Meter, ppq: u32) -> Ticks {
 /// [`Meter`], defaulting to 4/4 when the program declares no `@meter`.
 pub fn schedule_meter(meter: Option<(u32, u32)>) -> Meter {
     meter.map_or_else(Meter::standard, |(n, d)| Meter::new(n, d))
+}
+
+fn stable_constraint_id(cue: &str, voice: &str) -> u64 {
+    // FNV-1a is intentionally explicit here: cue edit ids must not depend on
+    // the process-randomized state of a standard HashMap hasher.
+    cue.bytes()
+        .chain([0xff])
+        .chain(voice.bytes())
+        .fold(0xcbf29ce484222325_u64, |hash, byte| {
+            hash.wrapping_mul(0x100000001b3) ^ u64::from(byte)
+        })
+}
+
+fn solver_cue_command(
+    cue: &str,
+    body: &Expr,
+    program: &Program,
+) -> Result<Option<SolverCueCommand>, ScheduleError> {
+    let Expr::Call { func, args, .. } = body else {
+        return Ok(None);
+    };
+    if func != "steer" {
+        return Ok(None);
+    }
+    let [
+        Expr::Identifier { name: voice, .. },
+        Expr::Call {
+            func: constraint,
+            args: constraint_args,
+            ..
+        },
+    ] = args.as_slice()
+    else {
+        return Err(ScheduleError::Solve {
+            detail: "steer expects a voice and one solver edit".to_owned(),
+        });
+    };
+    if constraint != "max_pitch" {
+        return Err(ScheduleError::Solve {
+            detail: format!("unknown live solver edit `{constraint}`"),
+        });
+    }
+    let [maximum] = constraint_args.as_slice() else {
+        return Err(ScheduleError::Solve {
+            detail: "max_pitch expects exactly one MIDI pitch".to_owned(),
+        });
+    };
+    let maximum = eval_numeric_const(maximum)
+        .filter(|value| value.fract() == 0.0 && (0.0..=127.0).contains(value))
+        .ok_or_else(|| ScheduleError::Solve {
+            detail: "max_pitch expects an integer in 0..=127".to_owned(),
+        })? as u8;
+    let slots = program
+        .statements
+        .iter()
+        .find_map(|statement| match statement {
+            Stmt::VoiceDecl {
+                name,
+                body:
+                    Expr::Solve {
+                        slots,
+                        live: Some(_),
+                        ..
+                    },
+                ..
+            } if name == voice => Some(*slots),
+            _ => None,
+        })
+        .ok_or_else(|| ScheduleError::Solve {
+            detail: format!("steer target `{voice}` is not a live-solved voice"),
+        })?;
+    Ok(Some(SolverCueCommand {
+        voice: voice.clone(),
+        edit: SolverEditDescriptor::PostMaxPitch {
+            base_id: stable_constraint_id(cue, voice),
+            maximum,
+            variables: (0..slots as usize).map(VarId).collect(),
+        },
+    }))
 }
 
 fn meter_cycle(
@@ -120,6 +240,743 @@ fn meter_cycle(
 fn standard_cycle(ppq: u32) -> CycleForm {
     meter_cycle(vec![1, 1, 1, 1], 4, ppq)
         .expect("the standard meter is valid at every positive u32 PPQ")
+}
+
+struct SolveRhythm {
+    beat_ticks: Ticks,
+}
+
+impl RhythmicContext for SolveRhythm {
+    fn name(&self) -> &str {
+        "solve-grid"
+    }
+
+    fn strong_positions(&self, start_tick: Ticks, end_tick: Ticks) -> Vec<Ticks> {
+        if start_tick < end_tick {
+            vec![start_tick]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn weak_positions(&self, start_tick: Ticks, end_tick: Ticks) -> Vec<Ticks> {
+        let step = self.beat_ticks.max(1);
+        let mut tick = start_tick.saturating_add(step);
+        let mut positions = Vec::new();
+        while tick < end_tick {
+            positions.push(tick);
+            tick = tick.saturating_add(step);
+        }
+        positions
+    }
+
+    fn metric_weight(&self, tick: Ticks) -> f64 {
+        if tick.rem_euclid(self.beat_ticks.max(1)) == 0 {
+            1.0
+        } else {
+            0.5
+        }
+    }
+}
+
+/// Cloneable, comparable source data needed to reconstruct a live solver.
+///
+/// Mutable worker state deliberately stays out of [`Schedule`]. A live
+/// backend calls [`Self::spawn`] for each activated voice.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LiveSolverDescriptor {
+    template: PatternTemplate,
+    harmonic: HarmonicTimeline,
+    all_different: Option<bool>,
+    plan: neume_solve::SearchPlan,
+    beat_ticks: Ticks,
+    commit_horizon: Ticks,
+}
+
+/// Failure while reconstructing a live solver from scheduled source data.
+#[derive(Clone, Debug, Error, PartialEq)]
+pub enum LiveSolverBuildError {
+    /// The scheduled template or hard constraint was invalid.
+    #[error(transparent)]
+    Post(#[from] PostError),
+    /// The selected search plan cannot run in the anytime interpreter.
+    #[error(transparent)]
+    Anytime(#[from] AnytimeError),
+}
+
+impl LiveSolverDescriptor {
+    /// Spawn a bounded worker and return it with its requested commit horizon.
+    pub fn spawn(&self) -> Result<(AnytimeHandle, Ticks), LiveSolverBuildError> {
+        let rhythm = Arc::new(SolveRhythm {
+            beat_ticks: self.beat_ticks,
+        });
+        let mut csp = ScoreCsp::from_template(&self.template, &self.harmonic, rhythm.as_ref())?;
+        if let Some(pitch_classes_12) = self.all_different {
+            csp.post(ConstraintInstance::AllDifferent {
+                vars: (0..self.template.vars.len()).map(VarId).collect(),
+                pitch_classes_12,
+            })?;
+        }
+        let solver = AnytimeSolver::new(csp, self.plan.clone(), rhythm)?;
+        Ok((solver.spawn(), self.commit_horizon))
+    }
+
+    /// Requested audible commit horizon in ticks.
+    #[must_use]
+    pub const fn commit_horizon(&self) -> Ticks {
+        self.commit_horizon
+    }
+}
+
+/// Serializable/comparable form of a cue-time solver edit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SolverEditDescriptor {
+    /// Constrain every pitch variable in a voice to an inclusive ceiling.
+    PostMaxPitch {
+        /// Stable id prefix; one constraint is posted per variable.
+        base_id: u64,
+        /// Inclusive MIDI ceiling.
+        maximum: u8,
+        /// Variables belonging to the target live voice.
+        variables: Vec<VarId>,
+    },
+}
+
+/// One cue command directed at a live-solved voice.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SolverCueCommand {
+    voice: String,
+    edit: SolverEditDescriptor,
+}
+
+impl SolverCueCommand {
+    /// Target live voice.
+    #[must_use]
+    pub fn voice(&self) -> &str {
+        &self.voice
+    }
+
+    /// Lower this source command through the existing anytime edit algebra.
+    #[must_use]
+    pub fn edits(&self) -> Vec<Edit> {
+        match &self.edit {
+            SolverEditDescriptor::PostMaxPitch {
+                base_id,
+                maximum,
+                variables,
+            } => variables
+                .iter()
+                .enumerate()
+                .map(|(index, variable)| {
+                    Edit::Post(
+                        ConstraintId(base_id.wrapping_add(index as u64)),
+                        ConstraintInstance::AllowedTable {
+                            vars: vec![*variable],
+                            tuples: (0..=u16::from(*maximum)).map(|pitch| vec![pitch]).collect(),
+                        },
+                    )
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Typed response to an `on cue` declaration.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CueBody {
+    /// Pre-evaluated musical event pattern.
+    Pattern(Pattern<MidiEvent>),
+    /// Edit directed at one live solver.
+    Solver(SolverCueCommand),
+    /// Multiple handlers declared for the same cue.
+    Composite(Vec<CueBody>),
+}
+
+impl CueBody {
+    fn merge(self, next: Self) -> Self {
+        match (self, next) {
+            (Self::Pattern(left), Self::Pattern(right)) => Self::Pattern(left.merge(&right)),
+            (Self::Composite(mut bodies), Self::Composite(next)) => {
+                bodies.extend(next);
+                Self::Composite(bodies)
+            }
+            (Self::Composite(mut bodies), next) => {
+                bodies.push(next);
+                Self::Composite(bodies)
+            }
+            (left, Self::Composite(mut bodies)) => {
+                bodies.insert(0, left);
+                Self::Composite(bodies)
+            }
+            (left, right) => Self::Composite(vec![left, right]),
+        }
+    }
+}
+
+fn eval_solve_expr(
+    slots: u32,
+    hole: SolveHole,
+    constraints: &[String],
+    plan: &str,
+    seed: u64,
+    objective: Option<&crate::objective_solve::ObjectiveSolveSpec>,
+    env: &PatternEnv<'_>,
+) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
+    if !(1..=8).contains(&slots) {
+        return Err(ScheduleError::Solve {
+            detail: format!("slot count must be in 1..=8, got {slots}"),
+        });
+    }
+    if let Some(name) = constraints
+        .iter()
+        .find(|name| name.as_str() != "all_different")
+    {
+        return Err(ScheduleError::Solve {
+            detail: format!("unknown constraint `{name}`"),
+        });
+    }
+
+    let span = Ticks::from(env.bars) * env.bar_ticks();
+    let mut duration_table = Vec::new();
+    let mut slot_timing = Vec::with_capacity(slots as usize);
+    for index in 0..slots {
+        let start = span.saturating_mul(Ticks::from(index)) / Ticks::from(slots);
+        let end = span.saturating_mul(Ticks::from(index + 1)) / Ticks::from(slots);
+        let duration = end.saturating_sub(start).max(1);
+        let duration_index = duration_table
+            .iter()
+            .position(|candidate| *candidate == duration)
+            .unwrap_or_else(|| {
+                duration_table.push(duration);
+                duration_table.len() - 1
+            });
+        slot_timing.push((start, duration_index as u16));
+    }
+    let mut voice_names = Vec::<String>::new();
+    if let Some(spec) = objective {
+        for term in &spec.objective.terms {
+            match &term.feature {
+                crate::objective_solve::ParsedFeature::Interaction {
+                    left_voice,
+                    right_voice,
+                } => {
+                    for name in [left_voice, right_voice] {
+                        if !voice_names.contains(name) {
+                            voice_names.push(name.clone());
+                        }
+                    }
+                }
+                crate::objective_solve::ParsedFeature::Contour { voice } => {
+                    if !voice_names.contains(voice) {
+                        voice_names.push(voice.clone());
+                    }
+                }
+            }
+        }
+    }
+    if voice_names.is_empty() {
+        voice_names.push(env.voice_name.clone());
+    }
+    let mut variables = Vec::with_capacity(slots as usize * voice_names.len());
+    let mut template_voices = Vec::with_capacity(voice_names.len());
+    for (voice_index, name) in voice_names.iter().enumerate() {
+        let offset = voice_index * slots as usize;
+        let template_slots = slot_timing
+            .iter()
+            .enumerate()
+            .map(|(index, (start, duration_index))| {
+                Slot::new(
+                    *start,
+                    SlotValue::Var(VarId(offset + index)),
+                    SlotValue::Fixed(*duration_index),
+                    SlotValue::Fixed(100),
+                )
+            })
+            .collect();
+        variables.extend(
+            (0..slots as usize).map(|index| {
+                VarSpec::new(VarId(offset + index), FieldKind::Pitch, 60_u16..=71_u16)
+            }),
+        );
+        let mut voice = VoiceTemplate::new(name.clone(), template_slots);
+        voice.channel = env.channel;
+        template_voices.push(voice);
+    }
+    let template = PatternTemplate::new(
+        env.voice_name.clone(),
+        template_voices,
+        variables,
+        duration_table,
+    );
+    let rhythm = SolveRhythm {
+        beat_ticks: env.beat_ticks(),
+    };
+    let fallback = if env.harmonic_fields.is_empty() {
+        Some(
+            HarmonicTimeline::from_chords(
+                "solve-default",
+                vec![parse_chord_symbol("Cmaj7").expect("built-in chord is valid")],
+                span.max(1),
+            )
+            .expect("positive solve span produces a valid timeline"),
+        )
+    } else {
+        None
+    };
+    let harmonic: &dyn HarmonicContext = match (fallback.as_ref(), env.harmonic_fields.len()) {
+        (Some(default), 0) => default,
+        (_, 1) => env
+            .harmonic_fields
+            .values()
+            .next()
+            .expect("length checked above"),
+        _ => {
+            return Err(ScheduleError::Solve {
+                detail: "multiple harmonic fields are in scope; solve requires one".to_owned(),
+            });
+        }
+    };
+    let mut csp = ScoreCsp::from_template(&template, harmonic, &rhythm).map_err(|error| {
+        ScheduleError::Solve {
+            detail: error.to_string(),
+        }
+    })?;
+    if constraints.iter().any(|name| name == "all_different") {
+        for voice_index in 0..voice_names.len() {
+            let offset = voice_index * slots as usize;
+            csp.post(ConstraintInstance::AllDifferent {
+                vars: (0..slots as usize)
+                    .map(|index| VarId(offset + index))
+                    .collect(),
+                pitch_classes_12: matches!(hole, SolveHole::Degree),
+            })
+            .map_err(|error| ScheduleError::Solve {
+                detail: error.to_string(),
+            })?;
+        }
+    }
+    let mut search_plan = if plan == "lex" {
+        neume_solve::SearchPlan::default()
+    } else {
+        env.solver_plans
+            .get(plan)
+            .or_else(|| neume_genres::solver_plan(plan))
+            .cloned()
+            .ok_or_else(|| ScheduleError::Solve {
+                detail: format!("unknown search plan `{plan}`"),
+            })?
+    };
+    search_plan.seed = Some(seed);
+    let assignment = if let Some(spec) = objective {
+        let mut config = crate::objective_solve::ObjectiveAnalysisConfig::default();
+        config.context.ppq = env.ppq;
+        config.onset_window_ticks = i64::from(env.ppq);
+        crate::objective_solve::optimize_score_csp(&csp, spec, &config)
+            .map_err(|error| ScheduleError::Solve {
+                detail: error.to_string(),
+            })?
+            .assignment
+    } else {
+        let solutions = neume_solve::Engine::new(&csp, &search_plan, &rhythm)
+            .map_err(|error| ScheduleError::Solve {
+                detail: error.to_string(),
+            })?
+            .collect::<Vec<_>>();
+        solutions
+            .get((seed as usize) % solutions.len().max(1))
+            .cloned()
+            .ok_or_else(|| ScheduleError::Solve {
+                detail: "constraints are inconsistent".to_owned(),
+            })?
+    };
+    let violations = csp.certify(&assignment);
+    if !violations.is_empty() {
+        return Err(ScheduleError::Solve {
+            detail: format!(
+                "solver returned an uncertified assignment ({} violations)",
+                violations.len()
+            ),
+        });
+    }
+    Ok((csp.realize(&assignment), span))
+}
+
+fn build_live_solver_descriptor(
+    slots: u32,
+    hole: SolveHole,
+    constraints: &[String],
+    plan: &str,
+    seed: u64,
+    horizon_bars: u32,
+    objective: Option<&crate::objective_solve::ObjectiveSolveSpec>,
+    env: &PatternEnv<'_>,
+) -> Result<LiveSolverDescriptor, ScheduleError> {
+    if objective.is_some() {
+        return Err(ScheduleError::Solve {
+            detail: "live objective retargeting must be supplied by a solver cue".to_owned(),
+        });
+    }
+    if !(1..=8).contains(&slots) {
+        return Err(ScheduleError::Solve {
+            detail: format!("slot count must be in 1..=8, got {slots}"),
+        });
+    }
+    if horizon_bars == 0 {
+        return Err(ScheduleError::Solve {
+            detail: "live horizon must be at least one bar".to_owned(),
+        });
+    }
+    if let Some(name) = constraints
+        .iter()
+        .find(|name| name.as_str() != "all_different")
+    {
+        return Err(ScheduleError::Solve {
+            detail: format!("unknown constraint `{name}`"),
+        });
+    }
+
+    let span = Ticks::from(env.bars) * env.bar_ticks();
+    let mut duration_table = Vec::new();
+    let mut template_slots = Vec::with_capacity(slots as usize);
+    for index in 0..slots {
+        let start = span.saturating_mul(Ticks::from(index)) / Ticks::from(slots);
+        let end = span.saturating_mul(Ticks::from(index + 1)) / Ticks::from(slots);
+        let duration = end.saturating_sub(start).max(1);
+        let duration_index = duration_table
+            .iter()
+            .position(|candidate| *candidate == duration)
+            .unwrap_or_else(|| {
+                duration_table.push(duration);
+                duration_table.len() - 1
+            });
+        template_slots.push(Slot::new(
+            start,
+            SlotValue::Var(VarId(index as usize)),
+            SlotValue::Fixed(duration_index as u16),
+            SlotValue::Fixed(100),
+        ));
+    }
+    let variables = (0..slots)
+        .map(|index| VarSpec::new(VarId(index as usize), FieldKind::Pitch, 60_u16..=71_u16))
+        .collect();
+    let mut voice = VoiceTemplate::new(env.voice_name.clone(), template_slots);
+    voice.channel = env.channel;
+    let template = PatternTemplate::new(
+        env.voice_name.clone(),
+        vec![voice],
+        variables,
+        duration_table,
+    );
+    let harmonic = match env.harmonic_fields.len() {
+        0 => HarmonicTimeline::from_chords(
+            "solve-default",
+            vec![parse_chord_symbol("Cmaj7").expect("built-in chord is valid")],
+            span.max(1),
+        )
+        .expect("positive solve span produces a valid timeline"),
+        1 => env
+            .harmonic_fields
+            .values()
+            .next()
+            .expect("length checked above")
+            .clone(),
+        _ => {
+            return Err(ScheduleError::Solve {
+                detail: "multiple harmonic fields are in scope; solve requires one".to_owned(),
+            });
+        }
+    };
+    let mut search_plan = solve_search_plan(plan, env)?;
+    search_plan.seed = Some(seed);
+    Ok(LiveSolverDescriptor {
+        template,
+        harmonic,
+        all_different: constraints
+            .iter()
+            .any(|constraint| constraint == "all_different")
+            .then_some(matches!(hole, SolveHole::Degree)),
+        plan: search_plan,
+        beat_ticks: env.beat_ticks(),
+        commit_horizon: Ticks::from(horizon_bars) * env.bar_ticks(),
+    })
+}
+
+fn solve_search_plan(
+    name: &str,
+    env: &PatternEnv<'_>,
+) -> Result<neume_solve::SearchPlan, ScheduleError> {
+    if name == "lex" {
+        Ok(neume_solve::SearchPlan::default())
+    } else {
+        env.solver_plans
+            .get(name)
+            .or_else(|| neume_genres::solver_plan(name))
+            .cloned()
+            .ok_or_else(|| ScheduleError::Solve {
+                detail: format!("unknown search plan `{name}`"),
+            })
+    }
+}
+
+fn solve_harmonic_context<'a>(
+    env: &'a PatternEnv<'_>,
+    span: Ticks,
+) -> Result<(Option<HarmonicTimeline>, &'a dyn HarmonicContext), ScheduleError> {
+    if env.harmonic_fields.len() > 1 {
+        return Err(ScheduleError::Solve {
+            detail: "multiple harmonic fields are in scope; solve requires one".to_owned(),
+        });
+    }
+    if let Some(harmonic) = env.harmonic_fields.values().next() {
+        return Ok((None, harmonic));
+    }
+    let fallback = HarmonicTimeline::from_chords(
+        "solve-default",
+        vec![parse_chord_symbol("Cmaj7").expect("built-in chord is valid")],
+        span.max(1),
+    )
+    .expect("positive solve span produces a valid timeline");
+    // The returned trait-object reference cannot borrow the local fallback,
+    // so callers select it from the returned owner after this helper.
+    Ok((Some(fallback), EMPTY_HARMONIC_CONTEXT))
+}
+
+struct EmptyHarmonicContext;
+
+impl HarmonicContext for EmptyHarmonicContext {
+    fn name(&self) -> &str {
+        "empty"
+    }
+
+    fn pitch_classes_at(&self, _tick: Ticks) -> Vec<u8> {
+        Vec::new()
+    }
+
+    fn root_at(&self, _tick: Ticks) -> u8 {
+        0
+    }
+}
+
+static EMPTY_HARMONIC_CONTEXT: &EmptyHarmonicContext = &EmptyHarmonicContext;
+
+fn solve_chain_root_template(
+    level_name: &str,
+    slots: u32,
+    env: &PatternEnv<'_>,
+    span: Ticks,
+) -> Result<PatternTemplate, ScheduleError> {
+    if !(1..=8).contains(&slots) {
+        return Err(ScheduleError::Solve {
+            detail: format!("slot count must be in 1..=8, got {slots}"),
+        });
+    }
+    let mut duration_table = Vec::new();
+    let mut template_slots = Vec::with_capacity(slots as usize);
+    for index in 0..slots {
+        let start = span.saturating_mul(Ticks::from(index)) / Ticks::from(slots);
+        let end = span.saturating_mul(Ticks::from(index + 1)) / Ticks::from(slots);
+        let duration = end.saturating_sub(start).max(1);
+        let duration_index = duration_table
+            .iter()
+            .position(|candidate| *candidate == duration)
+            .unwrap_or_else(|| {
+                duration_table.push(duration);
+                duration_table.len() - 1
+            });
+        template_slots.push(Slot::new(
+            start,
+            SlotValue::Var(VarId(index as usize)),
+            SlotValue::Fixed(duration_index as u16),
+            SlotValue::Fixed(100),
+        ));
+    }
+    // Both surface holes realize through concrete MIDI variables here;
+    // `?d` changes distinctness to pitch-class semantics while retaining the
+    // shared harmonic-domain propagator, matching the flat solve path.
+    let field = FieldKind::Pitch;
+    let variables = (0..slots)
+        .map(|index| VarSpec::new(VarId(index as usize), field, 60_u16..=71_u16))
+        .collect();
+    let mut voice = VoiceTemplate::new(env.voice_name.clone(), template_slots);
+    voice.channel = env.channel;
+    Ok(PatternTemplate::new(
+        level_name,
+        vec![voice],
+        variables,
+        duration_table,
+    ))
+}
+
+fn all_different_constraint(variable_count: usize, hole: SolveHole) -> ConstraintInstance {
+    ConstraintInstance::AllDifferent {
+        vars: (0..variable_count).map(VarId).collect(),
+        pitch_classes_12: matches!(hole, SolveHole::Degree),
+    }
+}
+
+fn interface_constraint_name(constraints: &[String]) -> Result<&str, ScheduleError> {
+    let interfaces = constraints
+        .iter()
+        .filter(|constraint| {
+            matches!(constraint.as_str(), "equal" | "first_child_equal")
+                || constraint.starts_with("neighbor_within(")
+        })
+        .collect::<Vec<_>>();
+    match interfaces.as_slice() {
+        [] => Ok("equal"),
+        [interface] => Ok(interface.as_str()),
+        _ => Err(ScheduleError::Solve {
+            detail: "an elaboration level accepts exactly one interface binding".to_owned(),
+        }),
+    }
+}
+
+fn eval_solve_chain_expr(
+    levels: &[SolveChainLevel],
+    env: &PatternEnv<'_>,
+) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
+    let Some(root) = levels.first() else {
+        return Err(ScheduleError::Solve {
+            detail: "solve chain requires at least one level".to_owned(),
+        });
+    };
+    if levels.len() < 2 {
+        return Err(ScheduleError::Solve {
+            detail: "solve chain requires a root and at least one elaboration level".to_owned(),
+        });
+    }
+    let span = Ticks::from(env.bars) * env.bar_ticks();
+    let SolveChainTemplate::Slots { slots, hole } = &root.template else {
+        return Err(ScheduleError::Solve {
+            detail: "the first solve-chain level must declare slots".to_owned(),
+        });
+    };
+    let root_template = solve_chain_root_template(&root.name, *slots, env, span)?;
+    let root_constraints = root
+        .constraints
+        .iter()
+        .map(|constraint| match constraint.as_str() {
+            "all_different" => Ok(all_different_constraint(*slots as usize, *hole)),
+            other => Err(ScheduleError::Solve {
+                detail: format!("unknown root refinement constraint `{other}`"),
+            }),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let mut rule_registry = ElaborationRuleRegistry::with_seed_rules();
+    let binding_registry = InterfaceBindingRegistry::with_seed_bindings();
+    let mut specs = Vec::with_capacity(levels.len());
+    specs.push(LevelSpec::new(
+        TemplateSource::Explicit(root_template),
+        root_constraints,
+        solve_search_plan(&root.plan, env)?,
+    ));
+
+    let mut known_parent_slots = Some(*slots as usize);
+    let mut current_hole = *hole;
+    for (index, level) in levels.iter().enumerate().skip(1) {
+        let SolveChainTemplate::ElaborateEach {
+            arity_start,
+            arity_end,
+        } = &level.template
+        else {
+            return Err(ScheduleError::Solve {
+                detail: format!(
+                    "refinement level `{}` must elaborate its parent",
+                    level.name
+                ),
+            });
+        };
+        if *arity_start == 0 || arity_start > arity_end || *arity_end > 8 {
+            return Err(ScheduleError::Solve {
+                detail: format!(
+                    "level `{}` arity range must be ordered within 1..=8",
+                    level.name
+                ),
+            });
+        }
+        let interface_name = interface_constraint_name(&level.constraints)?;
+        let interface = InterfaceBindingId::new(interface_name);
+        if binding_registry.get(&interface).is_none() {
+            return Err(ScheduleError::Solve {
+                detail: format!("unknown interface binding `{interface_name}`"),
+            });
+        }
+        let rule_id = ElaborationRuleId::new(format!("dsl.level.{index}"));
+        rule_registry.insert(
+            rule_id.clone(),
+            ElaborationRule::new(
+                Dom::from_values(*arity_start..=*arity_end),
+                interface.clone(),
+            ),
+        );
+        let known_child_slots = known_parent_slots.and_then(|parent_slots| {
+            (arity_start == arity_end)
+                .then(|| parent_slots.saturating_mul(usize::from(*arity_start)))
+        });
+        let constraints = level
+            .constraints
+            .iter()
+            .filter(|constraint| constraint.as_str() != interface_name)
+            .map(|constraint| match constraint.as_str() {
+                "all_different" => known_child_slots
+                    .map(|child_slots| all_different_constraint(child_slots, current_hole))
+                    .ok_or_else(|| ScheduleError::Solve {
+                        detail: format!(
+                            "level `{}` uses all_different with variable arity; split it into fixed-arity levels",
+                            level.name
+                        ),
+                    }),
+                other => Err(ScheduleError::Solve {
+                    detail: format!(
+                        "unknown flat constraint `{other}` on refinement level `{}`",
+                        level.name
+                    ),
+                }),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        specs.push(LevelSpec::new(
+            TemplateSource::Elaborate {
+                shapes: ShapeEnum::new(usize::from(arity_end.saturating_sub(1))),
+                per_parent_slot: rule_id,
+            },
+            constraints,
+            solve_search_plan(&level.plan, env)?,
+        ));
+        known_parent_slots = known_child_slots;
+        current_hole = SolveHole::Pitch;
+    }
+
+    let rhythm = SolveRhythm {
+        beat_ticks: env.beat_ticks(),
+    };
+    let (fallback, selected_harmonic) = solve_harmonic_context(env, span)?;
+    let harmonic: &dyn HarmonicContext = fallback
+        .as_ref()
+        .map_or(selected_harmonic, |context| context);
+    let problem = RefinementProblem { levels: specs };
+    // The existing ShapeEnum carrier orders the largest admissible
+    // elaboration first while retaining every structural alternative as a
+    // searched branch.
+    let chain = solve_chain_with_context(
+        &problem,
+        harmonic,
+        &rhythm,
+        &binding_registry,
+        &rule_registry,
+    )
+    .next()
+    .ok_or_else(|| ScheduleError::Solve {
+        detail: "refinement search returned no result".to_owned(),
+    })?
+    .map_err(|error| ScheduleError::Solve {
+        detail: error.to_string(),
+    })?;
+    let hierarchy = to_hierarchy(&chain);
+    Ok((
+        Pattern::from_events(neume_hierarchy::events(&hierarchy), env.voice_name.clone()),
+        span,
+    ))
 }
 
 fn rescale_cycle(
@@ -167,10 +1024,10 @@ pub struct AutomationPlan {
 pub struct ModulationPlan {
     /// LFO frequency in Hz.
     pub freq_hz: f64,
-    /// Waveform identifier: `"sine"`, `"saw"`, `"triangle"`,
-    /// `"square"`, or `"random"`. Anything unrecognised falls back
-    /// to a sine wave.
+    /// Validated waveform spelling retained for inspection surfaces.
     pub shape: String,
+    /// Closed signal expression used by live and offline sampling.
+    pub signal: SignalSpec,
     /// Modulation depth `[0.0, 1.0]`; scales the LFO's amplitude.
     pub depth: f64,
     /// Target CC number (default `1` = mod wheel).
@@ -189,33 +1046,9 @@ impl ModulationPlan {
     /// unipolar `[0, 1]` CC range and quantised to 7 bits.
     #[must_use]
     pub fn sample_cc(&self, t_seconds: f64) -> u8 {
-        let phase = (t_seconds * self.freq_hz).fract();
-        let raw = match self.shape.as_str() {
-            "saw" => 2.0 * phase - 1.0,
-            "triangle" | "tri" => {
-                if phase < 0.5 {
-                    4.0 * phase - 1.0
-                } else {
-                    3.0 - 4.0 * phase
-                }
-            }
-            "square" | "sq" => {
-                if phase < 0.5 {
-                    1.0
-                } else {
-                    -1.0
-                }
-            }
-            "random" | "rand" => {
-                let step = (t_seconds * self.freq_hz).floor() as i64;
-                let draw = SeedPath::root(0)
-                    .child(SeedLabel::Name("modulation".to_owned()))
-                    .child(SeedLabel::Index(step as u64))
-                    .draw_u64();
-                (draw as f64 / u64::MAX as f64) * 2.0 - 1.0
-            }
-            _ => (2.0 * std::f64::consts::PI * phase).sin(),
-        };
+        const SIGNAL_CYCLE_TICKS: Ticks = 1_000_000;
+        let tick = (t_seconds.max(0.0) * self.freq_hz * SIGNAL_CYCLE_TICKS as f64).floor();
+        let raw = self.signal.sample(tick.min(Ticks::MAX as f64) as Ticks);
         let v = ((raw * self.depth) * 0.5 + 0.5).clamp(0.0, 1.0);
         (v * 127.0).round() as u8
     }
@@ -291,6 +1124,12 @@ pub struct Schedule {
     pub ppq: u32,
     /// Voice name -> rendered Pattern<MidiEvent>.
     pub voices: BTreeMap<String, Pattern<MidiEvent>>,
+    /// Voice name -> tuning-aware ornament pitch-bend stream.
+    ///
+    /// Keeping the existing [`PitchBendEvent`] carrier separate from note
+    /// patterns lets MIDI and live backends interleave both streams without
+    /// inventing an ornament-specific runtime event.
+    pub pitch_bends: BTreeMap<String, Pattern<PitchBendEvent>>,
     /// Named harmonic fields available to context-taking lenses.
     pub harmonies: BTreeMap<String, HarmonicTimeline>,
     /// Section plans in source order.
@@ -316,10 +1155,10 @@ pub struct Schedule {
     pub tempo: Vec<TempoPoint>,
     /// `@root 'A2'`. Empty when absent.
     pub root: String,
-    /// `on cue 'name': body` handlers. Each entry is the cue name
-    /// mapped to the pre-evaluated handler pattern. Multiple
-    /// handlers for the same cue merge into one pattern.
-    pub cues: BTreeMap<String, Pattern<MidiEvent>>,
+    /// `on cue 'name': body` handlers, including live-solver edits.
+    pub cues: BTreeMap<String, CueBody>,
+    /// Voice name -> cloneable data for an activated anytime solver.
+    pub live_solvers: BTreeMap<String, LiveSolverDescriptor>,
     /// `cue 'name' = trigger_expr` declarations. The pattern is the
     /// pre-evaluated trigger pattern; the live runtime fires the
     /// matching `on cue 'name'` handler whenever the trigger emits
@@ -337,6 +1176,8 @@ pub struct Schedule {
     /// and converts to `SchedEvent::Cc` events on the configured
     /// channel/CC.
     pub modulations: BTreeMap<String, ModulationPlan>,
+    /// Per-voice tempo changes paired with fixed-elaboration density lenses.
+    pub tempo_directives: BTreeMap<String, Vec<neume_core::TempoDirective>>,
     /// `@title 'Quartet in C'`. Empty when absent. File metadata only;
     /// downstream renderers expose this as the rendered work's title.
     pub title: String,
@@ -420,6 +1261,13 @@ pub enum ScheduleError {
         /// Best-effort string rendering of the offending value.
         got: String,
     },
+    /// Voice-local tempo directives compose, but independent voices must
+    /// agree on the resulting global tempo factor.
+    #[error("conflicting voice tempo factors: {voices}")]
+    ConflictingTempoDirectives {
+        /// Deterministic `voice=factor` summary.
+        voices: String,
+    },
     /// A `@ppq` directive carried something other than a positive integer.
     #[error("`@ppq` requires a positive integer, got {got}")]
     BadPpq {
@@ -441,6 +1289,14 @@ pub enum ScheduleError {
     /// An `@tuning` directive did not name a registered tuning table.
     #[error("unknown tuning `{name}`")]
     UnknownTuning {
+        /// Name as written in the directive.
+        name: String,
+        /// Exact directive source range when available.
+        span: Option<Span>,
+    },
+    /// An `@scale` directive did not name a registered modal frame or recipe.
+    #[error("unknown modal frame or scale recipe `{name}`")]
+    UnknownScale {
         /// Name as written in the directive.
         name: String,
         /// Exact directive source range when available.
@@ -521,6 +1377,28 @@ pub enum ScheduleError {
         /// Exact source range, when available.
         span: Option<Span>,
     },
+    /// A finite-domain score template could not be solved or certified.
+    #[error("solve expression failed: {detail}")]
+    Solve {
+        /// Template, constraint, search, or certification diagnostic.
+        detail: String,
+    },
+    /// A recipe-backed generalized-interval walk could not be constructed.
+    #[error("GIS walk `{walk}` failed: {detail}")]
+    GisWalk {
+        /// Source-level walk label.
+        walk: String,
+        /// Recipe resolution, boundary, or realization diagnostic.
+        detail: String,
+    },
+    /// A modulation declaration names an unsupported signal shape.
+    #[error("modulation `{name}` failed: {detail}")]
+    InvalidModulation {
+        /// Modulation binding name.
+        name: String,
+        /// Invalid signal description.
+        detail: String,
+    },
     /// A `theory axis : recipe` declaration named a recipe that is
     /// not in any known registry.
     #[error("`theory {axis} : {recipe}`: recipe not found in any registry")]
@@ -589,6 +1467,8 @@ struct PatternEnv<'a> {
     registry: &'a neume_lens::registry::LensRegistry,
     /// Ordered semantic trace shared by nested evaluators.
     lens_trace: &'a RefCell<Vec<LensApplicationTrace>>,
+    /// Pitch bends emitted by tuning-aware ornament lenses.
+    pitch_bends: &'a RefCell<BTreeMap<String, Pattern<PitchBendEvent>>>,
     /// Exact finite distributions introduced by earlier `let` declarations.
     distributions: &'a BTreeMap<String, Mass<i64>>,
     /// Named sequential stochastic processes introduced by `markov`.
@@ -607,6 +1487,15 @@ struct PatternEnv<'a> {
     long_lenses: &'a BTreeMap<String, Vec<(Expr, Expr)>>,
     /// Named harmonic fields declared earlier in the program.
     harmonic_fields: &'a BTreeMap<String, HarmonicTimeline>,
+    /// Search plans declared earlier in the program.
+    solver_plans: &'a BTreeMap<String, neume_solve::SearchPlan>,
+    /// Global key text used to synthesize a harmonic fallback for generators.
+    key: &'a str,
+    /// Global root text used to synthesize a harmonic fallback for generators.
+    root: &'a str,
+    /// Active global tuning name. `None` means canonical 12-EDO.
+    tuning: Option<&'a str>,
+    bpm: f64,
     bars: u32,
     ppq: u32,
     /// Pointed, grouped cycle in force for the current pattern.
@@ -656,6 +1545,504 @@ impl PatternEnv<'_> {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OrderedPitch(i64);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SignedPitchStep(i64);
+
+impl neume_cat::Group for SignedPitchStep {
+    fn identity() -> Self {
+        Self(0)
+    }
+
+    fn op(&self, other: &Self) -> Self {
+        Self(self.0.saturating_add(other.0))
+    }
+
+    fn inverse(&self) -> Self {
+        Self(self.0.saturating_neg())
+    }
+
+    fn to_value(&self) -> panproto_gat::ModelValue {
+        panproto_gat::ModelValue::Int(self.0)
+    }
+
+    fn from_value(value: &panproto_gat::ModelValue) -> Result<Self, String> {
+        match value {
+            panproto_gat::ModelValue::Int(value) => Ok(Self(*value)),
+            other => Err(format!("expected signed pitch interval, got {other:?}")),
+        }
+    }
+}
+
+impl neume_cat::GroupAction<SignedPitchStep> for OrderedPitch {
+    fn act(&self, step: &SignedPitchStep) -> Self {
+        Self(self.0.saturating_add(step.0))
+    }
+}
+
+impl neume_cat::Gis for OrderedPitch {
+    type G = SignedPitchStep;
+
+    fn interval(left: &Self, right: &Self) -> Self::G {
+        SignedPitchStep(right.0.saturating_sub(left.0))
+    }
+}
+
+fn reflect_ordered_pitch(
+    candidate: &OrderedPitch,
+    lo: &OrderedPitch,
+    hi: &OrderedPitch,
+) -> OrderedPitch {
+    let width = hi.0.saturating_sub(lo.0);
+    if width <= 0 {
+        return lo.clone();
+    }
+    let period = width.saturating_mul(2);
+    let offset = candidate.0.saturating_sub(lo.0).rem_euclid(period);
+    OrderedPitch(
+        lo.0 + if offset <= width {
+            offset
+        } else {
+            period - offset
+        },
+    )
+}
+
+fn clamp_ordered_pitch(
+    candidate: &OrderedPitch,
+    lo: &OrderedPitch,
+    hi: &OrderedPitch,
+) -> OrderedPitch {
+    OrderedPitch(candidate.0.clamp(lo.0, hi.0))
+}
+
+fn eval_gis_walk_expr(
+    name: &str,
+    space: &str,
+    start: &crate::ast::GisWalkValue,
+    steps: &[(crate::ast::GisWalkValue, u64)],
+    boundary: Option<crate::ast::GisWalkBoundary>,
+    every: (u32, u32),
+    env: &PatternEnv<'_>,
+) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
+    let (numerator, denominator) = every;
+    if numerator == 0 || denominator == 0 {
+        return Err(ScheduleError::GisWalk {
+            walk: name.to_owned(),
+            detail: "every duration must be a positive fraction".to_owned(),
+        });
+    }
+    let step_ticks = Ticks::from(env.ppq)
+        .saturating_mul(4)
+        .saturating_mul(Ticks::from(numerator))
+        / Ticks::from(denominator);
+    if step_ticks <= 0 {
+        return Err(ScheduleError::GisWalk {
+            walk: name.to_owned(),
+            detail: "every duration is shorter than one scheduler tick".to_owned(),
+        });
+    }
+    let free_abelian_rank = match space {
+        "ji_3_limit" => Some(2),
+        "ji_5_limit" => Some(3),
+        _ => None,
+    };
+    if let Some(rank) = free_abelian_rank {
+        if boundary.is_some() {
+            return Err(ScheduleError::GisWalk {
+                walk: name.to_owned(),
+                detail:
+                    "coordinate-valued free-abelian walks cannot use scalar bounds; omit `bounds`"
+                        .to_owned(),
+            });
+        }
+        let crate::ast::GisWalkValue::Coordinates(start) = start else {
+            return Err(ScheduleError::GisWalk {
+                walk: name.to_owned(),
+                detail: format!(
+                    "recipe `{space}` requires a {rank}-coordinate list start, not a scalar"
+                ),
+            });
+        };
+        if start.len() != rank
+            || steps.iter().any(|(step, _)| {
+                !matches!(step, crate::ast::GisWalkValue::Coordinates(values) if values.len() == rank)
+            })
+        {
+            return Err(ScheduleError::GisWalk {
+                walk: name.to_owned(),
+                detail: format!(
+                    "recipe `{space}` requires {rank}-coordinate list starts and step keys"
+                ),
+            });
+        }
+        let walk = neume_recipe::resolve_gis_walk(
+            space,
+            panproto_gat::ModelValue::List(
+                start
+                    .iter()
+                    .copied()
+                    .map(panproto_gat::ModelValue::Int)
+                    .collect(),
+            ),
+            steps.iter().map(|(step, weight)| {
+                let crate::ast::GisWalkValue::Coordinates(values) = step else {
+                    unreachable!("coordinate shape validated above");
+                };
+                (
+                    *weight,
+                    panproto_gat::ModelValue::List(
+                        values
+                            .iter()
+                            .copied()
+                            .map(panproto_gat::ModelValue::Int)
+                            .collect(),
+                    ),
+                )
+            }),
+            neume_stoch::DynBoundary::Free,
+        )
+        .map_err(|error| ScheduleError::GisWalk {
+            walk: name.to_owned(),
+            detail: error.to_string(),
+        })?;
+        let span = Ticks::from(env.bars) * env.bar_ticks();
+        let event_count = usize::try_from((span / step_ticks).max(1)).unwrap_or(usize::MAX);
+        let trajectory = walk
+            .trajectory(
+                event_count.saturating_sub(1),
+                &env.seed_path.child(SeedLabel::Name(name.to_owned())),
+            )
+            .map_err(|error| ScheduleError::GisWalk {
+                walk: name.to_owned(),
+                detail: error.to_string(),
+            })?;
+        let basis = if rank == 2 {
+            &[12.0_f64, 12.0 * 3.0_f64.log2()][..]
+        } else {
+            &[12.0_f64, 12.0 * 3.0_f64.log2(), 12.0 * 5.0_f64.log2()][..]
+        };
+        let mut events = Vec::with_capacity(trajectory.len());
+        for (index, point) in trajectory.into_iter().enumerate() {
+            let panproto_gat::ModelValue::List(coordinates) = point else {
+                return Err(ScheduleError::GisWalk {
+                    walk: name.to_owned(),
+                    detail: "free-abelian recipe returned a scalar carrier value".to_owned(),
+                });
+            };
+            let semitones = coordinates
+                .iter()
+                .zip(basis)
+                .map(|(coordinate, basis)| match coordinate {
+                    panproto_gat::ModelValue::Int(value) => Ok(*value as f64 * basis),
+                    _ => Err(ScheduleError::GisWalk {
+                        walk: name.to_owned(),
+                        detail: "free-abelian coordinates must be signed integers".to_owned(),
+                    }),
+                })
+                .sum::<Result<f64, _>>()?;
+            let pitch = 60_i64.saturating_add(semitones.round() as i64);
+            let pitch = u8::try_from(pitch).map_err(|_| ScheduleError::GisWalk {
+                walk: name.to_owned(),
+                detail: format!(
+                    "coordinate projection realized pitch {pitch} outside MIDI 0..=127"
+                ),
+            })?;
+            events.push(
+                MidiEvent::new(
+                    Ticks::try_from(index).unwrap_or(Ticks::MAX) * step_ticks,
+                    step_ticks,
+                    pitch,
+                    100,
+                    env.channel,
+                )
+                .expect("positive duration and valid MIDI fields were checked"),
+            );
+        }
+        return Ok((Pattern::from_events(events, name), span));
+    }
+    let crate::ast::GisWalkValue::Scalar(start) = start else {
+        return Err(ScheduleError::GisWalk {
+            walk: name.to_owned(),
+            detail: format!("recipe `{space}` requires a scalar start, not a coordinate list"),
+        });
+    };
+    let scalar_steps = steps
+        .iter()
+        .map(|(step, weight)| match step {
+            crate::ast::GisWalkValue::Scalar(step) => Ok((*step, *weight)),
+            crate::ast::GisWalkValue::Coordinates(_) => Err(ScheduleError::GisWalk {
+                walk: name.to_owned(),
+                detail: format!("recipe `{space}` requires scalar step keys, not coordinate lists"),
+            }),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let start = *start;
+    let steps = scalar_steps.as_slice();
+    let span = Ticks::from(env.bars) * env.bar_ticks();
+    let event_count = usize::try_from((span / step_ticks).max(1)).unwrap_or(usize::MAX);
+    let path = env.seed_path.child(SeedLabel::Name(name.to_owned()));
+    let ordered_pitch_space = matches!(
+        space,
+        "12tet"
+            | "twelve_tet"
+            | "19edo"
+            | "nineteen_edo"
+            | "22edo"
+            | "twenty_two_edo"
+            | "24edo"
+            | "twenty_four_edo"
+    );
+    let trajectory = if let (Some(boundary), true) = (boundary, ordered_pitch_space) {
+        // Resolve through the recipe registry first, then retain the absolute
+        // MIDI register in the typed ordered carrier that supplies lawful
+        // reflect/clamp projections to the existing generic GisWalk.
+        neume_recipe::resolve_pitch_gis(space).map_err(|detail| ScheduleError::GisWalk {
+            walk: name.to_owned(),
+            detail,
+        })?;
+        if boundary.lower > boundary.upper {
+            return Err(ScheduleError::GisWalk {
+                walk: name.to_owned(),
+                detail: format!(
+                    "bounds must be ordered, got {}..{}",
+                    boundary.lower, boundary.upper
+                ),
+            });
+        }
+        let policy = match boundary.kind {
+            crate::ast::GisWalkBoundaryKind::Reflect => neume_stoch::Boundary::reflect(
+                OrderedPitch(boundary.lower),
+                OrderedPitch(boundary.upper),
+                reflect_ordered_pitch,
+            ),
+            crate::ast::GisWalkBoundaryKind::Clamp => neume_stoch::Boundary::clamp(
+                OrderedPitch(boundary.lower),
+                OrderedPitch(boundary.upper),
+                clamp_ordered_pitch,
+            ),
+        };
+        let walk = neume_stoch::GisWalk::weighted(
+            OrderedPitch(start),
+            steps
+                .iter()
+                .map(|(step, weight)| (*weight, SignedPitchStep(*step))),
+            policy,
+        )
+        .map_err(|error| ScheduleError::GisWalk {
+            walk: name.to_owned(),
+            detail: error.to_string(),
+        })?;
+        walk.trajectory(event_count.saturating_sub(1), &path)
+            .map_err(|error| ScheduleError::GisWalk {
+                walk: name.to_owned(),
+                detail: error.to_string(),
+            })?
+            .into_iter()
+            .map(|pitch| pitch.0)
+            .collect::<Vec<_>>()
+    } else {
+        let dynamic_boundary = match boundary {
+            None => neume_stoch::DynBoundary::Wrap,
+            Some(crate::ast::GisWalkBoundary {
+                lower,
+                upper,
+                kind: crate::ast::GisWalkBoundaryKind::Reflect,
+            }) => neume_stoch::DynBoundary::Reflect {
+                lo: panproto_gat::ModelValue::Int(lower),
+                hi: panproto_gat::ModelValue::Int(upper),
+            },
+            Some(crate::ast::GisWalkBoundary {
+                lower,
+                upper,
+                kind: crate::ast::GisWalkBoundaryKind::Clamp,
+            }) => neume_stoch::DynBoundary::Clamp {
+                lo: panproto_gat::ModelValue::Int(lower),
+                hi: panproto_gat::ModelValue::Int(upper),
+            },
+        };
+        let walk = neume_recipe::resolve_gis_walk(
+            space,
+            panproto_gat::ModelValue::Int(start),
+            steps
+                .iter()
+                .map(|(step, weight)| (*weight, panproto_gat::ModelValue::Int(*step))),
+            dynamic_boundary,
+        )
+        .map_err(|error| ScheduleError::GisWalk {
+            walk: name.to_owned(),
+            detail: error.to_string(),
+        })?;
+        walk.trajectory(event_count.saturating_sub(1), &path)
+            .map_err(|error| ScheduleError::GisWalk {
+                walk: name.to_owned(),
+                detail: error.to_string(),
+            })?
+            .into_iter()
+            .map(|value| match value {
+                panproto_gat::ModelValue::Int(value) => Ok(value),
+                _ => Err(ScheduleError::GisWalk {
+                    walk: name.to_owned(),
+                    detail: "pitch walks require an integer-valued recipe carrier".to_owned(),
+                }),
+            })
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    let modulus = match space {
+        "12tet" | "twelve_tet" => 12_i64,
+        "19edo" | "nineteen_edo" => 19,
+        "22edo" | "twenty_two_edo" => 22,
+        "24edo" | "twenty_four_edo" => 24,
+        _ => 12,
+    };
+    let mut previous = start;
+    let mut events = Vec::with_capacity(trajectory.len());
+    for (index, value) in trajectory.into_iter().enumerate() {
+        let pitch = if boundary.is_some() || index == 0 {
+            value
+        } else {
+            let pitch_class = value.rem_euclid(modulus);
+            let octave = previous.div_euclid(modulus);
+            [-1_i64, 0, 1]
+                .into_iter()
+                .map(|shift| (octave + shift) * modulus + pitch_class)
+                .min_by_key(|candidate| (candidate - previous).abs())
+                .expect("three octave candidates are non-empty")
+        };
+        let pitch = u8::try_from(pitch).map_err(|_| ScheduleError::GisWalk {
+            walk: name.to_owned(),
+            detail: format!("realized pitch {pitch} is outside MIDI 0..=127"),
+        })?;
+        previous = i64::from(pitch);
+        events.push(
+            MidiEvent::new(
+                Ticks::try_from(index).unwrap_or(Ticks::MAX) * step_ticks,
+                step_ticks,
+                pitch,
+                100,
+                env.channel,
+            )
+            .expect("positive duration and valid MIDI fields were checked"),
+        );
+    }
+    Ok((Pattern::from_events(events, name), span))
+}
+
+fn parse_plr_triad(spelling: &str) -> Result<neume_cat::instances::plr_groupoid::Triad, String> {
+    use neume_cat::instances::plr_groupoid::{Quality, Triad};
+
+    let mut chars = spelling.chars();
+    let letter = chars
+        .next()
+        .ok_or_else(|| "starting triad is empty".to_owned())?;
+    let mut root = match letter.to_ascii_uppercase() {
+        'C' => 0,
+        'D' => 2,
+        'E' => 4,
+        'F' => 5,
+        'G' => 7,
+        'A' => 9,
+        'B' => 11,
+        _ => return Err(format!("invalid starting triad `{spelling}`")),
+    };
+    let suffix = chars.collect::<String>();
+    let suffix = if let Some(rest) = suffix.strip_prefix('#') {
+        root += 1;
+        rest
+    } else if let Some(rest) = suffix.strip_prefix('b') {
+        root -= 1;
+        rest
+    } else {
+        suffix.as_str()
+    };
+    let quality = match suffix {
+        "" | "maj" => Quality::Major,
+        "m" | "min" => Quality::Minor,
+        _ => {
+            return Err(format!(
+                "PLR walks require a major or minor triad, got `{spelling}`"
+            ));
+        }
+    };
+    Ok(Triad::new(root, quality))
+}
+
+fn eval_plr_walk_expr(
+    name: &str,
+    start: &str,
+    steps: &[(String, u64)],
+    every_bars: u32,
+    env: &PatternEnv<'_>,
+) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
+    use neume_cat::instances::plr_groupoid::Quality;
+
+    if every_bars == 0 {
+        return Err(ScheduleError::GisWalk {
+            walk: name.to_owned(),
+            detail: "PLR walk duration must be at least one bar".to_owned(),
+        });
+    }
+    let start = parse_plr_triad(start).map_err(|detail| ScheduleError::GisWalk {
+        walk: name.to_owned(),
+        detail,
+    })?;
+    let mut weights = [0_u64; 3];
+    for (operation, weight) in steps {
+        match operation.as_str() {
+            "P" => weights[0] = weights[0].saturating_add(*weight),
+            "L" => weights[1] = weights[1].saturating_add(*weight),
+            "R" => weights[2] = weights[2].saturating_add(*weight),
+            other => {
+                return Err(ScheduleError::GisWalk {
+                    walk: name.to_owned(),
+                    detail: format!("unknown PLR operation `{other}`"),
+                });
+            }
+        }
+    }
+    let walk = neume_recipe::plr_groupoid_walk(start, weights[0], weights[1], weights[2]).map_err(
+        |error| ScheduleError::GisWalk {
+            walk: name.to_owned(),
+            detail: error.to_string(),
+        },
+    )?;
+    let span = Ticks::from(env.bars) * env.bar_ticks();
+    let step_ticks = Ticks::from(every_bars) * env.bar_ticks();
+    let event_count = usize::try_from((span / step_ticks).max(1)).unwrap_or(usize::MAX);
+    let trajectory = walk
+        .trajectory(
+            event_count.saturating_sub(1),
+            &env.seed_path.child(SeedLabel::Name(name.to_owned())),
+        )
+        .map_err(|error| ScheduleError::GisWalk {
+            walk: name.to_owned(),
+            detail: error.to_string(),
+        })?;
+    let mut events = Vec::with_capacity(trajectory.len().saturating_mul(3));
+    for (index, triad) in trajectory.into_iter().enumerate() {
+        let third = match triad.quality {
+            Quality::Major => 4,
+            Quality::Minor => 3,
+        };
+        let root = 60_u8 + triad.root;
+        for interval in [0_u8, third, 7] {
+            events.push(
+                MidiEvent::new(
+                    Ticks::try_from(index).unwrap_or(Ticks::MAX) * step_ticks,
+                    step_ticks,
+                    root + interval,
+                    88,
+                    env.channel,
+                )
+                .expect("built-in consonant triads fit MIDI"),
+            );
+        }
+    }
+    Ok((Pattern::from_events(events, name), span))
+}
+
 /// Evaluate a voice / let body to a `(Pattern<MidiEvent>, span)` pair. `span` is
 /// the *declared* length in ticks, which matters for sequential
 /// composition: a four-bar `rest(4)` pattern carries no events but
@@ -680,6 +2067,38 @@ fn eval_pattern_expr(
             let span = Ticks::from(env.bars) * env.bar_ticks();
             Ok((pattern, span))
         }
+        Expr::Solve {
+            slots,
+            hole,
+            constraints,
+            plan,
+            seed,
+            objective,
+            live: _,
+        } => eval_solve_expr(
+            *slots,
+            *hole,
+            constraints,
+            plan,
+            *seed,
+            objective.as_deref(),
+            env,
+        ),
+        Expr::SolveChain { levels } => eval_solve_chain_expr(levels, env),
+        Expr::GisWalk {
+            name,
+            space,
+            start,
+            steps,
+            boundary,
+            every,
+        } => eval_gis_walk_expr(name, space, start, steps, *boundary, *every, env),
+        Expr::PlrWalk {
+            name,
+            start,
+            steps,
+            every_bars,
+        } => eval_plr_walk_expr(name, start, steps, *every_bars, env),
         Expr::Identifier { name, span } => {
             env.bindings
                 .get(name)
@@ -738,12 +2157,18 @@ fn eval_pattern_expr(
                 bindings: env.bindings,
                 registry: env.registry,
                 lens_trace: env.lens_trace,
+                pitch_bends: env.pitch_bends,
                 distributions: env.distributions,
                 markov_chains: env.markov_chains,
                 sieves: env.sieves,
                 lens_env: env.lens_env,
                 long_lenses: env.long_lenses,
                 harmonic_fields: env.harmonic_fields,
+                solver_plans: env.solver_plans,
+                key: env.key,
+                root: env.root,
+                tuning: env.tuning,
+                bpm: env.bpm,
                 bars: env.bars,
                 ppq: env.ppq,
                 cycle: env.cycle.clone(),
@@ -770,12 +2195,18 @@ fn eval_pattern_expr(
                             bindings: &local_bindings,
                             registry: env.registry,
                             lens_trace: env.lens_trace,
+                            pitch_bends: env.pitch_bends,
                             distributions: env.distributions,
                             markov_chains: env.markov_chains,
                             sieves: env.sieves,
                             lens_env: env.lens_env,
                             long_lenses: env.long_lenses,
                             harmonic_fields: env.harmonic_fields,
+                            solver_plans: env.solver_plans,
+                            key: env.key,
+                            root: env.root,
+                            tuning: env.tuning,
+                            bpm: env.bpm,
                             bars: env.bars,
                             ppq: env.ppq,
                             cycle: env.cycle.clone(),
@@ -793,12 +2224,18 @@ fn eval_pattern_expr(
                             bindings: &local_bindings,
                             registry: env.registry,
                             lens_trace: env.lens_trace,
+                            pitch_bends: env.pitch_bends,
                             distributions: env.distributions,
                             markov_chains: env.markov_chains,
                             sieves: env.sieves,
                             lens_env: env.lens_env,
                             long_lenses: env.long_lenses,
                             harmonic_fields: env.harmonic_fields,
+                            solver_plans: env.solver_plans,
+                            key: env.key,
+                            root: env.root,
+                            tuning: env.tuning,
+                            bpm: env.bpm,
                             bars: env.bars,
                             ppq: env.ppq,
                             cycle: env.cycle.clone(),
@@ -904,12 +2341,18 @@ fn apply_lens(
             bindings: env.bindings,
             registry: env.registry,
             lens_trace: env.lens_trace,
+            pitch_bends: env.pitch_bends,
             distributions: env.distributions,
             markov_chains: env.markov_chains,
             sieves: env.sieves,
             lens_env: env.lens_env,
             long_lenses: env.long_lenses,
             harmonic_fields: env.harmonic_fields,
+            solver_plans: env.solver_plans,
+            key: env.key,
+            root: env.root,
+            tuning: env.tuning,
+            bpm: env.bpm,
             bars: env.bars,
             ppq: env.ppq,
             cycle: env.cycle.clone(),
@@ -934,10 +2377,197 @@ fn apply_lens(
     // bodies that re-enter the evaluator) and long-form `lens NAME : src -> tgt`
     // rule tables (which apply pitch rewrites against a recipe domain).
     let registry = env.registry;
-    let harmonic_context = if func == "chord" {
-        lens_args_field(args)
-            .and_then(|name| env.harmonic_fields.get(name))
+    let mut lens_args: Vec<LensArg> = args.iter().map(expr_to_lens_arg).collect();
+    let mut lens_cycle = env.cycle.clone();
+    let mut selected_figure_harmony = None;
+    if func == "punctuate" {
+        let name = lens_args_field(args).ok_or_else(|| ScheduleError::LensError {
+            lens: func.to_owned(),
+            detail: "expected a punctuation name symbol".to_owned(),
+            span: error_span,
+        })?;
+        let punctuation =
+            neume_genres::punctuation(name).ok_or_else(|| ScheduleError::LensError {
+                lens: func.to_owned(),
+                detail: format!("unknown punctuation `{name}`"),
+                span: error_span,
+            })?;
+        let strength = args.get(1).and_then(eval_numeric_const).unwrap_or(1.0);
+        let stroke_names = punctuation
+            .strokes
+            .iter()
+            .map(|stroke| stroke.stroke)
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut bindings = Vec::with_capacity(stroke_names.len());
+        for stroke in stroke_names {
+            let pitch =
+                punctuation_stroke_pitch(stroke).ok_or_else(|| ScheduleError::LensError {
+                    lens: func.to_owned(),
+                    detail: format!("punctuation stroke `{stroke}` has no MIDI binding"),
+                    span: error_span,
+                })?;
+            bindings.push(StrokeBinding {
+                stroke: stroke.to_owned(),
+                pitch,
+                channel: env.channel,
+            });
+        }
+        lens_args = neume_genres::punctuation_lens_args(punctuation, &bindings, strength);
+        lens_cycle = neume_genres::punctuation_cycle(punctuation, 1).ok_or_else(|| {
+            ScheduleError::LensError {
+                lens: func.to_owned(),
+                detail: format!("punctuation `{name}` has no valid cycle"),
+                span: error_span,
+            }
+        })?;
+        let fitted_pulse = (span / Ticks::from(lens_cycle.pulse_count())).max(1);
+        lens_cycle = CycleForm::new(
+            fitted_pulse,
+            lens_cycle.groups().to_vec(),
+            lens_cycle.anchor(),
+            lens_cycle.group_labels().to_vec(),
+        )
+        .map_err(|error| ScheduleError::LensError {
+            lens: func.to_owned(),
+            detail: error.to_string(),
+            span: error_span,
+        })?;
+    } else if func == "role" {
+        let names = args
+            .iter()
+            .filter_map(|argument| match argument {
+                Expr::Symbol { name } | Expr::Identifier { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let (scheme_name, role_name) = match names.as_slice() {
+            [role_name] => {
+                let mut matches = neume_genres::ROLE_SCHEMES
+                    .iter()
+                    .filter(|(_, scheme)| scheme.roles.iter().any(|role| role.name == **role_name))
+                    .map(|(name, _)| *name)
+                    .collect::<Vec<_>>();
+                matches.sort_unstable();
+                if matches.len() != 1 {
+                    return Err(ScheduleError::LensError {
+                        lens: func.to_owned(),
+                        detail: format!(
+                            "role `{role_name}` resolves to {} schemes; use role(:scheme, :role)",
+                            matches.len()
+                        ),
+                        span: error_span,
+                    });
+                }
+                (matches[0], *role_name)
+            }
+            [scheme_name, role_name] => (*scheme_name, *role_name),
+            _ => {
+                return Err(ScheduleError::LensError {
+                    lens: func.to_owned(),
+                    detail: "expected role(:role) or role(:scheme, :role)".to_owned(),
+                    span: error_span,
+                });
+            }
+        };
+        let scheme =
+            neume_genres::role_scheme(scheme_name).ok_or_else(|| ScheduleError::LensError {
+                lens: func.to_owned(),
+                detail: format!("unknown role scheme `{scheme_name}`"),
+                span: error_span,
+            })?;
+        lens_args = neume_genres::role_lens_args(scheme, role_name).ok_or_else(|| {
+            ScheduleError::LensError {
+                lens: func.to_owned(),
+                detail: format!("scheme `{scheme_name}` has no role `{role_name}`"),
+                span: error_span,
+            }
+        })?;
+        lens_cycle = CycleForm::new(
+            (span / Ticks::from(scheme.cycle.pulse_count())).max(1),
+            scheme.cycle.groups().to_vec(),
+            scheme.cycle.anchor(),
+            scheme.cycle.group_labels().to_vec(),
+        )
+        .map_err(|error| ScheduleError::LensError {
+            lens: func.to_owned(),
+            detail: error.to_string(),
+            span: error_span,
+        })?;
+    } else if matches!(func, "quantize" | "mode_walk") {
+        let name = lens_args_field(args).ok_or_else(|| ScheduleError::LensError {
+            lens: func.to_owned(),
+            detail: "expected a modal-frame name symbol".to_owned(),
+            span: error_span,
+        })?;
+        let frame = neume_genres::modal_frame(name)
+            .or_else(|| neume_genres::modal_frame_for_recipe(name))
+            .ok_or_else(|| ScheduleError::LensError {
+                lens: func.to_owned(),
+                detail: format!("unknown modal frame or recipe `{name}`"),
+                span: error_span,
+            })?;
+        lens_args = vec![LensArg::Symbol(frame.name.to_owned())];
+        lens_args.extend(frame.lens_arguments());
+        if func == "mode_walk" {
+            lens_args.extend(args.iter().skip(1).map(expr_to_lens_arg));
+        }
+    } else if func == "figure" {
+        let name = lens_args_field(args).ok_or_else(|| ScheduleError::LensError {
+            lens: func.to_owned(),
+            detail: "expected a figuration-cell name symbol".to_owned(),
+            span: error_span,
+        })?;
+        let mut cell = neume_genres::figuration_cell(name)
             .cloned()
+            .ok_or_else(|| ScheduleError::LensError {
+                lens: func.to_owned(),
+                detail: format!("unknown figuration cell `{name}`"),
+                span: error_span,
+            })?;
+        let extra_start = symbol_argument(args, 1)
+            .filter(|candidate| env.harmonic_fields.contains_key(*candidate))
+            .map_or(1, |harmony| {
+                selected_figure_harmony = Some(harmony);
+                2
+            });
+        // A key/root fallback is a scale, not a chord timeline. Keep named
+        // cells reusable by adapting their chromatic approach selectors at
+        // this boundary; explicit harmonic fields retain true chromatic
+        // approaches to their next chord.
+        let has_declared_harmony =
+            selected_figure_harmony.is_some() || env.harmonic_fields.len() == 1;
+        if !has_declared_harmony {
+            for step in &mut cell.steps {
+                if let neume_lens::figuration::Selector::Approach(offset) = step.selector {
+                    step.selector = neume_lens::figuration::Selector::ScaleStep(offset);
+                }
+            }
+        }
+        lens_args = vec![LensArg::Symbol(name.to_owned())];
+        lens_args.extend(cell.lens_arguments());
+        lens_args.extend(args.iter().skip(extra_start).map(expr_to_lens_arg));
+    } else if func == "series" && lens_args.len() < 3 {
+        if lens_args.len() == 1 {
+            lens_args.push(LensArg::Int(0));
+        }
+        lens_args.push(LensArg::UInt(tuning_edo(env.tuning)));
+    }
+    let harmonic_context = if matches!(func, "chord" | "solve" | "figure") {
+        let declared = selected_figure_harmony
+            .and_then(|name| env.harmonic_fields.get(name))
+            .or_else(|| lens_args_field(args).and_then(|name| env.harmonic_fields.get(name)))
+            .or_else(|| {
+                (env.harmonic_fields.len() == 1)
+                    .then(|| env.harmonic_fields.values().next())
+                    .flatten()
+            })
+            .cloned();
+        declared
+            .or_else(|| {
+                (func == "figure")
+                    .then(|| fallback_harmonic_timeline(env))
+                    .flatten()
+            })
             .map(|timeline| {
                 Arc::new(timeline) as Arc<dyn neume_core::HarmonicContext + Send + Sync>
             })
@@ -946,7 +2576,7 @@ fn apply_lens(
     };
     let ctx = LensCtx {
         span,
-        cycle: env.cycle.clone(),
+        cycle: lens_cycle,
         ppq: env.ppq,
         channel: env.channel,
         voice_name: env.voice_name.clone(),
@@ -955,7 +2585,140 @@ fn apply_lens(
         seed_override,
         harmonic_context,
     };
-    let lens_args: Vec<LensArg> = args.iter().map(expr_to_lens_arg).collect();
+    if func == "process" {
+        let process = build_process(args, error_span, &ctx)?;
+        record_lens_application(env, func, args, kwargs, seed_override);
+        return neume_lens::unfold(p, &process, registry, &ctx).map_err(|error| {
+            ScheduleError::LensError {
+                lens: func.to_owned(),
+                detail: error.to_string(),
+                span: error_span,
+            }
+        });
+    }
+    if func == "groove" {
+        let name = lens_args_field(args).ok_or_else(|| ScheduleError::LensError {
+            lens: func.to_owned(),
+            detail: "expected a groove recipe name symbol".to_owned(),
+            span: error_span,
+        })?;
+        let recipe = neume_genres::groove_recipe(name).ok_or_else(|| ScheduleError::LensError {
+            lens: func.to_owned(),
+            detail: format!("unknown groove recipe `{name}`"),
+            span: error_span,
+        })?;
+        let strength = args.get(1).and_then(eval_numeric_const).unwrap_or(1.0);
+        if !strength.is_finite() || strength < 0.0 {
+            return Err(ScheduleError::LensError {
+                lens: func.to_owned(),
+                detail: "strength must be finite and non-negative".to_owned(),
+                span: error_span,
+            });
+        }
+        record_lens_application(env, func, args, kwargs, seed_override);
+        let mut output = p.clone();
+        let mut output_span = span;
+        for (lens_name, mut compiled_args) in
+            neume_genres::groove_lens_chain(recipe, env.bpm, env.ppq, Ticks::from(env.ppq) / 4)
+        {
+            scale_groove_args(&lens_name, &mut compiled_args, strength);
+            let (next, next_span) = registry
+                .apply(&lens_name, &output, &compiled_args, &ctx)
+                .map_err(|error| ScheduleError::LensError {
+                    lens: lens_name.clone(),
+                    detail: error.to_string(),
+                    span: error_span,
+                })?;
+            output = next;
+            output_span = next_span;
+        }
+        return Ok((output, output_span));
+    }
+    if func == "ornament" {
+        let family = lens_args_field(args).ok_or_else(|| ScheduleError::LensError {
+            lens: func.to_owned(),
+            detail: "expected an ornament family symbol".to_owned(),
+            span: error_span,
+        })?;
+        let mut positional = args.iter().skip(1);
+        let explicit_tuning = positional
+            .clone()
+            .next()
+            .and_then(|argument| match argument {
+                Expr::Symbol { name } | Expr::StringLit { value: name } => {
+                    neume_synth::TuningTable::named(name)
+                }
+                _ => None,
+            });
+        if explicit_tuning.is_some() {
+            positional.next();
+        }
+        let tuning = explicit_tuning
+            .or_else(|| env.tuning.and_then(neume_synth::TuningTable::named))
+            .unwrap_or_else(|| neume_synth::TuningTable::edo(12).with_name("12tet"));
+        const POSITIONAL_NAMES: &[&str] = &["depth", "rate", "steps", "bend_range"];
+        let mut params = positional
+            .enumerate()
+            .map(|(index, argument)| {
+                let value = eval_numeric_const(argument)
+                    .filter(|value| value.is_finite())
+                    .ok_or_else(|| ScheduleError::LensError {
+                        lens: func.to_owned(),
+                        detail: format!(
+                            "ornament positional parameter {} must be finite and numeric",
+                            index + 1
+                        ),
+                        span: error_span,
+                    })?;
+                let name = POSITIONAL_NAMES
+                    .get(index)
+                    .ok_or_else(|| ScheduleError::LensError {
+                        lens: func.to_owned(),
+                        detail: "too many positional ornament parameters".to_owned(),
+                        span: error_span,
+                    })?;
+                Ok(((*name).to_owned(), value))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        params.extend(
+            kwargs
+                .iter()
+                .map(|kwarg| {
+                    eval_numeric_const(&kwarg.value)
+                        .filter(|value| value.is_finite())
+                        .map(|value| (kwarg.key.clone(), value))
+                        .ok_or_else(|| ScheduleError::LensError {
+                            lens: func.to_owned(),
+                            detail: format!(
+                                "ornament parameter `{}` must be finite and numeric",
+                                kwarg.key
+                            ),
+                            span: error_span,
+                        })
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+        );
+        let realized = neume_lens::realize_ornament_pattern(
+            p,
+            family,
+            &params,
+            &tuning,
+            env.ppq,
+            &neume_lens::OrnamentRegistry::with_builtins(),
+        )
+        .map_err(|error| ScheduleError::LensError {
+            lens: func.to_owned(),
+            detail: error.to_string(),
+            span: error_span,
+        })?;
+        record_lens_application(env, func, args, kwargs, seed_override);
+        env.pitch_bends
+            .borrow_mut()
+            .entry(env.voice_name.clone())
+            .and_modify(|existing| *existing = existing.merge(&realized.bends))
+            .or_insert(realized.bends);
+        return Ok((realized.notes, span));
+    }
     if let Some(_lens) = registry.get(func) {
         record_lens_application(env, func, args, kwargs, seed_override);
         return registry
@@ -995,6 +2758,402 @@ fn apply_lens(
         name: func.to_owned(),
         span: error_span,
     })
+}
+
+fn tuning_edo(tuning: Option<&str>) -> u32 {
+    let Some(tuning) = tuning else {
+        return 12;
+    };
+    if let Some(edo) = tuning
+        .strip_suffix("edo")
+        .and_then(|prefix| prefix.parse::<u32>().ok())
+    {
+        return edo;
+    }
+    match tuning {
+        "sruti_22" => 22,
+        "maqam_24edo" => 24,
+        "makam_53edo" => 53,
+        _ => 12,
+    }
+}
+
+fn fallback_harmonic_timeline(env: &PatternEnv<'_>) -> Option<HarmonicTimeline> {
+    let source = if env.root.trim().is_empty() {
+        env.key.trim()
+    } else {
+        env.root.trim()
+    };
+    let mut characters = source.chars();
+    let letter = characters.next()?.to_ascii_uppercase();
+    if !matches!(letter, 'A'..='G') {
+        return None;
+    }
+    let mut symbol = letter.to_string();
+    if let Some(accidental @ ('#' | 'b')) = characters.next() {
+        symbol.push(accidental);
+    }
+    if env.key.to_ascii_lowercase().contains("minor") {
+        symbol.push('m');
+    }
+    let chord = parse_chord_symbol(&symbol).ok()?;
+    HarmonicTimeline::new(
+        format!("fallback:{symbol}"),
+        vec![(
+            TickRange::new(0, Ticks::from(env.bars.max(1)) * env.bar_ticks()),
+            chord,
+        )],
+    )
+    .ok()
+}
+
+fn build_process(
+    args: &[Expr],
+    span: Option<Span>,
+    ctx: &LensCtx,
+) -> Result<neume_lens::Process, ScheduleError> {
+    let bad = |detail: String| ScheduleError::LensError {
+        lens: "process".to_owned(),
+        detail,
+        span,
+    };
+    let kind =
+        symbol_argument(args, 0).ok_or_else(|| bad("expected a process kind symbol".to_owned()))?;
+    let integer = |index: usize, label: &str| {
+        args.get(index)
+            .and_then(eval_numeric_const)
+            .filter(|value| value.fract() == 0.0 && *value >= 0.0)
+            .and_then(|value| u32::try_from(value as u64).ok())
+            .ok_or_else(|| bad(format!("{label} must be a non-negative integer")))
+    };
+    let positive = |index: usize, label: &str| {
+        integer(index, label).and_then(|value| {
+            (value > 0)
+                .then_some(value)
+                .ok_or_else(|| bad(format!("{label} must be a positive integer")))
+        })
+    };
+    let cycles_index = match kind {
+        "additive" => 2,
+        "automaton" => 4,
+        "rewrite" => 4,
+        "phase" => 1,
+        "lens" => 2,
+        other => return Err(bad(format!("unknown process kind `:{other}`"))),
+    };
+    let cycles = positive(cycles_index, "process cycle count")?;
+    let step = match kind {
+        "additive" => neume_lens::StepFn::Additive {
+            grow: positive(1, "additive growth")?,
+        },
+        "automaton" => {
+            let rule = integer(1, "automaton rule")?
+                .try_into()
+                .map_err(|_| bad("automaton rule must be in 0..=255".to_owned()))?;
+            let width = positive(2, "automaton width")?.min(u32::from(u8::MAX)) as u8;
+            let note_map = match args.get(3).map(expr_to_lens_arg) {
+                Some(LensArg::List(notes)) => notes
+                    .iter()
+                    .filter_map(|note| match note {
+                        LensArg::Int(value) => u8::try_from(*value).ok(),
+                        LensArg::UInt(value) => u8::try_from(*value).ok(),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>(),
+                _ => return Err(bad("automaton note map must be an integer list".to_owned())),
+            };
+            neume_lens::StepFn::Automaton {
+                rule,
+                width,
+                note_map,
+            }
+        }
+        "rewrite" => {
+            let rules = parse_rewrite_rules(
+                args.get(1)
+                    .ok_or_else(|| bad("rewrite process needs a rule list".to_owned()))?,
+            )
+            .map_err(&bad)?;
+            let axiom = parse_process_symbols(
+                args.get(2)
+                    .ok_or_else(|| bad("rewrite process needs an axiom list".to_owned()))?,
+            )
+            .map_err(&bad)?;
+            let max_word_len = rewrite_max_word_len(&rules, &axiom, cycles).map_err(&bad)?;
+            let symbol_span = ctx.span / Ticks::try_from(max_word_len).unwrap_or(Ticks::MAX);
+            if symbol_span <= 0 {
+                return Err(bad(
+                    "rewrite expansion is too large for the process cycle span".to_owned(),
+                ));
+            }
+            let patterns = parse_rewrite_symbol_patterns(
+                args.get(3)
+                    .ok_or_else(|| bad("rewrite process needs symbol pitch lists".to_owned()))?,
+                symbol_span,
+                ctx.channel,
+            )
+            .map_err(&bad)?;
+            neume_lens::StepFn::Rewrite {
+                rules,
+                realize: neume_lens::SymbolMap { axiom, patterns },
+            }
+        }
+        "phase" => {
+            let increment = args
+                .get(2)
+                .and_then(eval_numeric_const)
+                .filter(|value| value.fract() == 0.0)
+                .and_then(|value| i32::try_from(value as i64).ok())
+                .ok_or_else(|| bad("phase process needs an integer tick increment".to_owned()))?;
+            neume_lens::StepFn::Lens {
+                name: "delay".to_owned(),
+                args: neume_lens::CycleArgs::Explicit(
+                    (0..cycles)
+                        .map(|cycle| {
+                            i32::try_from(i64::from(cycle) * i64::from(increment))
+                                .map(|offset| {
+                                    vec![LensArg::Int(offset), LensArg::Symbol("ticks".to_owned())]
+                                })
+                                .map_err(|_| {
+                                    bad("phase tick offset exceeds the supported range".to_owned())
+                                })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?,
+                ),
+            }
+        }
+        "lens" => {
+            let name = symbol_argument(args, 1)
+                .ok_or_else(|| bad("lens process needs a registry lens name".to_owned()))?;
+            let mode = symbol_argument(args, 3).unwrap_or("constant");
+            let cycle_args = match mode {
+                "constant" => neume_lens::CycleArgs::Constant(
+                    args.iter().skip(4).map(expr_to_lens_arg).collect(),
+                ),
+                "ramp" => {
+                    let start = args
+                        .get(4)
+                        .map(expr_to_lens_arg)
+                        .ok_or_else(|| bad("ramp process needs a starting argument".to_owned()))?;
+                    let increment = args.get(5).map(expr_to_lens_arg).ok_or_else(|| {
+                        bad("ramp process needs an increment argument".to_owned())
+                    })?;
+                    neume_lens::CycleArgs::ArithmeticRamp {
+                        start: vec![start],
+                        step: vec![increment],
+                    }
+                }
+                "explicit" => {
+                    let cycles = match args.get(4).map(expr_to_lens_arg) {
+                        Some(LensArg::List(cycles)) => cycles
+                            .into_iter()
+                            .map(|cycle| match cycle {
+                                LensArg::List(values) | LensArg::Tuple(values) => values,
+                                scalar => vec![scalar],
+                            })
+                            .collect(),
+                        _ => {
+                            return Err(bad(
+                                "explicit process arguments must be a nested list".to_owned()
+                            ));
+                        }
+                    };
+                    neume_lens::CycleArgs::Explicit(cycles)
+                }
+                other => return Err(bad(format!("unknown process argument mode `:{other}`"))),
+            };
+            neume_lens::StepFn::Lens {
+                name: name.to_owned(),
+                args: cycle_args,
+            }
+        }
+        _ => unreachable!("process kind was validated above"),
+    };
+    Ok(neume_lens::Process { step, cycles })
+}
+
+fn process_symbol(expression: &Expr) -> Option<&str> {
+    match expression {
+        Expr::Symbol { name } | Expr::Identifier { name, .. } | Expr::StringLit { value: name } => {
+            Some(name)
+        }
+        _ => None,
+    }
+}
+
+fn parse_process_symbols(expression: &Expr) -> Result<Vec<String>, String> {
+    let Expr::ListExpr { items } = expression else {
+        return Err("rewrite words must be symbol lists".to_owned());
+    };
+    items
+        .iter()
+        .map(|item| {
+            process_symbol(item)
+                .map(str::to_owned)
+                .ok_or_else(|| "rewrite words may contain only symbols".to_owned())
+        })
+        .collect()
+}
+
+fn parse_rewrite_rules(expression: &Expr) -> Result<Vec<(String, Vec<String>)>, String> {
+    let Expr::ListExpr { items } = expression else {
+        return Err("rewrite rules must be a list of (symbol, word) tuples".to_owned());
+    };
+    items
+        .iter()
+        .map(|item| {
+            let Expr::TupleExpr { items: pair } = item else {
+                return Err("each rewrite rule must be a (symbol, word) tuple".to_owned());
+            };
+            let [left, right] = pair.as_slice() else {
+                return Err("each rewrite rule must contain exactly two values".to_owned());
+            };
+            let left = process_symbol(left)
+                .map(str::to_owned)
+                .ok_or_else(|| "rewrite rule left side must be a symbol".to_owned())?;
+            Ok((left, parse_process_symbols(right)?))
+        })
+        .collect()
+}
+
+fn parse_rewrite_symbol_patterns(
+    expression: &Expr,
+    symbol_span: Ticks,
+    channel: u8,
+) -> Result<BTreeMap<String, Pattern<MidiEvent>>, String> {
+    let Expr::ListExpr { items } = expression else {
+        return Err(
+            "rewrite symbol patterns must be a list of (symbol, pitches) tuples".to_owned(),
+        );
+    };
+    let mut patterns = BTreeMap::new();
+    for item in items {
+        let Expr::TupleExpr { items: pair } = item else {
+            return Err("each symbol pattern must be a (symbol, pitches) tuple".to_owned());
+        };
+        let [symbol, pitches] = pair.as_slice() else {
+            return Err("each symbol pattern must contain exactly two values".to_owned());
+        };
+        let symbol = process_symbol(symbol)
+            .ok_or_else(|| "symbol-pattern key must be a symbol".to_owned())?
+            .to_owned();
+        let Expr::ListExpr { items: pitches } = pitches else {
+            return Err("symbol-pattern pitches must be a list".to_owned());
+        };
+        if pitches.is_empty() {
+            return Err(format!("symbol `{symbol}` needs at least one pitch"));
+        }
+        let count = Ticks::try_from(pitches.len())
+            .map_err(|_| "symbol-pattern pitch count exceeds the tick carrier".to_owned())?;
+        let events = pitches
+            .iter()
+            .enumerate()
+            .map(|(index, pitch)| {
+                let pitch = eval_numeric_const(pitch)
+                    .filter(|value| value.fract() == 0.0 && (0.0..=127.0).contains(value))
+                    .ok_or_else(|| format!("symbol `{symbol}` pitches must be MIDI integers"))?
+                    as u8;
+                let index = Ticks::try_from(index)
+                    .map_err(|_| "symbol-pattern index exceeds the tick carrier".to_owned())?;
+                let start = symbol_span.saturating_mul(index) / count;
+                let end = symbol_span.saturating_mul(index + 1) / count;
+                MidiEvent::new(start, end.saturating_sub(start).max(1), pitch, 100, channel)
+                    .map_err(|error| error.to_string())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if patterns
+            .insert(
+                symbol.clone(),
+                Pattern::from_events(events, format!("rewrite:{symbol}")),
+            )
+            .is_some()
+        {
+            return Err(format!("duplicate symbol-pattern key `{symbol}`"));
+        }
+    }
+    Ok(patterns)
+}
+
+fn rewrite_max_word_len(
+    rules: &[(String, Vec<String>)],
+    axiom: &[String],
+    cycles: u32,
+) -> Result<usize, String> {
+    let table = rules
+        .iter()
+        .map(|(left, right)| (left.as_str(), right.as_slice()))
+        .collect::<BTreeMap<_, _>>();
+    let mut word = axiom.to_vec();
+    let mut maximum = word.len();
+    for _ in 1..cycles {
+        let mut next = Vec::new();
+        for symbol in &word {
+            let replacement = table
+                .get(symbol.as_str())
+                .copied()
+                .unwrap_or(std::slice::from_ref(symbol));
+            if next.len().saturating_add(replacement.len()) > 4_096 {
+                return Err("rewrite expansion exceeds 4096 symbols".to_owned());
+            }
+            next.extend(replacement.iter().cloned());
+        }
+        maximum = maximum.max(next.len());
+        word = next;
+    }
+    if maximum == 0 {
+        return Err("rewrite axiom and every emitted cycle must be non-empty".to_owned());
+    }
+    Ok(maximum)
+}
+
+/// Preserve the cycle boundaries of a process observation as a hierarchy.
+#[must_use]
+pub fn process_trace_hierarchy(
+    trace: &neume_lens::ProcessTrace,
+) -> neume_hierarchy::FreeHierarchy<MidiEvent> {
+    neume_hierarchy::FreeHierarchy::node(
+        "process",
+        trace
+            .observations
+            .iter()
+            .map(|observation| {
+                neume_hierarchy::FreeHierarchy::node(
+                    format!(
+                        "cycle_{}@{}+{}",
+                        observation.cycle, observation.offset, observation.span
+                    ),
+                    observation
+                        .pattern
+                        .events()
+                        .iter()
+                        .copied()
+                        .map(neume_hierarchy::FreeHierarchy::leaf)
+                        .collect(),
+                )
+            })
+            .collect(),
+    )
+}
+
+fn scale_groove_args(lens: &str, args: &mut [LensArg], strength: f64) {
+    let scale_i32 = |value: i32| (f64::from(value) * strength).round() as i32;
+    let scale_u32 = |value: u32| (f64::from(value) * strength).round().max(0.0) as u32;
+    match (lens, args) {
+        ("swing", [LensArg::Int(offset), ..]) => *offset = scale_i32(*offset),
+        ("push_pull", [LensArg::List(offsets), ..]) => {
+            for offset in offsets {
+                if let LensArg::Tuple(fields) = offset
+                    && let Some(LensArg::Int(value)) = fields.get_mut(1)
+                {
+                    *value = scale_i32(*value);
+                }
+            }
+        }
+        ("humanize" | "vinyl_drift", [LensArg::UInt(amount), ..]) => {
+            *amount = scale_u32(*amount);
+        }
+        _ => {}
+    }
 }
 
 fn record_lens_application(
@@ -1110,12 +3269,18 @@ fn eval_pattern_expr_with_extra_bindings(
         bindings: &bindings,
         registry: base.registry,
         lens_trace: base.lens_trace,
+        pitch_bends: base.pitch_bends,
         distributions: base.distributions,
         markov_chains: base.markov_chains,
         sieves: base.sieves,
         lens_env: base.lens_env,
         long_lenses: base.long_lenses,
         harmonic_fields: base.harmonic_fields,
+        solver_plans: base.solver_plans,
+        key: base.key,
+        root: base.root,
+        tuning: base.tuning,
+        bpm: base.bpm,
         bars: base.bars,
         ppq: base.ppq,
         cycle: base.cycle.clone(),
@@ -2004,7 +4169,9 @@ fn schedule_impl_traced_with_registry(
     let mut ppq = DEFAULT_PPQ;
     let mut bars_per_voice: u32 = 1;
     let mut voices: BTreeMap<String, Pattern<MidiEvent>> = BTreeMap::new();
+    let mut pitched_voices = BTreeSet::<String>::new();
     let mut harmonies: BTreeMap<String, HarmonicTimeline> = BTreeMap::new();
+    let mut solver_plans: BTreeMap<String, neume_solve::SearchPlan> = BTreeMap::new();
     let mut sections: Vec<SectionPlan> = Vec::new();
     let mut key = String::new();
     let mut scale = String::new();
@@ -2047,7 +4214,8 @@ fn schedule_impl_traced_with_registry(
     // `on cue 'name': body` handlers. Stored as merged patterns
     // keyed by cue name; firing a cue at runtime schedules the
     // pattern at the current transport tick.
-    let mut cues: BTreeMap<String, Pattern<MidiEvent>> = BTreeMap::new();
+    let mut cues: BTreeMap<String, CueBody> = BTreeMap::new();
+    let mut live_solvers: BTreeMap<String, LiveSolverDescriptor> = BTreeMap::new();
     // `cue 'name' = trigger` declarations. Same pre-evaluation as
     // `on cue` handlers, but the resulting pattern is the *trigger*
     // (a clock-driven pulse stream) rather than the *response*.
@@ -2055,6 +4223,7 @@ fn schedule_impl_traced_with_registry(
     let mut automations: BTreeMap<String, AutomationPlan> = BTreeMap::new();
     let mut modulations: BTreeMap<String, ModulationPlan> = BTreeMap::new();
     let lens_trace = RefCell::new(Vec::new());
+    let pitch_bends = RefCell::new(BTreeMap::<String, Pattern<PitchBendEvent>>::new());
     // `bus name @ ch=N : ...` declarations set the zero-based MIDI
     // channel voices on that bus play on. Building this map up front
     // (from every `Stmt::BusDecl`'s `ch` attribute) lets the export
@@ -2064,6 +4233,9 @@ fn schedule_impl_traced_with_registry(
 
     for stmt in &prog.statements {
         match stmt {
+            Stmt::SolverDecl { name, plan, .. } => {
+                solver_plans.insert(name.clone(), plan.clone());
+            }
             Stmt::Directive {
                 name, value, span, ..
             } => match name.as_str() {
@@ -2096,7 +4268,23 @@ fn schedule_impl_traced_with_registry(
                     })?;
                 }
                 "@key" => key = expect_string(value).unwrap_or_default(),
-                "@scale" => scale = expect_string(value).unwrap_or_default(),
+                "@scale" => {
+                    let scale_name = expect_string(value).unwrap_or_else(|| render_expr(value));
+                    let registry_name = match scale_name.as_str() {
+                        "major" => "ionian",
+                        "minor" => "aeolian",
+                        other => other,
+                    };
+                    if neume_genres::modal_frame(registry_name).is_none()
+                        && neume_genres::modal_frame_for_recipe(registry_name).is_none()
+                    {
+                        return Err(ScheduleError::UnknownScale {
+                            name: scale_name,
+                            span: Some(*span),
+                        });
+                    }
+                    scale = scale_name;
+                }
                 "@tuning" => {
                     let tuning_name = expect_string(value).unwrap_or_else(|| render_expr(value));
                     if neume_synth::TuningTable::named(&tuning_name).is_none() {
@@ -2242,12 +4430,18 @@ fn schedule_impl_traced_with_registry(
                     bindings: &bindings,
                     registry,
                     lens_trace: &lens_trace,
+                    pitch_bends: &pitch_bends,
                     distributions: &distributions,
                     markov_chains: &markov_chains,
                     sieves: &sieves,
                     lens_env: &lens_env,
                     long_lenses: &long_lenses,
                     harmonic_fields: &harmonies,
+                    solver_plans: &solver_plans,
+                    key: &key,
+                    root: &root,
+                    tuning: tuning.as_deref(),
+                    bpm,
                     bars: bars_per_voice.max(1),
                     ppq,
                     cycle: cycle.clone(),
@@ -2288,12 +4482,18 @@ fn schedule_impl_traced_with_registry(
                     bindings: &bindings,
                     registry,
                     lens_trace: &lens_trace,
+                    pitch_bends: &pitch_bends,
                     distributions: &distributions,
                     markov_chains: &markov_chains,
                     sieves: &sieves,
                     lens_env: &lens_env,
                     long_lenses: &long_lenses,
                     harmonic_fields: &harmonies,
+                    solver_plans: &solver_plans,
+                    key: &key,
+                    root: &root,
+                    tuning: tuning.as_deref(),
+                    bpm,
                     bars: bars_per_voice.max(1),
                     ppq,
                     cycle: cycle.clone(),
@@ -2310,6 +4510,13 @@ fn schedule_impl_traced_with_registry(
                 cue_triggers.insert(name.clone(), pattern);
             }
             Stmt::OnCueDecl { name, body, .. } => {
+                if let Some(command) = solver_cue_command(name, body, prog)? {
+                    let next = CueBody::Solver(command);
+                    cues.entry(name.clone())
+                        .and_modify(|existing| *existing = existing.clone().merge(next.clone()))
+                        .or_insert(next);
+                    continue;
+                }
                 let seed_occurrence = Cell::new(0);
                 let seed_sites = stochastic_site_spans(body);
                 let voice_name = format!("cue:{name}");
@@ -2317,12 +4524,18 @@ fn schedule_impl_traced_with_registry(
                     bindings: &bindings,
                     registry,
                     lens_trace: &lens_trace,
+                    pitch_bends: &pitch_bends,
                     distributions: &distributions,
                     markov_chains: &markov_chains,
                     sieves: &sieves,
                     lens_env: &lens_env,
                     long_lenses: &long_lenses,
                     harmonic_fields: &harmonies,
+                    solver_plans: &solver_plans,
+                    key: &key,
+                    root: &root,
+                    tuning: tuning.as_deref(),
+                    bpm,
                     bars: bars_per_voice.max(1),
                     ppq,
                     cycle: cycle.clone(),
@@ -2333,9 +4546,10 @@ fn schedule_impl_traced_with_registry(
                     seed_occurrence: &seed_occurrence,
                 };
                 let (pattern, _span) = eval_pattern_expr(body, &env)?;
+                let next = CueBody::Pattern(pattern);
                 cues.entry(name.clone())
-                    .and_modify(|existing| *existing = existing.merge(&pattern))
-                    .or_insert(pattern);
+                    .and_modify(|existing| *existing = existing.clone().merge(next.clone()))
+                    .or_insert(next);
             }
             Stmt::VoiceDecl {
                 name, bus, body, ..
@@ -2363,18 +4577,28 @@ fn schedule_impl_traced_with_registry(
                     voices.insert(name.clone(), Pattern::empty(""));
                     continue;
                 }
+                let bus_class = bus.to_ascii_lowercase();
+                if !bus_class.contains("drum") && !bus_class.contains("perc") {
+                    pitched_voices.insert(name.clone());
+                }
                 let seed_occurrence = Cell::new(0);
                 let seed_sites = stochastic_site_spans(body);
                 let env = PatternEnv {
                     bindings: &bindings,
                     registry,
                     lens_trace: &lens_trace,
+                    pitch_bends: &pitch_bends,
                     distributions: &distributions,
                     markov_chains: &markov_chains,
                     sieves: &sieves,
                     lens_env: &lens_env,
                     long_lenses: &long_lenses,
                     harmonic_fields: &harmonies,
+                    solver_plans: &solver_plans,
+                    key: &key,
+                    root: &root,
+                    tuning: tuning.as_deref(),
+                    bpm,
                     bars: bars_per_voice.max(1),
                     ppq,
                     cycle: cycle.clone(),
@@ -2385,6 +4609,28 @@ fn schedule_impl_traced_with_registry(
                     seed_occurrence: &seed_occurrence,
                 };
                 let (pattern, _span) = eval_pattern_expr(body, &env)?;
+                if let Expr::Solve {
+                    slots,
+                    hole,
+                    constraints,
+                    plan,
+                    seed,
+                    objective,
+                    live: Some(live),
+                } = body
+                {
+                    let descriptor = build_live_solver_descriptor(
+                        *slots,
+                        *hole,
+                        constraints,
+                        plan,
+                        *seed,
+                        live.horizon_bars,
+                        objective.as_deref(),
+                        &env,
+                    )?;
+                    live_solvers.insert(name.clone(), descriptor);
+                }
                 // Re-stamp the pattern's events with the bus channel so
                 // downstream routing matches the bus declaration even
                 // when the inner expression was built up under a
@@ -2393,7 +4639,12 @@ fn schedule_impl_traced_with_registry(
                 voices.insert(name.clone(), pattern);
             }
             Stmt::ModDecl { name, source, .. } => {
-                if let Some(plan) = build_modulation_plan(source) {
+                if let Some(plan) = build_modulation_plan(source).map_err(|detail| {
+                    ScheduleError::InvalidModulation {
+                        name: name.clone(),
+                        detail,
+                    }
+                })? {
                     modulations.insert(name.clone(), plan);
                 }
             }
@@ -2451,6 +4702,22 @@ fn schedule_impl_traced_with_registry(
         }
     }
 
+    if !scale.is_empty() {
+        let registry_name = match scale.as_str() {
+            "major" => "ionian",
+            "minor" => "aeolian",
+            other => other,
+        };
+        let frame = neume_genres::modal_frame(registry_name)
+            .or_else(|| neume_genres::modal_frame_for_recipe(registry_name))
+            .expect("scale names are validated while scanning directives");
+        for voice in &pitched_voices {
+            if let Some(pattern) = voices.get_mut(voice) {
+                *pattern = neume_lens::quantize::quantize(pattern, frame);
+            }
+        }
+    }
+
     // `@swing r` applies as an implicit groove lens uniformly to every
     // voice: odd sixteenth-grid positions shift later by
     // `round(r * ppq/4)` ticks, where `r` is the fraction of a
@@ -2466,12 +4733,67 @@ fn schedule_impl_traced_with_registry(
         }
     }
 
-    let tempo = materialize_tempo(prog, bpm, cycle.cycle_ticks());
+    let mut tempo = materialize_tempo(prog, bpm, cycle.cycle_ticks());
+
+    let lens_applications = lens_trace.into_inner();
+    let pitch_bends = pitch_bends.into_inner();
+    let mut tempo_directives = BTreeMap::<String, Vec<neume_core::TempoDirective>>::new();
+    for application in &lens_applications {
+        if application.lens == "irama"
+            && let Some(level) = application
+                .args
+                .first()
+                .and_then(|argument| argument.trim_matches(['\'', '"']).parse::<u32>().ok())
+            && let Some(directive) = neume_lens::irama_directive(level)
+        {
+            tempo_directives
+                .entry(application.voice.clone())
+                .or_default()
+                .push(directive);
+        }
+    }
+    let voice_tempo_factors = tempo_directives
+        .iter()
+        .map(|(voice, directives)| {
+            (
+                voice.as_str(),
+                directives
+                    .iter()
+                    .map(|directive| directive.factor)
+                    .product::<f64>(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let tempo_factor = voice_tempo_factors
+        .first()
+        .map_or(1.0, |(_, factor)| *factor);
+    let factors_agree = voice_tempo_factors.iter().all(|(_, factor)| {
+        let scale = tempo_factor.abs().max(factor.abs()).max(1.0);
+        (factor - tempo_factor).abs() <= f64::EPSILON * scale * 8.0
+    });
+    if !factors_agree {
+        return Err(ScheduleError::ConflictingTempoDirectives {
+            voices: voice_tempo_factors
+                .iter()
+                .map(|(voice, factor)| format!("{voice}={factor}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+        });
+    }
+    if tempo_factor != 1.0 {
+        for point in &mut tempo {
+            point.bpm *= tempo_factor;
+            if let Some(ramp) = &mut point.ramp {
+                ramp.target_bpm *= tempo_factor;
+            }
+        }
+    }
 
     let schedule = Schedule {
-        bpm,
+        bpm: bpm * tempo_factor,
         ppq,
         voices,
+        pitch_bends,
         harmonies,
         sections,
         key,
@@ -2483,9 +4805,11 @@ fn schedule_impl_traced_with_registry(
         tempo,
         root,
         cues,
+        live_solvers,
         cue_triggers,
         automations,
         modulations,
+        tempo_directives,
         title,
         composer,
         album,
@@ -2493,7 +4817,7 @@ fn schedule_impl_traced_with_registry(
     Ok(TracedSchedule {
         schedule,
         trace: RenderTrace {
-            lens_applications: lens_trace.into_inner(),
+            lens_applications,
             genre_pushouts,
         },
     })
@@ -2677,10 +5001,10 @@ fn curve_interp(curve: &str, from: f64, to: f64, t: f64) -> f64 {
     from + (to - from) * curved
 }
 
-fn build_modulation_plan(source: &crate::ast::ModSource) -> Option<ModulationPlan> {
+fn build_modulation_plan(source: &crate::ast::ModSource) -> Result<Option<ModulationPlan>, String> {
     use crate::ast::ModSource;
     let ModSource::Lfo { kwargs } = source else {
-        return None;
+        return Ok(None);
     };
     let mut freq = 1.0_f64;
     let mut shape = String::from("sine");
@@ -2719,13 +5043,45 @@ fn build_modulation_plan(source: &crate::ast::ModSource) -> Option<ModulationPla
             _ => {}
         }
     }
-    Some(ModulationPlan {
+    if !freq.is_finite() || freq <= 0.0 {
+        return Err(format!(
+            "LFO frequency must be positive and finite, got {freq}"
+        ));
+    }
+    const SIGNAL_CYCLE_TICKS: Ticks = 1_000_000;
+    let signal = match shape.as_str() {
+        "sine" => SignalSpec::Sine {
+            period: SIGNAL_CYCLE_TICKS,
+            phase: 0.0,
+        },
+        "saw" => SignalSpec::Saw {
+            period: SIGNAL_CYCLE_TICKS,
+        },
+        "triangle" | "tri" => SignalSpec::Tri {
+            period: SIGNAL_CYCLE_TICKS,
+        },
+        "square" | "sq" => SignalSpec::Square {
+            period: SIGNAL_CYCLE_TICKS,
+            duty: 0.5,
+        },
+        "random" | "rand" => SignalSpec::RandHold {
+            seed: 0,
+            step: SIGNAL_CYCLE_TICKS,
+        },
+        other => {
+            return Err(format!(
+                "unknown LFO shape `{other}`; expected sine, saw, triangle, square, or random"
+            ));
+        }
+    };
+    Ok(Some(ModulationPlan {
         freq_hz: freq,
         shape,
+        signal,
         depth,
         cc,
         channel,
-    })
+    }))
 }
 
 fn expect_string(e: &Expr) -> Option<String> {
@@ -2935,6 +5291,10 @@ fn expr_form_tag(e: &Expr) -> &'static str {
         Expr::Fraction { .. } => "fraction",
         Expr::Symbol { .. } => "symbol",
         Expr::MiniString { .. } => "mini",
+        Expr::Solve { .. } => "solve",
+        Expr::SolveChain { .. } => "solve_chain",
+        Expr::GisWalk { .. } => "gis_walk",
+        Expr::PlrWalk { .. } => "plr_walk",
         Expr::StringLit { .. } => "string",
         Expr::Identifier { .. } => "ident",
         Expr::Pipe { .. } => "pipe",
@@ -3365,11 +5725,134 @@ mod tests {
     }
 
     #[test]
+    fn scale_directive_implicitly_quantizes_pitched_voices() {
+        let rendered =
+            schedule(&parse("@scale 'yaman'\nvoice alap on synth = \"45\"\n").unwrap()).unwrap();
+        let event = rendered.voices["alap"].events()[0];
+        let frame = neume_genres::modal_frame("yaman").unwrap();
+        assert_ne!(event.pitch(), 45);
+        assert!(
+            frame
+                .ascent
+                .iter()
+                .chain(&frame.descent)
+                .any(|degree| *degree == u32::from(event.pitch()) % frame.degree_count())
+        );
+
+        let drums =
+            schedule(&parse("@scale 'yaman'\nvoice kit on drums = \"45\"\n").unwrap()).unwrap();
+        assert_eq!(drums.voices["kit"].events()[0].pitch(), 45);
+    }
+
+    #[test]
     fn unknown_tuning_is_a_schedule_error() {
         let prog = parse("@tuning 'not-a-tuning'\n").unwrap();
         assert!(matches!(
             schedule(&prog),
             Err(ScheduleError::UnknownTuning { name, .. }) if name == "not-a-tuning"
+        ));
+    }
+
+    #[test]
+    fn live_solve_descriptor_and_steer_cue_are_typed() {
+        let source = concat!(
+            "voice alto on synth = solve { slots 4 of '?'; where [all_different]; plan lex; seed 7 } live horizon 1 bar\n",
+            "on cue 'darker': steer alto post(max_pitch(64))\n",
+        );
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        let descriptor = rendered.live_solvers.get("alto").unwrap();
+        assert_eq!(descriptor.commit_horizon(), rendered.cycle.cycle_ticks());
+        let CueBody::Solver(command) = &rendered.cues["darker"] else {
+            panic!("expected solver cue");
+        };
+        assert_eq!(command.voice(), "alto");
+        assert_eq!(command.edits().len(), 4);
+        let (_handle, horizon) = descriptor.spawn().unwrap();
+        assert_eq!(horizon, rendered.cycle.cycle_ticks());
+    }
+
+    #[test]
+    fn gis_pitch_walk_is_seeded_and_recipe_backed() {
+        let source = concat!(
+            "@seed 23\n",
+            "voice bass on synth = walk bass over :twelve_tet from 48 step { -2:1, 0:2, +2:1 } bounds 36..60 reflect every 1/8\n",
+        );
+        let first = schedule(&parse(source).unwrap()).unwrap();
+        let second = schedule(&parse(source).unwrap()).unwrap();
+        assert_eq!(first.voices["bass"], second.voices["bass"]);
+        assert_eq!(first.voices["bass"].events().len(), 8);
+        assert_eq!(first.voices["bass"].events()[0].pitch(), 48);
+        assert!(
+            first.voices["bass"]
+                .events()
+                .iter()
+                .all(|event| (36..=60).contains(&event.pitch()))
+        );
+        assert_eq!(
+            first.voices["bass"]
+                .events()
+                .iter()
+                .map(MidiEvent::pitch)
+                .collect::<Vec<_>>(),
+            [48, 46, 46, 46, 46, 48, 46, 46]
+        );
+    }
+
+    #[test]
+    fn free_abelian_walk_rejects_scalar_reflect_bounds() {
+        let source = "voice lattice on synth = walk lattice over :ji_5_limit from [0, 0, 0] step { [0, -1, 1]:1, [0, 1, -1]:1 } bounds -3..3 reflect every 1/8\n";
+        assert!(matches!(
+            schedule(&parse(source).unwrap()),
+            Err(ScheduleError::GisWalk { walk, detail })
+                if walk == "lattice"
+                    && detail.contains("coordinate-valued free-abelian walks cannot use scalar bounds")
+        ));
+    }
+
+    #[test]
+    fn plr_groupoid_walk_is_compatible_and_seeded() {
+        let source = concat!(
+            "@seed 23\n@bars 4\n",
+            "voice pads on synth = walk pads over :plr from 'C' step { P:1, L:2, R:2 } every 1 bar\n",
+        );
+        let first = schedule(&parse(source).unwrap()).unwrap();
+        let second = schedule(&parse(source).unwrap()).unwrap();
+        assert_eq!(first.voices["pads"], second.voices["pads"]);
+        let events = first.voices["pads"].events();
+        assert_eq!(events.len(), 12, "four compatible PLR triads, no dead end");
+        assert!(events.chunks_exact(3).all(|triad| {
+            triad[0].start_tick() == triad[1].start_tick()
+                && triad[1].start_tick() == triad[2].start_tick()
+        }));
+    }
+
+    #[test]
+    fn free_abelian_ji_walk_schedules_a_seeded_coordinate_trajectory() {
+        let source = concat!(
+            "@seed 23\n@bars 4\n",
+            "voice lattice on synth = walk lattice over :ji_5_limit from [0, 0, 0] step { [0, 0, 0]:2, [0, 1, -1]:1, [0, -1, 1]:1 } every 1/4\n",
+        );
+        let first = schedule(&parse(source).unwrap()).unwrap();
+        let second = schedule(&parse(source).unwrap()).unwrap();
+        assert_eq!(first.voices["lattice"], second.voices["lattice"]);
+        assert_eq!(first.voices["lattice"].events().len(), 16);
+        assert_eq!(first.voices["lattice"].events()[0].pitch(), 60);
+    }
+
+    #[test]
+    fn gis_walk_reports_scalar_coordinate_mismatches() {
+        let scalar_ji =
+            "voice v on synth = walk v over :ji_5_limit from 0 step { 1:1 } every 1/4\n";
+        assert!(matches!(
+            schedule(&parse(scalar_ji).unwrap()),
+            Err(ScheduleError::GisWalk { detail, .. })
+                if detail.contains("requires a 3-coordinate list start")
+        ));
+        let list_edo = "voice v on synth = walk v over :twelve_tet from [0, 0, 0] step { [1, 0, 0]:1 } every 1/4\n";
+        assert!(matches!(
+            schedule(&parse(list_edo).unwrap()),
+            Err(ScheduleError::GisWalk { detail, .. })
+                if detail.contains("requires a scalar start")
         ));
     }
 
@@ -3501,6 +5984,340 @@ mod tests {
                 .events()
                 .iter()
                 .all(|event| matches!(event.pitch(), 60 | 64))
+        );
+    }
+
+    #[test]
+    fn solve_expression_realizes_distinct_pitches_in_the_active_field() {
+        let source = concat!(
+            "harmony 'changes' = Cmaj7\n",
+            "voice lead on synth = solve { slots 4 of '?d'; where [all_different]; plan lex; seed 7 }\n",
+        );
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        let events = rendered.voices["lead"].events();
+        assert_eq!(events.len(), 4);
+        let pitch_classes = events
+            .iter()
+            .map(|event| event.pitch() % 12)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(pitch_classes.len(), 4);
+        assert!(pitch_classes.iter().all(|pitch_class| {
+            parse_chord_symbol("Cmaj7")
+                .unwrap()
+                .pitch_classes()
+                .contains(pitch_class)
+        }));
+        assert_eq!(
+            events.iter().map(MidiEvent::start_tick).collect::<Vec<_>>(),
+            [0, 480, 960, 1440]
+        );
+    }
+
+    #[test]
+    fn declared_solver_plan_drives_solve_expression() {
+        let source = concat!(
+            "solver s = strategy(var: metric_weight_first, val: weighted_random, explore: dfs(backjump: true), seed: 42)\n",
+            "harmony 'changes' = Cmaj7\n",
+            "voice lead on synth = solve { slots 4 of '?d'; where [all_different]; plan s; seed 7 }\n",
+        );
+        let first = schedule(&parse(source).unwrap()).unwrap();
+        let second = schedule(&parse(source).unwrap()).unwrap();
+        assert_eq!(first.voices["lead"], second.voices["lead"]);
+        assert_eq!(first.voices["lead"].events().len(), 4);
+    }
+
+    #[test]
+    fn solve_chain_refines_a_skeleton_into_a_surface_pattern() {
+        let source = concat!(
+            "harmony 'changes' = Cmaj7\n",
+            "voice lead on synth = solve chain { ",
+            "level skeleton: slots 1 of '?d' where [], plan lex; ",
+            "level surface: elaborate each 1..2 where [neighbor_within(2)], plan lex; }\n",
+        );
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        let events = rendered.voices["lead"].events();
+        assert_eq!(events.len(), 2, "the non-minimum arity branch is selected");
+        assert!(
+            events
+                .windows(2)
+                .all(|pair| pair[0].start_tick() <= pair[1].start_tick())
+        );
+        assert_eq!(events.first().map(MidiEvent::start_tick), Some(0));
+        assert!(events.last().is_some_and(|event| event.start_tick() < 1920));
+    }
+
+    #[test]
+    fn minimize_clause_selects_the_objective_optimizer() {
+        let source = concat!(
+            "voice alto on synth = solve { slots 3 of '?'; ",
+            "where [all_different]; plan lex; seed 0; ",
+            "minimize dist(contour(alto), target [1, 0, 0]) weight 1.0; ",
+            "optimize with branch_bound }\n",
+        );
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        let pitches = rendered.voices["alto"]
+            .events()
+            .iter()
+            .map(MidiEvent::pitch)
+            .collect::<Vec<_>>();
+        assert_eq!(pitches.len(), 3);
+        assert!(pitches.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn interaction_objective_materializes_both_named_voices() {
+        let source = concat!(
+            "voice duo on synth = solve { slots 2 of '?'; where []; plan lex; seed 0; ",
+            "minimize dist(interaction(alto, tenor), recipe 'hocket') weight 1.0; ",
+            "optimize with branch_bound }\n",
+        );
+        let first = schedule(&parse(source).unwrap()).unwrap();
+        let second = schedule(&parse(source).unwrap()).unwrap();
+        assert_eq!(first.voices["duo"], second.voices["duo"]);
+        assert_eq!(first.voices["duo"].events().len(), 4);
+        assert_eq!(
+            first.voices["duo"]
+                .events()
+                .iter()
+                .map(MidiEvent::start_tick)
+                .collect::<Vec<_>>(),
+            [0, 0, 960, 960]
+        );
+    }
+
+    #[test]
+    fn ornament_preserves_its_pitch_bend_stream_in_the_schedule() {
+        let source = concat!(
+            "@tuning 'sruti_22'\n",
+            "voice alap on synth = \"60 64\" |> ornament(:kampita, depth=1, rate=5)\n",
+        );
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        assert!(!rendered.voices["alap"].events().is_empty());
+        let bends = &rendered.pitch_bends["alap"];
+        assert!(!bends.events().is_empty());
+        assert!(bends.events().windows(2).all(|pair| {
+            neume_core::Event::start_tick(&pair[0]) <= neume_core::Event::start_tick(&pair[1])
+        }));
+        assert!(bends.events().iter().all(|bend| bend.channel() == 0));
+    }
+
+    #[test]
+    fn modulation_plan_samples_the_closed_signal_algebra() {
+        let rendered =
+            schedule(&parse("mod wob = lfo freq=1.0 shape=saw depth=1.0\n").unwrap()).unwrap();
+        let plan = &rendered.modulations["wob"];
+        assert!(matches!(&plan.signal, SignalSpec::Saw { .. }));
+        assert_eq!(plan.sample_cc(0.0), 0);
+        assert_eq!(plan.sample_cc(0.25), 32);
+        assert_eq!(plan.sample_cc(0.5), 64);
+    }
+
+    #[test]
+    fn unknown_modulation_shape_is_rejected() {
+        let program = parse("mod wob = lfo freq=1.0 shape=hexagon\n").unwrap();
+        assert!(matches!(
+            schedule(&program),
+            Err(ScheduleError::InvalidModulation { name, detail })
+                if name == "wob" && detail.contains("hexagon")
+        ));
+    }
+
+    #[test]
+    fn named_punctuation_expands_through_the_generic_lens_contract() {
+        let rendered =
+            schedule(&parse("voice tabla on drums = \"\" |> punctuate(:theka_teental)\n").unwrap())
+                .unwrap();
+        let events = rendered.voices["tabla"].events();
+        assert_eq!(events.len(), 16);
+        for phase in 8..12 {
+            let event = events
+                .iter()
+                .find(|event| event.start_tick() == phase * 120)
+                .unwrap();
+            assert_eq!(event.pitch(), 42, "khali phase {phase} must use tin");
+        }
+        assert!(events.iter().any(|event| event.pitch() == 35));
+    }
+
+    #[test]
+    fn named_role_extraction_produces_complementary_voice_parts() {
+        let source = concat!(
+            "let figure = \"60 62 64 65 67 69 71 72\"\n",
+            "voice polos on synth = figure |> role(:kotekan_polos_sangsih, :polos)\n",
+            "voice sangsih on synth = figure |> role(:kotekan_polos_sangsih, :sangsih)\n",
+        );
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        let polos = rendered.voices["polos"]
+            .events()
+            .iter()
+            .map(MidiEvent::start_tick)
+            .collect::<std::collections::BTreeSet<_>>();
+        let sangsih = rendered.voices["sangsih"]
+            .events()
+            .iter()
+            .map(MidiEvent::start_tick)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert!(polos.is_disjoint(&sangsih));
+        assert_eq!(polos.len(), 4);
+        assert_eq!(sangsih.len(), 4);
+        assert_eq!(
+            polos.union(&sangsih).copied().collect::<Vec<_>>(),
+            [0, 240, 480, 720, 960, 1200, 1440, 1680]
+        );
+    }
+
+    #[test]
+    fn named_groove_compiles_into_existing_lenses() {
+        let source = "voice pocket on drums = \"60 62 64 65 67 69 71 72 71 69 67 65 64 62 60 59\" |> groove(:dilla_swing)\n";
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        let starts = rendered.voices["pocket"]
+            .events()
+            .iter()
+            .map(MidiEvent::start_tick)
+            .collect::<Vec<_>>();
+        assert_ne!(starts, (0..16).map(|index| index * 120).collect::<Vec<_>>());
+        assert_eq!(starts[1], 139);
+        assert_eq!(starts[2], 240);
+        assert_eq!(rendered, schedule(&parse(source).unwrap()).unwrap());
+    }
+
+    #[test]
+    fn irama_retains_elaboration_and_records_tempo_directive() {
+        let source = "voice balungan on synth = \"60 62\" |> irama(2)\n";
+        let schedule = schedule(&parse(source).unwrap()).unwrap();
+        assert_eq!(schedule.voices["balungan"].events().len(), 2);
+        assert_eq!(schedule.bpm, DEFAULT_BPM * 2.0);
+        assert_eq!(
+            schedule.tempo_directives["balungan"]
+                .first()
+                .map(|directive| directive.factor),
+            Some(2.0)
+        );
+    }
+
+    #[test]
+    fn irama_directives_compose_within_one_voice() {
+        let source = "voice balungan on synth = \"60 62\" |> irama(2) |> irama(2)\n";
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        assert_eq!(rendered.bpm, DEFAULT_BPM * 4.0);
+        assert_eq!(rendered.tempo_directives["balungan"].len(), 2);
+    }
+
+    #[test]
+    fn conflicting_voice_irama_factors_are_rejected() {
+        let source = concat!(
+            "voice a on synth = \"60\" |> irama(2)\n",
+            "voice b on synth = \"64\" |> irama(3)\n",
+        );
+        assert!(matches!(
+            schedule(&parse(source).unwrap()),
+            Err(ScheduleError::ConflictingTempoDirectives { voices })
+                if voices == "a=2, b=3"
+        ));
+    }
+
+    #[test]
+    fn figure_resolves_cells_and_key_root_fallback_harmony() {
+        let source =
+            "@key 'C minor'\n@root 'C2'\nvoice bass on synth = \"\" |> figure(:walking_4)\n";
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        let events = rendered.voices["bass"].events();
+        assert_eq!(events.len(), 4);
+        assert!(
+            events
+                .iter()
+                .all(|event| [0, 2, 3, 5, 7, 8, 10].contains(&(event.pitch() % 12)))
+        );
+    }
+
+    #[test]
+    fn figure_can_select_one_of_multiple_harmonic_fields() {
+        let source = concat!(
+            "harmony 'c' = Cmaj7\n",
+            "harmony 'db' = Dbmaj7\n",
+            "voice bass on synth = \"\" |> figure(:walking_4, :db)\n",
+        );
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        let db = parse_chord_symbol("Dbmaj7").unwrap();
+        assert!(
+            rendered.voices["bass"]
+                .events()
+                .iter()
+                .all(|event| db.pitch_classes().contains(&(event.pitch() % 12)))
+        );
+    }
+
+    #[test]
+    fn series_infers_edo_from_the_active_tuning() {
+        let inferred = schedule(
+            &parse("@tuning '24edo'\nvoice row on synth = \"48 53 49\" |> series(:t, 1)\n")
+                .unwrap(),
+        )
+        .unwrap();
+        let explicit = schedule(
+            &parse("@tuning '24edo'\nvoice row on synth = \"48 53 49\" |> series(:t, 1, 24)\n")
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(inferred.voices["row"], explicit.voices["row"]);
+    }
+
+    #[test]
+    fn phase_process_reuses_delay_and_preserves_cycle_hierarchy() {
+        let source = "voice phase on synth = \"60\" |> process(:phase, 3, 15)\n";
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        assert_eq!(
+            rendered.voices["phase"]
+                .events()
+                .iter()
+                .map(MidiEvent::start_tick)
+                .collect::<Vec<_>>(),
+            vec![0, 1935, 3870]
+        );
+
+        let observations = (0..2)
+            .map(|cycle| neume_lens::CycleObservation {
+                cycle,
+                offset: i64::from(cycle) * 120,
+                pattern: Pattern::from_events(
+                    [MidiEvent::new(i64::from(cycle) * 120, 60, 60, 100, 0).unwrap()],
+                    "cycle",
+                ),
+                span: 120,
+            })
+            .collect::<Vec<_>>();
+        let trace = neume_lens::ProcessTrace {
+            observations,
+            total_span: 240,
+        };
+        let hierarchy = process_trace_hierarchy(&trace);
+        assert_eq!(
+            neume_hierarchy::events(&hierarchy),
+            trace
+                .observations
+                .iter()
+                .flat_map(|observation| observation.pattern.events().iter().copied())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn rewrite_process_lowers_nested_rule_and_symbol_data() {
+        let source = concat!(
+            "voice lsys on synth = \"60\" |> process(",
+            ":rewrite, [(:A, [:A, :B]), (:B, [:A])], [:A], ",
+            "[(:A, [60]), (:B, [67])], 3)\n",
+        );
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        let events = rendered.voices["lsys"].events();
+        assert_eq!(events.len(), 6);
+        assert_eq!(
+            events.iter().map(MidiEvent::pitch).collect::<Vec<_>>(),
+            [60, 60, 67, 60, 67, 60]
+        );
+        assert_eq!(
+            events.iter().map(MidiEvent::start_tick).collect::<Vec<_>>(),
+            [0, 1920, 2560, 3840, 4480, 5120]
         );
     }
 

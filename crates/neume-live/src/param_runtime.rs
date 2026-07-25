@@ -26,6 +26,7 @@
 //! the caller can surface a diagnostic rather than ship a half-working
 //! mapping.
 
+use neume_core::{SignalSpec, Ticks};
 use neume_dsl::ast::{Expr, KwArg, Stmt};
 use neume_rt::plugin_host::PluginHost;
 use serde::{Deserialize, Serialize};
@@ -199,6 +200,8 @@ pub enum LfoShape {
 }
 
 impl LfoShape {
+    const SIGNAL_PERIOD: Ticks = 1_000_000_000;
+
     fn from_str(s: &str) -> Self {
         match s {
             "saw" => Self::Saw,
@@ -209,24 +212,35 @@ impl LfoShape {
     }
 
     fn sample(self, phase: f64) -> f64 {
-        let p = phase.rem_euclid(1.0);
+        let scaled = phase * Self::SIGNAL_PERIOD as f64;
+        let tick = if scaled.is_nan() {
+            0
+        } else if scaled >= Ticks::MAX as f64 {
+            Ticks::MAX
+        } else if scaled <= Ticks::MIN as f64 {
+            Ticks::MIN
+        } else {
+            scaled.round() as Ticks
+        };
+        self.signal().sample(tick)
+    }
+
+    fn signal(self) -> SignalSpec {
         match self {
-            Self::Sine => (2.0 * std::f64::consts::PI * p).sin(),
-            Self::Saw => 2.0 * p - 1.0,
-            Self::Triangle => {
-                if p < 0.5 {
-                    4.0 * p - 1.0
-                } else {
-                    3.0 - 4.0 * p
-                }
-            }
-            Self::Square => {
-                if p < 0.5 {
-                    1.0
-                } else {
-                    -1.0
-                }
-            }
+            Self::Sine => SignalSpec::Sine {
+                period: Self::SIGNAL_PERIOD,
+                phase: 0.0,
+            },
+            Self::Saw => SignalSpec::Saw {
+                period: Self::SIGNAL_PERIOD,
+            },
+            Self::Triangle => SignalSpec::Tri {
+                period: Self::SIGNAL_PERIOD,
+            },
+            Self::Square => SignalSpec::Square {
+                period: Self::SIGNAL_PERIOD,
+                duty: 0.5,
+            },
         }
     }
 }
@@ -615,6 +629,26 @@ mod tests {
         }
         assert!(lo < 0.05, "lfo sine min too high: {lo}");
         assert!(hi > 0.95, "lfo sine max too low: {hi}");
+    }
+
+    #[test]
+    fn every_lfo_shape_samples_through_the_signal_algebra() {
+        let cases = [
+            (LfoShape::Sine, 0.25, 1.0),
+            (LfoShape::Saw, 0.0, -1.0),
+            (LfoShape::Saw, 0.5, 0.0),
+            (LfoShape::Triangle, 0.0, -1.0),
+            (LfoShape::Triangle, 0.5, 1.0),
+            (LfoShape::Square, 0.0, 1.0),
+            (LfoShape::Square, 0.5, -1.0),
+        ];
+        for (shape, phase, expected) in cases {
+            let actual = shape.sample(phase);
+            assert!(
+                (actual - expected).abs() < 1e-9,
+                "{shape:?} at {phase}: expected {expected}, got {actual}"
+            );
+        }
     }
 
     #[test]

@@ -1,0 +1,6 @@
+@bpm 108
+@bars 1
+
+harmony 'changes' = Cmaj7
+
+voice lead on synth = solve { slots 4 of '?d'; where [all_different]; plan lex; seed 7 }

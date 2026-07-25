@@ -192,7 +192,12 @@ fn lift_rhythm(name: &str) -> Result<Arc<dyn DynCyclicTower>, UnknownRecipe> {
     Ok(rhythm)
 }
 
-fn lift_space(name: &str) -> Result<Arc<dyn DynAbelianGroup>, UnknownRecipe> {
+/// Resolve a free-abelian recipe space by name.
+///
+/// # Errors
+///
+/// Returns [`UnknownRecipe`] when `name` is not a registered space recipe.
+pub fn resolve_space_group(name: &str) -> Result<Arc<dyn DynAbelianGroup>, UnknownRecipe> {
     let space: Arc<dyn DynAbelianGroup> = match name {
         "ji_3_limit" => Arc::new(AbelianGroupAdapter::<FreeAbelian<2>>::new("ji_3_limit")),
         "ji_5_limit" => Arc::new(AbelianGroupAdapter::<FreeAbelian<3>>::new("ji_5_limit")),
@@ -341,7 +346,7 @@ impl FibrationValueRoundTrip for NeumeGenreFibration {
             pitch,
             tuning,
             rhythm: g.rhythm.as_deref().map(lift_rhythm).transpose()?,
-            space: g.space.as_deref().map(lift_space).transpose()?,
+            space: g.space.as_deref().map(resolve_space_group).transpose()?,
         })
     }
 

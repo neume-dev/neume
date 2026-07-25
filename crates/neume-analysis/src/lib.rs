@@ -12,6 +12,7 @@ pub mod analyzer;
 pub mod builtins;
 pub mod laws;
 pub mod objective;
+pub mod search;
 pub mod structural;
 
 pub use analyzer::{
@@ -26,5 +27,10 @@ pub use laws::{DEFAULT_TOLERANCE, EquivarianceViolation, check_equivariance};
 pub use objective::{
     CURRENT_OBJECTIVE_VERSION, DistKind, Objective, ObjectiveError, Target, Term, distance,
     mahalanobis_distance, project_genre_target, score,
+};
+pub use search::{
+    AnalysisSearchObjective, ContourRuns, Interaction, IntervalHistogram, OnsetDensity,
+    RegisterCentroid, SearchAnalysisError, VelocityProfile, interaction_recipe_target,
+    search_analyzer_registry,
 };
 pub use structural::{ReductionAnalyzer, TreeBuilder, TreeFold, skeleton_distance};

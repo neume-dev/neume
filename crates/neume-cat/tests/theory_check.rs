@@ -5,6 +5,7 @@ use neume_cat::instances::cyclic_list_comonad::{
     CoKArr, CycList3, base as cyclic_base, small_carrier as cyclic_carrier,
 };
 use neume_cat::instances::cyclic_tower2::CyclicTower2;
+use neume_cat::instances::ensemble_operad::{EnsembleOp, EnsembleOperad, finite_carrier};
 use neume_cat::instances::free_abelian::FreeAbelian;
 use neume_cat::instances::indiscrete_groupoid::{IndiscreteGroupoid, Mor as IndMor, Obj as IndObj};
 use neume_cat::instances::n_edo::PitchClassN;
@@ -23,10 +24,10 @@ use neume_cat::instances::zn::Zn;
 use neume_cat::laws::{
     applicative_model, check_abelian_group_model, check_applicative_model,
     check_boolean_algebra_model, check_coalgebra_model, check_comonad_model,
-    check_cyclic_tower2_model, check_functor_model, check_gis_model, check_group_action_model,
-    check_group_model, check_groupoid_model, check_monad_model, check_pushout3_model,
-    check_query_pattern_model, check_temporal_media_model, comonad_model, functor_model,
-    monad_model,
+    check_cyclic_tower2_model, check_ensemble_operad_model, check_functor_model, check_gis_model,
+    check_group_action_model, check_group_model, check_groupoid_model, check_monad_model,
+    check_pushout3_model, check_query_pattern_model, check_signal_model,
+    check_temporal_media_model, comonad_model, functor_model, monad_model,
 };
 use neume_cat::traits::{Coalgebra, Functor, Gis, GroupAction, Groupoid, Monad, Operad};
 use panproto_gat::GatError;
@@ -191,6 +192,15 @@ fn query_patterns_satisfy_locality_and_periodicity() {
 }
 
 #[test]
+fn signals_satisfy_pointwise_monoid_laws() {
+    let violations = check_signal_model("FinitePointwiseSignals").expect("check_model");
+    assert!(
+        violations.is_empty(),
+        "signal carrier violates its laws: {violations:#?}"
+    );
+}
+
+#[test]
 fn indiscrete_groupoid_satisfies_groupoid_axioms() {
     // The indiscrete connected groupoid has exactly one morphism per ordered
     // pair of objects. The checker verifies composition only for matching
@@ -317,6 +327,33 @@ fn temporal_media_compose_units() {
         TemporalMedia::compose(&arity2, &[id.clone(), id.clone()]),
         arity2
     );
+}
+
+#[test]
+fn ensemble_operad_satisfies_unit_and_associativity_laws() {
+    let carrier = finite_carrier();
+    let violations = check_ensemble_operad_model("EnsembleOperad", &carrier).expect("check_model");
+    assert!(
+        violations.is_empty(),
+        "EnsembleOperad violates operad axioms: {violations:#?}"
+    );
+}
+
+#[test]
+fn ensemble_operad_nested_composition_is_associative_in_practice() {
+    let outer = EnsembleOp::scheme("kotekan", ["polos", "sangsih"]).unwrap();
+    let middle = EnsembleOp::scheme("doubling", ["low", "high"]).unwrap();
+    let inner = EnsembleOp::scheme("register", ["principal", "shadow"]).unwrap();
+
+    let first = EnsembleOperad::compose(&outer, &[middle.clone(), middle.clone()]);
+    let left = EnsembleOperad::compose(
+        &first,
+        &[inner.clone(), inner.clone(), inner.clone(), inner.clone()],
+    );
+
+    let refined_middle = EnsembleOperad::compose(&middle, &[inner.clone(), inner.clone()]);
+    let right = EnsembleOperad::compose(&outer, &[refined_middle.clone(), refined_middle]);
+    assert_eq!(left, right);
 }
 
 #[test]

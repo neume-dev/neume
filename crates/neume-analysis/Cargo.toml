@@ -18,6 +18,7 @@ neume-cat = { path = "../neume-cat" }
 neume-core = { path = "../neume-core" }
 neume-features = { path = "../neume-features" }
 neume-genres = { path = "../neume-genres" }
+neume-solve = { path = "../neume-solve" }
 neume-hierarchy = { path = "../neume-hierarchy" }
 serde = { workspace = true }
 serde_json = { workspace = true }

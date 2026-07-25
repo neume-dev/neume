@@ -175,6 +175,7 @@ fn stmt_label(stmt: &Stmt) -> String {
         Stmt::ModuleDecl { name, .. } => format!("module {name}"),
         Stmt::CueDecl { name, .. } => format!("cue '{name}'"),
         Stmt::OnCueDecl { name, .. } => format!("on cue '{name}'"),
+        Stmt::SolverDecl { name, .. } => format!("solver {name}"),
         Stmt::ConstraintDecl { name, .. } => format!("constraint {name}"),
         Stmt::ZoomBlock { .. } => "zoom ...".to_owned(),
         Stmt::HookDecl { event, .. } => format!("hook {event}"),

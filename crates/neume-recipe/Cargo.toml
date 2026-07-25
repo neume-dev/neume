@@ -16,8 +16,10 @@ workspace = true
 neume-cat    = { path = "../neume-cat" }
 neume-core   = { path = "../neume-core" }
 neume-genres = { path = "../neume-genres" }
+neume-stoch  = { path = "../neume-stoch" }
 neume-synth  = { path = "../neume-synth" }
 panproto-gat = { workspace = true }
+serde        = { workspace = true }
 thiserror     = { workspace = true }
 
 [dev-dependencies]

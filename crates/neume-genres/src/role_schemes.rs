@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use neume_cat::instances::ensemble_operad::EnsembleOp;
 use neume_core::{CycleForm, StrokeClass};
 use neume_lens::{LensArg, RoleRule, RoleScheme, RoleSpec};
 
@@ -76,6 +77,15 @@ pub static ROLE_SCHEMES: LazyLock<HashMap<&'static str, RoleScheme>> = LazyLock:
 #[must_use]
 pub fn role_scheme(name: &str) -> Option<&'static RoleScheme> {
     ROLE_SCHEMES.get(name)
+}
+
+/// Lift a named role scheme into the certified ensemble operad.
+///
+/// The returned operation has one open input per role, in registry order.
+#[must_use]
+pub fn role_scheme_operation(name: &str) -> Option<EnsembleOp> {
+    let scheme = role_scheme(name)?;
+    EnsembleOp::scheme(name, scheme.roles.iter().map(|role| role.name.clone())).ok()
 }
 
 /// Expand one registered role to the mechanism-only `role` lens contract.
@@ -239,5 +249,21 @@ mod tests {
                         LensArg::Int(0)
                     ] if neighbor == "neighbor"))
         ));
+    }
+
+    #[test]
+    fn every_role_scheme_lifts_to_an_operad_operation() {
+        for (name, scheme) in ROLE_SCHEMES.iter() {
+            let operation = role_scheme_operation(name).expect("registry roles are unique");
+            assert_eq!(operation.arity(), scheme.roles.len());
+            assert_eq!(
+                operation.role_paths(),
+                scheme
+                    .roles
+                    .iter()
+                    .map(|role| role.name.clone())
+                    .collect::<Vec<_>>()
+            );
+        }
     }
 }

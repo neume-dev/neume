@@ -17,16 +17,19 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-genres/0.1.0")]
 
+pub mod activation_views;
 pub mod bass_cells;
 pub mod compose;
 pub mod conflict_policies;
 pub mod control_recipes;
+pub mod figuration;
 pub mod form_recipes;
 pub mod genre;
 pub mod groove_recipes;
 pub mod groove_templates;
 pub mod harmony_recipes;
 pub mod interaction_recipes;
+pub mod modes;
 pub mod motif_recipes;
 pub mod pitch_recipes;
 pub mod positions;
@@ -35,9 +38,13 @@ pub mod registry;
 pub mod rhythm_recipes;
 pub mod role_schemes;
 pub mod rule_sets;
+pub mod solver_plans;
 pub mod space_recipes;
 pub mod timbre_recipes;
 
+pub use crate::activation_views::{
+    punctuation_names, punctuation_view, role_scheme_names, role_scheme_view,
+};
 pub use crate::bass_cells::{
     BassCell, DEEPTECH_CELLS, DEEPTECH_SPARSE_CELLS, VelTier, deeptech_cell, deeptech_sparse_cell,
 };
@@ -49,12 +56,17 @@ pub use crate::conflict_policies::{
     ConflictPolicy, PolicyError, apply_policy, list_policies, policy, register_policy,
 };
 pub use crate::control_recipes::{CONTROL_RECIPES, control_recipe};
+pub use crate::figuration::{FIGURATION_CELLS, figuration_cell};
 pub use crate::form_recipes::{FORM_RECIPES, form_recipe};
 pub use crate::genre::{DEFAULT_GENRE, GENRES, Genre, genre, list_genres};
-pub use crate::groove_recipes::{GROOVE_RECIPES, groove_recipe};
+pub use crate::groove_recipes::{GROOVE_RECIPES, groove_lens_chain, groove_recipe};
 pub use crate::groove_templates::{GROOVE_TEMPLATES, groove_template};
 pub use crate::harmony_recipes::{HARMONY_RECIPES, harmony_recipe};
 pub use crate::interaction_recipes::{INTERACTION_RECIPES, interaction_recipe};
+pub use crate::modes::{
+    DegreeRole, MODAL_FRAMES, ModalFrame, ModalFrameError, ModalRecipeAdapter, modal_frame,
+    modal_frame_for_recipe, tuning_degree_count,
+};
 pub use crate::motif_recipes::{MOTIF_RECIPES, motif_recipe};
 pub use crate::pitch_recipes::{PITCH_RECIPES, pitch_recipe};
 pub use crate::positions::{
@@ -67,7 +79,8 @@ pub use crate::punctuation::{
 };
 pub use crate::registry::{GenreLayerInfo, GenreRegistry, PackError, PackReport, RecipeBundle};
 pub use crate::rhythm_recipes::{RHYTHM_RECIPES, rhythm_recipe};
-pub use crate::role_schemes::{ROLE_SCHEMES, role_lens_args, role_scheme};
+pub use crate::role_schemes::{ROLE_SCHEMES, role_lens_args, role_scheme, role_scheme_operation};
 pub use crate::rule_sets::{RULE_SETS, list_rule_sets, rule_set};
+pub use crate::solver_plans::{SOLVER_PLANS, solver_plan};
 pub use crate::space_recipes::{SPACE_RECIPES, space_recipe};
 pub use crate::timbre_recipes::{TIMBRE_RECIPES, timbre_recipe};

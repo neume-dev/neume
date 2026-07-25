@@ -425,7 +425,7 @@ impl App {
             .position(|track| track.name == EVAL_NAME)
             .unwrap_or_else(|| {
                 let mut track = neume_live::Track::midi(EVAL_NAME, session.scene_count());
-                track.output = String::from("synth:default");
+                track.output = String::from("synth:default").into();
                 session.add_track(track)
             });
         let loop_ticks = music
@@ -3109,11 +3109,30 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
         Command::Play => runtime.play(),
         Command::Stop => runtime.stop(),
         Command::Rewind => runtime.rewind(),
-        Command::SeekToBar { bar } => runtime.seek_to_bar(bar),
+        Command::SeekToBar { bar } => {
+            if let Err(error) = runtime.seek_to_bar(bar) {
+                snapshot.push_message(format!("seek rejected: {error}"), true);
+            }
+        }
         Command::SetBpm(bpm) => runtime.set_bpm(bpm),
         Command::SetTempoMap(map) => runtime.set_tempo_map(map),
         Command::SetMeter(beats_per_bar, beat_unit) => {
             runtime.set_meter(beats_per_bar, beat_unit);
+        }
+        Command::SteerSolver { command } => {
+            for edit in command.edits() {
+                if let Err(error) = runtime.edit_anytime_solver(command.voice(), edit) {
+                    snapshot.push_message(format!("solver steer failed: {error}"), true);
+                }
+            }
+        }
+        Command::RetractSolverConstraint {
+            voice,
+            constraint_id,
+        } => {
+            if let Err(error) = runtime.retract_anytime_constraint(&voice, constraint_id) {
+                snapshot.push_message(format!("solver retract failed: {error}"), true);
+            }
         }
         Command::LoadProgram { program, name } => {
             // Build a session + plugin sidecar on the UI thread, then

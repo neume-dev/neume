@@ -1,0 +1,4 @@
+@bpm 96
+@bars 1
+
+voice row on synth = "" |> row([0, 2, 1, 5, 4, 8, 7, 9, 3, 6, 10, 11], 120, 60) |> series(:ri, 5)

@@ -17,9 +17,9 @@ workspace = true
 neume-cat = { path = "../neume-cat" }
 neume-core = { path = "../neume-core" }
 num-rational = { workspace = true }
+panproto-gat = { workspace = true }
 rand_chacha = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]
-panproto-gat = { workspace = true }
 proptest = { workspace = true }

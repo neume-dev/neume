@@ -24,6 +24,7 @@ pub mod lens_laws;
 pub mod macros;
 pub mod mini;
 pub mod module_merge;
+pub mod objective_solve;
 pub mod resolver;
 pub mod schedule;
 pub mod theory;
@@ -46,9 +47,10 @@ pub use crate::mini::{
     parse_mini, parse_mini_ast, resolve_token,
 };
 pub use crate::schedule::{
-    AutomationPlan, DEFAULT_BPM, DEFAULT_PPQ, LensApplicationTrace, ModulationPlan, PushoutTrace,
-    RenderTrace, Schedule, ScheduleError, SectionPlan, TempoPoint, TempoRamp, TracedSchedule,
-    meter_bar_ticks, schedule, schedule_meter, schedule_traced, schedule_traced_with_registry,
+    AutomationPlan, CueBody, DEFAULT_BPM, DEFAULT_PPQ, LensApplicationTrace, LiveSolverBuildError,
+    LiveSolverDescriptor, ModulationPlan, PushoutTrace, RenderTrace, Schedule, ScheduleError,
+    SectionPlan, SolverCueCommand, TempoPoint, TempoRamp, TracedSchedule, meter_bar_ticks,
+    schedule, schedule_meter, schedule_traced, schedule_traced_with_registry,
     schedule_with_registry,
 };
 pub use crate::unparse::unparse;

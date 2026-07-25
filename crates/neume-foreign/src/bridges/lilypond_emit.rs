@@ -333,7 +333,7 @@ pub fn articulation_to_lilypond_tokens(art: Articulation) -> Option<Vec<Lilypond
         Articulation::Mordent => Some(vec![LilypondToken::escaped("\\mordent")]),
         Articulation::Fermata => Some(vec![LilypondToken::escaped("\\fermata")]),
         Articulation::Glissando => Some(vec![LilypondToken::escaped("\\glissando")]),
-        Articulation::Grace(_) => None,
+        Articulation::Grace(_) | Articulation::Ornament(_) => None,
     }
 }
 
@@ -391,7 +391,8 @@ pub fn articulation_to_lilypond_marks(art: Articulation) -> Option<Vec<&'static 
         | Articulation::Turn
         | Articulation::Mordent
         | Articulation::Fermata
-        | Articulation::Glissando => None,
+        | Articulation::Glissando
+        | Articulation::Ornament(_) => None,
     }
 }
 
@@ -461,11 +462,11 @@ pub fn annotated_pattern_to_lilypond(
         // Grace prefix(es): emit a `\grace <pitch>8` block before the
         // host note for every Grace articulation in the decoration.
         for art in ev.decoration.articulations() {
-            if let Articulation::Grace(g_pitch) = *art {
-                if g_pitch > 127 {
-                    return Err(LilypondEmitError::UnsupportedPitch(g_pitch));
+            if let Articulation::Grace(g_pitch) = art {
+                if *g_pitch > 127 {
+                    return Err(LilypondEmitError::UnsupportedPitch(*g_pitch));
                 }
-                for tok in grace_prefix_tokens(g_pitch) {
+                for tok in grace_prefix_tokens(*g_pitch) {
                     builder = emit_token(builder, &tok, &mut tok_counter)?;
                 }
             }
@@ -504,7 +505,7 @@ pub fn annotated_pattern_to_lilypond(
             if matches!(art, Articulation::Grace(_)) {
                 continue;
             }
-            let toks = articulation_to_lilypond_tokens(*art).ok_or_else(|| {
+            let toks = articulation_to_lilypond_tokens(art.clone()).ok_or_else(|| {
                 LilypondEmitError::Emit(format!("articulation {art:?} has no Lilypond encoding"))
             })?;
             for tok in &toks {

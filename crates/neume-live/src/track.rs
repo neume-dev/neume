@@ -1,5 +1,6 @@
 //! Tracks: rows in the session matrix.
 
+use neume_rt::Destination;
 use neume_rt::clip_player::ClipSource;
 use serde::{Deserialize, Serialize};
 
@@ -90,7 +91,7 @@ pub struct Track {
     pub clip_slots: Vec<Option<Clip>>,
     /// Output destination identifier. For MIDI tracks this names a
     /// MIDI port substring; for audio tracks a sink id.
-    pub output: String,
+    pub output: Destination,
     /// MIDI channel `0..=15` (only consulted for MIDI tracks).
     pub midi_channel: u8,
     /// Volume in dB. `0.0` is unity.
@@ -133,15 +134,15 @@ pub struct Track {
 pub type DrumMods = neume_synth::DrumModifiers;
 
 impl Track {
-    /// Construct an empty MIDI track with the given name and slot
-    /// count. Output defaults to broadcast (`""`); channel to 0.
+    /// Construct an empty MIDI track with the given name and slot count.
+    /// Output defaults to the pre-interned track name; channel defaults to 0.
     #[must_use]
     pub fn midi(name: &str, slots: usize) -> Self {
         Self {
             name: name.to_owned(),
             kind: TrackKind::Midi,
             clip_slots: vec![None; slots],
-            output: String::new(),
+            output: Destination::intern(name),
             midi_channel: 0,
             volume_db: 0.0,
             pan: 0.0,
@@ -161,7 +162,7 @@ impl Track {
             name: name.to_owned(),
             kind: TrackKind::Audio,
             clip_slots: vec![None; slots],
-            output: String::new(),
+            output: Destination::intern(name),
             midi_channel: 0,
             volume_db: 0.0,
             pan: 0.0,
@@ -184,7 +185,7 @@ impl Track {
             name: name.to_owned(),
             kind: TrackKind::Send,
             clip_slots: Vec::new(),
-            output: String::new(),
+            output: Destination::EMPTY,
             midi_channel: 0,
             volume_db: 0.0,
             pan: 0.0,
@@ -206,7 +207,7 @@ impl Track {
             name: name.to_owned(),
             kind: TrackKind::Master,
             clip_slots: Vec::new(),
-            output: String::new(),
+            output: Destination::EMPTY,
             midi_channel: 0,
             volume_db: 0.0,
             pan: 0.0,

@@ -9,7 +9,138 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use neume_core::ticks::Ticks;
 use neume_features::{DeviationKind, GrooveDeterminism, GrooveFeatures};
+use neume_lens::LensArg;
+
+const MILLIS_PER_MINUTE: f64 = 60_000.0;
+const SECONDS_PER_MINUTE: f64 = 60.0;
+
+fn rounded_i32(value: f64) -> i32 {
+    if !value.is_finite() {
+        return 0;
+    }
+    value
+        .round()
+        .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+}
+
+fn rounded_u32(value: f64) -> u32 {
+    if !value.is_finite() || value <= 0.0 {
+        return 0;
+    }
+    value.round().min(f64::from(u32::MAX)) as u32
+}
+
+fn ticks_per_millisecond(bpm: f64, ppq: u32) -> f64 {
+    if !bpm.is_finite() || bpm <= 0.0 || ppq == 0 {
+        return 0.0;
+    }
+    bpm * f64::from(ppq) / MILLIS_PER_MINUTE
+}
+
+fn stable_seed(name: &str, lens_name: &str) -> u32 {
+    // FNV-1a makes the stochastic recipes reproducible without relying on
+    // `DefaultHasher`, whose output is deliberately unspecified.
+    name.bytes()
+        .chain([b':'])
+        .chain(lens_name.bytes())
+        .fold(0x811c_9dc5_u32, |hash, byte| {
+            (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+        })
+}
+
+fn push_pull_args(offset_ticks: i32, ppq: u32, grid: Ticks) -> Vec<LensArg> {
+    let grid = grid.max(1);
+    let bar_ticks = i64::from(ppq.max(1)) * 4;
+    let positions = bar_ticks.div_euclid(grid).max(1);
+    let offsets = (0..positions)
+        .map(|position| {
+            LensArg::Tuple(vec![
+                LensArg::UInt(position.min(i64::from(u32::MAX)) as u32),
+                LensArg::Int(offset_ticks),
+            ])
+        })
+        .collect();
+    vec![
+        LensArg::List(offsets),
+        LensArg::Int(grid.min(i64::from(i32::MAX)) as i32),
+    ]
+}
+
+/// Compile a descriptive groove recipe into existing registered lens calls.
+///
+/// Invocations always appear in the order `swing`, `push_pull`, `humanize`,
+/// then `vinyl_drift`, omitting stages for which the recipe has no physical
+/// parameter. Millisecond quantities use the active tempo and PPQ. Swing
+/// ratios describe the first subdivision's share of a two-grid pair, so the
+/// delayed subdivision moves by `(2 * ratio - 1) * grid` ticks.
+///
+/// Vinyl-drift depth is expressed as a fraction of the active grid, while its
+/// period is converted from seconds to ticks. The zero in the middle argument
+/// is the existing optional seed slot.
+#[must_use]
+pub fn groove_lens_chain(
+    recipe: &GrooveFeatures,
+    bpm: f64,
+    ppq: u32,
+    grid: Ticks,
+) -> Vec<(String, Vec<LensArg>)> {
+    let mut chain = Vec::with_capacity(4);
+    let active_grid = grid.max(1);
+
+    if recipe.has_swing
+        && let Some(ratio) = recipe.swing_ratio
+    {
+        let offset = rounded_i32((ratio.clamp(0.0, 1.0) * 2.0 - 1.0) * active_grid as f64);
+        chain.push((
+            "swing".to_owned(),
+            vec![
+                LensArg::Int(offset),
+                LensArg::Int(active_grid.min(i64::from(i32::MAX)) as i32),
+            ],
+        ));
+    }
+
+    if let Some(offset_ms) = recipe.offset_ms {
+        let offset = rounded_i32(offset_ms * ticks_per_millisecond(bpm, ppq));
+        chain.push((
+            "push_pull".to_owned(),
+            push_pull_args(offset, ppq, active_grid),
+        ));
+    }
+
+    if let Some(jitter_ms) = recipe.jitter_stddev_ms {
+        let timing = rounded_u32(jitter_ms.abs() * ticks_per_millisecond(bpm, ppq));
+        chain.push((
+            "humanize".to_owned(),
+            vec![
+                LensArg::UInt(timing),
+                LensArg::UInt(0),
+                LensArg::UInt(stable_seed(&recipe.name, "humanize")),
+            ],
+        ));
+    }
+
+    if let (Some(period_seconds), Some(depth)) =
+        (recipe.drift_period_seconds, recipe.drift_depth_pct)
+    {
+        let period_ticks = rounded_u32(
+            period_seconds.max(0.0) * bpm.max(0.0) * f64::from(ppq) / SECONDS_PER_MINUTE,
+        );
+        let amount = rounded_u32(active_grid as f64 * depth.abs());
+        chain.push((
+            "vinyl_drift".to_owned(),
+            vec![
+                LensArg::UInt(amount),
+                LensArg::UInt(0),
+                LensArg::UInt(period_ticks),
+            ],
+        ));
+    }
+
+    chain
+}
 
 fn build(
     name: &str,
@@ -214,6 +345,120 @@ pub fn groove_recipe(name: &str) -> Option<&'static GrooveFeatures> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dilla_swing_compiles_to_exact_sixteenth_offset() {
+        let recipe = groove_recipe("dilla_swing").unwrap();
+
+        assert_eq!(
+            groove_lens_chain(recipe, 120.0, 480, 120),
+            vec![(
+                "swing".to_owned(),
+                vec![LensArg::Int(19), LensArg::Int(120)],
+            )]
+        );
+    }
+
+    #[test]
+    fn vinyl_drift_compiles_period_and_depth_into_tick_amplitude() {
+        let recipe = groove_recipe("vinyl_drift").unwrap();
+        let chain = groove_lens_chain(recipe, 120.0, 480, 120);
+
+        assert_eq!(chain.len(), 1);
+        assert_eq!(chain[0].0, "vinyl_drift");
+        // Thirty percent of a 120-tick grid is a 36-tick amplitude. Eight
+        // seconds at 120 BPM and 480 PPQ is a 7,680-tick period.
+        assert_eq!(
+            chain[0].1,
+            [LensArg::UInt(36), LensArg::UInt(0), LensArg::UInt(7_680),]
+        );
+    }
+
+    #[test]
+    fn combined_swing_and_lag_chain_has_deterministic_contents() {
+        let recipe = GrooveFeatures {
+            name: "swung_lag".to_owned(),
+            deviation_kind: DeviationKind::VoiceSpecificLag,
+            determinism: GrooveDeterminism::Deterministic,
+            has_swing: true,
+            swing_ratio: Some(0.625),
+            has_lag: true,
+            offset_ms: Some(12.5),
+            ..Default::default()
+        };
+
+        assert_eq!(
+            groove_lens_chain(&recipe, 120.0, 480, 120),
+            vec![
+                (
+                    "swing".to_owned(),
+                    vec![LensArg::Int(30), LensArg::Int(120)],
+                ),
+                (
+                    "push_pull".to_owned(),
+                    vec![
+                        LensArg::List(
+                            (0..16)
+                                .map(|position| LensArg::Tuple(vec![
+                                    LensArg::UInt(position),
+                                    LensArg::Int(12),
+                                ]))
+                                .collect(),
+                        ),
+                        LensArg::Int(120),
+                    ],
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn all_physical_stages_follow_the_canonical_order() {
+        let recipe = GrooveFeatures {
+            name: "full_chain".to_owned(),
+            deviation_kind: DeviationKind::VoiceSpecificJitter,
+            determinism: GrooveDeterminism::Stochastic,
+            has_swing: true,
+            swing_ratio: Some(0.6),
+            has_lag: true,
+            offset_ms: Some(10.0),
+            jitter_stddev_ms: Some(5.0),
+            drift_period_seconds: Some(4.0),
+            drift_depth_pct: Some(0.1),
+            ..Default::default()
+        };
+
+        let names = groove_lens_chain(&recipe, 100.0, 480, 120)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["swing", "push_pull", "humanize", "vinyl_drift"]);
+    }
+
+    #[test]
+    fn invalid_clock_values_do_not_produce_unbounded_arguments() {
+        let recipe = GrooveFeatures {
+            name: "invalid_clock".to_owned(),
+            jitter_stddev_ms: Some(8.0),
+            offset_ms: Some(12.0),
+            drift_period_seconds: Some(8.0),
+            drift_depth_pct: Some(0.3),
+            ..Default::default()
+        };
+
+        let chain = groove_lens_chain(&recipe, f64::NAN, 0, 0);
+        assert_eq!(
+            chain[0].1[0],
+            LensArg::List(vec![
+                LensArg::Tuple(vec![LensArg::UInt(0), LensArg::Int(0)]),
+                LensArg::Tuple(vec![LensArg::UInt(1), LensArg::Int(0)]),
+                LensArg::Tuple(vec![LensArg::UInt(2), LensArg::Int(0)]),
+                LensArg::Tuple(vec![LensArg::UInt(3), LensArg::Int(0)]),
+            ])
+        );
+        assert_eq!(chain[1].1[0], LensArg::UInt(0));
+        assert_eq!(chain[2].1[0], LensArg::UInt(0));
+    }
 
     #[test]
     fn groove_recipes_registered_count() {

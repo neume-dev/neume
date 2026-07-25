@@ -1,0 +1,6 @@
+@bpm 84
+@bars 1
+@scale 'rast'
+@tuning 'maqam_24edo'
+
+voice taqsim on synth = "60 62 64 65 67 69 71 72" |> quantize(:rast)

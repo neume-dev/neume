@@ -38,9 +38,11 @@ pub mod plugin_window;
 pub mod pulse;
 pub mod retune;
 pub mod scheduler;
+pub mod signal_events;
 pub mod stream_source;
 pub mod tempo_map;
 pub mod transport;
+pub mod voice_clock;
 pub mod vst3_host;
 pub mod vst3_preset;
 
@@ -83,12 +85,14 @@ pub use retune::{ChannelPool, RetuneError, retune, try_retune};
 /// [`rosc::OscMessage`] values that flow through [`osc_out::OscSink`]
 /// without taking a direct dependency.
 pub use rosc;
-pub use scheduler::{DispatchedEvent, SchedEvent, Scheduler};
+pub use scheduler::{Destination, DispatchedEvent, SchedEvent, Scheduler};
+pub use signal_events::{signal_to_cc, signal_to_channel_pressure, signal_to_pitch_bend};
 pub use stream_source::StreamSource;
 pub use tempo_map::{ActiveRamp, RampSegment, TempoCurve, TempoMap, TempoPoint};
 pub use transport::{
     BlockAdvance, DEFAULT_BPM, DEFAULT_PPQ, DEFAULT_SAMPLE_RATE, Transport, frames_to_ticks,
     ticks_to_frames,
 };
+pub use voice_clock::{ClockTransferError, ClockedSource, TRANSFER_HORIZON_TICKS, VoiceClock};
 pub use vst3_host::Vst3Host;
 pub use vst3_preset::{PresetError, Vst3Preset, load_vst3_preset, parse_vst3_preset};

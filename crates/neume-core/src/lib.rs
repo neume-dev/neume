@@ -31,7 +31,9 @@ pub mod sample_bank;
 pub mod schema;
 pub mod section;
 pub mod section_metadata;
+pub mod signal;
 pub mod source_span;
+pub mod tempo_directive;
 pub mod ticks;
 pub mod time_pattern;
 pub mod timeline;
@@ -41,8 +43,9 @@ pub mod warp;
 pub use crate::album::Album;
 pub use crate::annotated_event::AnnotatedMidiEvent;
 pub use crate::articulation::{
-    Articulation, EventDecoration, NotationHint, Side, articulation_duration_factor,
-    articulation_velocity_bump, decoration_duration_factor, decoration_velocity_bump,
+    Articulation, EventDecoration, NotationHint, OrnamentGesture, OrnamentRef, Side,
+    articulation_duration_factor, articulation_velocity_bump, decoration_duration_factor,
+    decoration_velocity_bump,
 };
 pub use crate::composition::Composition;
 pub use crate::context::{HarmonicContext, RhythmicContext};
@@ -68,7 +71,9 @@ pub use crate::schema::{
 };
 pub use crate::section::Section;
 pub use crate::section_metadata::SectionMetadata;
+pub use crate::signal::{CcEvent, SegPoint, SignalSpec, VoiceField};
 pub use crate::source_span::SourceSpan;
+pub use crate::tempo_directive::TempoDirective;
 pub use crate::ticks::{BAR, EIGHTH, HALF, Meter, PPQ, QUARTER, SIXTEENTH, Ticks, WHOLE};
 pub use crate::time_pattern::{Patternable, StreamQuery, StreamStep, TimePattern};
 pub use crate::timeline::{Bpm, TickRange, TimelineError, TimelineMeter, TimelineSegment};

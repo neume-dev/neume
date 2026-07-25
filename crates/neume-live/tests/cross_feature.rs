@@ -177,7 +177,7 @@ fn offline_options() -> RuntimeOptions {
 fn drum_session() -> Session {
     let mut s = Session::new("xfeature");
     let mut t = Track::midi("kick", 0);
-    t.output = String::new();
+    t.output = String::new().into();
     let pattern = Pattern::from_events(
         [
             neume_core::MidiEvent::new(0, 240, 36, 100, 9).unwrap(),

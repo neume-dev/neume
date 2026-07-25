@@ -61,8 +61,8 @@ impl crate::registry::Lens for Octave {
     }
 }
 
-/// `delay(bars: i32)` -- shift the pattern forward by `bars` bars; the span
-/// grows by the offset so subsequent `>>` concatenations stay synced.
+/// `delay(amount: i32, unit?: :bars|:beats|:ticks)` -- shift the pattern
+/// forward; the span grows by the offset so concatenations stay synced.
 pub struct Delay;
 impl crate::registry::Lens for Delay {
     fn name(&self) -> &str {
@@ -74,9 +74,35 @@ impl crate::registry::Lens for Delay {
         args: &[LensArg],
         ctx: &LensCtx,
     ) -> Result<(Pattern<MidiEvent>, Ticks), LensError> {
-        let bars = expect_i32(args, 0, self.name())?;
-        let offset = bars_to_ticks(bars, ctx.bar_ticks());
-        Ok((p.shift(offset), ctx.span + offset))
+        let amount = expect_i32(args, 0, self.name())?;
+        let (offset, extends_span) = match args.get(1) {
+            None => (bars_to_ticks(amount, ctx.bar_ticks()), true),
+            Some(LensArg::Symbol(unit) | LensArg::Str(unit)) if unit == "bars" => {
+                (bars_to_ticks(amount, ctx.bar_ticks()), true)
+            }
+            Some(LensArg::Symbol(unit) | LensArg::Str(unit)) if unit == "beats" => (
+                Ticks::from(amount).saturating_mul(Ticks::from(ctx.ppq)),
+                true,
+            ),
+            Some(LensArg::Symbol(unit) | LensArg::Str(unit)) if unit == "ticks" => {
+                (Ticks::from(amount), false)
+            }
+            Some(other) => {
+                return Err(LensError::BadArg {
+                    lens: self.name().to_owned(),
+                    position: 1,
+                    message: format!("expected :bars, :beats, or :ticks, got {other:?}"),
+                });
+            }
+        };
+        Ok((
+            p.shift(offset),
+            if extends_span {
+                ctx.span + offset
+            } else {
+                ctx.span
+            },
+        ))
     }
 }
 
@@ -273,7 +299,13 @@ impl crate::registry::Lens for VinylDrift {
     ) -> Result<(Pattern<MidiEvent>, Ticks), LensError> {
         let amount = expect_u32(args, 0, self.name())?;
         let seed = Some(ctx.stochastic_seed(self.name(), opt_u64(args, 1)));
-        Ok((crate::timing::apply_vinyl_drift(p, amount, seed), ctx.span))
+        let period = opt_u64(args, 2)
+            .and_then(|value| Ticks::try_from(value).ok())
+            .unwrap_or(0);
+        Ok((
+            crate::timing::apply_vinyl_drift_periodic(p, amount, seed, period),
+            ctx.span,
+        ))
     }
 }
 
@@ -711,6 +743,17 @@ pub fn default_registry() -> LensRegistry {
     reg.insert(Arc::new(crate::chord::Chord));
     reg.insert(Arc::new(crate::punctuate::Punctuate));
     reg.insert(Arc::new(crate::interlock::Role));
+    reg.insert(Arc::new(crate::solve::Solve));
+    reg.insert(Arc::new(crate::euclid::Euclid));
+    reg.insert(Arc::new(crate::euclid::Onsets));
+    reg.insert(Arc::new(crate::series::Row));
+    reg.insert(Arc::new(crate::series::SeriesTransform));
+    reg.insert(Arc::new(crate::quantize::Quantize));
+    reg.insert(Arc::new(crate::quantize::ModeWalk));
+    reg.insert(Arc::new(crate::laya::Laya));
+    reg.insert(Arc::new(crate::laya::Irama));
+    reg.insert(Arc::new(crate::figuration::Figure));
+    reg.insert(Arc::new(crate::ornament::Ornament));
     reg
 }
 
@@ -812,6 +855,22 @@ mod tests {
         let p: Pattern<MidiEvent> = Pattern::from_events([ev(0, 60)], "p");
         let (_out, span) = reg.apply("delay", &p, &[LensArg::Int(2)], &ctx()).unwrap();
         assert_eq!(span, ctx().span + Ticks::from(2) * ctx().bar_ticks());
+    }
+
+    #[test]
+    fn delay_accepts_tick_units_for_process_phasing() {
+        let reg = default_registry();
+        let pattern = Pattern::from_events([ev(0, 60)], "p");
+        let (shifted, span) = reg
+            .apply(
+                "delay",
+                &pattern,
+                &[LensArg::Int(15), LensArg::Symbol("ticks".to_owned())],
+                &ctx(),
+            )
+            .unwrap();
+        assert_eq!(shifted.events()[0].start_tick(), 15);
+        assert_eq!(span, BAR);
     }
 
     #[test]

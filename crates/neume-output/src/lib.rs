@@ -16,7 +16,7 @@ pub mod rpp;
 pub use crate::control::{ControlEvent, ControlPattern};
 pub use crate::midi::{
     MidiMetadata, MidiWriteError, TempoChange, write_midi, write_midi_with_metadata,
-    write_multi_voice_midi,
+    write_midi_with_metadata_and_bends, write_multi_voice_midi,
 };
 pub use crate::mpe::{MpeWriteError, write_mpe, write_mpe_with_metadata};
 pub use crate::musicxml::{

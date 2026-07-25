@@ -250,7 +250,7 @@ mod tests {
             channel: 0,
             key: 60,
             velocity: 100,
-            destination: dest.to_owned(),
+            destination: dest.to_owned().into(),
         }
     }
 

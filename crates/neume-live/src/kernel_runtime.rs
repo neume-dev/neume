@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, VecDeque};
 use neume_core::ticks::{QUARTER, Ticks};
 use neume_dsl::ast::{HandlerClause, ImprovState};
 use neume_dsl::kernel::{Kernel, Value, eval_value};
-use neume_rt::scheduler::SchedEvent;
+use neume_rt::scheduler::{Destination, SchedEvent};
 
 /// Default capacity for the per-kernel event FIFO. The audio thread
 /// drains the FIFO once per block, so this only needs to absorb a
@@ -142,7 +142,7 @@ impl RuntimeKernel {
     /// (or first-declared handler) and push any resulting events onto
     /// the pending FIFO with the given `destination`. A kernel with no
     /// bound voices is a no-op (we have nothing to route events to).
-    pub fn step(&mut self, from_tick: Ticks, to_tick: Ticks, destination: &str) {
+    pub fn step(&mut self, from_tick: Ticks, to_tick: Ticks, destination: Destination) {
         if self.voices.is_empty() || to_tick <= from_tick {
             return;
         }
@@ -171,7 +171,7 @@ impl RuntimeKernel {
 
     /// Evaluate the handler body against the live state and convert
     /// the resulting [`Value`] into a [`SchedEvent`] when possible.
-    fn fire_handler_at(&mut self, handler: &HandlerClause, _tick: Ticks, destination: &str) {
+    fn fire_handler_at(&mut self, handler: &HandlerClause, _tick: Ticks, destination: Destination) {
         // Build a borrow view over the live state environment. We
         // clone state into a working env so that errors from the
         // evaluator do not corrupt the long-lived map; on success we
@@ -209,7 +209,9 @@ impl RuntimeKernel {
     /// Drain every queued event into `buf` in FIFO order.
     pub fn drain_into(&mut self, buf: &mut Vec<SchedEvent>) {
         while let Some(ev) = self.pending.pop_front() {
-            buf.push(ev);
+            if buf.len() < buf.capacity() {
+                buf.push(ev);
+            }
         }
     }
 
@@ -232,19 +234,19 @@ impl RuntimeKernel {
 ///   pitch interpretation is the only one general enough to be safe.
 /// - Everything else (lists, symbols, idents, unit, strings) is a
 ///   no-op: the kernel ran, no event fired.
-fn value_to_event(v: &Value, destination: &str) -> Option<SchedEvent> {
+fn value_to_event(v: &Value, destination: Destination) -> Option<SchedEvent> {
     match v {
         Value::Pitch(n) if (0..=127).contains(n) => Some(SchedEvent::NoteOn {
             channel: 0,
             key: *n as u8,
             velocity: 100,
-            destination: destination.to_owned(),
+            destination,
         }),
         Value::Number(n) if (0.0..=127.0).contains(n) => Some(SchedEvent::NoteOn {
             channel: 0,
             key: *n as u8,
             velocity: 100,
-            destination: destination.to_owned(),
+            destination,
         }),
         _ => None,
     }
@@ -278,8 +280,8 @@ mod tests {
         let (kind, voices, state, handler) = improv_decl_from(src);
         let mut rk = RuntimeKernel::new(kind, voices, &state, &handler);
         // Step across exactly one beat: [0, QUARTER). One fire at 0.
-        rk.step(0, QUARTER, "synth:default");
-        let mut buf = Vec::new();
+        rk.step(0, QUARTER, Destination::from_static("synth:default"));
+        let mut buf = Vec::with_capacity(1);
         rk.drain_into(&mut buf);
         assert_eq!(buf.len(), 1, "expected one event in [0, QUARTER)");
         match &buf[0] {
@@ -293,11 +295,15 @@ mod tests {
         let src = "improv kernel motivic on lead where\n    handler\n        tick() -> 60\n";
         let (kind, voices, state, handler) = improv_decl_from(src);
         let mut rk = RuntimeKernel::new(kind, voices, &state, &handler);
-        let mut buf = Vec::new();
+        let mut buf = Vec::with_capacity(5);
         // Five non-overlapping beat windows.
         for i in 0..5 {
             let start = QUARTER * Ticks::from(i as u32);
-            rk.step(start, start + QUARTER, "synth:default");
+            rk.step(
+                start,
+                start + QUARTER,
+                Destination::from_static("synth:default"),
+            );
             rk.drain_into(&mut buf);
         }
         assert_eq!(buf.len(), 5);
@@ -312,8 +318,8 @@ mod tests {
         );
         let (kind, voices, state, handler) = improv_decl_from(src);
         let mut rk = RuntimeKernel::new(kind, voices, &state, &handler);
-        rk.step(0, QUARTER, "synth:default");
-        let mut buf = Vec::new();
+        rk.step(0, QUARTER, Destination::from_static("synth:default"));
+        let mut buf = Vec::with_capacity(1);
         rk.drain_into(&mut buf);
         assert_eq!(buf.len(), 1);
         match &buf[0] {
@@ -330,7 +336,11 @@ mod tests {
         let src = "improv kernel motivic on lead where\n    handler\n        tick() -> 60\n";
         let (kind, _voices, state, handler) = improv_decl_from(src);
         let mut rk = RuntimeKernel::new(kind, Vec::new(), &state, &handler);
-        rk.step(0, QUARTER * Ticks::from(4u32), "synth:default");
+        rk.step(
+            0,
+            QUARTER * Ticks::from(4u32),
+            Destination::from_static("synth:default"),
+        );
         let mut buf = Vec::new();
         rk.drain_into(&mut buf);
         assert!(buf.is_empty(), "kernel with no voices must emit nothing");
@@ -341,7 +351,11 @@ mod tests {
         let src = "improv kernel motivic on lead seed 1 where\n    state phase = 0\n";
         let (kind, voices, state, handler) = improv_decl_from(src);
         let mut rk = RuntimeKernel::new(kind, voices, &state, &handler);
-        rk.step(0, QUARTER * Ticks::from(8u32), "synth:default");
+        rk.step(
+            0,
+            QUARTER * Ticks::from(8u32),
+            Destination::from_static("synth:default"),
+        );
         let mut buf = Vec::new();
         rk.drain_into(&mut buf);
         assert!(buf.is_empty());
@@ -357,9 +371,35 @@ mod tests {
         );
         let (kind, voices, state, handler) = improv_decl_from(src);
         let mut rk = RuntimeKernel::new(kind, voices, &state, &handler);
-        rk.step(0, QUARTER * Ticks::from(4u32), "synth:default");
+        rk.step(
+            0,
+            QUARTER * Ticks::from(4u32),
+            Destination::from_static("synth:default"),
+        );
         let mut buf = Vec::new();
         rk.drain_into(&mut buf);
         assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn drain_respects_caller_owned_capacity() {
+        let src = concat!(
+            "improv kernel motivic on lead where\n",
+            "    handler\n",
+            "        tick() -> 60\n",
+        );
+        let (kind, voices, state, handler) = improv_decl_from(src);
+        let mut kernel = RuntimeKernel::new(kind, voices, &state, &handler);
+        kernel.step(
+            0,
+            QUARTER * Ticks::from(4u32),
+            Destination::from_static("synth:default"),
+        );
+        let mut events = Vec::with_capacity(2);
+        let capacity = events.capacity();
+        kernel.drain_into(&mut events);
+        assert_eq!(events.capacity(), capacity);
+        assert_eq!(events.len(), capacity);
+        assert_eq!(kernel.pending_len(), 0);
     }
 }

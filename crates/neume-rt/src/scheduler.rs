@@ -6,13 +6,173 @@
 //! per-event frame offset so the dispatching layer (MIDI out, audio
 //! synth, OSC) can place each event at the correct sub-block frame.
 
-use std::collections::BTreeMap;
+use std::borrow::Borrow;
+use std::collections::HashMap;
+use std::fmt;
+use std::ops::Deref;
+use std::sync::{Mutex, OnceLock};
 
 use neume_core::MidiEvent;
 use neume_core::ticks::Ticks;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::transport::Transport;
+
+/// Interned output destination.
+///
+/// A destination is a copyable reference to process-lifetime interned
+/// text. Interning happens when the control side constructs a
+/// [`SchedEvent`], before it is submitted to the engine. Moving,
+/// dispatching, and dropping the handle on the audio thread performs
+/// no allocation, deallocation, reference counting, or lookup.
+#[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct Destination(&'static str);
+
+impl Destination {
+    /// The empty destination used to request fan-out to all outputs.
+    pub const EMPTY: Self = Self("");
+
+    /// Construct from process-lifetime static text without an interner lookup.
+    #[must_use]
+    pub const fn from_static(value: &'static str) -> Self {
+        Self(value)
+    }
+
+    /// Intern a destination on the calling thread.
+    ///
+    /// The first occurrence of unique text is retained for the process
+    /// lifetime. Output destinations are configuration identifiers and
+    /// therefore form a small, bounded set in normal use.
+    #[must_use]
+    pub fn intern(value: &str) -> Self {
+        if value.is_empty() {
+            return Self::EMPTY;
+        }
+        let mut table = match destination_interner().lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some(existing) = table.get(value) {
+            return Self(existing);
+        }
+        let interned: &'static str = Box::leak(value.to_owned().into_boxed_str());
+        table.insert(interned, interned);
+        Self(interned)
+    }
+
+    fn intern_owned(value: String) -> Self {
+        if value.is_empty() {
+            return Self::EMPTY;
+        }
+        let mut table = match destination_interner().lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some(existing) = table.get(value.as_str()) {
+            return Self(existing);
+        }
+        let interned: &'static str = Box::leak(value.into_boxed_str());
+        table.insert(interned, interned);
+        Self(interned)
+    }
+
+    /// Borrow the original destination text.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
+fn destination_interner() -> &'static Mutex<HashMap<&'static str, &'static str>> {
+    static INTERNER: OnceLock<Mutex<HashMap<&'static str, &'static str>>> = OnceLock::new();
+    INTERNER.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+impl Default for Destination {
+    fn default() -> Self {
+        Self::EMPTY
+    }
+}
+
+impl Deref for Destination {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        self.0
+    }
+}
+
+impl AsRef<str> for Destination {
+    fn as_ref(&self) -> &str {
+        self.0
+    }
+}
+
+impl Borrow<str> for Destination {
+    fn borrow(&self) -> &str {
+        self.0
+    }
+}
+
+impl fmt::Debug for Destination {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl fmt::Display for Destination {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl From<&str> for Destination {
+    fn from(value: &str) -> Self {
+        Self::intern(value)
+    }
+}
+
+impl From<String> for Destination {
+    fn from(value: String) -> Self {
+        Self::intern_owned(value)
+    }
+}
+
+impl PartialEq<str> for Destination {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for Destination {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+impl PartialEq<String> for Destination {
+    fn eq(&self, other: &String) -> bool {
+        self.0 == other
+    }
+}
+
+impl Serialize for Destination {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for Destination {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        String::deserialize(deserializer).map(Self::intern_owned)
+    }
+}
 
 /// A scheduled output event.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -26,7 +186,7 @@ pub enum SchedEvent {
         /// Velocity `0..=127`.
         velocity: u8,
         /// Optional symbolic destination (e.g. bus name).
-        destination: String,
+        destination: Destination,
     },
     /// MIDI note-off.
     NoteOff {
@@ -37,7 +197,7 @@ pub enum SchedEvent {
         /// Release velocity `0..=127`.
         velocity: u8,
         /// Optional symbolic destination (e.g. bus name).
-        destination: String,
+        destination: Destination,
     },
     /// MIDI continuous controller (CC) change.
     Cc {
@@ -48,7 +208,7 @@ pub enum SchedEvent {
         /// Value `0..=127`.
         value: u8,
         /// Optional symbolic destination.
-        destination: String,
+        destination: Destination,
     },
     /// MIDI pitch bend. `value` is signed and centered at zero;
     /// `-8192` is full-down, `0` is centered, `+8191` is full-up.
@@ -58,7 +218,7 @@ pub enum SchedEvent {
         /// 14-bit signed value, `-8192..=8191`.
         value: i16,
         /// Optional symbolic destination.
-        destination: String,
+        destination: Destination,
     },
     /// MIDI channel pressure (aftertouch), `0..=127`.
     ChannelPressure {
@@ -67,7 +227,7 @@ pub enum SchedEvent {
         /// Pressure value `0..=127`.
         value: u8,
         /// Optional symbolic destination.
-        destination: String,
+        destination: Destination,
     },
     /// MIDI polyphonic key pressure (per-key aftertouch).
     PolyAftertouch {
@@ -78,7 +238,7 @@ pub enum SchedEvent {
         /// Pressure value `0..=127`.
         value: u8,
         /// Optional symbolic destination.
-        destination: String,
+        destination: Destination,
     },
     /// Plugin parameter automation point. `id` is the plugin's stable
     /// parameter id (see [`crate::plugin_host::PluginHost::params`]);
@@ -94,13 +254,13 @@ pub enum SchedEvent {
         /// Track output string (`"vst3:..."`, `"clap:..."`) of the
         /// owning instrument; the runtime uses this to find the right
         /// plugin host.
-        destination: String,
+        destination: Destination,
     },
-    /// Symbolic OSC message: `address` + serialized argument string.
-    /// The OSC sink encodes the string into a typed argument bundle.
+    /// Symbolic OSC float message. The address is interned control-side and
+    /// the OSC sink materializes the owned packet on its sender thread.
     Osc {
         /// OSC address (e.g. `/synth/cutoff`).
-        address: String,
+        address: Destination,
         /// Single floating-point payload value.
         value: f32,
     },
@@ -119,25 +279,82 @@ pub struct DispatchedEvent {
     pub event: SchedEvent,
 }
 
-/// Tick-sorted event queue.
-#[derive(Default, Debug, Clone)]
+#[derive(Debug, Clone)]
+struct ScheduledEntry {
+    tick: Ticks,
+    event: SchedEvent,
+}
+
+/// Tick-sorted event queue backed by one preallocated contiguous store.
+///
+/// The queue never grows after construction. This is important when it
+/// is owned by an audio callback: insertion may shift existing entries,
+/// but it never asks the allocator for another bucket.
+#[derive(Debug)]
 pub struct Scheduler {
-    /// BTreeMap keyed by tick; the value is the FIFO bucket of
-    /// events at that tick.
-    events: BTreeMap<Ticks, Vec<SchedEvent>>,
+    events: Vec<ScheduledEntry>,
+    capacity: usize,
+}
+
+impl Clone for Scheduler {
+    fn clone(&self) -> Self {
+        let mut events = Vec::with_capacity(self.capacity);
+        events.extend(self.events.iter().cloned());
+        Self {
+            events,
+            capacity: self.capacity,
+        }
+    }
+}
+
+impl Default for Scheduler {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Scheduler {
+    /// Default maximum number of pending events.
+    pub const DEFAULT_CAPACITY: usize = 16_384;
+
     /// Construct an empty scheduler.
     #[must_use]
     pub fn new() -> Self {
-        Self::default()
+        Self::with_capacity(Self::DEFAULT_CAPACITY)
+    }
+
+    /// Construct an empty scheduler with a fixed pending-event limit.
+    #[must_use]
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self {
+            events: Vec::with_capacity(capacity),
+            capacity,
+        }
+    }
+
+    /// Fixed maximum number of pending events.
+    #[must_use]
+    pub const fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    /// Attempt to schedule without growing the queue.
+    ///
+    /// Returns the event unchanged when the fixed queue is full.
+    pub fn try_schedule(&mut self, tick: Ticks, event: SchedEvent) -> Result<(), SchedEvent> {
+        if self.events.len() == self.capacity {
+            return Err(event);
+        }
+        let tick = tick.max(0);
+        let index = self.events.partition_point(|entry| entry.tick <= tick);
+        self.events.insert(index, ScheduledEntry { tick, event });
+        Ok(())
     }
 
     /// Schedule `event` at `tick`. Ticks may be inserted in any
     /// order; the queue keeps them sorted.
     pub fn schedule(&mut self, tick: Ticks, event: SchedEvent) {
-        self.events.entry(tick.max(0)).or_default().push(event);
+        let _ = self.try_schedule(tick, event);
     }
 
     /// Schedule a batch in one call.
@@ -153,20 +370,21 @@ impl Scheduler {
     /// Total number of pending events across all ticks.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.events.values().map(Vec::len).sum()
+        self.events.len()
     }
 
     /// `true` if the scheduler has no pending events.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.events.values().all(Vec::is_empty)
+        self.events.is_empty()
     }
 
     /// Drop every event whose tick is strictly less than `cutoff`.
     /// Used when seeking the transport backward so stale events
     /// don't fire.
     pub fn truncate_before(&mut self, cutoff: Ticks) {
-        self.events.retain(|t, _| *t >= cutoff);
+        let first_kept = self.events.partition_point(|entry| entry.tick < cutoff);
+        self.events.drain(..first_kept);
     }
 
     /// Drain every event whose tick is in `[start, end)`, mapping
@@ -180,16 +398,41 @@ impl Scheduler {
         block_size: u32,
         transport: &Transport,
     ) -> Vec<DispatchedEvent> {
+        let mut out = Vec::with_capacity(self.events.len());
+        let _ = self.dispatch_into(start, end, block_size, transport, &mut out);
+        out
+    }
+
+    /// Drain due events into caller-owned, preallocated storage.
+    ///
+    /// `out` is cleared before use and is never grown. If more events
+    /// are due than fit in its existing capacity, the excess events are
+    /// consumed and counted in the return value. This is the
+    /// allocation-free dispatch surface for callers that keep their
+    /// scratch buffer across audio blocks.
+    pub fn dispatch_into(
+        &mut self,
+        start: Ticks,
+        end: Ticks,
+        block_size: u32,
+        transport: &Transport,
+        out: &mut Vec<DispatchedEvent>,
+    ) -> u64 {
+        out.clear();
         if end <= start || block_size == 0 {
-            return Vec::new();
+            return 0;
         }
         let span_ticks = (end - start) as u64;
         let span_frames = u64::from(block_size);
-        let mut out = Vec::new();
-        // Range is exclusive at the high end.
-        let keys: Vec<Ticks> = self.events.range(start..end).map(|(k, _)| *k).collect();
-        for tick in keys {
-            let bucket = self.events.remove(&tick).unwrap_or_default();
+        let first = self.events.partition_point(|entry| entry.tick < start);
+        let last = self.events.partition_point(|entry| entry.tick < end);
+        let mut dropped = 0_u64;
+        for entry in self.events.drain(first..last) {
+            if out.len() == out.capacity() {
+                dropped += 1;
+                continue;
+            }
+            let tick = entry.tick;
             // Linear interpolation; matches the transport's own
             // sample-rate-driven tick advance because both use the
             // current bpm/ppq.
@@ -201,15 +444,13 @@ impl Scheduler {
             // doesn't divide cleanly; this only matters for fractional
             // tempos and very small blocks.
             let _ = transport;
-            for event in bucket {
-                out.push(DispatchedEvent {
-                    frame_offset: offset_frames as u32,
-                    tick,
-                    event,
-                });
-            }
+            out.push(DispatchedEvent {
+                frame_offset: offset_frames as u32,
+                tick,
+                event: entry.event,
+            });
         }
-        out
+        dropped
     }
 
     /// Convert a `neume_core::Pattern<MidiEvent>` into scheduled NoteOn /
@@ -221,28 +462,185 @@ impl Scheduler {
         base_tick: Ticks,
         destination: &str,
     ) {
+        let destination = Destination::intern(destination);
         for ev in pattern.events() {
             let on = SchedEvent::NoteOn {
                 channel: ev.channel(),
                 key: ev.pitch(),
                 velocity: ev.velocity(),
-                destination: destination.to_owned(),
+                destination,
             };
             let off = SchedEvent::NoteOff {
                 channel: ev.channel(),
                 key: ev.pitch(),
                 velocity: 0,
-                destination: destination.to_owned(),
+                destination,
             };
             self.schedule(base_tick + ev.start_tick(), on);
             self.schedule(base_tick + ev.start_tick() + ev.duration_ticks(), off);
         }
+    }
+
+    /// Schedule an ornament or glide bend stream without quantizing it into
+    /// note events.
+    pub fn schedule_pitch_bends(
+        &mut self,
+        bends: &neume_core::Pattern<neume_core::PitchBendEvent>,
+        base_tick: Ticks,
+        destination: &str,
+    ) {
+        let destination = Destination::intern(destination);
+        for bend in bends.events() {
+            self.schedule(
+                base_tick + bend.start_tick(),
+                SchedEvent::PitchBend {
+                    channel: bend.channel(),
+                    value: bend.value(),
+                    destination,
+                },
+            );
+        }
+    }
+}
+
+/// One event submitted through the bounded control-to-audio feed.
+pub(crate) struct ScheduleCommand {
+    pub tick: Ticks,
+    pub event: SchedEvent,
+}
+
+/// Preallocated scheduler used by [`crate::Engine`].
+///
+/// Future and past events live in a bounded channel owned by this
+/// value. Dispatch examines a snapshot of that channel and the
+/// control-side feed, returning due events while rotating all other
+/// events back into the fixed-capacity deferred queue. Channel storage
+/// is allocated at construction; dispatch performs no map or bucket
+/// allocation.
+pub(crate) struct RealtimeScheduler {
+    deferred_tx: crossbeam_channel::Sender<ScheduleCommand>,
+    deferred_rx: crossbeam_channel::Receiver<ScheduleCommand>,
+}
+
+impl RealtimeScheduler {
+    pub(crate) fn new(capacity: usize) -> Self {
+        let (deferred_tx, deferred_rx) = crossbeam_channel::bounded(capacity);
+        Self {
+            deferred_tx,
+            deferred_rx,
+        }
+    }
+
+    pub(crate) fn dispatch_into(
+        &self,
+        incoming: &crossbeam_channel::Receiver<ScheduleCommand>,
+        start: Ticks,
+        end: Ticks,
+        block_size: u32,
+        transport: &Transport,
+        out: &mut Vec<DispatchedEvent>,
+    ) -> u64 {
+        out.clear();
+        if end <= start || block_size == 0 {
+            return 0;
+        }
+        let mut dropped = 0_u64;
+        let deferred_len = self.deferred_rx.len();
+        for _ in 0..deferred_len {
+            let Ok(command) = self.deferred_rx.try_recv() else {
+                break;
+            };
+            self.classify(
+                command,
+                start,
+                end,
+                block_size,
+                transport,
+                out,
+                &mut dropped,
+            );
+        }
+        let incoming_len = incoming.len();
+        for _ in 0..incoming_len {
+            let Ok(command) = incoming.try_recv() else {
+                break;
+            };
+            self.classify(
+                command,
+                start,
+                end,
+                block_size,
+                transport,
+                out,
+                &mut dropped,
+            );
+        }
+        dropped
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn classify(
+        &self,
+        command: ScheduleCommand,
+        start: Ticks,
+        end: Ticks,
+        block_size: u32,
+        transport: &Transport,
+        out: &mut Vec<DispatchedEvent>,
+        dropped: &mut u64,
+    ) {
+        // A command behind the current window can never become audible:
+        // this occurs after a forward transport seek or when a producer
+        // misses its block deadline. Release it instead of recirculating it
+        // forever and consuming the bounded deferred queue.
+        if command.tick < start {
+            *dropped += 1;
+            return;
+        }
+        if command.tick >= end {
+            if self.deferred_tx.try_send(command).is_err() {
+                *dropped += 1;
+            }
+            return;
+        }
+        let span_ticks = (end - start) as u64;
+        let offset_ticks = (command.tick - start) as u64;
+        let frame_offset = (offset_ticks * u64::from(block_size))
+            .checked_div(span_ticks)
+            .map_or(0, |frame| frame.min(u64::from(block_size - 1)))
+            as u32;
+        let _ = transport;
+        if out.len() == out.capacity() {
+            *dropped += 1;
+            return;
+        }
+        let insertion = out.partition_point(|existing| existing.tick <= command.tick);
+        out.insert(
+            insertion,
+            DispatchedEvent {
+                frame_offset,
+                tick: command.tick,
+                event: command.event,
+            },
+        );
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn destination_is_copy_interned_and_serializes_as_text() {
+        let first = Destination::intern("midi:IAC");
+        let second = Destination::from(String::from("midi:IAC"));
+        assert_eq!(first, second);
+        assert_eq!(first.as_str().as_ptr(), second.as_str().as_ptr());
+        assert_eq!(serde_json::to_string(&first).unwrap(), "\"midi:IAC\"");
+        let decoded: Destination = serde_json::from_str("\"midi:IAC\"").unwrap();
+        assert_eq!(decoded, first);
+        assert_eq!(decoded.as_str().as_ptr(), first.as_str().as_ptr());
+    }
 
     fn note(channel: u8, key: u8, vel: u8) -> SchedEvent {
         SchedEvent::NoteOn {
@@ -332,6 +730,32 @@ mod tests {
         }
     }
 
+    #[test]
+    fn pitch_bend_pattern_preserves_ticks_values_and_destination() {
+        let bends = neume_core::Pattern::from_events(
+            [
+                neume_core::PitchBendEvent::new(12, 0, 2048, 3).unwrap(),
+                neume_core::PitchBendEvent::neutral(24, 3),
+            ],
+            "ornament",
+        );
+        let mut scheduler = Scheduler::new();
+        scheduler.schedule_pitch_bends(&bends, 100, "synth:ornament");
+        let batch = scheduler.dispatch(0, 200, 200, &Transport::new());
+        assert_eq!(
+            batch.iter().map(|event| event.tick).collect::<Vec<_>>(),
+            [112, 124]
+        );
+        assert!(matches!(
+            batch[0].event,
+            SchedEvent::PitchBend {
+                channel: 3,
+                value: 2048,
+                destination,
+            } if destination.as_str() == "synth:ornament"
+        ));
+    }
+
     fn note_off(channel: u8, key: u8) -> SchedEvent {
         SchedEvent::NoteOff {
             channel,
@@ -374,6 +798,68 @@ mod tests {
         let batch = s.dispatch(0, 1000, 512, &t);
         assert!(batch.is_empty());
         assert!(s.is_empty());
+    }
+
+    #[test]
+    fn dispatch_into_never_grows_and_counts_overflow() {
+        let transport = Transport::new();
+        let mut scheduler = Scheduler::with_capacity(4);
+        for tick in 0..4 {
+            scheduler.schedule(tick, note(0, 60 + tick as u8, 100));
+        }
+        let mut out = Vec::with_capacity(2);
+        let original_capacity = out.capacity();
+
+        let dropped = scheduler.dispatch_into(0, 4, 4, &transport, &mut out);
+
+        assert_eq!(out.capacity(), original_capacity);
+        assert_eq!(out.len(), original_capacity);
+        assert_eq!(dropped, 2);
+        assert!(scheduler.is_empty());
+    }
+
+    #[test]
+    fn realtime_forward_seek_drops_stale_events_and_releases_capacity() {
+        let transport = Transport::new();
+        let scheduler = RealtimeScheduler::new(2);
+        let (incoming_tx, incoming_rx) = crossbeam_channel::bounded::<ScheduleCommand>(2);
+        let mut out = Vec::with_capacity(4);
+
+        for tick in [50, 60] {
+            incoming_tx
+                .try_send(ScheduleCommand {
+                    tick,
+                    event: note(0, 60, 100),
+                })
+                .unwrap();
+        }
+        assert_eq!(
+            scheduler.dispatch_into(&incoming_rx, 0, 10, 64, &transport, &mut out,),
+            0
+        );
+        assert_eq!(scheduler.deferred_rx.len(), 2);
+
+        // Jumping forward makes both deferred commands permanently stale.
+        assert_eq!(
+            scheduler.dispatch_into(&incoming_rx, 100, 110, 64, &transport, &mut out,),
+            2
+        );
+        assert_eq!(scheduler.deferred_rx.len(), 0);
+
+        // The released slots can now retain genuinely future commands.
+        for tick in [120, 130] {
+            incoming_tx
+                .try_send(ScheduleCommand {
+                    tick,
+                    event: note(0, 62, 100),
+                })
+                .unwrap();
+        }
+        assert_eq!(
+            scheduler.dispatch_into(&incoming_rx, 100, 110, 64, &transport, &mut out,),
+            0
+        );
+        assert_eq!(scheduler.deferred_rx.len(), 2);
     }
 
     #[test]

@@ -1,0 +1,6 @@
+@bpm 120
+@bars 3
+
+harmony 'changes' = Dm7 G7 Cmaj7
+
+voice bass on synth = "" |> figure(:walking_4, 36, 60, 3)

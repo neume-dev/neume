@@ -1,9 +1,10 @@
 //! Session model: tracks + scenes + clip-slot matrix.
 
 use neume_core::ticks::{BAR, Meter, Ticks};
-use neume_core::{CycleForm, MidiEvent};
+use neume_core::{CycleForm, MidiEvent, Pattern, PitchBendEvent};
 use serde::{Deserialize, Serialize};
 
+use crate::anytime_runtime::{AnytimeRuntimeError, AnytimeVoice};
 use crate::clip::Clip;
 use crate::kernel_runtime::RuntimeKernel;
 use crate::track::{SendMode, Track};
@@ -301,6 +302,13 @@ pub struct Session {
     /// schedules the bound pattern at the current transport tick.
     #[serde(default)]
     pub cues: std::collections::BTreeMap<String, neume_core::Pattern<MidiEvent>>,
+    /// Solver edits attached to named cue handlers.
+    ///
+    /// Commands remain as comparable descriptors until a cue fires, at
+    /// which point the launcher lowers them to `neume_solve::Edit`s and
+    /// stamps the session's next launch boundary.
+    #[serde(default, skip)]
+    pub solver_cues: std::collections::BTreeMap<String, Vec<neume_dsl::schedule::SolverCueCommand>>,
     /// `cue 'name' = trigger_expr` declarations, pre-evaluated. The
     /// runtime watches these for events on every block; when an
     /// event fires, the matching `on cue 'name'` handler is
@@ -314,6 +322,20 @@ pub struct Session {
     /// the configured channel/CC.
     #[serde(default)]
     pub modulations: std::collections::BTreeMap<String, neume_dsl::ModulationPlan>,
+    /// Tuning-aware ornament bend streams keyed by voice/track name.
+    ///
+    /// The launcher submits the matching stream beside each MIDI clip so
+    /// built-in synths, plugins, and external MIDI share the ordinary
+    /// scheduler pitch-bend path.
+    #[serde(default)]
+    pub ornament_bends: std::collections::BTreeMap<String, Pattern<PitchBendEvent>>,
+    /// Audible anytime solvers keyed by source voice.
+    ///
+    /// Each entry owns both the background solver handle and its
+    /// coalgebraic runtime cursor. Like improv kernels these are derived
+    /// from source and intentionally omitted from serialized projects.
+    #[serde(default, skip)]
+    pub anytime_solvers: Vec<AnytimeVoice>,
     /// Live improv kernels, one per `improv kernel ...` declaration
     /// in the source program. The audio thread steps each kernel
     /// once per block and merges the emitted events into the
@@ -401,6 +423,8 @@ struct SessionWire {
     #[serde(default)]
     modulations: std::collections::BTreeMap<String, neume_dsl::ModulationPlan>,
     #[serde(default)]
+    ornament_bends: std::collections::BTreeMap<String, Pattern<PitchBendEvent>>,
+    #[serde(default)]
     groups: Vec<Group>,
     #[serde(default)]
     tempo_map: SessionTempoMap,
@@ -449,8 +473,11 @@ impl<'de> Deserialize<'de> for Session {
             arrangement: wire.arrangement,
             scenes_loop: wire.scenes_loop,
             cues: wire.cues,
+            solver_cues: std::collections::BTreeMap::new(),
             cue_triggers: wire.cue_triggers,
             modulations: wire.modulations,
+            ornament_bends: wire.ornament_bends,
+            anytime_solvers: Vec::new(),
             kernels: Vec::new(),
             groups: wire.groups,
             tempo_map: wire.tempo_map,
@@ -597,8 +624,11 @@ impl Session {
             arrangement: Vec::new(),
             scenes_loop: true,
             cues: std::collections::BTreeMap::new(),
+            solver_cues: std::collections::BTreeMap::new(),
             cue_triggers: std::collections::BTreeMap::new(),
             modulations: std::collections::BTreeMap::new(),
+            ornament_bends: std::collections::BTreeMap::new(),
+            anytime_solvers: Vec::new(),
             kernels: Vec::new(),
             groups: Vec::new(),
             tempo_map: SessionTempoMap::default(),
@@ -647,6 +677,69 @@ impl Session {
     #[must_use]
     pub fn scene_count(&self) -> usize {
         self.scenes.len()
+    }
+
+    /// Register or replace an audible anytime solver for one voice.
+    pub fn register_anytime_solver(&mut self, voice: AnytimeVoice) -> Option<AnytimeVoice> {
+        crate::anytime_runtime::register(&mut self.anytime_solvers, voice)
+    }
+
+    /// Read a registered solver by source voice name.
+    #[must_use]
+    pub fn anytime_solver(&self, voice: &str) -> Option<&AnytimeVoice> {
+        self.anytime_solvers
+            .iter()
+            .find(|candidate| candidate.voice() == voice)
+    }
+
+    /// Schedule a hard-constraint/objective edit at an absolute tick.
+    pub fn edit_anytime_solver_at(
+        &self,
+        voice: &str,
+        fire_at: Ticks,
+        edit: neume_solve::Edit,
+    ) -> Result<(), AnytimeRuntimeError> {
+        crate::anytime_runtime::edit_at(&self.anytime_solvers, voice, fire_at, edit)
+    }
+
+    /// Advance every registered solver through `until`.
+    ///
+    /// Returns the number of realized note events submitted to the
+    /// engine. Note-on and note-off events are each submitted separately
+    /// by `StreamSource`.
+    pub fn advance_anytime_solvers(&mut self, engine: &neume_rt::Engine, until: Ticks) -> usize {
+        self.anytime_solvers
+            .iter_mut()
+            .map(|voice| voice.advance(engine, until))
+            .sum()
+    }
+
+    /// Seek all live solver cursors without crossing an immutable prefix.
+    pub fn seek_anytime_solvers(&mut self, to: Ticks) -> Result<(), AnytimeRuntimeError> {
+        self.validate_anytime_seek(to)?;
+        for voice in &mut self.anytime_solvers {
+            // Validation above makes this mutation all-or-nothing across
+            // the collection.
+            voice
+                .seek(to)
+                .expect("all anytime seeks were validated before mutation");
+        }
+        Ok(())
+    }
+
+    /// Validate a solver seek without moving any stream cursor.
+    pub fn validate_anytime_seek(&self, to: Ticks) -> Result<(), AnytimeRuntimeError> {
+        for voice in &self.anytime_solvers {
+            let frozen_up_to = voice.handle().frozen_up_to();
+            if to < frozen_up_to {
+                return Err(AnytimeRuntimeError::BackwardSeek {
+                    voice: voice.voice().to_owned(),
+                    requested: to,
+                    frozen_up_to,
+                });
+            }
+        }
+        Ok(())
     }
 
     /// Add a track and return its index. Every existing scene gets

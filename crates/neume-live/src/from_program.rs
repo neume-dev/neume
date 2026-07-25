@@ -28,8 +28,10 @@ use neume_core::ticks::Ticks;
 use neume_dsl::ast::{
     BusBody, MidiClockBody, MidiClockRole, SectionUnit, SectionVoices, SendRouteMode,
 };
+use neume_dsl::schedule::{CueBody, SolverCueCommand};
 use neume_dsl::{Program, Schedule, ScheduleError, Stmt, schedule};
 
+use crate::anytime_runtime::AnytimeVoice;
 use crate::clip::Clip;
 use crate::kernel_runtime::RuntimeKernel;
 use crate::session::{
@@ -126,6 +128,15 @@ pub enum FromProgramError {
         /// Parameter name.
         param: String,
     },
+    /// A live solve descriptor could not reconstruct or expose a safe
+    /// audible stream.
+    #[error("live solver for voice `{voice}` could not start: {detail}")]
+    LiveSolver {
+        /// Source voice.
+        voice: String,
+        /// Construction or commit-horizon diagnostic.
+        detail: String,
+    },
 }
 
 impl From<GroupError> for FromProgramError {
@@ -170,9 +181,12 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
     validate_synth_presets(prog)?;
     let sched: Schedule = schedule(prog)?;
     let mut session = Session::new(name);
-    session.cues = sched.cues.clone();
+    for (name, cue) in &sched.cues {
+        lower_cue_body(name, cue, &mut session.cues, &mut session.solver_cues);
+    }
     session.cue_triggers = sched.cue_triggers.clone();
     session.modulations = sched.modulations.clone();
+    session.ornament_bends = sched.pitch_bends.clone();
     session.tempo_map = collect_tempo_map(&sched);
     session.midi_clocks = collect_midi_clocks(prog);
     // Carry the program's `@meter` onto the session so the launch grid
@@ -195,10 +209,29 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
         let bus_name = voice_buses.get(voice_name);
         let route = bus_name.map_or_else(default_synth_route, |bn| resolve_route(bn, &buses));
         let mut track = Track::midi(voice_name, 0);
-        track.output = route.output().to_owned();
+        track.output = route.output().into();
         track.midi_channel = route.midi_channel;
         let idx = session.add_track(track);
         track_index_by_voice.insert(voice_name.clone(), idx);
+    }
+    for (voice_name, descriptor) in &sched.live_solvers {
+        let (handle, commit_horizon) =
+            descriptor
+                .spawn()
+                .map_err(|error| FromProgramError::LiveSolver {
+                    voice: voice_name.clone(),
+                    detail: error.to_string(),
+                })?;
+        let destination = track_index_by_voice
+            .get(voice_name)
+            .and_then(|index| session.tracks.get(*index))
+            .map_or("synth:default", |track| track.output.as_str());
+        let voice = AnytimeVoice::new(voice_name.clone(), handle, commit_horizon, destination)
+            .map_err(|error| FromProgramError::LiveSolver {
+                voice: voice_name.clone(),
+                detail: error.to_string(),
+            })?;
+        session.register_anytime_solver(voice);
     }
 
     // 2. Walk statements in source order. Sections produce
@@ -488,7 +521,7 @@ pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramEr
                 let route = resolve_route(bus, &buses);
                 let scenes = session.scene_count();
                 let mut track = Track::midi(name, scenes);
-                track.output = route.output().to_owned();
+                track.output = route.output().into();
                 track.midi_channel = route.midi_channel;
                 let idx = session.add_track(track);
                 track_index_by_voice.insert(name.clone(), idx);
@@ -636,6 +669,12 @@ fn place_voice_clips(
     session: &mut Session,
 ) {
     for (voice_name, pattern) in &sched.voices {
+        // Live solve voices are pulled continuously through their
+        // StreamSource. Scheduling the finite schedule-time incumbent as a
+        // clip as well would double every note.
+        if sched.live_solvers.contains_key(voice_name) {
+            continue;
+        }
         let included = match voices {
             SectionVoices::All => true,
             SectionVoices::Named { names } => names.iter().any(|n| n == voice_name),
@@ -683,6 +722,33 @@ fn place_voice_clips(
             loop_ticks,
         };
         session.set_clip(track_idx, scene_idx, clip);
+    }
+}
+
+fn lower_cue_body(
+    name: &str,
+    body: &CueBody,
+    patterns: &mut std::collections::BTreeMap<String, neume_core::Pattern<neume_core::MidiEvent>>,
+    solver_commands: &mut std::collections::BTreeMap<String, Vec<SolverCueCommand>>,
+) {
+    match body {
+        CueBody::Pattern(pattern) => {
+            patterns
+                .entry(name.to_owned())
+                .and_modify(|existing| *existing = existing.merge(pattern))
+                .or_insert_with(|| pattern.clone());
+        }
+        CueBody::Solver(command) => {
+            solver_commands
+                .entry(name.to_owned())
+                .or_default()
+                .push(command.clone());
+        }
+        CueBody::Composite(bodies) => {
+            for body in bodies {
+                lower_cue_body(name, body, patterns, solver_commands);
+            }
+        }
     }
 }
 
@@ -1579,6 +1645,30 @@ mod tests {
         let prog = neume_dsl::parse(src).unwrap();
         let sess = from_program(&prog, "test").unwrap();
         assert_eq!(sess.kernels.len(), 1);
+    }
+
+    #[test]
+    fn live_solve_voice_registers_stream_and_solver_cue() {
+        let src = concat!(
+            "voice alto on strings = solve { ",
+            "slots 4 of '?'; where [all_different]; plan lex; seed 7 ",
+            "} live horizon 1 bar\n",
+            "on cue 'darker' : steer alto post(max_pitch(64))\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let sess = from_program(&prog, "test").unwrap();
+
+        assert_eq!(sess.anytime_solvers.len(), 1);
+        assert_eq!(sess.anytime_solvers[0].voice(), "alto");
+        assert_eq!(
+            sess.anytime_solvers[0].destination(),
+            "synth:default#strings"
+        );
+        assert_eq!(sess.solver_cues["darker"].len(), 1);
+        assert_eq!(sess.solver_cues["darker"][0].voice(), "alto");
+        // The live stream is the sole source for this voice; a finite
+        // schedule-time incumbent must not be duplicated into its slot.
+        assert!(sess.clip(0, 0).is_none());
     }
 
     #[test]

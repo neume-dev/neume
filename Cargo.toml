@@ -23,6 +23,7 @@ members = [
     "crates/neume-history",
     "crates/neume-lens",
     "crates/neume-olog",
+    "crates/neume-ornament",
     "crates/neume-live",
     "crates/neume-output",
     "crates/neume-py",

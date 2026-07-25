@@ -1,0 +1,4 @@
+@bpm 96
+@bars 1
+
+voice alto on synth = solve { slots 4 of '?'; where [all_different]; plan lex; seed 0; minimize dist(contour(alto), target [1, 0, 0]) weight 1.0; optimize with anneal(seed: 7) }

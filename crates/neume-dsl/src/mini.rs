@@ -162,6 +162,13 @@ pub enum MiniNode {
         /// Byte offset of the token within the mini-notation source.
         byte: usize,
     },
+    /// Typed finite-domain hole, accepted by template-aware consumers.
+    Hole {
+        /// Harmonic-field degree hole for `?d`, concrete pitch hole for `?`.
+        degree: bool,
+        /// Byte offset of the hole within the mini-notation source.
+        byte: usize,
+    },
     /// Explicit rest (`~`).
     Rest,
     /// Nested group `[...]` of children.
@@ -207,6 +214,14 @@ pub enum MiniError {
         /// The unrecognised token text.
         token: String,
         /// Byte offset of the token within the mini-notation source.
+        byte: usize,
+    },
+    /// A typed hole reached ordinary mini materialization without a solver.
+    #[error("unresolved mini-notation hole `{hole}` at byte {byte}")]
+    UnresolvedHole {
+        /// Source spelling (`?` or `?d`).
+        hole: &'static str,
+        /// Byte offset within the mini-notation source.
         byte: usize,
     },
     /// A resolved token failed MIDI-event construction.
@@ -402,10 +417,20 @@ fn parse_atom(tokens: &[Token], cursor: &mut usize) -> Result<MiniNode, MiniErro
         }
         TokenKind::Word => {
             *cursor += 1;
-            Ok(MiniNode::Token {
-                text: tok.text.clone(),
-                byte: tok.byte,
-            })
+            match tok.text.as_str() {
+                "?" => Ok(MiniNode::Hole {
+                    degree: false,
+                    byte: tok.byte,
+                }),
+                "?d" => Ok(MiniNode::Hole {
+                    degree: true,
+                    byte: tok.byte,
+                }),
+                _ => Ok(MiniNode::Token {
+                    text: tok.text.clone(),
+                    byte: tok.byte,
+                }),
+            }
         }
         TokenKind::OpenBracket => {
             *cursor += 1;
@@ -550,6 +575,10 @@ pub fn mini_to_timetree_with_options(
             )?;
             Ok(TimeTree::event(1, event))
         }
+        MiniNode::Hole { degree, byte } => Err(MiniError::UnresolvedHole {
+            hole: if *degree { "?d" } else { "?" },
+            byte: *byte,
+        }),
         MiniNode::Group(children) => Ok(TimeTree::node(
             1,
             children
@@ -599,6 +628,12 @@ fn emit_events(
                     });
                 }
             }
+        }
+        MiniNode::Hole { degree, byte } => {
+            return Err(MiniError::UnresolvedHole {
+                hole: if *degree { "?d" } else { "?" },
+                byte: *byte,
+            });
         }
         MiniNode::Group(children) => {
             if children.is_empty() {
@@ -759,6 +794,31 @@ mod tests {
             }
             other => panic!("expected UnknownToken, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn typed_holes_survive_ast_parsing_but_require_a_solver_to_materialize() {
+        let ast = parse_mini_ast("? ?d").unwrap();
+        assert_eq!(
+            ast,
+            MiniNode::Group(vec![
+                MiniNode::Hole {
+                    degree: false,
+                    byte: 0,
+                },
+                MiniNode::Hole {
+                    degree: true,
+                    byte: 2,
+                },
+            ])
+        );
+        assert!(matches!(
+            parse_mini("?d", &MiniOptions::default()),
+            Err(MiniError::UnresolvedHole {
+                hole: "?d",
+                byte: 0
+            })
+        ));
     }
 
     #[test]

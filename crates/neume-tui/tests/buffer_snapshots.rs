@@ -865,7 +865,7 @@ fn snapshot_midi_monitor_three_events() {
         event: SchedEvent::PitchBend {
             channel: 0,
             value: 4_096,
-            destination: String::new(),
+            destination: String::new().into(),
         },
     });
     let theme = Theme::default();

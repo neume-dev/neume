@@ -17,13 +17,18 @@ use rosc::OscMessage;
 /// OSC sink: one outbound UDP socket pointed at one remote, driven by
 /// a dedicated sender thread.
 pub struct OscSink {
-    sender: crossbeam_channel::Sender<OscMessage>,
+    sender: crossbeam_channel::Sender<OscCommand>,
     /// Local address the sender thread's socket is bound to.
     local: SocketAddr,
     /// Set to `true` to ask the sender thread to exit; joined in
     /// `Drop`.
     shutdown: Arc<AtomicBool>,
     join: Option<JoinHandle<()>>,
+}
+
+enum OscCommand {
+    Owned(OscMessage),
+    Float { address: &'static str, value: f32 },
 }
 
 /// Failure modes for [`OscSink`].
@@ -55,7 +60,7 @@ impl OscSink {
     /// Spawn the sender thread around `socket` targeting `target`.
     /// Returns a sink whose `send` posts to the thread.
     fn spawn(socket: UdpSocket, target: SocketAddr, local: SocketAddr) -> Result<Self, OscError> {
-        let (tx, rx) = crossbeam_channel::bounded::<OscMessage>(4096);
+        let (tx, rx) = crossbeam_channel::bounded::<OscCommand>(4096);
         let shutdown = Arc::new(AtomicBool::new(false));
         let shutdown_clone = shutdown.clone();
         let join = std::thread::Builder::new()
@@ -63,7 +68,14 @@ impl OscSink {
             .spawn(move || {
                 while !shutdown_clone.load(Ordering::SeqCst) {
                     match rx.recv_timeout(std::time::Duration::from_millis(50)) {
-                        Ok(message) => {
+                        Ok(command) => {
+                            let message = match command {
+                                OscCommand::Owned(message) => message,
+                                OscCommand::Float { address, value } => OscMessage {
+                                    addr: address.to_owned(),
+                                    args: vec![rosc::OscType::Float(value)],
+                                },
+                            };
                             let packet = rosc::OscPacket::Message(message);
                             if let Ok(buf) = rosc::encoder::encode(&packet) {
                                 let _ = socket.send_to(&buf, target);
@@ -89,7 +101,7 @@ impl OscSink {
     /// syscall run on the sender thread.
     pub fn send(&self, message: OscMessage) -> Result<(), OscError> {
         self.sender
-            .try_send(message)
+            .try_send(OscCommand::Owned(message))
             .map_err(|_| OscError::SendFailed)
     }
 
@@ -99,6 +111,15 @@ impl OscSink {
             addr: address.to_owned(),
             args: vec![rosc::OscType::Float(value)],
         })
+    }
+
+    /// Enqueue a float message whose process-lifetime address was interned
+    /// before entering the audio thread. The caller performs no allocation;
+    /// the sender thread materializes the owned OSC packet.
+    pub fn send_float_interned(&self, address: &'static str, value: f32) -> Result<(), OscError> {
+        self.sender
+            .try_send(OscCommand::Float { address, value })
+            .map_err(|_| OscError::SendFailed)
     }
 
     /// The local socket address the sender thread is bound to.

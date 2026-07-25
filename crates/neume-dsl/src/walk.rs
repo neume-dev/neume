@@ -4,6 +4,7 @@ use thiserror::Error;
 use tree_sitter::{Node, ParseOptions, Parser, Tree};
 
 use neume_bus::PortKind;
+use neume_solve::{AnchorRef, Explore, SearchPlan, ValOrder, VarOrder};
 
 use crate::ast::{
     AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, DoStmt, EffectChain,
@@ -11,7 +12,11 @@ use crate::ast::{
     MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, MidiClockBody,
     MidiClockRole, ModSource, ModuleParam, Program, RecordField, RouteFilter, RouteTarget,
     SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices, SendRouteMode, SensorIndex,
-    SensorPat, SortExpr, Span, Stmt, SurfaceClause, TempoCurve, TempoKind, ZoomSelector,
+    SensorPat, SolveChainLevel, SolveChainTemplate, SolveHole, SortExpr, Span, Stmt, SurfaceClause,
+    TempoCurve, TempoKind, ZoomSelector,
+};
+use crate::objective_solve::{
+    ObjectiveSolveSpec, ParsedObjective, ParsedObjectiveTerm, ParsedOptimizer,
 };
 
 /// Errors raised during the walk.
@@ -106,6 +111,42 @@ fn child_field_optional<'tree>(node: Node<'tree>, field: &str) -> Option<Node<'t
 fn children_field<'tree>(node: Node<'tree>, field: &str) -> Vec<Node<'tree>> {
     let mut walker = node.walk();
     node.children_by_field_name(field, &mut walker).collect()
+}
+
+fn walk_gis_value(node: Node<'_>, source: &[u8]) -> Result<crate::ast::GisWalkValue, WalkError> {
+    let value = if node.kind() == "gis_walk_value" {
+        named_children(node)
+            .into_iter()
+            .next()
+            .ok_or_else(|| WalkError::MissingField {
+                kind: node.kind().to_owned(),
+                field: "scalar or coordinate value",
+            })?
+    } else {
+        node
+    };
+    let parse_signed = |child: Node<'_>| {
+        text(child, source)?
+            .parse::<i64>()
+            .map_err(|_| WalkError::UnknownNode {
+                position: "GIS walk value",
+                kind: child.kind().to_owned(),
+                byte: child.start_byte(),
+            })
+    };
+    match value.kind() {
+        "signed_integer" => parse_signed(value).map(crate::ast::GisWalkValue::Scalar),
+        "gis_walk_coordinates" => named_children(value)
+            .into_iter()
+            .map(parse_signed)
+            .collect::<Result<Vec<_>, _>>()
+            .map(crate::ast::GisWalkValue::Coordinates),
+        other => Err(WalkError::UnknownNode {
+            position: "GIS walk value",
+            kind: other.to_owned(),
+            byte: value.start_byte(),
+        }),
+    }
 }
 
 const PITCH_OFFSETS: [(char, i32); 7] = [
@@ -323,6 +364,255 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
                 .unwrap_or(raw)
                 .to_owned();
             Ok(Expr::MiniString { source: inner })
+        }
+        "solve_expr" => {
+            let slots_node = child_field(node, "slots")?;
+            let slots =
+                text(slots_node, source)?
+                    .parse::<u32>()
+                    .map_err(|_| WalkError::UnknownNode {
+                        position: "solve slots",
+                        kind: slots_node.kind().to_owned(),
+                        byte: slots_node.start_byte(),
+                    })?;
+            let hole_node = child_field(node, "hole")?;
+            let raw_hole = text(hole_node, source)?;
+            let hole = match raw_hole
+                .strip_prefix('\'')
+                .and_then(|value| value.strip_suffix('\''))
+                .unwrap_or(raw_hole)
+            {
+                "?" => SolveHole::Pitch,
+                "?d" => SolveHole::Degree,
+                _ => {
+                    return Err(WalkError::UnknownNode {
+                        position: "solve hole",
+                        kind: raw_hole.to_owned(),
+                        byte: hole_node.start_byte(),
+                    });
+                }
+            };
+            let constraints = named_children(child_field(node, "constraints")?)
+                .into_iter()
+                .map(|child| text(child, source).map(str::to_owned))
+                .collect::<Result<Vec<_>, _>>()?;
+            let plan = text(child_field(node, "plan")?, source)?.to_owned();
+            let seed_node = child_field(node, "seed")?;
+            let seed =
+                text(seed_node, source)?
+                    .parse::<u64>()
+                    .map_err(|_| WalkError::UnknownNode {
+                        position: "solve seed",
+                        kind: seed_node.kind().to_owned(),
+                        byte: seed_node.start_byte(),
+                    })?;
+            let objective = match (
+                child_field_optional(node, "objective"),
+                child_field_optional(node, "optimizer"),
+            ) {
+                (None, None) => None,
+                (Some(objective), Some(optimizer)) => Some(Box::new(ObjectiveSolveSpec {
+                    objective: walk_solve_objective(objective, source)?,
+                    optimizer: walk_solve_optimizer(optimizer, source)?,
+                })),
+                _ => {
+                    return Err(WalkError::MissingField {
+                        kind: "solve_expr".to_owned(),
+                        field: "paired minimize / optimize with clause",
+                    });
+                }
+            };
+            let live = child_field_optional(node, "live_horizon")
+                .map(|horizon| {
+                    text(horizon, source)?
+                        .parse::<u32>()
+                        .map(|horizon_bars| crate::ast::SolveLiveSpec { horizon_bars })
+                        .map_err(|_| WalkError::UnknownNode {
+                            position: "solve live horizon",
+                            kind: horizon.kind().to_owned(),
+                            byte: horizon.start_byte(),
+                        })
+                })
+                .transpose()?;
+            Ok(Expr::Solve {
+                slots,
+                hole,
+                constraints,
+                plan,
+                seed,
+                objective,
+                live,
+            })
+        }
+        "steer_expr" => {
+            let voice_node = child_field(node, "voice")?;
+            let voice = text(voice_node, source)?.to_owned();
+            let constraint = child_field(node, "constraint")?;
+            let maximum_node = child_field(constraint, "maximum")?;
+            let maximum =
+                text(maximum_node, source)?
+                    .parse::<u32>()
+                    .map_err(|_| WalkError::UnknownNode {
+                        position: "steer max_pitch",
+                        kind: maximum_node.kind().to_owned(),
+                        byte: maximum_node.start_byte(),
+                    })?;
+            Ok(Expr::Call {
+                span: Span::new(node.start_byte() as u32, node.end_byte() as u32),
+                func: "steer".to_owned(),
+                args: vec![
+                    Expr::Identifier {
+                        span: Span::new(
+                            voice_node.start_byte() as u32,
+                            voice_node.end_byte() as u32,
+                        ),
+                        name: voice,
+                    },
+                    Expr::Call {
+                        span: Span::new(
+                            constraint.start_byte() as u32,
+                            constraint.end_byte() as u32,
+                        ),
+                        func: "max_pitch".to_owned(),
+                        args: vec![Expr::Number {
+                            value: f64::from(maximum),
+                            is_float: false,
+                            unit: String::new(),
+                        }],
+                        kwargs: Vec::new(),
+                    },
+                ],
+                kwargs: Vec::new(),
+            })
+        }
+        "gis_walk_expr" => {
+            let parse_signed = |child: Node<'_>, position: &'static str| {
+                text(child, source)?
+                    .parse::<i64>()
+                    .map_err(|_| WalkError::UnknownNode {
+                        position,
+                        kind: child.kind().to_owned(),
+                        byte: child.start_byte(),
+                    })
+            };
+            let name = text(child_field(node, "walk_name")?, source)?.to_owned();
+            let space = text(child_field(node, "walk_space")?, source)?
+                .trim_start_matches(':')
+                .to_owned();
+            let start = walk_gis_value(child_field(node, "walk_start")?, source)?;
+            let steps = children_field(node, "walk_steps")
+                .into_iter()
+                .map(|entry| {
+                    let step = walk_gis_value(child_field(entry, "step")?, source)?;
+                    let weight_node = child_field(entry, "weight")?;
+                    let weight = text(weight_node, source)?.parse::<u64>().map_err(|_| {
+                        WalkError::UnknownNode {
+                            position: "GIS walk weight",
+                            kind: weight_node.kind().to_owned(),
+                            byte: weight_node.start_byte(),
+                        }
+                    })?;
+                    Ok((step, weight))
+                })
+                .collect::<Result<Vec<_>, WalkError>>()?;
+            let boundary = match (
+                child_field_optional(node, "walk_lower"),
+                child_field_optional(node, "walk_upper"),
+                child_field_optional(node, "walk_boundary"),
+            ) {
+                (None, None, None) => None,
+                (Some(lower), Some(upper), Some(kind)) => Some(crate::ast::GisWalkBoundary {
+                    lower: parse_signed(lower, "GIS walk lower bound")?,
+                    upper: parse_signed(upper, "GIS walk upper bound")?,
+                    kind: match text(kind, source)? {
+                        "reflect" => crate::ast::GisWalkBoundaryKind::Reflect,
+                        "clamp" => crate::ast::GisWalkBoundaryKind::Clamp,
+                        other => {
+                            return Err(WalkError::UnknownNode {
+                                position: "GIS walk boundary",
+                                kind: other.to_owned(),
+                                byte: kind.start_byte(),
+                            });
+                        }
+                    },
+                }),
+                _ => {
+                    return Err(WalkError::MissingField {
+                        kind: "gis_walk_expr".to_owned(),
+                        field: "complete bounds clause",
+                    });
+                }
+            };
+            let numerator_node = child_field(node, "walk_every_numerator")?;
+            let denominator_node = child_field(node, "walk_every_denominator")?;
+            let numerator = text(numerator_node, source)?.parse::<u32>().map_err(|_| {
+                WalkError::UnknownNode {
+                    position: "GIS walk duration numerator",
+                    kind: numerator_node.kind().to_owned(),
+                    byte: numerator_node.start_byte(),
+                }
+            })?;
+            let denominator = text(denominator_node, source)?
+                .parse::<u32>()
+                .map_err(|_| WalkError::UnknownNode {
+                    position: "GIS walk duration denominator",
+                    kind: denominator_node.kind().to_owned(),
+                    byte: denominator_node.start_byte(),
+                })?;
+            Ok(Expr::GisWalk {
+                name,
+                space,
+                start,
+                steps,
+                boundary,
+                every: (numerator, denominator),
+            })
+        }
+        "plr_walk_expr" => {
+            let name = text(child_field(node, "walk_name")?, source)?.to_owned();
+            let raw_start = text(child_field(node, "walk_start")?, source)?;
+            let start = raw_start
+                .strip_prefix('\'')
+                .and_then(|value| value.strip_suffix('\''))
+                .unwrap_or(raw_start)
+                .to_owned();
+            let steps = children_field(node, "walk_steps")
+                .into_iter()
+                .map(|entry| {
+                    let operation = text(child_field(entry, "operation")?, source)?.to_owned();
+                    let weight_node = child_field(entry, "weight")?;
+                    let weight = text(weight_node, source)?.parse::<u64>().map_err(|_| {
+                        WalkError::UnknownNode {
+                            position: "PLR walk weight",
+                            kind: weight_node.kind().to_owned(),
+                            byte: weight_node.start_byte(),
+                        }
+                    })?;
+                    Ok((operation, weight))
+                })
+                .collect::<Result<Vec<_>, WalkError>>()?;
+            let every_node = child_field(node, "walk_every_numerator")?;
+            let every_bars =
+                text(every_node, source)?
+                    .parse::<u32>()
+                    .map_err(|_| WalkError::UnknownNode {
+                        position: "PLR walk bar duration",
+                        kind: every_node.kind().to_owned(),
+                        byte: every_node.start_byte(),
+                    })?;
+            Ok(Expr::PlrWalk {
+                name,
+                start,
+                steps,
+                every_bars,
+            })
+        }
+        "solve_chain_expr" => {
+            let levels = children_field(node, "levels")
+                .into_iter()
+                .map(|level| walk_solve_chain_level(level, source))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Expr::SolveChain { levels })
         }
         "string" => {
             let raw = text(node, source)?;
@@ -752,6 +1042,200 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
             byte: node.start_byte(),
         }),
     }
+}
+
+fn walk_solve_objective(node: Node<'_>, source: &[u8]) -> Result<ParsedObjective, WalkError> {
+    let terms = children_field(node, "terms")
+        .into_iter()
+        .map(|term| {
+            let weight_node = child_field(term, "weight")?;
+            let weight =
+                text(weight_node, source)?
+                    .parse::<f64>()
+                    .map_err(|_| WalkError::UnknownNode {
+                        position: "solve objective weight",
+                        kind: weight_node.kind().to_owned(),
+                        byte: weight_node.start_byte(),
+                    })?;
+            if let Some(left) = child_field_optional(term, "left_voice") {
+                return Ok(ParsedObjectiveTerm::interaction_recipe(
+                    text(left, source)?,
+                    text(child_field(term, "right_voice")?, source)?,
+                    text(child_field(term, "recipe")?, source)?.trim_matches('\''),
+                    weight,
+                ));
+            }
+            let voice = text(child_field(term, "contour_voice")?, source)?;
+            let target = named_children(child_field(term, "target")?)
+                .into_iter()
+                .map(|coordinate| {
+                    text(coordinate, source)?
+                        .parse::<f64>()
+                        .map_err(|_| WalkError::UnknownNode {
+                            position: "solve contour target",
+                            kind: coordinate.kind().to_owned(),
+                            byte: coordinate.start_byte(),
+                        })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(ParsedObjectiveTerm::contour_target(voice, target, weight))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(ParsedObjective::new("dsl_objective", terms))
+}
+
+fn walk_solve_optimizer(node: Node<'_>, source: &[u8]) -> Result<ParsedOptimizer, WalkError> {
+    let kind = text(child_field(node, "kind")?, source)?;
+    let mut arguments = std::collections::BTreeMap::<String, String>::new();
+    for argument in named_children(node)
+        .into_iter()
+        .filter(|child| child.kind() == "solve_optimizer_arg")
+    {
+        arguments.insert(
+            text(child_field(argument, "key")?, source)?.to_owned(),
+            text(child_field(argument, "value")?, source)?.to_owned(),
+        );
+    }
+    let u64_arg = |name: &str| -> Result<Option<u64>, WalkError> {
+        arguments
+            .get(name)
+            .map(|value| {
+                value.parse::<u64>().map_err(|_| WalkError::UnknownNode {
+                    position: "solve optimizer integer",
+                    kind: name.to_owned(),
+                    byte: node.start_byte(),
+                })
+            })
+            .transpose()
+    };
+    let u32_arg = |name: &str| -> Result<Option<u32>, WalkError> {
+        u64_arg(name)?
+            .map(u32::try_from)
+            .transpose()
+            .map_err(|_| WalkError::UnknownNode {
+                position: "solve optimizer u32",
+                kind: name.to_owned(),
+                byte: node.start_byte(),
+            })
+    };
+    let f64_arg = |name: &str| -> Result<Option<f64>, WalkError> {
+        arguments
+            .get(name)
+            .map(|value| {
+                value.parse::<f64>().map_err(|_| WalkError::UnknownNode {
+                    position: "solve optimizer number",
+                    kind: name.to_owned(),
+                    byte: node.start_byte(),
+                })
+            })
+            .transpose()
+    };
+    let seed = || {
+        u64_arg("seed")?.ok_or_else(|| WalkError::MissingField {
+            kind: format!("solve optimizer `{kind}`"),
+            field: "seed",
+        })
+    };
+    match kind {
+        "branch_bound" | "branch_and_bound" => Ok(ParsedOptimizer::BranchBound),
+        "min_conflicts" => Ok(ParsedOptimizer::MinConflicts {
+            seed: seed()?,
+            max_iters: u32_arg("max_iters")?,
+        }),
+        "anneal" => Ok(ParsedOptimizer::Anneal {
+            seed: seed()?,
+            initial_temperature: f64_arg("initial_temperature")?,
+            cooling_rate: f64_arg("cooling_rate")?,
+            iterations: u32_arg("iterations")?,
+        }),
+        "rejection" => Ok(ParsedOptimizer::Rejection {
+            seed: seed()?,
+            tolerance: f64_arg("tolerance")?,
+            max_draws: u32_arg("max_draws")?,
+        }),
+        _ => Err(WalkError::UnknownNode {
+            position: "solve optimizer",
+            kind: kind.to_owned(),
+            byte: node.start_byte(),
+        }),
+    }
+}
+
+fn walk_solve_hole(node: Node<'_>, source: &[u8]) -> Result<SolveHole, WalkError> {
+    let raw = text(node, source)?;
+    match raw
+        .strip_prefix('\'')
+        .and_then(|value| value.strip_suffix('\''))
+        .unwrap_or(raw)
+    {
+        "?" => Ok(SolveHole::Pitch),
+        "?d" => Ok(SolveHole::Degree),
+        _ => Err(WalkError::UnknownNode {
+            position: "solve hole",
+            kind: raw.to_owned(),
+            byte: node.start_byte(),
+        }),
+    }
+}
+
+fn walk_solve_chain_level(node: Node<'_>, source: &[u8]) -> Result<SolveChainLevel, WalkError> {
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let template_node = child_field(node, "template")?;
+    let template = match template_node.kind() {
+        "solve_chain_slots" => {
+            let slots_node = child_field(template_node, "slots")?;
+            let slots =
+                text(slots_node, source)?
+                    .parse::<u32>()
+                    .map_err(|_| WalkError::UnknownNode {
+                        position: "solve chain slots",
+                        kind: slots_node.kind().to_owned(),
+                        byte: slots_node.start_byte(),
+                    })?;
+            SolveChainTemplate::Slots {
+                slots,
+                hole: walk_solve_hole(child_field(template_node, "hole")?, source)?,
+            }
+        }
+        "solve_chain_elaborate" => {
+            let start_node = child_field(template_node, "arity_start")?;
+            let end_node = child_field(template_node, "arity_end")?;
+            let parse_arity = |arity: Node<'_>| {
+                text(arity, source)?
+                    .parse::<u16>()
+                    .map_err(|_| WalkError::UnknownNode {
+                        position: "solve chain arity",
+                        kind: arity.kind().to_owned(),
+                        byte: arity.start_byte(),
+                    })
+            };
+            SolveChainTemplate::ElaborateEach {
+                arity_start: parse_arity(start_node)?,
+                arity_end: parse_arity(end_node)?,
+            }
+        }
+        _ => {
+            return Err(WalkError::UnknownNode {
+                position: "solve chain template",
+                kind: template_node.kind().to_owned(),
+                byte: template_node.start_byte(),
+            });
+        }
+    };
+    let constraints = named_children(child_field(node, "constraints")?)
+        .into_iter()
+        .map(|constraint| {
+            text(constraint, source)
+                .map(|spelling| spelling.chars().filter(|ch| !ch.is_whitespace()).collect())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let plan = text(child_field(node, "plan")?, source)?.to_owned();
+    Ok(SolveChainLevel {
+        name,
+        template,
+        constraints,
+        plan,
+    })
 }
 
 fn qualified_path(node: Node<'_>, source: &[u8]) -> Result<Vec<String>, WalkError> {
@@ -2245,6 +2729,7 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "module_decl" => walk_module(node, source),
         "cue_decl" => walk_cue(node, source),
         "on_cue_decl" => walk_on_cue(node, source),
+        "solver_decl" => walk_solver(node, source),
         "constraint_decl" => walk_constraint(node, source),
         "zoom_block" => walk_zoom(node, source),
         "hook_decl" => walk_hook(node, source),
@@ -2271,6 +2756,68 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
             byte: node.start_byte(),
         }),
     }
+}
+
+fn walk_solver(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let unknown = |position, child: Node<'_>| WalkError::UnknownNode {
+        position,
+        kind: text(child, source).unwrap_or(child.kind()).to_owned(),
+        byte: child.start_byte(),
+    };
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let var_node = child_field(node, "var_order")?;
+    let var_order = match text(var_node, source)? {
+        "lex" => VarOrder::Lex,
+        "min_domain" => VarOrder::MinDomain,
+        "dom_wdeg" => VarOrder::DomWdeg,
+        "metric_weight_first" => VarOrder::MetricWeightFirst,
+        "interlock_pairs_first" => VarOrder::InterlockPairsFirst,
+        _ => return Err(unknown("solver variable order", var_node)),
+    };
+    let val_node = child_field(node, "val_order")?;
+    let val_raw = text(val_node, source)?;
+    let val_order = match val_raw {
+        "lex" => ValOrder::Lex,
+        "weighted_random" => ValOrder::WeightedRandom,
+        raw if raw.starts_with("nearest(") => {
+            let anchor = child_field(val_node, "anchor")?;
+            let anchor_text = text(anchor, source)?;
+            ValOrder::NearestTo(anchor_text.parse::<u16>().map_or_else(
+                |_| AnchorRef::Voice(anchor_text.to_owned()),
+                AnchorRef::Pitch,
+            ))
+        }
+        _ => return Err(unknown("solver value order", val_node)),
+    };
+    let explore_node = child_field(node, "explore")?;
+    let explore_raw = text(explore_node, source)?;
+    let explore = if explore_raw == "dfs" {
+        Explore::Dfs { backjump: false }
+    } else if explore_raw.starts_with("dfs(") {
+        Explore::Dfs {
+            backjump: child_field_optional(explore_node, "backjump")
+                .is_some_and(|value| text(value, source).is_ok_and(|value| value == "true")),
+        }
+    } else {
+        return Err(unknown("solver exploration strategy", explore_node));
+    };
+    let seed = child_field_optional(node, "seed")
+        .map(|seed| {
+            text(seed, source)?
+                .parse::<u64>()
+                .map_err(|_| unknown("solver seed", seed))
+        })
+        .transpose()?;
+    Ok(Stmt::SolverDecl {
+        span: source_span(node),
+        name,
+        plan: SearchPlan {
+            var_order,
+            val_order,
+            explore,
+            seed,
+        },
+    })
 }
 
 fn walk_record(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
@@ -3720,6 +4267,214 @@ mod tests {
         assert!(matches!(
             first_let_value("let x = \"bd ~\"\n"),
             Expr::MiniString { .. }
+        ));
+    }
+
+    #[test]
+    fn expr_solve_template() {
+        let statement = first_stmt(
+            "voice lead on synth = solve { slots 4 of '?d'; where [all_different]; plan lex; seed 7 }\n",
+        );
+        let Stmt::VoiceDecl { body, .. } = statement else {
+            panic!("expected voice declaration");
+        };
+        assert!(matches!(
+            body,
+            Expr::Solve {
+                slots: 4,
+                hole: SolveHole::Degree,
+                constraints,
+                plan,
+                seed: 7,
+                objective: None,
+                live: None,
+            } if constraints == ["all_different"] && plan == "lex"
+        ));
+    }
+
+    #[test]
+    fn expr_solve_refinement_chain() {
+        let statement = first_stmt(
+            "voice lead on synth = solve chain { level skeleton: slots 4 of '?d' where [all_different], plan lex; level surface: elaborate each 1..4 where [neighbor_within(2)], plan lex; }\n",
+        );
+        let Stmt::VoiceDecl { body, .. } = statement else {
+            panic!("expected voice declaration");
+        };
+        let Expr::SolveChain { levels } = body else {
+            panic!("expected solve chain");
+        };
+        assert_eq!(levels.len(), 2);
+        assert_eq!(levels[0].name, "skeleton");
+        assert_eq!(levels[0].constraints, ["all_different"]);
+        assert!(matches!(
+            levels[0].template,
+            SolveChainTemplate::Slots {
+                slots: 4,
+                hole: SolveHole::Degree
+            }
+        ));
+        assert_eq!(levels[1].name, "surface");
+        assert_eq!(levels[1].constraints, ["neighbor_within(2)"]);
+        assert!(matches!(
+            levels[1].template,
+            SolveChainTemplate::ElaborateEach {
+                arity_start: 1,
+                arity_end: 4
+            }
+        ));
+    }
+
+    #[test]
+    fn expr_solve_live_horizon_and_solver_steer() {
+        let voice = first_stmt(
+            "voice alto on synth = solve { slots 4 of '?'; where [all_different]; plan lex; seed 7 } live horizon 1 bar\n",
+        );
+        assert!(matches!(
+            voice,
+            Stmt::VoiceDecl {
+                body: Expr::Solve {
+                    live: Some(crate::ast::SolveLiveSpec { horizon_bars: 1 }),
+                    ..
+                },
+                ..
+            }
+        ));
+
+        let cue = first_stmt("on cue 'darker': steer alto post(max_pitch(64))\n");
+        assert!(matches!(
+            cue,
+            Stmt::OnCueDecl {
+                body: Expr::Call { func, .. },
+                ..
+            } if func == "steer"
+        ));
+    }
+
+    #[test]
+    fn expr_gis_pitch_walk_preserves_typed_boundary() {
+        let statement = first_stmt(
+            "voice bass on synth = walk bass over :twelve_tet from 48 step { -2:1, 0:2, +2:1 } bounds 36..60 reflect every 1/8\n",
+        );
+        assert!(matches!(
+            statement,
+            Stmt::VoiceDecl {
+                body: Expr::GisWalk {
+                    name,
+                    space,
+                    start: crate::ast::GisWalkValue::Scalar(48),
+                    steps,
+                    boundary: Some(crate::ast::GisWalkBoundary {
+                        lower: 36,
+                        upper: 60,
+                        kind: crate::ast::GisWalkBoundaryKind::Reflect,
+                    }),
+                    every: (1, 8),
+                },
+                ..
+            } if name == "bass"
+                && space == "twelve_tet"
+                && steps == [
+                    (crate::ast::GisWalkValue::Scalar(-2), 1),
+                    (crate::ast::GisWalkValue::Scalar(0), 2),
+                    (crate::ast::GisWalkValue::Scalar(2), 1),
+                ]
+        ));
+    }
+
+    #[test]
+    fn expr_plr_walk_preserves_operation_weights() {
+        let statement = first_stmt(
+            "voice pads on synth = walk pads over :plr from 'C' step { P:1, L:2, R:2 } every 1 bar\n",
+        );
+        assert!(matches!(
+            statement,
+            Stmt::VoiceDecl {
+                body: Expr::PlrWalk {
+                    name,
+                    start,
+                    steps,
+                    every_bars: 1,
+                },
+                ..
+            } if name == "pads"
+                && start == "C"
+                && steps == [("P".to_owned(), 1), ("L".to_owned(), 2), ("R".to_owned(), 2)]
+        ));
+    }
+
+    #[test]
+    fn expr_solve_minimize_and_optimizer() {
+        let statement = first_stmt(
+            "voice alto on synth = solve { slots 3 of '?'; where [all_different]; plan lex; seed 0; minimize dist(contour(alto), target [1, 0, 0]) weight 1.0; optimize with anneal(seed: 7) }\n",
+        );
+        let Stmt::VoiceDecl {
+            body:
+                Expr::Solve {
+                    objective: Some(spec),
+                    ..
+                },
+            ..
+        } = statement
+        else {
+            panic!("expected objective solve expression");
+        };
+        assert!(matches!(
+            spec.objective.terms.as_slice(),
+            [ParsedObjectiveTerm {
+                feature: crate::objective_solve::ParsedFeature::Contour { voice },
+                target: crate::objective_solve::ParsedTarget::Vector(values),
+                weight: 1.0,
+            }] if voice == "alto" && values == &[1.0, 0.0, 0.0]
+        ));
+        assert_eq!(spec.optimizer, ParsedOptimizer::anneal(7));
+    }
+
+    #[test]
+    fn expr_solve_parses_interaction_recipe_term() {
+        let statement = first_stmt(
+            "voice duo on synth = solve { slots 2 of '?'; where []; plan lex; seed 0; minimize dist(interaction(alto, tenor), recipe 'hocket') weight 1.0; optimize with branch_bound }\n",
+        );
+        let Stmt::VoiceDecl {
+            body:
+                Expr::Solve {
+                    objective: Some(spec),
+                    ..
+                },
+            ..
+        } = statement
+        else {
+            panic!("expected objective solve expression");
+        };
+        assert!(matches!(
+            spec.objective.terms.as_slice(),
+            [ParsedObjectiveTerm {
+                feature: crate::objective_solve::ParsedFeature::Interaction {
+                    left_voice,
+                    right_voice,
+                },
+                target: crate::objective_solve::ParsedTarget::Recipe(recipe),
+                weight: 1.0,
+            }] if left_voice == "alto" && right_voice == "tenor" && recipe == "hocket"
+        ));
+    }
+
+    #[test]
+    fn solver_strategy_statement() {
+        let statement = first_stmt(
+            "solver s = strategy(var: metric_weight_first, val: weighted_random, explore: dfs(backjump: true), seed: 42)\n",
+        );
+        assert!(matches!(
+            statement,
+            Stmt::SolverDecl {
+                name,
+                plan: SearchPlan {
+                    var_order: VarOrder::MetricWeightFirst,
+                    val_order: ValOrder::WeightedRandom,
+                    explore: Explore::Dfs { backjump: true },
+                    seed: Some(42),
+                },
+                ..
+            } if name == "s"
         ));
     }
 

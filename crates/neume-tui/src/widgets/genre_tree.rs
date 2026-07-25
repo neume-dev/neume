@@ -1,8 +1,8 @@
 //! Genre-tree / popup overlay.
 //!
-//! Renders the snapshot's `popup` body (set by `:genres list / show /
-//! tree / compose / path` and `:recipes`) as a centred, bordered,
-//! scrollable paragraph. The widget intentionally mirrors the
+//! Renders the snapshot's `popup` body (set by `:genres`, including its
+//! punctuation and role-scheme namespaces, and `:recipes`) as a centred,
+//! bordered, scrollable paragraph. The widget intentionally mirrors the
 //! `ast_inspector` convention of using `Paragraph` + `Block` rather
 //! than `tui-tree-widget` so it shares one style universe with the
 //! surrounding TUI; tree-shape ASCII is provided by the command-side

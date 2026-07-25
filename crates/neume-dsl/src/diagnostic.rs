@@ -184,6 +184,7 @@ impl Diagnostic {
                 // declaration when the literal cannot be located.
                 let token_byte = match mini_err {
                     crate::mini::MiniError::UnknownToken { byte, .. }
+                    | crate::mini::MiniError::UnresolvedHole { byte, .. }
                     | crate::mini::MiniError::EventConstruction { byte, .. } => Some(*byte),
                     _ => None,
                 };
@@ -209,6 +210,12 @@ impl Diagnostic {
                 format!("`@bpm` requires a positive number, got `{got}`"),
                 path,
                 "e.g. `@bpm 120` or `@bpm 92.5`",
+            ),
+            ScheduleError::ConflictingTempoDirectives { voices } => Self::scaffold_with_hint(
+                DiagnosticCode("E_CONFLICTING_TEMPO_DIRECTIVES"),
+                format!("voice-local tempo directives disagree: {voices}"),
+                path,
+                "use one shared irama factor for every elaborating voice",
             ),
             ScheduleError::BadPpq { got } => Self::scaffold_with_hint(
                 DiagnosticCode("E_BAD_PPQ"),
@@ -364,6 +371,24 @@ impl Diagnostic {
                 );
                 d
             }
+            ScheduleError::Solve { detail } => Self::scaffold_with_hint(
+                DiagnosticCode("E_SOLVE"),
+                format!("solve expression failed: {detail}"),
+                path,
+                "use 1..=8 slots, `plan lex`, and declared constraints such as `all_different`",
+            ),
+            ScheduleError::GisWalk { walk, detail } => Self::scaffold_with_hint(
+                DiagnosticCode("E_GIS_WALK"),
+                format!("GIS walk `{walk}` failed: {detail}"),
+                path,
+                "dynamic recipe walks support wrap/free carriers; reflect and clamp require a typed projection",
+            ),
+            ScheduleError::InvalidModulation { name, detail } => Self::scaffold_with_hint(
+                DiagnosticCode("E_MODULATION"),
+                format!("modulation `{name}` failed: {detail}"),
+                path,
+                "LFO shapes are `sine`, `saw`, `triangle`, `square`, and `random`",
+            ),
             ScheduleError::UnknownTuning { name, span } => {
                 let mut d = Self::scaffold(
                     DiagnosticCode("E_UNKNOWN_TUNING"),
@@ -373,6 +398,18 @@ impl Diagnostic {
                 d.set_byte(diagnostic_byte(*span, name, source), source);
                 d.hints
                     .push("run `neume tunings list` to see available tunings".into());
+                d
+            }
+            ScheduleError::UnknownScale { name, span } => {
+                let mut d = Self::scaffold(
+                    DiagnosticCode("E_UNKNOWN_SCALE"),
+                    format!("`@scale {name}` is not a registered modal frame or pitch recipe"),
+                    path,
+                );
+                d.set_byte(diagnostic_byte(*span, name, source), source);
+                d.hints.push(
+                    "run `neume recipes -a modal-frames list` to see directed modal frames".into(),
+                );
                 d
             }
             ScheduleError::UnknownRecipe { axis, recipe, span } => {

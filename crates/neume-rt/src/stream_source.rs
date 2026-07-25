@@ -26,7 +26,8 @@
 use neume_core::time_pattern::{StreamQuery, TimePattern};
 use neume_core::{MidiEvent, QueryPattern, ticks::Ticks};
 
-use crate::scheduler::{SchedEvent, Scheduler};
+use crate::engine::Engine;
+use crate::scheduler::{Destination, SchedEvent, Scheduler};
 
 /// Maximum number of `step_ticks > 0` iterations per `advance`. Acts
 /// as a defence against pathological queries returning very small
@@ -43,10 +44,11 @@ const MAX_STEPS_PER_ADVANCE: usize = 65_536;
 /// emitted events into the supplied [`Scheduler`] under
 /// `destination` as NoteOn / NoteOff pairs (matching the convention
 /// of [`Scheduler::schedule_pattern`]).
+#[derive(Clone)]
 pub struct StreamSource {
     query: StreamQuery<MidiEvent>,
     cursor: Ticks,
-    destination: String,
+    destination: Destination,
 }
 
 impl StreamSource {
@@ -59,7 +61,7 @@ impl StreamSource {
             TimePattern::Stream(q) => Some(Self {
                 query: q.clone(),
                 cursor: 0,
-                destination: destination.to_owned(),
+                destination: Destination::intern(destination),
             }),
             TimePattern::Finite(_) => None,
         }
@@ -88,7 +90,7 @@ impl StreamSource {
         Self {
             query: std::sync::Arc::new(query),
             cursor: 0,
-            destination: destination.to_owned(),
+            destination: Destination::intern(destination),
         }
     }
 
@@ -102,7 +104,7 @@ impl StreamSource {
     /// Destination tag attached to every scheduled event.
     #[must_use]
     pub fn destination(&self) -> &str {
-        &self.destination
+        self.destination.as_str()
     }
 
     /// Reset the cursor to a specific tick. Used when the transport
@@ -130,6 +132,21 @@ impl StreamSource {
     /// `until`, the advance also stops (the query is producing very
     /// small steps and is treated as effectively non-progress).
     pub fn advance(&mut self, scheduler: &mut Scheduler, until: Ticks) -> usize {
+        self.advance_with(until, |tick, event| scheduler.schedule(tick, event))
+    }
+
+    /// Drive this stream into the lock-free scheduling feed owned by
+    /// [`Engine`].
+    ///
+    /// This is the live-runtime counterpart to [`Self::advance`]. It
+    /// preserves the same cursor, non-progress, and NoteOff-tail
+    /// semantics while using [`Engine::schedule`] so callers do not need
+    /// access to the engine's audio-thread-owned scheduler.
+    pub fn advance_into_engine(&mut self, engine: &Engine, until: Ticks) -> usize {
+        self.advance_with(until, |tick, event| engine.schedule(tick, event))
+    }
+
+    fn advance_with(&mut self, until: Ticks, mut schedule: impl FnMut(Ticks, SchedEvent)) -> usize {
         if until <= self.cursor {
             return 0;
         }
@@ -149,16 +166,16 @@ impl StreamSource {
                     channel: ev.channel(),
                     key: ev.pitch(),
                     velocity: ev.velocity(),
-                    destination: self.destination.clone(),
+                    destination: self.destination,
                 };
                 let off = SchedEvent::NoteOff {
                     channel: ev.channel(),
                     key: ev.pitch(),
                     velocity: 0,
-                    destination: self.destination.clone(),
+                    destination: self.destination,
                 };
-                scheduler.schedule(ev.start_tick(), on);
-                scheduler.schedule(ev.start_tick() + ev.duration_ticks(), off);
+                schedule(ev.start_tick(), on);
+                schedule(ev.start_tick() + ev.duration_ticks(), off);
                 scheduled += 1;
             }
             self.cursor += step.step_ticks;
@@ -291,6 +308,27 @@ mod tests {
     }
 
     #[test]
+    fn advance_into_engine_feeds_the_realtime_scheduler() {
+        let transport = Transport::new();
+        transport.play();
+        let engine = crate::Engine::new(transport);
+        let mut source = quarter_pulse();
+
+        assert_eq!(source.advance_into_engine(&engine, QUARTER), 1);
+        let batch = engine.pump_block(48_000);
+        assert!(
+            batch
+                .iter()
+                .any(|event| matches!(event.event, SchedEvent::NoteOn { key: 60, .. }))
+        );
+        assert!(
+            batch
+                .iter()
+                .any(|event| matches!(event.event, SchedEvent::NoteOff { key: 60, .. }))
+        );
+    }
+
+    #[test]
     fn markov_stream_drives_the_runtime_adapter() {
         use std::collections::BTreeMap;
 
@@ -315,6 +353,68 @@ mod tests {
         assert_eq!(source.advance(&mut scheduler, QUARTER * 4), 4);
         assert_eq!(scheduler.len(), 8);
         assert_eq!(source.cursor(), QUARTER * 4);
+    }
+
+    #[test]
+    fn typed_gis_walk_composes_into_markov_stream_source_deterministically() {
+        use std::collections::BTreeMap;
+
+        use neume_cat::instances::zn::Zn;
+        use neume_cat::{Gis, GroupAction};
+        use neume_stoch::{Boundary, GisWalk, MarkovChain, SeedPath, StochKernel};
+
+        #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+        struct OrderedPitch(u8);
+
+        impl GroupAction<Zn<12>> for OrderedPitch {
+            fn act(&self, interval: &Zn<12>) -> Self {
+                Self(((u32::from(self.0) + interval.value()) % 12) as u8)
+            }
+        }
+
+        impl Gis for OrderedPitch {
+            type G = Zn<12>;
+
+            fn interval(left: &Self, right: &Self) -> Self::G {
+                Zn::from_i64(i64::from(right.0) - i64::from(left.0))
+            }
+        }
+
+        // The GIS walk supplies the typed action kernel. Present that same
+        // kernel as a first-order Markov chain, then use the existing
+        // Markov coalgebra to realize its trajectory as MIDI.
+        let walk =
+            GisWalk::weighted(OrderedPitch(0), [(1, Zn::<12>::new(1))], Boundary::Wrap).unwrap();
+        let carrier = (0..12).map(OrderedPitch).collect::<Vec<_>>();
+        let walk_kernel = walk.kernel_on(carrier.clone()).unwrap();
+        let markov_kernel = StochKernel::new(
+            carrier
+                .iter()
+                .cloned()
+                .map(|state| (vec![state.clone()], walk_kernel.apply(&state).clone()))
+                .collect::<BTreeMap<_, _>>(),
+            walk_kernel.apply(&OrderedPitch(0)).clone(),
+        );
+        let chain = MarkovChain::new(1, markov_kernel).unwrap();
+        let stream = chain
+            .stream(vec![OrderedPitch(0)], SeedPath::root(23), |pitch| {
+                MidiEvent::new(0, QUARTER, 60 + pitch.0, 100, 0).unwrap()
+            })
+            .unwrap();
+
+        let mut source = StreamSource::from_time_pattern(&stream, "gis-walk").unwrap();
+        let mut scheduler = Scheduler::new();
+        assert_eq!(source.advance(&mut scheduler, QUARTER * 4), 4);
+        let transport = Transport::new();
+        let notes = scheduler
+            .dispatch(0, QUARTER * 5, QUARTER as u32, &transport)
+            .into_iter()
+            .filter_map(|event| match event.event {
+                SchedEvent::NoteOn { key, .. } => Some(key),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(notes, vec![61, 62, 63, 64]);
     }
 
     #[test]

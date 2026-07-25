@@ -29,6 +29,7 @@ neume-history = { path = "../neume-history" }
 neume-lens    = { path = "../neume-lens" }
 neume-live    = { path = "../neume-live" }
 neume-olog    = { path = "../neume-olog" }
+neume-recipe  = { path = "../neume-recipe" }
 panproto-gat  = { workspace = true }
 panproto-vcs  = { workspace = true }
 neume-output  = { path = "../neume-output" }

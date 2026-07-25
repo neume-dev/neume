@@ -78,6 +78,8 @@ struct ExportMeta {
     /// sampled across the arrangement. Empty for JSON input and for a
     /// program that declares no automation or modulation.
     controls: Vec<neume_output::ControlPattern>,
+    /// Ornament pitch-bend stream for the selected voice.
+    bends: Pattern<neume_core::PitchBendEvent>,
     /// Named tuning used to interpret scheduled MIDI keys as degrees.
     tuning: Option<String>,
 }
@@ -93,6 +95,7 @@ impl Default for ExportMeta {
             bar_ticks: neume_core::ticks::BAR,
             tempo: Vec::new(),
             controls: Vec::new(),
+            bends: Pattern::from_events([], "pitch bends"),
             tuning: None,
         }
     }
@@ -456,6 +459,11 @@ fn load_single(
         pattern.duration_ticks()
     };
     let controls = build_controls(sched, chosen, &pattern, bpm, ppq, span);
+    let bends = sched
+        .pitch_bends
+        .get(chosen)
+        .cloned()
+        .unwrap_or_else(|| Pattern::from_events([], format!("{chosen}:bends")));
     let meta = ExportMeta {
         title: sched.title.clone(),
         composer: sched.composer.clone(),
@@ -465,6 +473,7 @@ fn load_single(
         bar_ticks: scaled_cycle_ticks(sched, ppq),
         tempo,
         controls,
+        bends,
         tuning: sched.tuning.clone(),
     };
     Ok((pattern, chosen.to_owned(), end_tick, meta))
@@ -684,8 +693,9 @@ fn emit(
                 cycle: meta.cycle.as_ref(),
                 tempo: &meta.tempo,
             };
-            neume_output::write_midi_with_metadata(
+            neume_output::write_midi_with_metadata_and_bends(
                 pattern,
+                &meta.bends,
                 &args.output,
                 bpm,
                 ppq,

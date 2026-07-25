@@ -1,0 +1,5 @@
+@bpm 72
+@bars 1
+@tuning 'sruti_22'
+
+voice alap on synth = "60 64 67 71" |> ornament(:kampita, depth=1, rate=5)

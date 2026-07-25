@@ -126,6 +126,10 @@ fn visit_idents(e: &Expr, f: &mut dyn FnMut(&str)) {
         | Expr::QualifiedIdent { .. }
         | Expr::PitchAtom { .. }
         | Expr::MiniString { .. }
+        | Expr::Solve { .. }
+        | Expr::SolveChain { .. }
+        | Expr::GisWalk { .. }
+        | Expr::PlrWalk { .. }
         | Expr::Fraction { .. }
         | Expr::Commit { .. } => {}
         _ => {

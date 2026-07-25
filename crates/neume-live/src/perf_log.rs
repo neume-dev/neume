@@ -918,7 +918,7 @@ fn dispatched_to_pattern(
                 destination,
             } if velocity > 0 => {
                 active
-                    .entry((destination, channel, key))
+                    .entry((destination.to_string(), channel, key))
                     .or_default()
                     .push_back((event.tick, velocity));
             }
@@ -934,7 +934,7 @@ fn dispatched_to_pattern(
                 velocity: 0,
                 destination,
             } => {
-                let note_key = (destination, channel, key);
+                let note_key = (destination.to_string(), channel, key);
                 let Some(queue) = active.get_mut(&note_key) else {
                     continue;
                 };

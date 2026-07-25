@@ -841,6 +841,13 @@ impl Metrics {
 struct AudioWorld {
     synth_opt: Option<DefaultSynth>,
     out_buf: Vec<f32>,
+    /// Caller-owned dispatch storage reused by the audio callback.
+    ///
+    /// The scheduler's compatibility API returns a fresh `Vec`; the
+    /// callback uses the `_into` API with this preallocated buffer.
+    dispatch_scratch: Vec<neume_rt::scheduler::DispatchedEvent>,
+    /// Preallocated improv-kernel event storage reused by the callback.
+    kernel_event_scratch: Vec<SchedEvent>,
     mixdown: MixDown,
     mixdown_sample_rate: f32,
     launcher: Launcher,
@@ -1622,6 +1629,8 @@ impl LiveRuntime {
         let world = Arc::new(Mutex::new(AudioWorld {
             synth_opt: None,
             out_buf: Vec::new(),
+            dispatch_scratch: Vec::with_capacity(engine.dispatch_buffer_capacity()),
+            kernel_event_scratch: Vec::with_capacity(engine.dispatch_buffer_capacity()),
             mixdown,
             mixdown_sample_rate: 0.0,
             launcher,
@@ -1924,14 +1933,62 @@ impl LiveRuntime {
     /// Stop and jump the transport to the start of `bar`. Re-arms
     /// every arrangement scene at or after that bar so a subsequent
     /// `play` resumes the arrangement from that position.
-    pub fn seek_to_bar(&self, bar: u32) {
+    pub fn seek_to_bar(&self, bar: u32) -> Result<(), crate::AnytimeRuntimeError> {
+        let guard = match self.world.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let tick = Ticks::from(bar) * guard.session.bar_ticks(self.transport.ppq());
+        guard.session.validate_anytime_seek(tick)?;
+        drop(guard);
         self.nudge(Command::SeekToBar { bar });
+        Ok(())
     }
 
     /// Stop and jump the transport to absolute `tick`. Otherwise
     /// identical to [`Self::seek_to_bar`].
-    pub fn seek_to_tick(&self, tick: Ticks) {
+    pub fn seek_to_tick(&self, tick: Ticks) -> Result<(), crate::AnytimeRuntimeError> {
+        let guard = match self.world.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.session.validate_anytime_seek(tick)?;
+        drop(guard);
         self.nudge(Command::SeekToTick { tick });
+        Ok(())
+    }
+
+    /// Steer one audible anytime solver at the session's next launch
+    /// boundary.
+    ///
+    /// This is a control-side operation: the worker command is stamped
+    /// immediately with an absolute tick, while its audible effect remains
+    /// muted until a certified incumbent for that revision is available.
+    pub fn edit_anytime_solver(
+        &self,
+        voice: &str,
+        edit: neume_solve::Edit,
+    ) -> Result<Ticks, crate::AnytimeRuntimeError> {
+        let guard = match self.world.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard
+            .launcher
+            .edit_anytime_solver(&guard.session, voice, self.transport.tick(), edit)
+    }
+
+    /// Retract one previously posted solver constraint at the next launch
+    /// boundary.
+    pub fn retract_anytime_constraint(
+        &self,
+        voice: &str,
+        constraint_id: u64,
+    ) -> Result<Ticks, crate::AnytimeRuntimeError> {
+        self.edit_anytime_solver(
+            voice,
+            neume_solve::Edit::Retract(neume_solve::ConstraintId(constraint_id)),
+        )
     }
 
     /// Set BPM. Collapses the active tempo map to a constant.
@@ -3114,6 +3171,8 @@ fn render_offline_inner(
     let mut world = AudioWorld {
         synth_opt: None,
         out_buf: Vec::new(),
+        dispatch_scratch: Vec::with_capacity(engine.dispatch_buffer_capacity()),
+        kernel_event_scratch: Vec::with_capacity(engine.dispatch_buffer_capacity()),
         mixdown,
         mixdown_sample_rate: 0.0,
         launcher,
@@ -3312,7 +3371,7 @@ fn dispatch_routed_event(
                 .tracks
                 .iter()
                 .find(|t| &t.name == name)
-                .map_or_else(|| format!("synth:{name}"), |t| t.output.clone());
+                .map_or(neume_rt::Destination::EMPTY, |t| t.output);
             let channel = session
                 .tracks
                 .iter()
@@ -3711,7 +3770,7 @@ fn apply_due_schedule_swaps(world: &mut AudioWorld, engine: &Engine, now: Ticks)
                         channel: event.channel(),
                         key: event.pitch(),
                         velocity: 0,
-                        destination: track.output.clone(),
+                        destination: track.output,
                     },
                 );
             }
@@ -4164,7 +4223,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                         channel: plan.channel,
                         cc: plan.cc,
                         value: cc_val,
-                        destination: "synth:default".to_string(),
+                        destination: neume_rt::Destination::from_static("synth:default"),
                     },
                 );
             }
@@ -4173,10 +4232,12 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
 
     // Auto-fire cue triggers.
     if playing {
+        let mut solver_cue_fires = Vec::<(String, Ticks)>::new();
         for (name, trigger_pat) in &world.session.cue_triggers {
-            let Some(response) = world.session.cues.get(name) else {
+            let response = world.session.cues.get(name);
+            if response.is_none() && !world.session.solver_cues.contains_key(name) {
                 continue;
-            };
+            }
             let period = trigger_pat.duration_ticks().max(Ticks::from(1u32));
             let mut t = start;
             while t < end {
@@ -4187,19 +4248,54 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                     let ev_tick = Ticks::from(ev.start_tick());
                     if ev_tick >= phase && ev_tick < (phase + window) {
                         let offset = ev_tick - phase;
-                        engine_for_audio.schedule_pattern(response, t + offset, "synth:default");
+                        let fired_at = t + offset;
+                        if let Some(response) = response {
+                            engine_for_audio.schedule_pattern(response, fired_at, "synth:default");
+                        }
+                        if world.session.solver_cues.contains_key(name) {
+                            solver_cue_fires.push((name.clone(), fired_at));
+                        }
                     }
                 }
                 t = block_end;
             }
         }
+        for (name, fired_at) in solver_cue_fires {
+            let commands = world
+                .session
+                .solver_cues
+                .get(&name)
+                .cloned()
+                .unwrap_or_default();
+            for command in commands {
+                for edit in command.edits() {
+                    let _ = world.launcher.edit_anytime_solver(
+                        &world.session,
+                        command.voice(),
+                        fired_at,
+                        edit,
+                    );
+                }
+            }
+        }
     }
 
-    let mut batch = if playing {
-        engine_for_audio.pump_block_window(start, end, frames)
-    } else {
-        Vec::new()
-    };
+    // Pull the current certified anytime incumbents through their
+    // session-owned StreamSources before dispatching this block. The
+    // resulting note pairs enter the same bounded engine feed as clips,
+    // preserving destination routing and NoteOff scheduling.
+    if playing && !world.session.anytime_solvers.is_empty() {
+        world.session.advance_anytime_solvers(engine_for_audio, end);
+    }
+
+    // Temporarily take the caller-owned dispatch buffer so the rest of
+    // this function can freely borrow `world`. It is restored before
+    // returning and retains its allocation across callbacks.
+    let mut batch = std::mem::take(&mut world.dispatch_scratch);
+    batch.clear();
+    if playing {
+        engine_for_audio.pump_block_window_into(start, end, frames, &mut batch);
+    }
 
     // Live improv-kernel dispatch. Each kernel fires on every beat
     // boundary that falls inside `[start, end)`; the resulting events
@@ -4208,7 +4304,8 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     // bound voice's track destination; kernels with no bound voice or
     // no matching track fall back to `synth:default`.
     if playing && !world.session.kernels.is_empty() {
-        let mut kernel_buf: Vec<SchedEvent> = Vec::new();
+        let mut kernel_buf = std::mem::take(&mut world.kernel_event_scratch);
+        kernel_buf.clear();
         for kernel in &mut world.session.kernels {
             let dest = kernel
                 .voices
@@ -4219,19 +4316,24 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                         .tracks
                         .iter()
                         .find(|t| &t.name == vname)
-                        .map(|t| t.output.clone())
+                        .map(|t| t.output)
                 })
-                .unwrap_or_else(|| "synth:default".to_string());
-            kernel.step(start, end, &dest);
+                .unwrap_or_else(|| neume_rt::Destination::from_static("synth:default"));
+            kernel.step(start, end, dest);
             kernel.drain_into(&mut kernel_buf);
         }
-        for ev in kernel_buf {
-            batch.push(neume_rt::scheduler::DispatchedEvent {
-                frame_offset: 0,
-                tick: start,
-                event: ev,
-            });
+        for ev in kernel_buf.drain(..) {
+            // Preserve the scheduler's bounded-buffer contract when
+            // improv kernels share the same callback-local storage.
+            if batch.len() < batch.capacity() {
+                batch.push(neume_rt::scheduler::DispatchedEvent {
+                    frame_offset: 0,
+                    tick: start,
+                    event: ev,
+                });
+            }
         }
+        world.kernel_event_scratch = kernel_buf;
     }
 
     // Activate any pending plugin instruments now that the device
@@ -4768,6 +4870,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     for s in out[copy_len..].iter_mut() {
         *s = 0.0;
     }
+    world.dispatch_scratch = batch;
 }
 
 /// Translate a [`SessionTempoMap`] (the on-disk shape) into a
@@ -4914,7 +5017,7 @@ fn resolve_session_devices(
         {
             track.midi_channel = channel;
         }
-        track.output = format!("midi:{port}");
+        track.output = format!("midi:{port}").into();
     }
     Ok(())
 }
@@ -4953,11 +5056,11 @@ fn collect_osc_buses(session: &Session) -> Vec<(String, Vec<String>)> {
         let remote = rest[..slash].to_owned();
         match grouped.iter_mut().find(|(r, _)| *r == remote) {
             Some((_, dests)) => {
-                if !dests.contains(&t.output) {
-                    dests.push(t.output.clone());
+                if !dests.iter().any(|dest| dest == t.output.as_str()) {
+                    dests.push(t.output.to_string());
                 }
             }
-            None => grouped.push((remote, vec![t.output.clone()])),
+            None => grouped.push((remote, vec![t.output.to_string()])),
         }
     }
     grouped
@@ -5052,6 +5155,9 @@ fn apply_command(
             engine.flush_external_notes_off();
         }
         Command::Rewind => {
+            if session.seek_anytime_solvers(0).is_err() {
+                return;
+            }
             transport.stop();
             transport.rewind();
             if let Some(s) = synth {
@@ -5080,6 +5186,9 @@ fn apply_command(
         Command::SeekToBar { bar } => {
             let bar_ticks = session.bar_ticks(transport.ppq());
             let tick = Ticks::from(bar) * bar_ticks;
+            if session.seek_anytime_solvers(tick).is_err() {
+                return;
+            }
             transport.stop();
             transport.set_tick(tick);
             if let Some(s) = synth {
@@ -5099,6 +5208,9 @@ fn apply_command(
         Command::SeekToTick { tick } => {
             let bar_ticks = session.bar_ticks(transport.ppq());
             let bar = (tick.max(0) / bar_ticks) as u32;
+            if session.seek_anytime_solvers(tick).is_err() {
+                return;
+            }
             transport.stop();
             transport.set_tick(tick);
             if let Some(s) = synth {
@@ -5413,6 +5525,17 @@ fn apply_command(
                 // specific bus can route via `on cue ...: ... |> channel(N)`
                 // in the source.
                 engine.schedule_pattern(&pattern, transport.tick(), "synth:default");
+            }
+            let solver_commands = session.solver_cues.get(&name).cloned().unwrap_or_default();
+            for command in solver_commands {
+                for edit in command.edits() {
+                    let _ = launcher.edit_anytime_solver(
+                        session,
+                        command.voice(),
+                        transport.tick(),
+                        edit,
+                    );
+                }
             }
         }
         Command::SetPluginParam { .. }
@@ -5828,7 +5951,10 @@ fn sched_event_destination(ev: &SchedEvent) -> Option<(&str, u8)> {
 }
 
 fn find_track_for_output(session: &Session, dest: &str) -> Option<usize> {
-    session.tracks.iter().position(|t| t.output == dest)
+    session
+        .tracks
+        .iter()
+        .position(|t| t.output.as_str() == dest)
 }
 
 /// Translate a dispatched [`SchedEvent`] to a [`PluginEvent`] suitable
@@ -6027,7 +6153,7 @@ mod tests {
     fn drum_session() -> Session {
         let mut s = Session::new("test");
         let mut t = Track::midi("kick", 1);
-        t.output = "synth:drums".to_owned();
+        t.output = "synth:drums".to_owned().into();
         t.midi_channel = 9;
         let p = Pattern::from_events([MidiEvent::new(0, 240, 36, 100, 9).unwrap()], "kick");
         t.set_clip(
@@ -6268,7 +6394,7 @@ mod tests {
             channel: 0,
             key: 60,
             velocity: 100,
-            destination: String::new(),
+            destination: String::new().into(),
         };
         assert!(event_goes_to_synth(&synth, true));
         assert!(event_goes_to_synth(&synth, false));
@@ -8637,6 +8763,8 @@ mod tests {
         AudioWorld {
             synth_opt: None,
             out_buf: Vec::new(),
+            dispatch_scratch: Vec::with_capacity(256),
+            kernel_event_scratch: Vec::with_capacity(256),
             mixdown: MixDown::new(48_000.0, 256),
             mixdown_sample_rate: 48_000.0,
             launcher: Launcher::new(),
@@ -8868,7 +8996,7 @@ mod tests {
                 channel: 0,
                 key: 60,
                 velocity: 100,
-                destination: "synth:default".to_string(),
+                destination: "synth:default".to_string().into(),
             },
         );
 

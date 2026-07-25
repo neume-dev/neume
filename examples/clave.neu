@@ -1,0 +1,4 @@
+@bpm 104
+@bars 1
+
+voice clave on drums = "" |> punctuate(:son_clave_3_2)

@@ -65,31 +65,35 @@ impl PartialEq for PitchAxisBundle {
 
 impl Eq for PitchAxisBundle {}
 
-/// Lift a recipe name to its resolved `DynGis`.
+/// Resolve a pitch recipe name to its type-erased GIS.
+///
+/// Both the compact registry names (`12tet`, `19edo`, `22edo`, `24edo`) and
+/// their descriptive DSL aliases (`twelve_tet`, `nineteen_edo`,
+/// `twenty_two_edo`, `twenty_four_edo`) select the same certified carriers.
 ///
 /// # Errors
 ///
-/// Panics on unknown names (the carrier we test against is closed under
-/// the pushout, so the panic is unreachable from any `check_model` run).
-fn lift_name(name: &str) -> Result<Arc<dyn DynGis>, String> {
+/// Returns an error naming the unknown recipe and the supported equal-division
+/// spaces.
+pub fn resolve_pitch_gis(name: &str) -> Result<Arc<dyn DynGis>, String> {
     let pitch: Arc<dyn DynGis> = match name {
-        "12tet" => Arc::new(GisAdapter::<PitchClassN<12>, Zn<12>>::new(
-            "12tet",
+        "12tet" | "twelve_tet" => Arc::new(GisAdapter::<PitchClassN<12>, Zn<12>>::new(
+            name,
             PitchClassN::<12>::carrier,
             Zn::<12>::carrier,
         )),
-        "19edo" => Arc::new(GisAdapter::<PitchClassN<19>, Zn<19>>::new(
-            "19edo",
+        "19edo" | "nineteen_edo" => Arc::new(GisAdapter::<PitchClassN<19>, Zn<19>>::new(
+            name,
             PitchClassN::<19>::carrier,
             Zn::<19>::carrier,
         )),
-        "22edo" => Arc::new(GisAdapter::<PitchClassN<22>, Zn<22>>::new(
-            "22edo",
+        "22edo" | "twenty_two_edo" => Arc::new(GisAdapter::<PitchClassN<22>, Zn<22>>::new(
+            name,
             PitchClassN::<22>::carrier,
             Zn::<22>::carrier,
         )),
-        "24edo" => Arc::new(GisAdapter::<PitchClassN<24>, Zn<24>>::new(
-            "24edo",
+        "24edo" | "twenty_four_edo" => Arc::new(GisAdapter::<PitchClassN<24>, Zn<24>>::new(
+            name,
             PitchClassN::<24>::carrier,
             Zn::<24>::carrier,
         )),
@@ -103,13 +107,18 @@ fn lift_name(name: &str) -> Result<Arc<dyn DynGis>, String> {
             PitchClassN::<7>::carrier,
             Zn::<7>::carrier,
         )),
-        other => return Err(format!("unknown pitch recipe `{other}`")),
+        other => {
+            return Err(format!(
+                "unknown pitch recipe `{other}`; expected one of twelve_tet, \
+                 nineteen_edo, twenty_two_edo, or twenty_four_edo"
+            ));
+        }
     };
     Ok(pitch)
 }
 
 fn lift_bundle(name: &str) -> Result<PitchAxisBundle, String> {
-    let pitch = lift_name(name)?;
+    let pitch = resolve_pitch_gis(name)?;
     let tuning = tuning_for_gis(Arc::clone(&pitch))?;
     Ok(PitchAxisBundle {
         name: name.to_owned(),

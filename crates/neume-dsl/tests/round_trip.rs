@@ -127,6 +127,13 @@ fn directive_round_trips() {
 }
 
 #[test]
+fn free_abelian_gis_walk_round_trips() {
+    round_trip(
+        "voice lattice on synth = walk lattice over :ji_5_limit from [0, 0, 0] step { [0, 0, 0]:2, [0, 1, -1]:1, [0, -1, 1]:1 } every 1/4\n",
+    );
+}
+
+#[test]
 fn theory_decl_round_trips() {
     let printed = round_trip("theory pitch : recipe\n");
     assert_eq!(printed.trim(), "theory pitch : recipe");

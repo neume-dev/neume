@@ -1,0 +1,4 @@
+@bpm 108
+@bars 1
+
+voice usul on drums = "" |> punctuate(:usul_aksak_9_8)

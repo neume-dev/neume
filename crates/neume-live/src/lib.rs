@@ -31,6 +31,7 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-live/0.1.0")]
 
+pub mod anytime_runtime;
 pub mod builtin_synth_host;
 pub mod clip;
 pub mod dsp_effect_host;
@@ -51,6 +52,7 @@ pub mod swap;
 pub mod track;
 pub mod undo;
 
+pub use anytime_runtime::{AnytimeRuntimeError, AnytimeVoice};
 pub use clip::Clip;
 pub use effect::{EffectBuildError, EffectChain, EffectKind, EffectSlot, effect_kind_from_dsl};
 pub use from_program::{FromProgramError, from_program};

@@ -98,6 +98,36 @@ fn genres_unknown_subcommand_surfaces_error() {
     assert!(h.app_mut().snapshot.messages.len() > before_msgs);
 }
 
+#[test]
+fn genres_punctuations_list_and_show_are_namespace_scoped() {
+    let mut h = fresh();
+    h.run_command("genres punctuations list");
+    assert!(last_popup(&mut h).unwrap().contains("theka_teental"));
+
+    let mut shown = fresh();
+    shown.run_command("genres punctuations show theka_teental");
+    let popup = last_popup(&mut shown).unwrap();
+    assert!(popup.contains("\"namespace\": \"punctuation\""));
+    assert!(popup.contains("\"stroke\": \"tin\""));
+}
+
+#[test]
+fn genres_role_schemes_list_and_show_are_namespace_scoped() {
+    let mut h = fresh();
+    h.run_command("genres role-schemes list");
+    assert!(
+        last_popup(&mut h)
+            .unwrap()
+            .contains("kotekan_polos_sangsih")
+    );
+
+    let mut shown = fresh();
+    shown.run_command("genres role-schemes show kotekan_polos_sangsih");
+    let popup = last_popup(&mut shown).unwrap();
+    assert!(popup.contains("\"namespace\": \"role_scheme\""));
+    assert!(popup.contains("\"name\": \"polos\""));
+}
+
 // ---------------------------------------------------------------------------
 // :recipes
 // ---------------------------------------------------------------------------

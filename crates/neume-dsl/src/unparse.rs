@@ -64,6 +64,41 @@ fn format_float(v: f64) -> String {
     }
 }
 
+fn unparse_optimizer(optimizer: &crate::objective_solve::ParsedOptimizer) -> String {
+    use crate::objective_solve::ParsedOptimizer;
+
+    let optional =
+        |key: &str, value: Option<String>| value.map(|value| format!(", {key}: {value}"));
+    match optimizer {
+        ParsedOptimizer::BranchBound => "branch_bound".to_owned(),
+        ParsedOptimizer::MinConflicts { seed, max_iters } => format!(
+            "min_conflicts(seed: {seed}{})",
+            optional("max_iters", max_iters.map(|value| value.to_string())).unwrap_or_default()
+        ),
+        ParsedOptimizer::Anneal {
+            seed,
+            initial_temperature,
+            cooling_rate,
+            iterations,
+        } => format!(
+            "anneal(seed: {seed}{}{}{})",
+            optional("initial_temperature", initial_temperature.map(format_float))
+                .unwrap_or_default(),
+            optional("cooling_rate", cooling_rate.map(format_float)).unwrap_or_default(),
+            optional("iterations", iterations.map(|value| value.to_string())).unwrap_or_default(),
+        ),
+        ParsedOptimizer::Rejection {
+            seed,
+            tolerance,
+            max_draws,
+        } => format!(
+            "rejection(seed: {seed}{}{})",
+            optional("tolerance", tolerance.map(format_float)).unwrap_or_default(),
+            optional("max_draws", max_draws.map(|value| value.to_string())).unwrap_or_default(),
+        ),
+    }
+}
+
 fn midi_to_pitch(midi: i32) -> String {
     let octave = midi.div_euclid(12) - 1;
     let pc = midi.rem_euclid(12) as usize;
@@ -201,6 +236,153 @@ pub fn unparse_expr(e: &Expr) -> String {
         } => format!("{numerator}/{denominator}"),
         Expr::Symbol { name } => format!(":{name}"),
         Expr::MiniString { source } => format!("\"{source}\""),
+        Expr::Solve {
+            slots,
+            hole,
+            constraints,
+            plan,
+            seed,
+            objective,
+            live,
+        } => {
+            let hole = match hole {
+                crate::ast::SolveHole::Pitch => "?",
+                crate::ast::SolveHole::Degree => "?d",
+            };
+            let mut source = format!(
+                "solve {{ slots {slots} of '{hole}'; where [{}]; plan {plan}; seed {seed} }}",
+                constraints.join(", ")
+            );
+            if let Some(objective) = objective {
+                let terms = objective
+                    .objective
+                    .terms
+                    .iter()
+                    .map(|term| {
+                        let feature_target = match (&term.feature, &term.target) {
+                            (
+                                crate::objective_solve::ParsedFeature::Interaction {
+                                    left_voice,
+                                    right_voice,
+                                },
+                                crate::objective_solve::ParsedTarget::Recipe(recipe),
+                            ) => format!(
+                                "interaction({left_voice}, {right_voice}), recipe '{recipe}'"
+                            ),
+                            (
+                                crate::objective_solve::ParsedFeature::Contour { voice },
+                                crate::objective_solve::ParsedTarget::Vector(values),
+                            ) => format!(
+                                "contour({voice}), target [{}]",
+                                values
+                                    .iter()
+                                    .map(|value| format_float(*value))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ),
+                            _ => "invalid_feature_target".to_owned(),
+                        };
+                        format!(
+                            "dist({feature_target}) weight {}",
+                            format_float(term.weight)
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" + ");
+                let optimizer = unparse_optimizer(&objective.optimizer);
+                source.pop();
+                if source.ends_with(' ') {
+                    source.pop();
+                }
+                source.push_str(&format!("; minimize {terms}; optimize with {optimizer} }}"));
+            }
+            if let Some(live) = live {
+                source.push_str(&format!(" live horizon {} bar", live.horizon_bars));
+            }
+            source
+        }
+        Expr::SolveChain { levels } => {
+            let levels = levels
+                .iter()
+                .map(|level| {
+                    let template = match &level.template {
+                        crate::ast::SolveChainTemplate::Slots { slots, hole } => {
+                            let hole = match hole {
+                                crate::ast::SolveHole::Pitch => "?",
+                                crate::ast::SolveHole::Degree => "?d",
+                            };
+                            format!("slots {slots} of '{hole}'")
+                        }
+                        crate::ast::SolveChainTemplate::ElaborateEach {
+                            arity_start,
+                            arity_end,
+                        } => format!("elaborate each {arity_start}..{arity_end}"),
+                    };
+                    format!(
+                        "level {}: {template} where [{}], plan {};",
+                        level.name,
+                        level.constraints.join(", "),
+                        level.plan,
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            format!("solve chain {{ {levels} }}")
+        }
+        Expr::GisWalk {
+            name,
+            space,
+            start,
+            steps,
+            boundary,
+            every: (numerator, denominator),
+        } => {
+            let render_value = |value: &crate::ast::GisWalkValue, explicit_plus: bool| match value {
+                crate::ast::GisWalkValue::Scalar(value) if explicit_plus && *value > 0 => {
+                    format!("+{value}")
+                }
+                crate::ast::GisWalkValue::Scalar(value) => value.to_string(),
+                crate::ast::GisWalkValue::Coordinates(values) => format!(
+                    "[{}]",
+                    values
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            };
+            let steps = steps
+                .iter()
+                .map(|(step, weight)| format!("{}:{weight}", render_value(step, true)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let boundary = boundary.map_or_else(String::new, |boundary| {
+                let kind = match boundary.kind {
+                    crate::ast::GisWalkBoundaryKind::Reflect => "reflect",
+                    crate::ast::GisWalkBoundaryKind::Clamp => "clamp",
+                };
+                format!(" bounds {}..{} {kind}", boundary.lower, boundary.upper)
+            });
+            let start = render_value(start, false);
+            format!(
+                "walk {name} over :{space} from {start} step {{ {steps} }}{boundary} every {numerator}/{denominator}"
+            )
+        }
+        Expr::PlrWalk {
+            name,
+            start,
+            steps,
+            every_bars,
+        } => {
+            let steps = steps
+                .iter()
+                .map(|(operation, weight)| format!("{operation}:{weight}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "walk {name} over :plr from '{start}' step {{ {steps} }} every {every_bars} bar"
+            )
+        }
         Expr::StringLit { value } => format!("'{value}'"),
         Expr::Identifier { name, .. } => name.clone(),
         // Stack `||` binds tighter than Compose `>>`, which binds
@@ -238,6 +420,27 @@ pub fn unparse_expr(e: &Expr) -> String {
         } => {
             if kwargs.is_empty() {
                 match (func.as_str(), args.as_slice()) {
+                    (
+                        "steer",
+                        [
+                            Expr::Identifier { name: voice, .. },
+                            Expr::Call {
+                                func: constraint,
+                                args: constraint_args,
+                                kwargs,
+                                ..
+                            },
+                        ],
+                    ) if kwargs.is_empty() => {
+                        return format!(
+                            "steer {voice} post({constraint}({}))",
+                            constraint_args
+                                .iter()
+                                .map(unparse_expr)
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        );
+                    }
                     ("dist", entries) => {
                         let parts = entries
                             .iter()
@@ -890,6 +1093,39 @@ pub fn unparse_stmt(s: &Stmt) -> String {
         }
         Stmt::OnCueDecl { name, body, .. } => {
             format!("on cue '{name}' : {}", unparse_expr(body))
+        }
+        Stmt::SolverDecl { name, plan, .. } => {
+            let var = match plan.var_order {
+                neume_solve::VarOrder::Lex => "lex",
+                neume_solve::VarOrder::MinDomain => "min_domain",
+                neume_solve::VarOrder::DomWdeg => "dom_wdeg",
+                neume_solve::VarOrder::MetricWeightFirst => "metric_weight_first",
+                neume_solve::VarOrder::InterlockPairsFirst => "interlock_pairs_first",
+            };
+            let val = match &plan.val_order {
+                neume_solve::ValOrder::Lex => "lex".to_owned(),
+                neume_solve::ValOrder::WeightedRandom => "weighted_random".to_owned(),
+                neume_solve::ValOrder::NearestTo(anchor) => match anchor {
+                    neume_solve::AnchorRef::Pitch(pitch) => format!("nearest({pitch})"),
+                    neume_solve::AnchorRef::Voice(voice) => format!("nearest({voice})"),
+                    neume_solve::AnchorRef::Variable(variable) => {
+                        format!("nearest({variable})")
+                    }
+                },
+                neume_solve::ValOrder::HeuristicScore(rule) => {
+                    format!("heuristic_score({})", rule.0)
+                }
+            };
+            let explore = match &plan.explore {
+                neume_solve::Explore::Dfs { backjump } => {
+                    format!("dfs(backjump: {backjump})")
+                }
+                other => format!("{other:?}").to_ascii_lowercase(),
+            };
+            let seed = plan
+                .seed
+                .map_or_else(String::new, |seed| format!(", seed: {seed}"));
+            format!("solver {name} = strategy(var: {var}, val: {val}, explore: {explore}{seed})")
         }
         Stmt::ConstraintDecl {
             name, params, body, ..

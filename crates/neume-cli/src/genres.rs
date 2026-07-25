@@ -1,7 +1,7 @@
 //! `neume genres` subcommand.
 //!
-//! Surfaces the [`neume_genres::GENRES`] registry: list every named
-//! genre or print the JSON representation of one specific genre.
+//! Surfaces the genre registry and the executable punctuation and role-scheme
+//! registries through distinct namespaces.
 
 use clap::{Args, Subcommand};
 
@@ -48,6 +48,43 @@ pub enum GenresAction {
         #[arg(short = 'p', long = "policy")]
         policy: Option<String>,
     },
+    /// Inspect named cycle punctuations.
+    #[command(
+        after_help = "EXAMPLES:\n  neume genres punctuations list\n  neume genres punctuations show theka_teental"
+    )]
+    Punctuations {
+        /// Registry action.
+        #[command(subcommand)]
+        action: ActivationAction,
+    },
+    /// Inspect named ensemble role schemes.
+    #[command(
+        name = "role-schemes",
+        after_help = "EXAMPLES:\n  neume genres role-schemes list\n  neume genres role-schemes show kotekan_polos_sangsih"
+    )]
+    RoleSchemes {
+        /// Registry action.
+        #[command(subcommand)]
+        action: ActivationAction,
+    },
+}
+
+/// List or show one executable tradition activation.
+#[derive(Subcommand, Debug)]
+pub enum ActivationAction {
+    /// List names in the selected activation namespace.
+    #[command(
+        after_help = "EXAMPLES:\n  neume genres punctuations list\n  neume genres role-schemes list"
+    )]
+    List,
+    /// Show one activation as JSON.
+    #[command(
+        after_help = "EXAMPLES:\n  neume genres punctuations show theka_teental\n  neume genres role-schemes show kotekan_polos_sangsih"
+    )]
+    Show {
+        /// Punctuation or role-scheme identifier.
+        name: String,
+    },
 }
 
 /// Run the `genres` subcommand, writing its output to stdout.
@@ -91,6 +128,49 @@ pub fn run_into<W: std::io::Write>(args: &GenresArgs, out: &mut W) -> Result<(),
                 neume_genres::compose_genres(&refs, result_name.as_deref(), policy.as_deref())?;
             let json = serde_json::to_string_pretty(&composed)?;
             writeln!(out, "{json}")?;
+        }
+        GenresAction::Punctuations { action } => run_activation(
+            action,
+            args.json,
+            "punctuation",
+            neume_genres::punctuation_names(),
+            neume_genres::punctuation_view,
+            out,
+        )?,
+        GenresAction::RoleSchemes { action } => run_activation(
+            action,
+            args.json,
+            "role scheme",
+            neume_genres::role_scheme_names(),
+            neume_genres::role_scheme_view,
+            out,
+        )?,
+    }
+    Ok(())
+}
+
+fn run_activation<W: std::io::Write>(
+    action: &ActivationAction,
+    json: bool,
+    kind: &str,
+    names: Vec<&'static str>,
+    lookup: impl Fn(&str) -> Option<serde_json::Value>,
+    out: &mut W,
+) -> Result<(), CliError> {
+    match action {
+        ActivationAction::List => {
+            if json {
+                writeln!(out, "{}", serde_json::to_string_pretty(&names)?)?;
+            } else {
+                for name in names {
+                    writeln!(out, "{name}")?;
+                }
+            }
+        }
+        ActivationAction::Show { name } => {
+            let value =
+                lookup(name).ok_or_else(|| CliError::Usage(format!("unknown {kind} `{name}`")))?;
+            writeln!(out, "{}", serde_json::to_string_pretty(&value)?)?;
         }
     }
     Ok(())
@@ -196,5 +276,69 @@ mod tests {
         let names: Vec<String> = serde_json::from_str(&s).unwrap();
         assert!(!names.is_empty());
         assert!(names.windows(2).all(|pair| pair[0] <= pair[1]));
+    }
+
+    #[test]
+    fn punctuation_namespace_lists_and_shows_theka() {
+        let (list_result, list) = capture(&GenresArgs {
+            json: false,
+            action: GenresAction::Punctuations {
+                action: ActivationAction::List,
+            },
+        });
+        list_result.unwrap();
+        assert_eq!(list, include_str!("../tests/golden/punctuations_list.txt"));
+
+        let (show_result, show) = capture(&GenresArgs {
+            json: false,
+            action: GenresAction::Punctuations {
+                action: ActivationAction::Show {
+                    name: "theka_teental".to_owned(),
+                },
+            },
+        });
+        show_result.unwrap();
+        assert!(show.contains("\"namespace\": \"punctuation\""));
+        assert!(show.contains("\"stroke\": \"tin\""));
+    }
+
+    #[test]
+    fn role_scheme_namespace_lists_and_shows_kotekan() {
+        let (list_result, list) = capture(&GenresArgs {
+            json: false,
+            action: GenresAction::RoleSchemes {
+                action: ActivationAction::List,
+            },
+        });
+        list_result.unwrap();
+        assert_eq!(list, include_str!("../tests/golden/role_schemes_list.txt"));
+
+        let (show_result, show) = capture(&GenresArgs {
+            json: false,
+            action: GenresAction::RoleSchemes {
+                action: ActivationAction::Show {
+                    name: "kotekan_polos_sangsih".to_owned(),
+                },
+            },
+        });
+        show_result.unwrap();
+        assert!(show.contains("\"namespace\": \"role_scheme\""));
+        assert!(show.contains("\"arity\": 2"));
+        assert!(show.contains("\"name\": \"sangsih\""));
+    }
+
+    #[test]
+    fn activation_namespaces_do_not_fall_through_to_genre_lookup() {
+        let (result, _) = capture(&GenresArgs {
+            json: false,
+            action: GenresAction::Punctuations {
+                action: ActivationAction::Show {
+                    name: "ambient".to_owned(),
+                },
+            },
+        });
+        assert!(
+            matches!(result, Err(CliError::Usage(message)) if message == "unknown punctuation `ambient`")
+        );
     }
 }

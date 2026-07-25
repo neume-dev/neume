@@ -4,10 +4,11 @@ use std::path::Path;
 
 use midly::num::{u4, u7, u15, u24, u28};
 use midly::{
-    Format, Header, MetaMessage, MidiMessage, Smf, Timing, Track, TrackEvent, TrackEventKind,
+    Format, Header, MetaMessage, MidiMessage, PitchBend, Smf, Timing, Track, TrackEvent,
+    TrackEventKind,
 };
 use neume_core::ticks::{Meter, Ticks};
-use neume_core::{CycleForm, Event, MidiEvent, Pattern, StrokeClass};
+use neume_core::{CycleForm, Event, MidiEvent, Pattern, PitchBendEvent, StrokeClass};
 
 use crate::control::ControlPattern;
 
@@ -329,6 +330,33 @@ pub fn write_midi_with_metadata(
     min_end_tick: Option<Ticks>,
     meta: &MidiMetadata<'_>,
 ) -> Result<(), MidiWriteError> {
+    write_midi_with_metadata_and_bends(
+        pattern,
+        &Pattern::from_events([], "pitch bends"),
+        path,
+        bpm,
+        ppq,
+        track_name,
+        controls,
+        min_end_tick,
+        meta,
+    )
+}
+
+/// Write a Type 0 MIDI file with an explicit pitch-bend stream alongside
+/// notes, controllers, tempo, and metadata.
+#[allow(clippy::too_many_arguments)]
+pub fn write_midi_with_metadata_and_bends(
+    pattern: &Pattern<MidiEvent>,
+    bends: &Pattern<PitchBendEvent>,
+    path: impl AsRef<Path>,
+    bpm: f64,
+    ppq: u32,
+    track_name: &str,
+    controls: &[ControlPattern],
+    min_end_tick: Option<Ticks>,
+    meta: &MidiMetadata<'_>,
+) -> Result<(), MidiWriteError> {
     if ppq == 0 || ppq > 0x7FFF {
         return Err(MidiWriteError::PpqOutOfRange { ppq });
     }
@@ -370,6 +398,7 @@ pub fn write_midi_with_metadata(
         events.extend(cycle_marker_events(cycle));
     }
     events.extend(note_and_cc_events(pattern, controls));
+    events.extend(pitch_bend_events(bends));
     events.sort_by_key(|e| (e.tick, e.priority as u8));
 
     let mut track: Track<'_> = Track::new();
@@ -401,6 +430,23 @@ pub fn write_midi_with_metadata(
     };
     smf.save(path_ref)?;
     Ok(())
+}
+
+fn pitch_bend_events(bends: &Pattern<PitchBendEvent>) -> Vec<AbsoluteEvent<'static>> {
+    bends
+        .events()
+        .iter()
+        .map(|bend| AbsoluteEvent {
+            tick: bend.start_tick(),
+            priority: Priority::PitchBend,
+            kind: TrackEventKind::Midi {
+                channel: u4::from(bend.channel()),
+                message: MidiMessage::PitchBend {
+                    bend: PitchBend::from_int(bend.value()),
+                },
+            },
+        })
+        .collect()
 }
 
 /// Write `voices` as a Type 1 (parallel) Standard MIDI File at `path`,
@@ -554,6 +600,43 @@ mod tests {
         write_midi(&p, &path, 120.0, 480, "", &[], None).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         assert!(bytes.starts_with(b"MThd"));
+    }
+
+    #[test]
+    fn explicit_pitch_bends_are_written_on_their_original_channel_and_tick() {
+        let notes = Pattern::from_events([MidiEvent::new(0, 240, 60, 100, 3).unwrap()], "ornament");
+        let bends = Pattern::from_events(
+            [PitchBendEvent::new(120, 0, 2048, 3).unwrap()],
+            "ornament:bends",
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ornament.mid");
+        write_midi_with_metadata_and_bends(
+            &notes,
+            &bends,
+            &path,
+            120.0,
+            480,
+            "ornament",
+            &[],
+            None,
+            &MidiMetadata::default(),
+        )
+        .unwrap();
+        let bytes = std::fs::read(path).unwrap();
+        let smf = Smf::parse(&bytes).unwrap();
+        let mut tick = 0_u32;
+        let bend = smf.tracks[0].iter().find_map(|event| {
+            tick += u32::from(event.delta);
+            match event.kind {
+                TrackEventKind::Midi {
+                    channel,
+                    message: MidiMessage::PitchBend { bend },
+                } => Some((tick, channel.as_int(), bend.as_int())),
+                _ => None,
+            }
+        });
+        assert_eq!(bend, Some((120, 3, 2048)));
     }
 
     #[test]

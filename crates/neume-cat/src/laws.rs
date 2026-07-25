@@ -31,8 +31,8 @@ fn check_unbounded(
 
 use crate::instances::sieve::SieveNormal;
 use crate::theories::{
-    applicative, boolean_algebra, coalgebra, colimit, comonad, cyclic_tower, functor, gis, group,
-    group_action, groupoid, lattice, monad, operad, query_pattern,
+    applicative, boolean_algebra, coalgebra, colimit, comonad, cyclic_tower, ensemble_operad,
+    functor, gis, group, group_action, groupoid, lattice, monad, operad, query_pattern, signal,
 };
 use crate::traits::{AbelianGroup, Gis, Group, GroupAction, Groupoid};
 
@@ -116,6 +116,67 @@ pub fn check_query_pattern_model(
     name: impl Into<String>,
 ) -> Result<Vec<EquationViolation>, GatError> {
     check_unbounded(&query_pattern_model(name), &query_pattern::theory())
+}
+
+/// Build the finite model used to certify pointwise signal operations.
+///
+/// The carrier is the closed three-value lattice `Z/3Z`, interpreted as
+/// constant signals and their samples. Two tick observations witness that
+/// the laws are pointwise rather than tied to one distinguished tick.
+#[must_use]
+pub fn signal_model(name: impl Into<String>) -> Model {
+    let mut model = Model::new(name);
+    let lattice = (0..3).map(ModelValue::Int).collect::<Vec<_>>();
+    model.add_sort(signal::SIGNAL, lattice.clone());
+    model.add_sort(signal::VALUE, lattice);
+    model.add_sort(signal::TICK, vec![ModelValue::Int(0), ModelValue::Int(1)]);
+    model.add_op(signal::ZERO_OP, |_| Ok(ModelValue::Int(0)));
+    model.add_op(signal::ONE_OP, |_| Ok(ModelValue::Int(1)));
+    model.add_op(signal::SUM_OP, mod_three_binary("signal_sum", |a, b| a + b));
+    model.add_op(
+        signal::PRODUCT_OP,
+        mod_three_binary("signal_product", |a, b| a * b),
+    );
+    model.add_op(signal::SAMPLE_OP, |args| {
+        let [ModelValue::Int(value), ModelValue::Int(_tick)] = args else {
+            return Err(GatError::ModelError(
+                "sample expects integer signal and tick".into(),
+            ));
+        };
+        Ok(ModelValue::Int(*value))
+    });
+    model.add_op(
+        signal::VALUE_SUM_OP,
+        mod_three_binary("value_sum", |a, b| a + b),
+    );
+    model.add_op(
+        signal::VALUE_PRODUCT_OP,
+        mod_three_binary("value_product", |a, b| a * b),
+    );
+    model
+}
+
+/// Exhaustively certify the bundled finite pointwise-signal carrier.
+///
+/// # Errors
+///
+/// Returns any model-construction or equation-checking error.
+pub fn check_signal_model(name: impl Into<String>) -> Result<Vec<EquationViolation>, GatError> {
+    check_unbounded(&signal_model(name), &signal::theory())
+}
+
+fn mod_three_binary(
+    name: &'static str,
+    operation: impl Fn(i64, i64) -> i64 + Send + Sync + 'static,
+) -> impl Fn(&[ModelValue]) -> Result<ModelValue, GatError> + Send + Sync + 'static {
+    move |args| {
+        let [ModelValue::Int(left), ModelValue::Int(right)] = args else {
+            return Err(GatError::ModelError(format!(
+                "{name} expects two integer values"
+            )));
+        };
+        Ok(ModelValue::Int(operation(*left, *right).rem_euclid(3)))
+    }
 }
 
 /// Build a [`panproto_gat::Model`] of [`crate::theories::group::theory`] from a
@@ -873,6 +934,57 @@ pub fn check_temporal_media_model(
     let theory = operad::theory();
     let model = temporal_media_model(name, carrier);
     check_unbounded(&model, &theory)
+}
+
+/// Build a finite model of ensemble-role nesting.
+///
+/// The full [`crate::traits::Operad`] instance accepts one distinct inner
+/// operation per slot. The equational theory uses uniform substitution,
+/// represented by [`crate::instances::ensemble_operad::EnsembleOp::nest`], so
+/// unit and associativity can be certified without encoding variable-length
+/// operation arguments in a first-order signature.
+#[must_use]
+pub fn ensemble_operad_model(
+    name: impl Into<String>,
+    carrier: &[crate::instances::ensemble_operad::EnsembleOp],
+) -> Model {
+    use crate::instances::ensemble_operad::EnsembleOp;
+
+    let mut model = Model::new(name);
+    model.add_sort(
+        ensemble_operad::OP_SORT,
+        carrier.iter().map(EnsembleOp::to_modelvalue).collect(),
+    );
+    model.add_op(ensemble_operad::ID_OP, |_| {
+        Ok(EnsembleOp::Slot.to_modelvalue())
+    });
+    model.add_op(ensemble_operad::NEST_OP, |arguments: &[ModelValue]| {
+        let [outer, inner] = arguments else {
+            return Err(GatError::ModelError(format!(
+                "nest expects 2 arguments, got {}",
+                arguments.len()
+            )));
+        };
+        let outer = EnsembleOp::from_modelvalue(outer).map_err(GatError::ModelError)?;
+        let inner = EnsembleOp::from_modelvalue(inner).map_err(GatError::ModelError)?;
+        Ok(outer.nest(&inner).to_modelvalue())
+    });
+    model
+}
+
+/// Exhaustively certify ensemble-operad unit and associativity on a carrier.
+///
+/// # Errors
+///
+/// Returns any model-construction or equation-evaluation error.
+pub fn check_ensemble_operad_model(
+    name: impl Into<String>,
+    carrier: &[crate::instances::ensemble_operad::EnsembleOp],
+) -> Result<Vec<EquationViolation>, GatError> {
+    check_unbounded(
+        &ensemble_operad_model(name, carrier),
+        &ensemble_operad::theory(),
+    )
 }
 
 /// Build a [`panproto_gat::Model`] of [`crate::theories::functor::theory`].

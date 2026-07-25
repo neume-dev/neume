@@ -50,6 +50,36 @@ pub fn apply_vinyl_drift(
     uniform_noise(pattern, LensTarget::Onset, f64::from(jitter), seed)
 }
 
+/// Apply a smooth, low-frequency onset drift with an explicit period.
+///
+/// A zero period retains the established seeded jitter behavior from
+/// [`apply_vinyl_drift`]. Otherwise the seed selects a stable phase and the
+/// drift follows one sinusoidal cycle every `period_ticks`.
+#[must_use]
+pub fn apply_vinyl_drift_periodic(
+    pattern: &Pattern<MidiEvent>,
+    jitter: u32,
+    seed: Option<u64>,
+    period_ticks: Ticks,
+) -> Pattern<MidiEvent> {
+    if jitter == 0 {
+        return pattern.clone();
+    }
+    if period_ticks <= 0 {
+        return apply_vinyl_drift(pattern, jitter, seed);
+    }
+    let phase = seed.unwrap_or_default() as f64 / u64::MAX as f64 * std::f64::consts::TAU;
+    Pattern::from_events(
+        pattern.events().iter().map(|event| {
+            let position = event.start_tick() as f64 / period_ticks as f64;
+            let offset = (f64::from(jitter) * (std::f64::consts::TAU * position + phase).sin())
+                .round() as Ticks;
+            (*event).with_start_tick(event.start_tick().saturating_add(offset).max(0))
+        }),
+        pattern.name.clone(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,6 +155,22 @@ mod tests {
         let a = apply_vinyl_drift(&p, 30, Some(42));
         let b = apply_vinyl_drift(&p, 30, Some(42));
         assert_eq!(a.events(), b.events());
+    }
+
+    #[test]
+    fn periodic_vinyl_drift_uses_authored_period() {
+        let pattern = Pattern::from_events(
+            [
+                MidiEvent::new(0, 120, 60, 80, 0).unwrap(),
+                MidiEvent::new(480, 120, 62, 80, 0).unwrap(),
+                MidiEvent::new(960, 120, 64, 80, 0).unwrap(),
+            ],
+            "period",
+        );
+        let drifted = apply_vinyl_drift_periodic(&pattern, 20, Some(0), 1920);
+        assert_eq!(drifted.events()[0].start_tick(), 0);
+        assert_eq!(drifted.events()[1].start_tick(), 500);
+        assert_eq!(drifted.events()[2].start_tick(), 960);
     }
 
     #[test]

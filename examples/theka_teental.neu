@@ -1,0 +1,6 @@
+@bpm 92
+@bars 1
+
+bus tabla @ ch=10 : synth 'default'
+
+voice theka on tabla = "" |> punctuate(:theka_teental)

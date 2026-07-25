@@ -31,6 +31,10 @@ pub enum Axis {
     Groove,
     /// Pattern-position groove templates (timing/velocity overlays).
     GrooveTemplates,
+    /// Directed modal-frame registry.
+    ModalFrames,
+    /// Certified ordered-series operations.
+    Series,
 }
 
 /// `neume recipes` arguments.
@@ -174,6 +178,23 @@ pub fn run_into<W: std::io::Write>(args: &RecipesArgs, out: &mut W) -> Result<()
             |n| neume_genres::groove_template(n).cloned(),
             out,
         ),
+        Axis::ModalFrames => list_or_show(
+            &args.action,
+            args.json,
+            neume_genres::MODAL_FRAMES.keys().copied().collect(),
+            |n| neume_genres::modal_frame(n).cloned(),
+            out,
+        ),
+        Axis::Series => list_or_show(
+            &args.action,
+            args.json,
+            neume_recipe::SERIES_OPERATIONS
+                .iter()
+                .map(|operation| operation.name)
+                .collect(),
+            |name| neume_recipe::series_operation(name).copied(),
+            out,
+        ),
     }
 }
 
@@ -253,6 +274,38 @@ mod tests {
     }
 
     #[test]
+    fn series_axis_surfaces_certified_operations() {
+        let (result, output) = capture(Axis::Series, RecipesAction::List);
+        result.unwrap();
+        assert!(output.lines().any(|line| line == "ri"));
+        let (result, output) = capture(
+            Axis::Series,
+            RecipesAction::Show {
+                name: "m".to_owned(),
+            },
+        );
+        result.unwrap();
+        assert!(output.contains("\"argument\": \"unit\""));
+    }
+
+    #[test]
+    fn modal_frames_list_and_show_directed_degrees() {
+        let (r, s) = capture(Axis::ModalFrames, RecipesAction::List);
+        r.expect("list ok");
+        assert!(s.lines().any(|name| name == "yaman"), "{s}");
+
+        let (r, s) = capture(
+            Axis::ModalFrames,
+            RecipesAction::Show {
+                name: "yaman".to_owned(),
+            },
+        );
+        r.expect("show ok");
+        assert!(s.contains("\"ascent\""), "{s}");
+        assert!(s.contains("\"descent\""), "{s}");
+    }
+
+    #[test]
     fn show_unknown_recipe_returns_typed_error() {
         let (r, _s) = capture(
             Axis::Groove,
@@ -282,6 +335,8 @@ mod tests {
             Axis::Control,
             Axis::Groove,
             Axis::GrooveTemplates,
+            Axis::ModalFrames,
+            Axis::Series,
         ] {
             let (r, s) = capture(axis, RecipesAction::List);
             r.expect("list ok");

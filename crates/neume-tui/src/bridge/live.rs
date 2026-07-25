@@ -38,6 +38,19 @@ pub enum Command {
     SetMeter(u32, u32),
     /// Replace the launch quantization.
     SetLaunchQuantize(LaunchQuantize),
+    /// Post one source-typed solver command at the next launch boundary.
+    SteerSolver {
+        /// Descriptor lowered by the DSL scheduler.
+        command: neume_dsl::schedule::SolverCueCommand,
+    },
+    /// Retract one solver constraint by stable id at the next launch
+    /// boundary.
+    RetractSolverConstraint {
+        /// Target live-solved voice.
+        voice: String,
+        /// Stable constraint id.
+        constraint_id: u64,
+    },
     /// Launch a single clip at `(track, scene)`.
     LaunchClip {
         /// Track index.
@@ -439,6 +452,8 @@ pub fn classify_command(cmd: &Command) -> CommandClass {
         | Command::SwitchAudioDevice(_)
         | Command::Quit
         | Command::SetTempoMap(_)
+        | Command::SteerSolver { .. }
+        | Command::RetractSolverConstraint { .. }
         | Command::SetClickEnabled(_)
         | Command::SetClickVolume(_)
         | Command::SetClickFrequency { .. }
@@ -468,6 +483,13 @@ pub fn command_label(cmd: &Command) -> String {
         Command::SetBpm(bpm) => format!("bpm {bpm:.2}"),
         Command::SetMeter(n, d) => format!("meter {n}/{d}"),
         Command::SetLaunchQuantize(q) => format!("quantize {q:?}"),
+        Command::SteerSolver { command } => {
+            format!("steer {} post", command.voice())
+        }
+        Command::RetractSolverConstraint {
+            voice,
+            constraint_id,
+        } => format!("steer {voice} retract({constraint_id})"),
         Command::LaunchClip { track, scene } => format!("launch t{track}/s{scene}"),
         Command::LaunchScene { scene } => format!("launch scene {scene}"),
         Command::StopTrack { track } => format!("stop t{track}"),

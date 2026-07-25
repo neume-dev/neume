@@ -38,6 +38,7 @@
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 
+use crate::context::RhythmicContext;
 use crate::cycle::CycleForm;
 use crate::ticks::{Meter, Ticks};
 
@@ -356,6 +357,176 @@ impl TimelineMeter {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.segments.is_empty()
+    }
+}
+
+impl RhythmicContext for TimelineMeter {
+    fn name(&self) -> &'static str {
+        "timeline_meter"
+    }
+
+    fn strong_positions(&self, start_tick: Ticks, end_tick: Ticks) -> Vec<Ticks> {
+        self.positions_by_strength(start_tick, end_tick, true)
+    }
+
+    fn weak_positions(&self, start_tick: Ticks, end_tick: Ticks) -> Vec<Ticks> {
+        self.positions_by_strength(start_tick, end_tick, false)
+    }
+
+    fn metric_weight(&self, tick: Ticks) -> f64 {
+        let Some(segment) = self.at(tick) else {
+            return 0.0;
+        };
+        let default_cycle;
+        let cycle = if let Some(cycle) = segment.cycle.as_ref() {
+            cycle
+        } else {
+            default_cycle = segment.meter.to_cycle();
+            &default_cycle
+        };
+        let relative = tick - segment.range.start;
+        let pulse_remainder = relative.rem_euclid(cycle.pulse_ticks());
+        if pulse_remainder != 0 {
+            return if pulse_remainder * 2 == cycle.pulse_ticks() {
+                0.375
+            } else {
+                0.25
+            };
+        }
+        let phase = cycle.phase_of(relative);
+        if phase == cycle.anchor() {
+            return 1.0;
+        }
+
+        let mut group_start = 0_u32;
+        for (group, label) in cycle.groups().iter().zip(cycle.group_labels()) {
+            if phase == group_start {
+                return match label {
+                    crate::cycle::StrokeClass::Anchor => 1.0,
+                    crate::cycle::StrokeClass::Stressed => 0.875,
+                    crate::cycle::StrokeClass::Khali => 0.625,
+                    crate::cycle::StrokeClass::Unstressed | crate::cycle::StrokeClass::Open(_) => {
+                        0.75
+                    }
+                };
+            }
+            group_start += *group;
+        }
+        0.5
+    }
+}
+
+impl TimelineMeter {
+    fn positions_by_strength(
+        &self,
+        start_tick: Ticks,
+        end_tick: Ticks,
+        strong: bool,
+    ) -> Vec<Ticks> {
+        if start_tick >= end_tick {
+            return Vec::new();
+        }
+        let mut positions = Vec::new();
+        for segment in &self.segments {
+            let start = start_tick.max(segment.range.start);
+            let end = end_tick.min(segment.range.end);
+            if start >= end {
+                continue;
+            }
+            let default_cycle;
+            let cycle = if let Some(cycle) = segment.cycle.as_ref() {
+                cycle
+            } else {
+                default_cycle = segment.meter.to_cycle();
+                &default_cycle
+            };
+            let pulse = cycle.pulse_ticks();
+            let relative_start = start - segment.range.start;
+            let mut pulse_offset = relative_start.div_euclid(pulse) * pulse;
+            if pulse_offset < relative_start {
+                pulse_offset += pulse;
+            }
+            let mut tick = segment.range.start + pulse_offset;
+            while tick < end {
+                let is_strong = self.metric_weight(tick) > 0.75;
+                if is_strong == strong {
+                    positions.push(tick);
+                }
+                tick += pulse;
+            }
+        }
+        positions
+    }
+}
+
+#[cfg(test)]
+mod rhythmic_context_tests {
+    use super::*;
+    use crate::context::RhythmicContext;
+    use crate::cycle::StrokeClass;
+    use crate::ticks::{BAR, EIGHTH, QUARTER};
+
+    #[test]
+    fn standard_timeline_weights_downbeat_above_other_positions() {
+        let timeline = TimelineMeter::from_segments([TimelineSegment::new(
+            TickRange::new(0, BAR),
+            Meter::standard(),
+            120.0,
+        )])
+        .unwrap();
+
+        assert_eq!(timeline.metric_weight(0), 1.0);
+        assert!(timeline.metric_weight(0) > timeline.metric_weight(QUARTER));
+        assert!(timeline.metric_weight(QUARTER) > timeline.metric_weight(EIGHTH));
+        assert!(timeline.metric_weight(EIGHTH) > timeline.metric_weight(1));
+        assert_eq!(timeline.strong_positions(0, BAR), vec![0]);
+        assert_eq!(
+            timeline.weak_positions(0, BAR),
+            vec![QUARTER, 2 * QUARTER, 3 * QUARTER]
+        );
+    }
+
+    #[test]
+    fn grouped_cycle_exposes_inner_pulses_as_weak_positions() {
+        let cycle = CycleForm::new(
+            EIGHTH,
+            vec![2, 2, 3],
+            0,
+            vec![
+                StrokeClass::Anchor,
+                StrokeClass::Stressed,
+                StrokeClass::Unstressed,
+            ],
+        )
+        .unwrap();
+        let length = cycle.cycle_ticks();
+        let timeline = TimelineMeter::from_segments([TimelineSegment::new(
+            TickRange::new(0, length),
+            Meter::new(7, 8),
+            120.0,
+        )
+        .with_cycle(cycle)])
+        .unwrap();
+
+        assert_eq!(timeline.strong_positions(0, length), vec![0, 2 * EIGHTH]);
+        assert_eq!(
+            timeline.weak_positions(0, length),
+            vec![EIGHTH, 3 * EIGHTH, 4 * EIGHTH, 5 * EIGHTH, 6 * EIGHTH]
+        );
+    }
+
+    #[test]
+    fn context_respects_segment_origins_and_gaps() {
+        let timeline = TimelineMeter::from_segments([TimelineSegment::new(
+            TickRange::new(2 * BAR, 3 * BAR),
+            Meter::standard(),
+            90.0,
+        )])
+        .unwrap();
+
+        assert_eq!(timeline.metric_weight(BAR), 0.0);
+        assert_eq!(timeline.metric_weight(2 * BAR), 1.0);
+        assert_eq!(timeline.strong_positions(0, 3 * BAR), vec![2 * BAR]);
     }
 }
 

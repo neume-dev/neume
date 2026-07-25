@@ -22,8 +22,10 @@
 pub mod bridge;
 pub mod cycle;
 pub mod dyn_traits;
+pub mod gis_walk;
 pub mod instances;
 pub mod laws;
+pub mod series;
 pub mod theories;
 
 pub use bridge::{
@@ -35,9 +37,16 @@ pub use cycle::{
     RhythmCycleError, cycle_form_from_rhythm_recipe, cycle_form_from_rhythm_recipe_at_ppq,
     rhythm_recipe_beat_unit,
 };
+pub use instances::neume_genre_fibration::resolve_space_group;
+pub use instances::pitch_axis_fibration::resolve_pitch_gis;
 
 pub use dyn_traits::{
     AbelianGroupAdapter, CyclicTowerAdapter, DynAbelianGroup, DynCyclicTower, DynGis, DynGroupoid,
     DynOperad, DynTuning, GisAdapter, GroupoidAdapter, OperadAdapter, TuningAdapter,
     tuning_for_gis,
+};
+pub use gis_walk::{RecipeWalkGis, plr_groupoid_walk, resolve_gis_walk};
+pub use series::{
+    DynSeries, EdoSeriesAdapter, SERIES_OPERATIONS, SeriesOperationDescriptor, SeriesTransform,
+    resolve_series, series_operation,
 };

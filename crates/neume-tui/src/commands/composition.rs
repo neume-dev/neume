@@ -525,6 +525,41 @@ fn eval_expr(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow
         bail!("usage: :eval <expression>");
     }
     let source = args.join(" ");
+    if let Some((voice, constraint_id)) = parse_solver_retract(&source)? {
+        ctx.app
+            .push_command(crate::bridge::live::Command::RetractSolverConstraint {
+                voice,
+                constraint_id,
+            });
+        ctx.app
+            .snapshot
+            .push_message("queued solver retraction", false);
+        return Ok(());
+    }
+    if source.trim_start().starts_with("steer ") {
+        let mut program = ctx.app.eval_session.program().clone();
+        let handler = neume_dsl::parse(&format!("on cue '__eval_solver__' : {source}\n"))?;
+        program.statements.extend(handler.statements);
+        let schedule = neume_dsl::schedule(&program)?;
+        let body = schedule
+            .cues
+            .get("__eval_solver__")
+            .ok_or_else(|| anyhow!("solver steer produced no command"))?;
+        let mut commands = Vec::new();
+        collect_solver_commands(body, &mut commands);
+        if commands.is_empty() {
+            bail!(":eval steer requires post(max_pitch(N)) or retract(ID)");
+        }
+        let count = commands.len();
+        for command in commands {
+            ctx.app
+                .push_command(crate::bridge::live::Command::SteerSolver { command });
+        }
+        ctx.app
+            .snapshot
+            .push_message(format!("queued {count} solver edit(s)"), false);
+        return Ok(());
+    }
     let outcome = ctx.app.eval_session.eval_line(&source)?;
     if outcome.changes_program() {
         ctx.app.commit_eval_history()?;
@@ -546,6 +581,43 @@ fn eval_expr(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow
     Ok(())
 }
 
+fn collect_solver_commands(
+    body: &neume_dsl::schedule::CueBody,
+    output: &mut Vec<neume_dsl::schedule::SolverCueCommand>,
+) {
+    match body {
+        neume_dsl::schedule::CueBody::Pattern(_) => {}
+        neume_dsl::schedule::CueBody::Solver(command) => {
+            output.push(command.clone());
+        }
+        neume_dsl::schedule::CueBody::Composite(bodies) => {
+            for body in bodies {
+                collect_solver_commands(body, output);
+            }
+        }
+    }
+}
+
+fn parse_solver_retract(source: &str) -> Result<Option<(String, u64)>, anyhow::Error> {
+    let Some(rest) = source.trim().strip_prefix("steer ") else {
+        return Ok(None);
+    };
+    let Some((voice, action)) = rest.trim().split_once(char::is_whitespace) else {
+        return Ok(None);
+    };
+    let action = action.trim();
+    if !action.starts_with("retract") {
+        return Ok(None);
+    }
+    let id = action
+        .strip_prefix("retract(")
+        .and_then(|value| value.strip_suffix(')'))
+        .ok_or_else(|| anyhow!("usage: :eval steer VOICE retract(ID)"))?
+        .parse::<u64>()
+        .map_err(|_| anyhow!("constraint id must be a non-negative integer"))?;
+    Ok(Some((voice.to_owned(), id)))
+}
+
 fn goto(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
     let target = args
         .first()
@@ -559,4 +631,52 @@ fn goto(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Err
         bail!("goto by voice name is not supported; pass a bar number");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::App;
+    use crate::bridge::live::{Command, channel};
+
+    #[test]
+    fn eval_steer_post_routes_a_typed_solver_command() {
+        let (tx, rx) = channel();
+        let mut app = App::with_command_tx(tx);
+        app.load_buffer(
+            "live",
+            concat!(
+                "voice alto on strings = solve { ",
+                "slots 1 of '?'; where []; plan lex; seed 7 ",
+                "} live horizon 1 bar\n",
+            ),
+        )
+        .unwrap();
+        let mut context = CommandContext { app: &mut app };
+
+        eval_expr(&mut context, &["steer alto post(max_pitch(64))".to_owned()]).unwrap();
+
+        let command = rx.try_recv().expect("solver edit command queued");
+        assert!(matches!(
+            command,
+            Command::SteerSolver { command } if command.voice() == "alto"
+        ));
+    }
+
+    #[test]
+    fn eval_steer_retract_routes_the_stable_constraint_id() {
+        let (tx, rx) = channel();
+        let mut app = App::with_command_tx(tx);
+        let mut context = CommandContext { app: &mut app };
+
+        eval_expr(&mut context, &["steer alto retract(42)".to_owned()]).unwrap();
+
+        assert!(matches!(
+            rx.try_recv().expect("solver retract command queued"),
+            Command::RetractSolverConstraint {
+                ref voice,
+                constraint_id: 42,
+            } if voice == "alto"
+        ));
+    }
 }

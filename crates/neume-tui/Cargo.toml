@@ -28,6 +28,7 @@ neume-genres = { path = "../neume-genres" }
 neume-history = { path = "../neume-history" }
 neume-live   = { path = "../neume-live" }
 neume-output  = { path = "../neume-output" }
+neume-recipe  = { path = "../neume-recipe" }
 neume-foreign = { path = "../neume-foreign" }
 neume-grammar = { path = "../neume-grammar" }
 neume-rt      = { path = "../neume-rt" }

@@ -490,7 +490,7 @@ mod tests {
             channel: 0,
             key: 60,
             velocity: 92,
-            destination: String::new(),
+            destination: String::new().into(),
         });
         // Brief example: `NoteOn  ch1  C4(60)  v=92`.
         assert!(payload.contains("NoteOn"));

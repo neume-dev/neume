@@ -30,6 +30,93 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::{MidiEvent, PitchBendEvent};
+
+/// A named ornament plus tuning-relative realization parameters.
+///
+/// Parameter order is preserved because an [`EventDecoration`] is a free
+/// monoid: realizers may consume repeated parameter names from left to right.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OrnamentRef {
+    /// Registry name such as `kampita`, `meend`, or `trill`.
+    pub family: String,
+    /// Ordered numeric parameters. Depth values are measured in tuning
+    /// degrees unless the named realizer documents another unit.
+    pub params: Vec<(String, f64)>,
+}
+
+impl OrnamentRef {
+    /// Construct a named ornament reference.
+    #[must_use]
+    pub fn new(family: impl Into<String>, params: impl IntoIterator<Item = (String, f64)>) -> Self {
+        Self {
+            family: family.into(),
+            params: params.into_iter().collect(),
+        }
+    }
+}
+
+impl PartialEq for OrnamentRef {
+    fn eq(&self, other: &Self) -> bool {
+        self.family == other.family
+            && self.params.len() == other.params.len()
+            && self.params.iter().zip(&other.params).all(
+                |((left_name, left), (right_name, right))| {
+                    left_name == right_name && left.to_bits() == right.to_bits()
+                },
+            )
+    }
+}
+
+impl Eq for OrnamentRef {}
+
+impl std::hash::Hash for OrnamentRef {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.family.hash(state);
+        for (name, value) in &self.params {
+            name.hash(state);
+            value.to_bits().hash(state);
+        }
+    }
+}
+
+/// A realized ornament: discrete sub-notes and continuous pitch bends.
+///
+/// Concatenation is deliberately order-preserving. This makes realization a
+/// homomorphism from [`EventDecoration::append`] into the gesture monoid.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrnamentGesture {
+    /// Discrete notes emitted by the ornament.
+    pub notes: Vec<MidiEvent>,
+    /// Pitch-bend updates emitted alongside the notes.
+    pub bends: Vec<PitchBendEvent>,
+}
+
+impl OrnamentGesture {
+    /// Identity gesture with no notes or bends.
+    #[must_use]
+    pub const fn empty() -> Self {
+        Self {
+            notes: Vec::new(),
+            bends: Vec::new(),
+        }
+    }
+
+    /// Monoid append for gestures.
+    #[must_use]
+    pub fn merge(mut self, other: Self) -> Self {
+        self.notes.extend(other.notes);
+        self.bends.extend(other.bends);
+        self
+    }
+
+    /// Whether this gesture is the monoid identity.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.notes.is_empty() && self.bends.is_empty()
+    }
+}
+
 /// Direction marker for paired articulations (slurs, hairpins, ties
 /// that span more than one note).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -47,7 +134,7 @@ pub enum Side {
 /// ships: every articulation in Lilypond, ABC, and MusicXML maps to one
 /// of these constructors (or to a complement entry on the bridge's
 /// lens, for engraver-only variants we don't model here).
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Articulation {
     /// `>` accent: emphasise; renders as a velocity bump.
     Accent,
@@ -80,12 +167,14 @@ pub enum Articulation {
     /// this by emitting a `PitchBendEvent` stream between the host
     /// note's pitch and the following note's pitch.
     Glissando,
+    /// A registry-resolved ornament with tuning-relative parameters.
+    Ornament(OrnamentRef),
 }
 
 /// Opaque engraver-only hint carried verbatim through round-trip lenses.
 ///
-/// The `Vec<u8>` is the raw bytes of the foreign DSL's complement:  /// e.g. Lilypond's `\stemUp`, MusicXML's `<print page-break="yes"/>`.
-/// e.g. Lilypond's `\stemUp`, MusicXML's `<print page-break="yes"/>`.
+/// The `Vec<u8>` is the raw bytes of the foreign DSL's complement, for
+/// example Lilypond's `\stemUp` or MusicXML's `<print page-break="yes"/>`.
 /// neume-core does not interpret these; the bridge that produced them
 /// is the only consumer, and its inverse on the same bytes round-trips.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,7 +271,7 @@ impl EventDecoration {
 /// notation-only variants). Composes with `MidiEvent::velocity` via
 /// `clamped + bump`.
 #[must_use]
-pub const fn articulation_velocity_bump(art: Articulation) -> i32 {
+pub const fn articulation_velocity_bump(art: &Articulation) -> i32 {
     match art {
         Articulation::Accent => 20,
         Articulation::Marcato => 30,
@@ -196,7 +285,8 @@ pub const fn articulation_velocity_bump(art: Articulation) -> i32 {
         | Articulation::Turn
         | Articulation::Mordent
         | Articulation::Fermata
-        | Articulation::Glissando => 0,
+        | Articulation::Glissando
+        | Articulation::Ornament(_) => 0,
     }
 }
 
@@ -206,7 +296,7 @@ pub const fn articulation_velocity_bump(art: Articulation) -> i32 {
 /// slightly; fermata holds at ~1.5×. Notation-only variants return
 /// `1.0`.
 #[must_use]
-pub fn articulation_duration_factor(art: Articulation) -> f64 {
+pub fn articulation_duration_factor(art: &Articulation) -> f64 {
     match art {
         Articulation::Staccato => 0.5,
         Articulation::Tenuto => 1.05,
@@ -220,7 +310,8 @@ pub fn articulation_duration_factor(art: Articulation) -> f64 {
         | Articulation::Trill
         | Articulation::Turn
         | Articulation::Mordent
-        | Articulation::Glissando => 1.0,
+        | Articulation::Glissando
+        | Articulation::Ornament(_) => 1.0,
     }
 }
 
@@ -230,7 +321,7 @@ pub fn articulation_duration_factor(art: Articulation) -> f64 {
 pub fn decoration_velocity_bump(d: &EventDecoration) -> i32 {
     d.articulations()
         .iter()
-        .map(|a| articulation_velocity_bump(*a))
+        .map(articulation_velocity_bump)
         .sum()
 }
 
@@ -240,7 +331,7 @@ pub fn decoration_velocity_bump(d: &EventDecoration) -> i32 {
 pub fn decoration_duration_factor(d: &EventDecoration) -> f64 {
     d.articulations()
         .iter()
-        .map(|a| articulation_duration_factor(*a))
+        .map(articulation_duration_factor)
         .product()
 }
 
@@ -324,8 +415,34 @@ mod tests {
     }
 
     #[test]
+    fn named_ornament_is_neutral_in_scalar_playback_layers() {
+        let ornament =
+            Articulation::Ornament(OrnamentRef::new("kampita", [("depth".to_owned(), 1.0)]));
+        assert_eq!(articulation_velocity_bump(&ornament), 0);
+        assert_eq!(articulation_duration_factor(&ornament), 1.0);
+    }
+
+    #[test]
+    fn ornament_gesture_merge_preserves_realization_order() {
+        let first = MidiEvent::new(0, 120, 60, 80, 0).unwrap();
+        let second = MidiEvent::new(120, 120, 62, 80, 0).unwrap();
+        let left = OrnamentGesture {
+            notes: vec![first],
+            bends: vec![PitchBendEvent::neutral(0, 0)],
+        };
+        let right = OrnamentGesture {
+            notes: vec![second],
+            bends: vec![PitchBendEvent::neutral(120, 0)],
+        };
+        let merged = left.merge(right);
+        assert_eq!(merged.notes, vec![first, second]);
+        assert_eq!(merged.bends[0].start_tick(), 0);
+        assert_eq!(merged.bends[1].start_tick(), 120);
+    }
+
+    #[test]
     fn velocity_bump_is_const_evaluable() {
-        const X: i32 = articulation_velocity_bump(Articulation::Accent);
+        const X: i32 = articulation_velocity_bump(&Articulation::Accent);
         assert_eq!(X, 20);
     }
 }

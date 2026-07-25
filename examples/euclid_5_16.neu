@@ -1,0 +1,4 @@
+@bpm 124
+@bars 1
+
+voice percussion on drums = "" |> euclid(5, 16, 0, 42, 104)

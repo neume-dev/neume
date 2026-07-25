@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 neume-bus       = { path = "../neume-bus" }
+neume-analysis  = { path = "../neume-analysis" }
 neume-cat       = { path = "../neume-cat" }
 neume-core      = { path = "../neume-core" }
 neume-effect    = { path = "../neume-effect" }
@@ -24,6 +25,7 @@ neume-harmony   = { path = "../neume-harmony" }
 neume-hierarchy = { path = "../neume-hierarchy" }
 neume-lens      = { path = "../neume-lens" }
 neume-recipe    = { path = "../neume-recipe" }
+neume-solve     = { path = "../neume-solve" }
 neume-synth     = { path = "../neume-synth" }
 neume-stoch     = { path = "../neume-stoch" }
 num-rational    = { workspace = true }

@@ -105,6 +105,7 @@ module.exports = grammar({
       seq($.device_decl,      $._newline),
       seq($.cue_decl,         $._newline),
       seq($.on_cue_decl,      $._newline),
+      seq($.solver_decl,      $._newline),
       seq($.constraint_decl,  $._newline),
       seq($.album_decl,       $._newline),
       seq($.tempo_event,      $._newline),
@@ -120,6 +121,31 @@ module.exports = grammar({
       $.zoom_block,
       $.hook_decl,
       $.record_decl,
+    ),
+
+    solver_decl: $ => seq(
+      'solver', field('name', $.identifier), '=',
+      'strategy', '(',
+      'var', ':', field('var_order', $.identifier), ',',
+      'val', ':', field('val_order', $.solver_val_order), ',',
+      'explore', ':', field('explore', $.solver_explore),
+      optional(seq(',', 'seed', ':', field('seed', $.integer))),
+      ')',
+    ),
+
+    solver_val_order: $ => choice(
+      $.identifier,
+      seq('nearest', '(', field('anchor', choice($.identifier, $.integer)), ')'),
+    ),
+
+    solver_explore: $ => choice(
+      $.identifier,
+      seq(
+        field('kind', $.identifier),
+        '(',
+        'backjump', ':', field('backjump', choice('true', 'false')),
+        ')',
+      ),
     ),
 
     record_decl: $ => seq(
@@ -857,8 +883,179 @@ module.exports = grammar({
       $.dist_expr, $.mix_expr, $.condition_expr, $.temper_expr, $.draw_expr,
       $.unfold_markov_expr, $.stream_markov_expr,
       $.sieve_expr, $.sieve_rhythm_expr, $.sieve_field_expr,
+      $.solve_chain_expr, $.solve_expr, $.steer_expr, $.gis_walk_expr, $.plr_walk_expr,
       $.record_expr,
       $._atom_expr,
+    ),
+
+    solve_expr: $ => prec.right(seq(
+      'solve', '{',
+      'slots', field('slots', $.integer),
+      'of', field('hole', $.string), ';',
+      'where', field('constraints', $.solve_constraints), ';',
+      'plan', field('plan', $.identifier), ';',
+      'seed', field('seed', $.integer),
+      optional(seq(';', 'minimize', field('objective', $.solve_objective))),
+      optional(seq(';', 'optimize', 'with', field('optimizer', $.solve_optimizer))),
+      optional(';'),
+      '}',
+      optional(seq(
+        'live', 'horizon', field('live_horizon', $.integer),
+        field('live_unit', choice('bar', 'bars')),
+      )),
+    )),
+
+    steer_expr: $ => prec.right(seq(
+      'steer', field('voice', $.identifier),
+      'post', '(',
+      field('constraint', $.steer_constraint),
+      ')',
+    )),
+
+    steer_constraint: $ => seq(
+      'max_pitch', '(',
+      field('maximum', $.integer),
+      ')',
+    ),
+
+    gis_walk_expr: $ => prec.right(seq(
+      'walk', field('walk_name', $.identifier),
+      'over', field('walk_space', $.symbol),
+      'from', field('walk_start', $.gis_walk_value),
+      'step', '{',
+      field('walk_steps', $.gis_walk_step),
+      repeat(seq(',', field('walk_steps', $.gis_walk_step))),
+      optional(','),
+      '}',
+      optional(seq(
+        'bounds',
+        field('walk_lower', $.signed_integer), '..',
+        field('walk_upper', $.signed_integer),
+        field('walk_boundary', choice('reflect', 'clamp')),
+      )),
+      'every',
+      field('walk_every_numerator', $.integer), '/',
+      field('walk_every_denominator', $.integer),
+    )),
+
+    gis_walk_step: $ => seq(
+      field('step', $.gis_walk_value), ':', field('weight', $.integer),
+    ),
+
+    gis_walk_value: $ => choice($.signed_integer, $.gis_walk_coordinates),
+
+    gis_walk_coordinates: $ => seq(
+      '[', commaSep1($.signed_integer), ']',
+    ),
+
+    signed_integer: $ => seq(optional(choice('+', '-')), $.integer),
+
+    plr_walk_expr: $ => prec.right(seq(
+      'walk', field('walk_name', $.identifier),
+      'over', alias(':plr', $.symbol),
+      'from', field('walk_start', $.string),
+      'step', '{',
+      field('walk_steps', $.plr_walk_step),
+      repeat(seq(',', field('walk_steps', $.plr_walk_step))),
+      optional(','),
+      '}',
+      'every',
+      field('walk_every_numerator', $.integer),
+      field('walk_every_unit', 'bar'),
+    )),
+
+    plr_walk_step: $ => seq(
+      field('operation', choice('P', 'L', 'R')), ':', field('weight', $.integer),
+    ),
+
+    solve_objective: $ => seq(
+      field('terms', $.solve_objective_term),
+      repeat(seq('+', field('terms', $.solve_objective_term))),
+    ),
+
+    solve_objective_term: $ => choice(
+      seq(
+        'dist', '(',
+        'interaction', '(',
+        field('left_voice', $.identifier), ',',
+        field('right_voice', $.identifier),
+        ')', ',',
+        'recipe', field('recipe', $.string),
+        ')',
+        'weight', field('weight', $.number_atom),
+      ),
+      seq(
+        'dist', '(',
+        'contour', '(', field('contour_voice', $.identifier), ')', ',',
+        'target', field('target', $.list_expr),
+        ')',
+        'weight', field('weight', $.number_atom),
+      ),
+    ),
+
+    solve_optimizer: $ => choice(
+      field('kind', $.identifier),
+      seq(
+        field('kind', $.identifier),
+        '(',
+        optional(commaSep1($.solve_optimizer_arg)),
+        ')',
+      ),
+    ),
+
+    solve_optimizer_arg: $ => seq(
+      field('key', choice($.identifier, alias('seed', $.identifier))),
+      ':',
+      field('value', $._numeric_literal),
+    ),
+
+    solve_chain_expr: $ => prec.right(seq(
+      'solve', 'chain', '{',
+      repeat($._newline),
+      repeat1(seq(
+        field('levels', $.solve_chain_level),
+        repeat($._newline),
+      )),
+      '}',
+    )),
+
+    solve_chain_level: $ => seq(
+      'level', field('name', $.identifier), ':',
+      field('template', choice(
+        $.solve_chain_slots,
+        $.solve_chain_elaborate,
+      )),
+      'where', field('constraints', $.solve_chain_constraints), ',',
+      'plan', field('plan', $.identifier),
+      optional(';'),
+    ),
+
+    solve_chain_slots: $ => seq(
+      'slots', field('slots', $.integer),
+      'of', field('hole', $.string),
+    ),
+
+    solve_chain_elaborate: $ => seq(
+      'elaborate', 'each',
+      field('arity_start', $.integer), '..', field('arity_end', $.integer),
+    ),
+
+    solve_chain_constraints: $ => seq(
+      '[', optional(commaSep1($.solve_chain_constraint)), ']',
+    ),
+
+    solve_chain_constraint: $ => choice(
+      $.identifier,
+      seq(
+        field('name', $.identifier),
+        '(',
+        optional(field('args', commaSep1(choice($.integer, $.identifier)))),
+        ')',
+      ),
+    ),
+
+    solve_constraints: $ => seq(
+      '[', optional(commaSep1($.identifier)), ']',
     ),
 
     record_expr: $ => prec(PREC.call, seq(

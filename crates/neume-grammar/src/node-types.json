@@ -104,6 +104,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -164,6 +168,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -192,7 +200,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -326,6 +346,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -386,6 +410,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -414,7 +442,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -901,6 +941,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -961,6 +1005,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -989,7 +1037,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -1196,6 +1256,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -1256,6 +1320,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -1284,7 +1352,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -1392,6 +1472,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -1452,6 +1536,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -1480,7 +1568,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -1632,6 +1732,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -1692,6 +1796,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -1720,7 +1828,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -1828,6 +1948,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -1888,6 +2012,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -1916,7 +2044,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -2054,6 +2194,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -2114,6 +2258,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -2142,7 +2290,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -2292,6 +2452,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -2356,6 +2520,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -2384,7 +2552,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -2604,6 +2784,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -2664,6 +2848,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -2692,7 +2880,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -2794,6 +2994,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -2854,6 +3058,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -2882,7 +3090,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -3044,6 +3264,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -3104,6 +3328,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -3132,7 +3360,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -3290,6 +3530,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -3350,6 +3594,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -3378,7 +3626,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -3502,6 +3762,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -3562,6 +3826,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -3590,7 +3858,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -3760,6 +4040,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -3820,6 +4104,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -3848,7 +4136,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -4027,6 +4327,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -4087,6 +4391,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -4115,7 +4423,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -4218,6 +4538,10 @@
           "named": true
         },
         {
+          "type": "gis_walk_expr",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -4278,6 +4602,10 @@
           "named": true
         },
         {
+          "type": "plr_walk_expr",
+          "named": true
+        },
+        {
           "type": "qualified_ident",
           "named": true
         },
@@ -4306,7 +4634,19 @@
           "named": true
         },
         {
+          "type": "solve_chain_expr",
+          "named": true
+        },
+        {
+          "type": "solve_expr",
+          "named": true
+        },
+        {
           "type": "stack_expr",
+          "named": true
+        },
+        {
+          "type": "steer_expr",
           "named": true
         },
         {
@@ -4449,6 +4789,10 @@
           "named": true
         },
         {
+          "type": "gis_walk_expr",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -4513,6 +4857,10 @@
           "named": true
         },
         {
+          "type": "plr_walk_expr",
+          "named": true
+        },
+        {
           "type": "qualified_ident",
           "named": true
         },
@@ -4541,7 +4889,19 @@
           "named": true
         },
         {
+          "type": "solve_chain_expr",
+          "named": true
+        },
+        {
+          "type": "solve_expr",
+          "named": true
+        },
+        {
           "type": "stack_expr",
+          "named": true
+        },
+        {
+          "type": "steer_expr",
           "named": true
         },
         {
@@ -4648,6 +5008,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -4708,6 +5072,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -4736,7 +5104,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -4838,6 +5218,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -4898,6 +5282,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -4926,7 +5314,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -5156,6 +5556,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -5216,6 +5620,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -5244,7 +5652,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -5352,6 +5772,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -5412,6 +5836,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -5440,7 +5868,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -5542,6 +5982,166 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "gis_walk_coordinates",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "signed_integer",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "gis_walk_expr",
+    "named": true,
+    "fields": {
+      "walk_boundary": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "clamp",
+            "named": false
+          },
+          {
+            "type": "reflect",
+            "named": false
+          }
+        ]
+      },
+      "walk_every_denominator": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "walk_every_numerator": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "walk_lower": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "signed_integer",
+            "named": true
+          }
+        ]
+      },
+      "walk_name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "walk_space": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "symbol",
+            "named": true
+          }
+        ]
+      },
+      "walk_start": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "gis_walk_value",
+            "named": true
+          }
+        ]
+      },
+      "walk_steps": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "gis_walk_step",
+            "named": true
+          }
+        ]
+      },
+      "walk_upper": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "signed_integer",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "gis_walk_step",
+    "named": true,
+    "fields": {
+      "step": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "gis_walk_value",
+            "named": true
+          }
+        ]
+      },
+      "weight": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "gis_walk_value",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "gis_walk_coordinates",
+          "named": true
+        },
+        {
+          "type": "signed_integer",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -5704,6 +6304,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -5764,6 +6368,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -5792,7 +6400,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -6056,6 +6676,10 @@
             "named": true
           },
           {
+            "type": "solver_decl",
+            "named": true
+          },
+          {
             "type": "surface_decl",
             "named": true
           },
@@ -6185,6 +6809,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -6245,6 +6873,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -6273,7 +6905,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -6375,6 +7019,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -6435,6 +7083,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -6463,7 +7115,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -6565,6 +7229,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -6625,6 +7293,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -6653,7 +7325,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -6821,6 +7505,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -6881,6 +7569,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -6909,7 +7601,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -7051,6 +7755,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -7111,6 +7819,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -7139,7 +7851,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -7247,6 +7971,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -7307,6 +8035,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -7335,7 +8067,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -7437,6 +8181,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -7497,6 +8245,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -7525,7 +8277,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -7679,6 +8443,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -7739,6 +8507,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -7767,7 +8539,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -7879,6 +8663,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -7943,6 +8731,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -7971,7 +8763,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -8103,6 +8907,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -8163,6 +8971,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -8191,7 +9003,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -8367,6 +9191,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -8427,6 +9255,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -8455,7 +9287,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -8557,6 +9401,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -8617,6 +9465,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -8645,7 +9497,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -8763,6 +9627,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -8823,6 +9691,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -8851,7 +9723,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -8959,6 +9843,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -9019,6 +9907,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -9047,7 +9939,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -9159,6 +10063,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -9219,6 +10127,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -9247,7 +10159,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -9370,6 +10294,10 @@
           "named": true
         },
         {
+          "type": "gis_walk_expr",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -9430,6 +10358,10 @@
           "named": true
         },
         {
+          "type": "plr_walk_expr",
+          "named": true
+        },
+        {
           "type": "qualified_ident",
           "named": true
         },
@@ -9458,7 +10390,19 @@
           "named": true
         },
         {
+          "type": "solve_chain_expr",
+          "named": true
+        },
+        {
+          "type": "solve_expr",
+          "named": true
+        },
+        {
           "type": "stack_expr",
+          "named": true
+        },
+        {
+          "type": "steer_expr",
           "named": true
         },
         {
@@ -9601,6 +10545,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -9661,6 +10609,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -9689,7 +10641,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -9797,6 +10761,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -9857,6 +10825,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -9885,7 +10857,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -9987,6 +10971,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -10047,6 +11035,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -10075,7 +11067,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -10203,6 +11207,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -10263,6 +11271,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -10291,7 +11303,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -10443,6 +11467,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -10503,6 +11531,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -10531,7 +11563,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -10868,6 +11912,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -10928,6 +11976,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -10956,7 +12008,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -11090,6 +12154,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -11150,6 +12218,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -11178,7 +12250,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -11310,6 +12394,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -11370,6 +12458,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -11398,7 +12490,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -11661,6 +12765,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -11725,6 +12833,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -11753,7 +12865,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -11937,6 +13061,10 @@
             "named": true
           },
           {
+            "type": "solver_decl",
+            "named": true
+          },
+          {
             "type": "surface_decl",
             "named": true
           },
@@ -12081,6 +13209,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -12141,6 +13273,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -12169,7 +13305,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -12327,6 +13475,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -12387,6 +13539,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -12415,7 +13571,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -12564,6 +13732,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -12624,6 +13796,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -12652,7 +13828,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -12770,6 +13958,10 @@
           "named": true
         },
         {
+          "type": "gis_walk_expr",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -12830,6 +14022,10 @@
           "named": true
         },
         {
+          "type": "plr_walk_expr",
+          "named": true
+        },
+        {
           "type": "qualified_ident",
           "named": true
         },
@@ -12858,7 +14054,19 @@
           "named": true
         },
         {
+          "type": "solve_chain_expr",
+          "named": true
+        },
+        {
+          "type": "solve_expr",
+          "named": true
+        },
+        {
           "type": "stack_expr",
+          "named": true
+        },
+        {
+          "type": "steer_expr",
           "named": true
         },
         {
@@ -12969,6 +14177,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -13029,6 +14241,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -13057,7 +14273,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -13175,6 +14403,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -13235,6 +14467,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -13263,7 +14499,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -13365,6 +14613,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -13425,6 +14677,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -13453,7 +14709,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -13486,6 +14754,106 @@
           },
           {
             "type": "weighted_choice_expr",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "plr_walk_expr",
+    "named": true,
+    "fields": {
+      "walk_every_numerator": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "walk_every_unit": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "bar",
+            "named": false
+          }
+        ]
+      },
+      "walk_name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "walk_start": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
+      "walk_steps": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "plr_walk_step",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "symbol",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "plr_walk_step",
+    "named": true,
+    "fields": {
+      "operation": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "L",
+            "named": false
+          },
+          {
+            "type": "P",
+            "named": false
+          },
+          {
+            "type": "R",
+            "named": false
+          }
+        ]
+      },
+      "weight": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
             "named": true
           }
         ]
@@ -13625,6 +14993,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -13685,6 +15057,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -13713,7 +15089,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -14205,6 +15593,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -14265,6 +15657,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -14293,7 +15689,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -14431,6 +15839,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -14491,6 +15903,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -14519,7 +15935,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -14671,6 +16099,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -14731,6 +16163,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -14759,7 +16195,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -15251,6 +16699,21 @@
     }
   },
   {
+    "type": "signed_integer",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "integer",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "signed_number",
     "named": true,
     "fields": {
@@ -15278,6 +16741,562 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "solve_chain_constraint",
+    "named": true,
+    "fields": {
+      "args": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "solve_chain_constraints",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "solve_chain_constraint",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "solve_chain_elaborate",
+    "named": true,
+    "fields": {
+      "arity_end": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "arity_start": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "solve_chain_expr",
+    "named": true,
+    "fields": {
+      "levels": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "solve_chain_level",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "solve_chain_level",
+    "named": true,
+    "fields": {
+      "constraints": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "solve_chain_constraints",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "plan": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "template": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "solve_chain_elaborate",
+            "named": true
+          },
+          {
+            "type": "solve_chain_slots",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "solve_chain_slots",
+    "named": true,
+    "fields": {
+      "hole": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
+      "slots": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "solve_constraints",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "solve_expr",
+    "named": true,
+    "fields": {
+      "constraints": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "solve_constraints",
+            "named": true
+          }
+        ]
+      },
+      "hole": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
+      "live_horizon": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "live_unit": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "bar",
+            "named": false
+          },
+          {
+            "type": "bars",
+            "named": false
+          }
+        ]
+      },
+      "objective": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "solve_objective",
+            "named": true
+          }
+        ]
+      },
+      "optimizer": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "solve_optimizer",
+            "named": true
+          }
+        ]
+      },
+      "plan": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "seed": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "slots": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "solve_objective",
+    "named": true,
+    "fields": {
+      "terms": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "solve_objective_term",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "solve_objective_term",
+    "named": true,
+    "fields": {
+      "contour_voice": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "left_voice": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "recipe": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
+      "right_voice": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "target": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "list_expr",
+            "named": true
+          }
+        ]
+      },
+      "weight": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "number_atom",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "solve_optimizer",
+    "named": true,
+    "fields": {
+      "kind": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "solve_optimizer_arg",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "solve_optimizer_arg",
+    "named": true,
+    "fields": {
+      "key": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "float",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "solver_decl",
+    "named": true,
+    "fields": {
+      "explore": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "solver_explore",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "seed": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "val_order": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "solver_val_order",
+            "named": true
+          }
+        ]
+      },
+      "var_order": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "solver_explore",
+    "named": true,
+    "fields": {
+      "backjump": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "false",
+            "named": false
+          },
+          {
+            "type": "true",
+            "named": false
+          }
+        ]
+      },
+      "kind": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "solver_val_order",
+    "named": true,
+    "fields": {
+      "anchor": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -15468,6 +17487,10 @@
           "named": true
         },
         {
+          "type": "solver_decl",
+          "named": true
+        },
+        {
           "type": "surface_decl",
           "named": true
         },
@@ -15559,6 +17582,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -15619,6 +17646,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -15647,7 +17678,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -15749,6 +17792,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -15809,6 +17856,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -15837,7 +17888,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -15870,6 +17933,48 @@
           },
           {
             "type": "weighted_choice_expr",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "steer_constraint",
+    "named": true,
+    "fields": {
+      "maximum": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "steer_expr",
+    "named": true,
+    "fields": {
+      "constraint": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "steer_constraint",
+            "named": true
+          }
+        ]
+      },
+      "voice": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
             "named": true
           }
         ]
@@ -15984,6 +18089,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -16048,6 +18157,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -16076,7 +18189,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -16178,6 +18303,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -16238,6 +18367,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -16266,7 +18399,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -16368,6 +18513,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -16428,6 +18577,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -16456,7 +18609,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -16742,6 +18907,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -16802,6 +18971,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -16830,7 +19003,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -16938,6 +19123,10 @@
           "named": true
         },
         {
+          "type": "gis_walk_expr",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -16998,6 +19187,10 @@
           "named": true
         },
         {
+          "type": "plr_walk_expr",
+          "named": true
+        },
+        {
           "type": "qualified_ident",
           "named": true
         },
@@ -17026,7 +19219,19 @@
           "named": true
         },
         {
+          "type": "solve_chain_expr",
+          "named": true
+        },
+        {
+          "type": "solve_expr",
+          "named": true
+        },
+        {
           "type": "stack_expr",
+          "named": true
+        },
+        {
+          "type": "steer_expr",
           "named": true
         },
         {
@@ -17147,6 +19352,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -17207,6 +19416,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -17235,7 +19448,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -17379,6 +19604,10 @@
             "named": true
           },
           {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -17439,6 +19668,10 @@
             "named": true
           },
           {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
             "type": "qualified_ident",
             "named": true
           },
@@ -17467,7 +19700,19 @@
             "named": true
           },
           {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
             "named": true
           },
           {
@@ -17733,6 +19978,10 @@
             "named": true
           },
           {
+            "type": "solver_decl",
+            "named": true
+          },
+          {
             "type": "surface_decl",
             "named": true
           },
@@ -17937,6 +20186,10 @@
     "named": false
   },
   {
+    "type": ";",
+    "named": false
+  },
+  {
     "type": "<",
     "named": false
   },
@@ -18053,6 +20306,18 @@
     "named": false
   },
   {
+    "type": "L",
+    "named": false
+  },
+  {
+    "type": "P",
+    "named": false
+  },
+  {
+    "type": "R",
+    "named": false
+  },
+  {
     "type": "[",
     "named": false
   },
@@ -18093,6 +20358,10 @@
     "named": false
   },
   {
+    "type": "backjump",
+    "named": false
+  },
+  {
     "type": "bar",
     "named": false
   },
@@ -18104,6 +20373,10 @@
     "type": "block_comment",
     "named": true,
     "extra": true
+  },
+  {
+    "type": "bounds",
+    "named": false
   },
   {
     "type": "branch",
@@ -18126,12 +20399,20 @@
     "named": false
   },
   {
+    "type": "chain",
+    "named": false
+  },
+  {
     "type": "channel",
     "named": false
   },
   {
     "type": "chord_symbol",
     "named": true
+  },
+  {
+    "type": "clamp",
+    "named": false
   },
   {
     "type": "clap",
@@ -18159,6 +20440,10 @@
   },
   {
     "type": "constraint",
+    "named": false
+  },
+  {
+    "type": "contour",
     "named": false
   },
   {
@@ -18206,11 +20491,27 @@
     "named": false
   },
   {
+    "type": "each",
+    "named": false
+  },
+  {
+    "type": "elaborate",
+    "named": false
+  },
+  {
     "type": "else",
     "named": false
   },
   {
     "type": "env",
+    "named": false
+  },
+  {
+    "type": "every",
+    "named": false
+  },
+  {
+    "type": "explore",
     "named": false
   },
   {
@@ -18223,6 +20524,10 @@
   },
   {
     "type": "extends",
+    "named": false
+  },
+  {
+    "type": "false",
     "named": false
   },
   {
@@ -18278,6 +20583,10 @@
     "named": false
   },
   {
+    "type": "horizon",
+    "named": false
+  },
+  {
     "type": "identifier",
     "named": true
   },
@@ -18310,6 +20619,10 @@
     "named": false
   },
   {
+    "type": "interaction",
+    "named": false
+  },
+  {
     "type": "into",
     "named": false
   },
@@ -18334,6 +20647,10 @@
     "named": false
   },
   {
+    "type": "level",
+    "named": false
+  },
+  {
     "type": "lfo",
     "named": false
   },
@@ -18341,6 +20658,10 @@
     "type": "line_comment",
     "named": true,
     "extra": true
+  },
+  {
+    "type": "live",
+    "named": false
   },
   {
     "type": "loop",
@@ -18367,7 +20688,15 @@
     "named": false
   },
   {
+    "type": "max_pitch",
+    "named": false
+  },
+  {
     "type": "midi",
+    "named": false
+  },
+  {
+    "type": "minimize",
     "named": false
   },
   {
@@ -18391,7 +20720,15 @@
     "named": false
   },
   {
+    "type": "nearest",
+    "named": false
+  },
+  {
     "type": "note",
+    "named": false
+  },
+  {
+    "type": "of",
     "named": false
   },
   {
@@ -18404,6 +20741,10 @@
   },
   {
     "type": "on",
+    "named": false
+  },
+  {
+    "type": "optimize",
     "named": false
   },
   {
@@ -18439,11 +20780,19 @@
     "named": true
   },
   {
+    "type": "plan",
+    "named": false
+  },
+  {
     "type": "pll-bandwidth",
     "named": false
   },
   {
     "type": "plugin",
+    "named": false
+  },
+  {
+    "type": "post",
     "named": false
   },
   {
@@ -18475,7 +20824,15 @@
     "named": false
   },
   {
+    "type": "recipe",
+    "named": false
+  },
+  {
     "type": "record",
+    "named": false
+  },
+  {
+    "type": "reflect",
     "named": false
   },
   {
@@ -18527,7 +20884,19 @@
     "named": false
   },
   {
+    "type": "slots",
+    "named": false
+  },
+  {
     "type": "solo",
+    "named": false
+  },
+  {
+    "type": "solve",
+    "named": false
+  },
+  {
+    "type": "solver",
     "named": false
   },
   {
@@ -18536,6 +20905,14 @@
   },
   {
     "type": "state",
+    "named": false
+  },
+  {
+    "type": "steer",
+    "named": false
+  },
+  {
+    "type": "step",
     "named": false
   },
   {
@@ -18564,6 +20941,10 @@
   },
   {
     "type": "synth",
+    "named": false
+  },
+  {
+    "type": "target",
     "named": false
   },
   {
@@ -18599,6 +20980,10 @@
     "named": false
   },
   {
+    "type": "true",
+    "named": false
+  },
+  {
     "type": "unfold",
     "named": false
   },
@@ -18608,6 +20993,14 @@
   },
   {
     "type": "unmute",
+    "named": false
+  },
+  {
+    "type": "val",
+    "named": false
+  },
+  {
+    "type": "var",
     "named": false
   },
   {
@@ -18624,6 +21017,14 @@
   },
   {
     "type": "vst3",
+    "named": false
+  },
+  {
+    "type": "walk",
+    "named": false
+  },
+  {
+    "type": "weight",
     "named": false
   },
   {

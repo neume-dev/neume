@@ -13,23 +13,30 @@
 //!    stamped with its sub-block frame offset.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use neume_core::MidiEvent;
-use neume_core::ticks::Ticks;
-use rosc::OscMessage;
-
-use crate::click::ClickSynth;
+use crate::click::{ClickParams, ClickSynth};
 use crate::midi_out::{MidiMessage, MidiSink};
 use crate::osc_out::OscSink;
-use crate::scheduler::{DispatchedEvent, SchedEvent, Scheduler};
+use crate::scheduler::{
+    Destination, DispatchedEvent, RealtimeScheduler, SchedEvent, ScheduleCommand, Scheduler,
+};
 use crate::transport::Transport;
+use neume_core::MidiEvent;
+use neume_core::ticks::Ticks;
+
+const SCHEDULE_FEED_CAPACITY: usize = Scheduler::DEFAULT_CAPACITY;
+const DISPATCH_BUFFER_CAPACITY: usize = SCHEDULE_FEED_CAPACITY * 2;
 
 /// One configured engine instance. Cheaply cloneable since the
 /// underlying transport, scheduler, and sinks are all shared.
 pub struct Engine {
     transport: Transport,
-    scheduler: Mutex<Scheduler>,
+    schedule_tx: crossbeam_channel::Sender<ScheduleCommand>,
+    schedule_rx: crossbeam_channel::Receiver<ScheduleCommand>,
+    scheduler: RealtimeScheduler,
+    dropped_schedule_events: AtomicU64,
     midi: Option<MidiSink>,
     osc: Vec<OscSink>,
     /// Note-destination string -> index into `osc`. Populated by
@@ -38,10 +45,8 @@ pub struct Engine {
     /// `osc:127.0.0.1:57110/note`) is forwarded to the sink at the
     /// mapped index instead of the MIDI sink.
     osc_routes: HashMap<String, usize>,
-    /// Audio-thread click synth. Held behind a mutex because the
-    /// control thread can also reach in to flip enable / volume; on
-    /// the audio thread the lock is uncontended in practice.
-    click: Mutex<ClickSynth>,
+    click: ClickSynth,
+    click_params: Arc<ClickParams>,
 }
 
 /// Errors raised when constructing the engine.
@@ -61,44 +66,46 @@ impl Engine {
     #[must_use]
     pub fn new(transport: Transport) -> Self {
         let sr = transport.sample_rate().max(1) as f32;
+        let (schedule_tx, schedule_rx) = crossbeam_channel::bounded(SCHEDULE_FEED_CAPACITY);
+        let click_params = Arc::new(ClickParams::new());
         Self {
             transport,
-            scheduler: Mutex::new(Scheduler::new()),
+            schedule_tx,
+            schedule_rx,
+            scheduler: RealtimeScheduler::new(SCHEDULE_FEED_CAPACITY),
+            dropped_schedule_events: AtomicU64::new(0),
             midi: None,
             osc: Vec::new(),
             osc_routes: HashMap::new(),
-            click: Mutex::new(ClickSynth::new(sr)),
+            click: ClickSynth::with_params(sr, Arc::clone(&click_params)),
+            click_params,
         }
     }
 
-    /// Borrow the click synth for live tweaking. Returns `None` only
-    /// when the mutex is poisoned by a previous panic.
-    pub fn with_click<R>(&self, f: impl FnOnce(&mut ClickSynth) -> R) -> Option<R> {
-        let mut g = self.click.lock().ok()?;
-        Some(f(&mut g))
+    /// Read or update the lock-free click synth.
+    pub fn with_click<R>(&self, f: impl FnOnce(&ClickSynth) -> R) -> Option<R> {
+        Some(f(&self.click))
     }
 
     /// Convenience: enable or disable the click track.
     pub fn set_click_enabled(&self, enabled: bool) {
-        let _ = self.with_click(|c| c.set_enabled(enabled));
+        self.click_params.set_enabled(enabled);
     }
 
     /// Convenience: set the click volume in dB.
     pub fn set_click_volume_db(&self, db: f32) {
-        let _ = self.with_click(|c| c.set_volume_db(db));
+        self.click_params.set_volume_db(db);
     }
 
     /// Convenience: set the click regular / accent frequencies.
     pub fn set_click_frequencies(&self, regular_hz: f32, accent_hz: f32) {
-        let _ = self.with_click(|c| {
-            c.set_frequency_hz(regular_hz);
-            c.set_accent_frequency_hz(accent_hz);
-        });
+        self.click_params.set_frequency_hz(regular_hz);
+        self.click_params.set_accent_frequency_hz(accent_hz);
     }
 
     /// Convenience: set the 1-based accent-beat index.
     pub fn set_click_accent_on(&self, beat: u32) {
-        let _ = self.with_click(|c| c.set_accent_on(beat));
+        self.click_params.set_accent_on(beat);
     }
 
     /// Attach a MIDI sink to the engine. Replaces any previously
@@ -158,9 +165,39 @@ impl Engine {
 
     /// Schedule an event at the given absolute tick.
     pub fn schedule(&self, tick: Ticks, event: SchedEvent) {
-        if let Ok(mut s) = self.scheduler.lock() {
-            s.schedule(tick, event);
+        if self
+            .schedule_tx
+            .try_send(ScheduleCommand { tick, event })
+            .is_err()
+        {
+            self.dropped_schedule_events.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    /// Number of schedule submissions rejected because the bounded feed
+    /// or fixed audio-owned scheduler was full.
+    #[must_use]
+    pub fn dropped_schedule_events(&self) -> u64 {
+        self.dropped_schedule_events.load(Ordering::Relaxed)
+    }
+
+    /// Maximum number of events waiting in the control-to-audio feed.
+    #[must_use]
+    pub const fn schedule_feed_capacity(&self) -> usize {
+        SCHEDULE_FEED_CAPACITY
+    }
+
+    /// Required capacity for an allocation-free dispatch scratch
+    /// buffer.
+    ///
+    /// This covers a full deferred queue plus a full incoming feed.
+    /// Callers driving an audio callback should allocate a
+    /// `Vec<DispatchedEvent>` with at least this capacity before the
+    /// stream starts, then reuse it with
+    /// [`pump_block_window_into`](Self::pump_block_window_into).
+    #[must_use]
+    pub const fn dispatch_buffer_capacity(&self) -> usize {
+        DISPATCH_BUFFER_CAPACITY
     }
 
     /// Pump one audio block worth of events. Returns the dispatched
@@ -189,19 +226,44 @@ impl Engine {
         end: Ticks,
         block_size: u32,
     ) -> Vec<DispatchedEvent> {
-        let batch = {
-            let mut s = self.scheduler.lock().expect("scheduler mutex poisoned");
-            s.dispatch(start, end, block_size, &self.transport)
-        };
-        for ev in &batch {
-            self.dispatch_one(ev);
-        }
+        // Compatibility surface for control-side callers and tests.
+        // Audio callbacks must retain a caller-owned buffer and use
+        // `pump_block_window_into` so this allocation happens before
+        // entering real-time execution.
+        let mut batch = Vec::with_capacity(DISPATCH_BUFFER_CAPACITY);
+        self.pump_block_window_into(start, end, block_size, &mut batch);
+        batch
+    }
+
+    /// Dispatch one audio block into caller-owned, preallocated storage.
+    ///
+    /// `batch` is cleared and reused without growing. Events that do
+    /// not fit in its existing capacity are counted by
+    /// [`dropped_schedule_events`](Self::dropped_schedule_events).
+    /// Allocate at least [`dispatch_buffer_capacity`](Self::dispatch_buffer_capacity)
+    /// entries before starting the audio stream to cover the engine's
+    /// complete bounded pending-event set.
+    pub fn pump_block_window_into(
+        &self,
+        start: Ticks,
+        end: Ticks,
+        block_size: u32,
+        batch: &mut Vec<DispatchedEvent>,
+    ) {
+        let dropped = self.scheduler.dispatch_into(
+            &self.schedule_rx,
+            start,
+            end,
+            block_size,
+            &self.transport,
+            batch,
+        );
+        self.dropped_schedule_events
+            .fetch_add(dropped, Ordering::Relaxed);
         // Beat-boundary click triggers. Compute every beat boundary
         // tick that falls in `[start, end)` and fire the click synth.
-        // We trigger even during the count-in (advance reports
-        // `start == end` then, so this is naturally a no-op while
-        // the play-head is frozen). The count-in click is handled
-        // separately by [`pump_count_in_clicks`].
+        // The count-in click is handled separately by
+        // [`pump_count_in_clicks`](Self::pump_count_in_clicks).
         if end > start {
             let ppq = self.transport.ppq().max(1);
             let beat_ticks = Ticks::from(ppq);
@@ -211,36 +273,31 @@ impl Engine {
                 t += beat_ticks;
             }
             while t < end {
-                // Beat index in bar, 1-based.
                 let beat_in_bar = ((t / beat_ticks) as u32).rem_euclid(bpb) + 1;
-                self.trigger_click(beat_in_bar);
+                self.click.trigger(beat_in_bar);
                 t += beat_ticks;
             }
         }
-        batch
+        for ev in batch.iter() {
+            self.dispatch_one(ev);
+        }
     }
 
     /// Fire one click trigger. Exposed so callers driving a count-in
     /// (which holds the transport tick at 0) can still produce audible
     /// beats.
     pub fn trigger_click(&self, beat_in_bar_one_based: u32) {
-        if let Ok(mut c) = self.click.lock() {
-            c.trigger(beat_in_bar_one_based);
-        }
+        self.click.trigger(beat_in_bar_one_based);
     }
 
     /// Render the click synth into `out` (interleaved stereo,
     /// `2 * frames` long). Existing samples are summed, not replaced.
     pub fn process_click_into(&self, out: &mut [f32], frames: u32) -> u32 {
-        if let Ok(mut c) = self.click.lock() {
-            let sr = self.transport.sample_rate();
-            if sr > 0 {
-                c.set_sample_rate(sr as f32);
-            }
-            c.process_block(out, frames)
-        } else {
-            0
+        let sr = self.transport.sample_rate();
+        if sr > 0 {
+            self.click.set_sample_rate(sr as f32);
         }
+        self.click.process_block(out, frames)
     }
 
     /// Fire the count-in metronome for the block the driver just
@@ -294,7 +351,7 @@ impl Engine {
     /// the form `osc:<host>:<port><addr>` (for example
     /// `osc:127.0.0.1:57110/note` yields `/note`). The address is the
     /// substring from the first `/`, so it always starts with `/`.
-    fn osc_address(destination: &str) -> Option<&str> {
+    fn osc_address(destination: &'static str) -> Option<&'static str> {
         let rest = destination.strip_prefix("osc:")?;
         let slash = rest.find('/')?;
         Some(&rest[slash..])
@@ -305,15 +362,15 @@ impl Engine {
     /// `value` is the note payload normalized to `[0, 1]`. Returns
     /// `true` when an OSC message was posted, so the caller skips the
     /// MIDI branch; `false` leaves the note to the MIDI path.
-    fn route_osc_note(&self, destination: &str, value: f32) -> bool {
-        let Some(&idx) = self.osc_routes.get(destination) else {
+    fn route_osc_note(&self, destination: Destination, value: f32) -> bool {
+        let Some(&idx) = self.osc_routes.get(destination.as_str()) else {
             return false;
         };
-        let Some(address) = Self::osc_address(destination) else {
+        let Some(address) = Self::osc_address(destination.as_str()) else {
             return false;
         };
         if let Some(sink) = self.osc.get(idx) {
-            let _ = sink.send_float(address, value);
+            let _ = sink.send_float_interned(address, value);
         }
         true
     }
@@ -326,14 +383,14 @@ impl Engine {
                 velocity,
                 destination,
             } => {
-                if !self.route_osc_note(destination, f32::from(*velocity) / 127.0) {
+                if !self.route_osc_note(*destination, f32::from(*velocity) / 127.0) {
                     if let Some(midi) = &self.midi {
                         let _ = midi.send(
                             MidiMessage::note_on(
                                 *channel,
                                 *key,
                                 *velocity,
-                                Self::midi_destination(destination),
+                                Self::midi_destination(destination.as_str()),
                             )
                             .with_offset(ev.frame_offset),
                         );
@@ -346,14 +403,14 @@ impl Engine {
                 velocity,
                 destination,
             } => {
-                if !self.route_osc_note(destination, 0.0) {
+                if !self.route_osc_note(*destination, 0.0) {
                     if let Some(midi) = &self.midi {
                         let _ = midi.send(
                             MidiMessage::note_off(
                                 *channel,
                                 *key,
                                 *velocity,
-                                Self::midi_destination(destination),
+                                Self::midi_destination(destination.as_str()),
                             )
                             .with_offset(ev.frame_offset),
                         );
@@ -368,8 +425,13 @@ impl Engine {
             } => {
                 if let Some(midi) = &self.midi {
                     let _ = midi.send(
-                        MidiMessage::cc(*channel, *cc, *value, Self::midi_destination(destination))
-                            .with_offset(ev.frame_offset),
+                        MidiMessage::cc(
+                            *channel,
+                            *cc,
+                            *value,
+                            Self::midi_destination(destination.as_str()),
+                        )
+                        .with_offset(ev.frame_offset),
                     );
                 }
             }
@@ -383,7 +445,7 @@ impl Engine {
                         MidiMessage::pitch_bend(
                             *channel,
                             *value,
-                            Self::midi_destination(destination),
+                            Self::midi_destination(destination.as_str()),
                         )
                         .with_offset(ev.frame_offset),
                     );
@@ -399,7 +461,7 @@ impl Engine {
                         MidiMessage::channel_pressure(
                             *channel,
                             *value,
-                            Self::midi_destination(destination),
+                            Self::midi_destination(destination.as_str()),
                         )
                         .with_offset(ev.frame_offset),
                     );
@@ -417,7 +479,7 @@ impl Engine {
                             *channel,
                             *key,
                             *value,
-                            Self::midi_destination(destination),
+                            Self::midi_destination(destination.as_str()),
                         )
                         .with_offset(ev.frame_offset),
                     );
@@ -428,10 +490,7 @@ impl Engine {
             SchedEvent::ParamValue { .. } => {}
             SchedEvent::Osc { address, value } => {
                 for sink in &self.osc {
-                    let _ = sink.send(OscMessage {
-                        addr: address.clone(),
-                        args: vec![rosc::OscType::Float(*value)],
-                    });
+                    let _ = sink.send_float_interned(address.as_str(), *value);
                 }
             }
         }
@@ -444,8 +503,47 @@ impl Engine {
         base_tick: Ticks,
         destination: &str,
     ) {
-        if let Ok(mut s) = self.scheduler.lock() {
-            s.schedule_pattern(pattern, base_tick, destination);
+        let destination = Destination::intern(destination);
+        for event in pattern.events() {
+            self.schedule(
+                base_tick + event.start_tick(),
+                SchedEvent::NoteOn {
+                    channel: event.channel(),
+                    key: event.pitch(),
+                    velocity: event.velocity(),
+                    destination,
+                },
+            );
+            self.schedule(
+                base_tick + event.start_tick() + event.duration_ticks(),
+                SchedEvent::NoteOff {
+                    channel: event.channel(),
+                    key: event.pitch(),
+                    velocity: 0,
+                    destination,
+                },
+            );
+        }
+    }
+
+    /// Submit a pre-realized pitch-bend gesture to the bounded scheduler
+    /// feed. Destination interning happens once before any events are pushed.
+    pub fn schedule_pitch_bends(
+        &self,
+        bends: &neume_core::Pattern<neume_core::PitchBendEvent>,
+        base_tick: Ticks,
+        destination: &str,
+    ) {
+        let destination = Destination::intern(destination);
+        for bend in bends.events() {
+            self.schedule(
+                base_tick + bend.start_tick(),
+                SchedEvent::PitchBend {
+                    channel: bend.channel(),
+                    value: bend.value(),
+                    destination,
+                },
+            );
         }
     }
 }
@@ -453,6 +551,17 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn osc_address_borrows_the_interned_destination() {
+        let destination = Destination::intern("osc:127.0.0.1:57110/cutoff");
+        let address = Engine::osc_address(destination.as_str()).unwrap();
+        assert_eq!(address, "/cutoff");
+        assert_eq!(
+            address.as_ptr(),
+            destination.as_str()[destination.as_str().len() - address.len()..].as_ptr()
+        );
+    }
 
     #[test]
     fn pump_returns_dispatched_batch() {
@@ -668,6 +777,30 @@ mod tests {
     }
 
     #[test]
+    fn pump_block_window_into_reuses_capacity_and_accounts_for_overflow() {
+        let engine = Engine::new(transport_playing());
+        for tick in 0..4 {
+            engine.schedule(
+                tick,
+                SchedEvent::NoteOn {
+                    channel: 0,
+                    key: 60 + tick as u8,
+                    velocity: 100,
+                    destination: Destination::from_static("d"),
+                },
+            );
+        }
+        let mut batch = Vec::with_capacity(2);
+        let original_capacity = batch.capacity();
+
+        engine.pump_block_window_into(0, 4, 4, &mut batch);
+
+        assert_eq!(batch.capacity(), original_capacity);
+        assert_eq!(batch.len(), original_capacity);
+        assert_eq!(engine.dropped_schedule_events(), 2);
+    }
+
+    #[test]
     fn engine_new_and_drop_lifecycle() {
         let t = Transport::new();
         let engine = Engine::new(t);
@@ -747,7 +880,7 @@ mod tests {
                 channel: 0,
                 key: 60,
                 velocity: 100,
-                destination: String::new(),
+                destination: String::new().into(),
             },
         );
         engine.pump_block_window(0, 100, 1000);
@@ -1070,7 +1203,7 @@ mod tests {
                 channel: 0,
                 key: 64,
                 velocity: 127,
-                destination: dest.clone(),
+                destination: dest.clone().into(),
             },
         );
         let batch = engine.pump_block_window(0, 100, 1000);
@@ -1078,7 +1211,7 @@ mod tests {
         let mut buf = [0u8; 1024];
         let (n, _) = recv.recv_from(&mut buf).unwrap();
         let (_rest, pkt) = rosc::decoder::decode_udp(&buf[..n]).unwrap();
-        let rosc::OscPacket::Message(OscMessage { addr, args }) = pkt else {
+        let rosc::OscPacket::Message(rosc::OscMessage { addr, args }) = pkt else {
             panic!("expected message, got {pkt:?}");
         };
         assert_eq!(addr, "/cutoff");
@@ -1108,7 +1241,7 @@ mod tests {
                 channel: 0,
                 key: 60,
                 velocity: 100,
-                destination: dest,
+                destination: dest.into(),
             },
         );
         engine.schedule(
@@ -1127,5 +1260,87 @@ mod tests {
         // note does not.
         assert_eq!(msgs.len(), 1);
         assert_eq!(msgs[0].destination, "Some Port");
+    }
+
+    #[test]
+    fn future_event_survives_multiple_audio_windows_with_interned_destination() {
+        let engine = Engine::new(transport_playing());
+        let destination = Destination::intern("synth:future");
+        let interned_ptr = destination.as_str().as_ptr();
+        engine.schedule(
+            1_000,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 72,
+                velocity: 100,
+                destination,
+            },
+        );
+
+        assert!(engine.pump_block_window(0, 100, 256).is_empty());
+        assert!(engine.pump_block_window(100, 500, 256).is_empty());
+        let batch = engine.pump_block_window(500, 1_001, 512);
+        assert_eq!(batch.len(), 1);
+        let SchedEvent::NoteOn {
+            destination: dispatched,
+            ..
+        } = &batch[0].event
+        else {
+            panic!("expected future note-on");
+        };
+        assert_eq!(dispatched, "synth:future");
+        assert_eq!(
+            dispatched.as_str().as_ptr(),
+            interned_ptr,
+            "audio dispatch must preserve the interned handle"
+        );
+    }
+
+    #[test]
+    fn concurrent_schedule_feed_accounts_for_every_submission() {
+        use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+
+        const TOTAL: usize = 50_000;
+        let engine = Arc::new(Engine::new(transport_playing()));
+        let producer_engine = Arc::clone(&engine);
+        let producer_done = Arc::new(AtomicBool::new(false));
+        let producer_done_thread = Arc::clone(&producer_done);
+        let producer = std::thread::spawn(move || {
+            let destination = Destination::intern("synth:stress");
+            for index in 0..TOTAL {
+                producer_engine.schedule(
+                    index as Ticks,
+                    SchedEvent::NoteOn {
+                        channel: 0,
+                        key: (index % 128) as u8,
+                        velocity: 100,
+                        destination,
+                    },
+                );
+            }
+            producer_done_thread.store(true, AtomicOrdering::Release);
+        });
+
+        let mut dispatched = 0_usize;
+        while !producer_done.load(AtomicOrdering::Acquire) {
+            dispatched += engine
+                .pump_block_window(0, TOTAL as Ticks + 1, TOTAL as u32 + 1)
+                .len();
+            std::thread::yield_now();
+        }
+        producer.join().unwrap();
+        loop {
+            let drained = engine
+                .pump_block_window(0, TOTAL as Ticks + 1, TOTAL as u32 + 1)
+                .len();
+            dispatched += drained;
+            if drained == 0 {
+                break;
+            }
+        }
+
+        let dropped = engine.dropped_schedule_events() as usize;
+        assert_eq!(dispatched + dropped, TOTAL);
+        assert!(dropped <= TOTAL);
     }
 }

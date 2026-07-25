@@ -547,6 +547,11 @@ fn denote_stmt(
             b = b.edge(&cid, &body_v, "code", Some("body"))?;
             Some(cid)
         }
+        Stmt::SolverDecl { name, .. } => {
+            let sid = vertex_id("solver", name, counter);
+            b = b.vertex(&sid, "search-plan", None)?;
+            Some(sid)
+        }
         Stmt::ConstraintDecl { name, .. } => {
             let cid = vertex_id("constraint", name, counter);
             b = b.vertex(&cid, "constraint", None)?;
