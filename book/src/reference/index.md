@@ -22,7 +22,7 @@ This section is the canonical specification of every public surface neume expose
 | [Lens catalogue](./lenses.md) | Every built-in lens with signature, behaviour, and source pointer |
 | [Effect families](./effect-families.md) | The seven `Effect` families and their handler bindings |
 | [Recipe registries](./recipes.md) | Pitch, rhythm, groove, motif, form, control, space, timbre, interaction registries |
-| [Genre registry](./genres.md) | The `genre(name)` lookup, conflict policies, and certified pushout algebra |
+| [Genre registry](./genres.md) | The `genre(name)` lookup, conflict policies, and certified merge algebra |
 | [Built-in synth presets](./synth-presets.md) | Every preset shipped with the engine |
 | [DSP effects](./dsp-effects.md) | Reverb, delay, compressor, EQ, saturator, limiter, bit-crusher, formant, etc. |
 | [Foreign-language bridges](./foreign-languages.md) | Lilypond, ABC, SuperCollider, Csound, Tidal, TidalMini view + bridge specs |

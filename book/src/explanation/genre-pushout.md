@@ -1,8 +1,13 @@
-# Genre pushout algebra
+# Genre merge algebra
 
 `neume genres compose techno dub` combines registered genres with a default-mediated merge. The result keeps equal values, fills default-valued fields from either side, recursively merges records, and preserves the encounter order of list-valued preferences.
 
-The implementation calls this operation a pushout because the default value mediates the two inputs. Its certified claim is an algebraic one: on closed, fixed-shape feature values under the default `take_right` policy, it is an associative monoid with the feature default as identity. It does not claim that arbitrary JSON merging constructs a categorical colimit with a universal mediating arrow.
+The implementation retains the historical function name `pushout`, but default
+mediation does not establish a categorical pushout. Its certified claim is an
+algebraic one: on closed, fixed-shape feature values under the default
+`take_right` policy, the merge is an associative monoid with the feature
+default as identity. It does not claim that arbitrary JSON merging constructs
+a categorical colimit with a universal mediating arrow.
 
 ## The certified laws
 

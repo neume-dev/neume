@@ -1,6 +1,9 @@
 # History and three-way merge
 
-The composition history is the panproto-vcs facade. Revisions form a content-addressed DAG; three-way merge is a pushout in $\mathbf{Sch}$.
+The composition history is a facade over `panproto-vcs`. Revisions form a
+content-addressed DAG, and branch integration delegates to Panproto's
+three-way schema merge. This workspace does not independently check the
+universal property required to call that merge a categorical pushout.
 
 ## Surface
 
@@ -64,20 +67,29 @@ The `SchemaDiff` value enumerates added / removed / renamed vertices, added / re
 
 ### Merge
 
-The three-way merge of two branch tips $A$ and $B$ is the pushout in $\mathbf{Sch}$ of their schemas over the *merge base* $M$:
+The three-way merge of two branch tips $A$ and $B$ uses their *merge base*
+$M$:
 
 $$
 \begin{aligned}
 &M = \mathsf{merge\_base}(A, B) \\
-&\mathsf{merge}(A, B) = \mathsf{pushout}_{\mathbf{Sch}}(M \to A,\ M \to B)
+&\mathsf{merge}(A, B) = \mathsf{three\_way\_merge}(M, A, B)
 \end{aligned}
 $$
 
-The merge base $M$ is the latest common ancestor of $A$ and $B$ in the parent DAG; the pushout is the colimit of the V-shape $A \leftarrow M \to B$.
+The merge base $M$ is a common ancestor of $A$ and $B$ in the parent DAG.
+Categorically, a pushout would be the colimit of the V-shape
+$A \leftarrow M \to B$. Establishing that claim additionally requires a named
+category of schemas and morphisms, cocone injections, and a unique mediating
+morphism for every competing cocone.
 
-When both $A$ and $B$ modify the same vertex differently, the pushout has a *conflict* in the colimit's universal property; the implementation surfaces it as `MergeOutcome::Conflicting { vertex_ids: ... }`. The user resolves; the resolved schema is committed as the merge revision.
+When both $A$ and $B$ modify the same vertex differently, the implementation
+surfaces a merge conflict. The user resolves it, and the resolved schema can be
+committed as a merge revision.
 
-When the modifications are orthogonal (different vertices, or different fields of the same vertex), the pushout's universal mediating morphism is unique; the merge proceeds without manual intervention.
+When the modifications are compatible, the merge proceeds without manual
+intervention. Conflict-free behavior is useful operational evidence, but it is
+not by itself a proof of a unique universal mediating morphism.
 
 ## Blame
 
@@ -101,12 +113,17 @@ where $P : \mathsf{Schema} \to \{T, F\}$ is a user-supplied predicate. The imple
 
 ## Soundness
 
-The pushout property in $\mathbf{Sch}$ is verified by `panproto_vcs` itself. The neume-history crate's tests at [`crates/neume-history/tests/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-history/tests) verify:
+The neume-history crate's tests at [`crates/neume-history/tests/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-history/tests) verify:
 
 - Round-trip: $\mathsf{schema\_at}(\mathsf{commit}(\mathsf{repo}, s, a)) = s$.
 - Diff symmetry: $\mathsf{diff}(A, B)$ inverts $\mathsf{diff}(B, A)$ (modulo direction).
 - Merge identity: $\mathsf{merge}(A, A) = A$ (idempotent on the same revision).
 - Bisect: bisecting between a good and a bad revision returns the first bad revision.
+
+They do not locally enumerate cocones or mediating morphisms. A categorical
+pushout claim therefore needs an exact link to the pinned Panproto
+universal-property contract and its law evidence; absent that link, the
+supported local term is “three-way schema merge.”
 
 ## What is intentionally not modelled
 

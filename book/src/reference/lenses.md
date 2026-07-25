@@ -94,9 +94,19 @@ lens micropocket = __in__ |> swing(7, 16) |> humanize(4, 3) |> velocity_arc(0, 1
 
 The composite is itself a `Lens` registered under the name `micropocket` and usable in any pipe position.
 
-## Lens laws
+## Law boundary
 
-Every lens in the catalogue satisfies the lens laws **GetPut**, **PutGet**, **PutPut** in the asymmetric formulation of @foster2007combinators. The law-check pass at [`crates/neume-dsl/src/lens_laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/lens_laws.rs) verifies a long-form lens declaration against the laws at parse time; the built-in registry is law-checked by the property-test harness at [`crates/neume-lens/tests/chained.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-lens/tests/chained.rs).
+The built-in catalogue exposes one-way
+`Pattern -> Pattern` operations through the legacy `Lens::apply` interface.
+That interface has no `get` and `put`, so the asymmetric lens laws GetPut,
+PutGet, and PutPut do not apply to it. Built-ins have operation-specific tests.
+
+The checker at
+[`crates/neume-dsl/src/lens_laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/lens_laws.rs)
+checks three conservative syntactic preconditions for long-form
+bidirectional declarations. Passing those preconditions is not a semantic
+round-trip proof. See
+[Transforms, lenses, and round-trip evidence](../explanation/semantics/06-lenses.md).
 
 ## Long-form lens declarations
 

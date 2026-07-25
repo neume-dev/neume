@@ -1,128 +1,104 @@
-# Effect monad
+# Effect terms and handlers
 
-The DSL's evaluation context is the *free monad* on a closed signature of seven effect families.
+The legacy evaluator represents sequential effectful programs with a
+free-monad-shaped term type and interprets them through composable handlers.
+The data structure is useful, but the current workspace does not yet certify
+that concrete `Term` implementation against the generic monad checker in
+`neume-cat`.
 
-## Surface
+## Effect signature
+
+`EffectFamily` currently has nine variants:
 
 ```text
-do
-  let x = perform fam.op(args)
-  ...
-branch :tag EXPR
-commit :tag
+sched, lens, bridge, schema, kernel, recipe, bus, param, rand
 ```
 
-## Abstract syntax
+An effect stores a family, a string operation kind, and a
+`panproto_gat::ModelValue` argument payload. `effect_theory()` exposes one
+generic `perform_*` operation for each family. It does not embed the monad
+equations into that effect-signature theory.
 
-```rust
+## Term representation
+
+The actual representation is:
+
+```rust,ignore
 pub enum Term<R> {
     Pure(R),
-    Perform(Effect),
-    Bind(Box<Term<R>>, Box<dyn FnOnce(Value) -> Term<R>>),
-}
-
-pub struct Effect {
-    pub family: EffectFamily,
-    pub op_name: String,
-    pub args: Vec<Value>,
-    pub return_sort: SortRef,
+    Impure {
+        effect: Effect,
+        continuation: Box<dyn FnOnce(ModelValue) -> Term<R> + Send>,
+    },
 }
 ```
 
-`EffectFamily` is the closed enum of seven families (`sched`, `lens`, `bridge`, `schema`, `kernel`, `recipe`, `bus`).
+`Term::bind` recursively composes a continuation through the `Impure` case:
 
-## Semantic domain
+```text
+bind(Pure(x), k) = k(x)
 
-We model the free monad in the standard way @plotkin2003algebraic. Let $\Sigma$ be the seven-family signature. The free monad $T_\Sigma$ on $\Sigma$ has:
+bind(Impure(e, c), k)
+  = Impure(e, value -> bind(c(value), k))
+```
 
-- Objects of $\mathbf{Set}$ as carriers.
-- For each set $X$, $T_\Sigma(X)$ is the set of *terms* over the signature with leaves in $X$.
+This is the familiar shape of a sequential free effect syntax. Calling it a
+certified free monad additionally requires an equality or observation
+principle for continuations and checks of all three monad laws for the concrete
+type.
 
-The unit $\eta : X \to T_\Sigma(X)$ is $\eta(x) = \mathsf{Pure}(x)$. The multiplication $\mu : T_\Sigma(T_\Sigma(X)) \to T_\Sigma(X)$ flattens nested terms.
+## Current law evidence
 
-Equivalently: $T_\Sigma$ is the free monad on the polynomial endofunctor $\Sigma$; the monad laws hold by construction.
+The unit tests in
+[`crates/neume-effect/src/term.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-effect/src/term.rs)
+cover:
 
-## Interpretation
+- left identity for a pure term;
+- right identity for a pure-only term;
+- preservation of the head effect when binding an impure term; and
+- construction of a reproducible random-draw term.
 
-The denotation of a term against a handler $h$ is:
+The end-to-end handler tests cover selected multi-family executions and
+observable identity/associativity behavior of left-biased handler chains.
+They do not generate arbitrary terms or call
+`neume_cat::laws::check_monad_model` for `Term`.
 
-$$
-\llbracket t \rrbracket_h : T_\Sigma(\mathsf{Value}) \to \mathsf{Value}_\bot
-$$
+The generic checker in `neume-cat` is still valuable: it checks Kleisli left
+identity, right identity, associativity, and the identity/composition
+definitions on a supplied finite base, wrapped carrier, and closed
+Kleisli-arrow carrier. The bundled `Option` model uses that checker. A future
+`Term` registration needs its own finite observational model or another
+appropriate proof strategy.
 
-defined inductively:
+## Handler interpretation
 
-$$
-\begin{aligned}
-\llbracket \mathsf{Pure}(v) \rrbracket_h &= v \\
-\llbracket \mathsf{Perform}(e) \rrbracket_h &= h(e) \\
-\llbracket \mathsf{Bind}(t, k) \rrbracket_h &= \llbracket k(\llbracket t \rrbracket_h) \rrbracket_h
-\end{aligned}
-$$
+A handler maps an `Effect` to either:
 
-The handler $h : \mathsf{Effect} \to \mathsf{Value}_\bot$ is a function over the effect signature; in implementation it is a trait object.
+- a `ModelValue`;
+- an explicit “unhandled” result, so the next handler can try; or
+- a real execution failure.
 
-## Handler composition
+A chain tries its first handler and delegates only unhandled effects to the
+second. `NeverHandler` is the fallback that handles nothing. This structure is
+accurately described as a tested left-biased handler-composition algebra. The
+workspace does not currently give handlers categorical source/target objects
+or implement `neume_cat::Category`, so the stronger phrase “category of
+handlers” is not yet justified.
 
-A *handler chain* $h_1 \oplus h_2$ tries $h_1$ first; on rejection ($h_1(e) = \mathsf{UnhandledFamily}$), $h_2$ gets the effect. The composition operator is associative:
+## What is intentionally not inferred
 
-$$
-(h_1 \oplus h_2) \oplus h_3 = h_1 \oplus (h_2 \oplus h_3).
-$$
+- Sequential bind does not provide parallel/concurrent effect semantics.
+- No equations currently relate different effect families.
+- A family tag does not prove that every operation kind has a handler.
+- A trait implementation or “free by construction” comment is not a
+  substitute for the concrete law evidence recorded at registration.
 
-The right identity is $\mathsf{NeverHandler}$ (rejects everything):
-
-$$
-h \oplus \mathsf{NeverHandler} = h.
-$$
-
-The category of handlers $\mathbf{Handler}$ has families as morphism source / target and handlers as morphisms.
-
-## The monad laws
-
-Inherited from the free-monad construction:
-
-- **Left identity**: $\mathsf{Bind}(\mathsf{Pure}(x), k) = k(x)$.
-- **Right identity**: $\mathsf{Bind}(t, \mathsf{Pure}) = t$.
-- **Associativity**: $\mathsf{Bind}(\mathsf{Bind}(t, f), g) = \mathsf{Bind}(t, \lambda a.\,\mathsf{Bind}(f(a), g))$.
-
-The neume-effect crate witnesses these through `panproto_gat::check_model` against `neume_cat::theories::monad::theory`.
-
-## The seven families
-
-| Family $f$ | Operations |
-| --- | --- |
-| $\mathsf{sched}$ | $\mathsf{emit\_event}$, $\mathsf{advance\_tick}$, $\mathsf{set\_voice}$ |
-| $\mathsf{lens}$ | $\mathsf{apply}$, $\mathsf{compose}$ |
-| $\mathsf{bridge}$ | $\mathsf{lift}$, $\mathsf{project}$, $\mathsf{pushout}$ |
-| $\mathsf{schema}$ | $\mathsf{denote}$, $\mathsf{protocol}$ |
-| $\mathsf{kernel}$ | $\mathsf{run}$, $\mathsf{commit}$, $\mathsf{branch}$, $\mathsf{state}$ |
-| $\mathsf{recipe}$ | $\mathsf{lookup}$, $\mathsf{list}$ |
-| $\mathsf{bus}$ | $\mathsf{route}$, $\mathsf{set\_param}$ |
-
-Each family is a sort in the Effect Theory; operations are sorts' arrows.
-
-## Soundness
-
-The implementation in [`crates/neume-effect/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-effect) realises $T_\Sigma$ as the `Term` type and the handlers as `Handler` trait impls. The property-test harness at [`crates/neume-effect/tests/end_to_end.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-effect/tests/end_to_end.rs) verifies:
-
-- Monad laws on randomly-generated terms.
-- Chain associativity on randomly-generated handler triples.
-- NeverHandler identity.
-
-## Improv kernels
-
-An improv kernel is a `Term` with `sched` and `kernel` effects. The kernel's state lives in the `KernelHandler`. The `branch :t` operation opens an alternative continuation; `commit :t` chooses one. The semantics is the standard one for *non-deterministic effects* @plotkin2003algebraic: $\mathsf{branch}$ adds a state slot; $\mathsf{commit}$ selects a slot and discards the others.
-
-## What is intentionally not modelled
-
-- **Concurrent effects**: the free monad we use is *sequential* (`Bind` threads one continuation). Concurrent effects (where two effects run in parallel and synchronise) need an applicative-style structure, which neume does not currently expose.
-- **Cross-family laws**: we have not stated equations between effect families. In practice some pairs (e.g. $\mathsf{sched}.\mathsf{advance}$ commutes with $\mathsf{lens}.\mathsf{apply}$ on disjoint voices) would benefit from explicit equations; the implementation does not depend on them.
-- **Continuations as first-class values**: the `branch` / `commit` mechanism captures continuations, but they are not exposed as values to the surface DSL.
+The generalized architecture retains the useful handler separation while
+moving effect requirements into typed transform and realization declarations.
 
 ## See also
 
 - [Reference: effect families](../../reference/effect-families.md)
-- [Explanation: effect monad and handlers](../effect-monad.md)
-- @plotkin2003algebraic for the algebraic-effects foundation.
-- Implementation: [`crates/neume-effect/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-effect).
+- [Effect terms and handlers](../effect-monad.md)
+- [Categorical claims audit](https://github.com/aaronstevenwhite/neume/blob/main/plans/categorical-claims-audit.md)
+- @plotkin2003algebraic

@@ -1,6 +1,14 @@
 # neume
 
-neume is a domain-specific language for music composition that treats every musical object (events, patterns, voices, sections, compositions, albums, genres, lenses, effects) as a *schema* of the underlying [panproto](https://github.com/aaronstevenwhite/panproto) algebraic-data toolchain. Schemas mean composition history is versioned the way git versions source; transformations satisfy mechanically-checked lens laws; cross-language translation to Lilypond, ABC, SuperCollider, Csound, and Tidal Cycles is a real `Lens` between parsed ASTs rather than a string substitution; categorical primitives (groups, group actions, GIS, lattices, operads, monads, comonads, coalgebras, colimits) are first-class objects whose axioms are checked at registration time.
+neume is a domain-specific language for music composition built around the
+[panproto](https://github.com/aaronstevenwhite/panproto) algebraic-data
+toolchain. Musical objects can be represented as schemas, composition history
+can be versioned, and foreign-language views use grammar-backed structural
+parsing rather than regex substitution. The workspace also provides
+categorical and algebraic interfaces with finite law checkers. Each check has
+an explicit carrier boundary: exhaustive checking of a complete finite carrier
+is a proof for that carrier, while a bounded or sampled check is evidence only
+for the assignments it enumerates.
 
 A `.neu` file is parsed by a tree-sitter grammar, walked to a typed AST, lowered to a `panproto-schema` Schema, scheduled into a `Pattern<MidiEvent>` per voice, and either rendered offline (MIDI, MusicXML, Reaper RPP, Lilypond, audio WAV) or played live by the built-in synth or any installed CLAP / VST3 plugin. The TUI hosts a session-view live runtime with track strips, scene launching, automation lanes, undo / redo, language-view switching, and strudel-style "currently playing" highlighting that follows the transport tick into the source pane.
 
@@ -17,7 +25,12 @@ The flagship tutorial walks through the construction of [Microhouse in D Dorian]
 
 ## What neume is
 
-A composition language whose every transformation is a `panproto-lens::Lens`, whose every algebra is a `panproto-gat::Theory` with `check_model`-verified axioms, whose every cross-language translation is an AST-to-AST bridge through real grammars (Lilypond, ABC, SuperCollider, Csound, Tidal Cycles), and whose schedules, scores, and arrangements all share the same versioned `panproto-vcs` repository.
+A composition language with typed transformations, a smaller set of genuine
+bidirectional optics, grammar-backed foreign-language bridges, and explicit
+algebraic registrations. One-way pattern operations are transforms even where
+the prerelease surface still uses the legacy `lens` keyword. A registration
+may carry exhaustive or explicitly non-exhaustive law evidence; merely
+implementing a trait or constructing a `Theory` is not itself a proof.
 
 ## What neume is not
 

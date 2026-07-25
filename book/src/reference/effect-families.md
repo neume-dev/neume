@@ -1,12 +1,18 @@
 # Effect families
 
-The DSL's program semantics is given by an algebraic effects monad with eight families. The `Effect` theory and the free-monad term type live in [`crates/neume-effect/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-effect); each family is interpreted by one or more `Handler` impls, and handlers compose by fall-through.
+The legacy evaluator uses a nine-family effect signature and a
+free-monad-shaped term. The `Effect` theory and `Term` live in
+[`crates/neume-effect/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-effect);
+each family is interpreted by one or more `Handler` implementations, and
+handlers compose by fall-through.
 
-The denotational story is in [Explanation: effect monad](../explanation/semantics/07-effects.md). This page enumerates the eight families, the free-monad term type, the handler trait, and the production handlers that dispatch effects.
+The evidence boundary is in [Effect terms and handlers](../explanation/semantics/07-effects.md).
+This page enumerates the nine families, the term type, the handler trait, and
+the production handlers that dispatch effects.
 
-## The eight families
+## The nine families
 
-`EffectFamily` (`crates/neume-effect/src/effect.rs`) has eight variants:
+`EffectFamily` (`crates/neume-effect/src/effect.rs`) has nine variants:
 
 | Family | Tag | Role |
 | --- | --- | --- |
@@ -18,10 +24,13 @@ The denotational story is in [Explanation: effect monad](../explanation/semantic
 | `Recipe` | `recipe` | Recipe-registry lookup |
 | `Bus` | `bus` | Bus routing |
 | `Param` | `param` | Parameter automation over tick ranges |
+| `Rand` | `rand` | Reproducible random draws |
 
-`EffectFamily::all()` returns these eight in canonical order (`[Self; 8]`), and each variant's `tag()` is the lowercase string above.
+`EffectFamily::all()` returns these nine in canonical order (`[Self; 9]`), and each variant's `tag()` is the lowercase string above.
 
-Each family is a sort in the `Effect` theory. `effect_theory()` builds a `Theory` with nine sorts (one `Result` sort plus one per family) and eight `perform_*` operations, one per family:
+Each family is a sort in the `Effect` theory. `effect_theory()` builds a
+`Theory` with ten sorts (one `Result` sort plus one per family) and nine
+`perform_*` operations, one per family:
 
 ```text
 sort Result
@@ -33,9 +42,14 @@ sort Kernel  op perform_kernel : Kernel -> Result
 sort Recipe  op perform_recipe : Recipe -> Result
 sort Bus     op perform_bus    : Bus    -> Result
 sort Param   op perform_param  : Param  -> Result
+sort Rand    op perform_rand   : Rand   -> Result
 ```
 
-The theory carries no axioms: the effect signature is a pure data declaration. The free-monad pure/bind structure that unifies the families is the `Monad` theory from `neume_cat::theories::monad::theory`, layered on top once a concrete handler instantiates the effect functor. The monad laws (left identity, right identity, associativity) are checked there, not re-derived by `Term`.
+The theory carries no axioms: the effect signature is a pure data declaration.
+`neume_cat::theories::monad` provides a separate generic bounded Kleisli
+checker, but `Term` is not currently registered with it. The concrete term
+therefore has partial unit tests rather than a workspace certificate for all
+three monad laws.
 
 ## The `Effect` value
 
@@ -51,9 +65,10 @@ pub struct Effect {
 
 `EffectKind` is a type alias for `String`: the operation name inside a family is a free-form string, not a fixed enum. `neume-effect` does not know every kind a family supports; each handler recognises the kinds it implements and rejects the rest. `args` is an opaque `ModelValue` payload that the handler downcasts to its expected shape.
 
-## The free monad
+## The term encoding
 
-`Term<R>` (`crates/neume-effect/src/term.rs`) is the standard free-monad encoding with two variants:
+`Term<R>` (`crates/neume-effect/src/term.rs`) has the standard sequential
+free-effect shape with two variants:
 
 ```text
 Term<R> ::=
@@ -83,17 +98,24 @@ pub trait Handler: Send {
 }
 ```
 
-The result type is `ModelValue`. `HandlerError` has a single variant:
+The result type is `ModelValue`. `HandlerError` distinguishes an effect that a
+handler does not own from a real interpretation failure:
 
 ```rust
 pub enum HandlerError {
-    Rejected(String),
+    Unhandled { family: EffectFamily, kind: String },
+    Failed { family: EffectFamily, kind: String, reason: String },
 }
 ```
 
-A handler that does not support an effect (wrong family, unknown kind, bad args) returns `HandlerError::Rejected(msg)`. There is no separate `UnhandledFamily` variant: rejection is how a handler declines an effect so a downstream handler can try it.
+A handler that does not support a family or kind returns `Unhandled`, allowing
+a downstream handler to try it. A handler that owns the effect but cannot
+interpret its arguments returns `Failed`, which a chain propagates.
 
-`run(term, handler)` (`crates/neume-effect/src/handler.rs`) drives a `Term` to completion: it loops, calling `handler.handle(&effect)` on each `Impure` node and feeding the result into the continuation, until it reaches `Pure(r)` (returned as `Ok(r)`) or the first `Rejected` error.
+`run(term, handler)` (`crates/neume-effect/src/handler.rs`) drives a `Term` to
+completion: it loops, calling `handler.handle(&effect)` on each `Impure` node
+and feeding the result into the continuation, until it reaches `Pure(r)`
+(returned as `Ok(r)`) or the first handler error.
 
 ## Handler composition
 
@@ -106,11 +128,14 @@ let handler = Chain::new(
 );
 ```
 
-`Chain::handle` tries `first`; if `first` returns `HandlerError::Rejected`, `second` gets the effect. Nesting `Chain::new` builds larger stacks; there is no fluent `.chain()` method. `NeverHandler` (rejects every effect) is the fall-through identity, so `Chain::new(h, NeverHandler)` and `Chain::new(NeverHandler, h)` behave like `h` on observable trace.
+`Chain::handle` tries `first`; if `first` returns `HandlerError::Unhandled`,
+`second` gets the effect. `Failed` propagates immediately. Nesting
+`Chain::new` builds larger stacks; there is no fluent `.chain()` method.
+`NeverHandler` is the tested fall-through identity on observable traces.
 
 Two more building blocks live alongside `Chain`:
 
-- `FamilyHandler::new(family, inner)` accepts only effects from `family` and rejects the rest, so per-family handlers can be layered into a `Chain`.
+- `FamilyHandler::new(family, inner)` accepts only effects from `family` and reports the rest as unhandled, so per-family handlers can be layered into a `Chain`.
 - `TracingHandler` records every effect it sees in a `Vec` and returns `Null`, a fixture for testing the `run` loop and composition.
 
 ## Production handlers and their kinds
@@ -127,7 +152,11 @@ The library handlers in `crates/neume-effect/` (`SchedHandler`, `LensHandler`, `
 | `DslKernelDirectHandler` | `Kernel` | `interpret_direct` |
 | `DslSchemaHandler` | `Schema` | `denote_program` |
 
-Each of these rejects an effect (with `HandlerError::Rejected`) whose family or kind it does not match. The reference `SchedHandler` recognises `advance` and `emit`; `LensHandler` and `BridgeHandler` recognise `apply`; `KernelHandler` recognises `seed` and `next`.
+Each of these reports `HandlerError::Unhandled` when its family or kind does
+not match and `HandlerError::Failed` for recognized but malformed requests.
+The reference `SchedHandler` recognizes `advance` and `emit`; `LensHandler`
+and `BridgeHandler` recognize `apply`; `KernelHandler` recognizes `seed` and
+`next`.
 
 ## Parameter automation (`Param`)
 

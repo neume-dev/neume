@@ -30,10 +30,10 @@ Every chapter follows the same six sections:
 | [Statements](./04-statements.md) | $\llbracket s \rrbracket : \mathsf{Env} \to \mathsf{Env}$ for top-level declarations. |
 | [Patterns and events](./05-patterns.md) | The pattern type and the mini-notation semantics. |
 | [Lenses and round-trip laws](./06-lenses.md) | $\mathsf{Lens}\,A\,B = (A \to B) \times (A \times B \to A)$ plus the GetPut / PutGet / PutPut laws. |
-| [Effect monad](./07-effects.md) | The free-monad $T : \mathsf{Term} \to \mathbf{Set}$ over the seven effect families. |
+| [Effect terms and handlers](./07-effects.md) | The nine-family effect signature, free-monad-shaped term, handlers, and current law-evidence boundary. |
 | [Schedule and transport](./08-schedule.md) | The semantics of `>>`, `||`, `repeat`, `rest`, `strip`, `fade_in/out`. |
 | [Cross-language bridges](./09-bridges.md) | The bridge lens $\mathsf{Bridge} : \mathbf{Sch}_{\mathrm{neume}} \leftrightarrow \mathbf{Sch}_{\mathrm{foreign}}$ for each foreign language. |
-| [History and three-way merge](./10-history.md) | The pushout of two revisions over their merge base; the three-way merge as a colimit. |
+| [History and three-way merge](./10-history.md) | Delegated three-way schema merge and the evidence still required for a categorical pushout claim. |
 
 ## Conventions
 

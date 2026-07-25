@@ -1,142 +1,146 @@
-# Lenses and round-trip laws
+# Transforms, lenses, and round-trip evidence
+
+The prerelease surface uses the word `lens` for two different structures:
+
+1. one-way pattern transforms such as `swing`, `humanize`, and `fade`; and
+2. long-form bidirectional rewrite declarations with complements.
+
+Only the second kind is a candidate for the mathematical name *lens*. The
+generalized architecture keeps the ergonomic `|>` pipeline while moving
+one-way operations to `neume-transform` and reserving “lens” or “optic” for a
+lawful focus/update abstraction.
 
 ## Surface
 
-A lens is either a built-in name (`humanize`, `swing`, ...) or a user-defined value:
-
 ```text
-lens NAME = __in__ |> A |> B |> C            -- short composite
-lens NAME : SOURCE -> TARGET where           -- long-form bridge
+lens NAME = __in__ |> A |> B |> C
+
+lens NAME : SOURCE -> TARGET where
   pattern_lhs -> pattern_rhs
   ...
   complement
-    line
+    field_name
     ...
 ```
 
-## Abstract syntax
+The short form currently composes transforms. The long form declares rewrite
+syntax and complement names.
 
-```rust
-pub enum LensBody {
-    Short(Expr),                            // __in__ |> A |> B
-    Long {
-        source: SortExpr,
-        target: SortExpr,
-        rules: Vec<LensRule>,
-        complement: Vec<String>,
-    },
+## One-way pattern transforms
+
+The legacy registry trait is:
+
+```rust,ignore
+pub trait Lens {
+    fn name(&self) -> &str;
+
+    fn apply(
+        &self,
+        pattern: &Pattern<MidiEvent>,
+        args: &[LensArg],
+        context: &LensCtx,
+    ) -> Result<(Pattern<MidiEvent>, Ticks), LensError>;
 }
 ```
 
-## Semantic domain
+This is a typed one-way operation. It exposes neither
+`get : Source -> View` nor `put : Source × View -> Source`, so GetPut,
+PutGet, and PutPut are not statements that can be made about this interface.
+The implementation lives at
+[`crates/neume-lens/src/registry.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-lens/src/registry.rs).
 
-Following @foster2007combinators, an asymmetric lens from $A$ to $B$ is
-
-$$
-\ell = (\mathsf{get}, \mathsf{put}), \quad \mathsf{get} : A \to B,\ \mathsf{put} : A \times B \to A
-$$
-
-satisfying:
-
-- **GetPut**: $\mathsf{put}(s, \mathsf{get}(s)) = s$.
-- **PutGet**: $\mathsf{get}(\mathsf{put}(s, v)) = v$.
-- **PutPut**: $\mathsf{put}(\mathsf{put}(s, v_1), v_2) = \mathsf{put}(s, v_2)$.
-
-The category $\mathbf{Lens}$ has lawful lenses as morphisms; identity is $(\mathsf{id}_A, \mathsf{snd})$; composition is
-
-$$
-(\ell_1; \ell_2).\mathsf{get} = \mathsf{get}_{\ell_2} \circ \mathsf{get}_{\ell_1}
-$$
-
-$$
-(\ell_1; \ell_2).\mathsf{put}(s, v) = \mathsf{put}_{\ell_1}(s,\ \mathsf{put}_{\ell_2}(\mathsf{get}_{\ell_1}(s), v)).
-$$
-
-The implementation lives at `panproto_lens::Lens<A, B>`; the neume-lens registry at [`crates/neume-lens/src/registry.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-lens/src/registry.rs) is a finite map of lawful lenses indexed by name.
-
-## Interpretation
-
-### Short composite
-
-$$
-\llbracket \mathsf{lens}\,n = e \rrbracket\,\rho = \llbracket e \rrbracket\,\rho
-$$
-
-evaluated with $\rho[\mathsf{\_\_in\_\_} \mapsto \mathsf{id}]$. The resulting `Value::Lens` is registered under name $n$.
-
-The composite of two lenses is again a lens; the lens-category composition operator $;$ is what `|>` denotes when the left-hand side is `__in__` (or any pattern variable).
-
-### Long-form bridge
-
-A long-form lens declares rewrite rules between patterns:
+Pipelines are still ordinary left-to-right composition:
 
 ```text
-lens carnatic_to_western : Raga -> WesternKey where
-  raga1 -> WesternKey { tonic = "C", mode = "major" }
-  raga2 -> WesternKey { tonic = "D", mode = "minor" }
-  ...
-  complement
-    ornament_alapana
-    ornament_gamaka
+pattern |> swing(7, 16) |> humanize(4, 3)
 ```
 
-Interpretation: $\mathsf{get}$ is the rule-table lookup (left-to-right). $\mathsf{put}$ is the *complement-aware* reverse: given a new target value, find the rule that fires and reconstruct the source value, restoring the original complement.
+Their useful laws depend on the individual transform. Examples include
+determinism under a stable seed, span preservation, event identity
+preservation, monotonicity, invertibility, or idempotence. They should be
+declared per transform rather than inferred from the old registry name.
 
-The complement is the set of "things that don't fit": ornaments that have no Western equivalent (gamaka, alapana). The reverse lens preserves them verbatim.
+## Mathematical lens reference
 
-Formally: the lens carries an extra component, the *complement*. A lens with complement $C$ has type
+Following @foster2007combinators, an asymmetric state-based lens from a source
+$S$ to a view $V$ has:
 
 $$
-\ell : A \times C \leftrightarrow B \times C
+\mathsf{get} : S \to V
 $$
 
-with $\mathsf{get}(a, c) = (b, c)$ and $\mathsf{put}((a, c), b) = (a', c)$ where $a'$ is the rule's reverse-image. The laws hold componentwise.
+$$
+\mathsf{put} : S \times V \to S
+$$
 
-## Long-form law check
+and commonly satisfies:
 
-The walker enforces:
+- **GetPut**:
+  $\mathsf{put}(s, \mathsf{get}(s)) = s$.
+- **PutGet**:
+  $\mathsf{get}(\mathsf{put}(s, v)) = v$.
+- **PutPut**:
+  $\mathsf{put}(\mathsf{put}(s, v_1), v_2)
+  = \mathsf{put}(s, v_2)$.
 
-- **Rule coverage**: every input rule's LHS must be fresh-variable-free or bound in the LHS pattern.
-- **Right-side validity**: every variable in the RHS must occur in the LHS or in the complement.
-- **Rule overlap**: no two LHS patterns overlap (the rules form a disjoint partition).
-- **Complement closure**: complement entries are stable under the lens.
+Identity and composition preserve those laws when the component lenses are
+lawful. This is the standard against which a future runtime optic registry
+must be checked.
 
-The check is at [`crates/neume-dsl/src/lens_laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/lens_laws.rs) and runs as part of the parse-and-check pass.
+## What the long-form static checker proves
 
-## Built-in lens registry
+The current checker in
+[`crates/neume-dsl/src/lens_laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/lens_laws.rs)
+examines rewrite syntax. It rejects:
 
-The shipped lenses are unit-tested for GetPut / PutGet / PutPut against proptest-generated patterns in [`crates/neume-lens/tests/chained.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-lens/tests/chained.rs). The test harness for each lens:
+- an identifier present on a rule's left side that appears neither on the
+  right side nor in the complement;
+- a complement name that also appears on a rule's right side; and
+- an identifier duplicated on a rule's right side.
 
-```rust
-proptest! {
-    #[test]
-    fn lens_obeys_get_put(s: Pattern<MidiEvent>, v: Pattern<MidiEvent>) {
-        let lens = LENS_UNDER_TEST;
-        prop_assert_eq!(lens.put(&s, &lens.get(&s)), s);
-        prop_assert_eq!(lens.get(&lens.put(&s, &v)), v);
-        prop_assert_eq!(lens.put(&lens.put(&s, &v_1), &v_2), lens.put(&s, &v_2));
-    }
-}
-```
+The diagnostics call these the GetPut, PutGet, and PutPut *preconditions*.
+They are useful conservative checks: a declaration that violates one cannot
+satisfy the corresponding intended law. Passing them is not a semantic proof.
+The checker does not execute `get` and `put`, establish coverage or
+non-overlap of rules, or enumerate source/view values.
 
-A lens that fails any of the three laws is a bug; the test surface guards against drift.
+## Foreign-language optics
 
-## Soundness
+`neume-foreign` exposes Panproto `Protolens` descriptions for grammar
+parse/pretty relationships. Its operational translations use parse and emit
+paths, including dedicated structural decoders for some formats. Cross-view
+tests establish round trips for a fixture corpus.
 
-A lens chain $\ell_1; \ell_2; \ldots; \ell_n$ is lawful when each component is. The categorical composition operator preserves the laws @foster2007combinators.
+Those are three distinct evidence statements:
 
-In neume the chains are first-class user-authored values; the law check fires both on the components (built-in lenses are pre-certified) and on the composite (composition is closed under the laws, so no additional check is needed).
+- a Panproto optic value exists;
+- a grammar-backed operational path exists; and
+- selected values round-trip.
 
-## What is intentionally not modelled
+The remaining integration work is to connect each operational bridge to its
+optic witness and publish the exact laws and carrier/corpus checked for the
+pinned Panproto version.
 
-- **Symmetric lenses**: Hofmann, Pierce, and Wagner's symmetric lenses (2011) carry complements on both sides. Neume's bridges are asymmetric in the Foster sense; the complement lives only on the destination side. For genuinely symmetric bridges (where both languages have non-overlapping concepts), a symmetric-lens model is future work.
-- **Profunctor optics**: Pickering, Gibbons, and Wu's profunctor restatement (2017) is more uniform but the laws are equivalent. Neume's implementation uses Foster's asymmetric formulation directly.
-- **Quotient lenses**: lenses up to observational equivalence, where two `put` results that differ only by re-ordering are identified. Neume's `put` is deterministic; we do not need the quotient.
+## Migration boundary
+
+The intended separation is:
+
+| Structure | Correct abstraction |
+| --- | --- |
+| `Pattern -> Pattern` operation | typed transform |
+| seeded or interactive operation | effectful transform with declared class |
+| focus/update preserving a complement | lawful optic |
+| two translations with an exceptional set | checked partial bidirectional translation |
+| parse/pretty relationship | grammar optic plus explicit round-trip evidence |
+
+`neume-transform` already retains focus nodes in typed transform terms. The
+next step is to wire those nodes to a registered optic implementation and
+require law evidence; the focus abstraction should not be removed.
 
 ## See also
 
-- [Reference: lens catalogue](../../reference/lenses.md)
-- [Foreign bridges as lenses](../foreign-bridges.md)
+- [Reference: current transform catalogue](../../reference/lenses.md)
+- [Foreign bridges](../foreign-bridges.md)
 - [Cross-language bridges](./09-bridges.md)
+- [Theory-indexed musical structure](../generalized-musical-structure.md)
 - @foster2007combinators
-- Implementation: [`crates/neume-lens/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-lens), [`crates/neume-dsl/src/lens_laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/lens_laws.rs).

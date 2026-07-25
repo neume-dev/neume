@@ -44,9 +44,16 @@ neume recipes pitch dorian
 neume recipes rhythm four_on_floor
 ```
 
-## Cross-axis lifts (the fibration)
+## Recipe resolution and merge
 
-A recipe on one axis can be lifted into a context on another axis through the recipe fibration (see [Explanation: recipe fibration](../explanation/recipe-fibration.md)). The lift / project / pushout operations are `panproto_gat::Theory` operations with `check_model`-verified axioms.
+The legacy recipe layer resolves a genre key into a bundle and projects a
+bundle back to its key. Its finite checker verifies
+`project(lift(g)) = g` and that resolution commutes with the declared
+default-mediated merge. These are section and merge-homomorphism laws, not by
+themselves a Grothendieck fibration. See
+[Recipe sections, projections, and realization lifts](../explanation/recipe-fibration.md)
+for the exact boundary and the stronger morphism-level abstraction in
+`neume-cat`.
 
 ## Recipe sample (pitch axis)
 
@@ -77,5 +84,5 @@ The full list is in [`pitch_recipes.rs`](https://github.com/aaronstevenwhite/neu
 ## See also
 
 - [Reference: genres](./genres.md) for multi-axis bundles.
-- [Explanation: recipe fibration](../explanation/recipe-fibration.md) for the categorical semantics.
+- [Recipe sections, projections, and realization lifts](../explanation/recipe-fibration.md) for the checked laws and categorical migration.
 - Implementation: [`crates/neume-genres/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-genres).

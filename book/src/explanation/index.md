@@ -16,8 +16,8 @@ Each chapter follows the panproto convention of opening with an *In plain terms*
 | [Scheduling and real-time safety](./scheduling-and-rt-safety.md) | How the engine pumps audio blocks at 48 kHz without allocating on the audio thread. |
 | [Foreign-language bridges as lenses](./foreign-bridges.md) | Why translation between neume and Lilypond / ABC / SuperCollider / Csound / Tidal is bidirectional with information preservation. |
 | [Playback highlighting](./playback-highlighting.md) | The strudel-style per-token highlight system: how it tracks source locations through every language view. |
-| [Recipe fibration](./recipe-fibration.md) | The Grothendieck fibration that organises per-axis recipes over genres. |
-| [Genre pushout algebra](./genre-pushout.md) | The certified default-identity merge laws, conflict policies, and their limits. |
+| [Recipe sections, projections, and realization lifts](./recipe-fibration.md) | The legacy section/merge laws and the stronger morphism-level lift abstraction. |
+| [Genre merge algebra](./genre-pushout.md) | The certified default-identity merge laws, conflict policies, and their limits. |
 | [Composition history and merge](./composition-history.md) | The panproto-vcs facade: versioning music as schemas, three-way merge, blame. |
 | [Olog projection](./olog-projection.md) | Spivak ologs as the categorical knowledge graph of the workspace registry. |
 | [Free hierarchy and reductions](./free-hierarchy.md) | The free-algebra `FreeHierarchy<E>` and the GTTM / Schenkerian / Narmour reductions that consume it. |

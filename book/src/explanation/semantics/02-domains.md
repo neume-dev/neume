@@ -4,7 +4,12 @@ This chapter defines the targets of the interpretation function. Every other sem
 
 ## In plain terms
 
-A semantic domain is the *space* a denotation lives in. A pattern's denotation is a list of events; a lens's denotation is a pair of functions; an environment's denotation is a finite map. We use a small set of categorical objects (Set, Sch, Lens, Pat, Genre, Bundle) and a few primitive scalar types (Tick, Pitch, Velocity, Channel).
+A semantic domain is the *space* a denotation lives in. A pattern's denotation
+is a list of events, a one-way transform's denotation is an operation on that
+space, a lawful lens has `get` and `put`, and an environment's denotation is a
+finite map. Names such as $\mathbf{Pat}$, $\mathbf{Sch}$, and
+$\mathbf{Bundle}$ below are categorical only where objects, morphisms, laws,
+and evidence are explicitly supplied.
 
 ## Primitive types
 
@@ -37,17 +42,22 @@ A `Pattern<MidiEvent>` is a list of events sorted by start tick, plus an overall
 
 The implementation is at [`crates/neume-core/src/pattern.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-core/src/pattern.rs).
 
-## The category $\mathbf{Pat}$
+## Pattern operations
 
-Objects are `Pattern<MidiEvent>` values. Morphisms are pattern-to-pattern functions: lenses ([`crates/neume-lens/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-lens)) plus the structural combinators (`>>`, `||`, `repeat`, `rest`, `strip`).
+`Pattern<MidiEvent>` values support one-way transforms and structural
+combinators such as `>>`, `||`, `repeat`, `rest`, and `strip`. The legacy
+`neume-lens` registry calls its one-way operations lenses, but its trait
+exposes only `apply`.
 
-$\mathbf{Pat}$ has:
+The operations provide candidate structure:
 
-- A monoidal structure $(\mathbf{Pat}, \cdot, \mathsf{empty})$ where $\cdot$ is concatenation (`>>`) and $\mathsf{empty}$ is `rest(0)`.
-- A parallel composition $(\mathbf{Pat}, \otimes, \mathsf{empty})$ where $\otimes$ is `||` (stack).
-- Lenses as the morphism class for transformations.
+- sequential concatenation;
+- parallel stacking; and
+- typed pattern transforms.
 
-The associativity, identity, and exchange laws ($(a \otimes b) \cdot (c \otimes d) = (a \cdot c) \otimes (b \cdot d)$) are verified in [`crates/neume-core/tests/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-core/tests) for finite patterns.
+Individual tests do not automatically make all pattern functions a category
+or establish a sequential/parallel exchange law. A categorical registration
+must name its morphism carrier and exact checked equations.
 
 ## The category $\mathbf{Lens}$
 
@@ -65,25 +75,39 @@ satisfying:
 
 $\mathbf{Lens}$ has lenses as morphisms and identity / composition defined componentwise.
 
-In neume, $A$ is typically a pattern (in the lens registry) or a schema (in the foreign-bridge case); $B$ is the same type (registry lenses are endomorphisms) or a foreign schema. See [Lenses and round-trip laws](./06-lenses.md).
+This is the mathematical reference structure. The pattern-transform registry
+does not implement it; long-form declarations currently receive conservative
+syntactic precondition checks. See
+[Transforms, lenses, and round-trip evidence](./06-lenses.md).
 
-## The category $\mathbf{Sch}$
+## Schema structures
 
-Objects are `panproto_schema::Schema` values: finite categories of typed vertices and edges. Morphisms are `panproto_mig::Migration`s: functorial maps that preserve vertex / edge typing.
+`panproto_schema::Schema` values are finite typed graphs with additional
+constraints. `panproto_mig::Migration` supplies structural mappings.
 
-$\mathbf{Sch}$ is small (every Schema is finite), so colimits and limits exist. The `panproto-mig` framework provides the colimit / pushout construction directly; `neume_history::merge` uses this for three-way merge (see [History](./10-history.md)).
+Finiteness of each object does not imply that a category of all such objects is
+small or that all limits and colimits exist. `neume-history` delegates to
+Panproto's three-way merge; this workspace does not independently check a
+pushout universal property. See [History](./10-history.md).
 
-## The category $\mathbf{Genre}$
+## Genre merge algebra
 
-Objects are `Genre` values (records over an axis-set). Morphisms are *refinement arrows*: a morphism $g_1 \to g_2$ exists when $g_2$'s axis bindings refine $g_1$'s. The category's terminal object is the *generic* genre (no axis bindings); initial object does not exist (no genre is below all others).
+`Genre` values are records over an axis set. The runtime composition is a
+default-mediated, right-biased monoid on a checked fixed-shape carrier.
 
-The runtime `Genre` record composition is a default-mediated, right-biased monoid on fixed-shape feature values. It is deliberately scoped more narrowly than a categorical pushout; see [Genre pushout algebra](../genre-pushout.md). The recipe fibration carries a separate abstract `Pushout3` model.
+Refinement arrows and their category laws are part of the intended generalized
+model, not the legacy recipe check. See
+[Genre merge algebra](../genre-pushout.md).
 
-## The category $\mathbf{Bundle}$
+## Recipe bundles
 
-Objects are bundles (axis → recipe maps) over their underlying genre. Morphisms respect the underlying genre morphism (functorial).
+Bundles map axes to resolved recipes. The legacy checker proves
+`project(lift(g)) = g` and preservation of a declared merge on supplied
+carriers.
 
-$\mathbf{Bundle}$ fibres over $\mathbf{Genre}$ through the projection functor $p : \mathbf{Bundle} \to \mathbf{Genre}$. The fibration is *Grothendieck* (every base morphism lifts uniquely); the lift, project, pushout operations are the fibration structure.
+It does not represent base/total morphisms or cartesian arrows. The stronger
+projection and cocartesian-lift interfaces live in `neume-cat`; see
+[Recipe sections, projections, and realization lifts](../recipe-fibration.md).
 
 ## Environments
 
@@ -129,13 +153,12 @@ The implementation is in [`crates/neume-dsl/src/eval.rs::Value`](https://github.
 
 ## Limits and colimits
 
-We work in finitely complete and cocomplete categories where possible:
-
-- The categorical models for $\mathbf{Set}$, $\mathbf{Pat}$, $\mathbf{Lens}$, $\mathbf{Sch}$, and $\mathbf{Bundle}$ provide the finite constructions used by their implementations.
-- Certified categorical pushouts are used for three-way schema merge ($\mathbf{Sch}$) and recipe-bundle composition ($\mathbf{Bundle}$). Concrete `Genre` feature records use the separately certified default-mediated monoid described above.
-- Coproducts (disjoint sums) are used for: handler chains ($\mathbf{Set}$ of `Handler`s), olog union ($\mathbf{Olog}$).
-
-Where a categorical pushout is claimed, the model is checked against its declared colimit equations. The concrete genre merge instead checks identity and associativity with `check_monoid_model`; it makes no universal-property claim.
+Finite constructions in the implementation include default-mediated merges,
+schema three-way merge, handler fallback chains, and olog union. These
+operations have useful algebraic tests, but a categorical limit, colimit, or
+coproduct claim additionally requires the relevant diagrams, cocones, and
+universal mediating maps. The concrete genre merge checks identity and
+associativity with `check_monoid_model`; it makes no universal-property claim.
 
 ## Partiality
 
