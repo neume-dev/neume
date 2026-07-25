@@ -14,9 +14,9 @@
 #   bars 24..31   stab_in    stab enters with dotted-8th delay  ( 8 bars)
 #   bars 32..39   pad_in     pad swells in low                  ( 8 bars)
 #   bars 40..47   clap_in    clap on 2 + 4 joins                ( 8 bars)
-#   bars 48..55   break_1    kick / sub / clap / perc OUT       ( 8 bars)
+#   bars 48..55   break_1    kick / clap / upper perc OUT       ( 8 bars)
 #   bars 56..95   main       full texture, cowbell + ride enter (40 bars)
-#   bars 96..103  break_2    kick / sub / clap / perc OUT       ( 8 bars)
+#   bars 96..103  break_2    kick / clap / upper perc OUT       ( 8 bars)
 #   bars 104..119 rebuild    everything returns                 (16 bars)
 #   bars 120..127 outro      strip back, kick + hat tail        ( 8 bars)
 #   sum                                                          128 bars
@@ -121,10 +121,11 @@ let sub_a    = "~ 38 38 ~ 38 ~ 38 38 ~ 38 ~ 38 38 ~ 38 ~"
 let sub_b    = "~ 38 38 ~ 38 ~ 38 38 ~ 38 ~ 38 38 ~ 38 41"
 let sub_c    = "~ 38 38 ~ 41 ~ 38 38 ~ 38 ~ 38 38 ~ 38 ~"
 let sub_d    = "~ 38 38 ~ 38 ~ 38 38 ~ 33 ~ 38 38 ~ 38 ~"
-# 8-bar bass cell (sub_a x3 then sub_b) gives a 4-bar root + 4-bar
-# colour-tone phrase. Repeats give natural bass movement.
+# Each phrase is four bars. Their eight-bar composition keeps the
+# D-root motion continuous through the two drum breakdowns.
 let sub_phr  = sub_a >> sub_a >> sub_a >> sub_b
 let sub_phr2 = sub_a >> sub_c >> sub_a >> sub_d
+let sub_cycle = sub_phr >> sub_phr2
 
 # --- Chord progression: i - VII - IV - i (Dm - C - G - Dm) -
 # Four bars per chord, 16-bar cycle.
@@ -142,6 +143,7 @@ let dm_stab = ("~ ~ ~ 69 ~ ~ ~ 69" || "~ ~ ~ 72 ~ ~ ~ 72" || "~ ~ ~ 77 ~ ~ ~ 77"
 let c_stab  = ("~ ~ ~ 67 ~ ~ ~ 67" || "~ ~ ~ 72 ~ ~ ~ 72" || "~ ~ ~ 76 ~ ~ ~ 76")
 let g_stab  = ("~ ~ ~ 67 ~ ~ ~ 67" || "~ ~ ~ 71 ~ ~ ~ 71" || "~ ~ ~ 74 ~ ~ ~ 74")
 let stab_cycle = (dm_stab |> repeat(4)) >> (c_stab |> repeat(4)) >> (g_stab |> repeat(4)) >> (dm_stab |> repeat(4))
+let stab_half_cycle = (dm_stab |> repeat(4)) >> (c_stab |> repeat(4))
 
 # --- Voices (each summing to exactly 128 bars) -------------
 #
@@ -158,57 +160,64 @@ let stab_cycle = (dm_stab |> repeat(4)) >> (c_stab |> repeat(4)) >> (g_stab |> r
 # than the drums bus so the kick has its own (dry) reverb / delay
 # routing while other drums stay wet. Any MIDI note number on the
 # kick_bus triggers the patch's `drum_kind` (Kick909).
-voice kick on kick_bus = ((kick_4ofloor |> repeat(48) |> fade_in(0, 24, 36)) >> rest(8) >> (kick_4ofloor |> repeat(40)) >> rest(8) >> (kick_4ofloor |> repeat(24) |> fade_out(124, 128, 0)))
+voice kick on kick_bus = ((kick_4ofloor |> repeat(48) |> fade_in(0, 24, 36)) >> rest(8) >> (kick_4ofloor |> repeat(40)) >> rest(8) >> (kick_4ofloor |> repeat(24) |> fade_out(20, 24, 0)))
 
 # Closed hat: 128 = 4 + 124. Sparse for the first 4 bars then 16ths
 # with optional triplet ghost for the remaining 124. The 16ths fade
 # in over bars 4..24 (matching the kick velocity ramp) so the hat
 # pattern arrives gradually rather than slamming in at full velocity
 # the moment the intro ends.
-voice hat_closed on drums = ((hat_sparse |> repeat(4) |> fade_in(0, 4, 40)) >> ((hat_16 || hat_triplet) |> repeat(124) |> micropocket |> fade_in(4, 24, 32) |> fade_out(124, 128, 0)))
+voice hat_closed on drums = ((hat_sparse |> repeat(4) |> fade_in(0, 4, 40)) >> ((hat_16 || hat_triplet) |> repeat(124) |> micropocket |> fade_in(0, 20, 32) |> fade_out(120, 124, 0)))
 
 # Shaker: 48 + 8 + 40 + 8 + 24 = 128.
-voice shaker on drums = ((shaker_offgrid |> repeat(48) |> micropocket |> fade_in(0, 4, 0)) >> rest(8) >> (shaker_offgrid |> repeat(40) |> micropocket) >> rest(8) >> (shaker_offgrid |> repeat(24) |> micropocket |> fade_out(120, 124, 0)))
+voice shaker on drums = ((shaker_offgrid |> repeat(48) |> micropocket |> fade_in(0, 4, 0)) >> rest(8) >> (shaker_offgrid |> repeat(40) |> micropocket) >> rest(8) >> (shaker_offgrid |> repeat(24) |> micropocket |> fade_out(16, 20, 0)))
 
 # Open hat: 16 + 32 + 8 + 40 + 8 + 24 = 128. Enters bar 16 (perc_in).
-voice hat_open on drums = (rest(16) >> (hat_open_4 |> repeat(32) |> humanize(6, 5, 41)) >> rest(8) >> (hat_open_4 |> repeat(40) |> humanize(6, 5, 41)) >> rest(8) >> (hat_open_4 |> repeat(24) |> humanize(6, 5, 41) |> fade_out(120, 124, 0)))
+voice hat_open on drums = (rest(16) >> (hat_open_4 |> repeat(32) |> humanize(6, 5, 41)) >> rest(8) >> (hat_open_4 |> repeat(40) |> humanize(6, 5, 41)) >> rest(8) >> (hat_open_4 |> repeat(24) |> humanize(6, 5, 41) |> fade_out(16, 20, 0)))
 
 # Rim percussion: 16 + 32 + 8 + 40 + 8 + 24 = 128. Enters bar 16.
 voice perc_rim on drums = (rest(16) >> (rim_phrase |> repeat(32) |> humanize(6, 6, 67)) >> rest(8) >> (rim_phrase |> repeat(40) |> humanize(6, 6, 67)) >> rest(8) >> (rim_phrase |> repeat(24) |> humanize(6, 6, 67)))
 
 # Wood-block dub accent: 56 + 40 + 8 + 24 = 128. Enters bar 56
 # (the start of main, after break_1).
-voice perc_wood_dub on drums = (rest(56) >> (wood_3bar |> repeat(40) |> dubby) >> rest(8) >> (wood_3bar |> repeat(24) |> dubby |> fade_out(120, 124, 0)))
+voice perc_wood_dub on drums = (rest(56) >> (wood_3bar |> repeat(40) |> dubby) >> rest(8) >> (wood_3bar |> repeat(24) |> dubby |> fade_out(16, 20, 0)))
 
 # Cowbell: 64 + 32 + 8 + 24 = 128. Enters at bar 64 (mid-main).
 voice cowbell on drums = (rest(64) >> (cowbell_ph |> repeat(32)) >> rest(8) >> (cowbell_ph |> repeat(24)))
 
 # Ride: 64 + 32 + 8 + 24 = 128. Enters bar 64.
-voice ride on drums = (rest(64) >> (ride_2bar |> repeat(32) |> velocity_arc(0, 32, 16, 0.82)) >> rest(8) >> (ride_2bar |> repeat(24) |> velocity_arc(0, 24, 12, 0.78) |> fade_out(120, 124, 0)))
+voice ride on drums = (rest(64) >> (ride_2bar |> repeat(32) |> velocity_arc(0, 32, 16, 0.82)) >> rest(8) >> (ride_2bar |> repeat(24) |> velocity_arc(0, 24, 12, 0.78) |> fade_out(16, 20, 0)))
 
 # Clap: 40 + 8 + 8 + 40 + 8 + 24 = 128. Enters bar 40, breaks at
 # 48..55 and 96..103, full from 56 onwards.
-voice clap on drums = (rest(40) >> (clap_24 |> repeat(8) |> backbeat |> fade_in(40, 42, 0)) >> rest(8) >> (clap_24 |> repeat(40) |> backbeat) >> rest(8) >> (clap_24 |> repeat(24) |> backbeat |> fade_out(120, 124, 0)))
+voice clap on drums = (rest(40) >> (clap_24 |> repeat(8) |> backbeat |> fade_in(0, 2, 0)) >> rest(8) >> (clap_24 |> repeat(40) |> backbeat) >> rest(8) >> (clap_24 |> repeat(24) |> backbeat |> fade_out(16, 20, 0)))
 
-# Sub bass: 8 + 40 + 8 + 40 + 8 + 24 = 128. Enters bar 8 with a
-# 2-bar fade-in; rests during both breakdowns. Plays the 8-bar
-# `sub_phr` / `sub_phr2` cells cycling; root stays on D.
-voice sub on sub = (rest(8) >> ((sub_phr >> sub_phr >> sub_phr >> sub_phr2 >> sub_phr) |> sub_groove |> fade_in(8, 10, 0)) >> rest(8) >> ((sub_phr >> sub_phr >> sub_phr >> sub_phr2 >> sub_phr) |> sub_groove) >> rest(8) >> ((sub_phr >> sub_phr >> sub_phr) |> sub_groove |> fade_out(120, 124, 0)))
+# Sub bass: 8 + (15 * 8) = 128. It enters at bar 8, then its
+# eight-bar root cycle rolls continuously under both drum
+# breakdowns. Fade coordinates are local to the 120-bar segment:
+# local 0..2 is global 8..10; local 112..120 is global 120..128.
+voice sub on sub = (rest(8) >> ((sub_cycle |> repeat(15)) |> sub_groove |> fade_in(0, 2, 0) |> fade_out(112, 120, 0)))
 
-# Pad: 32 + 96 = 128. Enters bar 32 and plays continuously (6
-# full 16-bar progression cycles) until the fade-out. The kick
-# dropouts at 48..55 and 96..103 leave the pad exposed - the
-# microhouse breath - so the pad must not also drop.
-voice pad on pad = (rest(32) >> (pad_cycle |> repeat(6) |> pad_breath |> fade_in(32, 36, 0) |> fade_out(120, 128, 0)))
+# Chord pad: 32 + 96 = 128. Enters bar 32 and plays continuously
+# (6 full 16-bar progression cycles) until the fade-out. Its local
+# 0..8 fade maps to global bars 32..40, so the four-note voicing
+# rises gradually instead of arriving as a block. The kick dropouts
+# at 48..55 and 96..103 leave it exposed - the microhouse breath -
+# so the chord pad must not also drop.
+voice pad on pad = (rest(32) >> (pad_cycle |> repeat(6) |> pad_breath |> fade_in(0, 8, 0) |> fade_out(88, 96, 0)))
+# The pad's insert catches the combined filter/velocity bloom, not the
+# quiet entrance: a slow attack preserves the swell's front edge while
+# the soft knee trims roughly 2-3 dB from its loudest sustained bars.
+fx pad : compressor threshold=-16 ratio=3 knee=8 attack=80 release=500 makeup_db=0
 
 # Air drone: 16 + 112 = 128. Enters bar 16 and plays through, 7
 # cycles of the 16-bar progression.
-voice pad_air on air = (rest(16) >> (air_cycle |> repeat(7) |> fade_in(16, 24, 0) |> fade_out(120, 128, 0)))
+voice pad_air on air = (rest(16) >> (air_cycle |> repeat(7) |> fade_in(0, 8, 0) |> fade_out(104, 112, 0)))
 
-# Stab: 24 + 24 + 8 + 40 + 8 + 24 = 128. Enters bar 24 (early
-# in the form so the dotted-8th delay establishes the dub feel
-# before the breakdowns).
-voice stab on stab = (rest(24) >> (stab_cycle |> repeat(1) |> stab_swell |> fade_in(24, 28, 0) |> strip(40, 48)) >> rest(8) >> (stab_cycle |> repeat(1) |> stab_swell |> repeat(2)) >> rest(8) >> (stab_cycle |> repeat(1) |> stab_swell |> fade_out(120, 124, 0) |> strip(24, 32)))
+# Stab: 24 + 24 + 8 + 40 + 8 + 24 = 128. The eight-bar
+# `stab_half_cycle` makes each asymmetric window explicit rather
+# than relying on a strip window outside a segment's local span.
+voice stab on stab = (rest(24) >> ((stab_cycle >> stab_half_cycle) |> stab_swell |> fade_in(0, 4, 0)) >> rest(8) >> (((stab_cycle |> repeat(2)) >> stab_half_cycle) |> stab_swell) >> rest(8) >> ((stab_cycle >> stab_half_cycle) |> stab_swell |> fade_out(16, 24, 0)))
 
 # --- Per-voice drum modifiers ------------------------------
 # Kick is on its own tonal-channel bus (`kick_bus`, ch=11) running
@@ -272,14 +281,15 @@ param ride.decay          = 1.25
 # Targets in the master (after group attenuation):
 #   drums  -18 LUFS   (the four-on-floor pulse)
 #   sub    -17 LUFS   (felt slightly above drums for body)
-#   pad    -18 LUFS   (level with drums, the warm bed)
+#   pad    about -19 LUFS (behind the drums, the warm bed)
 #   air    -28 LUFS   (subliminal atmosphere)
 #   stab   -32 LUFS   (texture, never the focus)
 #
 # Group dB = source - target:
 #   drums_mix = -4.97 - (-18)   = -13 dB
 #   bass      = -10.15 - (-17)  = -7 dB
-#   keys      = -13.24 - (-18)  = -5 dB  (pad alone)
+#   keys      = -6 dB (the meter suggests -5 dB; one extra dB keeps
+#               the four-note chord pad behind the percussion)
 #   chords    = 0.25 - (-32)    = -32 dB (the FM stab)
 #   atmos     = -10.62 - (-28)  = -17 dB (the ambient drone)
 # The kick lives on its own group / bus so it can be sidechain-
@@ -291,7 +301,7 @@ param ride.decay          = 1.25
 group kick_mix  submix { kick }                             volume -3 pan 0.0
 group drums_mix submix { hat_closed hat_open clap shaker perc_wood_dub perc_rim cowbell ride } volume -17 pan 0.0
 group bass      submix { sub }                              volume -9 pan 0.0
-group keys      submix { pad }                              volume 0 pan 0.0
+group keys      submix { pad }                              volume -6 pan 0.0
 # FM stab gets its own fader at -32 dB. The fm_epiano patch's 3-carrier
 # Algorithm 5 stack measures around 0 LUFS at the source (compared to
 # the old subtractive epiano which sat at -26), so the chords group
@@ -337,6 +347,9 @@ param pad.'Cutoff'     = lfo(rate=0.061, depth=0.020, center=0.040)
 param pad.'Resonance'  = 0.12
 param pad.'filt_env_amount' = 0.4
 param pad.'mod_to_cutoff'   = 0.0
+# The preset's 0.80 s envelope still makes stacked chord retriggers
+# speak too quickly. At 1.35 s, each one-bar chord blooms into place.
+param pad.'amp_attack' = 1.35
 
 param air.'Cutoff'     = lfo(rate=0.031, depth=0.035, center=0.100)
 param air.'Resonance'  = 0.10
@@ -357,12 +370,15 @@ param sub.'mod_to_cutoff'   = 0.0
 # for subtle pitch wobble. Both are patch-static here; live wheel
 # CC#1 would activate them.
 
-# Sidechain ducking (modest depths so the breakdowns don't become
-# a 2 Hz tremolo when the kick is absent).
-param sub.gain         = lfo(rate=2.033, depth=0.18, center=0.74, shape=saw)
-param pad.gain         = lfo(rate=2.033, depth=0.10, center=0.55, shape=saw)
-param stab.gain        = lfo(rate=2.033, depth=0.08, center=0.92, shape=saw)
-param air.gain         = lfo(rate=2.033, depth=0.04, center=0.50, shape=saw)
+# Sidechain ducking. LFO center/depth are normalized to the target
+# parameter's range; synth gain spans 0.0..1.5. These normalized
+# values therefore realize direct gain ranges of sub 0.56..0.92,
+# pad 0.45..0.65, stab 0.84..1.00, and air 0.46..0.54. Writing
+# those direct values here would overdrive every harmonic bus.
+param sub.gain         = lfo(rate=2.033, depth=0.120000, center=0.493333, shape=saw)
+param pad.gain         = lfo(rate=2.033, depth=0.066667, center=0.366667, shape=saw)
+param stab.gain        = lfo(rate=2.033, depth=0.053333, center=0.613333, shape=saw)
+param air.gain         = lfo(rate=2.033, depth=0.026667, center=0.333333, shape=saw)
 
 param room.'Dry/Wet'   = lfo(rate=0.061, depth=0.08, center=0.32)
 param slap.'Feedback'  = lfo(rate=0.031, depth=0.18, center=0.42)
