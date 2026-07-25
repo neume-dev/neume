@@ -230,7 +230,7 @@ Acceptance:
 
 ## Epic STR — Generalized structural carriers and schemas
 
-### [-] STR-001 — Introduce stable structural and derivation identities
+### [x] STR-001 — Introduce stable structural and derivation identities
 
 Priority: P0.
 Depends on: ARC-004, ARC-005.
@@ -267,7 +267,7 @@ Acceptance:
 - A model can reject missing or incompatible context with a typed diagnostic.
 - Test contexts cover 12-TET, non-12-TET, non-pitched, and live-horizon cases.
 
-### [ ] STR-003 — Implement the theory-indexed musical diagram
+### [-] STR-003 — Implement the theory-indexed musical diagram
 
 Priority: P0.
 Depends on: STR-001, STR-002.
@@ -434,7 +434,7 @@ Acceptance:
 - Associativity, identity, deterministic ordering, and tie behavior are tested.
 - Infinity/unreachable has explicit semantics.
 
-### [ ] CAT-004 — Add generalized correspondence composition
+### [-] CAT-004 — Add generalized correspondence composition
 
 Priority: P0.
 Depends on: CAT-001, STR-003.
