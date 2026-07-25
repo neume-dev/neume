@@ -8,6 +8,7 @@
 #![warn(missing_docs)]
 
 mod context;
+mod diagram;
 mod identity;
 
 pub use context::{
@@ -18,6 +19,16 @@ pub use context::{
     encode_ensemble_capabilities, encode_model_ref, encode_model_requirements,
     encode_musical_context, encode_package_ref, encode_seed_path, encode_temporal_context,
     encode_theory_ref, encode_tuning_reference, validate_context_schema,
+};
+pub use diagram::{
+    DiagramBridgeError, DiagramCodec, decode_diagram_scope, decode_entity, decode_entity_key,
+    decode_entity_kind, decode_extension_key, decode_extension_payload, decode_extension_text,
+    decode_extension_value, decode_musical_diagram, decode_relation, decode_relation_endpoint,
+    decode_relation_key, decode_relation_kind, diagram_protocol, diagram_schema,
+    encode_diagram_scope, encode_entity, encode_entity_key, encode_entity_kind,
+    encode_extension_key, encode_extension_payload, encode_extension_text, encode_extension_value,
+    encode_musical_diagram, encode_relation, encode_relation_endpoint, encode_relation_key,
+    encode_relation_kind, validate_diagram_schema,
 };
 pub use identity::{
     IdentityBridgeError, IdentityKind, PanprotoIdentity, decode_identity, encode_identity,
