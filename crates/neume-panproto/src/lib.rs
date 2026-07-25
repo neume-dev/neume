@@ -10,6 +10,7 @@
 mod context;
 mod diagram;
 mod identity;
+mod region;
 
 pub use context::{
     ContextBridgeError, context_protocol, context_schema, decode_analysis_frame_ref,
@@ -33,4 +34,12 @@ pub use diagram::{
 pub use identity::{
     IdentityBridgeError, IdentityKind, PanprotoIdentity, decode_identity, encode_identity,
     identity_protocol, identity_schema, validate_identity_schema,
+};
+pub use region::{
+    RegionBridgeError, RegionCodec, decode_cycle_form, decode_cyclic_support,
+    decode_disjoint_support, decode_finite_interval, decode_hierarchy_node, decode_live_horizon,
+    decode_musical_region, decode_region_support, decode_stroke_class, decode_tick_range,
+    encode_cycle_form, encode_cyclic_support, encode_disjoint_support, encode_finite_interval,
+    encode_hierarchy_node, encode_live_horizon, encode_musical_region, encode_region_support,
+    encode_stroke_class, encode_tick_range, region_protocol, region_schema, validate_region_schema,
 };

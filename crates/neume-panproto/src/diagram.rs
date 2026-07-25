@@ -645,7 +645,7 @@ pub fn decode_diagram_scope(
     checked(schema, || decode_diagram_scope_value(value, context))
 }
 
-fn decode_diagram_scope_value(
+pub(crate) fn decode_diagram_scope_value(
     value: &ModelValue,
     context: &MusicalContext,
 ) -> Result<DiagramScope, DiagramBridgeError> {
