@@ -41,6 +41,7 @@ objc2-core-foundation = { workspace = true, features = ["CFRunLoop"] }
 
 [dev-dependencies]
 neume-cat = { path = "../neume-cat" }
+neume-structure = { path = "../neume-structure" }
 neume-stoch = { path = "../neume-stoch" }
 panproto-gat = { workspace = true }
 proptest = { workspace = true }

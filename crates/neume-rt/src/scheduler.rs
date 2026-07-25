@@ -12,8 +12,8 @@ use std::fmt;
 use std::ops::Deref;
 use std::sync::{Mutex, OnceLock};
 
-use neume_core::MidiEvent;
 use neume_core::ticks::Ticks;
+use neume_core::{IdentityDomain, MidiEvent, SemanticId};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::transport::Transport;
@@ -174,6 +174,90 @@ impl<'de> Deserialize<'de> for Destination {
     }
 }
 
+const MATERIALIZED_NOTE_EVENT_DOMAIN: IdentityDomain =
+    IdentityDomain::new("neume.rt.materialized-note-event.v1");
+const NOTE_ON_ROLE: &[u8] = b"note-on";
+const NOTE_OFF_ROLE: &[u8] = b"note-off";
+
+/// Stable identities for the concrete note pair derived from one abstract
+/// entity.
+///
+/// Construction performs semantic hashing and therefore belongs on the
+/// control/materialization side, never in an audio callback. Once constructed,
+/// the scheduler only copies these fixed-size values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct MaterializedNoteIds {
+    note_on: SemanticId,
+    note_off: SemanticId,
+}
+
+impl MaterializedNoteIds {
+    /// Derive stable, role-separated note-on and note-off identities from an
+    /// abstract entity identity.
+    ///
+    /// Any typed structural identity that converts into [`SemanticId`] can be
+    /// supplied directly, including `neume_structure::EntityId`.
+    #[must_use]
+    pub fn from_entity<E>(entity: E) -> Self
+    where
+        E: Into<SemanticId>,
+    {
+        let parent = entity.into();
+        Self {
+            note_on: SemanticId::from_parent_canonical_slice(
+                MATERIALIZED_NOTE_EVENT_DOMAIN,
+                parent,
+                NOTE_ON_ROLE,
+            ),
+            note_off: SemanticId::from_parent_canonical_slice(
+                MATERIALIZED_NOTE_EVENT_DOMAIN,
+                parent,
+                NOTE_OFF_ROLE,
+            ),
+        }
+    }
+
+    /// Identity of the concrete note-on event.
+    #[must_use]
+    pub const fn note_on(self) -> SemanticId {
+        self.note_on
+    }
+
+    /// Identity of the concrete note-off event.
+    #[must_use]
+    pub const fn note_off(self) -> SemanticId {
+        self.note_off
+    }
+}
+
+/// Optional stable semantic provenance carried beside a scheduled payload.
+///
+/// This metadata is deliberately outside [`SchedEvent`], so adding structural
+/// identity does not duplicate a field across every event variant.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct EventProvenance {
+    semantic_id: Option<SemanticId>,
+}
+
+impl EventProvenance {
+    /// Metadata with no structural identity.
+    pub const NONE: Self = Self { semantic_id: None };
+
+    /// Attach a stable semantic identity minted before scheduling.
+    #[must_use]
+    pub const fn with_semantic_id(semantic_id: SemanticId) -> Self {
+        Self {
+            semantic_id: Some(semantic_id),
+        }
+    }
+
+    /// Return the stable identity, if materialization supplied one.
+    #[must_use]
+    pub const fn semantic_id(self) -> Option<SemanticId> {
+        self.semantic_id
+    }
+}
+
 /// A scheduled output event.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum SchedEvent {
@@ -266,6 +350,38 @@ pub enum SchedEvent {
     },
 }
 
+/// Event payload plus optional materialization provenance.
+///
+/// The scheduler stores this wrapper as one queue entry and never recomputes
+/// its identity.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ScheduleEntry {
+    /// Runtime payload.
+    pub event: SchedEvent,
+    /// Stable semantic metadata attached during materialization.
+    pub provenance: EventProvenance,
+}
+
+impl ScheduleEntry {
+    /// Construct an event without structural provenance.
+    #[must_use]
+    pub const fn new(event: SchedEvent) -> Self {
+        Self {
+            event,
+            provenance: EventProvenance::NONE,
+        }
+    }
+
+    /// Construct an event with a stable semantic identity.
+    #[must_use]
+    pub const fn with_semantic_id(event: SchedEvent, semantic_id: SemanticId) -> Self {
+        Self {
+            event,
+            provenance: EventProvenance::with_semantic_id(semantic_id),
+        }
+    }
+}
+
 /// One entry in the scheduler's tick-sorted queue. Held publicly so
 /// callers can iterate the dispatched batch.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -279,10 +395,31 @@ pub struct DispatchedEvent {
     pub event: SchedEvent,
 }
 
+/// A dispatched event and the materialization provenance carried by its queue
+/// entry.
+///
+/// Keeping metadata in this wrapper preserves the existing runtime payload
+/// enum and makes provenance optional without adding an ID to every variant.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DispatchEntry {
+    /// Sample-accurate dispatched payload.
+    pub dispatch: DispatchedEvent,
+    /// Stable semantic metadata copied unchanged from the schedule entry.
+    pub provenance: EventProvenance,
+}
+
+impl Deref for DispatchEntry {
+    type Target = DispatchedEvent;
+
+    fn deref(&self) -> &Self::Target {
+        &self.dispatch
+    }
+}
+
 #[derive(Debug, Clone)]
 struct ScheduledEntry {
     tick: Ticks,
-    event: SchedEvent,
+    entry: ScheduleEntry,
 }
 
 /// Tick-sorted event queue backed by one preallocated contiguous store.
@@ -342,12 +479,25 @@ impl Scheduler {
     ///
     /// Returns the event unchanged when the fixed queue is full.
     pub fn try_schedule(&mut self, tick: Ticks, event: SchedEvent) -> Result<(), SchedEvent> {
+        self.try_schedule_entry(tick, ScheduleEntry::new(event))
+            .map_err(|entry| entry.event)
+    }
+
+    /// Attempt to schedule a payload and its provenance without growing the
+    /// queue.
+    ///
+    /// Returns the complete entry unchanged when the fixed queue is full.
+    pub fn try_schedule_entry(
+        &mut self,
+        tick: Ticks,
+        entry: ScheduleEntry,
+    ) -> Result<(), ScheduleEntry> {
         if self.events.len() == self.capacity {
-            return Err(event);
+            return Err(entry);
         }
         let tick = tick.max(0);
         let index = self.events.partition_point(|entry| entry.tick <= tick);
-        self.events.insert(index, ScheduledEntry { tick, event });
+        self.events.insert(index, ScheduledEntry { tick, entry });
         Ok(())
     }
 
@@ -355,6 +505,11 @@ impl Scheduler {
     /// order; the queue keeps them sorted.
     pub fn schedule(&mut self, tick: Ticks, event: SchedEvent) {
         let _ = self.try_schedule(tick, event);
+    }
+
+    /// Schedule an event together with materialization provenance.
+    pub fn schedule_entry(&mut self, tick: Ticks, entry: ScheduleEntry) {
+        let _ = self.try_schedule_entry(tick, entry);
     }
 
     /// Schedule a batch in one call.
@@ -388,7 +543,8 @@ impl Scheduler {
     }
 
     /// Drain every event whose tick is in `[start, end)`, mapping
-    /// each to a `DispatchedEvent` with a sub-block frame offset.
+    /// each to a [`DispatchEntry`] with a sub-block frame offset and
+    /// unchanged materialization provenance.
     /// `block_size` is the audio block's frame count; `transport`
     /// is used for tick-to-frame conversion.
     pub fn dispatch(
@@ -397,7 +553,7 @@ impl Scheduler {
         end: Ticks,
         block_size: u32,
         transport: &Transport,
-    ) -> Vec<DispatchedEvent> {
+    ) -> Vec<DispatchEntry> {
         let mut out = Vec::with_capacity(self.events.len());
         let _ = self.dispatch_into(start, end, block_size, transport, &mut out);
         out
@@ -416,7 +572,7 @@ impl Scheduler {
         end: Ticks,
         block_size: u32,
         transport: &Transport,
-        out: &mut Vec<DispatchedEvent>,
+        out: &mut Vec<DispatchEntry>,
     ) -> u64 {
         out.clear();
         if end <= start || block_size == 0 {
@@ -444,10 +600,13 @@ impl Scheduler {
             // doesn't divide cleanly; this only matters for fractional
             // tempos and very small blocks.
             let _ = transport;
-            out.push(DispatchedEvent {
-                frame_offset: offset_frames as u32,
-                tick,
-                event: entry.event,
+            out.push(DispatchEntry {
+                dispatch: DispatchedEvent {
+                    frame_offset: offset_frames as u32,
+                    tick,
+                    event: entry.entry.event,
+                },
+                provenance: entry.entry.provenance,
             });
         }
         dropped
@@ -816,6 +975,62 @@ mod tests {
         assert_eq!(out.len(), original_capacity);
         assert_eq!(dropped, 2);
         assert!(scheduler.is_empty());
+    }
+
+    #[test]
+    fn entity_note_pair_identity_survives_schedule_dispatch_and_serde() {
+        let entity = neume_structure::EntityId::from_canonical_slice(b"abstract-note");
+        let first = MaterializedNoteIds::from_entity(entity);
+        let repeated = MaterializedNoteIds::from_entity(entity);
+        assert_eq!(first, repeated);
+        assert_ne!(first.note_on(), first.note_off());
+
+        let mut scheduler = Scheduler::with_capacity(2);
+        scheduler.schedule_entry(
+            10,
+            ScheduleEntry::with_semantic_id(note(0, 60, 100), first.note_on()),
+        );
+        scheduler.schedule_entry(
+            20,
+            ScheduleEntry::with_semantic_id(note_off(0, 60), first.note_off()),
+        );
+
+        let mut dispatched = Vec::with_capacity(2);
+        let original_capacity = dispatched.capacity();
+        let dropped = scheduler.dispatch_into(0, 30, 300, &Transport::new(), &mut dispatched);
+        assert_eq!(dropped, 0);
+        assert_eq!(dispatched.capacity(), original_capacity);
+        assert_eq!(
+            dispatched[0].provenance.semantic_id(),
+            Some(first.note_on())
+        );
+        assert_eq!(
+            dispatched[1].provenance.semantic_id(),
+            Some(first.note_off())
+        );
+        assert!(matches!(
+            dispatched[0].dispatch.event,
+            SchedEvent::NoteOn { .. }
+        ));
+        assert!(matches!(
+            dispatched[1].dispatch.event,
+            SchedEvent::NoteOff { .. }
+        ));
+
+        let json = serde_json::to_string(&dispatched).unwrap();
+        let restored: Vec<DispatchEntry> = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored, dispatched);
+        assert_eq!(restored[0].provenance.semantic_id(), Some(first.note_on()));
+        assert_eq!(restored[1].provenance.semantic_id(), Some(first.note_off()));
+    }
+
+    #[test]
+    fn plain_schedule_entry_has_explicitly_absent_provenance() {
+        let mut scheduler = Scheduler::new();
+        scheduler.schedule(0, note(0, 60, 100));
+        let dispatched = scheduler.dispatch(0, 1, 1, &Transport::new());
+        assert_eq!(dispatched.len(), 1);
+        assert_eq!(dispatched[0].provenance, EventProvenance::NONE);
     }
 
     #[test]

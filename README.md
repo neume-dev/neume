@@ -28,13 +28,14 @@ or crate boundaries.
 - `crates/neume-hierarchy` free hierarchy over events: `FreeHierarchy<E>` recursive tree, catamorphic folds, reduction lenses.
 - `crates/neume-olog` Spivak ologs as a panproto Schema coproduct over neume's registered concepts.
 - `crates/neume-history` composition revisions, branches, merges, and schema-element blame.
+- `crates/neume-panproto` the central Panproto bridge for structural schemas, wire adapters, and law-checking models.
 - `crates/neume-output` file-format writers: MIDI, MusicXML, and RPP.
 - `crates/neume-cli` the `neume` command line: parse, unparse, convert, and export.
 - `crates/neume-tui` terminal user interface: composition and improv modes.
 
 ## Status
 
-Active development across 33 workspace crates spanning the algebraic core, structural and categorical layers, foreign bridges, real-time engine, and interfaces.
+Active development across 34 workspace crates spanning the algebraic core, structural and categorical layers, foreign bridges, real-time engine, and interfaces.
 
 Current architectural planning:
 

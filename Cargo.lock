@@ -2087,6 +2087,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-panproto"
+version = "0.1.0"
+dependencies = [
+ "neume-core",
+ "neume-structure",
+ "panproto-gat",
+ "panproto-schema",
+ "serde_json",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "neume-py"
 version = "0.1.0"
 dependencies = [
@@ -2130,6 +2142,7 @@ dependencies = [
  "neume-cat",
  "neume-core",
  "neume-stoch",
+ "neume-structure",
  "neume-synth",
  "objc2",
  "objc2-app-kit",

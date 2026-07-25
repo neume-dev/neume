@@ -85,7 +85,10 @@ pub use retune::{ChannelPool, RetuneError, retune, try_retune};
 /// [`rosc::OscMessage`] values that flow through [`osc_out::OscSink`]
 /// without taking a direct dependency.
 pub use rosc;
-pub use scheduler::{Destination, DispatchedEvent, SchedEvent, Scheduler};
+pub use scheduler::{
+    Destination, DispatchEntry, DispatchedEvent, EventProvenance, MaterializedNoteIds, SchedEvent,
+    ScheduleEntry, Scheduler,
+};
 pub use signal_events::{signal_to_cc, signal_to_channel_pressure, signal_to_pitch_bend};
 pub use stream_source::StreamSource;
 pub use tempo_map::{ActiveRamp, RampSegment, TempoCurve, TempoMap, TempoPoint};
