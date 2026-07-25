@@ -308,7 +308,7 @@ Acceptance:
   share one analytical region.
 - Region restriction and composition preserve valid support.
 
-### [-] STR-005 — Implement multiple contextual analyses
+### [x] STR-005 — Implement multiple contextual analyses
 
 Priority: P0.
 Depends on: STR-003, STR-004.

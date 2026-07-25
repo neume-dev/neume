@@ -18,6 +18,9 @@ The current bridge includes:
 - strict codecs for points, intervals, cycle phases, hierarchy nodes, live
   horizons, disjoint supports, complete musical regions, and their canonical
   diagram references;
+- strict codecs for exact analysis confidence, authority, status, provenance,
+  zero-or-more contextual overlays, deferred realization requests, and
+  explicit derivation edges;
 - canonical schema validation, including adjacency indices;
 - strict rejection of missing or extra fields, unknown variants, type
   confusion, noncanonical numeric forms, incompatible carrier data, and
