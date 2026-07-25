@@ -208,6 +208,51 @@ Certification belongs in control-side preparation. A host caches the
 thread-safe certified value before entering a real-time path; reading the
 certificate performs no validation, allocation, scheduling, or audio work.
 
+## Package-author law-test harness
+
+`law_test` standardizes how package and external model authors run the existing
+mathematical checkers and feed their results into model certification. It does
+not reimplement any law. `LawTestPlan` delegates to:
+
+- `check_finite_category_laws` for ordinary categories and correspondence
+  categories;
+- `check_projection_functor` for projections;
+- `check_admissible_lifts` for existence, chosen, or cocartesian lift claims;
+- the capability-specific realization-preservation checkers; and
+- existing algebra checkers through `check_algebraic` or
+  `check_algebraic_fallible`.
+
+Native violations implement `LawTestViolation`. The harness retains each
+checker’s stable law name and named witness components in `NamedLawViolation`,
+then derives CAT-007 `CheckerFailure`, `CheckRequirement`, and
+`ScopedCheckerResult` values mechanically. The existing algebra-law bridge has
+an adapter for its equation violations, while a package-defined checker can
+implement the same public trait without adding a central match arm.
+
+Every check declares one `LawTestScope`:
+
+- `complete_finite` is exhaustive over the declared complete carrier;
+- `bounded` is explicitly non-exhaustive beyond its named bound;
+- `deterministic_sampled` records both its fixture description and seed; and
+- `infinite` states that finitely checked assignments come from an infinite
+  carrier.
+
+`LawTestReport::coverage` is exhaustive only when every entry is complete
+finite. The other three strategies remain `NonExhaustive` after conversion to
+CAT-007 scopes.
+
+Positive models use `ExpectedOutcome::Pass`. Deliberately broken models use
+`ExpectedOutcome::Violation`, which requires at least one actual violation and
+keeps the resulting CAT-007 check failed for inspection. A positive model that
+fails, a negative model that unexpectedly passes, a zero-size or
+zero-assignment scope, and an empty plan all return stable harness failures.
+This prevents vacuous test suites from becoming registration evidence.
+
+A package author can therefore build a report once, use
+`report.requirements()` in `ModelDeclaration`, and return `report.results()`
+from `CategoricalModelRegistration::run_control_checks` without hand-building
+scope or result records.
+
 ## Adding a new instance
 
 Two-step process per the no-stubs constraint:

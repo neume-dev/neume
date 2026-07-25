@@ -34,6 +34,7 @@
 
 pub mod correspondence;
 pub mod instances;
+pub mod law_test;
 pub mod laws;
 pub mod projection;
 pub mod realization_lift;

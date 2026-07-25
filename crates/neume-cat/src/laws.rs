@@ -19,6 +19,32 @@ use panproto_gat::{
     CheckModelOptions, EquationViolation, GatError, Model, ModelValue, check_model_with_options,
 };
 
+use crate::law_test::{LawTestViolation, WitnessBinding};
+
+impl LawTestViolation for EquationViolation {
+    fn law_name(&self) -> &str {
+        &self.equation
+    }
+
+    fn witness(&self) -> Vec<WitnessBinding> {
+        let mut bindings = self
+            .assignment
+            .iter()
+            .map(|(name, value)| WitnessBinding::new(name.as_ref(), format!("{value:?}")))
+            .collect::<Vec<_>>();
+        bindings.sort_by(|left, right| left.name.cmp(&right.name));
+        bindings
+    }
+
+    fn assignment_indices(&self) -> Vec<usize> {
+        Vec::new()
+    }
+
+    fn detail(&self) -> String {
+        format!("lhs {:?} != rhs {:?}", self.lhs_value, self.rhs_value)
+    }
+}
+
 /// Run `check_model` with an unbounded assignment limit. Use for finite
 /// carriers where full enumeration is the mathematically complete check.
 fn check_unbounded(
