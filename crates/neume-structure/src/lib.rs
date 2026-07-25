@@ -9,6 +9,7 @@
 #![warn(missing_docs)]
 
 mod context;
+mod diagram;
 mod ids;
 mod reference;
 mod tuning;
@@ -18,6 +19,12 @@ pub use context::{
     EnsembleCapabilities, FieldRequirement, LiveHorizon, MeterContext, ModelContextRequirements,
     ModelRef, MusicalContext, MusicalContextBuilder, SeedPathSegment, TemporalContext,
     TemporalMode,
+};
+pub use diagram::{
+    DiagramCarrier, DiagramError, DiagramScope, Entity, EntityKey, EntityKind, ExtensionField,
+    ExtensionKey, ExtensionPayload, ExtensionText, ExtensionValue, MusicalDiagram,
+    MusicalDiagramBuilder, Relation, RelationEndpoint, RelationKey, RelationKind, ScopeField,
+    ScopeIdentity,
 };
 pub use ids::{
     AnalysisId, ContextId, CorrespondenceId, DerivationNodeId, DiagramId, EntityId, ModelId,
