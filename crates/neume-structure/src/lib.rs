@@ -8,9 +8,23 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod context;
 mod ids;
+mod reference;
+mod tuning;
 
+pub use context::{
+    CapabilityName, ContextError, ContextField, CycleContext, DeterministicSeedPath,
+    EnsembleCapabilities, FieldRequirement, LiveHorizon, MeterContext, ModelContextRequirements,
+    ModelRef, MusicalContext, MusicalContextBuilder, SeedPathSegment, TemporalContext,
+    TemporalMode,
+};
 pub use ids::{
     AnalysisId, ContextId, CorrespondenceId, DerivationNodeId, DiagramId, EntityId, ModelId,
     RealizationId, RegionId, RelationId, TheoryId, TransformStepId, TypedIdParseError,
+};
+pub use reference::{AnalysisFrameRef, PackageRef, ReferenceError, TheoryRef};
+pub use tuning::{
+    EqualDivisionTuning, Frequency, FrequencyReference, FrequencyTuning, NamedTuningRef,
+    RatioTuning, TuningError, TuningRatio, TuningReference,
 };
