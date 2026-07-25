@@ -1309,7 +1309,7 @@ Acceptance:
 
 ## Epic TEST — Validation and executable documentation
 
-### [ ] TEST-001 — Build the generalized law-test harness
+### [x] TEST-001 — Build the generalized law-test harness
 
 Priority: P0.
 Depends on: CAT-007.
