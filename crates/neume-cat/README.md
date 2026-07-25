@@ -85,6 +85,27 @@ composition, closure, and associativity on caller-supplied bounded carriers.
 It returns stable pure-Rust `FiniteCategoryLaw` names for a later Panproto
 adapter; the correspondence carrier itself contains no Panproto values.
 
+## Projection functors
+
+`projection::ProjectionFunctor` connects existing abstract and concrete
+`Category` implementations with object and morphism maps. It does not create a
+parallel category API. Its laws preserve source, target, identity, and every
+defined composition.
+
+`projection::check_projection_functor` is a pure-Rust exhaustive checker over
+two `BoundedCategoryCarrier` values. It checks the carriers' endpoint,
+identity, and composition closure as well as projection closure and functor
+laws. Every `ProjectionViolation` includes:
+
+- a stable `ProjectionLaw` name;
+- separate abstract/concrete object and morphism index lists;
+- both caller-supplied scope names; and
+- all four carrier sizes.
+
+An empty result is a complete proof only when both supplied finite carriers are
+complete. The semantic interface and diagnostics contain no Panproto values;
+a later adapter can translate stable law names and indices.
+
 ## Adding a new instance
 
 Two-step process per the no-stubs constraint:

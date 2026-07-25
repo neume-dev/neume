@@ -35,6 +35,7 @@
 pub mod correspondence;
 pub mod instances;
 pub mod laws;
+pub mod projection;
 pub mod theories;
 pub mod traits;
 
