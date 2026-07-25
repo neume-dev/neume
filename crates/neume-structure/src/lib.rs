@@ -12,6 +12,7 @@ mod context;
 mod diagram;
 mod ids;
 mod reference;
+mod region;
 mod tuning;
 
 pub use context::{
@@ -31,6 +32,10 @@ pub use ids::{
     RealizationId, RegionId, RelationId, TheoryId, TransformStepId, TypedIdParseError,
 };
 pub use reference::{AnalysisFrameRef, PackageRef, ReferenceError, TheoryRef};
+pub use region::{
+    CyclicSupport, DisjointSupport, FiniteInterval, HierarchyNode, MusicalRegion, RegionError,
+    RegionSupport, SupportKind,
+};
 pub use tuning::{
     EqualDivisionTuning, Frequency, FrequencyReference, FrequencyTuning, NamedTuningRef,
     RatioTuning, TuningError, TuningRatio, TuningReference,
