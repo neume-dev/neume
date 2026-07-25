@@ -326,7 +326,7 @@ Acceptance:
 - Removing an analysis does not remove sounding entities.
 - Explicit realization from an analysis records a new derivation edge.
 
-### [ ] STR-006 — Implement transformation, realization, and derivation schemas
+### [-] STR-006 — Implement transformation, realization, and derivation schemas
 
 Priority: P0.
 Depends on: STR-003, STR-005.
@@ -472,7 +472,7 @@ Acceptance:
   chosen-lift property.
 - Optimization remains a separate layer.
 
-### [ ] CAT-006 — Define monoidal/operadic realization laws
+### [-] CAT-006 — Define monoidal/operadic realization laws
 
 Priority: P1.
 Depends on: CAT-001, STR-004.
