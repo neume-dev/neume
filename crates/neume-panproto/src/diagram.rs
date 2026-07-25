@@ -554,7 +554,7 @@ macro_rules! stable_name_codec {
             checked(schema, || $decode_value(value))
         }
 
-        fn $decode_value(value: &ModelValue) -> Result<$type, DiagramBridgeError> {
+        pub(crate) fn $decode_value(value: &ModelValue) -> Result<$type, DiagramBridgeError> {
             carrier($label, <$type>::new(string(value, $label)?))
         }
     };
@@ -777,7 +777,7 @@ pub fn decode_extension_payload(
     checked(schema, || decode_extension_payload_value(value))
 }
 
-fn decode_extension_payload_value(
+pub(crate) fn decode_extension_payload_value(
     value: &ModelValue,
 ) -> Result<ExtensionPayload, DiagramBridgeError> {
     require_record(value, &["fields"], "extension payload")?;

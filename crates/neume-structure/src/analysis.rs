@@ -423,6 +423,48 @@ impl AnalysisSpec {
         self.confidence = Some(confidence);
         self
     }
+
+    /// Return the contextual analysis frame.
+    #[must_use]
+    pub const fn frame(&self) -> &AnalysisFrameRef {
+        &self.frame
+    }
+
+    /// Return the package-defined analysis kind.
+    #[must_use]
+    pub const fn kind(&self) -> &AnalysisKind {
+        &self.kind
+    }
+
+    /// Return the package-defined analytical value.
+    #[must_use]
+    pub const fn payload(&self) -> &ExtensionPayload {
+        &self.payload
+    }
+
+    /// Return the analysis provenance.
+    #[must_use]
+    pub const fn provenance(&self) -> &AnalysisProvenance {
+        &self.provenance
+    }
+
+    /// Return the exact optional confidence.
+    #[must_use]
+    pub const fn confidence(&self) -> Option<Confidence> {
+        self.confidence
+    }
+
+    /// Return the analytical authority.
+    #[must_use]
+    pub const fn authority(&self) -> &AnalysisAuthority {
+        &self.authority
+    }
+
+    /// Return descriptive, prescriptive, or generated status.
+    #[must_use]
+    pub const fn status(&self) -> AnalysisStatus {
+        self.status
+    }
 }
 
 /// One theory/model/context/frame-indexed analysis of a musical region.
@@ -574,6 +616,21 @@ impl Analysis {
     #[must_use]
     pub const fn status(&self) -> AnalysisStatus {
         self.status
+    }
+
+    /// Reconstruct the validated semantic specification embedded in this
+    /// analysis.
+    #[must_use]
+    pub fn spec(&self) -> AnalysisSpec {
+        AnalysisSpec {
+            frame: self.frame.clone(),
+            kind: self.kind.clone(),
+            payload: self.payload.clone(),
+            provenance: self.provenance.clone(),
+            confidence: self.confidence,
+            authority: self.authority.clone(),
+            status: self.status,
+        }
     }
 }
 

@@ -7,11 +7,24 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod analysis;
 mod context;
 mod diagram;
 mod identity;
 mod region;
 
+pub use analysis::{
+    AnalysisBridgeError, AnalysisCodec, analysis_protocol, analysis_schema, decode_analysis,
+    decode_analysis_authority, decode_analysis_derivation_edge, decode_analysis_kind,
+    decode_analysis_method, decode_analysis_overlay, decode_analysis_provenance,
+    decode_analysis_realization_request, decode_analysis_spec, decode_analysis_status,
+    decode_confidence, decode_provenance_source, decode_realization_kind, decode_source_reference,
+    decode_source_span, encode_analysis, encode_analysis_authority,
+    encode_analysis_derivation_edge, encode_analysis_kind, encode_analysis_method,
+    encode_analysis_overlay, encode_analysis_provenance, encode_analysis_realization_request,
+    encode_analysis_spec, encode_analysis_status, encode_confidence, encode_provenance_source,
+    encode_realization_kind, encode_source_reference, encode_source_span, validate_analysis_schema,
+};
 pub use context::{
     ContextBridgeError, context_protocol, context_schema, decode_analysis_frame_ref,
     decode_ensemble_capabilities, decode_model_ref, decode_model_requirements,

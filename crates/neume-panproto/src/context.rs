@@ -675,7 +675,9 @@ pub fn decode_analysis_frame_ref(
     checked(schema, || decode_analysis_frame_value(value))
 }
 
-fn decode_analysis_frame_value(value: &ModelValue) -> Result<AnalysisFrameRef, ContextBridgeError> {
+pub(crate) fn decode_analysis_frame_value(
+    value: &ModelValue,
+) -> Result<AnalysisFrameRef, ContextBridgeError> {
     require_record(value, &["id", "key", "revision"], "analysis_frame_ref")?;
     let stored = decode_identity_value::<AnalysisId>(field(value, "id")?)?;
     let decoded = carrier(
@@ -711,7 +713,7 @@ pub fn decode_package_ref(
     checked(schema, || decode_package_value(value))
 }
 
-fn decode_package_value(value: &ModelValue) -> Result<PackageRef, ContextBridgeError> {
+pub(crate) fn decode_package_value(value: &ModelValue) -> Result<PackageRef, ContextBridgeError> {
     require_record(value, &["key", "version"], "package_ref")?;
     carrier(
         "package reference",
