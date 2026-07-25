@@ -221,6 +221,37 @@ and a finite procedural checker for the exact existence, factorization, and
 uniqueness claims it makes. Selecting the least-cost admissible lift is a
 later optimization step, not part of the categorical definition.
 
+## Preservation is capability-specific
+
+A realizer does not automatically understand every way musical structure can
+compose. It declares each supported capability, and each capability has its
+own preservation equations:
+
+- sequential realization preserves temporal-media composition, declared
+  support, and order;
+- parallel realization preserves independent combination and support;
+- hierarchical realization preserves substitution in the existing ensemble
+  operad;
+- signal realization preserves zero, one, sum, product, and sampling.
+
+An unsupported capability produces an explicit diagnostic before a renderer is
+called. Neume never interprets an unfamiliar hierarchy or signal as an event
+list merely because events are available downstream.
+
+These checks build on a valid projection and chosen-lift foundation, but they
+do not silently strengthen it. Passing binary sequential and parallel
+homomorphism checks does not prove every monoidal law or an interchange law.
+Passing ensemble substitution checks does not claim more symmetry than the
+registered operad supplies. As elsewhere, a finite check proves only the
+equations over its declared semantic and category carriers unless those
+carriers are complete.
+
+The category crate treats a region's support as an opaque observation so it
+does not depend upward on structural music. An integration layer wires the
+actual `RegionSupport` carrier into that interface. This preserves the crate
+boundary while still checking that realization retains the support composers
+declared.
+
 ## Correspondence handles changing cardinality
 
 Traditional voice-leading APIs often assume the same number of voices on both
