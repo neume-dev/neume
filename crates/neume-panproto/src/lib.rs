@@ -12,6 +12,7 @@ mod context;
 mod diagram;
 mod identity;
 mod region;
+mod roundtrip;
 
 pub use analysis::{
     AnalysisBridgeError, AnalysisCodec, analysis_protocol, analysis_schema, decode_analysis,
@@ -55,4 +56,9 @@ pub use region::{
     encode_cycle_form, encode_cyclic_support, encode_disjoint_support, encode_finite_interval,
     encode_hierarchy_node, encode_live_horizon, encode_musical_region, encode_region_support,
     encode_stroke_class, encode_tick_range, region_protocol, region_schema, validate_region_schema,
+};
+pub use roundtrip::{
+    CoverageClass, STRUCTURAL_COVERAGE, StructuralCoverage, StructuralHarnessError,
+    StructuralRoundTripHarness, UnknownExtensionBehavior, round_trip_context,
+    structural_coverage_inventory,
 };
