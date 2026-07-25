@@ -335,6 +335,12 @@ pub fn decode_identity<T: PanprotoIdentity>(
     value: &ModelValue,
 ) -> Result<T, IdentityBridgeError> {
     validate_identity_schema(schema)?;
+    decode_identity_value(value)
+}
+
+pub(crate) fn decode_identity_value<T: PanprotoIdentity>(
+    value: &ModelValue,
+) -> Result<T, IdentityBridgeError> {
     let ModelValue::Map(fields) = value else {
         return Err(IdentityBridgeError::MalformedValue(
             "identity must be a record",
