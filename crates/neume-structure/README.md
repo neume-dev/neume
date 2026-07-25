@@ -17,7 +17,13 @@ The crate currently provides:
   deterministic seed paths;
 - finite theory-indexed `MusicalDiagram` values with typed open extension
   payloads, ordered hyper-relations, validation, traversal, restriction,
-  union, and substitution.
+  union, and substitution;
+- `MusicalRegion` values over points, finite `TickRange` intervals, reusable
+  `CycleForm` phases, hierarchy paths, bounded or open live horizons, and
+  canonical disjoint supports;
+- deterministic zero-or-more analysis overlays that reference regions without
+  owning their material, with exact confidence, authority, status, provenance,
+  and explicit deferred realization derivations.
 
 Packages give entity kinds, relation kinds, and extension fields their musical
 meaning. The universal crate does not reserve variants for chords, scales,
@@ -31,6 +37,12 @@ versioned domain derive each digest, with the stable parent included for
 derived objects. Formatting changes and unrelated collection insertion do not
 rename unaffected objects. Deserialization revalidates canonical identities
 instead of trusting stored digests.
+
+Regions wire the workspace's existing tick, cycle, and hierarchy abstractions.
+Their restriction and disjoint-composition operations preserve support and
+diagram closure. Analyses remain separate overlays: mutually incompatible
+readings may coexist, and removing a reading cannot remove an entity or
+relation from the source diagram.
 
 Panproto schemas and codecs intentionally live in `neume-panproto`.
 Categorical laws live in `neume-cat`. Transform evaluation, realization, and

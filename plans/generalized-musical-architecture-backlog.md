@@ -289,7 +289,7 @@ Acceptance:
 - Invalid references and cross-theory relationships fail during construction.
 - Schema and Rust value round trips are tested.
 
-### [-] STR-004 — Generalize temporal support into musical regions
+### [x] STR-004 — Generalize temporal support into musical regions
 
 Priority: P0.
 Depends on: STR-003.

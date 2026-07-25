@@ -13,6 +13,11 @@ The current bridge includes:
   requirements, model references, tunings, temporal contexts, ensemble
   capabilities, analysis frames, package references, deterministic seed
   paths, and complete musical contexts;
+- strict codecs for theory-indexed entities, ordered hyper-relations,
+  recursive open extension payloads, and complete musical diagrams;
+- strict codecs for points, intervals, cycle phases, hierarchy nodes, live
+  horizons, disjoint supports, complete musical regions, and their canonical
+  diagram references;
 - canonical schema validation, including adjacency indices;
 - strict rejection of missing or extra fields, unknown variants, type
   confusion, noncanonical numeric forms, incompatible carrier data, and
