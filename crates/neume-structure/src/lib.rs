@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod analysis;
 mod context;
 mod diagram;
 mod ids;
@@ -15,6 +16,11 @@ mod reference;
 mod region;
 mod tuning;
 
+pub use analysis::{
+    Analysis, AnalysisAuthority, AnalysisDerivationEdge, AnalysisError, AnalysisKind,
+    AnalysisMethod, AnalysisOverlay, AnalysisProvenance, AnalysisRealizationRequest, AnalysisSpec,
+    AnalysisStatus, Confidence, ProvenanceSource, RealizationKind, SourceReference,
+};
 pub use context::{
     CapabilityName, ContextError, ContextField, CycleContext, DeterministicSeedPath,
     EnsembleCapabilities, FieldRequirement, LiveHorizon, MeterContext, ModelContextRequirements,

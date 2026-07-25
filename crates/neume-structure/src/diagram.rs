@@ -1210,7 +1210,7 @@ fn push_scope(canonical: &mut CanonicalBytes, scope: DiagramScope) {
     canonical.push_id("context", scope.context.semantic_id());
 }
 
-fn canonical_payload(payload: &ExtensionPayload) -> Vec<u8> {
+pub(crate) fn canonical_payload(payload: &ExtensionPayload) -> Vec<u8> {
     let mut canonical = CanonicalBytes::new();
     canonical.push_u64(
         "field_count",
