@@ -11,6 +11,7 @@ Each chapter follows the panproto convention of opening with an *In plain terms*
 | [Architecture](./architecture.md) | The dataflow through the 22 workspace crates: from `.neu` text to a `Pattern<MidiEvent>`, then to a `LiveRuntime`, then to audio samples. |
 | [Why panproto?](./why-panproto.md) | What changes when every musical object is a panproto Schema rather than a hand-rolled data type. |
 | [Arrangement vs session](./arrangement-vs-session.md) | The two ways a `.neu` file can describe a piece, and when to choose each. |
+| [Ergonomic syntax and explicit core](./ergonomic-surface.md) | Why concise authoring forms lower to explicit routing and lens operations without discarding registry-backed abstractions. |
 | [Scheduling and real-time safety](./scheduling-and-rt-safety.md) | How the engine pumps audio blocks at 48 kHz without allocating on the audio thread. |
 | [Foreign-language bridges as lenses](./foreign-bridges.md) | Why translation between neume and Lilypond / ABC / SuperCollider / Csound / Tidal is bidirectional with information preservation. |
 | [Playback highlighting](./playback-highlighting.md) | The strudel-style per-token highlight system: how it tracks source locations through every language view. |

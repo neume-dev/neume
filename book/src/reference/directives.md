@@ -11,26 +11,32 @@ The value of a directive is an expression (the grammar uses `_expr`). In practic
 | `@bpm` | Integer or float | The global tempo in beats per minute. Default: 120. |
 | `@meter` | Fraction (`4/4`, `6/8`, `7/16`) | The global time signature. Default: `4/4`. |
 | `@key` | String (`'D minor'`, `'F# major'`) | The key for documentation; informational. |
-| `@scale` | String | The scale name (informational, useful for analysis tools). |
-| `@tuning` | String | Built-in synth tuning table. Keys advance by table degree; absent means ordinary MIDI 12-EDO. |
+| `@scale` | Symbol or string | Active modal frame. Resolves `^degree` atoms and supplies implicit pitch-frame handling for pitched instruments. |
+| `@tuning` | Symbol or string | Built-in synth tuning table. Frame coordinates realize through this table; absent means ordinary MIDI 12-EDO. |
 | `@root` | String (`'C'`, `'D'`) | The tonic pitch class for tonal analysis. |
 | `@swing` | Float (0.50..0.75) | Global swing ratio for downstream lens defaults. |
 | `@title` | String | The track title (carried into MIDI / MusicXML / Reaper exports). |
 | `@composer` | String | The composer name (carried into exports). |
 | `@album` | String | The album name (carried into exports). |
 | `@ppq` | Integer | Ticks per quarter note. Default: 480 (the PPQ neume-core constant). |
-| `@bars` | Integer | The arrangement's total bar length for offline render duration computation. |
+| `@bars` | Integer | The arrangement horizon used by offline render duration and horizon-aware generators. It does not stretch a mini-notation string; every standalone mini string remains one active bar. Default: 1. |
+| `@seed` | Integer | Root for reproducible stochastic operations. Child calls infer stable seeds unless they override `seed=`. |
 
 A typical header:
 
 ```neume
 @bpm 122
-@meter 4/4
 @key 'D dorian'
-@tuning '24edo'
+@scale :dorian
+@tuning :edo_24
+@seed 23
 @title 'Microhouse, D Dorian'
 @composer 'Your Name Here'
 ```
+
+Defaults are intentionally omitted here: `4/4`, one bar, and other defaults
+need not be typed. `neume lint` reports redundant default directives and
+`neume lint --fix` can remove them.
 
 ## Click and count-in
 

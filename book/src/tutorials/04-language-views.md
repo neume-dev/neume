@@ -14,8 +14,8 @@ Save this as `language_views.neu`:
 @bpm 120
 @key 'C major'
 
-bus drums : synth 'default' @ ch=10
-bus lead  : synth 'lead'
+percussion drums = kit :default
+instrument lead = synth :lead
 
 voice kick on drums = "bd ~ bd ~"
 voice hat  on drums = "hh*8"

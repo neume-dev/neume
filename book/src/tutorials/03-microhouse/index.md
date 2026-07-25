@@ -12,7 +12,7 @@ The genre's reductionism is a feature: every line you write has to earn its plac
 
 ## The bar grid
 
-The piece divides 128 bars into eleven sections, each an 8-bar phrase except `main` (40 bars) and `rebuild` (16 bars). The shape is the canonical rominimal long-form: a long, gradual unfolding from sparse to dense, two breakdowns that strip the foundation while leaving the pad and air drone breathing, a rebuild that reintroduces every layer, and a tail.
+The piece divides 128 bars into eleven sections, each an 8-bar phrase except `main` (40 bars) and `rebuild` (16 bars). The shape is the canonical rominimal long-form: a long, gradual unfolding from sparse to dense, two breakdowns that remove the kick and upper percussion while the tonic bass, pad, and air keep the groove breathing, a rebuild that reintroduces every layer, and a tail.
 
 | Bars | Section | What enters or leaves |
 | --- | --- | --- |
@@ -22,9 +22,9 @@ The piece divides 128 bars into eleven sections, each an 8-bar phrase except `ma
 | 24..31 | `stab_in` | FM stab with dotted-8th delay |
 | 32..39 | `pad_in` | Pad swells in |
 | 40..47 | `clap_in` | Clap on 2 and 4 |
-| 48..55 | `break_1` | Kick / sub / clap / perc out |
+| 48..55 | `break_1` | Kick / clap / upper percussion out; sub continues |
 | 56..95 | `main` | Full texture, cowbell and ride enter |
-| 96..103 | `break_2` | Kick / sub / clap / perc out |
+| 96..103 | `break_2` | Kick / clap / upper percussion out; sub continues |
 | 104..119 | `rebuild` | Everything returns |
 | 120..127 | `outro` | Strip back to kick and hat tail |
 
@@ -42,7 +42,7 @@ By the end of chapter 7 you will have authored a file structurally identical to 
 
 1. **[Foundations](./01-foundations.md)**. Project shell, theory declarations, six buses, four FX sends. About twenty minutes.
 2. **[Drums](./02-drums.md)**. Eleven one-bar atoms, eight groove lenses, eight drum voices with their fade and segment arithmetic. About thirty minutes.
-3. **[Sub bass](./03-sub-bass.md)**. Four sub atoms, two eight-bar cells, the sub voice and its groove. About fifteen minutes.
+3. **[Sub bass](./03-sub-bass.md)**. Four sub atoms, two four-bar phrases, their eight-bar cycle, and a continuous root-anchor voice. About fifteen minutes.
 4. **[Harmony](./04-harmony.md)**. Three chord voicings per part, three sixteen-bar cycles, the pad and air and stab voices. About twenty-five minutes.
 5. **[Arrangement](./05-arrangement.md)**. Eleven section declarations, the bar grid made formal. About fifteen minutes.
 6. **[Mixing](./06-mixing.md)**. Per-voice drum modifiers, six submix groups, every send route, parameter automation, saw-LFO sidechain ducking. About thirty minutes.

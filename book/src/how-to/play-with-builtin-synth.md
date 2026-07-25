@@ -44,7 +44,7 @@ For programs with multiple scenes, starts on the named scene.
 ## Render to WAV instead of audio
 
 ```text
-cargo run --release -p neume-cli -- play FILE.neu --render-to /tmp/out.wav --render-seconds 60
+cargo run --release -p neume-cli -- play FILE.neu --output /tmp/out.wav --seconds 60
 ```
 
 Bypasses the audio device; writes 60 seconds of 16-bit stereo 48 kHz WAV to the given path. Useful for offline render, LUFS analysis, or batch processing.

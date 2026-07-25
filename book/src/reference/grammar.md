@@ -18,12 +18,12 @@ This page is a paraphrase, organised by category. For exact production rules, re
 The `_statement` non-terminal is a closed choice over:
 
 ```text
-directive | click_decl | count_in_decl | theory_decl | bus_decl | voice_decl
+directive | click_decl | count_in_decl | theory_decl | bus_decl | instrument_decl | voice_decl
 | section_decl | loop_decl | let_decl | import_decl | export_decl | mod_decl
 | send_decl | send_route | group_decl | param_mapping_decl | scene_decl
 | device_decl | cue_decl | on_cue_decl | constraint_decl | album_decl
 | tempo_event | input_decl | route_decl | midi_clock_decl
-| improv_decl | lens_decl | module_decl | macro_decl | mapping_decl
+| improv_decl | lens_decl | role_voices_decl | module_decl | macro_decl | mapping_decl
 | surface_decl | zoom_block | hook_decl | record_decl
 ```
 
@@ -60,10 +60,34 @@ clap   'PATH' [plugin 'CLS'] [preset 'NAME']
 
 The second form (`bus NAME = EXPR`) is a *projection*: the bus IS the output of an expression, typically a lens chain over another bus.
 
-## Voices
+Built-in instruments have a shorter, typed spelling. Registry names use
+symbols, so preset names are easy to distinguish from filesystem paths and
+other free text:
+
+```text
+instrument NAME = synth [:PRESET]
+percussion NAME = kit [:PRESET]
+```
+
+Use `bus` for external targets, explicit channel pinning, and projections.
+Use `instrument` or `percussion` for the normal built-in cases.
+
+## Voices and role families
 
 ```text
 voice NAME on BUS = EXPR
+voice NAME with synth [:PRESET] = EXPR
+voice NAME with kit [:PRESET] = EXPR
+```
+
+The `with` form creates a private target for a voice that does not need to be
+shared. When several voices project complementary roles from one source, the
+role-family form preserves that relationship directly:
+
+```text
+voices from EXPR using roles :SCHEME
+  role :ROLE [as VOICE] on BUS
+  ...
 ```
 
 `EXPR` is the pattern expression: a mini-notation literal, a `let`-bound reference, an arithmetic / pipe / sequence / stack / call combinator chain, or any combination.
@@ -111,6 +135,10 @@ RECORD_LITERAL  -- Name { k=v, ... }
 Plus the structured expression forms:
 
 ```text
+pattern [
+  "one bar"
+  "one more bar"
+]
 if EXPR then EXPR else EXPR
 let IDENT = EXPR in EXPR
 match EXPR with
@@ -132,7 +160,9 @@ cycle EXPR
 weighted_choice [EXPR, EXPR, ...]
 ```
 
-The mini-notation surface inside a `"..."` string literal in a voice / lens / let position has its own grammar; see [Reference: mini-notation](./mini-notation.md).
+Each string in a `pattern` block is exactly one visible bar. The
+mini-notation surface inside those bars—and inside a standalone `"..."` bar—
+has its own grammar; see [Reference: mini-notation](./mini-notation.md).
 
 ## External scanner
 
@@ -149,7 +179,7 @@ The scanner runs a stack of indent levels and emits `_indent` / `_dedent` on tra
 Keyword tokens that the lexer reserves (cannot be used as ordinary identifiers):
 
 ```text
-bus voice section loop let import export module record where
+bus instrument percussion kit voice voices from using roles as section loop let import export module record where
 extends exports theory device send group submix scene constraint
 album improv kernel lens cue on cycle forever weighted_choice
 quote into at perform branch commit arc curve automate from to over

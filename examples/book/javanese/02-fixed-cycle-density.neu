@@ -1,8 +1,51 @@
-@title "Fixed-cycle density study"
+@title "Lanterns Across a Fixed Cycle"
 @bpm 72
-@bars 1
+@bars 8
+@tuning :slendro
 
-bus balungan_bus @ ch=1 : synth 'default'
+percussion colotomic = kit :default
+instrument demung = synth :fm_marimba
+instrument peking = synth :fm_bell
+instrument slenthem = synth :harmonic_bell
 
-let balungan_seed = "60 62 64 67 64 62 60 55"
-voice balungan on balungan_bus = balungan_seed |> laya(2, 1)
+let skeletal_phrase = pattern [
+    "48 ~ 49 ~"
+    "50 ~ 49 48"
+    "49 ~ 51 ~"
+    "50 49 48 ~"
+    "48 ~ 50 51"
+    "52 ~ 51 49"
+    "50 ~ 49 47"
+    "48 ~ ~ ~"
+]
+
+voice cycle on colotomic = punctuation(:colotomy_gendhing, strength=0.76)
+voice low_points on slenthem = pattern [
+    "43 ~ ~ ~"
+    "45 ~ ~ ~"
+    "44 ~ ~ ~"
+    "43 ~ ~ ~"
+    "43 ~ ~ ~"
+    "44 ~ ~ ~"
+    "42 ~ ~ ~"
+    "43 ~ ~ ~"
+]
+voice middle_line on demung = skeletal_phrase |> phrase(:breathe, 8, 0.14)
+voice dense_line on peking = skeletal_phrase
+    |> laya(numerator=2, denominator=1)
+    |> transpose(5)
+    |> phrase(:swell, 8, 0.22)
+
+param slenthem.gain = 0.58
+param slenthem.pan = -0.18
+param demung.gain = 0.54
+param demung.pan = 0.08
+param peking.gain = 0.31
+param peking.pan = 0.30
+
+send room : reverb decay=2.2 damping=0.68 width=0.78 predelay_ms=14 mix=1.0
+send slenthem -> room amount=-20
+send demung -> room amount=-24
+send peking -> room amount=-18
+
+section 'fixed-cycle elaboration' bars 0..8 voices all

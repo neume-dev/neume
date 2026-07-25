@@ -1,0 +1,36 @@
+@title 'A minor fugue: MIDI effects gallery'
+@composer 'Neume documentation'
+@bpm 92
+@bars 4
+@meter 4/4
+@seed 37
+
+instrument clavier = synth :epiano
+
+let subject = pattern [
+    "a4 [c5 b4] c5 [d5 e5]"
+    "e5 [d5 c5] b4 [a4 g4]"
+    "a4 [b4 c5] d5 e5"
+    "[d5 c5] b4 a4 a4"
+]
+
+# Five consecutive hearings make each event transformation audible.
+#
+# Naming the three multi-step chains keeps their musical jobs visible.
+lens dynamic_touch = __in__ |> phrase(:breathe, 4, 0.16) |> accent([8, -3, 2, -2], 480, 0.65) |> velocity_arc(0, 4, 2, 0.76)
+lens timing_touch = __in__ |> push_pull([(0, -3), (1, 2), (2, -2), (3, 2)], 480) |> humanize(2, 2, 41)
+lens ornament_touch = __in__ |> grace(0.14, 2, 30, 24, :above, 43) |> approach(0, 30, 56, 30, 1, -1)
+
+let dry = subject
+let pitch_and_register = subject |> transpose(7) |> octave(-1)
+let dynamics = subject |> dynamic_touch
+let timing = subject |> timing_touch
+let ornaments = subject |> ornament_touch
+
+voice effect_gallery on clavier = dry >> pitch_and_register >> dynamics >> timing >> ornaments
+
+param effect_gallery.gain = 0.40
+param effect_gallery.cutoff = 3400
+param effect_gallery.amp_release = 0.16
+
+section 'five hearings' bars 0..20 voices all

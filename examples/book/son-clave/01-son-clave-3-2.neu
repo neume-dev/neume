@@ -1,10 +1,40 @@
-@title 'Son clave: 3-2 orientation'
-@bpm 96
-@meter 4/4
-@bars 1
+@title 'Son 3-2: a four-bar ensemble seed'
+@composer 'Neume documentation'
+@bpm 94
+@bars 4
+@cycle :son_clave_3_2
 
-bus clave @ ch=10 : synth 'default'
+instrument bass = synth :deep_bass
+instrument tres_guide = synth :micro_pluck
+percussion clave = kit :default
+percussion maracas = kit :default
 
-voice son_clave on clave = "" |> punctuate(:son_clave_3_2)
+let maraca_eighths = "sh sh sh sh sh sh sh sh"
 
-section 'cycle' bars 0..1 voices [son_clave]
+lens four_bar_breath = __in__ |> phrase(:breathe, 4, 0.12)
+
+voice son_clave on clave = punctuation(:son_clave_3_2) |> repeat(4)
+voice maraca_flow on maracas = maraca_eighths |> laya(numerator=2, denominator=1) |> repeat(4) |> four_bar_breath
+voice bass_tumbao on bass = pattern [
+    "~ ~ ~ g2 ~ ~ f2 ~"
+    "~ ~ ~ c3 ~ ~ g2 ~"
+    "~ ~ ~ d3 ~ ~ c3 ~"
+    "~ ~ ~ g2 ~ ~ c3 ~"
+]
+voice guajeo on tres_guide = pattern [
+    "~ e4 g4 ~ ~ c5 ~ e4 ~ g4 ~ c5 ~ g4 e4 ~"
+    "~ a4 c5 ~ ~ f5 ~ c5 ~ a4 ~ c5 ~ a4 f4 ~"
+    "~ b4 d5 ~ ~ g5 ~ d5 ~ b4 ~ d5 ~ b4 g4 ~"
+    "~ e4 g4 ~ ~ c5 ~ g4 ~ e4 ~ d4 e4 g4 ~"
+] |> four_bar_breath
+
+param bass.gain = 0.72
+param bass.cutoff = 420
+param tres_guide.gain = 0.46
+param tres_guide.pan = -0.22
+param tres_guide.reverb_send = 0.10
+param clave.gain = 0.84
+param maracas.gain = 0.42
+param maracas.pan = 0.28
+
+section 'canto seed' bars 0..4 voices all

@@ -1,82 +1,113 @@
-# 2. Four Roles and the Ngempat Boundary
+# 2. Weave Four Computational Threads
 
-Time budget: about thirty minutes.
+Time budget: about forty-five minutes.
 
-You will use Neume's four-role `kotekan_empat` scheme. The central lesson is semantic discipline: a four-way phase partition is not the same thing as the ngempat model of pitch interweaving documented by Balinese music researchers.
+`Four Threads, One Flower` distributes each evolving eight-pulse source among
+four electronic lanes. The slower core and final boundary prevent the result
+from becoming an abstract phase test. The lesson is both compositional and
+semantic: Neume's four-role scheme is useful, but it is not the documented
+ngempat practice.
 
-## What the source says about ngempat
+## Keep ngempat larger than the numeral four
 
-Christiana and Adi's [ISBI Bandung study](https://jurnal.isbi.ac.id/index.php/Prosiding/article/download/3167/1787) distinguishes ngempat and neluin as broad models. Ngempat involves four-note material, while neluin involves three-note material. The paper goes on to discuss patterned motifs, relations to the core melody, alternating and shared strokes, harmonic relationships, dynamics, instrumental resources, and garap.
+Christiana and Adi's
+[ISBI study](https://jurnal.isbi.ac.id/index.php/Prosiding/article/download/3167/1787)
+discusses ngempat and neluin as pitch and *garap* models involving four-note
+and three-note material. Their account includes motivic vocabulary,
+relationship to the pokok or bantang gending, alternating and shared attacks,
+harmonic relation, dynamics, instrumental resources, musical space, and
+aesthetic judgment.
 
-That description is about more than the number of performers or scheduler lanes. “Empat” means four, but the shared numeral does not make every four-part algorithm an implementation of ngempat.
+`kotekan_empat` does none of that. It maps phases 0/4, 1/5, 2/6, and 3/7 to
+four named outputs. “Empat” is mnemonic for the number of lanes; it does not
+turn the algorithm into ngempat.
 
-Neume's `kotekan_empat` currently takes one eight-phase source and distributes its phases across four names. It does not analyze four-note pitch material. It does not choose notes from a pokok or bantang gending. It does not implement ngempat-ngempyung harmony. Its exact, defensible name is “the registered four-role phase partition.”
+## Read and play the composition
 
-## Write the canonical program
-
-Canonical file: [`examples/book/balinese/02-four-role-partition.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/book/balinese/02-four-role-partition.neu)
+Canonical file:
+[`examples/book/balinese/02-four-role-partition.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/book/balinese/02-four-role-partition.neu)
 
 ```neume
 {{#include ../../../../examples/book/balinese/02-four-role-partition.neu}}
 ```
 
-Schedule it:
+Play it:
 
 ```text
-cargo run -p neume-cli -- parse examples/book/balinese/02-four-role-partition.neu
+cargo run --release -p neume-cli -- play examples/book/balinese/02-four-role-partition.neu
 ```
 
-The program is intentionally redundant at the voice level. Each voice shows the same source, same scheme, and distinct role. This makes the partition inspectable without introducing a second mechanism.
+On the first pass, listen to the composite sparkle. On the second, choose one
+position in the stereo field and hear that its stream contains only two
+attacks per bar. On the third, follow `core_path` and the final long bell.
 
-## Inspect the registered partition
+## Trace one bar through the scheme
 
-The four roles select:
+Every `flower_*` binding is constructed as one explicit bar. Four `role`
+lenses derive four sparse views:
 
-| Role | Retained phases | Retained pitches in this source |
+| Role | Registered phases | Stereo area |
 | --- | --- | --- |
-| `polos_a` | 0, 4 | 60, 67 |
-| `sangsih_a` | 1, 5 | 62, 69 |
-| `polos_b` | 2, 6 | 64, 71 |
-| `sangsih_b` | 3, 7 | 65, 72 |
+| `polos_a` | 0, 4 | far left |
+| `sangsih_a` | 1, 5 | far right |
+| `polos_b` | 2, 6 | center-left |
+| `sangsih_b` | 3, 7 | center-right |
 
-All four sets are disjoint. Their union is the complete eight-phase source. Extensionally, these four phase sets equal the result of a conceptual two-stage split: divide the original into even and odd phases, then divide each set again. The running program does not perform or record that derivation. It calls the registered four-role scheme directly, so the schedule carries the resulting phase membership but no nested-split provenance.
+The four phase sets are disjoint and cover the source. The code repeats this
+derivation for each changing bar, then concatenates like roles into phrase
+lanes. This is more verbose than copying four finished patterns, but it
+retains the facts that all lanes share a source and that one registered
+scheme owns the partition.
 
-Inspect the live registry with:
+Inspect the executable registry:
 
 ```text
 cargo run -p neume-cli -- genres role-schemes show kotekan_empat
 ```
 
-This is particularly important if the scheme evolves. The tutorial describes the implementation shipped with this version, not an eternal definition.
+## Make sparse parts cohere perceptually
 
-## Why use four roles at all?
+Four two-attack lanes can sound like isolated pings. The arrangement gives
+them common direction:
 
-As software, the four-way split is useful for:
+- all derive from the same four source contours;
+- all receive related four-bar swell shapes;
+- paired left/right placement reveals the interleaving;
+- the slower core outlines the same departure and return;
+- one distinct boundary bell closes the phrase.
 
-- assigning complementary phase subsets to distinct buses;
-- comparing the direct partition extensionally with a conceptual nested split;
-- testing that roles cover a complete figure without overlap;
-- giving future ensemble operations explicit inputs;
-- preserving derivation instead of copying four literal mini-notation strings.
+The presets distinguish attacks without implying instruments:
 
-None of those purposes requires claiming ethnographic completeness.
+- `fm_marimba` and `fm_bell` form the outer pair;
+- `micro_pluck` and `glass_bell` form the inner pair;
+- per-bus gain keeps the glassy tails from masking the dry attacks;
+- a short wide room binds the composite while retaining articulation.
 
-The abstraction also creates a clean extension point. A future tradition-specific operation could combine a phase partition with pitch constraints derived from a named core melody, authenticated ngempat or neluin pattern vocabularies, instrument ranges, shared-attack rules, and damping plans. It should build on the role machinery rather than delete it. The current role scheme already solves identity, partition, and composition concerns.
+The result should feel like one changing surface assembled from sparse
+threads. If it sounds like four metronomes, reduce the listening problem:
+solo two adjacent roles, then restore the core, then all four.
 
-## A model-name warning
+## What this composition still cannot say
 
-Names influence users. Because the registry uses `kotekan_empat`, documentation must say what the function does and what it does not do. Renaming the musical concept away would avoid responsibility but also discard the intended connection. Treating the connection as complete would spread misinformation. The better approach is to wire the abstraction, cite the practice, and maintain a visible boundary.
+The source flowers were authored independently of the core. No constraint
+selects pitch material from a bantang gending. There are no shared high-role
+attacks, no documented ngempat pattern, no damping plan, and no paired
+instrument tuning.
 
-For this chapter:
+Vitale's
+[kotekan article](https://gamelan.org/wp-content/uploads/2025/08/v_4_2_Kotekan_the_technique_of_interlocking_parts_in_Balinese_music_Vitale.pdf)
+shows that real patterns involve much more than lane count, including melodic
+direction and pattern-specific relationships. The four-way example should
+therefore be described exactly as an original electronic composition using a
+registered phase partition.
 
-- “four-role partition” refers to the Neume operation;
-- “ngempat” refers to the Balinese pitch and garap model discussed by Christiana and Adi;
-- the program demonstrates the former and makes the gap from the latter explicit.
+## Why preserve the abstraction
 
-## An experiment that reveals the gap
+The role scheme already solves identity, phase ownership, derivation, and
+coverage. A future ngempat-aware operation should build around it with
+sourced pitch vocabularies, shared-attack rules, core-derived constraints,
+instrument ranges, damping, and provenance. Replacing it with four literals
+would make the current sound easier to copy but the future model harder to
+extend.
 
-Listen to each bus separately, then all four together. The merged stream reconstructs the scalar MIDI figure. That result is mathematically neat, but its pitch motion was chosen before any role extraction. The roles exercise no melodic agency.
-
-Now read the [ISBI paper's abstract](https://jurnal.isbi.ac.id/index.php/Prosiding/article/download/3167/1787) again. It says material comes from the main melody and is processed with attention to harmonic system, heterophonic texture, dynamics, instrumental ornamentation, aesthetic taste, technique vocabulary, and available space and time. Nearly every item lies outside the current scheduler rule. The comparison turns a limitation into a concrete design backlog rather than a vague disclaimer.
-
-[Next: put the interlock around a core](./03-core-melody-and-limits.md)
+[Next: develop the core-and-interlock relationship over eight bars](./03-core-melody-and-limits.md)

@@ -11,6 +11,7 @@ Each guide is a focused recipe for a specific task. They assume you have read [T
 ## Working with `.neu` files
 
 - [Parse and evaluate a `.neu` file](./parse-and-evaluate.md)
+- [Write idiomatic `.neu` source](./write-idiomatic-source.md)
 - [Apply lenses to a voice](./apply-lenses.md)
 - [Write an effect chain](./write-effect-chain.md)
 - [Compose genres with the pushout algebra](./compose-genres.md)

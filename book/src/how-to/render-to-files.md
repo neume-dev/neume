@@ -53,7 +53,7 @@ Writes a Reaper project file with one track per voice. Each track holds a MIDI i
 The audio render goes through `neume play`, not `neume export`:
 
 ```text
-neume play microhouse.neu --render-to /tmp/microhouse.wav --render-seconds 252
+neume play microhouse.neu --output /tmp/microhouse.wav --seconds 252
 ```
 
 The 16-bit stereo 48 kHz WAV is the offline render of the full live runtime: synth voices, plugin chains, FX sends, mixer, master limiter. Useful for streaming masters or LUFS analysis (`neume meter --master /tmp/microhouse.wav`).

@@ -29,7 +29,7 @@ The transport keys are designed to work from any focus, including when the curso
 
 Press F5. The transport starts. The status line's bar counter advances. As the playhead crosses bar 8, the source pane lights up the `voice sub on sub = ...` line in a brighter colour: that is the playback highlight, computed by [`neume_tui::playback_highlight`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-tui/src/playback_highlight.rs) from the schedule and the active language view. For the mini-string atoms (the drum atoms and the bass atoms) the highlight is finer-grained still: the individual sixteenth token being played right now is highlighted, in the manner of Strudel [@roos2023strudel].
 
-When the transport reaches bar 32 the pad enters; the `voice pad on pad = ...` line lights up. When you cross bar 48 the kick / sub / clap / perc lines all go dim simultaneously (the first breakdown). At bar 56 they come back on. The visual map of the arrangement plays back at you in real time.
+When the transport reaches bar 32 the pad enters; the `voice pad on pad = ...` line lights up. At bar 48 the kick, clap, stab, and upper-percussion lines go dim for the first breakdown while the sub line remains active. At bar 56 the removed layers return. The visual map makes the continuous root anchor easy to distinguish from an accidental dropout.
 
 ## Inspectors
 
@@ -45,7 +45,7 @@ The TUI carries five inspector overlays. Each is a function-key toggle:
 
 The corresponding Alt-Shift chord (`Alt-Shift-S` spectrum, `Alt-Shift-L` LUFS, `Alt-Shift-W` scope, `Alt-Shift-P` preset picker, `Alt-Shift-M` MIDI monitor) is the alternate binding for terminals that intercept function keys.
 
-Open F11 during the first breakdown (bars 48-55). The short-term LUFS reading should drop by roughly 4 to 6 dB when the kick / sub / clap / perc rest, then spring back up at bar 56. Open F10 during the main section to watch the supersaw drone fill the spectrum above 2 kHz and the FM stab pop the 4-8 kHz bell tine.
+Open F11 during the first breakdown (bars 48-55). The short-term LUFS reading should fall when the kick, clap, stab, and upper percussion rest, but the low-frequency meter should continue moving because the sub never stops. At bar 56 the transient layers return. Open F10 during the main section to watch the supersaw drone fill the spectrum above 2 kHz and the FM stab pop the 4-8 kHz bell tine.
 
 ## Language-view switching
 
@@ -112,10 +112,10 @@ The `--track-name pad` example selects just the pad voice for the Lilypond expor
 The CLI `play` command can write an offline 16-bit stereo WAV instead of opening an audio device:
 
 ```text
-cargo run --release -p neume-cli -- play examples/work/microhouse.neu --render-to /tmp/microhouse.wav --render-seconds 252
+cargo run --release -p neume-cli -- play examples/work/microhouse.neu --output /tmp/microhouse.wav --seconds 252
 ```
 
-`--render-seconds 252` covers the full 128 bars at 122 BPM (128 × $\frac{60}{122} \cdot 4 \approx 251.8\,\mathrm{s}$, plus a one-second tail). The render runs in tight-loop mode at 48 kHz with a 512-frame block size and writes the WAV directly.
+`--seconds 252` covers the full 128 bars at 122 BPM (128 × $\frac{60}{122} \cdot 4 \approx 251.8\,\mathrm{s}$, plus a one-second tail). The render runs in tight-loop mode at 48 kHz with a 512-frame block size and writes the WAV directly.
 
 ## Measuring the mix
 

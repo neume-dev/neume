@@ -15,7 +15,7 @@
 # The Prophet 5 V VST3 class id below was captured from the bundle on
 # disk via `neume plugin-list`; parameter names came from
 # `neume plugin-params`. The full parameter fixture is checked in at
-# `examples/dsl/fugue_a_minor_prophet5_params.txt`.
+# `examples/integrations/vst3/prophet5-fugue/parameters.txt`.
 
 bus prophet_soprano : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63' preset '/Users/aaron/Music/Ableton/User Library/Presets/Instruments/Arturia/angle-basin-lead-core.vstpreset'
 bus prophet_alto    : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63'
@@ -64,7 +64,9 @@ param prophet_bass.'Filter Envelope Modulation'    = ramp(from=0.35, to=0.70, ov
 
 # ── Theory: subjects, countersubjects, episodes ──────────────────
 #
-# Identical to `fugue_a_minor.neu`. Only the bus bindings change.
+# This routing study retains the unornamented score from which the
+# executable book fugue was developed. The current built-in-synth
+# tutorial lives at `examples/book/fugue/04-complete-fugue.neu`.
 
 let subj = "a4 [c5 b4] c5 [d5 e5] e5 [d5 c5] b4 [a4 g4] a4 [b4 c5] d5 e5 [d5 c5] b4 a4 a4"
 

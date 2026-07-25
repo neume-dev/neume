@@ -1,6 +1,9 @@
 # Bus targets and routing
 
-A `bus` declaration binds a name to a *target*: the destination where the bus's events flow. Targets fall into two families: synthesis targets (the built-in synth, or a CLAP / VST3 plugin) and routing targets (external MIDI or OSC).
+A target is the destination where a voice's events flow. Use typed
+`instrument` and `percussion` declarations for the built-in synth; use a
+`bus` when the target is external, plugin-hosted, explicitly channel-pinned,
+or a projection.
 
 This page covers the five target forms plus the routing surface (`send`, `route`, `group`).
 
@@ -19,17 +22,23 @@ The optional `@ KEY=VAL,...` attribute block lives between the name and the colo
 
 The `osc` target additionally reads `host` and `port` attributes (see below).
 
-### `synth`
+### Built-in `synth` and `kit`
 
 ```neume
-bus drums : synth                       -- default preset
-bus pad   : synth 'warm_pad'            -- named preset
-bus drums @ ch=10 : synth 'default'     -- on MIDI channel 10 (the drum channel)
+instrument pad = synth :warm_pad
+percussion drums = kit :default
+voice preview with synth :pluck = "c4 e4 g4 c5"
 ```
 
-Routes the bus through the built-in synth. The optional preset string is one of the names in [Reference: built-in synth presets](./synth-presets.md). Without a preset, the bus uses the channel's default voice (set at engine init).
+`instrument` routes pitched events through a named synth preset.
+`percussion` routes named strokes and drum aliases through the kit. An inline
+`with` target is private to one voice. The optional preset symbol is one of
+the names in [Reference: built-in synth presets](./synth-presets.md) and
+defaults to `:default`.
 
-The built-in synth listens for the magic `ch=10` attribute: any bus on channel 10 is interpreted as drums (routed through `crates/neume-synth/src/drums.rs`, regardless of the named preset). Other channels go through the channel's tonal voice.
+The type communicates musical intent directly: percussion does not
+participate in pitch-frame quantization, while an instrument does. The
+lowering pass handles the runtime channel assignment.
 
 ### `vst3`
 
@@ -94,7 +103,7 @@ bus NAME = EXPR
 The bus *is* the output of an expression, typically a lens chain over another bus or a stack of buses. Useful for creating named sub-mixes or post-effect taps:
 
 ```neume
-bus drums : synth 'default' @ ch=10
+percussion drums = kit :default
 bus master = drums |> bus_comp
 ```
 
@@ -156,11 +165,14 @@ Maps a value or modulator to a host parameter. `HOST` is a voice, bus, send, or 
 
 ```neume
 param pad.'Cutoff'  = lfo(rate=0.061, depth=0.020, center=0.040)
-param sub.gain      = lfo(rate=2.033, depth=0.18, center=0.74, shape=saw)
+param sub.gain      = lfo(rate=2.033, depth=0.120000, center=0.493333, shape=saw)
 param prophet.'Resonance' = 0.5
 ```
 
 When the parameter is named with non-identifier characters (quotes, slashes), wrap in single-quoted string literal: `param send.'Dry/Wet' = 0.32`.
+LFO `center` and `depth` are normalized against the target parameter's
+declared range; constants use plain units. The sub example realizes a direct
+gain range of `0.56..0.92` because synth gain spans `0.0..1.5`.
 
 ## See also
 

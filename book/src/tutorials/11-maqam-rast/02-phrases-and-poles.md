@@ -1,82 +1,56 @@
-# 2. Write phrases around structural poles
+# 2. Put a generator in a subordinate role
 
-This chapter turns a scale probe into four short phrases. The goal is to hear
-areas of emphasis and return, not to maximize pitch variety.
+`mode_walk` is useful software machinery, but it does not know sayr. This
+chapter lets you hear that limitation without asking the generator to carry
+the composition.
 
-## Load the phrase study
+## Play authored line and shadow
 
-Open `examples/book/maqam-rast/03-phrases.neu`:
+```text
+cargo run -p neume-cli -- play examples/book/maqam-rast/02-directed-walk.neu
+```
+
+Follow the louder plucked line first. It establishes the lower region,
+pauses, reaches `^5`, and returns through an authored cadence. On the second
+pass, follow the quiet right-panned breath-like shadow.
 
 ```neume
-{{#include ../../../../examples/book/maqam-rast/03-phrases.neu}}
+{{#include ../../../../examples/book/maqam-rast/02-directed-walk.neu}}
 ```
 
-Render it:
+## Separate constraint from course
+
+The foreground uses a visible `pattern` whose repetitions, rests, and
+arrivals are chosen by the author. The shadow uses:
 
 ```text
-cargo run -p neume-cli -- play examples/book/maqam-rast/03-phrases.neu \
-  --output /tmp/rast-phrases.wav
+mode_walk(:rast, steps=12, step=2)
 ```
 
-The mini string contains four groups of eight events, one group for each
-one-bar phrase. Whitespace does not add musical structure by itself; count
-the events when locating the intended phrase boundaries for an edit.
+The root `@seed 19` makes its result reproducible, and the Rast frame keeps its
+pitches on the registered carrier. Neither property supplies a narrative.
+MaqamWorld describes
+[sayr](https://www.maqamworld.com/en/maqam.php) as the melodic course inside
+a framework that also includes habitual phrases, modulation, ornamentation,
+intonation, and aesthetics. A random direction decision has no memory of an
+earned arrival or qafla.
 
-## Phrase 1: establish the lower area
+That is why `shadow.gain = 0.13`: the generator contributes a faint,
+repeatable counter-presence while the authored line controls form. The
+`hollow_flute` preset has a slower attack and longer release than the
+`micro_pluck`, separating roles without pretending to be a nay. Pan and a
+larger room send push it behind the foreground.
 
-The first eight events move away from the tonic and return toward it. Repeat
-the rendered bar several times. The limited ambitus is intentional:
-MaqamWorld defines a
-[jins as a three-, four-, or five-note melodic unit](https://www.maqamworld.com/en/jins.php),
-not as an arbitrary slice of a global scale. The tutorial cannot teach the
-full vocabulary of Jins Rast, but it can teach you to compose locally before
-expanding the range.
+## Run the counterfactual
 
-## Phrase 2: approach the secondary pole
+Raise `shadow.gain` to `0.65` in a scratch copy. The legal notes now compete
+with the phrase and expose the walk's lack of rhetorical timing. Restore the
+gain. Then change the seed: the software remains reproducible under the new
+seed, but the composition's authored cadence still supplies the only
+deliberate return.
 
-The second bar reaches farther upward. Rast commonly places an upper jins
-from its fifth-degree region; the
-[Rast page](https://www.maqamworld.com/en/maqam/rast.php) describes upper
-Rast or Nahawand alternatives. Neume's current `rast` frame records one
-computational view. It does not select a modulation for you.
+You can use a walk to test a frame or propose raw material. The workflow is:
+generate, listen, select, rewrite, and take responsibility for the result.
+Do not rename a constrained random stream "sayr."
 
-Treat the upper arrival as a question. Do not fill every event with a new
-pitch. Repetition and return make the pole audible.
-
-## Phrase 3: remain above before descending
-
-The third bar starts in the upper area rather than leaping there halfway
-through. This is the first moment the study asks the listener to hear two
-regions in relation.
-
-The word *ghammaz* is useful here because it names more than "scale degree
-five." It is a point of melodic emphasis and a common place for a new jins to
-begin. That function is why `ModalFrame` stores structural roles separately
-from its ordered degree lists.
-
-## Phrase 4: cadence by reduction
-
-The last bar contracts the range and returns. A good exercise is to edit only
-its final four source pitches, render again, and compare:
-
-- a direct descent can sound conclusive but generic;
-- circling the tonic can strengthen return;
-- ending above the tonic leaves the four-bar unit open.
-
-Keep the original file intact and make experiments in `examples/work/`.
-
-## Verify after editing
-
-Use both the parser and scheduler:
-
-```text
-cargo run -p neume-cli -- parse examples/book/maqam-rast/03-phrases.neu
-cargo test -p neume-dsl --test book_examples
-```
-
-Passing the test means the syntax, registry lookup, tuning, modal lens, and
-schedule agree. It does not certify idiomatic phrasing. For that, compare your
-result with recordings and seek feedback from musicians who practice the
-tradition.
-
-Continue to [Compare contour with a directed walk](./03-direction-and-sayr.md).
+Next, [write question, ghammaz, and qafla](03-direction-and-sayr.md).

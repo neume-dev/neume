@@ -1,7 +1,60 @@
-@title "Javanese colotomic cycle study"
-@bpm 72
-@bars 1
+@title "At the Gongan Boundary"
+@bpm 76
+@bars 8
+@tuning :slendro
 
-bus colotomic @ ch=10 : synth 'default'
+# Electronic stand-ins: the presets separate low, middle, and high-density
+# roles; they do not emulate a tuned Javanese ensemble.
+percussion colotomic = kit :default
+instrument slenthem = synth :fm_bell
+instrument saron = synth :fm_marimba
+instrument bonang = synth :fm_bell_chain
 
-voice cycle on colotomic = "" |> punctuate(:colotomy_gendhing)
+voice cycle on colotomic = punctuation(:colotomy_gendhing, strength=0.82)
+
+voice low_skeleton on slenthem = pattern [
+    "43 ~ ~ ~"
+    "44 ~ ~ ~"
+    "45 ~ ~ ~"
+    "44 ~ ~ ~"
+    "43 ~ ~ ~"
+    "42 ~ ~ ~"
+    "44 ~ ~ ~"
+    "43 ~ ~ ~"
+] |> phrase(:breathe, 8, 0.18)
+
+voice middle_skeleton on saron = pattern [
+    "48 49 50 49"
+    "48 50 51 50"
+    "49 50 52 51"
+    "50 49 48 47"
+    "48 50 51 53"
+    "52 51 50 49"
+    "50 52 51 49"
+    "48 47 49 48"
+] |> phrase(:swell, 8, 0.16)
+
+voice high_anticipation on bonang = pattern [
+    "~ ~ 54 55"
+    "~ 55 ~ 56"
+    "~ ~ 56 57"
+    "~ 55 54 ~"
+    "~ 56 58 57"
+    "~ ~ 57 56"
+    "~ 56 55 54"
+    "~ 54 53 ~"
+] |> phrase(:swell, 8, 0.24)
+
+param slenthem.gain = 0.68
+param slenthem.pan = -0.12
+param saron.gain = 0.56
+param saron.pan = 0.10
+param bonang.gain = 0.38
+param bonang.pan = 0.28
+
+send pendhapa : reverb decay=2.8 damping=0.62 width=0.72 predelay_ms=18 mix=1.0
+send slenthem -> pendhapa amount=-18
+send saron -> pendhapa amount=-22
+send bonang -> pendhapa amount=-16
+
+section 'one-gongan arc' bars 0..8 voices all

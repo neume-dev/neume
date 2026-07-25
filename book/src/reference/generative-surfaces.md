@@ -8,12 +8,18 @@ output behavior.
 
 | Surface | Signature | Registry or carrier | Result |
 | --- | --- | --- | --- |
-| punctuation | `punctuate(:name, strength?)` | `PUNCTUATIONS` | stroke-labelled `Pattern<MidiEvent>` |
+| punctuation | `punctuation(:name, strength=1.0)` | `PUNCTUATIONS` | stroke-labelled `Pattern<MidiEvent>` |
+| explicit hits | `hits([phases], pitch=:name, velocity=V, steps=N)` | named stroke / drum resolver | cyclic onset pattern |
 | Euclidean rhythm | `euclid(k, n, rot?, note?, vel?)` | `OnsetSet<n>` realization | maximally even cyclic onset pattern |
 | onset mask | `onsets(mask, note?, vel?)` | bit mask with `N <= 64` | cyclic onset pattern |
 
-`strength` defaults to `1.0`. Euclidean `rot` defaults to `0`. Optional note
-and velocity values use the registered lens defaults when omitted.
+`punctuation` is a source constructor: it does not need `"" |>`. `strength`
+defaults to `1.0`. `hits` uses one-based phase numbers so they match the
+counts musicians write and say; `steps` defaults to the active meter's pulse
+count. `onsets` remains useful for machine-generated bit masks, while `hits`
+is normally more legible in hand-authored source. Euclidean `rot` defaults to
+`0`. Optional note and velocity values use the registered defaults when
+omitted.
 
 Punctuation names used by the tutorials include:
 
@@ -28,15 +34,19 @@ Punctuation names used by the tutorials include:
 ## Complementary roles
 
 ```text
-role(:scheme, :role)
+voices from SOURCE using roles :SCHEME
+  role :ROLE [as VOICE] on TARGET
+  ...
 ```
 
-The scheduler resolves `scheme` in the role-scheme registry and compiles the
-selected role into the existing interlock lens. Schemes used by the book:
+The scheduler resolves `SCHEME` in the role-scheme registry and compiles each
+selected role into the existing interlock lens. The source is evaluated once.
+Schemes used by the book:
 
 | Scheme | Roles |
 | --- | --- |
 | `kotekan_polos_sangsih` | `polos`, `sangsih` |
+| `kotekan_empat` | `polos_a`, `sangsih_a`, `polos_b`, `sangsih_b` |
 
 Each output is a projection of the same input pattern. Combining all roles
 reconstructs the scheme's occupied phase set when the scheme is complete.
@@ -45,7 +55,7 @@ reconstructs the scheme's occupied phase set when the scheme is complete.
 
 | Surface | Signature | Behavior |
 | --- | --- | --- |
-| laya | `laya(numerator, denominator)` | exact rational density action |
+| laya | `laya(numerator=N, denominator=D)` | exact rational density action |
 | irama | `irama(level)` | registry-backed density level |
 
 Both operate through the existing timing and pattern-lens machinery. The
@@ -55,11 +65,14 @@ cycle anchor remains fixed while event density changes.
 
 | Surface | Signature | Behavior |
 | --- | --- | --- |
-| quantization | `quantize(:frame)` | maps pitches to the nearest directed frame degree |
-| directed walk | `mode_walk(:frame, step?, seed?)` | seeded traversal of ascent/descent carriers |
+| active-frame degree | `^N` in mini notation | resolves the Nth degree through `@scale`, `@root`, and `@tuning` |
+| explicit quantization | `quantize(:frame)` | maps absolute pitches to the nearest directed frame degree |
+| directed walk | `mode_walk(:frame, steps=N, step=1, seed=...)` | constructs a seeded traversal of ascent/descent carriers |
 
-`step` defaults to `1`. A missing explicit seed is derived from the
-composition seed path.
+`steps` controls output density and `step` defaults to `1`. A missing explicit
+seed is derived from `@seed` and the stable composition path. Do not repeat
+the root seed at every call: supply `seed=` only when a local branch
+deliberately needs a different stream.
 
 Frame names used by the book:
 

@@ -11,13 +11,21 @@ The surface borrows from Tidal Cycles [@mclean2010tidal] and Strudel [@roos2023s
 | `bd`, `cp`, `sn`, ... | Drum sample name. Resolved through the drum-alias table (below). |
 | `60`, `38`, `91`, ... | MIDI note number directly. |
 | `c4`, `Bb-1`, `g#3`, `db5` | Pitched note. Case-insensitive letter, optional accidental (`#`, `s`, `b`), required octave (positive or negative). |
+| `^1`, `^2`, `^8`, ... | Degree in the active `@scale`, relative to `@root`; degrees continue across periods. |
 | `~` | Rest. Consumes a slot, emits no event. |
 | `a b c` | Sequence: each top-level token gets `1/N` of the bar (`N` = top-level token count). |
 | `[a b c]` | Subdivision: equally splits the parent's slot among the bracket contents. |
 | `a*N` | Repeat: token plays `N` times within the parent slot. |
 | `a/N` | Slowdown: token consumes `N` parent slots. |
 
-The whole `"..."` string is one bar at the program's `@meter`. With four top-level tokens the bar splits into four quarter notes; with eight, eight; with sixteen, sixteenths. Brackets nest the subdivision further.
+The whole `"..."` string is one bar at the program's `@meter`. With four top-level tokens the bar splits into four quarter notes; with eight, eight; with sixteen, sixteenths. Brackets nest the subdivision further. Put multiple bar strings in a visible `pattern` block rather than concatenating them:
+
+```neume
+voice phrase with synth :pluck = pattern [
+  "^1 ^2 ^3 ^5"
+  "^5 ^4 ^2 ^1"
+]
+```
 
 ## Examples
 
@@ -55,7 +63,29 @@ The full table from `mini.rs`:
 | `sh`, `shaker`, `sk` | 70 | Shaker |
 | `cb`, `cowbell` | 56 | Cowbell |
 
-These aliases resolve only when the destination bus is the drum bus (MIDI channel 10), where the synth engine routes to the drum dispatch in [`crates/neume-synth/src/drums.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-synth/src/drums.rs). On other buses the same names parse as identifiers, not drum aliases.
+These aliases resolve for a `percussion` or inline `kit` target, where the
+synth engine routes to the drum dispatch in
+[`crates/neume-synth/src/drums.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-synth/src/drums.rs).
+On pitched instruments the same names parse as identifiers, not drum aliases.
+
+## Active-frame degrees
+
+With `@scale :rast`, `^1` means Rast's tonic, `^3` means its third registered
+degree, and `^8` means the tonic in the next period. The same mini pattern
+means different pitch material under a different active frame:
+
+```neume
+@root 'C'
+@scale :rast
+@tuning :maqam_24edo
+
+voice answer with synth :pluck = "^1 ^2 ^3 ^4 ^5 ^4 ^3 ^1"
+```
+
+Degree notation is semantic: it selects a frame coordinate before tuning
+realization. It is not shorthand for twelve-tone semitone arithmetic.
+Numeric MIDI notes and scientific pitch atoms remain available when absolute
+coordinates are the point of the example.
 
 ## Pitched notes
 

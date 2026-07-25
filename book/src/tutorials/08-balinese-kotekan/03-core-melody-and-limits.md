@@ -1,93 +1,130 @@
-# 3. Put the Interlock Around a Core
+# 3. Develop Core and Interlock Together
 
-Time budget: about thirty-five minutes.
+Time budget: about fifty minutes.
 
-You will add a separate, slower core voice beside the two complementary role streams. This corrects one common analytical mistake while exposing the next modeling challenge: the current role scheme does not derive its pitches from that core.
+`River Flash` is the final Balinese-informed composition. It expands the
+core-and-interlock idea across eight bars: low cycle points orient the form,
+the core rises and returns, complementary flowers recur in a changed order,
+the high texture crests in bar 6, and long bells mark opening, midpoint, and
+close.
 
-## The core is not the interlock
+## Research the ensemble relationship
 
-Vitale's [article on gong kebyar kotekan in the American Gamelan Institute's *Balungan*](https://gamelan.org/wp-content/uploads/2025/08/v_4_2_Kotekan_the_technique_of_interlocking_parts_in_Balinese_music_Vitale.pdf) warns that beginning listeners can mistake the prominent fast figuration for a piece's basis. In the repertoire he analyzes, kotekan is generally a detailed elaboration around a slower core melody, meeting it at important points and moving around it elsewhere.
+Vitale's
+[kotekan article](https://gamelan.org/wp-content/uploads/2025/08/v_4_2_Kotekan_the_technique_of_interlocking_parts_in_Balinese_music_Vitale.pdf)
+warns listeners not to mistake prominent rapid figuration for the underlying
+core. In the gong kebyar practice he analyzes, kotekan generally elaborates a
+slower melody, meeting important tones while moving around them elsewhere.
 
-The [ISBI study](https://jurnal.isbi.ac.id/index.php/Prosiding/article/download/3167/1787) similarly says polos and sangsih are guided by the path of the pokok or bantang gending and that tonal material is obtained from the main melody. These sources differ in analytical vocabulary and scope, but both reject an isolated speed pattern as a sufficient model.
+Bakan's
+[“Lessons from a World”](https://music.arts.uci.edu/abauer/148_2018/readings/Bakan-Lessons-From-A-World.pdf)
+similarly describes the composite as flowers around pokok. The
+[Eastman School's Jaya Semara rehearsal archive](https://www.esm.rochester.edu/gamelan/members/jaya-semara/)
+is useful because it separates teaching recordings for pokok, polos, and
+sangsih before presenting larger runs. That practical separation inspired
+the listening sequence below.
 
-This chapter therefore gives the core its own voice.
+## Read and play the finished composition
 
-## Write the canonical program
-
-Canonical file: [`examples/book/balinese/03-core-and-interlock.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/book/balinese/03-core-and-interlock.neu)
+Canonical file:
+[`examples/book/balinese/03-core-and-interlock.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/book/balinese/03-core-and-interlock.neu)
 
 ```neume
 {{#include ../../../../examples/book/balinese/03-core-and-interlock.neu}}
 ```
 
-Validate and schedule it:
+Play:
 
 ```text
-cargo run -p neume-cli -- parse examples/book/balinese/03-core-and-interlock.neu
+cargo run --release -p neume-cli -- play examples/book/balinese/03-core-and-interlock.neu
 ```
 
-The four-event core moves at half the event density of the eight-event elaboration. The two role voices divide the elaboration into complementary phases exactly as in chapter 1.
+Or render:
 
-## What improved
-
-The program no longer implies that the fast figure is the only musical layer. The lower-register `core_melody` is independently visible, audible, routable, and inspectable. The source also distinguishes `core` from `elaboration` before role extraction.
-
-This makes a useful three-layer diagram:
-
-| Layer | Source | Transformation |
-| --- | --- | --- |
-| Core | four MIDI events | none |
-| Polos study | eight-event elaboration | even phase selection |
-| Sangsih study | same elaboration | odd phase selection |
-
-The two role outputs reconstruct their own source. They do not reconstruct the core.
-
-## What remains false if overstated
-
-The elaboration was typed independently. Neume did not derive it from `core`. No constraint makes its important points meet the core, no pitch operation implements ngempat or neluin, and no phrase rule responds to the path of a bantang gending. Calling the result “core-derived kotekan” would therefore be inaccurate.
-
-The pitches are twelve-tone equal-tempered MIDI values. They do not model a specific Balinese ensemble's tuning. The separate channels do not model pengumbang and pengisep pairs or their acoustic beating. The synth envelope does not model one-hand striking and other-hand damping on gangsa. The fixed 132 BPM does not model kebyar's dynamic tempo changes. The program has no reong, kendang, gong structure, shared attacks, dynamics, or authenticated compositional context.
-
-These omissions are why the title says “study.”
-
-## A path to a stronger abstraction
-
-The next implementation should not delete `role` and write two finished patterns. It should wire additional abstractions around the existing role extraction. A plausible design would:
-
-1. accept a named and sourced core melody;
-2. derive a legal pitch field or candidate elaboration from that core;
-3. choose a documented pattern vocabulary with explicit regional and repertorial scope;
-4. assign complementary onsets through a `RoleScheme`;
-5. support shared attacks where the vocabulary calls for them;
-6. attach instrument range, tuning-pair, and damping information;
-7. check convergence at structurally important points;
-8. retain provenance so a user can inspect every decision.
-
-The current scheduler already solves part of step 4. Preserving it keeps the future design modular and testable.
-
-The [ISBI paper's method and results](https://jurnal.isbi.ac.id/index.php/Prosiding/article/download/3167/1787) also suggest that a robust model cannot be inferred from labels alone. The authors use observation, repeated listening, participation, interviews with performers and scholars, and analysis of recorded compositions. Software design for the stronger abstraction should likewise involve practitioners and authenticated examples.
-
-## Keep the Indonesian traditions distinct
-
-You may notice that Vitale describes a low-to-high layered structure and uses the analytical word “colotomic” in discussing Balinese music. That broad analytical resemblance does not authorize importing Neume's `colotomy_gendhing` registry, which is explicitly a Javanese gendhing scaffold. Nor does the existence of tempo-density relationships authorize applying Neume's Javanese-named `irama` lens to label this Balinese exercise.
-
-In this tutorial:
-
-- the core and elaboration are separate sources;
-- polos and sangsih are named complementary roles;
-- no Javanese gendhing, gongan, laya, or irama claim is made.
-
-The distinction protects both tutorials from becoming a generic Southeast Asian percussion model.
-
-## Completion exercise
+```text
+cargo run --release -p neume-cli -- play examples/book/balinese/03-core-and-interlock.neu --output /tmp/river-flash.wav
+```
 
 Listen in four passes:
 
-1. core only;
-2. polos study only;
-3. sangsih study only;
-4. all three voices.
+1. follow the lowest attacks and long boundary bells;
+2. follow the two-note-per-bar core;
+3. hear only the left/right gaps of the complementary pair;
+4. hear the full texture grow toward bar 6 and clear toward the final tone.
 
-Write down which relationships the source guarantees and which you merely hear because of the chosen pitches. The guaranteed relationships are phase membership, complementarity, and the separate core layer. Any claim about authentic pitch organization, instrument technique, or repertory needs evidence and a stronger model.
+## Build a form from recurring flowers
 
-Then listen to Balinese performers and attend to attacks, damping, paired tuning, dynamics, and how the elaboration relates to the slower musical path. The difference between that experience and this deterministic MIDI study is not a failure to hide. It is the most important result of the tutorial.
+Four one-bar sources supply contrasting contours. Each is passed separately
+through the `kotekan_polos_sangsih` role scheme. The eight-bar voices order
+the resulting fragments as A–B–C–D, then A–C–B–D.
+
+That order creates memory without exact repetition. The first half introduces
+the materials; the second revisits them with the middle pair exchanged. Both
+halves end with D, whose repeated final pitch points toward the lower return.
+
+The registered complementarity remains local to each bar because every source
+is built with `bar(...)` before role derivation. Concatenation happens only
+after the two roles exist.
+
+## Coordinate density, dynamics, and register
+
+The layers are intentionally stratified:
+
+| Layer | Density | Register and function in this miniature |
+| --- | --- | --- |
+| `low_cycle` | one attack every half or whole bar | broad eight-bar orientation |
+| `core_path` | two potential attacks per bar | audible slower melodic path |
+| `polos_part` / `sangsih_part` | four attacks each per bar | complementary upper surface |
+| `cycle_boundary` | three long tones in eight bars | opening, midpoint, and close |
+
+`velocity_arc(0, 8, 6, ...)` gives both complementary parts a late peak. Their
+minimum scales differ slightly so one lane does not mask the other. This
+dynamic arc, changed fragment order, and final thinning make the piece a form
+rather than an endlessly looped interlock.
+
+## Use runtime-supported sound shaping
+
+The presets and parameters are role-sensitive electronic choices:
+
+- `harmonic_bell` gives the lowest layer a decaying center;
+- `fm_marimba` makes the core clear beneath denser parts;
+- `micro_pluck` gives polos a short transient;
+- `fm_bell` gives sangsih a contrasting bright tail;
+- `evolving_bell` reserves a longer gesture for boundaries.
+
+Polos has a slow normalized cutoff LFO. Its `depth` and `center` lie in the
+runtime's normalized 0–1 modulation domain and are rescaled to the patch's
+cutoff range. Static gain and pan keep the complementary streams distinct.
+A short damped courtyard reverb receives each bus at a role-specific level.
+
+None of this models a Balinese courtyard, gangsa spectra, or paired tuning.
+The [Grinnell gangsa entry](https://omeka-s.grinnell.edu/s/MusicalInstruments/item/3437)
+describes an acoustic reality of bright sustained bars and exact hand
+damping. A filter LFO and note duration are not that gesture.
+
+## State the remaining derivation gap
+
+The high flowers and `core_path` were composed to have compatible broad
+contours, but Neume did not derive one from the other. There is no executable
+guarantee that important kotekan pitches converge with a pokok, no ngempat or
+neluin pitch logic, no pattern vocabulary, no shared attacks, and no
+instrument-range checking.
+
+Christiana and Adi's
+[ISBI study](https://jurnal.isbi.ac.id/index.php/Prosiding/article/download/3167/1787)
+shows the richer design space: pitch system, patterned motifs, relation to the
+main melody, heterophonic texture, dynamics, ornament, technique, and
+available time all participate in *garap*.
+
+## Completion and responsible next step
+
+The composition succeeds if you can follow the core through the bright
+surface and feel the final boundary as a consequence of the preceding
+dynamic and registral arc.
+
+A stronger implementation should accept sourced core material, derive a legal
+pitch field, select a documented pattern vocabulary with regional and
+repertorial scope, use the existing role scheme for complementary onset
+ownership, permit shared attacks, and validate convergence and instrumental
+range. It should add those abstractions through collaboration with
+practitioners—not hide the gaps behind a more convincing sample library.

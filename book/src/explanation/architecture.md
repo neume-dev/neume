@@ -81,7 +81,7 @@ The audio callback is the only thread that touches audio buffers; all command fl
 
 ### Stage 6: render or play
 
-`neume play` opens the default audio output via cpal and pumps audio until Ctrl-C. `neume play --render-to PATH.wav` swaps the audio device for an offline WAV writer running in tight-loop mode (no real-time pacing; the engine pumps audio blocks as fast as the host can handle, writing each into the WAV).
+`neume play` opens the default audio output via cpal and pumps audio until Ctrl-C. `neume play --output PATH.wav` swaps the audio device for an offline WAV writer running in tight-loop mode (no real-time pacing; the engine pumps audio blocks as fast as the host can handle, writing each into the WAV).
 
 ## The export paths
 

@@ -83,12 +83,18 @@ A voice is a `voice NAME on BUS = EXPR` statement. The expression is a `Pattern<
 
 Library function calls in the expression are also lens applications: `pattern |> repeat(N)`, `pattern |> fade_in(start_bar, end_bar, min_vel)`, and so on. The two structural helpers are `rest(N)` (silence for N bars; lives at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs) as part of the schedule pass) and `strip(start_bar, end_bar)` (remove events in `[start_bar, end_bar)`, source at [`strip.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-lens/src/strip.rs)).
 
+Lens bar coordinates are local to the pattern immediately left of `|>`.
+Sequential composition shifts the already-transformed segment afterwards.
+Thus the final 24-bar segment uses `fade_out(20, 24, 0)` for global bars
+124-128, and a segment beginning at global bar 104 uses `fade_out(16, 20, 0)`
+for global bars 120-124. This makes each segment independently reusable.
+
 ### Kick
 
 The kick spans the entire 128 bars with two breakdowns:
 
 ```neume
-voice kick on kick_bus = ((kick_4ofloor |> repeat(48) |> fade_in(0, 24, 36)) >> rest(8) >> (kick_4ofloor |> repeat(40)) >> rest(8) >> (kick_4ofloor |> repeat(24) |> fade_out(124, 128, 0)))
+voice kick on kick_bus = ((kick_4ofloor |> repeat(48) |> fade_in(0, 24, 36)) >> rest(8) >> (kick_4ofloor |> repeat(40)) >> rest(8) >> (kick_4ofloor |> repeat(24) |> fade_out(20, 24, 0)))
 ```
 
 Segment arithmetic: $48 + 8 + 40 + 8 + 24 = 128$. The first 48 bars rise from a starting velocity of 36 (about 28 percent of full) to full by bar 24; bars 48-55 rest (`break_1`); 56-95 are full; 96-103 rest (`break_2`); 104-127 close out with a four-bar fade to zero. The reason for the velocity ramp on the first segment is mix discipline: the kick should not slam in at full weight while the bass is still establishing itself at bar 8 and the stab at bar 24. By the time the stab enters the kick has reached full level; by the time the breakdown lifts at bar 48 the kick is at full power so the dropout reads cleanly.
@@ -96,7 +102,7 @@ Segment arithmetic: $48 + 8 + 40 + 8 + 24 = 128$. The first 48 bars rise from a 
 ### Closed hat
 
 ```neume
-voice hat_closed on drums = ((hat_sparse |> repeat(4) |> fade_in(0, 4, 40)) >> ((hat_16 || hat_triplet) |> repeat(124) |> micropocket |> fade_in(4, 24, 32) |> fade_out(124, 128, 0)))
+voice hat_closed on drums = ((hat_sparse |> repeat(4) |> fade_in(0, 4, 40)) >> ((hat_16 || hat_triplet) |> repeat(124) |> micropocket |> fade_in(0, 20, 32) |> fade_out(120, 124, 0)))
 ```
 
 Two segments: $4 + 124 = 128$. The first four bars play `hat_sparse` (offbeat eighths). Then for the remaining 124 bars the hat plays the stack `hat_16 || hat_triplet`, which is sixteenths plus the second-beat triplet on top of them. The whole tail is run through `micropocket` (swing + humanise + arc) and fades in over bars 4-24 to match the kick's ramp.
@@ -104,7 +110,7 @@ Two segments: $4 + 124 = 128$. The first four bars play `hat_sparse` (offbeat ei
 ### Shaker
 
 ```neume
-voice shaker on drums = ((shaker_offgrid |> repeat(48) |> micropocket |> fade_in(0, 4, 0)) >> rest(8) >> (shaker_offgrid |> repeat(40) |> micropocket) >> rest(8) >> (shaker_offgrid |> repeat(24) |> micropocket |> fade_out(120, 124, 0)))
+voice shaker on drums = ((shaker_offgrid |> repeat(48) |> micropocket |> fade_in(0, 4, 0)) >> rest(8) >> (shaker_offgrid |> repeat(40) |> micropocket) >> rest(8) >> (shaker_offgrid |> repeat(24) |> micropocket |> fade_out(16, 20, 0)))
 ```
 
 Five segments: $48 + 8 + 40 + 8 + 24 = 128$. The shaker rests during both breakdowns (alongside the kick).
@@ -114,11 +120,11 @@ Five segments: $48 + 8 + 40 + 8 + 24 = 128$. The shaker rests during both breakd
 These three join the kit at different points in the form:
 
 ```neume
-voice hat_open on drums = (rest(16) >> (hat_open_4 |> repeat(32) |> humanize(6, 5, 41)) >> rest(8) >> (hat_open_4 |> repeat(40) |> humanize(6, 5, 41)) >> rest(8) >> (hat_open_4 |> repeat(24) |> humanize(6, 5, 41) |> fade_out(120, 124, 0)))
+voice hat_open on drums = (rest(16) >> (hat_open_4 |> repeat(32) |> humanize(6, 5, 41)) >> rest(8) >> (hat_open_4 |> repeat(40) |> humanize(6, 5, 41)) >> rest(8) >> (hat_open_4 |> repeat(24) |> humanize(6, 5, 41) |> fade_out(16, 20, 0)))
 
 voice perc_rim on drums = (rest(16) >> (rim_phrase |> repeat(32) |> humanize(6, 6, 67)) >> rest(8) >> (rim_phrase |> repeat(40) |> humanize(6, 6, 67)) >> rest(8) >> (rim_phrase |> repeat(24) |> humanize(6, 6, 67)))
 
-voice clap on drums = (rest(40) >> (clap_24 |> repeat(8) |> backbeat |> fade_in(40, 42, 0)) >> rest(8) >> (clap_24 |> repeat(40) |> backbeat) >> rest(8) >> (clap_24 |> repeat(24) |> backbeat |> fade_out(120, 124, 0)))
+voice clap on drums = (rest(40) >> (clap_24 |> repeat(8) |> backbeat |> fade_in(0, 2, 0)) >> rest(8) >> (clap_24 |> repeat(40) |> backbeat) >> rest(8) >> (clap_24 |> repeat(24) |> backbeat |> fade_out(16, 20, 0)))
 ```
 
 The open hat and rim both enter at bar 16 (`perc_in` section) and persist through the breakdowns visually but with their own fade-out tail. The clap enters at bar 40 (`clap_in`) and rests during break_1 and break_2.
@@ -128,11 +134,11 @@ The open hat and rim both enter at bar 16 (`perc_in` section) and persist throug
 These three enter late: the wood-block dub accent at bar 56 (start of `main`), the cowbell and ride at bar 64 (mid-main):
 
 ```neume
-voice perc_wood_dub on drums = (rest(56) >> (wood_3bar |> repeat(40) |> dubby) >> rest(8) >> (wood_3bar |> repeat(24) |> dubby |> fade_out(120, 124, 0)))
+voice perc_wood_dub on drums = (rest(56) >> (wood_3bar |> repeat(40) |> dubby) >> rest(8) >> (wood_3bar |> repeat(24) |> dubby |> fade_out(16, 20, 0)))
 
 voice cowbell on drums = (rest(64) >> (cowbell_ph |> repeat(32)) >> rest(8) >> (cowbell_ph |> repeat(24)))
 
-voice ride on drums = (rest(64) >> (ride_2bar |> repeat(32) |> velocity_arc(0, 32, 16, 0.82)) >> rest(8) >> (ride_2bar |> repeat(24) |> velocity_arc(0, 24, 12, 0.78) |> fade_out(120, 124, 0)))
+voice ride on drums = (rest(64) >> (ride_2bar |> repeat(32) |> velocity_arc(0, 32, 16, 0.82)) >> rest(8) >> (ride_2bar |> repeat(24) |> velocity_arc(0, 24, 12, 0.78) |> fade_out(16, 20, 0)))
 ```
 
 `dubby` (the `micropocket |> vinyl_drift` composite) wraps the wood block specifically because the wood block hit is the most exposed late-arrival and its onset reading benefits from the drift. The ride gets its own `velocity_arc` per segment so it crescendos through the second half of `main` and again through `rebuild`.

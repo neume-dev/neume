@@ -1,74 +1,126 @@
-# Aksak: meter, grouping, and named usul
+# Compose with Aksak usul as a hierarchy
 
-Time budget: about fifty-five minutes, divided into four chapters.
+Time budget: about ninety minutes, divided into four playable chapters.
 
-This tutorial builds a 9/8 listening study around Neume's existing
-`usul_aksak_9_8` punctuation and Boolean onset lenses. You will learn to hear
-2+2+2+3, reconstruct the six stroke starts of a classroom Aksak pattern, and
-place a simple nine-slot melody against the cycle.
+This tutorial builds four short 9/8 compositions instead of treating Aksak as
+nine notes in a row. You will keep three layers distinct:
 
-The most important lesson is a distinction: **9/8 is a meter, 2+2+2+3 is an
-additive grouping, and Aksak is a named usul with characteristic strokes.**
-Those descriptions overlap, but they are not synonyms.
+1. the written duration of nine eighth-note units;
+2. the additive organization 2+2+2+3;
+3. a named Aksak usul with differentiated darb strokes.
 
-An academic signal-processing article makes the distinction unusually clear:
-the specific Aksak usul has length nine and is commonly notated 9/8, while
-*aksak* can also name a wider category of asymmetric cycles
-([Karaosmanoğlu et al., “Usul and Makam Driven Automatic Melodic Segmentation”](https://doi.org/10.1080/09298215.2014.924535)).
-The TDV İslâm Ansiklopedisi gives the named Aksak as a nine-time, six-stroke
-small usul written with an eighth-note unit
-([Tanrıkorur, “Aksak”](https://islamansiklopedisi.org.tr/aksak)).
+The distinction is documented in Turkish music scholarship. The TDV İslâm
+Ansiklopedisi describes usul through named strokes such as *düm*, *tek*, *te*,
+and *ke*, embodied by right- and left-hand actions, and notes that strength
+cannot be inferred from a simplistic low-equals-strong rule
+([TDV, “Usul”](https://islamansiklopedisi.org.tr/usul--musiki)). Its Aksak
+entry identifies the specific cycle as nine time units and six darb
+([TDV, “Aksak”](https://islamansiklopedisi.org.tr/aksak)).
 
-## What you will learn
+## What you will compose
 
-By the end you will be able to:
+The checked files form one progression:
 
-1. Set an actual 9/8 bar with `@meter 9/8`.
-2. Use the existing `punctuate(:usul_aksak_9_8)` seam and describe exactly
-   what its current teaching scaffold represents.
-3. Use `onsets` masks to mark the six darb starts
-   DÜÜM, TE, KE, DÜÜM, TEEK, TEK.
-4. Hear the additive boundary sequence 2+2+2+3 without calling every 9/8
-   rhythm Aksak usul.
-5. State why a generic Balkan odd-meter pattern and an Ottoman or Turkish
-   named usul require different names and evidence.
+1. `01-aksak-punctuation.neu` places a four-cycle Rast-labelled phrase over
+   Neume's named Aksak punctuation.
+2. `02-six-darb-onsets.neu` differentiates the six documented darb starts and
+   sets a question-and-answer melody above them.
+3. `03-additive-grouping.neu` lets you hear four group boundaries and six darb
+   starts as different analytical layers while bass and upper melody
+   counterweight the long final group.
+4. `04-meter-study.neu` makes an eight-cycle question-and-return miniature with
+   drone, bass path, two melodic guides, named punctuation, and explicit darb
+   detail.
 
-## Prerequisites
+Play the final piece now:
 
-Complete [Your first sound](../01-first-sound.md) and make sure
-`cargo run -p neume-cli -- --help` works. Headphones may help distinguish the
-generic General MIDI guide pitches, but those pitches are not recordings or
-models of Ottoman/Turkish hand-drum timbres.
+```text
+cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/04-meter-study.neu
+```
 
-All runnable files live in `examples/book/ottoman-aksak/`, and every Neume
-listing below includes one of those files directly.
+Press Ctrl-C to stop the loop.
 
-## The route
+## Why the code uses `@cycle`
 
-1. **[Meter is not usul](./01-meter-is-not-usul.md)** separates the three
-   layers before you write music.
-2. **[Use the named punctuation](./02-use-the-punctuation.md)** auditions
-   Neume's existing 2+2+2+3 scaffold and identifies its limits.
-3. **[Rebuild the darb starts](./03-rebuild-the-darb-starts.md)** uses
-   explicit onset masks to hear the six-stroke teaching pattern.
-4. **[Compose a bounded study](./04-compose-a-study.md)** adds a melody while
-   keeping meter, grouping, and makam claims separate.
+Each example declares:
 
-## Historical and cultural scope
+```text
+@cycle :aksak_9_8
+```
 
-The Turkish Ministry of Culture describes present-day Turkish Classical Music
-as a continuation of Ottoman musical practice adapted to current norms, and
-lists usul as one part of a much larger system of forms, makam, performance,
-and repertoire
+rather than merely writing `@meter 9/8`. The registered rhythm recipe carries
+the 2+2+2+3 grouping into the active `CycleForm` while also deriving the 9/8
+duration. The punctuation constructor then selects the repository's named
+performance scaffold:
+
+```text
+punctuation(:usul_aksak_9_8)
+```
+
+These are related abstractions, not duplicates. The first establishes the
+structural cycle for every voice. The second realizes named strokes on the
+percussion target.
+
+Research on Turkish music education treats usul, rhythm, *düzüm*, meter,
+tempo, darb, *mertebe*, and *velvele* as related concepts that must remain
+distinguishable in learning and analysis
+([İnce 2019](https://dergipark.org.tr/en/pub/istem/article/558066)).
+
+## Melodic scope
+
+The examples add a Rast-labelled modal frame so they produce phrases rather
+than pitchless counting exercises:
+
+```text
+@root 'D'
+@scale :rast
+@tuning :maqam_24edo
+```
+
+Degree notation preserves the existing modal and tuning abstractions. The
+phrases emphasize return, resting points, register contrast, rests, and
+question-and-answer shape. They are still not a certified Ottoman composition
+or a full account of makam *seyir*. The separate
+[Maqam Rast tutorial](../11-maqam-rast/index.md) studies that frame in more
+detail.
+
+The `maqam_24edo` table is a computational tuning model. It does not settle
+historical or contemporary intonational practice, regional variation, or the
+intonation of a particular performer.
+
+## Electronic stand-ins
+
+The built-in targets are chosen by software role:
+
+- `ambient_drone` and `soft_lead` make structural pitch fields audible.
+- `micro_pluck` gives the main guide a short, articulate envelope.
+- `fm_bass` separates the lower path from the sustained field.
+- `hollow_flute` gives the final answer a contrasting line.
+- typed percussion buses route darb reductions through the default kit.
+
+Executable `param` mappings keep those roles balanced and separated. These
+presets do not claim to emulate tanbur, oud, ney, kudüm, or any other
+historical or present-day instrument.
+
+## Historical and pedagogical boundaries
+
+The Turkish Ministry of Culture places usul within a much larger Ottoman and
+Turkish art-music system of repertoire, form, makam, poetry, and performance
 ([“Ottoman Music”](https://www.ktb.gov.tr/EN-120261/ottoman-music.html)).
-This tutorial says *Ottoman/Turkish* when discussing that documented
-continuity. It does not imply that every modern Turkish performance is
-historically Ottoman, or that one computer pattern captures the meşk learning
-tradition.
+Therefore:
 
-It also does not relabel Bulgarian, Macedonian, Greek, Armenian, Romani, Arab,
-or other regional odd-meter practices as Ottoman usul. A surface sum such as
-2+2+2+3 can travel across repertories while names, strokes, movement, phrase,
-and social history remain distinct.
+- 9/8 is not automatically Aksak.
+- 2+2+2+3 is not a complete usul.
+- not every regional odd-meter practice is Ottoman or Turkish.
+- a MIDI onset does not encode a hand stroke, duration, touch, stress, or
+  *velvele*.
+- a Rast-labelled degree sequence does not by itself establish a complete
+  makam performance.
+- an original electronic miniature is not a historical reconstruction.
 
-Continue to [Meter is not usul](./01-meter-is-not-usul.md).
+Karaosmanoğlu and colleagues note that *aksak* can name both a specific usul
+and a broader asymmetric category
+([*Journal of New Music Research*](https://doi.org/10.1080/09298215.2014.924535)).
+This tutorial capitalizes **Aksak** when it means the specific nine-unit usul.
+
+Continue to [hear cycle, grouping, and phrase](./01-meter-is-not-usul.md).

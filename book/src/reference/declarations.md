@@ -15,6 +15,31 @@ theory pitch  : dorian
 theory rhythm : four_on_floor
 ```
 
+A rhythm recipe supplies both cycle structure and pulse unit. For example,
+`four_on_floor` is sixteen sixteenth-note pulses, so its cycle occupies one
+4/4 bar; `hindustani_teental` is sixteen quarter-note matras, so its complete
+cycle is longer. `@bars` controls the arrangement horizon and never changes
+the duration of either pulse.
+
+## instrument and percussion
+
+Use typed declarations for built-in sound sources:
+
+```text
+instrument NAME = synth [:PRESET]
+percussion NAME = kit [:PRESET]
+```
+
+```neume
+instrument bass = synth :deep_bass
+percussion drums = kit :default
+```
+
+Both declarations introduce a routable name. `instrument` is pitched and
+participates in the active `@scale` and `@tuning`; `percussion` is unpitched
+and selects the drum realization path without relying on a magic channel
+number. The preset is a registry symbol and defaults to `:default`.
+
 ## bus
 
 Two forms:
@@ -24,28 +49,64 @@ bus NAME [@ KEY=VAL,...] : TARGET
 bus NAME = EXPR
 ```
 
-The first binds the bus to an external target (synth preset, plugin, MIDI port, OSC address, CV pin, device profile). The optional `@ KEY=VAL,...` attribute block sets channel / velocity / other key-value attributes. Targets: see [Reference: bus targets](./bus-targets.md).
+The first binds the bus to an external or explicitly configured target
+(plugin, MIDI port, OSC address, CV pin, device profile, or a synth with
+manual attributes). The optional `@ KEY=VAL,...` attribute block sets channel
+/ velocity / other key-value attributes. Prefer the typed declarations above
+for ordinary built-in synths and kits. Targets: see
+[Reference: bus targets](./bus-targets.md).
 
 The second form is the *projection*: the bus is the output of an expression (typically a lens chain over another bus, e.g. `bus master = drums |> humanize(4, 3)`).
 
 ```neume
-bus drums @ ch=10 : synth 'default'
-bus sub : synth 'deep_bass'
+bus hardware : midi 'IAC Driver Bus 1'
 bus master = drums |> bus_comp
 ```
 
 ## voice
 
 ```text
-voice NAME on BUS = EXPR
+voice NAME on TARGET = EXPR
+voice NAME with synth [:PRESET] = EXPR
+voice NAME with kit [:PRESET] = EXPR
 ```
 
-`NAME` and `BUS` are identifiers; `EXPR` is the pattern body. The schedule pass evaluates `EXPR` into a `Pattern<MidiEvent>` and routes it to the named bus.
+`NAME` and `TARGET` are identifiers; `EXPR` is the pattern body. The schedule
+pass evaluates `EXPR` into a `Pattern<MidiEvent>` and routes it to the named
+instrument, percussion target, or bus. The `with` form declares a private
+target inline; use it when no other voice, send, or parameter mapping needs to
+name that target.
 
 ```neume
 voice kick on drums = "bd ~ bd ~"
 voice sub  on sub   = sub_phr |> sub_groove
+voice guide with synth :pluck = "c4 e4 g4 c5"
 ```
+
+## voices from … using roles
+
+```text
+voices from EXPR using roles :SCHEME
+  role :ROLE [as VOICE] on TARGET
+  ...
+```
+
+This declaration evaluates its source once and wires multiple registered role
+projections from it. It is the canonical spelling for complementary parts:
+
+```neume
+instrument polos = synth :default
+instrument sangsih = synth :default
+
+let figure = "60 62 64 65 67 69 71 72"
+voices from figure using roles :kotekan_polos_sangsih
+  role :polos on polos
+  role :sangsih on sangsih
+```
+
+`as` is useful when the voice name should differ from the registered role.
+The declaration desugars to ordinary role lenses without copying or
+discarding the role-scheme abstraction.
 
 ## section
 
@@ -215,8 +276,12 @@ Maps a value or modulator to a host parameter. `HOST` is a voice name, bus name,
 
 ```neume
 param pad.'Cutoff' = lfo(rate=0.061, depth=0.020, center=0.040)
-param sub.gain     = lfo(rate=2.033, depth=0.18, center=0.74, shape=saw)
+param sub.gain     = lfo(rate=2.033, depth=0.120000, center=0.493333, shape=saw)
 ```
+
+LFO coordinates are normalized to the target parameter range. Since synth
+gain spans `0.0..1.5`, the second mapping realizes direct gain
+`0.56..0.92`. See [Expressions](./expressions.md#modulation-sources).
 
 ## scene
 

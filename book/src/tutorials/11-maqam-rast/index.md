@@ -1,85 +1,54 @@
-# Build a melodic study in Maqam Rast
+# Compose a melodic study in Maqam Rast
 
-Time budget: about ninety minutes, split into four chapters.
+This tutorial replaces octave traversals with a short electronic composition
+organized around Jins Rast, the ghammaz, phrase pauses, an upper region, and a
+composed return. It teaches what Neume can make inspectable; it does not claim
+to generate an authentic taqsim or dulab.
 
-You will build an eight-bar, single-line study that uses Neume's `rast`
-modal frame and `maqam_24edo` tuning. The result is a study of the software
-model, not a claim to generate an idiomatic taqsim automatically. That
-distinction matters. An Arabic maqam is not merely an octave scale.
-[MaqamWorld's overview](https://www.maqamworld.com/en/maqam.php) describes
-maqam as a framework of scale material, habitual phrases, modulation,
-ornamentation, intonation, and aesthetic convention. The melodic course
-through that framework is the *sayr*.
+[MaqamWorld's maqam overview](https://www.maqamworld.com/en/maqam.php)
+defines maqam as a framework of scale material, habitual phrases, modulation,
+ornamentation, intonation, and aesthetic convention. Its melodic course is
+*sayr*. The [Jins overview](https://www.maqamworld.com/en/jins.php) describes
+a jins as a small melodic unit, its tonic as a resolution point, and the
+ghammaz as the most important secondary emphasis and a common starting point
+for modulation. The [Rast entry](https://www.maqamworld.com/en/maqam/rast.php)
+places Jins Rast on the tonic and an upper Rast or Nahawand area from the fifth
+degree.
 
-Neume models three useful parts of that larger practice:
+Those observations produce a practical route:
 
-1. `@tuning 'maqam_24edo'` provides an explicit pitch grid.
-2. the `rast` modal frame selects registered degrees and records structural
-   roles such as tonic and ghammaz;
-3. `quantize(:rast)` and `mode_walk(:rast, ...)` route material through the
-   existing modal-lens abstraction.
+1. [Compose inside the lower jins](01-frame-and-tuning.md).
+2. [Put a generator in a subordinate role](02-phrases-and-poles.md).
+3. [Write question, ghammaz, and qafla](03-direction-and-sayr.md).
+4. [Arrange the complete study](04-complete-study.md).
 
-It does not model a performer's learned phrase vocabulary, regional
-intonation, interaction with an audience, or the narrative judgment of an
-improvised taqsim. The 24-EDO table is a reproducible computational
-approximation. Scott Marcus's study of the
-[interface between theory and practice in Arab intonation](https://doi.org/10.2307/834466)
-is an important warning against treating a notational division as a complete
-account of performed pitch.
+The examples preserve Neume's registered `rast` modal frame and
+`maqam_24edo` tuning recipe. Active `^degree` atoms state authored contour;
+`mode_walk` remains visible as a quiet sketching process rather than being
+mistaken for sayr; phrase and humanization lenses shape dynamics and timing.
+The final arrangement adds an explicitly labelled electronic proxy for the
+Maqsum skeleton.
 
-## What you will make
+## A scope contract
 
-The chapters move from a diagnostic line to a shaped study:
+The 24-EDO recipe is a reproducible grid, not a complete theory of performed
+Arab intonation. Scott Marcus's study of the
+[interface between theory and practice](https://doi.org/10.2307/834466)
+shows why theoretical divisions must not be collapsed into performed pitch.
+The built-in `micro_pluck`, `hollow_flute`, `ambient_drone`, and default drum
+kit distinguish software ensemble roles; they do not emulate oud, nay, qanun,
+riqq, or tabla.
 
-1. **[Hear the registered frame](./01-frame-and-tuning.md).** Route a
-   chromatic source through Rast and inspect the result.
-2. **[Write lower and upper areas](./02-phrases-and-poles.md).** Shape phrases
-   around the lower jins, the ghammaz, and return.
-3. **[Compare authored contour with a directed walk](./03-direction-and-sayr.md).**
-   Use a seeded walk as a compositional sketch, then keep human control over
-   the phrase.
-4. **[Finish and evaluate the study](./04-complete-study.md).** Render,
-   listen, and revise without mistaking technical validity for stylistic
-   authority.
+AMAR's discussion of
+[taqsim](https://www.amar-foundation.org/107-the-taqsim-1/) adds another
+boundary: freedom from a cyclic rhythm does not mean lack of internal rhythm,
+and many melodic rules are learned through practice and listening rather than
+verbal description. These fixed miniatures are composed pedagogical studies.
 
-The complete source is
-`examples/book/maqam-rast/04-complete-study.neu`. Every program shown in
-these chapters is included from `examples/book/` and is parsed, scheduled,
-and round-tripped by `cargo test -p neume-dsl --test book_examples`.
-
-## Before you begin
-
-Build the CLI once:
+Build the CLI:
 
 ```text
 cargo build -p neume-cli
 ```
 
-Use headphones or monitors on which the middle register is easy to hear.
-The built-in `pluck` preset is a neutral debugging voice, not a simulation
-of an oud, qanun, or nay.
-
-## Listening before coding
-
-Read the [Maqam Rast entry](https://www.maqamworld.com/en/maqam/rast.php)
-and listen to at least two of its linked performances before chapter 1.
-Notice that Rast begins with Jins Rast on the tonic and commonly moves to an
-upper Rast or Nahawand area. Then listen to the examples on
-[MaqamWorld's improvised forms page](https://www.maqamworld.com/en/form/improv.php).
-A taqsim follows a narrative arc with sections, cadences, and pauses. Keep
-that evidence in mind when the deterministic walk in chapter 3 produces
-legal but unpersuasive notes.
-
-## Vocabulary used here
-
-- *maqam* (plural *maqamat*): a melodic framework and practice;
-- *jins* (plural *ajnas*): a small melodic unit from which maqamat are built;
-- *tonic*: the principal point of resolution;
-- *ghammaz*: an important secondary degree and common modulation point;
-- *sayr*: the customary melodic course;
-- *taqsim*: an instrumental improvisation guided by that framework.
-
-For the structural roles of tonic and ghammaz, see
-[MaqamWorld's jins overview](https://www.maqamworld.com/en/jins.php).
-
-Continue to [Hear the registered frame](./01-frame-and-tuning.md).
+Then [compose inside the lower jins](01-frame-and-tuning.md).

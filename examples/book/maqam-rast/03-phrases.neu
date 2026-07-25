@@ -1,10 +1,43 @@
-@title 'Rast study: phrase and return'
-@bpm 84
-@meter 4/4
-@bars 4
-@scale 'rast'
-@tuning 'maqam_24edo'
+@title 'Rast: Question, Ghammaz, and Qafla'
+@composer 'Neume documentation'
+@bpm 78
+@bars 6
+@root 'C'
+@scale :rast
+@tuning :maqam_24edo
 
-bus oud : synth 'pluck'
+instrument melody = synth :micro_pluck
+instrument answer = synth :hollow_flute
 
-voice rast_phrases on oud = "60 62 64 65 67 65 64 62 60 64 65 67 69 67 65 64 67 69 71 72 71 69 67 65 64 62 60 62 64 62 60 60" |> quantize(:rast)
+param question.cutoff = lfo(rate=0.045, depth=0.024, center=0.227)
+param question.amp_release = 0.36
+param question.gain = 0.66
+param answering_tone.cutoff = 2800
+param answering_tone.amp_attack = 0.07
+param answering_tone.amp_release = 0.55
+param answering_tone.gain = 0.30
+param answering_tone.pan = 0.18
+
+send room : reverb decay=2.7 damping=0.64 width=0.80 predelay_ms=24 mix=1.0
+send question -> room amount=-14
+send answering_tone -> room amount=-11
+
+voice question on melody = pattern [
+    "^1 [^2 ^3] ^4/2 ^3"
+    "^2 ~ [^3 ^4] ^5/2"
+    "^5 [^6 ^7] ^8 ^7 [^6 ^5]"
+    "^5/2 ~ ^4 [^5 ^4]"
+    "^3 [^4 ^3] ^2 ~ [^3 ^2]"
+    "^4 ^3 [^2 ^3] ^2 ^1/2"
+] |> phrase(:swell, 6, 0.26)
+
+voice answering_tone on answer = pattern [
+    "~ ~ ~ ^5"
+    "~ ^5/2 ~"
+    "^8/2 ~ ^7 ^6"
+    "~ ^5/2 ~"
+    "~ ^4 ^3 ~"
+    "^3 ~ ^2 ^1/2"
+] |> phrase(:breathe, 6, 0.18)
+
+section 'question and answer' bars 0..6 voices all

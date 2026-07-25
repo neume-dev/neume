@@ -1,26 +1,15 @@
-# 1. Hear the two sides
+# 1. Hear orientation inside a groove
 
-Time budget: about ten minutes.
+Time budget: about twenty minutes.
 
-In this chapter you will run two files that differ in one symbol. Listen first,
-then inspect the code.
+A son clave cycle has a three-stroke side and a two-stroke side. The labels
+3-2 and 2-3 identify which side begins the oriented phrase. They do not name
+two unrelated rhythms. Berklee's PULSE lesson describes clave as a repeating
+foundation for percussionists and the rest of the ensemble
+([Berklee PULSE](https://pulse.berklee.edu/?id=4&lesson=14)); this chapter makes
+that ensemble responsibility audible.
 
-## Orientation, not a new bag of hits
-
-A son clave cycle has a side containing three strokes and a side containing two.
-The labels 3-2 and 2-3 say which side aligns with the beginning of the notated
-phrase. The two labels therefore describe orientation. They are not names for
-two unrelated rhythms.
-
-Díaz describes orientation as an alignment established by recurring accents,
-phrase beginnings, harmonic changes, or other musical cues. He also cautions
-that musicians do not all apply one rigid alignment test, and that authoritative
-arrangements may realign the perceived downbeat without changing the sounding
-clave
-([Díaz 2024](https://doi.org/10.5406/21567417.68.2.05)).
-For this first exercise, we isolate only the struck pattern.
-
-## Run 3-2
+## Play the 3-2 miniature
 
 The complete first program is:
 
@@ -28,65 +17,104 @@ The complete first program is:
 {{#include ../../../../examples/book/son-clave/01-son-clave-3-2.neu}}
 ```
 
-Parse it:
+Run it:
 
 ```text
-cargo run -p neume-cli -- parse examples/book/son-clave/01-son-clave-3-2.neu
+cargo run --release -p neume-cli -- play examples/book/son-clave/01-son-clave-3-2.neu
 ```
 
-Then play it:
+Listen in four passes:
+
+1. Follow the named clave strokes through four cycles.
+2. Follow the low bass. Its arrivals lean forward into the next harmonic area
+   instead of merely doubling every downbeat.
+3. Follow the `micro_pluck` guide. Its offbeat arpeggio-like attacks leave
+   holes around the clave rather than tracing all five strokes.
+4. Hear the continuous shaker layer as glue between these more articulated
+   parts.
+
+The parts do not need to strike every clave onset together. Clave regulates
+their phrasing; it is not a rule that every voice must duplicate the sticks.
+Mehmet Vurkaç treats direction as a temporal-harmonic relationship extending
+beyond the literal timeline
+([Vurkaç 2012](https://journals.library.columbia.edu/index.php/currentmusicology/article/view/5234)).
+
+## Read the cycle and punctuation separately
+
+Two source forms carry related but distinct responsibilities:
 
 ```text
-cargo run -p neume-cli -- play examples/book/son-clave/01-son-clave-3-2.neu
+@cycle :son_clave_3_2
+voice son_clave on clave = punctuation(:son_clave_3_2) |> repeat(4)
 ```
 
-Tap one steady pulse while it loops. Do not try to count every subdivision yet.
-Notice the asymmetric succession of a denser side and a more open side.
+The directive establishes the active sixteen-phase rhythmic recipe. Its phases
+are sixteenth-note pulses, so the complete cycle occupies one 4/4 bar. The
+constructor realizes the named stroke assignments through Neume's punctuation
+registry and generic lens path. `repeat(4)` makes the registry cycle span the
+four-bar phrase rather than sounding once and disappearing.
 
-The empty string is intentional. `punctuate` is a pattern-generating lens, so
-it replaces the empty input with the strokes stored under
-`son_clave_3_2`. The voice uses an explicit channel-10 bus because the registry
-maps the stroke name `claves` to the General MIDI claves note.
+The maraca guide begins with eight events and uses:
 
-## Run 2-3
+```text
+laya(numerator=2, denominator=1)
+```
 
-Now audition the companion file:
+to produce two traversals at twice the event density inside the same cycle.
+This demonstrates Neume's fixed-cycle density abstraction. It is not a Cuban
+name for maraca technique. The `four_bar_breath` lens then gives the four-bar
+layer a small velocity contour instead of a mechanical flat line.
+
+## Hear the electronic roles
+
+The presets were selected for separation, not acoustic imitation:
+
+- `deep_bass` supplies a compact low register for the anticipated bass path.
+- `micro_pluck` gives the syncopated upper part a short transient.
+- the typed percussion targets route aliases and registered strokes through
+  the kit path.
+
+The `param` declarations are executable playback decisions. Bass cutoff and
+gain keep the low voice rounded; the plucked guide is quieter, slightly left,
+and receives a small built-in reverb send; maracas sit quietly to the right.
+These choices make contrapuntal responsibilities easier to hear. They do not
+turn a subtractive synth into an upright bass or a pluck patch into a tres.
+
+## Compare the 2-3 phrase
+
+Now run the companion program:
 
 ```neume
 {{#include ../../../../examples/book/son-clave/02-son-clave-2-3.neu}}
 ```
 
 ```text
-cargo run -p neume-cli -- play examples/book/son-clave/02-son-clave-2-3.neu
+cargo run --release -p neume-cli -- play examples/book/son-clave/02-son-clave-2-3.neu
 ```
 
-The only musical change is the registry symbol
-`son_clave_2_3`. The phrase begins on the two-stroke side and proceeds to the
-three-stroke side. Tap the same steady pulse. The set of relationships belongs
-to one cycle, but the start of the phrase now points to its other side.
+Do not compare only the first clave hit. The bass path, guajeo guide, and
+melodic answer have also been rephrased. Listen for where the four-cycle unit
+seems to depart and return.
 
-## A first checkpoint
+The 2-3 file adds `soft_lead` as an electronic melodic guide. Its phrase waits,
+answers, rises, and cadences rather than walking stepwise through a scale. The
+lead's rightward pan answers the plucked guide on the left. Again, this is mix
+clarity, not a claim about where musicians should stand or how a traditional
+record should be mixed.
 
-Without looking at the filenames, alternate the two examples and answer:
+## Check your hearing
 
-- Which half sounds denser?
-- Where do you feel the return?
-- Does changing the first side alter your sense of beginning even though the
-  cycle remains five strokes long?
+Alternate the files without looking at the names and ask:
 
-There is no claim here that a listener can infer the orientation of an actual
-son recording from an isolated clave track. In an ensemble, orientation is
-carried by phrasing and alignment across parts. Vurkaç's article treats clave
-as a regulative musical concept rather than only a struck pattern
-([Current Musicology](https://journals.library.columbia.edu/index.php/currentmusicology/article/view/5234)).
+- Which side begins with greater rhythmic density?
+- Where does the bass imply the next arrival?
+- Which upper attacks feel like preparation, and which like response?
+- Does the return remain clear when the literal claves sound is quieter in
+  your attention?
 
-## Why this is specifically son
+An isolated mask can prove a rotation. Only the surrounding phrase makes that
+rotation musically directional. Díaz documents why actual repertoire and
+practitioner theories resist a single simplistic alignment test
+([Díaz 2024](https://doi.org/10.5406/21567417.68.2.05)).
 
-Neume also has named rumba-clave entries. This chapter deliberately does not
-substitute them. Son and rumba patterns, genres, and performance settings are
-not one generic "Afro-Cuban rhythm." Likewise, the fact that comparative
-scholarship studies timeline relationships across the African diaspora does not
-make their names or practices interchangeable.
-
-Next, you will trace how the son name reaches the existing generic lens in
-[Use the punctuation registry](./02-use-the-registry.md).
+Next, [follow the punctuation registry](./02-use-the-registry.md).

@@ -8,3 +8,4 @@ Cargo.lock.*
 /notes/
 .claude/
 /examples/work
+**/.neume-history/

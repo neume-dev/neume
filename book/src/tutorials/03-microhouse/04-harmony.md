@@ -33,7 +33,7 @@ let pad_cycle = (dm7 |> repeat(4)) >> (cmaj9 |> repeat(4)) >> (gmaj |> repeat(4)
 
 `||` is the parallel (stack) combinator: `("57" || "60" || "65" || "69")` plays four mini-notation lines at once, one note each, for one bar. The result is the chord held for the whole bar; the four voices share the same rhythmic position (the bar's downbeat) and the same duration (one bar).
 
-`repeat(4)` then holds each chord for four bars, and `>>` strings the four held chords into a sixteen-bar cycle.
+`repeat(4)` retriggers that one-bar chord in four consecutive bars, and `>>` strings the four groups into a sixteen-bar cycle. The `warm_pad` preset supplies the chord texture; chapter 6 slows its amplitude attack to 1.35 seconds and trims its submix so each retrigger blooms behind the percussion.
 
 ## The air drone
 
@@ -59,6 +59,7 @@ let dm_stab = ("~ ~ ~ 69 ~ ~ ~ 69" || "~ ~ ~ 72 ~ ~ ~ 72" || "~ ~ ~ 77 ~ ~ ~ 77"
 let c_stab  = ("~ ~ ~ 67 ~ ~ ~ 67" || "~ ~ ~ 72 ~ ~ ~ 72" || "~ ~ ~ 76 ~ ~ ~ 76")
 let g_stab  = ("~ ~ ~ 67 ~ ~ ~ 67" || "~ ~ ~ 71 ~ ~ ~ 71" || "~ ~ ~ 74 ~ ~ ~ 74")
 let stab_cycle = (dm_stab |> repeat(4)) >> (c_stab |> repeat(4)) >> (g_stab |> repeat(4)) >> (dm_stab |> repeat(4))
+let stab_half_cycle = (dm_stab |> repeat(4)) >> (c_stab |> repeat(4))
 ```
 
 The hit lands on slot 4 and slot 8 of an eight-slot bar: that is, the and-of-three. This is the dub-techno *off-beat stab*, the one Basic Channel introduced in 1993 and Theo Parrish, Akufen, and Villalobos all subsequently mined. The reason it lands there is the dotted-8th slap delay you configured in chapter 1 (`send slap : delay time=0.369`): a stab on the and-of-three echoes onto the and-of-four, which is on the beat following, and the next stab lands on the and-of-three of the next bar, putting the echo and the new hit in the same metric slot. The result is a rolling "ding... ding-DING... ding... ding-DING" texture that powers a huge swath of European dub-techno.
@@ -66,32 +67,41 @@ The hit lands on slot 4 and slot 8 of an eight-slot bar: that is, the and-of-thr
 ## The pad voice
 
 ```neume
-voice pad on pad = (rest(32) >> (pad_cycle |> repeat(6) |> pad_breath |> fade_in(32, 36, 0) |> fade_out(120, 128, 0)))
+voice pad on pad = (rest(32) >> (pad_cycle |> repeat(6) |> pad_breath |> fade_in(0, 8, 0) |> fade_out(88, 96, 0)))
+fx pad : compressor threshold=-16 ratio=3 knee=8 attack=80 release=500 makeup_db=0
 ```
 
-Two segments: $32 + 96 = 128$. The pad rests for the first 32 bars (it does not enter until the `pad_in` section). Then it plays six full 16-bar progression cycles ($6 \times 16 = 96$), with `pad_breath` (the 16-bar sine breath on velocity, defined in chapter 2) layered on, and a four-bar fade-in at the start and an eight-bar fade-out at the end.
+Two segments: $32 + 96 = 128$. The chord pad rests for the first 32 bars (it does not enter until the `pad_in` section). Then it plays six full 16-bar progression cycles ($6 \times 16 = 96$), with `pad_breath` layered on. The fade coordinates are local to that 96-bar active segment: `0..8` maps to global bars 32-40 and `88..96` maps to global bars 120-128. The eight-bar entrance keeps the four-note voicing from arriving as a single loud block.
 
-Critically the pad does **not** drop during either breakdown. The kick, sub, clap, and perc fall out at bars 48-55 and 96-103; the pad keeps going. That continuous pad through the breakdown is exactly what gives the breakdowns the *microhouse breath* feel: the kit drops out, the pad and air drone are exposed, the listener gets eight bars of warm sustain before the kit punches back in.
+The insert compressor is deliberately program-dependent rather than a static
+fader cut. The warm pad's one-bar retriggers, filter opening, and 16-bar
+velocity contour can coincide at the top of a phrase. A `-16 dB` threshold,
+3:1 ratio, 8 dB knee, 80 ms attack, and 500 ms release leave the quiet entry
+almost unchanged while shaving roughly 2-3 dB from the loudest bloom. This is
+dynamic control, not the main balance decision: chapter 6 also places the
+chord-pad group at -6 dB.
+
+Critically the pad does **not** drop during either breakdown. The kick, clap, and upper percussion fall out at bars 48-55 and 96-103; the pad, air, and root-anchor bass keep going. That continuous harmonic floor gives the breakdowns the *microhouse breath* feel without stopping the groove.
 
 ## The air voice
 
 ```neume
-voice pad_air on air = (rest(16) >> (air_cycle |> repeat(7) |> fade_in(16, 24, 0) |> fade_out(120, 128, 0)))
+voice pad_air on air = (rest(16) >> (air_cycle |> repeat(7) |> fade_in(0, 8, 0) |> fade_out(104, 112, 0)))
 ```
 
-Two segments: $16 + 112 = 128$. The air drone enters earlier than the pad, at bar 16 (with `perc_in`), and plays seven cycles ($7 \times 16 = 112$ bars) with an 8-bar fade-in matching the kick's velocity ramp.
+Two segments: $16 + 112 = 128$. The air drone enters at bar 16 and plays seven cycles. Its local fade windows `0..8` and `104..112` become global bars 16-24 and 120-128 after the leading rest shifts the segment.
 
 The air drone is a separate voice not because the listener should consciously distinguish "air" from "pad" but because the two need different submix levels and different routing: the air sits 17 dB below source in the master and goes only to the room reverb (chapter 6). It is the atmosphere that defines what kind of *room* the music is in.
 
 ## The stab voice
 
-The stab is more architecturally involved than the pad or air. It enters at bar 24 (`stab_in`, the third 8-bar section), drops during both breakdowns, and uses the `strip` lens to silence its own internal windows:
+The stab is more architecturally involved than the pad or air. It enters at bar 24 (`stab_in`) and drops during both breakdowns. The named eight-bar `stab_half_cycle` lets each asymmetric active window state its exact duration:
 
 ```neume
-voice stab on stab = (rest(24) >> (stab_cycle |> repeat(1) |> stab_swell |> fade_in(24, 28, 0) |> strip(40, 48)) >> rest(8) >> (stab_cycle |> repeat(1) |> stab_swell |> repeat(2)) >> rest(8) >> (stab_cycle |> repeat(1) |> stab_swell |> fade_out(120, 124, 0) |> strip(24, 32)))
+voice stab on stab = (rest(24) >> ((stab_cycle >> stab_half_cycle) |> stab_swell |> fade_in(0, 4, 0)) >> rest(8) >> (((stab_cycle |> repeat(2)) >> stab_half_cycle) |> stab_swell) >> rest(8) >> ((stab_cycle >> stab_half_cycle) |> stab_swell |> fade_out(16, 24, 0)))
 ```
 
-Six segments: $24 + 24 + 8 + 40 + 8 + 24 = 128$. The first stab window runs bars 24-47 (24 bars: one stab_cycle, then `strip(40, 48)` silences the last eight bars of that window so the stab leaves before the kick drops). The breakdown 48-55. The second stab window 56-95 (40 bars: a stab_cycle plus a `repeat(2)` of another stab_cycle, totaling $16 + 2 \cdot 16 = 48$ bars but the schedule will truncate to fit the 40-bar slot, or the example author intended the asymmetric overflow as part of the texture). The second breakdown 96-103. The final stab window 104-127 with `strip(24, 32)` removing internal bars 128-135 (in this segment's local coordinate; equivalently the last eight of the segment).
+Six segments: $24 + 24 + 8 + 40 + 8 + 24 = 128$. The first and final active windows are one 16-bar cycle plus the named 8-bar half-cycle. The middle window is two complete cycles plus the half-cycle: $2 \times 16 + 8 = 40$. Nothing is implicitly truncated, and a `strip` lens does not pretend to shorten a pattern's span—it only removes events while retaining time.
 
 The `stab_swell` lens applies the swell-shape phrase to velocity across the 8-bar phrase length: slow rise, fast tail, every 8 bars. That gives each stab pair (the two hits per bar) a *crescendo into the drop* feel, which echoes the dub aesthetic.
 
@@ -107,7 +117,7 @@ And listen:
 cargo run -p neume-cli -- play examples/work/microhouse.neu
 ```
 
-You should hear the air drone enter at bar 16 (a high pink wash arrives under the perc), the stab at bar 24 (FM e-piano hits on the and-of-three), and the pad sweeping in at bar 32. From bar 32 on the chord progression starts to articulate clearly. The breakdowns at 48 and 96 strip away kick, sub, clap, perc; the pad and air keep going; the kit punches back in cleanly at bar 56 and 104.
+You should hear the air drone enter at bar 16, the stab at bar 24, and the pad sweep in at bar 32. The breakdowns at 48 and 96 strip away the kick, clap, stab, and upper percussion; the pad, air, and bass keep the harmonic and rhythmic floor in place until the kit returns at bars 56 and 104.
 
 ### A note for musicologists
 

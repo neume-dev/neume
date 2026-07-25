@@ -15,24 +15,24 @@ The test performs four checks:
 
 1. every `.neu` file under `examples/book/` is included by at least one new
    tutorial;
-2. every `neume` fence in the new tradition tutorials contains an mdBook
+2. every `neume` fence in the staged tutorials contains an mdBook
    include of a canonical file;
 3. every canonical file parses and schedules;
 4. every canonical file survives unparse and parse again.
 
 ## Add a canonical example
 
-Place the complete program beneath a tradition directory:
+Place the complete program beneath its tutorial directory:
 
 ```text
-examples/book/<tradition>/<stage>.neu
+examples/book/<tutorial>/<stage>.neu
 ```
 
 Do not duplicate the program inside Markdown. Include it from the tutorial:
 
 ````text
 ```neume
-&#123;&#123;#include ../../../../examples/book/&lt;tradition&gt;/&lt;stage&gt;.neu&#125;&#125;
+&#123;&#123;#include ../../../../examples/book/&lt;tutorial&gt;/&lt;stage&gt;.neu&#125;&#125;
 ```
 ````
 
@@ -45,20 +45,20 @@ Markdown filename and include specification.
 For a quick diagnostic:
 
 ```text
-cargo run -p neume-cli -- parse examples/book/<tradition>/<stage>.neu
+cargo run -p neume-cli -- parse examples/book/<tutorial>/<stage>.neu
 ```
 
 The `parse` command also schedules the program. To inspect its walked AST:
 
 ```text
-cargo run -p neume-cli -- parse --json examples/book/<tradition>/<stage>.neu
+cargo run -p neume-cli -- parse --json examples/book/<tutorial>/<stage>.neu
 ```
 
 To render an audible artifact:
 
 ```text
 cargo run -p neume-cli -- play \
-  examples/book/<tradition>/<stage>.neu \
+  examples/book/<tutorial>/<stage>.neu \
   --output /tmp/neume-book-example.wav
 ```
 
@@ -101,7 +101,7 @@ cargo check --workspace --all-targets --offline
 
 ### Canonical example is not included
 
-Add an mdBook include to a new tradition tutorial. The test intentionally
+Add an mdBook include to the corresponding staged tutorial. The test intentionally
 rejects orphan programs because readers must have a learning path to every
 canonical artifact.
 

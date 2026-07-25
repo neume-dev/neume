@@ -11,12 +11,15 @@ Make a new file `first_track.neu`:
 ```neume
 @bpm 124
 @key 'A minor'
+@seed 42
 
-bus drums : synth 'default' @ ch=10
-bus bass  : synth 'bass'
+percussion drums = kit :default
+instrument bass = synth :bass
 ```
 
-124 BPM, A minor, two buses. The `drums` bus on channel 10 routes to the engine's drum dispatch (any voice on this bus is interpreted as drum hits). The `bass` bus uses the `bass` preset (a subtractive bass patch).
+124 BPM, A minor, and a reproducibility seed. The typed `drums` target routes
+named strokes to the engine's kit; `bass` is a pitched instrument using the
+subtractive `bass` preset.
 
 Play this so you confirm it parses:
 
@@ -24,7 +27,8 @@ Play this so you confirm it parses:
 cargo run --release -p neume-cli -- play first_track.neu
 ```
 
-The CLI will tell you "no voices declared" and exit. Good. The bus topology alone makes no sound.
+The CLI will tell you "no voices declared" and exit. Good. Target topology
+alone makes no sound.
 
 ## Add the kick and the hat
 
@@ -91,7 +95,12 @@ The pattern is solid but mechanical. Add a *humanize* lens to the bass to introd
 voice bass on bass = "a2 ~ a2 ~ c3 ~ a2 ~ e3 ~ a2 ~ g2 ~ a2 ~" |> humanize(8, 4)
 ```
 
-The `|>` operator pipes the pattern through the lens. `humanize(8, 4)` shifts every event's onset by up to 8 ticks (about 4 milliseconds at this tempo, well below the conscious threshold) and every event's velocity by up to 4 units. The lens is deterministic when you give it a seed (`humanize(8, 4, 42)` would repeat the same wobble every play); without a seed it varies each render.
+The `|>` operator pipes the pattern through the lens. `humanize(8, 4)` shifts
+every event's onset by up to 8 ticks (about 4 milliseconds at this tempo, well
+below the conscious threshold) and every event's velocity by up to 4 units.
+It derives a stable local stream from root `@seed 42` and its composition
+path. Add a call-level `seed=` only when you intentionally want an independent
+stream.
 
 You can chain lenses with another `|>`:
 
@@ -108,7 +117,7 @@ Play it now. The track feels alive: the bass has tiny timing variations, the hat
 Render the original (no lenses) version to a WAV and the humanised version to another WAV; play them back to back. The difference is small but the second version sounds like a record and the first sounds like a sequencer. That is what lenses are for.
 
 ```text
-cargo run --release -p neume-cli -- play first_track.neu --render-to /tmp/with_lenses.wav --render-seconds 32
+cargo run --release -p neume-cli -- play first_track.neu --output /tmp/with_lenses.wav --seconds 32
 ```
 
 ## The full program
@@ -116,9 +125,10 @@ cargo run --release -p neume-cli -- play first_track.neu --render-to /tmp/with_l
 ```neume
 @bpm 124
 @key 'A minor'
+@seed 42
 
-bus drums : synth 'default' @ ch=10
-bus bass  : synth 'bass'
+percussion drums = kit :default
+instrument bass = synth :bass
 
 voice kick  on drums = "bd ~ bd ~"
 voice snare on drums = "~ sd ~ sd"
@@ -132,8 +142,8 @@ Eleven lines of actual code. The piece is a complete loop. From here you can:
 
 - Add a clap on 2 and 4 (`voice clap on drums = "~ ~ cp ~ ~ ~ cp ~"`) to layer over the snare.
 - Add a second section with different voicings and an extra rest, so the loop varies.
-- Add a `bus pad : synth 'warm_pad'` and a chord-stack voice (the chapter on harmony in the microhouse tutorial covers this).
-- Replace the `synth 'bass'` preset with `synth 'deep_bass'` (a Moog-ladder sub bass) or `synth 'reese_bass'` (the classic detuned reese).
+- Add an `instrument pad = synth :warm_pad` and a chord-stack voice (the chapter on harmony in the microhouse tutorial covers this).
+- Replace `synth :bass` with `synth :deep_bass` (a Moog-ladder sub bass) or `synth :reese_bass` (the classic detuned reese).
 
 ## What to read next
 

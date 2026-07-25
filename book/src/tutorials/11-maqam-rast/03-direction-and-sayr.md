@@ -1,83 +1,56 @@
-# 3. Compare contour with a directed walk
+# 3. Write question, ghammaz, and qafla
 
-In this chapter you will use `mode_walk` as a reproducible sketch generator,
-then decide what it cannot decide for you.
+You will now hear six bars organized as a dialogue. One voice carries the
+continuous phrase; the second marks structural answers.
 
-## Run the seeded walk
+## Play the dialogue
 
-Open `examples/book/maqam-rast/02-directed-walk.neu`:
+```text
+cargo run -p neume-cli -- play examples/book/maqam-rast/03-phrases.neu
+```
+
+Listen for:
+
+1. the first approach to `^5`;
+2. the third bar's move into the upper region;
+3. the held `^5` that suspends the return;
+4. the final contraction and cadence on `^1`.
 
 ```neume
-{{#include ../../../../examples/book/maqam-rast/02-directed-walk.neu}}
+{{#include ../../../../examples/book/maqam-rast/03-phrases.neu}}
 ```
 
-Render twice:
+## Follow the poles
 
-```text
-cargo run -p neume-cli -- export \
-  -i examples/book/maqam-rast/02-directed-walk.neu \
-  -o /tmp/rast-walk-a.mid -f midi
-cargo run -p neume-cli -- export \
-  -i examples/book/maqam-rast/02-directed-walk.neu \
-  -o /tmp/rast-walk-b.mid -f midi
-```
+The [Rast entry](https://www.maqamworld.com/en/maqam/rast.php) describes the
+lower Jins Rast and upper Rast or Nahawand alternatives beginning from the
+fifth-degree region. This score does not implement a full modulation. It
+makes the registered ghammaz audible as a secondary point, briefly stabilizes
+the upper octave, and then returns to the lower jins.
 
-The two files should be identical. The explicit seed `19` gives the lens a
-stable random stream. `mode_walk(:rast, 1, 19)` chooses a direction and moves
-one admissible frame degree at a time.
+The final bar is a composed *qafla*, a cadence: `^4 ^3`, a small turn through
+`^2–^3`, and a sustained `^1`. Calling it qafla identifies its formal job,
+not a claim that this one formula exhausts cadence practice.
 
-## What the walk demonstrates
+AMAR's [taqsim discussion](https://www.amar-foundation.org/107-the-taqsim-1/)
+notes that a phrase can possess internal rhythm without a cyclic meter and
+that many melodic rules are understood through practice and listening. Our
+equal-bar scaffold remains a simplification. Asymmetrical event density,
+pauses, and answer placement at least prevent the grid from dictating eight
+identical note values.
 
-The walk demonstrates a software property: every emitted pitch remains in
-the registered frame, and the same seed reproduces the same path. It is useful
-for testing a tuning, generating raw material, or confirming seeded traversal.
-The current Rast frame uses identical ascent and descent carriers, so the
-chosen direction changes the motion but not the available set of degrees.
+## Hear the two electronic bodies
 
-It does not implement *sayr*. MaqamWorld describes sayr as the maqam's melodic
-course within a larger framework of phrases, modulation, ornamentation, and
-aesthetic convention. A random direction bit has no memory of a performed
-cadence, no narrative plan, and no audience.
+The plucked voice provides temporal definition. The breath-like answer uses a
+slower envelope, darker cutoff, lower gain, and right pan. Its sparse notes
+highlight `^5`, `^8`, and the lower cadence instead of doubling every pitch.
+A shared room joins the two timbres. The foreground cutoff moves with a
+small, normalized LFO mapping; this is subtle spectral animation, not melodic
+ornament.
 
-The distinction is even sharper for taqsim. The
-[improvised-forms overview](https://www.maqamworld.com/en/form/improv.php)
-describes taqsim as following a narrative arc with sections separated by
-mini-cadences and pauses. Neume's walk produces neither sections nor artistic
-judgment.
+Mute `answering_tone`, play once, then restore it. Ask whether the upper
+arrival and final return become easier to locate. Next, change its bar-three
+`^8` to `^6`. The answer remains in frame but no longer confirms the same
+upper pole.
 
-## Turn generated material into authored material
-
-Listen to the walk and write down one short fragment you want to keep. Copy
-those pitches into a new complete program under `examples/work/`, replace
-`mode_walk` with `quantize`, and shape:
-
-1. a clear starting area;
-2. one arrival away from the tonic;
-3. a pause or repeated note;
-4. a deliberate return.
-
-The transformation changes the role of the generator. It becomes a source of
-questions rather than an authority. That is the intended workflow for the
-existing abstraction: `mode_walk` explores a carrier; the composer supplies
-form.
-
-## Change one variable at a time
-
-Try these controlled experiments in the scratch copy:
-
-- change the seed but keep `step=1`;
-- restore seed `19` and change the step to `2`;
-- keep seed and step, but double the number of source events;
-- replace the source's constant pitches with a contour before the walk.
-
-After each experiment, run:
-
-```text
-cargo run -p neume-cli -- parse examples/work/rast-walk.neu
-```
-
-Large steps traverse the registered frame more quickly, but they do not make
-the result more characteristic. The exercise should make the gap between
-constraint and style audible.
-
-Continue to [Finish and evaluate the study](./04-complete-study.md).
+Next, [arrange the complete study](04-complete-study.md).

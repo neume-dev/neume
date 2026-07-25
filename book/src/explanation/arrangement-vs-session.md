@@ -46,7 +46,7 @@ A program with only voices, no `section` or `loop`, is an *audition*. The runtim
 
 ```neume
 @bpm 120
-bus pad : synth 'warm_pad'
+instrument pad = synth :warm_pad
 voice tone on pad = "60"
 ```
 

@@ -1,8 +1,31 @@
-@title 'Teental Theka'
-@bpm 84
-@bars 1
-@cycle hindustani_teental
+@title 'Teental: Theka and Sam'
+@composer 'Neume documentation'
+@bpm 82
+@bars 4
+@seed 31
+@root 'C'
+@scale :yaman
+@tuning :sruti_22
+@cycle :hindustani_teental
 
-bus tabla @ ch=10 : synth 'default'
+instrument lehra = synth :micro_pluck
+percussion tabla = kit :default
 
-voice theka on tabla = "" |> punctuate(:theka_teental)
+param cycle_melody.cutoff = 3600
+param cycle_melody.amp_release = 0.24
+param cycle_melody.gain = 0.42
+
+send room : reverb decay=1.7 damping=0.70 width=0.60 predelay_ms=18 mix=1.0
+send cycle_melody -> room amount=-15
+send theka -> room amount=-22
+
+voice cycle_melody on lehra = pattern [
+    "^8 ^10 ^11 ^12 ^10 ^9 ^7 ^9"
+    "^10 ~ ^12 ^10 ^9 ^7 ^9 ^8"
+    "^8 ^9 ^10 ^11 ^12 ^11 ^10 ^9"
+    "^7 ^9 ^10 ^12 ^10 ^9 ^7 ^8"
+] |> phrase(:accent_one, 1, 0.18) |> humanize(3, 3)
+
+voice theka on tabla = punctuation(:theka_teental, strength=0.82) |> humanize(2, 4)
+
+section 'cycle study' bars 0..4 voices all

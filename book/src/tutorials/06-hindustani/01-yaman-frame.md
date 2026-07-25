@@ -1,78 +1,67 @@
-# Establish a Yaman frame
+# Shape a Yaman motif
 
-The first step is intentionally narrow. You will hear a line constrained by Neume's Yaman pitch frame, then identify why that frame is only a starting condition.
+Your first program is a four-bar melodic sentence. It introduces an idea,
+expands its register, and cadences without traversing the frame degree by
+degree.
 
-## Hear the problem before the abstraction
+## Play first
 
-It is tempting to describe a raga as a scale and stop there. The scholarly introduction in [*The Raga Guide*](https://music.arts.uci.edu/abauer/6.2/readings/Raga_Guide_Yaman.pdf) warns against exactly that reduction. It describes raga identity through a pitch collection together with melodic movement, note hierarchy, intonation, ornamentation, relative emphasis, duration, and characteristic approaches. Two ragas can share a scale and remain musically distinct.
+```text
+cargo run -p neume-cli -- play examples/book/hindustani/01-yaman-frame.neu
+```
 
-The same source presents Yaman as a foundational Hindustani raga, commonly taught early. In its account of present-day Yaman, Sa and Pa may be omitted in ascent, the ascent may begin from low Ni or Dha, and Ga and Ni form an important pair. These observations are not a universal phrase generator. They are evidence that a list of allowed notes is insufficient.
+Listen for two relationships:
 
-Neume therefore begins with a deliberately partial abstraction: `yaman` is a directed modal frame over the `sruti_22` pitch model. It gives the scheduler a certified set of frame degrees and named degree roles. It does not claim to encode every accepted Yaman chalan, pakad, nyas, intonational treatment, or lineage-specific decision.
+- the opening rest gives the lower Ni–Re–Ga gesture room to sound like an
+  entrance;
+- the final `Pa–Ga–Re–Ni–Re–Sa`-shaped contraction answers the upper-register
+  third bar.
 
-## Run the pitch-frame study
-
-Open and render the canonical program:
+Stop with Ctrl-C, then inspect the source:
 
 ```neume
 {{#include ../../../../examples/book/hindustani/01-yaman-frame.neu}}
 ```
 
-Listen once without editing. Then follow the line with three questions:
+## Read degrees as phrase positions
 
-1. Where does the line feel like it turns?
-2. Which tones receive more time merely because of their position in the written sequence?
-3. Does the result sound like a complete raga exposition, or like raw material?
+`@scale :yaman` activates the registered modal frame and
+`@tuning :sruti_22` selects its tuning recipe. The `^degree` atoms are
+one-based coordinates in that frame. This sketch treats `^8` as its middle
+Sa, allowing `^7 ^9 ^10` to approach from the Ni below into Re and Ga above.
+Later degrees continue into the next register.
 
-The honest answer to the third question should be "raw material." That is the intended checkpoint.
+That contour responds to evidence rather than merely remaining "in scale."
+Darbar's [Yaman guide](https://darbar.org/raga/yaman/) lists Ga as vadi, Ni as
+samvadi, and examples such as `n R G`, `n R S`, and `P G R`. The score does
+not copy a bandish or claim a universal pakad. It uses those documented
+relationships to avoid a generic ascending exercise: Ga is repeated and
+lengthened, Ni approaches rather than simply occupying seventh place, and the
+line bends back through Ga and Re.
 
-## Read the program by responsibility
+## Hear the drone as a reference
 
-`@scale 'yaman'` selects the existing modal frame for pitched voices. `@tuning 'sruti_22'` selects Neume's unequal 22-position tuning table. The voice then supplies numeric pitch events and applies `quantize(:yaman)` explicitly.
+Mute `tonal_center` temporarily and replay. The melody still schedules, but
+its arrivals lose a stable reference. Restore the voice and notice how the
+quiet lower `^1`/`^5` field makes departure and return easier to hear.
 
-The explicit lens may appear redundant because the scale directive already establishes a modal context. Keeping it here makes the tutorial's first operation visible: the source notes are projected into the named frame before they reach the renderer. Later chapters can add rhythm and ornament without reimplementing that projection.
+The `ambient_drone` preset is deliberately filtered to 900 Hz and reduced to
+`gain = 0.12`; it is an electronic reference field, not a tanpura
+simulation. The `soft_lead` foreground has a short attack, moderate release,
+and slight portamento. Those runtime-supported built-in parameters connect
+the discrete scheduler events without pretending to model meend. A dark
+chamber send places both layers in one space while keeping the foreground
+clearer than the support.
 
-This is a useful separation of concerns:
+## Change one phrase function
 
-| Layer | What it controls |
-| --- | --- |
-| source pattern | order, density, repetition, and rests |
-| `yaman` frame | admissible directed pitch degrees and stored roles |
-| `sruti_22` table | renderer offsets for the tuning model |
-| synthesizer | audible timbre |
+In a scratch copy, replace the final `^8/2` with `^10/2` and replay. The pitch
+is still admitted by the Yaman frame, yet the sentence no longer settles on
+the same tonal center. Restore `^8/2`, then replace the repeated Ga in bar one
+with a new pitch. You should hear that repetition establishes hierarchy more
+effectively than covering more degrees.
 
-None of these layers alone supplies raga identity.
+This is the core lesson: the modal frame constrains coordinates; authored
+repetition, approach, duration, register, and cadence make a phrase.
 
-## Change one variable
-
-Make a temporary copy of the program and reverse the numeric pitch sequence. Keep both `@scale 'yaman'` and `quantize(:yaman)` unchanged. Parse, schedule, and listen again.
-
-The reversed line still remains inside the same computational frame, but its melodic sense changes. That contrast demonstrates the central lesson from *The Raga Guide*: membership in a pitch collection is not enough. Direction, approach, emphasis, and phrase shape matter.
-
-Restore the canonical sequence before continuing. The next chapter will change density and pacing, not the modal abstraction.
-
-## What Neume models
-
-Neume models:
-
-- a reusable Yaman-labelled modal frame;
-- direction-aware frame data and selected degree roles;
-- deterministic projection of source events into that frame;
-- a selectable unequal tuning table.
-
-Neume simplifies:
-
-- the diversity of Yaman practice into one registered frame;
-- fluid, context-dependent intonation into a fixed table;
-- phrase grammar into whatever numeric sequence you write;
-- artist, gharana, voice, instrument, and performance context into parameters outside this example.
-
-The intonation caveat is important. [*The Raga Guide*](https://music.arts.uci.edu/abauer/6.2/readings/Raga_Guide_Yaman.pdf) notes that actual pitch positions can vary by raga and musician. `sruti_22` is a useful computational resource, not a claim that all performers use one identical 22-step mapping.
-
-## Checkpoint
-
-You are ready to continue when you can explain this sentence in your own words:
-
-> `quantize(:yaman)` can keep events inside Neume's Yaman frame, but it cannot make an arbitrary event sequence into an idiomatic Yaman performance.
-
-Next, [make space for alap](02-alap-space.md).
+Next, [open the phrase](02-alap-space.md).

@@ -1,10 +1,58 @@
-@title "Polos and sangsih phase-partition study"
-@bpm 132
-@bars 1
+@title "Two Hands Around a Core"
+@bpm 128
+@bars 4
+@tuning :pelog
 
-bus polos_bus @ ch=1 : synth 'default'
-bus sangsih_bus @ ch=2 : synth 'default'
+# These bright electronic voices make the complement audible. They are not
+# models of gangsa metallurgy, paired tuning, damping, or ensemble balance.
+instrument core = synth :harmonic_bell
+instrument polos = synth :fm_marimba
+instrument sangsih = synth :fm_bell
+instrument boundary = synth :evolving_bell
 
-let figure = "60 62 64 65 67 69 71 72"
-voice polos_part on polos_bus = figure |> role(:kotekan_polos_sangsih, :polos)
-voice sangsih_part on sangsih_bus = figure |> role(:kotekan_polos_sangsih, :sangsih)
+let flower_a = bar("60 61 63 62 61 62 64 63")
+let flower_b = bar("63 64 66 65 63 62 61 62")
+let flower_c = bar("62 63 65 66 65 63 62 61")
+let flower_d = bar("61 63 64 63 62 61 60 60")
+
+let polos_a = flower_a |> role(:kotekan_polos_sangsih, :polos)
+let polos_b = flower_b |> role(:kotekan_polos_sangsih, :polos)
+let polos_c = flower_c |> role(:kotekan_polos_sangsih, :polos)
+let polos_d = flower_d |> role(:kotekan_polos_sangsih, :polos)
+let sangsih_a = flower_a |> role(:kotekan_polos_sangsih, :sangsih)
+let sangsih_b = flower_b |> role(:kotekan_polos_sangsih, :sangsih)
+let sangsih_c = flower_c |> role(:kotekan_polos_sangsih, :sangsih)
+let sangsih_d = flower_d |> role(:kotekan_polos_sangsih, :sangsih)
+
+voice core_path on core = pattern [
+    "50 ~ 51 ~"
+    "53 ~ 52 ~"
+    "52 ~ 51 ~"
+    "50 ~ ~ ~"
+]
+voice polos_part on polos = (polos_a >> polos_b >> polos_c >> polos_d)
+    |> phrase(:swell, 4, 0.20)
+voice sangsih_part on sangsih = (sangsih_a >> sangsih_b >> sangsih_c >> sangsih_d)
+    |> phrase(:swell, 4, 0.24)
+voice final_boundary on boundary = pattern [
+    "~"
+    "~"
+    "~"
+    "~ ~ ~ 45"
+]
+
+param core.gain = 0.38
+param core.pan = 0.0
+param polos.gain = 0.42
+param polos.pan = -0.34
+param sangsih.gain = 0.30
+param sangsih.pan = 0.34
+param boundary.gain = 0.34
+
+send courtyard : reverb decay=1.8 damping=0.72 width=0.88 predelay_ms=10 mix=1.0
+send core -> courtyard amount=-24
+send polos -> courtyard amount=-22
+send sangsih -> courtyard amount=-22
+send boundary -> courtyard amount=-14
+
+section 'four-bar flower' bars 0..4 voices all

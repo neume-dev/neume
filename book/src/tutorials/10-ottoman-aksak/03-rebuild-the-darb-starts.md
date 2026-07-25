@@ -1,91 +1,109 @@
-# 3. Rebuild the darb starts
+# 3. Counterweight the long group
 
-Time budget: about fifteen minutes.
+Time budget: about twenty minutes.
 
-This chapter does not replace the named punctuation. It adds a second,
-explicit analytical view using the existing `onsets` abstraction.
+The third composition sounds four additive group starts, the named punctuation,
+a bass cadence, and a melody that crosses rather than simply doubles every
+boundary. This makes the distinction between arithmetic grouping and musical
+phrasing audible.
 
-## The documented stroke starts
-
-The Turkish Ministry of Education sequence is:
-
-| Stroke | Duration in eighth units | Start phase |
-| --- | ---: | ---: |
-| DÜÜM | 2 | 0 |
-| TE | 1 | 2 |
-| KE | 1 | 3 |
-| DÜÜM | 2 | 4 |
-| TEEK | 2 | 6 |
-| TEK | 1 | 8 |
-
-The durations sum to nine. The start phases are 0, 2, 3, 4, 6, and 8. An open
-research dataset for Ottoman-Turkish makam recordings independently describes
-Aksak strokes on one-indexed beats 1, 3, 4, 5, 7, and 9
-([CompMusic dataset](https://compmusic.upf.edu/node/345)).
-
-## Run the six-start study
-
-```neume
-{{#include ../../../../examples/book/ottoman-aksak/02-six-darb-onsets.neu}}
-```
-
-```text
-cargo run -p neume-cli -- play examples/book/ottoman-aksak/02-six-darb-onsets.neu
-```
-
-Each voice uses a nine-character Boolean ring:
-
-- `dum_starts` marks phases 0 and 4.
-- `te_start` marks phase 2.
-- `ke_start` marks phase 3.
-- `teek_start` marks phase 6.
-- `tek_start` marks phase 8.
-
-The voice names preserve the six labels while three generic General MIDI
-pitches distinguish `dum`, `te`/`teek`, and `ke`/`tek` in this scaffold.
-Those pitches are audible markers, not synthesized models of the named
-Ottoman/Turkish hand strokes.
-
-## What `onsets` preserves
-
-`onsets` preserves the nine-phase carrier and the exact set of starts. The
-active `@meter 9/8` and one-bar span make each phase one eighth note. Because
-the mask is visible, you can audit a claimed stroke position without searching
-through hand-authored MIDI events.
-
-This is the same reason the codebase keeps an `OnsetSet` abstraction: set
-operations, rotation, and realization should agree on one finite phase ring.
-
-## What `onsets` discards
-
-The lens gives every generated event one grid-step duration. Therefore this
-example does **not** encode the long spellings DÜÜM and TEEK as held percussion
-sounds. It also reduces hand technique, stress, timbral variation, and velvele
-to simple MIDI notes and velocities.
-
-Those omissions matter. The government source teaches strengths and stroke
-spellings, not just indexes
-([THM Teori ve Uygulaması](https://ogmmateryal.eba.gov.tr/kitap/guzel-sanatlar-lisesi/muzik/12/thm-teori-tsm/files/basic-html/page85.html)).
-Treat this file as an onset scaffold for software verification.
-
-## Hear the additive grouping separately
-
-Now run:
+## Play the composition
 
 ```neume
 {{#include ../../../../examples/book/ottoman-aksak/03-additive-grouping.neu}}
 ```
 
 ```text
-cargo run -p neume-cli -- play examples/book/ottoman-aksak/03-additive-grouping.neu
+cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/03-additive-grouping.neu
 ```
 
-`group_starts` marks phases 0, 2, 4, and 6. `final_three` fills phases 6, 7,
-and 8 more quietly. Hear three short two-unit groups followed by one
-three-unit group.
+Listen for the final three-unit group. It should feel like an expanded unit
+that turns the cycle forward, not like an accidental extra eighth note.
 
-Compare the two files. The grouping study has four structural starts. The darb
-study has six stroke starts. They share a nine-unit cycle, but they answer
-different questions.
+## Compare two onset maps
 
-Continue to [Compose a bounded study](./04-compose-a-study.md).
+The additive guide uses:
+
+```text
+hits([1, 3, 5, 7], pitch=:rim, velocity=50, steps=9)
+```
+
+These are the four group starts of 2+2+2+3.
+
+The named punctuation uses:
+
+```text
+punctuation(:usul_aksak_9_8, strength=0.66)
+```
+
+and the previous chapter's six-darb reconstruction uses starts at 1, 3, 4, 5,
+7, and 9. All three representations occupy nine units, but they answer
+different questions:
+
+| Representation | Question |
+| --- | --- |
+| `@cycle :aksak_9_8` | How is active cyclic time grouped? |
+| four `hits` starts | Where do additive units begin? |
+| six darb starts | Where do documented stroke syllables begin? |
+| named punctuation | What does the current Neume registry realize? |
+
+The literature on Turkish usul pedagogy stresses that meter, subdivision,
+tempo, darb, and performance concepts must be distinguished rather than
+collapsed
+([İnce 2019](https://dergipark.org.tr/en/pub/istem/article/558066)).
+
+## Make the long group audible without shouting it
+
+`long_group_motion` places three low-velocity shaker events at positions
+7, 8, and 9. This is another analytical guide, not a traditional instrumental
+pattern. Its purpose is to let beginners hear the duration of the final group
+while the rim marks only its beginning.
+
+The gain and pan settings keep this guide behind the named punctuation and
+melody. Remove it in a scratch copy once you can retain the 2+2+2+3 shape
+without assistance.
+
+## Hear melody against the boundary
+
+The bass line tends to support the opening of groups, but its final cycle
+compresses into a descending return. The upper line frequently leaves rests
+at boundaries or carries activity across them. That counterweight prevents the
+piece from sounding like a scale played on every eighth note.
+
+`four_cycle_arc` shapes the upper melody over the entire four-cycle span:
+
+```text
+velocity_arc(0, 4, 3, 0.70)
+```
+
+The dynamic high point arrives late, then releases into the return. Because the
+arc is a lens, pitch and rhythm remain readable in the `pattern` block.
+
+## Hear the electronic orchestration
+
+`fm_bass` gives the lower path a compact spectrum distinct from the
+`micro_pluck` upper guide. The upper voice sits slightly right with a modest
+reverb send; the bass sits slightly left. The analytical group guide is
+quieter still.
+
+These choices help a default synth reveal hierarchy. They do not imitate an
+Ottoman percussion or melodic ensemble.
+
+## Verify the nine-unit grid
+
+Export the guide and main melody:
+
+```text
+cargo run -p neume-cli -- export -i examples/book/ottoman-aksak/03-additive-grouping.neu -o /tmp/aksak-groups.mid -f midi --track-name group_starts
+cargo run -p neume-cli -- export -i examples/book/ottoman-aksak/03-additive-grouping.neu -o /tmp/aksak-melody.mid -f midi --track-name melodic_counterweight
+```
+
+In an editor, mark positions after 2, 4, 6, and 9 eighths. Notice which melody
+events coincide, which anticipate, and which leave space.
+
+Do not rotate the phase lists and assign another usul name. The Ministry of
+Education source contrasts multiple named nine-unit usuls with distinct stroke
+organizations
+([teaching source](https://ogmmateryal.eba.gov.tr/kitap/guzel-sanatlar-lisesi/muzik/12/thm-teori-tsm/files/basic-html/page85.html)).
+
+Next, [compose the eight-cycle miniature](./04-compose-a-study.md).

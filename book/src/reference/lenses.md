@@ -44,8 +44,8 @@ Tape / vinyl-style pitch and timing wobble. `amount` controls magnitude.
 ### `strip(start_bar: i32, end_bar: i32)`
 Delete every event in `[start_bar, end_bar)`. Used to punch silence into a window. Source: [`strip.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-lens/src/strip.rs).
 
-### `accent(offsets: [i32], [grid: i32 = ppq/4], [strength: f64 = 1.0])`
-Boost velocity on events landing at the given grid offsets. `strength` scales the boost.
+### `accent(velocity_offsets: [i32], [grid: i32 = ppq/4], [strength: f64 = 1.0])`
+Apply a cyclic velocity-offset pattern across successive grid cells, resetting at each bar. For example, `accent([8, -3, 2, -2], 480, 0.65)` emphasizes the first quarter-note cell and relaxes the next when PPQ is 480. `strength` blends between the original velocity and the full offsets.
 
 ### `ghost(positions: [i64], velocity: u32, [grid: i32 = ppq/4], [duration_ticks: i64])`
 Insert low-velocity hits at the given grid positions per bar. Ghost notes inherit the bar's modal pitch. Source: [`ghost.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-lens/src/ghost.rs).
@@ -117,5 +117,6 @@ Used to bridge two traditions or two schema variants. The `complement` clause li
 
 - [Reference: composition operators](./composition-operators.md)
 - [Tutorial: drums chapter](../tutorials/03-microhouse/02-drums.md) for a worked use of `humanize`, `swing`, `ghost`, `velocity_arc`, `vinyl_drift`, `push_pull`, `phrase`.
+- [Tutorial: fugue and MIDI effects](../tutorials/12-fugue-midi-effects/index.md) for an audible comparison of pitch, velocity, timing, and note-insertion lenses.
 - [Explanation: lenses and round-trip laws](../explanation/semantics/06-lenses.md)
 - Implementation: [`crates/neume-lens/src/instances.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-lens/src/instances.rs).

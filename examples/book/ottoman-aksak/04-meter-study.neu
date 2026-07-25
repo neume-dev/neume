@@ -1,12 +1,80 @@
-@title 'Aksak 9/8: meter study'
-@bpm 84
-@meter 9/8
-@bars 1
+@title 'Aksak 9/8: eight-cycle Rast software miniature'
+@composer 'Neume documentation'
+@bpm 88
+@bars 8
+@cycle :aksak_9_8
+@root 'D'
+@scale :rast
+@tuning :maqam_24edo
+@seed 908
 
-bus usul @ ch=10 : synth 'default'
-bus melody : synth 'pluck'
+instrument drone = synth :ambient_drone
+instrument bass_guide = synth :fm_bass
+instrument plucked_guide = synth :micro_pluck
+instrument answer_guide = synth :hollow_flute
+percussion usul = kit :default
+percussion darb_detail = kit :default
 
-voice aksak_scaffold on usul = "" |> punctuate(:usul_aksak_9_8, 0.74)
-voice melody_study on melody = "60 ~ 62 ~ 64 ~ 65 67 69"
+lens long_phrase = __in__ |> humanize(2, 3) |> phrase(:breathe, 8, 0.20)
 
-section 'study' bars 0..1 voices [aksak_scaffold, melody_study]
+voice aksak_scaffold on usul = punctuation(:usul_aksak_9_8, strength=0.66) |> repeat(8)
+voice low_darb on darb_detail = hits([1, 5], pitch=36, velocity=82, steps=9) |> repeat(8)
+voice light_darb on darb_detail = hits([3, 4, 7, 9], pitch=37, velocity=54, steps=9) |> repeat(8)
+voice tonic_field on drone = pattern [
+    "^1"
+    "^1"
+    "^1"
+    "^5"
+    "^1"
+    "^1"
+    "^5"
+    "^1"
+]
+voice bass_path on bass_guide = pattern [
+    "^1 ~ ~ ^5 ~ ~ ^4 ~ ^3"
+    "^2 ~ ~ ^3 ~ ~ ^4 ~ ^5"
+    "^4 ~ ~ ^3 ~ ~ ^2 ~ ^1"
+    "^5 ~ ~ ^4 ~ ~ ^3 ^2 ^1"
+    "^1 ~ ~ ^5 ~ ~ ^4 ~ ^3"
+    "^2 ~ ~ ^4 ~ ~ ^5 ~ ^5"
+    "^4 ~ ~ ^3 ~ ~ ^2 ~ ^5"
+    "^1 ~ ~ ^5 ~ ^4 ^3 ^2 ^1"
+]
+voice melodic_line on plucked_guide = pattern [
+    "^1 ~ ^2 ^3 ~ ^4 ^3 ^2 ~"
+    "^1 ^3 ~ ^4 ^5 ~ ^4 ^3 ^2"
+    "~ ^3 ^4 ~ ^5 ^6 ^5 ~ ^4"
+    "^3 ~ ^2 ^1 ~ ^2 ^3 ~ ^1"
+    "^5 ~ ^6 ^7 ~ ^8 ^7 ^6 ~"
+    "^5 ^7 ~ ^8 ^9 ~ ^8 ^7 ^6"
+    "~ ^6 ^5 ^4 ~ ^3 ^4 ^2 ~"
+    "^3 ~ ^2 ^1 ~ ~ ^2 ^1 ^1"
+] |> long_phrase
+voice answering_line on answer_guide = pattern [
+    "~ ~ ~ ~ ~ ~ ^3 ^2 ^1"
+    "~ ~ ^5 ~ ^4 ^3 ~ ^2 ^1"
+    "~ ~ ~ ~ ^6 ~ ^5 ^4 ^3"
+    "~ ^4 ^3 ~ ^2 ^1 ~ ~ ~"
+    "~ ~ ~ ~ ~ ~ ^8 ^7 ^6"
+    "~ ~ ^9 ~ ^8 ^7 ~ ^6 ^5"
+    "~ ~ ~ ^5 ^4 ~ ^3 ^2 ~"
+    "~ ^3 ^2 ~ ^1 ~ ~ ~ ^1"
+] |> phrase(:swell, 8, 0.16)
+
+param drone.gain = 0.10
+param drone.cutoff = 780
+param drone.pan = -0.18
+param bass_guide.gain = 0.30
+param bass_guide.pan = -0.12
+param plucked_guide.gain = 0.40
+param plucked_guide.pan = 0.18
+param plucked_guide.reverb_send = 0.18
+param answer_guide.gain = 0.24
+param answer_guide.pan = -0.26
+param answer_guide.reverb_send = 0.22
+param usul.gain = 0.52
+param darb_detail.gain = 0.34
+param darb_detail.pan = 0.20
+
+section 'question' bars 0..4 voices all
+section 'return' bars 4..8 voices all

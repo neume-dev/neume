@@ -1,59 +1,90 @@
-# Balinese Kotekan: Complementary Parts Without Conflation
+# Balinese Kotekan: Compose Complementary Motion
 
-Time budget: about ninety minutes, divided into three chapters.
+Time budget: about two hours, divided into three chapters.
 
-This tutorial uses Neume's existing `role` abstraction to build deterministic complementary parts. You will write a two-role polos/sangsih study, inspect a four-role partition, and place a slower core melody beside an interlocking elaboration.
+This tutorial builds three original electronic miniatures. Each has a slower
+core, directed phrase motion,
+register and dynamic contrast, a formal return, and complementary activity
+derived through Neume's existing role schemes.
 
-The canonical programs are:
+The pieces are pedagogical approximations, not Balinese compositions or
+transcriptions. Their MIDI-key material is original, their tuning tables are
+representative, and their presets do not reproduce gangsa construction,
+paired tuning, damping, technique, oral pedagogy, or ensemble coordination.
 
-- [`01-polos-sangsih.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/book/balinese/01-polos-sangsih.neu)
-- [`02-four-role-partition.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/book/balinese/02-four-role-partition.neu)
-- [`03-core-and-interlock.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/book/balinese/03-core-and-interlock.neu)
+## Research basis
 
-Run any file with:
+Wayne Vitale's practitioner-oriented article,
+[“Kotekan: The Technique of Interlocking Parts in Balinese Music”](https://gamelan.org/wp-content/uploads/2025/08/v_4_2_Kotekan_the_technique_of_interlocking_parts_in_Balinese_music_Vitale.pdf),
+published by the American Gamelan Institute, is the central guide. It
+describes polos and sangsih as complementary parts around a slower core,
+discusses varied note groupings rather than universal even/odd alternation,
+and attends to exact damping, melodic direction, convergence, and paired
+tuning.
+
+Michael Bakan's
+[“Lessons from a World”](https://music.arts.uci.edu/abauer/148_2018/readings/Bakan-Lessons-From-A-World.pdf),
+hosted by UC Irvine, describes kotekan as embellishing “flowers” around a
+slow-moving pokok and places musical learning within embodied, imitative,
+teacher-led practice. The
+[Grinnell College Musical Instrument Collection's gangsa entry](https://omeka-s.grinnell.edu/s/MusicalInstruments/item/3437)
+documents bright attacks, sustained bronze keys, one-hand striking, and
+left-hand damping.
+
+Whayan Christiana and I Komang Kusuma Adi's ISBI Bandung study,
+[“Garap Kotekan Gamelan Bali: Ngempat dan Neluin”](https://jurnal.isbi.ac.id/index.php/Prosiding/article/download/3167/1787),
+adds an Indonesian scholarly account of ngempat and neluin pitch materials,
+motivic work, relation to a core melody, dynamics, instrumentation, and
+*garap*. These sources make clear why alternating scheduler phases are only
+one small part of the practice.
+
+## The computational schemes
+
+`kotekan_polos_sangsih` owns an eight-pulse cycle. Its current roles retain
+even and odd phase sets. `kotekan_empat` distributes those eight phases across
+four named outputs.
+
+Those rules preserve a useful invariant: the disjoint role outputs reconstruct
+the eligible phase positions of their source. They do not implement a
+vocabulary of kotekan patterns, ngempat or neluin pitch derivation, shared
+attacks, damping plans, paired tuning, or player interaction.
+
+The tutorial keeps the schemes because their abstraction is valuable. It
+places musical composition around them instead of pretending that the
+partition itself is the music.
+
+## Route through the pieces
+
+1. [Two Hands Around a Core](./01-split-the-figure.md) derives evolving polos
+   and sangsih bars and puts them around a slower path.
+2. [Four Threads, One Flower](./02-four-roles-and-ngempat.md) makes the
+   four-way computational partition audible without renaming it ngempat.
+3. [River Flash](./03-core-melody-and-limits.md) develops an eight-bar arc
+   with low cycle points, core melody, complementary elaboration, dynamic
+   growth, and boundary tones.
+
+## Play the compositions
+
+From the repository root:
 
 ```text
-cargo run -p neume-cli -- parse examples/book/balinese/01-polos-sangsih.neu
+cargo run --release -p neume-cli -- play examples/book/balinese/01-polos-sangsih.neu
+cargo run --release -p neume-cli -- play examples/book/balinese/02-four-role-partition.neu
+cargo run --release -p neume-cli -- play examples/book/balinese/03-core-and-interlock.neu
 ```
 
-`parse` also invokes the scheduler, so success checks both the syntax and the named role lookup.
+The bright presets can be fatiguing at high volume. Start quietly. Listen for
+the composite line between the stereo-separated parts, then refocus on each
+part's gaps. Finally, follow the slower core and ask where the high composite
+supports or obscures it.
 
-## Begin with the practice, not the algorithm
+## Pitch and timbre boundaries
 
-Whayan Christiana and I Komang Kusuma Adi's 2023 ISBI Bandung study, [“Garap Kotekan Gamelan Bali: Ngempat dan Neluin”](https://jurnal.isbi.ac.id/index.php/Prosiding/article/download/3167/1787), describes kotekan, also called candetan or ubit-ubitan, as interwoven pitches that fill one another. Polos and sangsih are guided by the course of the core melody, or pokok/bantang gending. The study identifies ngempat and neluin as two broad models involving four-note and three-note pitch materials, then emphasizes patterned two- or three-note motifs, heterophonic texture, dynamics, instrumental function, aesthetic judgment, and available musical space.
+`@tuning :pelog` selects Neume's representative seven-degree table. Actual
+Balinese ensembles have set-specific tunings, and paired *pengumbang* and
+*pengisep* instruments can create acoustic beating. One software table on
+separate channels does not model that practice.
 
-Wayne Vitale's detailed article, [“Kotekan: The Technique of Interlocking Parts in Balinese Music”](https://gamelan.org/wp-content/uploads/2025/08/v_4_2_Kotekan_the_technique_of_interlocking_parts_in_Balinese_music_Vitale.pdf), likewise describes complementary subsets whose attacks fit around one another. He warns against assuming that kotekan is the piece's underlying core. In the gong kebyar practice he discusses, it is generally an elaboration around a slower melody. He also describes instrument-specific damping and paired tuning as essential to the resulting articulation and shimmer.
-
-Those accounts immediately exceed Neume's phase splitter. The software operation can preserve complementary timing and named roles. It cannot infer appropriate pitches from a bantang gending, choose ngempat or neluin garap, reproduce paired tuning, coordinate damping, embody inherited pattern vocabularies, or exercise a musician's aesthetic judgment.
-
-## What the role schemes actually do
-
-`kotekan_polos_sangsih` defines an eight-pulse cycle:
-
-- `polos` retains phases 0, 2, 4, and 6;
-- `sangsih` retains phases 1, 3, 5, and 7.
-
-The parts are disjoint and their union reconstructs the source figure's eight phases.
-
-`kotekan_empat` defines four roles:
-
-- `polos_a` retains phases 0 and 4;
-- `sangsih_a` retains phases 1 and 5;
-- `polos_b` retains phases 2 and 6;
-- `sangsih_b` retains phases 3 and 7.
-
-This second scheme is a four-way computational partition. Its registry name is mnemonic. It must not be equated with the ngempat pitch and garap model described in the ISBI study. Chapter 2 makes that difference explicit.
-
-## Why this is not Javanese colotomy
-
-The previous tutorial uses a Javanese 32-pulse punctuation model and discusses gendhing, gongan structure, laya, and irama. Those are not Balinese names for polos and sangsih. This tutorial does not apply `punctuate(:colotomy_gendhing)` or present Neume's Javanese `irama` directive as a kotekan engine.
-
-Both traditions can involve cycles, multiple temporal layers, and interdependent musicians. Those broad similarities do not make their concepts interchangeable. Separate named abstractions let code express the distinction instead of hiding it in a generic “gamelan” preset.
-
-## Route through the tutorial
-
-1. **[Split a complete figure](./01-split-the-figure.md)**. Derive complementary polos and sangsih phase sets.
-2. **[Inspect four roles without renaming ngempat](./02-four-roles-and-ngempat.md)**. Use the existing four-way scheme while keeping its computational meaning separate from documented pitch practice.
-3. **[Put the interlock around a core](./03-core-melody-and-limits.md)**. Add a slower core voice and use the gap between model and practice as a design guide.
-
-These exercises are preparation for listening and collaboration. They are not a substitute for learning the instruments, repertory, embodied damping, paired tuning, and ensemble coordination with Balinese practitioners.
+The FM, pluck, bell, pan, and room choices make complementary timing easier to
+hear. They are electronic orchestration. They should never be described as
+virtual gangsa.

@@ -1,87 +1,69 @@
-# Make space for alap
+# Open the phrase
 
-Now you will turn the dense pitch-frame demonstration into a slower, sparse opening. The goal is not to simulate a complete alap. It is to learn what must be absent before a measured cycle enters.
+You will now stretch the motif into a six-bar, tabla-free opening. Neume still
+uses a finite grid, so call this an *alap-like listening scaffold*, not a
+simulation of alap.
 
-## Alap is an unfolding, not a slow beat
+## Play the opening
 
-The performance overview in [*The Raga Guide*](https://music.arts.uci.edu/abauer/6.2/readings/Raga_Guide_Yaman.pdf) describes alap as a non-metrical introduction without rhythmic accompaniment. Its account of dhrupad alap emphasizes methodical exploration of distinct phrases and movements across registers. Amy Bauer's [UCI outline](https://music.arts.uci.edu/abauer/148_2018/readings/Outline_Hindustani_music.pdf) places this on the unbound side of a basic distinction: unmeasured organization versus measured organization.
+```text
+cargo run -p neume-cli -- play examples/book/hindustani/02-alap-space.neu
+```
 
-That does not mean "random timing." A performer still shapes duration, breath, arrival, tension, and return. It means the phrase is not yet bound to a repeating tala cycle.
-
-Neume's finite event scheduler needs explicit positions and durations. The following example therefore uses a slow grid as a rendering scaffold while withholding tabla and leaving many slots empty. It is an alap-like coding exercise, not a literal model of non-metrical performance.
-
-## Run the sparse opening
+Listen for the long arc: approach Ga from below, dwell around Ga and tivra Ma,
+touch the upper Ni, then contract through Pa–Ma–Ga toward Sa. Notice that the
+rests are not evenly placed. They separate thoughts rather than marking a
+drum pattern.
 
 ```neume
 {{#include ../../../../examples/book/hindustani/02-alap-space.neu}}
 ```
 
-Listen for the effect of the `~` tokens. They are rests in Neume's source pattern. Here they create room around isolated pitches and short connections. They do not make the scheduler genuinely free of meter.
+## Distinguish space from meterlessness
 
-Compare this file with the first chapter:
+[*The Raga Guide*](https://music.arts.uci.edu/abauer/6.2/readings/Raga_Guide_Yaman.pdf)
+describes alap as a non-metrical introduction without rhythmic accompaniment,
+while the [UCI outline](https://music.arts.uci.edu/abauer/148_2018/readings/Outline_Hindustani_music.pdf)
+distinguishes unbound from measured organization. A real performer shapes
+breath, resonance, intonation, and internal rhythm continuously. This program
+cannot suspend its scheduler grid. It approximates only a few audible
+conditions: no tabla, low density, unequal phrase lengths, and gradual
+register expansion.
 
-- the `yaman` frame is still selected;
-- the `sruti_22` tuning model is still selected;
-- the same explicit `quantize(:yaman)` lens is still wired;
-- tempo drops from 72 to 48;
-- the study spans two bars;
-- density decreases sharply.
+The nested `[a b]` groups make brief connections inside a larger slot. The
+`/2` notes linger. Rests before and after important tones prevent the line
+from sounding like eight equally important scale steps.
 
-The abstractions that still serve the piece remain in place. Only the source pattern and pacing change.
+## Shape the electronic voice
 
-## Shape a small arc
+The melody uses `soft_lead` with a slow attack, longer release, and modest
+portamento. A low-rate LFO moves its filter cutoff by only a few hundred
+hertz, adding internal motion without changing the authored pitch contour.
+The support remains quieter and darker. Reverb decay grows from the first
+chapter because sparse notes can tolerate a longer tail.
 
-Read the pitches in three groups:
+These settings are practical electronic orchestration:
 
-1. `59 ~ 62 ~ 64 66 ~ 67`
-2. `~ 66 64 ~ 62`
-3. `~ 59 ~`
+| Role | Audible job | Built-in choice |
+| --- | --- | --- |
+| opening line | connected but articulate foreground | `soft_lead`, slight portamento |
+| tonal field | stable low-energy reference | filtered `ambient_drone` |
+| shared space | join phrases without erasing attacks | dark chamber send |
 
-The first group rises, the second turns back, and the third leaves a final space. This is not offered as canonical Yaman grammar. It is a compositional scaffold that makes direction and breath audible.
+None names an acoustic instrument.
 
-Try one controlled experiment in a temporary copy:
+## Make a phrase breathe differently
 
-1. Replace the first rest after `59` with a repeated `59`.
-2. Render and compare the opening.
-3. Restore the rest.
-4. Replace the rest before the final `59` with a repeated `62`.
-5. Compare the sense of return.
+Copy the file and remove the first rest of bar four. Replay and compare the
+arrival on upper Ni. Then restore the rest and shorten the final bar by
+replacing its middle connection with silence. The frame and tuning do not
+change, but the sense of anticipation and release does.
 
-The exercise shows why rests should be treated as phrase decisions, not simply missing data.
+For a performance reference, Darbar describes Rahul Sharma's
+[opening alap and transition to jor](https://player.darbar.org/full-concerts/videos/dch305-df2009-rahul-sharma-director-s-cut)
+as rhythmless before pulse becomes perceptible. Listen for the difference
+between internal rhythmic life and a repeating tala. Do not copy the
+performance into equal scheduler slots; use it to hear what the software
+model omits.
 
-## Listen with a performance reference
-
-When possible, compare your structural sketch with a full alap by a trained performer. Darbar's concert archive describes [Rahul Sharma's opening alap](https://player.darbar.org/full-concerts/videos/dch305-df2009-rahul-sharma-director-s-cut) as rhythmless before a subtle pulse appears in jor and accelerates in jhala. Focus on the change of rhythmic organization rather than copying surface durations.
-
-Ask:
-
-- Can you hear phrases gathering and releasing energy without tabla?
-- Does a sustained tone feel static, or does its internal movement keep changing?
-- When pulse becomes perceptible, is that the same event as tabla entering?
-
-These questions reveal several dimensions that a row of MIDI events omits.
-
-## What Neume models
-
-Neume models:
-
-- a finite, reproducible sequence with explicit silence;
-- a slow temporal scaffold for listening to phrase density;
-- preservation of the Yaman pitch-frame projection from chapter 1;
-- clean separation between a melodic voice and the tabla voice that will be added later.
-
-Neume simplifies:
-
-- non-metrical time into equal scheduler slots;
-- responsive, elastic duration into a fixed program;
-- continuous melodic connection into discrete note events;
-- the long-form development of register and raga identity into a short arc;
-- the musician's relationship to drone, breath, resonance, and audience.
-
-Do not label every slow, percussion-free loop "alap." In this tutorial, the word names a listening goal and formal position. The program approximates just two properties: no tabla accompaniment and spacious melodic unfolding.
-
-## Checkpoint
-
-Mute your display or look away from the source while it plays. If you can hear a sparse rise and return without hearing a repeating drum cycle, the code is doing its limited job.
-
-Next, [enter teental through theka](03-teental-theka.md).
+Next, [hear teental as a relationship](03-teental-theka.md).

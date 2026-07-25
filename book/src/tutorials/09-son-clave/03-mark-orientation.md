@@ -1,77 +1,113 @@
-# 3. Mark orientation
+# 3. Hear the sides without flattening the ensemble
 
-Time budget: about fifteen minutes.
+Time budget: about twenty minutes.
 
-An isolated clave can loop without telling a new listener where an arrangement
-asserts its beginning. This chapter adds two quiet landmarks, one at the start
-of each side. They are analytical clicks, not an idiomatic bass or percussion
-part.
+The third program keeps a full bass-and-pluck phrase, adds a reduced
+bongó-like layer, and places two very quiet analytical landmarks underneath
+it. The goal is to hear orientation within texture while keeping the analysis
+audibly subordinate.
 
-## Run the landmark study
+## Play the four-cycle phrase
 
 ```neume
 {{#include ../../../../examples/book/son-clave/03-orientation-landmarks.neu}}
 ```
 
-Play it:
-
 ```text
-cargo run -p neume-cli -- play examples/book/son-clave/03-orientation-landmarks.neu
+cargo run --release -p neume-cli -- play examples/book/son-clave/03-orientation-landmarks.neu
 ```
 
-The `son_clave` voice still comes from the named punctuation registry. The
-`side_landmarks` voice comes from a 16-character Boolean mask:
+Listen first without reading the `hits` list. Follow the bass and upper
+syncopations through the return. Then focus on the two quiet low markers.
 
-- `1` means emit an onset.
-- `0` means leave that phase silent.
-- The first `1` marks phase 0.
-- The second `1` marks phase 8, the beginning of the other side.
+## What the landmarks mean
 
-Because the file is one 4/4 analytical cycle, each phase is one sixteenth of
-the rendered span. `onsets` derives the grid from the active span rather than
-from a hard-coded tick count.
-
-## Listen in three passes
-
-1. Follow only the low landmarks. Hear two equal spans.
-2. Follow only the claves sound. Hear the unequal distribution of five
-   strokes.
-3. Hear the two together. Name the first span "three side" and the second
-   "two side" for this 3-2 example.
-
-Now change the punctuation name to `son_clave_2_3`, leaving the landmarks
-untouched. The side boundary stays in the same place, but the two-stroke side
-aligns with phase 0.
-
-## What the guide does not prove
-
-The low notes do not make the example "in clave." They only expose the
-analytical boundary. In an actual arrangement, repeated relationships among
-melody, bass, harmony, percussion, singing, and dance establish orientation.
-Vurkaç surveys proposed alignment rules, but also notes the importance of
-clave as a concept that organizes musical flow
-([Vurkaç 2012](https://journals.library.columbia.edu/index.php/currentmusicology/article/view/5234)).
-
-The guide also does not authorize a blanket rule that every strong accent must
-land on a clave stroke. Díaz documents disagreement, temporary tension, and
-realignment in authoritative repertoire
-([Díaz 2024](https://doi.org/10.5406/21567417.68.2.05)).
-
-## Add a visual check
-
-Export the study to MIDI:
+This line is deliberately explicit:
 
 ```text
-cargo run -p neume-cli -- export -i examples/book/son-clave/03-orientation-landmarks.neu -o /tmp/son-clave-landmarks.mid -f midi --track-name son_clave
+hits([1, 9], pitch=:bd, velocity=48, steps=16)
 ```
 
-Open the MIDI file in an editor. The low guide notes divide the cycle into two
-equal spans. The claves track distributes five events asymmetrically around
-that division.
+`hits` uses one-based positions. Positions 1 and 9 mark the beginnings of the
+two equal eight-phase sides. `repeat(4)` carries those boundaries through the
+phrase.
 
-This is the smallest useful visual model of orientation: a pointed cycle, a
-side boundary, and a named direction. It is intentionally not a generic Cuban
-rhythm generator.
+The marker is not an idiomatic bass-drum part and does not make the arrangement
+“correct.” It is the sonic equivalent of drawing a vertical line through an
+analysis. Its low velocity and gain keep it behind the composition.
 
-Next, [Inspect the onset cell](./04-inspect-the-onset-cell.md) makes the phase
-mask itself the main object.
+## Hear three different organizations at once
+
+The example superimposes:
+
+1. two equal analytical sides from `side_landmarks`;
+2. five asymmetrically distributed registry strokes from `son_clave`;
+3. eight-pulse instrumental flows in the bass, upper guide, and
+   `martillo_reduction`.
+
+The unequal clave distribution is meaningful against the equal side division.
+The other parts make that relation feel like a phrase rather than a bit mask.
+
+The `martillo_reduction` alternates generic kit sounds and introduces two small
+subdivided variations. Roots of Rhythm's Smithsonian-linked materials provide
+separate audio for basic bongó martillo and variations
+([Roots of Rhythm](https://rootsofrhythm.net/audio-content/bongo/)), reinforcing
+the important point that martillo is a performed instrumental pattern with
+variation, not one MIDI alias repeated forever. The code's rim/tom sequence is
+only an audible reduction.
+
+## Why bounded variation is a lens
+
+The `pocket` lens composes:
+
+```text
+humanize(3, 4) |> phrase(:breathe, 4, 0.10)
+```
+
+The first operation adds small deterministic timing and velocity differences;
+the root seed inherited by stochastic lenses keeps tests and playback
+repeatable. The second shapes a four-bar velocity arc.
+
+Do not read `humanize` as “make this authentically human.” Poole's research
+shows that performed groove involves structured interaction and musicians'
+shared timing concepts, not generic random error
+([Poole 2021](https://www.cambridge.org/core/journals/journal-of-the-royal-musical-association/article/abs/groove-in-cuban-son-and-salsa-performance/9DEE7591774981551731D67D3A48652A)).
+The lens merely prevents the electronic guide from being perfectly flat.
+
+## Inspect the MIDI
+
+Export each analytical voice separately:
+
+```text
+cargo run -p neume-cli -- export -i examples/book/son-clave/03-orientation-landmarks.neu -o /tmp/son-clave.mid -f midi --track-name son_clave
+cargo run -p neume-cli -- export -i examples/book/son-clave/03-orientation-landmarks.neu -o /tmp/side-landmarks.mid -f midi --track-name side_landmarks
+```
+
+In a MIDI editor:
+
+- confirm two landmark events per sixteen-phase cycle;
+- confirm five clave events per cycle;
+- verify that the side boundary stays fixed across four repetitions;
+- compare the event grid with the more varied upper and bongó-guide voices.
+
+## Remove the training wheels
+
+In a scratch copy, mute the landmarks by changing:
+
+```text
+param side_guide.gain = 0.0
+```
+
+Play again. Can you still hear the return through bass and plucked phrasing?
+Then restore the landmarks, reduce `param clave.gain`, and repeat. The exercise
+is successful when orientation survives without every structural layer being
+loud.
+
+The Berklee definition of montuno emphasizes syncopated ostinato and also uses
+the word for a later formal section with room for instrumental improvisation or
+vocal refrain
+([Berklee Online](https://online.berklee.edu/takenote/cuban-music-fusion-pianists-to-put-in-heavy-rotation/)).
+The final chapter uses that second meaning cautiously while retaining these
+cycle relationships.
+
+Next, [compose the canto-to-montuno miniature](./04-inspect-the-onset-cell.md).

@@ -1,4 +1,4 @@
-neume plugin-params: /Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3 `Prophet-5 V` (vendor `Arturia`) at 48000 Hz / block 128 -> 2681 parameters
+Captured with neume plugin-params: /Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3 `Prophet-5 V` (vendor `Arturia`) at 48000 Hz / block 128 -> 2681 parameters
 0	VCO 1 Frequency	0..1	0.4	automatable,stepped
 1	VCO 1 Pulse Width	0..1	0.49489796	automatable
 2	SawOn1	0..1	1	automatable,stepped

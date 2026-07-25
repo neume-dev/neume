@@ -1,87 +1,126 @@
-# 3. Pair Density with a Tempo Directive
+# 3. Shape a Complete Gongan
 
-Time budget: about thirty-five minutes.
+Time budget: about fifty minutes.
 
-You will combine the registered cycle punctuation, fixed-cycle density, and an `irama(2)` tempo directive in one schedulable study. This chapter is also an exercise in naming a model limitation precisely.
+`Returning Light` is the final Javanese-informed miniature. It coordinates a
+registered gongan, a low outline, a medium skeleton, a density-derived upper
+part, and a separately composed melodic-direction voice. The arrangement
+brightens through bar 6, then makes room for the return.
 
-## What documented irama involves
+## Begin with what irama actually asks of an ensemble
 
-Sumarsam's [irama analysis](https://sumarsam.faculty.wesleyan.edu/files/2023/01/2_Theorizing_About_Music.pdf) presents multiple density levels and says that transitions are carried by gradual tempo change followed by an increase or decrease in the density of elaborating instruments. Kendhang guides and establishes irama. The consequences extend beyond note density: a piece may change length, embellishment, playing style, melodic content, and mood. The text discusses named levels such as tanggung, dadi, wilet, and rangkep, while noting that each gendhing has limitations on which irama can be applied.
+Sumarsam's
+[Temporal and Density Flow in Javanese Gamelan](https://sumarsam.faculty.wesleyan.edu/files/2023/01/4_Temporal_and_Density_Flow.pdf)
+describes transitions as process. Kendhang leads gradual changes; elaborating
+instruments adjust density and technique; melodic configuration, length,
+texture, and mood can change. His listening guide to *Ladrang Pangkur*
+describes bonang moving from pipilan to animated imbal and gendèr changing
+playing style as the ensemble enters a more expansive irama.
 
-Neume's current `irama(level)` does much less. It preserves the input event stream and records a hold-shaped tempo directive with the given positive integer factor. The scheduler combines compatible voice directives into the composition BPM. Thus `@bpm 72` followed by `irama(2)` schedules at 144 BPM. It does not select tanggung, dadi, wilet, or rangkep. It does not create a gradual transition. It does not coordinate instrument technique.
+The same chapter explicitly says that instrument interaction is the heart of
+gamelan playing. That is why this final example adds an independent,
+intermittent `melodic_direction` voice instead of treating the density-derived
+line as the entire composition.
 
-Use the name as a prompt to model a relationship, not as permission to claim the entire theory.
+## Read and play the finished composition
 
-## Write the complete study
-
-Canonical file: [`examples/book/javanese/03-cycle-and-tempo-study.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/book/javanese/03-cycle-and-tempo-study.neu)
+Canonical file:
+[`examples/book/javanese/03-cycle-and-tempo-study.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/book/javanese/03-cycle-and-tempo-study.neu)
 
 ```neume
 {{#include ../../../../examples/book/javanese/03-cycle-and-tempo-study.neu}}
 ```
 
-Run:
+Run the exact playback command:
 
 ```text
-cargo run -p neume-cli -- parse examples/book/javanese/03-cycle-and-tempo-study.neu
+cargo run --release -p neume-cli -- play examples/book/javanese/03-cycle-and-tempo-study.neu
 ```
 
-The parser summary should report two buses and two voices. Because `parse` schedules the program, it will also reject invalid lens arguments or conflicting tempo directives.
+For a file render:
 
-## Follow the two pipelines
+```text
+cargo run --release -p neume-cli -- play examples/book/javanese/03-cycle-and-tempo-study.neu --output /tmp/returning-light.wav
+```
 
-The `cycle` voice starts with an empty pattern and expands the named punctuation. Its purpose is formal orientation.
+Listen for four events:
 
-The `balungan` voice starts with an explicitly artificial MIDI seed. `laya(2, 1)` increases its density within that voice's active meter cycle. `irama(2)` leaves those events intact and contributes the factor-2 tempo directive.
+1. the low line establishes the breadth of the form;
+2. the middle line begins with incomplete gestures rather than a scale;
+3. upper density and melodic anticipation accumulate toward bar 6;
+4. activity contracts before the final boundary.
 
-The order is visible and meaningful:
+## Follow the transformations
 
-1. derive a denser event stream;
-2. retain that stream;
-3. schedule it under the paired tempo factor.
+`skeletal_phrase` and `answering_phrase` are independent eight-bar patterns.
+The first is sparse and cyclical. The second begins late in many bars, rises
+above the skeleton, pauses, and answers its contour without continuously
+doubling it.
 
-The tempo factor is global at render time. If another voice declares `irama(3)`, Neume rejects the conflicting factors instead of silently letting two voices disagree about the transport. That safety property is valuable, but it is still software coordination rather than kendhang-led ensemble coordination.
+The `elaboration` pipeline preserves the shared-source relation:
 
-## Compare the cycle and temporal flow
+- `laya(2/1)` doubles density within each bar;
+- `transpose(5)` places the result one representative tuning period higher;
+- `phrase(:swell, ...)` shapes velocity;
+- `irama(2)` contributes Neume's global hold-shaped tempo factor.
 
-The punctuation registry and the tempo directive answer different questions. `punctuate` says where named structural strokes lie in a registered 32-phase form, which the scheduler fits to the voice span. `irama` changes how quickly scheduled time passes. `laya` changes how many transformed events occupy the melodic voice's active meter cycle. The punctuation and melodic voices align because both occupy the same declared span; their lens contexts do not share one registered cycle object.
+The file starts at 44 BPM, and the current scheduler's factor produces an
+88-BPM transport. Every voice shares that transport. The lens does **not**
+produce a gradual transition, named irama level, kendhang cue, or change of
+instrumental technique.
 
-Keeping these operations separate is useful. A future performance model can coordinate them explicitly, perhaps with a transition cue that changes tempo and density at a certified boundary. If one opaque “gamelan” preset tried to do everything, users could not inspect which formal, temporal, or melodic relationship produced a result.
+Never translate `irama(2)` as “irama dadi” or “irama wilet.” The API records a
+numeric tempo directive. Documented named levels concern ratios and
+interactions among basic pulse, melodic skeleton, elaboration, drumming,
+technique, and repertorial possibility. A multiplier alone lacks that
+information.
 
-The [Smithsonian notes](https://asia-archive.si.edu/podcast/javanese-gamelan-music/) describe how cycles may slow down or speed up while formal organization remains intelligible. This program preserves that conceptual separation in a highly simplified way: punctuation is a pointed form, density is a lens, and tempo is a directive.
+## Inspect the sound design
 
-## Do not map integers to named irama levels
+The electronic roles use:
 
-It is tempting to write “`irama(2)` means irama dadi” or “factor 4 means wilet.” Do not do that. The implementation stores a numeric tempo multiplier. Sumarsam's named levels involve relationships among pulse, balungan, elaborating parts, drumming, technique, and repertorial possibility. A raw multiplier lacks the information required for a responsible mapping.
+- `harmonic_bell` for low decaying points;
+- `fm_marimba` for an articulate middle;
+- `fm_bell` for the denser upper reflection;
+- `soft_lead` for a quieter, more sustained directional strand.
 
-The direction can also mislead. In documented practice, a transition to a denser elaborating relationship may be associated with slowing the balungan pulse while faster layers fill the expanded space. Neume's `irama(2)` directly doubles the scheduled BPM. This canonical file therefore demonstrates composition of existing mechanisms, not a transcription of that transition.
+The leader's cutoff receives a slow normalized LFO. `depth=0.12` and
+`center=0.42` are normalized control values which the runtime rescales to the
+patch field's frequency range. The motion is subtle and independent of pitch.
+Static gain and pan values preserve transparency. A shared damped reverb
+creates depth, with the leader sent more strongly than the middle line.
 
-If Neume later gains named Javanese irama levels, the right implementation should preserve the existing `laya` and tempo-directive abstractions underneath, then add validated coordination and tradition-specific constraints. The tutorial's separation makes that extension possible.
+These are useful electronic choices precisely because their claim is
+limited. They do not recreate rebab bowing, bronze spectra, mallet technique,
+paired damping, a pendhapa acoustic, or ensemble tuning.
 
-## State the limitations with the work
+## Relate the code to the sources
 
-This study omits:
+Sumarsam's
+[theory discussion](https://sumarsam.faculty.wesleyan.edu/files/2023/01/2_Theorizing_About_Music.pdf)
+divides instrument functions by melodic elaboration, abstraction, mediation,
+formal punctuation, and temporal leadership, while repeatedly emphasizing
+interconnection. The source file mirrors those categories as separate
+inspectable streams. It does not claim that the streams contain their
+documented idioms.
 
-- ensemble-specific tuning and acoustic beating;
-- pathet and repertory-specific melodic identity;
-- kendhang patterns, leadership, and transition cues;
-- instrument-specific elaboration and damping;
-- vocal practice, dance, theater, ceremony, and social setting;
-- differences among Javanese regions, ensembles, teachers, and pieces;
-- the many gongan structures beyond the registry's single 32-pulse scaffold.
+The Smithsonian's
+[Javanese Gamelan Music](https://asia.si.edu/explore-art-culture/audio/javanese-gamelan-music/)
+provides the necessary reality check. Compare its 32-beat ladrang recording
+with the render. Hear the real ensemble's tuning, decay, density, collective
+placement, and differentiated instruments. The gap is not a rendering bug;
+it is the boundary between a compositional software tutorial and learning a
+tradition.
 
-These are not small rendering defects. They are much of what makes the music meaningful. The program is useful because its claim is narrow and testable: it wires three existing Neume abstractions into a deterministic timing study.
+## Completion and next design step
 
-## A listening and inspection workflow
+The piece succeeds pedagogically if the final return feels prepared by
+register, thinning, and formal punctuation—not merely because the last pitch
+is low.
 
-Use the program in three passes:
-
-1. Mute the melodic voice and count the registered punctuation hierarchy.
-2. Mute the punctuation voice and hear the transformed seed as a density exercise.
-3. Hear both together and notice that cycle location, event density, and tempo are independent coordinates.
-
-Then return to the [Smithsonian performance](https://asia-archive.si.edu/podcast/javanese-gamelan-music/) and listen for what the model leaves out: melodic strands, kendhang cues, changes of density and mood, instrumental color, decay, and collective timing. That comparison is the tutorial's real completion criterion.
-
-## Where to go next
-
-The most responsible code extension is a new authenticated study with a named source, not a larger generic pattern. The most responsible musical extension is study with practitioners. For a contrasting software abstraction from a different Indonesian tradition, continue to [Balinese Kotekan](../08-balinese-kotekan/index.md), where complementary roles rather than Javanese gongan punctuation are the central operation.
+A stronger Neume model should coordinate a tempo curve, density relations,
+role-specific technique changes, and a boundary cue while retaining the
+existing `punctuation`, `laya`, cycle, and tempo-directive abstractions. It
+should also add sourced pathet-aware melodic material in collaboration with
+practitioners. The present composition makes those missing pieces explicit
+without collapsing them into a fictional `gamelan()` preset.

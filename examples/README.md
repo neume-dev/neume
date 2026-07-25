@@ -3,15 +3,17 @@
 A scannable index of every `.neu` (and supporting) file under
 `examples/`. Each `small/` example is a complete, parseable
 program demonstrating one feature in the smallest enclosing
-context; `compositions/` are full worked pieces; `smoke/` and
-`golden/` are tooling fixtures.
+context; `book/` contains canonical tutorial source; `compositions/`
+contains full standalone pieces; `integrations/` contains examples whose
+external dependencies make them machine-specific; `smoke/` and `golden/`
+are tooling fixtures.
 
 Every file here is verified to parse with
 `cargo run -p neume-cli -- parse <file>`.
 
 ## `book/` - executable tutorial programs
 
-Canonical programs included by the tradition tutorials in the Rust mdBook.
+Canonical programs included by tutorials in the Rust mdBook.
 The `neume-dsl` `book_examples` integration test verifies that every file is
 included by a tutorial, parses, schedules, and survives a parse/unparse
 round-trip.
@@ -22,6 +24,8 @@ round-trip.
 - `book/son-clave/` - four studies in clave orientation and ensemble roles
 - `book/ottoman-aksak/` - four studies in asymmetric usul grouping
 - `book/maqam-rast/` - four studies in Rast intonation, phrase poles, and sayr
+- `book/fugue/` - four stages from subject and answer to a complete
+  built-in-synth fugue, including a MIDI-effects gallery
 
 ## `small/` - one feature per file
 
@@ -139,11 +143,16 @@ voices the corresponding drum recipe exposes.
 
 ## `compositions/` - full worked pieces
 
-- `fugue_a_minor.neu` (99 lines) - four-voice fugue in A minor
-- `fugue_a_minor_prophet5.neu` (92 lines) - the same fugue routed to a Prophet-5 V VST3
-- `fugue_a_minor_prophet5_params.txt` - the Prophet-5 param map referenced by the fugue
 - `microhouse_d_dorian.neu` (382 lines) - 128-bar microhouse piece in D Dorian
 - `telluric_01_axis.neu` (374 lines) - telluric-tradition piece, axis 01
+- `night_axis/` - the multi-movement Night Axis composition and exported MIDI
+
+## `integrations/` - machine-specific hosts and devices
+
+- `integrations/vst3/prophet5-fugue/score.neu` - the fugue material routed
+  through three Arturia Prophet-5 V instances
+- `integrations/vst3/prophet5-fugue/parameters.txt` - captured Prophet-5 V
+  parameter map used while building the routing study
 
 ## `smoke/`
 

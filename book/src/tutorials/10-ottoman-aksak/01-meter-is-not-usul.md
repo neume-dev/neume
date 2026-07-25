@@ -1,83 +1,127 @@
-# 1. Meter is not usul
+# 1. Hear cycle, grouping, and phrase
 
-Time budget: about ten minutes.
+Time budget: about twenty minutes.
 
-Before opening a sound file, build a three-layer model.
-
-## Layer 1: the written meter
-
-`9/8` says that the notated bar spans nine eighth-note units. It does not tell
-you where to accent, which hand stroke to use, how a melody relates to the
-cycle, or which named usul is sounding.
-
-In Neume, write the layer explicitly as `@meter 9/8`.
-
-Without that directive, the default meter is 4/4. Merely putting nine tokens in
-a string does not turn the global bar into 9/8.
-
-## Layer 2: additive grouping
-
-One way to partition nine eighths is:
+Before reading the notes, clap the following organization:
 
 ```text
-2 + 2 + 2 + 3
+ONE two | ONE two | ONE two | ONE two three
 ```
 
-Count it as `ONE two | ONE two | ONE two | ONE two three`. This grouping makes
-the last unit longer than the preceding units. The Ministry of Culture calls
-2+2+2+3 the form that properly bears the Aksak name in its overview
+That is a 2+2+2+3 partition of nine eighth-note units. It describes duration
+and grouping, but not the full darb sequence or the behavior of a melody.
+
+## Play the first composition
+
+```neume
+{{#include ../../../../examples/book/ottoman-aksak/01-aksak-punctuation.neu}}
+```
+
+```text
+cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/01-aksak-punctuation.neu
+```
+
+Listen in three passes:
+
+1. Follow the low/high kit contrast in `aksak_scaffold`.
+2. Follow the plucked phrase through four cycles. Notice its rests, interior
+   peak, answer, and return rather than counting a scale.
+3. Hear the quiet sustained tonic field under both.
+
+The melody sometimes crosses a group boundary instead of accenting every one.
+Usul supplies a hierarchical frame; it need not force every melodic onset to
+duplicate the drum.
+
+## Three representations, three questions
+
+### Written duration
+
+The active cycle occupies nine eighth-note units. This is the same duration a
+plain `@meter 9/8` would provide.
+
+### Additive organization
+
+The rhythm recipe selected by:
+
+```text
+@cycle :aksak_9_8
+```
+
+adds the registered 2+2+2+3 grouping. It answers where structural units begin
+inside the nine.
+
+### Named punctuation
+
+The line:
+
+```text
+punctuation(:usul_aksak_9_8, strength=0.72)
+```
+
+realizes Neume's existing teaching scaffold through the punctuation registry.
+That entry alternates project `dum` and `tek` bindings at five phases. It is
+useful but intentionally less detailed than the six-darb classroom spelling
+used in chapter 2.
+
+The TDV description of usul makes clear why these layers cannot collapse into
+one another: darb names carry hand, strength, and stroke information beyond
+meter
+([TDV](https://islamansiklopedisi.org.tr/usul--musiki)).
+
+## Hear the Rast-labelled contour
+
+The main voice uses modal degrees under a registered frame:
+
+```text
+@scale :rast
+@tuning :maqam_24edo
+```
+
+Its four cycles do more than ascend and descend:
+
+- cycle 1 introduces a compact motive and falls back;
+- cycle 2 begins with space and reaches the frame's fifth degree;
+- cycle 3 compresses the motive;
+- cycle 4 answers downward and settles.
+
+`phrase_arch` applies a four-cycle velocity breath. The pitch content remains
+visible in the pattern while dynamics remain an explicit reusable lens.
+
+The example makes only a bounded claim: it schedules degrees from Neume's Rast
+frame against Aksak. It does not claim a complete historical seyir or a named
+compositional form.
+
+## Hear the playback parameters
+
+`ambient_drone` is attenuated heavily and filtered to keep it behind the main
+line. `micro_pluck` is louder, slightly right, and receives a small built-in
+reverb send. The percussion guide sits between them.
+
+These settings matter because an unbalanced default synth can make every event
+equally foregrounded, disguising hierarchy. They are electronic orchestration,
+not instrument emulation.
+
+## A diagnostic experiment
+
+In a scratch copy, replace:
+
+```text
+@cycle :aksak_9_8
+```
+
+with:
+
+```text
+@meter 9/8
+```
+
+The bar duration remains nine eighths, but the active cycle loses its named
+2+2+2+3 grouping. Restore `@cycle` before continuing. The experiment shows why
+the richer abstraction is worth preserving.
+
+The Ministry of Culture overview calls 2+2+2+3 the organization properly named
+Aksak in this specific context
 ([Turkish Ministry of Culture](https://www.ktb.gov.tr/EN-120261/ottoman-music.html)).
+It should not be generalized to every nine-unit regional rhythm.
 
-Grouping still does not specify all darb strokes. It only locates four additive
-units.
-
-## Layer 3: the named usul
-
-A usul is a learned rhythmic cycle with a characteristic arrangement of
-durations, stresses, and strokes. The TDV encyclopedia describes Aksak as nine
-time units and six strokes, not four generic accents
-([TDV İslâm Ansiklopedisi](https://islamansiklopedisi.org.tr/aksak)).
-
-The Turkish Ministry of Education textbook page used later in this tutorial
-derives Aksak from Sofyan plus Türk Aksağı and lists a sequence of named
-strokes
-([THM Teori ve Uygulaması, p. 85](https://ogmmateryal.eba.gov.tr/kitap/guzel-sanatlar-lisesi/muzik/12/thm-teori-tsm/files/basic-html/page85.html)).
-That sequence carries more information than the fraction 9/8.
-
-## Why the distinction matters
-
-Several 9-time Turkish usuls have different internal stroke patterns. The same
-government textbook contrasts Aksak with Evfer and Raks Aksağı, while Anadolu
-University teaches Aksak, Evfer, Raks Aksağı, Oynak, and other usuls as named
-items in its Turkish Music curriculum
-([Anadolu University course content](https://www.anadolu.edu.tr/en/academics/faculties/course/244360/tempos-in-turkish-music-i/content)).
-
-Therefore:
-
-- A MIDI file in 9/8 is not automatically Aksak.
-- A 2+2+2+3 accent pattern is not automatically a complete usul.
-- A named Aksak usul is not a generic label for every Balkan nine-beat dance.
-
-Karaosmanoğlu and colleagues make the final ambiguity explicit: *aksak* names
-both a specific usul and a broader asymmetric category in different contexts
-([Journal of New Music Research](https://doi.org/10.1080/09298215.2014.924535)).
-Always say which meaning you intend.
-
-## A spoken checkpoint
-
-Clap four group starts while speaking nine subdivisions:
-
-```text
-CLAP two | CLAP two | CLAP two | CLAP two three
-```
-
-Then speak six stroke names across the same nine units:
-
-```text
-DÜÜM(2) TE(1) KE(1) DÜÜM(2) TEEK(2) TEK(1)
-```
-
-The first line is the additive skeleton. The second is one classroom spelling
-of the named usul. You will code both, separately.
-
-Continue to [Use the named punctuation](./02-use-the-punctuation.md).
+Next, [articulate six darb starts](./02-use-the-punctuation.md).

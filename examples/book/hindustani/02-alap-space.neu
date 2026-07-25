@@ -1,7 +1,43 @@
-@title 'Sparse Alap Study'
-@bpm 48
-@bars 2
-@scale 'yaman'
-@tuning 'sruti_22'
+@title 'Yaman: Spacious Opening'
+@composer 'Neume documentation'
+@bpm 42
+@bars 6
+@root 'C'
+@scale :yaman
+@tuning :sruti_22
 
-voice alap on synth = "59 ~ 62 ~ 64 66 ~ 67 ~ 66 64 ~ 62 ~ 59 ~" |> quantize(:yaman)
+# A finite alap-like listening scaffold; Neume still schedules a grid.
+instrument melody = synth :soft_lead
+instrument drone = synth :ambient_drone
+
+param opening.cutoff = lfo(rate=0.035, depth=0.026, center=0.194)
+param opening.amp_attack = 0.06
+param opening.amp_release = 0.70
+param opening.portamento = 0.085
+param opening.gain = 0.68
+param tonal_center.cutoff = 760
+param tonal_center.gain = 0.10
+
+send chamber : reverb decay=3.6 damping=0.68 width=0.78 predelay_ms=30 mix=1.0
+send opening -> chamber amount=-11
+send tonal_center -> chamber amount=-19
+
+voice tonal_center on drone = pattern [
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+] |> phrase(:breathe, 6, 0.08)
+
+voice opening on melody = pattern [
+    "~ ^7/2 [^9 ^10] ~"
+    "^10/2 ~ [^9 ^7] ^9"
+    "~ ^10 [^11 ^10] ^9/2"
+    "^7 [^9 ^10] ~ ^14/2"
+    "^13 [^12 ^11] ^10/2 ~"
+    "[^12 ^10] ^9 [^7 ^9] ^8/2"
+] |> phrase(:breathe, 6, 0.30)
+
+section 'opening' bars 0..6 voices all

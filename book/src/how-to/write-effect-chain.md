@@ -7,7 +7,7 @@ An *effect chain* is a sequence of DSP effects applied to a bus's audio. There a
 The simplest case is a bus that *is* the output of another bus piped through effects:
 
 ```neume
-bus drums  : synth 'default' @ ch=10
+percussion drums = kit :default
 bus drums_eq = drums |> eq8(
   bands=[
     { freq=60,  q=0.7, gain=2.5,  mode=:low_shelf },
@@ -51,11 +51,14 @@ The right-hand side is a modulator (`lfo`, `env`, `cc`, `automate`, `arc`). The 
 The microhouse / house sidechain pump is a saw LFO on each non-kick voice's gain, synced to the kick rate:
 
 ```neume
-param sub.gain = lfo(rate=2.033, depth=0.18, center=0.74, shape=saw)
-param pad.gain = lfo(rate=2.033, depth=0.10, center=0.55, shape=saw)
+param sub.gain = lfo(rate=2.033, depth=0.120000, center=0.493333, shape=saw)
+param pad.gain = lfo(rate=2.033, depth=0.066667, center=0.366667, shape=saw)
 ```
 
 `rate=2.033` is approximately the BPM-per-second (`122/60 ≈ 2.033`); the saw shape gives the *fast-attack, slow-release* envelope of a real sidechain compressor.
+The normalized coordinates above become direct gain ranges `0.56..0.92`
+for the sub and `0.45..0.65` for the pad on the built-in synth's
+`0.0..1.5` gain range.
 
 See the [microhouse mixing chapter](../tutorials/03-microhouse/06-mixing.md) for the full sidechain workflow.
 

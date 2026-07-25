@@ -1,100 +1,161 @@
-# 4. Compose a bounded study
+# 4. Compose an eight-cycle Rast/Aksak software miniature
 
-Time budget: about eighteen minutes.
+Time budget: about thirty minutes.
 
-The final program adds a nine-slot melody to the named punctuation scaffold.
-Its purpose is to practice rhythmic alignment while refusing claims the code
-does not support.
+The final example turns the previous analyses into an eight-cycle
+question-and-return form. It uses recurring motives, rests, register change,
+two melodic timbres, a bass trajectory, a sustained pitch field, named
+punctuation, and quieter six-start darb detail.
 
-## Run the study
+## Play the complete piece
 
 ```neume
 {{#include ../../../../examples/book/ottoman-aksak/04-meter-study.neu}}
 ```
 
 ```text
-cargo run -p neume-cli -- play examples/book/ottoman-aksak/04-meter-study.neu
+cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/04-meter-study.neu
 ```
 
-The melody has nine tokens, so its token grid matches the nine eighth-note
-units in the active bar. Rests leave space around the additive boundaries. The
-punctuation runs at lower strength so the melody remains audible.
+Listen for:
 
-Export it for inspection:
+- cycles 1–4 asking and partially closing;
+- cycle 5 reopening in a higher register;
+- cycles 6–7 extending the answer;
+- cycle 8 descending into a clear return;
+- the long final group continuing to turn each cycle underneath the melodic
+  changes.
+
+The section names are deliberately modest:
 
 ```text
-cargo run -p neume-cli -- export -i examples/book/ottoman-aksak/04-meter-study.neu -o /tmp/ottoman-aksak-study.mid -f midi --track-name melody_study
+section 'question' bars 0..4 voices all
+section 'return' bars 4..8 voices all
 ```
 
-In a MIDI editor, confirm that the bar lasts nine eighth-note units. Then mark
-the group boundaries after units 2, 4, 6, and 9.
+They describe this original miniature's phrase function. They do not attach a
+historical Ottoman form name that the program has not earned.
 
-## Why the melody is deliberately generic
+## Structural layers
 
-The pitches are plain MIDI notes. The file declares no makam and makes no claim
-to an Ottoman melodic seyir. A rhythmic tutorial should not smuggle in a
-poorly sourced modal model and call the result an Ottoman composition.
+The piece retains every important seam:
 
-For the same reason, the built-in `pluck` sound is only an audible carrier. It
-is not an oud transcription. Instrument technique, tuning, makam, form, and
-historical style require their own abstractions and sources.
+```text
+@cycle :aksak_9_8
+voice aksak_scaffold = punctuation(:usul_aksak_9_8) |> repeat(8)
+voice low_darb = hits([1, 5], ..., steps=9) |> repeat(8)
+voice light_darb = hits([3, 4, 7, 9], ..., steps=9) |> repeat(8)
+```
 
-## Three safe transformations
+Together the two explicit darb voices cover positions 1, 3, 4, 5, 7, and 9,
+while the registry voice preserves the shared named punctuation. The
+composition wires both views rather than deleting the registry because an
+explicit list is more detailed.
 
-Make changes in a scratch copy, one at a time:
+The cycle directive gives all voices one grouped 9/8 temporal frame. Melodic
+pattern blocks then remain aligned across eight traversals.
 
-1. Change only `@bpm`. The usul identity is not determined by tempo alone,
-   although slow forms can receive distinct names such as Ağır Aksak. The TDV
-   article and the Journal of New Music Research source both discuss this
-   naming context
-   ([TDV](https://islamansiklopedisi.org.tr/aksak),
-   [Karaosmanoğlu et al.](https://doi.org/10.1080/09298215.2014.924535)).
-2. Replace the melody with nine different tokens while preserving the meter.
-   Listen for whether phrase starts reinforce or obscure 2+2+2+3.
-3. Replace the punctuation with the six-darb onset study from chapter 3.
-   Compare a group-boundary scaffold with a stroke-start scaffold.
+## Phrase design
 
-Do not rotate the mask and automatically rename it another usul. Evfer and Raks
-Aksağı are named cycles with their own documented stroke organizations, not
-arbitrary rotations waiting for a label.
+The main line is not a generated scale walk:
+
+- a small lower-register motive recurs with altered endings;
+- rests expose darb boundaries without duplicating them;
+- a higher-register answer begins at cycle 5;
+- the line approaches the frame's upper tonic and ninth degree, then descends;
+- the last cycle makes a staged return rather than stopping at the end of a
+  list.
+
+The answering `hollow_flute` guide occupies selected gaps. It often responds
+late in the nine-unit cycle, making the long group part of the dialogue.
+The bass path moves more slowly and repeatedly returns to the tonic/fifth
+region. The drone supplies the longest temporal layer.
+
+These are compositional strategies under a Rast-labelled frame. They do not
+constitute a complete makam seyir analysis. Consult the
+[Maqam Rast tutorial](../11-maqam-rast/index.md) and source recordings before
+making stronger modal claims.
+
+## Phrase and timing lenses
+
+`long_phrase` composes:
+
+```text
+humanize(2, 3) |> phrase(:breathe, 8, 0.20)
+```
+
+The inherited root seed keeps the tiny perturbations deterministic. The lens
+gives the electronic main line a long dynamic direction without obscuring its
+notated degrees.
+
+As in the son tutorial, `humanize` does not confer authenticity. Usul is
+embodied, learned practice. The TDV account describes striking the knees with
+right and left hands while vocalizing darb syllables
+([TDV](https://islamansiklopedisi.org.tr/usul--musiki)). Randomly moving MIDI
+events cannot reproduce that education.
+
+## Built-in sound design
+
+The target choices expose musical function:
+
+- `ambient_drone` is darkened and held at very low gain.
+- `fm_bass` keeps the lower trajectory audible without masking the drone.
+- `micro_pluck` articulates the main phrase.
+- `hollow_flute` answers with a softer sustained color.
+- two typed kit buses separate the named scaffold from explicit darb detail.
+
+Pan and `reverb_send` values provide modest depth and separation. The
+parameters are part of the runnable program and are resolved by the built-in
+synth host.
+
+They remain electronic stand-ins. No preset is named for an acoustic Turkish
+or Ottoman instrument, and the tutorial does not claim sampled or physically
+modeled technique.
+
+## Validate and inspect
+
+```text
+cargo run -p neume-cli -- parse examples/book/ottoman-aksak/04-meter-study.neu
+cargo run -p neume-cli -- lint examples/book/ottoman-aksak/04-meter-study.neu
+cargo run -p neume-cli -- export -i examples/book/ottoman-aksak/04-meter-study.neu -o /tmp/aksak-miniature.mid -f mpe --track-name melodic_line
+```
+
+MPE export preserves the tuning realization more faithfully than plain MIDI
+for the modal line. It still does not preserve instrumental technique or
+historical intonation.
+
+## Productive revisions
+
+Make one controlled change at a time:
+
+1. Mute `darb_detail`. Can the named punctuation still support the melody?
+2. Mute the named punctuation instead. Can the six starts still communicate
+   the cycle?
+3. Remove the drone. Does the upper return remain clear?
+4. Change the final melodic cycle while preserving its tonic arrival. Does the
+   loop still close?
+5. Lower `answer_guide.reverb_send`. Does greater dryness make the response
+   clearer or merely smaller?
+
+Do not rename the result after another usul merely because you changed a phase
+list. Named cycles require source-backed stroke organization.
 
 ## Final limits
 
-You now have executable representations of three different layers:
+This piece demonstrates that a software example can be musical without
+pretending to be authoritative. It still omits:
 
-- `@meter 9/8` for total written duration.
-- `onsets("101010100", ...)` for four additive group starts.
-- `punctuate(:usul_aksak_9_8)` for Neume's named teaching scaffold.
+- meşk transmission and embodied darb practice;
+- acoustic timbre, articulation, and ensemble interaction;
+- a historically analyzed Ottoman form;
+- poetry or vocal prosody;
+- a complete makam seyir and performance-specific intonation;
+- velvele and tempo-dependent realization.
 
-You also have a six-start analytical reconstruction from an educational
-source. None is a complete performance model.
+The CompMusic dataset provides annotated Ottoman-Turkish makam recordings for
+computational study
+([CompMusic](https://compmusic.upf.edu/node/345)). Pair those resources with
+instruction from practitioners. Use Neume to keep analytical commitments
+explicit, not to replace listening.
 
-Keep these limits attached:
-
-- The specific Aksak usul and the broad category of asymmetric *aksak* cycles
-  are context-dependent meanings, not interchangeable defaults
-  ([Journal of New Music Research](https://doi.org/10.1080/09298215.2014.924535)).
-- 9/8 contains multiple possible organizations and multiple named usuls.
-- 2+2+2+3 also appears outside Ottoman/Turkish art music. Arithmetic similarity
-  does not establish historical identity.
-- A MIDI onset cannot encode the embodied stroke, stress, or learning practice
-  of usul.
-- A rhythmic scaffold without makam, form, language, instrumentation, and
-  repertoire knowledge is not an Ottoman composition.
-
-## Continue responsibly
-
-For deeper work, pair Neume with recordings and instruction from Turkish music
-practitioners. The CompMusic material offers source recordings and annotations
-for computational study
-([CompMusic Aksak/Düyek dataset](https://compmusic.upf.edu/node/345)).
-Use named registry data where it exists, and add new named usuls only from
-source-backed stroke patterns rather than deriving names from a time signature.
-
-For Neume mechanics, see:
-
-- [Reference: directives](../../reference/directives.md)
-- [Reference: lenses](../../reference/lenses.md)
-- [Reference: mini-notation](../../reference/mini-notation.md)
-
-Return to [Aksak: meter, grouping, and named usul](./index.md).
+Return to [Compose with Aksak usul as a hierarchy](./index.md).

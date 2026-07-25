@@ -4,6 +4,18 @@ Time budget: about thirty minutes.
 
 Microhouse is a mix-engineer's genre. The composition you have written so far is a sound source; the mix you write in this chapter is what makes it the record. The job has three pieces: per-voice drum modifiers, group fades and send routes, and parameter automation including the saw-LFO sidechain compression.
 
+The pad insert declared in the harmony chapter is the first line of defence
+against phrase-level buildup:
+
+```neume
+fx pad : compressor threshold=-16 ratio=3 knee=8 attack=80 release=500 makeup_db=0
+```
+
+It reacts to the actual summed chord energy, so it reduces the bars where the
+filter, voicing, and velocity contour crest together while leaving the quiet
+entrance close to its original level. The gain LFO later in this chapter has a
+different job: beat-synchronous ducking.
+
 ## Per-voice drum modifiers
 
 The drum bus and the kick bus host synthesised drum voices defined in [`crates/neume-synth/src/drums.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-synth/src/drums.rs). Each drum voice exposes a `DrumModifiers` struct: per-voice `tune` (semitone), `click` (transient layer level), `decay` (body decay scale), `drive` (saturator pre-gain), `pan`, and `bright` (high-shelf gain). The DSL reaches these via `param VOICE.FIELD = VALUE`.
@@ -67,7 +79,7 @@ Append the six group declarations:
 group kick_mix  submix { kick }                                                                volume -3  pan 0.0
 group drums_mix submix { hat_closed hat_open clap shaker perc_wood_dub perc_rim cowbell ride } volume -17 pan 0.0
 group bass      submix { sub }                                                                 volume -9  pan 0.0
-group keys      submix { pad }                                                                 volume 0   pan 0.0
+group keys      submix { pad }                                                                 volume -6  pan 0.0
 group chords    submix { stab }                                                                volume -48 pan 0.0
 group atmos     submix { pad_air }                                                             volume 0   pan 0.0
 ```
@@ -75,8 +87,8 @@ group atmos     submix { pad_air }                                              
 The volume numbers are *attenuations to the master*, in dB. Negative means the group pulls down from source level. Here is the rationale, expressed as a workflow:
 
 1. Render the piece with all groups at 0 dB. Measure each group's source LUFS at the master (the `neume meter --analyze` workflow does this; the bundled file's comment block at lines 265-270 reports the measurements: stab 0.25 LUFS, sub -10.15, pad_air -10.62, pad -13.24, drum bus -4.97).
-2. Pick target LUFS per group in the master: -18 for drums and pad, -17 for sub (slightly above drums for body), -28 for atmosphere, -32 for stab (texture not focus), -29 for kick.
-3. Set `volume = source LUFS - target LUFS` per group. drums_mix at $-4.97 - (-18) = -13\,\mathrm{dB}$ (the source uses -17 to leave headroom for the room send to push back up). bass at $-10.15 - (-17) = -7\,\mathrm{dB}$ (source uses -9). chords at $0.25 - (-32) = -32\,\mathrm{dB}$ (source uses -48, an even deeper cut, because the FM stab's reverb send still hears it at source level for the bloom).
+2. Pick target LUFS per group in the master: -18 for drums, about -19 for the chord pad, -17 for sub (slightly above drums for body), -28 for atmosphere, -32 for stab (texture not focus), and -29 for kick.
+3. Apply negative `volume` values to move each source toward its target. The pad measurement suggests roughly -5 dB; the source uses -6 dB because the stacked four-note chords mask the percussion more readily than their integrated loudness suggests. `drums_mix` uses -17 dB to leave headroom for its room send, `bass` uses -9 dB, and `chords` uses -48 dB because the hot FM stab's reverb send still hears the source-level signal and supplies the audible bloom.
 
 The kick group lives at $-3\,\mathrm{dB}$; the kick patch's own internal level was measured at -26.48 LUFS, so the kick lands near -29 LUFS in the master. That is the floor a tuned-to-D1 sub kick should sit at; the listener feels it in the chest before they hear it.
 
@@ -134,6 +146,7 @@ param pad.'Cutoff'     = lfo(rate=0.061, depth=0.020, center=0.040)
 param pad.'Resonance'  = 0.12
 param pad.'filt_env_amount' = 0.4
 param pad.'mod_to_cutoff'   = 0.0
+param pad.'amp_attack' = 1.35
 
 param air.'Cutoff'     = lfo(rate=0.031, depth=0.035, center=0.100)
 param air.'Resonance'  = 0.10
@@ -144,7 +157,7 @@ param sub.'filt_env_amount' = 0.9
 param sub.'mod_to_cutoff'   = 0.0
 ```
 
-The pad cutoff oscillates at 0.061 Hz, period $\approx 16.4\,\mathrm{s}$, so about one full cycle every eight bars. Depth 0.020 around centre 0.040: cutoff varies in normalised-filter-frequency units from 0.020 to 0.060. The depth is small (subliminal); the listener does not hear the cutoff move, they hear the pad slowly "breathe" through their headphones. The air's cutoff sweeps at 0.031 Hz (twice as slow as the pad), with a wider swing around a higher centre, so the high atmosphere has its own breath cycle. The sub gets a fast, tiny cutoff wobble at 0.244 Hz (one cycle per second-ish) with only $\pm 0.004$ depth: imperceptible as movement, but enough to keep the analogue ladder filter from feeling absolutely static.
+The pad cutoff oscillates at 0.061 Hz, period $\approx 16.4\,\mathrm{s}$, so about one full cycle every eight bars. Depth 0.020 around centre 0.040: cutoff varies in normalised-filter-frequency units from 0.020 to 0.060. The depth is small (subliminal); the listener does not hear the cutoff move, they hear the pad slowly "breathe" through their headphones. `amp_attack = 1.35` is in seconds and overrides the preset's 0.80-second amplitude attack. Because each chord retriggers once per bar, the longer attack makes the four stacked notes rise into the bar rather than announcing every harmonic change at full weight. The air's cutoff sweeps at 0.031 Hz (twice as slow as the pad), with a wider swing around a higher centre, so the high atmosphere has its own breath cycle. The sub gets a fast, tiny cutoff wobble at 0.244 Hz (one cycle per second-ish) with only $\pm 0.004$ depth: imperceptible as movement, but enough to keep the analogue ladder filter from feeling absolutely static.
 
 The FM stab does not have a subtractive filter (it is a 6-operator FM patch); the comments at lines 349-358 explain why the cutoff-style params are omitted and how the stab gets its brightness via FM velocity scaling instead.
 
@@ -155,26 +168,32 @@ The defining microhouse trick. House music gets its pump from a fast-acting comp
 The bundled file implements this with a saw LFO on each non-kick voice's gain:
 
 ```neume
-param sub.gain         = lfo(rate=2.033, depth=0.18, center=0.74, shape=saw)
-param pad.gain         = lfo(rate=2.033, depth=0.10, center=0.55, shape=saw)
-param stab.gain        = lfo(rate=2.033, depth=0.08, center=0.92, shape=saw)
-param air.gain         = lfo(rate=2.033, depth=0.04, center=0.50, shape=saw)
+param sub.gain         = lfo(rate=2.033, depth=0.120000, center=0.493333, shape=saw)
+param pad.gain         = lfo(rate=2.033, depth=0.066667, center=0.366667, shape=saw)
+param stab.gain        = lfo(rate=2.033, depth=0.053333, center=0.613333, shape=saw)
+param air.gain         = lfo(rate=2.033, depth=0.026667, center=0.333333, shape=saw)
 ```
 
-Read this carefully. The rate is 2.033 Hz, slightly faster than $122 / 60 \approx 2.033$ Hz; the LFO completes one cycle per beat. The shape is *saw*: a fast drop at the start of each cycle then a linear ramp back up to the next cycle's start. That gives the *fast-attack, slow-release* envelope curve sidechain compressors produce.
+Read this carefully. The rate is 2.033 Hz, equal to $122 / 60 \approx 2.033$ Hz, so the LFO completes one cycle per beat. The shape is *saw*: a fast drop at the start of each cycle then a linear ramp back up. That gives the *fast-attack, slow-release* envelope curve sidechain compressors produce.
 
-The depths are deliberately different per voice:
+`center` and `depth` are normalized coordinates in the target parameter's declared range. Synth `gain` spans `0.0..1.5`, so the plain gain is
 
-- **sub 0.18**: 18% gain dip per kick hit, the deepest. The sub needs to get out of the kick's way the most.
-- **pad 0.10**: 10% dip. The pad ducks audibly but stays as a continuous bed.
-- **stab 0.08**: 8% dip. Almost unnoticeable. The stab is sparse anyway, and its dotted-8th delay does its own rhythmic work.
-- **air 0.04**: 4% dip, barely there. The air drone exists at the *atmosphere* layer where you don't want to feel a pump.
+$$
+g = 1.5 \left(\mathrm{center} + \mathrm{saw}(\phi)\,\mathrm{depth}\right).
+$$
 
-The `center` arguments are the LFO midpoints: sub centred at 0.74 (so the sub plays at 74% of nominal gain most of the time, dipping to $0.74 - 0.18 = 0.56$ at the kick), pad at 0.55, stab at 0.92, air at 0.50. The lower centres are also a form of attenuation, on top of the group volumes.
+The four mappings therefore realize these direct ranges:
 
-Two things to notice. First: the kick has no sidechain LFO on its own gain, because the kick is the trigger and ducking the trigger would defeat the purpose. Second: the rate matches the BPM, not a multiple of it, so the LFO pumps once per kick rather than once per quarter or once per bar. If you ever change the BPM of the piece, you change the rate of these four LFOs proportionally; otherwise the sidechain will drift out of phase with the kick.
+| Voice | Direct gain range | Role |
+| --- | ---: | --- |
+| sub | 0.56..0.92 | deepest, most audible recovery |
+| pad | 0.45..0.65 | audible breath without a level surge |
+| stab | 0.84..1.00 | shallow movement on a sparse voice |
+| air | 0.46..0.54 | nearly static atmosphere |
 
-The two breakdowns (bars 48-55 and 96-103) interact with this. During the breakdown the kick rests but the LFOs keep going. The sub also rests, so the sub's LFO is irrelevant; the pad and air keep playing and keep ducking. This is *intentional*: the listener has trained their ear to the pump rhythm by bar 48, and continuing the pump through the breakdown (even with no kick) preserves the rhythmic backbone. The pump becomes the only rhythmic element through the breakdown, and the kick punching back in at bar 56 lands exactly on the *up* of the pump cycle so the return reads as inevitable.
+This conversion is not cosmetic. Writing `center=0.55, depth=0.10` on a `0.0..1.5` gain parameter produces `0.675..0.975`, not `0.45..0.65`; the pad's chord retriggers and velocity contour then turn the top of every recovery into a level spike. Keep the normalized values above unless the parameter runtime or the synth gain range changes.
+
+The kick has no gain LFO because it is the timing reference. During the two breakdowns the kick rests while the sub, pad, and air keep their saw envelopes moving. The continuous bass supplies real syncopated motion underneath that remembered quarter-note pump; the kick's return at bars 56 and 104 locks back onto a groove that never stopped.
 
 ### Reverb / delay automation
 

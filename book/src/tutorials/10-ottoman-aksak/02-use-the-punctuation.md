@@ -1,81 +1,120 @@
-# 2. Use the named punctuation
+# 2. Articulate six darb starts
 
-Time budget: about twelve minutes.
+Time budget: about twenty minutes.
 
-Neume already has a named punctuation seam for Aksak. Use it before inventing
-a private event list, then inspect what it actually contains.
+Neume's named punctuation is the stable entry point, but the current registry
+entry is a five-onset grouping scaffold. This chapter keeps that abstraction
+and adds a more detailed, source-backed analytical realization with `hits`.
 
-## Run the scaffold
-
-```neume
-{{#include ../../../../examples/book/ottoman-aksak/01-aksak-punctuation.neu}}
-```
-
-Parse and play:
-
-```text
-cargo run -p neume-cli -- parse examples/book/ottoman-aksak/01-aksak-punctuation.neu
-cargo run -p neume-cli -- play examples/book/ottoman-aksak/01-aksak-punctuation.neu
-```
-
-Three lines carry the rhythmic structure:
-
-- `@meter 9/8` gives the bar nine eighth-note units.
-- `@bars 1` gives the lens exactly one cycle-sized span.
-- `punctuate(:usul_aksak_9_8)` selects the existing named registry entry.
-
-The empty input is deliberate. Like the son-clave tutorial, this uses
-`punctuate` as a pattern-generating lens.
-
-## Inspect instead of guessing
+## Inspect the named scaffold first
 
 ```text
 cargo run -p neume-cli -- genres punctuations show usul_aksak_9_8
 ```
 
-The current entry is a pedagogical punctuation over a
-`CycleForm` grouped 2+2+2+3. It alternates the repository's `dum` and `tek`
-bindings at selected phases. That is useful for hearing the group scaffold and
-for exercising the generic punctuation pipeline.
+The entry provides:
 
-It is not a full transcription of the six-stroke Aksak usul described by the
-TDV encyclopedia. In particular, the project entry marks five phases, while
-the classroom darb sequence used in the next chapter has starts on six of the
-nine units.
+- a public name;
+- a pointed 2+2+2+3 `CycleForm`;
+- source-facing `dum` and `tek` labels;
+- a route through the generic `Punctuate` lens;
+- CLI inspection shared by every consumer.
 
-This limitation is a reason to wire the abstraction honestly, not a reason to
-delete it. The named entry still supplies:
+Those are reasons to improve around the abstraction rather than replacing it
+with a private MIDI string.
 
-- A stable public name.
-- A pointed 2+2+2+3 cycle.
-- Tradition-facing `dum` and `tek` stroke labels before MIDI binding.
-- A common route through the generic `Punctuate` lens.
-- Registry inspection for CLI and other consumers.
+## The six-start teaching sequence
 
-## Follow the abstraction
+The Turkish Ministry of Education material spells one Aksak teaching pattern
+with six starts:
 
-The execution path is:
+| Darb | Duration in eighth units | One-based start |
+| --- | ---: | ---: |
+| DÜÜM | 2 | 1 |
+| TE | 1 | 3 |
+| KE | 1 | 4 |
+| DÜÜM | 2 | 5 |
+| TEEK | 2 | 7 |
+| TEK | 1 | 9 |
 
-1. `neume-genres` resolves `usul_aksak_9_8`.
-2. The scheduler converts named strokes to typed lens arguments.
-3. `neume-lens` realizes the punctuation against the active 9/8 span.
-4. The channel-10 bus routes the resulting notes to generic percussion
-   pitches.
+The durations sum to nine. See the source page in
+[*THM Teori ve Uygulaması*, p. 85](https://ogmmateryal.eba.gov.tr/kitap/guzel-sanatlar-lisesi/muzik/12/thm-teori-tsm/files/basic-html/page85.html).
+The CompMusic Ottoman-Turkish makam dataset also lists Aksak strokes on beats
+1, 3, 4, 5, 7, and 9
+([CompMusic](https://compmusic.upf.edu/node/345)).
 
-No Ottoman-specific branch is needed inside the generic lens. This dependency
-direction lets a source-backed registry refinement improve every consumer
-together. The MIDI binding is an audible software guide, not a claim that the
-default synthesizer reproduces the named hand strokes.
+## Play the detailed composition
 
-## Do not export the name beyond its scope
+```neume
+{{#include ../../../../examples/book/ottoman-aksak/02-six-darb-onsets.neu}}
+```
 
-The repository also has rhythm features whose notes mention Balkan additive
-shapes. Shared arithmetic does not erase distinct traditions. Do not use
-`usul_aksak_9_8` as a drop-in name for a Bulgarian daichovo, and do not call
-every 9/8 Balkan dance an Ottoman usul. The academic literature itself warns
-that the word *aksak* can mean a specific Turkish usul or a wider asymmetric
-category
-([Karaosmanoğlu et al.](https://doi.org/10.1080/09298215.2014.924535)).
+```text
+cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/02-six-darb-onsets.neu
+```
 
-Next, [Rebuild the darb starts](./03-rebuild-the-darb-starts.md) uses explicit
-Boolean masks for the six-stroke classroom model.
+The three percussion buses preserve functional contrast:
+
+```text
+hits([1, 5], ...)
+hits([3, 7], ...)
+hits([4, 9], ...)
+```
+
+Together they realize all six starts. Voice names retain the DÜÜM pair,
+TE/TEEK pair, and KE/TEK pair even though the generic kit cannot render the
+actual hand strokes.
+
+## Listen for hierarchy and response
+
+First follow only the low events at positions 1 and 5. Then add the medium
+starts at 3 and 7, then the lighter starts at 4 and 9. The cycle should sound
+like differentiated weight and duration, not six identical clicks.
+
+Next follow the upper line:
+
+- cycle 1 asks an ascending question with spaces;
+- cycle 2 answers downward;
+- cycle 3 reaches higher and remains open;
+- cycle 4 resolves toward the tonic.
+
+The sustained `soft_lead` field changes from tonic to the frame's fifth degree
+and back, creating longer harmonic breath beneath the nine-unit articulation.
+
+## Why the event durations are still a reduction
+
+`hits` gives every generated MIDI event one grid-step duration. It preserves
+start phase, not the long spoken duration of DÜÜM or TEEK. The kit pitches also
+do not encode right/left-hand action, timbral production, or stress.
+
+The TDV article explicitly treats usul as embodied hand practice with
+differentiated syllables
+([TDV, “Usul”](https://islamansiklopedisi.org.tr/usul--musiki)). Therefore the
+program is an onset-and-weight reduction suitable for testing software. It is
+not a percussion lesson.
+
+## Executable timbral shaping
+
+The low bus has greater gain and a slightly shorter drum decay; medium and
+light buses are quieter and placed modestly to opposite sides. The melodic
+guide uses `micro_pluck`; the sustained field uses `soft_lead`.
+
+These `param` mappings run in built-in playback. They help distinguish layers
+that would otherwise collide on the General MIDI kit. They are not assertions
+about the placement or sound of an Ottoman ensemble.
+
+## Compare with the registry
+
+Play chapter 1 again, then chapter 2:
+
+```text
+cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/01-aksak-punctuation.neu
+cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/02-six-darb-onsets.neu
+```
+
+The first demonstrates the named punctuation seam. The second exposes six
+source-backed starts. A future registry refinement could carry richer stroke
+data to every consumer, but the explicit study remains valuable because its
+positions are visible and auditable.
+
+Next, [counterweight the long group](./03-rebuild-the-darb-starts.md).

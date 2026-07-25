@@ -32,6 +32,7 @@ Parentheses override precedence. Mini-notation strings (`"..."`) are atomic; the
 | Number with unit | `120bpm`, `4ms`, `0.5s` | numeric with unit suffix |
 | String | `'D minor'`, `"text"` | `String` |
 | Mini-notation string | `"bd ~ bd ~"` | `Pattern<MidiEvent>` (parsed by the mini grammar; see [Mini-notation](./mini-notation.md)) |
+| Pattern block | `pattern` followed by indented mini strings | multi-bar `Pattern<MidiEvent>` |
 | Pitch atom | `c5`, `Bb-1`, `g#3` | `Pitch` |
 | Identifier | `kick`, `__in__` | bound name lookup |
 | Qualified identifier | `genres.techno.kick`, `Dsp.reverb` | namespaced lookup |
@@ -46,6 +47,32 @@ Parentheses override precedence. Mini-notation strings (`"..."`) are atomic; the
 | Option block | `[k=v, k=v]` | argument-position only |
 
 ## Compound expressions
+
+### Visible multi-bar patterns
+
+```neume
+voice bass with synth :deep_bass = pattern [
+  "a2 ~ a2 ~"
+  "c3 ~ a2 e3"
+]
+```
+
+Every mini string inside the visible block is one complete bar. This keeps bar arithmetic
+visible in source, avoids one long opaque string, and lets diagnostics point
+at the bar that failed. Use a standalone mini string for one bar and a
+`pattern` block for two or more.
+
+The source constructors `punctuation`, `hits`, and `mode_walk` build patterns
+without a dummy input:
+
+```neume
+punctuation(:son_clave_3_2)
+hits([1, 5, 9, 13], pitch=:bd, velocity=96, steps=16)
+mode_walk(:rast, steps=16, step=1)
+```
+
+Named arguments are preferred whenever a numeric argument is not
+self-explanatory.
 
 ### Pipe and combinators
 
@@ -168,6 +195,14 @@ cc N
 ```
 
 Each evaluates to a stream of parameter values over time. Used as the RHS of `param HOST.PARAM = MOD_SOURCE`.
+
+For `lfo`, `center` and `depth` are normalized coordinates in the target
+parameter's declared range, not plain parameter units. If a synth parameter
+has range `MIN..MAX`, the runtime evaluates
+`MIN + (center + waveform * depth) * (MAX - MIN)` and clamps the normalized
+coordinate to `0..1`. For example, synth gain spans `0.0..1.5`; a direct gain
+range of `0.45..0.65` therefore uses `center=0.366667, depth=0.066667`.
+Numeric constants and `ramp(from=..., to=...)` use plain parameter units.
 
 ## Sort expressions
 

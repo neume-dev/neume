@@ -6,7 +6,7 @@ You have eleven voices that already span the whole 128-bar timeline. Now you lab
 
 ## Sections are labels, not gates
 
-The voice declarations you wrote in chapters 2-4 carry the full arrangement inside them. The kick already knows it rests during bars 48-55 and 96-103; the pad already knows it does not enter until bar 32; the stab already knows it punches out from bar 40 through 47. The piece will play correctly without any `section` declarations at all.
+The voice declarations you wrote in chapters 2-4 carry the full arrangement inside them. The kick and stab already know they rest during bars 48-55 and 96-103; the sub already knows it continues through those gaps; the pad already knows it does not enter until bar 32. The piece will play correctly without any `section` declarations at all.
 
 What sections give you is *names for time*. They serve four roles:
 
@@ -52,7 +52,7 @@ bars      voices in
  24    + stab
  32    + pad
  40    + clap
- 48    BREAKDOWN (drop kick, sub, clap, perc)
+ 48    BREAKDOWN (drop kick, clap, stab, upper perc; sub continues)
  56    + perc_wood_dub  -- start of `main`
  64    + cowbell, ride
  96    BREAKDOWN
@@ -63,7 +63,7 @@ bars      voices in
 
 This diagram is what your eleven `section` declarations say, mapped against the eleven voices. Reading down the left column, each section's start bar is also the bar at which a new voice enters (or two voices drop out for a breakdown).
 
-The structure is the canonical long-form house arrangement: eight bars of intro, six 8-bar build sections, an 8-bar breakdown, a 40-bar main, an 8-bar second breakdown, a 16-bar rebuild, an 8-bar outro. 128 bars total. At 122 BPM each bar is $\frac{60}{122} \cdot 4 \approx 1.967\,\mathrm{s}$, so the piece runs $128 \cdot 1.967 \approx 252\,\mathrm{s} = 4\,\mathrm{minutes}\ 12\,\mathrm{s}$. The header comment in the source rounds this to "~4:11 at 122 BPM" (the rounding falls slightly low because the BPM is exactly 122; the source's estimate is what you would tell a venue when handing in the track).
+The structure is the canonical long-form house arrangement: eight bars of intro, six 8-bar build sections, an 8-bar breakdown, a 40-bar main, an 8-bar second breakdown, a 16-bar rebuild, an 8-bar outro. The low bass anchor crosses both breakdowns; it is the transient shell and upper rhythmic detail that disappear. At 122 BPM each bar is $\frac{60}{122} \cdot 4 \approx 1.967\,\mathrm{s}$, so 128 bars run about 252 seconds.
 
 Parse the file:
 

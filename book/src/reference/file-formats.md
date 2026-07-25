@@ -62,7 +62,7 @@ Useful for handing the composition to a Reaper-using collaborator for final mix 
 ## 16-bit stereo WAV (offline render)
 
 ```text
-neume play FILE --render-to out.wav --render-seconds 252
+neume play FILE --output out.wav --seconds 252
 ```
 
 Not via `neume export`; the `play` subcommand handles the offline render path. The runtime runs in tight-loop mode at 48 kHz with a 512-frame block size and writes a 16-bit stereo WAV using [`hound`](https://crates.io/crates/hound).

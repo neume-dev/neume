@@ -10,6 +10,9 @@ The invocation pattern in development is `cargo run --release -p neume-cli -- <S
 | --- | --- |
 | `parse` | Parse a `.neu` file and report whether the source is well-formed. |
 | `unparse` | Parse a `.neu` file and emit canonical source (round-trip test). |
+| `fmt` | Emit canonical ergonomic source; `--write` updates the file in place. |
+| `lint` | Report redundant or needlessly low-level source forms; `--fix` rewrites safe cases. |
+| `expand` | Print the explicit core declarations produced by ergonomic sugar. |
 | `export` | Render a `.neu` file or JSON-shaped pattern to MIDI / MPE / Lilypond / MusicXML / Reaper RPP. |
 | `convert` | Translate source between music DSLs (neume / lilypond / abc / supercollider / csound / tidal-mini / tidal). |
 | `play` | Play a `.neu` file through the built-in synth and audio output (or render to WAV). |
@@ -49,13 +52,55 @@ stdout or in their requested destination file; progress never does.
 
 Parses the file, walks it to the AST, runs the schedule pass, and prints a one-screen declaration summary. A parse failure exits 5; a schedule failure prints its diagnostic and exits 8. Both write the structural counts to stdout and the diagnostic to stderr. Useful for syntax / sanity checks in an editor's lint pipeline.
 
+### `neume fmt FILE [--write]`
+
+Parses and emits the canonical surface syntax. Without `--write`, formatted
+source goes to stdout so it can be reviewed or diffed. With `--write`, the
+file is replaced only after parsing succeeds.
+
+```text
+neume fmt score.neu
+neume fmt --write score.neu
+```
+
+Formatting preserves ergonomic declarations such as `instrument`, inline
+voice targets, `pattern` blocks, and role families.
+
+### `neume lint FILE [--fix] [--write]`
+
+Reports source that is valid but unnecessarily hard to read: redundant
+default directives, repeated root seeds, explicit quantization already
+implied by the active frame, and other safe simplifications. `--fix` prints
+the corrected program; combine it with `--write` to update the file.
+
+```text
+neume lint score.neu
+neume lint --fix score.neu
+neume lint --fix --write score.neu
+```
+
+The linter does not invent musical intent. In particular, it preserves named
+punctuation, role schemes, and other registry-backed abstractions.
+
+### `neume expand FILE`
+
+Prints the lower-level core program after surface desugaring. Use it to learn
+what typed instruments, inline targets, and role-family declarations mean or
+to diagnose a scheduler issue:
+
+```text
+neume expand examples/book/balinese/01-polos-sangsih.neu
+```
+
+`expand` is an inspection tool, not the preferred authoring surface.
+
 ### `neume play FILE [OPTIONS]`
 
-Loads the file, builds a live runtime, opens the default audio output via cpal, and pumps audio. Supports `--bpm`, `--no-synth`, `--render-to PATH`, `--render-seconds N`, `--list-devices`, `--scene NAME`, `--loop`, `--no-loop`, `--click`, `--no-click`, `--count-in N`. Audition mode (Arrangement / Session / Audition) is auto-detected from the file.
+Loads the file, builds a live runtime, opens the default audio output via cpal, and pumps audio. Supports `--bpm`, `--no-synth`, `--output PATH`, `--seconds N`, `--list-devices`, `--scene NAME`, `--loop`, `--no-loop`, `--click`, `--no-click`, `--count-in N`. Audition mode (Arrangement / Session / Audition) is auto-detected from the file.
 
-The `--output` (`-o`, compatibility alias `--render-to`) flag writes a 16-bit
+The `--output` (`-o`) flag writes a 16-bit
 stereo 48 kHz WAV instead of opening a device. Combined with `--seconds`
-(compatibility alias `--render-seconds`), this is the offline-render path used
+With `--seconds`, this is the offline-render path used
 by `meter --analyze` internally. On an interactive terminal the render reports
 progress in place on stderr; `--quiet` suppresses it and `--verbose` emits
 periodic newline-delimited updates.

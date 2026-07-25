@@ -2,10 +2,10 @@
 
 The neume-synth crate ships a library of named presets at [`crates/neume-synth/src/presets.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-synth/src/presets.rs). Each preset is a fully-specified `Patch` constant resolved by `lookup(name) -> Option<Patch>`.
 
-A bus binds to a preset with the `synth 'NAME'` target form:
+An instrument binds to a preset with a registry symbol:
 
 ```neume
-bus pad : synth 'warm_pad'
+instrument pad = synth :warm_pad
 ```
 
 If the preset name is unknown the engine returns `None` and the load reports `available presets: ...`. There is no silent fall-through.
@@ -85,6 +85,6 @@ Trigger with any note number on the bus: the preset routes through the drum patc
 
 ## See also
 
-- [Reference: bus targets](./bus-targets.md) for the `bus NAME : synth 'PRESET'` form.
+- [Reference: bus targets](./bus-targets.md) for `instrument`, `percussion`, and inline `with` targets.
 - [Reference: declarations](./declarations.md) for the `param` and drum-modifier surface.
 - Implementation: [`crates/neume-synth/src/presets.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-synth/src/presets.rs).

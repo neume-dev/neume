@@ -1,12 +1,46 @@
-@title 'Son clave: orientation landmarks'
-@bpm 96
-@meter 4/4
-@bars 1
+@title 'Son 3-2: hear the sides inside an ensemble'
+@composer 'Neume documentation'
+@bpm 98
+@bars 4
+@cycle :son_clave_3_2
 
-bus clave @ ch=10 : synth 'default'
-bus guide @ ch=10 : synth 'default'
+instrument bass = synth :deep_bass
+instrument tres_guide = synth :micro_pluck
+percussion clave = kit :default
+percussion bongo_guide = kit :default
+percussion side_guide = kit :default
 
-voice son_clave on clave = "" |> punctuate(:son_clave_3_2)
-voice side_landmarks on guide = "" |> onsets('1000000010000000', 36, 68)
+lens pocket = __in__ |> humanize(3, 4) |> phrase(:breathe, 4, 0.10)
 
-section 'cycle' bars 0..1 voices [son_clave, side_landmarks]
+voice son_clave on clave = punctuation(:son_clave_3_2, strength=0.86) |> repeat(4)
+voice side_landmarks on side_guide = hits([1, 9], pitch=:bd, velocity=48, steps=16) |> repeat(4)
+voice martillo_reduction on bongo_guide = pattern [
+    "rim ht rim mt rim ht rim mt"
+    "rim ht rim mt rim ht [rim mt] ht"
+    "rim ht rim mt rim ht rim mt"
+    "rim ht rim mt rim [ht ht] rim mt"
+] |> pocket
+voice bass_tumbao on bass = pattern [
+    "~ ~ ~ g2 ~ ~ f2 ~"
+    "~ ~ ~ c3 ~ ~ g2 ~"
+    "~ ~ ~ d3 ~ ~ c3 ~"
+    "~ ~ ~ g2 ~ ~ c3 ~"
+]
+voice guajeo on tres_guide = pattern [
+    "~ e4 g4 ~ ~ c5 ~ g4 ~ e4 ~ c5 ~ g4 e4 ~"
+    "~ a4 c5 ~ ~ f5 ~ c5 ~ a4 ~ c5 ~ a4 f4 ~"
+    "~ b4 d5 ~ ~ g5 ~ d5 ~ b4 ~ d5 ~ b4 g4 ~"
+    "~ e4 g4 ~ ~ c5 ~ g4 ~ e4 d4 e4 g4 ~ ~"
+] |> pocket
+
+param bass.gain = 0.70
+param bass.cutoff = 410
+param tres_guide.gain = 0.43
+param tres_guide.pan = -0.24
+param tres_guide.reverb_send = 0.08
+param clave.gain = 0.78
+param bongo_guide.gain = 0.46
+param bongo_guide.pan = 0.24
+param side_guide.gain = 0.26
+
+section 'four-cycle phrase' bars 0..4 voices all

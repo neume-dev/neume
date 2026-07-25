@@ -1,10 +1,47 @@
-@title 'Son clave: 2-3 orientation'
-@bpm 96
-@meter 4/4
-@bars 1
+@title 'Son 2-3: phrase the other orientation'
+@composer 'Neume documentation'
+@bpm 94
+@bars 4
+@cycle :son_clave_2_3
 
-bus clave @ ch=10 : synth 'default'
+instrument bass = synth :deep_bass
+instrument tres_guide = synth :micro_pluck
+instrument lead = synth :soft_lead
+percussion clave = kit :default
+percussion maracas = kit :default
 
-voice son_clave on clave = "" |> punctuate(:son_clave_2_3)
+lens answer_shape = __in__ |> phrase(:swell, 4, 0.16)
 
-section 'cycle' bars 0..1 voices [son_clave]
+voice son_clave on clave = punctuation(:son_clave_2_3) |> repeat(4)
+voice maraca_flow on maracas = "sh*16" |> repeat(4) |> velocity_arc(0, 4, 3, 0.72)
+voice bass_tumbao on bass = pattern [
+    "~ ~ ~ c3 ~ ~ g2 ~"
+    "~ ~ ~ g2 ~ ~ f2 ~"
+    "~ ~ ~ c3 ~ ~ g2 ~"
+    "~ ~ ~ d3 ~ ~ c3 ~"
+]
+voice guajeo on tres_guide = pattern [
+    "~ g4 ~ c5 e5 ~ g5 ~ ~ e5 ~ c5 g4 ~ e4 ~"
+    "~ c5 ~ f5 a5 ~ c6 ~ ~ a5 ~ f5 c5 ~ a4 ~"
+    "~ d5 ~ g5 b5 ~ d6 ~ ~ b5 ~ g5 d5 ~ b4 ~"
+    "~ g4 ~ c5 e5 ~ g5 ~ ~ e5 d5 c5 ~ g4 e4 ~"
+]
+voice melodic_answer on lead = pattern [
+    "~ ~ e5 g5 ~ e5 d5 ~"
+    "~ ~ a5 g5 f5 ~ e5 ~"
+    "~ ~ d5 g5 ~ b5 a5 ~"
+    "g5 ~ e5 d5 c5 ~ ~ ~"
+] |> answer_shape
+
+param bass.gain = 0.70
+param bass.cutoff = 430
+param tres_guide.gain = 0.40
+param tres_guide.pan = -0.24
+param lead.gain = 0.30
+param lead.pan = 0.25
+param lead.reverb_send = 0.15
+param clave.gain = 0.82
+param maracas.gain = 0.36
+param maracas.pan = 0.30
+
+section 'answering phrase' bars 0..4 voices all

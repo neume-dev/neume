@@ -1,10 +1,83 @@
-@title 'Son clave: registry and onset map'
-@bpm 96
-@meter 4/4
-@bars 1
+@title 'Son 3-2: canto and montuno software miniature'
+@composer 'Neume documentation'
+@bpm 102
+@bars 8
+@cycle :son_clave_3_2
+@seed 3205
 
-bus analysis @ ch=10 : synth 'default'
+instrument bass = synth :deep_bass
+instrument tres_guide = synth :micro_pluck
+instrument pregon_guide = synth :soft_lead
+instrument coro_guide = synth :fm_marimba
+percussion clave = kit :default
+percussion maracas = kit :default
+percussion bongo_guide = kit :default
 
-voice onset_map on analysis = "" |> onsets('1001001000101000', 37, 74)
+let vocal_exchange = pattern [
+    "e5 ~ g5 a5 ~ g5 e5 ~"
+    "g4 ~ c5 e5 ~ d5 c5 ~"
+    "f5 ~ a5 g5 ~ e5 d5 ~"
+    "g4 ~ c5 d5 e5 ~ c5 ~"
+    "g5 ~ a5 g5 e5 ~ d5 ~"
+    "e5 ~ g5 a5 ~ g5 e5 ~"
+    "d5 ~ g5 b5 ~ a5 g5 ~"
+    "g4 c5 e5 d5 c5 ~ ~ ~"
+]
 
-section 'analysis' bars 0..1 voices [onset_map]
+lens ensemble_pocket = __in__ |> humanize(3, 3) |> phrase(:breathe, 8, 0.14)
+
+voice son_clave on clave = punctuation(:son_clave_3_2) |> repeat(8)
+voice maraca_flow on maracas = "sh sh sh sh sh sh sh sh" |> laya(numerator=2, denominator=1) |> repeat(8) |> velocity_arc(0, 8, 6, 0.68)
+voice montuno_bell on bongo_guide = rest(4) >> (hits([1, 4, 7, 11, 13], pitch=:cb, velocity=66, steps=16) |> repeat(4))
+voice bongo_martillo on bongo_guide = pattern [
+    "rim ht rim mt rim ht rim mt"
+    "rim ht rim mt rim ht [rim mt] ht"
+    "rim ht rim mt rim ht rim mt"
+    "rim ht rim mt rim [ht ht] rim mt"
+    "rim ht rim mt rim ht [rim mt] ht"
+    "rim ht rim mt rim [ht ht] rim mt"
+    "rim ht rim mt rim ht [rim mt] ht"
+    "rim ht rim mt [rim mt] ht rim mt"
+] |> ensemble_pocket
+voice bass_tumbao on bass = pattern [
+    "~ ~ ~ g2 ~ ~ f2 ~"
+    "~ ~ ~ c3 ~ ~ g2 ~"
+    "~ ~ ~ d3 ~ ~ c3 ~"
+    "~ ~ ~ g2 ~ ~ c3 ~"
+    "~ ~ ~ g2 ~ ~ f2 ~"
+    "~ ~ ~ c3 ~ ~ g2 ~"
+    "~ ~ ~ d3 ~ ~ c3 ~"
+    "~ ~ ~ g2 ~ ~ c3 ~"
+]
+voice guajeo on tres_guide = pattern [
+    "~ e4 g4 ~ ~ c5 ~ e4 ~ g4 ~ c5 ~ g4 e4 ~"
+    "~ a4 c5 ~ ~ f5 ~ c5 ~ a4 ~ c5 ~ a4 f4 ~"
+    "~ b4 d5 ~ ~ g5 ~ d5 ~ b4 ~ d5 ~ b4 g4 ~"
+    "~ e4 g4 ~ ~ c5 ~ g4 ~ e4 ~ d4 e4 g4 ~"
+    "~ e4 g4 ~ c5 ~ e5 ~ ~ g5 ~ e5 c5 ~ g4 ~"
+    "~ a4 c5 ~ f5 ~ a5 ~ ~ c6 ~ a5 f5 ~ c5 ~"
+    "~ b4 d5 ~ g5 ~ b5 ~ ~ d6 ~ b5 g5 ~ d5 ~"
+    "~ e4 g4 ~ c5 e5 ~ g5 ~ e5 d5 c5 ~ g4 ~ ~"
+] |> ensemble_pocket
+voices from vocal_exchange using roles :call_response
+    role :call as pregon on pregon_guide
+    role :response as coro on coro_guide
+
+param bass.gain = 0.72
+param bass.cutoff = 440
+param tres_guide.gain = 0.40
+param tres_guide.pan = -0.25
+param tres_guide.reverb_send = 0.08
+param pregon_guide.gain = 0.29
+param pregon_guide.pan = 0.16
+param pregon_guide.reverb_send = 0.16
+param coro_guide.gain = 0.24
+param coro_guide.pan = -0.12
+param clave.gain = 0.78
+param maracas.gain = 0.34
+param maracas.pan = 0.30
+param bongo_guide.gain = 0.44
+param bongo_guide.pan = -0.28
+
+section 'canto' bars 0..4 voices all
+section 'montuno' bars 4..8 voices all

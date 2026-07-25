@@ -1,9 +1,38 @@
-@title 'Kampita Model Study'
-@bpm 56
-@bars 2
-@scale 'yaman'
-@tuning 'sruti_22'
+@title 'Yaman: Oscillation in a Phrase'
+@composer 'Neume documentation'
+@bpm 50
+@bars 4
+@root 'C'
+@scale :yaman
+@tuning :sruti_22
 
-bus melody : synth 'default'
+instrument melody = synth :soft_lead
+instrument drone = synth :ambient_drone
 
-voice alap on melody = "60 ~ 64 ~ 67 ~ 71 ~" |> quantize(:yaman) |> ornament(:kampita, depth=1, rate=5)
+param oscillating_phrase.cutoff = 3900
+param oscillating_phrase.amp_attack = 0.05
+param oscillating_phrase.amp_release = 0.58
+param oscillating_phrase.portamento = 0.07
+param oscillating_phrase.gain = 0.66
+param tonal_center.cutoff = 700
+param tonal_center.gain = 0.085
+
+send chamber : reverb decay=3.2 damping=0.67 width=0.76 predelay_ms=28 mix=1.0
+send oscillating_phrase -> chamber amount=-12
+send tonal_center -> chamber amount=-20
+
+voice tonal_center on drone = pattern [
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+]
+
+voice oscillating_phrase on melody = pattern [
+    "~ ^7 [^9 ^10] ^10/2"
+    "^11 ^10/2 ^9 ~"
+    "^14 ^13 [^12 ^11] ^10/2"
+    "[^12 ^10] ^9 [^7 ^9] ^8/2"
+] |> ornament(:kampita, depth=1, rate=4) |> phrase(:breathe, 4, 0.24)
+
+section 'ornamented phrase' bars 0..4 voices all
