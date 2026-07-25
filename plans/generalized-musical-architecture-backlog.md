@@ -490,7 +490,7 @@ Acceptance:
 - Unsupported structures fail explicitly rather than using an accidental
   event-list interpretation.
 
-### [ ] CAT-007 — Add theory/model registration contract
+### [x] CAT-007 — Add theory/model registration contract
 
 Priority: P0.
 Depends on: CAT-001 through CAT-006.
