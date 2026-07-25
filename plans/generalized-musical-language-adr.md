@@ -1,20 +1,32 @@
 # ADR: One typed language for generalized musical structure
 
-Status: accepted for ARC-002.
+Status: accepted and normative for DSL-001; supersedes ARC-002's provisional
+language decision.
 Date: 2026-07-25.
 Scope: target `.neu` language architecture.
 Normative terminology:
 [`generalized-musical-glossary.md`](./generalized-musical-glossary.md).
 
-This decision supersedes the target-surface decisions in the earlier
-repository-local design note `notes/neume-homogenization-rfc.md` where they
-conflict with this document. The semantic requirements in
+This is the final language ADR requested by DSL-001. It supersedes the
+target-surface decisions in the earlier repository-local design note
+`notes/neume-homogenization-rfc.md`, the illustrative language sketches in
+[`generalized-musical-architecture.md`](./generalized-musical-architecture.md),
+and any current parser behavior where they conflict with this document. The
+semantic requirements in
 [`generalized-musical-architecture.md`](./generalized-musical-architecture.md)
-remain authoritative. Syntax sketches in that plan are illustrative; this ADR
-owns the target language direction.
+and the terminology in ARC-005 remain authoritative. This ADR alone owns the
+target language grammar and elaboration contract.
 
 Neume is prerelease. This ADR defines a clean replacement, not a migration or
 compatibility layer.
+
+> **Implementation status.** Every `neume` block in this ADR is
+> **illustrative target syntax**, not a claim about code that the current
+> parser executes. The repository still contains the legacy closed
+> `Program`/`Stmt`/`Expr` AST and its many musical declaration variants.
+> DSL-002 through DSL-010 will replace that implementation. Examples that
+> exercise the current implementation belong in executable tests and the
+> user-facing book, not in this normative target-syntax ADR.
 
 ## Decision
 
@@ -22,15 +34,17 @@ Neume will be one statically typed, expression-oriented language with:
 
 - a small, fixed grammar for modules, types, value definitions, effects, and
   generic expression forms;
-- ordinary first-class values for musical theories, models, contexts,
-  structures, analyses, transforms, realization requests, patterns, routing
-  graphs, sections, and complete compositions;
+- ordinary first-class values for theories, models, packages, contexts,
+  diagrams, regions, analyses, transforms, constraints, policies, realization
+  requests and results, patterns, routing graphs, sections, and complete
+  compositions;
 - qualified packages that provide domain vocabulary, notation parsers,
   constraints, realizers, diagnostics, and defaults;
 - a typed core expression IR with no variants named after particular musical
   traditions or theories;
-- a Panproto structural representation as the canonical semantic transport
-  between elaboration, checking, realization, views, and history;
+- ordinary Rust semantic carriers as the compiler's in-process values, with a
+  Panproto structural representation as the canonical interchange for views,
+  persistence, and history;
 - explicit effects for actions that mutate a live session or interact with
   external systems;
 - a final materialization boundary that produces bounded schedules and typed
@@ -41,7 +55,10 @@ values, not top-level grammar productions—but rejects a literal Haskell clone.
 Neume will use familiar call syntax with positional and named arguments:
 
 ```neume
-voice_lead(changes, voicing = jazz.drop2, range = C3..C6)
+use tradition.jazz_piano as jazz
+
+voiced =
+  jazz.voice_lead(changes, voicing = jazz.drop2, range = range(C3, C6))
 ```
 
 Functions remain first class, lambdas remain available, and `|>` remains
@@ -118,6 +135,44 @@ imports, and Panproto project namespacing as a substitute for lexical imports
 are deleted. Panproto carries resolved module identity after elaboration; it
 does not decide which identifiers a source token denotes.
 
+### Qualified identity
+
+Source aliases are local spellings, never semantic identity. Resolution turns
+every imported reference into a stable qualified identity:
+
+```text
+package-key@package-version::export-name
+theory-key@theory-revision
+model-key@model-revision
+source-module@revision::definition-name
+```
+
+The exact serialized encoding is owned by the package and semantic-schema
+layers, but it must contain the same stable components carried by
+`PackageRef`, `TheoryRef`, and `ModelRef`. Renaming `jazz` to `jp` changes no
+semantic identity. Two versions of the same package are distinct identities,
+as are two revisions of the same theory or model.
+
+Every generated definition, diagram entity, transform term, realization
+request, result, correspondence, and derivation also receives or retains its
+stable identity. Array position, source byte offset, display label, and
+unqualified identifier are not identity.
+
+Qualification is resolved before type inference. For example:
+
+```neume
+use tradition.jazz_piano as jazz
+use theory.twelve_tone as serial
+
+voice_inversion = jazz.invert
+row_inversion = serial.invert
+```
+
+The two values may have unrelated types and meanings despite sharing an export
+name. `invert` without qualification is an error unless it was explicitly
+listed in exactly one `exposing` clause. Expansion always prints the stable
+qualified identities, never merely the aliases.
+
 ### Expressions
 
 The generic expression grammar contains:
@@ -167,22 +222,54 @@ Representative types are:
 
 ```text
 Pattern<Note>
-Structure<jazz.Tonal>
+Diagram<jazz.HarmonicStructure>
 Analysis<set_theory.PrimeForm>
 Transform<A, B>
 Relation<A, B>
+Constraint<A>
+Policy<Candidate, Cost>
 Optimizer<A, B, Cost>
+Action<G, X>
+Lens<S, V>
 RealizationRequest<A, Target>
 A -> B
 A ->{Random, Solver} B
 Computation<{Transport}, Unit>
 ```
 
-Type signatures are optional for private score definitions and required for
-package exports and public reusable libraries. The compiler infers a principal
-type where the supported fragment permits one. It never infers a musical
-theory merely from a bus name, MIDI channel, synth preset, or chord-shaped
-string.
+### Inference and annotations
+
+Type signatures are optional for non-recursive private definitions when the
+compiler can infer one unambiguous principal type. Signatures are required for:
+
+- every exported definition;
+- recursive definitions;
+- package registrations and notation-provider entry points;
+- empty collections or other expressions whose carrier cannot be determined;
+- effectful public functions; and
+- any definition for which package defaults leave more than one valid theory,
+  model, context, transform class, or realization target.
+
+An annotation constrains and checks inference; it is never a cast, a package
+selection, or a request to guess missing semantics. Inference may propagate a
+theory, model, and context already carried by an input diagram through a
+well-typed transformation. It must not invent those values from:
+
+- a bus, track, preset, instrument, MIDI channel, or output device;
+- a package import alone;
+- an identifier spelling such as `chord`, `row`, `raga`, or `cycle`;
+- a string's contents; or
+- whichever model or context was most recently used.
+
+Package defaults may fill declared named arguments only after a package,
+theory, model, and context are unambiguous. Expansion records every such
+default and its provenance. When two packages or models would type-check, the
+source must qualify the operation or annotate the intended type.
+
+Inference checks transform source and target sorts, theory/model/context
+requirements, constraint subject types, policy objective types, target
+capabilities, and effect rows together. It does not erase those distinctions
+to `ModelValue`, `String`, or an untyped callback.
 
 Distinct semantic operations have distinct nominal types. Invertible actions,
 ordinary transforms, partial transforms, relations, optimizers, stochastic
@@ -206,7 +293,11 @@ Notation is selected by an ordinary, qualified constructor registered as a
 compile-time notation provider:
 
 ```neume
-melody = notes("^1 ~ [^2 ^3] ^5")
+use notation.degree as degree
+use tradition.jazz_piano as jazz
+use tradition.arabic_maqsum as maqsum
+
+melody = degree.notes("^1 ~ [^2 ^3] ^5")
 changes = jazz.chords("Dm7 | G7alt | Cmaj9")
 rhythm = maqsum.strokes("D T - T D - T -")
 ```
@@ -217,6 +308,8 @@ value contains addressable children; the original string is not retained as
 the sole meaning. Constructors provide an equivalent notation-free path:
 
 ```neume
+use tradition.jazz_piano as jazz
+
 tonic = jazz.chord(
   root = C,
   quality = jazz.major,
@@ -228,7 +321,9 @@ Visible multi-line patterns remain ergonomic through ordinary string and list
 arguments:
 
 ```neume
-melody = notes([
+use notation.degree as degree
+
+melody = degree.notes([
   "^1 ~ [^2 ^3] ^5",
   "^4 ^3 [^2 ^3] ^1"
 ])
@@ -239,17 +334,50 @@ block keyword. A package can add notation without changing `grammar.js`.
 
 ## First-class musical data
 
-The following are values, not declarations:
+The language has no declaration class for a musical domain concept. The
+following are expressions that produce ordinary typed values:
 
-- `MusicalTheory` and `TheoryModel`;
-- `MusicalContext`;
-- `MusicalDiagram` and theory-indexed structures;
-- `MusicalRegion`;
+- `Theory` and `Model`;
+- `Package`;
+- `Context<T, M>`;
+- `Diagram<A>` and `Region<A>`, whose checked values retain theory, model, and
+  context scope;
 - analyses with status and provenance;
-- typed transformations, relations, constraints, and policies;
-- realization requests, results, correspondences, and derivations;
+- `Transform<A, B>` and distinct `PartialTransform<A, B>`,
+  `Relation<A, B>`, `StochasticTransform<A, B>`, `Optimizer<A, B, Cost>`,
+  lawful `Action<G, X>`, and lawful `Lens<S, V>` types;
+- `Constraint<A>` and `Policy<Candidate, Cost>`;
+- `RealizationRequest<A, Target>`, `RealizationResult<Target>`,
+  correspondences, and derivations;
 - patterns, tracks, routing graphs, scenes, cues, and sections;
 - complete compositions and live-session descriptions.
+
+The source names are intentionally close to the implemented carrier direction:
+`TheoryRef`, `ModelRef`, and `PackageRef` have stable qualified identity;
+`MusicalContext` validates a theory/model/context selection;
+`MusicalDiagram` is a finite identity-bearing typed hypergraph;
+`TransformTerm` retains a typed transform expression and semantic profile; and
+`RealizationRequest`, `RealizationPolicy`, and `RealizationResult` keep
+constraints, selection, explanation, and materialization separate. The target
+language does not expose Rust constructors verbatim, but elaboration must
+produce those meanings rather than another closed musical AST.
+
+`use` binds a lexical package namespace. A selected package is still an
+ordinary value exported by that namespace:
+
+```neume
+use tradition.jazz_piano as jazz
+
+selected : Package
+selected = jazz.package
+
+tonal_theory : Theory
+tonal_theory = jazz.theory
+```
+
+The alias `jazz` is not itself a runtime value and cannot be passed as an
+argument. `jazz.package`, `jazz.theory`, `jazz.model`, and the package's other
+exports can.
 
 A composition is assembled by constructors:
 
@@ -278,13 +406,17 @@ constructors may return the same types with more domain-specific defaults.
 Global musical settings are an explicit `MusicalContext`, not `@` directives:
 
 ```neume
+use tradition.jazz_piano as jazz
+
+concert_context : Context<jazz.Theory, jazz.Model>
 concert_context =
   context(
-    tempo = 84 bpm,
-    meter = 4/4,
-    tuning = yaman.sruti_model,
-    model = yaman.model,
-    seed = 47
+    theory = jazz.theory,
+    model = jazz.twelve_tet_model,
+    tuning = jazz.concert_a(440 hz),
+    temporal = meter(4, 4, tempo = 84 bpm),
+    package = jazz.package,
+    seed = seed(47)
   )
 ```
 
@@ -315,7 +447,7 @@ launch_chorus =
 to a name. The type of `launch_chorus` exposes its `Transport` effect.
 
 Score files normally export a pure `Composition`; `neume play`, `export`, the
-TUI, or a host embeds that value and chooses the action. There is no implicit
+TUI, or a host embeds that value and chooses the operation. There is no implicit
 top-level execution. Hooks, cues, input routes, scene changes, device control,
 file access, and plugin mutation become handler or command values rather than
 bespoke top-level statements.
@@ -328,117 +460,291 @@ The existing free-monad/effect-handler machinery should be generalized and
 wired beneath this surface. Pure transformations must not be routed through an
 effect handler merely because effect infrastructure exists.
 
-## Structural and chord ergonomics
+## Contrasting target-language examples
+
+All five examples below are illustrative target syntax. They deliberately use
+the same host forms:
+
+- `context(...)` constructs a context value;
+- a qualified package function constructs a diagram;
+- `apply(transform, diagram)` applies a typed transformation;
+- `realization(...)` constructs a pure realization-request value; and
+- `realize(request)` performs bounded off-thread realization and returns a
+  result value with a correspondence and derivation.
+
+Those names are ordinary functions, not parser productions. A package may
+export a concise wrapper, but it must elaborate to the same carriers and may
+not introduce a tradition keyword.
+
+### Tonal material
 
 The host language has no universal `Chord`, chord-symbol token, `HarmonyBody`,
-or `chord` lens. Chordal harmony is one package.
-
-A tonal program can remain concise:
+or `chord` lens. Chordal harmony is one package:
 
 ```neume
 use tradition.jazz_piano as jazz
+use target.keyboard as keys
 
-changes =
-  jazz.progression(
-    jazz.chords("Dm7 | G7alt | Cmaj9"),
-    spans = [2 bars, 2 bars, 4 bars]
+tonal_context : Context<jazz.Theory, jazz.Model>
+tonal_context =
+  context(
+    theory = jazz.theory,
+    model = jazz.twelve_tet_model,
+    tuning = jazz.concert_a(440 hz),
+    temporal = meter(4, 4, tempo = 84 bpm),
+    package = jazz.package,
+    seed = seed(47)
   )
 
-keys =
-  changes
-  |> jazz.voice_lead(
-       voicing = jazz.drop2,
-       range = C3..C6,
-       common_tones = jazz.hold,
-       top_line = jazz.prefer_stepwise
-     )
-  |> realize(
-       target = keyboard(voices = 4),
-       policy = jazz.balanced_motion
-     )
+changes : Diagram<jazz.HarmonicStructure>
+changes =
+  jazz.progression(
+    context = tonal_context,
+    content = jazz.chords("Dm7 | G7alt | Cmaj9"),
+    spans = [bars(2), bars(2), bars(4)]
+  )
+
+leading : Transform<
+  Diagram<jazz.HarmonicStructure>,
+  Diagram<jazz.KeyboardVoicing>
+>
+leading =
+  jazz.voice_leading(
+    voicing = jazz.drop2,
+    range = range(C3, C6),
+    common_tones = jazz.hold,
+    top_line = jazz.prefer_stepwise
+  )
+
+voiced = apply(leading, changes)
+
+tonal_request : RealizationRequest<
+  Diagram<jazz.KeyboardVoicing>,
+  keys.Keyboard
+>
+tonal_request =
+  realization(
+    input = voiced,
+    target = keys.keyboard(voices = 4),
+    constraints = [
+      jazz.within_range(range(C3, C6)),
+      jazz.no_voice_crossing
+    ],
+    policy = jazz.balanced_motion
+  )
+
+tonal_result = realize(tonal_request)
 ```
 
-`jazz.chords` returns a structured value with root spelling, members,
-extensions, alterations, omissions, bass, source subspans, and package
-identity. `voice_lead` returns a typed realization request or optimizer term;
-it does not quantize an unrelated MIDI line. Global optimization preserves
-voice correspondence and returns a derivation explaining the selected path.
+`jazz.chords` is a selected notation provider. It returns structured entities
+with root spelling, members, extensions, alterations, omissions, bass, source
+subspans, and package identity. The global voice-leading operation preserves
+voice correspondence; realization explains the chosen path in its derivation.
 
-The same expression machinery supports non-chordal domains.
+### Serial material
 
-Serial:
+Serial operations are typed transformations over a row diagram, not special
+expression variants:
 
 ```neume
 use theory.twelve_tone as serial
+use target.keyboard as keys
 
-row =
-  serial.series([0, 1, 4, 2, 7, 6, 9, 8, 3, 5, 11, 10])
-  |> serial.invert(around = 5)
-  |> serial.retrograde()
+serial_context : Context<serial.Theory, serial.Model>
+serial_context =
+  context(
+    theory = serial.theory,
+    model = serial.pitch_class_model,
+    temporal = pulse(unit = 1/8),
+    package = serial.package,
+    seed = seed(12)
+  )
+
+prime : Diagram<serial.Row>
+prime =
+  serial.row(
+    context = serial_context,
+    values = [0, 1, 4, 2, 7, 6, 9, 8, 3, 5, 11, 10]
+  )
+
+row_operation : Transform<Diagram<serial.Row>, Diagram<serial.Row>>
+row_operation =
+  compose([
+    serial.invert(axis = 5),
+    serial.retrograde
+  ])
+
+derived = apply(row_operation, prime)
+
+serial_request =
+  realization(
+    input = derived,
+    target = keys.keyboard(voices = 1),
+    constraints = [serial.preserve_order],
+    policy = serial.nearest_register(center = C4)
+  )
+
+serial_result = realize(serial_request)
 ```
 
-Non-12-TET and spectral:
+The qualified `serial.invert` is unrelated to a tonal package's identically
+spelled export. Its source and target types make accidental interchange a
+compile error.
+
+### Non-12-TET material
+
+The equal-division theory and a nineteen-division model are separate values;
+the compiler does not encode twelve pitch classes in `Diagram`:
 
 ```neume
-use theory.spectral as spectral
+use theory.equal_division as edo
+use target.mpe as mpe
 
-sonority =
-  spectral.partials(fundamental = 110 hz, indices = [1, 2, 3, 5, 7, 11])
+edo19 = edo.model(divisions = 19, period = ratio(2, 1))
 
-realized =
-  sonority
-  |> realize(
-       target = mpe(strings = 6, bend_range = 48 semitones),
-       policy = spectral.minimize_error(max = 7 cents)
-     )
+edo_context : Context<edo.Theory, edo.Model>
+edo_context =
+  context(
+    theory = edo.theory,
+    model = edo19,
+    tuning = reference_pitch(A4, 440 hz),
+    temporal = pulse(unit = 1/8),
+    package = edo.package,
+    seed = seed(19)
+  )
+
+line19 : Diagram<edo.StepPitch>
+line19 =
+  edo.sequence(
+    context = edo_context,
+    steps = [0, 3, 6, 8, 11, 14, 17, 19]
+  )
+
+edo_request =
+  realization(
+    input = line19,
+    target = mpe.channel_zone(channels = 8, bend_range = 2 semitones),
+    constraints = [mpe.within_bend_range],
+    policy = edo.minimize_tuning_error(maximum = 2 cents)
+  )
+
+edo_result = realize(edo_request)
 ```
 
-Directional modal:
+Nineteen divisions is carried by `edo19` and the context identity, not by a
+hard-coded `PitchClass` enum or a MIDI channel.
+
+### Directional modal material
+
+Directional melodic behavior is structural data, not a host `raga` or `scale`
+declaration:
 
 ```neume
 use tradition.hindustani.yaman as yaman
+use target.monophonic as mono
 
+yaman_context : Context<yaman.Theory, yaman.Model>
+yaman_context =
+  context(
+    theory = yaman.melodic_theory,
+    model = yaman.pedagogical_model,
+    tuning = yaman.sruti_reference(Sa = 220 hz),
+    temporal = yaman.unmetered,
+    package = yaman.package,
+    seed = seed(47)
+  )
+
+opening : Diagram<yaman.MelodicRoute>
 opening =
-  yaman.sayr([
-    yaman.establish(yaman.Sa),
-    yaman.approach(yaman.Ga, through = [yaman.Re]),
-    yaman.dwell(yaman.Ga),
-    yaman.open_upper_region(through = [yaman.MaSharp, yaman.Ni]),
-    yaman.return_via([yaman.Pa, yaman.Ga, yaman.Re, yaman.Sa])
-  ])
+  yaman.route(
+    context = yaman_context,
+    movements = [
+      yaman.establish(yaman.Sa),
+      yaman.approach(yaman.Ga, through = [yaman.Re]),
+      yaman.dwell(yaman.Ga),
+      yaman.ascend_through([yaman.MaTivra, yaman.Pa, yaman.Ni]),
+      yaman.return_through([yaman.Pa, yaman.Ga, yaman.Re, yaman.Sa])
+    ]
+  )
 
-melody =
-  opening
-  |> realize(
-       target = electronic_lead(range = yaman.Madhya),
-       policy = yaman.pedagogical_phrase
-     )
+modal_request =
+  realization(
+    input = opening,
+    target = mono.instrument(range = yaman.madhya_register),
+    constraints = [
+      yaman.respect_directional_movements,
+      yaman.end_on(yaman.Sa)
+    ],
+    policy = yaman.pedagogical_phrase
+  )
+
+modal_result = realize(modal_request)
 ```
 
-The package documentation must state that this bounded sayr vocabulary is a
-pedagogical computational model, not an encoding of a complete raga practice.
+This package vocabulary is explicitly a bounded pedagogical computational
+model. Neither the package nor this example claims to encode a complete raga
+practice, performance lineage, or cultural authority.
 
-Cyclic/interlocking:
+### Cyclic and interlocking material
+
+Cyclic support and inter-part complementarity are typed relations and
+constraints, not a `gamelan` block or scheduler callback:
 
 ```neume
 use tradition.balinese.kotekan as kotekan
+use target.paired_metallophone as pair
 
-figure = notes("60 62 64 65 67 65 64 62")
-
-parts =
-  kotekan.partition(
-    figure,
-    scheme = kotekan.polos_sangsih,
-    cycle = kotekan.gong_cycle(8)
+kotekan_context : Context<kotekan.Theory, kotekan.Model>
+kotekan_context =
+  context(
+    theory = kotekan.interlocking_theory,
+    model = kotekan.pelog_model,
+    tuning = kotekan.ensemble_tuning("example-pair"),
+    temporal = kotekan.gongan(beats = 8),
+    package = kotekan.package,
+    seed = seed(8)
   )
-  |> realize(
-       target = electronic_pair(),
-       constraints = [kotekan.complementary_onsets]
-     )
+
+contour : Diagram<kotekan.CyclicFigure>
+contour =
+  kotekan.figure(
+    context = kotekan_context,
+    degrees = [1, 2, 3, 5, 3, 2, 1, 5]
+  )
+
+partition : Transform<
+  Diagram<kotekan.CyclicFigure>,
+  Diagram<kotekan.InterlockingPair>
+>
+partition =
+  kotekan.partition(
+    roles = [kotekan.polos, kotekan.sangsih],
+    phase = kotekan.eighth_note_interlock
+  )
+
+parts = apply(partition, contour)
+
+kotekan_request =
+  realization(
+    input = parts,
+    target = pair.instrument(pairing = kotekan.example_pair),
+    constraints = [
+      kotekan.complementary_onsets,
+      kotekan.preserve_cycle_boundary
+    ],
+    policy = kotekan.balanced_register
+  )
+
+kotekan_result = realize(kotekan_request)
 ```
 
-These examples expand into the same theory/context/diagram/transform/
-realization core. No package name is matched by the scheduler.
+The package must document the scope and provenance of its model and avoid
+presenting one ensemble's tuning or interlocking practice as universal.
+
+All five examples elaborate through the same
+theory/package/context/diagram/transform/constraint/policy/realization core.
+No package name is matched by the scheduler, and none of the domain nouns
+above adds a host-language grammar production.
 
 ## Tradition and theory packages
 
@@ -496,19 +802,23 @@ Compilation is an explicit pipeline:
 5. Infer and check types, capabilities, effect rows, theory/model indices, and
    context requirements.
 6. Elaborate package constructors to fully qualified primitive terms.
-7. Denote typed values into the Panproto program graph with stable identities,
-   source links, package versions, and provenance.
+7. Construct validated ordinary theory/package/context/diagram/transform/
+   realization carrier values with stable identities and source provenance.
 8. Check registered theories and structural constraints off the audio thread.
-9. Analyze/transform/realize abstract material and produce a derivation.
+9. Analyze, transform, and realize abstract material and produce a derivation.
 10. Materialize realized diagrams into ordinary finite patterns, routing, and
     session data.
-11. Compile effectful handlers to typed runtime commands.
-12. Pass only bounded schedules, automation blocks, identity tags, and command
-    messages to the real-time engine.
+11. Project checked semantic values to Panproto when persistence, views, or
+    history require canonical interchange.
+12. Compile effectful handlers to typed runtime commands and pass only bounded
+    schedules, automation blocks, identity tags, and command messages to the
+    real-time engine.
 
 There is one lowering path. Formatting works from CST/source AST; semantic
-tools work from typed core/Panproto values. The compiler never unparses an
-old AST merely to reparse it into the new one.
+tools work from typed core and ordinary semantic carriers. Panproto consumers
+work from the structural projection rather than causing semantic crates to
+adopt a bridge value as their carrier. The compiler never unparses an old AST
+merely to reparse it into the new one.
 
 ### Typed core
 
@@ -522,19 +832,43 @@ automation, arcs, roles, and long-form lenses lowers to ordinary registered
 constructors and distinct typed transform terms. It is not preserved as a
 closed Rust `Expr` variant.
 
-`neume expand` prints this typed core in a stable readable form, including:
+### Normative expansion boundary
+
+`neume expand` runs parsing, package/module resolution, notation-provider
+parsing, generic desugaring, type/capability/effect checking, and package
+constructor elaboration. It then prints the typed core in a stable readable
+form, including:
 
 - fully qualified package, theory, model, and operation identities;
-- inferred types, contexts, capabilities, and effect classes;
+- inferred types and every explicit or propagated context requirement;
+- capabilities and effect rows;
 - notation expansion into structural children;
-- primitive transform composition;
-- constraints, cost policy, seed paths, and defaults with provenance;
-- realization boundaries and source-to-core identity links.
+- primitive transform composition and semantic classes;
+- hard constraints separately from cost/selection policy;
+- seed paths and package defaults with provenance;
+- realization-request boundaries; and
+- source-to-core identity links and package/schema revisions.
 
-Expansion stops before candidate enumeration and event materialization unless
-an explicit verbose realization mode is requested. This keeps expansion
-stable and useful without hiding the abstract object behind thousands of
-events.
+Ordinary expansion stops after a checked `RealizationRequest` has been
+constructed. It must not:
+
+- execute effectful commands;
+- enumerate or rank realization candidates;
+- invoke a solver or choose a realization result;
+- materialize diagrams into patterns, schedules, MIDI, notation, or audio;
+- contact devices, plugins, files, or live transport; or
+- rewrite the source into deleted legacy syntax.
+
+`neume realize --explain` is a separate explicit operation. It may run bounded
+candidate generation and solving, then print the selected
+`RealizationResult`, alternatives, correspondence, and derivation. Event
+materialization remains a later `compile`, `play`, `render`, or `export`
+boundary. This separation keeps ordinary expansion deterministic and
+structural without hiding an abstract object behind thousands of events.
+
+Expansion is not macro text substitution and is not a source-modernization
+tool. It reports the meaning of accepted target syntax; it never accepts an
+obsolete construct merely to show its replacement.
 
 ## Panproto-backed semantic transport
 
@@ -542,9 +876,13 @@ events.
 
 ### Semantic transport
 
-The canonical post-elaboration artifact is a versioned Panproto program graph,
-not the current Serde-tagged `Program`/`Stmt`/`Expr` union and not opaque
-unparsed source constraints.
+The compiler's in-process semantic values are the ordinary typed carriers
+owned by `neume-structure`, `neume-transform`, `neume-realize`, and the package
+contract. Their canonical persisted/interchange projection is a versioned
+Panproto program graph—not the current Serde-tagged `Program`/`Stmt`/`Expr`
+union and not opaque unparsed source constraints. Semantic crates do not
+expose Panproto `ModelValue` as their public carrier; `neume-panproto` owns the
+structural projection.
 
 Schemas structurally represent:
 
@@ -567,8 +905,9 @@ The Panproto components have distinct responsibilities:
   replaced;
 - `panproto-vcs`: structural history, diff, merge, and olog queries.
 
-Native parse/format uses the CST and a source-to-semantic lens. Alternate
-language and notation views operate through structural lenses. Unsupported
+Native parse/format uses the CST and an explicitly law-tested
+source-to-semantic lens. Alternate language and notation views operate through
+structural lenses with declared laws and domains. Unsupported
 information travels in a complement; a lossy view cannot silently overwrite
 canonical structure.
 
@@ -689,6 +1028,27 @@ The current `neume fmt`, `expand`, and `lint` commands survive as concepts but
 are reimplemented over the new source AST and semantic graph. `expand` never
 emits a deleted syntax.
 
+The replacement parser must reject, rather than desugar or warn about,
+representative legacy forms such as:
+
+```text
+@bpm 128
+theory pitch : 12-TET
+harmony 'changes' = Cmaj7 Am7 Dm7 G7
+bus drums @ ch=10 : device 'Elektron/Digitakt'
+voice lead on synth = "c4 e4 g4"
+section 'chorus' bars 8..16
+solve { slots 8 of '?d'; where [all_different] }
+walk changes over :plr from 'C' step { P:1, L:2, R:2 }
+lens brighten = ...
+```
+
+They are not an old dialect and receive no compatibility parser, feature
+flag, deprecation period, alias, or source-modernization command. Repository
+fixtures are rewritten once and the old AST branches are deleted. A Panproto
+migration may help rewrite internal persisted test data during that change,
+but it does not make obsolete source valid input.
+
 ## Conflicts resolved
 
 | Conflict | Decision |
@@ -702,7 +1062,7 @@ emits a deleted syntax.
 | One universal lens | Preserve distinct transforms, actions, relations, optimizers, stochastic kernels, and true lenses. |
 | Current chord strings versus generalized structure | Chords move entirely into typed tonal packages; the host lexer and universal AST know nothing about them. |
 | Direct scheduling of high-level forms | Analysis, transformation, and realization complete before scheduling; the scheduler sees realized diagrams/patterns only. |
-| Panproto everywhere versus real-time safety | Panproto is canonical off-thread semantic transport; the audio callback receives bounded materialized data. |
+| Panproto everywhere versus real-time safety | Ordinary typed carriers are the in-process semantics; Panproto is their canonical off-thread interchange projection, and the audio callback receives bounded materialized data. |
 | Compatibility migration | `panproto-mig` may rewrite repository data once; old source/schema readers are then deleted. |
 
 ## Consequences
