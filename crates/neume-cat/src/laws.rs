@@ -31,10 +31,13 @@ fn check_unbounded(
 
 use crate::instances::sieve::SieveNormal;
 use crate::theories::{
-    applicative, boolean_algebra, coalgebra, colimit, comonad, cyclic_tower, ensemble_operad,
-    functor, gis, group, group_action, groupoid, lattice, monad, operad, query_pattern, signal,
+    applicative, boolean_algebra, category, coalgebra, colimit, comonad, cyclic_tower,
+    ensemble_operad, functor, gis, group, group_action, groupoid, lattice, monad, operad,
+    query_pattern, signal,
 };
-use crate::traits::{AbelianGroup, Gis, Group, GroupAction, Groupoid};
+use crate::traits::{
+    AbelianGroup, Category, Gis, Group, GroupAction, Groupoid, UnderlyingCategory,
+};
 
 /// Build the complete finite model used to certify query locality and
 /// periodicity.
@@ -501,6 +504,301 @@ pub fn check_abelian_group_model<G: AbelianGroup>(
     let theory = lattice::theory();
     let model = group_model::<G>(name, carrier);
     check_unbounded(&model, &theory)
+}
+
+/// [`ModelValue`] interop for the object and morphism sorts of a
+/// [`Category`].
+///
+/// Implementations must be injective on each supplied finite carrier so that
+/// law failures identify the exact Rust values that produced them.
+pub trait CategoryValueRoundTrip: Category {
+    /// Project an object to a Panproto model value.
+    fn obj_to_value(object: &Self::Obj) -> ModelValue;
+
+    /// Recover an object from its model representation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `value` is not a valid object encoding.
+    fn obj_from_value(value: &ModelValue) -> Result<Self::Obj, String>;
+
+    /// Project a morphism to a Panproto model value.
+    fn mor_to_value(morphism: &Self::Mor) -> ModelValue;
+
+    /// Recover a morphism from its model representation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `value` is not a valid morphism encoding.
+    fn mor_from_value(value: &ModelValue) -> Result<Self::Mor, String>;
+}
+
+/// Let any checked groupoid model inhabit its underlying ordinary category.
+impl<G> CategoryValueRoundTrip for UnderlyingCategory<G>
+where
+    G: GroupoidValueRoundTrip,
+{
+    fn obj_to_value(object: &Self::Obj) -> ModelValue {
+        G::obj_to_value(object)
+    }
+
+    fn obj_from_value(value: &ModelValue) -> Result<Self::Obj, String> {
+        G::obj_from_value(value)
+    }
+
+    fn mor_to_value(morphism: &Self::Mor) -> ModelValue {
+        G::mor_to_value(morphism)
+    }
+
+    fn mor_from_value(value: &ModelValue) -> Result<Self::Mor, String> {
+        G::mor_from_value(value)
+    }
+}
+
+/// Build a finite Panproto model of [`crate::theories::category::theory`].
+///
+/// The model exposes the total parts of the signature directly. Calling its
+/// `compose` operation with non-composable morphisms returns a typed model
+/// error; [`check_category_model`] applies the composability predicate before
+/// evaluating category equations.
+#[must_use]
+pub fn category_model<C>(name: impl Into<String>, objects: &[C::Obj], morphisms: &[C::Mor]) -> Model
+where
+    C: CategoryValueRoundTrip + Default,
+{
+    let mut model = Model::new(name);
+    model.add_sort(category::OBJ, objects.iter().map(C::obj_to_value).collect());
+    model.add_sort(
+        category::MOR,
+        morphisms.iter().map(C::mor_to_value).collect(),
+    );
+    model.add_op(category::SRC_OP, |args: &[ModelValue]| {
+        let morphism = C::mor_from_value(&args[0]).map_err(GatError::ModelError)?;
+        Ok(C::obj_to_value(&C::default().src(&morphism)))
+    });
+    model.add_op(category::TGT_OP, |args: &[ModelValue]| {
+        let morphism = C::mor_from_value(&args[0]).map_err(GatError::ModelError)?;
+        Ok(C::obj_to_value(&C::default().tgt(&morphism)))
+    });
+    model.add_op(category::ID_OP, |args: &[ModelValue]| {
+        let object = C::obj_from_value(&args[0]).map_err(GatError::ModelError)?;
+        Ok(C::mor_to_value(&C::default().id(&object)))
+    });
+    model.add_op(category::COMPOSE_OP, |args: &[ModelValue]| {
+        let first = C::mor_from_value(&args[0]).map_err(GatError::ModelError)?;
+        let second = C::mor_from_value(&args[1]).map_err(GatError::ModelError)?;
+        let composed = C::default().compose(&first, &second).ok_or_else(|| {
+            GatError::ModelError("compose received non-composable morphisms".to_owned())
+        })?;
+        Ok(C::mor_to_value(&composed))
+    });
+    model
+}
+
+/// Exhaustively check an ordinary category on complete finite carriers.
+///
+/// In addition to the category equations, this checks carrier closure and the
+/// dependent typing judgment that composition is defined exactly for pairs
+/// satisfying `tgt(f) == src(g)`. Passing complete carriers is therefore a
+/// complete finite verification, not a random sample.
+///
+/// # Errors
+///
+/// Returns a Panproto model error only if a supplied value cannot be converted
+/// through its declared [`CategoryValueRoundTrip`] representation.
+pub fn check_category_model<C>(
+    _name: impl Into<String>,
+    objects: &[C::Obj],
+    morphisms: &[C::Mor],
+) -> Result<Vec<EquationViolation>, GatError>
+where
+    C: CategoryValueRoundTrip + Default,
+{
+    let category = C::default();
+    let object_values: Vec<ModelValue> = objects.iter().map(C::obj_to_value).collect();
+    let morphism_values: Vec<ModelValue> = morphisms.iter().map(C::mor_to_value).collect();
+    let mut violations = Vec::new();
+    let mut record = |equation: &str,
+                      values: Vec<(&str, ModelValue)>,
+                      lhs_value: ModelValue,
+                      rhs_value: ModelValue| {
+        violations.push(EquationViolation {
+            equation: Arc::from(equation),
+            assignment: values
+                .into_iter()
+                .map(|(name, value)| (Arc::from(name), value))
+                .collect(),
+            lhs_value,
+            rhs_value,
+        });
+    };
+
+    for object in objects {
+        let object_value = C::obj_to_value(object);
+        let identity = category.id(object);
+        let identity_value = C::mor_to_value(&identity);
+        if !morphism_values.contains(&identity_value) {
+            record(
+                "id_in_carrier",
+                vec![("a", object_value.clone())],
+                identity_value.clone(),
+                ModelValue::Str("member of Mor".to_owned()),
+            );
+        }
+        let source = C::obj_to_value(&category.src(&identity));
+        let target = C::obj_to_value(&category.tgt(&identity));
+        if source != object_value {
+            record(
+                "id_src",
+                vec![("a", object_value.clone())],
+                source,
+                object_value.clone(),
+            );
+        }
+        if target != object_value {
+            record(
+                "id_tgt",
+                vec![("a", object_value.clone())],
+                target,
+                object_value,
+            );
+        }
+    }
+
+    for morphism in morphisms {
+        let morphism_value = C::mor_to_value(morphism);
+        let source = category.src(morphism);
+        let target = category.tgt(morphism);
+        let source_value = C::obj_to_value(&source);
+        let target_value = C::obj_to_value(&target);
+        if !object_values.contains(&source_value) {
+            record(
+                "src_in_carrier",
+                vec![("f", morphism_value.clone())],
+                source_value,
+                ModelValue::Str("member of Obj".to_owned()),
+            );
+        }
+        if !object_values.contains(&target_value) {
+            record(
+                "tgt_in_carrier",
+                vec![("f", morphism_value.clone())],
+                target_value,
+                ModelValue::Str("member of Obj".to_owned()),
+            );
+        }
+
+        for (equation, actual) in [
+            ("left_id", category.compose(&category.id(&source), morphism)),
+            (
+                "right_id",
+                category.compose(morphism, &category.id(&target)),
+            ),
+        ] {
+            if actual.as_ref() != Some(morphism) {
+                record(
+                    equation,
+                    vec![("f", morphism_value.clone())],
+                    actual.as_ref().map_or(ModelValue::Null, C::mor_to_value),
+                    morphism_value.clone(),
+                );
+            }
+        }
+    }
+
+    for first in morphisms {
+        for second in morphisms {
+            let composable = category.tgt(first) == category.src(second);
+            let actual = category.compose(first, second);
+            if actual.is_some() != composable {
+                record(
+                    "compose_defined",
+                    vec![
+                        ("f", C::mor_to_value(first)),
+                        ("g", C::mor_to_value(second)),
+                    ],
+                    actual.as_ref().map_or(ModelValue::Null, C::mor_to_value),
+                    if composable {
+                        ModelValue::Str("defined".to_owned())
+                    } else {
+                        ModelValue::Null
+                    },
+                );
+            }
+
+            let Some(composed) = actual else {
+                continue;
+            };
+            if !composable {
+                continue;
+            }
+
+            let composed_value = C::mor_to_value(&composed);
+            if !morphism_values.contains(&composed_value) {
+                record(
+                    "compose_in_carrier",
+                    vec![
+                        ("f", C::mor_to_value(first)),
+                        ("g", C::mor_to_value(second)),
+                    ],
+                    composed_value.clone(),
+                    ModelValue::Str("member of Mor".to_owned()),
+                );
+            }
+            let actual_source = C::obj_to_value(&category.src(&composed));
+            let expected_source = C::obj_to_value(&category.src(first));
+            if actual_source != expected_source {
+                record(
+                    "compose_src",
+                    vec![
+                        ("f", C::mor_to_value(first)),
+                        ("g", C::mor_to_value(second)),
+                    ],
+                    actual_source,
+                    expected_source,
+                );
+            }
+            let actual_target = C::obj_to_value(&category.tgt(&composed));
+            let expected_target = C::obj_to_value(&category.tgt(second));
+            if actual_target != expected_target {
+                record(
+                    "compose_tgt",
+                    vec![
+                        ("f", C::mor_to_value(first)),
+                        ("g", C::mor_to_value(second)),
+                    ],
+                    actual_target,
+                    expected_target,
+                );
+            }
+
+            for third in morphisms {
+                if category.tgt(second) != category.src(third) {
+                    continue;
+                }
+                let left = category
+                    .compose(first, second)
+                    .and_then(|prefix| category.compose(&prefix, third));
+                let right = category
+                    .compose(second, third)
+                    .and_then(|suffix| category.compose(first, &suffix));
+                if left != right {
+                    record(
+                        "assoc",
+                        vec![
+                            ("f", C::mor_to_value(first)),
+                            ("g", C::mor_to_value(second)),
+                            ("h", C::mor_to_value(third)),
+                        ],
+                        left.as_ref().map_or(ModelValue::Null, C::mor_to_value),
+                        right.as_ref().map_or(ModelValue::Null, C::mor_to_value),
+                    );
+                }
+            }
+        }
+    }
+
+    Ok(violations)
 }
 
 /// Helper trait carrying [`panproto_gat::ModelValue`] interop for groupoid

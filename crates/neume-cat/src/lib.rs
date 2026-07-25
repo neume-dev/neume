@@ -33,6 +33,6 @@ pub mod theories;
 pub mod traits;
 
 pub use traits::{
-    AbelianGroup, Applicative, Coalgebra, Comonad, CyclicTower, Functor, Gis, Group, GroupAction,
-    Groupoid, Monad, Operad,
+    AbelianGroup, Applicative, Category, Coalgebra, Comonad, CyclicTower, Functor, Gis, Group,
+    GroupAction, Groupoid, Monad, Operad, UnderlyingCategory,
 };

@@ -11,6 +11,7 @@
 pub mod applicative;
 pub mod articulation;
 pub mod boolean_algebra;
+pub mod category;
 pub mod coalgebra;
 pub mod colimit;
 pub mod comonad;

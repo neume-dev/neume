@@ -51,6 +51,39 @@ pub trait GroupAction<G: Group>: Sized + Clone + PartialEq + Debug + Send + Sync
     fn act(&self, g: &G) -> Self;
 }
 
+/// A small category with explicitly typed partial composition.
+///
+/// Composition is defined exactly when `tgt(f) == src(g)`, follows the
+/// left-to-right convention “first `f`, then `g`,” preserves the outer
+/// endpoints, has two-sided identities, and is associative on composable
+/// triples. [`crate::laws::check_category_model`] checks those laws
+/// exhaustively for complete finite carriers.
+pub trait Category: Sized + Send + Sync + 'static {
+    /// Object type.
+    type Obj: Clone + PartialEq + Eq + Debug + Send + Sync + 'static;
+
+    /// Morphism type. Every value has one source and one target object.
+    type Mor: Clone + PartialEq + Eq + Debug + Send + Sync + 'static;
+
+    /// Return the source object of `f`.
+    #[must_use]
+    fn src(&self, f: &Self::Mor) -> Self::Obj;
+
+    /// Return the target object of `f`.
+    #[must_use]
+    fn tgt(&self, f: &Self::Mor) -> Self::Obj;
+
+    /// Construct the identity morphism at `object`.
+    #[must_use]
+    fn id(&self, object: &Self::Obj) -> Self::Mor;
+
+    /// Compose `f : a -> b` with `g : b -> c`.
+    ///
+    /// Returns `None` exactly when the adjacent endpoints do not match.
+    #[must_use]
+    fn compose(&self, f: &Self::Mor, g: &Self::Mor) -> Option<Self::Mor>;
+}
+
 /// A small groupoid: a category in which every morphism is invertible.
 ///
 /// Each morphism has a designated source and target object; composition is
@@ -85,6 +118,36 @@ pub trait Groupoid: Sized + Send + Sync + 'static {
     /// The (two-sided) inverse.
     #[must_use]
     fn inverse(&self, f: &Self::Mor) -> Self::Mor;
+}
+
+/// Forgetful embedding of a [`Groupoid`] into its underlying [`Category`].
+///
+/// The wrapper deliberately exposes no inverse operation. It lets invertible
+/// models such as the PLR groupoid satisfy ordinary category consumers
+/// without weakening the existing groupoid abstraction or duplicating its
+/// composition implementation.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct UnderlyingCategory<G>(pub G);
+
+impl<G: Groupoid> Category for UnderlyingCategory<G> {
+    type Obj = G::Obj;
+    type Mor = G::Mor;
+
+    fn src(&self, f: &Self::Mor) -> Self::Obj {
+        self.0.src(f)
+    }
+
+    fn tgt(&self, f: &Self::Mor) -> Self::Obj {
+        self.0.tgt(f)
+    }
+
+    fn id(&self, object: &Self::Obj) -> Self::Mor {
+        self.0.id(object)
+    }
+
+    fn compose(&self, f: &Self::Mor, g: &Self::Mor) -> Option<Self::Mor> {
+        self.0.compose(f, g)
+    }
 }
 
 /// A free abelian group: a Group that is also commutative.
