@@ -38,6 +38,7 @@ pub mod laws;
 pub mod projection;
 pub mod realization_lift;
 pub mod realization_preservation;
+pub mod registration;
 pub mod theories;
 pub mod traits;
 

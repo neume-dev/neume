@@ -166,6 +166,48 @@ Passing a checker proves the named equations only for all assignments drawn
 from the supplied finite semantic carriers and category scopes. It is a global
 claim only when those carriers are complete.
 
+## Categorical model registration
+
+`registration` defines the control-side declaration and certification boundary
+for models. It deliberately does not own a global registry, package discovery,
+or model-selection policy. Model crates implement
+`CategoricalModelRegistration` directly, so externally defined and test-local
+models need no central enum or match arm.
+
+Every `ModelDeclaration` owns:
+
+- stable theory and model keys;
+- a `CompleteFinite`, `Bounded`, `Sampled`, or `Infinite` carrier strategy;
+- a stable ordinary-Rust value-codec declaration and its exact check scope;
+- extensible operation and supported/unsupported capability declarations;
+- the exact algebraic, projection, lift, and preservation claims it makes; and
+- an exact validation plan pairing each claim with a checker target and scope.
+
+`certify_model` runs the model's control-side checks and rejects inconsistent
+claims, duplicate declarations, missing or extra results, scope mismatches, and
+every failed underlying checker with stable `CertificationLaw` diagnostics.
+Lift claims require projection; preservation claims require a supported
+capability and at least chosen lifts. A passing result cannot promote a
+capability declared unsupported.
+
+Every implementation supplies a typed `RegistrationValueCodec` with associated
+in-memory and wire carriers, strict `encode`/`decode` methods, valid round-trip
+values, and malformed wires that decoding must reject. Certification executes
+those fixtures itself, verifies the codec key and declared assignment count,
+and caches `CodecCertification`. Transport-specific representations remain an
+integration-layer concern.
+
+Success produces `CertifiedModelDeclaration`, whose constructor and fields are
+private. It is the only implementation of the sealed `RegistryReadyModel`
+contract intended for a later registry. The certificate caches the immutable
+declaration and passing scoped results. `CertificationReadiness` distinguishes
+`ControlCertifiedExhaustive` from `ControlCertifiedNonExhaustive`; bounded,
+sampled, and infinite carriers can certify but never masquerade as exhaustive.
+
+Certification belongs in control-side preparation. A host caches the
+thread-safe certified value before entering a real-time path; reading the
+certificate performs no validation, allocation, scheduling, or audio work.
+
 ## Adding a new instance
 
 Two-step process per the no-stubs constraint:
