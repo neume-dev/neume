@@ -29,7 +29,7 @@ This section is the canonical specification of every public surface neume expose
 | [File formats](./file-formats.md) | MIDI, MusicXML, Lilypond, Reaper RPP, WAV output formats |
 | [Project file (`.neume-project`)](./project-format.md) | The runtime-state serialisation format |
 | [Device profiles](./device-profiles.md) | TOML profile schema for external MIDI / CV / DSP devices |
-| [Crate map](./crate-map.md) | The 22 workspace crates, what each does, and where to find it |
+| [Crate map](./crate-map.md) | The current 34 workspace crates, target boundaries, and where to find each implementation |
 | [Generative music surfaces](./generative-surfaces.md) | Cycle punctuation, onset sets, roles, density, modal frames, ornament, walks, and search |
 
 ## Conventions
