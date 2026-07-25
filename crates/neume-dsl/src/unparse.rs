@@ -205,6 +205,35 @@ pub fn unparse_expr(e: &Expr) -> String {
         Expr::Call {
             func, args, kwargs, ..
         } => {
+            if kwargs.is_empty() {
+                match (func.as_str(), args.as_slice()) {
+                    ("dist", entries) => {
+                        let parts = entries
+                            .iter()
+                            .filter_map(|entry| match entry {
+                                Expr::TupleExpr { items } if items.len() == 2 => Some(format!(
+                                    "{}: {}",
+                                    unparse_expr(&items[1]),
+                                    unparse_expr(&items[0])
+                                )),
+                                _ => None,
+                            })
+                            .collect::<Vec<_>>();
+                        if parts.len() == entries.len() {
+                            return format!("dist {{ {} }}", parts.join(", "));
+                        }
+                    }
+                    ("mix", [parts]) => return format!("mix {}", unparse_expr(parts)),
+                    ("condition", [dist, Expr::Symbol { name }]) => {
+                        return format!("condition {} by :{name}", unparse_expr(dist));
+                    }
+                    ("temper", [dist, beta]) => {
+                        return format!("temper {} by {}", unparse_expr(dist), unparse_expr(beta));
+                    }
+                    ("draw", [dist]) => return format!("draw {}", unparse_expr(dist)),
+                    _ => {}
+                }
+            }
             let mut parts: Vec<String> = args.iter().map(unparse_expr).collect();
             for kw in kwargs {
                 parts.push(format!("{}={}", kw.key, unparse_expr(&kw.value)));
@@ -523,6 +552,16 @@ pub fn unparse_stmt(s: &Stmt) -> String {
         }
         Stmt::CountInDecl { bars, .. } => format!("@count-in {bars} bars"),
         Stmt::TheoryDecl { axis, value, .. } => format!("theory {axis} : {}", unparse_expr(value)),
+        Stmt::HarmonyDecl { name, body, .. } => match body {
+            crate::ast::HarmonyBody::Explicit { chords } => {
+                format!("harmony '{name}' = {}", chords.join(" "))
+            }
+            crate::ast::HarmonyBody::Progression {
+                recipe,
+                start,
+                seed,
+            } => format!("harmony '{name}' : progression {recipe} start {start} seed {seed}"),
+        },
         Stmt::BusDecl {
             name, body, attrs, ..
         } => match body {
@@ -1251,6 +1290,18 @@ mod tests {
     }
 
     #[test]
+    fn harmony_declarations_round_trip_through_parse_unparse() {
+        for source in [
+            "harmony 'changes' = Cmaj7 Am7 Dm7 G7\n",
+            "harmony 'changes' : progression ii_v_i start Dm7 seed 42\n",
+        ] {
+            let program = crate::parse(source).expect("parse");
+            let rendered = unparse(&program);
+            assert_eq!(crate::parse(&rendered).expect("re-parse"), program);
+        }
+    }
+
+    #[test]
     fn voice_decl_unparses_with_pipe_body() {
         let s = Stmt::VoiceDecl {
             span: Span::default(),
@@ -1482,6 +1533,23 @@ mod tests {
             ],
         };
         assert_eq!(unparse_expr(&e), "weighted_choice [a, b]");
+    }
+
+    #[test]
+    fn distribution_surface_unparses_and_round_trips() {
+        let source = concat!(
+            "let a = dist { 60: 3, 62: 1 }\n",
+            "let b = mix [(2, a), (1, dist { 67: 1 })]\n",
+            "let c = condition b by :in_field\n",
+            "let d = temper c by 0.5\n",
+            "let note = draw d\n",
+        );
+        let first = crate::parse(source).unwrap();
+        let rendered = unparse(&first);
+        assert_eq!(crate::parse(&rendered).unwrap(), first);
+        assert!(rendered.contains("dist { 60: 3, 62: 1 }"));
+        assert!(rendered.contains("condition b by :in_field"));
+        assert!(rendered.contains("draw d"));
     }
 
     #[test]

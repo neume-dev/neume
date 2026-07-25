@@ -1,0 +1,28 @@
+//! Certified musical feature analysis.
+//!
+//! An analyzer projects a concrete [`neume_core::Pattern`] into a declared
+//! feature space. Each feature space records its neume feature axis, metric,
+//! dimensionality, and symmetry laws. The law harness checks those claims on
+//! finite pattern carriers using the existing pattern actions.
+
+#![warn(missing_docs)]
+#![forbid(unsafe_code)]
+
+pub mod analyzer;
+pub mod builtins;
+pub mod laws;
+pub mod objective;
+
+pub use analyzer::{
+    AnalysisCtx, AnalysisError, Analyzer, AnalyzerRegistry, Axis, FeatureSpace, FeatureVec,
+    MeterSpec, Symmetry,
+};
+pub use builtins::{
+    Contour, Density, IcVector, PcHistogram, Syncopation, VoiceLeadingSmoothness, contour, density,
+    ic_vector, pc_histogram, syncopation, voice_leading_smoothness,
+};
+pub use laws::{DEFAULT_TOLERANCE, EquivarianceViolation, check_equivariance};
+pub use objective::{
+    CURRENT_OBJECTIVE_VERSION, DistKind, Objective, ObjectiveError, Target, Term, distance,
+    mahalanobis_distance, project_genre_target, score,
+};

@@ -73,6 +73,14 @@ impl<R: 'static + Send> Term<R> {
     }
 }
 
+impl Term<ModelValue> {
+    /// Lift a reproducible random draw into the free effect term.
+    #[must_use]
+    pub fn rand_draw(args: ModelValue) -> Self {
+        Self::perform(crate::Effect::rand_draw(args), |value| value)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +134,19 @@ mod tests {
         match term {
             Term::Impure { effect, .. } => assert_eq!(effect, eff),
             _ => panic!("expected Impure"),
+        }
+    }
+
+    #[test]
+    fn rand_draw_lifts_the_rand_effect() {
+        let term = Term::rand_draw(ModelValue::Int(12));
+        match term {
+            Term::Impure { effect, .. } => {
+                assert_eq!(effect.family, EffectFamily::Rand);
+                assert_eq!(effect.kind, "draw");
+                assert_eq!(effect.args, ModelValue::Int(12));
+            }
+            Term::Pure(_) => panic!("expected Impure"),
         }
     }
 }

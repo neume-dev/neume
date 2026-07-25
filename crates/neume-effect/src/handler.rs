@@ -3,7 +3,9 @@
 
 use crate::effect::Effect;
 use crate::term::Term;
+use neume_stoch::{SeedLabel, SeedPath};
 use panproto_gat::ModelValue;
+use rand::RngExt;
 use thiserror::Error;
 
 /// Errors raised during handler-driven evaluation.
@@ -149,6 +151,138 @@ impl Handler for TracingHandler {
     }
 }
 
+/// Reproducible handler for `Rand/draw` effects.
+///
+/// Each handled draw uses the next indexed child of the supplied
+/// [`SeedPath`], so extending a computation never changes its existing draw
+/// prefix.
+#[derive(Clone, Debug)]
+pub struct RandHandler {
+    path: SeedPath,
+    draw_index: u64,
+}
+
+impl RandHandler {
+    /// Construct a handler at the first draw of `path`.
+    #[must_use]
+    pub const fn new(path: SeedPath) -> Self {
+        Self {
+            path,
+            draw_index: 0,
+        }
+    }
+
+    /// Number of draws already interpreted.
+    #[must_use]
+    pub const fn draw_index(&self) -> u64 {
+        self.draw_index
+    }
+}
+
+impl Handler for RandHandler {
+    fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
+        if effect.family != crate::effect::EffectFamily::Rand || effect.kind != "draw" {
+            return Err(HandlerError::unhandled(effect));
+        }
+        let next_index = self
+            .draw_index
+            .checked_add(1)
+            .ok_or_else(|| HandlerError::failed(effect, "draw index overflow"))?;
+        let mut rng = self.path.child(SeedLabel::Index(self.draw_index)).rng();
+        let result = match &effect.args {
+            ModelValue::Null => ModelValue::Int(rng.random::<i64>() & i64::MAX),
+            ModelValue::Int(upper) if *upper > 0 => ModelValue::Int(rng.random_range(0..*upper)),
+            ModelValue::Int(_) => {
+                return Err(HandlerError::failed(
+                    effect,
+                    "draw upper bound must be positive",
+                ));
+            }
+            _ => {
+                return Err(HandlerError::failed(
+                    effect,
+                    "draw expects Null or a positive Int upper bound",
+                ));
+            }
+        };
+        self.draw_index = next_index;
+        Ok(result)
+    }
+}
+
+/// Handler middleware that records both effects and delegated results.
+pub struct RecordingHandler<H: Handler> {
+    /// Editable performance trace in interpretation order.
+    pub trace: Vec<(Effect, ModelValue)>,
+    /// Handler that performs the actual effects.
+    pub inner: H,
+}
+
+impl<H: Handler> RecordingHandler<H> {
+    /// Wrap `inner` with an initially empty trace.
+    #[must_use]
+    pub fn new(inner: H) -> Self {
+        Self {
+            trace: Vec::new(),
+            inner,
+        }
+    }
+
+    /// Consume the middleware and return its handler and trace.
+    #[must_use]
+    pub fn into_parts(self) -> (H, Vec<(Effect, ModelValue)>) {
+        (self.inner, self.trace)
+    }
+}
+
+impl<H: Handler> Handler for RecordingHandler<H> {
+    fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
+        let result = self.inner.handle(effect)?;
+        self.trace.push((effect.clone(), result.clone()));
+        Ok(result)
+    }
+}
+
+/// Handler that replays a previously recorded effect/result trace.
+#[derive(Clone, Debug)]
+pub struct ReplayHandler {
+    trace: Vec<(Effect, ModelValue)>,
+    position: usize,
+}
+
+impl ReplayHandler {
+    /// Construct a replay handler from an editable recorded trace.
+    #[must_use]
+    pub const fn new(trace: Vec<(Effect, ModelValue)>) -> Self {
+        Self { trace, position: 0 }
+    }
+
+    /// Number of entries not yet replayed.
+    #[must_use]
+    pub fn remaining(&self) -> usize {
+        self.trace.len().saturating_sub(self.position)
+    }
+}
+
+impl Handler for ReplayHandler {
+    fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
+        let Some((recorded_effect, result)) = self.trace.get(self.position) else {
+            return Err(HandlerError::failed(effect, "replay trace exhausted"));
+        };
+        if recorded_effect != effect {
+            return Err(HandlerError::failed(
+                effect,
+                format!(
+                    "replay effect mismatch at entry {}: recorded {recorded_effect:?}",
+                    self.position
+                ),
+            ));
+        }
+        self.position += 1;
+        Ok(result.clone())
+    }
+}
+
 /// A handler that rejects every effect. The identity element for
 /// fall-through `Chain` composition: `Chain::new(h, NeverHandler) == h`
 /// and `Chain::new(NeverHandler, h) == h` on observable trace.
@@ -278,5 +412,43 @@ mod tests {
             } if kind == "advance" && reason == "malformed payload"
         ));
         assert!(chain.second.trace.is_empty());
+    }
+
+    #[test]
+    fn rand_recording_replays_identical_draw_sequence() {
+        let effects = [
+            Effect::rand_draw(ModelValue::Int(12)),
+            Effect::rand_draw(ModelValue::Null),
+            Effect::rand_draw(ModelValue::Int(7)),
+        ];
+        let mut recording = RecordingHandler::new(RandHandler::new(SeedPath::root(42)));
+        let original: Vec<ModelValue> = effects
+            .iter()
+            .map(|effect| recording.handle(effect).unwrap())
+            .collect();
+        assert_eq!(recording.trace.len(), effects.len());
+
+        let mut replay = ReplayHandler::new(recording.trace.clone());
+        let reproduced: Vec<ModelValue> = effects
+            .iter()
+            .map(|effect| replay.handle(effect).unwrap())
+            .collect();
+        assert_eq!(reproduced, original);
+        assert_eq!(replay.remaining(), 0);
+    }
+
+    #[test]
+    fn rand_handler_is_deterministic_and_rejects_other_effects() {
+        let draw = Effect::rand_draw(ModelValue::Int(16));
+        let mut first = RandHandler::new(SeedPath::root(9));
+        let mut second = RandHandler::new(SeedPath::root(9));
+        for _ in 0..8 {
+            assert_eq!(first.handle(&draw).unwrap(), second.handle(&draw).unwrap());
+        }
+        let other = Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(1));
+        assert!(matches!(
+            first.handle(&other),
+            Err(HandlerError::Unhandled { .. })
+        ));
     }
 }

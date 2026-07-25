@@ -287,6 +287,23 @@ pub fn render_value(value: &Value) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
+        Value::Dist(dist) => {
+            let entries = dist
+                .support()
+                .map(|value| {
+                    let weight = dist.weight_of(value);
+                    format!("{value}: {}/{}", weight.numer(), weight.denom())
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("dist {{ {entries} }}")
+        }
+        Value::DeferredCondition { dist, predicate } => {
+            format!(
+                "condition {} by :{predicate}",
+                render_value(&Value::Dist(dist.clone()))
+            )
+        }
         Value::Record { name, fields } => {
             let fields = fields
                 .iter()

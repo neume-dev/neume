@@ -6,6 +6,7 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-cli/0.1.0")]
 
+pub mod check;
 pub mod completions;
 pub mod convert;
 pub mod diff_project;
@@ -55,6 +56,11 @@ pub struct Cli {
 /// The set of subcommands available on the `neume` binary.
 #[derive(Subcommand, Debug)]
 pub enum Command {
+    /// Check scheduled voices against a named multi-voice rule set.
+    #[command(
+        after_help = "EXAMPLES:\n  neume check song.neu\n  neume check song.neu --rules chorale_voice_leading"
+    )]
+    Check(check::CheckArgs),
     /// Parse a `.neu` file and report whether the source is well-formed.
     #[command(after_help = "EXAMPLES:\n  neume parse song.neu\n  neume parse -")]
     Parse(parse::ParseArgs),
@@ -264,6 +270,7 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         return Ok(());
     };
     match command {
+        Command::Check(args) => check::run(args),
         Command::Parse(args) => parse::run(args),
         Command::Unparse(args) => parse::run_unparse(args),
         Command::Export(args) => export::run(args),

@@ -14,7 +14,7 @@
 //! cycle number.
 
 use neume_core::ticks::Ticks;
-use neume_core::{CycleForm, MidiEvent, Pattern};
+use neume_core::{CycleForm, HarmonicContext, MidiEvent, Pattern};
 use neume_stoch::{SeedLabel, SeedPath};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -53,7 +53,7 @@ pub enum LensArg {
 }
 
 /// Context every lens application receives.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct LensCtx {
     /// The current input pattern's declared span.
     pub span: Ticks,
@@ -71,6 +71,28 @@ pub struct LensCtx {
     pub seed_occurrence: u64,
     /// Explicit `seed = N` override supplied by the DSL call.
     pub seed_override: Option<u64>,
+    /// Harmonic field selected by a context-taking lens such as `chord`.
+    pub harmonic_context: Option<Arc<dyn HarmonicContext + Send + Sync>>,
+}
+
+impl std::fmt::Debug for LensCtx {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("LensCtx")
+            .field("span", &self.span)
+            .field("cycle", &self.cycle)
+            .field("ppq", &self.ppq)
+            .field("channel", &self.channel)
+            .field("voice_name", &self.voice_name)
+            .field("seed_path", &self.seed_path)
+            .field("seed_occurrence", &self.seed_occurrence)
+            .field("seed_override", &self.seed_override)
+            .field(
+                "harmonic_context",
+                &self.harmonic_context.as_ref().map(|context| context.name()),
+            )
+            .finish()
+    }
 }
 
 impl LensCtx {

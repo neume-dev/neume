@@ -12,7 +12,7 @@ use crate::traits::Group;
 /// mod `N`; `N == 0` is forbidden at compile time (stable Rust lacks a
 /// `where` clause on const generics with the necessary expressivity, so we
 /// panic in [`Self::new`] for `N == 0`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Zn<const N: u32> {
     value: u32,
 }

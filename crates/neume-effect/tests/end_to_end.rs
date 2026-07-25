@@ -157,9 +157,9 @@ fn effect_theory_supplies_one_op_per_family() {
         let name = format!("perform_{}", f.tag());
         assert!(th.has_op(&name), "expected op {name} in Effect theory");
     }
-    // 8 families: sched, lens, bridge, schema, kernel, recipe, bus,
-    // and the time-range-keyed param family added by the R8 extension.
-    assert_eq!(th.ops.len(), 8);
+    // Nine operations: one for each effectful family. `pure` is a sort, while
+    // `rand` is the reproducible stochastic family added by FST-02.
+    assert_eq!(th.ops.len(), 9);
 }
 
 // ---------------------------------------------------------------------------

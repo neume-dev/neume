@@ -14,8 +14,11 @@ publish = false
 workspace = true
 
 [dependencies]
+neume-cat = { path = "../neume-cat" }
+num-rational = { workspace = true }
 rand_chacha = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]
+panproto-gat = { workspace = true }
 proptest = { workspace = true }

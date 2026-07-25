@@ -322,6 +322,20 @@ impl Diagnostic {
                 path,
                 "check the argument's type and value range in `reference/composition-operators.md`",
             ),
+            ScheduleError::Distribution { op, detail, span } => {
+                let mut d = Self::scaffold(
+                    DiagnosticCode("E_DISTRIBUTION"),
+                    format!("distribution `{op}` failed: {detail}"),
+                    path,
+                );
+                d.set_byte(diagnostic_byte(*span, op, source), source);
+                d.hints.push(
+                    "use non-negative weights with positive total mass; `:in_field` requires \
+                     exactly one active harmony declaration"
+                        .to_owned(),
+                );
+                d
+            }
             ScheduleError::UnknownTuning { name, span } => {
                 let mut d = Self::scaffold(
                     DiagnosticCode("E_UNKNOWN_TUNING"),
@@ -343,6 +357,18 @@ impl Diagnostic {
                 d.hints.push(format!(
                     "run `neume recipes -a {axis} list` to see every recipe registered for this axis",
                 ));
+                d
+            }
+            ScheduleError::InvalidHarmony { name, detail, span } => {
+                let mut d = Self::scaffold(
+                    DiagnosticCode("E_INVALID_HARMONY"),
+                    format!("harmony `{name}` is invalid: {detail}"),
+                    path,
+                );
+                d.set_byte(diagnostic_byte(*span, name, source), source);
+                d.hints.push(
+                    "use compact chord symbols such as `Cmaj7`, `Am7`, `Dm7`, or `G7`".to_owned(),
+                );
                 d
             }
             ScheduleError::ModulePushoutFailed { module, message } => Self::scaffold_with_hint(
@@ -474,7 +500,7 @@ const KNOWN_LENSES: &[&str] = &[
     "velocity_arc",
 ];
 
-const KNOWN_FUNCTIONS: &[&str] = &["rest", "mini", "random", "probability"];
+const KNOWN_FUNCTIONS: &[&str] = &["rest", "mini", "random", "probability", "draw"];
 
 fn binding_names(prog: &crate::ast::Program) -> Vec<String> {
     prog.statements

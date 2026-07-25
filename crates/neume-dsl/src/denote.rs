@@ -382,6 +382,28 @@ fn denote_stmt(
             b = b.edge(&tid, &cid, "code", Some("value"))?;
             Some(tid)
         }
+        Stmt::HarmonyDecl { name, body, .. } => {
+            let hid = vertex_id("harmony", name, counter);
+            b = b.vertex(&hid, "harmony", None)?;
+            match body {
+                crate::ast::HarmonyBody::Explicit { chords } => {
+                    for chord in chords {
+                        b = b.constraint(&hid, "chord", chord.as_str());
+                    }
+                }
+                crate::ast::HarmonyBody::Progression {
+                    recipe,
+                    start,
+                    seed,
+                } => {
+                    b = b.constraint(&hid, "recipe", recipe.as_str());
+                    b = b.constraint(&hid, "start", start.as_str());
+                    let seed_text = seed.to_string();
+                    b = b.constraint(&hid, "seed", &seed_text);
+                }
+            }
+            Some(hid)
+        }
         Stmt::DeviceDecl {
             name,
             profile,

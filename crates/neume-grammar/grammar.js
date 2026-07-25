@@ -86,6 +86,7 @@ module.exports = grammar({
       seq($.click_decl,       $._newline),
       seq($.count_in_decl,    $._newline),
       seq($.theory_decl,      $._newline),
+      seq($.harmony_decl,     $._newline),
       seq($.bus_decl,         $._newline),
       seq($.voice_decl,       $._newline),
       seq($.section_decl,     $._newline),
@@ -191,6 +192,23 @@ module.exports = grammar({
       field('axis', $.identifier),
       ':',
       field('value', $._expr),
+    ),
+
+    harmony_decl: $ => seq(
+      'harmony',
+      field('name', $.string),
+      choice(
+        seq(
+          '=',
+          repeat1(field('chord', $.chord_symbol)),
+        ),
+        seq(
+          ':', 'progression',
+          field('recipe', $.identifier),
+          'start', field('start', $.chord_symbol),
+          optional(seq('seed', field('seed', $.integer))),
+        ),
+      ),
     ),
 
     // ─────────────────────────────────────────────────────────────────
@@ -800,6 +818,7 @@ module.exports = grammar({
       $.perform_expr, $.branch_expr, $.commit_expr,
       $.arc_expr, $.automate_expr, $.loop_expr, $.cycle_expr,
       $.weighted_choice_expr, $.seed_expr,
+      $.dist_expr, $.mix_expr, $.condition_expr, $.temper_expr, $.draw_expr,
       $.record_expr,
       $._atom_expr,
     ),
@@ -856,6 +875,56 @@ module.exports = grammar({
       field('label', $.symbol),
       field('body', $.do_expr),
     )),
+
+    // Exact finite distributions. These surface forms lower to the
+    // distribution abstraction in neume-stoch; keeping them distinct
+    // from ordinary calls gives parse/unparse a stable canonical form.
+    dist_expr: $ => prec.right(seq(
+      'dist', '{',
+      optional(commaSep1($.dist_entry)),
+      '}',
+    )),
+
+    dist_entry: $ => seq(
+      field('value', $.dist_integer),
+      ':',
+      field('weight', $.integer),
+    ),
+
+    dist_integer: $ => seq(optional('-'), $.integer),
+
+    mix_expr: $ => prec.right(seq(
+      'mix',
+      field('parts', $.list_expr),
+    )),
+
+    condition_expr: $ => prec.right(seq(
+      'condition',
+      field('dist', $._dist_operand),
+      'by',
+      field('predicate', $.symbol),
+    )),
+
+    temper_expr: $ => prec.right(seq(
+      'temper',
+      field('dist', $._dist_operand),
+      'by',
+      field('beta', $.number_atom),
+    )),
+
+    draw_expr: $ => prec.right(seq(
+      'draw',
+      field('dist', $._dist_operand),
+    )),
+
+    _dist_operand: $ => choice(
+      $.identifier,
+      $.paren_expr,
+      $.dist_expr,
+      $.mix_expr,
+      $.condition_expr,
+      $.temper_expr,
+    ),
 
     // A lens chain may be written inline (`a |> b |> c`) or broken
     // across lines with the operator leading each follow-on line:
@@ -1035,6 +1104,8 @@ module.exports = grammar({
     fraction: $ => prec(1, seq($.integer, '/', $.integer)),
 
     pitch_atom: _ => /[A-G][#b]?-?[0-9]+/,
+
+    chord_symbol: _ => token(prec(1, /[A-G][#b]?(?:maj7|min7|m7|M7|maj|min|dim|aug|sus2|sus4|sus|[mo+]?|7)/)),
 
     symbol: _ => /:[A-Za-z_][A-Za-z0-9_]*/,
 

@@ -9,6 +9,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use neume_constraint::Violation;
 use neume_dsl::diagnostic::Diagnostic;
 use neume_dsl::resolver::resolve_imports;
 use neume_dsl::{Program, Schedule, parse, schedule};
@@ -33,6 +34,8 @@ pub struct LoadedProgram {
     /// the offending byte / row / col, the offending source line, a
     /// caret column, and any "did you mean …?" hints.
     pub diagnostic: Option<Diagnostic>,
+    /// Ordered multi-voice constraint violations for a successful schedule.
+    pub constraint_violations: Vec<Violation>,
 }
 
 /// Parse a `.neu` source string and try to schedule it. Both parse
@@ -58,11 +61,15 @@ pub fn load_source(path: &str, source: &str) -> Result<LoadedProgram, anyhow::Er
     let base = Path::new(path).parent().unwrap_or_else(|| Path::new("."));
     let program = resolve_imports(&program, base)
         .map_err(|e| anyhow::anyhow!("import resolution failed: {e}"))?;
-    let (sched, sched_err, sched_diag) = match schedule(&program) {
-        Ok(s) => (Some(Arc::new(s)), None, None),
+    let (sched, sched_err, sched_diag, constraint_violations) = match schedule(&program) {
+        Ok(s) => {
+            let violations = neume_genres::rule_set("fux_species")
+                .map_or_else(Vec::new, |rules| rules.check(&s.voices));
+            (Some(Arc::new(s)), None, None, violations)
+        }
         Err(e) => {
             let diag = Diagnostic::from_schedule_error(&e, Some(&program), source, path);
-            (None, Some(e.to_string()), Some(diag))
+            (None, Some(e.to_string()), Some(diag), Vec::new())
         }
     };
     Ok(LoadedProgram {
@@ -72,6 +79,7 @@ pub fn load_source(path: &str, source: &str) -> Result<LoadedProgram, anyhow::Er
         schedule: sched,
         schedule_error: sched_err,
         diagnostic: sched_diag,
+        constraint_violations,
     })
 }
 
@@ -120,5 +128,15 @@ mod tests {
         let p = load_source("scratch", src).unwrap();
         assert!(p.schedule.is_none());
         assert!(p.schedule_error.is_some());
+        assert!(p.constraint_violations.is_empty());
+    }
+
+    #[test]
+    fn successful_schedule_is_checked_for_voice_leading_violations() {
+        let src = "voice lower on keys = \"48 50\"\nvoice upper on keys = \"55 57\"\n";
+        let p = load_source("scratch", src).unwrap();
+        assert!(p.schedule.is_some());
+        assert_eq!(p.constraint_violations.len(), 1);
+        assert_eq!(p.constraint_violations[0].tick, 960);
     }
 }

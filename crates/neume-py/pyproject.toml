@@ -1,0 +1,28 @@
+[build-system]
+requires = ["maturin>=1.8,<2"]
+build-backend = "maturin"
+
+[project]
+name = "neume"
+version = "0.1.0"
+description = "Python bindings for the neume composition system"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+  { name = "Aaron Steven White", email = "aaronstevenwhite@gmail.com" },
+]
+dependencies = ["numpy>=1.23"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Rust",
+  "Topic :: Artistic Software",
+]
+
+[tool.maturin]
+module-name = "neume"
+features = ["extension-module"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,6 +1,6 @@
 # Why panproto?
 
-The neume workspace pins [panproto](https://github.com/aaronstevenwhite/panproto) v0.63.0 from one upstream source across all direct consumers. Other crates consume panproto transitively. This chapter explains why.
+The neume workspace pins [panproto](https://github.com/aaronstevenwhite/panproto) v0.65.0 from one upstream source across all direct consumers. Other crates consume panproto transitively. This chapter explains why.
 
 ## In plain terms
 

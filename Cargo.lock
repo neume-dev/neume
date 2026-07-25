@@ -1294,10 +1294,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "matrixmultiply"
+version = "0.3.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f607c237553f086e7043417a51df26b2eb899d3caff94e6a67592ff992fedc7"
+dependencies = [
+ "autocfg",
+ "rawpointer",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8ca58f447f06ed17d5fc4043ce1b10dd205e060fb3ce5b979b8ed8e59ff3f79"
+
+[[package]]
+name = "memoffset"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
+dependencies = [
+ "autocfg",
+]
 
 [[package]]
 name = "midir"
@@ -1387,6 +1406,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ndarray"
+version = "0.17.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "520080814a7a6b4a6e9070823bb24b4531daac8c4627e08ba5de8c5ef2f2752d"
+dependencies = [
+ "matrixmultiply",
+ "num-complex",
+ "num-integer",
+ "num-traits",
+ "portable-atomic",
+ "portable-atomic-util",
+ "rawpointer",
+]
+
+[[package]]
 name = "ndk"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1413,6 +1447,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873"
 dependencies = [
  "jni-sys 0.3.1",
+]
+
+[[package]]
+name = "neume-analysis"
+version = "0.1.0"
+dependencies = [
+ "neume-cat",
+ "neume-core",
+ "neume-features",
+ "neume-genres",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -1449,6 +1497,7 @@ dependencies = [
  "hound",
  "midly",
  "neume-cat",
+ "neume-constraint",
  "neume-core",
  "neume-dsl",
  "neume-dsp",
@@ -1471,6 +1520,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-constraint"
+version = "0.1.0"
+dependencies = [
+ "neume-cat",
+ "neume-core",
+ "neume-features",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "neume-core"
 version = "0.1.0"
 dependencies = [
@@ -1478,6 +1538,26 @@ dependencies = [
  "panproto-mig",
  "panproto-schema",
  "panproto-vcs",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+]
+
+[[package]]
+name = "neume-corpus"
+version = "0.1.0"
+dependencies = [
+ "neume-analysis",
+ "neume-cat",
+ "neume-core",
+ "neume-foreign",
+ "neume-history",
+ "neume-olog",
+ "neume-output",
+ "panproto-gat",
+ "panproto-schema",
  "proptest",
  "serde",
  "serde_json",
@@ -1505,10 +1585,12 @@ dependencies = [
  "neume-effect",
  "neume-genres",
  "neume-grammar",
+ "neume-harmony",
  "neume-lens",
  "neume-recipe",
  "neume-stoch",
  "neume-synth",
+ "num-rational",
  "panproto-expr",
  "panproto-gat",
  "panproto-mig",
@@ -1536,6 +1618,7 @@ dependencies = [
 name = "neume-effect"
 version = "0.1.0"
 dependencies = [
+ "neume-stoch",
  "panproto-gat",
  "panproto-schema",
  "proptest",
@@ -1584,7 +1667,10 @@ name = "neume-genres"
 version = "0.1.0"
 dependencies = [
  "neume-cat",
+ "neume-constraint",
+ "neume-core",
  "neume-features",
+ "neume-harmony",
  "neume-lens",
  "serde",
  "serde_json",
@@ -1600,6 +1686,17 @@ dependencies = [
  "cc",
  "tree-sitter",
  "tree-sitter-language",
+]
+
+[[package]]
+name = "neume-harmony"
+version = "0.1.0"
+dependencies = [
+ "neume-cat",
+ "neume-core",
+ "rand 0.10.1",
+ "rand_chacha 0.10.0",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -1634,6 +1731,7 @@ name = "neume-lens"
 version = "0.1.0"
 dependencies = [
  "neume-core",
+ "neume-harmony",
  "neume-stoch",
  "proptest",
  "rand 0.10.1",
@@ -1695,6 +1793,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-py"
+version = "0.1.0"
+dependencies = [
+ "neume-core",
+ "neume-dsl",
+ "neume-lens",
+ "neume-output",
+ "neume-stoch",
+ "numpy",
+ "pyo3",
+]
+
+[[package]]
 name = "neume-recipe"
 version = "0.1.0"
 dependencies = [
@@ -1739,6 +1850,9 @@ dependencies = [
 name = "neume-stoch"
 version = "0.1.0"
 dependencies = [
+ "neume-cat",
+ "num-rational",
+ "panproto-gat",
  "proptest",
  "rand_chacha 0.10.0",
  "serde",
@@ -1762,6 +1876,7 @@ dependencies = [
  "cpal",
  "crossbeam-channel",
  "crossterm",
+ "neume-constraint",
  "neume-core",
  "neume-dsl",
  "neume-dsp",
@@ -1823,6 +1938,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61807f77802ff30975e01f4f071c8ba10c022052f98b3294119f3e615d13e5be"
 
 [[package]]
+name = "num-bigint"
+version = "0.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
+dependencies = [
+ "num-integer",
+ "num-traits",
+]
+
+[[package]]
 name = "num-complex"
 version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1858,6 +1983,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "num-rational"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824"
+dependencies = [
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1886,6 +2022,22 @@ dependencies = [
  "proc-macro2 1.0.106",
  "quote 1.0.45",
  "syn",
+]
+
+[[package]]
+name = "numpy"
+version = "0.27.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7aac2e6a6e4468ffa092ad43c39b81c79196c2bb773b8db4085f695efe3bba17"
+dependencies = [
+ "libc",
+ "ndarray",
+ "num-complex",
+ "num-integer",
+ "num-traits",
+ "pyo3",
+ "pyo3-build-config",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -2119,8 +2271,8 @@ checksum = "d211803b9b6b570f68772237e415a029d5a50c65d382910b879fb19d3271f94d"
 
 [[package]]
 name = "panproto-check"
-version = "0.63.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
+version = "0.65.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
 dependencies = [
  "memchr",
  "panproto-gat",
@@ -2135,8 +2287,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-expr"
-version = "0.63.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
+version = "0.65.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
 dependencies = [
  "rustc-hash",
  "serde",
@@ -2145,8 +2297,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-gat"
-version = "0.63.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
+version = "0.65.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
 dependencies = [
  "miette",
  "panproto-expr",
@@ -2157,8 +2309,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-grammars"
-version = "0.63.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
+version = "0.65.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
 dependencies = [
  "cc",
  "serde",
@@ -2169,8 +2321,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-inst"
-version = "0.63.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
+version = "0.65.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
 dependencies = [
  "bumpalo",
  "panproto-expr",
@@ -2185,8 +2337,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-lens"
-version = "0.63.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
+version = "0.65.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
 dependencies = [
  "panproto-expr",
  "panproto-gat",
@@ -2202,8 +2354,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-mig"
-version = "0.63.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
+version = "0.65.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
 dependencies = [
  "blake3",
  "panproto-expr",
@@ -2217,8 +2369,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-parse"
-version = "0.63.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
+version = "0.65.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
 dependencies = [
  "memchr",
  "miette",
@@ -2238,8 +2390,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-protocols"
-version = "0.63.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
+version = "0.65.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
 dependencies = [
  "blake3",
  "panproto-gat",
@@ -2248,13 +2400,14 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
+ "smallvec 2.0.0-alpha.12",
  "thiserror 2.0.18",
 ]
 
 [[package]]
 name = "panproto-schema"
-version = "0.63.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
+version = "0.65.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
 dependencies = [
  "panproto-expr",
  "panproto-gat",
@@ -2266,8 +2419,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-vcs"
-version = "0.63.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.63.0#6acf328e78b121cd7131713ef0c5d522e27af2c8"
+version = "0.65.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
 dependencies = [
  "blake3",
  "panproto-check",
@@ -2458,6 +2611,67 @@ dependencies = [
 ]
 
 [[package]]
+name = "pyo3"
+version = "0.27.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab53c047fcd1a1d2a8820fe84f05d6be69e9526be40cb03b73f86b6b03e6d87d"
+dependencies = [
+ "indoc",
+ "libc",
+ "memoffset",
+ "once_cell",
+ "portable-atomic",
+ "pyo3-build-config",
+ "pyo3-ffi",
+ "pyo3-macros",
+ "unindent",
+]
+
+[[package]]
+name = "pyo3-build-config"
+version = "0.27.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b455933107de8642b4487ed26d912c2d899dec6114884214a0b3bb3be9261ea6"
+dependencies = [
+ "target-lexicon",
+]
+
+[[package]]
+name = "pyo3-ffi"
+version = "0.27.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1c85c9cbfaddf651b1221594209aed57e9e5cff63c4d11d1feead529b872a089"
+dependencies = [
+ "libc",
+ "pyo3-build-config",
+]
+
+[[package]]
+name = "pyo3-macros"
+version = "0.27.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a5b10c9bf9888125d917fb4d2ca2d25c8df94c7ab5a52e13313a07e050a3b02"
+dependencies = [
+ "proc-macro2 1.0.106",
+ "pyo3-macros-backend",
+ "quote 1.0.45",
+ "syn",
+]
+
+[[package]]
+name = "pyo3-macros-backend"
+version = "0.27.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03b51720d314836e53327f5871d4c0cfb4fb37cc2c4a11cc71907a86342c40f9"
+dependencies = [
+ "heck",
+ "proc-macro2 1.0.106",
+ "pyo3-build-config",
+ "quote 1.0.45",
+ "syn",
+]
+
+[[package]]
 name = "quick-error"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2587,6 +2801,12 @@ dependencies = [
  "unicode-truncate",
  "unicode-width 0.2.0",
 ]
+
+[[package]]
+name = "rawpointer"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60a357793950651c4ed0f3f52338f53b2f809f32d83a07f72909fa13e4c6c1e3"
 
 [[package]]
 name = "rayon"
@@ -3012,6 +3232,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "target-lexicon"
+version = "0.13.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
+
+[[package]]
 name = "tempfile"
 version = "3.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3349,6 +3575,12 @@ name = "unicode-xid"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
+
+[[package]]
+name = "unindent"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7264e107f553ccae879d21fbea1d6724ac785e8c3bfc762137959b5802826ef3"
 
 [[package]]
 name = "utf8parse"

@@ -1,7 +1,8 @@
 //! Rust-style compile-error pane.
 //!
-//! When the most recently loaded source carries a parse or schedule
-//! diagnostic, this overlay renders it Rust-compiler-style:
+//! When the most recently loaded source carries a parse, schedule, or
+//! multi-voice constraint diagnostic, this overlay renders it in a
+//! focused report:
 //!
 //! ```text
 //!     error[E_UNKNOWN_LENS]: unknown lens `humaize`
@@ -31,9 +32,16 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let Some(loaded) = app.loaded.as_ref() else {
         return;
     };
-    let Some(diag) = loaded.diagnostic.as_ref() else {
+    if let Some(diag) = loaded.diagnostic.as_ref() {
+        draw_source_diagnostic(frame, area, app, diag);
         return;
-    };
+    }
+    if !loaded.constraint_violations.is_empty() {
+        draw_constraint_diagnostics(frame, area, app);
+    }
+}
+
+fn draw_source_diagnostic(frame: &mut Frame<'_>, area: Rect, app: &App, diag: &Diagnostic) {
     let theme = &app.theme;
     let centred = centre(area, 84, 16);
     frame.render_widget(Clear, centred);
@@ -112,6 +120,61 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     }
     let para = Paragraph::new(hint_lines).wrap(Wrap { trim: false });
     frame.render_widget(para, layout[5]);
+}
+
+fn draw_constraint_diagnostics(frame: &mut Frame<'_>, area: Rect, app: &App) {
+    let loaded = app
+        .loaded
+        .as_ref()
+        .expect("constraint pane requires a load");
+    let theme = &app.theme;
+    let height = (loaded.constraint_violations.len() as u16 + 5).clamp(9, 24);
+    let centred = centre(area, 92, height);
+    frame.render_widget(Clear, centred);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(theme.style(Role::Alert))
+        .title(format!(
+            " constraints - {} violation(s) - F3/Esc to close ",
+            loaded.constraint_violations.len()
+        ))
+        .title_style(theme.style(Role::Alert).add_modifier(Modifier::BOLD));
+    let inner = block.inner(centred);
+    frame.render_widget(block, centred);
+
+    let mut lines = vec![
+        Line::from(Span::styled(
+            "Scheduled voice-leading checks failed:",
+            theme.style(Role::Alert).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(
+            "tick       voices                    rule  violation",
+            theme.style(Role::ForegroundDim),
+        )),
+    ];
+    for violation in &loaded.constraint_violations {
+        let voices = violation
+            .voices
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!(
+                    "{:<10} {:<25} {:<5} ",
+                    violation.tick, voices, violation.rule_index
+                ),
+                theme.style(Role::Foreground),
+            ),
+            Span::styled(format!("{:?}", violation.kind), theme.style(Role::Alert)),
+        ]));
+    }
+    lines.push(Line::from(Span::styled(
+        "Edit the source and reload to re-run checks.",
+        theme.style(Role::ForegroundDim),
+    )));
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
 fn source_lines(diag: &Diagnostic, theme: &crate::theme::Theme) -> (Line<'static>, Line<'static>) {
@@ -198,5 +261,22 @@ mod tests {
         let s = rendered(&app, 120, 40);
         assert!(s.contains("error["));
         assert!(s.contains("scratch.neu"));
+    }
+
+    #[test]
+    fn renders_constraint_violations_from_a_checked_schedule() {
+        let mut app = App::new();
+        app.loaded = Some(
+            crate::bridge::dsl::load_source(
+                "parallel.neu",
+                "voice lower on keys = \"48 50\"\nvoice upper on keys = \"55 57\"\n",
+            )
+            .unwrap(),
+        );
+        let s = rendered(&app, 120, 40);
+        assert!(s.contains("constraints"));
+        assert!(s.contains("lower,upper"));
+        assert!(s.contains("Parallel"));
+        assert!(s.contains("960"));
     }
 }

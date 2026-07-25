@@ -7,7 +7,7 @@ use neume_bus::PortKind;
 
 use crate::ast::{
     AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, DoStmt, EffectChain,
-    EventKind, Expr, HandlerClause, ImprovState, KwArg, LensBody, LensRule, MacroBody,
+    EventKind, Expr, HandlerClause, HarmonyBody, ImprovState, KwArg, LensBody, LensRule, MacroBody,
     MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, MidiClockBody,
     MidiClockRole, ModSource, ModuleParam, Program, RecordField, RouteFilter, RouteTarget,
     SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices, SendRouteMode, SensorIndex,
@@ -510,6 +510,85 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
                 items,
             })
         }
+        "dist_expr" => {
+            let args = named_children(node)
+                .into_iter()
+                .filter(|child| child.kind() == "dist_entry")
+                .map(|entry| {
+                    let value_node = child_field(entry, "value")?;
+                    let weight_node = child_field(entry, "weight")?;
+                    let value = text(value_node, source)?.parse::<i64>().map_err(|_| {
+                        WalkError::UnknownNode {
+                            position: "distribution value",
+                            kind: value_node.kind().to_owned(),
+                            byte: value_node.start_byte(),
+                        }
+                    })?;
+                    let weight = text(weight_node, source)?.parse::<u64>().map_err(|_| {
+                        WalkError::UnknownNode {
+                            position: "distribution weight",
+                            kind: weight_node.kind().to_owned(),
+                            byte: weight_node.start_byte(),
+                        }
+                    })?;
+                    Ok(Expr::TupleExpr {
+                        items: vec![
+                            Expr::Number {
+                                value: weight as f64,
+                                is_float: false,
+                                unit: String::new(),
+                            },
+                            Expr::Number {
+                                value: value as f64,
+                                is_float: false,
+                                unit: String::new(),
+                            },
+                        ],
+                    })
+                })
+                .collect::<Result<Vec<_>, WalkError>>()?;
+            Ok(Expr::Call {
+                span: source_span(node),
+                func: "dist".to_owned(),
+                args,
+                kwargs: Vec::new(),
+            })
+        }
+        "mix_expr" => Ok(Expr::Call {
+            span: source_span(node),
+            func: "mix".to_owned(),
+            args: vec![walk_expr(child_field(node, "parts")?, source)?],
+            kwargs: Vec::new(),
+        }),
+        "condition_expr" => {
+            let predicate = text(child_field(node, "predicate")?, source)?
+                .trim_start_matches(':')
+                .to_owned();
+            Ok(Expr::Call {
+                span: source_span(node),
+                func: "condition".to_owned(),
+                args: vec![
+                    walk_expr(child_field(node, "dist")?, source)?,
+                    Expr::Symbol { name: predicate },
+                ],
+                kwargs: Vec::new(),
+            })
+        }
+        "temper_expr" => Ok(Expr::Call {
+            span: source_span(node),
+            func: "temper".to_owned(),
+            args: vec![
+                walk_expr(child_field(node, "dist")?, source)?,
+                walk_expr(child_field(node, "beta")?, source)?,
+            ],
+            kwargs: Vec::new(),
+        }),
+        "draw_expr" => Ok(Expr::Call {
+            span: source_span(node),
+            func: "draw".to_owned(),
+            args: vec![walk_expr(child_field(node, "dist")?, source)?],
+            kwargs: Vec::new(),
+        }),
         "seed_expr" => {
             let label = text(child_field(node, "label")?, source)?
                 .trim_start_matches(':')
@@ -714,6 +793,41 @@ fn walk_theory(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         span: source_span(node),
         axis: text(child_field(node, "axis")?, source)?.to_owned(),
         value: walk_expr(child_field(node, "value")?, source)?,
+    })
+}
+
+fn walk_harmony(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let name = strip_quotes(text(child_field(node, "name")?, source)?).to_owned();
+    let chords = children_field(node, "chord");
+    let body = if !chords.is_empty() {
+        HarmonyBody::Explicit {
+            chords: chords
+                .into_iter()
+                .map(|chord| text(chord, source).map(str::to_owned))
+                .collect::<Result<Vec<_>, _>>()?,
+        }
+    } else {
+        let recipe = text(child_field(node, "recipe")?, source)?.to_owned();
+        let start = text(child_field(node, "start")?, source)?.to_owned();
+        let seed = child_field_optional(node, "seed").map_or(Ok(0), |seed| {
+            text(seed, source)?
+                .parse::<u64>()
+                .map_err(|_| WalkError::UnknownNode {
+                    position: "harmony seed",
+                    kind: seed.kind().to_owned(),
+                    byte: seed.start_byte(),
+                })
+        })?;
+        HarmonyBody::Progression {
+            recipe,
+            start,
+            seed,
+        }
+    };
+    Ok(Stmt::HarmonyDecl {
+        span: source_span(node),
+        name,
+        body,
     })
 }
 
@@ -1862,6 +1976,7 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "click_decl" => walk_click_decl(node, source),
         "count_in_decl" => walk_count_in_decl(node, source),
         "theory_decl" => walk_theory(node, source),
+        "harmony_decl" => walk_harmony(node, source),
         "bus_decl" => walk_bus(node, source),
         "voice_decl" => walk_voice(node, source),
         "section_decl" => walk_section(node, source),
@@ -3027,6 +3142,33 @@ mod tests {
     }
 
     #[test]
+    fn explicit_harmony_decl_parses() {
+        let stmt = first_stmt("harmony 'changes' = Cmaj7 Am7 Dm7 G7\n");
+        assert!(matches!(
+            stmt,
+            Stmt::HarmonyDecl {
+                name,
+                body: HarmonyBody::Explicit { chords },
+                ..
+            } if name == "changes"
+                && chords == ["Cmaj7", "Am7", "Dm7", "G7"]
+        ));
+    }
+
+    #[test]
+    fn progression_harmony_decl_parses() {
+        let stmt = first_stmt("harmony 'changes' : progression ii_v_i start Dm7 seed 42\n");
+        assert!(matches!(
+            stmt,
+            Stmt::HarmonyDecl {
+                name,
+                body: HarmonyBody::Progression { recipe, start, seed },
+                ..
+            } if name == "changes" && recipe == "ii_v_i" && start == "Dm7" && seed == 42
+        ));
+    }
+
+    #[test]
     fn section_decl_free() {
         let s = first_stmt("section 'intro' free voices [drone]\n");
         let Stmt::SectionDecl {
@@ -3554,6 +3696,22 @@ mod tests {
             first_let_value("let x = weighted_choice :fills [(1, \"a\"), (1, \"b\")]\n"),
             Expr::WeightedChoice { label: Some(label), .. } if label == "fills"
         ));
+    }
+
+    #[test]
+    fn distribution_surface_lowers_to_existing_call_abstraction() {
+        for (source, expected) in [
+            ("let x = dist { 60: 3, 62: 1 }\n", "dist"),
+            ("let x = mix [(2, a), (1, b)]\n", "mix"),
+            ("let x = condition d by :in_field\n", "condition"),
+            ("let x = temper d by 0.5\n", "temper"),
+            ("let x = draw d\n", "draw"),
+        ] {
+            assert!(matches!(
+                first_let_value(source),
+                Expr::Call { func, .. } if func == expected
+            ));
+        }
     }
 
     #[test]

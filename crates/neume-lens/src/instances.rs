@@ -674,7 +674,8 @@ impl crate::registry::Lens for NoteWalk {
 /// octave, delay, repeat, channel, humanize, swing, fade_in,
 /// fade_out, velocity_arc, vinyl_drift, strip, accent, ghost, grace,
 /// approach, phrase, noise, push_pull), the two pattern-generation
-/// lenses (color, density), and the melodic-drift lens (note_walk).
+/// lenses (color, density), the melodic-drift lens (note_walk), and
+/// the context-taking harmonic quantizer (`chord`).
 /// `random_walk`, `glide`, and `choice` exist as library functions
 /// in this crate but are not registered as DSL lenses: `random_walk`
 /// emits a CV sequence and `glide` emits pitch-bend events, neither
@@ -707,6 +708,7 @@ pub fn default_registry() -> LensRegistry {
     reg.insert(Arc::new(Color));
     reg.insert(Arc::new(Density));
     reg.insert(Arc::new(NoteWalk));
+    reg.insert(Arc::new(crate::chord::Chord));
     reg
 }
 
@@ -726,6 +728,7 @@ mod tests {
             seed_path: SeedPath::root(0),
             seed_occurrence: 0,
             seed_override: None,
+            harmonic_context: None,
         }
     }
 
@@ -757,6 +760,7 @@ mod tests {
             "phrase",
             "noise",
             "push_pull",
+            "chord",
         ] {
             assert!(names.iter().any(|n| n == name), "missing {name}");
         }
@@ -802,6 +806,7 @@ mod tests {
             seed_path: SeedPath::root(0),
             seed_occurrence: 0,
             seed_override: None,
+            harmonic_context: None,
         };
         let args = [LensArg::Int(0), LensArg::Int(2), LensArg::UInt(1)];
         let (out, _) = reg.apply("fade_in", &p, &args, &ctx_half).unwrap();

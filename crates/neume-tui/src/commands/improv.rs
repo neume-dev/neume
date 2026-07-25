@@ -548,16 +548,13 @@ fn toggle_diagnostic(
     ctx: &mut crate::commands::registry::CommandContext<'_>,
     _args: &[String],
 ) -> Result<(), anyhow::Error> {
-    let has_diag = ctx
-        .app
-        .loaded
-        .as_ref()
-        .and_then(|l| l.diagnostic.as_ref())
-        .is_some();
+    let has_diag = ctx.app.loaded.as_ref().is_some_and(|loaded| {
+        loaded.diagnostic.is_some() || !loaded.constraint_violations.is_empty()
+    });
     if !has_diag {
         ctx.app
             .snapshot
-            .push_message("no compile errors to show", false);
+            .push_message("no diagnostics to show", false);
         return Ok(());
     }
     ctx.app.show_diagnostic = !ctx.app.show_diagnostic;

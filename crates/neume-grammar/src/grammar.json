@@ -95,6 +95,19 @@
           "members": [
             {
               "type": "SYMBOL",
+              "name": "harmony_decl"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "_newline"
+            }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "SYMBOL",
               "name": "bus_decl"
             },
             {
@@ -778,6 +791,106 @@
             "type": "SYMBOL",
             "name": "_expr"
           }
+        }
+      ]
+    },
+    "harmony_decl": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "harmony"
+        },
+        {
+          "type": "FIELD",
+          "name": "name",
+          "content": {
+            "type": "SYMBOL",
+            "name": "string"
+          }
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "="
+                },
+                {
+                  "type": "REPEAT1",
+                  "content": {
+                    "type": "FIELD",
+                    "name": "chord",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "chord_symbol"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": ":"
+                },
+                {
+                  "type": "STRING",
+                  "value": "progression"
+                },
+                {
+                  "type": "FIELD",
+                  "name": "recipe",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "identifier"
+                  }
+                },
+                {
+                  "type": "STRING",
+                  "value": "start"
+                },
+                {
+                  "type": "FIELD",
+                  "name": "start",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "chord_symbol"
+                  }
+                },
+                {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "SEQ",
+                      "members": [
+                        {
+                          "type": "STRING",
+                          "value": "seed"
+                        },
+                        {
+                          "type": "FIELD",
+                          "name": "seed",
+                          "content": {
+                            "type": "SYMBOL",
+                            "name": "integer"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "BLANK"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -5077,6 +5190,26 @@
         },
         {
           "type": "SYMBOL",
+          "name": "dist_expr"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "mix_expr"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "condition_expr"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "temper_expr"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "draw_expr"
+        },
+        {
+          "type": "SYMBOL",
           "name": "record_expr"
         },
         {
@@ -5452,6 +5585,243 @@
           }
         ]
       }
+    },
+    "dist_expr": {
+      "type": "PREC_RIGHT",
+      "value": 0,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "dist"
+          },
+          {
+            "type": "STRING",
+            "value": "{"
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "dist_entry"
+                  },
+                  {
+                    "type": "REPEAT",
+                    "content": {
+                      "type": "SEQ",
+                      "members": [
+                        {
+                          "type": "STRING",
+                          "value": ","
+                        },
+                        {
+                          "type": "SYMBOL",
+                          "name": "dist_entry"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          },
+          {
+            "type": "STRING",
+            "value": "}"
+          }
+        ]
+      }
+    },
+    "dist_entry": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "value",
+          "content": {
+            "type": "SYMBOL",
+            "name": "dist_integer"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ":"
+        },
+        {
+          "type": "FIELD",
+          "name": "weight",
+          "content": {
+            "type": "SYMBOL",
+            "name": "integer"
+          }
+        }
+      ]
+    },
+    "dist_integer": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "-"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "SYMBOL",
+          "name": "integer"
+        }
+      ]
+    },
+    "mix_expr": {
+      "type": "PREC_RIGHT",
+      "value": 0,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "mix"
+          },
+          {
+            "type": "FIELD",
+            "name": "parts",
+            "content": {
+              "type": "SYMBOL",
+              "name": "list_expr"
+            }
+          }
+        ]
+      }
+    },
+    "condition_expr": {
+      "type": "PREC_RIGHT",
+      "value": 0,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "condition"
+          },
+          {
+            "type": "FIELD",
+            "name": "dist",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_dist_operand"
+            }
+          },
+          {
+            "type": "STRING",
+            "value": "by"
+          },
+          {
+            "type": "FIELD",
+            "name": "predicate",
+            "content": {
+              "type": "SYMBOL",
+              "name": "symbol"
+            }
+          }
+        ]
+      }
+    },
+    "temper_expr": {
+      "type": "PREC_RIGHT",
+      "value": 0,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "temper"
+          },
+          {
+            "type": "FIELD",
+            "name": "dist",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_dist_operand"
+            }
+          },
+          {
+            "type": "STRING",
+            "value": "by"
+          },
+          {
+            "type": "FIELD",
+            "name": "beta",
+            "content": {
+              "type": "SYMBOL",
+              "name": "number_atom"
+            }
+          }
+        ]
+      }
+    },
+    "draw_expr": {
+      "type": "PREC_RIGHT",
+      "value": 0,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "draw"
+          },
+          {
+            "type": "FIELD",
+            "name": "dist",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_dist_operand"
+            }
+          }
+        ]
+      }
+    },
+    "_dist_operand": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "identifier"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "paren_expr"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "dist_expr"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "mix_expr"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "condition_expr"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "temper_expr"
+        }
+      ]
     },
     "pipe_expr": {
       "type": "PREC_LEFT",
@@ -6890,6 +7260,17 @@
     "pitch_atom": {
       "type": "PATTERN",
       "value": "[A-G][#b]?-?[0-9]+"
+    },
+    "chord_symbol": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": 1,
+        "content": {
+          "type": "PATTERN",
+          "value": "[A-G][#b]?(?:maj7|min7|m7|M7|maj|min|dim|aug|sus2|sus4|sus|[mo+]?|7)"
+        }
+      }
     },
     "symbol": {
       "type": "PATTERN",

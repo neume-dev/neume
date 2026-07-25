@@ -193,8 +193,8 @@ pub struct App {
     /// when the tutorial is dismissed or not active.
     pub tutorial_step: Option<usize>,
     /// `true` to show the diagnostic pane on top of the workspace.
-    /// Auto-set when a load surfaces a diagnostic; user toggles via
-    /// F3 or `:errors`.
+    /// Auto-set when a load surfaces a source or constraint diagnostic;
+    /// user toggles via F3 or `:errors`.
     pub show_diagnostic: bool,
     /// `true` once the run-loop has been asked to quit.
     pub should_quit: bool,
@@ -1017,10 +1017,19 @@ impl App {
             // hints without needing to ask for it.
             self.snapshot.push_message(err.clone(), true);
             self.show_diagnostic = loaded.diagnostic.is_some();
-        } else {
+        } else if loaded.constraint_violations.is_empty() {
             self.snapshot
                 .push_message(format!("loaded {}", self.label_for_status()), false);
             self.show_diagnostic = false;
+        } else {
+            self.snapshot.push_message(
+                format!(
+                    "constraints: {} violation(s)",
+                    loaded.constraint_violations.len()
+                ),
+                true,
+            );
+            self.show_diagnostic = true;
         }
         // Re-derive the live session view for improv mode.
         match session_from_program(loaded.program.as_ref(), &self.label_for_status()) {

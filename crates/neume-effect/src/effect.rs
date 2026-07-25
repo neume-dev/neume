@@ -3,7 +3,7 @@
 use panproto_gat::{Operation, Sort, SortExpr, Theory};
 use serde::{Deserialize, Serialize};
 
-/// The eight effect families neume's DSL evaluator dispatches over.
+/// The nine effect families neume's evaluator dispatches over.
 ///
 /// Each variant identifies an interpreter family that can participate in
 /// a handler chain.
@@ -30,6 +30,8 @@ pub enum EffectFamily {
     /// automation). The handler picks the active value per audio
     /// block via `ParamAutomation::at`.
     Param,
+    /// Reproducible random draws.
+    Rand,
 }
 
 impl EffectFamily {
@@ -45,12 +47,13 @@ impl EffectFamily {
             Self::Recipe => "recipe",
             Self::Bus => "bus",
             Self::Param => "param",
+            Self::Rand => "rand",
         }
     }
 
     /// All families in canonical order.
     #[must_use]
-    pub fn all() -> [Self; 8] {
+    pub fn all() -> [Self; 9] {
         [
             Self::Sched,
             Self::Lens,
@@ -60,6 +63,7 @@ impl EffectFamily {
             Self::Recipe,
             Self::Bus,
             Self::Param,
+            Self::Rand,
         ]
     }
 }
@@ -96,6 +100,15 @@ impl Effect {
             kind: kind.into(),
             args,
         }
+    }
+
+    /// Construct a reproducible random-draw effect.
+    ///
+    /// `Int(upper)` requests a draw in `0..upper`; `Null` requests a
+    /// nonnegative raw 63-bit draw.
+    #[must_use]
+    pub fn rand_draw(args: panproto_gat::ModelValue) -> Self {
+        Self::new(EffectFamily::Rand, "draw", args)
     }
 
     /// Construct a `Param`-family Effect that sets the named
@@ -148,9 +161,8 @@ impl Effect {
         if !matches!(self.family, EffectFamily::Param) {
             return None;
         }
-        let s = match &self.args {
-            panproto_gat::ModelValue::Str(s) => s,
-            _ => return None,
+        let panproto_gat::ModelValue::Str(s) = &self.args else {
+            return None;
         };
         // Constants use the `"const:<value>"` prefix; automation
         // payloads are JSON objects starting with `{`. Reject the
@@ -168,10 +180,10 @@ impl Effect {
         if !matches!(self.family, EffectFamily::Param) {
             return None;
         }
-        let s = match &self.args {
-            panproto_gat::ModelValue::Str(s) => s.as_str(),
-            _ => return None,
+        let panproto_gat::ModelValue::Str(s) = &self.args else {
+            return None;
         };
+        let s = s.as_str();
         s.strip_prefix("const:").and_then(|t| t.parse::<f64>().ok())
     }
 }
@@ -181,7 +193,7 @@ pub const RESULT_SORT: &str = "Result";
 
 /// Build the canonical Effect Theory.
 ///
-/// Has eight sorts (one per family) plus a `Result` sort, and a `perform`
+/// Has nine sorts (one per family) plus a `Result` sort, and a `perform`
 /// operation per family (`perform_sched : Sched -> Result`, etc.). The
 /// free-monad pure/bind structure that unifies the families is the
 /// `Monad` theory parameterized by the `Effect` functor; that's a
@@ -206,6 +218,7 @@ pub fn effect_theory() -> Theory {
             EffectFamily::Recipe => "Recipe",
             EffectFamily::Bus => "Bus",
             EffectFamily::Param => "Param",
+            EffectFamily::Rand => "Rand",
         };
         Sort::simple(name)
     };
@@ -230,6 +243,7 @@ pub fn effect_theory() -> Theory {
                 EffectFamily::Recipe => "Recipe",
                 EffectFamily::Bus => "Bus",
                 EffectFamily::Param => "Param",
+                EffectFamily::Rand => "Rand",
             };
             let input = SortExpr::app(sort_name, Vec::new());
             Operation::unary(format!("perform_{}", f.tag()), "e", input, result.clone())
@@ -244,13 +258,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn effect_theory_has_nine_sorts_and_eight_ops() {
+    fn effect_theory_has_ten_sorts_and_nine_ops() {
         let th = effect_theory();
         assert_eq!(&*th.name, "Effect");
-        // 1 Result + 8 family sorts.
-        assert_eq!(th.sorts.len(), 9);
-        // 8 perform_* ops, one per family.
-        assert_eq!(th.ops.len(), 8);
+        // 1 Result + 9 family sorts.
+        assert_eq!(th.sorts.len(), 10);
+        // 9 perform_* ops, one per family.
+        assert_eq!(th.ops.len(), 9);
         for f in EffectFamily::all() {
             let op_name = format!("perform_{}", f.tag());
             assert!(th.has_op(&op_name), "missing op {op_name}");
@@ -267,6 +281,7 @@ mod tests {
         assert_eq!(EffectFamily::Recipe.tag(), "recipe");
         assert_eq!(EffectFamily::Bus.tag(), "bus");
         assert_eq!(EffectFamily::Param.tag(), "param");
+        assert_eq!(EffectFamily::Rand.tag(), "rand");
     }
 
     #[test]

@@ -76,11 +76,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -125,6 +137,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -173,6 +189,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -258,11 +278,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -307,6 +339,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -355,6 +391,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -793,11 +833,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -842,6 +894,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -890,6 +946,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -1048,11 +1108,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -1097,6 +1169,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -1145,6 +1221,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -1204,11 +1284,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -1253,6 +1345,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -1301,6 +1397,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -1404,11 +1504,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -1453,6 +1565,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -1501,6 +1617,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -1560,11 +1680,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -1609,6 +1741,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -1657,6 +1793,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -1746,11 +1886,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -1795,6 +1947,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -1843,6 +1999,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -1944,11 +2104,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -2000,6 +2172,10 @@
             "named": true
           },
           {
+            "type": "mix_expr",
+            "named": true
+          },
+          {
             "type": "number_atom",
             "named": true
           },
@@ -2045,6 +2221,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -2216,11 +2396,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -2265,6 +2457,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -2313,6 +2509,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -2366,11 +2566,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -2415,6 +2627,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -2466,6 +2682,10 @@
             "named": true
           },
           {
+            "type": "temper_expr",
+            "named": true
+          },
+          {
             "type": "tuple_expr",
             "named": true
           },
@@ -2475,6 +2695,52 @@
           },
           {
             "type": "weighted_choice_expr",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "condition_expr",
+    "named": true,
+    "fields": {
+      "dist": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
+            "named": true
+          }
+        ]
+      },
+      "predicate": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "symbol",
             "named": true
           }
         ]
@@ -2522,11 +2788,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -2571,6 +2849,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -2619,6 +2901,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -2728,11 +3014,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -2777,6 +3075,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -2825,6 +3127,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -2900,11 +3206,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -2949,6 +3267,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -2997,6 +3319,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -3118,11 +3444,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -3167,6 +3505,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -3218,6 +3560,10 @@
             "named": true
           },
           {
+            "type": "temper_expr",
+            "named": true
+          },
+          {
             "type": "tuple_expr",
             "named": true
           },
@@ -3237,6 +3583,62 @@
     "type": "directive_name",
     "named": true,
     "fields": {}
+  },
+  {
+    "type": "dist_entry",
+    "named": true,
+    "fields": {
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "dist_integer",
+            "named": true
+          }
+        ]
+      },
+      "weight": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "dist_expr",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "dist_entry",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "dist_integer",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "integer",
+          "named": true
+        }
+      ]
+    }
   },
   {
     "type": "do_expr",
@@ -3289,11 +3691,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -3338,6 +3752,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -3386,6 +3804,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -3440,11 +3862,23 @@
           "named": true
         },
         {
+          "type": "condition_expr",
+          "named": true
+        },
+        {
           "type": "cycle_expr",
           "named": true
         },
         {
+          "type": "dist_expr",
+          "named": true
+        },
+        {
           "type": "do_expr",
+          "named": true
+        },
+        {
+          "type": "draw_expr",
           "named": true
         },
         {
@@ -3489,6 +3923,10 @@
         },
         {
           "type": "mini_string",
+          "named": true
+        },
+        {
+          "type": "mix_expr",
           "named": true
         },
         {
@@ -3540,6 +3978,10 @@
           "named": true
         },
         {
+          "type": "temper_expr",
+          "named": true
+        },
+        {
           "type": "tuple_expr",
           "named": true
         },
@@ -3552,6 +3994,42 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "draw_expr",
+    "named": true,
+    "fields": {
+      "dist": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -3595,11 +4073,23 @@
           "named": true
         },
         {
+          "type": "condition_expr",
+          "named": true
+        },
+        {
           "type": "cycle_expr",
           "named": true
         },
         {
+          "type": "dist_expr",
+          "named": true
+        },
+        {
           "type": "do_expr",
+          "named": true
+        },
+        {
+          "type": "draw_expr",
           "named": true
         },
         {
@@ -3651,6 +4141,10 @@
           "named": true
         },
         {
+          "type": "mix_expr",
+          "named": true
+        },
+        {
           "type": "number_atom",
           "named": true
         },
@@ -3696,6 +4190,10 @@
         },
         {
           "type": "symbol",
+          "named": true
+        },
+        {
+          "type": "temper_expr",
           "named": true
         },
         {
@@ -3754,11 +4252,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -3803,6 +4313,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -3851,6 +4365,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -3904,11 +4422,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -3953,6 +4483,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -4001,6 +4535,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -4182,11 +4720,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -4231,6 +4781,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -4279,6 +4833,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -4338,11 +4896,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -4387,6 +4957,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -4435,6 +5009,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -4650,11 +5228,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -4699,6 +5289,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -4750,6 +5344,10 @@
             "named": true
           },
           {
+            "type": "temper_expr",
+            "named": true
+          },
+          {
             "type": "tuple_expr",
             "named": true
           },
@@ -4783,6 +5381,62 @@
           },
           {
             "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "harmony_decl",
+    "named": true,
+    "fields": {
+      "chord": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "chord_symbol",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
+      "recipe": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "seed": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "start": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "chord_symbol",
             "named": true
           }
         ]
@@ -4839,6 +5493,10 @@
           },
           {
             "type": "group_decl",
+            "named": true
+          },
+          {
+            "type": "harmony_decl",
             "named": true
           },
           {
@@ -5027,11 +5685,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -5076,6 +5746,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -5124,6 +5798,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -5177,11 +5855,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -5226,6 +5916,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -5274,6 +5968,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -5327,11 +6025,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -5376,6 +6086,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -5424,6 +6138,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -5543,11 +6261,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -5592,6 +6322,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -5640,6 +6374,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -5733,11 +6471,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -5782,6 +6532,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -5830,6 +6584,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -5889,11 +6647,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -5938,6 +6708,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -5986,6 +6760,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -6039,11 +6817,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -6088,6 +6878,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -6136,6 +6930,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -6241,11 +7039,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -6290,6 +7100,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -6338,6 +7152,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -6401,11 +7219,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -6457,6 +7287,10 @@
             "named": true
           },
           {
+            "type": "mix_expr",
+            "named": true
+          },
+          {
             "type": "number_atom",
             "named": true
           },
@@ -6502,6 +7336,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -6585,11 +7423,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -6634,6 +7484,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -6682,6 +7536,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -6809,11 +7667,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -6858,6 +7728,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -6906,6 +7780,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -6959,11 +7837,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -7008,6 +7898,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -7056,6 +7950,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -7125,11 +8023,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -7174,6 +8084,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -7222,6 +8136,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -7281,11 +8199,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -7330,6 +8260,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -7378,6 +8312,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -7441,11 +8379,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -7490,6 +8440,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -7538,6 +8492,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -7612,11 +8570,23 @@
           "named": true
         },
         {
+          "type": "condition_expr",
+          "named": true
+        },
+        {
           "type": "cycle_expr",
           "named": true
         },
         {
+          "type": "dist_expr",
+          "named": true
+        },
+        {
           "type": "do_expr",
+          "named": true
+        },
+        {
+          "type": "draw_expr",
           "named": true
         },
         {
@@ -7661,6 +8631,10 @@
         },
         {
           "type": "mini_string",
+          "named": true
+        },
+        {
+          "type": "mix_expr",
           "named": true
         },
         {
@@ -7709,6 +8683,10 @@
         },
         {
           "type": "symbol",
+          "named": true
+        },
+        {
+          "type": "temper_expr",
           "named": true
         },
         {
@@ -7803,11 +8781,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -7852,6 +8842,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -7900,6 +8894,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -7959,11 +8957,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -8008,6 +9018,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -8056,6 +9070,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -8109,11 +9127,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -8158,6 +9188,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -8206,6 +9240,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -8285,11 +9323,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -8334,6 +9384,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -8382,6 +9436,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -8485,11 +9543,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -8534,6 +9604,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -8582,6 +9656,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -8724,11 +9802,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -8773,6 +9863,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -8821,6 +9915,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -8906,11 +10004,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -8955,6 +10065,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -9003,6 +10117,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -9086,11 +10204,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -9135,6 +10265,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -9183,6 +10317,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -9319,6 +10457,22 @@
     "fields": {}
   },
   {
+    "type": "mix_expr",
+    "named": true,
+    "fields": {
+      "parts": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "list_expr",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "mod_decl",
     "named": true,
     "fields": {
@@ -9373,11 +10527,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -9437,6 +10603,10 @@
             "named": true
           },
           {
+            "type": "mix_expr",
+            "named": true
+          },
+          {
             "type": "number_atom",
             "named": true
           },
@@ -9482,6 +10652,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -9550,6 +10724,10 @@
           },
           {
             "type": "group_decl",
+            "named": true
+          },
+          {
+            "type": "harmony_decl",
             "named": true
           },
           {
@@ -9753,11 +10931,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -9802,6 +10992,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -9850,6 +11044,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -9959,11 +11157,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -10008,6 +11218,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -10056,6 +11270,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -10156,11 +11374,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -10205,6 +11435,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -10253,6 +11487,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -10322,11 +11560,23 @@
           "named": true
         },
         {
+          "type": "condition_expr",
+          "named": true
+        },
+        {
           "type": "cycle_expr",
           "named": true
         },
         {
+          "type": "dist_expr",
+          "named": true
+        },
+        {
           "type": "do_expr",
+          "named": true
+        },
+        {
+          "type": "draw_expr",
           "named": true
         },
         {
@@ -10371,6 +11621,10 @@
         },
         {
           "type": "mini_string",
+          "named": true
+        },
+        {
+          "type": "mix_expr",
           "named": true
         },
         {
@@ -10419,6 +11673,10 @@
         },
         {
           "type": "symbol",
+          "named": true
+        },
+        {
+          "type": "temper_expr",
           "named": true
         },
         {
@@ -10481,11 +11739,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -10530,6 +11800,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -10578,6 +11852,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -10647,11 +11925,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -10696,6 +11986,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -10744,6 +12038,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -10797,11 +12095,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -10846,6 +12156,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -10894,6 +12208,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -11017,11 +12335,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -11066,6 +12396,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -11114,6 +12448,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -11557,11 +12895,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -11606,6 +12956,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -11654,6 +13008,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -11743,11 +13101,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -11792,6 +13162,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -11840,6 +13214,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -11943,11 +13321,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -11992,6 +13382,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -12040,6 +13434,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -12306,6 +13704,10 @@
           "named": true
         },
         {
+          "type": "harmony_decl",
+          "named": true
+        },
+        {
           "type": "hook_decl",
           "named": true
         },
@@ -12453,11 +13855,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -12502,6 +13916,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -12550,6 +13968,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -12603,11 +14025,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -12652,6 +14086,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -12700,6 +14138,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -12768,6 +14210,10 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "control_protocol",
             "named": false
           },
@@ -12776,7 +14222,15 @@
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -12828,6 +14282,10 @@
             "named": true
           },
           {
+            "type": "mix_expr",
+            "named": true
+          },
+          {
             "type": "number_atom",
             "named": true
           },
@@ -12873,6 +14331,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -12926,11 +14388,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -12975,6 +14449,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -13023,6 +14501,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -13076,11 +14558,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -13125,6 +14619,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -13176,6 +14674,10 @@
             "named": true
           },
           {
+            "type": "temper_expr",
+            "named": true
+          },
+          {
             "type": "tuple_expr",
             "named": true
           },
@@ -13221,6 +14723,52 @@
         "types": [
           {
             "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "temper_expr",
+    "named": true,
+    "fields": {
+      "beta": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "number_atom",
+            "named": true
+          }
+        ]
+      },
+      "dist": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           }
         ]
@@ -13364,11 +14912,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -13413,6 +14973,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -13461,6 +15025,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -13520,11 +15088,23 @@
           "named": true
         },
         {
+          "type": "condition_expr",
+          "named": true
+        },
+        {
           "type": "cycle_expr",
           "named": true
         },
         {
+          "type": "dist_expr",
+          "named": true
+        },
+        {
           "type": "do_expr",
+          "named": true
+        },
+        {
+          "type": "draw_expr",
           "named": true
         },
         {
@@ -13569,6 +15149,10 @@
         },
         {
           "type": "mini_string",
+          "named": true
+        },
+        {
+          "type": "mix_expr",
           "named": true
         },
         {
@@ -13617,6 +15201,10 @@
         },
         {
           "type": "symbol",
+          "named": true
+        },
+        {
+          "type": "temper_expr",
           "named": true
         },
         {
@@ -13689,11 +15277,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -13738,6 +15338,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -13786,6 +15390,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -13845,11 +15453,23 @@
             "named": true
           },
           {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
             "type": "cycle_expr",
             "named": true
           },
           {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
             "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
             "named": true
           },
           {
@@ -13894,6 +15514,10 @@
           },
           {
             "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
             "named": true
           },
           {
@@ -13942,6 +15566,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
             "named": true
           },
           {
@@ -14092,6 +15720,10 @@
           },
           {
             "type": "group_decl",
+            "named": true
+          },
+          {
+            "type": "harmony_decl",
             "named": true
           },
           {
@@ -14556,6 +16188,10 @@
     "named": false
   },
   {
+    "type": "by",
+    "named": false
+  },
+  {
     "type": "caps",
     "named": false
   },
@@ -14566,6 +16202,10 @@
   {
     "type": "channel",
     "named": false
+  },
+  {
+    "type": "chord_symbol",
+    "named": true
   },
   {
     "type": "clap",
@@ -14585,6 +16225,10 @@
   },
   {
     "type": "complement",
+    "named": false
+  },
+  {
+    "type": "condition",
     "named": false
   },
   {
@@ -14624,7 +16268,15 @@
     "named": false
   },
   {
+    "type": "dist",
+    "named": false
+  },
+  {
     "type": "do",
+    "named": false
+  },
+  {
+    "type": "draw",
     "named": false
   },
   {
@@ -14681,6 +16333,10 @@
   },
   {
     "type": "handler",
+    "named": false
+  },
+  {
+    "type": "harmony",
     "named": false
   },
   {
@@ -14777,6 +16433,10 @@
     "named": false
   },
   {
+    "type": "mix",
+    "named": false
+  },
+  {
     "type": "mod",
     "named": false
   },
@@ -14857,6 +16517,10 @@
     "named": false
   },
   {
+    "type": "progression",
+    "named": false
+  },
+  {
     "type": "quote",
     "named": false
   },
@@ -14909,6 +16573,10 @@
     "named": false
   },
   {
+    "type": "start",
+    "named": false
+  },
+  {
     "type": "state",
     "named": false
   },
@@ -14930,6 +16598,10 @@
   },
   {
     "type": "synth",
+    "named": false
+  },
+  {
+    "type": "temper",
     "named": false
   },
   {

@@ -665,6 +665,26 @@ pub enum DoStmt {
     },
 }
 
+/// Right-hand side of a top-level harmonic-field declaration.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum HarmonyBody {
+    /// An explicit sequence with one chord per cycle.
+    Explicit {
+        /// Compact chord symbols in source order.
+        chords: Vec<String>,
+    },
+    /// A seeded walk through a named progression grammar.
+    Progression {
+        /// Genre registry key.
+        recipe: String,
+        /// Initial compact chord symbol.
+        start: String,
+        /// Deterministic random seed.
+        seed: u64,
+    },
+}
+
 /// The top-level statement union.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "stmt")]
@@ -721,6 +741,17 @@ pub enum Stmt {
         axis: String,
         /// Right-hand recipe expression.
         value: Expr,
+    },
+    /// `harmony 'changes' = Cmaj7 Am7 Dm7 G7` or a progression recipe.
+    #[serde(rename = "harmony")]
+    HarmonyDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
+        /// Field name referenced by `chord(:name)`.
+        name: String,
+        /// Explicit sequence or progression recipe.
+        body: HarmonyBody,
     },
     /// `bus drums @ ch=10 : device 'Elektron/Digitakt'`.
     #[serde(rename = "bus")]
@@ -1218,6 +1249,7 @@ impl Stmt {
             | Self::ClickDecl { span, .. }
             | Self::CountInDecl { span, .. }
             | Self::TheoryDecl { span, .. }
+            | Self::HarmonyDecl { span, .. }
             | Self::BusDecl { span, .. }
             | Self::VoiceDecl { span, .. }
             | Self::LoopDecl { span, .. }

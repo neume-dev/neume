@@ -14,11 +14,13 @@
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use neume_core::ticks::{Meter, Ticks};
-use neume_core::{CycleForm, MidiEvent, Pattern, StrokeClass};
+use neume_core::{CycleForm, HarmonicContext, MidiEvent, Pattern, StrokeClass};
+use neume_harmony::{HarmonicTimeline, parse_chord_symbol};
 use neume_lens::registry::{LensArg, LensCtx};
-use neume_stoch::{SeedLabel, SeedPath};
+use neume_stoch::{Mass, SeedLabel, SeedPath};
 use thiserror::Error;
 
 use crate::ast::{BarRange, Expr, Program, SectionUnit, Span, Stmt, TempoCurve, TempoKind};
@@ -57,6 +59,13 @@ fn expr_to_lens_arg(e: &Expr) -> LensArg {
                 LensArg::Expr(expr_form_tag(e).to_owned())
             }
         }
+    }
+}
+
+fn lens_args_field(args: &[Expr]) -> Option<&str> {
+    match args.first() {
+        Some(Expr::Symbol { name } | Expr::Identifier { name, .. }) => Some(name),
+        _ => None,
     }
 }
 
@@ -281,6 +290,8 @@ pub struct Schedule {
     pub ppq: u32,
     /// Voice name -> rendered Pattern<MidiEvent>.
     pub voices: BTreeMap<String, Pattern<MidiEvent>>,
+    /// Named harmonic fields available to context-taking lenses.
+    pub harmonies: BTreeMap<String, HarmonicTimeline>,
     /// Section plans in source order.
     pub sections: Vec<SectionPlan>,
     /// `@key 'C minor'` (free-form string). Empty when absent.
@@ -439,6 +450,16 @@ pub enum ScheduleError {
         /// Best-effort string rendering of the offending value.
         got: String,
     },
+    /// A finite-distribution expression could not be constructed or evaluated.
+    #[error("distribution `{op}` failed: {detail}")]
+    Distribution {
+        /// Distribution operation or binding name.
+        op: String,
+        /// Evaluator or exact-mass failure.
+        detail: String,
+        /// Exact distribution expression source range, when available.
+        span: Option<Span>,
+    },
     /// A `theory axis : recipe` declaration named a recipe that is
     /// not in any known registry.
     #[error("`theory {axis} : {recipe}`: recipe not found in any registry")]
@@ -448,6 +469,16 @@ pub enum ScheduleError {
         /// Recipe name as written in the source.
         recipe: String,
         /// Exact source range of the recipe expression, when available.
+        span: Option<Span>,
+    },
+    /// A harmonic declaration contained an invalid chord or timeline.
+    #[error("harmony `{name}`: {detail}")]
+    InvalidHarmony {
+        /// Field name.
+        name: String,
+        /// Validation detail.
+        detail: String,
+        /// Exact declaration source range.
         span: Option<Span>,
     },
     /// `panproto_gat::colimit_by_name` reported the module pushout
@@ -493,6 +524,8 @@ pub enum ScheduleError {
 /// the current bar / ppq / channel context.
 struct PatternEnv<'a> {
     bindings: &'a BTreeMap<String, (Pattern<MidiEvent>, Ticks)>,
+    /// Exact finite distributions introduced by earlier `let` declarations.
+    distributions: &'a BTreeMap<String, Mass<i64>>,
     /// User-defined lenses registered by `lens name = expr`. The
     /// expression's body is evaluated when the user pipes a pattern
     /// through the lens: `pat |> mylens` rebinds the pattern to a
@@ -503,6 +536,8 @@ struct PatternEnv<'a> {
     /// atoms by source equivalence when a piped pattern matches one
     /// of the rules.
     long_lenses: &'a BTreeMap<String, Vec<(Expr, Expr)>>,
+    /// Named harmonic fields declared earlier in the program.
+    harmonic_fields: &'a BTreeMap<String, HarmonicTimeline>,
     bars: u32,
     ppq: u32,
     /// Pointed, grouped cycle in force for the current pattern.
@@ -632,8 +667,10 @@ fn eval_pattern_expr(
             let seed_path = env.seed_path.child(SeedLabel::Name(label.clone()));
             let inner = PatternEnv {
                 bindings: env.bindings,
+                distributions: env.distributions,
                 lens_env: env.lens_env,
                 long_lenses: env.long_lenses,
+                harmonic_fields: env.harmonic_fields,
                 bars: env.bars,
                 ppq: env.ppq,
                 cycle: env.cycle.clone(),
@@ -658,8 +695,10 @@ fn eval_pattern_expr(
                     crate::ast::DoStmt::Let { name, value } => {
                         let inner_env = PatternEnv {
                             bindings: &local_bindings,
+                            distributions: env.distributions,
                             lens_env: env.lens_env,
                             long_lenses: env.long_lenses,
+                            harmonic_fields: env.harmonic_fields,
                             bars: env.bars,
                             ppq: env.ppq,
                             cycle: env.cycle.clone(),
@@ -675,8 +714,10 @@ fn eval_pattern_expr(
                     crate::ast::DoStmt::Yield { value } | crate::ast::DoStmt::Expr { value } => {
                         let inner_env = PatternEnv {
                             bindings: &local_bindings,
+                            distributions: env.distributions,
                             lens_env: env.lens_env,
                             long_lenses: env.long_lenses,
+                            harmonic_fields: env.harmonic_fields,
                             bars: env.bars,
                             ppq: env.ppq,
                             cycle: env.cycle.clone(),
@@ -780,8 +821,10 @@ fn apply_lens(
         );
         let compose_env = PatternEnv {
             bindings: env.bindings,
+            distributions: env.distributions,
             lens_env: env.lens_env,
             long_lenses: env.long_lenses,
+            harmonic_fields: env.harmonic_fields,
             bars: env.bars,
             ppq: env.ppq,
             cycle: env.cycle.clone(),
@@ -806,6 +849,16 @@ fn apply_lens(
     // bodies that re-enter the evaluator) and long-form `lens NAME : src -> tgt`
     // rule tables (which apply pitch rewrites against a recipe domain).
     let registry = neume_lens::default_registry();
+    let harmonic_context = if func == "chord" {
+        lens_args_field(args)
+            .and_then(|name| env.harmonic_fields.get(name))
+            .cloned()
+            .map(|timeline| {
+                Arc::new(timeline) as Arc<dyn neume_core::HarmonicContext + Send + Sync>
+            })
+    } else {
+        None
+    };
     let ctx = LensCtx {
         span,
         cycle: env.cycle.clone(),
@@ -815,6 +868,7 @@ fn apply_lens(
         seed_path: env.seed_path.clone(),
         seed_occurrence: occurrence,
         seed_override,
+        harmonic_context,
     };
     let lens_args: Vec<LensArg> = args.iter().map(expr_to_lens_arg).collect();
     if let Some(_lens) = registry.get(func) {
@@ -865,8 +919,6 @@ fn eval_weighted_choice(
     span: Option<Span>,
     env: &PatternEnv,
 ) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
-    use rand::RngExt;
-
     let mut pairs: Vec<(f64, &Expr)> = Vec::with_capacity(items.len());
     for item in items {
         match item {
@@ -882,18 +934,56 @@ fn eval_weighted_choice(
     if pairs.is_empty() {
         return Ok((Pattern::empty(""), Ticks::from(env.bars) * env.bar_ticks()));
     }
-    let mut rng = env.draw_path("weighted_choice", label, span).rng();
-    let weights: Vec<f64> = pairs.iter().map(|(w, _)| *w).collect();
-    let total: f64 = weights.iter().sum::<f64>().max(f64::EPSILON);
-    let pick = rng.random::<f64>() * total;
-    let mut acc = 0.0;
-    for (w, expr) in &pairs {
-        acc += w;
-        if pick <= acc {
-            return eval_pattern_expr(expr, env);
+    let weights = quantize_schedule_weights(
+        &pairs.iter().map(|(weight, _)| *weight).collect::<Vec<_>>(),
+        "weighted_choice",
+        span,
+    )?;
+    let mass = Mass::weighted(weights.into_iter().zip(0..pairs.len())).map_err(|error| {
+        ScheduleError::Distribution {
+            op: "weighted_choice".to_owned(),
+            detail: error.to_string(),
+            span,
         }
+    })?;
+    let picked = mass.sample(&env.draw_path("weighted_choice", label, span));
+    eval_pattern_expr(pairs[picked].1, env)
+}
+
+fn quantize_schedule_weights(
+    weights: &[f64],
+    op: &str,
+    span: Option<Span>,
+) -> Result<Vec<u64>, ScheduleError> {
+    if weights
+        .iter()
+        .any(|weight| !weight.is_finite() || *weight < 0.0)
+    {
+        return Err(ScheduleError::Distribution {
+            op: op.to_owned(),
+            detail: "weights must be non-negative and finite".to_owned(),
+            span,
+        });
     }
-    eval_pattern_expr(pairs.last().unwrap().1, env)
+    let total = weights.iter().sum::<f64>();
+    if weights.is_empty() || total <= 0.0 || !total.is_finite() {
+        return Err(ScheduleError::Distribution {
+            op: op.to_owned(),
+            detail: "weights must have positive finite total mass".to_owned(),
+            span,
+        });
+    }
+    const GRID: f64 = (1_u64 << 32) as f64;
+    Ok(weights
+        .iter()
+        .map(|weight| {
+            if *weight == 0.0 {
+                0
+            } else {
+                ((*weight / total) * GRID).round().max(1.0) as u64
+            }
+        })
+        .collect())
 }
 
 fn eval_pattern_expr_with_extra_bindings(
@@ -909,8 +999,10 @@ fn eval_pattern_expr_with_extra_bindings(
     let seed_sites = stochastic_site_spans(expr);
     let env = PatternEnv {
         bindings: &bindings,
+        distributions: base.distributions,
         lens_env: base.lens_env,
         long_lenses: base.long_lenses,
+        harmonic_fields: base.harmonic_fields,
         bars: base.bars,
         ppq: base.ppq,
         cycle: base.cycle.clone(),
@@ -923,6 +1015,130 @@ fn eval_pattern_expr_with_extra_bindings(
     eval_pattern_expr(expr, &env)
 }
 
+fn is_distribution_expr(expr: &Expr, distributions: &BTreeMap<String, Mass<i64>>) -> bool {
+    match expr {
+        Expr::Identifier { name, .. } => distributions.contains_key(name),
+        Expr::Call { func, .. } => {
+            matches!(func.as_str(), "dist" | "mix" | "condition" | "temper")
+        }
+        _ => false,
+    }
+}
+
+fn eval_distribution_expr(
+    expr: &Expr,
+    distributions: &BTreeMap<String, Mass<i64>>,
+    harmonic_fields: &BTreeMap<String, HarmonicTimeline>,
+) -> Result<Mass<i64>, String> {
+    match expr {
+        Expr::Identifier { name, .. } => distributions
+            .get(name)
+            .cloned()
+            .ok_or_else(|| format!("unknown distribution binding `{name}`")),
+        Expr::Call { func, args, .. } if func == "mix" => {
+            let [Expr::ListExpr { items }] = args.as_slice() else {
+                return Err("mix expects a list of (weight, distribution) tuples".to_owned());
+            };
+            let mut parts = Vec::with_capacity(items.len());
+            for item in items {
+                let Expr::TupleExpr { items: tuple } = item else {
+                    return Err("mix expects a list of (weight, distribution) tuples".to_owned());
+                };
+                if tuple.len() != 2 {
+                    return Err("mix expects a list of (weight, distribution) tuples".to_owned());
+                }
+                let weight = eval_numeric_const(&tuple[0])
+                    .filter(|value| {
+                        value.is_finite()
+                            && *value >= 0.0
+                            && value.fract() == 0.0
+                            && *value <= u64::MAX as f64
+                    })
+                    .ok_or_else(|| "mix weights must be non-negative integers".to_owned())?
+                    as u64;
+                let part = eval_distribution_expr(&tuple[1], distributions, harmonic_fields)?;
+                parts.push((weight, part));
+            }
+            Mass::mix(&parts).map_err(|error| error.to_string())
+        }
+        Expr::Call { func, args, .. } if func == "condition" => {
+            let [dist_expr, Expr::Symbol { name: predicate }] = args.as_slice() else {
+                return Err("condition expects a distribution and predicate symbol".to_owned());
+            };
+            let dist = eval_distribution_expr(dist_expr, distributions, harmonic_fields)?;
+            let selected = match predicate.as_str() {
+                "even" => dist.condition(|value| value.rem_euclid(2) == 0),
+                "odd" => dist.condition(|value| value.rem_euclid(2) == 1),
+                "positive" => dist.condition(|value| *value > 0),
+                "nonnegative" => dist.condition(|value| *value >= 0),
+                "midi" => dist.condition(|value| (0..=127).contains(value)),
+                "in_field" => {
+                    let mut fields = harmonic_fields.values();
+                    let Some(field) = fields.next() else {
+                        return Err(
+                            ":in_field requires exactly one harmony declaration; none is active"
+                                .to_owned(),
+                        );
+                    };
+                    if fields.next().is_some() {
+                        let names = harmonic_fields
+                            .keys()
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        return Err(format!(
+                            ":in_field is ambiguous with multiple harmony declarations: {names}"
+                        ));
+                    }
+                    dist.condition(|value| {
+                        u8::try_from(*value).is_ok_and(|pitch| {
+                            pitch <= 127 && field.is_chord_tone(pitch, Ticks::from(0))
+                        })
+                    })
+                }
+                _ => return Err(format!("unknown distribution predicate :{predicate}")),
+            }
+            .map_err(|error| error.to_string())?;
+            selected.ok_or_else(|| {
+                format!("condition by :{predicate} removed all distribution support")
+            })
+        }
+        Expr::Call { func, args, .. } if func == "temper" => {
+            let [dist_expr, beta_expr] = args.as_slice() else {
+                return Err("temper expects a distribution and non-negative exponent".to_owned());
+            };
+            let dist = eval_distribution_expr(dist_expr, distributions, harmonic_fields)?;
+            let beta = eval_numeric_const(beta_expr)
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .ok_or_else(|| "temper exponent must be non-negative and finite".to_owned())?;
+            const BETA_SCALE: u64 = 1_000_000;
+            if beta > u64::MAX as f64 / BETA_SCALE as f64 {
+                return Err("temper exponent is too large".to_owned());
+            }
+            dist.temper(num_rational::Ratio::new(
+                (beta * BETA_SCALE as f64).round() as u64,
+                BETA_SCALE,
+            ))
+            .map_err(|error| error.to_string())
+        }
+        _ => {
+            let env = distributions.iter().fold(
+                crate::eval::Env::empty(),
+                |env, (name, distribution)| {
+                    env.bind(name, crate::eval::Value::Dist(distribution.clone()))
+                },
+            );
+            match crate::eval::eval(&env, expr).map_err(|error| error.to_string())? {
+                crate::eval::Value::Dist(dist) => Ok(dist),
+                crate::eval::Value::DeferredCondition { .. } => Err(
+                    "contextual condition must be resolved by the schedule evaluator".to_owned(),
+                ),
+                _ => Err("expression did not evaluate to a distribution".to_owned()),
+            }
+        }
+    }
+}
+
 fn apply_function(
     name: &str,
     args: &[Expr],
@@ -932,6 +1148,42 @@ fn apply_function(
 ) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
     use rand::RngExt;
     match name {
+        "draw" => {
+            let [dist_expr] = args else {
+                return Err(ScheduleError::BadArg {
+                    func: name.to_owned(),
+                    expected: "draw distribution",
+                    got: format!("{} args", args.len()),
+                });
+            };
+            let dist = eval_distribution_expr(dist_expr, env.distributions, env.harmonic_fields)
+                .map_err(|detail| ScheduleError::Distribution {
+                    op: "draw".to_owned(),
+                    detail,
+                    span,
+                })?;
+            let pitch = dist.sample(&env.draw_path("draw", None, span));
+            let pitch = u8::try_from(pitch)
+                .ok()
+                .filter(|pitch| *pitch <= 127)
+                .ok_or_else(|| ScheduleError::BadArg {
+                    func: name.to_owned(),
+                    expected: "distribution supported on MIDI pitches 0..=127",
+                    got: pitch.to_string(),
+                })?;
+            let duration = Ticks::from(env.bars) * env.bar_ticks();
+            let event = MidiEvent::new(Ticks::from(0), duration, pitch, 100, env.channel).map_err(
+                |error| ScheduleError::Distribution {
+                    op: "draw".to_owned(),
+                    detail: error.to_string(),
+                    span,
+                },
+            )?;
+            Ok((
+                Pattern::from_events(std::iter::once(event), "draw"),
+                duration,
+            ))
+        }
         "rest" => {
             let bars = expect_i32(args.first(), name)?;
             let span = Ticks::from(bars) * env.bar_ticks();
@@ -1034,9 +1286,18 @@ fn apply_function(
                 });
             }
             let p = eval_numeric_const(&args[0]).unwrap_or(0.0).clamp(0.0, 1.0);
-            let mut rng = env.draw_path("probability", label, span).rng();
-            let draw = rng.random::<f64>();
-            if draw < p {
+            const GRID: u64 = 1_u64 << 32;
+            let true_weight = (p * GRID as f64).round() as u64;
+            let false_weight = GRID.saturating_sub(true_weight);
+            let bernoulli =
+                Mass::weighted([(false_weight, false), (true_weight, true)]).map_err(|error| {
+                    ScheduleError::Distribution {
+                        op: "probability".to_owned(),
+                        detail: error.to_string(),
+                        span,
+                    }
+                })?;
+            if bernoulli.sample(&env.draw_path("probability", label, span)) {
                 eval_pattern_expr(&args[1], env)
             } else {
                 let (_, span) = eval_pattern_expr(&args[1], env)?;
@@ -1162,6 +1423,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
     let mut ppq = DEFAULT_PPQ;
     let mut bars_per_voice: u32 = 1;
     let mut voices: BTreeMap<String, Pattern<MidiEvent>> = BTreeMap::new();
+    let mut harmonies: BTreeMap<String, HarmonicTimeline> = BTreeMap::new();
     let mut sections: Vec<SectionPlan> = Vec::new();
     let mut key = String::new();
     let mut scale = String::new();
@@ -1180,6 +1442,10 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
     // fugue (or any other multi-voice form) from named subjects and
     // countersubjects via `>>`, `||`, and `|>`.
     let mut bindings: BTreeMap<String, (Pattern<MidiEvent>, Ticks)> = BTreeMap::new();
+    // Exact finite-distribution bindings live beside, rather than inside, the
+    // pattern map because `Mass<i64>` is a value-level abstraction. `draw`
+    // bridges the two at a deterministic SeedPath site.
+    let mut distributions: BTreeMap<String, Mass<i64>> = BTreeMap::new();
     // User-defined lens bindings: every `lens name = body` registers
     // its body here. When `apply_lens` sees an unknown lens name, it
     // falls back to evaluating the stored body with `__in__` bound
@@ -1292,13 +1558,83 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 "@album" => album = expect_string(value).unwrap_or_default(),
                 _ => {}
             },
-            Stmt::LetDecl { name, value, .. } => {
+            Stmt::HarmonyDecl {
+                name, body, span, ..
+            } => {
+                let timeline = match body {
+                    crate::ast::HarmonyBody::Explicit { chords } => {
+                        let parsed = chords
+                            .iter()
+                            .map(|symbol| {
+                                parse_chord_symbol(symbol).map_err(|error| {
+                                    ScheduleError::InvalidHarmony {
+                                        name: name.clone(),
+                                        detail: error.to_string(),
+                                        span: Some(*span),
+                                    }
+                                })
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        HarmonicTimeline::from_chords(name.clone(), parsed, cycle.cycle_ticks())
+                            .map_err(|error| ScheduleError::InvalidHarmony {
+                                name: name.clone(),
+                                detail: error.to_string(),
+                                span: Some(*span),
+                            })?
+                    }
+                    crate::ast::HarmonyBody::Progression {
+                        recipe,
+                        start,
+                        seed,
+                    } => {
+                        let grammar = neume_genres::harmony_recipe(recipe).ok_or_else(|| {
+                            ScheduleError::UnknownRecipe {
+                                axis: "harmony".to_owned(),
+                                recipe: recipe.clone(),
+                                span: Some(*span),
+                            }
+                        })?;
+                        let chord = parse_chord_symbol(start).map_err(|error| {
+                            ScheduleError::InvalidHarmony {
+                                name: name.clone(),
+                                detail: error.to_string(),
+                                span: Some(*span),
+                            }
+                        })?;
+                        grammar
+                            .walk_with_span(
+                                chord,
+                                bars_per_voice.max(1),
+                                *seed,
+                                cycle.cycle_ticks(),
+                            )
+                            .renamed(name.clone())
+                    }
+                };
+                harmonies.insert(name.clone(), timeline);
+            }
+            Stmt::LetDecl {
+                name, value, span, ..
+            } => {
+                if is_distribution_expr(value, &distributions) {
+                    let mass = eval_distribution_expr(value, &distributions, &harmonies).map_err(
+                        |error| ScheduleError::Distribution {
+                            op: name.clone(),
+                            detail: error.to_string(),
+                            span: Some(*span),
+                        },
+                    )?;
+                    distributions.insert(name.clone(), mass);
+                    continue;
+                }
                 let seed_occurrence = Cell::new(0);
                 let seed_sites = stochastic_site_spans(value);
                 let env = PatternEnv {
                     bindings: &bindings,
+                    distributions: &distributions,
                     lens_env: &lens_env,
                     long_lenses: &long_lenses,
+                    harmonic_fields: &harmonies,
                     bars: bars_per_voice.max(1),
                     ppq,
                     cycle: cycle.clone(),
@@ -1337,8 +1673,10 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 let voice_name = format!("cue-trigger:{name}");
                 let env = PatternEnv {
                     bindings: &bindings,
+                    distributions: &distributions,
                     lens_env: &lens_env,
                     long_lenses: &long_lenses,
+                    harmonic_fields: &harmonies,
                     bars: bars_per_voice.max(1),
                     ppq,
                     cycle: cycle.clone(),
@@ -1360,8 +1698,10 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 let voice_name = format!("cue:{name}");
                 let env = PatternEnv {
                     bindings: &bindings,
+                    distributions: &distributions,
                     lens_env: &lens_env,
                     long_lenses: &long_lenses,
+                    harmonic_fields: &harmonies,
                     bars: bars_per_voice.max(1),
                     ppq,
                     cycle: cycle.clone(),
@@ -1406,8 +1746,10 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 let seed_sites = stochastic_site_spans(body);
                 let env = PatternEnv {
                     bindings: &bindings,
+                    distributions: &distributions,
                     lens_env: &lens_env,
                     long_lenses: &long_lenses,
+                    harmonic_fields: &harmonies,
                     bars: bars_per_voice.max(1),
                     ppq,
                     cycle: cycle.clone(),
@@ -1505,6 +1847,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
         bpm,
         ppq,
         voices,
+        harmonies,
         sections,
         key,
         scale,
@@ -1996,6 +2339,7 @@ fn expr_form_tag(e: &Expr) -> &'static str {
 mod tests {
     use super::*;
     use crate::parse;
+    use neume_core::HarmonicContext;
 
     #[test]
     fn mini_voice_schedules() {
@@ -2198,6 +2542,67 @@ mod tests {
     }
 
     #[test]
+    fn explicit_harmony_field_quantizes_each_event_at_its_onset() {
+        let program = parse(concat!(
+            "@bars 4\n",
+            "harmony 'changes' = Cmaj7 Dbmaj7 Dm7 G7\n",
+            "voice v on keys = \"61 61 61 61\" |> chord(:changes)\n",
+        ))
+        .unwrap();
+        let rendered = schedule(&program).unwrap();
+        assert_eq!(rendered.harmonies["changes"].name(), "changes");
+        assert_eq!(
+            rendered.voices["v"]
+                .events()
+                .iter()
+                .map(MidiEvent::pitch)
+                .collect::<Vec<_>>(),
+            vec![60, 61, 60, 62]
+        );
+    }
+
+    #[test]
+    fn progression_harmony_materializes_seeded_recipe_timeline() {
+        let source = concat!(
+            "@bars 4\n",
+            "harmony 'changes' : progression ii_v_i start Dm7 seed 42\n",
+            "voice v on keys = \"61 61 61 61\" |> chord(:changes)\n",
+        );
+        let first = schedule(&parse(source).unwrap()).unwrap();
+        let second = schedule(&parse(source).unwrap()).unwrap();
+        assert_eq!(first.harmonies, second.harmonies);
+        let roots = first.harmonies["changes"]
+            .spans()
+            .iter()
+            .map(|(_, chord)| chord.root.value() as u8)
+            .collect::<Vec<_>>();
+        assert_eq!(roots.len(), 4);
+        assert_eq!(roots[0], 2);
+        for event in first.voices["v"].events() {
+            assert!(
+                first.harmonies["changes"].is_chord_tone(event.pitch(), event.start_tick()),
+                "pitch {} is outside the active chord at tick {}",
+                event.pitch(),
+                event.start_tick()
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_harmony_recipe_is_source_located() {
+        let program =
+            parse("harmony 'changes' : progression missing start Cmaj7 seed 1\n").unwrap();
+        assert!(matches!(
+            schedule(&program),
+            Err(ScheduleError::UnknownRecipe {
+                axis,
+                recipe,
+                span: Some(_),
+            }) if axis == "harmony" && recipe == "missing"
+        ));
+    }
+
+    #[test]
     fn voice_body_compose_concatenates_in_time() {
         let prog = parse(concat!(
             "@bars 1\n",
@@ -2379,6 +2784,57 @@ mod tests {
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         assert_eq!(pat.events().len(), 4);
+    }
+
+    #[test]
+    fn distribution_binding_draws_reproducibly_through_mass() {
+        let source = concat!(
+            "@seed 42\n",
+            "harmony 'changes' = Cmaj7\n",
+            "let raw = dist { 60: 3, 61: 100, 64: 1 }\n",
+            "let consonant = condition raw by :in_field\n",
+            "voice v on synth = draw consonant >> draw consonant\n",
+        );
+        let program = parse(source).unwrap();
+        let first = schedule(&program).unwrap();
+        let second = schedule(&program).unwrap();
+        assert_eq!(first.voices["v"], second.voices["v"]);
+        assert_eq!(first.voices["v"].events().len(), 2);
+        assert!(
+            first.voices["v"]
+                .events()
+                .iter()
+                .all(|event| matches!(event.pitch(), 60 | 64))
+        );
+    }
+
+    #[test]
+    fn in_field_requires_a_unique_harmonic_context() {
+        let missing = parse(concat!(
+            "let raw = dist { 60: 1 }\n",
+            "let consonant = condition raw by :in_field\n",
+            "voice v on synth = draw consonant\n",
+        ))
+        .unwrap();
+        assert!(matches!(
+            schedule(&missing),
+            Err(ScheduleError::Distribution { detail, .. })
+                if detail.contains("none is active")
+        ));
+
+        let ambiguous = parse(concat!(
+            "harmony 'a' = Cmaj7\n",
+            "harmony 'b' = Dm7\n",
+            "let raw = dist { 60: 1, 62: 1 }\n",
+            "let consonant = condition raw by :in_field\n",
+            "voice v on synth = draw consonant\n",
+        ))
+        .unwrap();
+        assert!(matches!(
+            schedule(&ambiguous),
+            Err(ScheduleError::Distribution { detail, .. })
+                if detail.contains("ambiguous")
+        ));
     }
 
     #[test]

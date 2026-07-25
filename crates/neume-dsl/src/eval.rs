@@ -32,8 +32,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use rand::SeedableRng;
-use rand::seq::IndexedRandom;
+use neume_stoch::{Mass, MassError, SeedPath};
+use num_rational::Ratio;
+use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 use crate::ast::{DoStmt, Expr, HandlerClause, KwArg, MatchPattern};
@@ -60,6 +61,18 @@ pub enum Value {
     List(Vec<Value>),
     /// Fixed-arity tuple.
     Tuple(Vec<Value>),
+    /// Exact finite distribution over integral musical values.
+    Dist(Mass<i64>),
+    /// A harmonic-context predicate that the pure evaluator cannot decide.
+    ///
+    /// Schedule evaluation resolves this against a uniquely selected
+    /// [`neume_core::HarmonicContext`].
+    DeferredCondition {
+        /// Distribution awaiting contextual filtering.
+        dist: Mass<i64>,
+        /// Predicate name, currently `in_field`.
+        predicate: String,
+    },
     /// Record (kept as field map; type is opaque at the value level).
     Record {
         /// Dotted record name as written.
@@ -237,6 +250,26 @@ pub enum EvalError {
     /// `weighted_choice` weights summed to zero.
     #[error("weighted_choice weights sum to zero")]
     ZeroWeight,
+    /// A finite-distribution operation failed.
+    #[error("distribution operation `{op}` failed: {detail}")]
+    Distribution {
+        /// Distribution combinator being evaluated.
+        op: String,
+        /// Precise construction or arithmetic failure.
+        detail: String,
+    },
+    /// Conditioning removed every supported value.
+    #[error("condition by :{predicate} removed all distribution support")]
+    EmptyCondition {
+        /// Predicate named in the source.
+        predicate: String,
+    },
+    /// A condition named no registered numeric predicate.
+    #[error("unknown distribution predicate :{predicate}")]
+    UnknownPredicate {
+        /// Predicate named in the source.
+        predicate: String,
+    },
     /// An unimplemented expression form was encountered.
     #[error("unsupported expression form: {form}")]
     Unsupported {
@@ -526,6 +559,16 @@ fn eval_full(
                 ],
             })
         }
+        Expr::Call {
+            func, args, kwargs, ..
+        } if kwargs.is_empty()
+            && matches!(
+                func.as_str(),
+                "dist" | "mix" | "condition" | "temper" | "draw"
+            ) =>
+        {
+            eval_distribution_call(env, func, args, rng, handlers)
+        }
         // The forms below carry runtime meaning beyond pure
         // evaluation (lens application, zoom focus, function calls
         // into the lens / output / device crates). They keep the
@@ -668,15 +711,239 @@ fn weighted_choice(
         }
         entries.push((w, body_expr));
     }
-    let total: f64 = entries.iter().map(|(w, _)| *w).sum();
-    if total <= 0.0 {
-        return Err(EvalError::ZeroWeight);
+    let weights = quantize_weights(
+        &entries
+            .iter()
+            .map(|(weight, _)| *weight)
+            .collect::<Vec<_>>(),
+        "weighted_choice",
+    )?;
+    let mass = Mass::weighted(weights.into_iter().zip(0..entries.len()))
+        .map_err(|error| distribution_error("weighted_choice", error))?;
+    let path = SeedPath::root(rng.random::<u64>());
+    eval_full(env, entries[mass.sample(&path)].1, rng, handlers)
+}
+
+fn eval_distribution_call(
+    env: &Env,
+    func: &str,
+    args: &[Expr],
+    rng: &mut ChaCha8Rng,
+    handlers: &mut HandlerStack,
+) -> Result<Value, EvalError> {
+    match func {
+        "dist" => {
+            let mut entries = Vec::with_capacity(args.len());
+            for entry in args {
+                let value = eval_full(env, entry, rng, handlers)?;
+                let Value::Tuple(parts) = value else {
+                    return Err(type_error(func, "(weight, integer) tuple", entry));
+                };
+                if parts.len() != 2 {
+                    return Err(type_error(func, "(weight, integer) tuple", entry));
+                }
+                entries.push((
+                    exact_u64(&parts[0], func, "non-negative integer weight")?,
+                    exact_i64(&parts[1], func, "integer support value")?,
+                ));
+            }
+            Mass::weighted(entries)
+                .map(Value::Dist)
+                .map_err(|error| distribution_error(func, error))
+        }
+        "mix" => {
+            let [parts_expr] = args else {
+                return Err(type_error_source(
+                    func,
+                    "one list of (weight, distribution) tuples",
+                ));
+            };
+            let Value::List(values) = eval_full(env, parts_expr, rng, handlers)? else {
+                return Err(type_error(
+                    func,
+                    "list of (weight, distribution) tuples",
+                    parts_expr,
+                ));
+            };
+            let mut parts = Vec::with_capacity(values.len());
+            for value in values {
+                let Value::Tuple(tuple) = value else {
+                    return Err(type_error_source(
+                        func,
+                        "list of (weight, distribution) tuples",
+                    ));
+                };
+                if tuple.len() != 2 {
+                    return Err(type_error_source(
+                        func,
+                        "list of (weight, distribution) tuples",
+                    ));
+                }
+                let weight = exact_u64(&tuple[0], func, "non-negative integer weight")?;
+                let Value::Dist(dist) = &tuple[1] else {
+                    return Err(type_error_source(func, "distribution mixture part"));
+                };
+                parts.push((weight, dist.clone()));
+            }
+            Mass::mix(&parts)
+                .map(Value::Dist)
+                .map_err(|error| distribution_error(func, error))
+        }
+        "condition" => {
+            let [dist_expr, predicate_expr] = args else {
+                return Err(type_error_source(func, "distribution and predicate symbol"));
+            };
+            let Value::Dist(dist) = eval_full(env, dist_expr, rng, handlers)? else {
+                return Err(type_error(func, "distribution", dist_expr));
+            };
+            let Value::Symbol(predicate) = eval_full(env, predicate_expr, rng, handlers)? else {
+                return Err(type_error(func, "predicate symbol", predicate_expr));
+            };
+            let conditioned = match predicate.as_str() {
+                "even" => dist.condition(|value| value.rem_euclid(2) == 0),
+                "odd" => dist.condition(|value| value.rem_euclid(2) == 1),
+                "positive" => dist.condition(|value| *value > 0),
+                "nonnegative" => dist.condition(|value| *value >= 0),
+                "midi" => dist.condition(|value| (0..=127).contains(value)),
+                "in_field" => {
+                    return Ok(Value::DeferredCondition { dist, predicate });
+                }
+                _ => return Err(EvalError::UnknownPredicate { predicate }),
+            }
+            .map_err(|error| distribution_error(func, error))?;
+            conditioned
+                .map(Value::Dist)
+                .ok_or(EvalError::EmptyCondition { predicate })
+        }
+        "temper" => {
+            let [dist_expr, beta_expr] = args else {
+                return Err(type_error_source(
+                    func,
+                    "distribution and non-negative exponent",
+                ));
+            };
+            let Value::Dist(dist) = eval_full(env, dist_expr, rng, handlers)? else {
+                return Err(type_error(func, "distribution", dist_expr));
+            };
+            let beta_value = eval_full(env, beta_expr, rng, handlers)?;
+            let beta = beta_value
+                .as_number()
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .ok_or_else(|| type_error(func, "non-negative finite exponent", beta_expr))?;
+            const BETA_SCALE: u64 = 1_000_000;
+            if beta > u64::MAX as f64 / BETA_SCALE as f64 {
+                return Err(type_error(func, "representable exponent", beta_expr));
+            }
+            let ratio = Ratio::new((beta * BETA_SCALE as f64).round() as u64, BETA_SCALE);
+            dist.temper(ratio)
+                .map(Value::Dist)
+                .map_err(|error| distribution_error(func, error))
+        }
+        "draw" => {
+            let [dist_expr] = args else {
+                return Err(type_error_source(func, "one distribution"));
+            };
+            let Value::Dist(dist) = eval_full(env, dist_expr, rng, handlers)? else {
+                return Err(type_error(func, "distribution", dist_expr));
+            };
+            Ok(Value::Number(
+                dist.sample(&SeedPath::root(rng.random::<u64>())) as f64,
+            ))
+        }
+        _ => unreachable!("distribution call guard admits only known functions"),
     }
-    // Sample one entry by cumulative weight.
-    let pick = entries
-        .choose_weighted(rng, |e| e.0)
-        .map_err(|_| EvalError::ZeroWeight)?;
-    eval_full(env, pick.1, rng, handlers)
+}
+
+fn exact_u64(value: &Value, op: &str, expected: &str) -> Result<u64, EvalError> {
+    let Some(number) = value.as_number() else {
+        return Err(type_error_source(op, expected));
+    };
+    if !number.is_finite() || number < 0.0 || number.fract() != 0.0 || number > u64::MAX as f64 {
+        return Err(type_error_source(op, expected));
+    }
+    Ok(number as u64)
+}
+
+fn exact_i64(value: &Value, op: &str, expected: &str) -> Result<i64, EvalError> {
+    let Some(number) = value.as_number() else {
+        return Err(type_error_source(op, expected));
+    };
+    if !number.is_finite()
+        || number.fract() != 0.0
+        || number < i64::MIN as f64
+        || number > i64::MAX as f64
+    {
+        return Err(type_error_source(op, expected));
+    }
+    Ok(number as i64)
+}
+
+fn type_error(op: &str, expected: &str, got: &Expr) -> EvalError {
+    EvalError::TypeError {
+        op: op.to_owned(),
+        expected: expected.to_owned(),
+        got: unparse_expr(got),
+    }
+}
+
+fn type_error_source(op: &str, expected: &str) -> EvalError {
+    EvalError::TypeError {
+        op: op.to_owned(),
+        expected: expected.to_owned(),
+        got: "runtime value".to_owned(),
+    }
+}
+
+fn distribution_error(op: &str, error: MassError) -> EvalError {
+    match (op, error) {
+        ("weighted_choice", MassError::Empty) => EvalError::EmptyChoice,
+        ("weighted_choice", MassError::ZeroTotal) => EvalError::ZeroWeight,
+        _ => EvalError::Distribution {
+            op: op.to_owned(),
+            detail: error.to_string(),
+        },
+    }
+}
+
+fn quantize_weights(weights: &[f64], op: &str) -> Result<Vec<u64>, EvalError> {
+    if weights.is_empty() {
+        return Err(if op == "weighted_choice" {
+            EvalError::EmptyChoice
+        } else {
+            EvalError::Distribution {
+                op: op.to_owned(),
+                detail: MassError::Empty.to_string(),
+            }
+        });
+    }
+    if weights
+        .iter()
+        .any(|weight| !weight.is_finite() || *weight < 0.0)
+    {
+        return Err(type_error_source(op, "non-negative finite weights"));
+    }
+    let total = weights.iter().sum::<f64>();
+    if total <= 0.0 || !total.is_finite() {
+        return Err(if op == "weighted_choice" {
+            EvalError::ZeroWeight
+        } else {
+            EvalError::Distribution {
+                op: op.to_owned(),
+                detail: MassError::ZeroTotal.to_string(),
+            }
+        });
+    }
+    const GRID: f64 = (1_u64 << 32) as f64;
+    Ok(weights
+        .iter()
+        .map(|weight| {
+            if *weight == 0.0 {
+                0
+            } else {
+                ((*weight / total) * GRID).round().max(1.0) as u64
+            }
+        })
+        .collect())
 }
 
 fn tuple_pair(expr: &Expr) -> Result<(&Expr, &Expr), EvalError> {
@@ -765,6 +1032,74 @@ mod tests {
         // With (0.0, 'a') + (1.0, 'b'), the only feasible draw is 'b'.
         let v = eval_let_in("let r = weighted_choice [(0.0, 'a'), (1.0, 'b')]\n").unwrap();
         assert_eq!(v, Value::Str("b".into()));
+    }
+
+    #[test]
+    fn finite_distribution_combinators_evaluate_exactly() {
+        let dist = eval_let_in("let r = dist { 60: 3, 62: 1 }\n").unwrap();
+        let Value::Dist(dist) = dist else {
+            panic!("expected exact finite distribution");
+        };
+        assert_eq!(dist.weight_of(&60), Ratio::new(3, 4));
+        assert_eq!(dist.weight_of(&62), Ratio::new(1, 4));
+
+        let mixed = eval_let_in(
+            "let r = let a = dist { 60: 3, 62: 1 } in mix [(2, a), (1, dist { 64: 1 })]\n",
+        )
+        .unwrap();
+        let Value::Dist(mixed) = mixed else {
+            panic!("expected mixed distribution");
+        };
+        assert_eq!(mixed.weight_of(&60), Ratio::new(1, 2));
+        assert_eq!(mixed.weight_of(&64), Ratio::new(1, 3));
+
+        let even = eval_let_in("let r = condition dist { 60: 1, 61: 1 } by :even\n").unwrap();
+        assert_eq!(even, Value::Dist(Mass::point(60)));
+
+        let uniform = eval_let_in("let r = temper dist { 60: 9, 62: 1 } by 0.0\n").unwrap();
+        let Value::Dist(uniform) = uniform else {
+            panic!("expected tempered distribution");
+        };
+        assert_eq!(uniform.weight_of(&60), Ratio::new(1, 2));
+        assert_eq!(uniform.weight_of(&62), Ratio::new(1, 2));
+    }
+
+    #[test]
+    fn in_field_condition_is_deferred_without_harmonic_context() {
+        let value = eval_let_in("let r = condition dist { 60: 1, 61: 1 } by :in_field\n").unwrap();
+        assert!(matches!(
+            value,
+            Value::DeferredCondition {
+                predicate,
+                ..
+            } if predicate == "in_field"
+        ));
+    }
+
+    #[test]
+    fn draw_is_reproducible_for_equal_rng_seeds() {
+        let program = parse("let r = draw dist { 60: 3, 67: 1 }\n").unwrap();
+        let crate::ast::Stmt::LetDecl { value, .. } = &program.statements[0] else {
+            panic!("expected let declaration");
+        };
+        let mut left = ChaCha8Rng::seed_from_u64(91);
+        let mut right = ChaCha8Rng::seed_from_u64(91);
+        assert_eq!(
+            eval_with(&Env::empty(), value, &mut left).unwrap(),
+            eval_with(&Env::empty(), value, &mut right).unwrap()
+        );
+    }
+
+    #[test]
+    fn empty_condition_and_zero_mass_are_clear_errors() {
+        assert!(matches!(
+            eval_let_in("let r = dist { 60: 0 }\n"),
+            Err(EvalError::Distribution { .. })
+        ));
+        assert!(matches!(
+            eval_let_in("let r = condition dist { 61: 1 } by :even\n"),
+            Err(EvalError::EmptyCondition { .. })
+        ));
     }
 
     #[test]

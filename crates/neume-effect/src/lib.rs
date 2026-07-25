@@ -7,7 +7,7 @@
 //! Handlers can wrap the schedule, lens, bridge, schema, and kernel
 //! interpreters while preserving their domain-specific result types.
 //!
-//! The Effect signature has eight families:
+//! The Effect signature has nine families:
 //!
 //! - `sched`: scheduling operations (advance tick, emit event).
 //! - `lens`: lens application.
@@ -18,6 +18,7 @@
 //! - `bus`: bus routing.
 //! - `param`: parameter automation, either a whole-piece constant or a
 //!   piecewise-constant value over tick ranges.
+//! - `rand`: reproducible random draws with record/replay support.
 //!
 //! Each effect family is a sort in the [`effect_theory`]; the free-monad
 //! `pure` / `bind` are operations satisfying the standard monad laws (left
@@ -40,7 +41,10 @@ pub mod term;
 
 pub use bridge_handler::BridgeHandler;
 pub use effect::{Effect, EffectFamily, EffectKind, effect_theory};
-pub use handler::{Chain, FamilyHandler, Handler, HandlerError, NeverHandler, TracingHandler, run};
+pub use handler::{
+    Chain, FamilyHandler, Handler, HandlerError, NeverHandler, RandHandler, RecordingHandler,
+    ReplayHandler, TracingHandler, run,
+};
 pub use kernel_handler::KernelHandler;
 pub use lens_handler::LensHandler;
 pub use param::{

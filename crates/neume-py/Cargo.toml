@@ -1,0 +1,30 @@
+[package]
+name = "neume-py"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Python bindings for the neume composition system"
+
+[lib]
+name = "neume"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+extension-module = ["pyo3/extension-module"]
+
+[dependencies]
+neume-core = { path = "../neume-core" }
+neume-dsl = { path = "../neume-dsl" }
+neume-lens = { path = "../neume-lens" }
+neume-output = { path = "../neume-output" }
+neume-stoch = { path = "../neume-stoch" }
+numpy = { workspace = true }
+pyo3 = { workspace = true, features = ["abi3-py310"] }
+
+[lints]
+workspace = true
