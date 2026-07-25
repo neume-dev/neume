@@ -184,6 +184,43 @@ The category laws justify identity and sequential composition. They do not
 make every operation invertible, pure, or optimizable. Those are separate
 claims with separate interfaces.
 
+## Projection is explicit and law checked
+
+An abstract structure and one of its concrete realizations live in different
+categories. Neume connects them with an explicit projection functor
+
+\[
+P : \mathcal{C}_{\mathrm{concrete}} \longrightarrow
+    \mathcal{C}_{\mathrm{abstract}}.
+\]
+
+`P` maps both objects and morphisms. It must preserve source, target,
+identities, and every defined composition. Mapping only concrete objects back
+to abstract objects is not enough: it cannot establish that a concrete change
+actually realizes the intended abstract transformation.
+
+The native `ProjectionFunctor` interface is independent of Panproto. Its
+bounded checker accepts named finite abstract and concrete carriers and
+reports stable law names together with indices on both sides. An empty report
+is a complete result only when the supplied carriers are complete. A sampled
+or deliberately bounded carrier gives evidence within that declared scope,
+not a proof about unexamined values.
+
+Projection and lifting answer different questions:
+
+- projection asks which abstract object or morphism a concrete value
+  represents;
+- a chosen lift asks for an admissible concrete morphism over a particular
+  abstract morphism and concrete source;
+- a cartesian or cocartesian lift additionally satisfies a universal
+  factorization property.
+
+Neume does not call ordinary object construction a cartesian lift. When a
+model claims a fibration-like property, the registration must expose witnesses
+and a finite procedural checker for the exact existence, factorization, and
+uniqueness claims it makes. Selecting the least-cost admissible lift is a
+later optimization step, not part of the categorical definition.
+
 ## Correspondence handles changing cardinality
 
 Traditional voice-leading APIs often assume the same number of voices on both
