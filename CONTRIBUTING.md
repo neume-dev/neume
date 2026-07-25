@@ -1,0 +1,59 @@
+# Contributing to neume
+
+neume is fully prerelease. Its source language, Rust APIs, schemas, persisted
+data, crate boundaries, tools, examples, and documentation are not compatibility
+contracts yet.
+
+## Prefer clean breaks
+
+Make the architecture as general and coherent as it needs to be:
+
+- change or remove an existing API or syntax when the better abstraction
+  requires it;
+- migrate every repository-owned caller, example, test, fixture, snapshot, and
+  document in the same change;
+- delete the superseded path instead of adding an alias, fallback parser,
+  deprecated wrapper, compatibility facade, or permanent source-modernization
+  command;
+- wire a sound existing abstraction into the new architecture instead of
+  discarding it merely because it is not connected yet.
+
+Compatibility code requires an explicit, documented architecture exception.
+The exception must name the external prerelease artifact that cannot be
+regenerated and the date or milestone when the compatibility path will be
+removed.
+
+## Architecture changes
+
+Before changing generalized musical structure, transformation, realization, or
+language semantics, read:
+
+- [Generalized musical structure and tradition ergonomics](plans/generalized-musical-architecture.md)
+- [Implementation backlog](plans/generalized-musical-architecture-backlog.md)
+
+In a change description, answer:
+
+1. Which backlog item does this complete?
+2. Which existing abstraction does it reuse or generalize?
+3. Which obsolete implementation, syntax, fixture, or document does it delete?
+4. Which laws, round trips, examples, and real-time boundaries verify the new
+   behavior?
+
+If a change cannot yet delete the path it supersedes, it has not completed the
+backlog item. Record the deletion as part of the same implementation slice,
+rather than treating migration scaffolding as a finished public surface.
+
+## Validation
+
+Run the checks relevant to the edited crates and artifacts. Before merging a
+workspace-wide change, run at least:
+
+```console
+cargo fmt --all -- --check
+cargo test --workspace
+mdbook build book
+git diff --check
+```
+
+Generated grammar artifacts, snapshots, book examples, and rendered examples
+must be regenerated or updated whenever their source of truth changes.

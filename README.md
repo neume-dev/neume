@@ -3,6 +3,8 @@
 Composable composition and live-performance environment, expressed as a panproto-native Rust workspace.
 
 See `book/` for the design and reference docs (mdBook).
+See [CONTRIBUTING.md](CONTRIBUTING.md) before changing APIs, syntax, schemas,
+or crate boundaries.
 
 ## Layout
 
@@ -32,3 +34,8 @@ See `book/` for the design and reference docs (mdBook).
 ## Status
 
 Active development across the full workspace: 22 crates spanning the algebraic core, foreign bridges, real-time engine, and interfaces.
+
+Current architectural planning:
+
+- [Generalized musical structure and tradition ergonomics](plans/generalized-musical-architecture.md)
+- [Implementation backlog](plans/generalized-musical-architecture-backlog.md)
