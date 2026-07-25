@@ -35,29 +35,50 @@ pub struct HistoryArgs {
 pub enum HistoryAction {
     /// Print every revision reachable from HEAD in
     /// reverse-chronological order.
+    #[command(
+        after_help = "EXAMPLES:\n  neume history log\n  neume history log --dir .neume-history"
+    )]
     Log(HistoryDirArgs),
     /// Print the olog concepts at the given revision (default: HEAD).
+    #[command(
+        after_help = "EXAMPLES:\n  neume history concepts\n  neume history concepts --rev REVISION"
+    )]
     Concepts(HistoryConceptsArgs),
     /// Print the structural diff between two revisions.
+    #[command(after_help = "EXAMPLES:\n  neume history diff --from REV1 --to REV2")]
     Diff(HistoryDiffArgs),
     /// Print attribution for a schema element walking the commit DAG.
+    #[command(after_help = "EXAMPLES:\n  neume history blame --vertex voice.lead")]
     Blame(HistoryBlameArgs),
     /// Print the lowest common ancestor (merge base) of two
     /// revisions. Empty stdout if the histories are disjoint.
+    #[command(after_help = "EXAMPLES:\n  neume history merge-base --a REV1 --b REV2")]
     MergeBase(HistoryMergeBaseArgs),
     /// Exit 0 if `ancestor` is an ancestor of `descendant`,
     /// otherwise exit 1. Useful as a shell-pipeline predicate.
+    #[command(
+        after_help = "EXAMPLES:\n  neume history is-ancestor --ancestor REV1 --descendant REV2"
+    )]
     IsAncestor(HistoryIsAncestorArgs),
     /// Emit the olog at a revision (default HEAD), or the union
     /// olog across every revision when `--union` is set.
+    #[command(
+        after_help = "EXAMPLES:\n  neume history olog --rev REVISION\n  neume history olog --union --format dot"
+    )]
     Olog(HistoryOlogArgs),
     /// Create a named branch at a revision.
+    #[command(after_help = "EXAMPLES:\n  neume history branch --name experiment --at REVISION")]
     Branch(HistoryBranchArgs),
     /// Merge a named branch into the current branch.
+    #[command(after_help = "EXAMPLES:\n  neume history merge --branch experiment")]
     Merge(HistoryMergeArgs),
     /// Blame the statement that introduced a covered bar.
+    #[command(after_help = "EXAMPLES:\n  neume history blame-bar --bar 8")]
     BlameBar(HistoryBlameBarArgs),
     /// Find the first revision introducing a schema vertex.
+    #[command(
+        after_help = "EXAMPLES:\n  neume history bisect --good REV1 --bad REV2 --vertex voice.lead"
+    )]
     Bisect(HistoryBisectArgs),
 }
 

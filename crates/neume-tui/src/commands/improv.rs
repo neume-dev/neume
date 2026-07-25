@@ -444,13 +444,47 @@ pub fn install(r: &mut CommandRegistry) {
     );
 }
 
-/// `:scope <track|master>` switches the waveform scope's source.
+/// `:scope <track|master|window|scale|trigger>` controls the waveform scope.
 fn scope_cmd(
     ctx: &mut crate::commands::registry::CommandContext<'_>,
     args: &[String],
 ) -> Result<(), anyhow::Error> {
     let target = args.first().map_or("master", String::as_str);
     ctx.app.show_scope = true;
+    match target {
+        "window" => {
+            ctx.app.scope.cycle_window();
+            ctx.app.snapshot.push_message(
+                format!("scope window {}", ctx.app.scope.time_window.label()),
+                false,
+            );
+            return Ok(());
+        }
+        "scale" => {
+            ctx.app.scope.toggle_amp_scale();
+            ctx.app.snapshot.push_message(
+                format!("scope scale {}", ctx.app.scope.amp_scale.label()),
+                false,
+            );
+            return Ok(());
+        }
+        "trigger" => {
+            ctx.app.scope.toggle_trigger();
+            ctx.app.snapshot.push_message(
+                format!(
+                    "scope trigger {}",
+                    if ctx.app.scope.trigger.enabled {
+                        "on"
+                    } else {
+                        "off"
+                    }
+                ),
+                false,
+            );
+            return Ok(());
+        }
+        _ => {}
+    }
     match ctx.app.scope_to_track(target) {
         Ok(()) => {
             ctx.app

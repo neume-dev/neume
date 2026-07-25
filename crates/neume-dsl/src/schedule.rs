@@ -12,11 +12,13 @@
 //! drive the pre-evaluated subset from here or signal back to the
 //! user that an expression form falls outside this materialiser.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use neume_core::ticks::{Meter, Ticks};
 use neume_core::{CycleForm, MidiEvent, Pattern, StrokeClass};
 use neume_lens::registry::{LensArg, LensCtx};
+use neume_stoch::{SeedLabel, SeedPath};
 use thiserror::Error;
 
 use crate::ast::{BarRange, Expr, Program, SectionUnit, Span, Stmt, TempoCurve, TempoKind};
@@ -195,10 +197,12 @@ impl ModulationPlan {
                 }
             }
             "random" | "rand" => {
-                use std::hash::{Hash, Hasher};
-                let mut h = std::collections::hash_map::DefaultHasher::new();
-                ((t_seconds * self.freq_hz).floor() as i64).hash(&mut h);
-                (h.finish() as f64 / u64::MAX as f64) * 2.0 - 1.0
+                let step = (t_seconds * self.freq_hz).floor() as i64;
+                let draw = SeedPath::root(0)
+                    .child(SeedLabel::Name("modulation".to_owned()))
+                    .child(SeedLabel::Index(step as u64))
+                    .draw_u64();
+                (draw as f64 / u64::MAX as f64) * 2.0 - 1.0
             }
             _ => (2.0 * std::f64::consts::PI * phase).sin(),
         };
@@ -370,6 +374,12 @@ pub enum ScheduleError {
         /// Best-effort string rendering of the offending value.
         got: String,
     },
+    /// An `@seed` directive carried something other than a non-negative integer.
+    #[error("`@seed` requires a non-negative integer, got {got}")]
+    BadSeed {
+        /// Best-effort rendering of the invalid expression.
+        got: String,
+    },
     /// An `@meter` expression did not form a positive representable cycle.
     #[error("`@meter` requires a positive representable meter, got {got}")]
     BadMeter {
@@ -499,6 +509,15 @@ struct PatternEnv<'a> {
     cycle: CycleForm,
     channel: u8,
     voice_name: String,
+    /// Piece and voice seed prefix.
+    seed_path: SeedPath,
+    /// Source-order coordinates for every call or weighted draw in this body.
+    seed_sites: &'a [u32],
+    /// Fallback occurrence index for ASTs without source spans.
+    ///
+    /// Indices are stable until a stochastic site is inserted before this
+    /// one. Use an explicit label for edit-stable identity.
+    seed_occurrence: &'a Cell<u64>,
 }
 
 impl PatternEnv<'_> {
@@ -508,6 +527,28 @@ impl PatternEnv<'_> {
 
     fn beat_ticks(&self) -> Ticks {
         Ticks::from(self.ppq)
+    }
+
+    fn draw_path(&self, category: &str, label: Option<&str>, span: Option<Span>) -> SeedPath {
+        let occurrence = span.filter(|span| !span.is_empty()).map_or_else(
+            || {
+                let occurrence = self.seed_occurrence.get();
+                self.seed_occurrence.set(occurrence.saturating_add(1));
+                occurrence
+            },
+            |span| {
+                self.seed_sites
+                    .iter()
+                    .position(|start| *start == span.start)
+                    .map_or(u64::from(span.start), |index| index as u64)
+            },
+        );
+        let site = label.map_or(SeedLabel::Index(occurrence), |name| {
+            SeedLabel::Name(name.to_owned())
+        });
+        self.seed_path
+            .child(SeedLabel::Name(category.to_owned()))
+            .child(site)
     }
 }
 
@@ -559,7 +600,9 @@ fn eval_pattern_expr(
             let (p, span) = eval_pattern_expr(left, env)?;
             apply_lens(&p, span, right, env)
         }
-        Expr::WeightedChoice { items } => eval_weighted_choice(items, env),
+        Expr::WeightedChoice {
+            span, label, items, ..
+        } => eval_weighted_choice(items, label.as_deref(), Some(*span), env),
         Expr::LoopForever { body } => {
             // Bounded expansion: repeat the body a fixed number of
             // times so the schedule terminates. The user typically
@@ -581,8 +624,28 @@ fn eval_pattern_expr(
             Ok((p.repeat(4, period), period * 4))
         }
         Expr::Call {
-            func, args, span, ..
-        } => apply_function(func, args, Some(*span), env),
+            func,
+            args,
+            kwargs,
+            span,
+        } => apply_function(func, args, kwargs, Some(*span), env),
+        Expr::Seed { label, body } => {
+            let seed_path = env.seed_path.child(SeedLabel::Name(label.clone()));
+            let inner = PatternEnv {
+                bindings: env.bindings,
+                lens_env: env.lens_env,
+                long_lenses: env.long_lenses,
+                bars: env.bars,
+                ppq: env.ppq,
+                cycle: env.cycle.clone(),
+                channel: env.channel,
+                voice_name: env.voice_name.clone(),
+                seed_path,
+                seed_sites: env.seed_sites,
+                seed_occurrence: env.seed_occurrence,
+            };
+            eval_pattern_expr(body, &inner)
+        }
         Expr::Do { body } => {
             // Sequential block: `let` steps add to the local
             // pattern-binding scope; `yield expr` and bare-expression
@@ -603,6 +666,9 @@ fn eval_pattern_expr(
                             cycle: env.cycle.clone(),
                             channel: env.channel,
                             voice_name: env.voice_name.clone(),
+                            seed_path: env.seed_path.clone(),
+                            seed_sites: env.seed_sites,
+                            seed_occurrence: env.seed_occurrence,
                         };
                         let (pat, span) = eval_pattern_expr(value, &inner_env)?;
                         local_bindings.insert(name.clone(), (pat, span));
@@ -617,6 +683,9 @@ fn eval_pattern_expr(
                             cycle: env.cycle.clone(),
                             channel: env.channel,
                             voice_name: env.voice_name.clone(),
+                            seed_path: env.seed_path.clone(),
+                            seed_sites: env.seed_sites,
+                            seed_occurrence: env.seed_occurrence,
                         };
                         last = Some(eval_pattern_expr(value, &inner_env)?);
                     }
@@ -662,9 +731,11 @@ fn apply_lens(
     env: &PatternEnv,
 ) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
     let error_span = rhs.span();
-    let (func, args) = match rhs {
-        Expr::Call { func, args, .. } => (func.as_str(), args.as_slice()),
-        Expr::Identifier { name, .. } => (name.as_str(), &[][..]),
+    let (func, args, kwargs) = match rhs {
+        Expr::Call {
+            func, args, kwargs, ..
+        } => (func.as_str(), args.as_slice(), kwargs.as_slice()),
+        Expr::Identifier { name, .. } => (name.as_str(), &[][..], &[][..]),
         other => {
             return Err(ScheduleError::UnschedulableVoiceBody {
                 voice: env.voice_name.clone(),
@@ -673,6 +744,26 @@ fn apply_lens(
         }
     };
 
+    let occurrence = error_span.filter(|span| !span.is_empty()).map_or_else(
+        || {
+            let occurrence = env.seed_occurrence.get();
+            env.seed_occurrence.set(occurrence.saturating_add(1));
+            occurrence
+        },
+        |span| {
+            env.seed_sites
+                .iter()
+                .position(|start| *start == span.start)
+                .map_or(u64::from(span.start), |index| index as u64)
+        },
+    );
+    let seed_override = kwargs
+        .iter()
+        .find(|kw| kw.key == "seed")
+        .and_then(|kw| eval_numeric_const(&kw.value))
+        .filter(|value| value.is_finite() && *value >= 0.0 && value.fract() == 0.0)
+        .map(|value| value as u64);
+
     // `compose(l1, l2, ..., lN)` is the lens-of-lenses combinator
     // documented in the categorical-content header of the example
     // programs. Apply each lens in left-to-right order, threading the
@@ -680,8 +771,29 @@ fn apply_lens(
     if func == "compose" {
         let mut out = p.clone();
         let mut cur_span = span;
+        let compose_path = seed_override.map_or_else(
+            || {
+                env.seed_path
+                    .child(SeedLabel::Name("compose".to_owned()))
+                    .child(SeedLabel::Index(occurrence))
+            },
+            SeedPath::root,
+        );
+        let compose_env = PatternEnv {
+            bindings: env.bindings,
+            lens_env: env.lens_env,
+            long_lenses: env.long_lenses,
+            bars: env.bars,
+            ppq: env.ppq,
+            cycle: env.cycle.clone(),
+            channel: env.channel,
+            voice_name: env.voice_name.clone(),
+            seed_path: compose_path,
+            seed_sites: env.seed_sites,
+            seed_occurrence: env.seed_occurrence,
+        };
         for arg in args {
-            let (next, next_span) = apply_lens(&out, cur_span, arg, env)?;
+            let (next, next_span) = apply_lens(&out, cur_span, arg, &compose_env)?;
             out = next;
             cur_span = next_span;
         }
@@ -701,6 +813,9 @@ fn apply_lens(
         ppq: env.ppq,
         channel: env.channel,
         voice_name: env.voice_name.clone(),
+        seed_path: env.seed_path.clone(),
+        seed_occurrence: occurrence,
+        seed_override,
     };
     let lens_args: Vec<LensArg> = args.iter().map(expr_to_lens_arg).collect();
     if let Some(_lens) = registry.get(func) {
@@ -714,7 +829,22 @@ fn apply_lens(
     }
     // Fallback: user-defined lenses (short form or long form).
     if let Some(body) = env.lens_env.get(func).cloned() {
-        return eval_pattern_expr_with_extra_bindings(&body, env, "__in__", p, span);
+        let invocation_path = seed_override.map_or_else(
+            || {
+                env.seed_path
+                    .child(SeedLabel::Name(func.to_owned()))
+                    .child(SeedLabel::Index(occurrence))
+            },
+            SeedPath::root,
+        );
+        return eval_pattern_expr_with_extra_bindings(
+            &body,
+            env,
+            "__in__",
+            p,
+            span,
+            invocation_path,
+        );
     }
     if let Some(rules) = env.long_lenses.get(func) {
         return Ok((apply_long_lens_rules(p, rules), span));
@@ -728,15 +858,15 @@ fn apply_lens(
 
 /// Evaluate a `weighted_choice [(p1, x1), (p2, x2), ...]` expression.
 /// The items are expected to be tuple expressions `(weight, value)`;
-/// the evaluator draws one entry with a seeded RNG derived from the
-/// current voice name so the same source program always produces the
-/// same pattern.
+/// the evaluator draws one entry from the current voice's hierarchical
+/// draw-site path.
 fn eval_weighted_choice(
     items: &[Expr],
+    label: Option<&str>,
+    span: Option<Span>,
     env: &PatternEnv,
 ) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
-    use rand::{RngExt, SeedableRng};
-    use std::hash::{Hash, Hasher};
+    use rand::RngExt;
 
     let mut pairs: Vec<(f64, &Expr)> = Vec::with_capacity(items.len());
     for item in items {
@@ -753,10 +883,7 @@ fn eval_weighted_choice(
     if pairs.is_empty() {
         return Ok((Pattern::empty(""), Ticks::from(env.bars) * env.bar_ticks()));
     }
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    env.voice_name.hash(&mut hasher);
-    let seed = hasher.finish();
-    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(seed);
+    let mut rng = env.draw_path("weighted_choice", label, span).rng();
     let weights: Vec<f64> = pairs.iter().map(|(w, _)| *w).collect();
     let total: f64 = weights.iter().sum::<f64>().max(f64::EPSILON);
     let pick = rng.random::<f64>() * total;
@@ -776,9 +903,11 @@ fn eval_pattern_expr_with_extra_bindings(
     extra_name: &str,
     pattern: &Pattern<MidiEvent>,
     span: Ticks,
+    seed_path: SeedPath,
 ) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
     let mut bindings = base.bindings.clone();
     bindings.insert(extra_name.to_owned(), (pattern.clone(), span));
+    let seed_sites = stochastic_site_spans(expr);
     let env = PatternEnv {
         bindings: &bindings,
         lens_env: base.lens_env,
@@ -788,6 +917,9 @@ fn eval_pattern_expr_with_extra_bindings(
         cycle: base.cycle.clone(),
         channel: base.channel,
         voice_name: base.voice_name.clone(),
+        seed_path,
+        seed_sites: &seed_sites,
+        seed_occurrence: base.seed_occurrence,
     };
     eval_pattern_expr(expr, &env)
 }
@@ -795,11 +927,11 @@ fn eval_pattern_expr_with_extra_bindings(
 fn apply_function(
     name: &str,
     args: &[Expr],
+    kwargs: &[crate::ast::KwArg],
     span: Option<Span>,
     env: &PatternEnv,
 ) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
-    use rand::{RngExt, SeedableRng};
-    use std::hash::{Hash, Hasher};
+    use rand::RngExt;
     match name {
         "rest" => {
             let bars = expect_i32(args.first(), name)?;
@@ -833,8 +965,8 @@ fn apply_function(
         }
         "random" => {
             // `random([lo, hi])` picks one element from a list with
-            // uniform probability, seeded from the enclosing voice
-            // name. Argument-less form: `random()` returns an empty
+            // uniform probability, seeded from the enclosing voice's
+            // draw-site path. Argument-less form: `random()` returns an empty
             // pattern (a *value* random would need a different
             // return type; the pattern-typed evaluator picks an
             // empty span). Two-arg form: `random(lo, hi)` picks one
@@ -844,13 +976,11 @@ fn apply_function(
             //   `random [ "60 62 64", "60 64 67" ]`
             // which is `Expr::Call { func: "random", args: [List{..}] }`.
             // Single-list form: pick uniformly from list items.
+            let (label, args) = stochastic_label(args, kwargs);
+            let mut rng = env.draw_path("random", label, span).rng();
             if args.len() == 1 {
                 if let Expr::ListExpr { items } = &args[0] {
                     let count = items.len().max(1);
-                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                    env.voice_name.hash(&mut hasher);
-                    "random".hash(&mut hasher);
-                    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(hasher.finish());
                     let pick = (rng.random::<f64>() * count as f64) as usize;
                     let pick = pick.min(count - 1);
                     return eval_pattern_expr(&items[pick], env);
@@ -858,10 +988,6 @@ fn apply_function(
             }
             // Multi-arg form: treat positional args as the choice set.
             if !args.is_empty() {
-                let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                env.voice_name.hash(&mut hasher);
-                "random".hash(&mut hasher);
-                let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(hasher.finish());
                 let pick = (rng.random::<f64>() * args.len() as f64) as usize;
                 let pick = pick.min(args.len() - 1);
                 return eval_pattern_expr(&args[pick], env);
@@ -899,8 +1025,8 @@ fn apply_function(
             // `probability(p, body)` evaluates `body` with probability
             // `p` (clamped to `[0, 1]`); otherwise returns an empty
             // pattern of the same span as `body` would have produced.
-            // The Bernoulli draw is seeded from the voice name so the
-            // pattern is deterministic per program.
+            // The Bernoulli draw is seeded from the voice's draw-site path.
+            let (label, args) = stochastic_label(args, kwargs);
             if args.len() < 2 {
                 return Err(ScheduleError::BadArg {
                     func: name.to_owned(),
@@ -909,10 +1035,7 @@ fn apply_function(
                 });
             }
             let p = eval_numeric_const(&args[0]).unwrap_or(0.0).clamp(0.0, 1.0);
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            env.voice_name.hash(&mut hasher);
-            "probability".hash(&mut hasher);
-            let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(hasher.finish());
+            let mut rng = env.draw_path("probability", label, span).rng();
             let draw = rng.random::<f64>();
             if draw < p {
                 eval_pattern_expr(&args[1], env)
@@ -926,6 +1049,25 @@ fn apply_function(
             span,
         }),
     }
+}
+
+fn stochastic_label<'a>(
+    args: &'a [Expr],
+    kwargs: &'a [crate::ast::KwArg],
+) -> (Option<&'a str>, &'a [Expr]) {
+    if let Some(Expr::Symbol { name }) = args.first() {
+        return (Some(name.as_str()), &args[1..]);
+    }
+    let label = kwargs
+        .iter()
+        .find(|kw| kw.key == "label")
+        .and_then(|kw| match &kw.value {
+            Expr::Symbol { name }
+            | Expr::Identifier { name, .. }
+            | Expr::StringLit { value: name } => Some(name.as_str()),
+            _ => None,
+        });
+    (label, args)
 }
 
 fn expect_i32(arg: Option<&Expr>, func: &str) -> Result<i32, ScheduleError> {
@@ -1027,6 +1169,7 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
     let mut tuning: Option<String> = None;
     let mut meter: Option<(u32, u32)> = None;
     let mut cycle = standard_cycle(ppq);
+    let mut root_seed = 0_u64;
     let mut swing: Option<f64> = None;
     let mut root = String::new();
     let mut title = String::new();
@@ -1093,6 +1236,11 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                             got: render_expr(value),
                         })?;
                 }
+                "@seed" => {
+                    root_seed = expect_u64(value).ok_or_else(|| ScheduleError::BadSeed {
+                        got: render_expr(value),
+                    })?;
+                }
                 "@key" => key = expect_string(value).unwrap_or_default(),
                 "@scale" => scale = expect_string(value).unwrap_or_default(),
                 "@tuning" => {
@@ -1146,6 +1294,8 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 _ => {}
             },
             Stmt::LetDecl { name, value, .. } => {
+                let seed_occurrence = Cell::new(0);
+                let seed_sites = stochastic_site_spans(value);
                 let env = PatternEnv {
                     bindings: &bindings,
                     lens_env: &lens_env,
@@ -1155,6 +1305,9 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     cycle: cycle.clone(),
                     channel: 0,
                     voice_name: name.clone(),
+                    seed_path: voice_seed_path(root_seed, name),
+                    seed_sites: &seed_sites,
+                    seed_occurrence: &seed_occurrence,
                 };
                 let (pattern, span) = eval_pattern_expr(value, &env)?;
                 bindings.insert(name.clone(), (pattern, span));
@@ -1180,6 +1333,9 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 );
             }
             Stmt::CueDecl { name, trigger, .. } => {
+                let seed_occurrence = Cell::new(0);
+                let seed_sites = stochastic_site_spans(trigger);
+                let voice_name = format!("cue-trigger:{name}");
                 let env = PatternEnv {
                     bindings: &bindings,
                     lens_env: &lens_env,
@@ -1188,7 +1344,10 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     ppq,
                     cycle: cycle.clone(),
                     channel: 0,
-                    voice_name: format!("cue-trigger:{name}"),
+                    seed_path: voice_seed_path(root_seed, &voice_name),
+                    voice_name,
+                    seed_sites: &seed_sites,
+                    seed_occurrence: &seed_occurrence,
                 };
                 // The trigger expression must evaluate to a pattern;
                 // forms that don't (numbers, identifiers without
@@ -1197,6 +1356,9 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                 cue_triggers.insert(name.clone(), pattern);
             }
             Stmt::OnCueDecl { name, body, .. } => {
+                let seed_occurrence = Cell::new(0);
+                let seed_sites = stochastic_site_spans(body);
+                let voice_name = format!("cue:{name}");
                 let env = PatternEnv {
                     bindings: &bindings,
                     lens_env: &lens_env,
@@ -1205,7 +1367,10 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     ppq,
                     cycle: cycle.clone(),
                     channel: 0,
-                    voice_name: format!("cue:{name}"),
+                    seed_path: voice_seed_path(root_seed, &voice_name),
+                    voice_name,
+                    seed_sites: &seed_sites,
+                    seed_occurrence: &seed_occurrence,
                 };
                 let (pattern, _span) = eval_pattern_expr(body, &env)?;
                 cues.entry(name.clone())
@@ -1238,6 +1403,8 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     voices.insert(name.clone(), Pattern::empty(""));
                     continue;
                 }
+                let seed_occurrence = Cell::new(0);
+                let seed_sites = stochastic_site_spans(body);
                 let env = PatternEnv {
                     bindings: &bindings,
                     lens_env: &lens_env,
@@ -1247,6 +1414,9 @@ pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
                     cycle: cycle.clone(),
                     channel,
                     voice_name: name.clone(),
+                    seed_path: voice_seed_path(root_seed, name),
+                    seed_sites: &seed_sites,
+                    seed_occurrence: &seed_occurrence,
                 };
                 let (pattern, _span) = eval_pattern_expr(body, &env)?;
                 // Re-stamp the pattern's events with the bus channel so
@@ -1606,6 +1776,43 @@ fn expect_f64(e: &Expr) -> Option<f64> {
     }
 }
 
+fn expect_u64(e: &Expr) -> Option<u64> {
+    let Expr::Number {
+        value, is_float, ..
+    } = e
+    else {
+        return None;
+    };
+    let valid = !*is_float
+        && value.is_finite()
+        && *value >= 0.0
+        && value.fract() == 0.0
+        && *value < u64::MAX as f64;
+    valid.then_some(*value as u64)
+}
+
+fn voice_seed_path(root: u64, voice_name: &str) -> SeedPath {
+    SeedPath::root(root).child(SeedLabel::Name(voice_name.to_owned()))
+}
+
+fn stochastic_site_spans(expr: &Expr) -> Vec<u32> {
+    fn visit(expr: &Expr, spans: &mut Vec<u32>) {
+        match expr {
+            Expr::Call { span, .. } | Expr::WeightedChoice { span, .. } if !span.is_empty() => {
+                spans.push(span.start);
+            }
+            _ => {}
+        }
+        for child in crate::lens_laws::expr_children(expr) {
+            visit(child, spans);
+        }
+    }
+
+    let mut spans = Vec::new();
+    visit(expr, &mut spans);
+    spans
+}
+
 fn expect_meter(e: &Expr) -> Option<(Vec<u32>, u32)> {
     match e {
         Expr::Fraction {
@@ -1781,6 +1988,7 @@ fn expr_form_tag(e: &Expr) -> &'static str {
         Expr::LoopForever { .. } => "loop",
         Expr::Cycle { .. } => "cycle",
         Expr::WeightedChoice { .. } => "weighted_choice",
+        Expr::Seed { .. } => "seed",
         Expr::RecordExpr { .. } => "record",
     }
 }
@@ -2240,6 +2448,166 @@ mod tests {
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
         assert_eq!(pat.events().len(), 4);
+    }
+
+    #[test]
+    fn repeated_user_lens_calls_get_distinct_stochastic_paths() {
+        fn starts(pipe: &str) -> Vec<Ticks> {
+            let source = format!(
+                "@seed 17\nlens wobble = __in__ |> humanize(20, 0)\nvoice v on drums = \"60 61 62 63\"{pipe}\n"
+            );
+            schedule(&parse(&source).unwrap())
+                .unwrap()
+                .voices
+                .remove("v")
+                .unwrap()
+                .events()
+                .iter()
+                .map(MidiEvent::start_tick)
+                .collect()
+        }
+
+        let untouched = starts("");
+        let once = starts(" |> wobble");
+        let twice = starts(" |> wobble |> wobble");
+        assert!(untouched.iter().zip(&once).any(|(base, one)| base != one));
+        assert!(
+            untouched
+                .iter()
+                .zip(&once)
+                .zip(&twice)
+                .skip(1)
+                .any(|((base, one), two)| two - base != 2 * (one - base)),
+            "the second user-lens invocation reused the first invocation's random stream"
+        );
+    }
+
+    #[test]
+    fn explicit_seed_rebases_user_lens_and_compose_subtrees() {
+        fn render(root: u64, pipe: &str) -> Vec<(Ticks, u8)> {
+            let source = format!(
+                "@seed {root}\nlens wobble = __in__ |> humanize(20, 8)\nvoice v on synth = \"60 61 62 63\"{pipe}\n"
+            );
+            schedule(&parse(&source).unwrap())
+                .unwrap()
+                .voices
+                .remove("v")
+                .unwrap()
+                .events()
+                .iter()
+                .map(|event| (event.start_tick(), event.velocity()))
+                .collect()
+        }
+
+        assert_eq!(
+            render(1, " |> wobble(seed=23)"),
+            render(999, " |> wobble(seed=23)")
+        );
+        assert_eq!(
+            render(
+                1,
+                " |> compose(humanize(20, 8), noise(:velocity, 5), seed=23)"
+            ),
+            render(
+                999,
+                " |> compose(humanize(20, 8), noise(:velocity, 5), seed=23)"
+            )
+        );
+    }
+
+    #[test]
+    fn weighted_choice_sites_are_not_forced_to_the_same_branch() {
+        let mut found_independent_draw = false;
+        for seed in 0..128 {
+            let source = format!(
+                "@seed {seed}\nvoice v on synth = weighted_choice [(1, \"60\"), (1, \"61\")] >> weighted_choice [(1, \"60\"), (1, \"61\")]\n"
+            );
+            let pattern = schedule(&parse(&source).unwrap())
+                .unwrap()
+                .voices
+                .remove("v")
+                .unwrap();
+            let pitches: Vec<_> = pattern.events().iter().map(MidiEvent::pitch).collect();
+            assert_eq!(pitches.len(), 2);
+            if pitches[0] != pitches[1] {
+                found_independent_draw = true;
+                break;
+            }
+        }
+        assert!(
+            found_independent_draw,
+            "distinct weighted_choice occurrences stayed perfectly correlated"
+        );
+    }
+
+    #[test]
+    fn root_seed_reproduces_and_changes_stochastic_voice() {
+        fn render(seed: u64) -> Pattern<MidiEvent> {
+            let source = format!(
+                "@seed {seed}\nvoice v on synth = random([\"60\", \"61\", \"62\", \"63\"])\n"
+            );
+            schedule(&parse(&source).unwrap())
+                .unwrap()
+                .voices
+                .remove("v")
+                .unwrap()
+        }
+
+        assert_eq!(render(7).events(), render(7).events());
+        let baseline = render(7);
+        assert!(
+            (8..64).any(|seed| render(seed).events() != baseline.events()),
+            "changing the piece root never changed the stochastic voice"
+        );
+    }
+
+    #[test]
+    fn explicit_draw_label_is_stable_when_an_earlier_site_is_inserted() {
+        let alone = parse(
+            "@seed 9\nvoice v on synth = weighted_choice :fills [(1, \"60\"), (1, \"67\")]\n",
+        )
+        .unwrap();
+        let preceded = parse(
+            "@seed 9\nvoice v on synth = random([\"48\", \"49\"]) >> weighted_choice :fills [(1, \"60\"), (1, \"67\")]\n",
+        )
+        .unwrap();
+        let alone_pitch = schedule(&alone).unwrap().voices["v"].events()[0].pitch();
+        let preceded_pitch = schedule(&preceded).unwrap().voices["v"].events()[1].pitch();
+        assert_eq!(alone_pitch, preceded_pitch);
+    }
+
+    #[test]
+    fn seed_block_rebases_nested_stochastic_draws() {
+        let source = concat!(
+            "@seed 3\n",
+            "voice v on synth = seed :take2 do\n",
+            "    yield random([\"60\", \"67\"])\n",
+        );
+        let first = schedule(&parse(source).unwrap()).unwrap();
+        let second = schedule(&parse(source).unwrap()).unwrap();
+        assert_eq!(first.voices["v"].events(), second.voices["v"].events());
+    }
+
+    #[test]
+    fn lens_seed_kwarg_preserves_positional_seed_stream() {
+        let positional =
+            parse("voice v on synth = \"60 62 64 65\" |> humanize(10, 5, 7)\n").unwrap();
+        let keyword =
+            parse("voice v on synth = \"60 62 64 65\" |> humanize(10, 5, seed=7)\n").unwrap();
+        let positional = schedule(&positional).unwrap();
+        let keyword = schedule(&keyword).unwrap();
+        assert_eq!(
+            positional.voices["v"].events(),
+            keyword.voices["v"].events()
+        );
+    }
+
+    #[test]
+    fn unseeded_stochastic_lens_is_path_deterministic() {
+        let source = "@seed 11\nvoice v on synth = \"60 62 64 65\" |> noise(:velocity, 8)\n";
+        let first = schedule(&parse(source).unwrap()).unwrap();
+        let second = schedule(&parse(source).unwrap()).unwrap();
+        assert_eq!(first.voices["v"].events(), second.voices["v"].events());
     }
 
     #[test]

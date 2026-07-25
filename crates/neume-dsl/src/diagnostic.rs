@@ -217,6 +217,12 @@ impl Diagnostic {
                 path,
                 "the default is `@ppq 480`; common values are 96, 192, 480, 960",
             ),
+            ScheduleError::BadSeed { got } => Self::scaffold_with_hint(
+                DiagnosticCode("E_BAD_SEED"),
+                format!("`@seed` requires a non-negative integer, got `{got}`"),
+                path,
+                "use a non-negative integer such as `@seed 42`",
+            ),
             ScheduleError::BadMeter { got } => Self::scaffold_with_hint(
                 DiagnosticCode("E_BAD_METER"),
                 format!("`@meter` requires a positive representable meter, got `{got}`"),

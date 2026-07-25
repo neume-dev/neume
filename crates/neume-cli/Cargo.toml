@@ -34,6 +34,8 @@ neume-output  = { path = "../neume-output" }
 neume-rt      = { path = "../neume-rt" }
 neume-synth   = { path = "../neume-synth" }
 clap          = { workspace = true }
+clap_complete = "4"
+clap_mangen   = "0.2"
 ctrlc         = "3"
 cpal          = { workspace = true }
 hound         = { workspace = true }

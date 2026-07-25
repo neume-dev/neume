@@ -45,6 +45,7 @@ pub struct ChannelPool {
     channels: Vec<u8>,
     bend_range_semitones: f32,
     cursor: usize,
+    exclusive_notes: bool,
 }
 
 impl ChannelPool {
@@ -76,6 +77,7 @@ impl ChannelPool {
             channels: unique,
             bend_range_semitones: 2.0,
             cursor: 0,
+            exclusive_notes: false,
         })
     }
 
@@ -116,6 +118,15 @@ impl ChannelPool {
     #[must_use]
     pub fn bend_range(&self) -> f32 {
         self.bend_range_semitones
+    }
+
+    /// Require every overlapping note to occupy its own channel.
+    ///
+    /// The default allocator may share a channel when all sounding notes have
+    /// the same bend. MPE output enables this mode to retain independent
+    /// per-note expression even when two notes begin at the same pitch.
+    pub fn set_exclusive_notes(&mut self, exclusive: bool) {
+        self.exclusive_notes = exclusive;
     }
 }
 
@@ -273,10 +284,14 @@ fn allocate_channel(
     pool: &mut ChannelPool,
 ) -> Option<u8> {
     let compatible = |channel| {
-        active
-            .iter()
-            .filter(|note| note.channel == channel)
-            .all(|note| note.bend == bend)
+        if pool.exclusive_notes {
+            !active.iter().any(|note| note.channel == channel)
+        } else {
+            active
+                .iter()
+                .filter(|note| note.channel == channel)
+                .all(|note| note.bend == bend)
+        }
     };
 
     if pool.channels.contains(&preferred) && compatible(preferred) {

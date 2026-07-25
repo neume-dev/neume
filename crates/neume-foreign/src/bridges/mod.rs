@@ -11,6 +11,7 @@ pub mod abc;
 pub mod csound;
 pub mod lilypond;
 pub mod lilypond_emit;
+mod score_import;
 pub mod supercollider;
 pub mod tidal;
 pub mod tidal_controls;
@@ -26,6 +27,7 @@ pub use lilypond::{
 pub use lilypond_emit::{
     annotated_pattern_to_lilypond, articulation_to_lilypond_marks, pattern_to_lilypond,
 };
+pub use score_import::{ImportedScore, ImportedVoice, musicxml_to_pattern, smf_to_patterns};
 pub use supercollider::supercollider_to_synthdefs;
 pub use tidal::tidal_to_patterns;
 pub use tidal_controls::{

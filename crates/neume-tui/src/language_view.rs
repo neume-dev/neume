@@ -32,6 +32,9 @@ pub fn label(view: LanguageView) -> &'static str {
         LanguageView::Csound => "Csound",
         LanguageView::TidalMini => "Tidal mini-notation",
         LanguageView::Tidal => "Tidal Cycles",
+        LanguageView::MusicXml => "MusicXML score",
+        LanguageView::Smf => "Standard MIDI File",
+        LanguageView::Scl => "Scala tuning (.scl)",
     }
 }
 
@@ -141,5 +144,12 @@ mod tests {
         let count = labels.len();
         labels.dedup();
         assert_eq!(labels.len(), count, "every view label must be unique");
+    }
+
+    #[test]
+    fn imported_format_labels_are_truthful() {
+        assert_eq!(label(Language::MusicXml), "MusicXML score");
+        assert_eq!(label(Language::Smf), "Standard MIDI File");
+        assert_eq!(label(Language::Scl), "Scala tuning (.scl)");
     }
 }

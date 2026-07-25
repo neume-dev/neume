@@ -18,6 +18,9 @@ use crate::CliError;
 pub struct MetaArgs {
     /// Path to a `.neu` source file.
     pub file: PathBuf,
+    /// Emit the tempo map as machine-readable JSON.
+    #[arg(long = "json")]
+    pub json: bool,
 }
 
 /// Parse `args.file` and print its tempo automation map. Returns the
@@ -29,8 +32,19 @@ pub fn run(args: &MetaArgs) -> Result<(), CliError> {
         neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
         other => CliError::FromProgram(other.to_string()),
     })?;
-    print!("{}", render_tempo_map(&session.tempo_map));
+    if args.json {
+        println!("{}", render_tempo_map_json(&session.tempo_map)?);
+    } else {
+        print!("{}", render_tempo_map(&session.tempo_map));
+    }
     Ok(())
+}
+
+/// Serialize the stable machine-readable tempo-map schema.
+pub fn render_tempo_map_json(
+    map: &neume_live::session::SessionTempoMap,
+) -> Result<String, CliError> {
+    Ok(serde_json::to_string_pretty(map)?)
 }
 
 /// Pure-function renderer the tests can snapshot.
@@ -104,5 +118,22 @@ mod tests {
             s.contains("ramp -> 140 at tick 30720 (curve ease-in-out)"),
             "{s}"
         );
+    }
+
+    #[test]
+    fn json_schema_has_ppq_and_points_array() {
+        let map = SessionTempoMap {
+            ppq: 960,
+            points: vec![SessionTempoPoint {
+                tick: 0,
+                bpm: 92.0,
+                ramp: None,
+            }],
+        };
+        let value: serde_json::Value =
+            serde_json::from_str(&render_tempo_map_json(&map).unwrap()).unwrap();
+        assert_eq!(value["ppq"], 960);
+        assert!(value["points"].is_array());
+        assert!(value["points"][0]["ramp"].is_null());
     }
 }

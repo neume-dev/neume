@@ -482,8 +482,22 @@ pub enum Expr {
     /// selection; semantics in the Probabilistic sub-Theory).
     #[serde(rename = "weighted_choice")]
     WeightedChoice {
+        /// Source range of the stochastic draw site.
+        #[serde(skip)]
+        span: Span,
+        /// Optional edit-stable draw-site label.
+        #[serde(default)]
+        label: Option<String>,
         /// Items, expected to be `(weight, value)` tuples.
         items: Vec<Expr>,
+    },
+    /// `seed :label do ...` rebases stochastic draws in `body`.
+    #[serde(rename = "seed")]
+    Seed {
+        /// Edit-stable subtree label.
+        label: String,
+        /// Expression evaluated beneath the rebased path.
+        body: Box<Expr>,
     },
     /// `Name { field = value, ... }` record constructor.
     #[serde(rename = "record")]
@@ -506,6 +520,7 @@ impl Expr {
             Self::Identifier { span, .. }
             | Self::Pipe { span, .. }
             | Self::Call { span, .. }
+            | Self::WeightedChoice { span, .. }
             | Self::QualifiedIdent { span, .. }
             | Self::RecordExpr { span, .. } => Some(*span),
             _ => None,
@@ -2073,7 +2088,17 @@ mod tests {
     #[test]
     fn expr_weighted_choice_round_trips() {
         round_trip(&Expr::WeightedChoice {
+            span: Span::default(),
+            label: None,
             items: vec![ident("a"), ident("b")],
+        });
+    }
+
+    #[test]
+    fn expr_seed_round_trips() {
+        round_trip(&Expr::Seed {
+            label: "take2".into(),
+            body: Box::new(ident("phrase")),
         });
     }
 

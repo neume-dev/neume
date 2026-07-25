@@ -74,6 +74,7 @@ pub fn extract_voice_spans_for_language(
         Language::TidalMini => single_anonymous_voice_span(src),
         Language::Tidal => tidal_voice_spans(src),
         Language::Lilypond => lilypond_voice_spans(src),
+        Language::MusicXml | Language::Smf | Language::Scl => Vec::new(),
     }
 }
 
@@ -103,6 +104,7 @@ pub fn extract_voice_event_spans_for_language(language: Language, src: &str) -> 
         Language::Csound => marker_comment_event_spans(language, src, &["comment"], ";"),
         Language::Abc => marker_comment_event_spans(language, src, &["noCommentText"], ""),
         Language::Lilypond => lilypond_voice_event_spans(src),
+        Language::MusicXml | Language::Smf | Language::Scl => VoiceEventSpans::new(),
     }
 }
 

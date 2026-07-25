@@ -14,6 +14,7 @@
 //!
 //! `--scene NAME`, `--loop`, `--no-loop` override these defaults.
 
+use std::io::{IsTerminal, Write as _};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -144,6 +145,11 @@ enum AuditionMode {
 
 /// Dispatch entry point.
 pub fn run(args: &PlayArgs) -> Result<(), CliError> {
+    run_with_output(args, false, false)
+}
+
+/// Dispatch with global progress-output controls.
+pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<(), CliError> {
     if args.list_devices {
         list_devices();
         return Ok(());
@@ -316,6 +322,8 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
             &plugin_diagnostics,
             &wav_path,
             args.render_seconds,
+            quiet,
+            verbose,
         );
     }
 
@@ -329,7 +337,7 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         }
     }
 
-    println!(
+    eprintln!(
         "neume play: device sample rate {} Hz, {} channels, built-in synth {}",
         runtime.sample_rate(),
         runtime.channels(),
@@ -337,11 +345,11 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
     );
     let ports = runtime.external_midi_ports();
     if ports.is_empty() {
-        println!("neume play: external MIDI ports: (none)");
+        eprintln!("neume play: external MIDI ports: (none)");
     } else {
-        println!("neume play: external MIDI ports: {}", ports.join(", "));
+        eprintln!("neume play: external MIDI ports: {}", ports.join(", "));
     }
-    println!("neume play: mode {}", describe_mode(mode));
+    eprintln!("neume play: mode {}", describe_mode(mode));
     print_plugin_banner(
         &plugin_track_names,
         param_mapping_count,
@@ -360,7 +368,7 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
             if !plan.album.is_empty() {
                 meta_parts.push(format!("({})", plan.album));
             }
-            println!("neume play: {}", meta_parts.join(" "));
+            eprintln!("neume play: {}", meta_parts.join(" "));
         }
         let auto_cues = plan.cue_triggers.len();
         let manual_cues = plan.cues.len();
@@ -372,12 +380,12 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
             .filter(|p| p.theory_override.is_some())
             .count();
         if auto_cues + manual_cues + lfo_count + auto_count + overrides > 0 {
-            println!(
+            eprintln!(
                 "neume play: cues {manual_cues} ({auto_cues} auto-fire), modulations {lfo_count}, automations {auto_count}, theory overrides {overrides}",
             );
         }
     }
-    println!("neume play: press Ctrl-C to stop");
+    eprintln!("neume play: press Ctrl-C to stop");
 
     // Drop quantize so a scene-launch fires at tick 0 rather than
     // waiting for the next bar boundary. Arrangement clips have
@@ -391,7 +399,7 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
         }
         AuditionMode::SceneLoop { scene_index } | AuditionMode::SceneOnce { scene_index } => {
             runtime.launch_scene(scene_index);
-            println!("neume play: launched scene {scene_index}");
+            eprintln!("neume play: launched scene {scene_index}");
         }
     }
 
@@ -403,19 +411,33 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
     .map_err(|e| CliError::Io(std::io::Error::other(format!("ctrl-c handler: {e}"))))?;
 
     let mut last_block_count = 0_usize;
+    let stderr_is_tty = std::io::stderr().is_terminal();
+    let mut status_line_open = false;
     while !stop_flag.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(250));
         let snap = runtime.snapshot();
         if snap.block_count != last_block_count {
             last_block_count = snap.block_count;
-            println!(
-                "  tick {:>8} | bpm {:>6.2} | voices {:>2} | peak L {:.2} R {:.2}",
-                snap.transport_tick, snap.bpm, snap.voice_count, snap.peak_l, snap.peak_r,
-            );
+            if verbose {
+                eprintln!(
+                    "tick {:>8} | bpm {:>6.2} | voices {:>2} | peak L {:.2} R {:.2}",
+                    snap.transport_tick, snap.bpm, snap.voice_count, snap.peak_l, snap.peak_r,
+                );
+            } else if stderr_is_tty && !quiet {
+                eprint!(
+                    "\rtick {:>8} | bpm {:>6.2} | voices {:>2} | peak L {:.2} R {:.2}",
+                    snap.transport_tick, snap.bpm, snap.voice_count, snap.peak_l, snap.peak_r,
+                );
+                let _ = std::io::stderr().flush();
+                status_line_open = true;
+            }
         }
     }
 
-    println!("\nneume play: stopping...");
+    if status_line_open {
+        eprintln!();
+    }
+    eprintln!("neume play: stopping...");
     runtime.stop();
     std::thread::sleep(Duration::from_millis(150));
     runtime.shutdown();
@@ -691,17 +713,17 @@ fn print_plugin_banner(
 ) {
     if plugin_tracks.is_empty() {
         if !diagnostics.is_empty() {
-            println!("neume play: plugin instruments: (none loaded)");
+            eprintln!("neume play: plugin instruments: (none loaded)");
         }
     } else {
         let summary: Vec<String> = plugin_tracks
             .iter()
             .map(|(track, name, vendor)| format!("{track} -> `{name}` ({vendor})"))
             .collect();
-        println!("neume play: plugin instruments: {}", summary.join(", "));
+        eprintln!("neume play: plugin instruments: {}", summary.join(", "));
     }
     if param_mapping_count > 0 {
-        println!("neume play: live parameter automations: {param_mapping_count}",);
+        eprintln!("neume play: live parameter automations: {param_mapping_count}");
     }
     for d in diagnostics {
         eprintln!("neume play: plugin diagnostic: {}", d.summary());
@@ -724,6 +746,8 @@ fn run_render_to_wav(
     diagnostics: &[neume_live::PluginDiagnostic],
     wav_path: &std::path::Path,
     user_seconds: Option<f32>,
+    quiet: bool,
+    verbose: bool,
 ) -> Result<(), CliError> {
     const SAMPLE_RATE: u32 = 48_000;
     const FRAMES_PER_BLOCK: u32 = 512;
@@ -757,7 +781,7 @@ fn run_render_to_wav(
     };
     let total_frames = (f64::from(seconds) * f64::from(SAMPLE_RATE)).ceil() as u64;
 
-    println!(
+    eprintln!(
         "neume play: offline render -> {} ({:.2} s @ {} Hz, {} frames)",
         wav_path.display(),
         seconds,
@@ -766,20 +790,27 @@ fn run_render_to_wav(
     );
     print_plugin_banner(plugin_tracks, param_mapping_count, diagnostics);
 
-    let samples = neume_live::runtime::render_offline(
+    let mut progress = crate::progress::ProgressReporter::new(
+        "neume play: rendering",
+        quiet,
+        verbose,
+        SAMPLE_RATE,
+    );
+    let samples = neume_live::runtime::render_offline_with_progress(
         session,
         plugins,
         options,
         SAMPLE_RATE,
         FRAMES_PER_BLOCK,
         total_frames,
+        &mut |done, total| progress.update(done, total),
     )
     .map_err(|e| map_runtime_err(&e))?;
 
     neume_live::runtime::write_stereo_wav(wav_path, &samples, SAMPLE_RATE)?;
 
     let (peak, rms) = peak_and_rms(&samples);
-    println!("neume play: render complete; peak {peak:.4}, rms {rms:.4}");
+    eprintln!("neume play: render complete; peak {peak:.4}, rms {rms:.4}");
     Ok(())
 }
 
@@ -882,7 +913,8 @@ mod tests {
             "8",
         ])
         .unwrap();
-        let (Command::Play(canonical), Command::Play(legacy)) = (canonical.command, legacy.command)
+        let (Some(Command::Play(canonical)), Some(Command::Play(legacy))) =
+            (canonical.command, legacy.command)
         else {
             panic!("expected play commands");
         };
@@ -908,7 +940,7 @@ mod tests {
             "song.neume-project",
         ])
         .unwrap();
-        let (Command::SaveProject(canonical), Command::SaveProject(legacy)) =
+        let (Some(Command::SaveProject(canonical)), Some(Command::SaveProject(legacy))) =
             (canonical.command, legacy.command)
         else {
             panic!("expected save-project commands");

@@ -1,6 +1,7 @@
 //! Humanization: random timing and velocity jitter.
 
 use neume_core::{MidiEvent, Pattern};
+use neume_stoch::{SeedLabel, SeedPath};
 
 use crate::common::LensTarget;
 use crate::noise::uniform_noise;
@@ -35,6 +36,45 @@ pub fn humanize(
     out
 }
 
+/// Apply humanization using isolated onset and velocity seed subtrees.
+///
+/// This is the path-derived form used for an unseeded DSL lens. The public
+/// integer-seeded [`humanize`] function retains its established byte stream.
+#[must_use]
+pub fn humanize_from_path(
+    pattern: &Pattern<MidiEvent>,
+    timing_ticks: u32,
+    velocity: u32,
+    path: &SeedPath,
+) -> Pattern<MidiEvent> {
+    if timing_ticks == 0 && velocity == 0 {
+        return pattern.clone();
+    }
+    let onset_seed = path.child(SeedLabel::Name("onset".to_owned())).draw_u64();
+    let velocity_seed = path
+        .child(SeedLabel::Name("velocity".to_owned()))
+        .draw_u64();
+
+    let mut out = pattern.clone();
+    if timing_ticks > 0 {
+        out = uniform_noise(
+            &out,
+            LensTarget::Onset,
+            f64::from(timing_ticks),
+            Some(onset_seed),
+        );
+    }
+    if velocity > 0 {
+        out = uniform_noise(
+            &out,
+            LensTarget::Velocity,
+            f64::from(velocity),
+            Some(velocity_seed),
+        );
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,6 +96,25 @@ mod tests {
         let a = humanize(&p, 10, 10, Some(7));
         let b = humanize(&p, 10, 10, Some(7));
         assert_eq!(a.events(), b.events());
+        let actual: Vec<_> = a
+            .events()
+            .iter()
+            .map(|event| (event.start_tick(), event.velocity()))
+            .collect();
+        assert_eq!(
+            actual,
+            vec![
+                (6, 73),
+                (232, 84),
+                (477, 70),
+                (710, 73),
+                (957, 75),
+                (1191, 81),
+                (1442, 80),
+                (1672, 83),
+            ],
+            "explicit seed 7 must retain its established ChaCha8 stream"
+        );
     }
 
     fn fixture() -> Pattern<MidiEvent> {

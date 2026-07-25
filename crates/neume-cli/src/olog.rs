@@ -34,11 +34,18 @@ pub struct OlogArgs {
 #[derive(Subcommand, Debug)]
 pub enum OlogAction {
     /// Emit Graphviz DOT for the olog to stdout.
+    #[command(
+        after_help = "EXAMPLES:\n  neume olog dot\n  neume olog dot --theories --root midi_event"
+    )]
     Dot(OlogDotArgs),
     /// Emit one concept id per line (lexicographically sorted).
+    #[command(after_help = "EXAMPLES:\n  neume olog concepts\n  neume olog concepts --theories")]
     Concepts(OlogScopeArgs),
     /// Emit the shortest directed concept path from `--from` to
     /// `--to`, one concept id per line. Empty stdout if no path.
+    #[command(
+        after_help = "EXAMPLES:\n  neume olog path --from composition --to midi_event\n  neume olog path --theories --from group --to identity"
+    )]
     Path(OlogPathArgs),
 }
 

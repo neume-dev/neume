@@ -480,7 +480,8 @@ fn eval_full(
             })
         }
         Expr::Commit { tag } => Ok(Value::Commit { tag: tag.clone() }),
-        Expr::WeightedChoice { items } => weighted_choice(env, items, rng, handlers),
+        Expr::WeightedChoice { items, .. } => weighted_choice(env, items, rng, handlers),
+        Expr::Seed { body, .. } => eval_full(env, body, rng, handlers),
         Expr::Cycle { body } => Ok(Value::Stream {
             forever: false,
             body: Arc::new(*body.clone()),

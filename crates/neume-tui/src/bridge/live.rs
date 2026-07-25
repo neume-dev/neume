@@ -267,8 +267,8 @@ pub fn channel() -> (CommandTx, CommandRx) {
 /// uniform command-bar reporting.
 ///
 /// This entry point is used by snapshot / view consumers that do not
-/// need plugin hosts (e.g. the AST inspector or mixer-peak vector
-/// sizing). Audio-thread consumers must use
+/// need plugin hosts (e.g. the AST inspector or static session
+/// metadata). Audio-thread consumers must use
 /// [`session_and_plugins_from_program`] so that VST3 / CLAP buses get
 /// their hosts wired and their `param ... = ...` mappings compiled.
 pub fn session_from_program(program: &Program, name: &str) -> Result<Session, anyhow::Error> {

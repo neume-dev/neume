@@ -831,7 +831,7 @@ impl App {
                         / f64::from(self.snapshot.transport.ppq.max(1))
                         / f64::from(self.snapshot.transport.beats_per_bar.max(1)),
                 });
-        // Update mixer peaks (master) and per-track playing state.
+        // Update per-track playing state.
         let mask = snap.tracks_playing;
         for (i, state) in self.snapshot.track_states.iter_mut().enumerate() {
             let bit = if i < 64 { (mask >> i) & 1 } else { 0 };
@@ -840,10 +840,6 @@ impl App {
             } else {
                 None
             };
-        }
-        if let Some((l, r)) = self.snapshot.mixer_peaks.first_mut() {
-            *l = snap.peak_l;
-            *r = snap.peak_r;
         }
         self.snapshot.voice_count = snap.voice_count;
         self.snapshot.master_lufs_momentary = snap.master_lufs_momentary;
@@ -1016,7 +1012,6 @@ impl App {
                 let session = Arc::new(session);
                 self.snapshot.session = Some(Arc::clone(&session));
                 self.snapshot.track_states = track_states_from_session(&session);
-                self.snapshot.mixer_peaks = vec![(0.0, 0.0); session.track_count()];
             }
             Err(err) => {
                 self.snapshot.push_message(err.to_string(), true);
@@ -1327,9 +1322,6 @@ impl App {
                     self.snapshot.track_states = track_states_from_session(&session);
                 }
                 self.snapshot.session = Some(session);
-                if self.snapshot.mixer_peaks.len() != count {
-                    self.snapshot.mixer_peaks = vec![(0.0, 0.0); count];
-                }
             }
             Err(err) => self.snapshot.push_message(err.to_string(), true),
         }
@@ -1569,6 +1561,46 @@ impl App {
         if self.preset_picker.is_some() {
             self.handle_preset_picker_key(key);
             return;
+        }
+        // While the scope is visible, plain w/a/t control its time
+        // window, amplitude scale, and trigger. Higher-priority modals
+        // above have already had first refusal, and all other keys
+        // continue to the global and workspace keymaps below.
+        if self.show_scope {
+            match (key.code, key.modifiers) {
+                (KeyCode::Char('w'), KeyModifiers::NONE) => {
+                    self.scope.cycle_window();
+                    self.snapshot.push_message(
+                        format!("scope window {}", self.scope.time_window.label()),
+                        false,
+                    );
+                    return;
+                }
+                (KeyCode::Char('a'), KeyModifiers::NONE) => {
+                    self.scope.toggle_amp_scale();
+                    self.snapshot.push_message(
+                        format!("scope scale {}", self.scope.amp_scale.label()),
+                        false,
+                    );
+                    return;
+                }
+                (KeyCode::Char('t'), KeyModifiers::NONE) => {
+                    self.scope.toggle_trigger();
+                    self.snapshot.push_message(
+                        format!(
+                            "scope trigger {}",
+                            if self.scope.trigger.enabled {
+                                "on"
+                            } else {
+                                "off"
+                            }
+                        ),
+                        false,
+                    );
+                    return;
+                }
+                _ => {}
+            }
         }
         // Esc dismisses overlay popups + the diagnostic pane.
         if matches!(key.code, KeyCode::Esc) {

@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 neume-core = { path = "../neume-core" }
+neume-stoch = { path = "../neume-stoch" }
 serde      = { workspace = true }
 rand       = { workspace = true }
 rand_chacha = { workspace = true }

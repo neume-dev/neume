@@ -208,11 +208,17 @@ fn expand_expr(
                 .map(|i| expand_expr(i, macros, depth + 1))
                 .collect::<Result<Vec<_>, _>>()?,
         },
-        Expr::WeightedChoice { items } => Expr::WeightedChoice {
+        Expr::WeightedChoice { span, label, items } => Expr::WeightedChoice {
+            span: *span,
+            label: label.clone(),
             items: items
                 .iter()
                 .map(|i| expand_expr(i, macros, depth + 1))
                 .collect::<Result<Vec<_>, _>>()?,
+        },
+        Expr::Seed { label, body } => Expr::Seed {
+            label: label.clone(),
+            body: Box::new(expand_expr(body, macros, depth + 1)?),
         },
         Expr::If {
             cond,
@@ -309,8 +315,14 @@ fn substitute(e: &Expr, bindings: &BTreeMap<String, Expr>) -> Expr {
         Expr::TupleExpr { items } => Expr::TupleExpr {
             items: items.iter().map(|i| substitute(i, bindings)).collect(),
         },
-        Expr::WeightedChoice { items } => Expr::WeightedChoice {
+        Expr::WeightedChoice { span, label, items } => Expr::WeightedChoice {
+            span: *span,
+            label: label.clone(),
             items: items.iter().map(|i| substitute(i, bindings)).collect(),
+        },
+        Expr::Seed { label, body } => Expr::Seed {
+            label: label.clone(),
+            body: Box::new(substitute(body, bindings)),
         },
         Expr::If {
             cond,

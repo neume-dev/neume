@@ -51,7 +51,7 @@ fn every_registered_language_parses_a_minimal_program_into_a_schema() {
 fn parse_emit_protolens_is_constructible_for_every_grammar() {
     let reg = Registry::global();
     let policy = LayoutPolicy::default();
-    for lang in Language::all() {
+    for lang in Language::grammar_all() {
         let res = reg.parse_emit_protolens(lang, &policy);
         assert!(
             res.is_ok(),

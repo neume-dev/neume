@@ -1,16 +1,21 @@
 //! `Lens` trait and `LensRegistry` for trait-based dispatch of pattern
 //! transformations.
 //!
-//! Replaces the historical 700-line textual `apply_lens` match in
-//! `crates/neume-dsl/src/schedule.rs` with a `HashMap<String, Arc<dyn Lens>>`
-//! lookup. Each built-in transformation registers as a `Lens` instance whose
-//! `apply` method parses its expected arguments from a `&[LensArg]` slice
-//! and returns the transformed pattern. User-defined short-form and
-//! long-form lenses are registered into the same registry at parse time;
-//! the DSL evaluator no longer needs to know about specific lens names.
+//! Each built-in transformation registers as a `Lens` instance whose `apply`
+//! method parses its expected arguments from a `&[LensArg]` slice and returns
+//! the transformed pattern. User-defined short-form and long-form lenses are
+//! registered into the same registry at parse time.
+//!
+//! Stochastic lenses without an explicit seed are deterministic under
+//! [`LensCtx::seed_path`]. This intentionally replaces their thread-random
+//! fallback. An explicit positional seed or `seed = N` keeps the direct
+//! integer-seeded stream, while path-derived calls are isolated by lens name
+//! and occurrence. Per-cycle expansion reserves [`SeedLabel::Index`] for the
+//! cycle number.
 
 use neume_core::ticks::Ticks;
 use neume_core::{CycleForm, MidiEvent, Pattern};
+use neume_stoch::{SeedLabel, SeedPath};
 use std::collections::HashMap;
 use std::sync::Arc;
 use thiserror::Error;
@@ -58,8 +63,14 @@ pub struct LensCtx {
     pub ppq: u32,
     /// Default MIDI channel for the current voice.
     pub channel: u8,
-    /// Voice name (for diagnostics and deterministic RNG seeding).
+    /// Voice name for diagnostics.
     pub voice_name: String,
+    /// Piece and voice seed prefix shared by stochastic lenses.
+    pub seed_path: SeedPath,
+    /// Statement-order occurrence of this lens application.
+    pub seed_occurrence: u64,
+    /// Explicit `seed = N` override supplied by the DSL call.
+    pub seed_override: Option<u64>,
 }
 
 impl LensCtx {
@@ -67,6 +78,32 @@ impl LensCtx {
     #[must_use]
     pub fn bar_ticks(&self) -> Ticks {
         self.cycle.cycle_ticks()
+    }
+
+    /// Derive the seed for one stochastic lens invocation.
+    ///
+    /// Explicit positional or keyword seeds retain their direct
+    /// `ChaCha8Rng::seed_from_u64` meaning. An unseeded lens is deterministic
+    /// under the piece seed and is isolated by lens name and occurrence.
+    #[must_use]
+    pub fn stochastic_seed(&self, lens_name: &str, positional: Option<u64>) -> u64 {
+        positional
+            .or(self.seed_override)
+            .unwrap_or_else(|| self.stochastic_path(lens_name).draw_u64())
+    }
+
+    /// Return whether this invocation has an explicit seed override.
+    #[must_use]
+    pub fn explicit_seed(&self, positional: Option<u64>) -> Option<u64> {
+        positional.or(self.seed_override)
+    }
+
+    /// Derive the hierarchical path for one stochastic lens invocation.
+    #[must_use]
+    pub fn stochastic_path(&self, lens_name: &str) -> SeedPath {
+        self.seed_path
+            .child(SeedLabel::Name(lens_name.to_owned()))
+            .child(SeedLabel::Index(self.seed_occurrence))
     }
 }
 

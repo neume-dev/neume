@@ -21,6 +21,7 @@ members = [
     "crates/neume-live",
     "crates/neume-output",
     "crates/neume-rt",
+    "crates/neume-stoch",
     "crates/neume-synth",
     "crates/neume-tui",
 ]

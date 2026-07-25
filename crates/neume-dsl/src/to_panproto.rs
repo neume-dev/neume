@@ -139,9 +139,13 @@ pub fn lower(expr: &Expr) -> PExpr {
         Expr::Pipe { left, right, .. } => prim_call_app("pipe", vec![lower(left), lower(right)]),
         Expr::Compose { left, right } => prim_call_app("compose", vec![lower(left), lower(right)]),
         Expr::Stack { left, right } => prim_call_app("stack", vec![lower(left), lower(right)]),
-        Expr::WeightedChoice { items } => PExpr::App(
+        Expr::WeightedChoice { items, .. } => PExpr::App(
             Box::new(PExpr::Var(Arc::from("weighted_choice"))),
             Box::new(PExpr::List(items.iter().map(lower).collect())),
+        ),
+        Expr::Seed { label, body } => prim_call_app(
+            "seed",
+            vec![PExpr::Lit(Literal::Str(label.clone())), lower(body)],
         ),
         Expr::Cycle { body } => PExpr::App(
             Box::new(PExpr::Var(Arc::from("cycle"))),

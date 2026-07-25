@@ -157,7 +157,7 @@ module.exports = grammar({
     directive_name: _ => choice(
       '@bpm', '@key', '@scale', '@swing', '@root',
       '@title', '@composer', '@album', '@ppq', '@bars', '@tuning',
-      '@cycle',
+      '@cycle', '@seed',
     ),
 
     // Additive-meter syntax is deliberately scoped to @meter. It is
@@ -794,12 +794,12 @@ module.exports = grammar({
     _expr: $ => choice(
       $.pipe_expr, $.compose_expr, $.stack_expr,
       $.binop_expr, $.unary_expr,
-      $.call_expr, $.field_expr, $.index_expr,
+      $.labeled_stochastic_call_expr, $.call_expr, $.field_expr, $.index_expr,
       $.if_expr, $.let_expr, $.match_expr, $.do_expr,
       $.quote_expr, $.at_expr,
       $.perform_expr, $.branch_expr, $.commit_expr,
       $.arc_expr, $.automate_expr, $.loop_expr, $.cycle_expr,
-      $.weighted_choice_expr,
+      $.weighted_choice_expr, $.seed_expr,
       $.record_expr,
       $._atom_expr,
     ),
@@ -839,7 +839,22 @@ module.exports = grammar({
 
     weighted_choice_expr: $ => prec.right(seq(
       'weighted_choice',
+      optional(field('label', $.symbol)),
       field('items', $.list_expr),
+    )),
+
+    labeled_stochastic_call_expr: $ => prec(PREC.call, seq(
+      field('func', choice('random', 'probability')),
+      optional(field('label', $.symbol)),
+      '(',
+      optional(field('args', commaSep1($._call_arg))),
+      ')',
+    )),
+
+    seed_expr: $ => prec.right(seq(
+      'seed',
+      field('label', $.symbol),
+      field('body', $.do_expr),
     )),
 
     // A lens chain may be written inline (`a |> b |> c`) or broken
@@ -890,7 +905,7 @@ module.exports = grammar({
     _call_arg: $ => choice($.kwarg, $._expr),
 
     kwarg: $ => prec(PREC.bind, seq(
-      field('key', $.identifier),
+      field('key', choice($.identifier, alias('seed', $.identifier))),
       '=',
       field('value', $._expr),
     )),
@@ -979,6 +994,9 @@ module.exports = grammar({
       $.mini_string, $.string,
       $.number_atom, $.pitch_atom, $.fraction,
       $.symbol, $.qualified_ident, $.identifier,
+      alias('seed', $.identifier),
+      alias('random', $.identifier),
+      alias('probability', $.identifier),
     ),
 
     paren_expr: $ => seq('(', $._expr, ')'),

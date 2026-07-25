@@ -36,7 +36,7 @@ use tree_sitter::{ParseOptions, Parser};
 /// `neume_dsl::walk::parse`.
 const PARSE_BUDGET: Duration = Duration::from_millis(500);
 
-/// Every DSL the workspace can parse / emit.
+/// Every source language and score format the workspace can parse and emit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
@@ -56,6 +56,12 @@ pub enum Language {
     /// Full Tidal Cycles: Haskell host language with embedded
     /// mini-notation strings.
     Tidal,
+    /// MusicXML partwise score interchange.
+    MusicXml,
+    /// Standard MIDI File score interchange.
+    Smf,
+    /// Scala tuning scale.
+    Scl,
 }
 
 impl Language {
@@ -70,12 +76,32 @@ impl Language {
             Self::Csound => "csound",
             Self::TidalMini => "tidal_mini",
             Self::Tidal => "haskell",
+            Self::MusicXml => "musicxml",
+            Self::Smf => "smf",
+            Self::Scl => "scl",
         }
     }
 
     /// All languages in canonical order.
     #[must_use]
-    pub fn all() -> [Self; 7] {
+    pub fn all() -> [Self; 10] {
+        [
+            Self::Neume,
+            Self::Lilypond,
+            Self::Abc,
+            Self::SuperCollider,
+            Self::Csound,
+            Self::TidalMini,
+            Self::Tidal,
+            Self::MusicXml,
+            Self::Smf,
+            Self::Scl,
+        ]
+    }
+
+    /// Grammar-backed textual languages supported by [`crate::views`].
+    #[must_use]
+    pub fn grammar_all() -> [Self; 7] {
         [
             Self::Neume,
             Self::Lilypond,
@@ -85,6 +111,10 @@ impl Language {
             Self::TidalMini,
             Self::Tidal,
         ]
+    }
+
+    const fn uses_dedicated_parser(self) -> bool {
+        matches!(self, Self::MusicXml | Self::Smf | Self::Scl)
     }
 }
 
@@ -217,6 +247,9 @@ impl Registry {
         language: Language,
         policy: &panproto_parse::LayoutPolicy,
     ) -> Result<panproto_lens::Protolens, LanguageError> {
+        if language.uses_dedicated_parser() {
+            return Err(LanguageError::LanguageNotRegistered(language));
+        }
         self.inner
             .parse_emit_protolens(language.protocol_name(), policy)
             .map_err(|e| LanguageError::Parse(format!("{e}")))
@@ -235,6 +268,9 @@ impl Registry {
         schema: &panproto_schema::AbstractSchema,
         policy: &panproto_parse::LayoutPolicy,
     ) -> Result<Vec<u8>, LanguageError> {
+        if language.uses_dedicated_parser() {
+            return Err(LanguageError::LanguageNotRegistered(language));
+        }
         self.inner
             .pretty_with_protocol(language.protocol_name(), schema, policy)
             .map_err(|e| LanguageError::Parse(format!("{e}")))
@@ -264,6 +300,21 @@ impl Registry {
         source: &[u8],
         path: &str,
     ) -> Result<Schema, LanguageError> {
+        match language {
+            Language::MusicXml => {
+                return crate::importers::parse_musicxml(source)
+                    .map_err(|error| LanguageError::Parse(error.to_string()));
+            }
+            Language::Smf => {
+                return crate::importers::parse_smf(source)
+                    .map_err(|error| LanguageError::Parse(error.to_string()));
+            }
+            Language::Scl => {
+                return crate::importers::parse_scl(source)
+                    .map_err(|error| LanguageError::Parse(error.to_string()));
+            }
+            _ => {}
+        }
         self.guard_parse_budget(language, source)?;
         self.inner
             .parse_with_protocol(language.protocol_name(), source, path)
@@ -328,6 +379,14 @@ impl Registry {
     ///
     /// As [`parse`](Self::parse).
     pub fn emit(&self, language: Language, schema: &Schema) -> Result<Vec<u8>, LanguageError> {
+        if language == Language::Scl {
+            return crate::importers::emit_scl(schema)
+                .map_err(|error| LanguageError::Parse(error.to_string()));
+        }
+        if matches!(language, Language::MusicXml | Language::Smf) {
+            return crate::importers::schema::emit_score_source(schema, language.protocol_name())
+                .map_err(|error| LanguageError::Parse(error.to_string()));
+        }
         self.inner
             .emit_with_protocol(language.protocol_name(), schema)
             .map_err(|e| LanguageError::Parse(format!("{e}")))
@@ -364,6 +423,7 @@ impl Registry {
             // filesystem extension.
             Language::TidalMini => "tidal-mini",
             Language::Tidal => "hs",
+            Language::MusicXml | Language::Smf | Language::Scl => return true,
         };
         let path = std::path::Path::new("probe").with_extension(ext);
         self.inner.detect_language(&path).is_some()
@@ -383,6 +443,9 @@ mod tests {
         assert_eq!(Language::Csound.protocol_name(), "csound");
         assert_eq!(Language::TidalMini.protocol_name(), "tidal_mini");
         assert_eq!(Language::Tidal.protocol_name(), "haskell");
+        assert_eq!(Language::MusicXml.protocol_name(), "musicxml");
+        assert_eq!(Language::Smf.protocol_name(), "smf");
+        assert_eq!(Language::Scl.protocol_name(), "scl");
     }
 
     #[test]
@@ -412,6 +475,10 @@ mod tests {
         // path. Each entry must also be installable in a parser.
         let reg = Registry::global();
         for lang in Language::all() {
+            if lang.uses_dedicated_parser() {
+                assert!(reg.has(lang));
+                continue;
+            }
             let ts_language = reg
                 .grammars
                 .get(lang.protocol_name())

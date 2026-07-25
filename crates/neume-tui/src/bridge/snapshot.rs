@@ -122,10 +122,6 @@ pub struct Snapshot {
     pub queued_events: usize,
     /// Recently-dispatched events (capped at 256).
     pub recent_dispatched: VecDeque<DispatchedEvent>,
-    /// Per-track stereo peak meters `(left, right)`. Mirrors
-    /// `Session.tracks` index order.
-    /// TODO: requires engine support for per-track peak metering.
-    pub mixer_peaks: Vec<(f32, f32)>,
     /// MIDI output ports discovered at startup.
     pub midi_ports: Vec<String>,
     /// Audio-dropout counter; the engine increments and the snapshot

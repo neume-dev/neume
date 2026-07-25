@@ -294,10 +294,14 @@ pub fn unparse_expr(e: &Expr) -> String {
         ),
         Expr::LoopForever { body } => format!("loop forever {}", unparse_expr(body)),
         Expr::Cycle { body } => format!("cycle {}", unparse_expr(body)),
-        Expr::WeightedChoice { items } => {
+        Expr::WeightedChoice { label, items, .. } => {
             let parts: Vec<String> = items.iter().map(unparse_expr).collect();
-            format!("weighted_choice [{}]", parts.join(", "))
+            let label = label
+                .as_ref()
+                .map_or_else(String::new, |label| format!(" :{label}"));
+            format!("weighted_choice{label} [{}]", parts.join(", "))
         }
+        Expr::Seed { label, body } => format!("seed :{label} {}", unparse_expr(body)),
         Expr::RecordExpr { name, fields, .. } => {
             let parts: Vec<String> = fields
                 .iter()
@@ -1464,6 +1468,8 @@ mod tests {
     #[test]
     fn weighted_choice_unparses() {
         let e = Expr::WeightedChoice {
+            span: Span::default(),
+            label: None,
             items: vec![
                 Expr::Identifier {
                     span: Span::default(),

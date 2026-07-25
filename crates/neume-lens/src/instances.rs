@@ -133,11 +133,19 @@ impl crate::registry::Lens for Humanize {
     ) -> Result<(Pattern<MidiEvent>, Ticks), LensError> {
         let timing = expect_u32(args, 0, self.name())?;
         let velocity = expect_u32(args, 1, self.name())?;
-        let seed = opt_u64(args, 2);
-        Ok((
-            crate::humanize::humanize(p, timing, velocity, seed),
-            ctx.span,
-        ))
+        let positional = opt_u64(args, 2);
+        let pattern = ctx.explicit_seed(positional).map_or_else(
+            || {
+                crate::humanize::humanize_from_path(
+                    p,
+                    timing,
+                    velocity,
+                    &ctx.stochastic_path(self.name()),
+                )
+            },
+            |seed| crate::humanize::humanize(p, timing, velocity, Some(seed)),
+        );
+        Ok((pattern, ctx.span))
     }
 }
 
@@ -264,7 +272,7 @@ impl crate::registry::Lens for VinylDrift {
         ctx: &LensCtx,
     ) -> Result<(Pattern<MidiEvent>, Ticks), LensError> {
         let amount = expect_u32(args, 0, self.name())?;
-        let seed = opt_u64(args, 1);
+        let seed = Some(ctx.stochastic_seed(self.name(), opt_u64(args, 1)));
         Ok((crate::timing::apply_vinyl_drift(p, amount, seed), ctx.span))
     }
 }
@@ -384,7 +392,7 @@ impl crate::registry::Lens for Grace {
         let pre_ticks = opt_i64(args, 2);
         let velocity_drop = opt_i64(args, 3).unwrap_or(20) as i32;
         let direction = opt_symbol(args, 4).map_or(GraceDirection::Above, parse_grace_direction);
-        let seed = opt_u64(args, 5);
+        let seed = Some(ctx.stochastic_seed(self.name(), opt_u64(args, 5)));
         Ok((
             crate::grace::add_grace_notes(
                 p,
@@ -481,7 +489,7 @@ impl crate::registry::Lens for Noise {
     ) -> Result<(Pattern<MidiEvent>, Ticks), LensError> {
         let target = opt_symbol(args, 0).map_or(LensTarget::Velocity, parse_lens_target);
         let amplitude = opt_f64(args, 1).unwrap_or(1.0);
-        let seed = opt_u64(args, 2);
+        let seed = Some(ctx.stochastic_seed(self.name(), opt_u64(args, 2)));
         Ok((
             crate::noise::uniform_noise(p, target, amplitude, seed),
             ctx.span,
@@ -562,7 +570,7 @@ impl crate::registry::Lens for Color {
             notes.push(n.clamp(0, 127) as u8);
         }
         let chance = expect_f64(args, 1, self.name())?;
-        let seed = opt_u64(args, 2);
+        let seed = Some(ctx.stochastic_seed(self.name(), opt_u64(args, 2)));
         Ok((crate::color::color(p, &notes, chance, seed), ctx.span))
     }
 }
@@ -601,7 +609,7 @@ impl crate::registry::Lens for Density {
         let grid = expect_u32(args, 1, self.name())?;
         let density_val = expect_f64(args, 2, self.name())?;
         let velocity = expect_u32(args, 3, self.name())?.min(127) as u8;
-        let seed = opt_u64(args, 4);
+        let seed = Some(ctx.stochastic_seed(self.name(), opt_u64(args, 4)));
         Ok((
             crate::density::density(&notes, grid, density_val, velocity, seed),
             ctx.span,
@@ -655,7 +663,7 @@ impl crate::registry::Lens for NoteWalk {
         };
         let lo = pick_int(0)?;
         let hi = pick_int(1)?;
-        let seed = opt_u64(args, 2);
+        let seed = Some(ctx.stochastic_seed(self.name(), opt_u64(args, 2)));
         Ok((crate::note_walk::note_walk(p, step, lo, hi, seed), ctx.span))
     }
 }
@@ -706,6 +714,7 @@ pub fn default_registry() -> LensRegistry {
 mod tests {
     use super::*;
     use neume_core::ticks::{BAR, Meter, PPQ};
+    use neume_stoch::SeedPath;
 
     fn ctx() -> LensCtx {
         LensCtx {
@@ -714,6 +723,9 @@ mod tests {
             ppq: PPQ as u32,
             channel: 0,
             voice_name: "test".into(),
+            seed_path: SeedPath::root(0),
+            seed_occurrence: 0,
+            seed_override: None,
         }
     }
 
@@ -787,6 +799,9 @@ mod tests {
             ppq: PPQ as u32,
             channel: 0,
             voice_name: "test".into(),
+            seed_path: SeedPath::root(0),
+            seed_occurrence: 0,
+            seed_override: None,
         };
         let args = [LensArg::Int(0), LensArg::Int(2), LensArg::UInt(1)];
         let (out, _) = reg.apply("fade_in", &p, &args, &ctx_half).unwrap();

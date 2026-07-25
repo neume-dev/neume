@@ -316,19 +316,19 @@ section 'A' bars 0..2 voices [kick, snare, hat]\n";
     app.load_buffer("scratch", source).unwrap();
     deterministic_scrub(&mut app);
     let n = app.snapshot.session.as_ref().map_or(0, |s| s.tracks.len());
-    // Distinct peak levels (low / mid / hot) and LUFS readings.
+    // Distinct true-peak levels (low / mid / hot) and LUFS readings.
     let mut peaks = Vec::with_capacity(n);
     let mut lufs = Vec::with_capacity(n);
     for i in 0..n {
         let p = match i % 3 {
-            0 => (0.15_f32, 0.18),
-            1 => (0.55, 0.50),
-            _ => (0.92, 0.88),
+            0 => (-54.0_f32, -52.0),
+            1 => (-26.0, -24.0),
+            _ => (-1.5, -1.0),
         };
         peaks.push(p);
         lufs.push(-18.0 + (i as f32) * 2.5);
     }
-    app.snapshot.mixer_peaks = peaks;
+    app.snapshot.track_true_peak = peaks;
     app.snapshot.track_lufs_short_term = lufs;
     let s = render_to_string(120, 10, |f| widgets::meter_strip::draw(f, f.area(), &app));
     assert_snapshot("meter_strip_three_tracks", &s);

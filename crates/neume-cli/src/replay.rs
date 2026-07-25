@@ -65,7 +65,7 @@ mod tests {
         ])
         .unwrap();
 
-        let Command::Replay(args) = cli.command else {
+        let Some(Command::Replay(args)) = cli.command else {
             panic!("expected replay command");
         };
         assert_eq!(args.performance, PathBuf::from("set.neume-perf"));

@@ -311,6 +311,7 @@ fn eval(
             denominator,
         } => Ok(Value::Number(*numerator as f64 / *denominator as f64)),
         Expr::QualifiedIdent { parts, .. } => Ok(Value::Ident(parts.join("."))),
+        Expr::Seed { body, .. } => eval(body, env, kernel),
         // Forms we honestly do not interpret yet. They are reported
         // explicitly so the caller knows what was missed instead of
         // silently producing a stub value.
@@ -477,6 +478,7 @@ fn check_expr(
             }
             Ok(())
         }
+        Expr::Seed { body, .. } => check_expr(kernel, body, ops, branch_stack),
         _ => Ok(()),
     }
 }

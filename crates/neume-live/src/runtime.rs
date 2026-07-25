@@ -2891,6 +2891,29 @@ pub fn render_offline(
     frames_per_block: u32,
     total_frames: u64,
 ) -> Result<Vec<f32>, RuntimeError> {
+    let mut noop = |_: u64, _: u64| {};
+    render_offline_with_progress(
+        session,
+        plugins,
+        options,
+        sample_rate,
+        frames_per_block,
+        total_frames,
+        &mut noop,
+    )
+}
+
+/// Like [`render_offline`], reporting completed and total frames after
+/// every rendered block.
+pub fn render_offline_with_progress(
+    session: Session,
+    plugins: LivePlugins,
+    options: &RuntimeOptions,
+    sample_rate: u32,
+    frames_per_block: u32,
+    total_frames: u64,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<Vec<f32>, RuntimeError> {
     render_offline_inner(
         session,
         plugins,
@@ -2899,6 +2922,7 @@ pub fn render_offline(
         frames_per_block,
         total_frames,
         false,
+        progress,
     )
     .map(|(samples, _)| samples)
 }
@@ -2939,6 +2963,29 @@ pub fn render_offline_with_stats(
     frames_per_block: u32,
     total_frames: u64,
 ) -> Result<(Vec<f32>, Vec<TrackStats>), RuntimeError> {
+    let mut noop = |_: u64, _: u64| {};
+    render_offline_with_stats_and_progress(
+        session,
+        plugins,
+        options,
+        sample_rate,
+        frames_per_block,
+        total_frames,
+        &mut noop,
+    )
+}
+
+/// Like [`render_offline_with_stats`], reporting completed and total
+/// frames after every rendered block.
+pub fn render_offline_with_stats_and_progress(
+    session: Session,
+    plugins: LivePlugins,
+    options: &RuntimeOptions,
+    sample_rate: u32,
+    frames_per_block: u32,
+    total_frames: u64,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(Vec<f32>, Vec<TrackStats>), RuntimeError> {
     let (samples, stats) = render_offline_inner(
         session,
         plugins,
@@ -2947,6 +2994,7 @@ pub fn render_offline_with_stats(
         frames_per_block,
         total_frames,
         true,
+        progress,
     )?;
     Ok((samples, stats))
 }
@@ -2963,6 +3011,7 @@ fn render_offline_inner(
     frames_per_block: u32,
     total_frames: u64,
     gather_stats: bool,
+    progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(Vec<f32>, Vec<TrackStats>), RuntimeError> {
     if frames_per_block == 0 {
         return Err(RuntimeError::Audio(AudioError::Cpal(
@@ -3137,6 +3186,7 @@ fn render_offline_inner(
         );
         out.extend_from_slice(&block_scratch[..need]);
         remaining -= u64::from(this_block);
+        progress(total_frames - remaining, total_frames);
     }
 
     let stats = if gather_stats {
@@ -6072,6 +6122,32 @@ mod tests {
             second_peak < 1e-3,
             "click-off section not silent: peak {second_peak}"
         );
+    }
+
+    #[test]
+    fn offline_progress_is_monotonic_and_ends_at_total_frames() {
+        let session = Session::new("progress");
+        let plugins = LivePlugins::empty_for(0);
+        let mut reports = Vec::new();
+        let total_frames = 1_025;
+        let samples = render_offline_with_progress(
+            session,
+            plugins,
+            &RuntimeOptions::default(),
+            48_000,
+            256,
+            total_frames,
+            &mut |done, total| reports.push((done, total)),
+        )
+        .expect("offline render");
+        assert_eq!(samples.len(), total_frames as usize * 2);
+        assert!(!reports.is_empty());
+        assert!(
+            reports.windows(2).all(|pair| pair[0].0 < pair[1].0),
+            "{reports:?}"
+        );
+        assert!(reports.iter().all(|(_, total)| *total == total_frames));
+        assert_eq!(reports.last(), Some(&(total_frames, total_frames)));
     }
 
     #[test]

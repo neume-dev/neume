@@ -10,6 +10,9 @@ use crate::CliError;
 /// `neume genres` arguments.
 #[derive(Args, Debug)]
 pub struct GenresArgs {
+    /// Emit machine-readable JSON for list output.
+    #[arg(long = "json", global = true)]
+    pub json: bool,
     /// What to do with the genre registry.
     #[command(subcommand)]
     pub action: GenresAction,
@@ -19,14 +22,19 @@ pub struct GenresArgs {
 #[derive(Subcommand, Debug)]
 pub enum GenresAction {
     /// List every named genre, sorted.
+    #[command(after_help = "EXAMPLES:\n  neume genres list\n  neume genres list --json")]
     List,
     /// Print one genre's JSON representation.
+    #[command(after_help = "EXAMPLES:\n  neume genres show ambient")]
     Show {
         /// Genre identifier.
         name: String,
     },
     /// Compose a chain of named genres with the certified pushout
     /// algebra and print the resulting JSON.
+    #[command(
+        after_help = "EXAMPLES:\n  neume genres compose ambient techno\n  neume genres compose ambient techno --name late-night"
+    )]
     Compose {
         /// Genre identifiers to compose; order matters under the
         /// `take_right` default conflict policy.
@@ -55,8 +63,13 @@ pub fn run(args: &GenresArgs) -> Result<(), CliError> {
 pub fn run_into<W: std::io::Write>(args: &GenresArgs, out: &mut W) -> Result<(), CliError> {
     match &args.action {
         GenresAction::List => {
-            for name in neume_genres::list_genres() {
-                writeln!(out, "{name}")?;
+            let names = neume_genres::list_genres();
+            if args.json {
+                writeln!(out, "{}", serde_json::to_string_pretty(&names)?)?;
+            } else {
+                for name in names {
+                    writeln!(out, "{name}")?;
+                }
             }
         }
         GenresAction::Show { name } => {
@@ -98,6 +111,7 @@ mod tests {
     #[test]
     fn list_prints_known_genre_names() {
         let (r, s) = capture(&GenresArgs {
+            json: false,
             action: GenresAction::List,
         });
         r.expect("list ok");
@@ -108,6 +122,7 @@ mod tests {
     #[test]
     fn show_known_genre_prints_json_with_name_field() {
         let (r, s) = capture(&GenresArgs {
+            json: false,
             action: GenresAction::Show {
                 name: "spectral".to_owned(),
             },
@@ -119,6 +134,7 @@ mod tests {
     #[test]
     fn show_unknown_genre_returns_typed_error() {
         let (r, _s) = capture(&GenresArgs {
+            json: false,
             action: GenresAction::Show {
                 name: "nope".to_owned(),
             },
@@ -132,6 +148,7 @@ mod tests {
     #[test]
     fn compose_empty_returns_typed_error() {
         let (r, _s) = capture(&GenresArgs {
+            json: false,
             action: GenresAction::Compose {
                 names: vec![],
                 result_name: None,
@@ -144,6 +161,7 @@ mod tests {
     #[test]
     fn compose_two_genres_produces_pushout_with_combined_name() {
         let (r, s) = capture(&GenresArgs {
+            json: false,
             action: GenresAction::Compose {
                 names: vec!["ambient".to_owned(), "techno".to_owned()],
                 result_name: None,
@@ -157,6 +175,7 @@ mod tests {
     #[test]
     fn compose_with_custom_name_uses_it() {
         let (r, s) = capture(&GenresArgs {
+            json: false,
             action: GenresAction::Compose {
                 names: vec!["ambient".to_owned(), "techno".to_owned()],
                 result_name: Some("dub".to_owned()),
@@ -165,5 +184,17 @@ mod tests {
         });
         r.expect("compose ok");
         assert!(s.contains("\"name\": \"dub\""), "{s}");
+    }
+
+    #[test]
+    fn list_json_is_a_sorted_string_array() {
+        let (r, s) = capture(&GenresArgs {
+            json: true,
+            action: GenresAction::List,
+        });
+        r.expect("list json ok");
+        let names: Vec<String> = serde_json::from_str(&s).unwrap();
+        assert!(!names.is_empty());
+        assert!(names.windows(2).all(|pair| pair[0] <= pair[1]));
     }
 }

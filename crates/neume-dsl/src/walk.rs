@@ -196,10 +196,15 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
                 operand: Box::new(walk_expr(child_field(node, "operand")?, source)?),
             })
         }
-        "call_expr" => {
+        "call_expr" | "labeled_stochastic_call_expr" => {
             let func = text(child_field(node, "func")?, source)?.to_owned();
             let mut args = Vec::new();
             let mut kwargs = Vec::new();
+            if let Some(label_node) = child_field_optional(node, "label") {
+                args.push(Expr::Symbol {
+                    name: text(label_node, source)?.trim_start_matches(':').to_owned(),
+                });
+            }
             for arg in children_field(node, "args") {
                 if !arg.is_named() {
                     continue;
@@ -496,7 +501,23 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
                 .into_iter()
                 .map(|c| walk_expr(c, source))
                 .collect::<Result<_, _>>()?;
-            Ok(Expr::WeightedChoice { items })
+            let label = child_field_optional(node, "label")
+                .map(|label| text(label, source).map(|raw| raw.trim_start_matches(':').to_owned()))
+                .transpose()?;
+            Ok(Expr::WeightedChoice {
+                span: source_span(node),
+                label,
+                items,
+            })
+        }
+        "seed_expr" => {
+            let label = text(child_field(node, "label")?, source)?
+                .trim_start_matches(':')
+                .to_owned();
+            Ok(Expr::Seed {
+                label,
+                body: Box::new(walk_expr(child_field(node, "body")?, source)?),
+            })
         }
         "record_expr" => {
             let name_node = child_field(node, "name")?;
@@ -2583,6 +2604,14 @@ mod tests {
     }
 
     #[test]
+    fn directive_seed() {
+        assert!(matches!(
+            first_stmt("@seed 42\n"),
+            Stmt::Directive { name, .. } if name == "@seed"
+        ));
+    }
+
+    #[test]
     fn directive_swing() {
         assert!(matches!(
             first_stmt("@swing 0.5\n"),
@@ -3515,7 +3544,33 @@ mod tests {
     fn expr_weighted_choice() {
         assert!(matches!(
             first_let_value("let x = weighted_choice [(0.7, \"a\"), (0.3, \"b\")]\n"),
-            Expr::WeightedChoice { items } if items.len() == 2
+            Expr::WeightedChoice { items, .. } if items.len() == 2
+        ));
+    }
+
+    #[test]
+    fn expr_weighted_choice_with_explicit_label() {
+        assert!(matches!(
+            first_let_value("let x = weighted_choice :fills [(1, \"a\"), (1, \"b\")]\n"),
+            Expr::WeightedChoice { label: Some(label), .. } if label == "fills"
+        ));
+    }
+
+    #[test]
+    fn expr_labeled_random_call() {
+        assert!(matches!(
+            first_let_value("let x = random :fills([\"a\", \"b\"])\n"),
+            Expr::Call { func, args, .. }
+                if func == "random"
+                    && matches!(args.first(), Some(Expr::Symbol { name }) if name == "fills")
+        ));
+    }
+
+    #[test]
+    fn expr_seed_block() {
+        assert!(matches!(
+            first_let_value("let x = seed :take2 do\n    yield random([\"a\", \"b\"])\n"),
+            Expr::Seed { label, body } if label == "take2" && matches!(*body, Expr::Do { .. })
         ));
     }
 

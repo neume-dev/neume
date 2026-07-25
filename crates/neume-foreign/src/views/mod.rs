@@ -114,6 +114,9 @@ pub fn emit_view(language: Language, pv: &ProgramView) -> Result<String, Languag
         Language::Csound => csound_view::emit(pv),
         Language::TidalMini => tidal_mini_view::emit(pv),
         Language::Tidal => tidal_view::emit(pv),
+        Language::MusicXml | Language::Smf | Language::Scl => Err(LanguageError::Parse(
+            "score interchange formats use Registry schema parse and emit".to_owned(),
+        )),
     }
 }
 
@@ -133,6 +136,9 @@ pub fn parse_view(language: Language, src: &str) -> Result<ProgramView, Language
         Language::Csound => csound_view::parse(src),
         Language::TidalMini => tidal_mini_view::parse(src),
         Language::Tidal => tidal_view::parse(src),
+        Language::MusicXml | Language::Smf | Language::Scl => Err(LanguageError::Parse(
+            "score interchange formats use Registry schema parse and emit".to_owned(),
+        )),
     }
 }
 

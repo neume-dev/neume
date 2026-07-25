@@ -23,6 +23,24 @@ The first build compiles eighteen panproto crates plus the tree-sitter grammars 
 
 Subsequent builds are incremental.
 
+## Shell completions and manual pages
+
+After installing the `neume` binary, generate completions for your shell on
+standard output:
+
+```text
+neume completions zsh > _neume
+neume completions bash > neume.bash
+```
+
+Generate the root and per-command manual pages into a staging directory with:
+
+```text
+neume man --dir ./man1
+```
+
+Install the resulting `.1` files in a directory on your system’s man path.
+
 ## Smoke test
 
 ```text

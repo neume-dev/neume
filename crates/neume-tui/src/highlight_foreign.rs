@@ -1,12 +1,14 @@
 //! Syntax highlighting for every foreign DSL exposed through the
 //! language-view picker.
 //!
-//! Each language is described by a [`LanguageSpec`] that lists its
-//! comment syntax, string delimiters, number pattern, and keyword
-//! sets. A small regex-driven tokeniser walks lines top-to-bottom and
-//! emits `Token`-tagged spans that share the same theme roles as the
-//! native [`crate::highlight`] tokeniser, so the TUI palette stays
-//! consistent across views.
+//! Each authoring DSL is described by a [`LanguageSpec`] that lists
+//! its comment syntax, string delimiters, number pattern, and keyword
+//! sets. Imported interchange formats without an editor grammar use
+//! explicit plain-text rendering. A small regex-driven tokeniser walks
+//! authoring-language lines top-to-bottom and emits `Token`-tagged
+//! spans that share the same theme roles as the native
+//! [`crate::highlight`] tokeniser, so the TUI palette stays consistent
+//! across views.
 //!
 //! Rationale: tree-sitter highlighting through panproto-grammars is
 //! the strategic endpoint, but the editor pane needs *some*
@@ -414,15 +416,16 @@ const TIDAL: LanguageSpec = LanguageSpec {
     keyword_prefix: &[],
 };
 
-fn spec_for(lang: Language) -> &'static LanguageSpec {
+fn spec_for(lang: Language) -> Option<&'static LanguageSpec> {
     match lang {
-        Language::Neume => &NEUME,
-        Language::Lilypond => &LILYPOND,
-        Language::Abc => &ABC,
-        Language::SuperCollider => &SUPERCOLLIDER,
-        Language::Csound => &CSOUND,
-        Language::TidalMini => &TIDAL_MINI,
-        Language::Tidal => &TIDAL,
+        Language::Neume => Some(&NEUME),
+        Language::Lilypond => Some(&LILYPOND),
+        Language::Abc => Some(&ABC),
+        Language::SuperCollider => Some(&SUPERCOLLIDER),
+        Language::Csound => Some(&CSOUND),
+        Language::TidalMini => Some(&TIDAL_MINI),
+        Language::Tidal => Some(&TIDAL),
+        Language::MusicXml | Language::Smf | Language::Scl => None,
     }
 }
 
@@ -461,7 +464,12 @@ const NEUME: LanguageSpec = LanguageSpec {
 /// [`crate::highlight::highlight_source`].
 #[must_use]
 pub fn highlight_foreign(lang: Language, lines: &[String], theme: &Theme) -> Vec<Line<'static>> {
-    let spec = spec_for(lang);
+    let Some(spec) = spec_for(lang) else {
+        return lines
+            .iter()
+            .map(|line| Line::from(Span::styled(line.clone(), theme.style(Role::Foreground))))
+            .collect();
+    };
     let mut in_block = false;
     lines
         .iter()
@@ -736,5 +744,17 @@ mod tests {
                 .any(|s| s.content.contains("{- header -}"))
         );
         assert!(out[1].spans.iter().any(|s| s.content == "d1"));
+    }
+
+    #[test]
+    fn imported_formats_render_as_plain_text() {
+        let src = vec!["<score-partwise />".to_owned()];
+        for lang in [Language::MusicXml, Language::Smf, Language::Scl] {
+            assert!(spec_for(lang).is_none());
+            let out = highlight_foreign(lang, &src, &Theme::default());
+            assert_eq!(out.len(), 1);
+            assert_eq!(out[0].spans.len(), 1);
+            assert_eq!(out[0].spans[0].content, src[0]);
+        }
     }
 }

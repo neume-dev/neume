@@ -40,6 +40,9 @@ pub struct MeterArgs {
     /// the file declares no arrangement.
     #[arg(long = "seconds")]
     pub analyze_seconds: Option<f32>,
+    /// Emit `--analyze` results as machine-readable JSON.
+    #[arg(long = "json")]
+    pub json: bool,
     /// `.neu` source file used by `--realtime` mode. Optional; without
     /// it `--realtime` opens the default device and prints meters off
     /// the silent / external-input signal.
@@ -49,13 +52,18 @@ pub struct MeterArgs {
 
 /// Dispatch.
 pub fn run(args: &MeterArgs) -> Result<(), CliError> {
+    run_with_output(args, false, false)
+}
+
+/// Dispatch with global progress-output controls.
+pub fn run_with_output(args: &MeterArgs, quiet: bool, verbose: bool) -> Result<(), CliError> {
     // clap `conflicts_with`/`conflicts_with_all` on the three mode
     // flags rejects any combination before dispatch reaches here.
     if let Some(path) = &args.master {
         return run_master(path);
     }
     if let Some(path) = &args.analyze {
-        return run_analyze(path, args.analyze_seconds);
+        return run_analyze(path, args.analyze_seconds, args.json, quiet, verbose);
     }
     if args.realtime {
         return run_realtime(args);
@@ -67,7 +75,13 @@ pub fn run(args: &MeterArgs) -> Result<(), CliError> {
 
 /// Offline render a `.neu` file and print per-track loudness. Useful
 /// for diagnosing which bus is dominating the mix.
-fn run_analyze(path: &Path, user_seconds: Option<f32>) -> Result<(), CliError> {
+fn run_analyze(
+    path: &Path,
+    user_seconds: Option<f32>,
+    json: bool,
+    quiet: bool,
+    verbose: bool,
+) -> Result<(), CliError> {
     const SAMPLE_RATE: u32 = 48_000;
     const FRAMES_PER_BLOCK: u32 = 512;
 
@@ -95,26 +109,35 @@ fn run_analyze(path: &Path, user_seconds: Option<f32>) -> Result<(), CliError> {
     };
     let total_frames = (f64::from(seconds) * f64::from(SAMPLE_RATE)).ceil() as u64;
 
-    println!(
-        "analyzing {} ({:.2} s @ {} Hz, {} tracks)",
-        path.display(),
-        seconds,
-        SAMPLE_RATE,
-        session.tracks.len(),
-    );
+    if !json {
+        println!(
+            "analyzing {} ({:.2} s @ {} Hz, {} tracks)",
+            path.display(),
+            seconds,
+            SAMPLE_RATE,
+            session.tracks.len(),
+        );
+    }
 
     let options = neume_live::RuntimeOptions {
         initial_bpm: bpm,
         auto_start_arrangement: true,
         ..neume_live::RuntimeOptions::default()
     };
-    let (samples, stats) = neume_live::runtime::render_offline_with_stats(
+    let mut progress = crate::progress::ProgressReporter::new(
+        "neume meter: analyzing",
+        quiet,
+        verbose,
+        SAMPLE_RATE,
+    );
+    let (samples, stats) = neume_live::runtime::render_offline_with_stats_and_progress(
         session,
         plugins,
         &options,
         SAMPLE_RATE,
         FRAMES_PER_BLOCK,
         total_frames,
+        &mut |done, total| progress.update(done, total),
     )
     .map_err(|err| CliError::Runtime(err.to_string()))?;
 
@@ -125,6 +148,28 @@ fn run_analyze(path: &Path, user_seconds: Option<f32>) -> Result<(), CliError> {
     let master_st = master_meter.short_term_lufs();
     let master_tp_l = master_meter.true_peak_l_db();
     let master_tp_r = master_meter.true_peak_r_db();
+
+    let mut entries: Vec<&neume_live::runtime::TrackStats> = stats.iter().collect();
+    // Sort by integrated LUFS descending (loudest first) so both the
+    // human and machine-readable views have one stable ordering.
+    entries.sort_by(|a, b| {
+        b.integrated_lufs
+            .partial_cmp(&a.integrated_lufs)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+
+    if json {
+        println!(
+            "{}",
+            render_analysis_json(
+                seconds,
+                SAMPLE_RATE,
+                [master_int, master_st, master_tp_l, master_tp_r],
+                &entries,
+            )?
+        );
+        return Ok(());
+    }
 
     println!();
     println!("master");
@@ -139,14 +184,6 @@ fn run_analyze(path: &Path, user_seconds: Option<f32>) -> Result<(), CliError> {
         "track", "kind", "int LUFS", "short LUFS", "TP L dBTP", "TP R dBTP"
     );
     println!("  {}", "-".repeat(78));
-    let mut entries: Vec<&neume_live::runtime::TrackStats> = stats.iter().collect();
-    // Sort by integrated LUFS descending (loudest first) so the mix
-    // picture is immediately readable.
-    entries.sort_by(|a, b| {
-        b.integrated_lufs
-            .partial_cmp(&a.integrated_lufs)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
     for s in entries {
         let int_str = if s.integrated_lufs.is_finite() {
             format!("{:7.2}", s.integrated_lufs)
@@ -175,6 +212,43 @@ fn run_analyze(path: &Path, user_seconds: Option<f32>) -> Result<(), CliError> {
     println!("    sits at -12 LU which for microhouse is roughly the pad target.");
     println!("  - tracks at -inf produced no audible signal during the render.");
     Ok(())
+}
+
+fn render_analysis_json(
+    seconds: f32,
+    sample_rate: u32,
+    master: [f32; 4],
+    tracks: &[&neume_live::runtime::TrackStats],
+) -> Result<String, CliError> {
+    let tracks: Vec<_> = tracks
+        .iter()
+        .map(|track| {
+            serde_json::json!({
+                "name": track.name.as_str(),
+                "kind": track.kind.as_str(),
+                "integrated_lufs": finite_lufs(track.integrated_lufs),
+                "short_term_lufs": finite_lufs(track.short_term_lufs),
+                "true_peak_l_db": track.true_peak_l_db,
+                "true_peak_r_db": track.true_peak_r_db,
+            })
+        })
+        .collect();
+    let value = serde_json::json!({
+        "seconds": seconds,
+        "sample_rate": sample_rate,
+        "master": {
+            "integrated_lufs": finite_lufs(master[0]),
+            "short_term_lufs": finite_lufs(master[1]),
+            "true_peak_l_db": master[2],
+            "true_peak_r_db": master[3],
+        },
+        "tracks": tracks,
+    });
+    Ok(serde_json::to_string_pretty(&value)?)
+}
+
+fn finite_lufs(value: f32) -> Option<f32> {
+    value.is_finite().then_some(value)
 }
 
 fn truncate(s: &str, max: usize) -> String {
@@ -376,7 +450,37 @@ mod tests {
             file: None,
             analyze: None,
             analyze_seconds: None,
+            json: false,
         };
         run(&args).unwrap();
+    }
+
+    #[test]
+    fn analysis_json_has_stable_master_and_track_shapes() {
+        let track = neume_live::runtime::TrackStats {
+            name: "silent".to_owned(),
+            kind: "Midi".to_owned(),
+            integrated_lufs: f32::NEG_INFINITY,
+            short_term_lufs: -22.0,
+            true_peak_l_db: -4.0,
+            true_peak_r_db: -5.0,
+        };
+        let text =
+            render_analysis_json(4.0, 48_000, [-14.0, -16.0, -1.0, -1.5], &[&track]).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(value["master"].is_object());
+        assert!(value["tracks"].is_array());
+        assert!(value["tracks"][0]["integrated_lufs"].is_null());
+        assert_eq!(value["tracks"][0]["kind"], "Midi");
+    }
+
+    #[test]
+    fn analysis_json_encodes_non_finite_master_lufs_as_null() {
+        let json =
+            render_analysis_json(1.0, 48_000, [f32::NEG_INFINITY, f32::NAN, -1.0, -2.0], &[])
+                .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert!(value["master"]["integrated_lufs"].is_null());
+        assert!(value["master"]["short_term_lufs"].is_null());
     }
 }

@@ -104,6 +104,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -153,6 +157,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -278,6 +286,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -327,6 +339,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -805,6 +821,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -854,6 +874,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -1052,6 +1076,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -1101,6 +1129,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -1200,6 +1232,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -1249,6 +1285,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -1392,6 +1432,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -1441,6 +1485,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -1540,6 +1588,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -1589,6 +1641,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -1718,6 +1774,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -1767,6 +1827,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -1912,6 +1976,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -1961,6 +2029,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -2172,6 +2244,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -2221,6 +2297,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -2314,6 +2394,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -2363,6 +2447,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -2462,6 +2550,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -2511,6 +2603,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -2660,6 +2756,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -2709,6 +2809,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -2824,6 +2928,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -2873,6 +2981,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -3034,6 +3146,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -3083,6 +3199,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -3197,6 +3317,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -3246,6 +3370,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -3340,6 +3468,10 @@
           "named": true
         },
         {
+          "type": "labeled_stochastic_call_expr",
+          "named": true
+        },
+        {
           "type": "let_expr",
           "named": true
         },
@@ -3389,6 +3521,10 @@
         },
         {
           "type": "record_expr",
+          "named": true
+        },
+        {
+          "type": "seed_expr",
           "named": true
         },
         {
@@ -3491,6 +3627,10 @@
           "named": true
         },
         {
+          "type": "labeled_stochastic_call_expr",
+          "named": true
+        },
+        {
           "type": "let_expr",
           "named": true
         },
@@ -3540,6 +3680,10 @@
         },
         {
           "type": "record_expr",
+          "named": true
+        },
+        {
+          "type": "seed_expr",
           "named": true
         },
         {
@@ -3638,6 +3782,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -3687,6 +3835,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -3780,6 +3932,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -3829,6 +3985,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -4050,6 +4210,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -4099,6 +4263,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -4198,6 +4366,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -4247,6 +4419,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -4502,6 +4678,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -4551,6 +4731,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -4871,6 +5055,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -4920,6 +5108,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -5013,6 +5205,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -5062,6 +5258,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -5155,6 +5355,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -5204,6 +5408,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -5363,6 +5571,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -5412,6 +5624,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -5545,6 +5761,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -5594,6 +5814,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -5693,6 +5917,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -5742,6 +5970,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -5835,6 +6067,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -5884,6 +6120,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -6029,6 +6269,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -6081,6 +6325,10 @@
             "named": true
           },
           {
+            "type": "seed_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
             "named": true
           },
@@ -6102,6 +6350,194 @@
           },
           {
             "type": "weighted_choice_expr",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "labeled_stochastic_call_expr",
+    "named": true,
+    "fields": {
+      "args": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "arc_expr",
+            "named": true
+          },
+          {
+            "type": "at_expr",
+            "named": true
+          },
+          {
+            "type": "automate_expr",
+            "named": true
+          },
+          {
+            "type": "binop_expr",
+            "named": true
+          },
+          {
+            "type": "branch_expr",
+            "named": true
+          },
+          {
+            "type": "call_expr",
+            "named": true
+          },
+          {
+            "type": "commit_expr",
+            "named": true
+          },
+          {
+            "type": "compose_expr",
+            "named": true
+          },
+          {
+            "type": "cycle_expr",
+            "named": true
+          },
+          {
+            "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "field_expr",
+            "named": true
+          },
+          {
+            "type": "fraction",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "if_expr",
+            "named": true
+          },
+          {
+            "type": "index_expr",
+            "named": true
+          },
+          {
+            "type": "kwarg",
+            "named": true
+          },
+          {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
+            "type": "let_expr",
+            "named": true
+          },
+          {
+            "type": "list_expr",
+            "named": true
+          },
+          {
+            "type": "loop_expr",
+            "named": true
+          },
+          {
+            "type": "match_expr",
+            "named": true
+          },
+          {
+            "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "number_atom",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "perform_expr",
+            "named": true
+          },
+          {
+            "type": "pipe_expr",
+            "named": true
+          },
+          {
+            "type": "pitch_atom",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          },
+          {
+            "type": "quote_expr",
+            "named": true
+          },
+          {
+            "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
+            "named": true
+          },
+          {
+            "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
+            "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "weighted_choice_expr",
+            "named": true
+          }
+        ]
+      },
+      "func": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "probability",
+            "named": false
+          },
+          {
+            "type": "random",
+            "named": false
+          }
+        ]
+      },
+      "label": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "symbol",
             "named": true
           }
         ]
@@ -6177,6 +6613,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -6226,6 +6666,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -6393,6 +6837,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -6442,6 +6890,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -6535,6 +6987,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -6584,6 +7040,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -6693,6 +7153,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -6742,6 +7206,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -6841,6 +7309,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -6890,6 +7362,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -6993,6 +7469,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -7042,6 +7522,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -7156,6 +7640,10 @@
           "named": true
         },
         {
+          "type": "labeled_stochastic_call_expr",
+          "named": true
+        },
+        {
           "type": "let_expr",
           "named": true
         },
@@ -7205,6 +7693,10 @@
         },
         {
           "type": "record_expr",
+          "named": true
+        },
+        {
+          "type": "seed_expr",
           "named": true
         },
         {
@@ -7339,6 +7831,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -7388,6 +7884,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -7487,6 +7987,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -7536,6 +8040,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -7629,6 +8137,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -7678,6 +8190,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -7797,6 +8313,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -7846,6 +8366,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -7989,6 +8513,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -8038,6 +8566,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -8220,6 +8752,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -8269,6 +8805,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -8394,6 +8934,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -8443,6 +8987,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -8566,6 +9114,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -8615,6 +9167,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -8853,6 +9409,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -8906,6 +9466,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -9217,6 +9781,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -9266,6 +9834,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -9415,6 +9987,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -9464,6 +10040,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -9604,6 +10184,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -9653,6 +10237,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -9762,6 +10350,10 @@
           "named": true
         },
         {
+          "type": "labeled_stochastic_call_expr",
+          "named": true
+        },
+        {
           "type": "let_expr",
           "named": true
         },
@@ -9811,6 +10403,10 @@
         },
         {
           "type": "record_expr",
+          "named": true
+        },
+        {
+          "type": "seed_expr",
           "named": true
         },
         {
@@ -9913,6 +10509,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -9962,6 +10562,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -10071,6 +10675,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -10120,6 +10728,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -10213,6 +10825,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -10262,6 +10878,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -10425,6 +11045,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -10474,6 +11098,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -10957,6 +11585,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -11006,6 +11638,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -11135,6 +11771,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -11184,6 +11824,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -11327,6 +11971,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -11379,6 +12027,10 @@
             "named": true
           },
           {
+            "type": "seed_expr",
+            "named": true
+          },
+          {
             "type": "stack_expr",
             "named": true
           },
@@ -11421,6 +12073,32 @@
           {
             "type": "all",
             "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "seed_expr",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "do_expr",
+            "named": true
+          }
+        ]
+      },
+      "label": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "symbol",
+            "named": true
           }
         ]
       }
@@ -11803,6 +12481,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -11852,6 +12534,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -11945,6 +12631,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -11994,6 +12684,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -12106,6 +12800,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "layout",
             "named": false
           },
@@ -12159,6 +12857,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -12252,6 +12954,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -12301,6 +13007,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -12394,6 +13104,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -12443,6 +13157,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -12674,6 +13392,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -12723,6 +13445,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -12822,6 +13548,10 @@
           "named": true
         },
         {
+          "type": "labeled_stochastic_call_expr",
+          "named": true
+        },
+        {
           "type": "let_expr",
           "named": true
         },
@@ -12871,6 +13601,10 @@
         },
         {
           "type": "record_expr",
+          "named": true
+        },
+        {
+          "type": "seed_expr",
           "named": true
         },
         {
@@ -12983,6 +13717,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -13032,6 +13770,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -13131,6 +13873,10 @@
             "named": true
           },
           {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
             "type": "let_expr",
             "named": true
           },
@@ -13180,6 +13926,10 @@
           },
           {
             "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
             "named": true
           },
           {
@@ -13276,6 +14026,16 @@
         "types": [
           {
             "type": "list_expr",
+            "named": true
+          }
+        ]
+      },
+      "label": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "symbol",
             "named": true
           }
         ]
@@ -13715,6 +14475,10 @@
     "named": false
   },
   {
+    "type": "@seed",
+    "named": false
+  },
+  {
     "type": "@swing",
     "named": false
   },
@@ -14089,11 +14853,19 @@
     "named": false
   },
   {
+    "type": "probability",
+    "named": false
+  },
+  {
     "type": "quote",
     "named": false
   },
   {
     "type": "ramp",
+    "named": false
+  },
+  {
+    "type": "random",
     "named": false
   },
   {

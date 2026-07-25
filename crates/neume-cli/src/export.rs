@@ -2,7 +2,7 @@
 //!
 //! Loads either a `.neu` source (schedules it to one or more
 //! patterns) or a JSON-shaped [`neume_core::Pattern<MidiEvent>`] and writes the
-//! result as MIDI, LilyPond, MusicXML, or a Reaper project file.
+//! result as MIDI, MPE MIDI, LilyPond, MusicXML, or a Reaper project file.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -17,6 +17,8 @@ use crate::CliError;
 pub enum Format {
     /// Standard MIDI File (Type 0).
     Midi,
+    /// Microtonal per-note-expression Standard MIDI File.
+    Mpe,
     /// LilyPond `.ly` source.
     Lilypond,
     /// MusicXML 4.0 partwise document.
@@ -72,6 +74,8 @@ struct ExportMeta {
     /// sampled across the arrangement. Empty for JSON input and for a
     /// program that declares no automation or modulation.
     controls: Vec<neume_output::ControlPattern>,
+    /// Named tuning used to interpret scheduled MIDI keys as degrees.
+    tuning: Option<String>,
 }
 
 impl Default for ExportMeta {
@@ -85,6 +89,7 @@ impl Default for ExportMeta {
             bar_ticks: neume_core::ticks::BAR,
             tempo: Vec::new(),
             controls: Vec::new(),
+            tuning: None,
         }
     }
 }
@@ -219,6 +224,12 @@ fn read_input(input: &str) -> Result<String, CliError> {
     } else {
         Ok(std::fs::read_to_string(input)?)
     }
+}
+
+fn mpe_channel_pool() -> neume_rt::ChannelPool {
+    // Zero-based channel 0 is the lower-zone manager. In MPE, all remaining
+    // channels are zone members; channel 9 has no intrinsic drum role.
+    neume_rt::ChannelPool::new(1..16)
 }
 
 /// Run the export subcommand.
@@ -357,6 +368,7 @@ fn load_single(
         bar_ticks: scaled_cycle_ticks(sched, ppq),
         tempo,
         controls,
+        tuning: sched.tuning.clone(),
     };
     Ok((pattern, chosen.to_owned(), end_tick, meta))
 }
@@ -423,6 +435,65 @@ fn emit_multi(
                 &midi_meta,
                 min_end_tick,
             )?;
+        }
+        Format::Mpe => {
+            let tuning = sched
+                .tuning
+                .as_deref()
+                .and_then(neume_synth::TuningTable::named)
+                .unwrap_or_else(|| neume_synth::TuningTable::edo(12));
+            let degree_events = voices.iter().flat_map(|(_, pattern)| {
+                pattern.events().iter().map(|event| {
+                    neume_core::DegreeEvent::new(
+                        event.start_tick(),
+                        event.duration_ticks(),
+                        i32::from(event.pitch()) - i32::from(tuning.base_key),
+                        event.velocity(),
+                        event.channel(),
+                    )
+                    .expect("scheduled MIDI events preserve degree-event invariants")
+                })
+            });
+            let degree_pattern = Pattern::from_events(degree_events, project_title.to_owned());
+            let tempo = if sched.tempo.len() > 1 {
+                flatten_tempo(sched)
+            } else {
+                Vec::new()
+            };
+            let controls_owned: Vec<Vec<neume_output::ControlPattern>> = voices
+                .iter()
+                .map(|(name, pattern)| {
+                    let span = if total > 0 {
+                        total
+                    } else {
+                        pattern.duration_ticks()
+                    };
+                    build_controls(sched, name, pattern, bpm, ppq, span)
+                })
+                .collect();
+            let controls: Vec<neume_output::ControlPattern> =
+                controls_owned.into_iter().flatten().collect();
+            let midi_meta = neume_output::MidiMetadata {
+                title: sched.title.as_str(),
+                composer: sched.composer.as_str(),
+                album: sched.album.as_str(),
+                meter,
+                cycle: Some(&output_cycle),
+                tempo: &tempo,
+            };
+            neume_output::write_mpe_with_metadata(
+                &degree_pattern,
+                &tuning,
+                &mpe_channel_pool(),
+                &args.output,
+                bpm,
+                ppq,
+                project_title,
+                &controls,
+                min_end_tick,
+                &midi_meta,
+            )
+            .map_err(|error| CliError::Output(error.to_string()))?;
         }
         Format::Lilypond => {
             return Err(CliError::AmbiguousVoice {
@@ -526,6 +597,45 @@ fn emit(
                 min_end_tick,
                 &midi_meta,
             )?;
+        }
+        Format::Mpe => {
+            let tuning = meta
+                .tuning
+                .as_deref()
+                .and_then(neume_synth::TuningTable::named)
+                .unwrap_or_else(|| neume_synth::TuningTable::edo(12));
+            let degrees = pattern.events().iter().map(|event| {
+                neume_core::DegreeEvent::new(
+                    event.start_tick(),
+                    event.duration_ticks(),
+                    i32::from(event.pitch()) - i32::from(tuning.base_key),
+                    event.velocity(),
+                    event.channel(),
+                )
+                .expect("validated MIDI events preserve degree-event invariants")
+            });
+            let degree_pattern = Pattern::from_events(degrees, pattern.name.clone());
+            let midi_meta = neume_output::MidiMetadata {
+                title: meta.title.as_str(),
+                composer: meta.composer.as_str(),
+                album: meta.album.as_str(),
+                meter: meta.meter,
+                cycle: meta.cycle.as_ref(),
+                tempo: &meta.tempo,
+            };
+            neume_output::write_mpe_with_metadata(
+                &degree_pattern,
+                &tuning,
+                &mpe_channel_pool(),
+                &args.output,
+                bpm,
+                ppq,
+                track_name,
+                &meta.controls,
+                min_end_tick,
+                &midi_meta,
+            )
+            .map_err(|error| CliError::Output(error.to_string()))?;
         }
         Format::Lilypond => {
             // LilyPond emission is grammar-driven via
@@ -807,6 +917,50 @@ mod tests {
             }
         });
         assert_eq!(khali, Some(8 * 480));
+    }
+
+    #[test]
+    fn export_named_tuning_as_mpe_emits_nonzero_per_note_bend() {
+        use midly::{MidiMessage, Smf, TrackEventKind};
+
+        let bytes = export_neu_src(
+            "@tuning '24edo'\nvoice lead on synth = \"69 70\"\n",
+            Format::Mpe,
+            "mid",
+        );
+        let smf = Smf::parse(&bytes).expect("parse MPE SMF");
+        let bends: Vec<i16> = smf.tracks[0]
+            .iter()
+            .filter_map(|event| match event.kind {
+                TrackEventKind::Midi {
+                    message: MidiMessage::PitchBend { bend },
+                    ..
+                } => Some(bend.as_int()),
+                _ => None,
+            })
+            .collect();
+        assert!(bends.contains(&0));
+        assert!(bends.iter().any(|bend| *bend != 0));
+    }
+
+    #[test]
+    fn export_stochastic_seed_is_byte_reproducible_and_rerollable() {
+        fn render(seed: u64) -> Vec<u8> {
+            export_neu_src(
+                &format!(
+                    "@seed {seed}\nvoice lead on synth = weighted_choice [(1, \"60\"), (1, \"67\")] >> weighted_choice :fills [(1, \"62\"), (1, \"69\")]\n"
+                ),
+                Format::Midi,
+                "mid",
+            )
+        }
+
+        let baseline = render(7);
+        assert_eq!(baseline, render(7));
+        assert!(
+            (8..64).any(|seed| render(seed) != baseline),
+            "changing @seed never changed the exported MIDI bytes"
+        );
     }
 
     #[test]

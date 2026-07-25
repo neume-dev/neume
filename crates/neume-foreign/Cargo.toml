@@ -18,7 +18,10 @@ neume-dsp       = { path = "../neume-dsp" }
 neume-effect    = { path = "../neume-effect" }
 neume-grammar   = { path = "../neume-grammar" }
 neume-dsl       = { path = "../neume-dsl" }
+neume-synth     = { path = "../neume-synth" }
 tree-sitter     = { workspace = true }
+midly           = { workspace = true }
+quick-xml       = { workspace = true }
 panproto-gat      = { workspace = true }
 panproto-schema   = { workspace = true }
 panproto-lens     = { workspace = true }
@@ -28,4 +31,6 @@ serde           = { workspace = true }
 thiserror       = { workspace = true }
 
 [dev-dependencies]
+neume-output = { path = "../neume-output" }
 serde_json = "1"
+tempfile = "3"

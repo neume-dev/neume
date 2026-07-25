@@ -39,6 +39,9 @@ pub struct RecipesArgs {
     /// Which recipe registry to act on.
     #[arg(short = 'a', long = "axis", value_enum)]
     pub axis: Axis,
+    /// Emit machine-readable JSON for list output.
+    #[arg(long = "json", global = true)]
+    pub json: bool,
     /// What to do with that registry.
     #[command(subcommand)]
     pub action: RecipesAction,
@@ -48,8 +51,12 @@ pub struct RecipesArgs {
 #[derive(Subcommand, Debug)]
 pub enum RecipesAction {
     /// List every recipe name in the chosen registry.
+    #[command(
+        after_help = "EXAMPLES:\n  neume recipes --axis groove list\n  neume recipes --axis groove list --json"
+    )]
     List,
     /// Print one recipe's JSON representation.
+    #[command(after_help = "EXAMPLES:\n  neume recipes --axis groove show swing")]
     Show {
         /// Recipe identifier.
         name: String,
@@ -58,6 +65,7 @@ pub enum RecipesAction {
 
 fn list_or_show<T: serde::Serialize, W: std::io::Write>(
     action: &RecipesAction,
+    json: bool,
     names: Vec<&'static str>,
     lookup: impl Fn(&str) -> Option<T>,
     out: &mut W,
@@ -66,8 +74,12 @@ fn list_or_show<T: serde::Serialize, W: std::io::Write>(
         RecipesAction::List => {
             let mut sorted = names;
             sorted.sort_unstable();
-            for name in sorted {
-                writeln!(out, "{name}")?;
+            if json {
+                writeln!(out, "{}", serde_json::to_string_pretty(&sorted)?)?;
+            } else {
+                for name in sorted {
+                    writeln!(out, "{name}")?;
+                }
             }
         }
         RecipesAction::Show { name } => {
@@ -94,60 +106,70 @@ pub fn run_into<W: std::io::Write>(args: &RecipesArgs, out: &mut W) -> Result<()
     match args.axis {
         Axis::Pitch => list_or_show(
             &args.action,
+            args.json,
             neume_genres::PITCH_RECIPES.keys().copied().collect(),
             |n| neume_genres::pitch_recipe(n).cloned(),
             out,
         ),
         Axis::Rhythm => list_or_show(
             &args.action,
+            args.json,
             neume_genres::RHYTHM_RECIPES.keys().copied().collect(),
             |n| neume_genres::rhythm_recipe(n).cloned(),
             out,
         ),
         Axis::Form => list_or_show(
             &args.action,
+            args.json,
             neume_genres::FORM_RECIPES.keys().copied().collect(),
             |n| neume_genres::form_recipe(n).cloned(),
             out,
         ),
         Axis::Motif => list_or_show(
             &args.action,
+            args.json,
             neume_genres::MOTIF_RECIPES.keys().copied().collect(),
             |n| neume_genres::motif_recipe(n).cloned(),
             out,
         ),
         Axis::Interaction => list_or_show(
             &args.action,
+            args.json,
             neume_genres::INTERACTION_RECIPES.keys().copied().collect(),
             |n| neume_genres::interaction_recipe(n).cloned(),
             out,
         ),
         Axis::Timbre => list_or_show(
             &args.action,
+            args.json,
             neume_genres::TIMBRE_RECIPES.keys().copied().collect(),
             |n| neume_genres::timbre_recipe(n).cloned(),
             out,
         ),
         Axis::Space => list_or_show(
             &args.action,
+            args.json,
             neume_genres::SPACE_RECIPES.keys().copied().collect(),
             |n| neume_genres::space_recipe(n).cloned(),
             out,
         ),
         Axis::Control => list_or_show(
             &args.action,
+            args.json,
             neume_genres::CONTROL_RECIPES.keys().copied().collect(),
             |n| neume_genres::control_recipe(n).cloned(),
             out,
         ),
         Axis::Groove => list_or_show(
             &args.action,
+            args.json,
             neume_genres::GROOVE_RECIPES.keys().copied().collect(),
             |n| neume_genres::groove_recipe(n).cloned(),
             out,
         ),
         Axis::GrooveTemplates => list_or_show(
             &args.action,
+            args.json,
             neume_genres::GROOVE_TEMPLATES.keys().copied().collect(),
             |n| neume_genres::groove_template(n).cloned(),
             out,
@@ -162,7 +184,14 @@ mod tests {
 
     fn capture(axis: Axis, action: RecipesAction) -> (Result<(), CliError>, String) {
         let mut buf: Cursor<Vec<u8>> = Cursor::new(Vec::new());
-        let r = run_into(&RecipesArgs { axis, action }, &mut buf);
+        let r = run_into(
+            &RecipesArgs {
+                axis,
+                json: false,
+                action,
+            },
+            &mut buf,
+        );
         let s = String::from_utf8(buf.into_inner()).expect("utf-8");
         (r, s)
     }
@@ -176,6 +205,23 @@ mod tests {
         let mut sorted = lines.clone();
         sorted.sort_unstable();
         assert_eq!(lines, sorted, "{s}");
+    }
+
+    #[test]
+    fn list_json_is_a_sorted_string_array() {
+        let mut buf = Cursor::new(Vec::new());
+        run_into(
+            &RecipesArgs {
+                axis: Axis::Groove,
+                json: true,
+                action: RecipesAction::List,
+            },
+            &mut buf,
+        )
+        .unwrap();
+        let names: Vec<String> = serde_json::from_slice(&buf.into_inner()).unwrap();
+        assert!(!names.is_empty());
+        assert!(names.windows(2).all(|pair| pair[0] <= pair[1]));
     }
 
     #[test]

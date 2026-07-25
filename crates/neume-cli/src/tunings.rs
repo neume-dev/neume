@@ -19,13 +19,18 @@ pub struct TuningsArgs {
 #[derive(Subcommand, Debug)]
 pub enum TuningsAction {
     /// List canonical built-in tuning names.
+    #[command(after_help = "EXAMPLES:\n  neume tunings list")]
     List,
     /// Print one built-in table as JSON.
+    #[command(after_help = "EXAMPLES:\n  neume tunings show sruti_22")]
     Show {
         /// Tuning-table registry key.
         name: String,
     },
     /// Parse a Scala `.scl` file and print the resulting table as JSON.
+    #[command(
+        after_help = "EXAMPLES:\n  neume tunings import scale.scl\n  neume tunings import scale.scl --name custom"
+    )]
     Import {
         /// Scala scale file.
         path: PathBuf,
@@ -77,79 +82,9 @@ pub fn run_into<W: std::io::Write>(args: &TuningsArgs, out: &mut W) -> Result<()
 /// final entry. Ratio entries (`3/2`, or integer `2`) and decimal-cent
 /// entries are both accepted.
 pub fn parse_scl(source: &str, name: &str) -> Result<TuningTable, String> {
-    let mut lines = source
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('!'));
-    let _description = lines
-        .next()
-        .ok_or_else(|| "Scala file is missing its description".to_owned())?;
-    let count: usize = lines
-        .next()
-        .ok_or_else(|| "Scala file is missing its note count".to_owned())?
-        .parse()
-        .map_err(|_| "Scala note count is not a positive integer".to_owned())?;
-    if count == 0 {
-        return Err("Scala note count must be positive".into());
-    }
-
-    let entries: Vec<&str> = lines.take(count + 1).collect();
-    if entries.len() != count {
-        return Err(format!(
-            "Scala file declares {count} notes but contains {} entries",
-            entries.len()
-        ));
-    }
-    let values: Vec<f64> = entries
-        .iter()
-        .map(|entry| parse_scl_interval(entry))
-        .collect::<Result<_, _>>()?;
-    let period_cents = *values.last().expect("positive count");
-    if !period_cents.is_finite() || period_cents <= 0.0 {
-        return Err("Scala period must be finite and positive".into());
-    }
-
-    let mut cents = Vec::with_capacity(count);
-    cents.push(0.0);
-    cents.extend(values[..values.len() - 1].iter().copied());
-    if cents
-        .windows(2)
-        .any(|pair| pair[0] >= pair[1] || pair[1] >= period_cents)
-    {
-        return Err("Scala entries must increase strictly within the final period".into());
-    }
-
-    Ok(TuningTable::from_cents(cents, period_cents).with_name(name))
-}
-
-fn parse_scl_interval(entry: &str) -> Result<f64, String> {
-    let token = entry
-        .split_whitespace()
-        .next()
-        .ok_or_else(|| "empty Scala interval".to_owned())?;
-    if let Some((numerator, denominator)) = token.split_once('/') {
-        let numerator: f64 = numerator
-            .parse()
-            .map_err(|_| format!("invalid Scala ratio `{token}`"))?;
-        let denominator: f64 = denominator
-            .parse()
-            .map_err(|_| format!("invalid Scala ratio `{token}`"))?;
-        if numerator <= 0.0 || denominator <= 0.0 {
-            return Err(format!("Scala ratio `{token}` must be positive"));
-        }
-        return Ok(1200.0 * (numerator / denominator).log2());
-    }
-    let value: f64 = token
-        .parse()
-        .map_err(|_| format!("invalid Scala interval `{token}`"))?;
-    if !value.is_finite() || value <= 0.0 {
-        return Err(format!("Scala interval `{token}` must be positive"));
-    }
-    if token.contains('.') {
-        Ok(value)
-    } else {
-        Ok(1200.0 * value.log2())
-    }
+    neume_foreign::scl_to_tuning(source.as_bytes())
+        .map(|table| table.with_name(name))
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -177,6 +112,15 @@ Pythagorean heptatonic
         assert_eq!(table.cents[0], 0.0);
         assert!((table.cents[4] - 701.955).abs() < 0.001);
         assert!((table.period_cents - 1200.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn scala_import_uses_canonical_inline_comment_handling() {
+        let source = "commented\n2 ! interval count\n700.0 ! fifth\n2/1 ! octave\n";
+        let table = parse_scl(source, "commented").unwrap();
+        assert_eq!(table.name, "commented");
+        assert_eq!(table.cents, vec![0.0, 700.0]);
+        assert_eq!(table.period_cents, 1200.0);
     }
 
     #[test]

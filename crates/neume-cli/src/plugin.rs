@@ -31,7 +31,7 @@
 
 use std::path::PathBuf;
 
-use clap::Args;
+use clap::{Args, Subcommand};
 use neume_rt::{
     ClapHost, PluginFormat, PluginHost, PluginParam, PluginParamFlags, Vst3Host, clap_load_entry,
     vst3_load_entry,
@@ -39,11 +39,37 @@ use neume_rt::{
 
 use crate::CliError;
 
+/// Arguments for the `neume plugin` noun group.
+#[derive(Args, Debug)]
+pub struct PluginArgs {
+    /// Plugin inspection action.
+    #[command(subcommand)]
+    pub action: PluginCommand,
+}
+
+/// Actions available under `neume plugin`.
+#[derive(Subcommand, Debug)]
+pub enum PluginCommand {
+    /// List plugin classes inside a VST3 bundle or CLAP entry.
+    #[command(
+        after_help = "EXAMPLES:\n  neume plugin list synth.vst3\n  neume plugin list instrument.clap --json"
+    )]
+    List(PluginListArgs),
+    /// List parameters exposed by a plugin class.
+    #[command(
+        after_help = "EXAMPLES:\n  neume plugin params synth.vst3 CLASS_ID\n  neume plugin params instrument.clap PLUGIN_ID --json"
+    )]
+    Params(PluginParamsArgs),
+}
+
 /// Arguments for `neume plugin-list`.
 #[derive(Args, Debug)]
 pub struct PluginListArgs {
     /// Path to a `.vst3` bundle or `.clap` dylib.
     pub path: PathBuf,
+    /// Emit the descriptor list as machine-readable JSON.
+    #[arg(long = "json")]
+    pub json: bool,
 }
 
 /// Arguments for `neume plugin-params`.
@@ -61,6 +87,17 @@ pub struct PluginParamsArgs {
     /// Maximum block size to activate the plugin against, in frames.
     #[arg(long, default_value_t = 128)]
     pub block_size: usize,
+    /// Emit plugin and parameter metadata as machine-readable JSON.
+    #[arg(long = "json")]
+    pub json: bool,
+}
+
+/// Dispatch a grouped plugin action to the legacy shared handlers.
+pub fn run(args: &PluginArgs) -> Result<(), CliError> {
+    match &args.action {
+        PluginCommand::List(args) => run_list(args),
+        PluginCommand::Params(args) => run_params(args),
+    }
 }
 
 /// Detect the plugin format from a path's extension. `.vst3`
@@ -87,28 +124,58 @@ pub fn run_list(args: &PluginListArgs) -> Result<(), CliError> {
             // any other file path the operator passes in.
             let descs = unsafe { vst3_load_entry(&args.path) }
                 .map_err(|e| CliError::Plugin(e.to_string()))?;
-            println!(
-                "neume plugin-list: {} (VST3, {} class{})",
-                args.path.display(),
-                descs.len(),
-                if descs.len() == 1 { "" } else { "es" },
-            );
-            for d in descs {
-                println!("{}\t{}\t{}\t{}", d.id, d.name, d.vendor, d.description);
+            if args.json {
+                let values: Vec<_> = descs
+                    .iter()
+                    .map(|d| {
+                        serde_json::json!({
+                            "id": d.id,
+                            "name": d.name,
+                            "vendor": d.vendor,
+                            "description": d.description,
+                        })
+                    })
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&values)?);
+            } else {
+                println!(
+                    "neume plugin-list: {} (VST3, {} class{})",
+                    args.path.display(),
+                    descs.len(),
+                    if descs.len() == 1 { "" } else { "es" },
+                );
+                for d in descs {
+                    println!("{}\t{}\t{}\t{}", d.id, d.name, d.vendor, d.description);
+                }
             }
         }
         PluginFormat::Clap => {
             // SAFETY: see VST3 arm.
             let descs = unsafe { clap_load_entry(&args.path) }
                 .map_err(|e| CliError::Plugin(e.to_string()))?;
-            println!(
-                "neume plugin-list: {} (CLAP, {} plugin{})",
-                args.path.display(),
-                descs.len(),
-                if descs.len() == 1 { "" } else { "s" },
-            );
-            for d in descs {
-                println!("{}\t{}\t{}\t{}", d.id, d.name, d.vendor, d.description);
+            if args.json {
+                let values: Vec<_> = descs
+                    .iter()
+                    .map(|d| {
+                        serde_json::json!({
+                            "id": d.id,
+                            "name": d.name,
+                            "vendor": d.vendor,
+                            "description": d.description,
+                        })
+                    })
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&values)?);
+            } else {
+                println!(
+                    "neume plugin-list: {} (CLAP, {} plugin{})",
+                    args.path.display(),
+                    descs.len(),
+                    if descs.len() == 1 { "" } else { "s" },
+                );
+                for d in descs {
+                    println!("{}\t{}\t{}\t{}", d.id, d.name, d.vendor, d.description);
+                }
             }
         }
     }
@@ -138,18 +205,42 @@ pub fn run_params(args: &PluginParamsArgs) -> Result<(), CliError> {
     host.activate(args.sample_rate, args.block_size)
         .map_err(|e| CliError::Plugin(e.to_string()))?;
     let params = host.params();
-    println!(
-        "neume plugin-params: {} `{}` (vendor `{}`) at {} Hz / block {} -> {} parameter{}",
-        path_str,
-        host.plugin_name(),
-        host.plugin_vendor(),
-        args.sample_rate,
-        args.block_size,
-        params.len(),
-        if params.len() == 1 { "" } else { "s" },
-    );
-    for p in &params {
-        println!("{}", format_param(p));
+    if args.json {
+        let params_json: Vec<_> = params
+            .iter()
+            .map(|p| {
+                serde_json::json!({
+                    "id": p.id,
+                    "name": p.name,
+                    "min": p.min,
+                    "max": p.max,
+                    "default": p.default,
+                    "flags": flag_names(p.flags),
+                })
+            })
+            .collect();
+        let value = serde_json::json!({
+            "plugin_name": host.plugin_name(),
+            "plugin_vendor": host.plugin_vendor(),
+            "sample_rate": args.sample_rate,
+            "block_size": args.block_size,
+            "params": params_json,
+        });
+        println!("{}", serde_json::to_string_pretty(&value)?);
+    } else {
+        println!(
+            "neume plugin-params: {} `{}` (vendor `{}`) at {} Hz / block {} -> {} parameter{}",
+            path_str,
+            host.plugin_name(),
+            host.plugin_vendor(),
+            args.sample_rate,
+            args.block_size,
+            params.len(),
+            if params.len() == 1 { "" } else { "s" },
+        );
+        for p in &params {
+            println!("{}", format_param(p));
+        }
     }
     host.deactivate();
     Ok(())
@@ -169,7 +260,11 @@ fn format_param(p: &PluginParam) -> String {
 }
 
 fn format_flags(flags: PluginParamFlags) -> String {
-    let mut parts: Vec<&str> = Vec::new();
+    flag_names(flags).join(",")
+}
+
+fn flag_names(flags: PluginParamFlags) -> Vec<&'static str> {
+    let mut parts = Vec::new();
     if flags.is_automatable {
         parts.push("automatable");
     }
@@ -182,7 +277,7 @@ fn format_flags(flags: PluginParamFlags) -> String {
     if flags.is_readonly {
         parts.push("readonly");
     }
-    parts.join(",")
+    parts
 }
 
 fn resolve_vst3_selector(path: &std::path::Path, selector: &str) -> Result<String, CliError> {

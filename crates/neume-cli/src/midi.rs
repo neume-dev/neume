@@ -16,8 +16,10 @@ pub struct MidiArgs {
 #[derive(Subcommand, Debug)]
 pub enum MidiCommand {
     /// List available MIDI input ports as advertised by the host.
+    #[command(after_help = "EXAMPLES:\n  neume midi list-inputs")]
     ListInputs,
     /// List available MIDI output ports as advertised by the host.
+    #[command(after_help = "EXAMPLES:\n  neume midi list-outputs")]
     ListOutputs,
 }
 

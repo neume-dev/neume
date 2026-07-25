@@ -137,7 +137,7 @@ fn visit_idents(e: &Expr, f: &mut dyn FnMut(&str)) {
 }
 
 #[allow(clippy::match_same_arms)]
-fn expr_children(e: &Expr) -> Vec<&Expr> {
+pub(crate) fn expr_children(e: &Expr) -> Vec<&Expr> {
     let mut out: Vec<&Expr> = Vec::new();
     match e {
         Expr::BinOp { left, right, .. } => {
@@ -161,7 +161,7 @@ fn expr_children(e: &Expr) -> Vec<&Expr> {
         }
         Expr::ListExpr { items }
         | Expr::TupleExpr { items }
-        | Expr::WeightedChoice { items }
+        | Expr::WeightedChoice { items, .. }
         | Expr::Arc { items, .. } => {
             for it in items {
                 out.push(it);
@@ -185,6 +185,7 @@ fn expr_children(e: &Expr) -> Vec<&Expr> {
             out.push(value);
             out.push(body);
         }
+        Expr::Seed { body, .. } => out.push(body),
         Expr::Match { scrutinee, cases } => {
             out.push(scrutinee);
             for c in cases {
@@ -210,7 +211,15 @@ fn expr_children(e: &Expr) -> Vec<&Expr> {
                 out.push(&kw.value);
             }
         }
-        Expr::Do { .. } => {}
+        Expr::Do { body } => {
+            for step in body {
+                match step {
+                    crate::ast::DoStmt::Let { value, .. }
+                    | crate::ast::DoStmt::Yield { value }
+                    | crate::ast::DoStmt::Expr { value } => out.push(value),
+                }
+            }
+        }
         _ => {}
     }
     out

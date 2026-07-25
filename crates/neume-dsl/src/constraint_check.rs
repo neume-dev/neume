@@ -73,11 +73,14 @@ fn collect_free_vars(e: &Expr, out: &mut BTreeMap<String, Span>) {
             collect_free_vars(left, out);
             collect_free_vars(right, out);
         }
-        Expr::ListExpr { items } | Expr::TupleExpr { items } | Expr::WeightedChoice { items } => {
+        Expr::ListExpr { items }
+        | Expr::TupleExpr { items }
+        | Expr::WeightedChoice { items, .. } => {
             for it in items {
                 collect_free_vars(it, out);
             }
         }
+        Expr::Seed { body, .. } => collect_free_vars(body, out),
         Expr::If {
             cond,
             then,

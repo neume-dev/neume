@@ -1,6 +1,6 @@
 //! Cross-view round-trip laws.
 //!
-//! Every roundtrip lens in [`Language::all`] is checked except
+//! Every roundtrip lens in [`Language::grammar_all`] is checked except
 //! [`Language::TidalMini`], which is a documented lossy projection
 //! (mini-notation cannot carry voice / bus / bpm metadata; see
 //! [`super::tidal_mini_view`]).
@@ -9,7 +9,7 @@ use super::*;
 use crate::registry::Language;
 
 fn lossless_views() -> Vec<Language> {
-    Language::all()
+    Language::grammar_all()
         .into_iter()
         .filter(|l| *l != Language::TidalMini)
         .collect()
@@ -149,7 +149,7 @@ fn parse_view_times_out_on_adversarial_input() {
 fn empty_input_is_ok_empty_program_for_every_view() {
     // Empty input is a valid empty program, distinct from a parse
     // failure: it must round-trip as `Ok(ProgramView::default())`.
-    for lang in Language::all() {
+    for lang in Language::grammar_all() {
         let parsed = parse_view(lang, "").expect("empty input parses as Ok");
         assert_eq!(
             parsed,

@@ -79,7 +79,7 @@ impl MidiMetadata<'_> {
     /// Assemble the copyright-meta text from `composer`/`album`.
     /// Returns an empty string when both are absent, in which case no
     /// copyright meta is emitted.
-    fn copyright_text(&self) -> String {
+    pub(crate) fn copyright_text(&self) -> String {
         match (self.composer.is_empty(), self.album.is_empty()) {
             (false, false) => format!("{}, {}", self.composer, self.album),
             (false, true) => self.composer.to_owned(),
@@ -90,19 +90,22 @@ impl MidiMetadata<'_> {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Priority {
-    Marker = 0,
-    Tempo = 1,
-    NoteOff = 2,
-    ControlChange = 3,
-    NoteOn = 4,
+pub(crate) enum Priority {
+    MpeSetup = 0,
+    Marker = 1,
+    Tempo = 2,
+    NoteOff = 3,
+    PitchBend = 4,
+    ControlChange = 5,
+    NoteOn = 6,
+    NoteOffInstant = 7,
 }
 
 #[derive(Debug)]
-struct AbsoluteEvent<'a> {
-    tick: Ticks,
-    priority: Priority,
-    kind: TrackEventKind<'a>,
+pub(crate) struct AbsoluteEvent<'a> {
+    pub(crate) tick: Ticks,
+    pub(crate) priority: Priority,
+    pub(crate) kind: TrackEventKind<'a>,
 }
 
 /// Build a `MetaMessage::TimeSignature` from a [`Meter`].
@@ -112,13 +115,13 @@ struct AbsoluteEvent<'a> {
 /// on. Non-power-of-two beat units round down to the nearest power via
 /// `trailing_zeros`. The MIDI clock fields use the conventional `24`
 /// clocks per metronome click and `8` thirty-second notes per quarter.
-fn time_signature_meta(meter: Meter) -> MetaMessage<'static> {
+pub(crate) fn time_signature_meta(meter: Meter) -> MetaMessage<'static> {
     let numerator = meter.beats_per_bar.clamp(1, 255) as u8;
     let denominator_pow2 = meter.beat_unit.max(1).trailing_zeros().min(255) as u8;
     MetaMessage::TimeSignature(numerator, denominator_pow2, 24, 8)
 }
 
-fn cycle_marker_events(cycle: &CycleForm) -> Vec<AbsoluteEvent<'_>> {
+pub(crate) fn cycle_marker_events(cycle: &CycleForm) -> Vec<AbsoluteEvent<'_>> {
     cycle
         .group_boundaries()
         .into_iter()
@@ -140,7 +143,7 @@ fn cycle_marker_events(cycle: &CycleForm) -> Vec<AbsoluteEvent<'_>> {
         .collect()
 }
 
-fn bpm_to_tempo_us(bpm: f64) -> Result<u24, MidiWriteError> {
+pub(crate) fn bpm_to_tempo_us(bpm: f64) -> Result<u24, MidiWriteError> {
     let tempo = 60_000_000.0 / bpm;
     if !tempo.is_finite() || tempo <= 0.0 || tempo > f64::from(0x00FF_FFFFu32) {
         return Err(MidiWriteError::TempoOutOfRange { bpm });
@@ -175,7 +178,11 @@ fn note_and_cc_events(
         });
         events.push(AbsoluteEvent {
             tick: ev.end_tick(),
-            priority: Priority::NoteOff,
+            priority: if ev.duration_ticks() == 0 {
+                Priority::NoteOffInstant
+            } else {
+                Priority::NoteOff
+            },
             kind: TrackEventKind::Midi {
                 channel: u4::from(ev.channel()),
                 message: MidiMessage::NoteOff {
@@ -185,6 +192,13 @@ fn note_and_cc_events(
             },
         });
     }
+    events.extend(control_events(controls));
+    events
+}
+
+/// Assemble controller events without requiring a note-pattern type.
+pub(crate) fn control_events(controls: &[ControlPattern]) -> Vec<AbsoluteEvent<'static>> {
+    let mut events = Vec::new();
     for cp in controls {
         for cc in &cp.events {
             events.push(AbsoluteEvent {
@@ -207,7 +221,7 @@ fn note_and_cc_events(
 /// as [`AbsoluteEvent`]s. The tick-0 entry, when present, sets the
 /// header `Tempo` meta and is handled by the caller, so it is skipped
 /// here. A ramp arrives already sampled to a staircase of entries.
-fn tempo_change_events(
+pub(crate) fn tempo_change_events(
     tempo: &[TempoChange],
 ) -> Result<Vec<AbsoluteEvent<'static>>, MidiWriteError> {
     let mut events: Vec<AbsoluteEvent<'static>> = Vec::new();
@@ -228,7 +242,7 @@ fn tempo_change_events(
 /// then append an End-of-Track meta padded so the track spans at least
 /// `min_end_tick` absolute ticks. Padding keeps every track in a Type 1
 /// arrangement the same length even when a voice finishes early.
-fn finish_track<'a>(
+pub(crate) fn finish_track<'a>(
     track: &mut Track<'a>,
     events: Vec<AbsoluteEvent<'a>>,
     min_end_tick: Option<Ticks>,

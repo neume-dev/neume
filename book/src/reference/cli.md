@@ -10,7 +10,7 @@ The invocation pattern in development is `cargo run --release -p neume-cli -- <S
 | --- | --- |
 | `parse` | Parse a `.neu` file and report whether the source is well-formed. |
 | `unparse` | Parse a `.neu` file and emit canonical source (round-trip test). |
-| `export` | Render a `.neu` file or JSON-shaped pattern to MIDI / Lilypond / MusicXML / Reaper RPP. |
+| `export` | Render a `.neu` file or JSON-shaped pattern to MIDI / MPE / Lilypond / MusicXML / Reaper RPP. |
 | `convert` | Translate source between music DSLs (neume / lilypond / abc / supercollider / csound / tidal-mini / tidal). |
 | `play` | Play a `.neu` file through the built-in synth and audio output (or render to WAV). |
 | `meter` | Offline LUFS / true-peak analysis of a WAV, per-track analysis of a `.neu` file, or realtime meters streamed to stderr. |
@@ -22,12 +22,26 @@ The invocation pattern in development is `cargo run --release -p neume-cli -- <S
 | `history` | Inspect and edit a panproto-vcs-backed composition history: `log`, `concepts`, `diff`, `blame`, `blame-bar`, `branch`, `merge`, `bisect`, `merge-base`, `is-ancestor`, `olog`. |
 | `olog` | Inspect the workspace olog (categorical knowledge graph of schemas / theories / lenses): emit DOT or list concept names. |
 | `midi` | MIDI port helpers (`list-inputs`, `list-outputs`). |
-| `plugin-list` | List plugin classes inside a VST3 bundle or CLAP entry. |
-| `plugin-params` | List parameters exposed by a plugin class. |
+| `plugin` | Inspect plugin bundles: `list`, `params`. |
+| `project` | Manage `.neume-project` snapshots: `save`, `load`, `diff`. |
 | `gui` | Open the native plugin GUI for one track of a `.neu` session. |
-| `save-project` | Capture the default project state for a `.neu` file and write a `.neume-project` JSON snapshot. |
-| `load-project` | Read a `.neume-project`, locate its `.neu` source, apply the snapshot's overrides through a fresh runtime. |
-| `diff-project` | Print a human-readable diff between two `.neume-project` files. |
+| `completions` | Generate a completion script for Bash, Zsh, Fish, PowerShell, or Elvish. |
+| `man` | Generate troff manual pages for the complete command tree. |
+
+The old flat forms `plugin-list`, `plugin-params`, `save-project`,
+`load-project`, and `diff-project` remain accepted as hidden compatibility
+aliases for scripts.
+
+Running `neume` without a subcommand prints a short orientation screen and
+exits successfully. Every top-level command’s `--help` includes concrete
+examples.
+
+The mutually exclusive global flags `--quiet` and `--verbose` control
+continuously updating status output. Offline renders use one in-place stderr
+progress line on an interactive terminal, stay silent when stderr is piped,
+and emit bounded newline-delimited progress under `--verbose`. Live playback
+uses the same policy. Rendered data and machine-readable output remain on
+stdout or in their requested destination file; progress never does.
 
 ## Common subcommand surfaces
 
@@ -39,11 +53,22 @@ Parses the file, walks it to the AST, runs the schedule pass, and prints a one-s
 
 Loads the file, builds a live runtime, opens the default audio output via cpal, and pumps audio. Supports `--bpm`, `--no-synth`, `--render-to PATH`, `--render-seconds N`, `--list-devices`, `--scene NAME`, `--loop`, `--no-loop`, `--click`, `--no-click`, `--count-in N`. Audition mode (Arrangement / Session / Audition) is auto-detected from the file.
 
-The `--render-to` flag writes a 16-bit stereo 48 kHz WAV instead of opening a device. Combined with `--render-seconds`, this is the offline-render path used by `meter --analyze` internally.
+The `--output` (`-o`, compatibility alias `--render-to`) flag writes a 16-bit
+stereo 48 kHz WAV instead of opening a device. Combined with `--seconds`
+(compatibility alias `--render-seconds`), this is the offline-render path used
+by `meter --analyze` internally. On an interactive terminal the render reports
+progress in place on stderr; `--quiet` suppresses it and `--verbose` emits
+periodic newline-delimited updates.
 
 ### `neume export -i FILE -o PATH -f FORMAT [--track-name NAME]`
 
-Format is one of `midi`, `lilypond`, `musicxml`, `rpp`. Each invocation exports exactly one voice. For a multi-voice `.neu` input, `--track-name` selects which voice to export; without it, a single-voice file auto-selects its lone voice while a multi-voice file fails with an ambiguous-voice error that lists the available voices.
+Format is one of `midi`, `mpe`, `lilypond`, `musicxml`, `rpp`. `mpe`
+realizes the selected voice through its active tuning with one member channel
+per overlapping note and a channel-local pitch bend. Each invocation exports
+exactly one voice. For a multi-voice `.neu` input, `--track-name` selects which
+voice to export; without it, a single-voice file auto-selects its lone voice
+while a multi-voice file fails with an ambiguous-voice error that lists the
+available voices.
 
 Inputs can also be JSON-shaped `Pattern<MidiEvent>` on stdin (`-i -`); the format selector switches to JSON automatically.
 
@@ -104,17 +129,128 @@ Per-instance olog of the workspace registry (not the history):
 
 The lens registry is a separate top-level command, `neume lenses list`, not an `olog` sub-action.
 
-### `neume save-project FILE --out PROJECT.json`
+### `neume project save FILE --output PROJECT.json`
 
-Loads `FILE.neu`, runs a fresh session, captures the runtime state (bus levels, plugin params, scene assignments, mixer settings), writes it to `PROJECT.json`. The `--out` flag is long-only (there is no `-o` short form); it defaults to `<source>.neume-project` next to the source file. The file is a serde-JSON `Project`.
+Loads `FILE.neu`, runs a fresh session, captures the runtime state (bus levels, plugin params, scene assignments, mixer settings), writes it to `PROJECT.json`. The `--output` flag also accepts `-o` and the compatibility alias `--out`; it defaults to `<source>.neume-project` next to the source file. The file is a serde-JSON `Project`.
 
-### `neume load-project PROJECT.json`
+### `neume project load PROJECT.json`
 
 Reads `PROJECT.json`, locates the `.neu` source it references, warns on stderr if the recorded source SHA does not match the file on disk and continues, boots a runtime, and applies the project's overrides. Useful for restoring a live-set state.
 
-### `neume diff-project FROM.json TO.json`
+### `neume project diff FROM.json TO.json`
 
 Prints a structural diff: which bus levels changed, which plugin params, which mixer settings. Output is human-readable; for machine consumption read the two project files directly.
+
+### `neume plugin <list|params>`
+
+`neume plugin list PATH` lists the classes in a VST3 bundle or CLAP entry.
+`neume plugin params PATH SELECTOR` opens the selected class long enough to
+list its parameters, ranges, defaults, and flags.
+
+### `neume completions SHELL`
+
+Writes a completion script to stdout. Redirect it to the location expected by
+your shell, for example `neume completions zsh > _neume` or
+`neume completions bash > neume.bash`.
+
+### `neume man --dir DIR`
+
+Writes `neume.1` plus pages for every command and nested action into `DIR`.
+The generated files are ordinary troff manual pages suitable for installation
+under a `man1` directory.
+
+## Machine-readable output
+
+The following `--json` schemas are stable for automation. Existing fields keep
+their meanings and future compatible revisions may add fields, but do not
+remove or rename them.
+
+`neume genres list --json`, `neume recipes -a AXIS list --json`, and
+`neume lenses list --json` emit sorted arrays of strings:
+
+```json
+["ambient", "spectral", "western_12tet"]
+```
+
+`neume meta FILE --json` emits:
+
+```json
+{
+  "ppq": 480,
+  "points": [
+    {
+      "tick": 0,
+      "bpm": 120.0,
+      "ramp": {
+        "target_tick": 1920,
+        "target_bpm": 128.0,
+        "curve": "linear"
+      }
+    }
+  ]
+}
+```
+
+`neume meter --analyze FILE --json` emits:
+
+```json
+{
+  "seconds": 32.0,
+  "sample_rate": 48000,
+  "master": {
+    "integrated_lufs": -14.2,
+    "short_term_lufs": -13.8,
+    "true_peak_l_db": -1.0,
+    "true_peak_r_db": -1.1
+  },
+  "tracks": [
+    {
+      "name": "lead",
+      "kind": "Midi",
+      "integrated_lufs": -20.0,
+      "short_term_lufs": null,
+      "true_peak_l_db": -4.2,
+      "true_peak_r_db": -4.4
+    }
+  ]
+}
+```
+
+Non-finite master or per-track LUFS values are encoded as `null`.
+
+`neume plugin list PATH --json` emits:
+
+```json
+[
+  {
+    "id": "class-or-plugin-id",
+    "name": "Instrument",
+    "vendor": "Vendor",
+    "description": "Instrument class"
+  }
+]
+```
+
+`neume plugin params PATH SELECTOR --json` emits:
+
+```json
+{
+  "plugin_name": "Instrument",
+  "plugin_vendor": "Vendor",
+  "sample_rate": 48000.0,
+  "block_size": 128,
+  "params": [
+    {
+      "id": 1,
+      "name": "Cutoff",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.5,
+      "flags": ["automatable"]
+    }
+  ]
+}
+```
 
 ## Exit codes
 

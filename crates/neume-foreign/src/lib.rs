@@ -9,6 +9,9 @@
 //! foreign-music grammars (Lilypond, ABC, SuperCollider, Csound,
 //! tidal_mini) come from the `panproto-grammars` `group-music`
 //! feature; the Tidal host grammar is `lang-haskell`.
+//! MusicXML, Standard MIDI File, and Scala tuning files use dedicated
+//! structural decoders that build schemas in the canonical `neume_core`
+//! protocol and retain a parse-emit complement.
 //!
 //! ## Optic surface
 //!
@@ -51,14 +54,17 @@
 
 pub mod bridge;
 pub mod bridges;
+pub mod importers;
 pub mod registry;
 pub mod target_schemas;
 pub mod views;
 
 pub use bridges::{
-    abc_to_pattern, csound_to_instruments, lilypond_to_pattern, pattern_to_lilypond,
-    supercollider_to_synthdefs, tidal_mini_to_pattern, tidal_to_patterns,
+    ImportedScore, ImportedVoice, abc_to_pattern, csound_to_instruments, lilypond_to_pattern,
+    musicxml_to_pattern, pattern_to_lilypond, smf_to_patterns, supercollider_to_synthdefs,
+    tidal_mini_to_pattern, tidal_to_patterns,
 };
+pub use importers::{ImportError, parse_musicxml, parse_scl, parse_smf, scl_to_tuning};
 pub use registry::{Language, LanguageError, Registry};
 pub use target_schemas::{
     midi_event_schema, neume_protocol, pattern_schema, section_schema, voice_schema,

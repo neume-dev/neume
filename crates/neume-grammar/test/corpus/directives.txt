@@ -40,3 +40,60 @@ multiple directives
     name: (directive_name)
     value: (number_atom
       value: (float))))
+
+==================
+seed directive and labeled draws
+==================
+
+@seed 42
+voice lead on synth = weighted_choice :fills [(1, "60"), (1, "67")] >> random :turn(["64", "69"])
+
+---
+
+(source_file
+  (directive
+    (directive_name)
+    (number_atom
+      (integer)))
+  (voice_decl
+    (identifier)
+    (identifier)
+    (compose_expr
+      (weighted_choice_expr
+        (symbol)
+        (list_expr
+          (tuple_expr
+            (number_atom
+              (integer))
+            (mini_string))
+          (tuple_expr
+            (number_atom
+              (integer))
+            (mini_string))))
+      (labeled_stochastic_call_expr
+        (symbol)
+        (list_expr
+          (mini_string)
+          (mini_string))))))
+
+==================
+seed block
+==================
+
+voice lead on synth = seed :take2 do
+  yield probability :ornament(0.5, "60")
+
+---
+
+(source_file
+  (voice_decl
+    (identifier)
+    (identifier)
+    (seed_expr
+      (symbol)
+      (do_expr
+        (labeled_stochastic_call_expr
+          (symbol)
+          (number_atom
+            (float))
+          (mini_string))))))
