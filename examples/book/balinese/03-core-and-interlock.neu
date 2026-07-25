@@ -1,0 +1,13 @@
+@title "Core melody and interlocking phase study"
+@bpm 132
+@bars 1
+
+bus core_bus @ ch=3 : synth 'default'
+bus polos_bus @ ch=1 : synth 'default'
+bus sangsih_bus @ ch=2 : synth 'default'
+
+let core = "48 50 52 55"
+let elaboration = "60 62 64 65 67 69 71 72"
+voice core_melody on core_bus = core
+voice polos_part on polos_bus = elaboration |> role(:kotekan_polos_sangsih, :polos)
+voice sangsih_part on sangsih_bus = elaboration |> role(:kotekan_polos_sangsih, :sangsih)

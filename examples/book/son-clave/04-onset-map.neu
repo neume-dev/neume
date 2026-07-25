@@ -1,0 +1,10 @@
+@title 'Son clave: registry and onset map'
+@bpm 96
+@meter 4/4
+@bars 1
+
+bus analysis @ ch=10 : synth 'default'
+
+voice onset_map on analysis = "" |> onsets('1001001000101000', 37, 74)
+
+section 'analysis' bars 0..1 voices [onset_map]

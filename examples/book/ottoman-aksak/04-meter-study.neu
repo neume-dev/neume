@@ -1,0 +1,12 @@
+@title 'Aksak 9/8: meter study'
+@bpm 84
+@meter 9/8
+@bars 1
+
+bus usul @ ch=10 : synth 'default'
+bus melody : synth 'pluck'
+
+voice aksak_scaffold on usul = "" |> punctuate(:usul_aksak_9_8, 0.74)
+voice melody_study on melody = "60 ~ 62 ~ 64 ~ 65 67 69"
+
+section 'study' bars 0..1 voices [aksak_scaffold, melody_study]

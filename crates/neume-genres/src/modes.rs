@@ -502,7 +502,7 @@ pub static MODAL_FRAMES: LazyLock<HashMap<&'static str, ModalFrame>> = LazyLock:
             "rast",
             vec![0, 4, 7, 10, 14, 18, 21],
             vec![0, 4, 7, 10, 14, 18, 21],
-            10,
+            14,
         ),
         (
             "bayati",
@@ -791,10 +791,12 @@ mod tests {
     }
 
     #[test]
-    fn hierarchy_and_units_are_queryable() {
+    fn rast_ghammaz_is_fifth_degree_and_starts_upper_jins() {
         let rast = modal_frame("rast").unwrap();
-        assert_eq!(rast.role_degree(DegreeRole::Ghammaz), Some(10));
+        let ghammaz = rast.role_degree(DegreeRole::Ghammaz).unwrap();
+        assert_eq!(ghammaz, 14);
+        assert_eq!(ghammaz, rast.ascent[4]);
         assert_eq!(rast.units_at(10), vec!["lower_jins"]);
-        assert_eq!(rast.units_at(14), vec!["upper_jins"]);
+        assert_eq!(rast.units_at(ghammaz), vec!["upper_jins"]);
     }
 }

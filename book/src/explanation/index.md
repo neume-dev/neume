@@ -20,6 +20,7 @@ Each chapter follows the panproto convention of opening with an *In plain terms*
 | [Olog projection](./olog-projection.md) | Spivak ologs as the categorical knowledge graph of the workspace registry. |
 | [Free hierarchy and reductions](./free-hierarchy.md) | The free-algebra `FreeHierarchy<E>` and the GTTM / Schenkerian / Narmour reductions that consume it. |
 | [Effect monad and handlers](./effect-monad.md) | The algebraic-effects monad that underlies the unified DSL evaluator. |
+| [Representing musical traditions](./representing-traditions.md) | Why registry-backed models share lawful abstractions while keeping provenance, cultural distinctions, and limitations explicit. |
 | [Denotational semantics](./semantics/index.md) | The formal denotational story, organised across eleven chapters. |
 
 ## Conventions

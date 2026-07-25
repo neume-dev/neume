@@ -1,0 +1,10 @@
+@title 'Rast study: the frame'
+@bpm 84
+@meter 4/4
+@bars 2
+@scale 'rast'
+@tuning 'maqam_24edo'
+
+bus oud : synth 'pluck'
+
+voice rast_frame on oud = "60 62 64 65 67 69 71 72 71 69 67 65 64 62 60 60" |> quantize(:rast)

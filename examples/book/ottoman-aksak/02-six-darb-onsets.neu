@@ -1,0 +1,14 @@
+@title 'Aksak 9/8: six darb onset scaffold'
+@bpm 84
+@meter 9/8
+@bars 1
+
+bus usul @ ch=10 : synth 'default'
+
+voice dum_starts on usul = "" |> onsets('100010000', 36, 104)
+voice te_start on usul = "" |> onsets('001000000', 37, 84)
+voice ke_start on usul = "" |> onsets('000100000', 42, 76)
+voice teek_start on usul = "" |> onsets('000000100', 37, 84)
+voice tek_start on usul = "" |> onsets('000000001', 42, 76)
+
+section 'cycle' bars 0..1 voices [dum_starts, te_start, ke_start, teek_start, tek_start]

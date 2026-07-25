@@ -1,0 +1,12 @@
+@title 'Son clave: orientation landmarks'
+@bpm 96
+@meter 4/4
+@bars 1
+
+bus clave @ ch=10 : synth 'default'
+bus guide @ ch=10 : synth 'default'
+
+voice son_clave on clave = "" |> punctuate(:son_clave_3_2)
+voice side_landmarks on guide = "" |> onsets('1000000010000000', 36, 68)
+
+section 'cycle' bars 0..1 voices [son_clave, side_landmarks]

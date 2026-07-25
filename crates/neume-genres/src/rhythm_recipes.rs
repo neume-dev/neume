@@ -362,11 +362,11 @@ pub static RHYTHM_RECIPES: LazyLock<HashMap<&'static str, RhythmFeatures>> = Laz
             cardinality: finite_quotient(16),
             order: cyclic(16.0, Some("sixteenth")),
             cycle_length: Some(16),
-            grouping: vec![4, 2, 4, 3, 3],
+            grouping: vec![2, 4, 3, 3, 4],
             grouping_discipline: GroupingDiscipline::Additive,
-            accent_pattern: vec![2, 6, 8, 11, 14],
+            accent_pattern: vec![2, 4, 8, 11, 14],
             accent_discipline: AccentDiscipline::Irregular,
-            notes: "2-3 son clave: reversed direction; common in salsa.".into(),
+            notes: "2-3 son clave: half-cycle rotation of the 3-2 orientation.".into(),
             ..RhythmFeatures::new()
         },
     );
@@ -784,6 +784,20 @@ mod tests {
         let r = rhythm_recipe("son_clave_3_2").unwrap();
         assert_eq!(r.accent_pattern.len(), 5);
         assert_eq!(r.cycle_length, Some(16));
+    }
+
+    #[test]
+    fn son_clave_two_three_is_the_half_cycle_rotation() {
+        let three_two = rhythm_recipe("son_clave_3_2").unwrap();
+        let two_three = rhythm_recipe("son_clave_2_3").unwrap();
+        let mut rotated = three_two
+            .accent_pattern
+            .iter()
+            .map(|phase| (phase + 8) % 16)
+            .collect::<Vec<_>>();
+        rotated.sort_unstable();
+        assert_eq!(rotated, two_three.accent_pattern);
+        assert_eq!(two_three.grouping, vec![2, 4, 3, 3, 4]);
     }
 
     #[test]

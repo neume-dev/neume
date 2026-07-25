@@ -9,6 +9,20 @@ context; `compositions/` are full worked pieces; `smoke/` and
 Every file here is verified to parse with
 `cargo run -p neume-cli -- parse <file>`.
 
+## `book/` - executable tutorial programs
+
+Canonical programs included by the tradition tutorials in the Rust mdBook.
+The `neume-dsl` `book_examples` integration test verifies that every file is
+included by a tutorial, parses, schedules, and survives a parse/unparse
+round-trip.
+
+- `book/hindustani/` - five studies in Yaman, alap, teental, and ornament
+- `book/javanese/` - three studies in layered colotomic structure
+- `book/balinese/` - three studies in polos/sangsih interlocking
+- `book/son-clave/` - four studies in clave orientation and ensemble roles
+- `book/ottoman-aksak/` - four studies in asymmetric usul grouping
+- `book/maqam-rast/` - four studies in Rast intonation, phrase poles, and sayr
+
 ## `small/` - one feature per file
 
 ### `small/directives/` - composition-level `@`-prefixed metadata

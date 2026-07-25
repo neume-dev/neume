@@ -1,0 +1,11 @@
+@title 'Aksak 9/8: hear 2+2+2+3'
+@bpm 76
+@meter 9/8
+@bars 1
+
+bus usul @ ch=10 : synth 'default'
+
+voice group_starts on usul = "" |> onsets('101010100', 36, 104)
+voice final_three on usul = "" |> onsets('000000111', 42, 68)
+
+section 'cycle' bars 0..1 voices [group_starts, final_three]

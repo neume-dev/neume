@@ -1,0 +1,12 @@
+@title 'Yaman in Teental'
+@bpm 84
+@bars 2
+@scale 'yaman'
+@tuning 'sruti_22'
+@cycle hindustani_teental
+
+bus melody : synth 'default'
+bus tabla @ ch=10 : synth 'default'
+
+voice gat on melody = "60 64 67 71 73 71 67 64 60 ~ 64 67 71 67 64 ~" |> quantize(:yaman)
+voice theka on tabla = "" |> punctuate(:theka_teental)

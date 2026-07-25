@@ -40,6 +40,10 @@ Each guide is a focused recipe for a specific task. They assume you have read [T
 
 - [Register a device profile](./register-device.md)
 
+## Documentation
+
+- [Verify the book's executable examples](./verify-book-examples.md)
+
 ## See also
 
 - [Tutorials](../tutorials/index.md) for guided walkthroughs.

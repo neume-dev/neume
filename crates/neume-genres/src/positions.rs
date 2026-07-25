@@ -46,14 +46,15 @@ pub struct CycleVoicingPattern {
 
 // Afro-Cuban claves --------------------------------------------------------
 
-const SON_CLAVE_3_2_BAR_0: BarPositions = &[0, 3, 6];
-const SON_CLAVE_3_2_BAR_1: BarPositions = &[4, 10];
-const SON_CLAVE_3_2: PositionPattern = &[SON_CLAVE_3_2_BAR_0, SON_CLAVE_3_2_BAR_1];
-const SON_CLAVE_2_3: PositionPattern = &[SON_CLAVE_3_2_BAR_1, SON_CLAVE_3_2_BAR_0];
+const SON_CLAVE_3_2_BAR: BarPositions = &[0, 3, 6, 10, 12];
+const SON_CLAVE_2_3_BAR: BarPositions = &[2, 4, 8, 11, 14];
+const SON_CLAVE_3_2: PositionPattern = &[SON_CLAVE_3_2_BAR];
+const SON_CLAVE_2_3: PositionPattern = &[SON_CLAVE_2_3_BAR];
 
 const RUMBA_CLAVE_3_2_BAR_0: BarPositions = &[0, 3, 7];
-const RUMBA_CLAVE_3_2: PositionPattern = &[RUMBA_CLAVE_3_2_BAR_0, SON_CLAVE_3_2_BAR_1];
-const RUMBA_CLAVE_2_3: PositionPattern = &[SON_CLAVE_3_2_BAR_1, RUMBA_CLAVE_3_2_BAR_0];
+const RUMBA_CLAVE_3_2_BAR_1: BarPositions = &[4, 10];
+const RUMBA_CLAVE_3_2: PositionPattern = &[RUMBA_CLAVE_3_2_BAR_0, RUMBA_CLAVE_3_2_BAR_1];
+const RUMBA_CLAVE_2_3: PositionPattern = &[RUMBA_CLAVE_3_2_BAR_1, RUMBA_CLAVE_3_2_BAR_0];
 
 const BOSSA_BAR_0: BarPositions = &[0, 3, 6];
 const BOSSA_BAR_1: BarPositions = &[2, 8];
@@ -160,11 +161,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn son_clave_three_two_has_two_bars() {
-        let p = position_pattern("son_clave_3_2").unwrap();
-        assert_eq!(p.len(), 2);
-        assert_eq!(p[0], &[0, 3, 6]);
-        assert_eq!(p[1], &[4, 10]);
+    fn son_clave_orientations_are_normalized_to_one_sixteen_phase_cycle() {
+        let three_two = position_pattern("son_clave_3_2").unwrap();
+        assert_eq!(three_two, &[&[0, 3, 6, 10, 12][..]]);
+
+        let two_three = position_pattern("son_clave_2_3").unwrap();
+        assert_eq!(two_three, &[&[2, 4, 8, 11, 14][..]]);
+    }
+
+    #[test]
+    fn son_clave_two_three_is_a_half_cycle_rotation() {
+        let three_two = position_cycle("son_clave_3_2", 16).unwrap();
+        let two_three = position_cycle("son_clave_2_3", 16).unwrap();
+        let mut rotated: Vec<_> = three_two
+            .phases
+            .iter()
+            .map(|phase| (phase + 8) % three_two.pulse_count)
+            .collect();
+        rotated.sort_unstable();
+
+        assert_eq!(three_two.pulse_count, 16);
+        assert_eq!(two_three.pulse_count, 16);
+        assert_eq!(rotated, two_three.phases);
     }
 
     #[test]
@@ -181,10 +199,10 @@ mod tests {
     }
 
     #[test]
-    fn two_bar_tables_flatten_without_losing_the_bar_boundary() {
+    fn cycle_tables_preserve_their_bar_boundaries() {
         let clave = position_cycle("son_clave_3_2", 16).unwrap();
-        assert_eq!(clave.pulse_count, 32);
-        assert_eq!(clave.phases, vec![0, 3, 6, 20, 26]);
+        assert_eq!(clave.pulse_count, 16);
+        assert_eq!(clave.phases, vec![0, 3, 6, 10, 12]);
 
         let tumbao = bass_voicing_cycle("tumbao", 16).unwrap();
         assert_eq!(tumbao.pulse_count, 32);

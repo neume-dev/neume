@@ -17,6 +17,35 @@
     - [Performing the track in the TUI](tutorials/03-microhouse/07-performing.md)
 - [Switching language views as you compose](tutorials/04-language-views.md)
 - [A live-coding tour of the TUI](tutorials/05-tui-tour.md)
+- [A Hindustani Yaman study](tutorials/06-hindustani/index.md)
+    - [Establish a Yaman frame](tutorials/06-hindustani/01-yaman-frame.md)
+    - [Make space for alap](tutorials/06-hindustani/02-alap-space.md)
+    - [Enter teental through theka](tutorials/06-hindustani/03-teental-theka.md)
+    - [Bind Yaman and teental](tutorials/06-hindustani/04-yaman-in-teental.md)
+    - [Treat kampita as a model](tutorials/06-hindustani/05-kampita-study.md)
+- [Javanese gamelan: cycles and density](tutorials/07-javanese-gamelan/index.md)
+    - [Point the cycle](tutorials/07-javanese-gamelan/01-point-the-cycle.md)
+    - [Hold the cycle and change density](tutorials/07-javanese-gamelan/02-density-within-the-cycle.md)
+    - [Pair density with a tempo directive](tutorials/07-javanese-gamelan/03-tempo-density-and-irama.md)
+- [Balinese kotekan: complementary parts](tutorials/08-balinese-kotekan/index.md)
+    - [Split a complete figure](tutorials/08-balinese-kotekan/01-split-the-figure.md)
+    - [Inspect four roles and ngempat](tutorials/08-balinese-kotekan/02-four-roles-and-ngempat.md)
+    - [Put the interlock around a core](tutorials/08-balinese-kotekan/03-core-melody-and-limits.md)
+- [Son clave as a two-sided cycle](tutorials/09-son-clave/index.md)
+    - [Hear the two sides](tutorials/09-son-clave/01-hear-the-two-sides.md)
+    - [Use the punctuation registry](tutorials/09-son-clave/02-use-the-registry.md)
+    - [Mark orientation](tutorials/09-son-clave/03-mark-orientation.md)
+    - [Inspect the onset cell](tutorials/09-son-clave/04-inspect-the-onset-cell.md)
+- [Aksak: meter, grouping, and named usul](tutorials/10-ottoman-aksak/index.md)
+    - [Meter is not usul](tutorials/10-ottoman-aksak/01-meter-is-not-usul.md)
+    - [Use the named punctuation](tutorials/10-ottoman-aksak/02-use-the-punctuation.md)
+    - [Rebuild the darb starts](tutorials/10-ottoman-aksak/03-rebuild-the-darb-starts.md)
+    - [Compose a bounded study](tutorials/10-ottoman-aksak/04-compose-a-study.md)
+- [Build a melodic study in Maqam Rast](tutorials/11-maqam-rast/index.md)
+    - [Hear the registered frame](tutorials/11-maqam-rast/01-frame-and-tuning.md)
+    - [Write phrases around structural poles](tutorials/11-maqam-rast/02-phrases-and-poles.md)
+    - [Compare contour with a directed walk](tutorials/11-maqam-rast/03-direction-and-sayr.md)
+    - [Finish and evaluate the study](tutorials/11-maqam-rast/04-complete-study.md)
 
 # How-to guides
 
@@ -41,6 +70,7 @@
 - [Generate an olog of a registry](how-to/generate-olog.md)
 - [Render to MIDI / MusicXML / Reaper RPP / Lilypond](how-to/render-to-files.md)
 - [Install the VSCode extension](how-to/install-vscode-extension.md)
+- [Verify the book's executable examples](how-to/verify-book-examples.md)
 
 # Reference
 
@@ -65,6 +95,7 @@
 - [Project file (`.neume-project`)](reference/project-format.md)
 - [Device profiles](reference/device-profiles.md)
 - [Crate map](reference/crate-map.md)
+- [Generative music surfaces](reference/generative-surfaces.md)
 
 # Explanation
 
@@ -81,6 +112,7 @@
 - [Ologs of the registry](explanation/olog-projection.md)
 - [Free hierarchy and reductions](explanation/free-hierarchy.md)
 - [Effect monad and handlers](explanation/effect-monad.md)
+- [Representing musical traditions without flattening them](explanation/representing-traditions.md)
 - [Denotational semantics](explanation/semantics/index.md)
     - [Shared notation](explanation/semantics/00-shared-notation.md)
     - [Surface syntax and grammar](explanation/semantics/01-syntax.md)

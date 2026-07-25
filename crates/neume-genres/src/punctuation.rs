@@ -65,8 +65,8 @@ pub static PUNCTUATIONS: LazyLock<HashMap<&'static str, Punctuation>> = LazyLock
         },
     );
     for (punctuation_name, position_name, cycle_name, stroke) in [
-        ("son_clave_3_2", "son_clave_3_2", "clave_32", "claves"),
-        ("son_clave_2_3", "son_clave_2_3", "clave_32", "claves"),
+        ("son_clave_3_2", "son_clave_3_2", "clave_16", "claves"),
+        ("son_clave_2_3", "son_clave_2_3", "clave_16", "claves"),
         ("rumba_clave_3_2", "rumba_clave_3_2", "clave_32", "claves"),
         ("rumba_clave_2_3", "rumba_clave_2_3", "clave_32", "claves"),
     ] {
@@ -162,6 +162,7 @@ pub fn punctuation_cycle(punctuation: &Punctuation, pulse_ticks: i64) -> Option<
                 StrokeClass::Stressed,
             ],
         ),
+        "clave_16" => (vec![8, 8], vec![StrokeClass::Anchor, StrokeClass::Stressed]),
         "clave_32" => (
             vec![16, 16],
             vec![StrokeClass::Anchor, StrokeClass::Stressed],
@@ -223,11 +224,12 @@ pub fn punctuation_lens_args(
 }
 
 fn teental() -> Vec<StrokeAssign> {
-    // Khali starts at phase 8 in RHYTHM_RECIPES. Its entire four-matra
-    // group is voiced with `tin`, never the bhari `dhin`.
+    // Khali starts at phase 8 in RHYTHM_RECIPES. Preserve the common
+    // na tin tin ta realization rather than flattening the whole
+    // four-matra division to one stroke name.
     let names = [
-        "dha", "dhin", "dhin", "dha", "dha", "dhin", "dhin", "dha", "tin", "tin", "tin", "tin",
-        "ta", "dhin", "dhin", "dha",
+        "dha", "dhin", "dhin", "dha", "dha", "dhin", "dhin", "dha", "na", "tin", "tin", "ta", "ta",
+        "dhin", "dhin", "dha",
     ];
     names
         .into_iter()
@@ -336,20 +338,19 @@ mod tests {
     }
 
     #[test]
-    fn teental_khali_uses_tin_and_bhari_uses_dhin() {
+    fn teental_preserves_the_named_khali_bol_path() {
         let punctuation = punctuation("theka_teental").unwrap();
-        let khali = punctuation
+        let bols = punctuation
             .strokes
             .iter()
-            .filter(|assign| (8..12).contains(&assign.phase))
             .map(|assign| assign.stroke)
             .collect::<Vec<_>>();
-        assert_eq!(khali, vec!["tin"; 4]);
-        assert!(
-            punctuation
-                .strokes
-                .iter()
-                .any(|assign| { !(8..12).contains(&assign.phase) && assign.stroke == "dhin" })
+        assert_eq!(
+            bols,
+            vec![
+                "dha", "dhin", "dhin", "dha", "dha", "dhin", "dhin", "dha", "na", "tin", "tin",
+                "ta", "ta", "dhin", "dhin", "dha",
+            ]
         );
     }
 
@@ -388,7 +389,7 @@ mod tests {
                 .iter()
                 .map(|event| cycle.phase_of(event.start_tick()))
                 .collect::<Vec<_>>(),
-            vec![0, 3, 6, 20, 26]
+            vec![0, 3, 6, 10, 12]
         );
     }
 

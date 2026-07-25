@@ -1,0 +1,10 @@
+@title 'Son clave: 2-3 orientation'
+@bpm 96
+@meter 4/4
+@bars 1
+
+bus clave @ ch=10 : synth 'default'
+
+voice son_clave on clave = "" |> punctuate(:son_clave_2_3)
+
+section 'cycle' bars 0..1 voices [son_clave]

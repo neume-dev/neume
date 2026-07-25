@@ -1,0 +1,10 @@
+@title 'Aksak 9/8: named punctuation scaffold'
+@bpm 84
+@meter 9/8
+@bars 1
+
+bus usul @ ch=10 : synth 'default'
+
+voice aksak_scaffold on usul = "" |> punctuate(:usul_aksak_9_8)
+
+section 'cycle' bars 0..1 voices [aksak_scaffold]

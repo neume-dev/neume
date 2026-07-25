@@ -1,0 +1,8 @@
+@title 'Teental Theka'
+@bpm 84
+@bars 1
+@cycle hindustani_teental
+
+bus tabla @ ch=10 : synth 'default'
+
+voice theka on tabla = "" |> punctuate(:theka_teental)

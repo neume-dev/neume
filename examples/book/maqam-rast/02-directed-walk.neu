@@ -1,0 +1,11 @@
+@title 'Rast study: a reproducible directed walk'
+@bpm 84
+@meter 4/4
+@bars 2
+@seed 19
+@scale 'rast'
+@tuning 'maqam_24edo'
+
+bus oud : synth 'pluck'
+
+voice rast_walk on oud = "60 60 60 60 60 60 60 60 60 60 60 60 60 60 60 60" |> mode_walk(:rast, 1, 19)

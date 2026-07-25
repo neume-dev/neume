@@ -96,6 +96,7 @@ fn punctuation_stroke_pitch(stroke: &str) -> Option<u8> {
         Some(match stroke {
             "dha" => 36,
             "dhin" => 35,
+            "na" => 38,
             "tin" => 42,
             "ta" => 39,
             "gankogui" => 67,
@@ -6129,12 +6130,16 @@ mod tests {
                 .unwrap();
         let events = rendered.voices["tabla"].events();
         assert_eq!(events.len(), 16);
-        for phase in 8..12 {
+        for (phase, expected_pitch) in [(8, 38), (9, 42), (10, 42), (11, 39)] {
             let event = events
                 .iter()
                 .find(|event| event.start_tick() == phase * 120)
                 .unwrap();
-            assert_eq!(event.pitch(), 42, "khali phase {phase} must use tin");
+            assert_eq!(
+                event.pitch(),
+                expected_pitch,
+                "khali phase {phase} must preserve the named bol"
+            );
         }
         assert!(events.iter().any(|event| event.pitch() == 35));
     }

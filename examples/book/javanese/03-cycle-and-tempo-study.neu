@@ -1,0 +1,10 @@
+@title "Colotomic cycle and tempo-directive study"
+@bpm 72
+@bars 1
+
+bus colotomic @ ch=10 : synth 'default'
+bus melodic @ ch=1 : synth 'default'
+
+let balungan_seed = "60 62 64 67 64 62 60 55"
+voice cycle on colotomic = "" |> punctuate(:colotomy_gendhing)
+voice balungan on melodic = balungan_seed |> laya(2, 1) |> irama(2)

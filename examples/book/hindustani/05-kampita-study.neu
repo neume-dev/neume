@@ -1,0 +1,9 @@
+@title 'Kampita Model Study'
+@bpm 56
+@bars 2
+@scale 'yaman'
+@tuning 'sruti_22'
+
+bus melody : synth 'default'
+
+voice alap on melody = "60 ~ 64 ~ 67 ~ 71 ~" |> quantize(:yaman) |> ornament(:kampita, depth=1, rate=5)

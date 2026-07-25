@@ -1,0 +1,10 @@
+@title "Polos and sangsih phase-partition study"
+@bpm 132
+@bars 1
+
+bus polos_bus @ ch=1 : synth 'default'
+bus sangsih_bus @ ch=2 : synth 'default'
+
+let figure = "60 62 64 65 67 69 71 72"
+voice polos_part on polos_bus = figure |> role(:kotekan_polos_sangsih, :polos)
+voice sangsih_part on sangsih_bus = figure |> role(:kotekan_polos_sangsih, :sangsih)

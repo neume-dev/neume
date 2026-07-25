@@ -1,0 +1,14 @@
+@title "Four-role phase-partition study"
+@bpm 132
+@bars 1
+
+bus polos_a_bus @ ch=1 : synth 'default'
+bus sangsih_a_bus @ ch=2 : synth 'default'
+bus polos_b_bus @ ch=3 : synth 'default'
+bus sangsih_b_bus @ ch=4 : synth 'default'
+
+let figure = "60 62 64 65 67 69 71 72"
+voice polos_a_part on polos_a_bus = figure |> role(:kotekan_empat, :polos_a)
+voice sangsih_a_part on sangsih_a_bus = figure |> role(:kotekan_empat, :sangsih_a)
+voice polos_b_part on polos_b_bus = figure |> role(:kotekan_empat, :polos_b)
+voice sangsih_b_part on sangsih_b_bus = figure |> role(:kotekan_empat, :sangsih_b)

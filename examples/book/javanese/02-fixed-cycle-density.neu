@@ -1,0 +1,8 @@
+@title "Fixed-cycle density study"
+@bpm 72
+@bars 1
+
+bus balungan_bus @ ch=1 : synth 'default'
+
+let balungan_seed = "60 62 64 67 64 62 60 55"
+voice balungan on balungan_bus = balungan_seed |> laya(2, 1)
