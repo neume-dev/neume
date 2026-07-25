@@ -33,6 +33,8 @@ members = [
     "crates/neume-steer",
     "crates/neume-stoch",
     "crates/neume-structure",
+    "crates/neume-transform",
+    "crates/neume-realize",
     "crates/neume-synth",
     "crates/neume-tui",
 ]

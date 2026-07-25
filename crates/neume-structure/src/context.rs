@@ -536,7 +536,7 @@ impl TryFrom<EnsembleWire> for EnsembleCapabilities {
 }
 
 /// Context fields and capabilities required or rejected by a model.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "RequirementsWire", into = "RequirementsWire")]
 pub struct ModelContextRequirements {
     tuning: FieldRequirement,
@@ -667,6 +667,71 @@ impl ModelContextRequirements {
         &self.forbidden_capabilities
     }
 
+    /// Conservatively combine requirements for a composite operation.
+    ///
+    /// Required and forbidden fields dominate optional fields, but conflict
+    /// with each other. Empty temporal sets mean universal support; otherwise
+    /// supported modes intersect. Capability requirements and prohibitions
+    /// are unioned and checked for conflict.
+    pub fn combine_for_composite(&self, other: &Self) -> Result<Self, ContextError> {
+        let tuning = combine_field(ContextField::Tuning, self.tuning, other.tuning)?;
+        let analysis_frame = combine_field(
+            ContextField::AnalysisFrame,
+            self.analysis_frame,
+            other.analysis_frame,
+        )?;
+        let selected_package = combine_field(
+            ContextField::SelectedPackage,
+            self.selected_package,
+            other.selected_package,
+        )?;
+        let supported_temporal_modes = match (
+            self.supported_temporal_modes.is_empty(),
+            other.supported_temporal_modes.is_empty(),
+        ) {
+            (true, true) => BTreeSet::new(),
+            (true, false) => other.supported_temporal_modes.clone(),
+            (false, true) => self.supported_temporal_modes.clone(),
+            (false, false) => self
+                .supported_temporal_modes
+                .intersection(&other.supported_temporal_modes)
+                .copied()
+                .collect(),
+        };
+        if !self.supported_temporal_modes.is_empty()
+            && !other.supported_temporal_modes.is_empty()
+            && supported_temporal_modes.is_empty()
+        {
+            return Err(ContextError::NoCommonTemporalMode);
+        }
+        let required_capabilities = self
+            .required_capabilities
+            .union(&other.required_capabilities)
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        let forbidden_capabilities = self
+            .forbidden_capabilities
+            .union(&other.forbidden_capabilities)
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        if let Some(capability) = required_capabilities
+            .intersection(&forbidden_capabilities)
+            .next()
+        {
+            return Err(ContextError::CapabilityRequirementConflict {
+                capability: capability.clone(),
+            });
+        }
+        Ok(Self {
+            tuning,
+            analysis_frame,
+            selected_package,
+            supported_temporal_modes,
+            required_capabilities,
+            forbidden_capabilities,
+        })
+    }
+
     fn validate(&self) -> Result<(), ContextError> {
         if let Some(capability) = self
             .required_capabilities
@@ -684,6 +749,26 @@ impl ModelContextRequirements {
         if self.supported_temporal_modes.len() == 4 {
             self.supported_temporal_modes.clear();
         }
+    }
+}
+
+fn combine_field(
+    field: ContextField,
+    left: FieldRequirement,
+    right: FieldRequirement,
+) -> Result<FieldRequirement, ContextError> {
+    match (left, right) {
+        (FieldRequirement::Required, FieldRequirement::Forbidden)
+        | (FieldRequirement::Forbidden, FieldRequirement::Required) => {
+            Err(ContextError::CompositeFieldRequirementConflict { field })
+        }
+        (FieldRequirement::Required, _) | (_, FieldRequirement::Required) => {
+            Ok(FieldRequirement::Required)
+        }
+        (FieldRequirement::Forbidden, _) | (_, FieldRequirement::Forbidden) => {
+            Ok(FieldRequirement::Forbidden)
+        }
+        (FieldRequirement::Optional, FieldRequirement::Optional) => Ok(FieldRequirement::Optional),
     }
 }
 
@@ -1166,6 +1251,15 @@ pub enum ContextError {
         /// Conflicting capability.
         capability: CapabilityName,
     },
+    /// Composite operations disagreed on whether a context field may exist.
+    #[error("composite context requirements conflict for field {field:?}")]
+    CompositeFieldRequirementConflict {
+        /// Conflicting field.
+        field: ContextField,
+    },
+    /// Composite operations shared no supported temporal carrier.
+    #[error("composite context requirements have no temporal mode in common")]
+    NoCommonTemporalMode,
     /// Model refers to another theory.
     #[error("model theory {actual} does not match selected theory {expected}")]
     ModelTheoryMismatch {
@@ -1719,5 +1813,37 @@ mod tests {
         value["id"] = serde_json::to_value(ContextId::from_canonical_slice(b"tampered")).unwrap();
         let error = serde_json::from_value::<MusicalContext>(value).unwrap_err();
         assert!(error.to_string().contains("stored context identity"));
+    }
+
+    #[test]
+    fn composite_requirements_join_fields_intersect_time_and_detect_conflicts() {
+        let discrete = CapabilityName::new("discrete").unwrap();
+        let left = ModelContextRequirements::new()
+            .with_tuning(FieldRequirement::Required)
+            .with_temporal_modes([TemporalMode::Meter, TemporalMode::Cycle])
+            .require_capability(discrete.clone())
+            .unwrap();
+        let right = ModelContextRequirements::new()
+            .with_temporal_modes([TemporalMode::Cycle, TemporalMode::Free]);
+        let combined = left.combine_for_composite(&right).unwrap();
+        assert_eq!(combined.tuning(), FieldRequirement::Required);
+        assert_eq!(
+            combined.supported_temporal_modes(),
+            &BTreeSet::from([TemporalMode::Cycle])
+        );
+        assert!(combined.required_capabilities().contains(&discrete));
+
+        let forbidden = ModelContextRequirements::new().with_tuning(FieldRequirement::Forbidden);
+        assert!(matches!(
+            left.combine_for_composite(&forbidden),
+            Err(ContextError::CompositeFieldRequirementConflict {
+                field: ContextField::Tuning
+            })
+        ));
+        let no_common = ModelContextRequirements::new().with_temporal_modes([TemporalMode::Meter]);
+        assert!(matches!(
+            right.combine_for_composite(&no_common),
+            Err(ContextError::NoCommonTemporalMode)
+        ));
     }
 }

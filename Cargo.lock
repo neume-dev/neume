@@ -2112,6 +2112,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-realize"
+version = "0.1.0"
+dependencies = [
+ "neume-cat",
+ "neume-core",
+ "neume-structure",
+ "neume-transform",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "neume-recipe"
 version = "0.1.0"
 dependencies = [
@@ -2220,6 +2233,19 @@ dependencies = [
  "neume-dsp",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "neume-transform"
+version = "0.1.0"
+dependencies = [
+ "neume-cat",
+ "neume-core",
+ "neume-stoch",
+ "neume-structure",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

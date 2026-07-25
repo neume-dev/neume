@@ -258,6 +258,15 @@ impl ExtensionPayload {
     pub fn is_empty(&self) -> bool {
         self.fields.is_empty()
     }
+
+    /// Return the canonical field/value encoding of this payload.
+    ///
+    /// Structural owner crates use these bytes when deriving stable identities
+    /// without depending on a serialization format or debug representation.
+    #[must_use]
+    pub fn canonical_bytes(&self) -> Vec<u8> {
+        canonical_payload(self)
+    }
 }
 
 impl From<ExtensionPayload> for ExtensionPayloadWire {
