@@ -130,6 +130,42 @@ enumerates lift and factorization witnesses procedurally. Its stable
 indices. No optimization or cost ranking occurs here; selecting among lawful
 admissible lifts is a separate concern.
 
+## Realization preservation capabilities
+
+`realization_preservation` layers explicit structure-preservation contracts on
+the existing projection and admissible-lift foundation. Every checker first
+runs `check_admissible_lifts` at the `Chosen` level. It does not silently
+upgrade that foundation to a cocartesian or opfibration claim.
+
+The capabilities are separate and opt-in:
+
+- `SequentialRealization` checks that realizing temporal-media `Seq` agrees
+  with concrete sequential composition and independently compares declared
+  support and order observations.
+- `ParallelRealization` checks that realizing temporal-media `Par` agrees with
+  independent concrete parallel combination, that the declared combination is
+  commutative on the supplied carrier, and that support is preserved. It does
+  not claim a sequential/parallel interchange law.
+- `HierarchicalRealization` checks heterogeneous substitution using the
+  existing `EnsembleOperad::compose`; it does not define a second tree or
+  operad representation.
+- `SignalRealization` checks zero, one, sum, product, sampling, and the
+  `sample_sum`/`sample_product` equations from the existing signal theory.
+
+Each checker returns `unsupported_capability` before calling any capability
+method when the system declares that structure unavailable. There is no
+event-list interpretation or other fallback.
+
+The temporal `Support` associated type is deliberately opaque. An upper-layer
+adapter can use `neume-structure`'s validated `RegionSupport` directly without
+making this foundational crate depend upward or introducing another region
+carrier. Tests wire the contracts through `FiniteCorrespondenceCategory`,
+identity projection, and chosen realization lifts.
+
+Passing a checker proves the named equations only for all assignments drawn
+from the supplied finite semantic carriers and category scopes. It is a global
+claim only when those carriers are complete.
+
 ## Adding a new instance
 
 Two-step process per the no-stubs constraint:
