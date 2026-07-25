@@ -35,7 +35,7 @@ copying it and leaving two representations behind.
 
 ## Current dependency pressure
 
-The workspace currently has 32 crates. The direct manifest edges most relevant
+The workspace currently has 34 crates. The direct manifest edges most relevant
 to this conversion are:
 
 | Current crate | Relevant local dependencies | Architectural pressure |
