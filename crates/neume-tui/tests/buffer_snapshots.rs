@@ -129,7 +129,7 @@ section 'A' bars 0..4 voices [kick, hat]\n";
 
 /// Canonical larger DSL program: three-voice fugue routed through
 /// three Prophet 5 V instances. Mirrors
-/// `examples/compositions/fugue_a_minor_prophet5.neu` but trimmed so the AST
+/// `examples/integrations/vst3/prophet5-fugue/score.neu` but trimmed so the AST
 /// inspector renders inside a 120x40 canvas without scrolling.
 const FIXTURE_FUGUE_PROPHET5: &str = "@bpm 92\n\
 @meter 4/4\n\

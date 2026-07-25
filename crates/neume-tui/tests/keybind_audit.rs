@@ -21,7 +21,6 @@ mod harness;
 
 use crossterm::event::{KeyCode, KeyModifiers};
 use harness::{E2eApp, k, k_mod};
-use neume_foreign::Language;
 use neume_tui::language_view::LanguageView;
 
 fn fresh() -> E2eApp {

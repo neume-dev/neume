@@ -156,6 +156,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -395,6 +403,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -993,6 +1009,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -1308,6 +1332,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -1521,6 +1553,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -1784,6 +1824,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -1997,6 +2045,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -2243,6 +2299,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -2505,6 +2569,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -2836,6 +2908,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -3043,6 +3123,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -3316,6 +3404,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -3582,6 +3678,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -3811,6 +3915,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -4089,6 +4201,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -4379,6 +4499,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -4587,6 +4715,14 @@
         },
         {
           "type": "paren_expr",
+          "named": true
+        },
+        {
+          "type": "pattern_call_expr",
+          "named": true
+        },
+        {
+          "type": "pattern_expr",
           "named": true
         },
         {
@@ -4845,6 +4981,14 @@
           "named": true
         },
         {
+          "type": "pattern_call_expr",
+          "named": true
+        },
+        {
+          "type": "pattern_expr",
+          "named": true
+        },
+        {
           "type": "perform_expr",
           "named": true
         },
@@ -5060,6 +5204,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -5267,6 +5419,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -5608,6 +5768,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -5821,6 +5989,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -6356,6 +6532,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -6604,6 +6788,10 @@
             "named": true
           },
           {
+            "type": "instrument_decl",
+            "named": true
+          },
+          {
             "type": "lens_decl",
             "named": true
           },
@@ -6653,6 +6841,10 @@
           },
           {
             "type": "record_decl",
+            "named": true
+          },
+          {
+            "type": "role_voices_decl",
             "named": true
           },
           {
@@ -6858,6 +7050,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -7071,6 +7271,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -7278,6 +7486,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -7557,6 +7773,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -7807,6 +8031,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -8023,6 +8255,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -8233,6 +8473,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -8358,6 +8606,81 @@
         "types": [
           {
             "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "instrument_decl",
+    "named": true,
+    "fields": {
+      "kind": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "instrument",
+            "named": false
+          },
+          {
+            "type": "percussion",
+            "named": false
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "target": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "instrument_target",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "instrument_target",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "kit_target",
+          "named": true
+        },
+        {
+          "type": "synth_target",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "kit_target",
+    "named": true,
+    "fields": {
+      "preset": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "registry_name",
             "named": true
           }
         ]
@@ -8492,6 +8815,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -8716,6 +9047,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -8956,6 +9295,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -9243,6 +9590,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -9450,6 +9805,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -9679,6 +10042,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -9892,6 +10263,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -10112,6 +10491,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -10343,6 +10730,14 @@
         },
         {
           "type": "paren_expr",
+          "named": true
+        },
+        {
+          "type": "pattern_call_expr",
+          "named": true
+        },
+        {
+          "type": "pattern_expr",
           "named": true
         },
         {
@@ -10597,6 +10992,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -10813,6 +11216,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -11020,6 +11431,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -11256,6 +11675,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -11516,6 +11943,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -11964,6 +12399,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -12206,6 +12649,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -12443,6 +12894,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -12821,6 +13280,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -12989,6 +13456,10 @@
             "named": true
           },
           {
+            "type": "instrument_decl",
+            "named": true
+          },
+          {
             "type": "lens_decl",
             "named": true
           },
@@ -13038,6 +13509,10 @@
           },
           {
             "type": "record_decl",
+            "named": true
+          },
+          {
+            "type": "role_voices_decl",
             "named": true
           },
           {
@@ -13258,6 +13733,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -13527,6 +14010,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -13784,6 +14275,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -14010,6 +14509,14 @@
           "named": true
         },
         {
+          "type": "pattern_call_expr",
+          "named": true
+        },
+        {
+          "type": "pattern_expr",
+          "named": true
+        },
+        {
           "type": "perform_expr",
           "named": true
         },
@@ -14102,6 +14609,264 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "pattern_call_expr",
+    "named": true,
+    "fields": {
+      "args": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "arc_expr",
+            "named": true
+          },
+          {
+            "type": "at_expr",
+            "named": true
+          },
+          {
+            "type": "automate_expr",
+            "named": true
+          },
+          {
+            "type": "binop_expr",
+            "named": true
+          },
+          {
+            "type": "branch_expr",
+            "named": true
+          },
+          {
+            "type": "call_expr",
+            "named": true
+          },
+          {
+            "type": "commit_expr",
+            "named": true
+          },
+          {
+            "type": "compose_expr",
+            "named": true
+          },
+          {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
+            "type": "cycle_expr",
+            "named": true
+          },
+          {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
+            "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
+            "named": true
+          },
+          {
+            "type": "field_expr",
+            "named": true
+          },
+          {
+            "type": "fraction",
+            "named": true
+          },
+          {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "if_expr",
+            "named": true
+          },
+          {
+            "type": "index_expr",
+            "named": true
+          },
+          {
+            "type": "kwarg",
+            "named": true
+          },
+          {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
+            "type": "let_expr",
+            "named": true
+          },
+          {
+            "type": "list_expr",
+            "named": true
+          },
+          {
+            "type": "loop_expr",
+            "named": true
+          },
+          {
+            "type": "match_expr",
+            "named": true
+          },
+          {
+            "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
+            "named": true
+          },
+          {
+            "type": "number_atom",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
+            "type": "perform_expr",
+            "named": true
+          },
+          {
+            "type": "pipe_expr",
+            "named": true
+          },
+          {
+            "type": "pitch_atom",
+            "named": true
+          },
+          {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          },
+          {
+            "type": "quote_expr",
+            "named": true
+          },
+          {
+            "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
+            "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
+            "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
+            "named": true
+          },
+          {
+            "type": "weighted_choice_expr",
+            "named": true
+          }
+        ]
+      },
+      "func": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "pattern_expr",
+    "named": true,
+    "fields": {
+      "bars": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "mini_string",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -14226,6 +14991,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -14455,6 +15228,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -14662,6 +15443,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -15045,6 +15834,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -15238,6 +16035,305 @@
           },
           {
             "type": "sort_index",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "registry_name",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "symbol",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "role_voice_binding",
+    "named": true,
+    "fields": {
+      "bus": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "role": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "symbol",
+            "named": true
+          }
+        ]
+      },
+      "voice": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "role_voices_decl",
+    "named": true,
+    "fields": {
+      "bindings": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "role_voice_binding",
+            "named": true
+          }
+        ]
+      },
+      "scheme": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "symbol",
+            "named": true
+          }
+        ]
+      },
+      "source": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "arc_expr",
+            "named": true
+          },
+          {
+            "type": "at_expr",
+            "named": true
+          },
+          {
+            "type": "automate_expr",
+            "named": true
+          },
+          {
+            "type": "binop_expr",
+            "named": true
+          },
+          {
+            "type": "branch_expr",
+            "named": true
+          },
+          {
+            "type": "call_expr",
+            "named": true
+          },
+          {
+            "type": "commit_expr",
+            "named": true
+          },
+          {
+            "type": "compose_expr",
+            "named": true
+          },
+          {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
+            "type": "cycle_expr",
+            "named": true
+          },
+          {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
+            "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
+            "named": true
+          },
+          {
+            "type": "field_expr",
+            "named": true
+          },
+          {
+            "type": "fraction",
+            "named": true
+          },
+          {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "if_expr",
+            "named": true
+          },
+          {
+            "type": "index_expr",
+            "named": true
+          },
+          {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
+            "type": "let_expr",
+            "named": true
+          },
+          {
+            "type": "list_expr",
+            "named": true
+          },
+          {
+            "type": "loop_expr",
+            "named": true
+          },
+          {
+            "type": "match_expr",
+            "named": true
+          },
+          {
+            "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
+            "named": true
+          },
+          {
+            "type": "number_atom",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
+            "type": "perform_expr",
+            "named": true
+          },
+          {
+            "type": "pipe_expr",
+            "named": true
+          },
+          {
+            "type": "pitch_atom",
+            "named": true
+          },
+          {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          },
+          {
+            "type": "quote_expr",
+            "named": true
+          },
+          {
+            "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
+            "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
+            "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
+            "named": true
+          },
+          {
+            "type": "weighted_choice_expr",
             "named": true
           }
         ]
@@ -15645,6 +16741,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -15888,6 +16992,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -16148,6 +17260,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -17415,6 +18535,10 @@
           "named": true
         },
         {
+          "type": "instrument_decl",
+          "named": true
+        },
+        {
           "type": "lens_decl",
           "named": true
         },
@@ -17464,6 +18588,10 @@
         },
         {
           "type": "record_decl",
+          "named": true
+        },
+        {
+          "type": "role_voices_decl",
           "named": true
         },
         {
@@ -17631,6 +18759,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -17841,6 +18977,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -18145,6 +19289,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -18352,6 +19504,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -18565,6 +19725,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -18689,7 +19857,7 @@
         "required": false,
         "types": [
           {
-            "type": "string",
+            "type": "registry_name",
             "named": true
           }
         ]
@@ -18959,6 +20127,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -19172,6 +20348,14 @@
         },
         {
           "type": "paren_expr",
+          "named": true
+        },
+        {
+          "type": "pattern_call_expr",
+          "named": true
+        },
+        {
+          "type": "pattern_expr",
           "named": true
         },
         {
@@ -19401,6 +20585,14 @@
           },
           {
             "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
             "named": true
           },
           {
@@ -19656,6 +20848,14 @@
             "named": true
           },
           {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
             "type": "perform_expr",
             "named": true
           },
@@ -19751,10 +20951,24 @@
       },
       "bus": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "inline_target": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "kit_target",
+            "named": true
+          },
+          {
+            "type": "synth_target",
             "named": true
           }
         ]
@@ -19906,6 +21120,10 @@
             "named": true
           },
           {
+            "type": "instrument_decl",
+            "named": true
+          },
+          {
             "type": "lens_decl",
             "named": true
           },
@@ -19955,6 +21173,10 @@
           },
           {
             "type": "record_decl",
+            "named": true
+          },
+          {
+            "type": "role_voices_decl",
             "named": true
           },
           {
@@ -20611,6 +21833,10 @@
     "named": false
   },
   {
+    "type": "instrument",
+    "named": false
+  },
+  {
     "type": "integer",
     "named": true
   },
@@ -20628,6 +21854,10 @@
   },
   {
     "type": "kernel",
+    "named": false
+  },
+  {
+    "type": "kit",
     "named": false
   },
   {
@@ -20768,6 +21998,14 @@
     "named": false
   },
   {
+    "type": "pattern",
+    "named": false
+  },
+  {
+    "type": "percussion",
+    "named": false
+  },
+  {
     "type": "perform",
     "named": false
   },
@@ -20841,6 +22079,14 @@
   },
   {
     "type": "rhythm",
+    "named": false
+  },
+  {
+    "type": "role",
+    "named": false
+  },
+  {
+    "type": "roles",
     "named": false
   },
   {
@@ -20993,6 +22239,10 @@
   },
   {
     "type": "unmute",
+    "named": false
+  },
+  {
+    "type": "using",
     "named": false
   },
   {

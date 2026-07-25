@@ -3,7 +3,7 @@
 //! Exercises the whole surface end to end against real, on-disk WAV
 //! files: an `Audio`-track session with a launched `Clip::Audio` renders
 //! a non-silent mix through the same `render_offline` path `neume play
-//! --render-to` drives, and a recorded take round-trips through a WAV
+//! --output` drives, and a recorded take round-trips through a WAV
 //! asset on project save / load with matching frame count, channels, and
 //! sample rate.
 
@@ -82,7 +82,7 @@ fn audio_session(looping: bool, samples: Vec<f32>) -> Session {
 
 #[test]
 fn audio_clip_renders_non_silent_wav() {
-    // The `--render-to` end-to-end check: a session with a launched
+    // The `--output` end-to-end check: a session with a launched
     // audio clip, rendered offline to a real WAV, is non-silent.
     let dir = scratch_dir("render");
     let session = audio_session(true, sine_take(12_000));

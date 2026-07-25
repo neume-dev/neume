@@ -200,6 +200,8 @@ const PROBE_BLOCK_SIZE: usize = 4096;
 /// activation failure the host is dropped, the track is muted, and a
 /// dedicated diagnostic is emitted.
 pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> LivePlugins {
+    let expanded = neume_dsl::desugar_program(program);
+    let program = &expanded;
     let mut plugins = LivePlugins::empty_for(session.tracks.len());
 
     // Track name -> track index (for param-mapping resolution).
@@ -726,6 +728,31 @@ mod tests {
         let mut session = session_from_program(&prog, "test").unwrap();
         let plugins = from_program(&prog, &mut session);
         assert!(plugins.is_empty());
+    }
+
+    #[test]
+    fn ergonomic_instrument_opens_builtin_host_and_binds_bus_param() {
+        let src = concat!(
+            "instrument lead = synth :soft_lead\n",
+            "voice motif on lead = \"c4 e4 g4 c5\"\n",
+            "param lead.cutoff = 4200\n",
+        );
+        let prog = neume_dsl::parse(src).unwrap();
+        let mut session = session_from_program(&prog, "test").unwrap();
+        let plugins = from_program(&prog, &mut session);
+        let host = plugins.instruments[0]
+            .as_deref()
+            .expect("typed instrument should open a built-in synth host");
+        assert_eq!(host.plugin_name(), "soft_lead");
+        assert_eq!(plugins.param_mappings.len(), 1);
+        assert!(
+            !plugins
+                .diagnostics
+                .iter()
+                .any(|diagnostic| matches!(diagnostic, Diagnostic::ParamMappingFailed(_))),
+            "typed instrument parameter should resolve: {:?}",
+            plugins.diagnostics
+        );
     }
 
     #[test]

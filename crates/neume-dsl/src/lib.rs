@@ -15,6 +15,7 @@ pub mod ast;
 pub mod bridge;
 pub mod constraint_check;
 pub mod denote;
+pub mod desugar;
 pub mod diagnostic;
 pub mod eval;
 pub mod eval_session;
@@ -38,9 +39,10 @@ pub use crate::ast::{
     AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, DoStmt, EffectChain,
     EventKind, Expr, HandlerClause, HarmonyBody, ImprovState, KwArg, LensBody, LensRule, MacroBody,
     MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program,
-    SceneAction, SectionTheoryOverride, SectionUnit, SensorIndex, SensorPat, Span, Stmt,
-    SurfaceClause, ZoomSelector,
+    RoleVoiceBinding, SceneAction, SectionTheoryOverride, SectionUnit, SensorIndex, SensorPat,
+    Span, Stmt, SurfaceClause, ZoomSelector,
 };
+pub use crate::desugar::desugar_program;
 pub use crate::eval_session::{EvalMusic, EvalOutcome, EvalSession, SessionError, render_value};
 pub use crate::mini::{
     MiniError, MiniNode, MiniOptions, drum_pitch, mini_to_timetree, mini_to_timetree_with_options,

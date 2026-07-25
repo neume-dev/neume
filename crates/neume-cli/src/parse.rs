@@ -107,7 +107,13 @@ fn write_summary(out: &mut String, prog: &neume_dsl::Program, sched: Option<&neu
             Stmt::ImportDecl { .. } => imports += 1,
             Stmt::ExportDecl { .. } => exports += 1,
             Stmt::BusDecl { .. } => buses += 1,
+            Stmt::InstrumentDecl { .. } => buses += 1,
             Stmt::VoiceDecl { .. } => voices += 1,
+            Stmt::InlineVoiceDecl { .. } => {
+                buses += 1;
+                voices += 1;
+            }
+            Stmt::RoleVoicesDecl { bindings, .. } => voices += bindings.len(),
             Stmt::SectionDecl { .. } => sections += 1,
             Stmt::LoopDecl { .. } => loops += 1,
             Stmt::LensDecl {
@@ -282,7 +288,7 @@ mod tests {
         // Theory annotations.
         assert!(s.contains("  theory annotations:"), "{s}");
         assert!(s.contains("@key              C major"), "{s}");
-        assert!(s.contains("@scale            major"), "{s}");
+        assert!(s.contains("@scale            ionian"), "{s}");
         assert!(s.contains("@root             C"), "{s}");
         // Section theory override.
         assert!(s.contains("  section theory overrides:"), "{s}");

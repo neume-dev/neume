@@ -89,6 +89,7 @@ module.exports = grammar({
       seq($.harmony_decl,     $._newline),
       seq($.markov_decl,      $._newline),
       seq($.bus_decl,         $._newline),
+      seq($.instrument_decl,  $._newline),
       seq($.voice_decl,       $._newline),
       seq($.section_decl,     $._newline),
       seq($.loop_decl,        $._newline),
@@ -114,6 +115,7 @@ module.exports = grammar({
       seq($.midi_clock_decl,  $._newline),
       $.improv_decl,
       $.lens_decl,
+      $.role_voices_decl,
       $.module_decl,
       $.macro_decl,
       $.mapping_decl,
@@ -300,7 +302,8 @@ module.exports = grammar({
     osc_target:    $ => seq('osc',    field('addr', $.string)),
     cv_target:     $ => seq('cv',     field('pin',  $.identifier)),
     midi_target:   $ => seq('midi',   field('port', $.string)),
-    synth_target:  $ => seq('synth',  optional(field('preset', $.string))),
+    synth_target:  $ => seq('synth',  optional(field('preset', $.registry_name))),
+    kit_target:    $ => seq('kit',    optional(field('preset', $.registry_name))),
     vst3_target:   $ => seq('vst3',   field('path', $.string),
                             optional(seq('plugin', field('plugin', $.string))),
                             optional(seq('preset', field('preset', $.string)))),
@@ -309,11 +312,41 @@ module.exports = grammar({
                             optional(seq('preset', field('preset', $.string)))),
     audio_target:  $ => seq('audio',  field('port', $.string)),
 
+    instrument_decl: $ => seq(
+      field('kind', choice('instrument', 'percussion')),
+      field('name', $.identifier),
+      '=',
+      field('target', $.instrument_target),
+    ),
+
+    instrument_target: $ => choice($.synth_target, $.kit_target),
+
     voice_decl: $ => seq(
       'voice',
       field('name', $.identifier),
-      'on', field('bus', $.identifier),
+      choice(
+        seq('on', field('bus', $.identifier)),
+        seq('with', field('inline_target', choice(
+          $.synth_target,
+          $.kit_target,
+        ))),
+      ),
       '=', field('body', $._expr),
+    ),
+
+    role_voices_decl: $ => seq(
+      'voices',
+      'from', field('source', $._expr),
+      'using', 'roles', field('scheme', $.symbol),
+      $._indent,
+      repeat1(seq(field('bindings', $.role_voice_binding), $._newline)),
+      $._dedent,
+    ),
+
+    role_voice_binding: $ => seq(
+      'role', field('role', $.symbol),
+      optional(seq('as', field('voice', $.identifier))),
+      'on', field('bus', $.identifier),
     ),
 
     section_decl: $ => seq(
@@ -884,9 +917,23 @@ module.exports = grammar({
       $.unfold_markov_expr, $.stream_markov_expr,
       $.sieve_expr, $.sieve_rhythm_expr, $.sieve_field_expr,
       $.solve_chain_expr, $.solve_expr, $.steer_expr, $.gis_walk_expr, $.plr_walk_expr,
+      $.pattern_call_expr, $.pattern_expr,
       $.record_expr,
       $._atom_expr,
     ),
+
+    pattern_expr: $ => seq(
+      'pattern', '[',
+      $._indent,
+      repeat1(seq(field('bars', $.mini_string), $._newline)),
+      $._dedent,
+      ']',
+    ),
+
+    pattern_call_expr: $ => prec(PREC.call, seq(
+      field('func', alias('pattern', $.identifier)),
+      '(', optional(field('args', commaSep1($._call_arg))), ')',
+    )),
 
     solve_expr: $ => prec.right(seq(
       'solve', '{',
@@ -1400,6 +1447,8 @@ module.exports = grammar({
     string: $ => seq(
       "'", field('content', /[^'\n]*/), "'",
     ),
+
+    registry_name: $ => choice($.symbol, $.string),
 
     number_atom: $ => prec.left(seq(
       field('value', choice($.float, $.integer)),

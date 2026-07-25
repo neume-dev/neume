@@ -178,6 +178,8 @@ impl BusRoute {
 
 /// Build a `Session` from a parsed `Program`.
 pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramError> {
+    let expanded = neume_dsl::desugar_program(prog);
+    let prog = &expanded;
     validate_synth_presets(prog)?;
     let sched: Schedule = schedule(prog)?;
     let mut session = Session::new(name);

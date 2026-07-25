@@ -202,7 +202,6 @@ pub fn k_mod(code: KeyCode, mods: KeyModifiers) -> InputEvent {
 mod language_view_tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyModifiers};
-    use neume_foreign::Language;
     use neume_tui::language_view::LanguageView;
 
     #[test]

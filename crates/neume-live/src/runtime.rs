@@ -3285,7 +3285,7 @@ fn render_offline_inner(
 /// Write an interleaved stereo `f32` buffer to a 16-bit PCM WAV file
 /// at `path`. Samples outside `[-1.0, 1.0]` are clamped.
 ///
-/// Used by `neume play --render-to ...` and by integration tests that
+/// Used by `neume play --output ...` and by integration tests that
 /// want to assert against rendered audio.
 pub fn write_stereo_wav(
     path: &std::path::Path,

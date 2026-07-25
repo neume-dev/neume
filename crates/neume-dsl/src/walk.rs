@@ -10,10 +10,10 @@ use crate::ast::{
     AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, DoStmt, EffectChain,
     EventKind, Expr, HandlerClause, HarmonyBody, ImprovState, KwArg, LensBody, LensRule, MacroBody,
     MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, MidiClockBody,
-    MidiClockRole, ModSource, ModuleParam, Program, RecordField, RouteFilter, RouteTarget,
-    SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices, SendRouteMode, SensorIndex,
-    SensorPat, SolveChainLevel, SolveChainTemplate, SolveHole, SortExpr, Span, Stmt, SurfaceClause,
-    TempoCurve, TempoKind, ZoomSelector,
+    MidiClockRole, ModSource, ModuleParam, Program, RecordField, RoleVoiceBinding, RouteFilter,
+    RouteTarget, SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices, SendRouteMode,
+    SensorIndex, SensorPat, SolveChainLevel, SolveChainTemplate, SolveHole, SortExpr, Span, Stmt,
+    SurfaceClause, TempoCurve, TempoKind, ZoomSelector,
 };
 use crate::objective_solve::{
     ObjectiveSolveSpec, ParsedObjective, ParsedObjectiveTerm, ParsedOptimizer,
@@ -297,7 +297,7 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
                 operand: Box::new(walk_expr(child_field(node, "operand")?, source)?),
             })
         }
-        "call_expr" | "labeled_stochastic_call_expr" => {
+        "call_expr" | "pattern_call_expr" | "labeled_stochastic_call_expr" => {
             let func = text(child_field(node, "func")?, source)?.to_owned();
             let mut args = Vec::new();
             let mut kwargs = Vec::new();
@@ -321,6 +321,18 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
                 func,
                 args,
                 kwargs,
+            })
+        }
+        "pattern_expr" => {
+            let args = children_field(node, "bars")
+                .into_iter()
+                .map(|bar| walk_expr(bar, source))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Expr::Call {
+                span: source_span(node),
+                func: "pattern".to_owned(),
+                args,
+                kwargs: Vec::new(),
             })
         }
         "field_expr" => Ok(Expr::FieldAccess {
@@ -1531,7 +1543,7 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
                 // `preset` field may be absent. Empty value means "use
                 // the built-in default patch".
                 let value = match child_field_optional(target_node, "preset") {
-                    Some(p) => strip_quotes(text(p, source)?).to_owned(),
+                    Some(p) => registry_name(p, source)?,
                     None => String::new(),
                 };
                 BusTarget {
@@ -1598,12 +1610,102 @@ fn walk_bus(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     })
 }
 
-fn walk_voice(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
-    Ok(Stmt::VoiceDecl {
+fn registry_name(node: Node<'_>, source: &[u8]) -> Result<String, WalkError> {
+    let raw = text(node, source)?;
+    Ok(strip_quotes(raw).trim_start_matches(':').to_owned())
+}
+
+fn walk_instrument_target(node: Node<'_>, source: &[u8]) -> Result<(BusTarget, bool), WalkError> {
+    let target = if node.kind() == "instrument_target" {
+        named_children(node)
+            .into_iter()
+            .next()
+            .ok_or_else(|| WalkError::MissingField {
+                kind: node.kind().to_owned(),
+                field: "target",
+            })?
+    } else {
+        node
+    };
+    let percussion = target.kind() == "kit_target";
+    if !matches!(target.kind(), "synth_target" | "kit_target") {
+        return Err(WalkError::UnknownNode {
+            position: "instrument target",
+            kind: target.kind().to_owned(),
+            byte: target.start_byte(),
+        });
+    }
+    let value = child_field_optional(target, "preset")
+        .map(|preset| registry_name(preset, source))
+        .transpose()?
+        .unwrap_or_else(|| "default".to_owned());
+    Ok((
+        BusTarget {
+            kind: PortKind::Synth,
+            value,
+            plugin: None,
+            preset: None,
+        },
+        percussion,
+    ))
+}
+
+fn walk_instrument(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let (target, target_is_percussion) =
+        walk_instrument_target(child_field(node, "target")?, source)?;
+    let declared_kind = text(child_field(node, "kind")?, source)?;
+    let percussion = declared_kind == "percussion" || target_is_percussion;
+    Ok(Stmt::InstrumentDecl {
         span: source_span(node),
         name: text(child_field(node, "name")?, source)?.to_owned(),
-        bus: text(child_field(node, "bus")?, source)?.to_owned(),
-        body: walk_expr(child_field(node, "body")?, source)?,
+        target,
+        percussion,
+    })
+}
+
+fn walk_voice(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let span = source_span(node);
+    let name = text(child_field(node, "name")?, source)?.to_owned();
+    let body = walk_expr(child_field(node, "body")?, source)?;
+    if let Some(target) = child_field_optional(node, "inline_target") {
+        let (target, percussion) = walk_instrument_target(target, source)?;
+        Ok(Stmt::InlineVoiceDecl {
+            span,
+            name,
+            target,
+            percussion,
+            body,
+        })
+    } else {
+        Ok(Stmt::VoiceDecl {
+            span,
+            name,
+            bus: text(child_field(node, "bus")?, source)?.to_owned(),
+            body,
+        })
+    }
+}
+
+fn walk_role_voices(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+    let source_expr = walk_expr(child_field(node, "source")?, source)?;
+    let scheme = registry_name(child_field(node, "scheme")?, source)?;
+    let bindings = children_field(node, "bindings")
+        .into_iter()
+        .map(|binding| {
+            let role = registry_name(child_field(binding, "role")?, source)?;
+            let voice = child_field_optional(binding, "voice")
+                .map(|voice| text(voice, source).map(str::to_owned))
+                .transpose()?
+                .unwrap_or_else(|| role.clone());
+            let bus = text(child_field(binding, "bus")?, source)?.to_owned();
+            Ok(RoleVoiceBinding { role, voice, bus })
+        })
+        .collect::<Result<Vec<_>, WalkError>>()?;
+    Ok(Stmt::RoleVoicesDecl {
+        span: source_span(node),
+        source: source_expr,
+        scheme,
+        bindings,
     })
 }
 
@@ -2718,7 +2820,9 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "harmony_decl" => walk_harmony(node, source),
         "markov_decl" => walk_markov(node, source),
         "bus_decl" => walk_bus(node, source),
+        "instrument_decl" => walk_instrument(node, source),
         "voice_decl" => walk_voice(node, source),
+        "role_voices_decl" => walk_role_voices(node, source),
         "section_decl" => walk_section(node, source),
         "loop_decl" => walk_loop(node, source),
         "improv_decl" => walk_improv(node, source),
@@ -3207,6 +3311,26 @@ pub fn walk(tree: &Tree, source: &[u8]) -> Result<Program, WalkError> {
 /// Errors with [`WalkError::SyntaxError`] if tree-sitter recovered from
 /// a syntax error but left an `ERROR` or `MISSING` node in the tree.
 pub fn parse(source: &str) -> Result<Program, WalkError> {
+    // Deep left-associated arrangements can exceed Rust's relatively small
+    // test/worker-thread stack while the concrete tree is converted to the
+    // recursive expression AST. Give large scores a bounded parse worker;
+    // smaller editor buffers retain the allocation-free fast path.
+    const LARGE_SOURCE_BYTES: usize = 16 * 1024;
+    const PARSE_STACK_BYTES: usize = 8 * 1024 * 1024;
+    if source.len() >= LARGE_SOURCE_BYTES {
+        let owned = source.to_owned();
+        return std::thread::Builder::new()
+            .name("neume-parse".to_owned())
+            .stack_size(PARSE_STACK_BYTES)
+            .spawn(move || parse_impl(&owned))
+            .map_err(|_| WalkError::ParseFailed)?
+            .join()
+            .map_err(|_| WalkError::ParseFailed)?;
+    }
+    parse_impl(source)
+}
+
+fn parse_impl(source: &str) -> Result<Program, WalkError> {
     // Empty / whitespace-only sources are syntactically the empty
     // program. The neume tree-sitter grammar's external scanner
     // currently has a pathology on truly-empty input that the

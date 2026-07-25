@@ -225,7 +225,7 @@ fn getting_started(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         body("Press `Esc` to dismiss any overlay or popup.", t),
         blank(),
         header("Quick demo", t),
-        body("1. neume-tui examples/compositions/fugue_a_minor.neu", t),
+        body("1. neume-tui examples/book/fugue/04-complete-fugue.neu", t),
         body("2. F2 to enter Improv mode", t),
         body("3. F5 to play (works from any mode / focus)", t),
         body("4. :meta to see the program's title & composer", t),

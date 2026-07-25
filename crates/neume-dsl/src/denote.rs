@@ -189,6 +189,8 @@ pub fn denote(prog: &Program) -> Result<Schema, DenoteError> {
 /// [`crate::handlers::DslSchemaHandler`]; never invoked directly
 /// from outside `neume-dsl` (use [`denote`] instead).
 pub(crate) fn denote_impl(prog: &Program) -> Result<Schema, DenoteError> {
+    let expanded = crate::desugar::desugar_program(prog);
+    let prog = &expanded;
     let protocol = neume_protocol();
     let mut builder = SchemaBuilder::new(&protocol);
     let mut counter: u64 = 0;
@@ -216,6 +218,11 @@ fn denote_stmt(
     sort_ids: &mut BTreeSet<String>,
 ) -> Result<(SchemaBuilder, Option<String>), DenoteError> {
     let top: Option<String> = match stmt {
+        Stmt::InstrumentDecl { .. }
+        | Stmt::InlineVoiceDecl { .. }
+        | Stmt::RoleVoicesDecl { .. } => {
+            unreachable!("ergonomic declarations are lowered before denotation")
+        }
         Stmt::RecordDecl { name, fields, .. } => {
             let rid = vertex_id("record", name, counter);
             b = b.vertex(&rid, "record", None)?;

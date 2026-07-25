@@ -52,6 +52,16 @@ fn tutorial_markdown_files() -> Vec<PathBuf> {
     files
 }
 
+fn all_tutorial_markdown_files() -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    collect_files(
+        &workspace_root().join("book/src/tutorials"),
+        "md",
+        &mut files,
+    );
+    files
+}
+
 fn include_path(line: &str) -> Option<&str> {
     let start = line.find("{{#include ")? + "{{#include ".len();
     let tail = &line[start..];
@@ -179,6 +189,53 @@ fn every_canonical_book_example_is_included_and_executable() {
     assert!(
         failures.is_empty(),
         "book example failures:\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn every_inline_tutorial_program_parses() {
+    let mut failures = Vec::new();
+    let mut checked = 0_usize;
+    let root = workspace_root();
+    for markdown in all_tutorial_markdown_files() {
+        let source = std::fs::read_to_string(&markdown)
+            .unwrap_or_else(|error| panic!("read {}: {error}", markdown.display()));
+        let mut start_line = 0_usize;
+        let mut lines: Vec<&str> = Vec::new();
+        let mut in_neume_fence = false;
+        for (line_index, line) in source.lines().enumerate() {
+            if line.trim_start().starts_with("```neume") {
+                in_neume_fence = true;
+                start_line = line_index + 2;
+                lines.clear();
+                continue;
+            }
+            if !in_neume_fence {
+                continue;
+            }
+            if line.trim() == "```" {
+                in_neume_fence = false;
+                if lines.iter().any(|line| include_path(line).is_some()) {
+                    continue;
+                }
+                checked += 1;
+                let program = lines.join("\n") + "\n";
+                if let Err(error) = parse(&program) {
+                    failures.push(format!(
+                        "{}:{start_line}: {error}",
+                        markdown.strip_prefix(&root).unwrap_or(&markdown).display()
+                    ));
+                }
+                continue;
+            }
+            lines.push(line);
+        }
+    }
+    assert!(checked > 0, "expected inline Neume tutorial programs");
+    assert!(
+        failures.is_empty(),
+        "inline tutorial programs with parse failures:\n{}",
         failures.join("\n")
     );
 }

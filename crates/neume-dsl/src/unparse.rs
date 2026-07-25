@@ -10,8 +10,8 @@ use neume_bus::PortKind;
 use crate::ast::{
     AttrEntry, AttrValue, BindingModifier, BusBody, BusTarget, DoStmt, EffectChain, EventKind,
     Expr, KwArg, LensBody, MacroBody, MacroControl, MacroParam, MappingRule, MatchPattern,
-    MidiClockBody, MidiClockRole, ModSource, Program, RouteFilter, RouteTarget, SceneAction,
-    SectionUnit, SectionVoices, SendRouteMode, SensorIndex, SensorPat, SortExpr, Stmt,
+    MidiClockBody, MidiClockRole, ModSource, Program, RoleVoiceBinding, RouteFilter, RouteTarget,
+    SceneAction, SectionUnit, SectionVoices, SendRouteMode, SensorIndex, SensorPat, SortExpr, Stmt,
     SurfaceClause, TempoKind, ZoomSelector,
 };
 
@@ -167,6 +167,24 @@ fn wrap_if_lower(e: &Expr, parent_prec: u8) -> String {
 fn wrap_right(e: &Expr, parent_prec: u8) -> String {
     let inner = unparse_expr(e);
     if expr_prec(e) <= parent_prec {
+        format!("({inner})")
+    } else {
+        inner
+    }
+}
+
+fn wrap_inline_if_lower(expression: &Expr, parent_prec: u8) -> String {
+    let inner = unparse_inline_source(expression);
+    if expr_prec(expression) < parent_prec {
+        format!("({inner})")
+    } else {
+        inner
+    }
+}
+
+fn wrap_inline_right(expression: &Expr, parent_prec: u8) -> String {
+    let inner = unparse_inline_source(expression);
+    if expr_prec(expression) <= parent_prec {
         format!("({inner})")
     } else {
         inner
@@ -391,18 +409,18 @@ pub fn unparse_expr(e: &Expr) -> String {
         // operand takes `<=` wrapping to preserve a right-nested chain.
         Expr::Pipe { left, right, .. } => format!(
             "{} |> {}",
-            wrap_if_lower(left, PREC_PIPE),
-            wrap_right(right, PREC_PIPE),
+            wrap_inline_if_lower(left, PREC_PIPE),
+            wrap_inline_right(right, PREC_PIPE),
         ),
         Expr::Compose { left, right } => format!(
             "{} >> {}",
-            wrap_if_lower(left, PREC_COMPOSE),
-            wrap_right(right, PREC_COMPOSE),
+            wrap_inline_if_lower(left, PREC_COMPOSE),
+            wrap_inline_right(right, PREC_COMPOSE),
         ),
         Expr::Stack { left, right } => format!(
             "{} || {}",
-            wrap_if_lower(left, PREC_STACK),
-            wrap_right(right, PREC_STACK),
+            wrap_inline_if_lower(left, PREC_STACK),
+            wrap_inline_right(right, PREC_STACK),
         ),
         Expr::BinOp { op, left, right } => {
             let level = binop_prec(op);
@@ -418,6 +436,18 @@ pub fn unparse_expr(e: &Expr) -> String {
         Expr::Call {
             func, args, kwargs, ..
         } => {
+            if func == "pattern"
+                && kwargs.is_empty()
+                && args
+                    .iter()
+                    .all(|arg| matches!(arg, Expr::MiniString { .. }))
+            {
+                let bars = args.iter().filter_map(|arg| match arg {
+                    Expr::MiniString { source } => Some(format!("\"{source}\"")),
+                    _ => None,
+                });
+                return format!("pattern [{}\n]", indent_block(bars));
+            }
             if kwargs.is_empty() {
                 match (func.as_str(), args.as_slice()) {
                     (
@@ -504,7 +534,7 @@ pub fn unparse_expr(e: &Expr) -> String {
                     return format!("sieve {sieve}");
                 }
             }
-            let mut parts: Vec<String> = args.iter().map(unparse_expr).collect();
+            let mut parts: Vec<String> = args.iter().map(unparse_inline_source).collect();
             for kw in kwargs {
                 parts.push(format!("{}={}", kw.key, unparse_expr(&kw.value)));
             }
@@ -746,13 +776,66 @@ fn target(t: &BusTarget) -> String {
             if t.value.is_empty() {
                 "synth".to_owned()
             } else {
-                format!("synth '{}'", t.value)
+                format!("synth {}", registry_selector(&t.value))
             }
         }
         PortKind::Vst3 => plugin_target("vst3", t),
         PortKind::Clap => plugin_target("clap", t),
         PortKind::Audio => format!("audio '{}'", t.value),
         PortKind::Custom(tag) => format!("{tag} '{}'", t.value),
+    }
+}
+
+fn registry_selector(value: &str) -> String {
+    let is_symbol = !value.is_empty()
+        && value
+            .chars()
+            .next()
+            .is_some_and(|character| character.is_ascii_alphabetic() || character == '_')
+        && value
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'));
+    if is_symbol {
+        format!(":{value}")
+    } else {
+        format!("'{value}'")
+    }
+}
+
+fn ergonomic_target(bus_target: &BusTarget, percussion: bool) -> String {
+    if percussion {
+        format!("kit {}", registry_selector(&bus_target.value))
+    } else {
+        target(bus_target)
+    }
+}
+
+fn unparse_role_binding(binding: &RoleVoiceBinding) -> String {
+    if binding.role == binding.voice {
+        format!("role :{} on {}", binding.role, binding.bus)
+    } else {
+        format!(
+            "role :{} as {} on {}",
+            binding.role, binding.voice, binding.bus
+        )
+    }
+}
+
+fn unparse_inline_source(expression: &Expr) -> String {
+    if let Expr::Call {
+        func, args, kwargs, ..
+    } = expression
+        && func == "pattern"
+    {
+        let mut parts = args.iter().map(unparse_expr).collect::<Vec<_>>();
+        parts.extend(
+            kwargs
+                .iter()
+                .map(|argument| format!("{}={}", argument.key, unparse_expr(&argument.value))),
+        );
+        format!("pattern({})", parts.join(", "))
+    } else {
+        unparse_expr(expression)
     }
 }
 
@@ -910,11 +993,46 @@ pub fn unparse_stmt(s: &Stmt) -> String {
                 format!("bus {name}{} = {}", attrs_block(attrs), unparse_expr(expr))
             }
         },
+        Stmt::InstrumentDecl {
+            name,
+            target,
+            percussion,
+            ..
+        } => {
+            let kind = if *percussion {
+                "percussion"
+            } else {
+                "instrument"
+            };
+            format!("{kind} {name} = {}", ergonomic_target(target, *percussion))
+        }
         Stmt::VoiceDecl {
             name, bus, body, ..
         } => {
             format!("voice {name} on {bus} = {}", unparse_expr(body))
         }
+        Stmt::InlineVoiceDecl {
+            name,
+            target,
+            percussion,
+            body,
+            ..
+        } => format!(
+            "voice {name} with {} = {}",
+            ergonomic_target(target, *percussion),
+            unparse_expr(body)
+        ),
+        Stmt::RoleVoicesDecl {
+            source,
+            scheme,
+            bindings,
+            ..
+        } => format!(
+            "voices from {} using roles :{}{}",
+            unparse_inline_source(source),
+            scheme,
+            indent_block(bindings.iter().map(unparse_role_binding))
+        ),
         Stmt::LoopDecl { name, voices, .. } => {
             let mut head = format!("loop '{name}'");
             match voices {
@@ -1753,7 +1871,7 @@ mod tests {
             }),
             attrs: vec![],
         };
-        assert_eq!(unparse_stmt(&s), "bus piano : synth 'epiano'");
+        assert_eq!(unparse_stmt(&s), "bus piano : synth :epiano");
     }
 
     #[test]

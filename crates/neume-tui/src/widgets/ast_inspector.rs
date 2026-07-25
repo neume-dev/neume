@@ -60,18 +60,23 @@ fn program_to_lines(prog: &Program, theme: &crate::theme::Theme) -> Vec<Line<'st
     // groups its routed children underneath it as a nested branch.
     let mut bus_order: Vec<String> = Vec::new();
     for stmt in &prog.statements {
-        if let Stmt::BusDecl { name, .. } = stmt {
-            bus_order.push(name.clone());
+        match stmt {
+            Stmt::BusDecl { name, .. } | Stmt::InstrumentDecl { name, .. } => {
+                bus_order.push(name.clone());
+            }
+            _ => {}
         }
     }
     let bus_set: std::collections::HashSet<&str> = bus_order.iter().map(String::as_str).collect();
 
     for bus_name in &bus_order {
-        if let Some(bus_stmt) = prog
-            .statements
-            .iter()
-            .find(|s| matches!(s, Stmt::BusDecl { name, .. } if name == bus_name))
-        {
+        if let Some(bus_stmt) = prog.statements.iter().find(|s| {
+            matches!(
+                s,
+                Stmt::BusDecl { name, .. } | Stmt::InstrumentDecl { name, .. }
+                    if name == bus_name
+            )
+        }) {
             push_tree_line(&mut lines, 0, bus_stmt, theme);
         }
         // Params targeting this bus.
@@ -97,7 +102,10 @@ fn program_to_lines(prog: &Program, theme: &crate::theme::Theme) -> Vec<Line<'st
     // isn't a directive or already accounted for under a bus.
     for stmt in &prog.statements {
         match stmt {
-            Stmt::Directive { .. } | Stmt::TheoryDecl { .. } | Stmt::BusDecl { .. } => {}
+            Stmt::Directive { .. }
+            | Stmt::TheoryDecl { .. }
+            | Stmt::BusDecl { .. }
+            | Stmt::InstrumentDecl { .. } => {}
             Stmt::ParamMapping { host, .. } if bus_set.contains(host.as_str()) => {}
             Stmt::VoiceDecl { bus, .. } if bus_set.contains(bus.as_str()) => {}
             other => push_tree_line(&mut lines, 0, other, theme),
@@ -141,13 +149,16 @@ fn push_tree_line(
 
 fn stmt_decoration(stmt: &Stmt) -> (&'static str, Role) {
     match stmt {
-        Stmt::VoiceDecl { .. } => ("♪", Role::Voice),
+        Stmt::VoiceDecl { .. } | Stmt::InlineVoiceDecl { .. } | Stmt::RoleVoicesDecl { .. } => {
+            ("♪", Role::Voice)
+        }
         Stmt::SectionDecl { .. } => ("▦", Role::Section),
         Stmt::LoopDecl { .. } => ("⟳", Role::Section),
         Stmt::HarmonyDecl { .. } => ("♭", Role::Lens),
         Stmt::LensDecl { .. } => ("~", Role::Lens),
         Stmt::ImprovDecl { .. } => ("λ", Role::Kernel),
         Stmt::BusDecl { .. }
+        | Stmt::InstrumentDecl { .. }
         | Stmt::DeviceDecl { .. }
         | Stmt::SendDecl { .. }
         | Stmt::FxDecl { .. } => ("▸", Role::Device),
@@ -162,7 +173,26 @@ fn stmt_label(stmt: &Stmt) -> String {
         Stmt::TheoryDecl { axis, .. } => format!("theory {axis}"),
         Stmt::HarmonyDecl { name, .. } => format!("harmony '{name}'"),
         Stmt::BusDecl { name, .. } => format!("bus {name}"),
+        Stmt::InstrumentDecl {
+            name, percussion, ..
+        } => format!(
+            "{} {name}",
+            if *percussion {
+                "percussion"
+            } else {
+                "instrument"
+            }
+        ),
         Stmt::VoiceDecl { name, bus, .. } => format!("voice {name} on {bus}"),
+        Stmt::InlineVoiceDecl {
+            name, percussion, ..
+        } => format!(
+            "voice {name} with {}",
+            if *percussion { "kit" } else { "synth" }
+        ),
+        Stmt::RoleVoicesDecl {
+            scheme, bindings, ..
+        } => format!("voices using {scheme} ({} roles)", bindings.len()),
         Stmt::SectionDecl { name, .. } => format!("section '{name}'"),
         Stmt::LoopDecl { name, .. } => format!("loop '{name}'"),
         Stmt::ImprovDecl { kind, voices, .. } => {

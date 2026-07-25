@@ -124,8 +124,10 @@ pub fn cycle_form_from_rhythm_recipe(
 ///
 /// Named additive meters in the genre registry carry their notated
 /// denominator in the recipe identifier (`aksak_11_8`, `aksak_7_8`,
-/// and related entries). Tala and other matra-based cycles use the
-/// quarter-note pulse convention unless a denominator is encoded.
+/// and related entries). Grid recipes instead carry it in
+/// `order.period_unit`: a sixteen-pulse `"sixteenth"` recipe occupies
+/// one 4/4 bar, not sixteen quarter-note beats. Tala and other
+/// matra-based cycles retain the quarter-note pulse convention.
 ///
 /// # Errors
 ///
@@ -137,10 +139,25 @@ pub fn rhythm_recipe_beat_unit(name: &str) -> Result<u32, RhythmCycleError> {
     };
     let recipe = neume_genres::rhythm_recipe(registry_name)
         .ok_or_else(|| RhythmCycleError::UnknownRecipe(name.to_owned()))?;
-    let beat_unit = registry_name
-        .rsplit_once('_')
-        .and_then(|(_, suffix)| suffix.parse::<u32>().ok())
-        .filter(|unit| matches!(*unit, 1 | 2 | 4 | 8 | 16 | 32))
+    let order_unit = recipe
+        .order
+        .period_unit
+        .as_deref()
+        .and_then(|unit| match unit {
+            "whole" => Some(1),
+            "half" => Some(2),
+            "quarter" | "beat" | "matra" => Some(4),
+            "eighth" => Some(8),
+            "sixteenth" => Some(16),
+            _ => None,
+        });
+    let beat_unit = order_unit
+        .or_else(|| {
+            registry_name
+                .rsplit_once('_')
+                .and_then(|(_, suffix)| suffix.parse::<u32>().ok())
+                .filter(|unit| matches!(*unit, 1 | 2 | 4 | 8 | 16 | 32))
+        })
         .or(match recipe.name.as_str() {
             "western_68" | "twelve_eight_blues" => Some(8),
             _ => None,
@@ -197,5 +214,20 @@ mod tests {
         let (cycle, beat_unit) = cycle_form_from_rhythm_recipe_at_ppq("kopanitsa", 480).unwrap();
         assert_eq!(beat_unit, 8);
         assert_eq!(cycle.cycle_ticks(), 2_640);
+    }
+
+    #[test]
+    fn grid_recipe_period_unit_controls_pulse_duration() {
+        use neume_core::ticks::BAR;
+
+        for name in ["four_on_floor", "son_clave_3_2", "son_clave_2_3"] {
+            let (cycle, beat_unit) = cycle_form_from_rhythm_recipe_at_ppq(name, 480).unwrap();
+            assert_eq!(beat_unit, 16, "{name}");
+            assert_eq!(cycle.cycle_ticks(), BAR, "{name}");
+        }
+
+        let (tresillo, beat_unit) = cycle_form_from_rhythm_recipe_at_ppq("tresillo", 480).unwrap();
+        assert_eq!(beat_unit, 8);
+        assert_eq!(tresillo.cycle_ticks(), BAR);
     }
 }

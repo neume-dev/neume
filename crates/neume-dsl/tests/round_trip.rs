@@ -552,7 +552,7 @@ fn bus_decl_midi_target_round_trips() {
 #[test]
 fn bus_decl_synth_target_named_preset_round_trips() {
     let printed = round_trip("bus piano : synth 'epiano'\n");
-    assert_eq!(printed.trim(), "bus piano : synth 'epiano'");
+    assert_eq!(printed.trim(), "bus piano : synth :epiano");
 }
 
 #[test]
@@ -606,7 +606,7 @@ fn fixture_drum_loop_round_trips() {
 #[test]
 fn fixture_fugue_a_minor_round_trips() {
     round_trip_fixture(include_str!(
-        "../../../examples/compositions/fugue_a_minor.neu"
+        "../../../examples/book/fugue/04-complete-fugue.neu"
     ));
 }
 

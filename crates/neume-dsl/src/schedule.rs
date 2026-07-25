@@ -39,7 +39,7 @@ use crate::ast::{
     BarRange, Expr, Program, SectionUnit, SolveChainLevel, SolveChainTemplate, SolveHole, Span,
     Stmt, TempoCurve, TempoKind,
 };
-use crate::mini::{MiniError, MiniOptions, parse_mini};
+use crate::mini::{MiniDegrees, MiniError, MiniOptions, parse_mini, parse_mini_with_degrees};
 
 /// Translate a DSL [`Expr`] argument to a [`neume_lens::LensArg`] for the
 /// registry dispatcher. Returns `LensArg::Expr` (encoding the expression's
@@ -88,6 +88,40 @@ fn symbol_argument(args: &[Expr], index: usize) -> Option<&str> {
     match args.get(index) {
         Some(Expr::Symbol { name } | Expr::Identifier { name, .. }) => Some(name),
         _ => None,
+    }
+}
+
+fn named_argument<'a>(kwargs: &'a [crate::ast::KwArg], name: &str) -> Option<&'a Expr> {
+    kwargs
+        .iter()
+        .find(|argument| argument.key == name)
+        .map(|argument| &argument.value)
+}
+
+fn contains_modal_degree(expr: &Expr) -> bool {
+    match expr {
+        Expr::MiniString { source } => source
+            .split(|character: char| {
+                character.is_whitespace() || matches!(character, '[' | ']' | ',' | '<' | '>')
+            })
+            .any(|token| token.starts_with('^')),
+        Expr::Pipe { left, right, .. }
+        | Expr::Compose { left, right }
+        | Expr::Stack { left, right }
+        | Expr::BinOp { left, right, .. } => {
+            contains_modal_degree(left) || contains_modal_degree(right)
+        }
+        Expr::Unary { operand, .. } => contains_modal_degree(operand),
+        Expr::Call { args, kwargs, .. } => {
+            args.iter().any(contains_modal_degree)
+                || kwargs
+                    .iter()
+                    .any(|argument| contains_modal_degree(&argument.value))
+        }
+        Expr::ListExpr { items } | Expr::TupleExpr { items } => {
+            items.iter().any(contains_modal_degree)
+        }
+        _ => false,
     }
 }
 
@@ -1492,6 +1526,8 @@ struct PatternEnv<'a> {
     solver_plans: &'a BTreeMap<String, neume_solve::SearchPlan>,
     /// Global key text used to synthesize a harmonic fallback for generators.
     key: &'a str,
+    /// Active modal-frame or scale registry name.
+    scale: &'a str,
     /// Global root text used to synthesize a harmonic fallback for generators.
     root: &'a str,
     /// Active global tuning name. `None` means canonical 12-EDO.
@@ -2055,18 +2091,18 @@ fn eval_pattern_expr(
     match expr {
         Expr::MiniString { source } => {
             let opts = MiniOptions {
-                duration_bars: env.bars,
+                duration_bars: 1,
                 bar_ticks: env.bar_ticks(),
                 velocity: 100,
                 channel: env.channel,
                 name: "",
             };
-            let pattern = parse_mini(source, &opts).map_err(|e| ScheduleError::Mini {
-                voice: env.voice_name.clone(),
-                source: e,
-            })?;
-            let span = Ticks::from(env.bars) * env.bar_ticks();
-            Ok((pattern, span))
+            let pattern =
+                parse_mini_in_env(source, &opts, env).map_err(|e| ScheduleError::Mini {
+                    voice: env.voice_name.clone(),
+                    source: e,
+                })?;
+            Ok((pattern, env.bar_ticks()))
         }
         Expr::Solve {
             slots,
@@ -2167,6 +2203,7 @@ fn eval_pattern_expr(
                 harmonic_fields: env.harmonic_fields,
                 solver_plans: env.solver_plans,
                 key: env.key,
+                scale: env.scale,
                 root: env.root,
                 tuning: env.tuning,
                 bpm: env.bpm,
@@ -2205,6 +2242,7 @@ fn eval_pattern_expr(
                             harmonic_fields: env.harmonic_fields,
                             solver_plans: env.solver_plans,
                             key: env.key,
+                            scale: env.scale,
                             root: env.root,
                             tuning: env.tuning,
                             bpm: env.bpm,
@@ -2234,6 +2272,7 @@ fn eval_pattern_expr(
                             harmonic_fields: env.harmonic_fields,
                             solver_plans: env.solver_plans,
                             key: env.key,
+                            scale: env.scale,
                             root: env.root,
                             tuning: env.tuning,
                             bpm: env.bpm,
@@ -2281,6 +2320,39 @@ fn eval_pattern_expr(
             form: expr_form_tag(other),
         }),
     }
+}
+
+fn parse_mini_in_env(
+    source: &str,
+    options: &MiniOptions<'_>,
+    env: &PatternEnv<'_>,
+) -> Result<Pattern<MidiEvent>, MiniError> {
+    let frame = neume_genres::modal_frame(env.scale)
+        .or_else(|| neume_genres::modal_frame_for_recipe(env.scale));
+    let root = [env.root, env.key]
+        .into_iter()
+        .find_map(|token| {
+            crate::mini::resolve_token(token).or_else(|| {
+                (!token.is_empty())
+                    .then(|| crate::mini::resolve_token(&format!("{token}4")))
+                    .flatten()
+            })
+        })
+        .unwrap_or(60);
+    frame.map_or_else(
+        || parse_mini(source, options),
+        |frame| {
+            parse_mini_with_degrees(
+                source,
+                options,
+                MiniDegrees {
+                    coordinates: &frame.ascent,
+                    degree_count: frame.degree_count(),
+                    root,
+                },
+            )
+        },
+    )
 }
 
 fn apply_lens(
@@ -2351,6 +2423,7 @@ fn apply_lens(
             harmonic_fields: env.harmonic_fields,
             solver_plans: env.solver_plans,
             key: env.key,
+            scale: env.scale,
             root: env.root,
             tuning: env.tuning,
             bpm: env.bpm,
@@ -2393,7 +2466,10 @@ fn apply_lens(
                 detail: format!("unknown punctuation `{name}`"),
                 span: error_span,
             })?;
-        let strength = args.get(1).and_then(eval_numeric_const).unwrap_or(1.0);
+        let strength = named_argument(kwargs, "strength")
+            .or_else(|| args.get(1))
+            .and_then(eval_numeric_const)
+            .unwrap_or(1.0);
         let stroke_names = punctuation
             .strokes
             .iter()
@@ -2511,6 +2587,11 @@ fn apply_lens(
         lens_args.extend(frame.lens_arguments());
         if func == "mode_walk" {
             lens_args.extend(args.iter().skip(1).map(expr_to_lens_arg));
+            if args.len() < 2 {
+                if let Some(step) = named_argument(kwargs, "step") {
+                    lens_args.push(expr_to_lens_arg(step));
+                }
+            }
         }
     } else if func == "figure" {
         let name = lens_args_field(args).ok_or_else(|| ScheduleError::LensError {
@@ -2547,6 +2628,16 @@ fn apply_lens(
         lens_args = vec![LensArg::Symbol(name.to_owned())];
         lens_args.extend(cell.lens_arguments());
         lens_args.extend(args.iter().skip(extra_start).map(expr_to_lens_arg));
+    } else if func == "laya" {
+        let numerator = args.first().or_else(|| named_argument(kwargs, "numerator"));
+        let denominator = args
+            .get(1)
+            .or_else(|| named_argument(kwargs, "denominator"));
+        lens_args = [numerator, denominator]
+            .into_iter()
+            .flatten()
+            .map(expr_to_lens_arg)
+            .collect();
     } else if func == "series" && lens_args.len() < 3 {
         if lens_args.len() == 1 {
             lens_args.push(LensArg::Int(0));
@@ -3279,6 +3370,7 @@ fn eval_pattern_expr_with_extra_bindings(
         harmonic_fields: base.harmonic_fields,
         solver_plans: base.solver_plans,
         key: base.key,
+        scale: base.scale,
         root: base.root,
         tuning: base.tuning,
         bpm: base.bpm,
@@ -3627,6 +3719,164 @@ fn apply_function(
 ) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
     use rand::RngExt;
     match name {
+        "pattern" => {
+            if args.is_empty()
+                || !args
+                    .iter()
+                    .all(|argument| matches!(argument, Expr::MiniString { .. }))
+            {
+                return Err(ScheduleError::BadArg {
+                    func: name.to_owned(),
+                    expected: "one or more mini-notation bar strings",
+                    got: format!("{} args", args.len()),
+                });
+            }
+            let mut pattern = Pattern::empty(env.voice_name.clone());
+            for (bar_index, argument) in args.iter().enumerate() {
+                let Expr::MiniString { source } = argument else {
+                    unreachable!("validated pattern arguments above")
+                };
+                let options = MiniOptions {
+                    duration_bars: 1,
+                    bar_ticks: env.bar_ticks(),
+                    velocity: 100,
+                    channel: env.channel,
+                    name: "",
+                };
+                let bar = parse_mini_in_env(source, &options, env).map_err(|error| {
+                    ScheduleError::Mini {
+                        voice: env.voice_name.clone(),
+                        source: error,
+                    }
+                })?;
+                let offset = Ticks::try_from(bar_index).unwrap_or(Ticks::MAX) * env.bar_ticks();
+                pattern = pattern.merge(&bar.shift(offset));
+            }
+            let span = Ticks::try_from(args.len()).unwrap_or(Ticks::MAX) * env.bar_ticks();
+            Ok((pattern, span))
+        }
+        "punctuation" => {
+            let total_span = Ticks::from(env.bars) * env.bar_ticks();
+            let call = Expr::Call {
+                span: span.unwrap_or_default(),
+                func: "punctuate".to_owned(),
+                args: args.to_vec(),
+                kwargs: kwargs.to_vec(),
+            };
+            apply_lens(
+                &Pattern::empty(env.voice_name.clone()),
+                total_span,
+                &call,
+                env,
+            )
+        }
+        "hits" => {
+            let positions = match args.first() {
+                Some(Expr::ListExpr { items }) => items,
+                other => {
+                    return Err(ScheduleError::BadArg {
+                        func: name.to_owned(),
+                        expected: "a list of 1-based pulse positions",
+                        got: render_expr_opt(other),
+                    });
+                }
+            };
+            let steps = named_argument(kwargs, "steps")
+                .and_then(eval_numeric_const)
+                .unwrap_or_else(|| f64::from(env.cycle.pulse_count()))
+                .round()
+                .clamp(1.0, f64::from(u32::MAX)) as u32;
+            let pitch = match named_argument(kwargs, "pitch") {
+                Some(Expr::Symbol { name } | Expr::Identifier { name, .. }) => {
+                    punctuation_stroke_pitch(name)
+                }
+                Some(expression) => eval_numeric_const(expression)
+                    .and_then(|value| u8::try_from(value.round() as i64).ok()),
+                None => Some(36),
+            }
+            .ok_or_else(|| ScheduleError::BadArg {
+                func: name.to_owned(),
+                expected: "a MIDI pitch or registered stroke symbol",
+                got: named_argument(kwargs, "pitch")
+                    .map_or_else(|| "<missing>".to_owned(), render_expr),
+            })?;
+            let velocity = named_argument(kwargs, "velocity")
+                .and_then(eval_numeric_const)
+                .unwrap_or(100.0)
+                .round()
+                .clamp(1.0, 127.0) as u8;
+            let total_span = Ticks::from(env.bars) * env.bar_ticks();
+            let step_ticks = (total_span / Ticks::from(steps)).max(1);
+            let events = positions
+                .iter()
+                .filter_map(eval_numeric_const)
+                .map(|position| position.round() as i64)
+                .filter(|position| (1..=i64::from(steps)).contains(position))
+                .map(|position| {
+                    MidiEvent::new(
+                        Ticks::from((position - 1) as i32) * step_ticks,
+                        step_ticks,
+                        pitch,
+                        velocity,
+                        env.channel,
+                    )
+                    .expect("hit constructor validates MIDI fields")
+                });
+            Ok((
+                Pattern::from_events(events, env.voice_name.clone()),
+                total_span,
+            ))
+        }
+        "mode_walk" => {
+            if args.is_empty() {
+                return Err(ScheduleError::BadArg {
+                    func: name.to_owned(),
+                    expected: "a modal-frame symbol",
+                    got: "0 args".to_owned(),
+                });
+            }
+            let steps = named_argument(kwargs, "steps")
+                .and_then(eval_numeric_const)
+                .unwrap_or_else(|| f64::from(env.bars.max(1).saturating_mul(16)))
+                .round()
+                .clamp(1.0, f64::from(u32::MAX)) as u32;
+            let pitch = named_argument(kwargs, "start")
+                .and_then(|expression| match expression {
+                    Expr::PitchAtom { midi, .. } => u8::try_from(*midi).ok(),
+                    _ => eval_numeric_const(expression)
+                        .and_then(|value| u8::try_from(value.round() as i64).ok()),
+                })
+                .or_else(|| crate::mini::resolve_token(env.root))
+                .or_else(|| crate::mini::resolve_token(env.key))
+                .unwrap_or(60);
+            let total_span = Ticks::from(env.bars) * env.bar_ticks();
+            let step_ticks = (total_span / Ticks::from(steps)).max(1);
+            let skeleton = Pattern::from_events(
+                (0..steps).map(|index| {
+                    MidiEvent::new(
+                        Ticks::from(index) * step_ticks,
+                        step_ticks,
+                        pitch,
+                        100,
+                        env.channel,
+                    )
+                    .expect("mode-walk constructor validates MIDI fields")
+                }),
+                env.voice_name.clone(),
+            );
+            let lens_kwargs = kwargs
+                .iter()
+                .filter(|argument| argument.key != "steps" && argument.key != "start")
+                .cloned()
+                .collect();
+            let call = Expr::Call {
+                span: span.unwrap_or_default(),
+                func: "mode_walk".to_owned(),
+                args: args.to_vec(),
+                kwargs: lens_kwargs,
+            };
+            apply_lens(&skeleton, total_span, &call, env)
+        }
         "sieve_rhythm" => {
             let [sieve_expression, unit_expression] = args else {
                 return Err(ScheduleError::BadArg {
@@ -3895,18 +4145,18 @@ fn apply_function(
                 }
             };
             let opts = MiniOptions {
-                duration_bars: env.bars,
+                duration_bars: 1,
                 bar_ticks: env.bar_ticks(),
                 velocity: 100,
                 channel: env.channel,
                 name: "",
             };
-            let pattern = parse_mini(&source, &opts).map_err(|e| ScheduleError::Mini {
-                voice: env.voice_name.clone(),
-                source: e,
-            })?;
-            let span = Ticks::from(env.bars) * env.bar_ticks();
-            Ok((pattern, span))
+            let pattern =
+                parse_mini_in_env(&source, &opts, env).map_err(|e| ScheduleError::Mini {
+                    voice: env.voice_name.clone(),
+                    source: e,
+                })?;
+            Ok((pattern, env.bar_ticks()))
         }
         "random" => {
             // `random([lo, hi])` picks one element from a list with
@@ -3938,6 +4188,24 @@ fn apply_function(
                 return eval_pattern_expr(&args[pick], env);
             }
             Ok((Pattern::empty(""), Ticks::from(env.bars) * env.bar_ticks()))
+        }
+        "bar" if matches!(args.first(), Some(Expr::MiniString { .. })) => {
+            let Expr::MiniString { source } = &args[0] else {
+                unreachable!("guard validates bar mini string")
+            };
+            let options = MiniOptions {
+                duration_bars: 1,
+                bar_ticks: env.bar_ticks(),
+                velocity: 100,
+                channel: env.channel,
+                name: "",
+            };
+            let pattern =
+                parse_mini_in_env(source, &options, env).map_err(|error| ScheduleError::Mini {
+                    voice: env.voice_name.clone(),
+                    source: error,
+                })?;
+            Ok((pattern, env.bar_ticks()))
         }
         "bar" | "beat" | "tick" => {
             // Trigger-source constructors. Used as cue-trigger
@@ -4138,6 +4406,8 @@ fn schedule_impl_traced_with_registry(
     prog: &Program,
     registry: &neume_lens::registry::LensRegistry,
 ) -> Result<TracedSchedule, ScheduleError> {
+    let desugared = crate::desugar::desugar_program(prog);
+    let prog = &desugared;
     let genre_pushouts = prog
         .statements
         .iter()
@@ -4284,7 +4554,7 @@ fn schedule_impl_traced_with_registry(
                             span: Some(*span),
                         });
                     }
-                    scale = scale_name;
+                    scale = registry_name.to_owned();
                 }
                 "@tuning" => {
                     let tuning_name = expect_string(value).unwrap_or_else(|| render_expr(value));
@@ -4440,6 +4710,7 @@ fn schedule_impl_traced_with_registry(
                     harmonic_fields: &harmonies,
                     solver_plans: &solver_plans,
                     key: &key,
+                    scale: &scale,
                     root: &root,
                     tuning: tuning.as_deref(),
                     bpm,
@@ -4492,6 +4763,7 @@ fn schedule_impl_traced_with_registry(
                     harmonic_fields: &harmonies,
                     solver_plans: &solver_plans,
                     key: &key,
+                    scale: &scale,
                     root: &root,
                     tuning: tuning.as_deref(),
                     bpm,
@@ -4534,6 +4806,7 @@ fn schedule_impl_traced_with_registry(
                     harmonic_fields: &harmonies,
                     solver_plans: &solver_plans,
                     key: &key,
+                    scale: &scale,
                     root: &root,
                     tuning: tuning.as_deref(),
                     bpm,
@@ -4579,7 +4852,11 @@ fn schedule_impl_traced_with_registry(
                     continue;
                 }
                 let bus_class = bus.to_ascii_lowercase();
-                if !bus_class.contains("drum") && !bus_class.contains("perc") {
+                if channel != 9
+                    && !bus_class.contains("drum")
+                    && !bus_class.contains("perc")
+                    && !contains_modal_degree(body)
+                {
                     pitched_voices.insert(name.clone());
                 }
                 let seed_occurrence = Cell::new(0);
@@ -4597,6 +4874,7 @@ fn schedule_impl_traced_with_registry(
                     harmonic_fields: &harmonies,
                     solver_plans: &solver_plans,
                     key: &key,
+                    scale: &scale,
                     root: &root,
                     tuning: tuning.as_deref(),
                     bpm,
@@ -5549,12 +5827,77 @@ mod tests {
     }
 
     #[test]
+    fn four_on_floor_recipe_is_one_bar_of_sixteenth_pulses() {
+        use neume_core::ticks::{BAR, QUARTER};
+
+        let prog = parse(concat!(
+            "@bpm 122\n",
+            "@bars 128\n",
+            "@meter 4/4\n",
+            "theory rhythm : four_on_floor\n",
+            "voice kick on drums = \"36 36 36 36\"\n",
+        ))
+        .unwrap();
+        let sched = schedule(&prog).unwrap();
+        assert_eq!(sched.cycle.cycle_ticks(), BAR);
+        assert_eq!(sched.meter, Some((16, 16)));
+        assert_eq!(
+            sched.voices["kick"]
+                .events()
+                .iter()
+                .map(MidiEvent::start_tick)
+                .collect::<Vec<_>>(),
+            vec![0, QUARTER, 2 * QUARTER, 3 * QUARTER]
+        );
+    }
+
+    #[test]
+    fn bars_directive_does_not_stretch_atomic_mini_notation() {
+        use neume_core::ticks::{BAR, QUARTER};
+
+        let prog = parse("@bars 8\nvoice v on synth = \"60 62 64 65\"\n").unwrap();
+        let sched = schedule(&prog).unwrap();
+        let events = sched.voices["v"].events();
+        assert_eq!(
+            events.iter().map(MidiEvent::start_tick).collect::<Vec<_>>(),
+            vec![0, QUARTER, 2 * QUARTER, 3 * QUARTER]
+        );
+        assert!(
+            events
+                .iter()
+                .all(|event| event.start_tick() + event.duration_ticks() <= BAR)
+        );
+    }
+
+    #[test]
+    fn son_clave_recipe_is_one_four_four_bar() {
+        use neume_core::ticks::{BAR, SIXTEENTH};
+
+        let prog = parse("@cycle :son_clave_3_2\nvoice grid on drums = \"36*16\"\n").unwrap();
+        let sched = schedule(&prog).unwrap();
+        assert_eq!(sched.cycle.cycle_ticks(), BAR);
+        assert_eq!(sched.meter, Some((16, 16)));
+        let events = sched.voices["grid"].events();
+        assert_eq!(events.len(), 16);
+        for (index, event) in events.iter().enumerate() {
+            assert_eq!(event.start_tick(), index as i64 * SIXTEENTH);
+        }
+    }
+
+    #[test]
     fn strip_lens_uses_grouped_cycle_length() {
         use neume_core::ticks::EIGHTH;
 
-        let prog =
-            parse("@meter 2+2+3/8\n@bars 3\nvoice v on default = \"60 61 62\" |> strip(1, 2)\n")
-                .unwrap();
+        let prog = parse(concat!(
+            "@meter 2+2+3/8\n",
+            "@bars 3\n",
+            "voice v on default = pattern [\n",
+            "  \"60\"\n",
+            "  \"61\"\n",
+            "  \"62\"\n",
+            "] |> strip(1, 2)\n",
+        ))
+        .unwrap();
         let sched = schedule(&prog).unwrap();
         let bar = 7 * EIGHTH;
         let starts: Vec<Ticks> = sched.voices["v"]
@@ -5603,7 +5946,12 @@ mod tests {
         let program = parse(concat!(
             "@bars 4\n",
             "harmony 'changes' = Cmaj7 Dbmaj7 Dm7 G7\n",
-            "voice v on keys = \"61 61 61 61\" |> chord(:changes)\n",
+            "voice v on keys = pattern [\n",
+            "  \"61\"\n",
+            "  \"61\"\n",
+            "  \"61\"\n",
+            "  \"61\"\n",
+            "] |> chord(:changes)\n",
         ))
         .unwrap();
         let rendered = schedule(&program).unwrap();

@@ -22,9 +22,7 @@
                     │   Press `Esc` to dismiss any overlay or popup.                               │
                     │                                                                              │
                     │ Quick demo                                                                   │
-                    │   1. neume-tui examples/compositions/fugue_a_minor.neu                       │
+                    │   1. neume-tui examples/book/fugue/04-complete-fugue.neu                     │
                     └──────────────────────────────────────────────────────────────────────────────┘
-
-
 
 

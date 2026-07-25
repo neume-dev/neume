@@ -144,6 +144,51 @@ pub fn resolve_token(token: &str) -> Option<u8> {
     }
 }
 
+/// Active modal-degree mapping for `^1`, `^2`, ... mini-notation tokens.
+///
+/// Degree numbers are one-based and continue across octaves (`^8` in a
+/// seven-note frame is the tonic one octave above `^1`). A trailing `+` or
+/// `-` applies a chromatic semitone alteration after resolving the degree.
+#[derive(Copy, Clone, Debug)]
+pub struct MiniDegrees<'a> {
+    /// Ascending tuning-degree coordinates of the active modal frame.
+    pub coordinates: &'a [u32],
+    /// Number of equal divisions in the frame's tuning period.
+    pub degree_count: u32,
+    /// MIDI tonic used for degree one.
+    pub root: u8,
+}
+
+fn resolve_degree_token(token: &str, degrees: MiniDegrees<'_>) -> Option<u8> {
+    let body = token.strip_prefix('^')?;
+    let alteration = body
+        .chars()
+        .rev()
+        .take_while(|character| matches!(character, '+' | '-'))
+        .fold(0_i32, |sum, character| {
+            sum + if character == '+' { 1 } else { -1 }
+        });
+    let number_len = body.len().saturating_sub(
+        body.chars()
+            .rev()
+            .take_while(|c| matches!(c, '+' | '-'))
+            .count(),
+    );
+    let degree: i32 = body.get(..number_len)?.parse().ok()?;
+    if degree == 0 || degrees.coordinates.is_empty() || degrees.degree_count == 0 {
+        return None;
+    }
+    let zero_based = degree - 1;
+    let frame_len = i32::try_from(degrees.coordinates.len()).ok()?;
+    let octave = zero_based.div_euclid(frame_len);
+    let index = usize::try_from(zero_based.rem_euclid(frame_len)).ok()?;
+    let coordinate = i32::try_from(*degrees.coordinates.get(index)?).ok()?;
+    let semitones = (coordinate * 12 + i32::try_from(degrees.degree_count).ok()? / 2)
+        / i32::try_from(degrees.degree_count).ok()?;
+    let midi = i32::from(degrees.root) + octave * 12 + semitones + alteration;
+    u8::try_from(midi).ok().filter(|pitch| *pitch <= 127)
+}
+
 /// The Tidal drum-name aliases that [`resolve_token`] recognises,
 /// exposed for did-you-mean diagnostics on unknown tokens.
 #[must_use]
@@ -539,10 +584,36 @@ impl Default for MiniOptions<'_> {
 
 /// Parse mini-notation source into a [`Pattern<MidiEvent>`].
 pub fn parse_mini(source: &str, opts: &MiniOptions<'_>) -> Result<Pattern<MidiEvent>, MiniError> {
+    parse_mini_inner(source, opts, None)
+}
+
+/// Parse mini notation with one-based modal-degree tokens resolved against an
+/// active frame.
+pub fn parse_mini_with_degrees(
+    source: &str,
+    opts: &MiniOptions<'_>,
+    degrees: MiniDegrees<'_>,
+) -> Result<Pattern<MidiEvent>, MiniError> {
+    parse_mini_inner(source, opts, Some(degrees))
+}
+
+fn parse_mini_inner(
+    source: &str,
+    opts: &MiniOptions<'_>,
+    degrees: Option<MiniDegrees<'_>>,
+) -> Result<Pattern<MidiEvent>, MiniError> {
     let ast = parse_mini_ast(source)?;
     let span = i64::from(opts.duration_bars) * opts.bar_ticks;
     let mut events: Vec<MidiEvent> = Vec::new();
-    emit_events(&ast, 0, span, opts.velocity, opts.channel, &mut events)?;
+    emit_events(
+        &ast,
+        0,
+        span,
+        opts.velocity,
+        opts.channel,
+        degrees,
+        &mut events,
+    )?;
     Ok(Pattern::from_events(events, opts.name.to_owned()))
 }
 
@@ -607,12 +678,16 @@ fn emit_events(
     span_ticks: i64,
     velocity: u8,
     channel: u8,
+    degrees: Option<MiniDegrees<'_>>,
     out: &mut Vec<MidiEvent>,
 ) -> Result<(), MiniError> {
     match node {
         MiniNode::Rest => {}
         MiniNode::Token { text, byte } => {
-            let Some(pitch) = resolve_token(text) else {
+            let Some(pitch) = degrees
+                .and_then(|mapping| resolve_degree_token(text, mapping))
+                .or_else(|| resolve_token(text))
+            else {
                 return Err(MiniError::UnknownToken {
                     token: text.clone(),
                     byte: *byte,
@@ -649,6 +724,7 @@ fn emit_events(
                     child_span.length().max(1),
                     velocity,
                     channel,
+                    degrees,
                     out,
                 )?;
             }
@@ -663,6 +739,7 @@ fn emit_events(
                     inner_span.length().max(1),
                     velocity,
                     channel,
+                    degrees,
                     out,
                 )?;
             }
@@ -671,7 +748,9 @@ fn emit_events(
             // `a/N` extends the slot into N parent slots; here we only
             // see one parent slot, so the inner node stretches to fill
             // it (the multi-bar caller is responsible for sequencing).
-            emit_events(inner, start_tick, span_ticks, velocity, channel, out)?;
+            emit_events(
+                inner, start_tick, span_ticks, velocity, channel, degrees, out,
+            )?;
         }
     }
     Ok(())
@@ -697,6 +776,24 @@ mod tests {
     #[test]
     fn bare_integer_resolves_to_midi() {
         assert_eq!(resolve_token("60"), Some(60));
+    }
+
+    #[test]
+    fn modal_degree_tokens_are_one_based_octave_aware_and_alterable() {
+        let options = MiniOptions::default();
+        let frame = MiniDegrees {
+            coordinates: &[0, 2, 4, 5, 7, 9, 11],
+            degree_count: 12,
+            root: 60,
+        };
+        let pattern =
+            parse_mini_with_degrees("^1 ^3 ^8 ^3-", &options, frame).expect("degree pattern");
+        let pitches = pattern
+            .events()
+            .iter()
+            .map(MidiEvent::pitch)
+            .collect::<Vec<_>>();
+        assert_eq!(pitches, vec![60, 64, 72, 63]);
     }
 
     #[test]

@@ -17,7 +17,6 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 
-use neume_foreign::Language;
 use neume_tui::App;
 use neume_tui::language_view::LanguageView;
 use neume_tui::widgets;

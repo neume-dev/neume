@@ -72,17 +72,12 @@ pub struct PlayArgs {
     /// rendering plugin-instrument sessions on headless machines.
     /// The render runs in tight-loop mode at 48 kHz with a 512-frame
     /// block size; duration is taken from `--seconds`.
-    #[arg(
-        short = 'o',
-        long = "output",
-        alias = "render-to",
-        value_name = "WAV_PATH"
-    )]
+    #[arg(short = 'o', long = "output", value_name = "WAV_PATH")]
     pub render_to: Option<PathBuf>,
     /// Render duration in seconds. Defaults to the arrangement's
     /// total bar length at the file's BPM, or 16 seconds for
     /// session-mode files. Ignored when `--output` is not given.
-    #[arg(long = "seconds", alias = "render-seconds", value_name = "SECS")]
+    #[arg(long = "seconds", value_name = "SECS")]
     pub render_seconds: Option<f32>,
     /// Apply a `.neume-project` file's runtime overrides on start.
     /// The project's `source_file` is informational; the source we
@@ -316,6 +311,7 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
             session,
             plugins,
             &options,
+            mode,
             sched.as_ref(),
             &plugin_track_names,
             param_mapping_count,
@@ -737,9 +733,10 @@ fn print_plugin_banner(
 /// at the file's BPM, or 16 s for session-only files.
 #[allow(clippy::too_many_arguments)]
 fn run_render_to_wav(
-    session: Session,
+    mut session: Session,
     plugins: LivePlugins,
     options: &RuntimeOptions,
+    mode: AuditionMode,
     sched: Option<&neume_dsl::Schedule>,
     plugin_tracks: &[(String, String, String)],
     param_mapping_count: usize,
@@ -753,7 +750,9 @@ fn run_render_to_wav(
     const FRAMES_PER_BLOCK: u32 = 512;
 
     // Pick the render length. Prefer the explicit user override; else
-    // compute total bars * (60 / bpm) * beats_per_bar. Fallback 16 s.
+    // compute total bars * quarter-note beats per bar * (60 / bpm).
+    // The denominator matters: 16/16 and 4/4 are both four quarter
+    // notes long, while 16/4 (for a sixteen-matra cycle) is sixteen.
     let bpm = if options.initial_bpm > 0.0 {
         options.initial_bpm
     } else {
@@ -769,10 +768,8 @@ fn run_render_to_wav(
             .max()
             .unwrap_or(0);
         if bars > 0 {
-            // 4 beats/bar default; use the schedule's meter when
-            // available.
-            let beats_per_bar = f64::from(plan.meter.map_or(4, |(n, _)| n.max(1)));
-            (bars as f64 * beats_per_bar * 60.0 / bpm) as f32 + 1.0
+            let beats = quarter_notes_per_bar(plan.meter);
+            (bars as f64 * beats * 60.0 / bpm) as f32 + 1.0
         } else {
             16.0
         }
@@ -780,6 +777,8 @@ fn run_render_to_wav(
         16.0
     };
     let total_frames = (f64::from(seconds) * f64::from(SAMPLE_RATE)).ceil() as u64;
+    let mut render_options = options.clone();
+    prepare_offline_launch(&mut session, &mut render_options, mode);
 
     eprintln!(
         "neume play: offline render -> {} ({:.2} s @ {} Hz, {} frames)",
@@ -799,7 +798,7 @@ fn run_render_to_wav(
     let samples = neume_live::runtime::render_offline_with_progress(
         session,
         plugins,
-        options,
+        &render_options,
         SAMPLE_RATE,
         FRAMES_PER_BLOCK,
         total_frames,
@@ -812,6 +811,34 @@ fn run_render_to_wav(
     let (peak, rms) = peak_and_rms(&samples);
     eprintln!("neume play: render complete; peak {peak:.4}, rms {rms:.4}");
     Ok(())
+}
+
+/// Offline rendering has no command channel through which the CLI can issue
+/// the live path's initial `LaunchScene`. Represent a selected scene as a
+/// one-entry arrangement so the shared renderer launches it at tick zero.
+fn prepare_offline_launch(session: &mut Session, options: &mut RuntimeOptions, mode: AuditionMode) {
+    let scene_index = match mode {
+        AuditionMode::SceneLoop { scene_index } | AuditionMode::SceneOnce { scene_index } => {
+            scene_index
+        }
+        AuditionMode::Arrangement | AuditionMode::ArrangementLoop => return,
+    };
+    let name = session
+        .scenes
+        .get(scene_index)
+        .map_or_else(|| "offline scene".to_owned(), |scene| scene.name.clone());
+    session.arrangement = vec![neume_live::ArrangementSection {
+        name,
+        start_bar: 0,
+        end_bar: 1,
+        scene_index,
+        strategy: String::new(),
+        scene_tag: String::new(),
+        intensity: None,
+        click: None,
+    }];
+    options.auto_start_arrangement = true;
+    options.loop_arrangement = false;
 }
 
 fn peak_and_rms(samples: &[f32]) -> (f32, f32) {
@@ -829,6 +856,12 @@ fn peak_and_rms(samples: &[f32]) -> (f32, f32) {
     }
     let rms = (sum_sq / samples.len() as f64).sqrt() as f32;
     (peak, rms)
+}
+
+fn quarter_notes_per_bar(meter: Option<(u32, u32)>) -> f64 {
+    meter.map_or(4.0, |(beats, beat_unit)| {
+        f64::from(beats.max(1)) * 4.0 / f64::from(beat_unit.max(1))
+    })
 }
 
 #[cfg(test)]
@@ -892,7 +925,7 @@ mod tests {
     }
 
     #[test]
-    fn canonical_render_flags_and_legacy_aliases_parse_equivalently() {
+    fn canonical_render_flags_parse() {
         let canonical = Cli::try_parse_from([
             "neume",
             "play",
@@ -903,23 +936,20 @@ mod tests {
             "8",
         ])
         .unwrap();
-        let legacy = Cli::try_parse_from([
-            "neume",
-            "play",
-            "song.neu",
-            "--render-to",
-            "out.wav",
-            "--render-seconds",
-            "8",
-        ])
-        .unwrap();
-        let (Some(Command::Play(canonical)), Some(Command::Play(legacy))) =
-            (canonical.command, legacy.command)
-        else {
+        let Some(Command::Play(canonical)) = canonical.command else {
             panic!("expected play commands");
         };
-        assert_eq!(canonical.render_to, legacy.render_to);
-        assert_eq!(canonical.render_seconds, legacy.render_seconds);
+        assert_eq!(canonical.render_to, Some(PathBuf::from("out.wav")));
+        assert_eq!(canonical.render_seconds, Some(8.0));
+    }
+
+    #[test]
+    fn render_meter_length_accounts_for_the_beat_unit() {
+        assert!((quarter_notes_per_bar(Some((4, 4))) - 4.0).abs() < f64::EPSILON);
+        assert!((quarter_notes_per_bar(Some((16, 16))) - 4.0).abs() < f64::EPSILON);
+        assert!((quarter_notes_per_bar(Some((9, 8))) - 4.5).abs() < f64::EPSILON);
+        assert!((quarter_notes_per_bar(Some((16, 4))) - 16.0).abs() < f64::EPSILON);
+        assert!((quarter_notes_per_bar(None) - 4.0).abs() < f64::EPSILON);
     }
 
     #[test]
@@ -1000,6 +1030,23 @@ mod tests {
             resolve_mode(&s, &args).unwrap(),
             AuditionMode::SceneLoop { scene_index: 0 },
         );
+    }
+
+    #[test]
+    fn offline_scene_mode_is_launched_at_tick_zero() {
+        let mut session = session_with_scenes(&["default"]);
+        let mut options = RuntimeOptions::default();
+        options.auto_start_arrangement = false;
+        prepare_offline_launch(
+            &mut session,
+            &mut options,
+            AuditionMode::SceneLoop { scene_index: 0 },
+        );
+        assert!(options.auto_start_arrangement);
+        assert!(!options.loop_arrangement);
+        assert_eq!(session.arrangement.len(), 1);
+        assert_eq!(session.arrangement[0].start_bar, 0);
+        assert_eq!(session.arrangement[0].scene_index, 0);
     }
 
     #[test]

@@ -7,7 +7,7 @@
 
 
 
-                                    ┌ Language View — Ctrl-Shift-L ────────────────┐
+                                    ┌ Language View - Ctrl-Shift-L ────────────────┐
                                     │     Native (.neu)                            │
                                     │>  * Lilypond                                 │
                                     │     ABC notation                             │
@@ -15,9 +15,9 @@
                                     │     Csound                                   │
                                     │     Tidal mini-notation                      │
                                     │     Tidal Cycles                             │
-                                    │                                              │
-                                    │                                              │
-                                    │                                              │
+                                    │     MusicXML score                           │
+                                    │     Standard MIDI File                       │
+                                    │     Scala tuning (.scl)                      │
                                     └──────────────────────────────────────────────┘
 
 

@@ -57,6 +57,17 @@ pub struct KwArg {
     pub value: Expr,
 }
 
+/// One output binding in a registry-driven role expansion.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoleVoiceBinding {
+    /// Role name resolved through the selected `RoleScheme`.
+    pub role: String,
+    /// Generated voice name.
+    pub voice: String,
+    /// Destination bus.
+    pub bus: String,
+}
+
 /// A scalar attribute value carried by `BusDecl` attribute entries.
 ///
 /// Mirrors the JSON-value carrier with the four scalar
@@ -906,6 +917,20 @@ pub enum Stmt {
         #[serde(default)]
         attrs: Vec<AttrEntry>,
     },
+    /// `instrument name = synth :preset` or
+    /// `percussion name = kit :preset`.
+    #[serde(rename = "instrument")]
+    InstrumentDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
+        /// Instrument identifier, also used as its bus name.
+        name: String,
+        /// Synth target selected by the declaration.
+        target: BusTarget,
+        /// Whether the target uses the percussion channel and stroke vocabulary.
+        percussion: bool,
+    },
     /// `voice kick on drums = "bd ~" |> humanize`.
     #[serde(rename = "voice")]
     VoiceDecl {
@@ -918,6 +943,35 @@ pub enum Stmt {
         bus: String,
         /// Voice body expression.
         body: Expr,
+    },
+    /// `voice lead with synth :pluck = EXPR`.
+    #[serde(rename = "inline_voice")]
+    InlineVoiceDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
+        /// Voice identifier.
+        name: String,
+        /// Inline synth or percussion target.
+        target: BusTarget,
+        /// Whether the target uses the percussion channel.
+        percussion: bool,
+        /// Voice body.
+        body: Expr,
+    },
+    /// Expand one expression through every explicitly routed role of a
+    /// registered `RoleScheme`.
+    #[serde(rename = "role_voices")]
+    RoleVoicesDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
+        /// Shared source pattern.
+        source: Expr,
+        /// Registered role-scheme name.
+        scheme: String,
+        /// Role-to-voice/bus mappings.
+        bindings: Vec<RoleVoiceBinding>,
     },
     /// `loop 'name' [voices (all | [..])]`. Session-view counterpart
     /// to `SectionDecl`: the named cell loops on launch until
@@ -1401,7 +1455,10 @@ impl Stmt {
             | Self::TheoryDecl { span, .. }
             | Self::HarmonyDecl { span, .. }
             | Self::BusDecl { span, .. }
+            | Self::InstrumentDecl { span, .. }
             | Self::VoiceDecl { span, .. }
+            | Self::InlineVoiceDecl { span, .. }
+            | Self::RoleVoicesDecl { span, .. }
             | Self::LoopDecl { span, .. }
             | Self::SectionDecl { span, .. }
             | Self::ImprovDecl { span, .. }

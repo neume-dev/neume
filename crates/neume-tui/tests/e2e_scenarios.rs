@@ -23,7 +23,7 @@ fn fugue_path() -> PathBuf {
     let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     p.pop();
     p.pop();
-    p.push("examples/compositions/fugue_a_minor.neu");
+    p.push("examples/book/fugue/04-complete-fugue.neu");
     p
 }
 
