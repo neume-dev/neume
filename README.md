@@ -9,6 +9,7 @@ or crate boundaries.
 ## Layout
 
 - `crates/neume-core` algebraic spine: Event, Pattern, Voice, Section, Composition, Album.
+- `crates/neume-structure` theory-neutral identities and structural music carriers for contexts, diagrams, regions, analyses, and derivations.
 - `crates/neume-cat` categorical primitives: Theories and Rust traits for Group, GroupAction, Gis, Lattice, CyclicTower, Operad, Functor, Applicative, Monad, Comonad, Coalgebra, and Colimit.
 - `crates/neume-features` the nine UPT axis feature structs (pitch, rhythm, groove, motif, form, control, space, timbre, interaction) and the shared algebraic-domain primitives.
 - `crates/neume-grammar` tree-sitter grammar for the `.neu` DSL, packaged for direct use from Rust.
@@ -33,7 +34,7 @@ or crate boundaries.
 
 ## Status
 
-Active development across the full workspace: 22 crates spanning the algebraic core, foreign bridges, real-time engine, and interfaces.
+Active development across 33 workspace crates spanning the algebraic core, structural and categorical layers, foreign bridges, real-time engine, and interfaces.
 
 Current architectural planning:
 
