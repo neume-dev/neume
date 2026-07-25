@@ -267,7 +267,7 @@ Acceptance:
 - A model can reject missing or incompatible context with a typed diagnostic.
 - Test contexts cover 12-TET, non-12-TET, non-pitched, and live-horizon cases.
 
-### [-] STR-003 — Implement the theory-indexed musical diagram
+### [x] STR-003 — Implement the theory-indexed musical diagram
 
 Priority: P0.
 Depends on: STR-001, STR-002.
