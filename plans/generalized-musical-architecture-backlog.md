@@ -248,7 +248,7 @@ Acceptance:
 - Repeated realization with equal inputs produces equal derived IDs.
 - IDs survive schema denotation and schedule materialization.
 
-### [-] STR-002 — Define theory, model, and context carriers
+### [x] STR-002 — Define theory, model, and context carriers
 
 Priority: P0.
 Depends on: STR-001.
@@ -400,7 +400,7 @@ Acceptance:
 - Positive and deliberately broken finite models prove the checker.
 - PLR can embed as an invertible submodel.
 
-### [ ] CAT-002 — Add projection-functor theory
+### [-] CAT-002 — Add projection-functor theory
 
 Priority: P0.
 Depends on: CAT-001, STR-003.
