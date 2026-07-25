@@ -84,6 +84,66 @@ pub trait Category: Sized + Send + Sync + 'static {
     fn compose(&self, f: &Self::Mor, g: &Self::Mor) -> Option<Self::Mor>;
 }
 
+/// Algebra of sequential path composition and deterministic alternative
+/// selection.
+///
+/// Implementations are expected to satisfy the base equations in
+/// [`crate::theories::weighted_path::theory`]:
+///
+/// - [`Self::sequential`] and [`Self::one`] form a monoid;
+/// - [`Self::alternative`] and [`Self::zero`] form a commutative idempotent
+///   monoid; and
+/// - [`Self::zero`] annihilates [`Self::sequential`] on both sides.
+///
+/// Those laws do **not** imply distributivity. Consequently this trait alone
+/// does not claim a semiring. Use [`DistributiveWeightedPathAlgebra`] only
+/// when the two distributive laws have also been established.
+pub trait WeightedPathAlgebra: Clone + Send + Sync + 'static {
+    /// Weight carrier, including a distinct hard-infeasibility value.
+    type Weight: Clone + PartialEq + Eq + Debug + Send + Sync + 'static;
+
+    /// Hard infeasibility, also the identity for alternative selection.
+    #[must_use]
+    fn zero(&self) -> Self::Weight;
+
+    /// The reachable empty path, also the identity for sequential composition.
+    #[must_use]
+    fn one(&self) -> Self::Weight;
+
+    /// Combine two consecutive path segments.
+    #[must_use]
+    fn sequential(&self, left: &Self::Weight, right: &Self::Weight) -> Self::Weight;
+
+    /// Deterministically retain the no-worse path weight.
+    #[must_use]
+    fn alternative(&self, left: &Self::Weight, right: &Self::Weight) -> Self::Weight;
+
+    /// The canonical preorder induced by idempotent alternative selection.
+    ///
+    /// `left` is no worse than `right` exactly when choosing between them
+    /// yields `left`. On a lawful commutative idempotent alternative monoid
+    /// this relation is a partial order on the weight values. Implementations
+    /// with observationally equivalent but unequal values should call it only
+    /// a preorder.
+    #[must_use]
+    fn no_worse_than(&self, left: &Self::Weight, right: &Self::Weight) -> bool {
+        self.alternative(left, right) == *left
+    }
+}
+
+/// Witness that a [`WeightedPathAlgebra`] is an idempotent semiring.
+///
+/// Implementing this marker is a mathematical assertion that sequential
+/// composition distributes over alternative selection on both sides. The
+/// Panproto bridge [`crate::laws::check_weighted_path_semiring_model`] checks
+/// that assertion on a supplied bounded carrier.
+///
+/// This semiring is not automatically a category. It can serve as the monoidal
+/// preorder enriching a category only after hom-weights and monotone, unital
+/// composition satisfying the enriched identity and triangle laws have also
+/// been supplied.
+pub trait DistributiveWeightedPathAlgebra: WeightedPathAlgebra {}
+
 /// A small groupoid: a category in which every morphism is invertible.
 ///
 /// Each morphism has a designated source and target object; composition is

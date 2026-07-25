@@ -33,10 +33,11 @@ use crate::instances::sieve::SieveNormal;
 use crate::theories::{
     applicative, boolean_algebra, category, coalgebra, colimit, comonad, cyclic_tower,
     ensemble_operad, functor, gis, group, group_action, groupoid, lattice, monad, operad,
-    query_pattern, signal,
+    query_pattern, signal, weighted_path,
 };
 use crate::traits::{
-    AbelianGroup, Category, Gis, Group, GroupAction, Groupoid, UnderlyingCategory,
+    AbelianGroup, Category, DistributiveWeightedPathAlgebra, Gis, Group, GroupAction, Groupoid,
+    UnderlyingCategory, WeightedPathAlgebra,
 };
 
 /// Build the complete finite model used to certify query locality and
@@ -798,6 +799,165 @@ where
         }
     }
 
+    Ok(violations)
+}
+
+/// [`ModelValue`] interop for a [`WeightedPathAlgebra`] weight carrier.
+///
+/// Implementations must be injective on the supplied bounded carrier and must
+/// round-trip values produced by all four algebra operations. Unlike a
+/// finite-carrier index encoding, a structural encoding permits intermediate
+/// sequential sums to fall outside the input sample while remaining
+/// evaluable. The checker can therefore exhaustively test every assignment
+/// from a useful finite bound without pretending that an infinite additive
+/// carrier is finite and closed.
+pub trait WeightedPathValueRoundTrip: WeightedPathAlgebra {
+    /// Encode a weight for Panproto.
+    fn weight_to_value(weight: &Self::Weight) -> ModelValue;
+
+    /// Decode a weight produced by [`Self::weight_to_value`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `value` is not a valid weight representation.
+    fn weight_from_value(value: &ModelValue) -> Result<Self::Weight, String>;
+}
+
+/// Build a bounded Panproto model of weighted-path operations.
+///
+/// Variables range over `carrier`. Intermediate results remain structurally
+/// encoded and need not occur in that input carrier, which is essential for
+/// exact unbounded natural costs.
+#[must_use]
+pub fn weighted_path_model<A>(name: impl Into<String>, carrier: &[A::Weight], algebra: A) -> Model
+where
+    A: WeightedPathValueRoundTrip,
+{
+    let mut model = Model::new(name);
+    model.add_sort(
+        weighted_path::WEIGHT,
+        carrier.iter().map(A::weight_to_value).collect(),
+    );
+
+    let zero_algebra = algebra.clone();
+    model.add_op(weighted_path::ZERO_OP, move |args: &[ModelValue]| {
+        if !args.is_empty() {
+            return Err(GatError::ModelError(format!(
+                "zero expects 0 args, got {}",
+                args.len()
+            )));
+        }
+        Ok(A::weight_to_value(&zero_algebra.zero()))
+    });
+
+    let one_algebra = algebra.clone();
+    model.add_op(weighted_path::ONE_OP, move |args: &[ModelValue]| {
+        if !args.is_empty() {
+            return Err(GatError::ModelError(format!(
+                "one expects 0 args, got {}",
+                args.len()
+            )));
+        }
+        Ok(A::weight_to_value(&one_algebra.one()))
+    });
+
+    let sequential_algebra = algebra.clone();
+    model.add_op(
+        weighted_path::SEQUENTIAL_OP,
+        move |args: &[ModelValue]| {
+            let [left, right] = args else {
+                return Err(GatError::ModelError(format!(
+                    "sequential expects 2 args, got {}",
+                    args.len()
+                )));
+            };
+            let left = A::weight_from_value(left).map_err(GatError::ModelError)?;
+            let right = A::weight_from_value(right).map_err(GatError::ModelError)?;
+            Ok(A::weight_to_value(
+                &sequential_algebra.sequential(&left, &right),
+            ))
+        },
+    );
+
+    model.add_op(
+        weighted_path::ALTERNATIVE_OP,
+        move |args: &[ModelValue]| {
+            let [left, right] = args else {
+                return Err(GatError::ModelError(format!(
+                    "alternative expects 2 args, got {}",
+                    args.len()
+                )));
+            };
+            let left = A::weight_from_value(left).map_err(GatError::ModelError)?;
+            let right = A::weight_from_value(right).map_err(GatError::ModelError)?;
+            Ok(A::weight_to_value(&algebra.alternative(&left, &right)))
+        },
+    );
+    model
+}
+
+/// Exhaustively check the base weighted-path laws on a bounded input carrier.
+///
+/// The returned result is complete for all assignments drawn from `carrier`.
+/// It is not a proof over the entire infinite exact-cost carrier. In addition
+/// to the equations, the checker records `zero_distinct_from_one` when hard
+/// infeasibility is collapsed into the reachable empty path.
+///
+/// # Errors
+///
+/// Returns a Panproto model error if a supplied or derived weight fails its
+/// declared round trip.
+pub fn check_weighted_path_model<A>(
+    name: impl Into<String>,
+    carrier: &[A::Weight],
+    algebra: A,
+) -> Result<Vec<EquationViolation>, GatError>
+where
+    A: WeightedPathValueRoundTrip,
+{
+    check_weighted_path_against(name, carrier, algebra, &weighted_path::theory())
+}
+
+/// Exhaustively check the idempotent-semiring laws on a bounded input carrier.
+///
+/// The stronger trait bound is the implementation's global claim that its
+/// policy order is translation invariant. This checker tests that claim,
+/// including both distributive laws, for all assignments in `carrier`.
+///
+/// # Errors
+///
+/// As [`check_weighted_path_model`].
+pub fn check_weighted_path_semiring_model<A>(
+    name: impl Into<String>,
+    carrier: &[A::Weight],
+    algebra: A,
+) -> Result<Vec<EquationViolation>, GatError>
+where
+    A: WeightedPathValueRoundTrip + DistributiveWeightedPathAlgebra,
+{
+    check_weighted_path_against(name, carrier, algebra, &weighted_path::semiring_theory())
+}
+
+fn check_weighted_path_against<A>(
+    name: impl Into<String>,
+    carrier: &[A::Weight],
+    algebra: A,
+    theory: &panproto_gat::Theory,
+) -> Result<Vec<EquationViolation>, GatError>
+where
+    A: WeightedPathValueRoundTrip,
+{
+    let zero = algebra.zero();
+    let one = algebra.one();
+    let mut violations = check_unbounded(&weighted_path_model(name, carrier, algebra), theory)?;
+    if zero == one {
+        violations.push(EquationViolation {
+            equation: Arc::from("zero_distinct_from_one"),
+            assignment: [].into_iter().collect(),
+            lhs_value: A::weight_to_value(&zero),
+            rhs_value: A::weight_to_value(&one),
+        });
+    }
     Ok(violations)
 }
 

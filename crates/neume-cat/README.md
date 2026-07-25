@@ -23,6 +23,43 @@ the full finite carrier (or a representative sample for infinite carriers).
 - `tests/theory_check.rs` — integration tests asserting every bundled instance
   satisfies every axiom of its theory.
 
+## Weighted paths
+
+`instances::weighted_path` supplies exact, policy-ranked path weights for graph
+search and realization:
+
+- `PathWeight::Unreachable` is hard infeasibility. It is structurally distinct
+  from every finite cost and absorbs sequential composition.
+- `CostVector<N>` contains `N` arbitrary-size natural components. Sequential
+  composition adds them componentwise without overflow or an infinity
+  sentinel.
+- `CostPolicy<N>` is caller supplied. The bundled lexicographic policy accepts
+  a caller-selected component priority; the weighted-sum policy accepts
+  nonnegative coefficients.
+- Ties are resolved by an additive stable key, then by canonical vector order.
+  Reversing the arguments therefore cannot change the winner.
+
+The exact algebraic claims are intentionally layered:
+
+1. Sequential composition and the reachable empty path form a monoid.
+2. Deterministic alternative selection and unreachable form a commutative
+   idempotent monoid.
+3. Alternative selection induces a "no worse than" preorder (a partial order
+   when equality distinguishes all observable weight values).
+4. The structure is an idempotent semiring only for
+   `TranslationInvariantCostPolicy`; the stronger marker and Panproto checker
+   state and test that additional distributivity claim.
+5. A semiring of weights can be the monoidal preorder used for enrichment, but
+   arbitrary weighted graph data is not thereby an enriched category. Its
+   hom-weights must separately satisfy enriched identity and triangle laws.
+
+`laws::check_weighted_path_model` exhaustively checks the base equations for
+all assignments from a bounded carrier.
+`laws::check_weighted_path_semiring_model` additionally checks both
+distributive laws. Structural `ModelValue` encoding allows derived exact sums
+outside the input bound, so the checker does not pretend that the infinite
+natural-cost carrier is finite and closed.
+
 ## Adding a new instance
 
 Two-step process per the no-stubs constraint:

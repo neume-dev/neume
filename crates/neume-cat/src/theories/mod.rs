@@ -34,3 +34,4 @@ pub mod section_metadata;
 pub mod signal;
 pub mod time_pattern;
 pub mod timeline_meter;
+pub mod weighted_path;

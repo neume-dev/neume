@@ -27,5 +27,6 @@ pub mod series;
 pub mod sieve;
 pub mod temporal_media;
 pub mod twelve_tet;
+pub mod weighted_path;
 pub mod z3_coalgebra;
 pub mod zn;

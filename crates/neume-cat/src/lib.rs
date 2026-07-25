@@ -23,6 +23,11 @@
 //! on exhaustive finite carriers, and `laws::check_group_model` is
 //! additionally exercised on property-generated sub-carriers of `Zn`, so the
 //! trait and the theory cannot drift.
+//!
+//! Weighted-path costs in [`instances::weighted_path`] keep hard
+//! infeasibility distinct from exact finite vector costs. Their base theory
+//! claims two compatible monoids; only translation-invariant ordering policies
+//! opt into the stronger idempotent-semiring theory.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
@@ -33,6 +38,7 @@ pub mod theories;
 pub mod traits;
 
 pub use traits::{
-    AbelianGroup, Applicative, Category, Coalgebra, Comonad, CyclicTower, Functor, Gis, Group,
-    GroupAction, Groupoid, Monad, Operad, UnderlyingCategory,
+    AbelianGroup, Applicative, Category, Coalgebra, Comonad, CyclicTower,
+    DistributiveWeightedPathAlgebra, Functor, Gis, Group, GroupAction, Groupoid, Monad, Operad,
+    UnderlyingCategory, WeightedPathAlgebra,
 };
