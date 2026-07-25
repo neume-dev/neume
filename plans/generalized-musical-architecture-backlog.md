@@ -525,7 +525,7 @@ Acceptance:
 
 ## Epic TRN — Typed transformation calculus
 
-### [ ] TRN-001 — Define sort references and transform signatures
+### [-] TRN-001 — Define sort references and transform signatures
 
 Priority: P0.
 Depends on: STR-002, CAT-007.
@@ -540,7 +540,7 @@ Acceptance:
 - Inapplicable transforms are rejected before evaluation.
 - Sort diagnostics use package vocabulary and expanded core names.
 
-### [ ] TRN-002 — Implement the free typed transformation term
+### [-] TRN-002 — Implement the free typed transformation term
 
 Priority: P0.
 Depends on: TRN-001, CAT-001.
@@ -558,7 +558,7 @@ Acceptance:
   provenance.
 - Schema denotation is structural.
 
-### [ ] TRN-003 — Implement evaluation classes and handlers
+### [-] TRN-003 — Implement evaluation classes and handlers
 
 Priority: P0.
 Depends on: TRN-002.
@@ -577,7 +577,7 @@ Acceptance:
 - Interactive terms cannot enter offline-pure paths without an explicit
   handler.
 
-### [ ] TRN-004 — Implement lawful structural focus
+### [-] TRN-004 — Implement lawful structural focus
 
 Priority: P1.
 Depends on: TRN-002, STR-003.
@@ -593,7 +593,7 @@ Acceptance:
 - Focused edits preserve unrelated structure and stable identities.
 - Get/put-style laws are tested where the optic is bidirectional.
 
-### [ ] TRN-005 — Implement transform derivation and explanation
+### [-] TRN-005 — Implement transform derivation and explanation
 
 Priority: P1.
 Depends on: TRN-002, STR-006.
@@ -628,7 +628,7 @@ Acceptance:
 
 ## Epic RZN — Correspondence, realization, and optimization
 
-### [ ] RZN-001 — Define realization request and result APIs
+### [-] RZN-001 — Define realization request and result APIs
 
 Priority: P0.
 Depends on: STR-006, CAT-005, TRN-003.
@@ -662,7 +662,7 @@ Acceptance:
 - The same engine accepts tonal voicings, ratio realizations, and non-pitched
   role assignments through registered realizers.
 
-### [ ] RZN-003 — Separate hard constraints from cost policies
+### [-] RZN-003 — Separate hard constraints from cost policies
 
 Priority: P0.
 Depends on: RZN-002, CAT-003.
