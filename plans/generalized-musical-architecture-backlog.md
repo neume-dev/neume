@@ -289,7 +289,7 @@ Acceptance:
 - Invalid references and cross-theory relationships fail during construction.
 - Schema and Rust value round trips are tested.
 
-### [ ] STR-004 — Generalize temporal support into musical regions
+### [-] STR-004 — Generalize temporal support into musical regions
 
 Priority: P0.
 Depends on: STR-003.
@@ -308,7 +308,7 @@ Acceptance:
   share one analytical region.
 - Region restriction and composition preserve valid support.
 
-### [ ] STR-005 — Implement multiple contextual analyses
+### [-] STR-005 — Implement multiple contextual analyses
 
 Priority: P0.
 Depends on: STR-003, STR-004.
@@ -452,7 +452,7 @@ Acceptance:
   voices all use the same correspondence interface.
 - Finite exhaustive law checks cover a bounded carrier.
 
-### [ ] CAT-005 — Specify admissible realization lifts
+### [-] CAT-005 — Specify admissible realization lifts
 
 Priority: P0.
 Depends on: CAT-002, CAT-004.
