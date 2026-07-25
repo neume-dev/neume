@@ -66,20 +66,11 @@ pub fn midi_to_annotated_migration() -> Result<Migration, SchemaError> {
     // vertices as the AnnotatedMidiEvent's inner type. We map each
     // source vertex by name into the target by name.
     let mut vertex_map: HashMap<Name, Name> = HashMap::new();
-    for (src_id, _) in &source.vertices {
-        let src_str: &str = src_id.as_ref();
+    for src_id in source.vertices.keys() {
         // The target uses the SAME ids for the embedded inner type
         // (panproto-schema vertex ids are global within a Schema).
         if target.vertices.contains_key(src_id) {
             vertex_map.insert(src_id.clone(), src_id.clone());
-        } else {
-            // Schema mismatch: the embedded type's vertex isn't
-            // present in the target. The MidiEvent's `.start_tick`
-            // and other field vertices DO have the same id in both
-            // schemas because AnnotatedMidiEvent's schema declares
-            // them as cross-reference placeholders. A missing vertex
-            // indicates schema drift and is dropped.
-            let _ = src_str;
         }
     }
 

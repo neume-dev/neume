@@ -104,8 +104,8 @@ impl<E: Event> Pattern<E> {
             events: self
                 .events
                 .iter()
-                .cloned()
                 .filter(|e| !(start_tick <= e.start_tick() && e.start_tick() < end_tick))
+                .cloned()
                 .collect(),
             name: self.name.clone(),
         }
@@ -121,8 +121,8 @@ impl<E: Event> Pattern<E> {
             events: self
                 .events
                 .iter()
-                .cloned()
                 .filter(|e| predicate(e))
+                .cloned()
                 .collect(),
             name: self.name.clone(),
         }

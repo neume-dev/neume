@@ -225,7 +225,7 @@ impl PitchBendEvent {
         let bend_range = bend_range.max(0.0001);
         let normalised = (semitones / bend_range).clamp(-1.0, 1.0);
         let raw = (normalised * 8192.0).round() as i32;
-        let clamped = raw.clamp(Self::MIN_BEND as i32, Self::MAX_BEND as i32) as i16;
+        let clamped = raw.clamp(i32::from(Self::MIN_BEND), i32::from(Self::MAX_BEND)) as i16;
         Self::from_validated_parts(
             start_tick.max(0),
             duration_ticks.max(0),

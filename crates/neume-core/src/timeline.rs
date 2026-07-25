@@ -216,7 +216,7 @@ impl TimelineMeter {
                 return Err(TimelineError::Empty { at: s.range.start });
             }
         }
-        sorted.sort_by(|a, b| a.range.start.cmp(&b.range.start));
+        sorted.sort_by_key(|segment| segment.range.start);
         for win in sorted.windows(2) {
             if win[0].range.overlaps(win[1].range) {
                 return Err(TimelineError::Overlap {
