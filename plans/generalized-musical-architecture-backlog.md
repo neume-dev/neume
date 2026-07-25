@@ -507,7 +507,7 @@ Acceptance:
 - Infinite/sample-based models advertise incomplete verification clearly.
 - A test-only external model registers without central scheduler changes.
 
-### [ ] CAT-008 — Audit categorical claims workspace-wide
+### [-] CAT-008 — Audit categorical claims workspace-wide
 
 Priority: P2.
 Depends on: CAT-007.
