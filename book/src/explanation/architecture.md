@@ -1,6 +1,13 @@
 # Architecture
 
-This chapter traces the dataflow from `.neu` source text to audio samples through the twenty-two workspace crates, then maps the same dataflow onto the offline export paths (MIDI, MusicXML, Lilypond, Reaper RPP, WAV).
+This chapter traces the current dataflow from `.neu` source text to audio
+samples through the 34-crate prerelease workspace, then maps the same dataflow
+onto the offline export paths (MIDI, MusicXML, Lilypond, Reaper RPP, WAV).
+Some current stages are being replaced by the theory-indexed compilation
+pipeline described in
+[Theory-indexed musical structure](./generalized-musical-structure.md).
+Because Neume is unreleased, the diagrams distinguish what runs now from the
+clean target rather than presenting temporary crate boundaries as stable APIs.
 
 ## In plain terms
 
@@ -14,6 +21,24 @@ A neume program is a text file. Reading it and playing it goes through six stage
 6. **Render or play**: the final stereo buffer goes to the audio device or to a WAV file.
 
 Each stage is a separate crate or pair of crates. The pipeline is one-way (no stage rebuilds the upstream representation), so an edit to the source text re-runs from stage 1 with sub-millisecond latency on a typical workstation.
+
+The target inserts semantic elaboration, transformation, and realization
+between the AST and materialized patterns. That change keeps concise package
+vocabulary out of the central scheduler:
+
+```mermaid
+flowchart LR
+    A["Typed source AST"] --> B["Resolve package, theory, model, and context"]
+    B --> C["Theory-indexed musical diagram"]
+    C --> D["Typed transformation term"]
+    D --> E["Realization request"]
+    E --> F["Realized diagram and derivation"]
+    F --> G["Materialized pattern and event provenance"]
+    G --> H["Live runtime or file export"]
+```
+
+The existing direct schedule pass remains described below because it is still
+executable during the migration. It is not the compatibility target.
 
 ## The dataflow diagram
 

@@ -1,6 +1,13 @@
 # Why panproto?
 
-The neume workspace pins [panproto](https://github.com/aaronstevenwhite/panproto) v0.65.0 from one upstream source across all direct consumers. Other crates consume panproto transitively. This chapter explains why.
+The neume workspace pins
+[Panproto](https://github.com/aaronstevenwhite/panproto) v0.65.0 from one
+upstream source across all current direct consumers. Version 0.65.0 is the
+latest upstream tag as of 2026-07-25. During the prerelease architecture
+migration, semantic bridges are moving into `neume-panproto`; the target is
+for semantic crates to expose native Rust values and consume Panproto only
+through that boundary. This chapter explains why the structural projection
+still matters.
 
 ## In plain terms
 
