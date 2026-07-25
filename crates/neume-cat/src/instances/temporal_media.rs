@@ -380,7 +380,7 @@ mod tests {
     fn substitution_left_unit() {
         let t = Tree::Seq(Box::new(Tree::LeafA), Box::new(Tree::LeafB));
         assert_eq!(
-            TemporalMedia::substitute(&TemporalMedia::identity(), &[t.clone()]),
+            TemporalMedia::substitute(&TemporalMedia::identity(), std::slice::from_ref(&t)),
             Some(t)
         );
     }

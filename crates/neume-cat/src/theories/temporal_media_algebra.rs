@@ -25,6 +25,7 @@
 //!     minimum number to make `par_comm` non-trivial)
 //!   - `seq : (T, T) -> T`
 //!   - `par : (T, T) -> T`
+//!
 //! Equations:
 //!
 //!   - `seq_assoc`: `seq(seq(x, y), z) = seq(x, seq(y, z))`

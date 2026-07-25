@@ -312,7 +312,10 @@ fn temporal_media_substitution_units() {
         Box::new(Tree::Par(Box::new(Tree::LeafB), Box::new(Tree::LeafC))),
     );
     let id = TemporalMedia::identity();
-    assert_eq!(TemporalMedia::substitute(&id, &[x.clone()]), Some(x));
+    assert_eq!(
+        TemporalMedia::substitute(&id, std::slice::from_ref(&x)),
+        Some(x)
+    );
 
     let arity2 = Tree::Seq(Box::new(Tree::Hole), Box::new(Tree::Hole));
     assert_eq!(

@@ -27,11 +27,13 @@
 //!   - `op_top : (Top, Top) -> Top`, `op_bot : (Bot, Bot) -> Bot`
 //!   - `inv_top : Top -> Top`, `inv_bot : Bot -> Bot`
 //!   - `q : Top -> Bot` (the quotient map)
+//!
 //! Equations: each sort has the full group axioms, plus the homomorphism
 //! laws for `q`:
 //!
 //!   - `q_id`: `q(id_top()) = id_bot()`
 //!   - `q_op`: `q(op_top(a, b)) = op_bot(q(a), q(b))`
+//!
 //! These two are equivalent to `q` preserving inverses since
 //! `q(inv_top(a)) = inv_bot(q(a))` is derivable from `q_id` and `q_op`.
 
