@@ -364,7 +364,7 @@ Acceptance:
 - Olog and history tests can traverse the new relationships.
 - The old opaque harmony denotation is deleted.
 
-### [ ] STR-008 — Add canonical schema/Rust round-trip harnesses
+### [-] STR-008 — Add canonical schema/Rust round-trip harnesses
 
 Priority: P1.
 Depends on: STR-002 through STR-007.
