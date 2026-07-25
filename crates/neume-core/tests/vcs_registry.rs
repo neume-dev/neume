@@ -26,6 +26,8 @@ use neume_core::{
 };
 use panproto_vcs::Repository;
 
+type SchemaFactory = fn() -> Result<panproto_schema::Schema, panproto_schema::SchemaError>;
+
 /// Smoke test: initialise a Repository, add the MidiEvent schema,
 /// commit, log. The simplest possible exercise of the panproto-vcs
 /// pipeline against a neume-core Schema.
@@ -65,10 +67,7 @@ fn repository_tracks_every_neume_core_schema() {
     repo.add_protocol(&proto).expect("add_protocol");
 
     // Sequence of schema factories paired with commit messages.
-    let entries: Vec<(
-        &str,
-        fn() -> Result<panproto_schema::Schema, panproto_schema::SchemaError>,
-    )> = vec![
+    let entries: Vec<(&str, SchemaFactory)> = vec![
         ("midi_event", midi_event_schema),
         ("pitch_bend_event", pitch_bend_event_schema),
         ("annotated_midi_event", annotated_midi_event_schema),

@@ -475,7 +475,7 @@ mod rhythmic_context_tests {
         )])
         .unwrap();
 
-        assert_eq!(timeline.metric_weight(0), 1.0);
+        assert!((timeline.metric_weight(0) - 1.0).abs() < f64::EPSILON);
         assert!(timeline.metric_weight(0) > timeline.metric_weight(QUARTER));
         assert!(timeline.metric_weight(QUARTER) > timeline.metric_weight(EIGHTH));
         assert!(timeline.metric_weight(EIGHTH) > timeline.metric_weight(1));
@@ -524,8 +524,8 @@ mod rhythmic_context_tests {
         )])
         .unwrap();
 
-        assert_eq!(timeline.metric_weight(BAR), 0.0);
-        assert_eq!(timeline.metric_weight(2 * BAR), 1.0);
+        assert!(timeline.metric_weight(BAR).abs() < f64::EPSILON);
+        assert!((timeline.metric_weight(2 * BAR) - 1.0).abs() < f64::EPSILON);
         assert_eq!(timeline.strong_positions(0, 3 * BAR), vec![2 * BAR]);
     }
 }

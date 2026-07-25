@@ -387,7 +387,14 @@ mod tests {
         let events: Vec<AnnotatedMidiEvent> = (0..4)
             .map(|i| {
                 AnnotatedMidiEvent::from_midi(
-                    MidiEvent::new(i as i64 * QUARTER, QUARTER, 60 + i as u8, 100, 0).unwrap(),
+                    MidiEvent::new(
+                        i64::from(i) * QUARTER,
+                        QUARTER,
+                        60 + u8::try_from(i).unwrap(),
+                        100,
+                        0,
+                    )
+                    .unwrap(),
                 )
                 .with_glide(0.0, 1.0, 2.0, 4)
             })
@@ -396,7 +403,10 @@ mod tests {
         // Every event has 4 bends, each event's bends start at the event's start_tick.
         for (i, ev) in pat.events().iter().enumerate() {
             assert_eq!(ev.bends.len(), 4);
-            assert_eq!(ev.bends[0].start_tick(), (i as i64) * QUARTER);
+            assert_eq!(
+                ev.bends[0].start_tick(),
+                i64::try_from(i).unwrap() * QUARTER
+            );
             // Bends are sequential within the event's span.
             for win in ev.bends.windows(2) {
                 assert!(win[1].start_tick() >= win[0].start_tick());

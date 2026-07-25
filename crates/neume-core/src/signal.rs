@@ -422,10 +422,10 @@ mod tests {
     #[test]
     fn random_signals_are_deterministic_and_random_access() {
         let held = SignalSpec::RandHold { seed: 19, step: 30 };
-        assert_eq!(held.sample(0), held.sample(29));
-        assert_eq!(held.sample(30), held.sample(30));
-        assert_ne!(held.sample(0), held.sample(30));
-        assert_eq!(held.sample(-1), held.sample(-30));
+        assert_eq!(held.sample(0).to_bits(), held.sample(29).to_bits());
+        assert_eq!(held.sample(30).to_bits(), held.sample(30).to_bits());
+        assert_ne!(held.sample(0).to_bits(), held.sample(30).to_bits());
+        assert_eq!(held.sample(-1).to_bits(), held.sample(-30).to_bits());
 
         let noise = SignalSpec::Perlin {
             seed: 23,
@@ -537,12 +537,12 @@ mod tests {
     #[test]
     fn voice_fields_use_the_supplied_context() {
         let signal = SignalSpec::SampleOf(VoiceField::Velocity);
-        assert_eq!(signal.sample(120), 0.0);
-        assert_eq!(
+        approx(signal.sample(120), 0.0);
+        approx(
             signal.sample_with(120, |field, tick| {
                 (*field == VoiceField::Velocity && tick == 120).then_some(0.75)
             }),
-            0.75
+            0.75,
         );
     }
 
@@ -599,10 +599,7 @@ mod tests {
         adjacent.extend(query.query(TickRange::new(0, 31)));
         assert_eq!(whole, adjacent);
         assert_eq!(
-            whole
-                .iter()
-                .map(|event| event.start_tick())
-                .collect::<Vec<_>>(),
+            whole.iter().map(Event::start_tick).collect::<Vec<_>>(),
             vec![-20, -10, 0, 10, 20, 30]
         );
     }

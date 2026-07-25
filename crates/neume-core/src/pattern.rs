@@ -276,7 +276,7 @@ mod tests {
     fn from_events_sorts_by_start_tick() {
         let p: Pattern<MidiEvent> =
             Pattern::from_events([ev(200, 60), ev(0, 64), ev(100, 62)], "p");
-        let starts: Vec<_> = p.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<_> = p.events().iter().map(MidiEvent::start_tick).collect();
         assert_eq!(starts, vec![0, 100, 200]);
     }
 
@@ -300,7 +300,7 @@ mod tests {
         let a: Pattern<MidiEvent> = Pattern::from_events([ev(0, 60), ev(200, 62)], "a");
         let b: Pattern<MidiEvent> = Pattern::from_events([ev(100, 64)], "b");
         let m = a.merge(&b);
-        let starts: Vec<_> = m.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<_> = m.events().iter().map(MidiEvent::start_tick).collect();
         assert_eq!(starts, vec![0, 100, 200]);
     }
 
@@ -347,7 +347,7 @@ mod tests {
         let a: Pattern<MidiEvent> = Pattern::from_events([ev(100, 60)], "a");
         let b: Pattern<MidiEvent> = Pattern::from_events([ev(100, 61)], "b");
         let m = a.merge(&b);
-        let pitches: Vec<_> = m.events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<_> = m.events().iter().map(MidiEvent::pitch).collect();
         assert_eq!(pitches, vec![60, 61]);
     }
 
@@ -360,7 +360,7 @@ mod tests {
     #[test]
     fn repeat_offsets_each_cycle_by_period() {
         let p: Pattern<MidiEvent> = Pattern::from_events([ev(0, 60)], "p").repeat(3, 480);
-        let starts: Vec<_> = p.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<_> = p.events().iter().map(MidiEvent::start_tick).collect();
         assert_eq!(starts, vec![0, 480, 960]);
     }
 
@@ -377,7 +377,7 @@ mod tests {
     fn events_in_loop_unrolls_into_absolute_time() {
         let p: Pattern<MidiEvent> = Pattern::from_events([ev(0, 60), ev(240, 62)], "p");
         let win = p.events_in(0, 960, Some(480));
-        let starts: Vec<_> = win.iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<_> = win.iter().map(MidiEvent::start_tick).collect();
         assert_eq!(starts, vec![0, 240, 480, 720]);
     }
 

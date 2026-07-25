@@ -382,7 +382,7 @@ mod tests {
 
         let p = PitchBendEvent::from_semitones(0, 0, 0.0, 2.0, 0);
         assert_eq!(p.value, 0);
-        assert_eq!(p.to_semitones(2.0), 0.0);
+        assert!(p.to_semitones(2.0).abs() < f32::EPSILON);
     }
 
     #[test]

@@ -419,7 +419,7 @@ mod tests {
         let ornament =
             Articulation::Ornament(OrnamentRef::new("kampita", [("depth".to_owned(), 1.0)]));
         assert_eq!(articulation_velocity_bump(&ornament), 0);
-        assert_eq!(articulation_duration_factor(&ornament), 1.0);
+        assert!((articulation_duration_factor(&ornament) - 1.0).abs() < f64::EPSILON);
     }
 
     #[test]

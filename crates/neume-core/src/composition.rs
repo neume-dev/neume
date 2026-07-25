@@ -143,7 +143,7 @@ mod tests {
         let c: Composition<MidiEvent> = Composition::new("U", 120.0, Meter::standard(), Vec::new());
         let (m, b) = c.meter_bpm_at(0);
         assert_eq!(m, Meter::standard());
-        assert_eq!(b, 120.0);
+        assert!((b - 120.0).abs() < f64::EPSILON);
     }
 
     #[test]
