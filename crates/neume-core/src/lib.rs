@@ -23,6 +23,7 @@ pub mod cycle;
 pub mod dynamics;
 pub mod ease;
 pub mod event;
+pub mod identity;
 pub mod migrations;
 pub mod pattern;
 pub mod pitch_bend;
@@ -53,6 +54,7 @@ pub use crate::cycle::{CycleError, CycleForm, CycleFormWire, CyclePhase, MeterSp
 pub use crate::dynamics::{Direction, Dynamic, DynamicMark, DynamicTimeline};
 pub use crate::ease::{Ease, seconds_eased_ramp, seconds_linear_ramp};
 pub use crate::event::{DegreeEvent, Event, MidiEvent};
+pub use crate::identity::{CanonicalBytes, IdentityDomain, ParseSemanticIdError, SemanticId};
 pub use crate::migrations::{
     album_to_composition_migration, annotated_to_midi_migration, composition_to_album_migration,
     composition_to_section_migration, midi_to_annotated_migration, pattern_to_voice_migration,
