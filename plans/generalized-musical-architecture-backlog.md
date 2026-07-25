@@ -4,6 +4,13 @@ Status: active.
 Last revised: 2026-07-25.
 Architecture plan:
 [`generalized-musical-architecture.md`](./generalized-musical-architecture.md).
+Accepted decisions and baselines:
+
+- [target language](./generalized-musical-language-adr.md);
+- [current-state deletion map](./generalized-musical-architecture-deletion-map.md);
+- [crate boundaries](./generalized-musical-crate-boundaries.md);
+- [normative glossary](./generalized-musical-glossary.md);
+- [behavior and performance baselines](./generalized-musical-behavior-baselines.md).
 
 ## Governing rule
 
@@ -124,7 +131,7 @@ Acceptance:
   deletes.
 - No document describes unreleased syntax as a compatibility contract.
 
-### [ ] ARC-002 — Reconcile the semantic plan with the homogeneous DSL RFC
+### [x] ARC-002 — Reconcile the semantic plan with the homogeneous DSL RFC
 
 Priority: P0.
 Depends on: ARC-001.
@@ -145,7 +152,7 @@ Acceptance:
 - The result supports package-provided high-level vocabulary without new
   grammar keywords per tradition.
 
-### [ ] ARC-003 — Inventory current implementations and write the deletion map
+### [x] ARC-003 — Inventory current implementations and write the deletion map
 
 Priority: P0.
 Depends on: ARC-001.
@@ -164,7 +171,7 @@ Acceptance:
 - No existing harmony or transformation path lacks an owner and disposition.
 - The map distinguishes reuse, generalization, and deletion.
 
-### [ ] ARC-004 — Settle crate boundaries and names
+### [x] ARC-004 — Settle crate boundaries and names
 
 Priority: P0.
 Depends on: ARC-003.
@@ -185,7 +192,7 @@ Acceptance:
 - The chosen rename/split is applied directly when implementation begins; no
   compatibility facade is planned.
 
-### [ ] ARC-005 — Define the semantic glossary
+### [x] ARC-005 — Define the semantic glossary
 
 Priority: P0.
 Depends on: ARC-002, ARC-004.
@@ -203,7 +210,7 @@ Acceptance:
 - Rust types, DSL docs, panproto theories, and book prose use the same terms.
 - “Chord” and “scale” are domain terms, not aliases for universal carriers.
 
-### [ ] ARC-006 — Capture behavior and performance baselines
+### [x] ARC-006 — Capture behavior and performance baselines
 
 Priority: P1.
 Depends on: ARC-003.
@@ -223,7 +230,7 @@ Acceptance:
 
 ## Epic STR — Generalized structural carriers and schemas
 
-### [ ] STR-001 — Introduce stable structural and derivation identities
+### [-] STR-001 — Introduce stable structural and derivation identities
 
 Priority: P0.
 Depends on: ARC-004, ARC-005.
@@ -241,7 +248,7 @@ Acceptance:
 - Repeated realization with equal inputs produces equal derived IDs.
 - IDs survive schema denotation and schedule materialization.
 
-### [ ] STR-002 — Define theory, model, and context carriers
+### [-] STR-002 — Define theory, model, and context carriers
 
 Priority: P0.
 Depends on: STR-001.
@@ -376,7 +383,7 @@ Acceptance:
 
 ## Epic CAT — Algebraic theories and law checking
 
-### [ ] CAT-001 — Add an ordinary category theory and Rust trait
+### [x] CAT-001 — Add an ordinary category theory and Rust trait
 
 Priority: P0.
 Depends on: ARC-005.
@@ -409,7 +416,7 @@ Acceptance:
   transformation fails a named equation.
 - Carrier scope is printed in failures and documentation.
 
-### [ ] CAT-003 — Add weighted-path algebra
+### [-] CAT-003 — Add weighted-path algebra
 
 Priority: P0.
 Depends on: CAT-001.

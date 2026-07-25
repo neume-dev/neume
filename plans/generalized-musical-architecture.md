@@ -5,6 +5,8 @@ Audience: maintainers and contributors.
 Last revised: 2026-07-25.
 Companion backlog:
 [`generalized-musical-architecture-backlog.md`](./generalized-musical-architecture-backlog.md).
+Normative terminology:
+[`generalized-musical-glossary.md`](./generalized-musical-glossary.md).
 
 ## Executive decision
 
@@ -463,9 +465,9 @@ Declare theories for:
 - monoidal or operadic realization;
 - any domain-specific model that makes additional algebraic claims.
 
-Each Rust implementation receives a `ModelValue` bridge and a law-checking
-test. Complete finite carriers are enumerated exhaustively. Infinite models
-use documented finite submodels plus property tests.
+`neume-panproto` supplies a `ModelValue` bridge for each Rust implementation
+and a law-checking test. Complete finite carriers are enumerated exhaustively.
+Infinite models use documented finite submodels plus property tests.
 
 Equational checking does not prove existential universal properties or solver
 optimality. Those receive dedicated procedural witnesses and brute-force
@@ -514,24 +516,27 @@ Olog queries should traverse these relationships directly, for example:
 
 ## Target crate responsibilities
 
-Final names should be settled before implementation begins; existing names are
-not compatibility constraints. The preferred ownership is:
+The accepted
+[crate-boundary ADR](./generalized-musical-crate-boundaries.md) assigns:
 
 | Area | Responsibility |
 | --- | --- |
 | `neume-core` | Time, events, patterns, stable identities, source and derivation provenance |
-| generalized structure crate, replacing `neume-harmony` | Theory-independent diagrams, regions, analyses, correspondences, transform and realization request/result carriers |
-| `neume-cat` | GAT theories, Rust algebra traits, `ModelValue` bridges, law checkers |
-| `neume-recipe` | Theory/model registries, context resolution, package composition, cross-model bridges |
-| `neume-solve` | Candidate generation, hard constraints, global path optimization, explanation |
-| `neume-lens` | Generic transformations over materialized patterns and lawful structural optics |
-| domain-data crate(s) | Built-in tonal, set, tuning, spectral, modal, cyclic, interlocking, genre, and tradition packages |
-| `neume-dsl` | Typed source AST, elaboration, expansion, semantic checking, schema denotation, scheduling boundary |
-| `neume-foreign` | Alternate notation and language views as panproto lenses |
+| `neume-structure` | Theory-independent diagrams, regions, analyses, correspondences, and structural carriers |
+| `neume-cat` | Panproto-independent Rust algebra traits, declarations, free terms, and finite-law algorithms |
+| `neume-transform` | Typed transformations, effect requests, lawful structural optics, and transform traces |
+| `neume-realize` | Candidate generation, hard constraints, cost policies, global path optimization, explanation, and materialization |
+| `neume-package` | Injected theory/model/package contracts, context resolution, and registry composition |
+| `neume-packages` | Built-in tonal, set, tuning, spectral, modal, cyclic, interlocking, genre, and tradition packages |
+| `neume-dsl` | Typed source AST, elaboration, expansion, semantic checking, and the scheduling boundary |
+| `neume-panproto` | All Panproto schemas, GAT adapters, protocol registration, migrations, and model-value bridges |
+| `neume-view` | Alternate notation and language views as Panproto lenses |
 | `neume-live` / `neume-rt` | Materialized session and real-time playback only |
 
-The architecture review may choose to rename or split `neume-genres`. If it
-does, the rename is a direct breaking change with all imports updated at once.
+The old `neume-harmony`, `neume-genres`, `neume-recipe`, `neume-lens`,
+`neume-effect`, `neume-constraint`, `neume-solve`, and `neume-foreign`
+boundaries are deleted after their reusable implementations move. No facade
+crates or deprecated re-exports remain.
 
 ## Language architecture
 
@@ -548,9 +553,10 @@ The core language needs ordinary typed values for:
 - realization requests and results;
 - patterns and voices.
 
-The exact syntax must be reconciled with the existing workspace design note
-`notes/neume-homogenization-rfc.md`. This plan does not authorize a second
-parallel language design.
+The accepted
+[language ADR](./generalized-musical-language-adr.md) reconciles the earlier
+homogenization note and owns the one target language. This plan does not
+authorize a second parallel language design.
 
 ### Ergonomic layer
 
