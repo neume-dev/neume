@@ -16,7 +16,7 @@ The data types that compose into music: events, patterns, voices, sections, comp
 | --- | --- |
 | [`neume-core`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-core) | Immutable `Event`, `Pattern<E>`, `Voice<E>`, `Section<E>`, `Composition<E>`, `Album<E>`, ticks / meter, plus the panproto Schema definitions for each and the migrations between them. |
 | [`neume-structure`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-structure) | Theory-indexed structural IDs, explicit musical contexts, diagrams, regions, analyses, and derivation carriers. |
-| [`neume-cat`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-cat) | Categorical primitives presented twice: as a `panproto_gat::Theory` (axioms checked by `check_model`) and as a Rust trait (monomorphic surface for runtime carriers). Bundled instances (`Zn`, `Z12`, `NShruti<N>`, free abelian lattices, temporal media operad, wiring diagram operad, ...) are mathematical only. |
+| [`neume-cat`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-cat) | Pure categorical traits and bounded checkers, including ordinary categories, exact weighted paths, generalized correspondences, projection functors, and explicit admissible/cocartesian realization lifts. Older direct Panproto theory adapters are migration sources moving to `neume-panproto`. |
 | [`neume-analysis`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-analysis) | Registered feature analyzers over materialized patterns; carrier types are moving to `neume-structure`. |
 | [`neume-constraint`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-constraint) | Existing multi-voice constraint rules being adapted into the generalized realization layer. |
 | [`neume-solve`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-solve) | Existing finite-domain solver whose reusable search machinery is moving behind realization APIs. |
@@ -30,7 +30,7 @@ The data types that compose into music: events, patterns, voices, sections, comp
 | [`neume-hierarchy`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-hierarchy) | The free hierarchy `FreeHierarchy<E>`, plus analytical reductions (GTTM time-span, GTTM prolongational, Schenkerian prolongation, Narmour implication-realisation, nested-cyclic). |
 | [`neume-ornament`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-ornament) | Tuning-aware ornament gestures being split between generic transforms and package vocabulary. |
 | [`neume-olog`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-olog) | Spivak ologs as panproto Schemas: union, slice, rename, intersect, reverse, transitive closure, DOT rendering. |
-| [`neume-panproto`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-panproto) | Central structural-schema, wire-adapter, and categorical-model bridge into Panproto. |
+| [`neume-panproto`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-panproto) | Central structural-schema, strict identity-preserving wire-adapter, and categorical-model bridge into Panproto; currently covers identities, contexts, diagrams, and regions. |
 
 ## Surface language
 
