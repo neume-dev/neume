@@ -17,24 +17,25 @@ octave should sound, or which instrument should play it.
 Angle brackets conventionally remind an analyst that order matters. Curly
 braces conventionally describe a set whose membership matters but whose order
 does not. Neume makes the distinction stronger than punctuation:
-`OrderedSeries` and `PitchClassSet` are different Rust types.
+`ordered_series` and `pitch_class_set` construct different package sorts
+backed by different Rust types.
 
 ## Construct both carriers
 
-The following code is compiled and executed by `neume-book-tests`:
+The following source is compiled and executed by `neume-book-tests`:
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/snippets.rs:serial_order_and_set}}
+```neume
+{{#include ../../../../examples/book/serial/ordered-crossing-lines.neu:serial_carriers}}
 ```
 
 There are several important details in this short example.
 
-First, `OrderedSeries::try_new` does not silently reduce invalid integers
-modulo twelve. A pitch class outside `0..12` is an error at the boundary. Once
-constructed, the value can be passed through checked operations without
-revalidating every member.
+First, `ordered_series` does not silently reduce invalid integers modulo
+twelve. A pitch class outside `0..12` is an elaboration error at the package
+boundary. Once constructed, the typed value can pass through checked
+operations without revalidating every member.
 
-Second, `is_twelve_tone_row()` is a predicate rather than a constructor
+Second, a complete aggregate is a property rather than a constructor
 restriction. An ordered trichord, a six-note segment, and a series with
 repetition are all useful compositional objects. The carrier therefore admits
 them. The predicate states the stronger claim that this particular value is a
@@ -56,9 +57,9 @@ different ways.
   unordered set class under transposition and inversion. It deliberately
   forgets the source order.
 
-Calling `row.aggregate()` is the explicit bridge from the ordered carrier to
-the unordered one. There is no implicit conversion back: membership alone
-cannot reconstruct a lost order.
+The Rust API offers an explicit `aggregate()` bridge from the ordered carrier
+to the unordered one. The language does not perform that conversion
+implicitly. Membership alone cannot reconstruct a lost order.
 
 This distinction heads off a common analytical error. If two row partitions
 share a set-class prime form, they have an exact unordered relationship, but
@@ -109,7 +110,7 @@ abstraction for serious composition software.
 Run only this tutorial module:
 
 ```text
-cargo test -p neume-book-tests serial_workshop::book_snippets_run
+cargo test -p neume-book-tests --test serial_dsl_tutorial
 ```
 
 The test proves the aggregate condition, the set's canonical members, its

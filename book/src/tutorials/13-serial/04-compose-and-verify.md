@@ -5,16 +5,15 @@ Time budget: about twenty minutes.
 You now have structural material and exact relationships. The final step is a
 realization, not a conversion that erases the structure.
 
-The study uses an existing pattern-transform abstraction for MIDI realization:
-`SeriesTransform`. It derives the pitch classes of a shaped source pattern,
-applies the same checked categorical series action, and chooses nearby MIDI
-pitches while preserving every event's onset, duration, velocity, and channel.
-The `neume-serial` value remains the structural witness used to verify the
-result.
+The study uses the serial package's explicit realization plan. Registered
+`register_path` and `event_rhythm` targets supply information that an ordered
+pitch-class carrier does not contain. `realization_plan` verifies the derived
+row against its authored source and named form before `ordered_midi` creates
+events. The structural values remain witnesses for inspection.
 
 ## Compose the source phrase
 
-The compiled support code creates P0 with:
+The package-authored target data creates P0 with:
 
 - unequal onset gaps ranging from an eighth note to a full beat;
 - short attacks and longer held notes;
@@ -22,13 +21,16 @@ The compiled support code creates P0 with:
 - registral leaps across nearly two octaves;
 - a two-bar span with space at the end.
 
-Those are authored realization decisions. They are not inferred from the row,
-and the row package does not pretend that they are.
+Those are authored realization decisions. They are not inferred from the row.
+
+```neume
+{{#include ../../../../examples/book/serial/ordered-crossing-lines.neu:serial_targets}}
+```
 
 ## Derive and arrange the study
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/snippets.rs:serial_listening_study}}
+```neume
+{{#include ../../../../examples/book/serial/ordered-crossing-lines.neu:serial_realization}}
 ```
 
 Read this function as a miniature score:
@@ -40,21 +42,21 @@ Read this function as a miniature score:
    articulation.
 4. R begins later as a return on channel 2.
 
-`transpose(-12)` changes register but not pitch class. `with_channel(1)`
-separates the answer and return in the exported MIDI file. The three
-assertions compare the realized event pitch classes with independently derived
-`OrderedSeries` values. If the realization layer implements a different
-operation or reorders events, the test fails.
+The answer receives a lower register path and a second synth bus. Its onset
+target begins 960 ticks after P0, while M5 and R0 begin at later authored
+offsets. The test compares every realized event pitch class with independently
+derived ordered carriers. If realization changes an operation or reorders
+positions, the test fails.
 
 This is the architecture in one small pipeline:
 
 ```text
 ordered structural source
         ↓ checked series action
-ordered structural form
-        ↓ rhythm/register realization
-MIDI event pattern
-        ↓ independent pitch-class verification
+ordered structural form plus partition
+        ↓ explicit register path and event rhythm
+retained realization result
+        ↓ generic scheduling and MIDI output
 Standard MIDI File
 ```
 
@@ -68,26 +70,33 @@ That information remains in the structural objects.
 Compile and run all four displayed snippets:
 
 ```text
-cargo test -p neume-book-tests serial_workshop:: -- --nocapture
+cargo test -p neume-book-tests --test serial_dsl_tutorial -- --nocapture
 ```
 
 The normal test writes MIDI into a temporary directory and verifies that the
 artifact exists. To keep a listening copy, run the explicitly ignored writer:
 
 ```text
-cargo test -p neume-book-tests serial_workshop::write_serial_study_midi -- --ignored --nocapture
+cargo test -p neume-book-tests --test serial_dsl_tutorial \
+  write_serial_tutorial_midi -- --ignored --nocapture
 ```
 
 The command prints the absolute path and writes:
 
 ```text
-target/book/serial-study.mid
+target/book/ordered-crossing-lines.mid
 ```
 
-Import that file into a DAW or a MIDI player with a pitched instrument. Assign
-contrasting but related timbres to channels 1 and 2, for example, a dry piano
-and a soft mallet patch, so the overlapping forms remain distinguishable.
-Avoid a long release or dense reverb on the first listen; both can blur order.
+You can also play the source directly:
+
+```text
+cargo run -p neume-cli -- play examples/book/serial/ordered-crossing-lines.neu
+```
+
+The source assigns `fm_epiano` to the primary forms and `fm_marimba` to the
+answering forms. Their clear attacks keep the overlap legible without turning
+the piece into four isolated scale exercises. Avoid a long release or dense
+reverb on the first listen because both can blur order.
 
 ## Listen in three passes
 
@@ -107,9 +116,10 @@ changed local interval character, not for a transposed copy.
 ### Pass 3: return
 
 Listen for R as a formal return. The pitch-class order reverses, but the
-source rhythm and velocity envelope remain in forward time because
-`SeriesTransform` preserves non-pitch event fields. This deliberately creates
-a hybrid: pitch order looks backward while articulation remembers the opening.
+source rhythm and velocity envelope remain in forward time because the
+explicit return target keeps the opening articulation. This deliberately
+creates a hybrid: pitch order looks backward while articulation remembers the
+opening.
 
 To hear a strict event-level retrograde, you would need a different transform
 that reverses onset and duration structure as well. Calling both operations
@@ -142,6 +152,7 @@ The tests verify:
 - group inverse round-trip for a composite operation;
 - exact Z-relation and combinatorial evidence;
 - agreement between structural transforms and realized MIDI pitch classes;
+- retained row-form, partition, target, position, and concrete event evidence;
 - successful Standard MIDI File output.
 
 They do not verify:

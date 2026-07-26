@@ -1716,10 +1716,10 @@ mod tests {
     fn serial_plan_requires_explicit_targets_and_retains_order_evidence() {
         let program = neume_dsl::parse(
             "@bars 2\n\
-             use org.neume.theory.pitch_class_set_serial exposing [ordered_series, retrograde, register_path, event_rhythm, realization_plan, ordered_midi]\n\
+             use org.neume.theory.pitch_class_set_serial exposing [ordered_series, series_retrograde, register_path, event_rhythm, realization_plan, ordered_midi]\n\
              bus keys : synth 'fm_epiano'\n\
              source = ordered_series([0, 1, 4, 2])\n\
-             row = source |> retrograde()\n\
+             row = source |> series_retrograde()\n\
              register_target = register_path([60, 64, 67, 72])\n\
              timing_target = event_rhythm([0, 240, 600, 960], durations=[180, 300, 180, 420], velocities=[84, 70, 90, 76])\n\
              plan = realization_plan(row, source=source, form=:retrograde, parameter=0, partitions=[2, 2], registers=register_target, timing=timing_target)\n\
@@ -1733,7 +1733,7 @@ mod tests {
         assert!(
             expanded
                 .canonical()
-                .contains("neume.serial.series.retrograde")
+                .contains("neume.serial.transform.series_retrograde")
         );
         let schedule = root
             .schedule(&program)

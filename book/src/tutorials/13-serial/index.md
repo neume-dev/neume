@@ -66,16 +66,20 @@ Work through the four chapters in order:
 3. [Compose with partitions and relations](./03-partitions-and-relations.md)
 4. [Realize a contrapuntal listening study](./04-compose-and-verify.md)
 
-All displayed Rust is included from one executable test artifact. Before
-starting, run:
+The complete study is
+`examples/book/serial/ordered-crossing-lines.neu`. Every Neume excerpt is
+included from that file. The executable contract parses, elaborates, denotes,
+transforms, realizes, schedules, unparses, reparses, renders, and inspects the
+same source. Before starting, run:
 
 ```text
-cargo test -p neume-book-tests serial_workshop:: -- --nocapture
+cargo test -p neume-book-tests --test serial_dsl_tutorial -- --nocapture
 ```
 
-This command constructs the row and sets, checks every asserted relation,
-realizes the MIDI-event pattern through the existing transform layer, writes a
-temporary Standard MIDI File, and verifies that the file is non-empty.
+This command constructs distinct ordered and unordered carriers, checks the
+declared row forms and partitions, realizes four explicit pitch and rhythm
+targets, writes a temporary Standard MIDI File, and verifies retained
+structural provenance.
 
 ## Listening before labeling
 

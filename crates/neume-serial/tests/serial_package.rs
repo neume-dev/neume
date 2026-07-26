@@ -64,7 +64,7 @@ fn certified_package_registers_both_models_and_every_component() {
     let multiply = package
         .typed_transforms
         .iter()
-        .find(|component| component.key.as_str() == "neume.serial.set.multiply")
+        .find(|component| component.key.as_str() == "neume.serial.transform.set_multiply")
         .expect("set multiplication is declared");
     assert_eq!(multiply.parameters.len(), 1);
     assert_eq!(multiply.parameters[0].key.as_str(), "parameter");
@@ -116,7 +116,7 @@ fn certified_package_registers_both_models_and_every_component() {
 
     let retrograde = snapshot
         .invoke(
-            &key("neume.serial.series.retrograde"),
+            &key("neume.serial.transform.series_retrograde"),
             &ComponentRequest::new(series),
         )
         .expect("retrograde evaluates");
@@ -133,7 +133,7 @@ fn certified_package_registers_both_models_and_every_component() {
     )]));
     assert!(
         snapshot
-            .invoke(&key("neume.serial.set.multiply"), &invalid)
+            .invoke(&key("neume.serial.transform.set_multiply"), &invalid)
             .expect_err("nonunit multiplication is inapplicable")
             .to_string()
             .contains("not a unit")
@@ -142,7 +142,10 @@ fn certified_package_registers_both_models_and_every_component() {
         .with_parameters(BTreeMap::from([(key("unused"), PackageValue::Unit)]));
     assert!(
         snapshot
-            .invoke(&key("neume.serial.series.retrograde"), &extra_parameter,)
+            .invoke(
+                &key("neume.serial.transform.series_retrograde"),
+                &extra_parameter,
+            )
             .expect_err("unknown parameters are rejected")
             .to_string()
             .contains("expects parameters []")

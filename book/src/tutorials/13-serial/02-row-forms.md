@@ -10,15 +10,14 @@ labels attached after the fact:
 - **R** reverses tuple order without altering pitch classes;
 - **Mn** multiplies each pitch class by `n` modulo twelve.
 
-Neume represents a complete affine/order operation with `SerialOperation`.
-Applying it to `OrderedSeries` delegates to the checked group action in
-`neume-cat`. That gives operations identities, composition, and inverses
-rather than a bag of unrelated array functions.
+Neume's package transforms delegate to the checked `SerialOperation` group
+action in `neume-cat`. That gives operations identities, composition, and
+inverses rather than a bag of unrelated array functions.
 
 ## Derive a family
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/snippets.rs:serial_row_forms}}
+```neume
+{{#include ../../../../examples/book/serial/ordered-crossing-lines.neu:serial_forms}}
 ```
 
 The composite operation combines translation, inversion, retrograde, and a
@@ -98,15 +97,15 @@ appear as isolated twelve-note blocks.
 
 ## Experiment
 
-Change the composite operation in a local copy:
+Change one checked package operation in a local copy:
 
-```rust,ignore
-let operation = SerialOperation::new(2, false, true, 7)?;
+```neume,ignore
+alternate = source |> series_multiply(parameter=7) |> series_invert(parameter=2)
 ```
 
-Keep the inverse assertion. If the operation constructs, round-trip recovery
-must still hold. Then try multiplier 6 and observe that construction fails
-before any musical structure is mutated.
+Then try multiplier 6 and observe that elaboration fails before any musical
+structure is mutated. The lower-level Rust contract separately checks group
+inverse round trips over the certified operation model.
 
 [Previous: order and set](./01-order-and-set.md) ·
 [Next: partitions and relations](./03-partitions-and-relations.md)

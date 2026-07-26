@@ -19,8 +19,8 @@ The tetrachords `{0,1,4,6}` and `{0,1,3,7}` have the same interval-class
 vector but are not related by transposition or inversion. They are therefore
 Z-related.
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/snippets.rs:serial_relations}}
+```neume
+{{#include ../../../../examples/book/serial/ordered-crossing-lines.neu:serial_relations}}
 ```
 
 `SetClassRelations::between` reports every supported exact relation:

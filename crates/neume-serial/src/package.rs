@@ -49,13 +49,13 @@ const ANALYZE_ICV: &str = "neume.serial.analysis.interval_class_vector";
 const ANALYZE_SET_RELATIONS: &str = "neume.serial.analysis.set_class_relations";
 const ANALYZE_COMBINATORIAL: &str = "neume.serial.analysis.combinatorial_relation";
 
-const SET_TRANSPOSE: &str = "neume.serial.set.transpose";
-const SET_INVERT: &str = "neume.serial.set.invert";
-const SET_MULTIPLY: &str = "neume.serial.set.multiply";
-const SERIES_TRANSPOSE: &str = "neume.serial.series.transpose";
-const SERIES_INVERT: &str = "neume.serial.series.invert";
-const SERIES_MULTIPLY: &str = "neume.serial.series.multiply";
-const SERIES_RETROGRADE: &str = "neume.serial.series.retrograde";
+const SET_TRANSPOSE: &str = "neume.serial.transform.set_transpose";
+const SET_INVERT: &str = "neume.serial.transform.set_invert";
+const SET_MULTIPLY: &str = "neume.serial.transform.set_multiply";
+const SERIES_TRANSPOSE: &str = "neume.serial.transform.series_transpose";
+const SERIES_INVERT: &str = "neume.serial.transform.series_invert";
+const SERIES_MULTIPLY: &str = "neume.serial.transform.series_multiply";
+const SERIES_RETROGRADE: &str = "neume.serial.transform.series_retrograde";
 const CONSTRUCT_PITCH_TARGET: &str = "neume.serial.constructor.register_path";
 const CONSTRUCT_RHYTHM_TARGET: &str = "neume.serial.constructor.event_rhythm";
 const CONSTRUCT_REALIZATION_PLAN: &str = "neume.serial.constructor.realization_plan";
@@ -350,7 +350,7 @@ fn contract_for(
             SourceReference {
                 key: key("neume.serial.source.babbitt_1955")?,
                 citation:
-                    "Milton Babbitt, “Some Aspects of Twelve-Tone Composition,” The Score 12 (1955), 53–61."
+                    "Milton Babbitt, “Some Aspects of Twelve-Tone Composition,” The Score 12 (1955), 53-61."
                         .to_owned(),
                 locator: None,
             },
