@@ -42,7 +42,12 @@ const SORT_ANALYSIS: &str = "neume.tonal.sort.contextual_analysis";
 const SORT_REALIZATION: &str = "neume.tonal.sort.pitch_class_realization";
 const SORT_DIAGNOSTIC: &str = "neume.tonal.sort.diagnostic";
 const SORT_SONORITY_SEQUENCE: &str = "neume.tonal.sort.sonority_sequence";
-const SORT_KEYBOARD_PLAN: &str = "neume.tonal.sort.keyboard_voicing_plan";
+/// Object-sort key carried by package values produced by
+/// [`TONAL_KEYBOARD_PLAN_COMPONENT`].
+///
+/// Application composition roots use the exact package id, version, and sort
+/// triple to discover plans without relying on a source binding convention.
+pub const TONAL_KEYBOARD_PLAN_SORT: &str = "neume.tonal.sort.keyboard_voicing_plan";
 
 const CONSTRUCT: &str = "neume.tonal.constructor.chord_symbol";
 /// Typed PLR transform component exported by the tonal package.
@@ -154,7 +159,7 @@ fn contract_for(
                 "An ordered finite progression of spelling-aware tonal sonorities.",
             ),
             (
-                SORT_KEYBOARD_PLAN,
+                TONAL_KEYBOARD_PLAN_SORT,
                 "A backend-neutral finite keyboard voicing search plan.",
             ),
         ]
@@ -179,7 +184,7 @@ fn contract_for(
             TONAL_KEYBOARD_PLAN_COMPONENT,
             ComponentKind::Constructor,
             SORT_SONORITY_SEQUENCE,
-            SORT_KEYBOARD_PLAN,
+            TONAL_KEYBOARD_PLAN_SORT,
             "Construct one finite high-level keyboard progression and voicing policy.",
         )?
         .providing(vec![key(TONAL_KEYBOARD_VOICING_CAPABILITY)?]),

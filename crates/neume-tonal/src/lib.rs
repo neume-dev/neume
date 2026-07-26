@@ -46,11 +46,11 @@ pub use chord::{
 };
 pub use notation::{ChordSymbol, NotationError};
 pub use package::{
-    TONAL_KEYBOARD_PLAN_COMPONENT, TONAL_KEYBOARD_VOICING_CAPABILITY, TONAL_PACKAGE_ID,
-    TONAL_PACKAGE_VERSION, TONAL_PLR_CAPABILITY, TONAL_PLR_COMPONENT, TonalPackageError,
-    decode_keyboard_voicing_plan, decode_sonority_value, encode_keyboard_voicing_plan,
-    encode_realization_value, encode_sonority_value, tonal_package_contract,
-    tonal_package_definition,
+    TONAL_KEYBOARD_PLAN_COMPONENT, TONAL_KEYBOARD_PLAN_SORT, TONAL_KEYBOARD_VOICING_CAPABILITY,
+    TONAL_PACKAGE_ID, TONAL_PACKAGE_VERSION, TONAL_PLR_CAPABILITY, TONAL_PLR_COMPONENT,
+    TonalPackageError, decode_keyboard_voicing_plan, decode_sonority_value,
+    encode_keyboard_voicing_plan, encode_realization_value, encode_sonority_value,
+    tonal_package_contract, tonal_package_definition,
 };
 pub use pitch::{
     Accidental, AlteredDegree, DegreeAlteration, DegreeNumber, DiatonicLetter, SpelledPitchClass,

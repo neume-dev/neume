@@ -29,6 +29,7 @@ neume-history = { path = "../neume-history" }
 neume-pattern-transform    = { path = "../neume-pattern-transform" }
 neume-live    = { path = "../neume-live" }
 neume-olog    = { path = "../neume-olog" }
+neume-package = { path = "../neume-package" }
 neume-realize = { path = "../neume-realize" }
 neume-recipe  = { path = "../neume-recipe" }
 panproto-gat  = { workspace = true }
@@ -37,6 +38,7 @@ neume-output  = { path = "../neume-output" }
 neume-rt      = { path = "../neume-rt" }
 neume-structure = { path = "../neume-structure" }
 neume-synth   = { path = "../neume-synth" }
+neume-tonal   = { path = "../neume-tonal" }
 neume-transform = { path = "../neume-transform" }
 clap          = { workspace = true }
 clap_complete = "4"
