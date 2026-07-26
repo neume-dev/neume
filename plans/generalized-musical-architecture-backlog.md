@@ -1781,7 +1781,7 @@ Completion:
   pattern transform, and every Panproto structural schema family with the
   corresponding reference tables.
 
-### [ ] DOC-004 — Write contrasting in-depth tutorials
+### [x] DOC-004 — Write contrasting in-depth tutorials
 
 Priority: P2.
 Depends on: PKG-005 through PKG-010.
@@ -1803,7 +1803,19 @@ Acceptance:
   reviewed for what the model omits.
 - All code is tested and runnable.
 
-### [ ] DOC-005 — Rewrite existing affected tutorials and compositions
+Completion:
+
+- Six multi-part tutorials cover tonal/jazz keyboard realization,
+  SATB/counterpoint, serial/set transformation, exact-ratio spectral process,
+  directional modal melody, and cyclic/interlocking ensemble structure.
+- Each tutorial separates sourced musical framing from the software model,
+  states its omissions, and builds a complete listening artifact through the
+  shared structural kernel.
+- Dedicated executable book tests construct, realize, inspect, render, and
+  validate every tutorial composition; artifact writers produce playable MIDI
+  and audio on explicit request.
+
+### [x] DOC-005 — Rewrite existing affected tutorials and compositions
 
 Priority: P1.
 Depends on: DSL-010, PKG-011.
@@ -1817,6 +1829,15 @@ Acceptance:
 
 - No current book page teaches superseded source.
 - Old forms appear only in explicitly superseded historical notes.
+
+Completion:
+
+- Microhouse, progression, walking-bass, PLR, package, transform,
+  realization, Panproto, correspondence, effect, and crate-boundary prose now
+  describe the implemented package/structure pipeline.
+- An executable clean-break scan rejects superseded source and universal
+  harmony API names in current book pages and examples; historical planning
+  records are explicitly identified as such.
 
 ## Epic DEL — Consolidation and deletion
 
