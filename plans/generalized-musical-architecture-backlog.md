@@ -1353,7 +1353,7 @@ Acceptance:
 
 - A user can ask why a specific note, doubling, or substitution exists.
 
-### [ ] UX-002 — Add package discovery and contextual help
+### [x] UX-002 — Add package discovery and contextual help
 
 Priority: P1.
 Depends on: PKG-001, DSL-008.
@@ -1368,6 +1368,19 @@ Acceptance:
 
 - A composer can discover high-level operations without learning registry
   internals.
+
+Completion:
+
+- `neume packages list`, `show`, and `components` query the immutable public
+  application registry rather than a duplicated CLI catalogue. Human and JSON
+  output expose exact versions, summaries, object sorts, all eight component
+  kinds, capability requirements, model evidence, sources, documentation
+  entry points, and modeling limits.
+- Component queries filter by package or public component kind. Supplying
+  `--source FILE` restricts every result to packages actually imported by the
+  active composition, so discovery remains relevant to the current context.
+- Unit tests cover complete contract output, public-taxonomy filtering, JSON,
+  active-source inclusion, and exclusion of packages outside the composition.
 
 ### [ ] UX-003 — Add TUI structure and analysis panes
 
