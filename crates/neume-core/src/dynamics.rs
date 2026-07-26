@@ -199,14 +199,14 @@ impl DynamicTimeline {
             let next_discrete = self.marks[pos..]
                 .iter()
                 .find_map(|m| m.dynamic.discrete_velocity().map(|v| (m.tick, v)));
-            if let Some((end_tick, end_v)) = next_discrete {
-                if end_tick > start_tick {
-                    let span = (end_tick - start_tick) as f64;
-                    let progress = ((tick - start_tick) as f64 / span).clamp(0.0, 1.0);
-                    let interp =
-                        f64::from(start_v) + progress * (f64::from(end_v) - f64::from(start_v));
-                    return interp.round().clamp(0.0, 127.0) as u8;
-                }
+            if let Some((end_tick, end_v)) = next_discrete
+                && end_tick > start_tick
+            {
+                let span = (end_tick - start_tick) as f64;
+                let progress = ((tick - start_tick) as f64 / span).clamp(0.0, 1.0);
+                let interp =
+                    f64::from(start_v) + progress * (f64::from(end_v) - f64::from(start_v));
+                return interp.round().clamp(0.0, 127.0) as u8;
             }
         }
         start_v

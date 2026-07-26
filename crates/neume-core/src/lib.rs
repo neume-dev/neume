@@ -27,6 +27,7 @@ pub mod identity;
 pub mod migrations;
 pub mod pattern;
 pub mod pitch_bend;
+pub mod pitch_gesture;
 pub mod query;
 pub mod sample_bank;
 pub mod schema;
@@ -62,6 +63,12 @@ pub use crate::migrations::{
 };
 pub use crate::pattern::Pattern;
 pub use crate::pitch_bend::PitchBendEvent;
+pub use crate::pitch_gesture::{
+    MidiPitchScope, PitchBendRange, PitchCurveInterpolation, PitchGesture,
+    PitchGestureApproximation, PitchGestureCurve, PitchGestureError, PitchGestureEvidence,
+    PitchGesturePoint, PitchGestureRealization, PitchGestureTarget, PitchGestureTargetKind,
+    PitchRangeOverflow,
+};
 pub use crate::query::{QueryPattern, SpanQuery};
 pub use crate::sample_bank::{GeneralMidiDrumResolver, Resolve, SampleBankRef, SampleBankResolver};
 pub use crate::schema::{

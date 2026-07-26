@@ -30,7 +30,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{MidiEvent, PitchBendEvent};
+use crate::{MidiEvent, PitchGesture};
 
 /// A named ornament plus tuning-relative realization parameters.
 ///
@@ -80,25 +80,26 @@ impl std::hash::Hash for OrnamentRef {
     }
 }
 
-/// A realized ornament: discrete sub-notes and continuous pitch bends.
+/// A realized ornament: discrete sub-notes and target-independent pitch
+/// gestures.
 ///
 /// Concatenation is deliberately order-preserving. This makes realization a
 /// homomorphism from [`EventDecoration::append`] into the gesture monoid.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct OrnamentGesture {
     /// Discrete notes emitted by the ornament.
     pub notes: Vec<MidiEvent>,
-    /// Pitch-bend updates emitted alongside the notes.
-    pub bends: Vec<PitchBendEvent>,
+    /// Continuous pitch intentions emitted alongside the notes.
+    pub pitch_gestures: Vec<PitchGesture>,
 }
 
 impl OrnamentGesture {
-    /// Identity gesture with no notes or bends.
+    /// Identity gesture with no notes or pitch motion.
     #[must_use]
     pub const fn empty() -> Self {
         Self {
             notes: Vec::new(),
-            bends: Vec::new(),
+            pitch_gestures: Vec::new(),
         }
     }
 
@@ -106,14 +107,14 @@ impl OrnamentGesture {
     #[must_use]
     pub fn merge(mut self, other: Self) -> Self {
         self.notes.extend(other.notes);
-        self.bends.extend(other.bends);
+        self.pitch_gestures.extend(other.pitch_gestures);
         self
     }
 
     /// Whether this gesture is the monoid identity.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.notes.is_empty() && self.bends.is_empty()
+        self.notes.is_empty() && self.pitch_gestures.is_empty()
     }
 }
 
@@ -426,18 +427,32 @@ mod tests {
     fn ornament_gesture_merge_preserves_realization_order() {
         let first = MidiEvent::new(0, 120, 60, 80, 0).unwrap();
         let second = MidiEvent::new(120, 120, 62, 80, 0).unwrap();
+        let first_pitch = PitchGesture::new(
+            0,
+            120,
+            0,
+            crate::PitchGestureCurve::linear(0.0, 1.0).unwrap(),
+        )
+        .unwrap();
+        let second_pitch = PitchGesture::new(
+            120,
+            120,
+            0,
+            crate::PitchGestureCurve::linear(1.0, 0.0).unwrap(),
+        )
+        .unwrap();
         let left = OrnamentGesture {
             notes: vec![first],
-            bends: vec![PitchBendEvent::neutral(0, 0)],
+            pitch_gestures: vec![first_pitch],
         };
         let right = OrnamentGesture {
             notes: vec![second],
-            bends: vec![PitchBendEvent::neutral(120, 0)],
+            pitch_gestures: vec![second_pitch],
         };
         let merged = left.merge(right);
         assert_eq!(merged.notes, vec![first, second]);
-        assert_eq!(merged.bends[0].start_tick(), 0);
-        assert_eq!(merged.bends[1].start_tick(), 120);
+        assert_eq!(merged.pitch_gestures[0].start_tick(), 0);
+        assert_eq!(merged.pitch_gestures[1].start_tick(), 120);
     }
 
     #[test]
