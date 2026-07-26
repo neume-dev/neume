@@ -85,3 +85,10 @@ and publishes machine-readable JSON, a browsable HTML report, and a text
 summary as one workflow artifact. Coverage is diagnostic evidence. It does not
 replace law checks, round trips, executable examples, or musical acceptance
 tests, and the workflow deliberately has no percentage gate.
+
+## Releases
+
+Release pull requests execute the same artifact construction used by a tag,
+without receiving publication permissions. Maintainers should follow
+[Releasing Neume](RELEASING.md) for version identity, environment setup,
+artifact verification, tag creation, and failure handling.

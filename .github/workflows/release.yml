@@ -36,6 +36,13 @@ jobs:
             echo "tag $GITHUB_REF_NAME does not match workspace version $version" >&2
             exit 1
           fi
+          python_version="$(python3 -c \
+            'import tomllib; print(tomllib.load(open("crates/neume-py/pyproject.toml", "rb"))["project"]["version"])')"
+          extension_version="$(jq -r .version editors/vscode/package.json)"
+          if [[ "$python_version" != "$version" || "$extension_version" != "$version" ]]; then
+            echo "Rust, Python, and extension versions must match: $version, $python_version, $extension_version" >&2
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           ./scripts/generate-release-notes.sh "$version" release-notes.md "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4

@@ -1,0 +1,129 @@
+# Releasing Neume
+
+Neume is prerelease software. A release tag publishes a coherent snapshot, but
+does not promise compatibility for the language, Rust APIs, Python APIs,
+schemas, project files, or editor protocol.
+
+This guide is for maintainers. Users should follow the installation and upgrade
+guides in the book.
+
+## Release identity
+
+Every workspace package, the Python distribution, and the VS Code extension
+use one version. A release tag has the form `vMAJOR.MINOR.PATCH` and must match
+that version exactly.
+
+The release workflow rejects a mismatched tag before building artifacts.
+`scripts/generate-release-notes.sh` applies the same check locally and
+constructs notes from conventional commit subjects since the previous tag.
+
+## Repository configuration
+
+Configure these GitHub environments before the first tag:
+
+| Environment | Purpose | Required configuration |
+| --- | --- | --- |
+| `pypi` | Publish stable ABI wheels | PyPI trusted publisher for this repository and workflow |
+| `vscode-marketplace` | Publish the VSIX | `VSCE_PAT` environment secret |
+| `github-pages` | Publish the Rust book and Python API | GitHub Pages source set to GitHub Actions |
+
+The workflow uses the repository `GITHUB_TOKEN` to create the GitHub
+prerelease. Its job receives `contents: write` only after every construction
+job succeeds.
+
+## Dry run on a pull request
+
+Every pull request to `main` runs the complete construction path without
+publishing. Confirm that it produces:
+
+- four CLI and TUI archives with adjacent SHA-256 files;
+- Linux, macOS universal, and Windows Python wheels;
+- one inspected VSIX;
+- the Rust book with Python API documentation;
+- generated release notes;
+- the public Rust package verification job.
+
+The release workflow also packages a documentation archive and creates one
+checksum manifest over every GitHub Release asset. Publication jobs are
+guarded by `github.ref_type == 'tag'`, so pull requests and manual runs cannot
+publish.
+
+## Prepare a tag
+
+1. Make the tree clean and update all workspace, Python, and extension versions
+   together.
+2. Run the repository checks described in `CONTRIBUTING.md`.
+3. Verify public crate packaging:
+
+   ```console
+   ./scripts/verify-public-packages.sh
+   ```
+
+4. Generate and inspect the proposed notes:
+
+   ```console
+   ./scripts/generate-release-notes.sh 0.1.0 /tmp/neume-release-notes.md HEAD
+   ```
+
+5. Open a pull request and wait for the release dry run and normal CI to pass.
+6. Merge the exact commit that was tested.
+7. Create and push the matching annotated tag:
+
+   ```console
+   git tag -a v0.1.0 -m "Neume v0.1.0"
+   git push origin v0.1.0
+   ```
+
+Do not move a release tag. If construction fails, fix the cause in a new commit
+and use a new prerelease version.
+
+## Publication result
+
+A successful tag run:
+
+1. verifies tag, workspace, Python, and extension version identity;
+2. builds and smoke-tests native applications;
+3. builds stable ABI Python wheels;
+4. packages and inspects the VS Code extension;
+5. builds the book and installed Python API documentation;
+6. creates a GitHub prerelease with every artifact and checksum;
+7. publishes wheels through the trusted PyPI environment;
+8. publishes the VSIX through the marketplace environment;
+9. deploys documentation through the GitHub Pages environment.
+
+GitHub Release archives are the canonical distribution for the CLI and TUI.
+PyPI is canonical for Python users. The VS Code Marketplace is canonical for
+editor users. Crates.io packages expose the foundational Rust contracts, not
+the application binaries.
+
+## Verify a published release
+
+Use a clean machine for each supported platform:
+
+```console
+neume --version
+neume-tui --version
+python -c "import neume; print(neume.__doc__)"
+```
+
+Install the marketplace extension, open a `.neu` file, and confirm that its
+language features start. Download the documentation site and confirm that the
+book and Python API both load without external file references.
+
+Compare every downloaded GitHub asset against `SHA256SUMS`. Individual native
+and documentation archives also retain adjacent checksum files for users who
+download only one artifact.
+
+## Failure handling
+
+Treat a partially published run as a failed release:
+
+- preserve logs and artifacts from the failed workflow;
+- do not replace files attached to an existing tag;
+- identify which external registry accepted an artifact;
+- bump the prerelease version everywhere;
+- rerun the pull-request construction path;
+- publish a new tag.
+
+This policy keeps each tag immutable and avoids hidden differences between a
+tested artifact and a published artifact.

@@ -6,6 +6,8 @@
 Cargo.lock.*
 .DS_Store
 /book/book/
+/editors/vscode/dist/
+/editors/vscode/node_modules/
 /notes/
 .claude/
 /examples/work
