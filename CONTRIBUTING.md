@@ -51,9 +51,16 @@ workspace-wide change, run at least:
 ```console
 cargo fmt --all -- --check
 cargo test --workspace
+cargo deny check licenses sources
+cargo audit --deny warnings
 mdbook build book
 git diff --check
 ```
 
 Generated grammar artifacts, snapshots, book examples, and rendered examples
 must be regenerated or updated whenever their source of truth changes.
+
+Dependency additions and upgrades must also follow the
+[dependency and license policy](DEPENDENCY_POLICY.md). The policy pins the
+locally reproducible tool versions and documents how to request a narrowly
+scoped license or source exception.

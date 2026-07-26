@@ -5,10 +5,17 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: "23 10 * * 1"
 
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  CARGO_DENY_VERSION: 0.20.2
+  CARGO_AUDIT_VERSION: 0.22.2
+
+permissions:
+  contents: read
 
 jobs:
   fmt:
@@ -41,6 +48,23 @@ jobs:
       - name: install cargo-machete
         run: cargo install --locked cargo-machete
       - run: cargo machete
+
+  dependency-policy:
+    name: dependency and license policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: install pinned policy tools
+        run: |
+          cargo install --locked cargo-deny --version "$CARGO_DENY_VERSION"
+          cargo install --locked cargo-audit --version "$CARGO_AUDIT_VERSION"
+      - name: check licenses and dependency sources
+        run: cargo deny check licenses sources
+      - name: check RustSec advisories
+        run: cargo audit --deny warnings
 
   test:
     name: test (${{ matrix.os }})
