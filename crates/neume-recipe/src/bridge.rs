@@ -57,7 +57,7 @@ impl std::fmt::Debug for RecipeBridge {
             .field("src", &self.src.name())
             .field("tgt", &self.tgt.name())
             .field("complement_size", &self.complement.len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

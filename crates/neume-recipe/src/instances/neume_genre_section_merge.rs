@@ -207,9 +207,9 @@ pub fn resolve_space_group(name: &str) -> Result<Arc<dyn DynAbelianGroup>, Unkno
 
 // -- Per-axis merge with None as identity -----------------------------------
 
-fn merge_option<T: Ord + Clone>(a: &Option<T>, b: &Option<T>) -> Option<T> {
+fn merge_option<T: Ord + Clone>(a: Option<&T>, b: Option<&T>) -> Option<T> {
     match (a, b) {
-        (None, x) | (x, None) => x.clone(),
+        (None, x) | (x, None) => x.cloned(),
         (Some(x), Some(y)) => Some(if x >= y { x.clone() } else { y.clone() }),
     }
 }
@@ -279,16 +279,16 @@ impl BundleSectionMerge for NeumeGenreSectionMerge {
     type LiftError = UnknownRecipe;
 
     fn genre_to_value(g: &Self::Genre) -> panproto_gat::ModelValue {
-        fn opt_to_value(opt: &Option<String>) -> panproto_gat::ModelValue {
+        fn opt_to_value(opt: Option<&String>) -> panproto_gat::ModelValue {
             match opt {
                 None => panproto_gat::ModelValue::Null,
                 Some(s) => panproto_gat::ModelValue::Str(s.clone()),
             }
         }
         panproto_gat::ModelValue::List(vec![
-            opt_to_value(&g.pitch),
-            opt_to_value(&g.rhythm),
-            opt_to_value(&g.space),
+            opt_to_value(g.pitch.as_ref()),
+            opt_to_value(g.rhythm.as_ref()),
+            opt_to_value(g.space.as_ref()),
         ])
     }
 
@@ -355,9 +355,9 @@ impl BundleSectionMerge for NeumeGenreSectionMerge {
 
     fn merge_genre(a: &Self::Genre, b: &Self::Genre) -> Self::Genre {
         NeumeGenre {
-            pitch: merge_option(&a.pitch, &b.pitch),
-            rhythm: merge_option(&a.rhythm, &b.rhythm),
-            space: merge_option(&a.space, &b.space),
+            pitch: merge_option(a.pitch.as_ref(), b.pitch.as_ref()),
+            rhythm: merge_option(a.rhythm.as_ref(), b.rhythm.as_ref()),
+            space: merge_option(a.space.as_ref(), b.space.as_ref()),
         }
     }
 
@@ -515,11 +515,11 @@ impl NeumeAxisBridges {
 
 fn axis_bridge(
     axis: &'static str,
-    src_opt: &Option<String>,
-    dst_opt: &Option<String>,
+    src_opt: Option<&str>,
+    dst_opt: Option<&str>,
     registry: &BridgeRegistry,
 ) -> AxisBridge {
-    match (src_opt.as_deref(), dst_opt.as_deref()) {
+    match (src_opt, dst_opt) {
         (None, _) | (_, None) => AxisBridge::Identity { axis },
         (Some(s), Some(d)) if s == d => AxisBridge::Identity { axis },
         (Some(s), Some(d)) => match registry.get(s, d) {
@@ -556,9 +556,24 @@ impl NeumeGenreSectionMerge {
         // The merge winner per axis dictates the dst we bridge to.
         let merge = Self::merge_genre(src, dst);
         NeumeAxisBridges {
-            pitch: axis_bridge("pitch", &src.pitch, &merge.pitch, registry),
-            rhythm: axis_bridge("rhythm", &src.rhythm, &merge.rhythm, registry),
-            space: axis_bridge("space", &src.space, &merge.space, registry),
+            pitch: axis_bridge(
+                "pitch",
+                src.pitch.as_deref(),
+                merge.pitch.as_deref(),
+                registry,
+            ),
+            rhythm: axis_bridge(
+                "rhythm",
+                src.rhythm.as_deref(),
+                merge.rhythm.as_deref(),
+                registry,
+            ),
+            space: axis_bridge(
+                "space",
+                src.space.as_deref(),
+                merge.space.as_deref(),
+                registry,
+            ),
         }
     }
 }

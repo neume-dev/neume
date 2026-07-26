@@ -218,7 +218,7 @@ mod tests {
 
         let twenty_four = PitchAxisSectionMerge::lift(&"24edo".to_owned()).unwrap();
         assert!((twenty_four.tuning.cents(1).unwrap() - 50.0).abs() < f64::EPSILON);
-        assert_eq!(twenty_four.tuning.reference_hz(), 440.0);
+        assert!((twenty_four.tuning.reference_hz() - 440.0).abs() < f32::EPSILON);
         let table = twenty_four.tuning.tuning_table();
         assert_eq!(table.name, "24edo");
         assert!((table.key_to_hz(70) - 440.0 * 2.0_f32.powf(50.0 / 1200.0)).abs() < 0.000_1);

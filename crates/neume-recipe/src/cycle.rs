@@ -87,12 +87,17 @@ pub fn cycle_form_from_rhythm_recipe(
         });
     }
 
+    // The parameter value type is intentionally owned by neume-features and is
+    // not part of neume-recipe's dependency surface, so keep method lookup
+    // inferred instead of naming the transitive serde_json type here.
+    #[allow(clippy::redundant_closure_for_method_calls)]
     let anchor = recipe
         .parameters
         .get("sam")
         .and_then(|value| value.as_u64())
         .and_then(|phase| u32::try_from(phase).ok())
         .unwrap_or(0);
+    #[allow(clippy::redundant_closure_for_method_calls)]
     let khali_at = recipe
         .parameters
         .get("khali_at")
