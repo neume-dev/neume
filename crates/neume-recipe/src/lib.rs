@@ -29,7 +29,8 @@ pub mod series;
 pub mod theories;
 
 pub use bridge::{
-    BridgeFn, BridgeRegistry, RecipeBridge, default_registry as default_bridge_registry,
+    BridgeError, BridgeLawEvidence, BridgeRegistry, RecipeBridge, RecipeComplement, RecipeGet,
+    RecipePut, RecipeState, default_registry as default_bridge_registry,
     nineteen_edo_to_twelve_tet, twelve_to_nineteen_edo, twelve_to_twenty_four_edo,
     twenty_four_edo_to_twelve_tet,
 };

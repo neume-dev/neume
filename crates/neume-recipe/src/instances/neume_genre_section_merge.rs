@@ -376,7 +376,7 @@ impl BundleSectionMerge for NeumeGenreSectionMerge {
 ///
 /// `Identity` denotes no translation needed (the two recipes agree, or one
 /// is unconstrained); `Bridge` carries the registered translation along with
-/// the complement size (zero for exact bridges).
+/// the explicit state complement.
 #[derive(Clone)]
 pub enum AxisBridge {
     /// No translation needed: the two recipes are equal or one is `None`.
@@ -425,8 +425,9 @@ impl std::fmt::Debug for AxisBridge {
                 .field("axis", axis)
                 .field("src_recipe", src_recipe)
                 .field("dst_recipe", dst_recipe)
-                .field("bridge", &bridge.name)
-                .field("complement_size", &bridge.complement.len())
+                .field("bridge", &bridge.name())
+                .field("complement_cardinality", &bridge.complement_cardinality())
+                .field("total", &bridge.is_total())
                 .finish(),
             Self::Missing {
                 axis,
@@ -449,24 +450,25 @@ impl AxisBridge {
         matches!(self, Self::Identity { .. })
     }
 
-    /// True if the translation is exact (empty complement).
+    /// True if the translation needs no hidden state.
     #[must_use]
     pub fn is_exact(&self) -> bool {
         match self {
             Self::Identity { .. } => true,
-            Self::Bridge { bridge, .. } => bridge.complement.is_empty(),
+            Self::Bridge { bridge, .. } => bridge.complement_cardinality() == 1,
             Self::Missing { .. } => false,
         }
     }
 
-    /// Number of source elements on which the translation is lossy; 0 for
-    /// exact or identity. For `Missing` we return `usize::MAX` as a sentinel
-    /// (the caller hasn't installed a bridge yet).
+    /// Number of independent hidden branches beyond the canonical branch.
+    ///
+    /// Identity and information-preserving bridges return zero. `Missing`
+    /// returns `usize::MAX`.
     #[must_use]
-    pub fn complement_size(&self) -> usize {
+    pub fn complement_rank(&self) -> usize {
         match self {
             Self::Identity { .. } => 0,
-            Self::Bridge { bridge, .. } => bridge.complement.len(),
+            Self::Bridge { bridge, .. } => bridge.complement_cardinality().saturating_sub(1),
             Self::Missing { .. } => usize::MAX,
         }
     }
@@ -496,14 +498,15 @@ impl NeumeAxisBridges {
         self.pitch.is_exact() && self.rhythm.is_exact() && self.space.is_exact()
     }
 
-    /// Total complement size across all axes; `usize::MAX` if any axis is
-    /// `Missing`.
+    /// Total hidden branch rank across all axes.
+    ///
+    /// Returns `usize::MAX` if any axis is `Missing`.
     #[must_use]
-    pub fn total_complement(&self) -> usize {
+    pub fn total_complement_rank(&self) -> usize {
         let bridges = [&self.pitch, &self.rhythm, &self.space];
         let mut total: usize = 0;
         for b in bridges {
-            let c = b.complement_size();
+            let c = b.complement_rank();
             if c == usize::MAX {
                 return usize::MAX;
             }
@@ -738,7 +741,7 @@ mod tests {
         let bridges = NeumeGenreSectionMerge::axis_bridges(&g, &g, &registry);
         assert!(bridges.is_identity());
         assert!(bridges.is_exact());
-        assert_eq!(bridges.total_complement(), 0);
+        assert_eq!(bridges.total_complement_rank(), 0);
     }
 
     #[test]
@@ -767,12 +770,12 @@ mod tests {
             } => {
                 assert_eq!(src_recipe, "12tet");
                 assert_eq!(dst_recipe, "24edo");
-                assert!(bridge.complement.is_empty(), "exact bridge");
+                assert_eq!(bridge.complement_cardinality(), 1, "exact bridge");
             }
             other => panic!("expected exact Bridge, got {other:?}"),
         }
         assert!(bridges.is_exact());
-        assert_eq!(bridges.total_complement(), 0);
+        assert_eq!(bridges.total_complement_rank(), 0);
     }
 
     #[test]
@@ -801,12 +804,12 @@ mod tests {
             } => {
                 assert_eq!(src_recipe, "12tet");
                 assert_eq!(dst_recipe, "19edo");
-                assert_eq!(bridge.name, "12tet_to_19edo");
+                assert_eq!(bridge.name(), "12tet_to_19edo");
             }
             other => panic!("expected lossy Bridge, got {other:?}"),
         }
         assert!(bridges.is_exact());
-        assert_eq!(bridges.total_complement(), 0);
+        assert_eq!(bridges.total_complement_rank(), 0);
     }
 
     #[test]
@@ -828,7 +831,7 @@ mod tests {
         // bridge to "24edo", and no such bridge is registered.
         assert!(matches!(bridges.pitch, AxisBridge::Missing { .. }));
         assert!(!bridges.is_exact());
-        assert_eq!(bridges.total_complement(), usize::MAX);
+        assert_eq!(bridges.total_complement_rank(), usize::MAX);
     }
 
     #[test]
