@@ -2,12 +2,15 @@
 //!
 //! [`realize_ornament_pattern`] is the complete bridge: it replaces each host
 //! note with a finite sub-note gesture and returns the accompanying
-//! [`PitchBendEvent`] stream separately so the scheduler can interleave it
-//! through the runtime's existing pitch-bend path. [`Ornament`] implements the
-//! ordinary MIDI-pattern transform trait and returns the discrete half; scheduler
-//! integrations use the complete bridge.
+//! target-independent [`PitchGesture`] stream separately. [`Ornament`]
+//! implements the ordinary MIDI-pattern transform trait and returns the
+//! discrete half. Scheduler and output integrations explicitly realize the
+//! continuous half against target capabilities.
 
-use neume_core::{MidiEvent, Pattern, PitchBendEvent, Ticks};
+use neume_core::{
+    MidiEvent, Pattern, PitchBendEvent, PitchGesture, PitchGestureApproximation, PitchGestureError,
+    PitchGestureEvidence, PitchGestureTarget, Ticks,
+};
 use neume_ornament::OrnamentRegistry;
 use neume_synth::TuningTable;
 
@@ -20,15 +23,61 @@ use crate::registry::{
 pub struct OrnamentedPattern {
     /// Replacement note pattern.
     pub notes: Pattern<MidiEvent>,
+    /// Target-independent pitch intentions.
+    pub pitch_gestures: Vec<PitchGesture>,
+}
+
+/// Target-specific ornament pitch stream and its audit evidence.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RealizedOrnamentPitch {
     /// Pitch bends to interleave with the replacement notes.
     pub bends: Pattern<PitchBendEvent>,
+    /// One stable evidence record per source pitch gesture.
+    pub evidence: Vec<PitchGestureEvidence>,
+}
+
+impl OrnamentedPattern {
+    /// Realize every pitch intention against capabilities selected by the
+    /// caller.
+    ///
+    /// The callback makes channel allocation and target choice explicit. In
+    /// particular, ordinary MIDI callers must construct
+    /// [`PitchGestureTarget::midi`] with an explicit channel sharing scope.
+    pub fn realize_pitch<F>(
+        &self,
+        approximation: PitchGestureApproximation,
+        mut target_for: F,
+    ) -> Result<RealizedOrnamentPitch, PitchGestureError>
+    where
+        F: FnMut(&PitchGesture) -> Result<PitchGestureTarget, PitchGestureError>,
+    {
+        let mut bends = Vec::new();
+        let mut evidence = Vec::with_capacity(self.pitch_gestures.len());
+        for gesture in &self.pitch_gestures {
+            let target = target_for(gesture)?;
+            let realized = gesture.realize(&target, approximation)?;
+            let (gesture_bends, gesture_evidence) = realized.into_parts();
+            bends.extend(gesture_bends);
+            evidence.push(gesture_evidence);
+        }
+        bends.sort_by_key(|event| {
+            (
+                neume_core::Event::start_tick(event),
+                event.channel(),
+                event.value(),
+            )
+        });
+        Ok(RealizedOrnamentPitch {
+            bends: Pattern::from_events(bends, format!("{}:ornament:bends", self.notes.name)),
+            evidence,
+        })
+    }
 }
 
 /// Expand one ornament family over every host event in `pattern`.
 ///
-/// The result directly reuses `PitchBendEvent`; callers can route `bends`
-/// through `neume-rt` alongside the note pattern without translating through
-/// an ornament-specific runtime representation.
+/// The result retains continuous pitch meaning. A target adapter can later
+/// sample it without forcing MIDI constraints into ornament semantics.
 ///
 /// # Errors
 ///
@@ -48,33 +97,27 @@ pub fn realize_ornament_pattern(
         });
     }
     let mut notes = Vec::new();
-    let mut bends = Vec::new();
+    let mut pitch_gestures = Vec::new();
     for host in pattern.events() {
         let gesture = registry
             .realize(family, host, params, tuning, ppq)
             .expect("family presence was checked");
-        bends.extend(OrnamentRegistry::chronological_bends(&gesture));
+        pitch_gestures.extend(OrnamentRegistry::chronological_pitch_gestures(&gesture));
         notes.extend(gesture.notes);
     }
     notes.sort_by_key(|event| (neume_core::Event::start_tick(event), event.pitch()));
-    bends.sort_by_key(|event| {
-        (
-            neume_core::Event::start_tick(event),
-            event.channel(),
-            event.value(),
-        )
-    });
+    pitch_gestures.sort_by_key(PitchGesture::start_tick);
     Ok(OrnamentedPattern {
         notes: Pattern::from_events(notes, pattern.name.clone()),
-        bends: Pattern::from_events(bends, format!("{}:{family}:bends", pattern.name)),
+        pitch_gestures,
     })
 }
 
 /// Registry transform `ornament(:family, :tuning?, params...)`.
 ///
 /// Parameter arguments may be `(name, value)` tuples. Numeric positional
-/// arguments map to `depth`, `rate`, `steps`, and `bend_range`, in that order.
-/// The complete bend stream is available through
+/// arguments map to `depth` and `rate`, in that order. The continuous pitch
+/// stream is available through
 /// [`realize_ornament_pattern`]; the trait result is its discrete note pattern.
 pub struct Ornament;
 
@@ -154,7 +197,7 @@ fn parse_params(
     offset: usize,
     transform: &str,
 ) -> Result<Vec<(String, f64)>, PatternTransformError> {
-    const POSITIONAL_NAMES: &[&str] = &["depth", "rate", "steps", "bend_range"];
+    const POSITIONAL_NAMES: &[&str] = &["depth", "rate"];
     args.iter()
         .enumerate()
         .map(|(index, argument)| match argument {
@@ -233,7 +276,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(realized.notes.len(), 1);
-        assert!(realized.bends.events().iter().any(|bend| bend.value() != 0));
+        assert_eq!(realized.pitch_gestures.len(), 1);
+        let target =
+            PitchGestureTarget::built_in_synth(0, neume_core::PitchBendRange::new(2.0).unwrap())
+                .unwrap();
+        let pitch = realized
+            .realize_pitch(
+                PitchGestureApproximation::new(16, neume_core::PitchRangeOverflow::Reject).unwrap(),
+                |_| Ok(target.clone()),
+            )
+            .unwrap();
+        assert!(pitch.bends.events().iter().any(|bend| bend.value() != 0));
+        assert_eq!(pitch.evidence.len(), 1);
     }
 
     #[test]

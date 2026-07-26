@@ -19,8 +19,9 @@ use std::sync::Arc;
 use neume_cat::instances::sieve::Sieve;
 use neume_core::ticks::{Meter, Ticks};
 use neume_core::{
-    CycleForm, MidiEvent, Pattern, PitchBendEvent, RhythmicContext, SignalSpec, StrokeClass,
-    TickRange,
+    CycleForm, MidiEvent, Pattern, PitchBendEvent, PitchBendRange, PitchGestureApproximation,
+    PitchGestureEvidence, PitchGestureTarget, PitchRangeOverflow, RhythmicContext, SignalSpec,
+    StrokeClass, TickRange,
 };
 use neume_pattern_transform::StrokeBinding;
 use neume_pattern_transform::registry::{PatternTransformArg, PatternTransformContext};
@@ -44,7 +45,8 @@ use crate::schedule_boundary::{
 };
 
 const DISTRIBUTION_WEIGHT_GRID: f64 = (1_u64 << 32) as f64;
-const ORNAMENT_POSITIONAL_NAMES: &[&str] = &["depth", "rate", "steps", "bend_range"];
+const ORNAMENT_POSITIONAL_NAMES: &[&str] = &["depth", "rate"];
+const ORNAMENT_GESTURE_SAMPLES: u16 = 32;
 const PROBABILITY_WEIGHT_GRID: u64 = 1_u64 << 32;
 const SIGNAL_CYCLE_TICKS: Ticks = 1_000_000;
 const TEMPER_BETA_SCALE: u64 = 1_000_000;
@@ -1095,6 +1097,9 @@ pub struct Schedule {
     /// patterns lets MIDI and live backends interleave both streams without
     /// inventing an ornament-specific runtime event.
     pub pitch_bends: BTreeMap<String, Pattern<PitchBendEvent>>,
+    /// Voice name -> stable evidence for each target-specific ornament pitch
+    /// realization.
+    pub pitch_gesture_evidence: BTreeMap<String, Vec<PitchGestureEvidence>>,
     /// Section plans in source order.
     pub sections: Vec<SectionPlan>,
     /// `@key 'C minor'` (free-form string). Empty when absent.
@@ -1452,6 +1457,8 @@ struct PatternEnv<'a> {
     transform_trace: &'a RefCell<Vec<TransformApplicationTrace>>,
     /// Pitch bends emitted by tuning-aware ornament transforms.
     pitch_bends: &'a RefCell<BTreeMap<String, Pattern<PitchBendEvent>>>,
+    /// Auditable evidence paired with `pitch_bends`.
+    pitch_gesture_evidence: &'a RefCell<BTreeMap<String, Vec<PitchGestureEvidence>>>,
     /// Exact finite distributions introduced by earlier `let` declarations.
     distributions: &'a BTreeMap<String, Mass<i64>>,
     /// Named sequential stochastic processes introduced by `markov`.
@@ -2021,6 +2028,7 @@ fn eval_pattern_expr(
                 registry: env.registry,
                 transform_trace: env.transform_trace,
                 pitch_bends: env.pitch_bends,
+                pitch_gesture_evidence: env.pitch_gesture_evidence,
                 distributions: env.distributions,
                 markov_chains: env.markov_chains,
                 sieves: env.sieves,
@@ -2059,6 +2067,7 @@ fn eval_pattern_expr(
                             registry: env.registry,
                             transform_trace: env.transform_trace,
                             pitch_bends: env.pitch_bends,
+                            pitch_gesture_evidence: env.pitch_gesture_evidence,
                             distributions: env.distributions,
                             markov_chains: env.markov_chains,
                             sieves: env.sieves,
@@ -2088,6 +2097,7 @@ fn eval_pattern_expr(
                             registry: env.registry,
                             transform_trace: env.transform_trace,
                             pitch_bends: env.pitch_bends,
+                            pitch_gesture_evidence: env.pitch_gesture_evidence,
                             distributions: env.distributions,
                             markov_chains: env.markov_chains,
                             sieves: env.sieves,
@@ -2240,6 +2250,7 @@ fn apply_transform(
             registry: env.registry,
             transform_trace: env.transform_trace,
             pitch_bends: env.pitch_bends,
+            pitch_gesture_evidence: env.pitch_gesture_evidence,
             distributions: env.distributions,
             markov_chains: env.markov_chains,
             sieves: env.sieves,
@@ -2577,12 +2588,33 @@ fn apply_transform(
             detail: error.to_string(),
             span: error_span,
         })?;
+        let approximation =
+            PitchGestureApproximation::new(ORNAMENT_GESTURE_SAMPLES, PitchRangeOverflow::Reject)
+                .expect("the scheduler's ornament approximation is valid");
+        let pitch = realized
+            .realize_pitch(approximation, |gesture| {
+                PitchGestureTarget::built_in_synth(
+                    gesture.source_channel(),
+                    PitchBendRange::new(2.0)
+                        .expect("the built-in synth's bend range is valid"),
+                )
+            })
+            .map_err(|error| ScheduleError::PatternTransformError {
+                transform: func.to_owned(),
+                detail: error.to_string(),
+                span: error_span,
+            })?;
         record_transform_application(env, func, args, kwargs, seed_override);
         env.pitch_bends
             .borrow_mut()
             .entry(env.voice_name.clone())
-            .and_modify(|existing| *existing = existing.merge(&realized.bends))
-            .or_insert(realized.bends);
+            .and_modify(|existing| *existing = existing.merge(&pitch.bends))
+            .or_insert(pitch.bends);
+        env.pitch_gesture_evidence
+            .borrow_mut()
+            .entry(env.voice_name.clone())
+            .or_default()
+            .extend(pitch.evidence);
         return Ok((realized.notes, span));
     }
     if let Some(_transform) = registry.get(func) {
@@ -3113,6 +3145,7 @@ fn eval_pattern_expr_with_extra_bindings(
         registry: base.registry,
         transform_trace: base.transform_trace,
         pitch_bends: base.pitch_bends,
+        pitch_gesture_evidence: base.pitch_gesture_evidence,
         distributions: base.distributions,
         markov_chains: base.markov_chains,
         sieves: base.sieves,
@@ -4315,6 +4348,8 @@ fn schedule_impl_traced_with_registry(
     let mut modulations: BTreeMap<String, ModulationPlan> = BTreeMap::new();
     let transform_trace = RefCell::new(Vec::new());
     let pitch_bends = RefCell::new(BTreeMap::<String, Pattern<PitchBendEvent>>::new());
+    let pitch_gesture_evidence =
+        RefCell::new(BTreeMap::<String, Vec<PitchGestureEvidence>>::new());
     // `bus name @ ch=N : ...` declarations set the zero-based MIDI
     // channel voices on that bus play on. Building this map up front
     // (from every `Stmt::BusDecl`'s `ch` attribute) lets the export
@@ -4474,6 +4509,7 @@ fn schedule_impl_traced_with_registry(
                     registry,
                     transform_trace: &transform_trace,
                     pitch_bends: &pitch_bends,
+                    pitch_gesture_evidence: &pitch_gesture_evidence,
                     distributions: &distributions,
                     markov_chains: &markov_chains,
                     sieves: &sieves,
@@ -4526,6 +4562,7 @@ fn schedule_impl_traced_with_registry(
                     registry,
                     transform_trace: &transform_trace,
                     pitch_bends: &pitch_bends,
+                    pitch_gesture_evidence: &pitch_gesture_evidence,
                     distributions: &distributions,
                     markov_chains: &markov_chains,
                     sieves: &sieves,
@@ -4568,6 +4605,7 @@ fn schedule_impl_traced_with_registry(
                     registry,
                     transform_trace: &transform_trace,
                     pitch_bends: &pitch_bends,
+                    pitch_gesture_evidence: &pitch_gesture_evidence,
                     distributions: &distributions,
                     markov_chains: &markov_chains,
                     sieves: &sieves,
@@ -4635,6 +4673,7 @@ fn schedule_impl_traced_with_registry(
                     registry,
                     transform_trace: &transform_trace,
                     pitch_bends: &pitch_bends,
+                    pitch_gesture_evidence: &pitch_gesture_evidence,
                     distributions: &distributions,
                     markov_chains: &markov_chains,
                     sieves: &sieves,
@@ -4797,6 +4836,7 @@ fn schedule_impl_traced_with_registry(
 
     let transform_applications = transform_trace.into_inner();
     let pitch_bends = pitch_bends.into_inner();
+    let pitch_gesture_evidence = pitch_gesture_evidence.into_inner();
     let mut tempo_directives = BTreeMap::<String, Vec<neume_core::TempoDirective>>::new();
     for application in &transform_applications {
         if application.transform == "irama"
@@ -4859,6 +4899,7 @@ fn schedule_impl_traced_with_registry(
         voices,
         materializations: scheduled_materializations,
         pitch_bends,
+        pitch_gesture_evidence,
         sections,
         key,
         scale,
@@ -6158,6 +6199,12 @@ mod tests {
             neume_core::Event::start_tick(&pair[0]) <= neume_core::Event::start_tick(&pair[1])
         }));
         assert!(bends.events().iter().all(|bend| bend.channel() == 0));
+        let evidence = &rendered.pitch_gesture_evidence["alap"];
+        assert_eq!(evidence.len(), 2);
+        assert!(evidence.iter().all(|item| {
+            item.target_kind() == neume_core::PitchGestureTargetKind::BuiltInSynth
+                && !item.clipped()
+        }));
     }
 
     #[test]

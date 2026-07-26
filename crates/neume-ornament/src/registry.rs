@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use neume_core::articulation::{Articulation, EventDecoration, OrnamentGesture};
-use neume_core::{MidiEvent, PitchBendEvent};
+use neume_core::{MidiEvent, PitchGesture};
 use neume_synth::TuningTable;
 
 use crate::BuiltinOrnament;
@@ -140,18 +140,18 @@ impl OrnamentRegistry {
             .fold(OrnamentGesture::empty(), OrnamentGesture::merge)
     }
 
-    /// Interleave a gesture's bend stream into runtime-ready chronological
-    /// order. Simultaneous bends preserve their realization order.
+    /// Put continuous pitch intentions into chronological semantic order.
+    /// Simultaneous gestures preserve realization order.
     #[must_use]
-    pub fn chronological_bends(gesture: &OrnamentGesture) -> Vec<PitchBendEvent> {
+    pub fn chronological_pitch_gestures(gesture: &OrnamentGesture) -> Vec<PitchGesture> {
         let mut indexed = gesture
-            .bends
+            .pitch_gestures
             .iter()
-            .copied()
+            .cloned()
             .enumerate()
             .collect::<Vec<_>>();
-        indexed.sort_by_key(|(index, bend)| (bend.start_tick(), *index));
-        indexed.into_iter().map(|(_, bend)| bend).collect()
+        indexed.sort_by_key(|(index, pitch)| (pitch.start_tick(), *index));
+        indexed.into_iter().map(|(_, pitch)| pitch).collect()
     }
 }
 
@@ -188,7 +188,7 @@ mod tests {
         ] {
             let gesture = registry.realize_articulation(&articulation, &host(), &tuning, 480);
             assert!(
-                gesture.notes.len() >= 2 || !gesture.bends.is_empty(),
+                gesture.notes.len() >= 2 || !gesture.pitch_gestures.is_empty(),
                 "{articulation:?} remained inert"
             );
         }

@@ -1,7 +1,10 @@
 use std::f64::consts::TAU;
 
 use neume_core::articulation::OrnamentGesture;
-use neume_core::{Event, MidiEvent, PitchBendEvent, Ticks};
+use neume_core::{
+    Event, MidiEvent, PitchCurveInterpolation, PitchGesture, PitchGestureCurve, PitchGesturePoint,
+    Ticks,
+};
 use neume_synth::TuningTable;
 
 use crate::OrnamentRealize;
@@ -153,33 +156,27 @@ fn kampita(
 ) -> OrnamentGesture {
     let depth = parameter(params, "depth", 1.0);
     let rate = parameter(params, "rate", 5.0).abs().max(0.25);
-    let bend_range = parameter(params, "bend_range", 2.0).abs().max(0.000_1) as f32;
     let duration = host.duration_ticks().max(1);
     // At 120 BPM there are `2 * ppq` ticks per second. Quarter-cycle
     // sampling lands exactly on both sinusoidal peaks.
     let quarter_cycles =
         ((duration as f64 * rate * 4.0 / (f64::from(ppq.max(1)) * 2.0)).round() as u32).max(4);
     let semitone_depth = degree_semitones(host, tuning, depth).abs();
-    let mut bends = Vec::with_capacity(quarter_cycles as usize + 2);
-    for index in 0..=quarter_cycles {
-        let tick = host.start_tick() + duration * Ticks::from(index) / Ticks::from(quarter_cycles);
-        let phase = f64::from(index) * TAU / 4.0;
-        let semitones = phase.sin() * semitone_depth;
-        bends.push(PitchBendEvent::from_semitones(
-            tick,
-            0,
-            semitones as f32,
-            bend_range,
-            host.channel(),
-        ));
-    }
-    bends.push(PitchBendEvent::neutral(
-        Event::end_tick(host),
-        host.channel(),
-    ));
+    let points = (0..=quarter_cycles)
+        .map(|index| {
+            let phase = index as f32 / quarter_cycles as f32;
+            let angle = f64::from(index) * TAU / 4.0;
+            PitchGesturePoint::new(phase, (angle.sin() * semitone_depth) as f32)
+                .expect("ornament parameters produce finite pitch points")
+        })
+        .collect::<Vec<_>>();
+    let curve = PitchGestureCurve::new(points, PitchCurveInterpolation::Smooth)
+        .expect("kampita points cover normalized time");
+    let pitch = PitchGesture::new(host.start_tick(), duration, host.channel(), curve)
+        .expect("host timing and channel are validated");
     OrnamentGesture {
         notes: vec![*host],
-        bends,
+        pitch_gestures: vec![pitch],
     }
 }
 
@@ -190,30 +187,24 @@ fn directed_glide(
     into_host: bool,
 ) -> OrnamentGesture {
     let depth = parameter(params, "depth", 1.0);
-    let steps = parameter(params, "steps", 12.0).round().clamp(2.0, 128.0) as u32;
-    let bend_range = parameter(params, "bend_range", 2.0).abs().max(0.000_1) as f32;
     let offset = degree_semitones(host, tuning, depth) as f32;
     let (from, to) = if into_host {
         (-offset, 0.0)
     } else {
         (0.0, offset)
     };
-    let mut bends = PitchBendEvent::glide(
+    let curve =
+        PitchGestureCurve::smooth(from, to).expect("tuning-relative glide endpoints are finite");
+    let pitch = PitchGesture::new(
         host.start_tick(),
-        host.duration_ticks(),
-        from,
-        to,
-        bend_range,
-        steps,
+        host.duration_ticks().max(1),
         host.channel(),
-    );
-    bends.push(PitchBendEvent::neutral(
-        Event::end_tick(host),
-        host.channel(),
-    ));
+        curve,
+    )
+    .expect("host timing and channel are validated");
     OrnamentGesture {
         notes: vec![*host],
-        bends,
+        pitch_gestures: vec![pitch],
     }
 }
 
@@ -221,7 +212,7 @@ fn murki(host: &MidiEvent, params: &[(String, f64)], tuning: &TuningTable) -> Or
     let depth = parameter(params, "depth", 1.0).abs();
     OrnamentGesture {
         notes: partitioned_notes(host, &[-depth, depth, 0.0], tuning),
-        bends: Vec::new(),
+        pitch_gestures: Vec::new(),
     }
 }
 
@@ -245,7 +236,7 @@ fn kan(host: &MidiEvent, params: &[(String, f64)], tuning: &TuningTable) -> Orna
                 host.pitch(),
             ),
         ],
-        bends: Vec::new(),
+        pitch_gestures: Vec::new(),
     }
 }
 
@@ -257,7 +248,7 @@ fn trill(host: &MidiEvent, params: &[(String, f64)], tuning: &TuningTable) -> Or
         .collect::<Vec<_>>();
     OrnamentGesture {
         notes: partitioned_notes(host, &degrees, tuning),
-        bends: Vec::new(),
+        pitch_gestures: Vec::new(),
     }
 }
 
@@ -265,7 +256,7 @@ fn turn(host: &MidiEvent, params: &[(String, f64)], tuning: &TuningTable) -> Orn
     let depth = parameter(params, "depth", 1.0).abs();
     OrnamentGesture {
         notes: partitioned_notes(host, &[depth, 0.0, -depth, 0.0], tuning),
-        bends: Vec::new(),
+        pitch_gestures: Vec::new(),
     }
 }
 
@@ -273,7 +264,7 @@ fn mordent(host: &MidiEvent, params: &[(String, f64)], tuning: &TuningTable) -> 
     let depth = parameter(params, "depth", 1.0).abs();
     OrnamentGesture {
         notes: partitioned_notes(host, &[0.0, -depth, 0.0], tuning),
-        bends: Vec::new(),
+        pitch_gestures: Vec::new(),
     }
 }
 
@@ -295,17 +286,11 @@ fn sigimsae(
     );
     let slide = directed_glide(
         &release_host,
-        &[
-            ("depth".to_owned(), depth * release),
-            (
-                "bend_range".to_owned(),
-                parameter(params, "bend_range", 2.0),
-            ),
-        ],
+        &[("depth".to_owned(), depth * release)],
         tuning,
         false,
     );
-    gesture.bends.extend(slide.bends);
+    gesture.pitch_gestures.extend(slide.pitch_gestures);
     gesture.notes = vec![*host];
     gesture
 }
@@ -315,7 +300,7 @@ fn ma(host: &MidiEvent, params: &[(String, f64)]) -> OrnamentGesture {
     let duration = ((host.duration_ticks() as f64 * sounding).round() as Ticks).max(1);
     OrnamentGesture {
         notes: vec![Event::with_timing(host, host.start_tick(), duration)],
-        bends: Vec::new(),
+        pitch_gestures: Vec::new(),
     }
 }
 
@@ -341,14 +326,13 @@ mod tests {
             &tuning,
             480,
         );
-        let expected = PitchBendEvent::from_semitones(0, 0, 0.902_25, 2.0, 0).value();
+        let expected = 0.902_25_f32;
         let peak = gesture
-            .bends
+            .pitch_gestures
             .iter()
-            .map(PitchBendEvent::value)
-            .max()
-            .unwrap();
-        assert_eq!(peak, expected);
+            .map(|pitch| pitch.curve().peak_semitones())
+            .fold(0.0, f32::max);
+        assert!((peak - expected).abs() < 0.000_1);
     }
 
     #[test]
