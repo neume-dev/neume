@@ -80,6 +80,51 @@ neume --version
 neume-tui --version
 ```
 
+## Install the Python wheel
+
+Python wheels are the canonical distribution for notebooks and Python
+applications. Neume requires Python 3.10 or newer and uses the Python 3.10
+stable ABI.
+
+Create an isolated environment, then install the prerelease version you intend
+to use:
+
+```text
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install --pre "neume==0.1.0"
+```
+
+On Windows PowerShell, activate with:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+Verify that Python loaded the installed wheel rather than a source checkout:
+
+```text
+python -c "import neume; print(neume.__file__)"
+python -c "from importlib.metadata import version; print(version('neume'))"
+```
+
+Release construction builds and installs wheels on Linux x86-64, macOS
+universal2, and Windows x86-64. A macOS universal wheel supports both Intel and
+Apple silicon.
+
+For binding development from a checkout, use Maturin instead:
+
+```text
+python -m pip install "maturin>=1.8,<2"
+maturin develop -m crates/neume-py/Cargo.toml
+python -m pytest crates/neume-py/tests
+```
+
+Do not use a development install as evidence that a release wheel is complete.
+The release workflow tests imports and the Python suite against installed
+artifacts.
+
 ## Shell completions and manual pages
 
 After installing the `neume` binary, generate completions for your shell on
@@ -117,8 +162,15 @@ Plays the four-minute microhouse track through your default audio output. Press 
 - **`linker error: unable to find framework CoreAudio`** on macOS: install Xcode command-line tools via `xcode-select --install`.
 - **`alsa: cannot open default device`** on Linux: install `libasound2-dev` and ensure your user is in the `audio` group.
 - **Build fails inside a panproto crate**: typically a tree-sitter ABI mismatch. Clean and rebuild with `cargo clean && cargo build --release`.
+- **`pip` cannot find a matching wheel**: confirm that Python is at least 3.10
+  and that the platform is Linux x86-64, macOS Intel or Apple silicon, or
+  Windows x86-64.
+- **Python imports the checkout**: leave the repository directory and print
+  `neume.__file__` again. Remove stale editable installs from the environment.
 
 ## See also
 
 - [Tutorial: your first sound](../tutorials/01-first-sound.md)
 - [Reference: CLI](../reference/cli.md)
+- [Upgrade a prerelease installation](./upgrade-prerelease.md)
+- [Install the VS Code extension](./install-vscode-extension.md)
