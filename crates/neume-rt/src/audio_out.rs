@@ -265,7 +265,7 @@ impl AudioSink {
         let stream_failed_err = stream_failed.clone();
         let telemetry_err = telemetry.clone();
         let err_fn = move |err: cpal::StreamError| {
-            note_stream_error(&err, &stream_failed_err, &telemetry_err)
+            note_stream_error(&err, &stream_failed_err, &telemetry_err);
         };
 
         let stream = match format {
@@ -704,7 +704,7 @@ mod tests {
         assert!(overloaded > light);
 
         telemetry.publish_callback_time(Duration::ZERO, 0, 0);
-        assert_eq!(telemetry.snapshot().cpu_load, overloaded);
+        assert_eq!(telemetry.snapshot().cpu_load.to_bits(), overloaded.to_bits());
     }
 
     #[test]
