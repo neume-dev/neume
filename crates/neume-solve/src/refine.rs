@@ -499,6 +499,62 @@ pub fn solve_chain_with_context(
     }
 }
 
+/// Return the first complete chain admitted by the seed registries and flat
+/// rhythmic context.
+///
+/// This is the bounded counterpart to [`solve_chain`]. It preserves the same
+/// deterministic search order and conflict-locality backtracking, but stops
+/// as soon as one complete descendant chain is available.
+///
+/// # Errors
+///
+/// Returns the same construction, search, and inconsistency errors carried by
+/// an item of [`solve_chain`].
+pub fn solve_first_chain(problem: &RefinementProblem) -> Result<ChainSolution, RefineError> {
+    solve_first_chain_from_domains(
+        problem,
+        &FlatRhythm,
+        &InterfaceBindingRegistry::with_seed_bindings(),
+        &ElaborationRuleRegistry::with_seed_rules(),
+    )
+}
+
+/// Return the first complete chain using caller-supplied rhythmic context and
+/// registries.
+///
+/// Unlike `solve_chain_from_domains(...).next()`, this function does not
+/// exhaust every root assignment and descendant before exposing its result.
+///
+/// # Errors
+///
+/// Returns construction, search-plan, or inconsistency diagnostics from the
+/// first-solution traversal.
+pub fn solve_first_chain_from_domains(
+    problem: &RefinementProblem,
+    rhythm: &dyn RhythmicContext,
+    bindings: &InterfaceBindingRegistry,
+    rules: &ElaborationRuleRegistry,
+) -> Result<ChainSolution, RefineError> {
+    solve_first_chain_owned(problem, None, rhythm, bindings, rules)
+}
+
+/// Return the first complete chain using caller-supplied harmonic and rhythmic
+/// contexts and registries.
+///
+/// # Errors
+///
+/// Returns construction, search-plan, or inconsistency diagnostics from the
+/// first-solution traversal.
+pub fn solve_first_chain_with_context(
+    problem: &RefinementProblem,
+    harmonic: &dyn HarmonicContext,
+    rhythm: &dyn RhythmicContext,
+    bindings: &InterfaceBindingRegistry,
+    rules: &ElaborationRuleRegistry,
+) -> Result<ChainSolution, RefineError> {
+    solve_first_chain_owned(problem, Some(harmonic), rhythm, bindings, rules)
+}
+
 /// Convert all retained refinement levels to a generated hierarchy.
 ///
 /// Each elaborated parent is represented by a stable `parent-slot` node whose
@@ -624,6 +680,158 @@ struct ParentFact {
     pitch: u16,
     velocity: u8,
     channel: u8,
+}
+
+fn solve_first_chain_owned(
+    problem: &RefinementProblem,
+    harmonic: Option<&dyn HarmonicContext>,
+    rhythm: &dyn RhythmicContext,
+    bindings: &InterfaceBindingRegistry,
+    rules: &ElaborationRuleRegistry,
+) -> Result<ChainSolution, RefineError> {
+    let Some(root) = problem.levels.first() else {
+        return Err(RefineError::EmptyChain);
+    };
+    let TemplateSource::Explicit(template) = &root.template else {
+        return Err(RefineError::ElaboratedRoot);
+    };
+    let root_csp = build_csp(
+        template,
+        &root.constraints,
+        0,
+        harmonic,
+        rhythm,
+        &BTreeMap::new(),
+    )?;
+    let mut last_failure = None;
+    let mut locality: Option<(Assignment, BTreeSet<ParentSlotId>)> = None;
+    let solution = Engine::find_map(&root_csp, &root.plan, rhythm, |assignment| {
+        if let Some((anchor, blame)) = &locality
+            && !same_outside_blame(template, anchor, &assignment, blame)
+        {
+            return None;
+        }
+        let attempted_assignment = assignment.clone();
+        let root_solution = LevelSolution {
+            pattern: root_csp.realize(&assignment),
+            assignment,
+            template: template.clone(),
+            parent_groups: BTreeMap::new(),
+            parent_children: BTreeMap::new(),
+            elaborations: BTreeMap::new(),
+        };
+        match descend_first(
+            problem,
+            1,
+            vec![root_solution],
+            harmonic,
+            rhythm,
+            bindings,
+            rules,
+        ) {
+            Ok(solution) => Some(solution),
+            Err(error) => {
+                if let Some(blame) = error_blame(&error)
+                    && locality.is_none()
+                {
+                    locality = Some((attempted_assignment, blame.clone()));
+                }
+                last_failure = Some(error);
+                None
+            }
+        }
+    })
+    .map_err(|source| RefineError::Search { level: 0, source })?;
+
+    solution.ok_or_else(|| {
+        last_failure.unwrap_or(RefineError::Inconsistent {
+            level: 0,
+            blame: BTreeSet::new(),
+            redecided: BTreeSet::new(),
+        })
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn descend_first(
+    problem: &RefinementProblem,
+    level_index: usize,
+    solved: Vec<LevelSolution>,
+    harmonic: Option<&dyn HarmonicContext>,
+    rhythm: &dyn RhythmicContext,
+    bindings: &InterfaceBindingRegistry,
+    rules: &ElaborationRuleRegistry,
+) -> Result<ChainSolution, RefineError> {
+    if level_index == problem.levels.len() {
+        return Ok(ChainSolution { levels: solved });
+    }
+    let parent = solved.last().expect("root solution is retained");
+    let facts = parent_facts(&parent.template, &parent.assignment)?;
+    let level = &problem.levels[level_index];
+    let materializations = materialize_level(
+        &parent.assignment,
+        &facts,
+        level,
+        level_index,
+        harmonic,
+        rhythm,
+        bindings,
+        rules,
+    )?;
+    let mut last_failure = None;
+    for materialized in materializations {
+        let mut locality: Option<(Assignment, BTreeSet<ParentSlotId>)> = None;
+        let template = materialized.csp.template().clone();
+        let solution = Engine::find_map(&materialized.csp, &level.plan, rhythm, |assignment| {
+            if let Some((anchor, blame)) = &locality
+                && !same_outside_blame(&template, anchor, &assignment, blame)
+            {
+                return None;
+            }
+            let attempted_assignment = assignment.clone();
+            let mut branch = solved.clone();
+            branch.push(LevelSolution {
+                pattern: materialized.csp.realize(&assignment),
+                parent_groups: group_events(&template, &assignment, &materialized.child_to_parent),
+                assignment,
+                template: template.clone(),
+                parent_children: materialized.parent_children.clone(),
+                elaborations: materialized.elaborations.clone(),
+            });
+            match descend_first(
+                problem,
+                level_index + 1,
+                branch,
+                harmonic,
+                rhythm,
+                bindings,
+                rules,
+            ) {
+                Ok(solution) => Some(solution),
+                Err(error) => {
+                    if let Some(blame) = error_blame(&error)
+                        && locality.is_none()
+                    {
+                        locality = Some((attempted_assignment, blame.clone()));
+                    }
+                    last_failure = Some(error);
+                    None
+                }
+            }
+        })
+        .map_err(|source| RefineError::Search {
+            level: level_index,
+            source,
+        })?;
+        if let Some(solution) = solution {
+            return Ok(solution);
+        }
+    }
+    Err(last_failure.unwrap_or(RefineError::Inconsistent {
+        level: level_index,
+        blame: BTreeSet::new(),
+        redecided: BTreeSet::new(),
+    }))
 }
 
 fn solve_chain_owned(
@@ -1595,6 +1803,31 @@ mod tests {
         let solution = solve_chain(&problem).next().unwrap().unwrap();
         assert_eq!(solution.levels[0].assignment[&VarId(0)], 61);
         assert_eq!(solution.levels[0].assignment[&VarId(1)], 67);
+    }
+
+    #[test]
+    fn first_chain_matches_exhaustive_order_and_backtracks_across_descendants() {
+        let problem = two_level(
+            [60, 61],
+            vec![
+                ConstraintInstance::AllowedTable {
+                    vars: vec![VarId(0)],
+                    tuples: vec![vec![61]],
+                },
+                ConstraintInstance::AllowedTable {
+                    vars: vec![VarId(1)],
+                    tuples: vec![vec![61]],
+                },
+                ConstraintInstance::AllowedTable {
+                    vars: vec![VarId(3)],
+                    tuples: vec![vec![67]],
+                },
+            ],
+        );
+        let exhaustive = solve_chain(&problem).next().unwrap().unwrap();
+        let first = solve_first_chain(&problem).unwrap();
+        assert_eq!(first.levels[0].assignment, exhaustive.levels[0].assignment);
+        assert_eq!(first.levels[1].assignment, exhaustive.levels[1].assignment);
     }
 
     #[test]

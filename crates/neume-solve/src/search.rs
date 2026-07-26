@@ -138,6 +138,70 @@ impl<'p> Engine<'p> {
         })
     }
 
+    /// Traverse assignments in the plan's deterministic order until `map`
+    /// accepts one.
+    ///
+    /// Depth-first plans stop the search tree immediately when `map` returns
+    /// `Some`. Policies whose meaning requires a global pass (currently
+    /// branch-and-bound, restart, and limited-discrepancy search) retain their
+    /// complete interpreter and then visit its ordered results. This gives
+    /// callers such as hierarchical refinement a true backtracking
+    /// first-solution path without weakening the exhaustive [`Engine::new`]
+    /// contract.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same plan-validation and objective-evaluation errors as
+    /// [`Engine::new`].
+    pub fn find_map<T>(
+        csp: &'p ScoreCsp,
+        plan: &'p SearchPlan,
+        rhythm: &'p dyn RhythmicContext,
+        mut map: impl FnMut(Assignment) -> Option<T>,
+    ) -> Result<Option<T>, SearchError> {
+        validate_plan(plan)?;
+        if !matches!(plan.explore, Explore::Dfs { .. }) {
+            let mut engine = Self::new(csp, plan, rhythm)?;
+            return Ok(Iterator::find_map(&mut engine, map));
+        }
+
+        let mut store = csp.domains().clone();
+        let mut failure_weights = vec![1_u64; csp.propagators().len()];
+        if propagate_fixpoint(csp.propagators(), &mut store).is_err() {
+            return Ok(None);
+        }
+        let mut rng = ChaCha8Rng::seed_from_u64(plan.seed.unwrap_or_default());
+        Ok(dfs_find_map(
+            &DfsContext {
+                csp,
+                plan,
+                rhythm,
+                propagators: csp.propagators(),
+            },
+            &mut store,
+            &mut rng,
+            &mut failure_weights,
+            &mut map,
+        ))
+    }
+
+    /// Return the first assignment in the plan's deterministic order.
+    ///
+    /// Unlike `Engine::new(...).next()`, a depth-first plan does not enumerate
+    /// the remainder of the search tree before returning.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same plan-validation and objective-evaluation errors as
+    /// [`Engine::new`].
+    pub fn first(
+        csp: &'p ScoreCsp,
+        plan: &'p SearchPlan,
+        rhythm: &'p dyn RhythmicContext,
+    ) -> Result<Option<Assignment>, SearchError> {
+        Self::find_map(csp, plan, rhythm, Some)
+    }
+
     /// Variable selected at the root after initial propagation.
     #[must_use]
     pub const fn root_variable(&self) -> Option<VarId> {
@@ -301,6 +365,62 @@ fn dfs(
         }
         store.undo_to(mark);
     }
+}
+
+fn dfs_find_map<T>(
+    context: &DfsContext<'_>,
+    store: &mut DomStore,
+    rng: &mut ChaCha8Rng,
+    failure_weights: &mut [u64],
+    map: &mut impl FnMut(Assignment) -> Option<T>,
+) -> Option<T> {
+    if let Err(error) = propagate_fixpoint(context.propagators, store) {
+        bump_failure_weight(context.propagators, failure_weights, &error.constraint);
+        return None;
+    }
+    let Some(var) = select_variable(
+        context.csp,
+        context.plan,
+        context.rhythm,
+        store,
+        failure_weights,
+    ) else {
+        if store.domains().iter().any(Dom::is_empty) {
+            return None;
+        }
+        let assignment = (0..store.len())
+            .map(VarId)
+            .map(|var| {
+                (
+                    var,
+                    store
+                        .domain(var)
+                        .is_singleton()
+                        .expect("complete nonempty store is singleton"),
+                )
+            })
+            .collect::<Assignment>();
+        return context
+            .propagators
+            .iter()
+            .all(|propagator| propagator.is_satisfied(&assignment))
+            .then(|| map(assignment))
+            .flatten();
+    };
+
+    let mut values = store.domain(var).iter().collect::<Vec<_>>();
+    order_values(context.csp, context.plan, store, var, &mut values, rng);
+    for value in values {
+        let mark = store.mark();
+        let found = store
+            .assign(var, value)
+            .then(|| dfs_find_map(context, store, rng, failure_weights, map));
+        store.undo_to(mark);
+        if let Some(Some(value)) = found {
+            return Some(value);
+        }
+    }
+    None
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -827,6 +947,25 @@ mod tests {
             let actual = set(Engine::new(&csp, &plan, &WeightByTick).unwrap());
             assert_eq!(actual, oracle);
         }
+    }
+
+    #[test]
+    fn first_assignment_matches_exhaustive_order_without_visiting_later_leaves() {
+        let csp = problem([&[60, 61, 62], &[63, 64, 65], &[66, 67, 68]], [0, 120, 240]);
+        let plan = SearchPlan::default();
+        let exhaustive_first = Engine::new(&csp, &plan, &WeightByTick)
+            .unwrap()
+            .next()
+            .unwrap();
+        let mut visited = 0;
+        let first = Engine::find_map(&csp, &plan, &WeightByTick, |assignment| {
+            visited += 1;
+            Some(assignment)
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(first, exhaustive_first);
+        assert_eq!(visited, 1);
     }
 
     #[test]

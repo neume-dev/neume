@@ -29,7 +29,7 @@ use neume_solve::{
     ElaborationRule, ElaborationRuleId, ElaborationRuleRegistry, FieldKind, InterfaceBindingId,
     InterfaceBindingRegistry, LevelSpec, PatternTemplate, PostError, RefinementProblem, ScoreCsp,
     ShapeEnum, Slot, SlotValue, TemplateSource, VarId, VarSpec, VoiceTemplate,
-    solve_chain_from_domains, to_hierarchy,
+    solve_first_chain_from_domains, to_hierarchy,
 };
 use neume_stoch::{MarkovChain, Mass, SeedLabel, SeedPath, Smoothing, StochKernel};
 use thiserror::Error;
@@ -908,14 +908,11 @@ fn eval_solve_chain_expr(
     // The existing ShapeEnum carrier orders the largest admissible
     // elaboration first while retaining every structural alternative as a
     // searched branch.
-    let chain = solve_chain_from_domains(&problem, &rhythm, &binding_registry, &rule_registry)
-        .next()
-        .ok_or_else(|| ScheduleError::Solve {
-            detail: "refinement search returned no result".to_owned(),
-        })?
-        .map_err(|error| ScheduleError::Solve {
-            detail: error.to_string(),
-        })?;
+    let chain =
+        solve_first_chain_from_domains(&problem, &rhythm, &binding_registry, &rule_registry)
+            .map_err(|error| ScheduleError::Solve {
+                detail: error.to_string(),
+            })?;
     let hierarchy = to_hierarchy(&chain);
     Ok((
         Pattern::from_events(neume_hierarchy::events(&hierarchy), env.voice_name.clone()),
