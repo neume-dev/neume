@@ -154,7 +154,6 @@ fn stmt_decoration(stmt: &Stmt) -> (&'static str, Role) {
         }
         Stmt::SectionDecl { .. } => ("▦", Role::Section),
         Stmt::LoopDecl { .. } => ("⟳", Role::Section),
-        Stmt::HarmonyDecl { .. } => ("♭", Role::Transform),
         Stmt::TransformDecl { .. } => ("~", Role::Transform),
         Stmt::UseDecl(_) | Stmt::TypeSignatureDecl { .. } | Stmt::ValueDecl { .. } => {
             ("λ", Role::Kernel)
@@ -174,7 +173,6 @@ fn stmt_label(stmt: &Stmt) -> String {
     match stmt {
         Stmt::Directive { name, .. } => format!("@{name}"),
         Stmt::TheoryDecl { axis, .. } => format!("theory {axis}"),
-        Stmt::HarmonyDecl { name, .. } => format!("harmony '{name}'"),
         Stmt::BusDecl { name, .. } => format!("bus {name}"),
         Stmt::InstrumentDecl {
             name, percussion, ..
