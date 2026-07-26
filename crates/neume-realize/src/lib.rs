@@ -26,6 +26,8 @@ use neume_transform::{TransformExpression, TransformTerm, TransformTraceStep};
 use serde::{Deserialize, Serialize};
 
 mod engine;
+mod live;
+mod materialize;
 
 pub use engine::{
     AdmissibleLiftConstraintAdapter, BoundedCandidateGenerator, CandidateGenerator,
@@ -35,6 +37,14 @@ pub use engine::{
     ProjectedConstraintPatterns, ProjectedLift, RealizationEngine, RealizationSearchResult,
     RuleSetConstraintAdapter, SearchSummary, SelectedCandidate, SelectionDerivation,
     SoftPolicyEvaluator, SoftPolicyRegistry,
+};
+pub use live::{
+    CommittedSelection, LiveRealizationError, LiveRealizationHandle, LiveRealizationSnapshot,
+    LiveRealizer,
+};
+pub use materialize::{
+    ControlPoint, ControlSignal, MaterializationDraft, MaterializationError, MaterializationPlan,
+    MaterializationRegistry, MaterializationUse, Materializer, OutputProvenance, OutputReference,
 };
 
 macro_rules! stable_name {
@@ -97,6 +107,11 @@ stable_name!(
     /// Stable registered candidate-generator name.
     CandidateGeneratorName,
     "candidate generator name"
+);
+stable_name!(
+    /// Stable registered materializer name.
+    MaterializerName,
+    "materializer name"
 );
 
 fn validate_name(kind: &'static str, value: String) -> Result<String, RealizationError> {
@@ -2950,8 +2965,9 @@ mod tests {
     use neume_structure::{
         Analysis, AnalysisAuthority, AnalysisFrameRef, AnalysisKind, AnalysisMethod,
         AnalysisOverlay, AnalysisProvenance, AnalysisSpec, AnalysisStatus, Entity, EntityKey,
-        EntityKind, FiniteInterval, ModelContextRequirements, ModelRef, MusicalContext,
-        MusicalRegion, RealizationKind, RegionSupport, SourceReference, TemporalContext, TheoryRef,
+        EntityKind, ExtensionField, ExtensionKey, ExtensionValue, FiniteInterval,
+        ModelContextRequirements, ModelRef, MusicalContext, MusicalRegion, RealizationKind,
+        RegionSupport, SourceReference, TemporalContext, TheoryRef,
     };
     use neume_transform::{
         TransformClass, TransformName, TransformSignature, TransformSort, TransformSortName,
@@ -3088,6 +3104,177 @@ mod tests {
             ),
         )
         .unwrap()
+    }
+
+    fn result_fixture() -> RealizationResult {
+        let context = context("fixture.shared-theory", 3);
+        let (abstract_diagram, abstract_id) = one_entity_diagram(&context, "abstract");
+        let (concrete, concrete_id) = one_entity_diagram(&context, "concrete");
+        let request = request_fixture(&context, &abstract_diagram, abstract_id);
+        let correspondence = CorrespondenceRecord::new(
+            &abstract_diagram,
+            &concrete,
+            [CorrespondenceBranch::new(
+                abstract_id,
+                concrete_id,
+                ExtensionPayload::new(),
+            )],
+            provenance("correspond"),
+        )
+        .unwrap();
+        let trace_step = TransformTraceStep::new(
+            request.id(),
+            request.transform().clone(),
+            [abstract_id],
+            [concrete_id],
+            PackageRef::new("fixture.package", "1").unwrap(),
+            ExtensionPayload::new(),
+        )
+        .unwrap();
+        let derivation = DerivationStep::new(
+            request.id(),
+            Vec::new(),
+            trace_step.clone(),
+            ExtensionPayload::new(),
+            provenance("derive"),
+        )
+        .unwrap();
+        let trace = ConcreteEntityTrace::new(
+            concrete_id,
+            vec![abstract_id],
+            correspondence.id(),
+            derivation.id(),
+            trace_step.id(),
+        )
+        .unwrap();
+        RealizationResult::new(
+            &request,
+            &abstract_diagram,
+            concrete,
+            correspondence,
+            [derivation],
+            [trace],
+            [EntityAssignment::new(
+                concrete_id,
+                AssignmentRole::new("instrument").unwrap(),
+                ExtensionPayload::new(),
+            )],
+            ExactCost::new(ExactQuantity::new(3, 2).unwrap()),
+            [TieBreakDiagnostic::new(
+                SoftPolicyKind::new("stable-order").unwrap(),
+                ExtensionPayload::new(),
+                ExtensionPayload::new(),
+            )],
+            provenance("result"),
+        )
+        .unwrap()
+    }
+
+    fn integer_payload(name: &str, value: i64) -> ExtensionPayload {
+        ExtensionPayload::from_fields([ExtensionField::new(
+            ExtensionKey::new(name).unwrap(),
+            ExtensionValue::Integer(value),
+        )])
+        .unwrap()
+    }
+
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+    struct FixtureEvent {
+        start: i64,
+        duration: i64,
+        degree: i64,
+    }
+
+    impl neume_core::Event for FixtureEvent {
+        fn start_tick(&self) -> i64 {
+            self.start
+        }
+
+        fn duration_ticks(&self) -> i64 {
+            self.duration
+        }
+
+        fn shift(&self, ticks: i64) -> Self {
+            Self {
+                start: self.start.saturating_add(ticks).max(0),
+                ..self.clone()
+            }
+        }
+
+        fn with_timing(&self, start_tick: i64, duration_ticks: i64) -> Self {
+            Self {
+                start: start_tick.max(0),
+                duration: duration_ticks.max(0),
+                ..self.clone()
+            }
+        }
+
+        fn event_sort_name() -> &'static str {
+            "fixture.materialized_event"
+        }
+    }
+
+    fn materialization_draft(
+        result: &RealizationResult,
+        degree: i64,
+    ) -> MaterializationDraft<FixtureEvent> {
+        let concrete_entity = result.traces()[0].concrete_entity_id();
+        let event_fingerprint = integer_payload("degree", degree);
+        let control = ControlSignal::new(
+            ExtensionKey::new("fixture.intensity").unwrap(),
+            [
+                ControlPoint::new(0, integer_payload("value", 2)),
+                ControlPoint::new(480, integer_payload("value", 5)),
+            ],
+        )
+        .unwrap();
+        MaterializationDraft {
+            pattern: neume_core::Pattern::from_events(
+                [FixtureEvent {
+                    start: 0,
+                    duration: 480,
+                    degree,
+                }],
+                "fixture",
+            ),
+            controls: vec![control],
+            provenance: vec![
+                OutputProvenance::from_result(
+                    result,
+                    OutputReference::Event(0),
+                    concrete_entity,
+                    event_fingerprint,
+                    integer_payload("register", 1),
+                )
+                .unwrap(),
+                OutputProvenance::from_result(
+                    result,
+                    OutputReference::Control(0),
+                    concrete_entity,
+                    integer_payload("control", 1),
+                    integer_payload("curve", 1),
+                )
+                .unwrap(),
+            ],
+        }
+    }
+
+    struct FixtureMaterializer {
+        name: MaterializerName,
+        degree: i64,
+    }
+
+    impl Materializer<FixtureEvent> for FixtureMaterializer {
+        fn name(&self) -> &MaterializerName {
+            &self.name
+        }
+
+        fn materialize(
+            &self,
+            result: &RealizationResult,
+        ) -> Result<MaterializationDraft<FixtureEvent>, MaterializationError> {
+            Ok(materialization_draft(result, self.degree))
+        }
     }
 
     #[test]
@@ -3291,5 +3478,86 @@ mod tests {
             result
         );
         assert_eq!(result.tie_break_diagnostics().len(), 1);
+    }
+
+    #[test]
+    fn registered_materializer_shares_one_provenance_complete_plan() {
+        let result = result_fixture();
+        let name = MaterializerName::new("fixture.materializer").unwrap();
+        let mut registry = MaterializationRegistry::new();
+        registry
+            .register(FixtureMaterializer {
+                name: name.clone(),
+                degree: 5,
+            })
+            .unwrap();
+
+        let plan = registry.materialize(&name, &result).unwrap();
+        assert_eq!(plan.pattern().events()[0].degree, 5);
+        assert_eq!(plan.controls()[0].points().len(), 2);
+        assert_eq!(plan.provenance().len(), 2);
+        assert_eq!(plan.realization_result_id(), result.id());
+        for usage in [
+            MaterializationUse::Playback,
+            MaterializationUse::OfflineRender,
+            MaterializationUse::Export,
+            MaterializationUse::Highlighting,
+        ] {
+            assert_eq!(plan.for_use(usage).id(), plan.id());
+        }
+        assert_eq!(
+            registry.materialize(&name, &result).unwrap().id(),
+            plan.id(),
+            "identical materialization must preserve plan identity"
+        );
+    }
+
+    #[test]
+    fn materialization_rejects_missing_and_duplicate_provenance() {
+        let result = result_fixture();
+        let mut missing = materialization_draft(&result, 3);
+        missing.provenance.pop();
+        assert!(matches!(
+            MaterializationPlan::new(&result, missing),
+            Err(MaterializationError::MissingProvenance {
+                output: OutputReference::Control(0)
+            })
+        ));
+
+        let mut duplicate = materialization_draft(&result, 3);
+        duplicate.provenance.push(duplicate.provenance[0].clone());
+        assert!(matches!(
+            MaterializationPlan::new(&result, duplicate),
+            Err(MaterializationError::DuplicateProvenance {
+                output: OutputReference::Event(0)
+            })
+        ));
+    }
+
+    #[test]
+    fn exact_event_fingerprint_participates_in_plan_identity() {
+        let result = result_fixture();
+        let lower = MaterializationPlan::new(&result, materialization_draft(&result, 4)).unwrap();
+        let upper = MaterializationPlan::new(&result, materialization_draft(&result, 5)).unwrap();
+        assert_ne!(lower.id(), upper.id());
+    }
+
+    #[test]
+    fn control_signals_require_strictly_increasing_points() {
+        let control = ExtensionKey::new("fixture.curve").unwrap();
+        assert!(matches!(
+            ControlSignal::new(control.clone(), []),
+            Err(MaterializationError::EmptyControlSignal)
+        ));
+        assert!(matches!(
+            ControlSignal::new(
+                control,
+                [
+                    ControlPoint::new(2, ExtensionPayload::new()),
+                    ControlPoint::new(2, ExtensionPayload::new()),
+                ],
+            ),
+            Err(MaterializationError::NonMonotoneControlSignal)
+        ));
     }
 }

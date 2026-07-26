@@ -8,7 +8,7 @@ use neume_cat::correspondence::{FiniteCorrespondenceCategory, WeightedCorrespond
 use neume_cat::realization_lift::LiftWitnessFor;
 use neume_cat::{DistributiveWeightedPathAlgebra, WeightedPathAlgebra};
 use neume_constraint::{RuleSet, Violation};
-use neume_core::{MidiEvent, Pattern};
+use neume_core::{CanonicalBytes, MidiEvent, Pattern};
 use neume_structure::{
     CapabilityName, CorrespondenceId, DiagramId, EntityId, ExtensionField, ExtensionKey,
     ExtensionPayload, ExtensionText, ExtensionValue, InstrumentDemand, MusicalDiagram,
@@ -986,12 +986,19 @@ impl NamedCost {
 /// One chosen candidate with its exact local cost breakdown.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SelectedCandidate {
+    id: RealizationId,
     request_id: RealizationId,
     candidate: GeneratedCandidate,
     local_costs: Vec<NamedCost>,
 }
 
 impl SelectedCandidate {
+    /// Return the stable identity of this selected candidate result.
+    #[must_use]
+    pub const fn id(&self) -> RealizationId {
+        self.id
+    }
+
     /// Return the request satisfied at this position.
     #[must_use]
     pub const fn request_id(&self) -> RealizationId {
@@ -1311,6 +1318,11 @@ impl RealizationEngine {
             .iter()
             .enumerate()
             .map(|(position, index)| SelectedCandidate {
+                id: selection_id(
+                    requests[position].id(),
+                    feasible_layers[position][*index].concrete.id(),
+                    feasible_layers[position][*index].correspondence.id(),
+                ),
                 request_id: requests[position].id(),
                 candidate: feasible_layers[position][*index].clone(),
                 local_costs: best.local_costs[position].clone(),
@@ -1446,6 +1458,17 @@ impl RealizationEngine {
             .get(kind)
             .ok_or_else(|| RealizationError::MissingSoftEvaluator { kind: kind.clone() })
     }
+}
+
+fn selection_id(
+    request_id: RealizationId,
+    concrete: DiagramId,
+    correspondence: CorrespondenceId,
+) -> RealizationId {
+    let mut canonical = CanonicalBytes::new();
+    canonical.push_id("concrete", concrete.semantic_id());
+    canonical.push_id("correspondence", correspondence.semantic_id());
+    RealizationId::from_parent(request_id, &canonical)
 }
 
 fn capability_violations(

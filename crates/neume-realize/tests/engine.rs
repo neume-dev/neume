@@ -1,16 +1,20 @@
 //! End-to-end bounded realization engine regressions.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use neume_realize::{
     BoundedCandidateGenerator, CandidateGeneratorName, CandidateGeneratorRegistry,
     CandidateTransition, CardinalityEvent, CardinalityOperation, ConstraintPatternProjection,
     ConstraintViolation, CorrespondenceBranch, CorrespondenceRecord, ExactCost, ExactQuantity,
     GeneratedCandidate, GeneratedLayer, HardConstraint, HardConstraintEvaluator,
-    HardConstraintKind, HardConstraintRegistry, ProjectedConstraintPatterns, RealizationAnchor,
-    RealizationEngine, RealizationPolicy, RealizationRequest, RealizationRequestSpec,
-    RuleSetConstraintAdapter, SoftPolicyEvaluator, SoftPolicyKind, SoftPolicyRegistry,
-    SoftPolicyTerm, StructuralOperation, StructuralProvenance,
+    HardConstraintKind, HardConstraintRegistry, LiveRealizationError, LiveRealizer,
+    ProjectedConstraintPatterns, RealizationAnchor, RealizationEngine, RealizationPolicy,
+    RealizationRequest, RealizationRequestSpec, RuleSetConstraintAdapter, SoftPolicyEvaluator,
+    SoftPolicyKind, SoftPolicyRegistry, SoftPolicyTerm, StructuralOperation, StructuralProvenance,
 };
 use neume_structure::{
     Analysis, AnalysisAuthority, AnalysisFrameRef, AnalysisKind, AnalysisMethod, AnalysisOverlay,
@@ -253,6 +257,44 @@ fn candidate_with_demand(
 struct MatrixCosts {
     local: BTreeMap<neume_structure::DiagramId, u64>,
     transitions: BTreeMap<(neume_structure::DiagramId, neume_structure::DiagramId), u64>,
+}
+
+#[derive(Clone)]
+struct RecordingCosts {
+    evaluations: Arc<AtomicUsize>,
+    threads: Arc<Mutex<BTreeSet<String>>>,
+}
+
+impl SoftPolicyEvaluator for RecordingCosts {
+    fn local_cost(
+        &self,
+        _request: &RealizationRequest,
+        _term: &SoftPolicyTerm,
+        _candidate: &GeneratedCandidate,
+    ) -> Result<ExactCost, neume_realize::RealizationError> {
+        self.evaluations.fetch_add(1, Ordering::Relaxed);
+        self.threads
+            .lock()
+            .unwrap()
+            .insert(thread::current().name().unwrap_or("<unnamed>").to_owned());
+        Ok(ExactCost::new(ExactQuantity::new(0, 1).unwrap()))
+    }
+
+    fn transition_cost(
+        &self,
+        _request: &RealizationRequest,
+        _term: &SoftPolicyTerm,
+        _preceding: &GeneratedCandidate,
+        _candidate: &GeneratedCandidate,
+        _transition: &CandidateTransition,
+    ) -> Result<ExactCost, neume_realize::RealizationError> {
+        self.evaluations.fetch_add(1, Ordering::Relaxed);
+        self.threads
+            .lock()
+            .unwrap()
+            .insert(thread::current().name().unwrap_or("<unnamed>").to_owned());
+        Ok(ExactCost::new(ExactQuantity::new(0, 1).unwrap()))
+    }
 }
 
 impl SoftPolicyEvaluator for MatrixCosts {
@@ -830,4 +872,121 @@ fn existing_constraint_rule_sets_are_usable_through_the_typed_adapter() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn live_realizer_searches_only_on_worker_and_freezes_identity() {
+    let abstract_context = context("fixture.live", "fixture.live.abstract", 30);
+    let target_context = context("fixture.live", "fixture.live.target", 31);
+    let (abstract_material, abstract_ids) = diagram(&abstract_context, "abstract", 1);
+    let request = request(
+        &abstract_context,
+        &target_context,
+        &abstract_material,
+        abstract_ids[0],
+        vec![hard_term()],
+        vec![soft_term()],
+        32,
+    );
+    let (concrete, concrete_ids) = diagram(&target_context, "concrete", 1);
+    let generated = candidate(
+        &request,
+        &concrete,
+        &[(abstract_ids[0], concrete_ids[0])],
+        Vec::new(),
+    );
+    let layer = GeneratedLayer::new(vec![generated], Vec::new()).unwrap();
+
+    let evaluations = Arc::new(AtomicUsize::new(0));
+    let threads = Arc::new(Mutex::new(BTreeSet::new()));
+    let mut generators = CandidateGeneratorRegistry::new();
+    generators
+        .register(
+            BoundedCandidateGenerator::new(
+                CandidateGeneratorName::new("fixture.generator").unwrap(),
+                1,
+                vec![layer],
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let mut hard = HardConstraintRegistry::new();
+    hard.register(
+        HardConstraintKind::new("playable").unwrap(),
+        RejectDiagrams(BTreeSet::new()),
+    )
+    .unwrap();
+    let mut soft = SoftPolicyRegistry::new();
+    soft.register(
+        SoftPolicyKind::new("motion").unwrap(),
+        RecordingCosts {
+            evaluations: Arc::clone(&evaluations),
+            threads: Arc::clone(&threads),
+        },
+    )
+    .unwrap();
+    let handle = LiveRealizer::new(
+        RealizationEngine::new(generators, hard, soft),
+        vec![request.clone()],
+        1,
+    )
+    .unwrap()
+    .spawn();
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let initial = loop {
+        let snapshot = handle.snapshot();
+        if snapshot.incumbent().is_some() {
+            break snapshot;
+        }
+        assert!(Instant::now() < deadline, "live worker did not publish");
+        thread::sleep(Duration::from_millis(2));
+    };
+    assert_eq!(initial.worker_searches(), 1);
+    assert_eq!(
+        *threads.lock().unwrap(),
+        BTreeSet::from(["neume-realization-worker".to_owned()])
+    );
+
+    let evaluations_before_audio = evaluations.load(Ordering::Relaxed);
+    for _ in 0..128 {
+        let _ = handle.observe_audio(1);
+    }
+    assert_eq!(
+        evaluations.load(Ordering::Relaxed),
+        evaluations_before_audio
+    );
+    assert_eq!(handle.frozen_prefix(), 1);
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let frozen = loop {
+        let snapshot = handle.snapshot();
+        if snapshot.frozen_prefix() == 1 {
+            break snapshot;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "worker did not publish freeze boundary"
+        );
+        thread::sleep(Duration::from_millis(2));
+    };
+    assert_eq!(frozen.committed().len(), 1);
+    assert_eq!(
+        frozen.committed()[0].result_id,
+        frozen.incumbent().unwrap().selected()[0].id()
+    );
+    assert!(matches!(
+        handle.replace_future(0, vec![request]),
+        Err(LiveRealizationError::EditBehindFreeze {
+            requested: 0,
+            frozen_prefix: 1
+        })
+    ));
+    assert!(matches!(
+        handle.seek(0),
+        Err(LiveRealizationError::RewindBehindFreeze {
+            requested: 0,
+            frozen_prefix: 1
+        })
+    ));
 }
