@@ -13,6 +13,7 @@ readme = "README.md"
 
 [dependencies]
 neume-cat = { version = "0.1.0", path = "../neume-cat" }
+serde = { workspace = true }
 
 [lints.rust]
 missing_docs = "warn"

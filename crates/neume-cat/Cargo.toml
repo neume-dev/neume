@@ -17,6 +17,7 @@ workspace = true
 [dependencies]
 neume-core = { version = "0.1.0", path = "../neume-core" }
 panproto-gat = { workspace = true }
+serde = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }

@@ -4,6 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 use neume_cat::registration::{StableKey, StableKeyError};
+use serde::{Deserialize, Serialize};
 
 /// Canonical reverse-domain-style package identity.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -82,7 +83,7 @@ impl Error for PackageIdError {
 }
 
 /// Exact package version used for reproducible dependency resolution.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PackageVersion {
     /// Breaking-change component.
     pub major: u64,

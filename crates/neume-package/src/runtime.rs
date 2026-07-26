@@ -5,13 +5,15 @@ use std::error::Error;
 use std::fmt;
 
 use neume_cat::registration::StableKey;
+use serde::{Deserialize, Serialize};
 
 /// Portable value exchanged across package extension boundaries.
 ///
 /// This deliberately excludes floating point values so equality and canonical
 /// projections do not inherit NaN or platform-rounding ambiguity. Numeric
 /// domains can use scaled integers or text encodings with an explicit sort.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum PackageValue {
     /// No payload.
     Unit,

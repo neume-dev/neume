@@ -1,6 +1,7 @@
 //! Structural package declarations.
 
 use neume_cat::registration::StableKey;
+use serde::{Deserialize, Serialize};
 
 use crate::{ModelEvidenceRequirement, PackageId, PackageVersion};
 
@@ -36,7 +37,8 @@ pub struct ModelDependency {
 }
 
 /// Kind of public package component.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ComponentKind {
     /// Constructor for a declared object sort.
     Constructor,

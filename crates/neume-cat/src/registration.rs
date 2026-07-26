@@ -24,6 +24,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use crate::realization_lift::LiftCheckLevel;
 use crate::realization_preservation::RealizationCapability;
 
@@ -33,7 +35,8 @@ use crate::realization_preservation::RealizationCapability;
 /// contain letters, digits, `.`, `_`, `-`, `/`, or `:`. They are owned so a
 /// test-defined or package-defined model need not register static constants in
 /// this crate.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct StableKey(String);
 
 impl StableKey {
@@ -78,6 +81,20 @@ impl StableKey {
 impl fmt::Display for StableKey {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
+    }
+}
+
+impl TryFrom<String> for StableKey {
+    type Error = StableKeyError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
+
+impl From<StableKey> for String {
+    fn from(value: StableKey) -> Self {
+        value.0
     }
 }
 
