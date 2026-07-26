@@ -101,6 +101,23 @@ pub enum MpeWriteError {
         /// Expected source channel.
         channel: u8,
     },
+    /// More than one note matched a gesture's source anchor.
+    #[error(
+        "pitch gesture {gesture_id} has multiple host notes at tick {tick}, pitch {pitch}, channel {channel}"
+    )]
+    GestureHostAmbiguous {
+        /// Stable source gesture identity.
+        gesture_id: neume_core::SemanticId,
+        /// Ambiguous note onset.
+        tick: Ticks,
+        /// Ambiguous source pitch.
+        pitch: u8,
+        /// Ambiguous source channel.
+        channel: u8,
+    },
+    /// A continuous-pitch MPE target needs at least one member channel.
+    #[error("MPE pitch gesture target has no member channels")]
+    EmptyGestureZone,
 }
 
 /// MPE-assigned note and bend streams plus stable realization evidence.
@@ -112,6 +129,80 @@ pub struct MpeGestureRealization {
     pub bends: Pattern<PitchBendEvent>,
     /// One audit record per input gesture.
     pub evidence: Vec<PitchGestureEvidence>,
+}
+
+/// Self-contained MPE capabilities for continuous pitch realization.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MpePitchGestureOptions {
+    member_channels: Vec<u8>,
+    bend_range: PitchBendRange,
+    approximation: PitchGestureApproximation,
+}
+
+impl MpePitchGestureOptions {
+    /// Validate lower-zone member channels, bend range, and approximation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MpeWriteError::InvalidZoneChannels`] unless channels are the
+    /// consecutive zero-based lower-zone members `1..=N`.
+    pub fn new(
+        member_channels: impl IntoIterator<Item = u8>,
+        bend_range: PitchBendRange,
+        approximation: PitchGestureApproximation,
+    ) -> Result<Self, MpeWriteError> {
+        let member_channels = member_channels.into_iter().collect::<Vec<_>>();
+        if member_channels.is_empty() {
+            return Err(MpeWriteError::EmptyGestureZone);
+        }
+        if member_channels.len() > 15 {
+            return Err(MpeWriteError::InvalidZoneChannels {
+                expected_max: 15,
+                channels: member_channels,
+            });
+        }
+        let expected = (1..=member_channels.len() as u8).collect::<Vec<_>>();
+        if member_channels != expected {
+            return Err(MpeWriteError::InvalidZoneChannels {
+                expected_max: expected.last().copied().unwrap_or(0),
+                channels: member_channels,
+            });
+        }
+        Ok(Self {
+            member_channels,
+            bend_range,
+            approximation,
+        })
+    }
+
+    /// Consecutive lower-zone member channels.
+    #[must_use]
+    pub fn member_channels(&self) -> &[u8] {
+        &self.member_channels
+    }
+
+    /// Symmetric pitch-bend range.
+    #[must_use]
+    pub const fn bend_range(&self) -> PitchBendRange {
+        self.bend_range
+    }
+
+    /// Explicit finite curve approximation.
+    #[must_use]
+    pub const fn approximation(&self) -> PitchGestureApproximation {
+        self.approximation
+    }
+}
+
+/// Realize gestures through self-contained MPE target capabilities.
+pub fn realize_mpe_gestures_with_options(
+    pattern: &Pattern<MidiEvent>,
+    gestures: &[PitchGesture],
+    options: &MpePitchGestureOptions,
+) -> Result<MpeGestureRealization, MpeWriteError> {
+    let mut pool = ChannelPool::try_new(options.member_channels.iter().copied())?;
+    pool.set_bend_range(options.bend_range.semitones())?;
+    realize_mpe_gestures(pattern, gestures, &pool, options.approximation)
 }
 
 /// Allocate MPE member channels and realize continuous pitch gestures.
@@ -163,20 +254,34 @@ pub fn realize_mpe_gestures(
     let mut bends = Vec::new();
     let mut evidence = Vec::with_capacity(gestures.len());
     for gesture in gestures {
-        let assigned = assignments
+        let matches = assignments
             .iter()
-            .find(|(tick, pitch, source, _)| {
+            .filter(|(tick, pitch, source, _)| {
                 *tick == gesture.start_tick()
                     && *pitch == gesture.source_pitch()
                     && *source == gesture.source_channel()
             })
             .map(|(_, _, _, assigned)| *assigned)
-            .ok_or(MpeWriteError::GestureHostMissing {
-                gesture_id: gesture.id(),
-                tick: gesture.start_tick(),
-                pitch: gesture.source_pitch(),
-                channel: gesture.source_channel(),
-            })?;
+            .collect::<Vec<_>>();
+        let assigned = match matches.as_slice() {
+            [assigned] => *assigned,
+            [] => {
+                return Err(MpeWriteError::GestureHostMissing {
+                    gesture_id: gesture.id(),
+                    tick: gesture.start_tick(),
+                    pitch: gesture.source_pitch(),
+                    channel: gesture.source_channel(),
+                });
+            }
+            _ => {
+                return Err(MpeWriteError::GestureHostAmbiguous {
+                    gesture_id: gesture.id(),
+                    tick: gesture.start_tick(),
+                    pitch: gesture.source_pitch(),
+                    channel: gesture.source_channel(),
+                });
+            }
+        };
         let target = PitchGestureTarget::mpe(pool.channels().iter().copied(), bend_range)?
             .assigned_channel(assigned)?;
         let realized = gesture.realize(&target, approximation)?;

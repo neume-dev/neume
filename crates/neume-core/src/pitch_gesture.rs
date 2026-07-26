@@ -26,6 +26,15 @@ pub enum PitchGestureError {
     /// MIDI channels are limited to `0..=15`.
     #[error("MIDI channel {0} is outside 0..=15")]
     InvalidChannel(u8),
+    /// A requested channel is valid MIDI but absent from target capabilities.
+    #[error("MIDI channel {0} is not available on this pitch gesture target")]
+    ChannelUnavailable(u8),
+    /// Ordinary MIDI must acknowledge channel-wide bend semantics.
+    #[error("ordinary MIDI pitch gesture target requires an explicit channel scope")]
+    MissingMidiScope,
+    /// Built-in synth and MPE targets do not use ordinary MIDI scope.
+    #[error("ordinary MIDI channel scope is invalid for this pitch gesture target")]
+    UnexpectedMidiScope,
     /// A target needs at least one usable channel.
     #[error("pitch gesture target has no channels")]
     EmptyChannels,
@@ -487,12 +496,44 @@ pub enum PitchGestureTargetKind {
 }
 
 /// Validated capabilities of one concrete pitch target.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PitchGestureTarget {
     kind: PitchGestureTargetKind,
     bend_range: PitchBendRange,
     channels: Vec<u8>,
     midi_scope: Option<MidiPitchScope>,
+}
+
+#[derive(Deserialize)]
+struct RawPitchGestureTarget {
+    kind: PitchGestureTargetKind,
+    bend_range: PitchBendRange,
+    channels: Vec<u8>,
+    midi_scope: Option<MidiPitchScope>,
+}
+
+impl TryFrom<RawPitchGestureTarget> for PitchGestureTarget {
+    type Error = PitchGestureError;
+
+    fn try_from(raw: RawPitchGestureTarget) -> Result<Self, Self::Error> {
+        if raw.kind == PitchGestureTargetKind::Midi && raw.midi_scope.is_none() {
+            return Err(PitchGestureError::MissingMidiScope);
+        }
+        if raw.kind != PitchGestureTargetKind::Midi && raw.midi_scope.is_some() {
+            return Err(PitchGestureError::UnexpectedMidiScope);
+        }
+        Self::new(raw.kind, raw.bend_range, raw.channels, raw.midi_scope)
+    }
+}
+
+impl<'de> Deserialize<'de> for PitchGestureTarget {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = RawPitchGestureTarget::deserialize(deserializer)?;
+        Self::try_from(raw).map_err(serde::de::Error::custom)
+    }
 }
 
 impl PitchGestureTarget {
@@ -539,7 +580,13 @@ impl PitchGestureTarget {
         channels: impl IntoIterator<Item = u8>,
         midi_scope: Option<MidiPitchScope>,
     ) -> Result<Self, PitchGestureError> {
-        let mut channels = channels.into_iter().collect::<Vec<_>>();
+        let mut unique = Vec::new();
+        for channel in channels {
+            if !unique.contains(&channel) {
+                unique.push(channel);
+            }
+        }
+        let channels = unique;
         if channels.is_empty() {
             return Err(PitchGestureError::EmptyChannels);
         }
@@ -548,7 +595,6 @@ impl PitchGestureTarget {
                 return Err(PitchGestureError::InvalidChannel(channel));
             }
         }
-        channels.dedup();
         Ok(Self {
             kind,
             bend_range,
@@ -584,7 +630,7 @@ impl PitchGestureTarget {
     /// Select one concrete channel from these capabilities.
     pub fn assigned_channel(&self, channel: u8) -> Result<Self, PitchGestureError> {
         if !self.channels.contains(&channel) {
-            return Err(PitchGestureError::InvalidChannel(channel));
+            return Err(PitchGestureError::ChannelUnavailable(channel));
         }
         Ok(Self {
             kind: self.kind,
@@ -662,7 +708,7 @@ impl PitchGestureApproximation {
 }
 
 /// Stable, inspectable proof of one target-specific realization decision.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PitchGestureEvidence {
     realization_id: SemanticId,
     gesture_id: SemanticId,
@@ -697,6 +743,14 @@ impl PitchGestureEvidence {
         );
         bytes.push_u64("samples", u64::from(approximation.samples));
         bytes.push_u64("overflow", approximation.overflow as u64);
+        bytes.push_u64(
+            "midi_scope",
+            match target.midi_scope {
+                None => 0,
+                Some(MidiPitchScope::IsolatedChannel) => 1,
+                Some(MidiPitchScope::ChannelWide) => 2,
+            },
+        );
         bytes.push_bool("clipped", clipped);
         let realization_id = SemanticId::from_content(REALIZATION_ID_DOMAIN, &bytes);
         Self {
@@ -782,7 +836,7 @@ impl PitchGestureEvidence {
 }
 
 /// Low-level bend stream plus the evidence that explains it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PitchGestureRealization {
     bends: Vec<PitchBendEvent>,
     evidence: PitchGestureEvidence,
@@ -920,5 +974,16 @@ mod tests {
             }
         }"#;
         assert!(serde_json::from_str::<PitchGesture>(invalid).is_err());
+    }
+
+    #[test]
+    fn deserialization_cannot_invent_ordinary_midi_scope() {
+        let invalid = r#"{
+            "kind": "Midi",
+            "bend_range": 2.0,
+            "channels": [0],
+            "midi_scope": null
+        }"#;
+        assert!(serde_json::from_str::<PitchGestureTarget>(invalid).is_err());
     }
 }
