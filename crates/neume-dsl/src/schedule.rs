@@ -1144,8 +1144,9 @@ pub struct Schedule {
     /// and converts to `SchedEvent::Cc` events on the configured
     /// channel/CC.
     pub modulations: BTreeMap<String, ModulationPlan>,
-    /// Per-voice tempo changes paired with fixed-elaboration density transforms.
-    pub tempo_directives: BTreeMap<String, Vec<neume_core::TempoDirective>>,
+    /// Coordinated transition evidence retaining one identity across tempo,
+    /// density, role participation, punctuation, leadership, and provenance.
+    pub structural_transitions: Vec<neume_pattern_transform::StructuralTransitionEvidence>,
     /// `@title 'Quartet in C'`. Empty when absent. File metadata only;
     /// downstream renderers expose this as the rendered work's title.
     pub title: String,
@@ -1261,12 +1262,13 @@ pub enum ScheduleError {
         /// Best-effort string rendering of the offending value.
         got: String,
     },
-    /// Voice-local tempo directives compose, but independent voices must
-    /// agree on the resulting global tempo factor.
-    #[error("conflicting voice tempo factors: {voices}")]
-    ConflictingTempoDirectives {
-        /// Deterministic `voice=factor` summary.
-        voices: String,
+    /// A generic structural transition profile or its role bindings failed.
+    #[error("structural transition `{profile}` failed: {detail}")]
+    StructuralTransition {
+        /// Stable profile identity.
+        profile: String,
+        /// Profile resolution, binding, or realization diagnostic.
+        detail: String,
     },
     /// A `@ppq` directive carried something other than a positive integer.
     #[error("`@ppq` requires a positive integer, got {got}")]
@@ -4835,64 +4837,11 @@ fn schedule_impl_traced_with_registry(
     let transform_applications = transform_trace.into_inner();
     let pitch_bends = pitch_bends.into_inner();
     let pitch_gesture_evidence = pitch_gesture_evidence.into_inner();
-    let mut tempo_directives = BTreeMap::<String, Vec<neume_core::TempoDirective>>::new();
-    for application in &transform_applications {
-        if application.transform == "irama"
-            && let Some(level) = application
-                .args
-                .first()
-                .and_then(|argument| argument.trim_matches(['\'', '"']).parse::<u32>().ok())
-            && let Some(directive) = neume_pattern_transform::irama_directive(level)
-        {
-            tempo_directives
-                .entry(application.voice.clone())
-                .or_default()
-                .push(directive);
-        }
-    }
-    let voice_tempo_factors = tempo_directives
-        .iter()
-        .map(|(voice, directives)| {
-            (
-                voice.as_str(),
-                directives
-                    .iter()
-                    .map(|directive| directive.factor)
-                    .product::<f64>(),
-            )
-        })
-        .collect::<Vec<_>>();
-    let tempo_factor = voice_tempo_factors
-        .first()
-        .map_or(1.0, |(_, factor)| *factor);
-    let factors_agree = voice_tempo_factors.iter().all(|(_, factor)| {
-        let scale = tempo_factor.abs().max(factor.abs()).max(1.0);
-        (factor - tempo_factor).abs() <= f64::EPSILON * scale * 8.0
-    });
-    if !factors_agree {
-        return Err(ScheduleError::ConflictingTempoDirectives {
-            voices: voice_tempo_factors
-                .iter()
-                .map(|(voice, factor)| format!("{voice}={factor}"))
-                .collect::<Vec<_>>()
-                .join(", "),
-        });
-    }
-    #[allow(
-        clippy::float_cmp,
-        reason = "the exact multiplicative identity controls whether tempo points are rewritten"
-    )]
-    if tempo_factor != 1.0 {
-        for point in &mut tempo {
-            point.bpm *= tempo_factor;
-            if let Some(ramp) = &mut point.ramp {
-                ramp.target_bpm *= tempo_factor;
-            }
-        }
-    }
+    let structural_transitions =
+        schedule_structural_transitions(&mut voices, &cycle, &mut tempo, &transform_applications)?;
 
     let schedule = Schedule {
-        bpm: bpm * tempo_factor,
+        bpm,
         ppq,
         voices,
         materializations: scheduled_materializations,
@@ -4912,7 +4861,7 @@ fn schedule_impl_traced_with_registry(
         cue_triggers,
         automations,
         modulations,
-        tempo_directives,
+        structural_transitions,
         title,
         composer,
         album,
@@ -4924,6 +4873,136 @@ fn schedule_impl_traced_with_registry(
             schema_colimits,
         },
     })
+}
+
+fn schedule_structural_transitions(
+    voices: &mut BTreeMap<String, Pattern<MidiEvent>>,
+    cycle: &CycleForm,
+    tempo: &mut Vec<TempoPoint>,
+    applications: &[TransformApplicationTrace],
+) -> Result<Vec<neume_pattern_transform::StructuralTransitionEvidence>, ScheduleError> {
+    let mut requests = BTreeMap::<String, BTreeMap<String, String>>::new();
+    for application in applications
+        .iter()
+        .filter(|application| application.transform == "transition")
+    {
+        let profile = application
+            .args
+            .first()
+            .and_then(|argument| transition_symbol(argument))
+            .ok_or_else(|| ScheduleError::StructuralTransition {
+                profile: "<invalid>".into(),
+                detail: "first argument must be a profile symbol".into(),
+            })?;
+        let role = application
+            .args
+            .get(1)
+            .and_then(|argument| transition_symbol(argument))
+            .ok_or_else(|| ScheduleError::StructuralTransition {
+                profile: profile.clone(),
+                detail: "second argument must be a logical-role symbol".into(),
+            })?;
+        let bindings = requests.entry(profile.clone()).or_default();
+        if let Some(first) = bindings.insert(role.clone(), application.voice.clone()) {
+            return Err(ScheduleError::StructuralTransition {
+                profile,
+                detail: format!(
+                    "logical role `{role}` is bound more than once: `{first}` and `{}`",
+                    application.voice
+                ),
+            });
+        }
+    }
+    let mut profiles = requests
+        .into_iter()
+        .map(|(identity, bindings)| {
+            neume_genres::structural_transition_profile(&identity)
+                .map(|transition| (transition, bindings))
+                .ok_or_else(|| ScheduleError::StructuralTransition {
+                    profile: identity,
+                    detail: "profile is not registered".into(),
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    profiles.sort_by_key(|(transition, _)| transition.start_cycle);
+
+    let mut previous_end = None;
+    let mut evidence = Vec::with_capacity(profiles.len());
+    for (transition, bindings) in profiles {
+        let start_tick = transition.start_tick(cycle);
+        let end_tick = transition.end_tick(cycle);
+        if previous_end.is_some_and(|previous| start_tick < previous) {
+            return Err(ScheduleError::StructuralTransition {
+                profile: transition.identity,
+                detail: "transition overlaps a preceding structural transition".into(),
+            });
+        }
+        if tempo.iter().any(|point| {
+            (start_tick <= point.at_tick && point.at_tick <= end_tick) && point.at_tick != 0
+        }) {
+            return Err(ScheduleError::StructuralTransition {
+                profile: transition.identity,
+                detail: "transition overlaps an explicit tempo control point".into(),
+            });
+        }
+        let active_bpm = tempo
+            .iter()
+            .rev()
+            .find(|point| point.at_tick <= start_tick)
+            .map_or(120.0, |point| point.bpm);
+        let target_bpm = active_bpm * transition.tempo.target.factor();
+        tempo.push(TempoPoint {
+            at_tick: start_tick,
+            bpm: active_bpm,
+            ramp: Some(TempoRamp {
+                target_tick: end_tick,
+                target_bpm,
+                curve: transition_curve_name(transition.tempo.curve).into(),
+            }),
+        });
+        tempo.push(TempoPoint {
+            at_tick: end_tick,
+            bpm: target_bpm,
+            ramp: None,
+        });
+        tempo.sort_by_key(|point| point.at_tick);
+        let applied = neume_pattern_transform::apply_structural_transition(
+            voices,
+            cycle,
+            &transition,
+            bindings,
+        )
+        .map_err(|error| ScheduleError::StructuralTransition {
+            profile: transition.identity,
+            detail: error.to_string(),
+        })?;
+        previous_end = Some(end_tick);
+        evidence.push(applied);
+    }
+    Ok(evidence)
+}
+
+fn transition_symbol(value: &str) -> Option<String> {
+    let value = value
+        .trim()
+        .trim_matches(['\'', '"'])
+        .strip_prefix(':')
+        .unwrap_or(value);
+    (!value.is_empty()
+        && !value
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control()))
+    .then(|| value.to_owned())
+}
+
+const fn transition_curve_name(curve: neume_core::Ease) -> &'static str {
+    match curve {
+        neume_core::Ease::Hold => "hold",
+        neume_core::Ease::Linear => "linear",
+        neume_core::Ease::EaseIn => "ease-in",
+        neume_core::Ease::EaseOut => "ease-out",
+        neume_core::Ease::EaseInOut => "ease-in-out",
+    }
 }
 
 /// Materialise every `@tempo` / `tempo at bar ...` statement into a
@@ -6290,37 +6369,74 @@ mod tests {
     }
 
     #[test]
-    fn irama_retains_elaboration_and_records_tempo_directive() {
-        let source = "voice balungan on synth = \"60 62\" |> irama(2)\n";
-        let schedule = schedule(&parse(source).unwrap()).unwrap();
-        assert_eq!(schedule.voices["balungan"].events().len(), 2);
-        assert!((schedule.bpm - DEFAULT_BPM * 2.0).abs() < f64::EPSILON);
-        assert_eq!(
-            schedule.tempo_directives["balungan"]
-                .first()
-                .map(|directive| directive.factor),
-            Some(2.0)
-        );
-    }
-
-    #[test]
-    fn irama_directives_compose_within_one_voice() {
-        let source = "voice balungan on synth = \"60 62\" |> irama(2) |> irama(2)\n";
-        let rendered = schedule(&parse(source).unwrap()).unwrap();
-        assert!((rendered.bpm - DEFAULT_BPM * 4.0).abs() < f64::EPSILON);
-        assert_eq!(rendered.tempo_directives["balungan"].len(), 2);
-    }
-
-    #[test]
-    fn conflicting_voice_irama_factors_are_rejected() {
+    fn one_transition_coordinates_tempo_density_roles_punctuation_and_leadership() {
         let source = concat!(
-            "voice a on synth = \"60\" |> irama(2)\n",
-            "voice b on synth = \"64\" |> irama(3)\n",
+            "@bpm 120\n",
+            "let boundary_pattern = pattern [\n\"36\"\n\"36\"\n\"36\"\n\"36\"\n\"36\"\n\"36\"\n\"36\"\n\"36\"\n]\n",
+            "let upper_pattern = pattern [\n\"60\"\n\"61\"\n\"62\"\n\"63\"\n\"64\"\n\"65\"\n\"66\"\n\"67\"\n]\n",
+            "let direction_pattern = pattern [\n\"67\"\n\"66\"\n\"65\"\n\"64\"\n\"63\"\n\"62\"\n\"61\"\n\"60\"\n]\n",
+            "let drum_pattern = pattern [\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n]\n",
+            "voice boundary on drums = boundary_pattern ",
+            "|> transition(:central_javanese.returning_light.expansion.v1, :boundary)\n",
+            "voice upper on synth = upper_pattern ",
+            "|> transition(:central_javanese.returning_light.expansion.v1, :elaboration)\n",
+            "voice direction on synth = direction_pattern ",
+            "|> transition(:central_javanese.returning_light.expansion.v1, :melodic_direction)\n",
+            "voice drum on drums = drum_pattern ",
+            "|> transition(:central_javanese.returning_light.expansion.v1, :leader)\n",
         );
+        let rendered = schedule(&parse(source).unwrap()).unwrap();
+        assert_eq!(rendered.bpm, 120.0);
+        assert_eq!(rendered.structural_transitions.len(), 1);
+        let evidence = &rendered.structural_transitions[0];
+        assert_eq!(
+            evidence.transition,
+            "central_javanese.returning_light.expansion.v1"
+        );
+        assert_eq!(evidence.roles.len(), 2);
+        assert!(rendered.voices["upper"].len() > 8);
+        assert_eq!(
+            rendered.voices["direction"].events()[0].start_tick(),
+            evidence.start_tick
+        );
+        assert!(
+            rendered.voices["boundary"]
+                .events()
+                .iter()
+                .filter(|event| event.start_tick() >= evidence.end_tick)
+                .all(|event| event.velocity() == 120)
+        );
+        let ramp = rendered
+            .tempo
+            .iter()
+            .find(|point| point.at_tick == evidence.start_tick)
+            .and_then(|point| point.ramp.as_ref())
+            .unwrap();
+        assert_eq!(ramp.target_tick, evidence.end_tick);
+        assert_eq!(ramp.target_bpm, 90.0);
+        assert_eq!(
+            evidence.provenance.corpus_id,
+            "sumarsam_temporal_density.returning_light_teaching.v1"
+        );
+    }
+
+    #[test]
+    fn incomplete_transition_bindings_are_rejected() {
+        let source = "let drum_pattern = pattern [\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n]\nvoice drum on drums = drum_pattern |> transition(:central_javanese.returning_light.expansion.v1, :leader)\n";
         assert!(matches!(
             schedule(&parse(source).unwrap()),
-            Err(ScheduleError::ConflictingTempoDirectives { voices })
-                if voices == "a=2, b=3"
+            Err(ScheduleError::StructuralTransition { profile, detail })
+                if profile == "central_javanese.returning_light.expansion.v1"
+                    && detail.contains("no composition binding")
+        ));
+    }
+
+    #[test]
+    fn obsolete_irama_scalar_is_not_a_registered_transform() {
+        let source = "voice balungan on synth = \"60 62\" |> irama(2)\n";
+        assert!(matches!(
+            schedule(&parse(source).unwrap()),
+            Err(ScheduleError::UnknownTransform { name, .. }) if name == "irama"
         ));
     }
 

@@ -239,11 +239,11 @@ impl Diagnostic {
                 path,
                 "e.g. `@bpm 120` or `@bpm 92.5`",
             ),
-            ScheduleError::ConflictingTempoDirectives { voices } => Self::scaffold_with_hint(
-                DiagnosticCode("E_CONFLICTING_TEMPO_DIRECTIVES"),
-                format!("voice-local tempo directives disagree: {voices}"),
+            ScheduleError::StructuralTransition { profile, detail } => Self::scaffold_with_hint(
+                DiagnosticCode("E_STRUCTURAL_TRANSITION"),
+                format!("structural transition `{profile}` failed: {detail}"),
                 path,
-                "use one shared irama factor for every elaborating voice",
+                "bind every profile role exactly once with `transition(:profile, :role)`",
             ),
             ScheduleError::BadPpq { got } => Self::scaffold_with_hint(
                 DiagnosticCode("E_BAD_PPQ"),
@@ -589,6 +589,7 @@ const KNOWN_TRANSFORMS: &[&str] = &[
     "noise",
     "push_pull",
     "velocity_arc",
+    "transition",
 ];
 
 const KNOWN_FUNCTIONS: &[&str] = &["rest", "mini", "random", "probability", "draw"];
