@@ -291,7 +291,7 @@ Acceptance:
 
 ## Epic WIRE: Structural persistence and generalized optics
 
-### [ ] WIRE-001: Add a canonical elaborated-program carrier
+### [x] WIRE-001: Add a canonical elaborated-program carrier
 
 Priority: P1.
 
