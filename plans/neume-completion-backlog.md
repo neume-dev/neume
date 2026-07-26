@@ -634,7 +634,7 @@ Work:
 - Provide checksums and installation instructions.
 - Decide whether crates.io, release archives, or both are canonical.
 
-### [ ] REL-004: Ship Python wheels
+### [x] REL-004: Ship Python wheels
 
 Priority: P2.
 
@@ -643,6 +643,16 @@ Work:
 - Build and test abi3 wheels for supported platforms and Python versions.
 - Run the Python test suite against installed wheels.
 - Publish package metadata and generated API documentation.
+
+Completion:
+
+- The wheel workflow builds Python 3.10 stable-ABI artifacts for manylinux
+  x86-64, macOS universal2, and Windows x86-64.
+- Installed artifacts run the complete Python suite on both the minimum
+  Python 3.10 runtime and Python 3.14, so source-tree imports cannot hide a
+  packaging defect.
+- Project URLs, test and documentation dependency groups, and generated
+  `pdoc` HTML are published with the wheel workflow artifacts.
 
 ### [ ] REL-005: Ship the VS Code extension
 
