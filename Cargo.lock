@@ -1748,6 +1748,7 @@ dependencies = [
  "neume-synth",
  "neume-tonal",
  "neume-transform",
+ "serde_json",
  "tempfile",
 ]
 
@@ -2110,6 +2111,7 @@ version = "0.1.0"
 dependencies = [
  "neume-cat",
  "neume-core",
+ "neume-hierarchy",
  "neume-panproto",
  "neume-realize",
  "neume-structure",
@@ -2387,6 +2389,7 @@ dependencies = [
  "cpal",
  "crossbeam-channel",
  "crossterm",
+ "neume-cli",
  "neume-constraint",
  "neume-core",
  "neume-dsl",
