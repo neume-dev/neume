@@ -7,11 +7,41 @@ use std::fs;
 use std::path::Path;
 
 use neume_package::{
-    ComponentRequest, PackageId, PackageRegistry, PackageValue, RegistryId, StableKey,
+    ComponentRequest, PackageContract, PackageDefinition, PackageId, PackageRegistry, PackageValue,
+    PackageVersion, RegistryId, StableKey,
 };
 
 fn key(value: &str) -> StableKey {
     StableKey::new(value).expect("test key is valid")
+}
+
+#[test]
+fn bounded_registry_fixture_resolves_exactly_without_discovery() {
+    const PACKAGE_COUNT: usize = 128;
+    let mut registry =
+        PackageRegistry::new(RegistryId::new("test.budget.registry").expect("valid registry id"));
+    for index in 0..PACKAGE_COUNT {
+        let id = PackageId::new(format!("org.example.budget-{index}")).expect("valid package id");
+        registry
+            .register(PackageDefinition::new(PackageContract::new(
+                id,
+                PackageVersion::new(1, 0, 0),
+                "deterministic resolution budget fixture",
+            )))
+            .expect("independent empty package registers");
+    }
+    let snapshot = registry.snapshot();
+    assert_eq!(snapshot.revision(), u64::try_from(PACKAGE_COUNT).unwrap());
+    for index in (0..PACKAGE_COUNT).rev() {
+        let id = PackageId::new(format!("org.example.budget-{index}")).unwrap();
+        assert!(snapshot.package(&id).is_some());
+    }
+    assert!(
+        snapshot
+            .package(&PackageId::new("org.example.absent").unwrap())
+            .is_none(),
+        "resolution must not fall back to discovery"
+    );
 }
 
 #[test]

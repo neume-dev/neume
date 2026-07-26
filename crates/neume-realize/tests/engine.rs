@@ -612,6 +612,9 @@ fn exact_dp_matches_brute_force_and_beats_greedy() {
         .min()
         .unwrap();
     assert_eq!(result.total_cost().quantity().numerator(), brute_force);
+    assert_eq!(result.summary().generated_candidates, 4);
+    assert_eq!(result.summary().feasible_candidates, 4);
+    assert_eq!(result.summary().evaluated_transitions, 4);
     assert_eq!(
         result.selected()[0].candidate().concrete().id(),
         candidate_b.concrete().id()
@@ -1161,6 +1164,11 @@ fn live_realizer_searches_only_on_worker_and_freezes_identity() {
     assert_eq!(slid_again.committed().len(), 2);
     assert_eq!(slid_again.committed()[0].result_id, committed_id);
     assert_eq!(slid_again.incumbent().unwrap().selected().len(), 1);
+    assert_eq!(
+        slid_again.worker_searches(),
+        4,
+        "initial search, first slide, one edit rebuild, and second slide"
+    );
     assert!(matches!(
         handle.replace_future(0, vec![requests[0].clone()]),
         Err(LiveRealizationError::EditBehindFreeze {
