@@ -71,7 +71,7 @@ fn lines(app: &App) -> Vec<Line<'static>> {
                 .map(|analysis| {
                     let confidence = analysis
                         .confidence
-                        .map_or_else(|| "—".to_owned(), |(n, d)| format!("{n}/{d}"));
+                        .map_or_else(|| "not available".to_owned(), |(n, d)| format!("{n}/{d}"));
                     Line::from(vec![
                         Span::styled(format!("{} ", short_id(&analysis.id)), normal),
                         Span::styled(

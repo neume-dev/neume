@@ -121,7 +121,7 @@ pub fn ticks_to_lilypond_duration(duration_ticks: Ticks) -> u32 {
 /// rejected by the builder, [`LilypondEmitError::Emit`] if the grammar
 /// walker cannot render the schema (missing rule, mismatched child kinds),
 /// and [`LilypondEmitError::UnsupportedPitch`] for MIDI pitches outside
-/// the 0–127 range.
+/// the 0 to 127 range.
 pub fn pattern_to_lilypond(pattern: &Pattern<MidiEvent>) -> Result<Vec<u8>, LilypondEmitError> {
     let protocol = lilypond_protocol();
     let mut builder = SchemaBuilder::new(&protocol);

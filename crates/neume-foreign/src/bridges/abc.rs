@@ -7,9 +7,9 @@
 //! ABC pitch convention:
 //!
 //! - Uppercase letters `C, D, E, F, G, A, B` are the lower octave
-//!   (MIDI 48–59 = C3–B3).
+//!   (MIDI 48 to 59 = C3 to B3).
 //! - Lowercase letters `c, d, e, f, g, a, b` are middle octave
-//!   (MIDI 60–71 = C4–B4).
+//!   (MIDI 60 to 71 = C4 to B4).
 //! - Octave punctuation `'` (apostrophe) raises by 12 semitones;
 //!   `,` (comma) lowers by 12.
 //! - Accidentals via prefix: `^` = sharp (+1), `_` = flat (-1), `=` = natural (no change).
@@ -39,7 +39,7 @@ pub enum AbcBridgeError {
 
 /// Translate an ABC `note_letter` literal (`C`, `D`, ..., `c`, `d`, ...)
 /// to an absolute MIDI pitch (assuming no octave shift). Uppercase
-/// letters land in the C3 octave (48–59); lowercase in C4 (60–71).
+/// letters land in the C3 octave (48 to 59); lowercase in C4 (60 to 71).
 ///
 /// Returns `None` for non-pitch letters (e.g. `R` for rest in some ABC
 /// dialects, though our grammar reports rests as a separate vertex kind).

@@ -15,7 +15,7 @@ use neume_foreign::views::{ProgramView, VoiceView, emit_view, parse_view, transl
 
 /// Languages for which the round-trip is documented as identity for
 /// every voice-body shape we test. TidalMini is excluded because it
-/// is a documented lossy projection — see [`neume_foreign::views::tidal_mini_view`].
+/// is a documented lossy projection; see [`neume_foreign::views::tidal_mini_view`].
 fn lossless_languages() -> &'static [Language] {
     &[
         Language::Neume,
@@ -248,7 +248,7 @@ fn empty_program_emits_and_parses_for_every_view() {
 fn voice_name_with_underscores_survives_lilypond_label_split() {
     // The Lilypond view encodes voice+bus as "<name>__<bus>" inside
     // the `\new Voice` label. Voice names containing `__` should
-    // still round-trip — the split is on the LAST `__` for that
+    // still round-trip. The split is on the LAST `__` for that
     // reason. (If the implementation splits on the first, this test
     // catches it.)
     let pv = ProgramView {
@@ -363,7 +363,7 @@ fn many_voices_in_one_program_all_survive_translation() {
     // The bus name is meaningful here: it carries the drum/pitched
     // intent through the Lilypond pretty/parse round-trip (Lilypond
     // strips MIDI channel information, so the reverse path uses the
-    // voice's bus name as the disambiguator — drum bus ⇒ resolve
+    // voice's bus name as the disambiguator: drum bus ⇒ resolve
     // back to drum sample names, otherwise resolve back to pitched
     // note names). Use a drum-bus naming scheme so `bd` round-trips
     // as `bd`, not as the equivalent `c2` pitched form.
@@ -377,7 +377,7 @@ fn many_voices_in_one_program_all_survive_translation() {
             // when `N` is a power of two. Non-power counts would
             // require tuplet notation (`\tuplet`) which the current
             // emit doesn't produce. Tuplet support is a separate
-            // slice — until then this stress test pins the
+            // slice. Until then this stress test pins the
             // power-of-2 subset.
             let pow2_slots = [1, 2, 4, 8];
             let slots = pow2_slots[i % pow2_slots.len()];

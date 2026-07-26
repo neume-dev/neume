@@ -93,13 +93,13 @@ impl Suspension {
 /// Strict Western-tonal construction or notation diagnostic.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum TonalError {
-    /// Pitch spelling is outside A–G with at most a double accidental.
+    /// Pitch spelling is outside A to G with at most a double accidental.
     #[error("invalid Western pitch spelling `{0}`")]
     InvalidPitchSpelling(String),
-    /// Degree lies outside the structural package bound 1–15.
+    /// Degree lies outside the structural package bound 1 to 15.
     #[error("degree {0} is outside 1..=15")]
     InvalidDegree(u8),
-    /// Contextual scale degrees must be simple 1–7.
+    /// Contextual scale degrees must be simple 1 to 7.
     #[error("contextual scale degree {0} is outside 1..=7")]
     InvalidScaleDegree(DegreeNumber),
     /// A root-equivalent degree cannot be altered, added, or omitted.

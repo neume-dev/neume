@@ -41,7 +41,7 @@ impl DiatonicLetter {
         }
     }
 
-    /// Zero-based position in the C–D–E–F–G–A–B cycle.
+    /// Zero-based position in the C, D, E, F, G, A, B cycle.
     #[must_use]
     pub const fn index(self) -> u8 {
         match self {
@@ -228,7 +228,7 @@ impl FromStr for SpelledPitchClass {
     }
 }
 
-/// Valid structural chord degree in the inclusive range 1–15.
+/// Valid structural chord degree in the inclusive range 1 to 15.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DegreeNumber(u8);
 
@@ -248,7 +248,7 @@ impl DegreeNumber {
         self.0
     }
 
-    /// Corresponding simple degree in 1–7.
+    /// Corresponding simple degree in 1 to 7.
     #[must_use]
     pub const fn simple_number(self) -> u8 {
         (self.0 - 1) % 7 + 1

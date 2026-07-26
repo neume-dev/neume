@@ -442,7 +442,7 @@ fn ii_v_i() -> Result<TonalProgressionRecipe, TonalProgressionError> {
     use HarmonicFunction::{Chromatic, Dominant, Predominant, Tonic};
     TonalProgressionRecipe::new(
         "ii_v_i",
-        "Jazz-oriented ii–V–I prototype in C major",
+        "Jazz-oriented ii-V-I prototype in C major",
         vec![
             node("ii", "Dm7", Predominant)?,
             node("V", "G7", Dominant)?,
@@ -511,7 +511,7 @@ fn montuno() -> Result<TonalProgressionRecipe, TonalProgressionError> {
     use HarmonicFunction::{Predominant, Tonic};
     TonalProgressionRecipe::new(
         "montuno",
-        "Simplified minor i–iv Afro-Cuban popular-music prototype in C",
+        "Simplified minor i-iv Afro-Cuban popular-music prototype in C",
         vec![node("i", "Cm7", Tonic)?, node("iv", "Fm7", Predominant)?],
         vec![
             TonalProgressionEdge::new(0, 1, functional(Tonic, Predominant), 1),

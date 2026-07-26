@@ -121,7 +121,7 @@ pub struct ControlMerge {
 }
 
 /// Discriminator for a Tidal binding's channel: either a stock
-/// `d1`–`dN` channel or a user-named `p "name"` binding.
+/// `d1` through `dN` channel or a user-named `p "name"` binding.
 ///
 /// This is the AST-shape representation of the channel; the
 /// `TidalConnection::channel` field collapses the same information

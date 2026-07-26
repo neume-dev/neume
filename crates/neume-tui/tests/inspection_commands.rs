@@ -1,4 +1,4 @@
-//! `:schedule`, `:denote`, `:theory`, `:eval` — assertions about
+//! `:schedule`, `:denote`, `:theory`, and `:eval`: assertions about
 //! the structured output (popup or message) each command produces.
 
 use std::fmt::Write as _;

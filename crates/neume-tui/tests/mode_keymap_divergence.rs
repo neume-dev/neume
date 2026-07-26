@@ -93,7 +93,7 @@ fn focus_panel_set_differs_by_mode() {
     // The initial focus per mode should differ (composition
     // focuses on source by default; improv focuses on the
     // session grid). If both happen to use the same focus,
-    // skip — but we expect them to differ.
+    // skip, but we expect them to differ.
     let _ = comp_initial;
     let _ = improv_initial;
 }
@@ -104,7 +104,7 @@ fn space_in_composition_mode_does_not_trigger_play() {
     // textarea (regular character insertion). It should NOT
     // toggle play.
     let mut h = fresh_composition();
-    // No assertion about play state — just verify the press
+    // No assertion about play state; just verify the press
     // doesn't crash.
     h.press(&k(KeyCode::Char(' ')));
 }

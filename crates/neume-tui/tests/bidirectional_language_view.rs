@@ -373,10 +373,10 @@ fn complement_section_survives_every_view_chain() {
     // any foreign view; it must round-trip via complement entries.
     //
     // Excluded languages, with the technical reason:
-    //   * `TidalMini` — grammar has no comment carrier; the view is
+    //   * `TidalMini`: grammar has no comment carrier; the view is
     //     a documented one-voice lossy projection that also drops
     //     every complement line.
-    //   * `Lilypond` and `Tidal` — current emit/parse paths
+    //   * `Lilypond` and `Tidal`: current emit/parse paths
     //     transcribe to real notation / canonical Tidal idioms and
     //     do not yet carry complement lines through comment markers
     //     (a future enhancement of those views).

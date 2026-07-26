@@ -139,7 +139,7 @@ fn contract_for(
             ),
             (
                 SORT_PITCH,
-                "A–G pitch spelling with natural through double accidental.",
+                "A to G pitch spelling with natural through double accidental.",
             ),
             (
                 SORT_DEGREE,
@@ -276,7 +276,7 @@ fn contract_for(
             },
             SourceReference {
                 key: key("neume.tonal.source.tymoczko_2006")?,
-                citation: "Dmitri Tymoczko, “The Geometry of Musical Chords,” Science 313 (2006), 72–74.".to_owned(),
+                citation: "Dmitri Tymoczko, “The Geometry of Musical Chords,” Science 313 (2006), 72-74.".to_owned(),
                 locator: Some("https://doi.org/10.1126/science.1126287".to_owned()),
             },
             SourceReference {
@@ -297,12 +297,12 @@ fn contract_for(
             },
             SourceReference {
                 key: key("neume.tonal.source.cohn_1997")?,
-                citation: "Richard Cohn, “Neo-Riemannian Operations, Parsimonious Trichords, and Their Tonnetz Representations,” Journal of Music Theory 41/1 (1997), 1–66.".to_owned(),
+                citation: "Richard Cohn, “Neo-Riemannian Operations, Parsimonious Trichords, and Their Tonnetz Representations,” Journal of Music Theory 41/1 (1997), 1-66.".to_owned(),
                 locator: Some("https://doi.org/10.2307/843761".to_owned()),
             },
             SourceReference {
                 key: key("neume.tonal.source.hook_2002")?,
-                citation: "Julian Hook, “Uniform Triadic Transformations,” Journal of Music Theory 46/1–2 (2002), 57–126.".to_owned(),
+                citation: "Julian Hook, “Uniform Triadic Transformations,” Journal of Music Theory 46/1-2 (2002), 57-126.".to_owned(),
                 locator: Some("https://doi.org/10.2307/4147678".to_owned()),
             },
             SourceReference {

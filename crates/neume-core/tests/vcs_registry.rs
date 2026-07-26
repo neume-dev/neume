@@ -53,7 +53,7 @@ fn repository_accepts_neume_core_midi_event_schema() {
 
 /// Stage every neume-core Schema in succession, committing each.
 /// The Repository's log carries one commit per schema (plus one
-/// per protocol setup, depending on the internal book-keeping —
+/// per protocol setup, depending on the internal book-keeping.
 /// we assert the count is at least the number of explicit commits).
 #[test]
 fn repository_tracks_every_neume_core_schema() {
@@ -148,7 +148,7 @@ fn repository_commits_form_a_linear_chain() {
     }
     let log = repo.log(None).expect("log");
     // Walk parents: each commit's parents list has length 1 (one
-    // parent, the previous commit) — except the very first which
+    // parent, the previous commit), except the very first which
     // has zero parents.
     for (i, commit) in log.iter().enumerate() {
         if i + 1 == log.len() {
@@ -171,7 +171,7 @@ fn repository_commits_form_a_linear_chain() {
 
 /// Verify that a fresh repository has no HEAD ref before any
 /// commits. The repository surfaces this as a `RefNotFound` error
-/// when `log` is called — the absence of HEAD is the operational
+/// when `log` is called. The absence of HEAD is the operational
 /// witness that no commits exist yet.
 #[test]
 fn fresh_repository_has_no_head() {

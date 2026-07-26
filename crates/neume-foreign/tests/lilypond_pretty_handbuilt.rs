@@ -86,11 +86,11 @@ fn handbuilt_new_voice_block_emits_with_assignment_and_string_label() {
     assert!(text.contains("Voice"), "expected Voice in:\n{text}");
     assert!(
         text.contains('='),
-        "expected `=` punctuation in:\n{text} — this regressed in v0.48.1",
+        "expected `=` punctuation in:\n{text}; this regressed in v0.48.1",
     );
     assert!(
         text.contains("kick"),
-        "expected string label 'kick' in:\n{text} — this regressed in v0.48.1",
+        "expected string label 'kick' in:\n{text}; this regressed in v0.48.1",
     );
     // The pretty driver separates the pitch symbol from its
     // octave-mark punctuation with a space (`c ,`).

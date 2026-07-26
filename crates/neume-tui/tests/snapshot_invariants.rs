@@ -44,7 +44,7 @@ fn loaded_buffer_populates_program() {
 #[test]
 fn loaded_buffer_preserves_existing_transport_bpm() {
     // `load_buffer` parses the program but does NOT immediately
-    // propagate `@bpm` into the live transport snapshot — the
+    // propagate `@bpm` into the live transport snapshot. The
     // transport is updated when the runtime applies the schedule.
     // So loading a buffer should leave transport bpm at its
     // default (or whatever was set before load).

@@ -1,7 +1,7 @@
 //! Exact vector weights for path composition and deterministic choice.
 //!
 //! [`PathWeight::Unreachable`] is hard infeasibility. It is not a large
-//! numeric cost, and no finite cost—however large—compares equal to it.
+//! numeric cost, and no finite cost, however large, compares equal to it.
 //! Reachable paths carry an exact vector of arbitrary-size natural costs plus
 //! an additive [`TieBreakKey`].
 //!

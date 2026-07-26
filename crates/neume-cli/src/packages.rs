@@ -330,13 +330,13 @@ fn write_contract<W: std::io::Write>(
     writeln!(out, "{}", contract.summary)?;
     writeln!(out, "sorts:")?;
     for sort in &contract.vocabulary.object_sorts {
-        writeln!(out, "  {} — {}", sort.key, sort.description)?;
+        writeln!(out, "  {}: {}", sort.key, sort.description)?;
     }
     writeln!(out, "components:")?;
     for component in contract.components() {
         writeln!(
             out,
-            "  {} {} — {}",
+            "  {} {}: {}",
             component.kind.as_str(),
             component.key,
             component.summary
@@ -348,7 +348,7 @@ fn write_contract<W: std::io::Write>(
     for source in &contract.provenance.sources {
         writeln!(
             out,
-            "  {} — {}{}",
+            "  {}: {}{}",
             source.key,
             source.citation,
             source
@@ -362,14 +362,14 @@ fn write_contract<W: std::io::Write>(
         writeln!(out, "  {}", contract.documentation.overview)?;
     }
     for tutorial in &contract.documentation.tutorials {
-        writeln!(out, "  tutorial — {tutorial}")?;
+        writeln!(out, "  tutorial: {tutorial}")?;
     }
     for reference in &contract.documentation.reference {
-        writeln!(out, "  reference — {reference}")?;
+        writeln!(out, "  reference: {reference}")?;
     }
     writeln!(out, "modeling limits:")?;
     for limit in &contract.modeling_limits {
-        writeln!(out, "  {} — {}", limit.key, limit.description)?;
+        writeln!(out, "  {}: {}", limit.key, limit.description)?;
     }
     Ok(())
 }

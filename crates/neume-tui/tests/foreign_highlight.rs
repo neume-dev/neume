@@ -10,7 +10,7 @@
 //! per-language snippet and assert the rendered buffer contains the
 //! literal text. The byte-level token roles flow through the theme
 //! and are exercised by the per-language unit tests in
-//! `highlight_foreign.rs`; this file pins the *integration* — that
+//! `highlight_foreign.rs`; this file pins the *integration*, namely that
 //! the right highlighter ran.
 
 use ratatui::Terminal;

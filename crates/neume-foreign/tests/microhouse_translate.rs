@@ -29,7 +29,7 @@ fn dump_microhouse_translation() {
         eprintln!("  [{i:2}] {line}");
     }
 
-    // Snapshot in Tidal too — proves cross-view translation works.
+    // Snapshot in Tidal too, which proves cross-view translation works.
     let tidal = emit_view(Language::Tidal, &pv).expect("emit tidal");
     eprintln!("\n== Tidal (first 30 lines) ==");
     for line in tidal.lines().take(30) {

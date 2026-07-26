@@ -1,4 +1,4 @@
-//! `:send` and `:send-*` routing commands — error-path coverage
+//! `:send` and `:send-*` routing commands: error-path coverage
 //! (the happy paths require a loaded session with active tracks).
 
 #[path = "e2e_harness.rs"]

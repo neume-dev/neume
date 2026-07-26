@@ -214,7 +214,7 @@ pub enum TonalTransformError {
         /// Operation that rejected the source.
         operation: &'static str,
     },
-    /// A contextual degree is outside the simple 1–7 scale.
+    /// A contextual degree is outside the simple 1 to 7 scale.
     #[error("contextual transform degree {0} is outside 1..=7")]
     InvalidContextDegree(DegreeNumber),
     /// A requested structural output cannot be built.

@@ -300,7 +300,7 @@ fn app_reparse_clears_spans_when_source_replaced_with_a_non_voice_program() {
     assert!(!app.voice_spans.is_empty());
     assert!(!app.voice_event_spans.is_empty());
 
-    // Replace with a program that has no voices — only a directive.
+    // Replace with a program that has no voices, only a directive.
     // (Tree-sitter has been observed to exhibit pathological memory
     // growth on totally empty input against several music grammars;
     // a trivially non-empty no-voice source exercises the same
@@ -405,7 +405,7 @@ fn event_firing_window_is_half_open_start_inclusive_end_exclusive() {
     // just assert the first bd's slot isn't held past its duration.
     if let Some(spans) = event_spans.get("kick") {
         // If the engine maps end_exclusive onto another event, that's
-        // fine — we only care that *we don't double-count* the
+        // fine; we only care that *we don't double-count* the
         // already-finished first event.
         let _ = spans;
     }

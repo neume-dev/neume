@@ -168,7 +168,7 @@ fn parse_root<'a>(
         return syntax(complete, "missing root");
     };
     if !matches!(letter, 'A'..='G') {
-        return syntax(complete, "root must begin with uppercase A–G");
+        return syntax(complete, "root must begin with uppercase A to G");
     }
     let letter_bytes = letter.len_utf8();
     let rest = &value[letter_bytes..];

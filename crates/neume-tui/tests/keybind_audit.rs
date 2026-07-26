@@ -4,7 +4,7 @@
 //! Each test drives one chord through the same input path the real
 //! binary uses and asserts the bound action fired. Failures here
 //! mean a binding is broken in the keymap regardless of which
-//! terminal forwards the chord — they catch keymap-table mistakes,
+//! terminal forwards the chord. They catch keymap-table mistakes,
 //! handler regressions, and modal-interception bugs the rest of the
 //! E2E suite would otherwise miss.
 //!
@@ -201,7 +201,7 @@ fn alt_shift_p_attempts_preset_picker_open() {
 }
 
 // ---------------------------------------------------------------------------
-// Language View picker — three entry chords + ex-command.
+// Language View picker: three entry chords plus ex-command.
 // ---------------------------------------------------------------------------
 
 #[test]

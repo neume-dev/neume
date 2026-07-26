@@ -50,7 +50,7 @@ fn bisect_finds_the_introducing_commit_of_a_vertex() {
     let s_result = h.schema_at(result).expect("schema_at result");
     assert!(s_result.vertices.contains_key(&Name::from("voice")));
 
-    // Minimality: the result is index 5 — the first commit whose
+    // Minimality: the result is index 5, the first commit whose
     // schema is the voice schema. We don't assert the exact id
     // because revisions are content-addressed and the bisect path
     // computes its own indexing, but we *can* assert minimality by

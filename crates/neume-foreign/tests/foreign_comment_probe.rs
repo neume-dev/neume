@@ -59,7 +59,7 @@ fn proto(name: &str) -> Protocol {
 /// hand-built schema (see [`each_grammar_renders_handbuilt_comment_round_trippably`]).
 /// We need a different ABC node kind to carry the canonical neume
 /// markers. Tune-header info lines (`T:`, `M:`, `L:`, `K:`, `N:`)
-/// are the natural alternative — `N:` is the official "Notes"
+/// are the natural alternative. `N:` is the official "Notes"
 /// header for arbitrary annotations.
 /// Dump the parsed ABC schema for an `N:` header so we know what
 /// vertex/edge structure SchemaBuilder needs to mirror for the
