@@ -1218,4 +1218,48 @@ mod tests {
         assert_eq!(schedule.voices["lead"].len(), 2);
         assert!(schedule.materializations.is_empty());
     }
+
+    #[test]
+    fn counterpoint_plan_uses_the_public_package_and_generic_scheduler() {
+        let program = neume_dsl::parse(
+            "@bars 2\n\
+             use org.neume.traditions.counterpoint exposing [frame, ranges, anchor, satb_plan, transpose, satb]\n\
+             bus choir : synth 'default'\n\
+             domains = ranges(bass=[48, 48], tenor=[55, 55], alto=[60, 62], soprano=[64, 67])\n\
+             plan = satb_plan([frame([0, 4, 7]), frame([0, 7, 11])], ranges=domains, anchors=[anchor(:bass, 0, 48), anchor(:tenor, 0, 55), anchor(:soprano, 0, 64), anchor(:bass, 1, 48), anchor(:tenor, 1, 55), anchor(:soprano, 1, 67)], rules=:chorale, motion_weight=2, maximum_candidates=32) |> transpose(semitones=0)\n\
+             realized = realize(plan, with=satb(), seed=17)\n\
+             voice ensemble on choir = realized\n",
+        )
+        .expect("counterpoint source parses");
+        let root = ApplicationCompositionRoot::new().expect("bundled packages assemble");
+        let expanded = neume_dsl::elaborate(&program, root.packages())
+            .expect("counterpoint package components elaborate");
+        assert!(
+            expanded
+                .canonical()
+                .contains("neume.counterpoint.transform.transpose")
+        );
+
+        let schedule = root
+            .schedule(&program)
+            .expect("typed SATB plan realizes and schedules");
+        assert_eq!(schedule.materializations["realized"].segments().len(), 2);
+        assert_eq!(schedule.voices["ensemble"].len(), 8);
+        assert_eq!(
+            schedule.voices["ensemble"]
+                .events()
+                .iter()
+                .map(MidiEvent::channel)
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([0, 1, 2, 3])
+        );
+        for segment in schedule.materializations["realized"].segments() {
+            let realization = segment.plan().realization();
+            assert_eq!(realization.traces().len(), 4);
+            assert_eq!(
+                realization.provenance().package().key(),
+                COUNTERPOINT_PACKAGE_ID
+            );
+        }
+    }
 }

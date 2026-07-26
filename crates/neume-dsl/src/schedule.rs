@@ -4680,11 +4680,22 @@ fn schedule_impl_traced_with_registry(
                     )?;
                     live_solvers.insert(name.clone(), descriptor);
                 }
-                // Re-stamp the pattern's events with the bus channel so
-                // downstream routing matches the bus declaration even
-                // when the inner expression was built up under a
-                // different channel (e.g. a let binding).
-                let pattern = pattern.with_channel(channel);
+                // A materializer may deliberately assign several structural
+                // parts to distinct channels. Preserve that generic routing
+                // evidence. Ordinary single-channel expressions still inherit
+                // the declared bus channel, including let-bound patterns.
+                let first_channel = pattern.events().first().map(MidiEvent::channel);
+                let has_multiple_channels = first_channel.is_some_and(|first| {
+                    pattern
+                        .events()
+                        .iter()
+                        .any(|event| event.channel() != first)
+                });
+                let pattern = if has_multiple_channels {
+                    pattern
+                } else {
+                    pattern.with_channel(channel)
+                };
                 voices.insert(name.clone(), pattern);
             }
             Stmt::ModDecl { name, source, .. } => {
