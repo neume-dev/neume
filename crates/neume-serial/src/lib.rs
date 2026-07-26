@@ -5,18 +5,37 @@
 //! delegate to the checked [`neume_cat::instances::series::SerialOp`] group
 //! action; set transposition additionally delegates to the existing
 //! [`neume_cat::instances::onset_set::OnsetSet`] action.
+//!
+//! ```
+//! use neume_serial::{OrderedSeries, PitchClassSet};
+//!
+//! let set = PitchClassSet::try_new([0, 4, 7, 0])?;
+//! assert_eq!(set.pitch_classes(), vec![0, 4, 7]);
+//! assert_eq!(set.prime_form(), vec![0, 3, 7]);
+//!
+//! let row = OrderedSeries::try_new([0, 1, 4, 2, 7, 6, 9, 8, 3, 5, 11, 10])?;
+//! assert_eq!(row.retrograde().pitch_classes()[0], 10);
+//! assert_eq!(row.multiply(5)?.pitch_classes()[1], 5);
+//! # Ok::<(), neume_serial::SerialError>(())
+//! ```
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
 mod analysis;
 mod model;
+mod package;
 mod registry;
 
 pub use analysis::{
     CombinatorialPartner, CombinatorialRelation, SetClassRelation, SetClassRelations,
 };
 pub use model::{IntervalClassVector, OrderedSeries, PitchClassSet, SerialError, SerialOperation};
+pub use package::{
+    SERIAL_PACKAGE_ID, SERIAL_PACKAGE_VERSION, SerialPackageError, decode_ordered_series_value,
+    decode_pitch_class_set_value, encode_ordered_series_value, encode_pitch_class_set_value,
+    serial_package_contract, serial_package_definition,
+};
 pub use registry::{
     SerialRegistryError, SerialValue, SeriesTransform, SetTransform,
     register_serial_transform_primitives, series_transform_term, set_transform_term,

@@ -265,18 +265,18 @@ impl TransformPrimitive<SerialValue> for SerialPrimitive {
             PrimitiveKind::SetTranspose => {
                 let source = expect_set(input)?;
                 let parameter = exact_parameter(arguments)?;
-                one(
+                Ok(one(
                     SerialValue::Set(source.transpose(parameter)),
                     evidence(SET_TRANSPOSE, "total", inverse_translation(parameter))?,
-                )
+                ))
             }
             PrimitiveKind::SetInvert => {
                 let source = expect_set(input)?;
                 let parameter = exact_parameter(arguments)?;
-                one(
+                Ok(one(
                     SerialValue::Set(source.invert(parameter)),
                     evidence(SET_INVERT, "total", parameter)?,
-                )
+                ))
             }
             PrimitiveKind::SetMultiply => {
                 let source = expect_set(input)?;
@@ -290,18 +290,18 @@ impl TransformPrimitive<SerialValue> for SerialPrimitive {
             PrimitiveKind::SeriesTranspose => {
                 let source = expect_series(input)?;
                 let parameter = exact_parameter(arguments)?;
-                one(
+                Ok(one(
                     SerialValue::Series(source.transpose(parameter)),
                     evidence(SERIES_TRANSPOSE, "total", inverse_translation(parameter))?,
-                )
+                ))
             }
             PrimitiveKind::SeriesInvert => {
                 let source = expect_series(input)?;
                 let parameter = exact_parameter(arguments)?;
-                one(
+                Ok(one(
                     SerialValue::Series(source.invert(parameter)),
                     evidence(SERIES_INVERT, "total", parameter)?,
-                )
+                ))
             }
             PrimitiveKind::SeriesMultiply => {
                 let source = expect_series(input)?;
@@ -315,10 +315,10 @@ impl TransformPrimitive<SerialValue> for SerialPrimitive {
             PrimitiveKind::SeriesRetrograde => {
                 exact_empty(arguments)?;
                 let source = expect_series(input)?;
-                one(
+                Ok(one(
                     SerialValue::Series(source.retrograde()),
                     evidence(SERIES_RETROGRADE, "total", 0)?,
-                )
+                ))
             }
         }
     }
@@ -371,26 +371,26 @@ fn partial(
         Ok(value) => {
             let inverse = modular_inverse(parameter % 12, 12)
                 .ok_or_else(|| "a successful multiplication must have an inverse".to_owned())?;
-            one(value, evidence(operation, "unit_modulo_twelve", inverse)?)
+            Ok(one(
+                value,
+                evidence(operation, "unit_modulo_twelve", inverse)?,
+            ))
         }
         Err(SerialError::NonUnitMultiplier(_)) => Ok(Vec::new()),
         Err(error) => Err(error.to_string()),
     }
 }
 
-fn one(
-    value: SerialValue,
-    evidence: ExtensionPayload,
-) -> Result<Vec<PrimitiveAlternative<SerialValue>>, String> {
+fn one(value: SerialValue, evidence: ExtensionPayload) -> Vec<PrimitiveAlternative<SerialValue>> {
     let tie_key = match &value {
         SerialValue::Set(set) => set.bits().to_be_bytes().to_vec(),
         SerialValue::Series(series) => series.pitch_classes(),
     };
-    Ok(vec![PrimitiveAlternative::value(
+    vec![PrimitiveAlternative::value(
         TransformValue::Atom(value),
         evidence,
         tie_key,
-    )])
+    )]
 }
 
 fn evidence(

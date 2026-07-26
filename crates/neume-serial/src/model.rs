@@ -559,7 +559,7 @@ fn packed_left_normal_order(pitches: &[u8]) -> Vec<u8> {
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
-    rotations.sort_by(|left, right| normal_order_key(left).cmp(&normal_order_key(right)));
+    rotations.sort_by_key(|order| normal_order_key(order));
     rotations[0]
         .iter()
         .map(|pitch| u8::try_from(pitch % 12).expect("pitch class fits u8"))
@@ -584,6 +584,12 @@ fn normalize_order(order: &[u8]) -> Vec<u8> {
         .iter()
         .map(|pitch| (12 + *pitch - *first) % 12)
         .collect()
+}
+
+impl From<SerialOp<12>> for SerialOperation {
+    fn from(value: SerialOp<12>) -> Self {
+        Self::from_cat(value)
+    }
 }
 
 #[cfg(test)]
@@ -646,10 +652,48 @@ mod tests {
             Err(SerialError::NonUnitMultiplier(6))
         );
     }
-}
 
-impl From<SerialOp<12>> for SerialOperation {
-    fn from(value: SerialOp<12>) -> Self {
-        Self::from_cat(value)
+    #[test]
+    fn prime_form_and_interval_vector_are_invariant_over_every_set() {
+        for bits in 0_u16..4096 {
+            let set = PitchClassSet::from_bits(bits).unwrap();
+            let prime = set.prime_form();
+            let vector = set.interval_class_vector();
+            for parameter in 0_u8..12 {
+                assert_eq!(
+                    set.transpose(parameter).prime_form(),
+                    prime,
+                    "T{parameter} changed prime form for mask {bits:#05x}"
+                );
+                assert_eq!(
+                    set.invert(parameter).prime_form(),
+                    prime,
+                    "T{parameter}I changed prime form for mask {bits:#05x}"
+                );
+                assert_eq!(set.transpose(parameter).interval_class_vector(), vector);
+                assert_eq!(set.invert(parameter).interval_class_vector(), vector);
+            }
+        }
+    }
+
+    #[test]
+    fn complete_serial_operation_carrier_has_total_inverses() {
+        let row = OrderedSeries::try_new([0, 1, 4, 2, 7, 6, 9, 8, 3, 5, 11, 10]).unwrap();
+        let operations = SerialOperation::carrier();
+        assert_eq!(operations.len(), 192);
+        for operation in operations {
+            assert_eq!(
+                row.apply(operation).apply(operation.inverse()),
+                row,
+                "operation {operation:?} did not invert"
+            );
+        }
+        for multiplier in 0_u8..12 {
+            assert_eq!(
+                SerialOperation::multiplication(multiplier).is_ok(),
+                [1, 5, 7, 11].contains(&multiplier),
+                "unit classification disagrees for {multiplier}"
+            );
+        }
     }
 }
