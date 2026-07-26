@@ -69,7 +69,7 @@ single application-composition owner wires it into the CLI and DSL.
 
 ## Epic ACT: End-to-end package activation
 
-### [ ] ACT-001: Generalize bundled package installation
+### [x] ACT-001: Generalize bundled package installation
 
 Priority: P0.
 
@@ -89,6 +89,18 @@ Acceptance:
 - Registry ordering is deterministic.
 - Duplicate or incomplete component implementations fail before scheduling.
 - No package-name dispatch appears in universal crates.
+
+Completion:
+
+- `ApplicationCompositionRoot::assemble` now certifies arbitrary
+  `BundledPackage` installations in deterministic dependency order.
+- Package definitions continue to own their complete public component
+  vocabulary, while application adapters compose through the existing
+  `StructuralRealizationBoundary`.
+- Duplicate packages, incomplete component implementations, and realizer
+  packages without an application boundary fail during assembly.
+- A test-only package exercises the generic scheduler without a scheduler
+  change, and the external package APIs remain unchanged.
 
 ### [ ] ACT-002: Expose tonal realization inspection
 
