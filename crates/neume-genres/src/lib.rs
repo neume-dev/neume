@@ -23,6 +23,7 @@ pub mod compose;
 pub mod conflict_policies;
 pub mod control_recipes;
 pub mod counterpoint;
+pub mod counterpoint_package;
 pub mod figuration;
 pub mod form_recipes;
 pub mod genre;
@@ -61,6 +62,11 @@ pub use crate::counterpoint::{
     CounterpointPlan, CounterpointSpec, CounterpointTradition, ManualVoiceAnchor, SatbRanges,
     SatbVoice, VoiceRange, counterpoint_candidate_harmony, counterpoint_candidate_history,
     counterpoint_candidate_notes,
+};
+pub use crate::counterpoint_package::{
+    COUNTERPOINT_PACKAGE_ID, COUNTERPOINT_PACKAGE_VERSION, COUNTERPOINT_PLAN_SORT,
+    CounterpointPackageError, counterpoint_package_contract, counterpoint_package_definition,
+    decode_counterpoint_plan, encode_counterpoint_plan,
 };
 pub use crate::figuration::{FIGURATION_CELLS, figuration_cell};
 pub use crate::form_recipes::{FORM_RECIPES, form_recipe};

@@ -19,6 +19,7 @@ neume-cat      = { path = "../neume-cat" }
 neume-core     = { path = "../neume-core" }
 neume-features = { path = "../neume-features" }
 neume-pattern-transform     = { path = "../neume-pattern-transform" }
+neume-package  = { path = "../neume-package" }
 neume-realize  = { path = "../neume-realize" }
 neume-solve    = { path = "../neume-solve" }
 neume-structure = { path = "../neume-structure" }

@@ -393,6 +393,12 @@ impl CounterpointPlan {
         &self.spec
     }
 
+    /// Strict finite candidate bound applied to every progression layer.
+    #[must_use]
+    pub const fn maximum_candidates(&self) -> usize {
+        self.maximum_candidates
+    }
+
     /// Enumerate one frame's voice combinations without selecting locally.
     pub fn candidates(
         &self,
