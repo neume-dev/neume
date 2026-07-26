@@ -26,11 +26,12 @@ mod javanese_package;
 mod model;
 mod package;
 mod realize;
+mod transition;
 
 pub use javanese_package::{
     JAVANESE_PATHET_CORPUS_ID, JAVANESE_PATHET_ID, JAVANESE_PATHET_PACKAGE_ID,
-    JAVANESE_PATHET_PACKAGE_VERSION, JAVANESE_PATHET_TUNING_ID, JavanesePathetPackageError,
-    javanese_pathet_teaching_package_contract,
+    JAVANESE_PATHET_PACKAGE_VERSION, JAVANESE_PATHET_TUNING_ID, JAVANESE_TRANSITION_CORPUS_ID,
+    JAVANESE_TRANSITION_ID, JavanesePathetPackageError, javanese_pathet_teaching_package_contract,
 };
 pub use model::{
     BoundaryStroke, ComplementaryRole, CycleHierarchy, CycleSection, CyclicEnsemblePlan,
@@ -41,5 +42,9 @@ pub use package::{
 };
 pub use realize::{
     CyclicRealization, CyclicRealizationError, ENSEMBLE_PROFILE, cyclic_context,
-    cyclic_context_with_capacity, realize, realize_in_context,
+    cyclic_context_with_capacity, cyclic_transition_context, realize, realize_in_context,
+};
+pub use transition::{
+    CyclicTransitionError, CyclicTransitionEvidence, certify_cyclic_transition,
+    certify_scheduled_transition,
 };

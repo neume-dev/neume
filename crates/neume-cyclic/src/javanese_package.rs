@@ -18,11 +18,18 @@ pub const JAVANESE_PATHET_TUNING_ID: &str = "neume_teaching_slendro_5";
 pub const JAVANESE_PATHET_ID: &str = "central_javanese.slendro.sanga";
 /// Sole source-corpus identity admitted by this package.
 pub const JAVANESE_PATHET_CORPUS_ID: &str = "sukamso_drummond_gender_lessons.sanga_recognition.v1";
+/// Scoped kendhang-led transition profile used by the third tutorial.
+pub const JAVANESE_TRANSITION_ID: &str = "central_javanese.returning_light.expansion.v1";
+/// Exact teaching corpus for the transition profile.
+pub const JAVANESE_TRANSITION_CORPUS_ID: &str =
+    "sumarsam_temporal_density.returning_light_teaching.v1";
 
 const SORT_CONTEXT: &str = "neume.javanese.sort.scoped_pathet_context";
 const SORT_ROUTE: &str = "neume.javanese.sort.directional_route";
 const SORT_CLAIM: &str = "neume.javanese.sort.pathet_claim";
 const SORT_EVIDENCE: &str = "neume.javanese.sort.pathet_evidence";
+const SORT_TRANSITION: &str = "neume.javanese.sort.scoped_structural_transition";
+const SORT_TRANSITION_EVIDENCE: &str = "neume.javanese.sort.structural_transition_evidence";
 
 const CAP_TUNING: &str = "neume.javanese.capability.explicit_tuning_identity";
 const CAP_PATHET: &str = "neume.javanese.capability.explicit_pathet_scope";
@@ -30,6 +37,9 @@ const CAP_CORPUS: &str = "neume.javanese.capability.explicit_corpus_scope";
 const CAP_REGISTER: &str = "neume.javanese.capability.relative_register_function";
 const CAP_DIRECTION: &str = "neume.javanese.capability.directional_route";
 const CAP_EVIDENCE: &str = "neume.javanese.capability.bounded_claim_evidence";
+const CAP_TRANSITION: &str = "neume.javanese.capability.scoped_structural_transition";
+const CAP_TRANSITION_EVIDENCE: &str = "neume.javanese.capability.structural_transition_evidence";
+const CAP_LEADERSHIP: &str = "neume.cyclic.capability.transition_leadership";
 
 /// Scoped package-contract construction failure.
 #[derive(Debug, thiserror::Error)]
@@ -81,6 +91,14 @@ pub fn javanese_pathet_teaching_package_contract()
                 SORT_EVIDENCE,
                 "Accepted bounded evidence retaining source keys and modeling-limit keys.",
             ),
+            (
+                SORT_TRANSITION,
+                "The single Returning Light teaching transition coordinating temporal flow, density, role participation, punctuation, leadership, sources, and limits.",
+            ),
+            (
+                SORT_TRANSITION_EVIDENCE,
+                "Cycle, hierarchy, ensemble capability, scheduling, and provenance evidence retaining one transition identity.",
+            ),
         ]
         .into_iter()
         .map(|(name, description)| {
@@ -119,17 +137,40 @@ pub fn javanese_pathet_teaching_package_contract()
             "Author a route with a distinct name and package when extending the corpus.",
         )?
         .requiring(keys(&[CAP_TUNING, CAP_PATHET, CAP_CORPUS, CAP_DIRECTION])?),
+        component(
+            "neume.javanese.constructor.returning_light_transition",
+            ComponentKind::Constructor,
+            Some(SORT_CONTEXT),
+            SORT_TRANSITION,
+            "Construct the scoped Returning Light teaching transition with one shared identity.",
+            "Use only for the exact Sumarsam-based teaching corpus named by this component.",
+            "Register another sourced package instead of relabeling this transition as a named irama or authenticated kendhang practice.",
+        )?
+        .requiring(keys(&[CAP_CORPUS])?)
+        .providing(keys(&[CAP_TRANSITION, CAP_LEADERSHIP])?),
     ];
-    contract.constraints = vec![component(
-        "neume.javanese.constraint.exact_context_scope",
-        ComponentKind::Constraint,
-        Some(SORT_CLAIM),
-        SORT_CLAIM,
-        "Reject claims whose tuning, pathet, corpus, or enumerated subject falls outside the declared teaching context.",
-        "Applies before any pathet evidence is issued.",
-        "Name the supported context exactly, narrow the claim, or use a different researched package.",
-    )?
-    .requiring(keys(&[CAP_TUNING, CAP_PATHET, CAP_CORPUS])?)];
+    contract.constraints = vec![
+        component(
+            "neume.javanese.constraint.exact_context_scope",
+            ComponentKind::Constraint,
+            Some(SORT_CLAIM),
+            SORT_CLAIM,
+            "Reject claims whose tuning, pathet, corpus, or enumerated subject falls outside the declared teaching context.",
+            "Applies before any pathet evidence is issued.",
+            "Name the supported context exactly, narrow the claim, or use a different researched package.",
+        )?
+        .requiring(keys(&[CAP_TUNING, CAP_PATHET, CAP_CORPUS])?),
+        component(
+            "neume.javanese.constraint.transition_scope_and_alignment",
+            ComponentKind::Constraint,
+            Some(SORT_TRANSITION),
+            SORT_TRANSITION,
+            "Require the exact transition corpus plus generic cycle, hierarchy-density, role, boundary, and leadership-capability certification.",
+            "Applies to the Returning Light teaching profile at its authored complete-cycle section boundary.",
+            "Correct the transition profile and role bindings, or use a separately sourced package.",
+        )?
+        .requiring(keys(&[CAP_TRANSITION, CAP_LEADERSHIP])?),
+    ];
     contract.analyses = vec![
         component(
             "neume.javanese.analysis.bounded_pathet_evidence",
@@ -148,6 +189,17 @@ pub fn javanese_pathet_teaching_package_contract()
             CAP_DIRECTION,
         ])?)
         .providing(keys(&[CAP_EVIDENCE])?),
+        component(
+            "neume.javanese.analysis.returning_light_transition_evidence",
+            ComponentKind::Analysis,
+            Some(SORT_TRANSITION),
+            SORT_TRANSITION_EVIDENCE,
+            "Prove that tempo, density, role, punctuation, and leadership scheduling retain one transition identity and unchanged package provenance.",
+            "Applies after generic cyclic and scheduler evidence both validate the scoped profile.",
+            "Treat any identity or provenance divergence as an invalid realization.",
+        )?
+        .requiring(keys(&[CAP_TRANSITION, CAP_LEADERSHIP])?)
+        .providing(keys(&[CAP_TRANSITION_EVIDENCE])?),
     ];
     contract.diagnostics = vec![component(
         "neume.javanese.diagnostic.scope_or_route",
@@ -185,6 +237,11 @@ pub fn javanese_pathet_teaching_package_contract()
                 "Sumarsam, Theorizing About Music, Wesleyan University course notes, revised 2023.",
                 "https://sumarsam.faculty.wesleyan.edu/files/2023/01/2_Theorizing_About_Music.pdf",
             )?,
+            source(
+                "neume.javanese.source.sumarsam_temporal_density",
+                "Sumarsam, Temporal and Density Flow in Javanese Gamelan, Wesleyan University course notes, revised 2023.",
+                "https://sumarsam.faculty.wesleyan.edu/files/2023/01/4_Temporal_and_Density_Flow.pdf",
+            )?,
         ],
     };
     contract.documentation = Documentation {
@@ -193,7 +250,9 @@ pub fn javanese_pathet_teaching_package_contract()
         ),
         tutorials: vec![
             "book/src/tutorials/07-javanese-gamelan/01-point-the-cycle.md".into(),
+            "book/src/tutorials/07-javanese-gamelan/03-tempo-density-and-irama.md".into(),
             "examples/book/javanese/01-colotomic-cycle.neu".into(),
+            "examples/book/javanese/03-cycle-and-tempo-study.neu".into(),
         ],
         reference: vec![
             "crates/neume-modal/src/javanese.rs".into(),
@@ -211,7 +270,7 @@ pub fn javanese_pathet_teaching_package_contract()
         ),
         (
             "neume.javanese.limit.no_complete_garap",
-            "The package does not infer cengkok, instrument-specific garap, irama, damping, ensemble interaction, or contextual seleh interpretation.",
+            "The package does not infer cengkok, instrument-specific garap, named irama, damping, full ensemble interaction, or contextual seleh interpretation.",
         ),
         (
             "neume.javanese.limit.relative_register_only",
@@ -220,6 +279,18 @@ pub fn javanese_pathet_teaching_package_contract()
         (
             "neume.javanese.limit.finite_teaching_corpus",
             "Only enumerated claims and the source-named teaching route belong to this corpus. Other pathet, ensembles, repertoires, and performance claims are rejected.",
+        ),
+        (
+            "neume.javanese.limit.transition_no_irama_equivalence",
+            "The Returning Light transition is an original electronic teaching profile. Its coordinated ratios and cues are not equivalent to a named irama level.",
+        ),
+        (
+            "neume.javanese.limit.transition_no_kendhang_idiom",
+            "Leadership evidence proves that authored cue onsets coordinate software changes. It does not generate or authenticate kendhang technique, vocabulary, timing, or authority.",
+        ),
+        (
+            "neume.javanese.limit.transition_electronic_roles",
+            "Role entry, density, and punctuation changes apply to electronic stand-ins and do not prescribe Central Javanese instrumental behavior.",
         ),
     ]
     .into_iter()
@@ -294,8 +365,8 @@ mod tests {
         assert!(contract.summary.contains(JAVANESE_PATHET_TUNING_ID));
         assert!(contract.summary.contains(JAVANESE_PATHET_ID));
         assert!(contract.summary.contains(JAVANESE_PATHET_CORPUS_ID));
-        assert_eq!(contract.provenance.sources.len(), 4);
-        assert_eq!(contract.modeling_limits.len(), 5);
+        assert_eq!(contract.provenance.sources.len(), 5);
+        assert_eq!(contract.modeling_limits.len(), 8);
     }
 
     #[test]
@@ -330,5 +401,30 @@ mod tests {
         assert!(contract.components().all(|component| {
             !component.applicability.is_empty() && !component.remediation.is_empty()
         }));
+    }
+
+    #[test]
+    fn transition_component_requires_leadership_and_preserves_scope() {
+        let contract = javanese_pathet_teaching_package_contract().unwrap();
+        let transition = &contract.constructors[2];
+        assert!(
+            transition
+                .provides
+                .iter()
+                .any(|capability| capability.as_str() == CAP_LEADERSHIP)
+        );
+        let evidence = &contract.analyses[1];
+        assert!(
+            evidence
+                .provides
+                .iter()
+                .any(|capability| capability.as_str() == CAP_TRANSITION_EVIDENCE)
+        );
+        assert!(
+            contract
+                .documentation
+                .overview
+                .contains(JAVANESE_PATHET_CORPUS_ID)
+        );
     }
 }

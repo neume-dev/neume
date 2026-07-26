@@ -17,6 +17,8 @@ const SORT_ROLE_TREE: &str = "neume.cyclic.sort.ensemble_role_tree";
 const SORT_BOUNDARY: &str = "neume.cyclic.sort.boundary_plan";
 const SORT_PLAN: &str = "neume.cyclic.sort.ensemble_plan";
 const SORT_RESULT: &str = "neume.cyclic.sort.realized_ensemble";
+const SORT_TRANSITION: &str = "neume.cyclic.sort.structural_transition";
+const SORT_TRANSITION_EVIDENCE: &str = "neume.cyclic.sort.transition_evidence";
 
 /// Package-contract construction failure.
 #[derive(Debug, thiserror::Error)]
@@ -63,6 +65,14 @@ pub fn cyclic_package_contract() -> Result<PackageContract, CyclicPackageError> 
                 SORT_RESULT,
                 "Globally selected concrete role assignments, correspondence evidence, and backend-specific event layers.",
             ),
+            (
+                SORT_TRANSITION,
+                "One identity coordinating temporal flow, staged density, role participation, punctuation behavior, leadership cues, and provenance.",
+            ),
+            (
+                SORT_TRANSITION_EVIDENCE,
+                "Cycle, hierarchy, role, boundary, capability, and provenance evidence for one coordinated transition.",
+            ),
         ]
         .into_iter()
         .map(|(name, description)| {
@@ -104,6 +114,11 @@ pub fn cyclic_package_contract() -> Result<PackageContract, CyclicPackageError> 
             SORT_PLAN,
             "Validate the complete theory-neutral cyclic ensemble value.",
         ),
+        (
+            "neume.cyclic.constructor.structural_transition",
+            SORT_TRANSITION,
+            "Construct a tradition-neutral coordinated transition with exact rational changes and retained provenance.",
+        ),
     ]
     .into_iter()
     .map(|(name, output, summary)| {
@@ -135,20 +150,38 @@ pub fn cyclic_package_contract() -> Result<PackageContract, CyclicPackageError> 
         )
     })
     .collect::<Result<Vec<_>, _>>()?;
-    contract.analyses = vec![component(
-        "neume.cyclic.analysis.boundary_and_density",
-        ComponentKind::Analysis,
-        Some(SORT_PLAN),
-        SORT_BOUNDARY,
-        "Report hierarchy length, density strata, anchor punctuation, and role onset ownership.",
-    )?];
-    contract.constraints = vec![component(
-        "neume.cyclic.constraint.complementarity",
-        ComponentKind::Constraint,
-        Some(SORT_PLAN),
-        SORT_PLAN,
-        "Require disjoint leaf-role onsets for every declared density and complete ownership of the base phase grid.",
-    )?];
+    contract.analyses = vec![
+        component(
+            "neume.cyclic.analysis.boundary_and_density",
+            ComponentKind::Analysis,
+            Some(SORT_PLAN),
+            SORT_BOUNDARY,
+            "Report hierarchy length, density strata, anchor punctuation, and role onset ownership.",
+        )?,
+        component(
+            "neume.cyclic.analysis.transition_evidence",
+            ComponentKind::Analysis,
+            Some(SORT_TRANSITION),
+            SORT_TRANSITION_EVIDENCE,
+            "Retain one transition identity across hierarchy density, pointed-cycle, role, punctuation, capability, and package provenance evidence.",
+        )?,
+    ];
+    contract.constraints = vec![
+        component(
+            "neume.cyclic.constraint.complementarity",
+            ComponentKind::Constraint,
+            Some(SORT_PLAN),
+            SORT_PLAN,
+            "Require disjoint leaf-role onsets for every declared density and complete ownership of the base phase grid.",
+        )?,
+        component(
+            "neume.cyclic.constraint.transition_alignment",
+            ComponentKind::Constraint,
+            Some(SORT_TRANSITION),
+            SORT_TRANSITION,
+            "Require a complete-cycle section boundary, hierarchy-compatible density arc, known ensemble and boundary roles, and an advertised leadership capability.",
+        )?,
+    ];
     contract.policies = vec![component(
         "neume.cyclic.policy.global_role_assignment",
         ComponentKind::Policy,
@@ -220,7 +253,7 @@ pub fn cyclic_package_contract() -> Result<PackageContract, CyclicPackageError> 
         },
         ModelingLimit {
             key: key("neume.cyclic.limit.density_ratio")?,
-            description: "A rational fixed-cycle action records computational density only. It does not infer idiomatic elaboration, tempo leadership, named irama, register, or melodic implication.".to_owned(),
+            description: "A rational fixed-cycle action records computational density only. A structural transition can coordinate that action with other dimensions, but neither carrier infers idiomatic elaboration, named irama, register, or melodic implication.".to_owned(),
         },
         ModelingLimit {
             key: key("neume.cyclic.limit.midi_adapter")?,
@@ -288,6 +321,8 @@ mod tests {
         assert_eq!(contract.provenance.sources.len(), 4);
         assert_eq!(contract.modeling_limits.len(), 5);
         assert_eq!(contract.realizers.len(), 1);
+        assert_eq!(contract.analyses.len(), 2);
+        assert_eq!(contract.constraints.len(), 2);
         assert!(
             contract
                 .vocabulary

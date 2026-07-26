@@ -27,6 +27,7 @@ use neume_transform::{
 };
 
 use crate::{CYCLIC_PACKAGE_ID, CyclicEnsemblePlan, CyclicModelError};
+use neume_pattern_transform::StructuralTransition;
 
 const THEORY: &str = "neume.cyclic.theory";
 const MODEL: &str = "neume.cyclic.model.complementary_ensemble";
@@ -103,6 +104,42 @@ pub fn cyclic_context_with_capacity(
     seed: u64,
     maximum_parts: u32,
 ) -> Result<MusicalContext, CyclicRealizationError> {
+    cyclic_context_for_package(
+        plan,
+        seed,
+        maximum_parts,
+        CYCLIC_PACKAGE_ID,
+        std::iter::empty::<&str>(),
+    )
+}
+
+/// Construct a cycle context for one package-authored structural transition.
+///
+/// The selected package and required leadership capability come from typed
+/// transition provenance rather than a package-name branch in scheduling.
+pub fn cyclic_transition_context(
+    plan: &CyclicEnsemblePlan,
+    transition: &StructuralTransition,
+    seed: u64,
+) -> Result<MusicalContext, CyclicRealizationError> {
+    let parts = u32::try_from(plan.roles().len() + plan.boundary().len())
+        .map_err(|_| CyclicRealizationError::PartCountOverflow)?;
+    cyclic_context_for_package(
+        plan,
+        seed,
+        parts,
+        &transition.provenance.package_id,
+        [transition.leadership.required_capability.as_str()],
+    )
+}
+
+fn cyclic_context_for_package<'a>(
+    plan: &CyclicEnsemblePlan,
+    seed: u64,
+    maximum_parts: u32,
+    package_id: &str,
+    capabilities: impl IntoIterator<Item = &'a str>,
+) -> Result<MusicalContext, CyclicRealizationError> {
     let theory = TheoryRef::new(THEORY, "1")?;
     let requirements = ModelContextRequirements::new()
         .with_selected_package(FieldRequirement::Required)
@@ -113,9 +150,12 @@ pub fn cyclic_context_with_capacity(
         .with_max_simultaneous_entities(maximum_parts)?
         .with_max_divisi_parts(maximum_parts)?
         .with_output(OutputCapability::DiscreteEvents);
-    let ensemble = EnsembleCapabilities::new()
+    let mut ensemble = EnsembleCapabilities::new()
         .with_max_simultaneous_entities(maximum_parts)?
         .with_instrument_profile(CapabilityName::new(ENSEMBLE_PROFILE)?, profile)?;
+    for capability in capabilities {
+        ensemble = ensemble.with_capability(CapabilityName::new(capability)?);
+    }
     MusicalContext::builder(
         theory,
         model,
@@ -123,7 +163,7 @@ pub fn cyclic_context_with_capacity(
         DeterministicSeedPath::root(seed),
     )
     .with_ensemble(ensemble)
-    .with_selected_package(PackageRef::new(CYCLIC_PACKAGE_ID, "1.0.0")?)
+    .with_selected_package(PackageRef::new(package_id, "1.0.0")?)
     .build()
     .map_err(Into::into)
 }
