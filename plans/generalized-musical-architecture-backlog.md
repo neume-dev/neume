@@ -1703,7 +1703,7 @@ Acceptance:
 
 ## Epic DEL — Consolidation and deletion
 
-### [ ] DEL-001 — Delete the fixed `ChordObject` universal API
+### [x] DEL-001 — Delete the fixed `ChordObject` universal API
 
 Priority: P1.
 Depends on: STR-003, PKG-003, DSL-002.
@@ -1718,7 +1718,15 @@ Acceptance:
 
 - Any remaining twelve-tone type is explicitly owned by a twelve-tone model.
 
-### [ ] DEL-002 — Delete the nearest-tone `chord` transform as the harmony API
+Completion:
+
+- The fixed chord carrier, compact semantic parser, timeline, crate, workspace
+  member, and dependency edges are deleted.
+- Spelling-aware chord structure and its explicit 12-TET projection are owned
+  by `org.neume.tonal.western`; generic structure and realization APIs carry no
+  universal chord object.
+
+### [x] DEL-002 — Delete the nearest-tone `chord` transform as the harmony API
 
 Priority: P1.
 Depends on: TRN-006, DSL-009.
@@ -1732,6 +1740,14 @@ Work:
 Acceptance:
 
 - No docs describe nearest-tone quantization as chord construction.
+
+Completion:
+
+- The implicit nearest-tone pattern transform and its registry entry are
+  deleted.
+- Chord-relative behavior is retained as typed `FigurationCell` data realized
+  through an explicit harmonic context at the application composition
+  boundary; package-owned structural plans handle chord construction.
 
 ### [x] DEL-003 — Delete fixed PLR scheduling
 
@@ -1770,7 +1786,7 @@ Acceptance:
 
 - Simultaneous chord members are not mistaken for temporal voice motion.
 
-### [ ] DEL-005 — Delete old progression and harmony registry paths
+### [x] DEL-005 — Delete old progression and harmony registry paths
 
 Priority: P1.
 Depends on: PKG-003, PKG-004, DSL-010.
@@ -1784,6 +1800,17 @@ Work:
 Acceptance:
 
 - All progression generation uses typed transforms/relations and structural
+  realization.
+
+Completion:
+
+- Named tonal progressions are typed package recipes whose edges carry exact
+  mass and executable tonal morphisms or explicit functional relations.
+- The genre harmony registry, fixed progression grammar, harmony timeline,
+  dedicated `harmony` declaration grammar/AST, and scheduler special cases are
+  deleted.
+- Progression and figured-bass examples elaborate through package components
+  and enter scheduling only through provenance-complete structural
   realization.
 
 ### [ ] DEL-006 — Remove compatibility and duplicate representations
