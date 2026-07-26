@@ -7,9 +7,10 @@ schema work, kernels, parameters, and random draws from becoming one monolithic
 match statement.
 
 The current term is *free-monad-shaped*. The distinction matters: its code has
-the standard recursive `bind`, but the concrete type is not yet wired to
-`neume_cat::laws::check_monad_model`, and its tests do not establish all monad
-laws for arbitrary observable terms.
+the standard recursive `bind`, and bounded property tests establish all three
+monad laws under an explicit deterministic observation. It is not wired to
+`neume_cat::laws::check_monad_model`; that checker uses finite structural
+carriers, whereas `Term` contains function-valued continuations.
 
 ## The nine effect families
 
@@ -65,14 +66,15 @@ Handlers distinguish an unhandled effect from a failed effect. A left-biased
 chain delegates only the former to its fallback. This is why families can be
 implemented independently and assembled for a particular evaluator.
 
-Selected tests establish:
+Generated bounded tests establish:
 
 - multi-family terms dispatch to the expected handlers;
-- an unrecognized family remains unhandled;
-- `NeverHandler` behaves as an observable identity in the tested cases; and
-- regrouping selected handler chains preserves their observable trace.
+- unhandled effects fall through while execution failures remain terminal;
+- `NeverHandler` behaves as an observable two-sided identity; and
+- regrouping handler chains preserves their complete observable trace and
+  result.
 
-These tests support the handler-composition API. They do not yet define typed
+These tests support the handler-composition API. They do not define typed
 objects and morphisms for a category of handlers.
 
 ## Monad-law boundary
@@ -88,15 +90,18 @@ m.bind(f).bind(g)
   = m.bind(x -> f(x).bind(g))
 ```
 
-The existing unit tests cover the first law for a pure term and the second law
-for a pure-only term. Impure bind behavior is tested structurally. Missing
-evidence includes associativity over impure terms and a declared observational
-equality for continuations.
+The observational law suite generates bounded multi-effect programs and
+continuations over all nine families. For each side of a law, a deterministic
+script supplies the same responses; equality compares the ordered
+effect/response trace and final result, with failure distinct from unhandled.
+It checks left identity, right identity, and associativity with 256 generated
+cases per property.
 
-`neume-cat` already contains a bounded Kleisli-model checker. The next
-evidence step is to register a concrete, observable `Term` model with that
-checker. Until then, Neume deliberately claims the tested handler laws rather
-than inferring a proof from the data type's shape.
+That is evidence for the tested bounded fragment, not a structural proof for
+arbitrary continuations, result types, external handlers, concurrency, or
+nontermination. `neume-cat`'s finite Kleisli-model checker remains a separate
+evidence mechanism; the documentation does not borrow its `Option` result for
+`Term`.
 
 ## Trade-offs
 

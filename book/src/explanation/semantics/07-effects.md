@@ -2,9 +2,11 @@
 
 The handler-based evaluator represents sequential effectful programs with a
 free-monad-shaped term type and interprets them through composable handlers.
-The data structure is useful, but the current workspace does not yet certify
-that concrete `Term` implementation against the generic monad checker in
-`neume-cat`.
+The concrete `Term` implementation has bounded observational evidence for all
+three monad laws. It is not registered with the generic finite
+`neume-cat` monad checker because function-valued continuations do not have a
+useful structural equality; the effect tests instead compare complete
+effect/response traces and final results under deterministic handlers.
 
 ## Effect signature
 
@@ -58,17 +60,22 @@ cover:
 - preservation of the head effect when binding an impure term; and
 - construction of a reproducible random-draw term.
 
-The end-to-end handler tests cover selected multi-family executions and
-observable identity/associativity behavior of left-biased handler chains.
-They do not generate arbitrary terms or call
-`neume_cat::laws::check_monad_model` for `Term`.
+The property tests in
+[`crates/neume-effect/tests/observational_laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-effect/tests/observational_laws.rs)
+generate bounded sequential programs and continuations spanning all nine
+effect families. They check left identity, right identity, and associativity
+by comparing both the ordered effect/response trace and the final result.
+Separate generated tests check associativity and the two-sided
+`NeverHandler` identity for left-biased handler chains, including unhandled
+effects and terminal failures.
 
 The generic checker in `neume-cat` is still valuable: it checks Kleisli left
 identity, right identity, associativity, and the identity/composition
 definitions on a supplied finite base, wrapped carrier, and closed
-Kleisli-arrow carrier. The bundled `Option` model uses that checker. A future
-`Term` registration needs its own finite observational model or another
-appropriate proof strategy.
+Kleisli-arrow carrier. The bundled `Option` model uses that checker. The
+`Term` evidence uses a different observation method appropriate to
+continuations and therefore does not claim exhaustive checking of every term,
+handler, or result type.
 
 ## Handler interpretation
 
@@ -80,15 +87,15 @@ A handler maps an `Effect` to either:
 
 A chain tries its first handler and delegates only unhandled effects to the
 second. `NeverHandler` is the fallback that handles nothing. This structure is
-accurately described as a tested left-biased handler-composition algebra. The
-workspace does not currently give handlers categorical source/target objects
-or implement `neume_cat::Category`, so the stronger phrase “category of
-handlers” is not yet justified.
+accurately described as a bounded, observationally tested left-biased
+handler-composition algebra. The workspace does not give handlers categorical
+source/target objects or implement `neume_cat::Category`, so the stronger
+phrase “category of handlers” is not justified by this evidence.
 
 ## What is intentionally not inferred
 
 - Sequential bind does not provide parallel/concurrent effect semantics.
-- No equations currently relate different effect families.
+- No equations in the effect signature relate different effect families.
 - A family tag does not prove that every operation kind has a handler.
 - A trait implementation or “free by construction” comment is not a
   substitute for the concrete law evidence recorded at registration.
