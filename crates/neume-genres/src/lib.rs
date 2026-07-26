@@ -28,7 +28,6 @@ pub mod form_recipes;
 pub mod genre;
 pub mod groove_recipes;
 pub mod groove_templates;
-pub mod harmony_recipes;
 pub mod interaction_recipes;
 pub mod modes;
 pub mod motif_recipes;
@@ -68,7 +67,6 @@ pub use crate::form_recipes::{FORM_RECIPES, form_recipe};
 pub use crate::genre::{DEFAULT_GENRE, GENRES, Genre, genre, list_genres};
 pub use crate::groove_recipes::{GROOVE_RECIPES, groove_recipe, groove_transform_chain};
 pub use crate::groove_templates::{GROOVE_TEMPLATES, groove_template};
-pub use crate::harmony_recipes::{HARMONY_RECIPES, harmony_recipe};
 pub use crate::interaction_recipes::{INTERACTION_RECIPES, interaction_recipe};
 pub use crate::modes::{
     DegreeRole, MODAL_FRAMES, ModalFrame, ModalFrameError, ModalRecipeAdapter, modal_frame,

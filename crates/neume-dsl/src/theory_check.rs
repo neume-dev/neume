@@ -5,8 +5,8 @@
 //! 1. [`check_theory_decls`] walks every `Stmt::TheoryDecl` and
 //!    confirms the referenced recipe is in some `neume-genres`
 //!    registry (pitch / rhythm / form / motif / interaction /
-//!    timbre / space / control / groove / harmony). Unknown recipes surface
-//!    as [`crate::ScheduleError::UnknownRecipe`].
+//!    timbre / space / control / groove) or in an owning musical package.
+//!    Unknown recipes surface as [`crate::ScheduleError::UnknownRecipe`].
 //! 2. [`check_module_pushouts`] walks every `Stmt::ModuleDecl`
 //!    whose `extends` list is non-empty. For each parent pair we
 //!    compute the panproto-gat pushout `colimit_by_name(parent_a,
@@ -58,7 +58,7 @@ pub fn check_theory_decls(prog: &Program) -> Result<(), ScheduleError> {
                 "space" => neume_genres::space_recipe(&recipe).is_some(),
                 "control" => neume_genres::control_recipe(&recipe).is_some(),
                 "groove" => neume_genres::groove_recipe(&recipe).is_some(),
-                "harmony" => neume_genres::harmony_recipe(&recipe).is_some(),
+                "tonal_progression" => neume_tonal::tonal_progression_recipe(&recipe).is_some(),
                 _ => true, // Unknown axis: accept conservatively.
             };
             if !resolved {
@@ -194,18 +194,18 @@ mod tests {
     }
 
     #[test]
-    fn known_harmony_recipe_passes() {
-        let prog = parse("theory harmony : ii_v_i\n");
+    fn known_tonal_progression_recipe_passes() {
+        let prog = parse("theory tonal_progression : ii_v_i\n");
         check_theory_decls(&prog).expect("ii_v_i should resolve");
     }
 
     #[test]
-    fn unknown_harmony_recipe_errors() {
-        let prog = parse("theory harmony : completely_made_up\n");
+    fn unknown_tonal_progression_recipe_errors() {
+        let prog = parse("theory tonal_progression : completely_made_up\n");
         assert!(matches!(
             check_theory_decls(&prog),
             Err(ScheduleError::UnknownRecipe { axis, recipe, .. })
-                if axis == "harmony" && recipe == "completely_made_up"
+                if axis == "tonal_progression" && recipe == "completely_made_up"
         ));
     }
 

@@ -18,7 +18,6 @@ neume-constraint = { path = "../neume-constraint" }
 neume-cat      = { path = "../neume-cat" }
 neume-core     = { path = "../neume-core" }
 neume-features = { path = "../neume-features" }
-neume-harmony  = { path = "../neume-harmony" }
 neume-pattern-transform     = { path = "../neume-pattern-transform" }
 neume-realize  = { path = "../neume-realize" }
 neume-solve    = { path = "../neume-solve" }
