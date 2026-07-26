@@ -156,6 +156,113 @@ pub fn free_hierarchy_schema() -> Result<Schema, SchemaError> {
         .build()
 }
 
+/// `SharedHierarchyDag<E>` schema.
+///
+/// Nodes carry stable identities, while roots and ordered child lists contain
+/// references to those identities. A shared child is therefore encoded once
+/// in `shared_hierarchy_dag.nodes` and may be referenced by multiple parent
+/// entries without duplicating its identity.
+///
+/// # Errors
+///
+/// Returns [`SchemaError`] if the hand-built schema is invalid.
+pub fn shared_hierarchy_dag_schema() -> Result<Schema, SchemaError> {
+    let proto = neume_hierarchy_protocol();
+    SchemaBuilder::new(&proto)
+        .entry("shared_hierarchy_dag")
+        .vertex("shared_hierarchy_dag", "record", None)?
+        .vertex("shared_hierarchy_dag.roots", "list", None)?
+        .vertex("shared_hierarchy_dag.nodes", "list", None)?
+        .vertex("shared_hierarchy_node_id", "primitive", None)?
+        .vertex("shared_hierarchy_node", "record", None)?
+        .vertex("shared_hierarchy_node.id", "primitive", None)?
+        .vertex("shared_hierarchy_node.kind", "sum", None)?
+        .vertex("shared_hierarchy_node.leaf", "enum_variant", None)?
+        .vertex("shared_hierarchy_node.leaf.event", "primitive", None)?
+        .vertex("shared_hierarchy_node.branch", "enum_variant", None)?
+        .vertex("shared_hierarchy_node.branch.label", "primitive", None)?
+        .vertex("shared_hierarchy_node.branch.children", "list", None)?
+        .edge(
+            "shared_hierarchy_dag",
+            "shared_hierarchy_dag.roots",
+            "prop",
+            Some("roots"),
+        )?
+        .edge(
+            "shared_hierarchy_dag.roots",
+            "shared_hierarchy_node_id",
+            "type",
+            Some("element_type"),
+        )?
+        .edge(
+            "shared_hierarchy_dag",
+            "shared_hierarchy_dag.nodes",
+            "prop",
+            Some("nodes"),
+        )?
+        .edge(
+            "shared_hierarchy_dag.nodes",
+            "shared_hierarchy_node",
+            "type",
+            Some("element_type"),
+        )?
+        .edge(
+            "shared_hierarchy_node",
+            "shared_hierarchy_node.id",
+            "prop",
+            Some("id"),
+        )?
+        .edge(
+            "shared_hierarchy_node.id",
+            "shared_hierarchy_node_id",
+            "type",
+            Some("identity_type"),
+        )?
+        .edge(
+            "shared_hierarchy_node",
+            "shared_hierarchy_node.kind",
+            "prop",
+            Some("kind"),
+        )?
+        .edge(
+            "shared_hierarchy_node.kind",
+            "shared_hierarchy_node.leaf",
+            "variant",
+            Some("leaf"),
+        )?
+        .edge(
+            "shared_hierarchy_node.leaf",
+            "shared_hierarchy_node.leaf.event",
+            "prop",
+            Some("event"),
+        )?
+        .edge(
+            "shared_hierarchy_node.kind",
+            "shared_hierarchy_node.branch",
+            "variant",
+            Some("branch"),
+        )?
+        .edge(
+            "shared_hierarchy_node.branch",
+            "shared_hierarchy_node.branch.label",
+            "prop",
+            Some("label"),
+        )?
+        .edge(
+            "shared_hierarchy_node.branch",
+            "shared_hierarchy_node.branch.children",
+            "prop",
+            Some("children"),
+        )?
+        .edge(
+            "shared_hierarchy_node.branch.children",
+            "shared_hierarchy_node_id",
+            "type",
+            Some("element_type"),
+        )?
+        .build()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,6 +333,24 @@ mod tests {
                 "free_hierarchy schema missing field `{field}`"
             );
         }
+    }
+
+    #[test]
+    fn shared_dag_schema_stores_identity_references() {
+        let schema = shared_hierarchy_dag_schema().unwrap();
+        assert_eq!(
+            schema.entries.iter().map(AsRef::as_ref).collect::<Vec<_>>(),
+            vec!["shared_hierarchy_dag"]
+        );
+        let identity_edges = schema
+            .edges
+            .keys()
+            .filter(|edge| edge.tgt.as_ref() == "shared_hierarchy_node_id")
+            .map(|edge| edge.src.as_ref())
+            .collect::<Vec<_>>();
+        assert!(identity_edges.contains(&"shared_hierarchy_dag.roots"));
+        assert!(identity_edges.contains(&"shared_hierarchy_node.id"));
+        assert!(identity_edges.contains(&"shared_hierarchy_node.branch.children"));
     }
 
     #[test]

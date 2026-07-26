@@ -2,12 +2,72 @@
 
 use std::collections::BTreeMap;
 
+use neume_hierarchy::{SharedHierarchyDag, SharedHierarchyNode};
 use neume_realize::{
     CorrespondenceBranch, DerivationStep, RealizationPolicy, RealizationRequest, RealizationResult,
     StructuralProvenance,
 };
 use neume_structure::{Analysis, AnalysisOverlay, EntityId, PackageRef, RegionId};
 use neume_transform::TransformTraceStep;
+use panproto_schema::{Protocol, SchemaBuilder, SchemaError};
+
+use crate::Olog;
+
+/// Project a shared analytical hierarchy into an identity-preserving olog.
+///
+/// Every DAG node becomes exactly one concept vertex. Ordered parent-to-child
+/// relations refer to those vertices, so a shared node has multiple incoming
+/// edges without being duplicated.
+///
+/// # Errors
+///
+/// Returns [`SchemaError`] if a node identity cannot be represented by the
+/// Panproto schema builder.
+pub fn hierarchy_dag_olog<E>(
+    hierarchy: &SharedHierarchyDag<E>,
+) -> std::result::Result<Olog, SchemaError> {
+    let protocol = Protocol {
+        name: "neume_hierarchy_instance".to_owned(),
+        schema_theory: "ThNeumeHierarchyInstance".to_owned(),
+        instance_theory: "ThNeumeHierarchyOlog".to_owned(),
+        ..Protocol::default()
+    };
+    let mut builder = SchemaBuilder::new(&protocol)
+        .entry("hierarchy.roots")
+        .vertex("hierarchy.roots", "root_set", None)?;
+
+    for (id, node) in hierarchy.nodes() {
+        let vertex = format!("hierarchy.node.{}", id.as_str());
+        let kind = match node {
+            SharedHierarchyNode::Leaf(_) => "event",
+            SharedHierarchyNode::Node { .. } => "analysis",
+        };
+        builder = builder.vertex(&vertex, kind, None)?;
+    }
+    for (index, root) in hierarchy.roots().iter().enumerate() {
+        builder = builder.edge(
+            "hierarchy.roots",
+            &format!("hierarchy.node.{}", root.as_str()),
+            "root",
+            Some(&format!("root:{index}")),
+        )?;
+    }
+    for (id, node) in hierarchy.nodes() {
+        let SharedHierarchyNode::Node { children, .. } = node else {
+            continue;
+        };
+        let parent = format!("hierarchy.node.{}", id.as_str());
+        for (index, child) in children.iter().enumerate() {
+            builder = builder.edge(
+                &parent,
+                &format!("hierarchy.node.{}", child.as_str()),
+                "child",
+                Some(&format!("child:{index}")),
+            )?;
+        }
+    }
+    builder.build().map(Olog::from_schema)
+}
 
 /// A region with more than one distinct attached interpretation.
 #[derive(Debug)]

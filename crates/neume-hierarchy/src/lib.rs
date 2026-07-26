@@ -91,7 +91,10 @@ pub use operad::{ColoredHierarchyOperad, HierarchyOperad, HierarchyOperation, Op
 pub use reductions::{
     ReductionError, collapse_unary_chains, depth, events, leaf_count, prune_to_depth,
 };
-pub use theory::{free_hierarchy_schema, free_hierarchy_theory, neume_hierarchy_protocol};
+pub use theory::{
+    free_hierarchy_schema, free_hierarchy_theory, neume_hierarchy_protocol,
+    shared_hierarchy_dag_schema,
+};
 pub use timed::{
     TimeTree, TimeTreeError, TimeTreeNode, allocate_weighted_spans, graft, quantize, realise,
     skeleton, try_graft,

@@ -37,7 +37,8 @@ pub use architecture::{
 };
 pub use instance::{
     CompetingAnalysisRegion, DoublingExplanation, InstanceQueryError, competing_analysis_regions,
-    explain_doubling, introducing_transform, operation_packages, realizing_entities,
+    explain_doubling, hierarchy_dag_olog, introducing_transform, operation_packages,
+    realizing_entities,
 };
 
 use std::collections::{HashMap, HashSet, VecDeque};
