@@ -704,7 +704,10 @@ mod tests {
         assert!(overloaded > light);
 
         telemetry.publish_callback_time(Duration::ZERO, 0, 0);
-        assert_eq!(telemetry.snapshot().cpu_load.to_bits(), overloaded.to_bits());
+        assert_eq!(
+            telemetry.snapshot().cpu_load.to_bits(),
+            overloaded.to_bits()
+        );
     }
 
     #[test]
