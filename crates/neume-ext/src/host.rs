@@ -415,9 +415,6 @@ fn invoke(
     let (result,) = function
         .call(&mut store, (request,))
         .map_err(|error| runtime_message(&error))?;
-    function
-        .post_return(&mut store)
-        .map_err(|error| runtime_message(&error))?;
     result.map_err(|message| format!("guest returned error: {}", bounded_message(&message)))
 }
 

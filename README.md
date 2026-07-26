@@ -29,7 +29,7 @@ every tradition is a variation of the same chord-and-scale representation.
 
 ## Quick start
 
-Neume currently targets Rust 1.85 or newer.
+Neume currently targets Rust 1.94 or newer.
 
 ```sh
 git clone https://github.com/aaronstevenwhite/neume

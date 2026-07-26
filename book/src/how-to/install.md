@@ -4,7 +4,7 @@ Neume is a Cargo workspace. The minimum prerequisite is a Rust toolchain via `ru
 
 ## Prerequisites
 
-- **Rust**: stable toolchain ≥ 1.79. Install via [rustup](https://rustup.rs):
+- **Rust**: stable toolchain 1.94 or newer. Install via [rustup](https://rustup.rs):
   ```text
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
   ```
