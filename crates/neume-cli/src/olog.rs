@@ -74,7 +74,8 @@ pub struct OlogScopeArgs {
     #[arg(long)]
     pub theories: bool,
     /// Select the generalized identity/context/structure/analysis/transform/
-    /// realization/package architecture instead of legacy core data schemas.
+    /// realization/package architecture instead of materialized core data
+    /// schemas.
     #[arg(long, conflicts_with = "theories")]
     pub architecture: bool,
 }
