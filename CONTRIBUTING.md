@@ -64,3 +64,18 @@ Dependency additions and upgrades must also follow the
 [dependency and license policy](DEPENDENCY_POLICY.md). The policy pins the
 locally reproducible tool versions and documents how to request a narrowly
 scoped license or source exception.
+
+## Hardening checks
+
+The isolated [fuzz workspace](fuzz/README.md) owns targets for every untrusted
+parser boundary. Compile all targets after changing one of those boundaries:
+
+```console
+cargo check --manifest-path fuzz/Cargo.toml --bins
+```
+
+The hardening workflow also interprets suitable safe Rust kernels under Miri
+and runs the Wasm extension and plugin-host smoke suites under Address
+Sanitizer. These jobs use the nightly toolchain pinned in
+`.github/workflows/hardening.yml`; the normal workspace contract remains Rust
+1.94.
