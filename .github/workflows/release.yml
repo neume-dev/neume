@@ -132,6 +132,25 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  rust-packages:
+    name: Rust package archives
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.94.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-rust-packages
+      - run: ./scripts/verify-public-packages.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neume-rust-packages
+          path: target/package/neume-*.crate
+          if-no-files-found: error
+          retention-days: 14
+
   wheels:
     name: Wheel ${{ matrix.artifact }}
     needs: validate
@@ -261,7 +280,7 @@ jobs:
   publish-release:
     name: Publish GitHub prerelease
     if: github.ref_type == 'tag'
-    needs: [validate, binaries, wheels, extension, documentation]
+    needs: [validate, binaries, rust-packages, wheels, extension, documentation]
     runs-on: ubuntu-latest
     permissions:
       contents: write
