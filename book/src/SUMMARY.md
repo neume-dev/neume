@@ -87,6 +87,7 @@
 
 - [Overview](how-to/index.md)
 - [Install and set up](how-to/install.md)
+- [Upgrade a prerelease installation](how-to/upgrade-prerelease.md)
 - [Parse and evaluate a `.neu` file](how-to/parse-and-evaluate.md)
 - [Write idiomatic `.neu` source](how-to/write-idiomatic-source.md)
 - [Build and realize structure with a package](how-to/use-structural-packages.md)

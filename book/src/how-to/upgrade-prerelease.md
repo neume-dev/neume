@@ -1,0 +1,143 @@
+# Upgrade a prerelease installation
+
+Neume does not preserve compatibility between prerelease versions. Upgrade the
+applications, Python package, editor extension, source files, project files,
+and external packages as one coordinated change.
+
+## Before upgrading
+
+Record the version of each installed surface:
+
+```console
+neume --version
+neume-tui --version
+python -c "from importlib.metadata import version; print(version('neume'))"
+code --list-extensions --show-versions | grep aaronstevenwhite.neume
+```
+
+Commit your `.neu` sources and any external package definitions to version
+control. Export important projects to the current version's supported output
+formats. An export is a musical interchange artifact, not a promise that every
+Neume-specific structure can be reconstructed from it.
+
+Read the target release notes before replacing anything. Notes are generated
+from the repository history and call out clean language, API, schema, and
+project-format changes.
+
+## Verify the downloaded artifacts
+
+Download `SHA256SUMS` from the target GitHub Release and place it beside the
+artifacts you intend to install. On Linux:
+
+```console
+sha256sum --check SHA256SUMS
+```
+
+On macOS:
+
+```console
+shasum -a 256 -c SHA256SUMS
+```
+
+On Windows, calculate each digest and compare it with the matching line:
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\neume-0.1.0-x86_64-pc-windows-msvc.zip
+```
+
+Do not install an artifact whose digest differs.
+
+## Replace the CLI and TUI together
+
+Extract the target archive and replace both binaries from the same directory.
+Do not mix a new CLI with an older TUI.
+
+On Linux or macOS:
+
+```console
+install neume-0.1.0-aarch64-apple-darwin/bin/neume ~/.local/bin/
+install neume-0.1.0-aarch64-apple-darwin/bin/neume-tui ~/.local/bin/
+neume --version
+neume-tui --version
+```
+
+Use the archive target appropriate for your machine. On Windows, replace both
+`.exe` files in the directory already on `PATH`, then open a new terminal.
+
+## Upgrade Python
+
+Install the exact target version into the environment that uses Neume:
+
+```console
+python -m pip install --upgrade "neume==0.1.0"
+python -c "from importlib.metadata import version; print(version('neume'))"
+```
+
+Neume wheels use the Python 3.10 stable ABI. Current release construction
+tests the minimum Python 3.10 runtime and the newest supported runtime on Linux,
+macOS, and Windows.
+
+Recreate disposable virtual environments instead of layering a prerelease over
+an environment with stale local builds.
+
+## Upgrade the editor extension
+
+Install the VSIX attached to the same release, or update through the VS Code
+Marketplace when the release is available there:
+
+```console
+code --install-extension neume-0.1.0.vsix --force
+```
+
+Reload VS Code after installation. The extension and language server are
+versioned together and should not be mixed across releases.
+
+## Rebuild external Rust packages
+
+Update the Neume crate versions in every external package, regenerate its lock
+file, and run its package contract tests. Foundational crates are published as
+registry packages, while application and implementation crates remain private
+workspace details.
+
+Do not add compatibility adapters merely to preserve a superseded prerelease
+surface. Update the external package to the new structural contract.
+
+## Validate owned sources
+
+Run the new parser and scheduler over every owned `.neu` file:
+
+```console
+find examples -name '*.neu' -print0 |
+  while IFS= read -r -d '' file; do
+    neume parse "$file"
+  done
+```
+
+Then render or play representative pieces and inspect their structural
+provenance. A source that parses can still require an explicit new package,
+target, approximation policy, or capability selection.
+
+Project snapshots are strict prerelease snapshots. If a project file no longer
+loads, return to the old release, export the source and interchange artifacts
+you need, then reconstruct the project with the new release. Neume does not
+ship a source-modernization compatibility layer.
+
+## Roll back
+
+If validation fails, reinstall every surface from the earlier release rather
+than rolling back only one component. Restore the corresponding source and
+project files from version control.
+
+Report the failure with:
+
+- both release versions;
+- the affected platform and target archive;
+- the smallest source or project that reproduces it;
+- parser, scheduler, or language-server diagnostics;
+- whether playback, export, highlighting, or package resolution was affected.
+
+## See also
+
+- [Install and set up](./install.md)
+- [Install the VS Code extension](./install-vscode-extension.md)
+- [Project format reference](../reference/project-format.md)
