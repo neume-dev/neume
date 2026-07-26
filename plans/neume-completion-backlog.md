@@ -30,24 +30,24 @@ callers must move in the same change, and superseded paths must be deleted.
 8. Commit each independently verified slice before beginning a colliding
    slice.
 
-## Baseline
+## Completion snapshot
 
-The checked-in cross-theory acceptance matrix currently has 42 supported cells
-and 28 unsupported cells across 70 model and surface combinations.
+The checked-in cross-theory acceptance matrix currently has 70 supported cells
+and 0 unsupported cells across 70 model and surface combinations.
 
 | Fixture | Supported | Missing surfaces |
 | --- | ---: | --- |
-| tonal keyboard | 9/10 | inspect |
-| SATB counterpoint | 4/10 | parse, elaborate, transform, schedule, unparse, reparse |
-| pitch-class serial | 6/10 | realize, schedule, render, inspect |
-| ratio spectral | 5/10 | parse, elaborate, schedule, unparse, reparse |
-| directional modal | 3/10 | parse, elaborate, realize, schedule, unparse, reparse, render |
-| cyclic interlocking | 5/10 | parse, elaborate, schedule, unparse, reparse |
+| tonal keyboard | 10/10 | none |
+| SATB counterpoint | 10/10 | none |
+| pitch-class serial | 10/10 | none |
+| ratio spectral | 10/10 | none |
+| directional modal | 10/10 | none |
+| cyclic interlocking | 10/10 | none |
 | external echo | 10/10 | none |
 
 The external fixture proves that the public extension architecture can cross
-all ten surfaces without a central package switch. Bundled packages must use
-that same path.
+all ten surfaces without a central package switch. Every bundled fixture now
+uses the same path.
 
 ## Collision map
 
@@ -259,7 +259,7 @@ Completion:
 - The modal matrix row is 10/10, and the executable Yaman DSL study passes
   through rendering and provenance inspection.
 
-### [ ] ACT-007: Activate cyclic ensemble scheduling
+### [x] ACT-007: Activate cyclic ensemble scheduling
 
 Priority: P0.
 Depends on: ACT-001.
@@ -278,7 +278,18 @@ Acceptance:
   identity remain inspectable after rendering.
 - The `cycle_flower` example and book composition use the language surface.
 
-### [ ] ACT-008: Require complete bundled matrix coverage
+Completion:
+
+- The cyclic package publishes constructors and implementations for pointed
+  cycles, density hierarchies, complementary role trees, boundary strokes,
+  ensemble capabilities, and the existing global realizer.
+- The application composition root installs cyclic realization and schedules
+  the 168-event `cycle_flower` composition while retaining source, role,
+  phase, density, boundary, and capacity evidence.
+- The executable language example and book tutorial use the package surface,
+  and the cyclic matrix row is 10/10.
+
+### [x] ACT-008: Require complete bundled matrix coverage
 
 Priority: P0.
 Depends on: ACT-002 through ACT-007.
@@ -288,6 +299,17 @@ Acceptance:
 - All 70 matrix cells are supported.
 - The matrix test no longer requires at least one unsupported cell.
 - Each cell executes its claimed public path instead of relying on prose.
+
+Completion:
+
+- The machine-readable matrix contains seven fixtures across ten surfaces,
+  with 70 supported cells and no unsupported status.
+- Each fixture uses an execution ledger that records a successful runtime
+  probe for every claimed surface. The test rejects missing, duplicate, or
+  extra probes.
+- The matrix gate executes parse, elaborate, denote, transform, realize,
+  schedule, unparse, reparse, render, and inspect for every fixture and checks
+  that the resulting evidence exactly matches the checked-in JSON.
 
 ## Epic WIRE: Structural persistence and generalized optics
 
@@ -953,7 +975,7 @@ Work:
 
 Evidence:
 
-- The architecture chapter describes the actual 42-crate control and runtime
+- The architecture chapter describes the actual 43-crate control and runtime
   pipelines, frozen package registry, structural realization boundary,
   generic scheduler handoff, Panproto ownership, and application composition
   root.
@@ -1008,7 +1030,7 @@ Work:
   gesture tutorials around the completed language surfaces.
 - Keep all code executable and all listening artifacts opt-in.
 
-### [ ] DOC-105: Add installation and release documentation
+### [x] DOC-105: Add installation and release documentation
 
 Priority: P2.
 Depends on: REL-003 through REL-006.
