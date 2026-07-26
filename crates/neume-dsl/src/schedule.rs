@@ -2595,8 +2595,7 @@ fn apply_transform(
             .realize_pitch(approximation, |gesture| {
                 PitchGestureTarget::built_in_synth(
                     gesture.source_channel(),
-                    PitchBendRange::new(2.0)
-                        .expect("the built-in synth's bend range is valid"),
+                    PitchBendRange::new(2.0).expect("the built-in synth's bend range is valid"),
                 )
             })
             .map_err(|error| ScheduleError::PatternTransformError {
@@ -4348,8 +4347,7 @@ fn schedule_impl_traced_with_registry(
     let mut modulations: BTreeMap<String, ModulationPlan> = BTreeMap::new();
     let transform_trace = RefCell::new(Vec::new());
     let pitch_bends = RefCell::new(BTreeMap::<String, Pattern<PitchBendEvent>>::new());
-    let pitch_gesture_evidence =
-        RefCell::new(BTreeMap::<String, Vec<PitchGestureEvidence>>::new());
+    let pitch_gesture_evidence = RefCell::new(BTreeMap::<String, Vec<PitchGestureEvidence>>::new());
     // `bus name @ ch=N : ...` declarations set the zero-based MIDI
     // channel voices on that bus play on. Building this map up front
     // (from every `Stmt::BusDecl`'s `ch` attribute) lets the export
