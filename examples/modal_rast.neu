@@ -1,5 +1,6 @@
 @bpm 84
 @bars 1
+@root 'C4'
 @scale 'rast'
 @tuning 'maqam_24edo'
 

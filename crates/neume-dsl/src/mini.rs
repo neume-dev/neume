@@ -269,6 +269,9 @@ pub enum MiniError {
         /// Byte offset within the mini-notation source.
         byte: usize,
     },
+    /// Degree interpretation was selected without an explicit pitch origin.
+    #[error("modal degree notation requires `@root`, `@key`, or an explicit generator start")]
+    MissingDegreeRoot,
     /// A resolved token failed MIDI-event construction.
     #[error("token `{token}` at byte {byte} could not build a MIDI event: {detail}")]
     EventConstruction {

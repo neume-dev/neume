@@ -1,10 +1,12 @@
 //! Timing contracts for complete scores whose rhythm recipes use different
-//! pulse units. These tests guard the source files readers actually play.
+//! pulse units. These tests run through the production composition root so
+//! package-owned structural materialization is wired exactly as it is for the
+//! source files readers actually play.
 
 use std::path::{Path, PathBuf};
 
 use neume_core::ticks::{BAR, EIGHTH, QUARTER};
-use neume_dsl::{parse, schedule};
+use neume_dsl::parse;
 
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -16,7 +18,8 @@ fn schedule_file(path: impl AsRef<Path>) -> neume_dsl::Schedule {
         .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
     let program =
         parse(&source).unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
-    schedule(&program).unwrap_or_else(|error| panic!("schedule {}: {error}", path.display()))
+    neume_cli::composition::schedule(&program)
+        .unwrap_or_else(|error| panic!("realize and schedule {}: {error}", path.display()))
 }
 
 #[test]

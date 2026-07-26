@@ -1454,11 +1454,11 @@ struct PatternEnv<'a> {
     long_transforms: &'a BTreeMap<String, Vec<(Expr, Expr)>>,
     /// Search plans declared earlier in the program.
     solver_plans: &'a BTreeMap<String, neume_solve::SearchPlan>,
-    /// Global key text used to synthesize a harmonic fallback for generators.
+    /// Global key text available as an explicit pitch origin for generators.
     key: &'a str,
     /// Active modal-frame or scale registry name.
     scale: &'a str,
-    /// Global root text used to synthesize a harmonic fallback for generators.
+    /// Global root text available as an explicit pitch origin for generators.
     root: &'a str,
     /// Active global tuning name. `None` means canonical 12-EDO.
     tuning: Option<&'a str>,
@@ -2137,19 +2137,11 @@ fn parse_mini_in_env(
 ) -> Result<Pattern<MidiEvent>, MiniError> {
     let frame = neume_genres::modal_frame(env.scale)
         .or_else(|| neume_genres::modal_frame_for_recipe(env.scale));
-    let root = [env.root, env.key]
-        .into_iter()
-        .find_map(|token| {
-            crate::mini::resolve_token(token).or_else(|| {
-                (!token.is_empty())
-                    .then(|| crate::mini::resolve_token(&format!("{token}4")))
-                    .flatten()
-            })
-        })
-        .unwrap_or(60);
     frame.map_or_else(
         || parse_mini(source, options),
         |frame| {
+            let root =
+                resolve_pitch_origin(env.root, env.key).ok_or(MiniError::MissingDegreeRoot)?;
             parse_mini_with_degrees(
                 source,
                 options,
@@ -2161,6 +2153,16 @@ fn parse_mini_in_env(
             )
         },
     )
+}
+
+fn resolve_pitch_origin(root: &str, key: &str) -> Option<u8> {
+    [root, key].into_iter().find_map(|token| {
+        crate::mini::resolve_token(token).or_else(|| {
+            (!token.is_empty())
+                .then(|| crate::mini::resolve_token(&format!("{token}4")))
+                .flatten()
+        })
+    })
 }
 
 fn apply_transform(
@@ -3555,9 +3557,12 @@ fn apply_function(
                     _ => eval_numeric_const(expression)
                         .and_then(|value| u8::try_from(value.round() as i64).ok()),
                 })
-                .or_else(|| crate::mini::resolve_token(env.root))
-                .or_else(|| crate::mini::resolve_token(env.key))
-                .unwrap_or(60);
+                .or_else(|| resolve_pitch_origin(env.root, env.key))
+                .ok_or_else(|| ScheduleError::BadArg {
+                    func: name.to_owned(),
+                    expected: "`start=...`, `@root`, or `@key`",
+                    got: "no pitch origin".to_owned(),
+                })?;
             let total_span = Ticks::from(env.bars) * env.bar_ticks();
             let step_ticks = (total_span / Ticks::from(steps)).max(1);
             let skeleton = Pattern::from_events(
@@ -5798,7 +5803,8 @@ mod tests {
     #[test]
     fn scale_directive_implicitly_quantizes_pitched_voices() {
         let rendered =
-            schedule(&parse("@scale 'yaman'\nvoice alap on synth = \"45\"\n").unwrap()).unwrap();
+            schedule(&parse("@scale 'yaman'\n@root C4\nvoice alap on synth = \"45\"\n").unwrap())
+                .unwrap();
         let event = rendered.voices["alap"].events()[0];
         let frame = neume_genres::modal_frame("yaman").unwrap();
         assert_ne!(event.pitch(), 45);
@@ -5811,8 +5817,31 @@ mod tests {
         );
 
         let drums =
-            schedule(&parse("@scale 'yaman'\nvoice kit on drums = \"45\"\n").unwrap()).unwrap();
+            schedule(&parse("@scale 'yaman'\n@root C4\nvoice kit on drums = \"45\"\n").unwrap())
+                .unwrap();
         assert_eq!(drums.voices["kit"].events()[0].pitch(), 45);
+    }
+
+    #[test]
+    fn modal_degree_materialization_requires_an_explicit_pitch_origin() {
+        let error = schedule(&parse("@scale 'yaman'\nvoice alap on synth = \"^1 ^3\"\n").unwrap())
+            .unwrap_err();
+        assert!(error.to_string().contains("requires `@root`, `@key`"));
+    }
+
+    #[test]
+    fn mode_walk_requires_an_explicit_pitch_origin() {
+        let error =
+            schedule(&parse("voice alap on synth = mode_walk(:yaman, steps=4, step=1)\n").unwrap())
+                .unwrap_err();
+        assert!(matches!(
+            error,
+            ScheduleError::BadArg {
+                ref func,
+                ref got,
+                ..
+            } if func == "mode_walk" && got == "no pitch origin"
+        ));
     }
 
     #[test]

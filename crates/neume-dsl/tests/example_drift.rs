@@ -21,6 +21,11 @@ use neume_dsl::{denote::denote, schedule::schedule, walk::parse};
 /// bodies. A file leaving this list (starting to schedule cleanly) fails
 /// the test as a stale entry, so the allowlist cannot silently rot.
 const EXPECT_SCHEDULE_ERR: &[&str] = &[
+    // Uses tonal package constructors and therefore requires the production
+    // application composition root. `neume-cli` owns the end-to-end
+    // realization/scheduling tests for this score; the package-neutral DSL
+    // scheduler must return a typed missing-binding error here.
+    "examples/compositions/microhouse_d_dorian.neu",
     // Voice body is a bare `if` expression, which the schedule
     // evaluator does not accept as a playable voice body.
     "examples/small/expressions/if_expr.neu",

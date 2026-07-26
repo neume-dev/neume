@@ -1,5 +1,6 @@
 @bpm 72
 @bars 1
+@root 'C4'
 @scale 'yaman'
 @tuning 'sruti_22'
 
