@@ -28,6 +28,7 @@ pub mod keymap;
 pub mod language_view;
 pub mod modes;
 pub mod playback_highlight;
+pub mod structure_view;
 pub mod theme;
 pub mod widgets;
 

@@ -52,7 +52,11 @@ pub fn render(frame: &mut Frame<'_>, app: &mut App) {
         .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
         .split(chunks[1]);
     widgets::source_pane::draw(frame, top[0], app);
-    widgets::ast_inspector::draw(frame, top[1], app);
+    if app.structure_view.pane() == crate::structure_view::StructurePane::Outline {
+        widgets::ast_inspector::draw(frame, top[1], app);
+    } else {
+        widgets::structure_inspector::draw(frame, top[1], app);
+    }
 
     widgets::timeline::draw(frame, chunks[2], app);
     widgets::command_bar::draw(frame, chunks[3], app);

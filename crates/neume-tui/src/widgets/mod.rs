@@ -25,6 +25,7 @@ pub mod session_grid;
 pub mod source_pane;
 pub mod spectrum;
 pub mod status_bar;
+pub mod structure_inspector;
 pub mod timeline;
 pub mod title;
 pub mod transform_chain;

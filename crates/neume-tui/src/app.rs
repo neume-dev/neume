@@ -33,6 +33,7 @@ use crate::commands::registry::{CommandContext, CommandRegistry};
 use crate::event::InputEvent;
 use crate::modes::composition::CompositionMode;
 use crate::modes::improv::ImprovMode;
+use crate::structure_view::StructureViewState;
 use crate::theme::Theme;
 use crate::widgets::instrument_picker::{
     InstrumentPickerState, Node, NodePath, build_tree, derive_unique_bus_name, existing_bus_names,
@@ -144,6 +145,8 @@ pub struct App {
     pub snapshot: Snapshot,
     /// Composition mode state.
     pub composition: CompositionMode,
+    /// Read-only structural/analysis/derivation/realization projection.
+    pub structure_view: StructureViewState,
     /// Improv mode state.
     pub improv: ImprovMode,
     /// Current command-bar text.
@@ -349,6 +352,7 @@ impl App {
             loaded: None,
             snapshot: Snapshot::default(),
             composition: CompositionMode::new(),
+            structure_view: StructureViewState::default(),
             improv: ImprovMode::new(),
             command_text: String::new(),
             command_cursor: 0,
@@ -2279,6 +2283,16 @@ impl App {
         }
         if self.focus == Focus::Ast {
             match key.code {
+                KeyCode::Left | KeyCode::Char('h') => {
+                    self.structure_view.previous_pane();
+                    self.ast_scroll = 0;
+                    return;
+                }
+                KeyCode::Right | KeyCode::Char('l') => {
+                    self.structure_view.next_pane();
+                    self.ast_scroll = 0;
+                    return;
+                }
                 KeyCode::Up | KeyCode::Char('k') => {
                     self.ast_scroll_by(-1);
                     return;
