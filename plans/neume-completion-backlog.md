@@ -132,7 +132,7 @@ Completion:
   through the existing derivation and trace carriers.
 - The tonal cross-theory acceptance row now reports 10 supported surfaces.
 
-### [ ] ACT-003: Activate SATB counterpoint in the language
+### [x] ACT-003: Activate SATB counterpoint in the language
 
 Priority: P0.
 Depends on: ACT-001.
@@ -154,6 +154,16 @@ Acceptance:
 - The book study is authored through the DSL package surface rather than a
   Rust-only harness.
 - Existing global search, constraints, anchors, and materializer are reused.
+
+Completion:
+
+- The counterpoint package exposes frames, inferable frames, ranges, anchors,
+  rule families, typed transforms, realization, diagnostics, notation, and
+  cultural scope through the generic package contract.
+- The generic scheduler preserves deliberate multichannel structural output
+  while retaining normal single-channel bus restamping.
+- The acceptance row is 10/10, and the Evening Canticle tutorial executes a
+  16-frame DSL program through realization, MIDI export, and choir WAV render.
 
 ### [ ] ACT-004: Activate serial realization and inspection
 
