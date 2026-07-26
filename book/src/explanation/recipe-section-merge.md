@@ -109,22 +109,26 @@ identity/composition as a checked category.
 The implementation is
 [`crates/neume-recipe/src/bridge.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/bridge.rs).
 
-## Practical flow
+## Practical flows
 
-The current reusable flow:
+Two implemented flows use the same recipe registries at different levels.
+The section/merge flow:
 
-1. reads the program's recipe declarations;
-2. resolves their names into a bundle;
-3. can validate the declared section and merge behavior over supplied finite
-   carriers; and
-4. can give existing transforms the resolved domain objects they require.
+1. resolves multi-axis recipe metadata into a `NeumeGenreBundle`;
+2. projects a bundle back to recipe metadata;
+3. merges metadata and resolved bundles componentwise; and
+4. validates the section and merge equations over supplied finite carriers.
 
-Wiring those resolved bundles into generalized transform evaluation and
-realization remains pending. The generalized architecture separately provides
+The executable DSL flow resolves individual recipe-backed operations where
+they are used: GIS walks, rhythm cycles, modal frames, and groove transforms
+all consume registered recipe domains rather than duplicating their tables.
+
+The scheduler does not automatically inject a merged `NeumeGenreBundle` into
+every generalized transform or realization request. Packages instead receive
+the typed values and capabilities named by their component contracts. A model
+that wants the stronger categorical realization language must still register
 explicit abstract and concrete categories, projection on morphisms, and
-admissible realization lifts. Only a registered model that supplies the
-required categories and universal witnesses may use the stronger categorical
-language.
+admissible-lift witnesses.
 
 ## Implementation map
 
