@@ -46,7 +46,7 @@ These produce different patterns: the first humanises the un-swung events, then 
 Transforms compose with `>>` and `||`:
 
 ```neume
-voice line = ((dm7 |> repeat(4)) >> (cmaj9 |> repeat(4)) >> (gmaj |> repeat(4)) >> (dm7 |> repeat(4))) |> phrase(:breathe, 16, 0.18)
+voice drums = (intro >> (main_groove |> repeat(12)) >> outro) |> phrase(:breathe, 16, 0.18)
 ```
 
 The pipe binds tighter than `>>` and `||`, so use parentheses to disambiguate.

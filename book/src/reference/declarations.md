@@ -147,12 +147,16 @@ loop 'B' voices all
 let NAME = EXPR
 ```
 
-Binds a name to a value at file scope. Used to factor out reusable patterns, transform chains, or chord voicings.
+Binds a name to a value at file scope. Used to factor out reusable patterns,
+transform chains, or package-defined structural values.
 
 ```neume
 let kick_pat = "bd ~ bd ~"
-let dm7 = ("57" || "60" || "65" || "69")
 ```
+
+For structural harmony, bind the result of a tonal-package constructor such as
+`chord_symbol('Dm7')`; a parallel MIDI-number stack is a realized pattern, not
+the chord's semantic definition.
 
 ## transform
 

@@ -3,6 +3,8 @@
 @key 'D dorian'
 @title 'Microhouse, D Dorian'
 
+use org.neume.tonal.western as tonal exposing [chord_symbol, keyboard_voicing_plan]
+
 # =============================================================
 # Microhouse, D Dorian   (128 bars, ~4:11 at 122 BPM)
 #
@@ -127,23 +129,32 @@ let sub_phr  = sub_a >> sub_a >> sub_a >> sub_b
 let sub_phr2 = sub_a >> sub_c >> sub_a >> sub_d
 let sub_cycle = sub_phr >> sub_phr2
 
-# --- Chord progression: i - VII - IV - i (Dm - C - G - Dm) -
-# Four bars per chord, 16-bar cycle.
-let dm7   = ("57" || "60" || "65" || "69")
-let cmaj9 = ("55" || "60" || "64" || "67")
-let gmaj  = ("55" || "59" || "62" || "67")
-let pad_cycle = (dm7 |> repeat(4)) >> (cmaj9 |> repeat(4)) >> (gmaj |> repeat(4)) >> (dm7 |> repeat(4))
+# --- Structural harmony: i - VII - IV - i -----------------
+# Names state harmonic identity once. Repetition belongs to the
+# 16-bar phrase; register, texture, doubling, and continuity belong
+# to three independent realization policies. No MIDI stack is the
+# source of harmonic meaning.
+d_minor = chord_symbol('Dm7')
+c_major_nine = chord_symbol('Cmaj9')
+g_major = chord_symbol('G')
+harmonic_cycle = [d_minor, d_minor, d_minor, d_minor, c_major_nine, c_major_nine, c_major_nine, c_major_nine, g_major, g_major, g_major, g_major, d_minor, d_minor, d_minor, d_minor]
+harmonic_half_cycle = [d_minor, d_minor, d_minor, d_minor, c_major_nine, c_major_nine, c_major_nine, c_major_nine]
 
-let dm_air = ("64" || "69" || "72")
-let c_air  = ("60" || "67" || "71")
-let g_air  = ("62" || "66" || "71")
-let air_cycle = (dm_air |> repeat(4)) >> (c_air |> repeat(4)) >> (g_air |> repeat(4)) >> (dm_air |> repeat(4))
+# Each plan is structural: the tonal package enumerates admissible
+# voicings and the realization engine chooses one globally across
+# the phrase. The scheduler receives only the resulting traced MIDI
+# plan. The sub's independent D anchor remains a genre decision.
+pad_harmony = keyboard_voicing_plan(harmonic_cycle, texture=:drop2, low=52, high=84, voices=4, doubling=:root, inversion=:any, voice_leading_weight=8, common_tone_weight=5, maximum_candidates=32)
+air_harmony = keyboard_voicing_plan(harmonic_cycle, texture=:open, low=60, high=96, voices=3, doubling=:none, inversion=:any, voice_leading_weight=10, common_tone_weight=6, maximum_candidates=32)
+stab_harmony = keyboard_voicing_plan(harmonic_cycle, texture=:shell, low=60, high=84, voices=3, doubling=:none, inversion=:any, phrase=:strum, step_ticks=18, voice_leading_weight=9, common_tone_weight=4, maximum_candidates=32)
+stab_half_harmony = keyboard_voicing_plan(harmonic_half_cycle, texture=:shell, low=60, high=84, voices=3, doubling=:none, inversion=:any, phrase=:strum, step_ticks=18, voice_leading_weight=9, common_tone_weight=4, maximum_candidates=32)
 
-let dm_stab = ("~ ~ ~ 69 ~ ~ ~ 69" || "~ ~ ~ 72 ~ ~ ~ 72" || "~ ~ ~ 77 ~ ~ ~ 77")
-let c_stab  = ("~ ~ ~ 67 ~ ~ ~ 67" || "~ ~ ~ 72 ~ ~ ~ 72" || "~ ~ ~ 76 ~ ~ ~ 76")
-let g_stab  = ("~ ~ ~ 67 ~ ~ ~ 67" || "~ ~ ~ 71 ~ ~ ~ 71" || "~ ~ ~ 74 ~ ~ ~ 74")
-let stab_cycle = (dm_stab |> repeat(4)) >> (c_stab |> repeat(4)) >> (g_stab |> repeat(4)) >> (dm_stab |> repeat(4))
-let stab_half_cycle = (dm_stab |> repeat(4)) >> (c_stab |> repeat(4))
+# The tonal plan owns pitches; these ordinary pattern expressions
+# retain the microhouse articulation. Tick delays do not extend the
+# one-bar harmonic cells, so the two Rhodes attacks remain inside
+# each bar and the 16/8-bar arrangement arithmetic stays unchanged.
+let stab_cycle = (stab_harmony |> delay(720, :ticks)) || (stab_harmony |> delay(1680, :ticks))
+let stab_half_cycle = (stab_half_harmony |> delay(720, :ticks)) || (stab_half_harmony |> delay(1680, :ticks))
 
 # --- Voices (each summing to exactly 128 bars) -------------
 #
@@ -204,7 +215,7 @@ voice sub on sub = (rest(8) >> ((sub_cycle |> repeat(15)) |> sub_groove |> fade_
 # rises gradually instead of arriving as a block. The kick dropouts
 # at 48..55 and 96..103 leave it exposed - the microhouse breath -
 # so the chord pad must not also drop.
-voice pad on pad = (rest(32) >> (pad_cycle |> repeat(6) |> pad_breath |> fade_in(0, 8, 0) |> fade_out(88, 96, 0)))
+voice pad on pad = (rest(32) >> (pad_harmony |> repeat(6) |> pad_breath |> fade_in(0, 8, 0) |> fade_out(88, 96, 0)))
 # The pad's insert catches the combined filter/velocity bloom, not the
 # quiet entrance: a slow attack preserves the swell's front edge while
 # the soft knee trims roughly 2-3 dB from its loudest sustained bars.
@@ -212,7 +223,7 @@ fx pad : compressor threshold=-16 ratio=3 knee=8 attack=80 release=500 makeup_db
 
 # Air drone: 16 + 112 = 128. Enters bar 16 and plays through, 7
 # cycles of the 16-bar progression.
-voice pad_air on air = (rest(16) >> (air_cycle |> repeat(7) |> fade_in(0, 8, 0) |> fade_out(104, 112, 0)))
+voice pad_air on air = (rest(16) >> (air_harmony |> repeat(7) |> fade_in(0, 8, 0) |> fade_out(104, 112, 0)))
 
 # Stab: 24 + 24 + 8 + 40 + 8 + 24 = 128. The eight-bar
 # `stab_half_cycle` makes each asymmetric window explicit rather

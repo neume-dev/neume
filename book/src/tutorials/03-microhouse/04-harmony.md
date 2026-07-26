@@ -1,136 +1,200 @@
-# 4. Harmony
+# 4. Realize one progression three ways
 
 Time budget: about twenty-five minutes.
 
-Three voices live above the bass: a pad (the bed), an air drone (the high atmosphere), and a stab (the rhythmic comment). All three see the same 16-bar progression. Each gives it a different voicing.
+The bass from the previous chapter stays anchored around D. Above it, the pad
+supplies the harmonic bed, the air voice supplies a high haze, and the Rhodes
+stab supplies rhythmic punctuation. These are three production roles, but they
+share one harmonic sentence:
 
-## The chord cycle: i-VII-IV-i
+**Dm7 – Cmaj9 – G – Dm7**
 
-The pad walks Dm, C, G, Dm, four bars each. In Roman numerals against D Dorian this is i-VII-IV-i. The IV (Gmaj, not Gm) is the Dorian fingerprint, the chord that makes the mode itself rather than ordinary D minor. The sequence is the same one Miles Davis uses across the head of "So What" and Coltrane on "Impressions"; in 1990s deep-house lineage it shows up in Larry Heard and Kerri Chandler; rominimal records strip it back to the essential.
+Against the piece's declared D-Dorian center, hear this as
+**i – VII – IV – i**. The G-major chord exposes Dorian's raised sixth, B
+natural. The sixteen-bar pace is deliberately slow: each harmony occupies four
+bars, so timbre, groove, and small arrangement changes can do more work than
+harmonic turnover.
 
-Why this progression for microhouse: it has only four chords, only one of them strange (the Gmaj on the natural sixth), and it loops every sixteen bars exactly. That gives the listener a long, slow cycle they can fall into and recognise on the second turn. The microhouse listening contract is built on slow recognition: nothing changes fast, but every time it comes around it sounds a little different because the transforms jittered the timing or the section moved a hat in.
+Until this chapter, it would have been possible to spell each layer as parallel
+MIDI numbers. Do not do that. MIDI numbers can make sound, but they cannot tell
+the compiler whether two stacks are two voicings of one sonority, whether a
+voice should remain common between chords, or whether a different instrument
+range should produce a different answer. Here you will state sonority and
+voicing policy separately, then let the tonal package realize the result.
 
-## Voicings without the root
+## Import the tonal vocabulary
 
-This is the producer trick worth pausing on. Look at the pad's Dm chord:
+Near the top of your work file, after the directives, add:
 
 ```neume
-let dm7 = ("57" || "60" || "65" || "69")
+use org.neume.tonal.western as tonal exposing [chord_symbol, keyboard_voicing_plan]
 ```
 
-`57` is A3, `60` is C4 (middle C), `65` is F4, `69` is A4. There is no D anywhere in this voicing. The chord *implies* Dm7 because the sub bass is sitting on D (chapter 3) and the listener's ear stitches the bass note into the chord. The pad gets to be airy and high; the sub gets to be heavy and low; they together describe a complete chord without either being thick on its own. This is the canonical microhouse split.
+`chord_symbol` is a package-owned notation parser. It does not return a MIDI
+pattern or an untyped string; it returns a spelling-aware structural sonority.
+`keyboard_voicing_plan` accepts those sonorities and a realization policy.
 
-Cmaj9 works the same way: G B C E (note: actually `55 60 64 67` = G3 C4 E4 G4 in the source, see the next paragraph). With the sub still on D, the listener parses the resulting D + (G + C + E + G) sonority as Cmaj9 (the D is the 9th of C). Microhouse trick again: voice the comment, not the root, and let the bass do the rest.
+## Name harmonic meaning once
 
-Append the chord voicings and the pad cycle from [`microhouse_d_dorian.neu:131-134`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L131-L134):
+Add the three sonorities and the two phrase-length progressions:
 
 ```neume
-let dm7   = ("57" || "60" || "65" || "69")
-let cmaj9 = ("55" || "60" || "64" || "67")
-let gmaj  = ("55" || "59" || "62" || "67")
-let pad_cycle = (dm7 |> repeat(4)) >> (cmaj9 |> repeat(4)) >> (gmaj |> repeat(4)) >> (dm7 |> repeat(4))
+d_minor = chord_symbol('Dm7')
+c_major_nine = chord_symbol('Cmaj9')
+g_major = chord_symbol('G')
+harmonic_cycle = [d_minor, d_minor, d_minor, d_minor, c_major_nine, c_major_nine, c_major_nine, c_major_nine, g_major, g_major, g_major, g_major, d_minor, d_minor, d_minor, d_minor]
+harmonic_half_cycle = [d_minor, d_minor, d_minor, d_minor, c_major_nine, c_major_nine, c_major_nine, c_major_nine]
 ```
 
-`||` is the parallel (stack) combinator: `("57" || "60" || "65" || "69")` plays four mini-notation lines at once, one note each, for one bar. The result is the chord held for the whole bar; the four voices share the same rhythmic position (the bar's downbeat) and the same duration (one bar).
+The repeated structural values are duration at the phrase level: one plan
+position lasts one bar, so four references give one chord four bars. They are
+not four hand-authored voicings. The realization engine can choose a different
+inversion at each position when that produces a smoother global path.
 
-`repeat(4)` retriggers that one-bar chord in four consecutive bars, and `>>` strings the four groups into a sixteen-bar cycle. The `warm_pad` preset supplies the chord texture; chapter 6 slows its amplitude attack to 1.35 seconds and trims its submix so each retrigger blooms behind the percussion.
+The separate eight-bar half-cycle is intentional. The stab's active windows are
+24, 40, and 24 bars, and an explicit half-cycle preserves that arithmetic
+without pretending that deleting events shortens a pattern's span.
 
-## The air drone
+## Request three realizations
 
-The air drone is the felt-not-heard layer. Triads, no roots, an octave above the pad:
+Now add three full-cycle plans and one half-cycle plan:
 
 ```neume
-let dm_air = ("64" || "69" || "72")
-let c_air  = ("60" || "67" || "71")
-let g_air  = ("62" || "66" || "71")
-let air_cycle = (dm_air |> repeat(4)) >> (c_air |> repeat(4)) >> (g_air |> repeat(4)) >> (dm_air |> repeat(4))
+pad_harmony = keyboard_voicing_plan(harmonic_cycle, texture=:drop2, low=52, high=84, voices=4, doubling=:root, inversion=:any, voice_leading_weight=8, common_tone_weight=5, maximum_candidates=32)
+air_harmony = keyboard_voicing_plan(harmonic_cycle, texture=:open, low=60, high=96, voices=3, doubling=:none, inversion=:any, voice_leading_weight=10, common_tone_weight=6, maximum_candidates=32)
+stab_harmony = keyboard_voicing_plan(harmonic_cycle, texture=:shell, low=60, high=84, voices=3, doubling=:none, inversion=:any, phrase=:strum, step_ticks=18, voice_leading_weight=9, common_tone_weight=4, maximum_candidates=32)
+stab_half_harmony = keyboard_voicing_plan(harmonic_half_cycle, texture=:shell, low=60, high=84, voices=3, doubling=:none, inversion=:any, phrase=:strum, step_ticks=18, voice_leading_weight=9, common_tone_weight=4, maximum_candidates=32)
 ```
 
-Three notes per voicing rather than four: with seven supersaw voices per note times three stacked notes the air drone has twenty-one detuned saws in any given bar. This is the texture you have probably noticed in Wolfgang Voigt's *Pop* album under the Gas alias: a wash that occupies the entire upper half of the spectrum without ever resolving to anything you can hum.
+Read each plan from musical intent toward implementation:
 
-The voicings are again rootless: `64 69 72` is E4 A4 C5 (chord tones 2/5/7 of Dm); `60 67 71` is C4 G4 B4 (chord tones 1/5/7 of C); `62 66 71` is D4 F#4 B4 (chord tones 5/7/3 of Gmaj).
+- `pad_harmony` asks for four-voice drop-2 space in the middle register. Its
+  voice-leading weight is stronger than its common-tone weight, so a small
+  move may beat literal pitch retention.
+- `air_harmony` asks for only three voices in a higher, open texture. It does
+  not duplicate a pitch merely to fill a nominal voice count.
+- `stab_harmony` asks for three-note shells and a tiny 18-tick strum. The shell
+  leaves spectral room for the D-root bass and makes the FM preset less dense.
+- `maximum_candidates=32` is a finite search bound, not a hidden choice of
+  voicing. The registered generator enumerates candidates; hard range rules
+  reject infeasible ones; the global policy compares whole paths through the
+  progression.
 
-## The stab
+The important consequence is that the plan is inspectable before playback.
+Changing `low`, `high`, or `texture` requests a new realization of the same
+sonorities. You no longer edit twelve unrelated integers and hope they still
+mean the intended chords.
 
-The pad holds whole-bar chords; the stab punches eighth notes:
+## Keep the stab rhythm in the composition
+
+Pitch choice belongs to the tonal plan. The off-beat articulation remains a
+microhouse arrangement decision:
 
 ```neume
-let dm_stab = ("~ ~ ~ 69 ~ ~ ~ 69" || "~ ~ ~ 72 ~ ~ ~ 72" || "~ ~ ~ 77 ~ ~ ~ 77")
-let c_stab  = ("~ ~ ~ 67 ~ ~ ~ 67" || "~ ~ ~ 72 ~ ~ ~ 72" || "~ ~ ~ 76 ~ ~ ~ 76")
-let g_stab  = ("~ ~ ~ 67 ~ ~ ~ 67" || "~ ~ ~ 71 ~ ~ ~ 71" || "~ ~ ~ 74 ~ ~ ~ 74")
-let stab_cycle = (dm_stab |> repeat(4)) >> (c_stab |> repeat(4)) >> (g_stab |> repeat(4)) >> (dm_stab |> repeat(4))
-let stab_half_cycle = (dm_stab |> repeat(4)) >> (c_stab |> repeat(4))
+let stab_cycle = (stab_harmony |> delay(720, :ticks)) || (stab_harmony |> delay(1680, :ticks))
+let stab_half_cycle = (stab_half_harmony |> delay(720, :ticks)) || (stab_half_harmony |> delay(1680, :ticks))
 ```
 
-The hit lands on slot 4 and slot 8 of an eight-slot bar: that is, the and-of-three. This is the dub-techno *off-beat stab*, the one Basic Channel introduced in 1993 and Theo Parrish, Akufen, and Villalobos all subsequently mined. The reason it lands there is the dotted-8th slap delay you configured in chapter 1 (`send slap : delay time=0.369`): a stab on the and-of-three echoes onto the and-of-four, which is on the beat following, and the next stab lands on the and-of-three of the next bar, putting the echo and the new hit in the same metric slot. The result is a rolling "ding... ding-DING... ding... ding-DING" texture that powers a huge swath of European dub-techno.
+Both delayed copies use `:ticks`, so the delay shifts attacks inside each
+already-established bar without extending the sixteen- or eight-bar binding
+span. The `fm_epiano` preset supplies the short, decaying Rhodes-like envelope;
+the two attacks and the dotted-eighth delay send supply the dub motion. None of
+those genre-specific choices belongs inside a universal chord type.
 
-## The pad voice
+This separation is the architectural point:
+
+| Concern | Where it lives |
+|---|---|
+| Dm7, Cmaj9, G | structural tonal sonorities |
+| register, texture, doubling, continuity | voicing plan and realization policy |
+| two delayed attacks | composition-level pattern expression |
+| FM decay, room, slap delay, gain | synth and mix declarations |
+| entry, breakdowns, return | arrangement |
+
+## Place the pad and air across the form
+
+Replace the old manually stacked pad and air cycles in the voice declarations:
 
 ```neume
-voice pad on pad = (rest(32) >> (pad_cycle |> repeat(6) |> pad_breath |> fade_in(0, 8, 0) |> fade_out(88, 96, 0)))
+voice pad on pad = (rest(32) >> (pad_harmony |> repeat(6) |> pad_breath |> fade_in(0, 8, 0) |> fade_out(88, 96, 0)))
 fx pad : compressor threshold=-16 ratio=3 knee=8 attack=80 release=500 makeup_db=0
+
+voice pad_air on air = (rest(16) >> (air_harmony |> repeat(7) |> fade_in(0, 8, 0) |> fade_out(104, 112, 0)))
 ```
 
-Two segments: $32 + 96 = 128$. The chord pad rests for the first 32 bars (it does not enter until the `pad_in` section). Then it plays six full 16-bar progression cycles ($6 \times 16 = 96$), with `pad_breath` layered on. The fade coordinates are local to that 96-bar active segment: `0..8` maps to global bars 32-40 and `88..96` maps to global bars 120-128. The eight-bar entrance keeps the four-note voicing from arriving as a single loud block.
+The pad still occupies $32 + 96 = 128$ bars. Its local fade-in runs from global
+bar 32 to 40, and its local fade-out runs from global bar 120 to 128. It stays
+present through both drum breakdowns. The slow 1.35-second synth attack from
+the mix chapter and the insert compressor still control the swell; structural
+voicing has not absorbed either production decision.
 
-The insert compressor is deliberately program-dependent rather than a static
-fader cut. The warm pad's one-bar retriggers, filter opening, and 16-bar
-velocity contour can coincide at the top of a phrase. A `-16 dB` threshold,
-3:1 ratio, 8 dB knee, 80 ms attack, and 500 ms release leave the quiet entry
-almost unchanged while shaving roughly 2-3 dB from the loudest bloom. This is
-dynamic control, not the main balance decision: chapter 6 also places the
-chord-pad group at -6 dB.
+The air voice still occupies $16 + 112 = 128$ bars. Its higher three-note plan
+is independent from the pad plan, so reducing the air range or changing its
+texture cannot silently rewrite the pad.
 
-Critically the pad does **not** drop during either breakdown. The kick, clap, and upper percussion fall out at bars 48-55 and 96-103; the pad, air, and root-anchor bass keep going. That continuous harmonic floor gives the breakdowns the *microhouse breath* feel without stopping the groove.
+## Preserve the stab's asymmetric windows
 
-## The air voice
-
-```neume
-voice pad_air on air = (rest(16) >> (air_cycle |> repeat(7) |> fade_in(0, 8, 0) |> fade_out(104, 112, 0)))
-```
-
-Two segments: $16 + 112 = 128$. The air drone enters at bar 16 and plays seven cycles. Its local fade windows `0..8` and `104..112` become global bars 16-24 and 120-128 after the leading rest shifts the segment.
-
-The air drone is a separate voice not because the listener should consciously distinguish "air" from "pad" but because the two need different submix levels and different routing: the air sits 17 dB below source in the master and goes only to the room reverb (chapter 6). It is the atmosphere that defines what kind of *room* the music is in.
-
-## The stab voice
-
-The stab is more architecturally involved than the pad or air. It enters at bar 24 (`stab_in`) and drops during both breakdowns. The named eight-bar `stab_half_cycle` lets each asymmetric active window state its exact duration:
+Keep the arrangement expression:
 
 ```neume
 voice stab on stab = (rest(24) >> ((stab_cycle >> stab_half_cycle) |> stab_swell |> fade_in(0, 4, 0)) >> rest(8) >> (((stab_cycle |> repeat(2)) >> stab_half_cycle) |> stab_swell) >> rest(8) >> ((stab_cycle >> stab_half_cycle) |> stab_swell |> fade_out(16, 24, 0)))
 ```
 
-Six segments: $24 + 24 + 8 + 40 + 8 + 24 = 128$. The first and final active windows are one 16-bar cycle plus the named 8-bar half-cycle. The middle window is two complete cycles plus the half-cycle: $2 \times 16 + 8 = 40$. Nothing is implicitly truncated, and a `strip` transform does not pretend to shorten a pattern's span—it only removes events while retaining time.
+The six segments remain $24 + 24 + 8 + 40 + 8 + 24 = 128$. The stab drops out
+with the kick during both breakdowns, while the bass, pad, and air preserve the
+harmonic floor. Structural harmony changes how pitches are chosen, not the
+piece's breath or section timing.
 
-The `stab_swell` transform applies the swell-shape phrase to velocity across the 8-bar phrase length: slow rise, fast tail, every 8 bars. That gives each stab pair (the two hits per bar) a *crescendo into the drop* feel, which echoes the dub aesthetic.
+## Verify and listen
 
-Parse the file:
+Parse the complete score:
 
 ```text
 cargo run -p neume-cli -- parse examples/work/microhouse.neu
 ```
 
-And listen:
+Then play it:
 
 ```text
 cargo run -p neume-cli -- play examples/work/microhouse.neu
 ```
 
-You should hear the air drone enter at bar 16, the stab at bar 24, and the pad sweep in at bar 32. The breakdowns at 48 and 96 strip away the kick, clap, stab, and upper percussion; the pad, air, and bass keep the harmonic and rhythmic floor in place until the kit returns at bars 56 and 104.
+Listen at bars 16, 24, and 32. The air, stab, and pad should still enter in that
+order. At bars 48 and 96, the stab and drums should clear while the sustained
+harmonic floor remains. Also listen across chord boundaries: the upper parts
+should move as one planned path rather than jumping because each chord was
+independently hard-coded.
 
-### A note for musicologists
+Try one controlled change: set `pad_harmony` to `texture=:open` and replay.
+The chord identities and arrangement stay fixed while the realization changes.
+Restore `:drop2`, then lower `high=84` to `high=76`. If no candidate can satisfy
+the range, the realization stage reports infeasibility instead of clipping or
+silently transposing notes.
 
-The mode-vs-key choice is the central theoretical commitment. D Dorian is not D natural minor displaced; it is a different mode with a different cadential gravity. The chord progression Dm-C-G-Dm in D Dorian is *not* the same as Dm-C-G-Dm read inside C major, even though they share pitch material. Inside C major the progression is ii-I-V-ii, a vague meandering with no clear resolution. Inside D Dorian it is i-bVII-IV-i, where the IV (Gmaj) is the *characteristic IV*, the major chord on the natural sixth degree, and the bVII is the flatted seventh's chord (Cmaj), which together pull the listener's ear back to the tonic Dm without ever using the V (Amaj or Am) that natural minor would offer. Lewin's GIS [@lewin1987gmit] formalises the difference as a choice of generating interval set: the Dorian GIS includes the major sixth transposition as a privileged neighbour of the tonic, which is exactly the move the Gmaj realises every sixteen bars. The progression is therefore not Western functional harmony in any meaningful sense; it is *modal harmony*, governed by the GIS of its mode.
+## What the model does—and does not—claim
+
+The chord symbols are a Western-tonal view used deliberately for this modal
+electronic composition. Calling the cycle i–VII–IV–i describes its relation to
+the chosen D center; it does not turn Dorian practice into common-practice
+functional harmony. Likewise, a keyboard voicing policy is appropriate for the
+pad, air, and stab targets in this score. It is not a universal representation
+of spectral balance, studio technique, or microhouse style.
+
+The realized MIDI pitches are output evidence. Harmonic identity, voicing
+constraints, candidate choice, and source-to-output provenance survive so a
+later view can explain why those pitches were selected.
 
 ## What you have so far
 
-Drums, sub, pad, air, stab. Every voice in the final arrangement is now in place. What remains is sectioning the timeline, mixing the levels, and performing the track.
+Drums, sub, pad, air, and stab now cover the complete 128-bar form. The harmony
+has more meaning and less duplicated implementation detail: one structural
+cycle feeds three independently realized production roles. Next you will shape
+the arrangement, then balance the resulting synth layers in the mix.
 
 ## See also
 
+- [Reference: package declarations](../../reference/declarations.md)
 - [Reference: composition operators (`>>`, `||`, `|>`)](../../reference/composition-operators.md)
-- [Reference: mini-notation](../../reference/mini-notation.md)
-- [Explanation: free hierarchy and reductions](../../explanation/free-hierarchy.md)
+- [Explanation: representing traditions](../../explanation/representing-traditions.md)
 - [Previous: sub bass](./03-sub-bass.md)
 - [Next: arrangement](./05-arrangement.md)

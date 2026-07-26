@@ -142,7 +142,9 @@ Eleven lines of actual code. The piece is a complete loop. From here you can:
 
 - Add a clap on 2 and 4 (`voice clap on drums = "~ ~ cp ~ ~ ~ cp ~"`) to layer over the snare.
 - Add a second section with different voicings and an extra rest, so the loop varies.
-- Add an `instrument pad = synth :warm_pad` and a chord-stack voice (the chapter on harmony in the microhouse tutorial covers this).
+- Add a warm-pad bus and realize a structural chord progression through the
+  tonal package (the microhouse harmony chapter walks through the complete
+  path).
 - Replace `synth :bass` with `synth :deep_bass` (a Moog-ladder sub bass) or `synth :reese_bass` (the classic detuned reese).
 
 ## What to read next

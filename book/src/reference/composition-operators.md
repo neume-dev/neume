@@ -65,10 +65,13 @@ PATTERN_A || PATTERN_B
 Plays `PATTERN_A` and `PATTERN_B` simultaneously. The output pattern's span is the maximum of the inputs' spans. Both patterns play from tick 0.
 
 ```neume
-let dm7 = ("57" || "60" || "65" || "69")
+let kick_and_hat = "bd ~ bd ~" || "hh*8"
 ```
 
-is a chord: four one-bar patterns each holding one note, played together to produce a Dm7 voicing held for one bar.
+is one bar of four kicks and eight hats. `||` says only that two
+already-meaningful patterns are simultaneous. To construct a chord, use a
+theory package's structural sonority and realization components rather than
+making the stack itself carry harmonic meaning.
 
 The patterns do not have to be the same length:
 
