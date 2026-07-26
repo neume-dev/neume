@@ -44,9 +44,9 @@ fn olog_of_an_empty_history_is_empty() {
 }
 
 #[test]
-fn committed_structural_harmony_remains_traversable_through_history_and_olog() {
+fn committed_structural_value_remains_traversable_through_history_and_olog() {
     let program = parse(
-        "harmony 'changes' = [\
+        "changes = [\
             tonal.chord(root=:c, quality=:major), \
             tonal.chord(root=:d, quality=:minor)\
         ]\n",
@@ -57,10 +57,10 @@ fn committed_structural_harmony_remains_traversable_through_history_and_olog() {
         .vertices
         .values()
         .find(|vertex| {
-            vertex.id.as_str().starts_with("harmony.changes")
-                && vertex.kind.as_str() == "structural-symbol"
+            vertex.id.as_str().starts_with("value.changes")
+                && vertex.kind.as_str() == "expression-string"
         })
-        .expect("symbol leaf")
+        .expect("expression leaf")
         .id
         .to_string();
 
@@ -72,20 +72,23 @@ fn committed_structural_harmony_remains_traversable_through_history_and_olog() {
     let restored = history.schema_at(revision).expect("schema_at");
     assert_eq!(
         restored.vertex(&leaf).expect("restored leaf").kind.as_str(),
-        "structural-symbol"
+        "expression-string"
     );
 
     let olog = history.olog_at(revision).expect("olog_at");
     let path = olog
-        .shortest_directed_path("harmony.changes", &leaf)
-        .expect("harmony-to-leaf path");
+        .shortest_directed_path("value.changes", &leaf)
+        .expect("value-to-leaf path");
     assert_eq!(
-        path.first().map(|name| name.as_str()),
-        Some("harmony.changes")
+        path.first().map(panproto_gat::Name::as_str),
+        Some("value.changes")
     );
-    assert_eq!(path.last().map(|name| name.as_str()), Some(leaf.as_str()));
+    assert_eq!(
+        path.last().map(panproto_gat::Name::as_str),
+        Some(leaf.as_str())
+    );
     assert!(
         path.len() >= 5,
-        "expected harmony → list → constructor → field → typed leaf"
+        "expected value → list → constructor → field → typed leaf"
     );
 }
