@@ -185,10 +185,29 @@ fn coverage_inventory_is_unique_explicit_and_machine_readable() {
             | CoverageClass::IntentionallyLeafOnly
             | CoverageClass::NotYetBridged
     )));
-    assert!(inventory.iter().all(|entry| {
-        !matches!(entry.family, "transform" | "realize")
-            || entry.class != CoverageClass::NotYetBridged
-    }));
+    assert!(
+        inventory
+            .iter()
+            .all(|entry| entry.class != CoverageClass::NotYetBridged),
+        "a public structural carrier is still outside the canonical harness"
+    );
+    let families = inventory
+        .iter()
+        .map(|entry| entry.family)
+        .collect::<BTreeSet<_>>();
+    assert_eq!(
+        families,
+        BTreeSet::from([
+            "analysis",
+            "context",
+            "diagram",
+            "identity",
+            "package",
+            "realize",
+            "region",
+            "transform",
+        ])
+    );
     let names = inventory
         .iter()
         .map(|entry| entry.carrier)
@@ -455,6 +474,31 @@ fn malformed_matrix_rejects_each_cross_family_failure_class() {
     let harness = StructuralRoundTripHarness::new().unwrap();
     let subject = subject();
 
+    macro_rules! assert_schema_tampering_rejected {
+        ($schema:expr, $validator:path) => {{
+            let mut tampered = $schema.clone();
+            let removed = tampered
+                .vertices
+                .keys()
+                .next()
+                .expect("canonical schema has a vertex")
+                .clone();
+            tampered.vertices.remove(&removed);
+            assert!(
+                $validator(&tampered).is_err(),
+                "schema family silently accepted missing vertex {removed}"
+            );
+        }};
+    }
+    assert_schema_tampering_rejected!(harness.identity_schema(), validate_identity_schema);
+    assert_schema_tampering_rejected!(harness.context_schema(), validate_context_schema);
+    assert_schema_tampering_rejected!(harness.diagram_schema(), validate_diagram_schema);
+    assert_schema_tampering_rejected!(harness.region_schema(), validate_region_schema);
+    assert_schema_tampering_rejected!(harness.analysis_schema(), validate_analysis_schema);
+    assert_schema_tampering_rejected!(harness.package_schema(), validate_package_schema);
+    assert_schema_tampering_rejected!(harness.transform_schema(), validate_transform_schema);
+    assert_schema_tampering_rejected!(harness.realization_schema(), validate_realization_schema);
+
     let mut extra_identity = encode_identity(EntityId::from_canonical_slice(b"entity"));
     let ModelValue::Map(fields) = &mut extra_identity else {
         unreachable!();
@@ -468,10 +512,6 @@ fn malformed_matrix_rejects_each_cross_family_failure_class() {
         )
         .is_err()
     );
-
-    let mut stale_context = context_schema().unwrap();
-    stale_context.outgoing.clear();
-    assert!(validate_context_schema(&stale_context).is_err());
 
     let unknown_extension = record([
         (
