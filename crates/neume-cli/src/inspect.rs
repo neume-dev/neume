@@ -629,24 +629,23 @@ fn render_entity_origin(
             payload(assignment.value())
         );
     }
-    if detail == InspectDetail::Expanded {
-        if let Some(derivation) = result
+    if detail == InspectDetail::Expanded
+        && let Some(derivation) = result
             .derivation()
             .iter()
             .find(|derivation| derivation.id() == trace.derivation_node_id())
-        {
-            let _ = writeln!(
-                out,
-                "  derivation decisions={}",
-                payload(derivation.decisions())
-            );
-            let _ = writeln!(
-                out,
-                "  transform evidence={}",
-                payload(derivation.trace().evidence())
-            );
-            render_structural_provenance(out, derivation.provenance(), "  derivation");
-        }
+    {
+        let _ = writeln!(
+            out,
+            "  derivation decisions={}",
+            payload(derivation.decisions())
+        );
+        let _ = writeln!(
+            out,
+            "  transform evidence={}",
+            payload(derivation.trace().evidence())
+        );
+        render_structural_provenance(out, derivation.provenance(), "  derivation");
     }
 }
 

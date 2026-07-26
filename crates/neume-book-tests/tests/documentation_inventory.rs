@@ -305,7 +305,11 @@ fn documented_neume_example_paths_exist() {
                 .unwrap_or(remainder.len());
             let example = &remainder[..end];
             remainder = &remainder[end..];
-            if !example.ends_with(".neu") || example.starts_with("examples/work/") {
+            if !std::path::Path::new(example)
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("neu"))
+                || example.starts_with("examples/work/")
+            {
                 continue;
             }
             checked += 1;

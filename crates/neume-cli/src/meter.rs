@@ -339,7 +339,7 @@ fn push_sample(buf: &mut Vec<f32>, s: f32, channels: u16, meter: &mut neume_dsp:
     } else {
         buf.push(s);
     }
-    if buf.len() >= 8192 && buf.len() % 2 == 0 {
+    if buf.len() >= 8192 && buf.len().is_multiple_of(2) {
         meter.push(buf);
         buf.clear();
     }
