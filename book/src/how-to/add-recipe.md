@@ -65,12 +65,18 @@ To declare a cross-recipe bridge (e.g. between `western_12tet` and `my_new_mode`
 {{#include ../../../crates/neume-book-tests/tests/snippets.rs:recipe_bridge}}
 ```
 
-Construct a custom `RecipeBridge` with `RecipeBridge::exact` or
-`RecipeBridge::approximate`, supplying both forward and backward maps and,
-for an approximate bridge, its explicit complement. Check both round trips
-before inserting it. The bridge is then a checked partial bidirectional
-translation in the cross-recipe registry, usable alongside the recipe
-section/merge algebra.
+Construct a custom `RecipeBridge` with
+`RecipeBridge::from_translations`, supplying the finite source and target
+domains plus forward and backward maps. Construction partitions each inverse
+fiber and records its stable branch as explicit complement state. It then
+checks GetPut, PutGet, and PutPut over the declared finite carriers.
+
+For an edit, call `capture` on a source value, `get` its view, then `put` a new
+view into the captured state. `put` preserves the complement branch. If a
+target fiber cannot represent that branch, it returns an error rather than
+guessing. Use `evidence()` to inspect checked case counts and whether the put
+domain is total. `identity` and `compose` construct checked bridges with the
+same laws.
 
 ## See also
 

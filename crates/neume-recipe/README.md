@@ -15,7 +15,9 @@ rhythm, groove, form, timbre, or interaction implementations.
 
 - Bundle construction from per-axis recipe names.
 - Checked projection-section and merge-preservation equations.
-- Typed bridges from feature metadata to executable instances.
+- State-based recipe lenses with complement-preserving `get` and `put`.
+- Exhaustive finite GetPut, PutGet, and PutPut evidence.
+- Checked bridge identity, composition, and partial-domain diagnostics.
 - Explicit errors for absent or incompatible recipe components.
 
 ## Use
@@ -29,9 +31,10 @@ cargo test -p neume-recipe
 
 ## Boundaries
 
-Recipe resolution connects metadata to implementations. Structural package
-contracts, morphism-level realization lifts, and genre composition retain
-their own abstractions.
+Recipe resolution connects metadata to implementations. A recipe lens checks
+only its declared finite carriers, and an unequal inverse fiber may make
+specific puts undefined. Structural package contracts, morphism-level
+realization lifts, and genre composition retain their own abstractions.
 
 ## Documentation
 

@@ -1,11 +1,29 @@
 # Changelog
 
-## Unreleased: Phase 4 slice 6
+## Unreleased: state-based recipe lenses
+
+### Changed
+
+- Replaced translation pairs and exceptional source sets with state-based
+  `RecipeBridge` lenses.
+- `RecipeState` now carries the source value and explicit inverse-fiber
+  complement preserved by `put`.
+- `RecipeBridge::from_translations` derives stable fiber branches from the
+  existing forward and backward maps without guessing lost state.
+- GetPut, PutGet, and PutPut are exhaustively checked over each declared finite
+  carrier. `BridgeLawEvidence` reports checked cases and undefined puts.
+- Added checked identity and composition. Composed bridges pair their
+  complements and re-run the finite law checker.
+- Registry insertion now rejects duplicate source-target keys.
+- `AxisBridge` reports complement rank instead of counting an exceptional
+  source subset.
+
+## Phase 4 slice 6
 
 ### Added
 
 - `AxisBridge` enum: `Identity { axis }` | `Bridge { axis, src_recipe, dst_recipe, bridge }` | `Missing { axis, src_recipe, dst_recipe }`. Surfaces the per-axis translation a cross-recipe merge requires.
-- `NeumeAxisBridges { pitch, rhythm, space }` aggregate carrying one `AxisBridge` per wired axis, with `is_identity()`, `is_exact()`, `total_complement()`. `total_complement()` returns `usize::MAX` when any axis is `Missing`. The sentinel forces the caller to either install a bridge or accept the gap explicitly.
+- `NeumeAxisBridges { pitch, rhythm, space }` aggregate carrying one `AxisBridge` per wired axis.
 - `NeumeGenreSectionMerge::axis_bridges(src, dst, &registry) -> NeumeAxisBridges` computing the per-axis bridges needed to translate `src`'s content into the lex-max winner's recipe.
 - 5 integration tests covering the 5 categorical cases: identity (recipes agree), exact bridge (12→24 doubling), lossy bridge (19→12 rounding), missing bridge (19↔24 unregistered), and `None`-as-identity (unconstrained axes).
 
@@ -21,7 +39,6 @@
 
 ### Pending in subsequent slices
 
-- Wire `panproto_lens::Lens` adapter: wrap a `RecipeBridge` as a true `panproto-lens` lens with a panproto Schema for source/target, then certify GetPut/PutGet over its declared carrier with the Panproto law-checking API.
 - Remaining 6 axes wired into `NeumeBundle` (form, motif, interaction, timbre, control, groove) and their per-axis bridge registries.
 - Deletion of `crates/neume-features/src/core.rs` passive enums and replacement of `PitchFeatures`/`RhythmFeatures`/etc. with `AxisFeatures<dyn DynTrait>`.
 

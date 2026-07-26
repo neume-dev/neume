@@ -228,13 +228,13 @@ mod recipe_bridge {
     // ANCHOR: recipe_bridge
     use std::sync::Arc;
 
-    use neume_recipe::{BridgeRegistry, RecipeBridge};
+    use neume_recipe::{BridgeError, BridgeRegistry, RecipeBridge};
 
-    fn register_checked_bridge(bridge: RecipeBridge) -> Result<BridgeRegistry, String> {
-        bridge.check_round_trip()?;
-        bridge.check_dual_round_trip()?;
+    fn register_checked_bridge(bridge: RecipeBridge) -> Result<BridgeRegistry, BridgeError> {
+        let evidence = bridge.check_laws()?;
+        assert_eq!(evidence.get_put_cases, evidence.source_states);
         let mut registry = BridgeRegistry::new();
-        registry.insert(Arc::new(bridge));
+        registry.insert(Arc::new(bridge))?;
         Ok(registry)
     }
     // ANCHOR_END: recipe_bridge
@@ -242,8 +242,8 @@ mod recipe_bridge {
     #[test]
     fn book_snippet_runs() {
         let bridge = neume_recipe::twelve_to_twenty_four_edo();
-        let source = bridge.src.name().to_owned();
-        let target = bridge.tgt.name().to_owned();
+        let source = bridge.source().name().to_owned();
+        let target = bridge.target().name().to_owned();
         let registry = register_checked_bridge(bridge).unwrap();
         assert!(registry.get(&source, &target).is_some());
     }

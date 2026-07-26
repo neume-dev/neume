@@ -87,24 +87,51 @@ and lift interfaces, not delete it.
 
 ## Recipe bridges
 
-A `RecipeBridge` stores:
+A `RecipeBridge` is a finite state-based lens. It stores:
 
-- a forward translation;
-- a backward translation;
-- a finite source carrier; and
-- an explicit exceptional source set called the complement.
+- a finite source carrier and declared target-view carrier;
+- `get`, which projects a captured source state to a view;
+- `put`, which updates the view while preserving hidden state;
+- a complement extractor; and
+- exhaustive bounded law evidence.
 
-Its checker verifies
+`RecipeBridge::from_translations` migrates a pair of forward and backward maps
+by partitioning the source carrier into inverse fibers. The backward map
+selects branch zero. Other source values receive stable branch indices in
+source-carrier order. Capturing a source stores that index as its complement.
 
 ```text
-backward(forward(x)) = x
+get(state) -> view
+put(state, edited_view) -> updated_state
 ```
 
-for every non-exceptional source value. It also verifies the reverse round
-trip on the image of those values. This is a checked partial bidirectional
-translation. It is not yet a state-based lens with
-`put : Source × View -> Source`, and the bridge registry does not yet expose
-identity/composition as a checked category.
+The update must retain the same complement. For example, the 24-EDO to 12-TET
+bridge stores whether a pitch was the even or odd member of its semitone
+fiber. Editing the 12-TET view of pitch class 5 from 2 to 7 therefore produces
+pitch class 15, not 14. The odd quarter-tone branch survives the edit.
+
+Unequal fibers make some updates mathematically undefined. The 19-EDO to
+12-TET bridge has both singleton and two-element fibers. A state captured from
+branch one cannot be put into a singleton fiber without losing its complement,
+so the operation returns a diagnostic. This is a declared partial domain, not
+an approximation chosen behind the composer's back.
+
+Construction and `check_laws` enumerate:
+
+```text
+GetPut: put(s, get(s)) = s
+PutGet: get(put(s, v)) = v
+PutPut: put(put(s, v1), v2) = put(s, v2)
+```
+
+GetPut is checked for every source state. PutGet is checked for every defined
+source-view update. PutPut is checked for every defined pair of successive
+updates. `BridgeLawEvidence` records all case counts and the number of
+undefined source-view pairs, so bounded evidence never implies totality.
+
+`RecipeBridge::identity` supplies checked identities. `compose` combines two
+lenses, pairs their complements, and checks the composed finite carrier.
+`BridgeRegistry::compose` exposes the same operation for registered paths.
 
 The implementation is
 [`crates/neume-recipe/src/bridge.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/bridge.rs).
@@ -139,7 +166,7 @@ admissible-lift witnesses.
 | Multi-axis recipe implementation | [`instances/neume_genre_section_merge.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/instances/neume_genre_section_merge.rs) | Componentwise merge and resolution |
 | Projection functor | [`neume-cat/src/projection.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cat/src/projection.rs) | Bounded functor laws |
 | Admissible/cocartesian lifts | [`neume-cat/src/realization_lift.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cat/src/realization_lift.rs) | Three explicitly separated strengths |
-| Recipe translations | [`bridge.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/bridge.rs) | Round trips outside a declared exceptional set |
+| Recipe translations | [`bridge.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/bridge.rs) | State-based get/put with explicit complements, identity, composition, and bounded lens laws |
 
 ## See also
 
