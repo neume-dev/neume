@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 
+use neume_core::MidiEvent;
 use neume_dsl::{CueBody, Schedule, parse, schedule, unparse};
 
 fn compile_canonical(source: &str) -> Schedule {
@@ -28,7 +29,7 @@ fn compile_canonical(source: &str) -> Schedule {
 fn non_12_tet_modal_degrees_keep_the_tuning_and_directed_contour() {
     let rendered = compile_canonical(concat!(
         "@bars 2\n",
-        "@root C4\n",
+        "@root 'C4'\n",
         "@scale :rast\n",
         "@tuning :maqam_24edo\n",
         "instrument lead = synth :pluck\n",
@@ -43,7 +44,7 @@ fn non_12_tet_modal_degrees_keep_the_tuning_and_directed_contour() {
     let pitches = rendered.voices["path"]
         .events()
         .iter()
-        .map(|event| event.pitch())
+        .map(MidiEvent::pitch)
         .collect::<Vec<_>>();
     assert_eq!(pitches.len(), 8);
     assert!(
@@ -95,12 +96,12 @@ fn cyclic_punctuation_and_interlocking_roles_preserve_their_relations() {
     let left = rendered.voices["left"]
         .events()
         .iter()
-        .map(|event| event.start_tick())
+        .map(MidiEvent::start_tick)
         .collect::<BTreeSet<_>>();
     let right = rendered.voices["right"]
         .events()
         .iter()
-        .map(|event| event.start_tick())
+        .map(MidiEvent::start_tick)
         .collect::<BTreeSet<_>>();
     assert_eq!(left.len(), 4);
     assert_eq!(right.len(), 4);

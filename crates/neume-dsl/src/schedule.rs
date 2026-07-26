@@ -43,6 +43,12 @@ use crate::schedule_boundary::{
     PreparedMaterializations, ScheduledMaterialization, StructuralRealizationBoundary,
 };
 
+const DISTRIBUTION_WEIGHT_GRID: f64 = (1_u64 << 32) as f64;
+const ORNAMENT_POSITIONAL_NAMES: &[&str] = &["depth", "rate", "steps", "bend_range"];
+const PROBABILITY_WEIGHT_GRID: u64 = 1_u64 << 32;
+const SIGNAL_CYCLE_TICKS: Ticks = 1_000_000;
+const TEMPER_BETA_SCALE: u64 = 1_000_000;
+
 /// Translate a DSL [`Expr`] argument to a [`neume_pattern_transform::PatternTransformArg`] for the
 /// registry dispatcher. Returns `PatternTransformArg::Expr` (encoding the expression's
 /// form tag) for shapes that don't fit the typed variants; the receiving
@@ -59,8 +65,9 @@ fn expr_to_transform_arg(e: &Expr) -> PatternTransformArg {
             }
         }
         Expr::StringLit { value } => PatternTransformArg::Str(value.clone()),
-        Expr::Symbol { name } => PatternTransformArg::Symbol(name.clone()),
-        Expr::Identifier { name, .. } => PatternTransformArg::Symbol(name.clone()),
+        Expr::Symbol { name } | Expr::Identifier { name, .. } => {
+            PatternTransformArg::Symbol(name.clone())
+        }
         Expr::ListExpr { items } => {
             PatternTransformArg::List(items.iter().map(expr_to_transform_arg).collect())
         }
@@ -134,15 +141,13 @@ fn contains_modal_degree(expr: &Expr) -> bool {
 fn punctuation_stroke_pitch(stroke: &str) -> Option<u8> {
     crate::mini::drum_pitch(stroke).or_else(|| {
         Some(match stroke {
-            "dha" => 36,
+            "dha" | "dum" => 36,
             "dhin" => 35,
             "na" => 38,
-            "tin" => 42,
+            "tin" | "tek" => 42,
             "ta" => 39,
             "gankogui" => 67,
             "claves" => 75,
-            "dum" => 36,
-            "tek" => 42,
             "ketuk" => 76,
             "kempul" => 52,
             "kenong" => 56,
@@ -183,8 +188,8 @@ fn stable_constraint_id(cue: &str, voice: &str) -> u64 {
     cue.bytes()
         .chain([0xff])
         .chain(voice.bytes())
-        .fold(0xcbf29ce484222325_u64, |hash, byte| {
-            hash.wrapping_mul(0x100000001b3) ^ u64::from(byte)
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            hash.wrapping_mul(0x0100_0000_01b3) ^ u64::from(byte)
         })
 }
 
@@ -288,7 +293,7 @@ struct SolveRhythm {
 }
 
 impl RhythmicContext for SolveRhythm {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "solve-grid"
     }
 
@@ -616,16 +621,30 @@ fn eval_solve_expr(
     Ok((csp.realize(&assignment), span))
 }
 
-fn build_live_solver_descriptor(
+#[derive(Clone, Copy)]
+struct LiveSolverRequest<'a> {
     slots: u32,
     hole: SolveHole,
-    constraints: &[String],
-    plan: &str,
+    constraints: &'a [String],
+    plan: &'a str,
     seed: u64,
     horizon_bars: u32,
-    objective: Option<&crate::objective_solve::ObjectiveSolveSpec>,
+    objective: Option<&'a crate::objective_solve::ObjectiveSolveSpec>,
+}
+
+fn build_live_solver_descriptor(
+    request: LiveSolverRequest<'_>,
     env: &PatternEnv<'_>,
 ) -> Result<LiveSolverDescriptor, ScheduleError> {
+    let LiveSolverRequest {
+        slots,
+        hole,
+        constraints,
+        plan,
+        seed,
+        horizon_bars,
+        objective,
+    } = request;
     if objective.is_some() {
         return Err(ScheduleError::Solve {
             detail: "live objective retargeting must be supplied by a solver cue".to_owned(),
@@ -1855,11 +1874,10 @@ fn eval_gis_walk_expr(
             .collect::<Result<Vec<_>, _>>()?
     };
     let modulus = match space {
-        "12tet" | "twelve_tet" => 12_i64,
         "19edo" | "nineteen_edo" => 19,
         "22edo" | "twenty_two_edo" => 22,
         "24edo" | "twenty_four_edo" => 24,
-        _ => 12,
+        _ => 12_i64,
     };
     let mut previous = start;
     let mut events = Vec::with_capacity(trajectory.len());
@@ -2394,7 +2412,7 @@ fn apply_transform(
                 detail: format!("unknown modal frame or recipe `{name}`"),
                 span: error_span,
             })?;
-        transform_args = vec![PatternTransformArg::Symbol(frame.name.to_owned())];
+        transform_args = vec![PatternTransformArg::Symbol(frame.name.clone())];
         transform_args.extend(frame.transform_arguments());
         if func == "mode_walk" {
             transform_args.extend(args.iter().skip(1).map(expr_to_transform_arg));
@@ -2505,7 +2523,6 @@ fn apply_transform(
         let tuning = explicit_tuning
             .or_else(|| env.tuning.and_then(neume_synth::TuningTable::named))
             .unwrap_or_else(|| neume_synth::TuningTable::edo(12).with_name("12tet"));
-        const POSITIONAL_NAMES: &[&str] = &["depth", "rate", "steps", "bend_range"];
         let mut params = positional
             .enumerate()
             .map(|(index, argument)| {
@@ -2519,7 +2536,7 @@ fn apply_transform(
                         ),
                         span: error_span,
                     })?;
-                let name = POSITIONAL_NAMES.get(index).ok_or_else(|| {
+                let name = ORNAMENT_POSITIONAL_NAMES.get(index).ok_or_else(|| {
                     ScheduleError::PatternTransformError {
                         transform: func.to_owned(),
                         detail: "too many positional ornament parameters".to_owned(),
@@ -2654,11 +2671,9 @@ fn build_process(
         })
     };
     let cycles_index = match kind {
-        "additive" => 2,
-        "automaton" => 4,
-        "rewrite" => 4,
+        "additive" | "transform" => 2,
+        "automaton" | "rewrite" => 4,
         "phase" => 1,
-        "transform" => 2,
         other => return Err(bad(format!("unknown process kind `:{other}`"))),
     };
     let cycles = positive(cycles_index, "process cycle count")?;
@@ -2961,21 +2976,21 @@ pub fn process_trace_hierarchy(
 }
 
 fn scale_groove_args(transform: &str, args: &mut [PatternTransformArg], strength: f64) {
-    let scale_i32 = |value: i32| (f64::from(value) * strength).round() as i32;
-    let scale_u32 = |value: u32| (f64::from(value) * strength).round().max(0.0) as u32;
+    let scale_signed = |value: i32| (f64::from(value) * strength).round() as i32;
+    let scale_unsigned = |value: u32| (f64::from(value) * strength).round().max(0.0) as u32;
     match (transform, args) {
-        ("swing", [PatternTransformArg::Int(offset), ..]) => *offset = scale_i32(*offset),
+        ("swing", [PatternTransformArg::Int(offset), ..]) => *offset = scale_signed(*offset),
         ("push_pull", [PatternTransformArg::List(offsets), ..]) => {
             for offset in offsets {
                 if let PatternTransformArg::Tuple(fields) = offset
                     && let Some(PatternTransformArg::Int(value)) = fields.get_mut(1)
                 {
-                    *value = scale_i32(*value);
+                    *value = scale_signed(*value);
                 }
             }
         }
         ("humanize" | "vinyl_drift", [PatternTransformArg::UInt(amount), ..]) => {
-            *amount = scale_u32(*amount);
+            *amount = scale_unsigned(*amount);
         }
         _ => {}
     }
@@ -3068,14 +3083,15 @@ fn quantize_schedule_weights(
             span,
         });
     }
-    const GRID: f64 = (1_u64 << 32) as f64;
     Ok(weights
         .iter()
         .map(|weight| {
             if *weight == 0.0 {
                 0
             } else {
-                ((*weight / total) * GRID).round().max(1.0) as u64
+                ((*weight / total) * DISTRIBUTION_WEIGHT_GRID)
+                    .round()
+                    .max(1.0) as u64
             }
         })
         .collect())
@@ -3390,13 +3406,12 @@ fn eval_distribution_expr(
             let beta = eval_numeric_const(beta_expr)
                 .filter(|value| value.is_finite() && *value >= 0.0)
                 .ok_or_else(|| "temper exponent must be non-negative and finite".to_owned())?;
-            const BETA_SCALE: u64 = 1_000_000;
-            if beta > u64::MAX as f64 / BETA_SCALE as f64 {
+            if beta > u64::MAX as f64 / TEMPER_BETA_SCALE as f64 {
                 return Err("temper exponent is too large".to_owned());
             }
             dist.temper(num_rational::Ratio::new(
-                (beta * BETA_SCALE as f64).round() as u64,
-                BETA_SCALE,
+                (beta * TEMPER_BETA_SCALE as f64).round() as u64,
+                TEMPER_BETA_SCALE,
             ))
             .map_err(|error| error.to_string())
         }
@@ -3921,7 +3936,7 @@ fn apply_function(
             // tick-zero MidiEvent placed at the requested tick;
             // the audio thread's cue watcher dispatches the
             // matching `on cue 'A'` handler when the event fires.
-            let n = expect_i32(args.first(), name)? as i64;
+            let n = i64::from(expect_i32(args.first(), name)?);
             let tick = match name {
                 "bar" => Ticks::from(n as i32) * env.bar_ticks(),
                 "beat" => Ticks::from(n as i32) * env.beat_ticks(),
@@ -3955,9 +3970,8 @@ fn apply_function(
                 });
             }
             let p = eval_numeric_const(&args[0]).unwrap_or(0.0).clamp(0.0, 1.0);
-            const GRID: u64 = 1_u64 << 32;
-            let true_weight = (p * GRID as f64).round() as u64;
-            let false_weight = GRID.saturating_sub(true_weight);
+            let true_weight = (p * PROBABILITY_WEIGHT_GRID as f64).round() as u64;
+            let false_weight = PROBABILITY_WEIGHT_GRID.saturating_sub(true_weight);
             let bernoulli =
                 Mass::weighted([(false_weight, false), (true_weight, true)]).map_err(|error| {
                     ScheduleError::Distribution {
@@ -4360,7 +4374,7 @@ fn schedule_impl_traced_with_registry(
                             span: Some(*span),
                         });
                     }
-                    scale = registry_name.to_owned();
+                    registry_name.clone_into(&mut scale);
                 }
                 "@tuning" => {
                     let tuning_name = expect_string(value).unwrap_or_else(|| render_expr(value));
@@ -4417,7 +4431,6 @@ fn schedule_impl_traced_with_registry(
                 // binding. Re-entering the generic pattern evaluator would both
                 // discard its realization provenance and require that evaluator
                 // to understand the package-specific source expression.
-                continue;
             }
             Stmt::LetDecl {
                 name, value, span, ..
@@ -4447,7 +4460,7 @@ fn schedule_impl_traced_with_registry(
                     let mass = eval_distribution_expr(value, &distributions, &sieves).map_err(
                         |error| ScheduleError::Distribution {
                             op: name.clone(),
-                            detail: error.to_string(),
+                            detail: error.clone(),
                             span: Some(*span),
                         },
                     )?;
@@ -4654,13 +4667,15 @@ fn schedule_impl_traced_with_registry(
                 } = body
                 {
                     let descriptor = build_live_solver_descriptor(
-                        *slots,
-                        *hole,
-                        constraints,
-                        plan,
-                        *seed,
-                        live.horizon_bars,
-                        objective.as_deref(),
+                        LiveSolverRequest {
+                            slots: *slots,
+                            hole: *hole,
+                            constraints,
+                            plan,
+                            seed: *seed,
+                            horizon_bars: live.horizon_bars,
+                            objective: objective.as_deref(),
+                        },
                         &env,
                     )?;
                     live_solvers.insert(name.clone(), descriptor);
@@ -4814,6 +4829,10 @@ fn schedule_impl_traced_with_registry(
                 .join(", "),
         });
     }
+    #[allow(
+        clippy::float_cmp,
+        reason = "the exact multiplicative identity controls whether tempo points are rewritten"
+    )]
     if tempo_factor != 1.0 {
         for point in &mut tempo {
             point.bpm *= tempo_factor;
@@ -5082,7 +5101,6 @@ fn build_modulation_plan(source: &crate::ast::ModSource) -> Result<Option<Modula
             "LFO frequency must be positive and finite, got {freq}"
         ));
     }
-    const SIGNAL_CYCLE_TICKS: Ticks = 1_000_000;
     let signal = match shape.as_str() {
         "sine" => SignalSpec::Sine {
             period: SIGNAL_CYCLE_TICKS,
@@ -5373,7 +5391,7 @@ mod tests {
     struct ExtensionIdentity;
 
     impl PatternTransform for ExtensionIdentity {
-        fn name(&self) -> &str {
+        fn name(&self) -> &'static str {
             "extension_identity"
         }
 
@@ -5727,7 +5745,7 @@ mod tests {
         let prog = parse("voice v on drums = \"60 62 64 65\" |> transpose(7)\n").unwrap();
         let sched = schedule(&prog).unwrap();
         let pat = sched.voices.get("v").unwrap();
-        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<u8> = pat.events().iter().map(MidiEvent::pitch).collect();
         assert_eq!(pitches, vec![67, 69, 71, 72]);
     }
 
@@ -5800,7 +5818,7 @@ mod tests {
     #[test]
     fn scale_directive_implicitly_quantizes_pitched_voices() {
         let rendered =
-            schedule(&parse("@scale 'yaman'\n@root C4\nvoice alap on synth = \"45\"\n").unwrap())
+            schedule(&parse("@scale 'yaman'\n@root 'C4'\nvoice alap on synth = \"45\"\n").unwrap())
                 .unwrap();
         let event = rendered.voices["alap"].events()[0];
         let frame = neume_genres::modal_frame("yaman").unwrap();
@@ -5814,7 +5832,7 @@ mod tests {
         );
 
         let drums =
-            schedule(&parse("@scale 'yaman'\n@root C4\nvoice kit on drums = \"45\"\n").unwrap())
+            schedule(&parse("@scale 'yaman'\n@root 'C4'\nvoice kit on drums = \"45\"\n").unwrap())
                 .unwrap();
         assert_eq!(drums.voices["kit"].events()[0].pitch(), 45);
     }
@@ -5984,7 +6002,7 @@ mod tests {
         let prog = parse("voice v on drums = \"60 62 64 65\" |> transpose(5 + 2)\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
-        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<u8> = pat.events().iter().map(MidiEvent::pitch).collect();
         assert_eq!(pitches, vec![67, 69, 71, 72]);
     }
 
@@ -5999,7 +6017,7 @@ mod tests {
             parse("voice v on drums = weighted_choice [(1, \"60 62\"), (1, \"64 65\")]\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
-        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<u8> = pat.events().iter().map(MidiEvent::pitch).collect();
         assert!(pitches == vec![60, 62] || pitches == vec![64, 65]);
     }
 
@@ -6008,7 +6026,7 @@ mod tests {
         let prog = parse("voice v on drums = random([\"60 62\", \"64 65\", \"67 69\"])\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
-        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<u8> = pat.events().iter().map(MidiEvent::pitch).collect();
         assert!(
             pitches == vec![60, 62] || pitches == vec![64, 65] || pitches == vec![67, 69],
             "got {pitches:?}"
@@ -6024,7 +6042,7 @@ mod tests {
             .unwrap()
             .events()
             .iter()
-            .map(|e| e.pitch())
+            .map(MidiEvent::pitch)
             .collect();
         assert_eq!(pitches, p2);
     }
@@ -6220,7 +6238,7 @@ mod tests {
         let source = "voice balungan on synth = \"60 62\" |> irama(2)\n";
         let schedule = schedule(&parse(source).unwrap()).unwrap();
         assert_eq!(schedule.voices["balungan"].events().len(), 2);
-        assert_eq!(schedule.bpm, DEFAULT_BPM * 2.0);
+        assert!((schedule.bpm - DEFAULT_BPM * 2.0).abs() < f64::EPSILON);
         assert_eq!(
             schedule.tempo_directives["balungan"]
                 .first()
@@ -6233,7 +6251,7 @@ mod tests {
     fn irama_directives_compose_within_one_voice() {
         let source = "voice balungan on synth = \"60 62\" |> irama(2) |> irama(2)\n";
         let rendered = schedule(&parse(source).unwrap()).unwrap();
-        assert_eq!(rendered.bpm, DEFAULT_BPM * 4.0);
+        assert!((rendered.bpm - DEFAULT_BPM * 4.0).abs() < f64::EPSILON);
         assert_eq!(rendered.tempo_directives["balungan"].len(), 2);
     }
 
@@ -6663,7 +6681,7 @@ mod tests {
         let prog = parse("voice v on drums = \"60 62 64 65\" |> color([99], 0.0, 0)\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
-        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<u8> = pat.events().iter().map(MidiEvent::pitch).collect();
         assert_eq!(pitches, vec![60, 62, 64, 65]);
     }
 
@@ -6676,7 +6694,7 @@ mod tests {
         .unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
-        let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<u8> = pat.events().iter().map(MidiEvent::pitch).collect();
         assert_eq!(pitches, vec![67, 69, 71, 72]);
     }
 

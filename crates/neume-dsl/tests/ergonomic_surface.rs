@@ -6,7 +6,7 @@ use neume_dsl::{Stmt, desugar_program, parse, schedule, unparse};
 fn ergonomic_declarations_round_trip_without_losing_surface_intent() {
     let source = concat!(
         "@scale :rast\n",
-        "@root C4\n",
+        "@root 'C4'\n",
         "instrument lead = synth :pluck\n",
         "percussion tabla = kit :tabla\n",
         "voice melody on lead = pattern [\n",
@@ -37,7 +37,7 @@ fn ergonomic_declarations_round_trip_without_losing_surface_intent() {
 fn pattern_blocks_degrees_and_typed_percussion_schedule() {
     let source = concat!(
         "@scale :rast\n",
-        "@root C4\n",
+        "@root 'C4'\n",
         "instrument lead = synth :pluck\n",
         "percussion tabla = kit :tabla\n",
         "voice melody on lead = pattern [\n",

@@ -150,9 +150,8 @@ fn every_example_schedules_or_returns_typed_error() {
     for path in examples() {
         count += 1;
         let src = std::fs::read_to_string(&path).expect("read");
-        let prog = match parse(&src) {
-            Ok(p) => p,
-            Err(_) => continue, // covered by every_example_parses_clean
+        let Ok(prog) = parse(&src) else {
+            continue; // covered by every_example_parses_clean
         };
         let path_str = path.to_string_lossy().replace('\\', "/");
         let expected_err = EXPECT_SCHEDULE_ERR
@@ -190,9 +189,8 @@ fn every_example_denotes_or_returns_typed_error() {
     for path in examples() {
         count += 1;
         let src = std::fs::read_to_string(&path).expect("read");
-        let prog = match parse(&src) {
-            Ok(p) => p,
-            Err(_) => continue,
+        let Ok(prog) = parse(&src) else {
+            continue;
         };
         let _ = denote(&prog);
     }
