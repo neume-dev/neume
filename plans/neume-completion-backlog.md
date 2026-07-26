@@ -629,7 +629,7 @@ Work:
 
 ## Epic HARD: Verification and operational hardening
 
-### [ ] HARD-001: Add dependency and license policy checks
+### [x] HARD-001: Add dependency and license policy checks
 
 Priority: P1.
 
@@ -637,6 +637,18 @@ Work:
 
 - Add `cargo audit` and `cargo deny` or equivalent maintained checks.
 - Pin an explicit allowed-license and source policy.
+
+Completion:
+
+- CI runs `cargo audit` and `cargo deny` against an explicit license and
+  source policy.
+- The GPL-linked Ableton implementation was removed behind the existing Link
+  provider boundary rather than whitelisted.
+- quick-xml, PyO3, NumPy, Wasmtime, Ratatui, Crossterm, and the textarea
+  implementation moved to maintained secure releases.
+- Midly retains its standard parser while dropping the unused vulnerable
+  parallel dependency graph.
+- Both security and license policy checks pass without advisory suppressions.
 
 ### [ ] HARD-002: Add fuzz targets
 
