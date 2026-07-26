@@ -648,7 +648,7 @@ Evidence:
   root README, and the book all declare MIT.
 - Python and VS Code metadata explicitly identify the prerelease status.
 
-### [ ] REL-002: Make publishable crates package successfully
+### [x] REL-002: Make publishable crates package successfully
 
 Priority: P1.
 
@@ -663,6 +663,15 @@ Acceptance:
 
 - A clean package-verification job passes for every public crate.
 - No packaged manifest depends on an unpublished internal crate.
+
+Completion:
+
+- The public set is `neume-core`, `neume-cat`, `neume-hierarchy`,
+  `neume-bus`, and `neume-package`; every other implementation crate is
+  explicitly private.
+- Public path dependencies carry registry versions, and the package verifier
+  rebuilds every generated manifest in dependency order.
+- Pull requests run the same clean package verification contract.
 
 ### [x] REL-003: Ship installable CLI and TUI binaries
 
