@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use neume_core::{MidiEvent, Pattern};
 use neume_dsl::{
-    ExpandedProgram, NamedMaterialization, ScheduleError, parse, schedule_with_realization,
+    ExpandedProgram, MaterializationSequenceError, NamedMaterialization,
+    NamedMaterializationSegment, ScheduleError, parse, schedule_with_realization,
 };
 use neume_package::{PackageRegistry, RegistryId};
 use neume_realize::{
@@ -261,11 +262,84 @@ fn realized_structure_enters_generic_pattern_scheduling_and_retains_its_plan() {
 
     assert_eq!(schedule.voices["lead"].events()[0].pitch(), 62);
     let retained = &schedule.materializations["structure"];
-    assert_eq!(retained.plan().id(), source_plan_id);
-    assert_eq!(retained.plan().pattern().events()[0].pitch(), 60);
-    assert!(Arc::ptr_eq(
-        &retained.shared_plan(),
-        &retained.shared_plan()
+    let segment = &retained.segments()[0];
+    assert_eq!(segment.plan().id(), source_plan_id);
+    assert_eq!(segment.plan().pattern().events()[0].pitch(), 60);
+    assert!(Arc::ptr_eq(&segment.shared_plan(), &segment.shared_plan()));
+}
+
+#[test]
+fn one_abstract_path_accepts_distinct_registered_policy_results() {
+    let program = parse(SOURCE).unwrap();
+    let packages = registry();
+    let low_register =
+        |_: &ExpandedProgram| Ok(vec![NamedMaterialization::new("structure", plan(48))]);
+    let high_register =
+        |_: &ExpandedProgram| Ok(vec![NamedMaterialization::new("structure", plan(72))]);
+
+    let low = schedule_with_realization(&program, &packages, &low_register).unwrap();
+    let high = schedule_with_realization(&program, &packages, &high_register).unwrap();
+
+    assert_eq!(low.voices["lead"].events()[0].pitch(), 50);
+    assert_eq!(high.voices["lead"].events()[0].pitch(), 74);
+    assert_ne!(
+        low.materializations["structure"].segments()[0].plan().id(),
+        high.materializations["structure"].segments()[0].plan().id(),
+    );
+}
+
+#[test]
+fn timed_plan_sequences_preserve_each_result_and_feed_one_pattern_binding() {
+    let sequence = NamedMaterialization::sequence(
+        "structure",
+        vec![
+            NamedMaterializationSegment::new(0, plan(48)).unwrap(),
+            NamedMaterializationSegment::new(480, plan(72)).unwrap(),
+        ],
+    )
+    .unwrap();
+    let boundary = move |_: &ExpandedProgram| Ok(vec![sequence.clone()]);
+    let schedule =
+        schedule_with_realization(&parse(SOURCE).unwrap(), &registry(), &boundary).unwrap();
+
+    let events = schedule.voices["lead"].events();
+    assert_eq!(
+        events.iter().map(MidiEvent::start_tick).collect::<Vec<_>>(),
+        [0, 480],
+    );
+    assert_eq!(
+        events.iter().map(MidiEvent::pitch).collect::<Vec<_>>(),
+        [50, 74],
+    );
+    let retained = &schedule.materializations["structure"];
+    assert_eq!(retained.segments().len(), 2);
+    assert_eq!(retained.segments()[1].offset_ticks(), 480);
+    assert_ne!(
+        retained.segments()[0].plan().id(),
+        retained.segments()[1].plan().id(),
+    );
+}
+
+#[test]
+fn timed_plan_sequences_reject_empty_negative_and_duplicate_placements() {
+    assert!(matches!(
+        NamedMaterialization::sequence("structure", Vec::new()),
+        Err(MaterializationSequenceError::Empty)
+    ));
+    assert!(matches!(
+        NamedMaterializationSegment::new(-1, plan(60)),
+        Err(MaterializationSequenceError::NegativeOffset { offset_ticks: -1 })
+    ));
+    let shared = plan(60);
+    assert!(matches!(
+        NamedMaterialization::sequence(
+            "structure",
+            vec![
+                NamedMaterializationSegment::new(0, shared.clone()).unwrap(),
+                NamedMaterializationSegment::new(0, shared).unwrap(),
+            ],
+        ),
+        Err(MaterializationSequenceError::DuplicateSegment)
     ));
 }
 
@@ -334,9 +408,10 @@ fn elaboration_failure_never_enters_the_realizer() {
         Ok(Vec::new())
     };
     let program = parse("harmony 'structure' = [missing.constructor(60)]\n").unwrap();
-    assert!(matches!(
-        schedule_with_realization(&program, &registry(), &boundary),
-        Err(ScheduleError::Elaboration { .. })
-    ));
+    let error = schedule_with_realization(&program, &registry(), &boundary).unwrap_err();
+    let ScheduleError::Elaboration { diagnostics, .. } = error else {
+        panic!("expected typed elaboration failure");
+    };
+    assert_eq!(diagnostics[0].code.as_ref(), "dsl.unknown-package-alias");
     assert!(!called.load(Ordering::SeqCst));
 }

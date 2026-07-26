@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use neume_core::MidiEvent;
+use neume_core::{MidiEvent, Pattern, Ticks};
 use neume_realize::MaterializationPlan;
 
 use crate::ast::{Program, Stmt};
@@ -26,7 +26,39 @@ use crate::schedule::ScheduleError;
 #[derive(Clone, Debug)]
 pub struct NamedMaterialization {
     binding: String,
+    segments: Vec<NamedMaterializationSegment>,
+}
+
+/// One validated plan placed at a binding-relative tick offset.
+#[derive(Clone, Debug)]
+pub struct NamedMaterializationSegment {
+    offset_ticks: Ticks,
     plan: MaterializationPlan<MidiEvent>,
+}
+
+impl NamedMaterializationSegment {
+    /// Place an immutable plan at a non-negative binding-relative offset.
+    pub fn new(
+        offset_ticks: Ticks,
+        plan: MaterializationPlan<MidiEvent>,
+    ) -> Result<Self, MaterializationSequenceError> {
+        if offset_ticks < 0 {
+            return Err(MaterializationSequenceError::NegativeOffset { offset_ticks });
+        }
+        Ok(Self { offset_ticks, plan })
+    }
+
+    /// Return the binding-relative tick offset.
+    #[must_use]
+    pub const fn offset_ticks(&self) -> Ticks {
+        self.offset_ticks
+    }
+
+    /// Return the validated immutable plan.
+    #[must_use]
+    pub const fn plan(&self) -> &MaterializationPlan<MidiEvent> {
+        &self.plan
+    }
 }
 
 impl NamedMaterialization {
@@ -35,8 +67,36 @@ impl NamedMaterialization {
     pub fn new(binding: impl Into<String>, plan: MaterializationPlan<MidiEvent>) -> Self {
         Self {
             binding: binding.into(),
-            plan,
+            segments: vec![NamedMaterializationSegment {
+                offset_ticks: 0,
+                plan,
+            }],
         }
+    }
+
+    /// Pair one source binding with an ordered progression of validated plans.
+    ///
+    /// Plans may share an offset for parallel materialization. The pair of
+    /// offset and plan identity must be unique; construction sorts both keys so
+    /// equivalent input orders produce one canonical schedule.
+    pub fn sequence(
+        binding: impl Into<String>,
+        segments: impl Into<Vec<NamedMaterializationSegment>>,
+    ) -> Result<Self, MaterializationSequenceError> {
+        let mut segments = segments.into();
+        if segments.is_empty() {
+            return Err(MaterializationSequenceError::Empty);
+        }
+        segments.sort_by_key(|segment| (segment.offset_ticks, segment.plan.id()));
+        if segments.windows(2).any(|pair| {
+            pair[0].offset_ticks == pair[1].offset_ticks && pair[0].plan.id() == pair[1].plan.id()
+        }) {
+            return Err(MaterializationSequenceError::DuplicateSegment);
+        }
+        Ok(Self {
+            binding: binding.into(),
+            segments,
+        })
     }
 
     /// Return the source binding this plan realizes.
@@ -45,11 +105,28 @@ impl NamedMaterialization {
         &self.binding
     }
 
-    /// Return the validated plan.
+    /// Return the canonical timed plans.
     #[must_use]
-    pub const fn plan(&self) -> &MaterializationPlan<MidiEvent> {
-        &self.plan
+    pub fn segments(&self) -> &[NamedMaterializationSegment] {
+        &self.segments
     }
+}
+
+/// Invalid timed materialization progression.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum MaterializationSequenceError {
+    /// No plan was supplied.
+    #[error("a materialization sequence must contain at least one plan")]
+    Empty,
+    /// A plan was placed before its binding origin.
+    #[error("materialization offset {offset_ticks} is negative")]
+    NegativeOffset {
+        /// Invalid relative offset.
+        offset_ticks: Ticks,
+    },
+    /// The same plan was repeated at the same offset.
+    #[error("a materialization sequence contains a duplicate offset/plan pair")]
+    DuplicateSegment,
 }
 
 /// Injected, package-independent realization stage for typed DSL structure.
@@ -80,17 +157,54 @@ where
 /// One immutable validated plan retained by a materialized schedule.
 #[derive(Clone, Debug)]
 pub struct ScheduledMaterialization {
+    segments: Vec<ScheduledMaterializationSegment>,
+    pattern: Pattern<MidiEvent>,
+}
+
+/// One shared immutable plan and its binding-relative placement.
+#[derive(Clone, Debug)]
+pub struct ScheduledMaterializationSegment {
+    offset_ticks: Ticks,
     plan: Arc<MaterializationPlan<MidiEvent>>,
 }
 
 impl ScheduledMaterialization {
-    fn new(plan: MaterializationPlan<MidiEvent>) -> Self {
-        Self {
-            plan: Arc::new(plan),
-        }
+    fn new(segments: Vec<NamedMaterializationSegment>) -> Self {
+        let mut pattern = Pattern::empty("materialized-structure");
+        let segments = segments
+            .into_iter()
+            .map(|segment| {
+                pattern = pattern.merge(&segment.plan.pattern().shift(segment.offset_ticks));
+                ScheduledMaterializationSegment {
+                    offset_ticks: segment.offset_ticks,
+                    plan: Arc::new(segment.plan),
+                }
+            })
+            .collect();
+        Self { segments, pattern }
     }
 
-    /// Return the shared plan used for scheduling and downstream consumers.
+    /// Return the merged generic pattern consumed by ordinary scheduling.
+    #[must_use]
+    pub const fn pattern(&self) -> &Pattern<MidiEvent> {
+        &self.pattern
+    }
+
+    /// Return every immutable plan with its binding-relative placement.
+    #[must_use]
+    pub fn segments(&self) -> &[ScheduledMaterializationSegment] {
+        &self.segments
+    }
+}
+
+impl ScheduledMaterializationSegment {
+    /// Return the binding-relative tick offset.
+    #[must_use]
+    pub const fn offset_ticks(&self) -> Ticks {
+        self.offset_ticks
+    }
+
+    /// Return the shared validated plan.
     #[must_use]
     pub fn plan(&self) -> &MaterializationPlan<MidiEvent> {
         self.plan.as_ref()
@@ -103,13 +217,34 @@ impl ScheduledMaterialization {
     }
 }
 
+impl PartialEq for ScheduledMaterializationSegment {
+    fn eq(&self, other: &Self) -> bool {
+        self.offset_ticks == other.offset_ticks && self.plan.id() == other.plan.id()
+    }
+}
+
+impl Eq for ScheduledMaterializationSegment {}
+
 impl PartialEq for ScheduledMaterialization {
     fn eq(&self, other: &Self) -> bool {
-        self.plan.id() == other.plan.id()
+        self.segments == other.segments
     }
 }
 
 impl Eq for ScheduledMaterialization {}
+
+impl From<NamedMaterialization> for ScheduledMaterialization {
+    fn from(materialization: NamedMaterialization) -> Self {
+        Self::new(materialization.segments)
+    }
+}
+
+impl NamedMaterialization {
+    fn into_parts(self) -> (String, ScheduledMaterialization) {
+        let binding = self.binding.clone();
+        (binding, self.into())
+    }
+}
 
 /// Validated materializations ready for the ordinary pattern scheduler.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -152,17 +287,11 @@ impl PreparedMaterializations {
 
         let mut bindings = BTreeMap::new();
         for materialization in materializations {
-            let binding = materialization.binding;
+            let (binding, scheduled) = materialization.into_parts();
             if !definitions.contains(binding.as_str()) {
                 return Err(ScheduleError::UnknownMaterializedBinding { binding });
             }
-            if bindings
-                .insert(
-                    binding.clone(),
-                    ScheduledMaterialization::new(materialization.plan),
-                )
-                .is_some()
-            {
+            if bindings.insert(binding.clone(), scheduled).is_some() {
                 return Err(ScheduleError::DuplicateMaterializedBinding { binding });
             }
         }

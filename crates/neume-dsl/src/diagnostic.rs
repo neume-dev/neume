@@ -137,7 +137,7 @@ impl Diagnostic {
         path: &str,
     ) -> Self {
         let mut d = match err {
-            ScheduleError::Elaboration { summary } => Self::scaffold_with_hint(
+            ScheduleError::Elaboration { summary, .. } => Self::scaffold_with_hint(
                 DiagnosticCode("E_ELABORATION"),
                 format!("typed elaboration failed: {summary}"),
                 path,

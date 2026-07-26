@@ -64,7 +64,8 @@ pub use crate::schedule::{
     schedule_with_realization, schedule_with_realization_and_registry, schedule_with_registry,
 };
 pub use crate::schedule_boundary::{
-    NamedMaterialization, ScheduledMaterialization, StructuralRealizationBoundary,
+    MaterializationSequenceError, NamedMaterialization, NamedMaterializationSegment,
+    ScheduledMaterialization, ScheduledMaterializationSegment, StructuralRealizationBoundary,
 };
 pub use crate::unparse::unparse;
 pub use crate::walk::{WalkError, errors, parse, walk};

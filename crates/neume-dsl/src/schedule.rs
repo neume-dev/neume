@@ -1290,6 +1290,8 @@ pub enum ScheduleError {
     Elaboration {
         /// Stable source-ordered diagnostic summary.
         summary: String,
+        /// Original structured, domain-aware diagnostics.
+        diagnostics: Vec<crate::elaborate::CompileDiagnostic>,
     },
     /// The injected realization boundary rejected the typed program.
     #[error("structural realization failed: {detail}")]
@@ -2565,7 +2567,7 @@ fn apply_transform(
         }
         transform_args.push(PatternTransformArg::UInt(tuning_edo(env.tuning)));
     }
-    let harmonic_context = if matches!(func, "chord" | "solve" | "figure") {
+    let harmonic_context = if matches!(func, "solve" | "figure") {
         let declared = selected_figure_harmony
             .and_then(|name| env.harmonic_fields.get(name))
             .or_else(|| transform_args_field(args).and_then(|name| env.harmonic_fields.get(name)))
@@ -4380,12 +4382,14 @@ fn prepare_materializations(
     realization: &dyn StructuralRealizationBoundary,
 ) -> Result<PreparedMaterializations, ScheduleError> {
     let expanded = crate::elaborate::elaborate(prog, packages).map_err(|diagnostics| {
+        let summary = diagnostics
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
         ScheduleError::Elaboration {
-            summary: diagnostics
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("\n"),
+            summary,
+            diagnostics,
         }
     })?;
     let materializations = realization
@@ -4486,7 +4490,7 @@ fn schedule_impl_traced_with_registry(
     let mut bindings: BTreeMap<String, (Pattern<MidiEvent>, Ticks)> = scheduled_materializations
         .iter()
         .map(|(name, materialization)| {
-            let pattern = materialization.plan().pattern().clone();
+            let pattern = materialization.pattern().clone();
             let span = pattern.duration_ticks().max(1);
             (name.clone(), (pattern, span))
         })
@@ -4636,12 +4640,10 @@ fn schedule_impl_traced_with_registry(
                 "@album" => album = expect_string(value).unwrap_or_default(),
                 _ => {}
             },
-            Stmt::HarmonyDecl { name, .. } => {
-                if !scheduled_materializations.contains_key(name) {
-                    return Err(ScheduleError::MissingMaterialization {
-                        binding: name.clone(),
-                    });
-                }
+            Stmt::HarmonyDecl { name, .. } if !scheduled_materializations.contains_key(name) => {
+                return Err(ScheduleError::MissingMaterialization {
+                    binding: name.clone(),
+                });
             }
             Stmt::LetDecl {
                 name, value, span, ..
@@ -5962,8 +5964,7 @@ mod tests {
 
     #[test]
     fn structural_harmony_requires_package_materialization_before_schedule() {
-        let program =
-            parse("harmony 'changes' = [tonal.chord(root=:c, quality=:major)]\n").unwrap();
+        let program = parse("harmony 'changes' = [60]\n").unwrap();
         assert!(matches!(
             schedule(&program),
             Err(ScheduleError::MissingMaterialization { binding })
