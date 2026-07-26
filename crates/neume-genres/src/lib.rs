@@ -41,6 +41,7 @@ pub mod role_schemes;
 pub mod rule_sets;
 pub mod solver_plans;
 pub mod space_recipes;
+pub mod structural_transitions;
 pub mod timbre_recipes;
 
 pub use crate::activation_views::{
@@ -97,4 +98,8 @@ pub use crate::role_schemes::{
 pub use crate::rule_sets::{RULE_SETS, list_rule_sets, rule_set, satb_rule_set};
 pub use crate::solver_plans::{SOLVER_PLANS, solver_plan};
 pub use crate::space_recipes::{SPACE_RECIPES, space_recipe};
+pub use crate::structural_transitions::{
+    JAVANESE_RETURNING_LIGHT_CORPUS, JAVANESE_RETURNING_LIGHT_PACKAGE,
+    JAVANESE_RETURNING_LIGHT_TRANSITION, structural_transition_profile,
+};
 pub use crate::timbre_recipes::{TIMBRE_RECIPES, timbre_recipe};

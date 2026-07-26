@@ -759,7 +759,7 @@ pub fn default_registry() -> PatternTransformRegistry {
     register_builtin(&mut reg, crate::quantize::Quantize);
     register_builtin(&mut reg, crate::quantize::ModeWalk);
     register_builtin(&mut reg, crate::laya::Laya);
-    register_builtin(&mut reg, crate::laya::Irama);
+    register_builtin(&mut reg, crate::structural_transition::TransitionMarker);
     register_builtin(&mut reg, crate::ornament::Ornament);
     reg
 }

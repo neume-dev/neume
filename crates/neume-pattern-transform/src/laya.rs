@@ -1,6 +1,6 @@
 //! Cycle-anchored density and paired-tempo transformations.
 
-use neume_core::{CycleForm, Ease, Event, MidiEvent, Pattern, TempoDirective, Ticks};
+use neume_core::{CycleForm, Event, MidiEvent, Pattern, Ticks};
 
 use crate::{
     PatternTransform, PatternTransformArg, PatternTransformContext, PatternTransformError,
@@ -62,12 +62,6 @@ pub fn density_level(
     Pattern::from_events(events, pattern.name.clone())
 }
 
-/// Tempo half of a fixed-elaboration density change.
-#[must_use]
-pub fn irama_directive(level: u32) -> Option<TempoDirective> {
-    TempoDirective::new(f64::from(level), Ease::Hold)
-}
-
 /// Registry transform `laya(num, den?)`.
 pub struct Laya;
 
@@ -88,28 +82,6 @@ impl PatternTransform for Laya {
             density_level(pattern, &context.cycle, num, den, LevelMode::FixedCycle),
             context.span,
         ))
-    }
-}
-
-/// Registry transform `irama(level)`.
-///
-/// The scheduler records the paired [`TempoDirective`]; the transform preserves
-/// the elaborating event stream.
-pub struct Irama;
-
-impl PatternTransform for Irama {
-    fn name(&self) -> &'static str {
-        "irama"
-    }
-
-    fn apply(
-        &self,
-        pattern: &Pattern<MidiEvent>,
-        args: &[PatternTransformArg],
-        context: &PatternTransformContext,
-    ) -> Result<(Pattern<MidiEvent>, Ticks), PatternTransformError> {
-        let _ = positive_u32(args, 0, self.name())?;
-        Ok((pattern.clone(), context.span))
     }
 }
 
@@ -222,11 +194,10 @@ mod tests {
     }
 
     #[test]
-    fn fixed_elaboration_is_unchanged_and_emits_tempo_factor() {
+    fn fixed_elaboration_is_unchanged() {
         assert_eq!(
             density_level(&source(), &cycle(), 2, 1, LevelMode::FixedElaboration),
             source()
         );
-        assert!((irama_directive(2).unwrap().factor - 2.0).abs() <= f64::EPSILON);
     }
 }

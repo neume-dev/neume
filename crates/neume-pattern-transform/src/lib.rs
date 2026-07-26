@@ -41,6 +41,7 @@ pub mod quantize;
 pub mod random_walk;
 pub mod series;
 pub mod strip;
+pub mod structural_transition;
 pub mod swing;
 pub mod timing;
 pub mod typed;
@@ -76,7 +77,7 @@ pub use crate::interlock::{
     ChromaticNeighbor, ModalNeighborResolver, Role, RoleRule, RoleScheme, RoleSpec, derive_roles,
     derive_roles_with_neighbor,
 };
-pub use crate::laya::{Irama, Laya, LevelMode, density_level, irama_directive};
+pub use crate::laya::{Laya, LevelMode, density_level};
 pub use crate::noise::uniform_noise;
 pub use crate::note_walk::note_walk;
 pub use crate::ornament::{Ornament, OrnamentedPattern, realize_ornament_pattern};
@@ -94,6 +95,12 @@ pub use crate::quantize::{
 pub use crate::random_walk::{RandomWalkPoint, random_walk};
 pub use crate::series::{Row, SeriesTransform, realize_degree_series};
 pub use crate::strip::strip;
+pub use crate::structural_transition::{
+    DensityStage, LeadershipCue, LeadershipCueKind, LeadershipTransition, PunctuationBehavior,
+    PunctuationTransition, RoleDisposition, RoleTransition, RoleTransitionEvidence,
+    StructuralTransition, StructuralTransitionError, StructuralTransitionEvidence, TempoFlow,
+    TransitionMarker, TransitionProvenance, TransitionRatio, apply_structural_transition,
+};
 pub use crate::swing::swing;
 pub use crate::timing::{apply_vinyl_drift, apply_vinyl_drift_periodic, push_pull_beats};
 pub use crate::typed::{PatternTransformValue, typed_generic_pattern_registry};
