@@ -197,7 +197,7 @@ Completion:
   executable tutorial exercise parse through MIDI render and provenance
   inspection.
 
-### [ ] ACT-005: Activate spectral notation and scheduling
+### [x] ACT-005: Activate spectral notation and scheduling
 
 Priority: P0.
 Depends on: ACT-001.
@@ -216,6 +216,16 @@ Acceptance:
 - Source round trips retain exact rational values and target policy.
 - MIDI approximation and continuous-capability targets remain distinguishable
   in evidence.
+
+Completion:
+
+- `org.neume.ratio_spectral` owns concise exact-spectrum and trajectory syntax
+  that round-trips through the package value carrier.
+- The generic application boundary selects exact continuous or fixed MIDI
+  materialization while retaining exact ratios, amplitudes, criterion, error,
+  and target capability in provenance.
+- The spectral matrix row is 10/10, and an executable DSL tutorial covers
+  package resolution through rendering and inspection.
 
 ### [ ] ACT-006: Activate directional modal realization
 
