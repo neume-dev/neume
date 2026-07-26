@@ -23,6 +23,7 @@ pub mod meta;
 pub mod meter;
 pub mod midi;
 pub mod olog;
+pub mod packages;
 pub mod parse;
 pub mod play;
 pub mod plugin;
@@ -99,6 +100,11 @@ pub enum Command {
         after_help = "EXAMPLES:\n  neume recipes list --axis pitch\n  neume recipes show twelve_tet --axis pitch"
     )]
     Recipes(recipes::RecipesArgs),
+    /// Discover installed structural packages and their public vocabulary.
+    #[command(
+        after_help = "EXAMPLES:\n  neume packages list\n  neume packages show org.neume.tonal.western\n  neume packages --source song.neu components"
+    )]
+    Packages(packages::PackagesArgs),
     /// List, inspect, or import tuning tables.
     #[command(after_help = "EXAMPLES:\n  neume tunings list\n  neume tunings import scale.scl")]
     Tunings(tunings::TuningsArgs),
@@ -299,6 +305,7 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::Convert(args) => convert::run(args),
         Command::Genres(args) => genres::run(args),
         Command::Recipes(args) => recipes::run(args),
+        Command::Packages(args) => packages::run(args),
         Command::Tunings(args) => tunings::run(args),
         Command::Play(args) => play::run_with_output(args, cli.quiet, cli.verbose),
         Command::Meta(args) => meta::run(args),
