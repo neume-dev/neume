@@ -13,19 +13,20 @@ capabilities. `SpectralCandidateGenerator` produces at most two alternatives:
 The realization engine applies instrument capabilities before selection. It
 does not try exact output, fail in a backend, and silently fall back.
 
-## Verify both contexts
+## Request one target explicitly
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/spectral_tutorial.rs:spectral_targets}}
+```neume
+{{#include ../../../../examples/book/spectral/inharmonic-breath.neu:spectral_realization}}
 ```
 
-The exact context registers a six-part instrument profile with per-entity
-continuous tuning and control-signal output. The MIDI context registers a
-six-part fixed-tuning profile. In each search:
+`with_retuning` is a registered typed transform. It returns another exact
+`SpectralRealizationPlan`; it does not render or quantize anything.
+`midi_approximation()` is a realizer with a different role. The application
+installs a six-part fixed-tuning profile, then the ordinary realization engine:
 
-- both finite candidates are generated;
+- generates both finite candidates;
 - the incompatible candidate is hard-rejected;
-- exactly one remains selected.
+- selects the fixed-MIDI candidate requested by this scheduling context.
 
 Both candidates retain the same exact source ratios. The MIDI candidate adds,
 for each entity:
@@ -50,9 +51,10 @@ The signed error is the rounded semitone position minus the exact ratio
 position. A positive value means the fixed target is sharp; a negative value
 means it is flat.
 
-For the opening spectrum above MIDI note 33, ratios 2/1 are exact octaves in
-12-EDO, while 5/1, 7/1, and 9/1 require nonzero approximation. The code asserts
-that at least one error survives.
+For the opening spectrum above MIDI note 45, `1/1` maps to 45 while the other
+ratios map to 47, 49, 51, 52, and 55. Several retain nonzero signed error. The
+executable book test checks both the notes and the exact rational source
+records.
 
 ## Do not say “MIDI cannot do microtonality”
 

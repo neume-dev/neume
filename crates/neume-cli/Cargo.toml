@@ -33,6 +33,7 @@ neume-package = { path = "../neume-package" }
 neume-realize = { path = "../neume-realize" }
 neume-recipe  = { path = "../neume-recipe" }
 neume-serial  = { path = "../neume-serial" }
+neume-spectral = { path = "../neume-spectral" }
 panproto-gat  = { workspace = true }
 panproto-vcs  = { workspace = true }
 neume-output  = { path = "../neume-output" }
@@ -57,6 +58,5 @@ assert_cmd = "2"
 midly      = { workspace = true }
 neume-cyclic   = { path = "../neume-cyclic" }
 neume-modal    = { path = "../neume-modal" }
-neume-spectral = { path = "../neume-spectral" }
 predicates = "3"
 tempfile   = "3"

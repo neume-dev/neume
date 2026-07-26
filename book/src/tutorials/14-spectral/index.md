@@ -1,10 +1,10 @@
 # Compose a spectral process with exact ratios
 
-In this tutorial you will compose a thirty-two-second sound object that begins
-as a harmonic spectrum, bends into an inharmonic field, compresses into a
-seven-limit ratio lattice, opens again, and returns. The exact version renders
-to stereo WAV. A second target produces a fixed-note Standard MIDI File and
-retains the signed tuning error for every approximated entity.
+In this tutorial you will compose a slow inharmonic sound object in concise
+Neume source. Its exact ratios move through a four-point trajectory and return.
+The playable target produces a fixed-note Standard MIDI File while retaining
+the signed tuning error and exact rational source for every approximated
+entity.
 
 This is not an overtone scale. Six partial-like entities enter close enough to
 fuse, remain present through a continuous transformation, and leave in a slow
@@ -62,16 +62,17 @@ Follow the chapters in order:
 3. [Select a target by capability](./03-target-realization.md)
 4. [Render and hear the complete study](./04-render-and-listen.md)
 
-All displayed Rust is included from
-`crates/neume-book-tests/tests/spectral_tutorial.rs`. Compile the example
-before starting:
+All primary code is included from
+`examples/book/spectral/inharmonic-breath.neu`. Run its complete acceptance
+test before starting:
 
 ```text
-cargo test -p neume-book-tests --test spectral_tutorial --no-run
+cargo test -p neume-book-tests --test spectral_dsl_tutorial
 ```
 
-The final test performs exact candidate selection and materialization, renders
-the WAV sample by sample, writes the MIDI approximation, and checks both files.
+The test runs parse, elaboration, denotation, transformation, realization,
+scheduling, unparse, reparse, render, and inspection. It checks exact ratios
+beside the lossy MIDI evidence.
 
 ## Research and listening trail
 

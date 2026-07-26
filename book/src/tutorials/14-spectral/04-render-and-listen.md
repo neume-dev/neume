@@ -2,149 +2,137 @@
 
 Time budget: about twenty minutes.
 
-The final function realizes the same structural plan twice.
+The final source attaches the exact trajectory to its plan, selects the named
+fixed-MIDI bridge, and places the materialized result on a sustained additive
+synth bus:
 
-- The exact target materializes six `RatioEvent` values, six continuous
-  retuning controls, and twelve provenance records. A small additive renderer
-  consumes that immutable plan and writes stereo WAV.
-- The fixed-MIDI target materializes six simultaneous `MidiEvent` values,
-  no continuous controls, and six provenance records. The ordinary MIDI writer
-  exports the approximated opening sonority.
-
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/spectral_tutorial.rs:spectral_render}}
+```neume
+{{#include ../../../../examples/book/spectral/inharmonic-breath.neu:spectral_realization}}
 ```
 
-The full renderer behind this function is also compiled by
-`neume-book-tests`. It deliberately uses transparent synthesis:
+These three lines cross three distinct abstractions:
 
-- one sine oscillator per ratio entity;
-- 55 Hz as the reference frequency;
-- exact source amplitude ratios;
-- log-frequency interpolation between exact control points;
-- staggered 1.8-second component attacks;
-- a three-second global entrance and four-second release;
-- fixed equal-power stereo positions;
-- gentle, asynchronous amplitude breathing;
-- final peak normalization to 0.70.
+1. `with_retuning` is a pure structural transform. Exact source ratios,
+   amplitudes, control-point ticks, and endpoint ratios remain in the plan.
+2. `midi_approximation()` is a target declaration. It does not mutate the
+   source or pretend to provide continuous tuning.
+3. `voice` consumes the retained `MaterializationPlan<MidiEvent>` through the
+   generic scheduler.
 
-Those are target and arrangement decisions, not fields smuggled into the
-spectral model.
+The `fm_organ` preset uses an additive six-carrier topology. Its sustained
+envelope and parallel carriers suit a fused spectral object better than a
+short percussive patch. The preset is still only the listening target. It is
+not part of the exact spectral carrier.
 
-## Run the complete executable test
+## Run every public surface
 
 ```text
-cargo test -p neume-book-tests --test spectral_tutorial -- --nocapture
+cargo test -p neume-book-tests --test spectral_dsl_tutorial -- --nocapture
 ```
 
 The test:
 
-1. constructs and validates the spectrum and lattice;
-2. constructs the five-point exact trajectory;
-3. proves exact and fixed-MIDI contexts select different candidates;
-4. checks retained ratio and approximation evidence;
-5. materializes events, controls, and provenance;
-6. renders a temporary 48 kHz stereo floating-point WAV;
-7. writes a temporary Standard MIDI File;
-8. reopens the WAV and checks its format.
+1. parses and elaborates the complete `.neu` source;
+2. verifies the registered retuning transform and explicit realizer;
+3. denotes, unparses, reparses, and schedules the study;
+4. checks all six exact ratio records beside the MIDI approximation;
+5. checks target, criterion, signed-error, trace, and correspondence evidence;
+6. writes and validates a temporary Standard MIDI File.
 
-To keep listening artifacts, run:
+This is also the executable contract behind the spectral row of the
+cross-theory acceptance matrix.
 
-```text
-cargo test -p neume-book-tests --test spectral_tutorial write_spectral_study_artifacts -- --ignored --nocapture
-```
-
-This writes:
+## Play it
 
 ```text
-target/book/spectral-study.wav
-target/book/spectral-12edo-approximation.mid
+cargo run -p neume-cli -- play examples/book/spectral/inharmonic-breath.neu
 ```
 
-Play the WAV in any audio player. Import the MIDI file into a DAW and assign a
-plain sine or organ-like patch; a harmonically dense preset can obscure the
-tuning comparison by adding its own upper partials.
+To keep a MIDI artifact, run:
 
-## Listen in four regions
-
-### 0 to 8 seconds: emergence and perturbation
-
-The six components enter 420 milliseconds apart, quickly enough to fuse into a
-single evolving object rather than a scalar line. The initially harmonic
-frequencies drift toward nearby rational perturbations. Listen for beating
-appearing inside the sound.
-
-### 8 to 16 seconds: compression
-
-The wide spectrum contracts into the seven-limit lattice
-`1/1, 5/4, 3/2, 7/4, 2/1, 5/2`. Register and timbre change together. Depending
-on playback level and speakers, the result may become more chord-like or more
-rough. That perceptual outcome is not encoded in the type.
-
-### 16 to 24 seconds: reopening
-
-The six entities spread toward
-`1/1, 2/1, 13/4, 21/4, 29/4, 37/4`. The target interpolates continuously in
-log-frequency space, so the middle voices do not jump between note names.
-
-### 24 to 32 seconds: return and release
-
-The harmonic spectrum returns while the global envelope falls away. Because
-the opening amplitudes and entity identities persisted, the return is exact at
-the final control point even though the intervening audio calculation used
-floating-point oscillators.
-
-## Compare the approximation honestly
-
-The MIDI file contains only the opening sonority. That is not an arbitrary
-omission: the selected fixed-note target has no declared continuous tuning
-control. Its materializer refuses to pretend the exact trajectory survived.
-
-Compare the fixed chord with the first seconds of the WAV. Differences are
-easiest to hear on sustained, spectrally simple patches. Then inspect the
-approximation reports in the test by temporarily printing:
-
-```rust,ignore
-for report in spectral_candidate_approximations(midi_candidate)? {
-    println!("{}/{} -> MIDI {} ({:+} millicents)",
-        report.source.numerator(),
-        report.source.denominator(),
-        report.midi_note,
-        report.signed_error_millicents);
-}
+```text
+cargo test -p neume-book-tests --test spectral_dsl_tutorial write_spectral_tutorial_midi -- --ignored --nocapture
 ```
 
-This diagnostic fragment is illustrative; the canonical executable assertions
-remain in the included source.
+The file is written to:
+
+```text
+target/book/inharmonic-breath.mid
+```
+
+Import it into a DAW and choose a sustained, spectrally simple patch if you
+want to compare the fixed notes with a later exact-ratio rendering.
+
+## Listen critically
+
+The fixed-MIDI target emits the approximated opening sonority as six
+simultaneous notes. It cannot render the authored continuous trajectory. This
+is an important negative result, not a missing silent fallback.
+
+Listen for:
+
+- whether the six notes fuse into one object or separate into a chord;
+- how the `11/8` and `7/4` approximations affect beating;
+- whether the additive preset clarifies or masks the inharmonic relationships;
+- how register and playback level alter the perceived balance.
+
+The exact source trajectory describes a conceptual four-stage process:
+
+| Region | Exact structural role |
+|---|---|
+| 0 to 4 seconds | inharmonic source object |
+| 4 to 8 seconds | compressed rational field |
+| 8 to 12 seconds | brightened inharmonic field |
+| 12 seconds onward | exact source return |
+
+You will not hear those continuous transitions from this fixed-note MIDI
+target. To render them lawfully, use `RatioMaterializer` with an instrument
+profile that declares `PerEntityContinuous` tuning and continuous signal
+output. The lower-level `spectral_tutorial` Rust test exercises exactly that
+path and writes a transparent additive WAV.
+
+## Inspect the approximation
+
+The selected concrete entities retain:
+
+- exact frequency numerator and denominator;
+- exact amplitude numerator and denominator;
+- approximated MIDI note;
+- `nearest_twelve_edo_semitone` criterion;
+- signed error in thousandths of a cent;
+- one correspondence branch from the authored plan;
+- one concrete trace through realization and materialization.
+
+This evidence distinguishes two claims. The source asks for a continuous exact
+trajectory. The selected target provides fixed discrete MIDI. A user can see
+both without treating the approximation as the new source.
 
 ## Develop the piece without making it a scale
 
 Try one change at a time:
 
-- choose a different sparse set of partial indices and re-balance their exact
-  amplitudes;
-- translate the lattice through its free-abelian group action;
-- add another exact trajectory point while retaining six entities;
-- lengthen the compressed region instead of adding more pitches;
-- alter entry envelopes or stereo placement in the renderer without touching
-  ratios;
-- add a new target profile and materializer rather than weakening the exact
-  plan.
+- choose a different sparse set of partial ratios and rebalance amplitudes;
+- lengthen one process region instead of adding more pitches;
+- add an exact trajectory point while retaining six entity positions;
+- change the sustained synth target without changing the structural plan;
+- add a tuning-capable materializer instead of weakening the exact carrier;
+- compare logarithmic, stepped, and performer-controlled interpolation in
+  separate target adapters.
 
-Avoid demonstrating the ratios by playing them one after another at equal
-durations. That reveals frequency order but destroys the central compositional
-idea: a spectrum is a sound object, and the trajectory is a temporal process.
+Avoid demonstrating ratios as an ascending sequence of equal notes. That
+reveals numerical order but destroys the main compositional idea: a spectrum
+is one sound object, and its internal transformation is the form.
 
 ## Verification boundary
 
 The tests prove exact endpoint arithmetic, cardinality and time invariants,
 capability-sensitive candidate selection, approximation evidence,
-materialization provenance, and valid output files.
+materialization provenance, and valid MIDI output.
 
-They do not prove that the components perceptually fuse, that the process is
-heard as harmonic-to-inharmonic, or that the result belongs to a particular
-spectral tradition. The listening instructions are hypotheses for critical
-audition, not acceptance criteria disguised as aesthetics.
+They do not prove perceptual fusion, aesthetic success, or membership in one
+historical school. The listening instructions are hypotheses for critical
+audition.
 
-[Previous: target realization](./03-target-realization.md) ·
+[Previous: target realization](./03-target-realization.md)
+
 [Tutorial overview](./index.md)

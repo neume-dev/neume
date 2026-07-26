@@ -92,7 +92,7 @@ fn context(exact: bool) -> MusicalContext {
 
 fn provenance(operation: &str) -> StructuralProvenance {
     StructuralProvenance::new(
-        PackageRef::new("org.neume.ratio-spectral", "1.0.0").expect("package is valid"),
+        PackageRef::new("org.neume.ratio_spectral", "1.0.0").expect("package is valid"),
         StructuralOperation::new(operation).expect("operation is valid"),
         [ProvenanceSource::whole(
             SourceReference::new("spectral_realization_test").expect("source is valid"),
@@ -129,7 +129,7 @@ fn request(context: &MusicalContext, plan: &SpectralRealizationPlan) -> Realizat
             ExtensionPayload::new(),
             AnalysisProvenance::new(
                 AnalysisMethod::new("neume.spectral.authored").expect("method is valid"),
-                PackageRef::new("org.neume.ratio-spectral", "1.0.0").expect("package is valid"),
+                PackageRef::new("org.neume.ratio_spectral", "1.0.0").expect("package is valid"),
                 [],
                 ExtensionPayload::new(),
             )
@@ -150,7 +150,7 @@ fn request(context: &MusicalContext, plan: &SpectralRealizationPlan) -> Realizat
         )
         .expect("analysis selects");
     let sort = TransformSort::atom(TransformSortRef::new(
-        PackageRef::new("org.neume.ratio-spectral", "1.0.0").expect("package is valid"),
+        PackageRef::new("org.neume.ratio_spectral", "1.0.0").expect("package is valid"),
         context.model(),
         TransformSortName::new("ratio_sonority").expect("sort is valid"),
     ));

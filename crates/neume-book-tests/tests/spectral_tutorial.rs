@@ -34,12 +34,6 @@ const PPQ: i64 = 480;
 const BPM: f64 = 60.0;
 const DURATION_TICKS: i64 = 15_360;
 const SAMPLE_RATE: u32 = 48_000;
-const SPECTRAL_ANCHORS: &[&str] = &[
-    "spectral_material",
-    "spectral_trajectory",
-    "spectral_targets",
-    "spectral_render",
-];
 
 fn ratio(numerator: u64, denominator: u64) -> TuningRatio {
     TuningRatio::new(numerator, denominator).expect("tutorial ratio is positive")
@@ -175,7 +169,7 @@ fn context(exact: bool, polyphony: u32) -> MusicalContext {
 
 fn provenance(operation: &str) -> StructuralProvenance {
     StructuralProvenance::new(
-        PackageRef::new("org.neume.ratio-spectral", "1.0.0").unwrap(),
+        PackageRef::new("org.neume.ratio_spectral", "1.0.0").unwrap(),
         StructuralOperation::new(operation).unwrap(),
         [ProvenanceSource::whole(
             SourceReference::new("book.spectral.listening-study").unwrap(),
@@ -212,7 +206,7 @@ fn request(context: &MusicalContext, plan: &SpectralRealizationPlan) -> Realizat
             ExtensionPayload::new(),
             AnalysisProvenance::new(
                 AnalysisMethod::new("neume.spectral.authored").unwrap(),
-                PackageRef::new("org.neume.ratio-spectral", "1.0.0").unwrap(),
+                PackageRef::new("org.neume.ratio_spectral", "1.0.0").unwrap(),
                 [],
                 ExtensionPayload::new(),
             )
@@ -233,7 +227,7 @@ fn request(context: &MusicalContext, plan: &SpectralRealizationPlan) -> Realizat
         )
         .unwrap();
     let sort = TransformSort::atom(TransformSortRef::new(
-        PackageRef::new("org.neume.ratio-spectral", "1.0.0").unwrap(),
+        PackageRef::new("org.neume.ratio_spectral", "1.0.0").unwrap(),
         context.model(),
         TransformSortName::new("ratio_sonority").unwrap(),
     ));
@@ -455,37 +449,8 @@ fn write_spectral_study(
 }
 // ANCHOR_END: spectral_render
 
-fn collect_markdown(root: &Path, output: &mut String) {
-    let mut paths = std::fs::read_dir(root)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .collect::<Vec<_>>();
-    paths.sort();
-    for path in paths {
-        if path.is_dir() {
-            collect_markdown(&path, output);
-        } else if path.extension().and_then(|extension| extension.to_str()) == Some("md") {
-            output.push_str(&std::fs::read_to_string(path).unwrap());
-        }
-    }
-}
-
 #[test]
-fn spectral_tutorial_snippets_are_included_and_run() {
-    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut markdown = String::new();
-    collect_markdown(
-        &workspace.join("book/src/tutorials/14-spectral"),
-        &mut markdown,
-    );
-    for anchor in SPECTRAL_ANCHORS {
-        let include = format!("spectral_tutorial.rs:{anchor}}}}}");
-        assert!(
-            markdown.contains(&include),
-            "missing include for `{anchor}`"
-        );
-    }
-
+fn lower_level_spectral_api_still_renders_exact_and_midi_targets() {
     let directory = tempfile::tempdir().unwrap();
     let wav = directory.path().join("spectral-study.wav");
     let midi = directory.path().join("spectral-approximation.mid");

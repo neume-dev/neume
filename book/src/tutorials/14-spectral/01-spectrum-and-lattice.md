@@ -21,25 +21,35 @@ generators. In the basis `(2,3,5,7)`, coordinate `[-2,0,1,0]` is
 That coordinate is an authored relationship. It does not assert that the
 ratio was measured as the fifth partial of a recorded sound.
 
-## Author both source models
+## Author exact ratios
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/spectral_tutorial.rs:spectral_material}}
+```neume
+{{#include ../../../../examples/book/spectral/inharmonic-breath.neu:spectral_ratios}}
 ```
 
-The spectrum selects partials 1, 2, 3, 5, 7, and 9. This sparse selection is
-not a melody. With a 55 Hz reference it describes simultaneous components at
-55, 110, 165, 275, 385, and 495 Hz. Exact amplitude ratios make the upper
-components progressively quieter:
+Every value is a reduced positive rational carrier. A ratio is not a MIDI
+note, pitch class, floating-point frequency, or assertion of octave
+equivalence. The amplitude values use the same exact carrier, but their role
+is explicit when they enter `partial`.
+
+## Build one indexed spectrum
+
+```neume
+{{#include ../../../../examples/book/spectral/inharmonic-breath.neu:spectral_spectrum}}
+```
+
+The spectrum selects six inharmonic components between `1/1` and `7/4`. This
+is not a melody. The partials are simultaneous members of one sound object.
+Exact amplitude ratios make the upper components progressively quieter:
 
 | Partial | Frequency ratio | Amplitude ratio |
 |---:|---:|---:|
 | 1 | 1/1 | 1/1 |
-| 2 | 2/1 | 3/5 |
-| 3 | 3/1 | 1/2 |
-| 5 | 5/1 | 2/5 |
-| 7 | 7/1 | 1/4 |
-| 9 | 9/1 | 1/5 |
+| 2 | 9/8 | 1/2 |
+| 3 | 5/4 | 1/3 |
+| 4 | 11/8 | 1/4 |
+| 5 | 3/2 | 1/5 |
+| 6 | 7/4 | 1/6 |
 
 Amplitude here is a linear scalar, not decibels and not perceived loudness.
 Phase and envelope are absent. The later renderer must decide how components
@@ -47,7 +57,7 @@ enter, leave, and pan.
 
 ## Notice what the lattice does not quotient
 
-`LatticeSonority::realize()` yields
+The lower-level Rust API can also realize a `LatticeSonority` such as
 
 ```text
 1/1, 5/4, 3/2, 7/4, 2/1, 5/2
@@ -94,9 +104,8 @@ instrument produces that exact resonance or amplitude.
 
 ## Make one compositional decision
 
-Compare the wide harmonic spectrum with the compressed lattice sonority. The
-former extends from 1/1 to 9/1; the latter from 1/1 to 5/2. In the study they
-will become two regions of one process:
+Compare the authored spectrum with a compressed lattice sonority. In the
+study, the spectrum itself moves through several exact fields:
 
 - wide spacing reads more like a single bright spectral object;
 - compressed spacing exposes beating and chord-like interaction;

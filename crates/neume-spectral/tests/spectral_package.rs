@@ -55,7 +55,7 @@ fn complete_definition_registers_every_exact_and_target_component() {
         .register(spectral_package_definition().expect("definition builds"))
         .expect("spectral package registers");
     let contract = snapshot
-        .package(&PackageId::new("org.neume.ratio-spectral").unwrap())
+        .package(&PackageId::new("org.neume.ratio_spectral").unwrap())
         .expect("package is installed");
 
     assert_eq!(contract.constructors.len(), 7);

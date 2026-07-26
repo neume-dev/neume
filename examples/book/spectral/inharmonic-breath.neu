@@ -1,0 +1,48 @@
+# Inharmonic Breath
+#
+# One exact six-part spectrum moves through a slow rational retuning process.
+# The playable voice requests the named fixed-MIDI approximation explicitly.
+
+@bpm 60
+@meter 4/4
+@bars 4
+
+use org.neume.ratio_spectral exposing [ratio, partial, partial_spectrum, partial_frequencies, retuning_point, retuning_trajectory, realization_plan, with_retuning, midi_approximation]
+
+bus resonance @ ch=1 : synth 'fm_organ'
+
+# ANCHOR: spectral_ratios
+unison = ratio(1, over=1)
+major_second = ratio(9, over=8)
+major_third = ratio(5, over=4)
+undecimal_fourth = ratio(11, over=8)
+fifth = ratio(3, over=2)
+harmonic_seventh = ratio(7, over=4)
+
+full = ratio(1, over=1)
+half = ratio(1, over=2)
+third = ratio(1, over=3)
+quarter = ratio(1, over=4)
+fifth_amplitude = ratio(1, over=5)
+sixth = ratio(1, over=6)
+# ANCHOR_END: spectral_ratios
+
+# ANCHOR: spectral_spectrum
+spectrum = partial_spectrum([partial(unison, index=1, amplitude=full), partial(major_second, index=2, amplitude=half), partial(major_third, index=3, amplitude=third), partial(undecimal_fourth, index=4, amplitude=quarter), partial(fifth, index=5, amplitude=fifth_amplitude), partial(harmonic_seventh, index=6, amplitude=sixth)])
+frequencies = partial_frequencies(spectrum)
+# ANCHOR_END: spectral_spectrum
+
+# ANCHOR: spectral_trajectory
+origin = retuning_point([unison, major_second, major_third, undecimal_fourth, fifth, harmonic_seventh], tick=0)
+opening = retuning_point([unison, ratio(8, over=7), ratio(6, over=5), ratio(4, over=3), fifth, harmonic_seventh], tick=1920)
+brightening = retuning_point([unison, major_second, ratio(9, over=7), undecimal_fourth, ratio(14, over=9), harmonic_seventh], tick=3840)
+returning = retuning_point([unison, major_second, major_third, undecimal_fourth, fifth, harmonic_seventh], tick=5760)
+breath = retuning_trajectory([origin, opening, brightening, returning])
+# ANCHOR_END: spectral_trajectory
+
+# ANCHOR: spectral_realization
+base_plan = realization_plan(spectrum, reference_midi=45)
+shaped_plan = base_plan |> with_retuning(trajectory=breath)
+rendered = realize(shaped_plan, with=midi_approximation(), seed=1405)
+voice inharmonic_breath on resonance = rendered
+# ANCHOR_END: spectral_realization

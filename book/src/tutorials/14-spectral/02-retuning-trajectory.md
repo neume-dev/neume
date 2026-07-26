@@ -9,30 +9,28 @@ emphasizes transition and dilated time. IRCAM's analysis of *Prologue*
 describes a large-scale motion from harmonic material toward inharmonicity and
 noise, then a calmer return.
 
-Our original study uses a related but much smaller arc:
+Our study uses a related but much smaller arc:
 
 ```text
-harmonic → perturbed/inharmonic → compressed lattice
-         → stretched field → harmonic return
+inharmonic source -> compressed opening -> brightened field -> exact return
 ```
 
 It does not copy the pitches, form, or orchestration of *Prologue*.
 
 ## Author exact control points
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/spectral_tutorial.rs:spectral_trajectory}}
+```neume
+{{#include ../../../../examples/book/spectral/inharmonic-breath.neu:spectral_trajectory}}
 ```
 
-At 480 PPQ and 60 BPM, each 3,840-tick region lasts eight seconds:
+At 480 PPQ and 60 BPM, each 1,920-tick region lasts four seconds:
 
 | Tick | Time | Exact region |
 |---:|---:|---|
-| 0 | 0 s | harmonic `1, 2, 3, 5, 7, 9` |
-| 3,840 | 8 s | rational perturbations around the harmonic values |
-| 7,680 | 16 s | compressed seven-limit lattice |
-| 11,520 | 24 s | stretched quarter-offset field |
-| 15,360 | 32 s | harmonic return |
+| 0 | 0 s | inharmonic source field |
+| 1,920 | 4 s | compressed seven-limit field |
+| 3,840 | 8 s | brightened inharmonic field |
+| 5,760 | 12 s | exact return |
 
 The six array positions are six persistent entities. `RetuningTrajectory`
 requires:
@@ -47,20 +45,18 @@ target interpolates between points.
 
 ## Read the perturbations as process, not bad tuning
 
-The first transformed field moves exact harmonic ratios to nearby rational
+The first transformed field moves exact source ratios to nearby rational
 values:
 
 ```text
-2/1  → 63/32
-3/1  → 23/8
-5/1  → 79/16
-7/1  → 113/16
-9/1  → 145/16
+9/8  -> 8/7
+5/4  -> 6/5
+11/8 -> 4/3
 ```
 
 Calling those pitches “out of tune” would assume the harmonic spectrum remains
 the standard throughout the passage. Here the deviation is the authored
-material. The return at 32 seconds gives the opening spectrum a formal role
+material. The return at 12 seconds gives the opening spectrum a formal role
 without declaring it universally preferable.
 
 ## Keep interpolation target-specific

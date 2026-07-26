@@ -1,4 +1,3 @@
-use neume_cat::instances::free_abelian::FreeAbelian;
 use neume_core::MidiEvent;
 use neume_genres::{
     CounterpointHarmony, CounterpointMaterializer, CounterpointPlan, CounterpointSpec,
@@ -11,18 +10,12 @@ use neume_realize::{
     RealizationRequest, RealizationRequestSpec, SoftPolicyRegistry, StructuralOperation,
     StructuralProvenance,
 };
-use neume_spectral::{
-    LatticeSonority, MIDI_PROFILE_NAME, MidiApproximationMaterializer, PrimeBasis, RetuningPoint,
-    RetuningTrajectory, SpectralRealizationPlan, midi_instrument_profile,
-    spectral_candidate_target,
-};
 use neume_structure::{
     Analysis, AnalysisAuthority, AnalysisFrameRef, AnalysisKind, AnalysisMethod, AnalysisOverlay,
-    AnalysisProvenance, AnalysisSpec, AnalysisStatus, CapabilityName, DeterministicSeedPath,
-    EnsembleCapabilities, Entity, EntityId, EntityKey, EntityKind, ExtensionPayload,
-    FiniteInterval, ModelContextRequirements, ModelRef, MusicalContext, MusicalDiagram,
-    MusicalRegion, PackageRef, ProvenanceSource, RealizationKind, RegionSupport, SourceReference,
-    TemporalContext, TheoryRef, TuningRatio,
+    AnalysisProvenance, AnalysisSpec, AnalysisStatus, DeterministicSeedPath, EnsembleCapabilities,
+    Entity, EntityId, EntityKey, EntityKind, ExtensionPayload, FiniteInterval,
+    ModelContextRequirements, ModelRef, MusicalContext, MusicalDiagram, MusicalRegion, PackageRef,
+    ProvenanceSource, RealizationKind, RegionSupport, SourceReference, TemporalContext, TheoryRef,
 };
 use neume_transform::{
     TransformClass, TransformName, TransformSignature, TransformSort, TransformSortName,
@@ -120,86 +113,6 @@ pub(super) fn run_satb() -> RuntimeEvidence {
     }
 }
 
-pub(super) fn run_spectral() -> RuntimeEvidence {
-    let plan = spectral_plan();
-    let context = spectral_context();
-    let request = realization_request(
-        &context,
-        "org.neume.ratio-spectral",
-        "neume.spectral",
-        "target",
-        plan.realization_policy().expect("spectral policy builds"),
-        Vec::new(),
-    );
-    let mut generators = CandidateGeneratorRegistry::new();
-    plan.register_with(context, &mut generators)
-        .expect("spectral runtime registers");
-    let search = RealizationEngine::new(
-        generators,
-        HardConstraintRegistry::new(),
-        SoftPolicyRegistry::new(),
-    )
-    .realize(std::slice::from_ref(&request))
-    .expect("MIDI-compatible spectral target realizes");
-    assert_eq!(
-        spectral_candidate_target(search.selected()[0].candidate()).expect("target decodes"),
-        "midi_12edo_approximation"
-    );
-    let selected_inspection = neume_cli::inspect::render_selected_path(
-        &search,
-        neume_cli::inspect::InspectDetail::Expanded,
-    );
-    let result = search
-        .finalize(0, &request)
-        .expect("spectral result finalizes");
-    let provenance_inspection = neume_cli::inspect::render_provenance(
-        &result,
-        None,
-        neume_cli::inspect::InspectDetail::Concise,
-    )
-    .expect("spectral provenance inspects");
-    let mut materializers = MaterializationRegistry::<MidiEvent>::new();
-    materializers
-        .register(MidiApproximationMaterializer::new(960, 88).expect("materializer is valid"))
-        .expect("spectral materializer registers");
-    let materialized = materializers
-        .materialize(
-            &MaterializerName::new("neume.spectral.materializer.midi").expect("name is valid"),
-            &result,
-        )
-        .expect("spectral result materializes");
-    let playback = materialized.for_use(MaterializationUse::Playback);
-    render(playback.pattern(), "spectral");
-    RuntimeEvidence {
-        rendered_events: playback.pattern().len(),
-        inspection: format!("{selected_inspection}{provenance_inspection}"),
-    }
-}
-
-fn ratio(numerator: u64, denominator: u64) -> TuningRatio {
-    TuningRatio::new(numerator, denominator).expect("ratio is valid")
-}
-
-fn spectral_plan() -> SpectralRealizationPlan {
-    let lattice = LatticeSonority::new(
-        PrimeBasis::<3>::five_limit(),
-        [
-            FreeAbelian::from_coords([0, 0, 0]),
-            FreeAbelian::from_coords([-2, 0, 1]),
-            FreeAbelian::from_coords([-1, 1, 0]),
-        ],
-    )
-    .expect("lattice is valid");
-    let origin = lattice.realize().expect("lattice realizes");
-    let retuned =
-        RetuningPoint::new(480, [ratio(1, 1), ratio(6, 5), ratio(3, 2)]).expect("retuning");
-    let trajectory = RetuningTrajectory::new([RetuningPoint::from_sonority(0, &origin), retuned])
-        .expect("trajectory is valid");
-    SpectralRealizationPlan::new(origin, 69)
-        .with_retuning(trajectory)
-        .expect("trajectory starts at source")
-}
-
 fn counterpoint_context() -> MusicalContext {
     let theory = TheoryRef::new("neume.counterpoint.theory", "1").expect("theory is valid");
     let model = ModelRef::new(
@@ -222,35 +135,6 @@ fn counterpoint_context() -> MusicalContext {
     )
     .build()
     .expect("counterpoint context is valid")
-}
-
-fn spectral_context() -> MusicalContext {
-    let theory = TheoryRef::new("neume.spectral.theory", "1").expect("theory is valid");
-    let model = ModelRef::new(
-        &theory,
-        "neume.spectral.model.midi",
-        "1",
-        ModelContextRequirements::new(),
-    )
-    .expect("model is valid");
-    MusicalContext::builder(
-        theory,
-        model,
-        TemporalContext::Free,
-        DeterministicSeedPath::root(802),
-    )
-    .with_ensemble(
-        EnsembleCapabilities::new()
-            .with_max_simultaneous_entities(3)
-            .expect("polyphony is valid")
-            .with_instrument_profile(
-                CapabilityName::new(MIDI_PROFILE_NAME).expect("profile name is valid"),
-                midi_instrument_profile(3).expect("profile is valid"),
-            )
-            .expect("profile registers"),
-    )
-    .build()
-    .expect("spectral context is valid")
 }
 
 fn abstract_entity_for(context: &MusicalContext, package: &str, namespace: &str) -> EntityId {

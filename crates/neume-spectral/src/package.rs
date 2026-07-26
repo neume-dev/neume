@@ -13,7 +13,7 @@ use crate::dsl::{
 };
 
 /// Canonical ratio/spectral package id.
-pub const SPECTRAL_PACKAGE_ID: &str = "org.neume.ratio-spectral";
+pub const SPECTRAL_PACKAGE_ID: &str = "org.neume.ratio_spectral";
 /// Current package-contract version.
 pub const SPECTRAL_PACKAGE_VERSION: PackageVersion = PackageVersion::new(1, 0, 0);
 
@@ -213,7 +213,7 @@ pub fn spectral_package_contract() -> Result<PackageContract, SpectralPackageErr
     };
     contract.documentation = Documentation {
         overview: "Exact ratios remain structural through candidate selection. Instrument capabilities decide whether the exact or explicitly approximated target is reachable.".to_owned(),
-        tutorials: vec!["book/src/tutorials/spectral.md".to_owned()],
+        tutorials: vec!["book/src/tutorials/14-spectral/index.md".to_owned()],
         reference: vec![
             "crates/neume-spectral/src/ratio.rs".to_owned(),
             "crates/neume-spectral/src/spectrum.rs".to_owned(),

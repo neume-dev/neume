@@ -37,14 +37,20 @@ use neume_serial::{
     SERIAL_PACKAGE_ID, SERIAL_PACKAGE_VERSION, SERIAL_REALIZATION_PLAN_SORT, SerialPackageError,
     SerialRealizationPlan, decode_serial_realization_plan, serial_package_definition,
 };
+use neume_spectral::{
+    MIDI_PROFILE_NAME, MidiApproximationMaterializer, SPECTRAL_PACKAGE_ID,
+    SPECTRAL_PACKAGE_VERSION, SPECTRAL_REALIZATION_PLAN_SORT, SpectralPackageError,
+    SpectralRealizationPlan, decode_spectral_realization_plan, midi_instrument_profile,
+    spectral_candidate_target, spectral_package_definition,
+};
 use neume_stoch::SeedPath;
 use neume_structure::{
     Analysis, AnalysisAuthority, AnalysisFrameRef, AnalysisKind, AnalysisMethod, AnalysisOverlay,
-    AnalysisProvenance, AnalysisSpec, AnalysisStatus, DeterministicSeedPath, EnsembleCapabilities,
-    Entity, EntityKey, EntityKind, ExtensionField, ExtensionKey, ExtensionPayload, ExtensionText,
-    ExtensionValue, FiniteInterval, ModelContextRequirements, ModelRef, MusicalContext,
-    MusicalDiagram, MusicalRegion, PackageRef, ProvenanceSource, RealizationKind, RegionSupport,
-    SourceReference, TemporalContext, TheoryRef,
+    AnalysisProvenance, AnalysisSpec, AnalysisStatus, CapabilityName, DeterministicSeedPath,
+    EnsembleCapabilities, Entity, EntityKey, EntityKind, ExtensionField, ExtensionKey,
+    ExtensionPayload, ExtensionText, ExtensionValue, FiniteInterval, ModelContextRequirements,
+    ModelRef, MusicalContext, MusicalDiagram, MusicalRegion, PackageRef, ProvenanceSource,
+    RealizationKind, RegionSupport, SourceReference, TemporalContext, TheoryRef,
 };
 use neume_tonal::{
     ChordSymbol, KeyboardMaterializationSpec, KeyboardVoicingPlan, TONAL_FIGURATION_PLAN_SORT,
@@ -77,6 +83,9 @@ pub enum CompositionRootError {
     /// The bundled serial package could not be constructed.
     #[error("could not construct bundled serial package: {0}")]
     SerialPackage(#[from] SerialPackageError),
+    /// The bundled spectral package could not be constructed.
+    #[error("could not construct bundled spectral package: {0}")]
+    SpectralPackage(#[from] SpectralPackageError),
     /// A bundled package could not be registered atomically.
     #[error("could not register bundled package: {0}")]
     PackageRegistry(#[from] PackageRegistryError),
@@ -193,6 +202,8 @@ impl ApplicationCompositionRoot {
                     .with_realization(CounterpointRealizationBoundary),
                 BundledPackage::new(serial_package_definition()?)
                     .with_realization(SerialRealizationBoundary),
+                BundledPackage::new(spectral_package_definition()?)
+                    .with_realization(SpectralRealizationBoundary),
                 BundledPackage::new(tonal_package_definition()?)
                     .with_realization(TonalRealizationBoundary),
             ],
@@ -243,14 +254,16 @@ impl ApplicationCompositionRoot {
                                 || !pending.contains_key(&dependency.package)
                         })
                 })
-                .map(|(id, _)| id.clone())
-                .unwrap_or_else(|| {
-                    pending
-                        .keys()
-                        .next()
-                        .expect("non-empty pending bundle has a first package")
-                        .clone()
-                });
+                .map_or_else(
+                    || {
+                        pending
+                            .keys()
+                            .next()
+                            .expect("non-empty pending bundle has a first package")
+                            .clone()
+                    },
+                    |(id, _)| id.clone(),
+                );
             let package = pending
                 .remove(&ready)
                 .expect("selected bundled package remains pending");
@@ -349,6 +362,9 @@ struct CounterpointRealizationBoundary;
 
 #[derive(Clone, Copy, Debug)]
 struct SerialRealizationBoundary;
+
+#[derive(Clone, Copy, Debug)]
+struct SpectralRealizationBoundary;
 
 impl neume_dsl::StructuralRealizationBoundary for CounterpointRealizationBoundary {
     fn realize(&self, program: &ExpandedProgram) -> Result<Vec<NamedMaterialization>, Box<str>> {
@@ -1030,6 +1046,297 @@ fn serial_boundary_error(binding: &str, error: impl std::fmt::Display) -> Box<st
     format!("serial realization plan `{binding}`: {error}").into_boxed_str()
 }
 
+impl neume_dsl::StructuralRealizationBoundary for SpectralRealizationBoundary {
+    fn realize(&self, program: &ExpandedProgram) -> Result<Vec<NamedMaterialization>, Box<str>> {
+        let package = format!("{SPECTRAL_PACKAGE_ID}@{SPECTRAL_PACKAGE_VERSION}");
+        let mut materializations = Vec::new();
+        for (binding, expression) in &program.definitions {
+            let DslType::RealizationRequest { source, .. } = &expression.ty else {
+                continue;
+            };
+            let DslType::Domain {
+                package: source_package,
+                sort,
+            } = source.as_ref()
+            else {
+                continue;
+            };
+            if source_package != &package || sort != SPECTRAL_REALIZATION_PLAN_SORT {
+                continue;
+            }
+            let CoreForm::Realize {
+                value,
+                realizer,
+                seed,
+                ..
+            } = &expression.form
+            else {
+                return Err(spectral_boundary_error(
+                    binding,
+                    "spectral realization request lost its source plan",
+                ));
+            };
+            let CoreForm::Component { identity, .. } = &realizer.form else {
+                return Err(spectral_boundary_error(
+                    binding,
+                    "spectral realization request lost its target component",
+                ));
+            };
+            if identity.component == "neume.spectral.realizer.exact_ratio" {
+                return Err(spectral_boundary_error(
+                    binding,
+                    "exact-ratio output is continuous structural material; use the RatioMaterializer API instead of the MIDI voice scheduler",
+                ));
+            }
+            if identity.component != "neume.spectral.realizer.midi_approximation" {
+                return Err(spectral_boundary_error(
+                    binding,
+                    format!("unsupported spectral realizer `{}`", identity.component),
+                ));
+            }
+            let encoded = value.value.as_ref().ok_or_else(|| {
+                spectral_boundary_error(binding, "spectral realization plan is not structural")
+            })?;
+            let plan = decode_spectral_realization_plan(encoded)
+                .map_err(|error| spectral_boundary_error(binding, error))?;
+            materializations.push(materialize_spectral_plan(binding, &plan, *seed)?);
+        }
+        Ok(materializations)
+    }
+}
+
+fn materialize_spectral_plan(
+    binding: &str,
+    plan: &SpectralRealizationPlan,
+    seed: u64,
+) -> Result<NamedMaterialization, Box<str>> {
+    let duration = plan
+        .retuning()
+        .and_then(|trajectory| trajectory.points().last())
+        .map_or(1_920, |point| point.tick.max(1));
+    let context = spectral_context(binding, plan, seed)
+        .map_err(|error| spectral_boundary_error(binding, error))?;
+    let request = spectral_request(binding, &context, plan, duration, seed)
+        .map_err(|error| spectral_boundary_error(binding, error))?;
+    let mut generators = CandidateGeneratorRegistry::new();
+    plan.register_with(context, &mut generators)
+        .map_err(|error| spectral_boundary_error(binding, error))?;
+    let search = RealizationEngine::new(
+        generators,
+        HardConstraintRegistry::new(),
+        SoftPolicyRegistry::new(),
+    )
+    .realize(std::slice::from_ref(&request))
+    .map_err(|error| spectral_boundary_error(binding, error))?;
+    let target = spectral_candidate_target(search.selected()[0].candidate())
+        .map_err(|error| spectral_boundary_error(binding, error))?;
+    if target != "midi_12edo_approximation" {
+        return Err(spectral_boundary_error(
+            binding,
+            format!("fixed-MIDI context selected unexpected target `{target}`"),
+        ));
+    }
+    let result = search
+        .finalize(0, &request)
+        .map_err(|error| spectral_boundary_error(binding, error))?;
+    let mut materializers = MaterializationRegistry::<MidiEvent>::new();
+    materializers
+        .register(
+            MidiApproximationMaterializer::new(duration, 80)
+                .map_err(|error| spectral_boundary_error(binding, error))?,
+        )
+        .map_err(|error| spectral_boundary_error(binding, error))?;
+    let materialization = materializers
+        .materialize(
+            &MaterializerName::new("neume.spectral.materializer.midi")
+                .map_err(|error| spectral_boundary_error(binding, error))?,
+            &result,
+        )
+        .map_err(|error| spectral_boundary_error(binding, error))?;
+    Ok(NamedMaterialization::new(binding, materialization))
+}
+
+fn spectral_context(
+    _binding: &str,
+    plan: &SpectralRealizationPlan,
+    seed: u64,
+) -> Result<MusicalContext, Box<dyn std::error::Error>> {
+    let theory = TheoryRef::new("neume.spectral.theory", "1")?;
+    let model = ModelRef::new(
+        &theory,
+        "neume.spectral.model.midi_approximation",
+        "1",
+        ModelContextRequirements::new(),
+    )?;
+    let polyphony = u32::try_from(plan.sonority().len())?;
+    Ok(MusicalContext::builder(
+        theory,
+        model,
+        TemporalContext::Free,
+        DeterministicSeedPath::root(seed),
+    )
+    .with_ensemble(
+        EnsembleCapabilities::new()
+            .with_max_simultaneous_entities(polyphony)?
+            .with_instrument_profile(
+                CapabilityName::new(MIDI_PROFILE_NAME)?,
+                midi_instrument_profile(polyphony)?,
+            )?,
+    )
+    .build()?)
+}
+
+fn spectral_request(
+    binding: &str,
+    context: &MusicalContext,
+    plan: &SpectralRealizationPlan,
+    duration: i64,
+    seed: u64,
+) -> Result<RealizationRequest, Box<dyn std::error::Error>> {
+    let evidence = spectral_plan_evidence(plan)?;
+    let entity = Entity::new(
+        context,
+        EntityKey::new(format!("spectral.source.{binding}"))?,
+        EntityKind::new("neume.spectral.realization_plan")?,
+        evidence.clone(),
+    );
+    let entity_id = entity.id();
+    let mut builder = MusicalDiagram::builder(context);
+    builder.add_entity(entity)?;
+    let diagram = builder.build()?;
+    let region = MusicalRegion::new(
+        &diagram,
+        RegionSupport::Interval(FiniteInterval::new(0, duration)?),
+        [entity_id],
+        [],
+    )?;
+    let package = PackageRef::new(SPECTRAL_PACKAGE_ID, SPECTRAL_PACKAGE_VERSION.to_string())?;
+    let analysis = Analysis::new(
+        context,
+        &region,
+        AnalysisSpec::new(
+            AnalysisFrameRef::new("neume.spectral.frame.exact_plan", "1")?,
+            AnalysisKind::new("neume.spectral.authored_process")?,
+            evidence.clone(),
+            AnalysisProvenance::new(
+                AnalysisMethod::new("neume.spectral.authored_exact_ratios")?,
+                package.clone(),
+                [],
+                evidence.clone(),
+            )?,
+            AnalysisAuthority::Authored,
+            AnalysisStatus::Prescriptive,
+        ),
+    )?;
+    let analysis_id = analysis.id();
+    let mut overlay = AnalysisOverlay::new(&region);
+    overlay.add(analysis)?;
+    let selected = overlay.select_for_realization(
+        analysis_id,
+        RealizationKind::new("neume.spectral.midi_approximation")?,
+        evidence.clone(),
+    )?;
+    let sort = TransformSort::atom(TransformSortRef::new(
+        package.clone(),
+        context.model(),
+        TransformSortName::new("realization_plan")?,
+    ));
+    let transform = TransformTerm::primitive(
+        TransformSignature::new(sort.clone(), sort, TransformClass::TotalDeterministicPure),
+        TransformName::new("neume.spectral.realize.midi_approximation")?,
+        evidence.clone(),
+        None,
+    )?;
+    Ok(RealizationRequest::new(
+        selected,
+        RealizationRequestSpec::new(
+            diagram,
+            context.model().clone(),
+            context.ensemble().clone(),
+            transform,
+            plan.realization_policy()?,
+            DeterministicSeedPath::root(seed),
+            StructuralProvenance::new(
+                package,
+                StructuralOperation::new("neume.spectral.request")?,
+                [ProvenanceSource::whole(SourceReference::new(format!(
+                    "dsl.definition.{binding}"
+                ))?)],
+                evidence,
+            )?,
+        ),
+    )?)
+}
+
+fn spectral_plan_evidence(
+    plan: &SpectralRealizationPlan,
+) -> Result<ExtensionPayload, Box<dyn std::error::Error>> {
+    let ratio_value = |ratio: neume_structure::TuningRatio| {
+        ExtensionValue::Record(
+            ExtensionPayload::from_fields([
+                ExtensionField::new(
+                    ExtensionKey::new("numerator").expect("built-in key is valid"),
+                    ExtensionValue::Count(ratio.numerator()),
+                ),
+                ExtensionField::new(
+                    ExtensionKey::new("denominator").expect("built-in key is valid"),
+                    ExtensionValue::Count(ratio.denominator()),
+                ),
+            ])
+            .expect("exact ratio evidence is valid"),
+        )
+    };
+    Ok(ExtensionPayload::from_fields([
+        ExtensionField::new(
+            ExtensionKey::new("source_ratios")?,
+            ExtensionValue::Sequence(
+                plan.sonority()
+                    .ratios()
+                    .iter()
+                    .copied()
+                    .map(ratio_value)
+                    .collect(),
+            ),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("amplitude_ratios")?,
+            ExtensionValue::Sequence(plan.amplitudes().iter().copied().map(ratio_value).collect()),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("reference_midi")?,
+            ExtensionValue::Count(u64::from(plan.reference_midi())),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("approximation_criterion")?,
+            ExtensionValue::Text(ExtensionText::new("nearest_twelve_edo_semitone")?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("retuning_points")?,
+            ExtensionValue::Count(
+                plan.retuning()
+                    .map_or(0, |trajectory| trajectory.points().len())
+                    .try_into()?,
+            ),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("exact_target_capability")?,
+            ExtensionValue::Text(ExtensionText::new(if plan.retuning().is_some() {
+                "per_entity_continuous"
+            } else {
+                "per_entity_stepwise"
+            })?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("selected_target_capability")?,
+            ExtensionValue::Text(ExtensionText::new("fixed_midi_discrete")?),
+        ),
+    ])?)
+}
+
+fn spectral_boundary_error(binding: &str, error: impl std::fmt::Display) -> Box<str> {
+    format!("spectral realization plan `{binding}`: {error}").into_boxed_str()
+}
+
 impl neume_dsl::StructuralRealizationBoundary for TonalRealizationBoundary {
     fn realize(&self, program: &ExpandedProgram) -> Result<Vec<NamedMaterialization>, Box<str>> {
         let package = format!("{TONAL_PACKAGE_ID}@{TONAL_PACKAGE_VERSION}");
@@ -1494,7 +1801,7 @@ fn provenance(
                     policy
                         .tie_break_order()
                         .iter()
-                        .map(|kind| kind.as_str())
+                        .map(neume_realize::SoftPolicyKind::as_str)
                         .collect(),
                 )?,
             ),
@@ -1756,5 +2063,92 @@ mod tests {
             result.provenance().package().key(),
             "org.neume.theory.pitch_class_set_serial"
         );
+    }
+
+    #[test]
+    fn spectral_plan_selects_midi_without_discarding_exact_ratios() {
+        let source = include_str!("../../../examples/book/spectral/inharmonic-breath.neu");
+        let program = neume_dsl::parse(source).expect("spectral realization source parses");
+        let root = ApplicationCompositionRoot::new().expect("bundled packages assemble");
+        let expanded = neume_dsl::elaborate(&program, root.packages())
+            .expect("spectral package components elaborate");
+        assert!(
+            expanded
+                .canonical()
+                .contains("neume.spectral.transform.with_retuning")
+        );
+        let schedule = root
+            .schedule(&program)
+            .expect("spectral approximation realizes and schedules");
+        assert_eq!(
+            schedule.voices["inharmonic_breath"]
+                .events()
+                .iter()
+                .map(MidiEvent::pitch)
+                .collect::<Vec<_>>(),
+            [45, 47, 49, 51, 52, 55]
+        );
+        let result = schedule.materializations["rendered"].segments()[0]
+            .plan()
+            .realization();
+        assert_eq!(result.traces().len(), 6);
+        assert_eq!(result.correspondence().branches().len(), 6);
+        assert_eq!(result.provenance().package().key(), SPECTRAL_PACKAGE_ID);
+        let inspection = crate::inspect::render_provenance(
+            result,
+            None,
+            crate::inspect::InspectDetail::Expanded,
+        )
+        .expect("spectral provenance inspects");
+        for evidence in [
+            "frequency_ratio",
+            "signed_error_millicents",
+            "midi_12edo_approximation",
+            "nearest_twelve_edo_semitone",
+        ] {
+            assert!(
+                inspection.contains(evidence),
+                "spectral inspection omitted `{evidence}`:\n{inspection}"
+            );
+        }
+        let ratio_key = ExtensionKey::new("frequency_ratio").unwrap();
+        let voice_key = ExtensionKey::new("voice").unwrap();
+        let numerator_key = ExtensionKey::new("numerator").unwrap();
+        let denominator_key = ExtensionKey::new("denominator").unwrap();
+        let mut ratios = result
+            .concrete()
+            .entities()
+            .map(|entity| {
+                let ExtensionValue::Count(voice) =
+                    entity.payload().get(&voice_key).expect("voice exists")
+                else {
+                    panic!("voice must be an exact count");
+                };
+                let ExtensionValue::Record(ratio) = entity
+                    .payload()
+                    .get(&ratio_key)
+                    .expect("ratio evidence exists")
+                else {
+                    panic!("frequency ratio must be an exact record");
+                };
+                let ExtensionValue::Count(numerator) =
+                    ratio.get(&numerator_key).expect("numerator exists")
+                else {
+                    panic!("numerator must be exact");
+                };
+                let ExtensionValue::Count(denominator) =
+                    ratio.get(&denominator_key).expect("denominator exists")
+                else {
+                    panic!("denominator must be exact");
+                };
+                (*voice, (*numerator, *denominator))
+            })
+            .collect::<Vec<_>>();
+        ratios.sort_by_key(|(voice, _)| *voice);
+        let ratios = ratios
+            .into_iter()
+            .map(|(_, ratio)| ratio)
+            .collect::<Vec<_>>();
+        assert_eq!(ratios, [(1, 1), (9, 8), (5, 4), (11, 8), (3, 2), (7, 4)]);
     }
 }

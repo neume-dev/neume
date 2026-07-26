@@ -22,7 +22,7 @@ use crate::{PartialSpectrum, RatioSonority, SpectralModelError};
 const GENERATOR: &str = "neume.spectral.realization.generator";
 const RATIO_MATERIALIZER: &str = "neume.spectral.materializer.ratio";
 const MIDI_MATERIALIZER: &str = "neume.spectral.materializer.midi";
-const PACKAGE: &str = "org.neume.ratio-spectral";
+const PACKAGE: &str = "org.neume.ratio_spectral";
 
 /// Instrument profile selected by exact-ratio candidates.
 pub const EXACT_PROFILE_NAME: &str = "spectral.microtonal";

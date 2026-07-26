@@ -4,7 +4,7 @@ use neume_core::Pattern;
 use neume_dsl::{denote::denote, elaborate, parse, unparse};
 use neume_output::write_midi;
 
-use crate::{FixtureRow, Surface, row, supported, unsupported};
+use crate::{FixtureRow, Surface, row, supported};
 
 pub(crate) fn satb_counterpoint() -> FixtureRow {
     const SOURCE: &str = "\
@@ -73,7 +73,7 @@ voice ensemble on choir = realized
     let directory = tempfile::tempdir().expect("temporary render directory");
     write_midi(
         &pattern,
-        &directory.path().join("satb.mid"),
+        directory.path().join("satb.mid"),
         120.0,
         480,
         "cross-theory-satb",
@@ -134,53 +134,111 @@ voice ensemble on choir = realized
 }
 
 pub(crate) fn spectral_row() -> FixtureRow {
-    let evidence = satb_spectral_runtime::run_spectral();
-    assert_eq!(evidence.rendered_events, 3);
-    assert!(evidence.inspection.contains("selected path"));
+    const SOURCE: &str =
+        include_str!("../../../../../examples/book/spectral/inharmonic-breath.neu");
+    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let program = parse(SOURCE).expect("spectral source parses");
+    let expanded = elaborate(&program, root.packages()).expect("spectral source elaborates");
+    assert!(
+        expanded
+            .canonical()
+            .contains("neume.spectral.transform.with_retuning")
+    );
+    assert!(
+        !denote(&program)
+            .expect("spectral AST denotes")
+            .vertices
+            .is_empty()
+    );
+    let formatted = unparse(&program);
+    let reparsed = parse(&formatted).expect("canonical spectral source reparses");
+    assert_eq!(formatted, unparse(&reparsed));
+    let schedule = root
+        .schedule(&program)
+        .expect("spectral plan realizes and schedules");
+    let pattern = Pattern::from_events(
+        schedule
+            .voices
+            .values()
+            .flat_map(|voice| voice.events().iter().copied()),
+        "cross-theory-spectral",
+    );
+    assert_eq!(pattern.len(), 6);
+    let result = schedule.materializations["rendered"].segments()[0]
+        .plan()
+        .realization();
+    let inspection = neume_cli::inspect::render_provenance(
+        result,
+        None,
+        neume_cli::inspect::InspectDetail::Expanded,
+    )
+    .expect("retained spectral realization inspects");
+    for evidence in [
+        "org.neume.ratio_spectral@1.0.0",
+        "frequency_ratio",
+        "signed_error_millicents",
+        "midi_12edo_approximation",
+    ] {
+        assert!(
+            inspection.contains(evidence),
+            "spectral inspection omitted `{evidence}`:\n{inspection}"
+        );
+    }
+    let directory = tempfile::tempdir().expect("temporary render directory");
+    write_midi(
+        &pattern,
+        directory.path().join("spectral.mid"),
+        60.0,
+        480,
+        "cross-theory-spectral",
+        &[],
+        None,
+    )
+    .expect("scheduled spectral MIDI serializes");
 
     row(
         "ratio_spectral",
         "Exact-ratio lattice sonority with explicit MIDI approximation target",
         [
-            unsupported(
+            supported(
                 Surface::Parse,
-                "neume-spectral has no PackageDefinition notation or DSL adapter",
+                "neume_dsl::parse accepts concise exact ratios, partials, trajectories, plans, and explicit targets",
             ),
-            unsupported(
+            supported(
                 Surface::Elaborate,
-                "SpectralRealizationPlan is a Rust API and has no generic package component contract",
+                "the public spectral PackageDefinition resolves every exact structural component",
             ),
             supported(
                 Surface::Denote,
-                "the spectral request carries a canonical abstract ratio-sonority diagram",
+                "the parsed spectral process denotes to a non-empty panproto schema",
             ),
             supported(
                 Surface::Transform,
-                "FreeAbelian lattice realization and retuning preserve exact rational structure",
+                "the registered with_retuning transform preserves exact rational source and trajectory values",
             ),
             supported(
                 Surface::Realize,
                 "capability-aware spectral generators select an explicit MIDI approximation candidate",
             ),
-            unsupported(
+            supported(
                 Surface::Schedule,
-                "no spectral StructuralRealizationBoundary is installed in the DSL scheduler",
+                "the installed spectral StructuralRealizationBoundary feeds retained MIDI materialization to the generic scheduler",
             ),
-            unsupported(
+            supported(
                 Surface::Unparse,
-                "without spectral DSL notation there is no package source form to unparse",
+                "the spectral source unparses to canonical Neume",
             ),
-            unsupported(
+            supported(
                 Surface::Reparse,
-                "without spectral DSL notation there is no canonical source form to reparse",
+                "canonical spectral source reparses and formats idempotently",
             ),
             supported(
                 Surface::Render,
-                "MidiApproximationMaterializer output serializes through neume-output",
+                "scheduled MidiApproximationMaterializer output serializes through neume-output",
             ),
             supported(
                 Surface::Inspect,
-                "generic selected-path and provenance inspectors consume spectral artifacts",
+                "retained results expose exact ratios, explicit target, criterion, signed error, traces, and correspondence",
             ),
         ],
     )

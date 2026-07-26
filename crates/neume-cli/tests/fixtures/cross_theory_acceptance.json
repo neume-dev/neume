@@ -187,23 +187,23 @@
       "cells": [
         {
           "surface": "parse",
-          "status": "unsupported",
-          "evidence": "neume-spectral has no PackageDefinition notation or DSL adapter"
+          "status": "supported",
+          "evidence": "neume_dsl::parse accepts concise exact ratios, partials, trajectories, plans, and explicit targets"
         },
         {
           "surface": "elaborate",
-          "status": "unsupported",
-          "evidence": "SpectralRealizationPlan is a Rust API and has no generic package component contract"
+          "status": "supported",
+          "evidence": "the public spectral PackageDefinition resolves every exact structural component"
         },
         {
           "surface": "denote",
           "status": "supported",
-          "evidence": "the spectral request carries a canonical abstract ratio-sonority diagram"
+          "evidence": "the parsed spectral process denotes to a non-empty panproto schema"
         },
         {
           "surface": "transform",
           "status": "supported",
-          "evidence": "FreeAbelian lattice realization and retuning preserve exact rational structure"
+          "evidence": "the registered with_retuning transform preserves exact rational source and trajectory values"
         },
         {
           "surface": "realize",
@@ -212,28 +212,28 @@
         },
         {
           "surface": "schedule",
-          "status": "unsupported",
-          "evidence": "no spectral StructuralRealizationBoundary is installed in the DSL scheduler"
+          "status": "supported",
+          "evidence": "the installed spectral StructuralRealizationBoundary feeds retained MIDI materialization to the generic scheduler"
         },
         {
           "surface": "unparse",
-          "status": "unsupported",
-          "evidence": "without spectral DSL notation there is no package source form to unparse"
+          "status": "supported",
+          "evidence": "the spectral source unparses to canonical Neume"
         },
         {
           "surface": "reparse",
-          "status": "unsupported",
-          "evidence": "without spectral DSL notation there is no canonical source form to reparse"
+          "status": "supported",
+          "evidence": "canonical spectral source reparses and formats idempotently"
         },
         {
           "surface": "render",
           "status": "supported",
-          "evidence": "MidiApproximationMaterializer output serializes through neume-output"
+          "evidence": "scheduled MidiApproximationMaterializer output serializes through neume-output"
         },
         {
           "surface": "inspect",
           "status": "supported",
-          "evidence": "generic selected-path and provenance inspectors consume spectral artifacts"
+          "evidence": "retained results expose exact ratios, explicit target, criterion, signed error, traces, and correspondence"
         }
       ]
     },
