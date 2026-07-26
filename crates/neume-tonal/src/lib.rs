@@ -1,0 +1,52 @@
+//! Package-owned Western tonal sonorities.
+//!
+//! This crate is deliberately not a universal music layer. Letter spelling,
+//! twelve-tone equal-temperament realization, tertian qualities, chord
+//! extensions, Roman-numeral context, and lead-sheet notation all belong to
+//! the Western tonal package implemented here.
+//!
+//! The structural model keeps notation and realization apart:
+//!
+//! ```
+//! use neume_tonal::{SpelledPitchClass, TonalChord, TriadQuality};
+//!
+//! let sharp = TonalChord::new(
+//!     "C#".parse::<SpelledPitchClass>()?,
+//!     TriadQuality::Major,
+//! );
+//! let flat = TonalChord::new(
+//!     "Db".parse::<SpelledPitchClass>()?,
+//!     TriadQuality::Major,
+//! );
+//! assert_ne!(sharp, flat);
+//! assert_eq!(sharp.realize(), flat.realize());
+//! # Ok::<(), neume_tonal::TonalError>(())
+//! ```
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod analysis;
+mod chord;
+mod notation;
+mod package;
+mod pitch;
+
+pub use analysis::{
+    AnalysisSubject, AnalyzedSonority, ContextualAnalysis, HarmonicFunction, TonalContext,
+    TonalMode,
+};
+pub use chord::{
+    ChordExtension, ExtensionLevel, PitchClassLayer, PitchClassRealization, Polychord,
+    SeventhQuality, Suspension, TonalChord, TonalChordBuilder, TonalError, TonalSonority,
+    TriadQuality,
+};
+pub use notation::{ChordSymbol, NotationError};
+pub use package::{
+    TONAL_PACKAGE_ID, TONAL_PACKAGE_VERSION, TonalPackageError, decode_sonority_value,
+    encode_realization_value, encode_sonority_value, tonal_package_contract,
+    tonal_package_definition,
+};
+pub use pitch::{
+    Accidental, AlteredDegree, DegreeAlteration, DegreeNumber, DiatonicLetter, SpelledPitchClass,
+};

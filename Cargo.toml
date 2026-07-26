@@ -36,6 +36,7 @@ members = [
     "crates/neume-stoch",
     "crates/neume-structure",
     "crates/neume-transform",
+    "crates/neume-tonal",
     "crates/neume-realize",
     "crates/neume-synth",
     "crates/neume-tui",

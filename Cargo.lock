@@ -1863,6 +1863,7 @@ dependencies = [
  "neume-grammar",
  "neume-harmony",
  "neume-hierarchy",
+ "neume-package",
  "neume-pattern-transform",
  "neume-recipe",
  "neume-solve",
@@ -2146,11 +2147,10 @@ dependencies = [
 name = "neume-realize"
 version = "0.1.0"
 dependencies = [
- "arc-swap",
- "crossbeam-channel",
  "neume-cat",
  "neume-constraint",
  "neume-core",
+ "neume-solve",
  "neume-structure",
  "neume-transform",
  "serde",
@@ -2267,6 +2267,15 @@ dependencies = [
  "neume-dsp",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "neume-tonal"
+version = "0.1.0"
+dependencies = [
+ "neume-cat",
+ "neume-package",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
