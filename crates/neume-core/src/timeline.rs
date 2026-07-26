@@ -121,10 +121,17 @@ pub struct TimelineSegment {
     pub meter: Meter,
     /// Grouped cycle in force during the segment. `None` means the
     /// uniform cycle derived from [`meter`](Self::meter).
-    #[serde(default)]
+    #[serde(deserialize_with = "deserialize_explicit_cycle")]
     pub cycle: Option<CycleForm>,
     /// Tempo in BPM during the segment.
     pub bpm: Bpm,
+}
+
+fn deserialize_explicit_cycle<'de, D>(deserializer: D) -> Result<Option<CycleForm>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<CycleForm>::deserialize(deserializer)
 }
 
 impl TimelineSegment {
@@ -631,6 +638,18 @@ mod tests {
         assert_eq!(segment.cycle_ticks(), 7 * EIGHTH);
         let timeline = TimelineMeter::from_segments([segment]).unwrap();
         assert_eq!(timeline.at(0).unwrap().cycle_ticks(), 7 * EIGHTH);
+    }
+
+    #[test]
+    fn serialized_segment_requires_explicit_cycle_semantics() {
+        let segment = TimelineSegment::new(TickRange::new(0, BAR), Meter::standard(), 120.0);
+        let mut value = serde_json::to_value(segment).unwrap();
+        value.as_object_mut().unwrap().remove("cycle");
+        let error = serde_json::from_value::<TimelineSegment>(value).unwrap_err();
+        assert!(
+            error.to_string().contains("missing field `cycle`"),
+            "{error}"
+        );
     }
 
     #[test]
