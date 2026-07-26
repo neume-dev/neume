@@ -19,6 +19,7 @@ The tutorials build skill by building music. Each is a worked example. None of t
 | 90 min | [Compose a melodic study in Maqam Rast](./11-maqam-rast/index.md) | A lower-jins theme, ghammaz-directed question and answer, and composed qafla |
 | 60 min | [Compose a fugue and shape its MIDI events](./12-fugue-midi-effects/index.md) | A three-voice A-minor fugue and an audible comparison of pitch, velocity, timing, and note-insertion transforms |
 | 75 min | [Compose with ordered series and pitch-class sets](./13-serial/index.md) | A post-tonal row workshop, relational analysis, and contrapuntal MIDI listening study |
+| 75 min | [Compose a spectral process with exact ratios](./14-spectral/index.md) | A continuously morphing harmonic-to-inharmonic sound object, exact WAV render, and documented 12-EDO approximation |
 
 A typical path is "first sound" then "first track" to get oriented. Choose
 microhouse for one long production walkthrough, or choose one of the six
@@ -35,6 +36,11 @@ Choose the serial tutorial when ordered pitch-class relations are the
 compositional subject. It keeps row order, unordered set membership, structural
 transformation, and MIDI realization in separate types and stages. The tutorial
 does not present serialism as one historical style or as a chromatic scale.
+
+Choose the spectral tutorial when frequency relationships, partial amplitudes,
+and gradual transformation are the material. It distinguishes measured or
+authored spectra from ratio lattices, then lets instrument capabilities choose
+an exact retuning target or an explicitly documented fixed-MIDI approximation.
 
 ## Setup
 

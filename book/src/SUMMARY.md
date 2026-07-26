@@ -56,6 +56,11 @@
     - [Derive row forms through checked actions](tutorials/13-serial/02-row-forms.md)
     - [Compose with partitions and relations](tutorials/13-serial/03-partitions-and-relations.md)
     - [Realize a contrapuntal listening study](tutorials/13-serial/04-compose-and-verify.md)
+- [Compose a spectral process with exact ratios](tutorials/14-spectral/index.md)
+    - [Keep spectra and ratio lattices distinct](tutorials/14-spectral/01-spectrum-and-lattice.md)
+    - [Shape a process as an exact trajectory](tutorials/14-spectral/02-retuning-trajectory.md)
+    - [Select a target by capability](tutorials/14-spectral/03-target-realization.md)
+    - [Render and hear the complete study](tutorials/14-spectral/04-render-and-listen.md)
 
 # How-to guides
 
@@ -109,6 +114,7 @@
 - [Device profiles](reference/device-profiles.md)
 - [Crate map](reference/crate-map.md)
 - [Generative music surfaces](reference/generative-surfaces.md)
+- [Generalized structural system](reference/structural-system.md)
 
 # Explanation
 
