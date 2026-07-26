@@ -9,8 +9,8 @@ Neume and other music languages.
 ## Purpose
 
 Use this crate to parse, inspect, convert, or project Lilypond, ABC,
-SuperCollider, Csound, Tidal mini-notation, and Tidal Cycles through registered
-structural protocols.
+SuperCollider, Csound, Tidal mini-notation, Tidal Cycles, MusicXML, Standard
+MIDI Files, and Scala tunings through registered structural protocols.
 
 ## Highlights
 
@@ -19,6 +19,8 @@ structural protocols.
 - Canonical Neume, Lilypond, ABC, SuperCollider, Csound, and Tidal views.
 - Stateful TidalMini projection with a typed complement and explicit
   standalone-loss warnings.
+- Typed structural lenses for MusicXML, SMF, and Scala, with notation limits
+  reported separately from implementation losses.
 - Source-span extraction for live playback highlighting.
 
 ## Use

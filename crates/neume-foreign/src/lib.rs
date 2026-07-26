@@ -20,13 +20,15 @@
 //! [`Registry::grammar_bridge`]. That value binds the exact Protolens
 //! descriptor to the same protocol's operational
 //! [`panproto_parse::ParseEmitLens`] and a typed capability record.
-//! MusicXML, SMF, and SCL instead carry explicit `Unavailable` optic
-//! evidence because their dedicated structural decoders are not
-//! Panproto grammars.
+//! MusicXML, SMF, and SCL expose [`StructuralBridge`] values instead.
+//! Each bridge selects a typed structural view, records its retained
+//! complement, and checks parse, emit, and reparse at that view.
+//! Their evidence also separates limits of the notation from features
+//! that the current implementation does not yet project.
 //!
 //! The capability record keeps three claims separate: Panproto's
 //! grammar-shape round trip, exact/canonical syntax preservation, and
-//! semantic [`views::ProgramView`] equivalence. ABC and full Tidal use
+//! typed semantic view equivalence. ABC and full Tidal use
 //! schema-driven canonical repairs for Panproto's beam-boundary and
 //! Haskell-application defects. Tidal-mini carries its external program
 //! state in a typed, state-based complement. Standalone emission rejects
@@ -66,6 +68,7 @@ pub mod bridges;
 pub mod evidence;
 pub mod importers;
 pub mod registry;
+pub mod structural_lenses;
 pub mod target_schemas;
 pub mod views;
 
@@ -81,9 +84,14 @@ pub use bridges::{
 pub use evidence::{
     BridgeCapabilities, BridgeEvidence, CapabilityEvidence, EVIDENCE_REVISION, EvidenceEquivalence,
     EvidenceError, EvidenceManifest, OpticBinding, PANPROTO_EVIDENCE_VERSION,
+    StructuralLossEvidence,
 };
-pub use importers::{ImportError, parse_musicxml, parse_scl, parse_smf, scl_to_tuning};
+pub use importers::{
+    ImportError, ScalaIntervalView, ScalaScaleView, parse_musicxml, parse_scl, parse_smf,
+    scl_to_tuning, scl_view,
+};
 pub use registry::{GrammarBridge, Language, LanguageError, Registry};
+pub use structural_lenses::{StructuralBridge, StructuralFormatView, StructuralRoundTrip};
 pub use target_schemas::{
     midi_event_schema, neume_protocol, pattern_schema, section_schema, voice_schema,
 };

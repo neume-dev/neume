@@ -24,7 +24,7 @@ use crate::registry::Language;
 pub const PANPROTO_EVIDENCE_VERSION: &str = "0.65.0";
 
 /// Revision of the evidence schema and built-in corpus.
-pub const EVIDENCE_REVISION: u32 = 4;
+pub const EVIDENCE_REVISION: u32 = 5;
 
 /// The exact optic associated with an operational bridge.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +42,15 @@ pub enum OpticBinding {
         /// Full serialized descriptor, including both endofunctors,
         /// enrichment driver, layout policy, and complement.
         descriptor_json: String,
+    },
+    /// A dedicated structural parse/emit lens over a typed semantic view.
+    StructuralLens {
+        /// Stable lens identifier.
+        name: String,
+        /// Typed semantic view selected from the parsed schema.
+        view: String,
+        /// Complement retained outside that typed view.
+        complement: String,
     },
     /// A dedicated decoder/encoder with no Panproto grammar optic.
     Unavailable {
@@ -62,6 +71,17 @@ pub enum EvidenceEquivalence {
     SchemaSection,
     /// `parse_view(emit_view(value))` recovers the same `ProgramView`.
     SemanticProgramView,
+    /// Parsing emitted source recovers the same dedicated typed view.
+    TypedStructuralView,
+}
+
+/// Scoped loss report for one dedicated structural lens.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StructuralLossEvidence {
+    /// Expressive limitations of the file format itself.
+    pub notation_limits: Vec<String>,
+    /// File-format features not yet represented by this implementation.
+    pub implementation_losses: Vec<String>,
 }
 
 /// Result of checking one narrowly stated bridge capability.
@@ -113,6 +133,8 @@ pub struct BridgeEvidence {
     pub optic: OpticBinding,
     /// Independently checked capability claims.
     pub capabilities: BridgeCapabilities,
+    /// Loss classification for a dedicated structural lens.
+    pub structural_losses: Option<StructuralLossEvidence>,
 }
 
 /// Versioned evidence accepted by [`crate::Registry`].

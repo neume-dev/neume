@@ -28,6 +28,7 @@ use tree_sitter::{ParseOptions, Parser};
 use crate::evidence::{
     BridgeCapabilities, BridgeEvidence, CapabilityEvidence, EVIDENCE_REVISION, EvidenceEquivalence,
     EvidenceError, EvidenceManifest, OpticBinding, PANPROTO_EVIDENCE_VERSION,
+    StructuralLossEvidence,
 };
 
 /// Wall-clock budget for a single grammar parse.
@@ -556,12 +557,7 @@ impl Registry {
         let mut bridges = Vec::with_capacity(Language::all().len());
         for language in Language::all() {
             let optic = if language.uses_dedicated_parser() {
-                OpticBinding::Unavailable {
-                    reason: format!(
-                        "{} uses a dedicated structural decoder/encoder, not a registered Panproto grammar",
-                        language.protocol_name()
-                    ),
-                }
+                structural_optic_for(language)
             } else {
                 let optic = inner
                     .parse_emit_protolens(language.protocol_name(), &policy)
@@ -579,6 +575,7 @@ impl Registry {
                 language,
                 optic,
                 capabilities: capabilities_for(language),
+                structural_losses: structural_losses_for(language),
             });
         }
         Ok(EvidenceManifest {
@@ -632,8 +629,8 @@ impl Registry {
     /// schema-level Protolens and accepted law evidence.
     ///
     /// Dedicated MusicXML, SMF, and SCL decoders return
-    /// [`LanguageError::LanguageNotRegistered`] because their evidence
-    /// explicitly records that no Panproto grammar optic exists.
+    /// [`LanguageError::LanguageNotRegistered`] because callers must
+    /// request their typed [`Self::structural_bridge`] instead.
     ///
     /// # Errors
     ///
@@ -675,6 +672,28 @@ impl Registry {
             optic,
             runtime: panproto_parse::ParseEmitLens::new(&self.inner, language.protocol_name()),
         })
+    }
+
+    /// Bind a dedicated MusicXML, SMF, or Scala codec to its typed structural
+    /// view and scoped loss evidence.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LanguageError::LanguageNotRegistered`] for grammar-backed
+    /// languages or stale evidence errors for an invalid manifest.
+    pub fn structural_bridge(
+        &self,
+        language: Language,
+    ) -> Result<crate::structural_lenses::StructuralBridge<'_>, LanguageError> {
+        let evidence = self.bridge_evidence(language)?;
+        if !matches!(evidence.optic, OpticBinding::StructuralLens { .. })
+            || evidence.structural_losses.is_none()
+        {
+            return Err(LanguageError::LanguageNotRegistered(language));
+        }
+        Ok(crate::structural_lenses::StructuralBridge::new(
+            self, language, evidence,
+        ))
     }
 
     /// The parse / decorate / emit
@@ -890,6 +909,7 @@ fn unsupported(reason: &str) -> CapabilityEvidence {
 fn capabilities_for(language: Language) -> BridgeCapabilities {
     use EvidenceEquivalence::{
         ExactSourceBytes, PanprotoKindsAndEdges, SchemaSection, SemanticProgramView,
+        TypedStructuralView,
     };
 
     let syntax = match language {
@@ -926,9 +946,11 @@ fn capabilities_for(language: Language) -> BridgeCapabilities {
             "tidal-mini-state-v1/typed-complement",
             2,
         ),
-        Language::MusicXml | Language::Smf | Language::Scl => {
-            unsupported("score interchange bridge does not expose ProgramView")
-        }
+        Language::MusicXml | Language::Smf | Language::Scl => verified(
+            TypedStructuralView,
+            &format!("structural-view-v1/{}", language.protocol_name()),
+            1,
+        ),
         _ => verified(
             SemanticProgramView,
             &format!("program-view-v1/{}", language.protocol_name()),
@@ -940,6 +962,65 @@ fn capabilities_for(language: Language) -> BridgeCapabilities {
         syntax_preservation: syntax,
         semantic_view_equivalence,
     }
+}
+
+fn structural_optic_for(language: Language) -> OpticBinding {
+    let (view, complement) = match language {
+        Language::MusicXml => (
+            "ImportedScore plus StructuralMusicXmlProjection",
+            "source bytes and StructuralMusicXmlComplement",
+        ),
+        Language::Smf => ("ImportedScore", "source bytes"),
+        Language::Scl => ("ScalaScaleView", "canonical comment and layout policy"),
+        _ => {
+            return OpticBinding::Unavailable {
+                reason: "language has no dedicated structural codec".to_owned(),
+            };
+        }
+    };
+    OpticBinding::StructuralLens {
+        name: format!(
+            "neume.{}.structural.parse_emit.v1",
+            language.protocol_name()
+        ),
+        view: view.to_owned(),
+        complement: complement.to_owned(),
+    }
+}
+
+fn structural_losses_for(language: Language) -> Option<StructuralLossEvidence> {
+    let losses = match language {
+        Language::MusicXml => StructuralLossEvidence {
+            notation_limits: vec![
+                "MusicXML does not encode Neume context, realization policy, or derivation without the lens complement"
+                    .to_owned(),
+                "external MusicXML may omit stable Neume voice and harmony identities".to_owned(),
+            ],
+            implementation_losses: Vec::new(),
+        },
+        Language::Smf => StructuralLossEvidence {
+            notation_limits: vec![
+                "SMF does not encode pitch spelling, notated harmony, or score engraving"
+                    .to_owned(),
+            ],
+            implementation_losses: vec![
+                "the typed view currently omits controller, program-change, tempo, marker, and lyric events; exact source bytes remain in the codec complement"
+                    .to_owned(),
+            ],
+        },
+        Language::Scl => StructuralLossEvidence {
+            notation_limits: vec![
+                "SCL does not encode keyboard mapping, reference key, or reference frequency"
+                    .to_owned(),
+            ],
+            implementation_losses: vec![
+                "comments and layout are canonicalized rather than retained in the typed scale view"
+                    .to_owned(),
+            ],
+        },
+        _ => return None,
+    };
+    Some(losses)
 }
 
 #[cfg(test)]

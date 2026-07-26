@@ -12,7 +12,7 @@ mod smf;
 
 pub use musicxml::parse_musicxml;
 pub(crate) use scl::emit_scl;
-pub use scl::{parse_scl, scl_to_tuning};
+pub use scl::{ScalaIntervalView, ScalaScaleView, parse_scl, scl_to_tuning, scl_view};
 pub use smf::parse_smf;
 
 use thiserror::Error;

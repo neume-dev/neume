@@ -4,10 +4,22 @@ use panproto_schema::{Schema, SchemaBuilder};
 use super::ImportError;
 use super::schema::{SCL_ROOT, constraint, parse_value};
 
+/// One Scala interval with its exact token and numeric interpretation.
 #[derive(Clone, Debug, PartialEq)]
-struct Interval {
-    token: String,
-    cents: f64,
+pub struct ScalaIntervalView {
+    /// Ratio or cents token from the semantic SCL source.
+    pub token: String,
+    /// Numeric cents interpretation.
+    pub cents: f64,
+}
+
+/// Typed semantic view of a Scala scale file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScalaScaleView {
+    /// Scale description.
+    pub description: String,
+    /// Ordered intervals, including the period as the final entry.
+    pub intervals: Vec<ScalaIntervalView>,
 }
 
 fn semantic_lines(bytes: &[u8]) -> Result<Vec<String>, ImportError> {
@@ -73,7 +85,7 @@ fn interval_cents(token: &str) -> Result<f64, ImportError> {
     Ok(cents)
 }
 
-fn decode(bytes: &[u8]) -> Result<(String, Vec<Interval>), ImportError> {
+fn decode(bytes: &[u8]) -> Result<ScalaScaleView, ImportError> {
     let lines = semantic_lines(bytes)?;
     if lines.len() < 2 {
         return Err(ImportError::invalid(
@@ -102,10 +114,10 @@ fn decode(bytes: &[u8]) -> Result<(String, Vec<Interval>), ImportError> {
             ),
         ));
     }
-    let intervals: Vec<Interval> = lines[2..]
+    let intervals: Vec<ScalaIntervalView> = lines[2..]
         .iter()
         .map(|token| {
-            Ok(Interval {
+            Ok(ScalaIntervalView {
                 token: token.clone(),
                 cents: interval_cents(token)?,
             })
@@ -120,7 +132,10 @@ fn decode(bytes: &[u8]) -> Result<(String, Vec<Interval>), ImportError> {
             "scale intervals must be strictly increasing",
         ));
     }
-    Ok((lines[0].clone(), intervals))
+    Ok(ScalaScaleView {
+        description: lines[0].clone(),
+        intervals,
+    })
 }
 
 /// Parse Scala `.scl` bytes into an ordered tuning schema.
@@ -128,15 +143,15 @@ fn decode(bytes: &[u8]) -> Result<(String, Vec<Interval>), ImportError> {
 /// Both the original interval token and its cents interpretation are stored,
 /// so emission preserves ratios while tuning realization remains numeric.
 pub fn parse_scl(bytes: &[u8]) -> Result<Schema, ImportError> {
-    let (description, intervals) = decode(bytes)?;
+    let view = decode(bytes)?;
     let protocol = neume_core::schema::neume_core_protocol();
     let mut builder = SchemaBuilder::new(&protocol)
         .vertex(SCL_ROOT, "tuning_table", None)?
         .entry(SCL_ROOT)
         .constraint(SCL_ROOT, "format", "scl")
-        .constraint(SCL_ROOT, "description", &description)
-        .constraint(SCL_ROOT, "count", &intervals.len().to_string());
-    for (index, interval) in intervals.iter().enumerate() {
+        .constraint(SCL_ROOT, "description", &view.description)
+        .constraint(SCL_ROOT, "count", &view.intervals.len().to_string());
+    for (index, interval) in view.intervals.iter().enumerate() {
         let id = format!("import.scl.interval.{index}");
         builder = builder.vertex(&id, "tuning_interval", None)?;
         builder = builder.edge(SCL_ROOT, &id, "degree", Some("interval"))?;
@@ -168,6 +183,33 @@ fn interval_vertices(schema: &Schema) -> Result<Vec<&Name>, ImportError> {
     Ok(intervals.into_iter().map(|(id, _)| id).collect())
 }
 
+/// Recover the typed Scala scale view from an import schema.
+///
+/// # Errors
+///
+/// Returns [`ImportError`] when the schema is not a valid Scala import.
+pub fn scl_view(schema: &Schema) -> Result<ScalaScaleView, ImportError> {
+    let root = Name::from(SCL_ROOT);
+    let description = constraint(schema, &root, "description")
+        .ok_or_else(|| ImportError::invalid("Scala SCL", "schema lacks a description"))?
+        .to_owned();
+    let intervals = interval_vertices(schema)?
+        .into_iter()
+        .map(|vertex| {
+            Ok(ScalaIntervalView {
+                token: constraint(schema, vertex, "token")
+                    .ok_or_else(|| ImportError::invalid("Scala SCL", "interval lacks a token"))?
+                    .to_owned(),
+                cents: parse_value(schema, vertex, "cents")?,
+            })
+        })
+        .collect::<Result<_, ImportError>>()?;
+    Ok(ScalaScaleView {
+        description,
+        intervals,
+    })
+}
+
 pub(crate) fn emit_scl(schema: &Schema) -> Result<Vec<u8>, ImportError> {
     let root = Name::from(SCL_ROOT);
     let description = constraint(schema, &root, "description")
@@ -191,13 +233,12 @@ pub(crate) fn emit_scl(schema: &Schema) -> Result<Vec<u8>, ImportError> {
 }
 
 fn tuning_from_schema(schema: &Schema) -> Result<neume_synth::TuningTable, ImportError> {
-    let root = Name::from(SCL_ROOT);
-    let description = constraint(schema, &root, "description").unwrap_or("Scala import");
-    let vertices = interval_vertices(schema)?;
-    let mut values: Vec<f64> = vertices
+    let view = scl_view(schema)?;
+    let mut values: Vec<f64> = view
+        .intervals
         .iter()
-        .map(|vertex| parse_value(schema, vertex, "cents"))
-        .collect::<Result<_, ImportError>>()?;
+        .map(|interval| interval.cents)
+        .collect();
     let period = values
         .pop()
         .ok_or_else(|| ImportError::invalid("Scala SCL", "scale has no period"))?;
@@ -214,7 +255,7 @@ fn tuning_from_schema(schema: &Schema) -> Result<neume_synth::TuningTable, Impor
         ));
     }
     let mut tuning = neume_synth::TuningTable::from_cents(cents, period);
-    description.clone_into(&mut tuning.name);
+    view.description.clone_into(&mut tuning.name);
     Ok(tuning)
 }
 

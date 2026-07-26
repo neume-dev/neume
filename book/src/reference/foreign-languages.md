@@ -7,6 +7,10 @@ grammar-law, source-syntax, and semantic-view evidence is reported
 independently. Every grammar passes its named corpus. ABC and full Tidal use
 schema-driven canonical repairs for beam boundaries and Haskell applications.
 TidalMini uses a typed state complement for metadata and additional voices.
+Three dedicated file codecs expose typed structural lenses outside the grammar
+runtime: MusicXML and SMF select an `ImportedScore`, while Scala selects a
+`ScalaScaleView`. Their evidence names both the selected view and the retained
+complement.
 The implementations live in
 [`crates/neume-foreign/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign).
 
@@ -118,6 +122,25 @@ Standalone emission is intentionally stricter. It succeeds for the default
 anonymous drums voice with no external state. Otherwise it returns an explicit
 `UnencodableComplement` warning error listing the state that bare TidalMini
 cannot carry. Use `tidal_mini_view::project` for a lossless stateful view.
+
+## Dedicated structural file lenses
+
+`Registry::structural_bridge` exposes the MusicXML, SMF, and Scala codecs as
+typed parse and emit lenses. `check_source` parses a document, selects the
+typed view, emits it, reparses the result, and verifies exact equality at the
+selected view. MusicXML and SMF retain the original bytes as a complement.
+Scala emits a canonical scale document and checks the ordered interval view.
+
+| Format | Typed view | Notation limits | Current implementation losses |
+| --- | --- | --- | --- |
+| MusicXML | `ImportedScore` plus the richer structural projection | Neume context, realization policy, and derivation need a complement | None in the registered typed view corpus |
+| SMF | `ImportedScore` | Pitch spelling, notated harmony, and engraving are absent from MIDI | Controllers, program changes, tempo events, markers, and lyrics are not yet selected into the typed view |
+| Scala SCL | `ScalaScaleView` | Keyboard maps and reference pitch data are outside SCL | Comments and source layout are canonicalized |
+
+This distinction matters. A notation limit cannot be fixed by a better parser.
+An implementation loss is an explicit engineering backlog item. Exact retained
+source bytes also do not imply that the selected semantic view covers every
+event in the file.
 
 ## Round-trip discipline
 

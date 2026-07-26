@@ -86,6 +86,9 @@ The registered evidence records three different results:
   all registered grammar languages.
 - Semantic `ProgramView` round trips are positive for every view. TidalMini
   carries metadata and additional voices in a typed state complement.
+- Dedicated MusicXML, SMF, and Scala codecs check typed structural views
+  independently of Panproto grammar optics. Each reports notation limits and
+  current implementation losses in separate evidence fields.
 
 These results are deliberately not collapsed into a blanket “all bridges are
 lossless lenses” statement.
@@ -115,9 +118,10 @@ These are not formal axioms; they are engineering discipline. Violating them wou
 
 ## Soundness
 
-The bridges operate on `panproto-schema::Schema` values and emit through
-`panproto-parse::pretty_with_protocol`. `Registry` rejects absent, stale, or
-mismatched optic/capability evidence before exposing an operational grammar
+The bridges operate on `panproto-schema::Schema` values. Grammar bridges emit
+through `panproto-parse::pretty_with_protocol`; dedicated structural bridges
+use their format codec and then reparse the result. `Registry` rejects absent,
+stale, or mismatched optic and capability evidence before exposing either
 bridge. The evidence names its corpus, case count or counterexample, and exact
 equivalence relation.
 

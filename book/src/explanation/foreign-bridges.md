@@ -91,6 +91,13 @@ evidence. The registry separately reports:
 The registry rejects absent or stale evidence. These bounded results justify
 the supported paths without claiming that every grammar input is lawful.
 
+Dedicated MusicXML, SMF, and Scala codecs do not invent a Panproto grammar
+optic. They expose a separate `StructuralLens` binding that names the typed
+view and complement. Their parse, emit, and reparse check uses
+`TypedStructuralView` equivalence. The associated loss evidence divides
+notation limits, which follow from the file format, from implementation losses,
+which are features that Neume can add later.
+
 ## Tidal mini-notation as a state-based lens
 
 The TidalMini grammar has no comment carrier and its visible source contains one

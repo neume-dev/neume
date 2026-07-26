@@ -2,8 +2,8 @@
 
 use neume_foreign::views::{ProgramView, VoiceView, emit_view, parse_view};
 use neume_foreign::{
-    CapabilityEvidence, EVIDENCE_REVISION, EvidenceError, Language, LanguageError, OpticBinding,
-    Registry,
+    CapabilityEvidence, EVIDENCE_REVISION, EvidenceEquivalence, EvidenceError, Language,
+    LanguageError, OpticBinding, Registry,
 };
 use panproto_parse::LayoutPolicy;
 
@@ -84,10 +84,20 @@ fn each_grammar_runtime_is_bound_to_its_exact_protolens() {
     }
 
     for language in [Language::MusicXml, Language::Smf, Language::Scl] {
+        let evidence = registry.bridge_evidence(language).expect("evidence");
         assert!(matches!(
-            &registry.bridge_evidence(language).expect("evidence").optic,
-            OpticBinding::Unavailable { .. }
+            &evidence.optic,
+            OpticBinding::StructuralLens { .. }
         ));
+        assert!(matches!(
+            &evidence.capabilities.semantic_view_equivalence,
+            CapabilityEvidence::Verified {
+                equivalence: EvidenceEquivalence::TypedStructuralView,
+                ..
+            }
+        ));
+        assert!(evidence.structural_losses.is_some());
+        assert!(registry.structural_bridge(language).is_ok());
         assert!(matches!(
             registry.grammar_bridge(language, &policy),
             Err(LanguageError::LanguageNotRegistered(found)) if found == language

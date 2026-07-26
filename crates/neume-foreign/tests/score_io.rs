@@ -1,7 +1,9 @@
 //! Round-trip coverage for binary scores, MusicXML, and Scala tunings.
 
 use neume_core::{MidiEvent, Pattern};
-use neume_foreign::{Language, Registry, musicxml_to_pattern, scl_to_tuning, smf_to_patterns};
+use neume_foreign::{
+    Language, Registry, StructuralFormatView, musicxml_to_pattern, scl_to_tuning, smf_to_patterns,
+};
 use neume_output::{MusicXmlOptions, write_midi, write_multi_voice_musicxml};
 
 fn note(start: i64, duration: i64, pitch: u8) -> MidiEvent {
@@ -28,6 +30,19 @@ fn smf_roundtrip_reconstructs_the_written_pattern() {
     assert_eq!(imported.ppq, 480);
     assert_eq!(imported.voices.len(), 1);
     assert_eq!(imported.voices[0].notes.events(), source.events());
+
+    let checked = Registry::global()
+        .structural_bridge(Language::Smf)
+        .unwrap()
+        .check_source(&bytes, "roundtrip.mid")
+        .unwrap();
+    let StructuralFormatView::Smf(view) = checked.view else {
+        panic!("SMF structural bridge returned the wrong typed view");
+    };
+    assert_eq!(view, imported);
+    assert!(checked.exact_source_bytes);
+    assert!(!checked.losses.notation_limits.is_empty());
+    assert!(!checked.losses.implementation_losses.is_empty());
 }
 
 #[test]
@@ -70,6 +85,19 @@ fn musicxml_roundtrip_reconstructs_parts_chords_and_tuplet_durations() {
     assert_eq!(imported.voices[0].notes.events(), upper.events());
     assert_eq!(imported.voices[1].name, "lower");
     assert_eq!(imported.voices[1].notes.events(), lower.events());
+
+    let checked = Registry::global()
+        .structural_bridge(Language::MusicXml)
+        .unwrap()
+        .check_source(&bytes, "roundtrip.musicxml")
+        .unwrap();
+    let StructuralFormatView::MusicXml(view) = checked.view else {
+        panic!("MusicXML structural bridge returned the wrong typed view");
+    };
+    assert_eq!(view, imported);
+    assert!(checked.exact_source_bytes);
+    assert!(!checked.losses.notation_limits.is_empty());
+    assert!(checked.losses.implementation_losses.is_empty());
 }
 
 #[test]
@@ -90,4 +118,18 @@ fn scl_import_and_registry_section_law() {
     assert_eq!(tuning.cents.len(), 22);
     assert!((tuning.cents[1] - 90.225).abs() < 1.0e-9);
     assert!((tuning.key_to_hz(tuning.base_key) - tuning.base_hz).abs() < f32::EPSILON);
+
+    let checked = Registry::global()
+        .structural_bridge(Language::Scl)
+        .unwrap()
+        .check_source(source, "22_unequal.scl")
+        .unwrap();
+    let StructuralFormatView::Scala(view) = checked.view else {
+        panic!("Scala structural bridge returned the wrong typed view");
+    };
+    assert_eq!(view.description, "22 unequal sruti-inspired steps");
+    assert_eq!(view.intervals.len(), 22);
+    assert!(!checked.exact_source_bytes);
+    assert!(!checked.losses.notation_limits.is_empty());
+    assert!(!checked.losses.implementation_losses.is_empty());
 }
