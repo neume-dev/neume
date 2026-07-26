@@ -35,7 +35,7 @@ Locates `PROJECT.json`'s referenced `.neu` source, boots a runtime against it, a
 
 ## Schema
 
-```rust
+```rust,ignore
 pub struct Project {
     pub version: u32,
     pub neume_version: String,
@@ -60,7 +60,7 @@ pub struct Project {
 
 ### `TransportState`
 
-```rust
+```rust,ignore
 pub struct TransportState {
     pub bpm: Option<f64>,             // None keeps the source's @bpm
     pub launch_quantize: LaunchQuantize,
@@ -71,7 +71,7 @@ No transport position is captured; only the live BPM (or `None` to keep the sour
 
 ### `TrackState`
 
-```rust
+```rust,ignore
 pub struct TrackState {
     pub name: String,
     pub volume_db: f32,
@@ -88,7 +88,7 @@ Tracks re-bind by `name` on apply. There is no plugin-state blob field.
 
 ### `SendState`
 
-```rust
+```rust,ignore
 pub struct SendState {
     pub target: String,              // destination track name
     pub amount_db: f32,

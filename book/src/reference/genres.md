@@ -2,7 +2,8 @@
 
 A *genre* is a coherent multi-axis bundle of recipes plus a few axis-spanning parameters (groove templates, bass cells, position patterns). The registry lives at [`crates/neume-genres/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-genres).
 
-Genres are first-class composable: two genres can be combined with a default-mediated pushout algebra to produce a hybrid genre.
+Genres are first-class composable: two genres can be combined with a
+default-mediated merge to produce a hybrid genre.
 
 ## Surface
 
@@ -29,7 +30,7 @@ neume genres compose techno dub         -- merge two genres
 
 ## Genre as a record
 
-```rust
+```rust,ignore
 pub struct Genre {
     pub name: String,
     pub description: String,
@@ -58,7 +59,7 @@ The registry ships mathematical primitives only; specific cultural conventions l
 
 User-defined genres (techno, house, microhouse, jazz, fugue, raga, ...) live in `.neu` files that compose these mathematical primitives. See [How-to: add a recipe](../how-to/add-recipe.md).
 
-## Composition by pushout algebra
+## Composition by default-mediated merge
 
 Two genres compose with a recursive, default-mediated merge:
 
@@ -74,7 +75,13 @@ neume genres compose techno dub --policy take_left
 neume genres compose techno dub --policy error
 ```
 
-On a closed, fixed-shape `PitchFeatures` carrier, the default merge is exhaustively checked with `check_monoid_model`: `Default::default()` is a two-sided identity and composition is associative. Equal operands are idempotent. The operation is not commutative, and this certification is not a claim that arbitrary JSON merging satisfies the universal property of a categorical colimit. See [Explanation: genre pushout algebra](../explanation/genre-pushout.md).
+On a declared bounded, merge-closed, fixed-shape `PitchFeatures` carrier,
+`check_monoid_model` enumerates every assignment from that carrier:
+`Default::default()` is a two-sided identity and composition is associative.
+Equal operands are idempotent. The operation is not commutative, and this
+bounded result is neither a proof for all `PitchFeatures` nor a claim that
+arbitrary JSON merging satisfies the universal property of a categorical
+colimit. See [Explanation: genre merge algebra](../explanation/genre-merge.md).
 
 ## Conflict policies
 
@@ -94,6 +101,6 @@ These laws describe the scalar resolvers. Ordered array union remains noncommuta
 ## See also
 
 - [Reference: recipes](./recipes.md) for per-axis recipes.
-- [Explanation: genre pushout algebra](../explanation/genre-pushout.md)
+- [Explanation: genre merge algebra](../explanation/genre-merge.md)
 - [How-to: compose genres](../how-to/compose-genres.md)
 - Implementation: [`crates/neume-genres/src/genre.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/genre.rs).

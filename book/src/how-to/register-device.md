@@ -44,13 +44,8 @@ Place the TOML file under `devices/` in the workspace root; the CLI / TUI loads 
 
 Programmatic registration in a Rust integration:
 
-```rust
-use neume_devices::{DeviceRegistry, profile_from_toml};
-
-let toml_text = std::fs::read_to_string("devices/elektron.digitakt_ii.toml")?;
-let profile = profile_from_toml("elektron/digitakt_ii", &toml_text)?;
-let mut registry = DeviceRegistry::new();
-registry.register(profile);
+```rust,ignore
+{{#include ../../../crates/neume-book-tests/tests/snippets.rs:register_device}}
 ```
 
 ## Use in `.neu`

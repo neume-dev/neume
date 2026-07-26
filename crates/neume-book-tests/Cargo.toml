@@ -1,0 +1,26 @@
+[package]
+name = "neume-book-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Executable Rust snippets included by the Neume mdBook."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-devices = { path = "../neume-devices" }
+neume-dsl = { path = "../neume-dsl" }
+neume-effect = { path = "../neume-effect" }
+neume-history = { path = "../neume-history" }
+neume-olog = { path = "../neume-olog" }
+neume-output = { path = "../neume-output" }
+neume-recipe = { path = "../neume-recipe" }
+
+[dev-dependencies]
+tempfile = "3"

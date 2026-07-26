@@ -1,6 +1,6 @@
 # Device profiles
 
-A *device profile* describes a piece of external hardware: USB identity, MIDI port roles, channel layout, CC table, capabilities. Profiles live in TOML files and compose by their own profile pushout rules.
+A *device profile* describes a piece of external hardware: USB identity, MIDI port roles, channel layout, CC table, capabilities. Profiles live in TOML files and compose by default-mediated record merge.
 
 The schema is defined in [`crates/neume-devices/src/profile.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-devices/src/profile.rs).
 
@@ -53,18 +53,14 @@ neume <subcommand>
 
 Profiles in the workspace's `devices/` directory load automatically on startup. Programmatically:
 
-```rust
-use neume_devices::DeviceRegistry;
-
-let mut registry = DeviceRegistry::new();
-registry.load_dir(std::path::Path::new("./devices"))?;
+```rust,ignore
+{{#include ../../../crates/neume-book-tests/tests/snippets.rs:load_device_directory}}
 ```
 
 Or one at a time:
 
-```rust
-let profile = profile_from_toml("elektron/digitakt_ii", &toml_text)?;
-registry.register(profile);
+```rust,ignore
+{{#include ../../../crates/neume-book-tests/tests/snippets.rs:load_one_device}}
 ```
 
 ## DSL surface
@@ -86,10 +82,10 @@ At runtime startup the named profile composes its `refines` chain, selects a com
 
 ## Profile composition
 
-Two profiles compose via pushout:
+Two profiles compose via default-mediated merge:
 
-```rust
-let combined = compose_profiles(&base, &override_profile, "combined", None)?;
+```rust,ignore
+{{#include ../../../crates/neume-book-tests/tests/snippets.rs:compose_device_profiles}}
 ```
 
 The base profile's bindings are taken; the override's bindings replace conflicting fields (right-takes-precedence). Used to add a per-firmware-version patch to a stock device profile.
@@ -98,9 +94,8 @@ The base profile's bindings are taken; the override's bindings replace conflicti
 
 Devices that respond to the MIDI Universal Device Inquiry sysex (`F0 7E 7F 06 01 F7`) report their identity in the reply. The functions
 
-```rust
-universal_device_inquiry_request() -> Vec<u8>
-parse_universal_device_inquiry(reply: &[u8]) -> Result<UDIInfo, UdiError>
+```rust,ignore
+{{#include ../../../crates/neume-book-tests/tests/snippets.rs:universal_device_inquiry}}
 ```
 
 parse and identify a reply. The `UDIInfo` carries vendor id, family code, family-member code, and software revision; callers can pass those descriptors to `resolve_profile` to select the matching profile. Explicit DSL device declarations resolve their named profile directly.

@@ -139,7 +139,7 @@ and review obligations.
   executable documentation workflow.
 - [Generative music reference](../reference/generative-surfaces.md) for
   signatures and registry boundaries.
-- [Genre pushout algebra](./genre-pushout.md) for composition of descriptive
+- [Genre merge algebra](./genre-merge.md) for composition of descriptive
   genre data.
-- [Recipe fibration](./recipe-fibration.md) for the bridge between
+- [Recipe sections and merge](./recipe-section-merge.md) for the bridge between
   descriptive and executable objects.

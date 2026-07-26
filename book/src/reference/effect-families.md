@@ -55,7 +55,7 @@ three monad laws.
 
 An `Effect` (`effect.rs`) is a three-field struct:
 
-```rust
+```rust,ignore
 pub struct Effect {
     pub family: EffectFamily,
     pub kind: EffectKind,          // = String
@@ -92,7 +92,7 @@ bind(Impure(e, c), k)         = Impure(e, |v| bind(c(v), k))
 
 A handler interprets one or more families and returns a `ModelValue` that gets fed back into the term's continuation:
 
-```rust
+```rust,ignore
 pub trait Handler: Send {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError>;
 }
@@ -101,7 +101,7 @@ pub trait Handler: Send {
 The result type is `ModelValue`. `HandlerError` distinguishes an effect that a
 handler does not own from a real interpretation failure:
 
-```rust
+```rust,ignore
 pub enum HandlerError {
     Unhandled { family: EffectFamily, kind: String },
     Failed { family: EffectFamily, kind: String, reason: String },
@@ -121,11 +121,8 @@ and feeding the result into the continuation, until it reaches `Pure(r)`
 
 Handlers compose by fall-through with `Chain<A, B>`, a two-field struct built by `Chain::new(first, second)`:
 
-```rust
-let handler = Chain::new(
-    DslSchedHandler::new(program),
-    Chain::new(DslLensHandler::new(registry), DslSchemaHandler::new(program)),
-);
+```rust,ignore
+{{#include ../../../crates/neume-book-tests/tests/snippets.rs:handler_composition}}
 ```
 
 `Chain::handle` tries `first`; if `first` returns `HandlerError::Unhandled`,

@@ -1720,6 +1720,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-book-tests"
+version = "0.1.0"
+dependencies = [
+ "neume-devices",
+ "neume-dsl",
+ "neume-effect",
+ "neume-history",
+ "neume-olog",
+ "neume-output",
+ "neume-recipe",
+ "tempfile",
+]
+
+[[package]]
 name = "neume-bus"
 version = "0.1.0"
 dependencies = [

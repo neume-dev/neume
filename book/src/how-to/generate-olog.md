@@ -30,29 +30,14 @@ Without `--rev`, defaults to HEAD. With `--union`, the union of every revision's
 
 ## Programmatic API
 
-```rust
-use neume_olog::{Olog, to_dot};
-use neume_dsl::denote;
-
-let src    = std::fs::read_to_string("FILE.neu")?;
-let prog   = neume_dsl::parse(&src)?;
-let schema = denote(&prog)?;
-let olog   = Olog::from_schema(&schema)?;
-
-println!("{}", to_dot(&olog));
+```rust,ignore
+{{#include ../../../crates/neume-book-tests/tests/snippets.rs:program_olog}}
 ```
 
 ## Useful queries
 
-```rust
-// Which concepts are reachable from `voice kick`?
-let slice = olog.rooted_at("voice_kick");
-
-// Is there a path from `voice kick` to `send room`?
-let reachable = olog.has_directed_path("voice_kick", "send_room");
-
-// What is the shortest such path?
-let path = olog.shortest_directed_path("voice_kick", "send_room");
+```rust,ignore
+{{#include ../../../crates/neume-book-tests/tests/snippets.rs:query_olog}}
 ```
 
 ## See also

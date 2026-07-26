@@ -20,7 +20,7 @@ The runtime concepts (`Transport`, `Scheduler`) underlying the engine.
 
 The schedule pass produces, per voice:
 
-```rust
+```rust,ignore
 struct VoiceSchedule {
     name: String,
     bus: BusName,

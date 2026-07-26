@@ -30,7 +30,7 @@ We always write syntactic categories with `\mathsf` and categorical objects (the
 | $\mathbf{Lens}$ | The category of asymmetric lenses (Foster et al.'s monoidal category). |
 | $\mathbf{Pat}$ | The category of patterns and pattern transformations. |
 | $\mathbf{Genre}$ | The category of genres; morphisms are refinement arrows. |
-| $\mathbf{Bundle}$ | The category of recipe bundles fibred over $\mathbf{Genre}$. |
+| $\mathbf{Bundle}$ | The intended category of recipe bundles. The current section/merge algebra does not yet establish this category or a fibration over $\mathbf{Genre}$. |
 | $\mathbf{Tick}$ | The free monoid on $\mathbb{Z}$ representing tick offsets. |
 
 ## Judgement forms

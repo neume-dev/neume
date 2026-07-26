@@ -51,7 +51,7 @@ bundle back to its key. Its finite checker verifies
 `project(lift(g)) = g` and that resolution commutes with the declared
 default-mediated merge. These are section and merge-homomorphism laws, not by
 themselves a Grothendieck fibration. See
-[Recipe sections, projections, and realization lifts](../explanation/recipe-fibration.md)
+[Recipe sections, projections, and realization lifts](../explanation/recipe-section-merge.md)
 for the exact boundary and the stronger morphism-level abstraction in
 `neume-cat`.
 
@@ -84,5 +84,5 @@ The full list is in [`pitch_recipes.rs`](https://github.com/aaronstevenwhite/neu
 ## See also
 
 - [Reference: genres](./genres.md) for multi-axis bundles.
-- [Recipe sections, projections, and realization lifts](../explanation/recipe-fibration.md) for the checked laws and categorical migration.
+- [Recipe sections, projections, and realization lifts](../explanation/recipe-section-merge.md) for the checked laws and categorical migration.
 - Implementation: [`crates/neume-genres/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-genres).

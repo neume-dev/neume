@@ -16,7 +16,7 @@ Terms used across the book, with one-sentence definitions and pointers to the ch
 
 **Bridge.** A `panproto-lens::Lens` between two language schemas (neume and a foreign language). See [Foreign-language bridges](./reference/foreign-languages.md).
 
-**Bundle.** A function from axes to recipes, fibred over the genre it lives in. See [Recipe fibration](./explanation/recipe-fibration.md).
+**Bundle.** A function from axes to recipes, resolved from and projected back to genre metadata. See [Recipe sections and merge](./explanation/recipe-section-merge.md).
 
 **Bus.** A named routing destination for events. Bound to a target (synth, plugin, MIDI, OSC, CV, device) or defined as a projection of another bus. See [Bus targets and routing](./reference/bus-targets.md).
 
@@ -50,7 +50,7 @@ Terms used across the book, with one-sentence definitions and pointers to the ch
 
 **Family (effect).** One of `sched`, `lens`, `bridge`, `schema`, `kernel`, `recipe`, `bus`. See [Effect families](./reference/effect-families.md).
 
-**Fibration.** A functor from a total category to a base category whose lifts are unique up to composition. Used for the per-axis recipe organisation. See [Recipe fibration](./explanation/recipe-fibration.md).
+**Fibration.** A functor from a total category to a base category with suitable cartesian lifts. Neume's recipe section/merge algebra does not itself establish this stronger structure. See [Recipe sections, projections, and realization lifts](./explanation/recipe-section-merge.md).
 
 **Foreign-language bridge.** See *Bridge*.
 
@@ -116,7 +116,7 @@ Terms used across the book, with one-sentence definitions and pointers to the ch
 
 **Projection bus.** A bus defined as `bus NAME = EXPR` (an expression over other buses), rather than bound to an external target. See [Bus targets](./reference/bus-targets.md).
 
-**Pushout.** A colimit shape in category theory. Neume uses certified categorical pushouts for recipe-bundle and schema composition, and a separately scoped default-mediated pushout algebra for genre feature merging. See [Genre pushout algebra](./explanation/genre-pushout.md).
+**Pushout.** A colimit shape in category theory with a universal mediating property. Neume's default-mediated genre merge does not claim to be one. See [Genre merge algebra](./explanation/genre-merge.md).
 
 ## R
 
@@ -158,7 +158,7 @@ Terms used across the book, with one-sentence definitions and pointers to the ch
 
 **Theory (panproto-gat).** A generalised algebraic theory: sorts, operations, equations. See [Why panproto?](./explanation/why-panproto.md).
 
-**Three-way merge.** Schema merge over a common merge base; the pushout in $\mathbf{Sch}$. See [Composition history](./explanation/composition-history.md).
+**Three-way merge.** Schema merge over a common merge base. Neume does not currently claim its universal property as a categorical pushout. See [Composition history](./explanation/composition-history.md).
 
 **Transport.** The runtime's playhead: tick position, tempo map, play / pause flag. Drives the audio thread.
 

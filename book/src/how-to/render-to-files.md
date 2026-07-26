@@ -60,13 +60,8 @@ The 16-bit stereo 48 kHz WAV is the offline render of the full live runtime: syn
 
 ## Programmatic API
 
-```rust
-use neume_output::{write_midi, MidiWriteError};
-
-let prog = neume_dsl::parse(&src)?;
-let sched = neume_dsl::schedule(&prog)?;
-let pattern = sched.voices.get("kick").unwrap();
-write_midi(pattern, "/tmp/kick.mid", 120.0, 480, "kick", &[])?;
+```rust,ignore
+{{#include ../../../crates/neume-book-tests/tests/snippets.rs:render_to_midi}}
 ```
 
 ## See also

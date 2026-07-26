@@ -1,4 +1,4 @@
-# Compose genres with the pushout algebra
+# Compose genres with default-mediated merge
 
 To combine two registered genres into a hybrid:
 
@@ -36,11 +36,11 @@ let combined = compose_genres(&["techno", "dub"], None, None)?;
 Or with policy:
 
 ```rust,ignore
-use neume_genres::{genre, pushout_genres};
+use neume_genres::{genre, merge_genres};
 
 let g1 = genre("techno").expect("registered genre");
 let g2 = genre("dub").expect("registered genre");
-let combined = pushout_genres(&g1, &g2, "techno + dub", Some("take_left"))?;
+let combined = merge_genres(&g1, &g2, "techno + dub", Some("take_left"))?;
 ```
 
 ## In a `.neu` file
@@ -62,5 +62,5 @@ Application code may serialize or explicitly register the returned genre if it n
 
 - [Reference: genres](../reference/genres.md)
 - [Reference: recipes](../reference/recipes.md)
-- [Explanation: genre pushout algebra](../explanation/genre-pushout.md)
-- [Explanation: recipe fibration](../explanation/recipe-fibration.md)
+- [Explanation: genre merge algebra](../explanation/genre-merge.md)
+- [Explanation: recipe sections and merge](../explanation/recipe-section-merge.md)

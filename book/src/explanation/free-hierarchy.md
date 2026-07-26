@@ -42,7 +42,7 @@ Each reduction produces a `FreeHierarchy<MidiEvent>` whose leaves are the origin
 
 A *catamorphism* is the unique homomorphism out of the initial algebra: given a function on each constructor, it folds the whole structure:
 
-```rust
+```rust,ignore
 pub fn fold<F, A>(h: &FreeHierarchy<E>, leaf: impl Fn(&E) -> A, node: impl Fn(&str, &[A]) -> A) -> A;
 ```
 

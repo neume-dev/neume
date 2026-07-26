@@ -1,6 +1,6 @@
 # Theory-indexed musical structure
 
-Neume's universal layer should describe musical structure without deciding
+Neume's generalized architecture is intended to describe musical structure without deciding
 that every piece is made from twelve-tone chords, fixed voices, or a sequence
 of simultaneous note stacks. Those are useful models, but they are models—not
 the definition of music.
@@ -9,6 +9,12 @@ This chapter explains the prerelease architecture that replaces the old
 chord-centred path. It is an explanation of the design and its boundaries, not
 a catalogue of source-language syntax. The language and package reference will
 document the final spelling after the implementation is complete.
+
+The structural, transform-declaration, realization-evidence, and bounded-law
+substrates described here now exist. Generalized DSL elaboration, transform
+evaluation, candidate generation, global selection, and materialization remain
+pending. The pipeline below mixes implemented carriers with pending
+integration, so the detailed chapters identify the boundary explicitly.
 
 ## In plain terms
 
@@ -51,12 +57,12 @@ interlocking parts—without teaching the scheduler any of those traditions.
 flowchart LR
     S["Source values"] --> E["Elaboration"]
     P["Selected packages"] --> E
-    E --> D["Theory-indexed diagram"]
+    E -. "pending generalized DSL" .-> D["Theory-indexed diagram"]
     D --> T["Typed transform term"]
     T --> R["Realization request"]
     C["Context, constraints, policy"] --> R
-    R --> X["Realized diagram and correspondence"]
-    X --> M["Materialization"]
+    R -. "search pending" .-> X["Realized diagram and correspondence"]
+    X -. "generalized path pending" .-> M["Materialization"]
     M --> Q["Pattern and scheduled events"]
     D -.-> A["Analyses"]
     A -.-> R
@@ -75,6 +81,30 @@ This is also why packages are ordinary registrations rather than new grammar
 keywords. A package may contribute notation, constructors, transformations,
 analyses, constraints, policies, realizers, diagnostics, and documentation.
 It does not get a private scheduling path.
+
+## Deep dives
+
+This overview separates into six focused explanations:
+
+- [Theory-indexed diagrams and explicit context](./theory-indexed-diagrams.md)
+  covers implemented scopes, entities, relations, regions, and identity.
+- [Analysis is not material](./analysis-and-material.md) explains overlays,
+  status, provenance, and the explicit transition from prescription to a
+  pending realization.
+- [Transform classes and free typed terms](./typed-transform-terms.md) explains
+  qualified sorts, conservative profiles, generic term syntax, and the missing
+  evaluator.
+- [Correspondence and changing cardinality](./correspondences-and-cardinality.md)
+  explains relations, entries, exits, splits, merges, and composition.
+- [Realization: feasibility, preference, and materialization](./realization-boundary.md)
+  separates implemented request/evidence carriers from pending search and
+  runtime compilation.
+- [Verification scopes and claim boundaries](./verification-limits.md)
+  distinguishes structural, behavioral, mathematical, integration, and
+  cultural claims.
+
+[Why Panproto?](./why-panproto.md) explains the interchange ownership boundary
+without treating Panproto values as the native semantic carrier.
 
 ## Theory, model, and context
 
@@ -180,9 +210,11 @@ Terms compose sequentially and in parallel and may focus on a region, layer,
 analysis, role, entity set, or theory-specific selection. Focus is a structural
 optic: unselected material is a complement that must survive the edit.
 
-The category laws justify identity and sequential composition. They do not
-make every operation invertible, pure, or optimizable. Those are separate
-claims with separate interfaces.
+Identity and sequential composition are structurally validated by the term
+constructors. A term is a category arrow only when its signature carries a
+resolved registered category declaration with the relevant scoped law
+evidence. Even then, the category laws do not make the operation invertible,
+pure, or optimizable. Those are separate claims with separate interfaces.
 
 ## Projection is explicit and law checked
 
@@ -300,14 +332,15 @@ was low, and it means ties reproduce the same result across runs.
 ## Panproto is a boundary, not the runtime representation
 
 Optimized Rust values are the representation used by semantic and runtime
-code. Panproto provides their structural projection for schemas, law models,
-history, views, migration during prerelease development, and olog queries.
+code. Panproto provides a structural interchange projection for the carrier
+families that have bridges.
 
-The target dependency rule is strict: `neume-panproto` owns direct semantic
-bridges into the Panproto stack. `neume-structure`, `neume-cat`,
-`neume-transform`, and realization code expose ordinary Rust declarations and
-values. This prevents protocol objects from spreading into the audio engine or
-becoming the only way to manipulate a diagram.
+The target dependency rule is strict: `neume-panproto` owns generalized
+semantic bridges into the Panproto stack. `neume-structure`,
+`neume-transform`, and `neume-realize` expose ordinary Rust declarations and
+values. The current generalized harness covers identities, contexts, diagrams,
+regions, analyses, typed transforms, and realization policies and evidence.
+Consolidation of older direct Panproto dependencies remains pending.
 
 The two sides serve different jobs:
 
@@ -315,7 +348,7 @@ The two sides serve different jobs:
 | --- | --- |
 | Fast typed construction and traversal | Structural diff, merge, and query |
 | Package/model validation | Theory/model checking |
-| Candidate generation and realization | Schema denotation and provenance |
+| Candidate generation and realization evidence | Schema denotation and provenance |
 | Materialization into events | Views and one-time prerelease rewrites |
 
 Round-trip tests make the boundary accountable. Unknown extensions are either
@@ -326,13 +359,16 @@ silently dropped.
 
 The kernel stays small so packages can be expressive.
 
-A tonal package can offer spelling-aware sonorities, substitutions, PLR
-paths, and keyboard voicing policies. A serial package can distinguish
-ordered series from unordered sets. A ratio package can retain exact
-exponents and report approximation error. A modal package can model poles,
-direction, register, and cadence without lowering a tradition to a scale walk.
-A cyclic/interlocking package can model punctuation roles, density levels,
-and complementary parts without introducing chords.
+The target packages are intended to expose contrasting domain vocabularies. A
+tonal package can offer spelling-aware sonorities, substitutions, PLR paths,
+and keyboard voicing policies. A serial package can distinguish ordered series
+from unordered sets. A ratio package can retain exact exponents and report
+approximation error. A modal package can model poles, direction, register, and
+cadence without lowering a tradition to a scale walk. A cyclic/interlocking
+package can model punctuation roles, density levels, and complementary parts
+without introducing chords. These final generalized packages are pending;
+existing tradition registries are reusable inputs rather than proof that the
+package layer is complete.
 
 Those packages share identity, diagrams, regions, typed transforms,
 correspondence, realization, provenance, and inspection. They do not share a

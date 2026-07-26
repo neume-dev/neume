@@ -10,14 +10,20 @@ Each chapter follows the panproto convention of opening with an *In plain terms*
 | --- | --- |
 | [Architecture](./architecture.md) | The current source-to-sound dataflow and the structural compilation boundary being introduced before materialization. |
 | [Theory-indexed musical structure](./generalized-musical-structure.md) | Why diagrams, regions, typed transforms, correspondences, and realization form a tradition-neutral kernel with tradition-rich packages. |
-| [Why panproto?](./why-panproto.md) | What changes when every musical object is a panproto Schema rather than a hand-rolled data type. |
+| [Theory-indexed diagrams and explicit context](./theory-indexed-diagrams.md) | How implemented theory/model/context scope, typed hypergraphs, regions, stable identity, and construction invariants prevent accidental semantic mixing. |
+| [Analysis is not material](./analysis-and-material.md) | Why zero or more provenance-bearing interpretations can coexist without owning or mutating their subject. |
+| [Transform classes and free typed terms](./typed-transform-terms.md) | How qualified sorts, conservative evaluation profiles, generic term syntax, focus laws, and traces describe transformations before evaluation. |
+| [Correspondence and changing cardinality](./correspondences-and-cardinality.md) | Why identity continuity is a labelled relation that supports continuation, split, merge, entry, and exit. |
+| [Realization: feasibility, preference, and materialization](./realization-boundary.md) | How hard feasibility, soft policy, global choice, evidence, and event materialization remain separate boundaries. |
+| [Verification scopes and claim boundaries](./verification-limits.md) | What types, constructors, property tests, finite law checks, round trips, and cultural review can—and cannot—establish. |
+| [Why Panproto?](./why-panproto.md) | Why native Rust carriers cross an explicit structural interchange boundary for schemas, views, history, and checking. |
 | [Arrangement vs session](./arrangement-vs-session.md) | The two ways a `.neu` file can describe a piece, and when to choose each. |
 | [Ergonomic syntax and explicit core](./ergonomic-surface.md) | Why concise authoring forms lower to explicit routing and lens operations without discarding registry-backed abstractions. |
 | [Scheduling and real-time safety](./scheduling-and-rt-safety.md) | How the engine pumps audio blocks at 48 kHz without allocating on the audio thread. |
 | [Foreign-language bridges as lenses](./foreign-bridges.md) | Why translation between neume and Lilypond / ABC / SuperCollider / Csound / Tidal is bidirectional with information preservation. |
 | [Playback highlighting](./playback-highlighting.md) | The strudel-style per-token highlight system: how it tracks source locations through every language view. |
-| [Recipe sections, projections, and realization lifts](./recipe-fibration.md) | The legacy section/merge laws and the stronger morphism-level lift abstraction. |
-| [Genre merge algebra](./genre-pushout.md) | The certified default-identity merge laws, conflict policies, and their limits. |
+| [Recipe sections, projections, and realization lifts](./recipe-section-merge.md) | The section/merge laws and the distinct stronger morphism-level lift abstraction. |
+| [Genre merge algebra](./genre-merge.md) | The default-mediated merge laws, fixed-carrier monoid evidence, conflict policies, and the reason this is not a categorical pushout. |
 | [Composition history and merge](./composition-history.md) | The panproto-vcs facade: versioning music as schemas, three-way merge, blame. |
 | [Olog projection](./olog-projection.md) | Spivak ologs as the categorical knowledge graph of the workspace registry. |
 | [Free hierarchy and reductions](./free-hierarchy.md) | The free-algebra `FreeHierarchy<E>` and the GTTM / Schenkerian / Narmour reductions that consume it. |

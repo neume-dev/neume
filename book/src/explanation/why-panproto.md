@@ -1,94 +1,285 @@
-# Why panproto?
+# Why Panproto?
 
-The neume workspace pins
-[Panproto](https://github.com/aaronstevenwhite/panproto) v0.65.0 from one
-upstream source across all current direct consumers. Version 0.65.0 is the
-latest upstream tag as of 2026-07-25. During the prerelease architecture
-migration, semantic bridges are moving into `neume-panproto`; the target is
-for semantic crates to expose native Rust values and consume Panproto only
-through that boundary. This chapter explains why the structural projection
-still matters.
+Neume needs structural interchange for schema validation, history, views,
+migration during prerelease development, model checking, and graph queries.
+Panproto supplies that machinery. It is an interchange boundary, not Neume's
+in-process musical carrier and never an audio-thread representation.
+
+The workspace currently pins Panproto v0.65.0 from one upstream source.
+`neume-panproto` owns the new generalized structural bridges. Older crates
+still have direct Panproto dependencies during the prerelease consolidation;
+the one-boundary dependency rule is the target and is not yet fully achieved.
 
 ## In plain terms
 
-Every musical object in neume (an event, a pattern, a voice, a section, a composition, a genre, a lens, an effect chain, the recipe registry, the device profile registry, the playback history) is described twice:
+For each generalized carrier that is bridged, Neume keeps two
+representations:
 
-1. As a **Rust struct or trait** for runtime use (the audio thread reads it directly; the synth and lens implementations dispatch on it).
-2. As a **panproto Schema** for cross-cutting machinery (version control, automated migrations, cross-language bridging, formal model checking, olog rendering).
+1. native Rust values for validated construction, traversal, and semantic
+   compilation;
+2. Panproto schemas and `ModelValue` projections for interchange operations
+   that need generic structure.
 
-The two presentations cannot drift because panproto provides law-checked round-trips (Schema -> Rust value -> Schema is identity), property-test law harnesses, and a generic-data toolchain that the workspace plugs into rather than reinvents.
+The conversion is explicit. A `MusicalDiagram` does not become a
+`ModelValue` merely because history or a view may need one later.
+Typed transform declarations and traces, and realization policies, requests,
+correspondences, derivations, rejections, and results now have the same
+explicit projection boundary.
 
-## What the two-presentation discipline buys
+This separation protects both sides:
 
-### Versioning at the schema level
+- semantic crates can provide precise Rust APIs without exposing protocol
+  internals;
+- Panproto tools receive complete structural data rather than opaque strings;
+- malformed wire values are rejected at the boundary; and
+- the audio path never has to interpret a schema graph.
 
-When you save a `.neu` file, the denote pass emits a panproto Schema of the program; the schema is committed to a panproto-vcs repository. `neume history diff REV1 REV2` shows the *structural* difference between two revisions: which voices were added or removed, which buses were renamed, which lens chains changed. Compare with a text-diff which only knows lines.
+## Ownership rule
 
-Three-way merge becomes a Schema merge: when two collaborators edit different voices, the merge resolves automatically because the panproto-mig framework operates on the Schema, not on the text.
+The target dependency direction is:
 
-Implementation: [`crates/neume-history/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-history) is a thin facade over `panproto-vcs`. The workspace adds no version-control logic; it ports the panproto repository onto musical Schemas.
+```text
+native semantic carriers -> neume-panproto -> Panproto protocols
+```
 
-### Cross-language bridges as lenses
+`neume-panproto` owns:
 
-A `panproto-lens::Lens<A, B>` is a pair of functions (`get: A -> B`, `put: A -> B -> A`) satisfying the GetPut, PutGet, PutPut laws of @foster2007combinators. The bridge between neume and Lilypond is exactly such a lens: `get` projects the neume schema into the Lilypond schema; `put` folds a Lilypond edit back into the neume schema. The laws guarantee:
+- schema and protocol construction;
+- encode/decode adapters;
+- strict identity handling;
+- unknown-extension policy;
+- coverage inventory; and
+- round-trip conformance tests.
 
-- **GetPut**: `put(s, get(s)) = s`. Re-emitting the foreign source from the projection of a neume program does not change the neume program.
-- **PutGet**: `get(put(s, v)) = v`. Projecting back after a foreign edit recovers the edit.
-- **PutPut**: `put(put(s, v1), v2) = put(s, v2)`. Two foreign edits compose like one.
+The semantic crates own the meanings:
 
-The neume-foreign crate's tests in [`crates/neume-foreign/src/views/laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/laws.rs) verify every bridge against the laws as a property test. Without the lens framework this would be hand-rolled and brittle; with it, the law violations become test failures rather than silent data loss.
+- `neume-structure`: contexts, diagrams, regions, and analyses;
+- `neume-cat`: mathematical declarations and finite checkers;
+- `neume-transform`: typed transform declarations and traces; and
+- `neume-realize`: realization request and evidence carriers.
 
-### Generic-data tooling without rewriting
+Runtime crates consume compiled native values. They do not evaluate arbitrary
+Panproto graphs in the audio callback.
 
-panproto ships eighteen sub-crates that together cover parsing (`panproto-parse`), schema definition (`panproto-schema`), generalised algebraic theories (`panproto-gat`), categorical models with `check_model`-verified axioms, version control (`panproto-vcs`), migrations (`panproto-mig`), lenses (`panproto-lens`), expression evaluation (`panproto-expr`), and a Nickel-based theory / lens DSL (`panproto-theory-dsl`, `panproto-lens-dsl`).
+Today this ownership rule is complete across the current new generalized
+bridge families. Several legacy crates still depend directly on Panproto, so
+workspace-wide dependency consolidation remains pending.
 
-The alternative would be to hand-roll every one of these for music. Doing so would burn months of engineering on plumbing rather than on the actual musical surface. The trade-off neume makes is that the panproto stack is a hard dependency: when panproto has bugs, neume has bugs.
+## Current bridge coverage
 
-### Algebraic theories certified at registration
+`StructuralRoundTripHarness` currently builds and validates canonical schema
+families for:
 
-Each `theory pitch : dorian` declaration registers a `panproto_gat::Model` of the `theory_pitch` Theory. The Theory's axioms (the equations that must hold) are checked by `panproto_gat::check_model` at registration. Concretely: if a user registers a Dorian model that fails the mode-axis axioms (e.g. the model claims a 7-pitch scale with a wrong third), the check fires.
+- typed structural identities;
+- context and its theory/model/package references, tuning, time, capabilities,
+  and seed path;
+- diagrams, entities, relations, and typed extension payloads;
+- regions and every implemented support form; and
+- analyses, overlays, provenance, status, and analysis realization requests;
+- typed transform sorts, signatures, expressions, terms, and traces; and
+- realization policy, rejection, correspondence, request, derivation, trace,
+  assignment, and result carriers.
 
-For the bundled mathematical instances in [`crates/neume-cat/src/instances/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-cat/src/instances) (`Z12`, `Zn`, `NShruti<22>`, the temporal-media operad, ...), the property-test harness in [`crates/neume-cat/src/laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cat/src/laws.rs) runs `check_model` on proptest-generated carriers.
+`structural_coverage_inventory` lists public carriers as:
 
-### Olog projection
+- round-tripped;
+- intentionally represented as a leaf of an enclosing codec; or
+- not yet bridged.
 
-A `panproto-schema::Schema` is a finite category of typed concepts (vertices) and typed relations (edges). The Spivak olog [@spivak2012olog] is the same shape with a particular interpretation as a *knowledge graph*. The neume-olog crate's `Olog::from_schema(schema) -> Olog` is the structural reading of any panproto Schema as an olog.
+That inventory prevents prose from being the only account of coverage.
+The current transform and realization families have no
+`NotYetBridged` entries: each listed carrier is round-tripped or intentionally
+represented as a checked leaf of an enclosing codec.
 
-Result: the program's olog answers queries like "which voices route through the `room` send?" with a graph traversal rather than a text grep. The TUI's plugin-pane uses this; the `neume olog dot` CLI command renders the olog for inclusion in a sketch notebook.
+Not currently covered by the generalized harness:
 
-## What the dependency costs
+- the future package contract;
+- the future compact generalized DSL semantic program; and
+- materialized runtime plans.
 
-### Build time
+Those are pending rather than implicitly encoded as strings.
 
-panproto compiles eighteen crates plus several large tree-sitter grammars (under the `group-music` feature gate). First-time builds take five to ten minutes; incremental builds are sub-second.
+## Strict round trip
 
-### Version coupling
+For a covered carrier, a useful round trip means more than “Serde succeeded.”
+The codecs validate:
 
-panproto's API surface evolves. The neume workspace pins one panproto release across all consumers; bumping the pin is a coordinated change. This is the trade-off for the deep dependency.
+- the expected schema shape and protocol identity;
+- typed identity kind;
+- theory/model/context scope;
+- canonical field ordering and value forms;
+- references to the bound context, diagram, and region;
+- recomputed semantic identities; and
+- declared unknown-extension behavior.
 
-### Learning curve
+Known typed extension fields are preserved recursively. Unknown value variants
+and malformed field shapes are rejected. The decoder does not silently drop
+data and call the result equivalent.
 
-Contributors must learn enough of panproto's conventions (Theory / Model / Schema / Lens / Migration / Protocol) to navigate the codebase. The reference chapters and the [Explanation: semantics](./semantics/index.md) sequence are written to be self-contained for this purpose.
+Round-trip tests establish wire fidelity for the covered carrier. They do not
+prove that its mathematical operations satisfy laws or that its package
+meaning is culturally adequate.
 
-## The alternative
+## Why not use Panproto values everywhere?
 
-Without panproto, neume would either:
+Generic values are attractive because one representation appears to solve
+every integration. In practice, making them the native carrier would erase
+useful guarantees:
 
-- **Hand-roll versioning**: a custom diff / merge / blame system over the AST. Likely text-diff-based, losing structural awareness. The microhouse_d_dorian example's source is 382 lines; without structural diff, a rename of a single bus would surface as dozens of touched lines.
-- **Hand-roll lens laws**: each foreign-language bridge as bespoke code with bespoke tests. Without a generic lens framework, the laws are stated in documentation but not checked; round-trip violations would surface as data loss in production.
-- **Lose model checking**: each registered theory model would be unchecked at registration. A Dorian recipe with a buggy third would only fail when a piece written against it sounded wrong.
+- typed IDs could be confused at ordinary call sites;
+- context validation would become repeated dynamic field lookup;
+- diagram traversal would pay schema interpretation costs;
+- transforms and realization evidence would lose domain-specific constructors;
+- semantic crates would depend on protocol implementation details; and
+- real-time code could accidentally inherit allocation and graph-walking work.
 
-Each of those would be solvable, but the engineering would be substantial and recurring. panproto absorbs them all behind one dependency.
+Native values preserve invariants close to their owners. The bridge pays the
+conversion cost only when an interchange feature needs it.
 
-## Citations
+## What structural interchange enables
 
-The lens-law framework is @foster2007combinators. The olog framework is @spivak2012olog. Generalised algebraic theories are @cartmell1986generalised; categories with families (the semantic structure panproto-gat implements) are @dybjer1996internal. The collection of all of these into a single toolchain is panproto's contribution.
+### Schema-aware validation
+
+The schema describes vertices, edges, fields, and variants independently of a
+particular Rust layout. A bridge can reject a stale or malformed shape before
+decoding semantic values.
+
+### Structural history
+
+A canonical structural projection gives history tooling identities and
+relationships rather than only source lines. The existing `neume-history`
+facade uses Panproto version-control facilities for the legacy semantic
+program. Extending this to the generalized program graph is pending.
+
+A schema makes structural history possible; it does not guarantee that every
+merge policy is musically correct. Conflict policy and semantic validation
+remain Neume responsibilities.
+
+### Views and lenses
+
+An alternate notation or language view can operate on structural schemas
+without becoming canonical musical data. A lawful editable lens must state and
+test its round-trip laws and preserve omitted information in a complement.
+
+Not every exporter is a lens. A lossy MusicXML or MIDI projection is a
+one-way view unless it actually supports the required edit round trips.
+Panproto's lens types provide machinery; the existence of a lens value is not
+evidence that a particular bridge is lawful without tests over its declared
+domain.
+
+### Model checking
+
+`panproto-gat` can represent a theory and check a supplied model against its
+equations. Neume's category layer also provides native traits and scoped
+checker adapters.
+
+The conclusion depends on the carrier:
+
+- a complete finite carrier can support exhaustive checking;
+- a bounded or sampled carrier supplies scoped evidence; and
+- an infinite carrier is not proved by a finite property test.
+
+The model report and scope must travel with any registration claim.
+
+### Migration during prerelease development
+
+Panproto migration tools may support a one-time repository rewrite when a
+schema changes. Neume has not been released, so this does not justify shipping
+permanent legacy readers, compatibility schemas, or source-modernization
+commands.
+
+The rewrite is complete only when repository data uses the new schema and the
+old path is deleted.
+
+### Olog and graph queries
+
+A Panproto schema has a graph-shaped structural reading suitable for olog
+projection and generic queries. This can support questions such as which
+realized entities descend from a selected analysis or which tracks share a
+routing component.
+
+The query graph can only answer relationships represented in the schema. It
+cannot recover provenance that an encoder omitted.
+
+## Interchange and materialization are different
+
+Panproto projection may occur after elaboration, transformation, or
+realization when persistence, views, or history require it.
+
+Materialization converts a realized diagram into bounded patterns, routing,
+automation, and runtime commands. It is a semantic/runtime compilation step,
+not a Panproto decode.
+
+```mermaid
+flowchart LR
+    N["Native checked values"] --> P["Panproto projection"]
+    P --> V["Views / history / queries"]
+    P --> N2["Strict decode to native values"]
+    N --> M["Materialization"]
+    M --> R["Bounded runtime data"]
+```
+
+The arrows to views and runtime diverge intentionally. The audio callback
+receives `R`, never `P`.
+
+## Costs
+
+### Dependency weight
+
+Panproto spans schemas, theories, checking, lenses, migrations, history, and
+language support. Initial builds and API upgrades are therefore material
+engineering costs.
+
+### Coordinated versions
+
+All direct consumers must use one compatible upstream revision. A version bump
+is a workspace-wide coordination task, not an isolated crate edit.
+
+### Two representations
+
+Every bridged carrier needs:
+
+- a schema;
+- adapters;
+- validation;
+- identity reconstruction;
+- unknown-extension policy; and
+- positive and negative conformance tests.
+
+This is intentional duplication of representation, not duplication of
+semantics. The native type remains authoritative for in-process behavior; the
+wire form remains authoritative for interchange fidelity.
+
+### Partial migration
+
+The workspace currently contains both the new centralized generalized bridge
+and older direct integrations. Documentation must say which path a claim
+describes. Calling the target consolidation complete today would be false.
+
+## Evidence and non-claims
+
+Current tests show that the covered structural carriers:
+
+- round-trip through canonical schemas;
+- preserve exact typed identity;
+- reject cross-kind identities and tampering;
+- reject malformed schema shape and noncanonical values; and
+- preserve known typed extension fields under the declared policy.
+
+They do not show that:
+
+- future package, DSL-program, or materialized-plan carriers are already
+  bridged;
+- every Panproto consumer has moved behind `neume-panproto`;
+- every alternate language view is a lawful lens;
+- every history merge is musically desirable;
+- transform or realization evaluation is implemented; or
+- protocol validation proves cultural claims.
 
 ## See also
 
-- [Explanation: architecture](./architecture.md)
-- [Explanation: foreign bridges as lenses](./foreign-bridges.md)
-- [Explanation: composition history and merge](./composition-history.md)
-- [Explanation: recipe fibration](./recipe-fibration.md)
-- [Explanation: semantics overview](./semantics/index.md)
-- [panproto repository](https://github.com/aaronstevenwhite/panproto)
+- [Theory-indexed musical structure](./generalized-musical-structure.md)
+- [Theory-indexed diagrams and explicit context](./theory-indexed-diagrams.md)
+- [Foreign-language bridges as lenses](./foreign-bridges.md)
+- [Composition history and merge](./composition-history.md)
+- [Verification scopes and claim boundaries](./verification-limits.md)

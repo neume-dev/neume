@@ -20,7 +20,7 @@ Plus the runtime workflow: TUI save commits a revision, branch / checkout switch
 
 A *revision* is a 64-character hex object id (the SHA-256 of the schema bytes). A *revision record* is
 
-```rust
+```rust,ignore
 pub struct RevisionRecord {
     pub id: Revision,
     pub parents: Vec<Revision>,        // 0 (genesis), 1 (normal), 2 (merge)

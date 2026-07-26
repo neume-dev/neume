@@ -1,18 +1,17 @@
 # Recipe sections, projections, and realization lifts
 
 A *recipe* on an axis (pitch, rhythm, groove, motif, form, control, space,
-timbre, interaction) is a named parameterization. The legacy
-`neume-recipe` API resolves recipe names into bundles and projects bundles
-back to their names. Older code and prose call this structure a “recipe
-fibration.” That name is stronger than the equations the legacy implementation
-actually supplies.
+timbre, interaction) is a named parameterization. `neume-recipe` resolves
+recipe metadata into bundles and projects bundles back to metadata. Older code
+and prose called this structure a “recipe fibration.” That name is stronger
+than the equations the implementation supplies.
 
 This chapter states the current boundary and shows how it connects to the
 morphism-level realization abstraction in `neume-cat`.
 
-## What the legacy checker proves
+## What the section/merge checker proves
 
-The legacy theory has two sorts, `Genre` and `Bundle`, and four operations:
+The theory has two sorts, `Genre` and `Bundle`, and four operations:
 
 ```text
 lift            : Genre -> Bundle
@@ -21,24 +20,25 @@ merge_genre     : Genre × Genre -> Genre
 merge_bundle    : Bundle × Bundle -> Bundle
 ```
 
-The source code retains the historical operation names `pushout` and
-`pushout_bundle`; “merge” is the accurate mathematical description of their
-current contract.
+The checked theory is `BundleSectionMerge`. Its current operation names are
+`lift`, `project`, `merge_genre`, and `merge_bundle`.
 
-The checker enumerates two equations:
+The checker enumerates two named equations:
 
 ```text
-project(lift(g)) = g
+section_retraction:
+  project(lift(g)) = g
 
-lift(merge_genre(g1, g2))
-  = merge_bundle(lift(g1), lift(g2))
+merge_preservation:
+  lift(merge_genre(g1, g2))
+    = merge_bundle(lift(g1), lift(g2))
 ```
 
 The first makes `lift` a section of `project` on the checked values. The second
 makes `lift` a homomorphism for the two declared merge operations. The
 implementation and finite-carrier checker are in:
 
-- [`crates/neume-recipe/src/theories/fibration.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/theories/fibration.rs)
+- [`crates/neume-recipe/src/theories/section_merge.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/theories/section_merge.rs)
 - [`crates/neume-recipe/src/laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/laws.rs)
 
 A passing check proves these two equations for every assignment drawn from the
@@ -74,7 +74,7 @@ on bounded or sampled carriers it is a bounded cocartesian witness.
 
 ## Why the weaker recipe algebra is still useful
 
-The legacy equations are useful without the fibration name:
+The section/merge equations are useful without the fibration name:
 
 - `project(lift(g)) = g` prevents recipe resolution from silently changing
   the requested recipe metadata.
@@ -111,24 +111,28 @@ The implementation is
 
 ## Practical flow
 
-Today the schedule path:
+The current reusable flow:
 
 1. reads the program's recipe declarations;
 2. resolves their names into a bundle;
-3. validates the declared section and merge behavior on registered fixtures;
-4. gives transforms and realizers the resolved domain objects they require.
+3. can validate the declared section and merge behavior over supplied finite
+   carriers; and
+4. can give existing transforms the resolved domain objects they require.
 
-The generalized architecture extends this with explicit abstract and concrete
-categories, projection on morphisms, and admissible realization lifts. That is
-the point where the stronger categorical language becomes justified.
+Wiring those resolved bundles into generalized transform evaluation and
+realization remains pending. The generalized architecture separately provides
+explicit abstract and concrete categories, projection on morphisms, and
+admissible realization lifts. Only a registered model that supplies the
+required categories and universal witnesses may use the stronger categorical
+language.
 
 ## Implementation map
 
 | Concept | Module | Current claim |
 | --- | --- | --- |
-| Recipe section/merge theory | [`theories/fibration.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/theories/fibration.rs) | Two equations over two carriers |
+| Recipe section/merge theory | [`theories/section_merge.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/theories/section_merge.rs) | Two equations over two carriers |
 | Finite checker | [`laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/laws.rs) | Exhaustive assignments from supplied slices |
-| Multi-axis recipe implementation | [`instances/neume_genre_fibration.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/instances/neume_genre_fibration.rs) | Componentwise merge and resolution |
+| Multi-axis recipe implementation | [`instances/neume_genre_section_merge.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/instances/neume_genre_section_merge.rs) | Componentwise merge and resolution |
 | Projection functor | [`neume-cat/src/projection.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cat/src/projection.rs) | Bounded functor laws |
 | Admissible/cocartesian lifts | [`neume-cat/src/realization_lift.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cat/src/realization_lift.rs) | Three explicitly separated strengths |
 | Recipe translations | [`bridge.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/bridge.rs) | Round trips outside a declared exceptional set |
@@ -137,5 +141,5 @@ the point where the stronger categorical language becomes justified.
 
 - [Reference: recipes](../reference/recipes.md)
 - [Reference: genres](../reference/genres.md)
-- [Explanation: genre merge algebra](./genre-pushout.md)
+- [Explanation: genre merge algebra](./genre-merge.md)
 - [Theory-indexed musical structure](./generalized-musical-structure.md)

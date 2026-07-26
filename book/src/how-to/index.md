@@ -14,7 +14,7 @@ Each guide is a focused recipe for a specific task. They assume you have read [T
 - [Write idiomatic `.neu` source](./write-idiomatic-source.md)
 - [Apply lenses to a voice](./apply-lenses.md)
 - [Write an effect chain](./write-effect-chain.md)
-- [Compose genres with the pushout algebra](./compose-genres.md)
+- [Compose genres with default-mediated merge](./compose-genres.md)
 - [Add a recipe to the registry](./add-recipe.md)
 
 ## Playing and recording

@@ -97,7 +97,7 @@ default-mediated, right-biased monoid on a checked fixed-shape carrier.
 
 Refinement arrows and their category laws are part of the intended generalized
 model, not the legacy recipe check. See
-[Genre merge algebra](../genre-pushout.md).
+[Genre merge algebra](../genre-merge.md).
 
 ## Recipe bundles
 
@@ -107,7 +107,7 @@ carriers.
 
 It does not represent base/total morphisms or cartesian arrows. The stronger
 projection and cocartesian-lift interfaces live in `neume-cat`; see
-[Recipe sections, projections, and realization lifts](../recipe-fibration.md).
+[Recipe sections, projections, and realization lifts](../recipe-section-merge.md).
 
 ## Environments
 

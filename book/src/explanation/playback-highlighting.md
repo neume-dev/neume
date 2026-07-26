@@ -44,7 +44,7 @@ The implementations live in [`crates/neume-tui/src/playback_highlight.rs`](https
 
 For each language view, a function
 
-```rust
+```rust,ignore
 fn extract_voice_spans_for_language(lang: Language, src: &str) -> Vec<(String, SourceSpan)>
 fn extract_voice_event_spans_for_language(lang: Language, src: &str) -> VoiceEventSpans
 ```

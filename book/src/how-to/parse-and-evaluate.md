@@ -32,15 +32,8 @@ Reads `FILE.neu`, walks it to an AST, prints the canonical re-emission to stdout
 
 In Rust:
 
-```rust
-use neume_dsl::{parse, schedule};
-
-let src = std::fs::read_to_string("FILE.neu")?;
-let prog = parse(&src)?;
-let sched = schedule(&prog)?;
-for (voice_name, pattern) in &sched.voices {
-    println!("{voice_name}: {} events", pattern.len());
-}
+```rust,ignore
+{{#include ../../../crates/neume-book-tests/tests/snippets.rs:parse_and_evaluate}}
 ```
 
 ## See also

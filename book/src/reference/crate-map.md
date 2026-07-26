@@ -1,6 +1,6 @@
 # Crate map
 
-The neume workspace currently contains 34 crates. The functional split is by
+The neume workspace currently contains 37 crates. The functional split is by
 layer rather than by musical tradition. This page describes the tree as it
 exists during the prerelease architecture migration; the target boundaries are
 listed separately below so temporary crates are not mistaken for permanent
@@ -21,16 +21,18 @@ The data types that compose into music: events, patterns, voices, sections, comp
 | [`neume-constraint`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-constraint) | Existing multi-voice constraint rules being adapted into the generalized realization layer. |
 | [`neume-solve`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-solve) | Existing finite-domain solver whose reusable search machinery is moving behind realization APIs. |
 | [`neume-stoch`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-stoch) | Reproducible stochastic carriers, kernels, and walks. |
-| [`neume-bus`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-bus) | Wiring-diagram-typed substitution trees and `PortKind` validation. The current `Operad` trait implementation is not yet a certified colored operad. |
+| [`neume-bus`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-bus) | Wiring-diagram-typed substitution trees and `PortKind` validation. `TypedBusOperad` implements the checked `ColoredOperad` interface with identities and profiles for every port kind. |
 | [`neume-effect`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-effect) | The unified Effect Theory with nine families, a free-monad-shaped `Term<R>`, and handler composition. |
 | [`neume-features`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-features) | Per-axis `Features` structs (pitch / rhythm / groove / motif / form / control / space / timbre / interaction) carrying the parameters that recipes and genres bind to. |
 | [`neume-recipe`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-recipe) | Recipe resolution and bridges with checked section and merge-homomorphism equations; morphism-level lifts live in `neume-cat`. |
-| [`neume-genres`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-genres) | The genre registry: `Genre` data type, conflict policies, certified default-mediated merge algebra, and per-axis recipe lookup tables (`PITCH_RECIPES`, `RHYTHM_RECIPES`, ...). |
+| [`neume-genres`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-genres) | The genre registry: `Genre` data type, conflict policies, bounded-law-checked default-mediated merge, and per-axis recipe lookup tables (`PITCH_RECIPES`, `RHYTHM_RECIPES`, ...). |
+| [`neume-transform`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-transform) | Qualified transform sorts, conservative execution classes, validated free typed terms, and immutable trace declarations. |
+| [`neume-realize`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-realize) | Hard and soft realization policy, requests, rejection evidence, correspondences, derivations, assignments, and validated results; candidate generation and optimization remain pending. |
 | [`neume-harmony`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-harmony) | Existing chordal objects and progression grammars being split between generalized structure and tonal packages. |
 | [`neume-hierarchy`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-hierarchy) | The free hierarchy `FreeHierarchy<E>`, plus analytical reductions (GTTM time-span, GTTM prolongational, Schenkerian prolongation, Narmour implication-realisation, nested-cyclic). |
 | [`neume-ornament`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-ornament) | Tuning-aware ornament gestures being split between generic transforms and package vocabulary. |
 | [`neume-olog`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-olog) | Spivak ologs as panproto Schemas: union, slice, rename, intersect, reverse, transitive closure, DOT rendering. |
-| [`neume-panproto`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-panproto) | Central structural-schema, strict identity-preserving wire-adapter, and categorical-model bridge into Panproto; currently covers identities, contexts, diagrams, and regions. |
+| [`neume-panproto`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-panproto) | Central structural-schema and strict identity-preserving wire boundary into Panproto; current codecs cover identities, contexts, diagrams, regions, analyses, typed transforms, and realization evidence. |
 
 ## Surface language
 
@@ -61,7 +63,7 @@ The audio thread plus everything it needs to make sound.
 | [`neume-synth`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-synth) | The built-in polyphonic multi-timbral synth: subtractive voices, 6-operator FM, sample player, wavetable, GM drum kit + Kick909 / Snare909 / 808 drum patches, plus the preset library. |
 | [`neume-dsp`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-dsp) | Real-time-safe stereo audio effects: EQ8, compressor, FDN reverb, delay, saturator, limiter, bit-crush, coarse pitch, formant filter, LUFS meter, spectrum, automation, chain. |
 | [`neume-live`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-live) | Session-view live runtime: tracks × scenes matrix, mixer, launch quantization, undo, project save / load, plugin host wiring, runtime command channel, MIDI clock master / slave. |
-| [`neume-devices`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-devices) | External device profiles: USB identity, port roles, channel layouts, CC tables, capability projection, profile composition by pushout. |
+| [`neume-devices`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-devices) | External device profiles: USB identity, port roles, channel layouts, CC tables, capability projection, and default-mediated profile merge. |
 
 ## Foreign and output
 
@@ -83,6 +85,12 @@ The two binaries.
 | [`neume-cli`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-cli) | The `neume` command-line binary: `parse`, `unparse`, `export`, `play`, `meter`, `meta`, `save-project`, `load-project`, `diff-project`, `genres`, `recipes`, `lenses`, `plugin`, `midi`, `history`, `olog`, `gui`. |
 | [`neume-tui`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-tui) | The `neume-tui` terminal user interface binary: composition mode + improv mode, source pane with playback highlighting, ex-style command registry, language-view picker, instrument / effect / preset pickers, scope / spectrum / LUFS / MIDI-monitor inspectors. |
 | [`neume-py`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-py) | Python bindings for composition, parsing, and analysis workflows. |
+
+## Documentation support
+
+| Crate | One-line role |
+| --- | --- |
+| `neume-book-tests` | Compiles and runs the Rust API snippets included by the mdBook's how-to and reference chapters. |
 
 ## Target semantic boundaries
 

@@ -121,7 +121,7 @@ Inputs can also be JSON-shaped `Pattern<MidiEvent>` on stdin (`-i -`); the forma
 
 Translates source between music DSLs through the `neume_foreign` hub (`parse_view -> ProgramView -> emit_view`). `LANG` is one of `neume`, `lilypond`, `abc`, `supercollider`, `csound`, `tidal-mini`, `tidal`. The input defaults to stdin (`-`); `--output PATH` writes to a file instead of stdout. A source that fails to parse in `--from`, or a hub program that fails to emit in `--to`, exits non-zero with a diagnostic naming both languages.
 
-```
+```text
 neume convert --from lilypond --to abc score.ly
 ```
 

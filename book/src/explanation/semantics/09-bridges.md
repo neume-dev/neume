@@ -8,16 +8,16 @@ In the TUI, a *language view switch* is the user pressing Alt-Shift-V and choosi
 
 Programmatically, each foreign view module exposes:
 
-```rust
-pub fn parse(src: &str) -> ProgramView;
-pub fn emit(pv: &ProgramView) -> String;
+```rust,ignore
+pub fn parse(src: &str) -> Result<ProgramView, LanguageError>;
+pub fn emit(pv: &ProgramView) -> Result<String, LanguageError>;
 ```
 
 ## Abstract syntax
 
 A *foreign view* is a triple:
 
-```rust
+```rust,ignore
 pub struct ProgramView {
     pub bpm: Option<u32>,
     pub voices: Vec<VoiceView>,

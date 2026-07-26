@@ -7,6 +7,7 @@ members = [
     "crates/neume-corpus",
     "crates/neume-recipe",
     "crates/neume-bus",
+    "crates/neume-book-tests",
     "crates/neume-effect",
     "crates/neume-ext",
     "crates/neume-foreign",

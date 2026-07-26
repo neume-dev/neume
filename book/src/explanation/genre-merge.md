@@ -2,14 +2,14 @@
 
 `neume genres compose techno dub` combines registered genres with a default-mediated merge. The result keeps equal values, fills default-valued fields from either side, recursively merges records, and preserves the encounter order of list-valued preferences.
 
-The implementation retains the historical function name `pushout`, but default
-mediation does not establish a categorical pushout. Its certified claim is an
-algebraic one: on closed, fixed-shape feature values under the default
-`take_right` policy, the merge is an associative monoid with the feature
-default as identity. It does not claim that arbitrary JSON merging constructs
-a categorical colimit with a universal mediating arrow.
+Default mediation does not establish a categorical pushout. The shared theory
+is accurately named `DefaultMediatedMerge`: it states that the default yields
+on either side and that equal inputs are idempotent. On a closed, fixed-shape
+feature carrier under the default `take_right` policy, additional finite tests
+check associativity and the feature default as a two-sided identity. No
+categorical colimit or universal mediating arrow is claimed.
 
-## The certified laws
+## The checked laws
 
 Write the merge as $x \star y$ and the feature default as $e$. The checked equations are:
 
@@ -29,13 +29,21 @@ $$
 
 The operation is not commutative. Scalar conflicts use the later value under `take_right`, and array merging preserves first encounter order.
 
-`compose_is_certified_monoid` in `crates/neume-genres/src/compose.rs` uses `neume_cat::laws::check_monoid_model` to enumerate every assignment over a finite, merge-closed `PitchFeatures` carrier. The carrier varies scalar names and ordered tag arrays, so the model exercises recursive record merging, default mediation, right-biased scalar conflicts, and ordered deduplicating array union. The test separately checks idempotence for every carrier element.
+`fixed_shape_merge_satisfies_monoid_laws_on_declared_bounded_carrier` in
+`crates/neume-genres/src/compose.rs`. It uses
+`neume_cat::laws::check_monoid_model` to enumerate every assignment over a
+finite, merge-closed `PitchFeatures` carrier. The carrier varies scalar names
+and ordered tag arrays, so the model exercises recursive record merging,
+default mediation, right-biased scalar conflicts, and ordered deduplicating
+array union. The test separately checks idempotence for every carrier element.
+This is exhaustive evidence for that supplied finite carrier, not
+certification of arbitrary values.
 
-The scope matters. `serde_json::Value` permits a path to change type between operands, such as an object on one side and a number on the other. The fixed-shape feature types do not do that, and the monoid certification does not extend to arbitrary type-changing JSON.
+The scope matters. `serde_json::Value` permits a path to change type between operands, such as an object on one side and a number on the other. The fixed-shape feature types do not do that, and the monoid result does not extend to arbitrary type-changing JSON.
 
 ## Recursive merge rules
 
-For `pushout_value(left, right, default, policy)`:
+For `merge_value(left, right, default, policy)`:
 
 1. Equal sides keep their shared value.
 2. A side equal to `default` yields to the other side.
@@ -63,7 +71,11 @@ These laws describe the scalar resolver itself. The recursive merge adds ordered
 
 ## Refinement order
 
-`compose_genres` first expands each named genre's transitive `refines` closure. It deduplicates that flattened sequence in encounter order, then folds the pushout algebra from left to right. Under `take_right`, later refinements override earlier scalar choices while retaining non-conflicting fields and ordered preferences.
+`compose_genres` first expands each named genre's transitive `refines` closure.
+It deduplicates that flattened sequence in encounter order, then folds the
+default-mediated merge from left to right. Under `take_right`, later
+refinements override earlier scalar choices while retaining non-conflicting
+fields and ordered preferences.
 
 This is why the operation's order is visible and intentional:
 
@@ -90,7 +102,7 @@ The command prints a transient `Genre` as JSON. It does not mutate the built-in 
 The public functions live in `crates/neume-genres/src/compose.rs`:
 
 ```rust,ignore
-pub fn pushout<T>(
+pub fn merge<T>(
     left: &T,
     right: &T,
     policy: Option<&str>,
@@ -98,7 +110,7 @@ pub fn pushout<T>(
 where
     T: Default + Serialize + DeserializeOwned;
 
-pub fn pushout_genres(
+pub fn merge_genres(
     left: &Genre,
     right: &Genre,
     name: &str,
@@ -116,4 +128,4 @@ pub fn compose_genres(
 
 - [Reference: genres](../reference/genres.md)
 - [How-to: compose genres](../how-to/compose-genres.md)
-- [Explanation: recipe fibration](./recipe-fibration.md)
+- [Explanation: recipe sections and merge](./recipe-section-merge.md)

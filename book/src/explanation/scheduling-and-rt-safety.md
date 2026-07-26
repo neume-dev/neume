@@ -22,7 +22,7 @@ When the program changes (the source is reparsed), a new schedule is built off t
 
 The cpal audio output thread calls the `block_fn` closure installed by `AudioSink::open` with a stereo buffer to fill. That closure locks the shared `AudioWorld` and calls `audio_tick` in [`crates/neume-live/src/runtime.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/runtime.rs):
 
-```rust
+```rust,ignore
 fn audio_tick(
     world: &mut AudioWorld,
     deps: &AudioDeps,
@@ -73,9 +73,9 @@ The `crates/neume-rt/src/plugin_host.rs` traits expose a `process(events, in_buf
 
 The runtime defaults are 48 kHz sample rate and 480 ticks per quarter note. The conversion between ticks and audio samples uses fixed-point arithmetic to avoid floating-point drift over long sessions. The helper functions:
 
-```rust
-fn frames_to_ticks(frames: u64, sample_rate: f32, ticks_per_second: f64) -> Ticks;
-fn ticks_to_frames(ticks: Ticks, sample_rate: f32, ticks_per_second: f64) -> u64;
+```rust,ignore
+fn frames_to_ticks(frames: u32, sample_rate: u32, bpm: f64, ppq: u32) -> Ticks;
+fn ticks_to_frames(ticks: Ticks, sample_rate: u32, bpm: f64, ppq: u32) -> u64;
 ```
 
 live in [`crates/neume-rt/src/scheduler.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/scheduler.rs). The `ticks_per_second` depends on tempo: at 120 BPM with 480 PPQ, $\mathrm{ticks/sec} = 120 \cdot 480 / 60 = 960$.

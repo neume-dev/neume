@@ -144,7 +144,7 @@ The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aar
 
 ## What is intentionally not modelled
 
-- **Module imports**: the `import 'path'` statement triggers a separate parser invocation on the imported file. The semantics is a pushout of the importing program's state with the imported module's state, but we elide the file-system layer here.
+- **Module imports**: the `import 'path'` statement triggers a separate parser invocation on the imported file. It operationally merges the imported declarations into the importing program's state; no categorical pushout property is claimed, and we elide the file-system layer here.
 - **Macro expansion**: macros are expanded at parse time; the semantics here treats post-expansion AST. Pre-expansion macros are not part of $\llbracket P \rrbracket$.
 - **Hooks**: `@on_load`, `@on_save`, `@on_export`, `@on_compile` are deferred to the lifecycle layer. We treat them as ordinary `let` blocks for the purposes of static analysis.
 

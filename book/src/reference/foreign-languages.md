@@ -16,14 +16,14 @@ The TUI exposes language-view switching via Alt-Shift-V (or Ctrl-Shift-L on Kitt
 
 Programmatically, each view module exposes:
 
-```rust
-pub fn parse(src: &str) -> ProgramView;
-pub fn emit(pv: &ProgramView) -> String;
+```rust,ignore
+pub fn parse(src: &str) -> Result<ProgramView, LanguageError>;
+pub fn emit(pv: &ProgramView) -> Result<String, LanguageError>;
 ```
 
 Where `ProgramView` is the canonical hub form:
 
-```rust
+```rust,ignore
 pub struct ProgramView {
     pub bpm: Option<u32>,
     pub voices: Vec<VoiceView>,

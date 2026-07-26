@@ -52,7 +52,7 @@ Mini-notation strings are atomic at the expression level but have their own sub-
 
 The walker at [`crates/neume-dsl/src/walk.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/walk.rs) produces typed `Program`, `Stmt`, `Expr` Rust enums whose constructors mirror the BNF non-terminals one-to-one. We write the abstract syntax with the same names; for instance, the abstract counterpart of a `voice X on Y = E` statement is
 
-```rust
+```text
 Stmt::VoiceDecl {
     name: Ident,
     bus: Ident,

@@ -17,17 +17,23 @@ Versioning at the schema level means a rename of a bus or a voice is one structu
 
 The repository lives in a hidden directory next to the `.neu` file (typically `.neume-history/`). The implementation is a thin facade over `panproto-vcs` at [`crates/neume-history/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-history/src/lib.rs):
 
-```rust
-pub struct History { repo: panproto_vcs::Repository<Schema, ...> }
+```rust,ignore
+pub struct History { /* private Panproto repository */ }
 
 impl History {
-    pub fn init(path: impl AsRef<Path>) -> Result<Self>;
-    pub fn open(path: impl AsRef<Path>) -> Result<Self>;
-    pub fn commit_schema(&mut self, schema: Schema, author: Attribution) -> Result<Revision>;
+    pub fn init(path: &Path) -> Result<Self>;
+    pub fn open(path: &Path) -> Result<Self>;
+    pub fn head(&self) -> Result<Option<Revision>>;
+    pub fn commit_schema(
+        &mut self,
+        schema: &Schema,
+        message: &str,
+        author: &str,
+    ) -> Result<Revision>;
     pub fn branch(&mut self, name: &str, at: Revision) -> Result<()>;
     pub fn checkout(&mut self, branch: &str) -> Result<()>;
-    pub fn merge(&mut self, branch: &str, author: Attribution) -> Result<MergeOutcome>;
-    pub fn revisions(&self) -> impl Iterator<Item = RevisionRecord>;
+    pub fn merge(&mut self, branch: &str, author: &str) -> Result<MergeOutcome>;
+    pub fn revisions(&self) -> Result<Vec<RevisionRecord>>;
     pub fn schema_at(&self, rev: Revision) -> Result<Schema>;
     pub fn olog_at(&self, rev: Revision) -> Result<Olog>;
     pub fn olog_of_all_revisions(&self) -> Result<Olog>;
@@ -38,9 +44,14 @@ impl History {
     pub fn path(&self, from: Revision, to: Revision) -> Result<Vec<Revision>>;
     pub fn path_diffs(&self, from: Revision, to: Revision) -> Result<Vec<SchemaDiff>>;
     pub fn merge_base(&self, a: Revision, b: Revision) -> Result<Option<Revision>>;
-    pub fn blame_vertex(&self, head: Revision, vertex_id: &str) -> Result<Vec<Attribution>>;
-    pub fn blame_edge(&self, head: Revision, edge_id: &str) -> Result<Vec<Attribution>>;
-    pub fn blame_constraint(&self, head: Revision, constraint_id: &str) -> Result<Vec<Attribution>>;
+    pub fn blame_vertex(&self, head: Revision, vertex_id: &str) -> Result<Attribution>;
+    pub fn blame_edge(&self, head: Revision, edge: &Edge) -> Result<Attribution>;
+    pub fn blame_constraint(
+        &self,
+        head: Revision,
+        vertex_id: &str,
+        sort: &str,
+    ) -> Result<Attribution>;
 }
 ```
 
@@ -69,7 +80,10 @@ The `SchemaDiff` type produced by `history diff` is exactly this structural view
 
 When two collaborators edit the same `.neu` file (one renames a voice, the other tweaks the lens chain on that voice), a text merge can produce conflicts on every touched line. A schema merge sees them as orthogonal: the rename touches vertex name; the lens chain touches a downstream constraint. The merge resolves automatically.
 
-Conflicts that *are* genuinely incompatible (both collaborators rename the same voice differently) surface as a `MergeOutcome::Conflicting { ... }` with the conflicting vertex ids. The user resolves; the repository commits.
+Conflicts that *are* genuinely incompatible (both collaborators rename the
+same voice differently) appear in `MergeOutcome::conflicts`; `is_clean()`
+distinguishes a conflict-free outcome. The user resolves the reported
+conflicts before committing the intended schema.
 
 The merge implementation is in `panproto-vcs`; `neume-history` delegates to it.
 
@@ -77,11 +91,9 @@ The merge implementation is in `panproto-vcs`; `neume-history` delegates to it.
 
 `history bisect` is the binary-search analogue of `git bisect`. Given a known-good revision and a known-bad revision plus a predicate `Schema -> bool`, it finds the first revision where the predicate flipped:
 
-```rust
+```rust,ignore
 let bad_rev = history.bisect(good, bad, |schema| {
-    let prog = parse_schema(schema)?;
-    let sched = neume_dsl::schedule(&prog)?;
-    sched.voices.contains_key("kick")
+    schema.vertices.contains_key(&"voice_kick".into())
 })?;
 ```
 
@@ -97,7 +109,7 @@ Useful for finding the commit that broke a voice or a lens. The bisect explores 
 
 `history blame --vertex VID` walks the commit DAG backwards from HEAD and reports the chain of attributions for the named vertex:
 
-```
+```text
 [2026-05-20] Aaron added vertex Voice(kick)
 [2026-05-21] Aaron changed Voice(kick) body to "bd ~ bd ~ |> humanize(4, 3)"
 [2026-05-22] (collaborator) renamed Voice(kick) to Voice(kick_909)

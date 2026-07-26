@@ -9,9 +9,10 @@ From the workspace root:
 
 ```text
 cargo test -p neume-dsl --test book_examples
+cargo test -p neume-book-tests
 ```
 
-The test performs four checks:
+The first test performs four checks for `.neu` programs:
 
 1. every `.neu` file under `examples/book/` is included by at least one new
    tutorial;
@@ -19,6 +20,11 @@ The test performs four checks:
    include of a canonical file;
 3. every canonical file parses and schedules;
 4. every canonical file survives unparse and parse again.
+
+The dedicated `neume-book-tests` crate compiles and runs Rust API examples
+used by how-to and reference chapters. Those pages include named regions from
+`crates/neume-book-tests/tests/snippets.rs`; edit the tested source rather
+than copying a second version into Markdown.
 
 ## Add a canonical example
 
@@ -86,6 +92,8 @@ Before committing:
 
 ```text
 cargo test -p neume-dsl --test book_examples
+cargo test -p neume-book-tests
+mdbook test book
 mdbook build book
 cargo fmt --all -- --check
 git diff --check

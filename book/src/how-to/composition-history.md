@@ -6,9 +6,8 @@ The `neume history` subcommand inspects a panproto-vcs-backed history of revisio
 
 A history directory is created automatically the first time the TUI saves a file with history enabled. Programmatically:
 
-```rust
-use neume_history::History;
-let mut history = History::init(".neume-history/")?;
+```rust,ignore
+{{#include ../../../crates/neume-book-tests/tests/snippets.rs:composition_history}}
 ```
 
 ## Inspect revisions
@@ -93,7 +92,10 @@ neume history merge --dir .neume-history/ --branch alternate --author arranger
 
 The implementation lives in [`crates/neume-history/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-history/src/lib.rs).
 
-The merge takes two branch tips and their common merge base, computes the pushout of the schemas in $\mathbf{Sch}$, surfaces any conflicts as `MergeOutcome::Conflicting { vertex_ids: ... }`.
+The merge takes two branch tips and their common merge base, performs
+Panproto's three-way schema merge, and surfaces conflicts in the returned
+`MergeOutcome`. Neume does not currently claim a categorical pushout
+universal property for this operation.
 
 ## Bisect a structural regression
 
