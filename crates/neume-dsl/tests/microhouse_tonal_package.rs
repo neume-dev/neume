@@ -33,7 +33,9 @@ fn microhouse_harmony_elaborates_as_four_structural_realization_plans() {
             .definitions
             .iter()
             .find_map(|(binding, expression)| {
-                (binding == name).then_some(expression.value.as_ref()).flatten()
+                (binding == name)
+                    .then_some(expression.value.as_ref())
+                    .flatten()
             })
             .unwrap_or_else(|| panic!("expanded score has no structural `{name}` value"));
         let plan = decode_keyboard_voicing_plan(encoded)
