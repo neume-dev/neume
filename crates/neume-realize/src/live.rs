@@ -193,8 +193,17 @@ impl LiveRealizationHandle {
     /// The method is bounded to two atomics and one immutable `Arc` load.
     #[must_use]
     pub fn observe_audio(&self, commit_through: usize) -> Arc<LiveRealizationSnapshot> {
-        let position = position_to_i64(commit_through);
-        self.control.observe(position, position)
+        let snapshot = self.control.snapshot();
+        let safely_published_end = snapshot
+            .incumbent()
+            .map_or(snapshot.frozen_prefix, |result| {
+                snapshot
+                    .window_start
+                    .saturating_add(result.selected().len())
+            });
+        let position = position_to_i64(commit_through.min(safely_published_end));
+        self.control.advance(position, position);
+        snapshot
     }
 
     /// Return the immediate monotone freeze boundary.
@@ -307,7 +316,15 @@ fn run_worker(
                 );
             }
             Err(error) if error.is_timeout() => {
-                let frozen = position_from_i64(worker.frozen()).min(requests.len());
+                let available_end = worker
+                    .snapshot()
+                    .incumbent()
+                    .map_or(window_start, |result| {
+                        window_start.saturating_add(result.selected().len())
+                    });
+                let frozen = position_from_i64(worker.frozen())
+                    .min(requests.len())
+                    .min(available_end);
                 if frozen > window_start {
                     commit_and_slide(worker, frozen);
                     window_start = frozen;

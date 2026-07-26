@@ -1150,6 +1150,11 @@ impl RealizationSearchResult {
     /// Finalize one selected candidate into the fully traced structural result
     /// accepted by registered materializers.
     ///
+    /// The singular result's cost is intentionally the selected candidate's
+    /// local weighted cost. Incoming transition costs and whole-path totals
+    /// remain on this search result because assigning either to one endpoint
+    /// would be an arbitrary loss of path-level semantics.
+    ///
     /// # Errors
     ///
     /// Returns an error when `position` is absent, `request` is not the

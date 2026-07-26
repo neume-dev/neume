@@ -1175,4 +1175,10 @@ fn live_realizer_searches_only_on_worker_and_freezes_identity() {
             frozen_prefix: 2
         })
     ));
+    let _ = handle.observe_audio(usize::MAX);
+    assert_eq!(
+        handle.frozen_prefix(),
+        3,
+        "audio observation must clamp to the safely published request extent"
+    );
 }

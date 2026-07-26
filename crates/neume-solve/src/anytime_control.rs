@@ -43,9 +43,17 @@ impl<S, C> AnytimeControl<S, C> {
     /// Monotonically advance observation and freeze, then load state.
     #[must_use]
     pub fn observe(&self, freeze_to: i64, observed_to: i64) -> Arc<S> {
+        self.advance(freeze_to, observed_to);
+        self.state.load_full()
+    }
+
+    /// Monotonically advance observation and freeze without loading state.
+    ///
+    /// This is useful when a caller must first inspect one immutable snapshot
+    /// to clamp the requested boundary and then return that same snapshot.
+    pub fn advance(&self, freeze_to: i64, observed_to: i64) {
         self.frozen.fetch_max(freeze_to, Ordering::AcqRel);
         self.observed.fetch_max(observed_to, Ordering::Release);
-        self.state.load_full()
     }
 
     /// Return the immediate monotone freeze boundary.
