@@ -1,0 +1,28 @@
+[package]
+name = "neume-cyclic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Theory-neutral cyclic hierarchy and complementary ensemble package for neume."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-cat = { path = "../neume-cat" }
+neume-core = { path = "../neume-core" }
+neume-hierarchy = { path = "../neume-hierarchy" }
+neume-package = { path = "../neume-package" }
+neume-pattern-transform = { path = "../neume-pattern-transform" }
+neume-realize = { path = "../neume-realize" }
+neume-structure = { path = "../neume-structure" }
+neume-transform = { path = "../neume-transform" }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

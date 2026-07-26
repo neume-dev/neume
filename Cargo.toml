@@ -13,6 +13,7 @@ members = [
     "crates/neume-foreign",
     "crates/neume-cli",
     "crates/neume-core",
+    "crates/neume-cyclic",
     "crates/neume-devices",
     "crates/neume-dsl",
     "crates/neume-dsp",
@@ -113,6 +114,7 @@ once_cell  = "1"
 numpy      = "0.27"
 pyo3       = "0.27"
 num-rational = { version = "=0.4.2", default-features = false, features = ["std"] }
+neume-cyclic = { path = "crates/neume-cyclic" }
 neume-serial = { path = "crates/neume-serial" }
 neume-modal = { path = "crates/neume-modal" }
 
