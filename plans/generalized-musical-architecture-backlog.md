@@ -1514,7 +1514,7 @@ Completion:
 - CI compiles and tests that workspace independently on Linux, macOS, and
   Windows in addition to exercising it through the registry integration suite.
 
-### [ ] TEST-005 — Add provenance and identity property tests
+### [x] TEST-005 — Add provenance and identity property tests
 
 Priority: P1.
 Depends on: STR-008, RZN-008.
@@ -1527,6 +1527,21 @@ Work:
 Acceptance:
 
 - No stage silently invents unrelated identity for preserved material.
+
+Completion:
+
+- A staged failure harness names the first boundary that loses identity.
+  Formatting plus ABC, SuperCollider, and Csound semantic view round-trips
+  preserve canonical elaborated core and every source-to-core identity.
+- Production tonal realization preserves plan, result, request, entity,
+  transform-step, correspondence, and derivation identities. Scheduling,
+  playback, offline rendering, export, and highlighting all reuse the same
+  retained materialization plan.
+- Provenance-aware MIDI export is byte-identical across formatting and view
+  variants while stable derivation, artifact, bridge, and crate identities
+  remain equal. Source-layout history revisions are allowed to differ because
+  source layout is itself versioned; the preserved semantic derivation
+  identities inside those revisions must not.
 
 ### [x] TEST-006 — Add performance and real-time regression gates
 
