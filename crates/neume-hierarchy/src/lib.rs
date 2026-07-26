@@ -3,9 +3,15 @@
 //! Free hierarchies over musical events: a recursive tree
 //! [`FreeHierarchy<E>`] whose leaves are individual events and whose
 //! internal nodes carry a string label and an ordered list of
-//! sub-hierarchies. The structure is the *free operad on `E`-leaves
-//! over labelled tree nodes*: any function on the leaves extends
-//! uniquely to a fold over the whole tree.
+//! sub-hierarchies. Any function on the leaves extends uniquely to a fold
+//! over the whole tree.
+//!
+//! This initial-algebra carrier is not itself an operad: its event leaves are
+//! closed values, not open substitution sites. Operadic grafting uses the
+//! distinct [`HierarchyOperation<E>`] carrier, whose explicit
+//! [`Hole`](HierarchyOperation::Hole) constructor supplies the arity-one
+//! identity required by [`neume_cat::Operad`]. Closed hierarchy operations
+//! convert losslessly to and from [`FreeHierarchy`].
 //!
 //! ## Mathematical content
 //!
@@ -29,9 +35,7 @@
 //! ## Reductions shipped in this crate
 //!
 //! 1. **`events`**: `fold(leaf = singleton, node = concat)`: project
-//!    a hierarchy to its leaf event sequence in source order. The
-//!    free-operad left adjoint to the forgetful functor that drops
-//!    structure.
+//!    a hierarchy to its leaf event sequence in source order.
 //! 2. **`leaf_count`**: `fold(leaf = 1, node = sum)`: count leaves.
 //! 3. **`depth`**: `fold(leaf = 0, node = 1 + max_child)`: depth of
 //!    the deepest leaf.
@@ -43,7 +47,7 @@
 //!    child list has length 1: `Node(l, [Node(m, cs)]) → Node(l ++ "/" ++ m, cs)`.
 //!    Idempotent and event-preserving.
 //!
-//! Each of these reductions is a [`panproto_lens::Lens`]-style
+//! Each of these reductions is a `panproto_lens::Lens`-style
 //! `FreeHierarchy<E> → R` transformation that satisfies a clearly
 //! stated law (proved by the tests).
 //!
@@ -70,6 +74,7 @@
 
 pub mod analytical;
 pub mod free;
+pub mod operad;
 pub mod reductions;
 pub mod theory;
 pub mod timed;
@@ -80,6 +85,7 @@ pub use analytical::{
     nested_cyclic, schenker,
 };
 pub use free::FreeHierarchy;
+pub use operad::{ColoredHierarchyOperad, HierarchyOperad, HierarchyOperation, OpenHierarchyError};
 pub use reductions::{
     ReductionError, collapse_unary_chains, depth, events, leaf_count, prune_to_depth,
 };

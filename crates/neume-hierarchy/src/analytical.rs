@@ -611,7 +611,7 @@ mod tests {
         // Top-level: 1 wrapper child (the agglomerative root).
         match &h {
             FreeHierarchy::Node { children, .. } => assert_eq!(children.len(), 1),
-            _ => panic!("expected Node"),
+            FreeHierarchy::Leaf(_) => panic!("expected Node"),
         }
         // Inner: agglomerative root is Node with 2 children, etc.
         check_binary(&h);

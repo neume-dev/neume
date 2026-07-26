@@ -13,6 +13,7 @@ description  = "Free hierarchy over events for neume: FreeHierarchy<E> recursive
 workspace = true
 
 [dependencies]
+neume-cat       = { path = "../neume-cat" }
 neume-core      = { path = "../neume-core" }
 panproto-gat    = { workspace = true }
 panproto-schema = { workspace = true }

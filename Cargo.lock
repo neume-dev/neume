@@ -1981,6 +1981,7 @@ dependencies = [
 name = "neume-hierarchy"
 version = "0.1.0"
 dependencies = [
+ "neume-cat",
  "neume-core",
  "panproto-gat",
  "panproto-schema",
