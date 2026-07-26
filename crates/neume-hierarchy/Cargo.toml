@@ -8,13 +8,15 @@ authors      = { workspace = true }
 repository   = { workspace = true }
 homepage     = { workspace = true }
 description  = "Free hierarchy over events for neume: FreeHierarchy<E> recursive tree, catamorphic folds, and reductions."
+publish      = true
+readme       = "README.md"
 
 [lints]
 workspace = true
 
 [dependencies]
-neume-cat       = { path = "../neume-cat" }
-neume-core      = { path = "../neume-core" }
+neume-cat       = { version = "0.1.0", path = "../neume-cat" }
+neume-core      = { version = "0.1.0", path = "../neume-core" }
 panproto-gat    = { workspace = true }
 panproto-schema = { workspace = true }
 serde           = { workspace = true }

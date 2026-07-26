@@ -8,12 +8,14 @@ authors      = { workspace = true }
 repository   = { workspace = true }
 homepage     = { workspace = true }
 description  = "Categorical primitives for neume: Theories, models, and Rust trait surface for Group, GroupAction, Gis, Lattice, CyclicTower, Operad, Functor, Applicative, Monad, Comonad, Coalgebra, and Colimit."
+publish      = true
+readme       = "README.md"
 
 [lints]
 workspace = true
 
 [dependencies]
-neume-core = { path = "../neume-core" }
+neume-core = { version = "0.1.0", path = "../neume-core" }
 panproto-gat = { workspace = true }
 
 [dev-dependencies]

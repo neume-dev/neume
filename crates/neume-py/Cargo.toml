@@ -8,6 +8,7 @@ authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 description = "Python bindings for the neume composition system"
+publish = false
 
 [lib]
 name = "neume"

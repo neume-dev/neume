@@ -8,6 +8,7 @@ authors      = { workspace = true }
 repository   = { workspace = true }
 homepage     = { workspace = true }
 description  = "Checked bundle construction, metadata projection, merge preservation, and recipe bridges."
+publish      = false
 
 [lints]
 workspace = true

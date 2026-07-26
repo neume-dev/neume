@@ -8,7 +8,8 @@ authors.workspace      = true
 repository.workspace   = true
 homepage.workspace     = true
 description = "Algebraic spine of neume: Event, Pattern, Voice, Section, Composition, Album."
-publish     = false
+publish     = true
+readme      = "README.md"
 
 [lints]
 workspace = true

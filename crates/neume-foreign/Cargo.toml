@@ -8,6 +8,7 @@ authors      = { workspace = true }
 repository   = { workspace = true }
 homepage     = { workspace = true }
 description  = "Foreign-DSL AST-to-AST bridges for neume: ForeignRegistry, ForeignLanguage, SchemaSummary, and bridge surface. Pulls panproto from upstream GitHub (the crates.io stub does not bundle grammar binaries) with the group-music feature enabled to register Lilypond, ABC, SuperCollider, Csound, and Tidal-mini parsers."
+publish      = false
 
 [lints]
 workspace = true

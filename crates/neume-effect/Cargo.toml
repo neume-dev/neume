@@ -8,6 +8,7 @@ authors      = { workspace = true }
 repository   = { workspace = true }
 homepage     = { workspace = true }
 description  = "A handler-parameterized free monad over panproto-gat ModelValue for composing neume effect families."
+publish      = false
 
 [lints]
 workspace = true
