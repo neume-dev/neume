@@ -15,6 +15,7 @@ pub const BUILTIN_TUNING_NAMES: &[&str] = &[
     "maqam_24edo",
     "makam_53edo",
     "sruti_22",
+    "neume_teaching_slendro_5",
     "slendro",
     "pelog",
     "ji_3_limit",
@@ -164,6 +165,7 @@ impl TuningTable {
             "maqam_24edo" | "dastgah_microtonal" => Some(Self::maqam_24edo()),
             "makam_53edo" => Some(Self::makam_53edo()),
             "sruti_22" => Some(Self::sruti_22()),
+            "neume_teaching_slendro_5" => Some(Self::neume_teaching_slendro_5()),
             "slendro" => Some(Self::slendro()),
             "pelog" => Some(Self::pelog()),
             "ji_3_limit" => Some(Self::ji_3_limit()),
@@ -209,6 +211,17 @@ impl TuningTable {
     #[must_use]
     pub fn slendro() -> Self {
         Self::from_cents(vec![0.0, 231.0, 474.0, 717.0, 955.0], 1200.0).with_name("slendro")
+    }
+
+    /// Explicitly scoped five-degree slendro teaching coordinate.
+    ///
+    /// This uses the same representative cents as [`Self::slendro`] but gives
+    /// tutorials a registry identity whose name does not imply a standard
+    /// tuning. It is not a measurement of any particular ensemble.
+    #[must_use]
+    pub fn neume_teaching_slendro_5() -> Self {
+        Self::from_cents(vec![0.0, 231.0, 474.0, 717.0, 955.0], 1200.0)
+            .with_name("neume_teaching_slendro_5")
     }
 
     /// Representative seven-degree pelog table.
@@ -287,5 +300,13 @@ mod tests {
             .collect();
         let equal_step = 1200.0 / 22.0;
         assert!(steps.iter().any(|step| (*step - equal_step).abs() > 1.0));
+    }
+
+    #[test]
+    fn scoped_slendro_name_resolves_without_claiming_a_standard() {
+        let teaching = TuningTable::named("neume_teaching_slendro_5").unwrap();
+        assert_eq!(teaching.name, "neume_teaching_slendro_5");
+        assert_eq!(teaching.cents, TuningTable::slendro().cents);
+        assert!(TuningTable::names().contains(&teaching.name.as_str()));
     }
 }
