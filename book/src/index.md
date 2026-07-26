@@ -10,6 +10,9 @@ an explicit carrier boundary: exhaustive checking of a complete finite carrier
 is a proof for that carrier, while a bounded or sampled check is evidence only
 for the assignments it enumerates.
 
+Neume is prerelease software. Its language, APIs, schemas, project formats,
+and package boundaries may change cleanly without compatibility layers.
+
 A `.neu` file is parsed by a tree-sitter grammar, walked to a typed AST, lowered to a `panproto-schema` Schema, scheduled into a `Pattern<MidiEvent>` per voice, and either rendered offline (MIDI, MusicXML, Reaper RPP, Lilypond, audio WAV) or played live by the built-in synth or any installed CLAP / VST3 plugin. The TUI hosts a session-view live runtime with track strips, scene launching, automation lanes, undo / redo, language-view switching, and strudel-style "currently playing" highlighting that follows the transport tick into the source pane.
 
 This documentation is organised by the [Diátaxis](https://diataxis.fr/) framework:
@@ -47,4 +50,7 @@ Throughout the book:
 
 ## License and contributing
 
-neume is released under the same dual MIT / Apache-2.0 licence as panproto. The repository lives at <https://github.com/aaronstevenwhite/neume>; see `CONTRIBUTING.md` there for the contribution workflow.
+Neume is available under the
+[MIT License](https://github.com/aaronstevenwhite/neume/blob/main/LICENSE).
+The repository lives at <https://github.com/aaronstevenwhite/neume>; see
+`CONTRIBUTING.md` there for the contribution workflow.

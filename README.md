@@ -172,4 +172,4 @@ compatibility facades.
 
 ## License
 
-Neume is available under the MIT License.
+Neume is available under the [MIT License](LICENSE).

@@ -4,9 +4,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const ROOT_README: &str = include_str!("../../../README.md");
+const BOOK_INDEX: &str = include_str!("../../../book/src/index.md");
 const STRUCTURAL_REFERENCE: &str = include_str!("../../../book/src/reference/structural-system.md");
 const CRATE_MAP: &str = include_str!("../../../book/src/reference/crate-map.md");
 const INSTALL_GUIDE: &str = include_str!("../../../book/src/how-to/install.md");
+const WORKSPACE_MANIFEST: &str = include_str!("../../../Cargo.toml");
+const PYTHON_METADATA: &str = include_str!("../../neume-py/pyproject.toml");
+const VSCODE_METADATA: &str = include_str!("../../../editors/vscode/package.json");
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -183,6 +187,59 @@ fn root_and_crate_readme_local_links_resolve() {
                 readme_path.display()
             );
         }
+    }
+}
+
+#[test]
+fn every_distribution_surface_declares_mit_and_prerelease_status() {
+    let root = workspace_root();
+    let license = fs::read_to_string(root.join("LICENSE")).expect("LICENSE is readable");
+    assert!(
+        license.starts_with("MIT License\n\nCopyright (c)"),
+        "LICENSE must contain the MIT license text and copyright notice"
+    );
+    assert!(
+        WORKSPACE_MANIFEST.contains("license      = \"MIT\""),
+        "Rust workspace metadata must declare MIT"
+    );
+    for (crate_name, crate_path) in workspace_crates() {
+        let manifest_path = crate_path.join("Cargo.toml");
+        let manifest = fs::read_to_string(&manifest_path)
+            .unwrap_or_else(|error| panic!("{} is unreadable: {error}", manifest_path.display()));
+        let has_mit_license = manifest.lines().any(|line| {
+            let line = line.trim();
+            line.starts_with("license") && (line.contains("workspace") || line.contains("\"MIT\""))
+        });
+        assert!(
+            has_mit_license,
+            "{crate_name} must inherit or declare the workspace MIT license"
+        );
+    }
+    assert!(
+        PYTHON_METADATA.contains("license = \"MIT\"")
+            && PYTHON_METADATA.contains("Development Status :: 2 - Pre-Alpha"),
+        "Python metadata must declare MIT and prerelease status"
+    );
+    assert!(
+        VSCODE_METADATA.contains("\"license\": \"MIT\"")
+            && VSCODE_METADATA.contains("\"preview\": true"),
+        "VS Code metadata must declare MIT and preview status"
+    );
+    assert!(
+        ROOT_README.contains("[MIT License](LICENSE)")
+            && ROOT_README.contains("**Status:** Neume is prerelease."),
+        "root README must declare MIT and prerelease status"
+    );
+    assert!(
+        BOOK_INDEX.contains("[MIT License]")
+            && BOOK_INDEX.contains("Neume is prerelease software."),
+        "book index must declare MIT and prerelease status"
+    );
+    for stale_license_claim in ["MIT / Apache-2.0", "MIT OR Apache-2.0"] {
+        assert!(
+            !ROOT_README.contains(stale_license_claim) && !BOOK_INDEX.contains(stale_license_claim),
+            "reader documentation repeats stale license claim `{stale_license_claim}`"
+        );
     }
 }
 

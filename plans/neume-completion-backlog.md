@@ -483,7 +483,7 @@ Work:
 
 ## Epic REL: Distribution and release engineering
 
-### [ ] REL-001: Establish one license contract
+### [x] REL-001: Establish one license contract
 
 Priority: P0.
 
@@ -493,6 +493,13 @@ Work:
   chooses a different clean prerelease contract.
 - Add the license file and make Rust, Python, VS Code, book, and README metadata
   agree.
+
+Evidence:
+
+- `LICENSE` contains the complete MIT license text.
+- Rust workspace metadata, Python project metadata, VS Code metadata, the
+  root README, and the book all declare MIT.
+- Python and VS Code metadata explicitly identify the prerelease status.
 
 ### [ ] REL-002: Make publishable crates package successfully
 
@@ -617,7 +624,7 @@ Work:
   activation work.
 - Remove obsolete migration language when ACT completes.
 
-### [ ] DOC-102: Resolve license and status contradictions
+### [x] DOC-102: Resolve license and status contradictions
 
 Priority: P0.
 Depends on: REL-001.
@@ -626,6 +633,13 @@ Work:
 
 - Make the book, README, manifests, Python metadata, and extension metadata
   state the same license and release status.
+
+Evidence:
+
+- The executable documentation inventory verifies the MIT claim across all
+  five metadata and documentation surfaces.
+- The root README, book, crate READMEs, Python classifier, and VS Code preview
+  flag agree that Neume is prerelease.
 
 ### [ ] DOC-103: Add machine-checked documentation inventories
 
@@ -697,4 +711,3 @@ DOC-105.
 Exit gate: a tagged prerelease can be built, tested, installed, verified, and
 documented on supported platforms without relying on an unpublished workspace
 checkout.
-

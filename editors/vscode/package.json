@@ -3,6 +3,7 @@
   "displayName": "neume",
   "description": "Language support and colour theme for the neume DSL (.neu).",
   "version": "0.1.0",
+  "preview": true,
   "publisher": "aaronstevenwhite",
   "license": "MIT",
   "repository": {

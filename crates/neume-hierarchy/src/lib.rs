@@ -73,6 +73,7 @@
 #![forbid(unsafe_code)]
 
 pub mod analytical;
+pub mod dag;
 pub mod free;
 pub mod operad;
 pub mod reductions;
@@ -84,6 +85,7 @@ pub use analytical::{
     NarmourCategory, classify_narmour, gttm_prolongational, gttm_time_span, metric_weight, narmour,
     nested_cyclic, schenker,
 };
+pub use dag::{HierarchyNodeId, SharedHierarchyDag, SharedHierarchyError, SharedHierarchyNode};
 pub use free::FreeHierarchy;
 pub use operad::{ColoredHierarchyOperad, HierarchyOperad, HierarchyOperation, OpenHierarchyError};
 pub use reductions::{
