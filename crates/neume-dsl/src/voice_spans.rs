@@ -257,10 +257,10 @@ pub fn voice_event_spans(source: &str) -> VoiceEventSpans {
 
 fn collect_voice_event_spans(node: Node<'_>, src_bytes: &[u8], out: &mut VoiceEventSpans) {
     if node.kind() == "voice_decl" {
-        if let Some((name, spans)) = voice_decl_event_spans(node, src_bytes) {
-            if !spans.is_empty() {
-                out.insert(name, spans);
-            }
+        if let Some((name, spans)) = voice_decl_event_spans(node, src_bytes)
+            && !spans.is_empty()
+        {
+            out.insert(name, spans);
         }
         // Well-formed voice_decl has no nested voice_decl; skip
         // recursion for the same reason as [`walk_for_voice_decls`].

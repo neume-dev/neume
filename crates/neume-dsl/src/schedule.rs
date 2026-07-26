@@ -2429,10 +2429,10 @@ fn apply_transform(
         transform_args.extend(frame.transform_arguments());
         if func == "mode_walk" {
             transform_args.extend(args.iter().skip(1).map(expr_to_transform_arg));
-            if args.len() < 2 {
-                if let Some(step) = named_argument(kwargs, "step") {
-                    transform_args.push(expr_to_transform_arg(step));
-                }
+            if args.len() < 2
+                && let Some(step) = named_argument(kwargs, "step")
+            {
+                transform_args.push(expr_to_transform_arg(step));
             }
         }
     } else if func == "laya" {
@@ -3929,13 +3929,13 @@ fn apply_function(
             // Single-list form: pick uniformly from list items.
             let (label, args) = stochastic_label(args, kwargs);
             let mut rng = env.draw_path("random", label, span).rng();
-            if args.len() == 1 {
-                if let Expr::ListExpr { items } = &args[0] {
-                    let count = items.len().max(1);
-                    let pick = (rng.random::<f64>() * count as f64) as usize;
-                    let pick = pick.min(count - 1);
-                    return eval_pattern_expr(&items[pick], env);
-                }
+            if args.len() == 1
+                && let Expr::ListExpr { items } = &args[0]
+            {
+                let count = items.len().max(1);
+                let pick = (rng.random::<f64>() * count as f64) as usize;
+                let pick = pick.min(count - 1);
+                return eval_pattern_expr(&items[pick], env);
             }
             // Multi-arg form: treat positional args as the choice set.
             if !args.is_empty() {
@@ -5428,12 +5428,11 @@ fn bus_channel_map(statements: &[Stmt]) -> BTreeMap<String, u8> {
             continue;
         };
         for entry in attrs {
-            if entry.key == "ch" {
-                if let crate::ast::AttrValue::Integer(n) = &entry.value {
-                    if (1..=16).contains(n) {
-                        map.insert(name.clone(), (n - 1) as u8);
-                    }
-                }
+            if entry.key == "ch"
+                && let crate::ast::AttrValue::Integer(n) = &entry.value
+                && (1..=16).contains(n)
+            {
+                map.insert(name.clone(), (n - 1) as u8);
             }
         }
     }
@@ -6386,7 +6385,7 @@ mod tests {
             "|> transition(:returning_light_expansion, :leader)\n",
         );
         let rendered = schedule(&parse(source).unwrap()).unwrap();
-        assert_eq!(rendered.bpm, 120.0);
+        assert!((rendered.bpm - 120.0).abs() < f64::EPSILON);
         assert_eq!(rendered.structural_transitions.len(), 1);
         let evidence = &rendered.structural_transitions[0];
         assert_eq!(
@@ -6413,7 +6412,7 @@ mod tests {
             .and_then(|point| point.ramp.as_ref())
             .unwrap();
         assert_eq!(ramp.target_tick, evidence.end_tick);
-        assert_eq!(ramp.target_bpm, 90.0);
+        assert!((ramp.target_bpm - 90.0).abs() < f64::EPSILON);
         assert_eq!(
             evidence.provenance.corpus_id,
             "sumarsam_temporal_density.returning_light_teaching.v1"

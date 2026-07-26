@@ -179,15 +179,14 @@ fn pitch_to_midi(token: &str) -> Result<i32, WalkError> {
     if let Some(stripped) = rest.strip_prefix('#') {
         accidental = 1;
         rest = stripped;
-    } else if let Some(stripped) = rest.strip_prefix('b') {
-        if stripped
+    } else if let Some(stripped) = rest.strip_prefix('b')
+        && stripped
             .chars()
             .next()
             .is_some_and(|c| c.is_ascii_digit() || c == '-')
-        {
-            accidental = -1;
-            rest = stripped;
-        }
+    {
+        accidental = -1;
+        rest = stripped;
     }
     let octave: i32 = if rest.is_empty() {
         4
@@ -1270,16 +1269,15 @@ fn walk_do_stmt(node: Node<'_>, source: &[u8]) -> Result<DoStmt, WalkError> {
     // `_do_stmt` is a hidden choice; named-children on the parent
     // are the actual values. We disambiguate by looking for the
     // grammar's identifying keyword field name.
-    if let Some(name_node) = node.child_by_field_name("name") {
-        if let Some(value_node) = node.child_by_field_name("value") {
-            // Could be either `let name = value` or `yield value`;
-            // the `let` form is the only one with a name field.
-            let _ = value_node;
-            return Ok(DoStmt::Let {
-                name: text(name_node, source)?.to_owned(),
-                value: walk_expr(node.child_by_field_name("value").unwrap(), source)?,
-            });
-        }
+    if let Some(name_node) = node.child_by_field_name("name")
+        && let Some(value_node) = node.child_by_field_name("value")
+    {
+        // Could be either `let name = value` or `yield value`;
+        // the `let` form is the only one with a name field.
+        return Ok(DoStmt::Let {
+            name: text(name_node, source)?.to_owned(),
+            value: walk_expr(value_node, source)?,
+        });
     }
     if let Some(value_node) = node.child_by_field_name("value") {
         // `yield value`.

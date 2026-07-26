@@ -496,10 +496,10 @@ impl<'registry> Compiler<'registry> {
         let mut diagnostics = Vec::new();
 
         for statement in &program.statements {
-            if let Stmt::UseDecl(package_use) = statement {
-                if let Err(diagnostic) = self.import(package_use) {
-                    diagnostics.push(diagnostic);
-                }
+            if let Stmt::UseDecl(package_use) = statement
+                && let Err(diagnostic) = self.import(package_use)
+            {
+                diagnostics.push(diagnostic);
             }
         }
         for statement in &program.statements {
@@ -847,21 +847,21 @@ impl<'registry> Compiler<'registry> {
         core: CoreExpr,
         span: Span,
     ) -> Result<(String, CoreExpr), CompileDiagnostic> {
-        if let Some(declared) = self.signatures.get(name) {
-            if !types_compatible(declared, &core.ty) {
-                return Err(CompileDiagnostic::new(
-                    "dsl.signature-mismatch",
-                    span,
-                    format!(
-                        "`{name}` is declared as `{declared}` but elaborates to `{}`",
-                        core.ty
-                    ),
-                )
-                .with_expanded_core(core.canonical())
-                .with_remediation(
-                    "correct the signature, constructor qualification, or transform composition",
-                ));
-            }
+        if let Some(declared) = self.signatures.get(name)
+            && !types_compatible(declared, &core.ty)
+        {
+            return Err(CompileDiagnostic::new(
+                "dsl.signature-mismatch",
+                span,
+                format!(
+                    "`{name}` is declared as `{declared}` but elaborates to `{}`",
+                    core.ty
+                ),
+            )
+            .with_expanded_core(core.canonical())
+            .with_remediation(
+                "correct the signature, constructor qualification, or transform composition",
+            ));
         }
         if self.bindings.contains_key(name) {
             return Err(CompileDiagnostic::new(
@@ -1007,16 +1007,16 @@ impl<'registry> Compiler<'registry> {
         path: &[String],
         span: Span,
     ) -> Result<CoreExpr, CompileDiagnostic> {
-        if path.len() == 1 {
-            if let Some(binding) = self.bindings.get(&path[0]) {
-                return Ok(self.node(
-                    span,
-                    binding.ty.clone(),
-                    BTreeSet::new(),
-                    CoreForm::Reference(path[0].clone()),
-                    binding.core.as_ref().and_then(|core| core.value.clone()),
-                ));
-            }
+        if path.len() == 1
+            && let Some(binding) = self.bindings.get(&path[0])
+        {
+            return Ok(self.node(
+                span,
+                binding.ty.clone(),
+                BTreeSet::new(),
+                CoreForm::Reference(path[0].clone()),
+                binding.core.as_ref().and_then(|core| core.value.clone()),
+            ));
         }
         let component = self.resolve_component(path, span)?;
         let (ty, effects) = component_type(&component);
@@ -1584,30 +1584,30 @@ impl<'registry> Compiler<'registry> {
             })
             .transpose()?;
         let (available_theories, available_models) = component_contexts(&value);
-        if let Some(theory) = &theory {
-            if !available_theories.iter().any(|item| item == theory) {
-                return Err(CompileDiagnostic::new(
-                    "dsl.context-theory-not-applicable",
-                    span,
-                    format!("theory `{theory}` is not provided by the expression's packages"),
-                )
-                .with_applicability(format!(
-                    "available theories: {}",
-                    available_theories.join(", ")
-                ))
-                .with_remediation("select one of the expanded theory identities"));
-            }
+        if let Some(theory) = &theory
+            && !available_theories.iter().any(|item| item == theory)
+        {
+            return Err(CompileDiagnostic::new(
+                "dsl.context-theory-not-applicable",
+                span,
+                format!("theory `{theory}` is not provided by the expression's packages"),
+            )
+            .with_applicability(format!(
+                "available theories: {}",
+                available_theories.join(", ")
+            ))
+            .with_remediation("select one of the expanded theory identities"));
         }
-        if let Some(model) = &model {
-            if !available_models.iter().any(|item| item == model) {
-                return Err(CompileDiagnostic::new(
-                    "dsl.context-model-not-applicable",
-                    span,
-                    format!("model `{model}` is not provided by the expression's packages"),
-                )
-                .with_applicability(format!("available models: {}", available_models.join(", ")))
-                .with_remediation("select one of the expanded model identities"));
-            }
+        if let Some(model) = &model
+            && !available_models.iter().any(|item| item == model)
+        {
+            return Err(CompileDiagnostic::new(
+                "dsl.context-model-not-applicable",
+                span,
+                format!("model `{model}` is not provided by the expression's packages"),
+            )
+            .with_applicability(format!("available models: {}", available_models.join(", ")))
+            .with_remediation("select one of the expanded model identities"));
         }
         let ty = value.ty.clone();
         let effects = value.effects.clone();

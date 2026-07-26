@@ -406,11 +406,10 @@ impl Handler for DslKernelHandler<'_> {
                 handler,
                 ..
             } = stmt
+                && k == &kind
             {
-                if k == &kind {
-                    found = Some((k.as_str(), state.as_slice(), handler.as_slice()));
-                    break;
-                }
+                found = Some((k.as_str(), state.as_slice(), handler.as_slice()));
+                break;
             }
         }
         let (k, state, handler) = found.ok_or_else(|| {
