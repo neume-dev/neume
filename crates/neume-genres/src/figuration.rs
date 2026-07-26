@@ -196,7 +196,7 @@ mod tests {
     struct C7;
 
     impl HarmonicContext for C7 {
-        fn name(&self) -> &str {
+        fn name(&self) -> &'static str {
             "C7"
         }
 
