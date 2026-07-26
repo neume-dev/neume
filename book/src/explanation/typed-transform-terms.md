@@ -280,6 +280,8 @@ Implemented now:
 - context-bound, tamper-evident trace and realization carriers;
 - concise and expanded explanations for evaluated and persisted results;
 - entity-to-trace indexing with explicit lookup diagnostics;
+- command-line abstract, analysis, candidate, selected-path, cost,
+  provenance, and entity-level explanation views;
 - strict Panproto schemas and round-trip codecs for transform declarations,
   expressions, terms, and traces; and
 - structural diffs through realization requests.
@@ -290,7 +292,6 @@ Pending:
 - remaining carrier-specific generic-family adapters;
 - package primitive registration for every package slice;
 - scheduler consumption of typed operations rather than legacy text dispatch;
-- command-line presentation of the explanation API; and
 - end-to-end execution from a term to realized and materialized output.
 
 ## See also

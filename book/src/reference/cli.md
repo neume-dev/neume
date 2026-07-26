@@ -94,6 +94,38 @@ neume expand examples/book/balinese/01-polos-sangsih.neu
 
 `expand` is an inspection tool, not the preferred authoring surface.
 
+### `neume inspect [--detail concise|expanded] VIEW FILE`
+
+Reads a canonical JSON artifact from `FILE` (or `-` for standard input) and
+prints a structure-aware view. `VIEW` is one of:
+
+| View | Canonical carrier | Principal questions |
+| --- | --- | --- |
+| `abstract` | `MusicalDiagram` | Which stable entities and relations constitute this structure? |
+| `analysis` | `Analysis` | Which context, region, frame, package, and sources support this reading? |
+| `candidate` | `GeneratedCandidate` | Which hard rules passed and what local costs remain? |
+| `selected-path` | `RealizationSearchResult` | Which globally optimized candidate path was selected? |
+| `cost` | `RealizationSearchResult` | Which exact local and global costs determined the result? |
+| `provenance` | `RealizationResult` | Which package, transform, correspondence, and decisions produced the concrete entities? |
+
+Examples:
+
+```text
+neume inspect abstract diagram.json
+neume inspect analysis analysis.json --detail expanded
+neume inspect selected-path search.json --detail expanded
+neume inspect cost search.json
+neume inspect provenance result.json --entity entity1:...
+```
+
+The `--entity` provenance query explains a concrete entity through the
+canonical transform trace index. It can expose one-to-many correspondence
+(including doublings), substitutions, package evidence, source context,
+request/step identities, and structural provenance. Unknown entity identities
+fail explicitly. Expanded mode shows complete payloads, relations,
+requirements, exact diagnostics, and evidence fields; concise mode keeps stable
+identities and principal decisions.
+
 ### `neume play FILE [OPTIONS]`
 
 Loads the file, builds a live runtime, opens the default audio output via cpal, and pumps audio. Supports `--bpm`, `--no-synth`, `--output PATH`, `--seconds N`, `--list-devices`, `--scene NAME`, `--loop`, `--no-loop`, `--click`, `--no-click`, `--count-in N`. Audition mode (Arrangement / Session / Audition) is auto-detected from the file.

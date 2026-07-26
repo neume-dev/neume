@@ -593,7 +593,7 @@ Acceptance:
 - Focused edits preserve unrelated structure and stable identities.
 - Get/put-style laws are tested where the optic is bidirectional.
 
-### [-] TRN-005 — Implement transform derivation and explanation
+### [x] TRN-005 — Implement transform derivation and explanation
 
 Priority: P1.
 Depends on: TRN-002, STR-006.
@@ -607,13 +607,6 @@ Acceptance:
 
 - `inspect` can explain an output entity back to source and transform steps.
 - Equivalent renderings with different derivations remain distinguishable.
-
-Progress:
-
-- Runtime and persisted explanations now have concise and expanded modes,
-  entity-to-trace indexing, explicit source-context identity, and
-  tamper-evident Panproto round trips.
-- The remaining work is the `neume inspect` presentation tracked by UX-001.
 
 ### [-] TRN-006 — Register generic transformation families
 
@@ -1237,7 +1230,7 @@ Acceptance:
 
 ## Epic UX — Composer-facing tools
 
-### [ ] UX-001 — Add structure and derivation inspection commands
+### [x] UX-001 — Add structure and derivation inspection commands
 
 Priority: P1.
 Depends on: TRN-005, RZN-001.
