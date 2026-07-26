@@ -337,19 +337,28 @@ pub fn render_selected_path(result: &RealizationSearchResult, detail: InspectDet
         exact_cost(result.total_cost())
     );
     for (position, selected) in result.selected().iter().enumerate() {
-        let derivation = &result.derivation()[position];
-        let _ = writeln!(
-            out,
-            "position {} request={} generator={} candidate={} diagram={} correspondence={}",
-            derivation.position(),
-            derivation.request_id(),
-            derivation.generator().as_str(),
-            selected.id(),
-            derivation.concrete_diagram_id(),
-            derivation.abstract_correspondence_id()
-        );
-        if let Some(incoming) = derivation.incoming_correspondence_id() {
-            let _ = writeln!(out, "  incoming={incoming}");
+        if let Some(derivation) = result.derivation().get(position) {
+            let _ = writeln!(
+                out,
+                "position {} request={} generator={} candidate={} diagram={} correspondence={}",
+                derivation.position(),
+                derivation.request_id(),
+                derivation.generator().as_str(),
+                selected.id(),
+                derivation.concrete_diagram_id(),
+                derivation.abstract_correspondence_id()
+            );
+            if let Some(incoming) = derivation.incoming_correspondence_id() {
+                let _ = writeln!(out, "  incoming={incoming}");
+            }
+        } else {
+            let _ = writeln!(
+                out,
+                "position {position} request={} generator={} candidate={} missing-derivation",
+                selected.request_id(),
+                selected.candidate().generator().as_str(),
+                selected.id()
+            );
         }
         if detail == InspectDetail::Expanded {
             for cost in selected.local_costs() {
@@ -461,35 +470,29 @@ pub fn render_provenance(
         .map(|derivation| derivation.trace().clone())
         .collect::<Vec<_>>();
     let index = TransformTraceIndex::new(&transform_traces)?;
-    match entity {
-        Some(entity_id) => {
-            let concrete_trace = result
-                .traces()
-                .iter()
-                .find(|trace| trace.concrete_entity_id() == entity_id)
-                .ok_or(TransformExplanationError::UnknownOutputEntity { entity_id })?;
-            render_entity_origin(&mut out, result, concrete_trace);
-            render_transform_explanation(
-                &mut out,
-                &index.explain_entity(entity_id, detail.into())?,
-            );
-        }
-        None => {
-            let _ = writeln!(
-                out,
-                "derivation-nodes={} concrete-origins={} assignments={}",
-                result.derivation().len(),
-                result.traces().len(),
-                result.assignments().len()
-            );
-            for trace in result.traces() {
-                render_entity_origin(&mut out, result, trace);
-                if detail == InspectDetail::Expanded {
-                    render_transform_explanation(
-                        &mut out,
-                        &index.explain_entity(trace.concrete_entity_id(), detail.into())?,
-                    );
-                }
+    if let Some(entity_id) = entity {
+        let concrete_trace = result
+            .traces()
+            .iter()
+            .find(|trace| trace.concrete_entity_id() == entity_id)
+            .ok_or(TransformExplanationError::UnknownOutputEntity { entity_id })?;
+        render_entity_origin(&mut out, result, concrete_trace, detail);
+        render_transform_explanation(&mut out, &index.explain_entity(entity_id, detail.into())?);
+    } else {
+        let _ = writeln!(
+            out,
+            "derivation-nodes={} concrete-origins={} assignments={}",
+            result.derivation().len(),
+            result.traces().len(),
+            result.assignments().len()
+        );
+        for trace in result.traces() {
+            render_entity_origin(&mut out, result, trace, detail);
+            if detail == InspectDetail::Expanded {
+                render_transform_explanation(
+                    &mut out,
+                    &index.explain_entity(trace.concrete_entity_id(), detail.into())?,
+                );
             }
         }
     }
@@ -500,6 +503,7 @@ fn render_entity_origin(
     out: &mut String,
     result: &RealizationResult,
     trace: &neume_realize::ConcreteEntityTrace,
+    detail: InspectDetail,
 ) {
     let entity_id = trace.concrete_entity_id();
     let _ = writeln!(out, "entity {entity_id}");
@@ -524,6 +528,18 @@ fn render_entity_origin(
         trace.derivation_node_id(),
         trace.transform_step_id()
     );
+    for source in trace.abstract_sources() {
+        let targets = result
+            .correspondence()
+            .branches()
+            .iter()
+            .filter(|branch| branch.source() == *source)
+            .map(neume_realize::CorrespondenceBranch::target)
+            .collect::<Vec<_>>();
+        if targets.len() > 1 {
+            let _ = writeln!(out, "  one-to-many source={source} targets={targets:?}");
+        }
+    }
     for assignment in result
         .assignments()
         .iter()
@@ -535,6 +551,25 @@ fn render_entity_origin(
             assignment.role().as_str(),
             payload(assignment.value())
         );
+    }
+    if detail == InspectDetail::Expanded {
+        if let Some(derivation) = result
+            .derivation()
+            .iter()
+            .find(|derivation| derivation.id() == trace.derivation_node_id())
+        {
+            let _ = writeln!(
+                out,
+                "  derivation decisions={}",
+                payload(derivation.decisions())
+            );
+            let _ = writeln!(
+                out,
+                "  transform evidence={}",
+                payload(derivation.trace().evidence())
+            );
+            render_structural_provenance(out, derivation.provenance(), "  derivation");
+        }
     }
 }
 
