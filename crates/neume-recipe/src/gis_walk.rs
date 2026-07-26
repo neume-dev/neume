@@ -2,7 +2,7 @@
 //!
 //! `neume-stoch` owns the walk engine and its minimal object-safe translation
 //! interface. This module wires that interface to the existing recipe
-//! fibration's [`DynGis`] objects without introducing a dependency from the
+//! bundle-section merge's [`DynGis`] objects without introducing a dependency from the
 //! stochastic substrate back to the registry.
 
 use std::sync::Arc;

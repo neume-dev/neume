@@ -1,31 +1,30 @@
-//! A non-trivial fibration where `Genre = RecipeName` and
+//! A non-trivial string-modulus bundle-section merge.
 //! `Bundle = (RecipeName, Modulus)`.
 //!
-//! Models the simplest real fibration over neume Genre: a pitch recipe is
+//! Models the simplest real bundle-section merge over neume Genre: a pitch recipe is
 //! a string name (`"12tet"`, `"sruti_22"`, etc.); the bundle is the
 //! name plus the resolved cyclic-group modulus (`12`, `22`, ...). The lift
 //! is a pure function on names; the projection is the first projection; the
-//! pushout on Genres is lex-max on names; the pushout on Bundles must be
-//! consistent with the Genre pushout under `lift`.
+//! merge on Genres is lex-max on names; the merge on Bundles must be
+//! consistent with the Genre merge under `lift`.
 //!
-//! For `check_model` to certify `colimit_preservation` universally, the
-//! bundle pushout *must* be defined as
+//! For `check_model` to certify `merge_preservation` universally, the
+//! bundle merge *must* be defined as
 //!
 //! ```text
-//! pushout_bundle((n1, _), (n2, _)) = lift(pushout_genre(n1, n2))
+//! merge_bundle((n1, _), (n2, _)) = lift(merge_genre(n1, n2))
 //! ```
 //!
-//! i.e. the bundle pushout simply re-lifts the Genre pushout. This forces
-//! the fibration to be *cartesian-closed*: bundles are determined by their
-//! projection, and any other choice would violate `colimit_preservation`.
-//! The carrier we test against is closed under both pushouts because both
-//! pushouts pick a *carrier element* by name lookup.
+//! In this instance, bundle identity is determined by the projected recipe
+//! name and its registered modulus. The complete registered carriers are
+//! closed under both merges because lexicographic maximum selects an existing
+//! recipe name.
 
-use crate::laws::FibrationValueRoundTrip;
+use crate::laws::BundleSectionMerge;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// The registry of recipe-name → modulus. In the real fibration this
+/// The registry of recipe-name → modulus. In the real bundle-section merge this
 /// comes from `neume-cat::instances::{TwelveTet, ...}`; here we hard-code
 /// a small table for `check_model` purposes.
 fn registry() -> &'static HashMap<&'static str, u32> {
@@ -46,11 +45,11 @@ pub type RecipeName = String;
 /// (name, modulus) pair (the `Bundle` carrier).
 pub type ResolvedRecipe = (String, u32);
 
-/// Marker type for the string-modulus fibration.
+/// Marker type for the string-modulus bundle-section merge.
 #[derive(Debug, Default, Clone, Copy)]
-pub struct StringModulusFibration;
+pub struct StringModulusSectionMerge;
 
-impl FibrationValueRoundTrip for StringModulusFibration {
+impl BundleSectionMerge for StringModulusSectionMerge {
     type Genre = RecipeName;
     type Bundle = ResolvedRecipe;
     type LiftError = std::convert::Infallible;
@@ -111,20 +110,18 @@ impl FibrationValueRoundTrip for StringModulusFibration {
         b.0.clone()
     }
 
-    /// Genre pushout: lex-max on name strings. This is associative,
-    /// commutative, idempotent (which the bundled Pushout3 axioms require
-    /// implicitly).
-    fn pushout_genre(a: &Self::Genre, b: &Self::Genre) -> Self::Genre {
+    /// Genre merge: lexicographic maximum on recipe names.
+    fn merge_genre(a: &Self::Genre, b: &Self::Genre) -> Self::Genre {
         if a >= b { a.clone() } else { b.clone() }
     }
 
-    /// Bundle pushout: re-lift after Genre pushout. This is the unique
-    /// definition that satisfies `colimit_preservation`; any other choice
+    /// Bundle merge: re-lift after Genre merge. This is the unique
+    /// definition that satisfies `merge_preservation`; any other choice
     /// (e.g. componentwise max on the i64 modulus) violates the axiom
     /// whenever the picked Genre's registered modulus differs from
     /// `max(m1, m2)`.
-    fn pushout_bundle(a: &Self::Bundle, b: &Self::Bundle) -> Self::Bundle {
-        Self::lift(&Self::pushout_genre(&a.0, &b.0)).unwrap()
+    fn merge_bundle(a: &Self::Bundle, b: &Self::Bundle) -> Self::Bundle {
+        Self::lift(&Self::merge_genre(&a.0, &b.0)).unwrap()
     }
 }
 
@@ -154,32 +151,41 @@ mod tests {
 
     #[test]
     fn lift_returns_known_modulus() {
-        assert_eq!(StringModulusFibration::lift(&"12tet".into()).unwrap().1, 12);
         assert_eq!(
-            StringModulusFibration::lift(&"sruti_22".into()).unwrap().1,
+            StringModulusSectionMerge::lift(&"12tet".into()).unwrap().1,
+            12
+        );
+        assert_eq!(
+            StringModulusSectionMerge::lift(&"sruti_22".into())
+                .unwrap()
+                .1,
             0
         ); // unregistered
-        assert_eq!(StringModulusFibration::lift(&"22edo".into()).unwrap().1, 22);
+        assert_eq!(
+            StringModulusSectionMerge::lift(&"22edo".into()).unwrap().1,
+            22
+        );
     }
 
     #[test]
-    fn round_trip_holds_on_registered_names() {
+    fn section_retraction_holds_on_registered_names() {
         for name in registered_names() {
-            let bundle = StringModulusFibration::lift(&name).unwrap();
-            assert_eq!(StringModulusFibration::project(&bundle), name);
+            let bundle = StringModulusSectionMerge::lift(&name).unwrap();
+            assert_eq!(StringModulusSectionMerge::project(&bundle), name);
         }
     }
 
     #[test]
-    fn pushout_bundle_is_lift_of_genre_pushout() {
+    fn merge_bundle_is_lift_of_merged_genre() {
         for n1 in registered_names() {
             for n2 in registered_names() {
-                let b1 = StringModulusFibration::lift(&n1).unwrap();
-                let b2 = StringModulusFibration::lift(&n2).unwrap();
-                let lhs = StringModulusFibration::pushout_bundle(&b1, &b2);
-                let rhs =
-                    StringModulusFibration::lift(&StringModulusFibration::pushout_genre(&n1, &n2))
-                        .unwrap();
+                let b1 = StringModulusSectionMerge::lift(&n1).unwrap();
+                let b2 = StringModulusSectionMerge::lift(&n2).unwrap();
+                let lhs = StringModulusSectionMerge::merge_bundle(&b1, &b2);
+                let rhs = StringModulusSectionMerge::lift(&StringModulusSectionMerge::merge_genre(
+                    &n1, &n2,
+                ))
+                .unwrap();
                 assert_eq!(lhs, rhs);
             }
         }

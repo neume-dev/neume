@@ -1,4 +1,4 @@
-//! The multi-axis neume-Genre fibration.
+//! The multi-axis neume-Genre bundle-section merge.
 //!
 //! Three axes wired end-to-end:
 //!
@@ -9,18 +9,17 @@
 //! | space | `Arc<dyn DynAbelianGroup>`  | `ji_3_limit`, `ji_5_limit`                                                |
 //!
 //! Genre is a triple of optional recipe names; `None` denotes an
-//! unconstrained axis. The pushout is componentwise lex-max with `None`
+//! unconstrained axis. The merge is componentwise lex-max with `None`
 //! as the two-sided identity (`None ∨ x = x ∨ None = x`,
 //! `Some(a) ∨ Some(b) = Some(max(a, b))`), which makes the per-axis
-//! algebra a `Pushout3` instance: idempotent, identity-respecting,
-//! commutative.
+//! merge idempotent, identity-respecting, and commutative.
 //!
 //! The bundle is the componentwise lift: `lift(g).pitch = g.pitch.map(lift_pitch)`,
 //! `lift(g).rhythm = g.rhythm.map(lift_rhythm)`, etc. Project is the
-//! componentwise inverse. `colimit_preservation` holds because lift
-//! commutes with the per-axis pushout (each axis is independently a
-//! `StringModulusFibration`-style instance), and the multi-axis Genre
-//! pushout is the product of the per-axis pushouts.
+//! componentwise inverse. `merge_preservation` holds because lift
+//! commutes with the per-axis merge (each axis is independently a
+//! `StringModulusSectionMerge`-style instance), and the multi-axis Genre
+//! merge is componentwise.
 //!
 //! Additional axes (form, motif, interaction, timbre, control, groove)
 //! follow the same template once their bundled `neume-cat` instances
@@ -33,7 +32,7 @@ use crate::dyn_traits::{
     AbelianGroupAdapter, CyclicTowerAdapter, DynAbelianGroup, DynCyclicTower, DynGis, DynTuning,
     GisAdapter, tuning_for_gis,
 };
-use crate::laws::FibrationValueRoundTrip;
+use crate::laws::BundleSectionMerge;
 use neume_cat::instances::cyclic_tower2::CyclicTower2;
 use neume_cat::instances::free_abelian::FreeAbelian;
 use neume_cat::instances::n_edo::PitchClassN;
@@ -127,7 +126,7 @@ fn bundle_fingerprint(bundle: &NeumeBundle) -> panproto_gat::ModelValue {
 
 // -- Per-axis lift functions --------------------------------------------------
 
-/// A named recipe could not be resolved on one of the fibration axes.
+/// A named recipe could not be resolved on one of the bundle-section merge axes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnknownRecipe {
     /// Axis whose registry was consulted.
@@ -206,9 +205,9 @@ pub fn resolve_space_group(name: &str) -> Result<Arc<dyn DynAbelianGroup>, Unkno
     Ok(space)
 }
 
-// -- Per-axis pushout (axiomatised as Pushout3 with None as identity) --------
+// -- Per-axis merge with None as identity -----------------------------------
 
-fn pushout_opt<T: Ord + Clone>(a: &Option<T>, b: &Option<T>) -> Option<T> {
+fn merge_option<T: Ord + Clone>(a: &Option<T>, b: &Option<T>) -> Option<T> {
     match (a, b) {
         (None, x) | (x, None) => x.clone(),
         (Some(x), Some(y)) => Some(if x >= y { x.clone() } else { y.clone() }),
@@ -266,15 +265,15 @@ pub fn registered_genres() -> Vec<NeumeGenre> {
 pub fn registered_bundles() -> Vec<NeumeBundle> {
     registered_genres()
         .into_iter()
-        .map(|g| NeumeGenreFibration::lift(&g).expect("registered genre"))
+        .map(|g| NeumeGenreSectionMerge::lift(&g).expect("registered genre"))
         .collect()
 }
 
-/// Marker for the multi-axis neume Genre fibration.
+/// Marker for the multi-axis neume Genre bundle-section merge.
 #[derive(Debug, Default, Clone, Copy)]
-pub struct NeumeGenreFibration;
+pub struct NeumeGenreSectionMerge;
 
-impl FibrationValueRoundTrip for NeumeGenreFibration {
+impl BundleSectionMerge for NeumeGenreSectionMerge {
     type Genre = NeumeGenre;
     type Bundle = NeumeBundle;
     type LiftError = UnknownRecipe;
@@ -354,22 +353,22 @@ impl FibrationValueRoundTrip for NeumeGenreFibration {
         b.genre.clone()
     }
 
-    fn pushout_genre(a: &Self::Genre, b: &Self::Genre) -> Self::Genre {
+    fn merge_genre(a: &Self::Genre, b: &Self::Genre) -> Self::Genre {
         NeumeGenre {
-            pitch: pushout_opt(&a.pitch, &b.pitch),
-            rhythm: pushout_opt(&a.rhythm, &b.rhythm),
-            space: pushout_opt(&a.space, &b.space),
+            pitch: merge_option(&a.pitch, &b.pitch),
+            rhythm: merge_option(&a.rhythm, &b.rhythm),
+            space: merge_option(&a.space, &b.space),
         }
     }
 
-    fn pushout_bundle(a: &Self::Bundle, b: &Self::Bundle) -> Self::Bundle {
-        Self::lift(&Self::pushout_genre(&a.genre, &b.genre))
-            .expect("pushout of registered bundles remains registered")
+    fn merge_bundle(a: &Self::Bundle, b: &Self::Bundle) -> Self::Bundle {
+        Self::lift(&Self::merge_genre(&a.genre, &b.genre))
+            .expect("merge of registered bundles remains registered")
     }
 }
 
 // ============================================================================
-// Bridge integration: surface the cross-recipe translations the pushout
+// Bridge integration: surface the cross-recipe translations the merge
 // implicitly chooses.
 // ============================================================================
 
@@ -391,7 +390,7 @@ pub enum AxisBridge {
         axis: &'static str,
         /// Source recipe name (the one being translated).
         src_recipe: String,
-        /// Destination recipe name (the pushout winner).
+        /// Destination recipe name (the merge winner).
         dst_recipe: String,
         /// The registered bridge.
         bridge: Arc<RecipeBridge>,
@@ -473,7 +472,7 @@ impl AxisBridge {
     }
 }
 
-/// The full per-axis cross-recipe translation set for a pushout.
+/// The full per-axis cross-recipe translation set for a merge.
 #[derive(Debug, Clone)]
 pub struct NeumeAxisBridges {
     /// Pitch-axis bridge.
@@ -539,9 +538,9 @@ fn axis_bridge(
     }
 }
 
-impl NeumeGenreFibration {
+impl NeumeGenreSectionMerge {
     /// Return the per-axis cross-recipe bridges needed to translate `src`'s
-    /// content into the recipe that wins the pushout with `dst`. Calls
+    /// content into the recipe that wins the merge with `dst`. Calls
     /// `axis_bridge` per axis; each entry is `Identity`, `Bridge`, or
     /// `Missing`.
     ///
@@ -554,12 +553,12 @@ impl NeumeGenreFibration {
         dst: &NeumeGenre,
         registry: &BridgeRegistry,
     ) -> NeumeAxisBridges {
-        // The pushout winner per axis dictates the dst we bridge to.
-        let pushout = Self::pushout_genre(src, dst);
+        // The merge winner per axis dictates the dst we bridge to.
+        let merge = Self::merge_genre(src, dst);
         NeumeAxisBridges {
-            pitch: axis_bridge("pitch", &src.pitch, &pushout.pitch, registry),
-            rhythm: axis_bridge("rhythm", &src.rhythm, &pushout.rhythm, registry),
-            space: axis_bridge("space", &src.space, &pushout.space, registry),
+            pitch: axis_bridge("pitch", &src.pitch, &merge.pitch, registry),
+            rhythm: axis_bridge("rhythm", &src.rhythm, &merge.rhythm, registry),
+            space: axis_bridge("space", &src.space, &merge.space, registry),
         }
     }
 }
@@ -577,8 +576,8 @@ mod tests {
     #[test]
     fn lift_then_project_is_identity_for_every_registered_genre() {
         for g in registered_genres() {
-            let bundle = NeumeGenreFibration::lift(&g).unwrap();
-            assert_eq!(NeumeGenreFibration::project(&bundle), g);
+            let bundle = NeumeGenreSectionMerge::lift(&g).unwrap();
+            assert_eq!(NeumeGenreSectionMerge::project(&bundle), g);
         }
     }
 
@@ -590,7 +589,7 @@ mod tests {
             space: None,
         };
         assert_eq!(
-            NeumeGenreFibration::lift(&genre),
+            NeumeGenreSectionMerge::lift(&genre),
             Err(UnknownRecipe {
                 axis: "pitch",
                 name: "not_registered".into(),
@@ -605,20 +604,20 @@ mod tests {
             rhythm: None,
             space: None,
         };
-        let expected = NeumeGenreFibration::lift(&genre).unwrap();
+        let expected = NeumeGenreSectionMerge::lift(&genre).unwrap();
         let mut broken = expected.clone();
         broken.pitch = Some(lift_pitch("24edo").unwrap());
 
         assert_ne!(broken, expected);
-        let encoded = NeumeGenreFibration::bundle_to_value(&broken);
+        let encoded = NeumeGenreSectionMerge::bundle_to_value(&broken);
         assert!(
-            NeumeGenreFibration::bundle_from_value(&encoded).is_err(),
+            NeumeGenreSectionMerge::bundle_from_value(&encoded).is_err(),
             "carrier mutation must not certify through genre-only encoding"
         );
     }
 
     #[test]
-    fn pushout_is_componentwise_and_axis_independent() {
+    fn merge_is_componentwise_and_axis_independent() {
         let g_pitch_only = NeumeGenre {
             pitch: Some("12tet".into()),
             rhythm: None,
@@ -634,8 +633,8 @@ mod tests {
             rhythm: None,
             space: Some("ji_5_limit".into()),
         };
-        let combined = NeumeGenreFibration::pushout_genre(
-            &NeumeGenreFibration::pushout_genre(&g_pitch_only, &g_rhythm_only),
+        let combined = NeumeGenreSectionMerge::merge_genre(
+            &NeumeGenreSectionMerge::merge_genre(&g_pitch_only, &g_rhythm_only),
             &g_space_only,
         );
         assert_eq!(combined.pitch.as_deref(), Some("12tet"));
@@ -644,7 +643,7 @@ mod tests {
     }
 
     #[test]
-    fn pushout_bundle_is_lift_of_genre_pushout() {
+    fn merge_bundle_is_lift_of_merged_genre() {
         let genres = registered_genres();
         // Spot-check a representative sample (full carrier is 75 × 75 = 5625
         // pairs; check_model_with_options handles the full enumeration in the
@@ -658,13 +657,14 @@ mod tests {
         ];
         for a in sample {
             for b in sample {
-                let bundle_pushout = NeumeGenreFibration::pushout_bundle(
-                    &NeumeGenreFibration::lift(a).unwrap(),
-                    &NeumeGenreFibration::lift(b).unwrap(),
+                let merged_bundle = NeumeGenreSectionMerge::merge_bundle(
+                    &NeumeGenreSectionMerge::lift(a).unwrap(),
+                    &NeumeGenreSectionMerge::lift(b).unwrap(),
                 );
-                let genre_pushout =
-                    NeumeGenreFibration::lift(&NeumeGenreFibration::pushout_genre(a, b)).unwrap();
-                assert_eq!(bundle_pushout, genre_pushout);
+                let merged_genre =
+                    NeumeGenreSectionMerge::lift(&NeumeGenreSectionMerge::merge_genre(a, b))
+                        .unwrap();
+                assert_eq!(merged_bundle, merged_genre);
             }
         }
     }
@@ -677,7 +677,7 @@ mod tests {
                 rhythm: None,
                 space: None,
             };
-            let b = NeumeGenreFibration::lift(&g).unwrap();
+            let b = NeumeGenreSectionMerge::lift(&g).unwrap();
             let pitch = b.pitch.as_ref().expect("pitch resolved");
             assert_eq!(pitch.name(), name);
             // Round-trip on a sample pair.
@@ -703,7 +703,7 @@ mod tests {
                 rhythm: Some((*name).into()),
                 space: None,
             };
-            let b = NeumeGenreFibration::lift(&g).unwrap();
+            let b = NeumeGenreSectionMerge::lift(&g).unwrap();
             let rhythm = b.rhythm.as_ref().expect("rhythm resolved");
             assert_eq!(rhythm.name(), *name);
             assert_eq!(rhythm.depth(), 2);
@@ -720,7 +720,7 @@ mod tests {
             rhythm: Some("teental".into()),
             space: None,
         };
-        let bridges = NeumeGenreFibration::axis_bridges(&g, &g, &registry);
+        let bridges = NeumeGenreSectionMerge::axis_bridges(&g, &g, &registry);
         assert!(bridges.is_identity());
         assert!(bridges.is_exact());
         assert_eq!(bridges.total_complement(), 0);
@@ -742,7 +742,7 @@ mod tests {
             rhythm: None,
             space: None,
         };
-        let bridges = NeumeGenreFibration::axis_bridges(&src, &dst, &registry);
+        let bridges = NeumeGenreSectionMerge::axis_bridges(&src, &dst, &registry);
         match &bridges.pitch {
             AxisBridge::Bridge {
                 src_recipe,
@@ -776,7 +776,7 @@ mod tests {
             rhythm: None,
             space: None,
         };
-        let bridges = NeumeGenreFibration::axis_bridges(&src, &dst, &registry);
+        let bridges = NeumeGenreSectionMerge::axis_bridges(&src, &dst, &registry);
         match &bridges.pitch {
             AxisBridge::Bridge {
                 src_recipe,
@@ -808,7 +808,7 @@ mod tests {
             rhythm: None,
             space: None,
         };
-        let bridges = NeumeGenreFibration::axis_bridges(&src, &dst, &registry);
+        let bridges = NeumeGenreSectionMerge::axis_bridges(&src, &dst, &registry);
         // Winner is "24edo" (lex). src "19edo" needs to
         // bridge to "24edo", and no such bridge is registered.
         assert!(matches!(bridges.pitch, AxisBridge::Missing { .. }));
@@ -829,8 +829,8 @@ mod tests {
             rhythm: Some("teental".into()),
             space: None,
         };
-        let bridges = NeumeGenreFibration::axis_bridges(&src, &dst, &registry);
-        // Pushout: pitch="12tet", rhythm="teental", space=None.
+        let bridges = NeumeGenreSectionMerge::axis_bridges(&src, &dst, &registry);
+        // Merge: pitch="12tet", rhythm="teental", space=None.
         // src.pitch matches winner ⇒ Identity. src.rhythm None ⇒ Identity.
         // src.space None ⇒ Identity.
         assert!(bridges.is_identity());
@@ -844,7 +844,7 @@ mod tests {
             rhythm: None,
             space: Some("ji_3_limit".into()),
         };
-        let b = NeumeGenreFibration::lift(&g).unwrap();
+        let b = NeumeGenreSectionMerge::lift(&g).unwrap();
         let space = b.space.as_ref().expect("space resolved");
         assert_eq!(space.name(), "ji_3_limit");
         assert_eq!(space.generators().len(), 2);
@@ -855,7 +855,7 @@ mod tests {
             rhythm: None,
             space: Some("ji_5_limit".into()),
         };
-        let b = NeumeGenreFibration::lift(&g).unwrap();
+        let b = NeumeGenreSectionMerge::lift(&g).unwrap();
         let space = b.space.as_ref().expect("space resolved");
         assert_eq!(space.generators().len(), 3);
 

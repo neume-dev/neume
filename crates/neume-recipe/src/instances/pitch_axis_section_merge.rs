@@ -1,6 +1,6 @@
-//! The single-axis (pitch) fibration over neume recipe names.
+//! The pitch-axis bundle-section merge over neume recipe names.
 //!
-//! This is the *first concrete* fibration where the bundle field is a real
+//! This is the *first concrete* bundle-section merge where the bundle field is a real
 //! `Arc<dyn DynGis>` resolved against the bundled `neume-cat` instances.
 //! It supports equal-divided and just-intonation recipe names:
 //!
@@ -13,23 +13,20 @@
 //! | `ji_3_limit`       | `PitchClassN<7>` over `Z7`      | 7       |
 //! | `ji_5_limit`       | `PitchClassN<7>` over `Z7`      | 7       |
 //!
-//! The pushout on Genre is lexicographic max on names (associative,
-//! commutative, idempotent: the smallest set of properties the
-//! `Pushout3` axioms require implicitly). The pushout on Bundle is
-//! `lift ∘ pushout_genre`, the unique definition `colimit_preservation`
-//! admits.
+//! The merge on Genre is lexicographic maximum on names. The bundle merge is
+//! `lift ∘ merge_genre`, as required by `merge_preservation`.
 //!
 //! `Bundle` carries the pitch-axis dynamic traits resolved by the
-//! registry; lift, project, and pushout operate on that structure.
+//! registry; lift, project, and merge operate on that structure.
 
 use std::sync::Arc;
 
 use crate::dyn_traits::{DynGis, DynTuning, GisAdapter, tuning_for_gis};
-use crate::laws::FibrationValueRoundTrip;
+use crate::laws::BundleSectionMerge;
 use neume_cat::instances::n_edo::PitchClassN;
 use neume_cat::instances::zn::Zn;
 
-/// Recipe name (the `Genre` carrier for this fibration).
+/// Recipe name (the `Genre` carrier for this bundle-section merge).
 pub type RecipeName = String;
 
 /// Pitch-axis bundle containing one resolved [`DynGis`] instance.
@@ -149,11 +146,11 @@ pub fn registered_bundles() -> Vec<PitchAxisBundle> {
         .collect()
 }
 
-/// Marker for the pitch-axis fibration.
+/// Marker for the pitch-axis bundle-section merge.
 #[derive(Debug, Default, Clone, Copy)]
-pub struct PitchAxisFibration;
+pub struct PitchAxisSectionMerge;
 
-impl FibrationValueRoundTrip for PitchAxisFibration {
+impl BundleSectionMerge for PitchAxisSectionMerge {
     type Genre = RecipeName;
     type Bundle = PitchAxisBundle;
     type LiftError = String;
@@ -191,14 +188,14 @@ impl FibrationValueRoundTrip for PitchAxisFibration {
     }
 
     /// Lex-max on names. Associative, commutative, idempotent.
-    fn pushout_genre(a: &Self::Genre, b: &Self::Genre) -> Self::Genre {
+    fn merge_genre(a: &Self::Genre, b: &Self::Genre) -> Self::Genre {
         if a >= b { a.clone() } else { b.clone() }
     }
 
-    /// `lift ∘ pushout_genre`, the unique definition that satisfies
-    /// `colimit_preservation`.
-    fn pushout_bundle(a: &Self::Bundle, b: &Self::Bundle) -> Self::Bundle {
-        Self::lift(&Self::pushout_genre(&a.name, &b.name)).expect("registered recipe")
+    /// `lift ∘ merge_genre`, the unique definition that satisfies
+    /// `merge_preservation`.
+    fn merge_bundle(a: &Self::Bundle, b: &Self::Bundle) -> Self::Bundle {
+        Self::lift(&Self::merge_genre(&a.name, &b.name)).expect("registered recipe")
     }
 }
 
@@ -216,38 +213,38 @@ mod tests {
 
     #[test]
     fn lifted_tuning_produces_the_synth_table() {
-        let twelve = PitchAxisFibration::lift(&"12tet".to_owned()).unwrap();
+        let twelve = PitchAxisSectionMerge::lift(&"12tet".to_owned()).unwrap();
         assert!((twelve.tuning.cents(1).unwrap() - 100.0).abs() < f64::EPSILON);
 
-        let twenty_four = PitchAxisFibration::lift(&"24edo".to_owned()).unwrap();
+        let twenty_four = PitchAxisSectionMerge::lift(&"24edo".to_owned()).unwrap();
         assert!((twenty_four.tuning.cents(1).unwrap() - 50.0).abs() < f64::EPSILON);
         assert_eq!(twenty_four.tuning.reference_hz(), 440.0);
         let table = twenty_four.tuning.tuning_table();
         assert_eq!(table.name, "24edo");
         assert!((table.key_to_hz(70) - 440.0 * 2.0_f32.powf(50.0 / 1200.0)).abs() < 0.000_1);
 
-        let just = PitchAxisFibration::lift(&"ji_5_limit".to_owned()).unwrap();
+        let just = PitchAxisSectionMerge::lift(&"ji_5_limit".to_owned()).unwrap();
         assert!((just.tuning.cents(4).unwrap() - 701.955).abs() < 0.001);
     }
 
     #[test]
     fn lift_then_project_is_identity_on_registered_recipes() {
         for name in registered_recipes() {
-            let bundle = PitchAxisFibration::lift(&name).unwrap();
-            assert_eq!(PitchAxisFibration::project(&bundle), name);
+            let bundle = PitchAxisSectionMerge::lift(&name).unwrap();
+            assert_eq!(PitchAxisSectionMerge::project(&bundle), name);
         }
     }
 
     #[test]
-    fn pushout_bundle_is_lift_of_genre_pushout() {
+    fn merge_bundle_is_lift_of_merged_genre() {
         for a in registered_recipes() {
             for b in registered_recipes() {
-                let lhs = PitchAxisFibration::pushout_bundle(
-                    &PitchAxisFibration::lift(&a).unwrap(),
-                    &PitchAxisFibration::lift(&b).unwrap(),
+                let lhs = PitchAxisSectionMerge::merge_bundle(
+                    &PitchAxisSectionMerge::lift(&a).unwrap(),
+                    &PitchAxisSectionMerge::lift(&b).unwrap(),
                 );
-                let rhs =
-                    PitchAxisFibration::lift(&PitchAxisFibration::pushout_genre(&a, &b)).unwrap();
+                let rhs = PitchAxisSectionMerge::lift(&PitchAxisSectionMerge::merge_genre(&a, &b))
+                    .unwrap();
                 assert_eq!(lhs, rhs);
             }
         }

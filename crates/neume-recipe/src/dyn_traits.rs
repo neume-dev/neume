@@ -3,7 +3,7 @@
 //! `neume_cat::Gis` (and friends) have associated types that prevent direct
 //! use as `dyn` trait objects. The adapters in this module erase the
 //! associated types to [`panproto_gat::ModelValue`] so the per-axis bundle
-//! fields of a fibration's total category (`Arc<dyn DynGis>` etc.) are
+//! fields of a bundle-section merge's total category (`Arc<dyn DynGis>` etc.) are
 //! well-defined.
 //!
 //! Every adapter trait has a `Trait`-suffixed wrapper struct that pairs a
@@ -14,7 +14,7 @@
 //! The adapter traits are object-safe (no `Self`-typed arguments, no
 //! generic methods, no associated types). The wrapper structs are the
 //! canonical bridge from the generic `neume-cat` surface to the
-//! type-erased fibration bundle.
+//! type-erased bundle-section merge bundle.
 
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -453,7 +453,7 @@ impl<G: AbelianGroup + ValueRoundTrip> DynAbelianGroup for AbelianGroupAdapter<G
 /// generic `OperadAdapter`); without it we couldn't shuttle ops through the
 /// `&ModelValue` boundary.
 pub trait DynOperad: Send + Sync {
-    /// Registered operad name (e.g. `"temporal_media"`).
+    /// Registered operad name.
     fn name(&self) -> &str;
     /// Arity of an operation.
     fn arity(&self, op: &ModelValue) -> Result<usize, String>;
@@ -507,6 +507,71 @@ where
             inner_vs.push(O::Op::from_modelvalue(v)?);
         }
         Ok(O::Op::to_modelvalue(&O::compose(&outer_v, &inner_vs)))
+    }
+}
+
+// ============================================================================
+// DynSubstitutionAlgebra
+// ============================================================================
+
+/// Object-safe view of temporal-media ordered-hole substitution.
+///
+/// This interface preserves the useful substitution carrier without claiming
+/// heterogeneous operad associativity.
+pub trait DynSubstitutionAlgebra: Send + Sync {
+    /// Registered substitution-algebra name.
+    fn name(&self) -> &str;
+    /// Number of ordered holes in an encoded operation.
+    fn arity(&self, operation: &ModelValue) -> Result<usize, String>;
+    /// Unary substitution identity.
+    fn identity(&self) -> ModelValue;
+    /// Substitute one encoded value into every ordered hole.
+    fn substitute(&self, outer: &ModelValue, inners: &[ModelValue]) -> Result<ModelValue, String>;
+}
+
+/// Object-safe adapter for [`neume_cat::instances::temporal_media::TemporalMedia`].
+pub struct TemporalMediaSubstitutionAdapter {
+    name: String,
+}
+
+impl TemporalMediaSubstitutionAdapter {
+    /// Construct a named temporal-media substitution adapter.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { name: name.into() }
+    }
+}
+
+impl DynSubstitutionAlgebra for TemporalMediaSubstitutionAdapter {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn arity(&self, operation: &ModelValue) -> Result<usize, String> {
+        use neume_cat::instances::temporal_media::{TemporalMedia, Tree};
+
+        Ok(TemporalMedia::arity(&Tree::from_modelvalue(operation)?))
+    }
+
+    fn identity(&self) -> ModelValue {
+        use neume_cat::instances::temporal_media::{TemporalMedia, Tree};
+
+        Tree::to_modelvalue(&TemporalMedia::identity())
+    }
+
+    fn substitute(&self, outer: &ModelValue, inners: &[ModelValue]) -> Result<ModelValue, String> {
+        use neume_cat::instances::temporal_media::{TemporalMedia, Tree};
+
+        let outer = Tree::from_modelvalue(outer)?;
+        let inners = inners
+            .iter()
+            .map(Tree::from_modelvalue)
+            .collect::<Result<Vec<_>, _>>()?;
+        let expected = TemporalMedia::arity(&outer);
+        let actual = inners.len();
+        let result = TemporalMedia::substitute(&outer, &inners).ok_or_else(|| {
+            format!("substitution arity mismatch: expected {expected}, got {actual}")
+        })?;
+        Ok(Tree::to_modelvalue(&result))
     }
 }
 
@@ -587,11 +652,12 @@ impl<G: Groupoid + GroupoidValueRoundTrip + Default> DynGroupoid for GroupoidAda
 mod dyn_others_tests {
     use super::*;
     use neume_cat::instances::cyclic_tower2::CyclicTower2;
+    use neume_cat::instances::ensemble_operad::{EnsembleOp, EnsembleOperad};
     use neume_cat::instances::free_abelian::FreeAbelian;
     use neume_cat::instances::indiscrete_groupoid::{
         IndiscreteGroupoid, Mor as IndMor, Obj as IndObj,
     };
-    use neume_cat::instances::temporal_media::{TemporalMedia, Tree};
+    use neume_cat::instances::temporal_media::Tree;
     use neume_cat::laws::ValueRoundTrip;
 
     #[test]
@@ -623,29 +689,47 @@ mod dyn_others_tests {
     }
 
     #[test]
-    fn operad_adapter_normalizes_seq_compose() {
-        let adapter: Arc<dyn DynOperad> =
-            Arc::new(OperadAdapter::<TemporalMedia>::new("temporal_media"));
+    fn temporal_media_adapter_exposes_only_ordered_substitution() {
+        let adapter: Arc<dyn DynSubstitutionAlgebra> =
+            Arc::new(TemporalMediaSubstitutionAdapter::new("temporal_media"));
         assert_eq!(adapter.name(), "temporal_media");
 
-        // id has arity 1.
-        let id = adapter.id();
+        let id = adapter.identity();
         assert_eq!(adapter.arity(&id).unwrap(), 1);
 
-        // compose(seq(Hole, Hole), [LeafA, LeafB]) = Seq(LeafA, LeafB) normalised.
         let outer = Tree::Seq(Box::new(Tree::Hole), Box::new(Tree::Hole));
         let inners = vec![
             Tree::to_modelvalue(&Tree::LeafA),
             Tree::to_modelvalue(&Tree::LeafB),
         ];
         let composed = adapter
-            .compose(&Tree::to_modelvalue(&outer), &inners)
+            .substitute(&Tree::to_modelvalue(&outer), &inners)
             .unwrap();
         let expected =
             Tree::to_modelvalue(&Tree::Seq(Box::new(Tree::LeafA), Box::new(Tree::LeafB)));
         assert_eq!(composed, expected);
-        // Arity of the result is 0 (no holes).
         assert_eq!(adapter.arity(&composed).unwrap(), 0);
+        assert!(
+            adapter
+                .substitute(&Tree::to_modelvalue(&outer), &inners[..1])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn operad_adapter_is_retained_for_lawful_ensemble_operad() {
+        let adapter: Arc<dyn DynOperad> =
+            Arc::new(OperadAdapter::<EnsembleOperad>::new("ensemble_roles"));
+        let pair = EnsembleOp::scheme("pair", ["left", "right"]).unwrap();
+        let solo = EnsembleOp::scheme("solo", ["voice"]).unwrap();
+        assert_eq!(adapter.arity(&pair.to_modelvalue()).unwrap(), 2);
+        let composed = adapter
+            .compose(
+                &pair.to_modelvalue(),
+                &[solo.to_modelvalue(), solo.to_modelvalue()],
+            )
+            .unwrap();
+        assert_eq!(adapter.arity(&composed).unwrap(), 2);
     }
 
     #[test]

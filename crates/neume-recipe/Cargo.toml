@@ -7,7 +7,7 @@ license      = { workspace = true }
 authors      = { workspace = true }
 repository   = { workspace = true }
 homepage     = { workspace = true }
-description  = "Grothendieck fibration over neume Genre as a panproto-gat Theory: lift, project, and pushout with check_model-certified round-trip and colimit-preservation axioms."
+description  = "Checked bundle construction, metadata projection, merge preservation, and recipe bridges."
 
 [lints]
 workspace = true

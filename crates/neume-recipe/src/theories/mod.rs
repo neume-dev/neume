@@ -1,3 +1,3 @@
 //! Theories implemented by `neume-recipe`.
 
-pub mod fibration;
+pub mod section_merge;

@@ -23,8 +23,8 @@
 //! on the first violation found; the caller decides whether to
 //! abort the whole schedule or just report.
 
-use neume_recipe::instances::neume_genre_fibration::{NeumeGenre, NeumeGenreFibration};
-use neume_recipe::laws::FibrationValueRoundTrip;
+use neume_recipe::instances::neume_genre_section_merge::{NeumeGenre, NeumeGenreSectionMerge};
+use neume_recipe::laws::BundleSectionMerge;
 use panproto_gat::{Model, Theory, check_model, colimit_by_name};
 
 use crate::ast::{Program, Stmt};
@@ -47,7 +47,7 @@ pub fn check_theory_decls(prog: &Program) -> Result<(), ScheduleError> {
                         rhythm: None,
                         space: None,
                     };
-                    NeumeGenreFibration::lift(&binding).is_ok()
+                    NeumeGenreSectionMerge::lift(&binding).is_ok()
                         || neume_genres::pitch_recipe(&recipe).is_some()
                 }
                 "rhythm" => neume_genres::rhythm_recipe(&recipe).is_some(),
@@ -184,10 +184,10 @@ mod tests {
     }
 
     #[test]
-    fn fibration_pitch_recipe_passes() {
+    fn section_merge_pitch_recipe_passes() {
         assert!(
             neume_genres::pitch_recipe("22edo").is_none(),
-            "fixture must exercise the fibration rather than the genre fallback"
+            "fixture must exercise the bundle-section merge rather than the genre fallback"
         );
         let prog = parse("theory pitch : 22edo\n");
         check_theory_decls(&prog).expect("22edo should resolve through neume-recipe");
