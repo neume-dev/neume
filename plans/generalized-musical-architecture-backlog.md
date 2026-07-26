@@ -1194,7 +1194,7 @@ Completion:
 - The executable `cycle_flower` example realizes a five-cycle ensemble arc;
   law, integration, capability, and negative tests cover the package contract.
 
-### [ ] PKG-011 — Rebuild microhouse through the new tonal package
+### [x] PKG-011 — Rebuild microhouse through the new tonal package
 
 Priority: P2.
 Depends on: PKG-004, PKG-005, DSL-010.
@@ -1211,6 +1211,17 @@ Acceptance:
 - The score is shorter and carries more harmonic meaning.
 - The rendered musical balance and timing remain intentionally reviewed.
 - The book explains the abstraction rather than MIDI-number voicings.
+
+Completion:
+
+- Four package-owned keyboard plans replace the composition's repeated manual
+  chord stacks while preserving section entry, breakdown, fade, outro, and
+  128-bar arrangement behavior.
+- The production composition root realizes 56 provenance-bearing segments;
+  focused tests retain every plan, voice duration, and reviewed dynamic floor.
+- The microhouse tutorial now teaches sonority, voicing policy, and structural
+  reuse while leaving synth, groove, mix, and arrangement decisions in the
+  composition.
 
 ## Epic VIEW — Panproto views, history, and inspection
 
@@ -1559,7 +1570,7 @@ Acceptance:
 - Explanations distinguish mathematical structure from implementation and
   cultural claims.
 
-### [ ] DOC-002 — Add core how-to guides
+### [x] DOC-002 — Add core how-to guides
 
 Priority: P1.
 Depends on: DSL-006, UX-001.
@@ -1574,6 +1585,15 @@ Work:
 Acceptance:
 
 - Every command and snippet is executable in tests.
+
+Completion:
+
+- Task-focused guides cover package selection, abstract construction, typed
+  transforms, constraints/preferences, realization, provenance inspection,
+  anchoring, concrete export, and external package authoring.
+- The complete tonal score is shared with its end-to-end scheduling tests; the
+  external package snippet is compiled and invoked by `neume-book-tests`; the
+  standalone downstream workspace and CLI commands have dedicated gates.
 
 ### [ ] DOC-003 — Add complete reference pages
 
