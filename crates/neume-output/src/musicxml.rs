@@ -283,10 +283,10 @@ pub fn write_musicxml_with_composer(
     composer: &str,
 ) -> Result<(), MusicXmlError> {
     let path_ref = path.as_ref();
-    if let Some(parent) = path_ref.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = path_ref.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
     }
     let mut buf: Vec<u8> = Vec::new();
     {
@@ -326,10 +326,10 @@ pub fn write_multi_voice_musicxml(
     opts: &MusicXmlOptions<'_>,
 ) -> Result<(), MusicXmlError> {
     let path_ref = path.as_ref();
-    if let Some(parent) = path_ref.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = path_ref.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
     }
     let mut buf: Vec<u8> = Vec::new();
     {

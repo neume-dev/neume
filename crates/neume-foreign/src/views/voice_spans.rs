@@ -162,10 +162,10 @@ fn marker_comment_spans(
             if let Some(name) = parse_voice_name(&body) {
                 let line_start = u32::try_from(line_byte).ok();
                 let line_end = u32::try_from(line_byte + line.len()).ok();
-                if let (Some(s), Some(e)) = (line_start, line_end) {
-                    if let Some(span) = SourceSpan::new(s, e) {
-                        hits.push((line_byte, name, span));
-                    }
+                if let (Some(s), Some(e)) = (line_start, line_end)
+                    && let Some(span) = SourceSpan::new(s, e)
+                {
+                    hits.push((line_byte, name, span));
                 }
             }
             // +1 for the consumed newline.
@@ -181,10 +181,10 @@ fn marker_comment_spans(
 /// whitespace-trimmed body.
 fn strip_prefix_and_trim(line: &str, prefix: &str) -> String {
     let trimmed = line.trim_start();
-    if !prefix.is_empty() {
-        if let Some(rest) = trimmed.strip_prefix(prefix) {
-            return rest.trim().to_owned();
-        }
+    if !prefix.is_empty()
+        && let Some(rest) = trimmed.strip_prefix(prefix)
+    {
+        return rest.trim().to_owned();
     }
     trimmed.trim().to_owned()
 }
@@ -244,12 +244,11 @@ fn marker_comment_event_spans(
         let mut line_byte = su;
         for line in raw.split('\n') {
             let body = strip_prefix_and_trim(line, prefix);
-            if let Some(name) = parse_voice_name(&body) {
-                if let Some(spans) = mini_event_spans_in_line(line, line_byte) {
-                    if !spans.is_empty() {
-                        out.entry(name).or_default().extend(spans);
-                    }
-                }
+            if let Some(name) = parse_voice_name(&body)
+                && let Some(spans) = mini_event_spans_in_line(line, line_byte)
+                && !spans.is_empty()
+            {
+                out.entry(name).or_default().extend(spans);
             }
             line_byte += line.len() + 1;
         }

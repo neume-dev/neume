@@ -148,12 +148,11 @@ pub fn schema_to_program_view(schema: &Schema, src: &[u8]) -> ProgramView {
             continue;
         };
         let directive_name = literal_value(schema, &name_child).unwrap_or_default();
-        if directive_name == "@bpm" {
-            if let Some(value_slice) = field_source_slice(schema, &vid, "value", src) {
-                if let Ok(bpm) = value_slice.trim().parse::<u32>() {
-                    pv.bpm = Some(bpm);
-                }
-            }
+        if directive_name == "@bpm"
+            && let Some(value_slice) = field_source_slice(schema, &vid, "value", src)
+            && let Ok(bpm) = value_slice.trim().parse::<u32>()
+        {
+            pv.bpm = Some(bpm);
         }
     }
 

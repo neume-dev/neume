@@ -471,10 +471,10 @@ pub fn write_rpp(
     opts: &RppOptions<'_>,
 ) -> std::io::Result<()> {
     let path_ref = path.as_ref();
-    if let Some(parent) = path_ref.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = path_ref.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
     }
 
     let project = build_project(voices, opts);

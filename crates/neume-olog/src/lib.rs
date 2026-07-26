@@ -428,10 +428,10 @@ impl Olog {
         let rhs = other.schema;
         let mut out = Self::empty().schema;
         for (id, v) in &lhs.vertices {
-            if let Some(rv) = rhs.vertices.get(id) {
-                if rv.kind == v.kind {
-                    out.vertices.insert(id.clone(), v.clone());
-                }
+            if let Some(rv) = rhs.vertices.get(id)
+                && rv.kind == v.kind
+            {
+                out.vertices.insert(id.clone(), v.clone());
             }
         }
         for (edge, kind) in &lhs.edges {

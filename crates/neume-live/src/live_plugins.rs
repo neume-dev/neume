@@ -227,12 +227,11 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
         {
             let mut channel: Option<u8> = None;
             for entry in attrs {
-                if entry.key == "ch" {
-                    if let neume_dsl::ast::AttrValue::Integer(n) = &entry.value {
-                        if (1..=16).contains(n) {
-                            channel = Some((*n - 1) as u8);
-                        }
-                    }
+                if entry.key == "ch"
+                    && let neume_dsl::ast::AttrValue::Integer(n) = &entry.value
+                    && (1..=16).contains(n)
+                {
+                    channel = Some((*n - 1) as u8);
                 }
             }
             bus_targets.insert(
@@ -592,10 +591,10 @@ fn open_host(
 /// directories.
 fn resolve_preset_path(raw: &str) -> std::path::PathBuf {
     use std::path::PathBuf;
-    if let Some(rest) = raw.strip_prefix("~/") {
-        if let Some(home) = home_dir() {
-            return home.join(rest);
-        }
+    if let Some(rest) = raw.strip_prefix("~/")
+        && let Some(home) = home_dir()
+    {
+        return home.join(rest);
     }
     let p = PathBuf::from(raw);
     if p.is_absolute() {

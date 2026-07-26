@@ -2006,15 +2006,15 @@ impl LiveRuntime {
             Err(p) => p.into_inner(),
         };
         for bundle in guard.iter() {
-            if bundle.name == source {
-                if let Some(inp) = &bundle.input {
-                    inp.inject(MidiInputEvent {
-                        port: bundle.name.clone(),
-                        timestamp_ns: 0,
-                        message,
-                    });
-                    return true;
-                }
+            if bundle.name == source
+                && let Some(inp) = &bundle.input
+            {
+                inp.inject(MidiInputEvent {
+                    port: bundle.name.clone(),
+                    timestamp_ns: 0,
+                    message,
+                });
+                return true;
             }
         }
         false
@@ -3049,10 +3049,10 @@ impl LiveRuntime {
         // the cpal stream, so the device-swap window is silent rather
         // than producing one final block of stale output.
         self.transport.stop();
-        if let Ok(mut world) = self.world.lock() {
-            if let Some(synth) = world.synth_opt.as_mut() {
-                synth.all_notes_off();
-            }
+        if let Ok(mut world) = self.world.lock()
+            && let Some(synth) = world.synth_opt.as_mut()
+        {
+            synth.all_notes_off();
         }
 
         let host = neume_rt::cpal::default_host();
@@ -3884,15 +3884,15 @@ fn route_matches(
                 } => (*key, *c),
                 _ => return false,
             };
-            if let Some(want) = channel {
-                if want.saturating_sub(1) != msg_ch {
-                    return false;
-                }
+            if let Some(want) = channel
+                && want.saturating_sub(1) != msg_ch
+            {
+                return false;
             }
-            if let Some((lo, hi)) = range {
-                if key < *lo || key > *hi {
-                    return false;
-                }
+            if let Some((lo, hi)) = range
+                && (key < *lo || key > *hi)
+            {
+                return false;
             }
             true
         }
@@ -3904,10 +3904,10 @@ fn route_matches(
             if cc != *number {
                 return false;
             }
-            if let Some(want) = channel {
-                if want.saturating_sub(1) != msg_ch {
-                    return false;
-                }
+            if let Some(want) = channel
+                && want.saturating_sub(1) != msg_ch
+            {
+                return false;
             }
             true
         }
@@ -4458,10 +4458,10 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     }
 
     // Per-block: drain the input ring into the active recorder.
-    if let Some(rec) = world.audio_recorder.as_mut() {
-        if world.active_recording.is_some() {
-            let _ = rec.pump();
-        }
+    if world.active_recording.is_some()
+        && let Some(rec) = world.audio_recorder.as_mut()
+    {
+        let _ = rec.pump();
     }
 
     // Master-side MIDI clock: pump once per block so 0xF8 cadence
@@ -4682,16 +4682,16 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
         let max_block = frames.max(1) as usize;
         let mut all_ok = true;
         for slot in &mut world.plugins.instruments {
-            if let Some(host) = slot.as_mut() {
-                if let Err(err) = host.activate(sr_now as f32, max_block) {
-                    eprintln!(
-                        "neume: plugin `{}` activate failed at {sr_now} Hz / {max_block} frames: {err}",
-                        host.plugin_name()
-                    );
-                    all_ok = false;
-                    // Drop the host so process is never called on it.
-                    *slot = None;
-                }
+            if let Some(host) = slot.as_mut()
+                && let Err(err) = host.activate(sr_now as f32, max_block)
+            {
+                eprintln!(
+                    "neume: plugin `{}` activate failed at {sr_now} Hz / {max_block} frames: {err}",
+                    host.plugin_name()
+                );
+                all_ok = false;
+                // Drop the host so process is never called on it.
+                *slot = None;
             }
         }
         // Drop any parameter mapping whose plugin failed to activate.
@@ -5362,10 +5362,10 @@ fn derive_midi_ports(session: &Session, requested: &[String]) -> Vec<String> {
     }
     let mut auto = Vec::new();
     for t in &session.tracks {
-        if let Some(port) = t.output.strip_prefix("midi:") {
-            if !auto.iter().any(|p: &String| p == port) {
-                auto.push(port.to_owned());
-            }
+        if let Some(port) = t.output.strip_prefix("midi:")
+            && !auto.iter().any(|p: &String| p == port)
+        {
+            auto.push(port.to_owned());
         }
     }
     auto
@@ -5593,10 +5593,10 @@ fn apply_command(
         }
         Command::StopTrack { track } => {
             launcher.stop_track(track);
-            if let Some(s) = synth {
-                if let Some(t) = session.tracks.get(track) {
-                    s.cc(t.midi_channel, 120, 0, 0);
-                }
+            if let Some(s) = synth
+                && let Some(t) = session.tracks.get(track)
+            {
+                s.cc(t.midi_channel, 120, 0, 0);
             }
         }
         Command::RestoreLauncher { states } => {
@@ -5690,10 +5690,10 @@ fn apply_command(
             }
         }
         Command::SetSendEnabledByLast { track, enabled } => {
-            if let Some(t) = session.tracks.get_mut(track) {
-                if let Some(slot) = t.sends.last_mut() {
-                    slot.enabled = enabled;
-                }
+            if let Some(t) = session.tracks.get_mut(track)
+                && let Some(slot) = t.sends.last_mut()
+            {
+                slot.enabled = enabled;
             }
         }
         Command::SetVolume { track, db } => {
@@ -5737,10 +5737,10 @@ fn apply_command(
             }
         }
         Command::RemoveSend { track, send_index } => {
-            if let Some(t) = session.tracks.get_mut(track) {
-                if send_index < t.sends.len() {
-                    t.sends.remove(send_index);
-                }
+            if let Some(t) = session.tracks.get_mut(track)
+                && send_index < t.sends.len()
+            {
+                t.sends.remove(send_index);
             }
         }
         Command::InsertSend {
@@ -5773,10 +5773,10 @@ fn apply_command(
             send_index,
             amount_db,
         } => {
-            if let Some(t) = session.tracks.get_mut(track) {
-                if let Some(slot) = t.sends.get_mut(send_index) {
-                    slot.amount_db = amount_db;
-                }
+            if let Some(t) = session.tracks.get_mut(track)
+                && let Some(slot) = t.sends.get_mut(send_index)
+            {
+                slot.amount_db = amount_db;
             }
         }
         Command::SetSendMode {
@@ -5784,10 +5784,10 @@ fn apply_command(
             send_index,
             mode,
         } => {
-            if let Some(t) = session.tracks.get_mut(track) {
-                if let Some(slot) = t.sends.get_mut(send_index) {
-                    slot.mode = mode;
-                }
+            if let Some(t) = session.tracks.get_mut(track)
+                && let Some(slot) = t.sends.get_mut(send_index)
+            {
+                slot.mode = mode;
             }
         }
         Command::SetSendEnabled {
@@ -5795,10 +5795,10 @@ fn apply_command(
             send_index,
             enabled,
         } => {
-            if let Some(t) = session.tracks.get_mut(track) {
-                if let Some(slot) = t.sends.get_mut(send_index) {
-                    slot.enabled = enabled;
-                }
+            if let Some(t) = session.tracks.get_mut(track)
+                && let Some(slot) = t.sends.get_mut(send_index)
+            {
+                slot.enabled = enabled;
             }
         }
         Command::AddEffect { track, slot } => {
@@ -5807,10 +5807,10 @@ fn apply_command(
             }
         }
         Command::RemoveEffect { track, index } => {
-            if let Some(t) = session.tracks.get_mut(track) {
-                if index < t.effects.len() {
-                    t.effects.remove(index);
-                }
+            if let Some(t) = session.tracks.get_mut(track)
+                && index < t.effects.len()
+            {
+                t.effects.remove(index);
             }
         }
         Command::SetEffectEnabled {
@@ -5818,10 +5818,10 @@ fn apply_command(
             index,
             enabled,
         } => {
-            if let Some(t) = session.tracks.get_mut(track) {
-                if let Some(slot) = t.effects.get_mut(index) {
-                    slot.enabled = enabled;
-                }
+            if let Some(t) = session.tracks.get_mut(track)
+                && let Some(slot) = t.effects.get_mut(index)
+            {
+                slot.enabled = enabled;
             }
         }
         Command::ClearEffects { track } => {
@@ -5964,15 +5964,14 @@ pub fn apply_plugin_command(cmd: Command, plugins: &mut LivePlugins) -> bool {
             param_id,
             value,
         } => {
-            if let Some(slot) = plugins.instruments.get_mut(track_idx) {
-                if let Some(host) = slot.as_mut() {
-                    if let Err(err) = host.set_param(param_id, value) {
-                        eprintln!(
-                            "neume: plugin set_param failed on track {track_idx} \
-                             param {param_id}: {err}"
-                        );
-                    }
-                }
+            if let Some(slot) = plugins.instruments.get_mut(track_idx)
+                && let Some(host) = slot.as_mut()
+                && let Err(err) = host.set_param(param_id, value)
+            {
+                eprintln!(
+                    "neume: plugin set_param failed on track {track_idx} \
+                     param {param_id}: {err}"
+                );
             }
             true
         }
@@ -6200,12 +6199,11 @@ fn dispatch_close_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Au
     let Some(id) = world.plugin_gui_windows.remove(&track_idx) else {
         return;
     };
-    if let Some(slot) = world.plugins.instruments.get_mut(track_idx) {
-        if let Some(host) = slot.as_mut() {
-            if let Err(err) = host.close_gui() {
-                eprintln!("neume: close_gui failed on track {track_idx}: {err}");
-            }
-        }
+    if let Some(slot) = world.plugins.instruments.get_mut(track_idx)
+        && let Some(host) = slot.as_mut()
+        && let Err(err) = host.close_gui()
+    {
+        eprintln!("neume: close_gui failed on track {track_idx}: {err}");
     }
     deps.world_snapshot
         .store(Arc::new(build_world_snapshot(world)));

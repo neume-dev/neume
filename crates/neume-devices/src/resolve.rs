@@ -16,10 +16,10 @@ pub fn resolve_capabilities(sets: &[CapabilitySet], version: Firmware) -> Option
         if version < set.firmware_min {
             continue;
         }
-        if let Some(max) = set.firmware_max {
-            if version > max {
-                continue;
-            }
+        if let Some(max) = set.firmware_max
+            && version > max
+        {
+            continue;
         }
         match best {
             None => best = Some(set),

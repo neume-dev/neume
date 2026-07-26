@@ -502,10 +502,10 @@ impl RecipeBridge {
     pub fn complement_cardinality(&self) -> usize {
         let mut complements = Vec::<ModelValue>::new();
         for source in self.src.carrier() {
-            if let Ok(complement) = (self.complement)(&source) {
-                if !complements.contains(&complement) {
-                    complements.push(complement);
-                }
+            if let Ok(complement) = (self.complement)(&source)
+                && !complements.contains(&complement)
+            {
+                complements.push(complement);
             }
         }
         complements.len()

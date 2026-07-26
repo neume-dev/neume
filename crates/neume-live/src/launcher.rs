@@ -464,15 +464,15 @@ impl Launcher {
             if clip_is_audio(session, launch.track, launch.scene) {
                 continue;
             }
-            if let Some(loop_len) = clip_loop_ticks(session, launch.track, launch.scene, bpm, ppq) {
-                if loop_len > 0 {
-                    still_pending.push(PendingLaunch {
-                        track: launch.track,
-                        scene: launch.scene,
-                        fire_at: launch.fire_at + loop_len,
-                        intensity: launch.intensity,
-                    });
-                }
+            if let Some(loop_len) = clip_loop_ticks(session, launch.track, launch.scene, bpm, ppq)
+                && loop_len > 0
+            {
+                still_pending.push(PendingLaunch {
+                    track: launch.track,
+                    scene: launch.scene,
+                    fire_at: launch.fire_at + loop_len,
+                    intensity: launch.intensity,
+                });
             }
         }
         still_pending.sort_by_key(|p| p.fire_at);

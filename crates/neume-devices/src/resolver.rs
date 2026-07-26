@@ -34,10 +34,10 @@ pub const GENERIC_PROFILE_NAME: &str = "generic";
 /// returns its composed form; otherwise returns an in-memory
 /// minimal profile with `name = "generic"` and a `Generic` vendor.
 pub fn generic_profile(registry: &DeviceRegistry) -> DeviceProfile {
-    if registry.get(GENERIC_PROFILE_NAME).is_some() {
-        if let Ok(p) = registry.compose(GENERIC_PROFILE_NAME) {
-            return p;
-        }
+    if registry.get(GENERIC_PROFILE_NAME).is_some()
+        && let Ok(p) = registry.compose(GENERIC_PROFILE_NAME)
+    {
+        return p;
     }
     DeviceProfile {
         name: GENERIC_PROFILE_NAME.to_owned(),

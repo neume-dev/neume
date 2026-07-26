@@ -83,10 +83,10 @@ impl PluginHost for DspEffectHost {
     ) -> Result<(), PluginHostError> {
         let descriptors = self.effect.field_descriptors();
         for ev in events {
-            if let PluginEvent::ParamValue { id, value, .. } = *ev {
-                if let Some(desc) = descriptors.get(id as usize) {
-                    self.effect.set_field(desc.name, value);
-                }
+            if let PluginEvent::ParamValue { id, value, .. } = *ev
+                && let Some(desc) = descriptors.get(id as usize)
+            {
+                self.effect.set_field(desc.name, value);
             }
         }
         let len = output.len().min(input.len());

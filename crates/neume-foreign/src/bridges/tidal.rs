@@ -82,10 +82,10 @@ pub fn extract_mini_patterns(
     let mut pattern_fn_call_sites: Vec<String> = Vec::new();
     for (vid, constraints) in &host_schema.constraints {
         let literal = literal_value(constraints);
-        if let Some(lit) = literal {
-            if PATTERN_FNS.contains(&lit) {
-                pattern_fn_call_sites.push(vid.as_ref().to_owned());
-            }
+        if let Some(lit) = literal
+            && PATTERN_FNS.contains(&lit)
+        {
+            pattern_fn_call_sites.push(vid.as_ref().to_owned());
         }
     }
 
@@ -130,10 +130,10 @@ pub fn extract_mini_patterns(
                 }
             }
         }
-        if let Some((_, start, end)) = best {
-            if string_starts.insert((start, end)) {
-                spans.push((start, end));
-            }
+        if let Some((_, start, end)) = best
+            && string_starts.insert((start, end))
+        {
+            spans.push((start, end));
         }
     }
 

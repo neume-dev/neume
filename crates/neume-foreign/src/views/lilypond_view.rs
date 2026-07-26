@@ -241,12 +241,11 @@ fn emit_voice_music(
     counter: &mut usize,
 ) -> Result<SchemaBuilder, String> {
     let trimmed = body.trim();
-    if let Some(mini) = strip_quoted(trimmed) {
-        if let Ok(pattern) = mini_string_to_pattern(mini) {
-            if !pattern.is_empty() {
-                return emit_pattern_into_block(b, block_id, &pattern, counter);
-            }
-        }
+    if let Some(mini) = strip_quoted(trimmed)
+        && let Ok(pattern) = mini_string_to_pattern(mini)
+        && !pattern.is_empty()
+    {
+        return emit_pattern_into_block(b, block_id, &pattern, counter);
     }
     // Non-mini body: \neumeExpression "<body verbatim>"
     b = emit_escaped_word(b, block_id, "\\neumeExpression", counter)?;
@@ -374,12 +373,12 @@ fn extract_tempo_bpm(schema: &Schema) -> Option<u32> {
             seen_eq = true;
             continue;
         }
-        if seen_eq && k == "unsigned_integer" {
-            if let Some(lit) = literal_value(schema, v.id.as_ref()) {
-                if let Ok(n) = lit.parse::<u32>() {
-                    return Some(n);
-                }
-            }
+        if seen_eq
+            && k == "unsigned_integer"
+            && let Some(lit) = literal_value(schema, v.id.as_ref())
+            && let Ok(n) = lit.parse::<u32>()
+        {
+            return Some(n);
         }
     }
     None
@@ -441,14 +440,14 @@ fn string_fragment_of(schema: &Schema, parent: &str) -> Option<String> {
     for e in schema.outgoing.get(&pid)? {
         let tgt = schema.vertices.get(&e.tgt)?;
         let tk: &str = tgt.kind.as_ref();
-        if tk == "string" {
-            if let Some(inner) = schema.outgoing.get(&e.tgt) {
-                for inner_edge in inner {
-                    if let Some(frag) = schema.vertices.get(&inner_edge.tgt) {
-                        let fk: &str = frag.kind.as_ref();
-                        if fk == "string_fragment" {
-                            return literal_value(schema, frag.id.as_ref());
-                        }
+        if tk == "string"
+            && let Some(inner) = schema.outgoing.get(&e.tgt)
+        {
+            for inner_edge in inner {
+                if let Some(frag) = schema.vertices.get(&inner_edge.tgt) {
+                    let fk: &str = frag.kind.as_ref();
+                    if fk == "string_fragment" {
+                        return literal_value(schema, frag.id.as_ref());
                     }
                 }
             }

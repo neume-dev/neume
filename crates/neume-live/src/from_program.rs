@@ -541,16 +541,16 @@ where
     // 4. Surface every declared voice that didn't reach the schedule
     //    so the UI can show it.
     for stmt in &prog.statements {
-        if let Stmt::VoiceDecl { name, bus, .. } = stmt {
-            if !track_index_by_voice.contains_key(name) {
-                let route = resolve_route(bus, &buses);
-                let scenes = session.scene_count();
-                let mut track = Track::midi(name, scenes);
-                track.output = route.output().into();
-                track.midi_channel = route.midi_channel;
-                let idx = session.add_track(track);
-                track_index_by_voice.insert(name.clone(), idx);
-            }
+        if let Stmt::VoiceDecl { name, bus, .. } = stmt
+            && !track_index_by_voice.contains_key(name)
+        {
+            let route = resolve_route(bus, &buses);
+            let scenes = session.scene_count();
+            let mut track = Track::midi(name, scenes);
+            track.output = route.output().into();
+            track.midi_channel = route.midi_channel;
+            let idx = session.add_track(track);
+            track_index_by_voice.insert(name.clone(), idx);
         }
     }
 
@@ -874,12 +874,11 @@ fn collect_buses(prog: &Program) -> Result<HashMap<String, BusRoute>, FromProgra
                     cause,
                 })?;
             for entry in attrs {
-                if entry.key == "ch" {
-                    if let neume_dsl::ast::AttrValue::Integer(n) = &entry.value {
-                        if (1..=16).contains(n) {
-                            route.midi_channel = (n - 1) as u8;
-                        }
-                    }
+                if entry.key == "ch"
+                    && let neume_dsl::ast::AttrValue::Integer(n) = &entry.value
+                    && (1..=16).contains(n)
+                {
+                    route.midi_channel = (n - 1) as u8;
                 }
             }
             map.insert(name.clone(), route);

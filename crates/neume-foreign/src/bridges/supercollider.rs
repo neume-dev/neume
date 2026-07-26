@@ -133,14 +133,14 @@ pub fn supercollider_to_synthdefs(
                     let k: &str = c.kind.as_ref();
                     k == "symbol_literal" || k == "literal_symbol" || k == "symbol"
                 });
-                if let Some(sym) = symbol_v {
-                    if let Some(lit) = vertex_literal(schema, sym.id.as_ref()) {
-                        // Strip leading backslash if present (`\name` → `name`).
-                        let stripped = lit.trim_start_matches('\\').to_owned();
-                        let start = vertex_start_byte(schema, call_id).unwrap_or(i64::MAX);
-                        defs.push((SynthDef { name: stripped }, start));
-                        break;
-                    }
+                if let Some(sym) = symbol_v
+                    && let Some(lit) = vertex_literal(schema, sym.id.as_ref())
+                {
+                    // Strip leading backslash if present (`\name` → `name`).
+                    let stripped = lit.trim_start_matches('\\').to_owned();
+                    let start = vertex_start_byte(schema, call_id).unwrap_or(i64::MAX);
+                    defs.push((SynthDef { name: stripped }, start));
+                    break;
                 }
             }
         }

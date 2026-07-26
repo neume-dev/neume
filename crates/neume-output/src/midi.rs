@@ -386,10 +386,10 @@ pub fn write_midi_with_metadata_and_bends(
     }
 
     let path_ref = path.as_ref();
-    if let Some(parent) = path_ref.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = path_ref.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
     }
 
     let header = Header::new(Format::SingleTrack, Timing::Metrical(u15::from(ppq as u16)));
@@ -584,10 +584,10 @@ pub fn write_multi_voice_midi(
     }
 
     let path_ref = path.as_ref();
-    if let Some(parent) = path_ref.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = path_ref.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
     }
 
     let header = Header::new(Format::Parallel, Timing::Metrical(u15::from(ppq as u16)));

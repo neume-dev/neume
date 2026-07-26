@@ -167,10 +167,10 @@ impl Clip {
                 "persist_take called on a non-audio clip",
             ));
         };
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent)?;
-            }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
         }
         write_wav(&path, samples, *channels, *sample_rate)?;
         *stored = Some(path);

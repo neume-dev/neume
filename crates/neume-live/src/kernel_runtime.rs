@@ -199,10 +199,10 @@ impl RuntimeKernel {
         for (k, v) in working {
             self.state.insert(k, v);
         }
-        if let Some(ev) = value_to_event(&result, destination) {
-            if self.pending.len() < self.pending.capacity() {
-                self.pending.push_back(ev);
-            }
+        if let Some(ev) = value_to_event(&result, destination)
+            && self.pending.len() < self.pending.capacity()
+        {
+            self.pending.push_back(ev);
         }
     }
 

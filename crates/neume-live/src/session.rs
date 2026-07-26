@@ -667,10 +667,10 @@ impl Session {
 
     /// Place a clip in `tracks[track].clip_slots[scene]`.
     pub fn set_clip(&mut self, track: usize, scene: usize, clip: Clip) {
-        if let Some(t) = self.tracks.get_mut(track) {
-            if scene < t.clip_slots.len() {
-                t.clip_slots[scene] = Some(clip);
-            }
+        if let Some(t) = self.tracks.get_mut(track)
+            && scene < t.clip_slots.len()
+        {
+            t.clip_slots[scene] = Some(clip);
         }
     }
 
