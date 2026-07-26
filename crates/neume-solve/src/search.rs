@@ -76,10 +76,12 @@ impl<'p> Engine<'p> {
         let mut solutions = Vec::new();
         match &plan.explore {
             Explore::Dfs { .. } => dfs(
-                csp,
-                plan,
-                rhythm,
-                csp.propagators(),
+                &DfsContext {
+                    csp,
+                    plan,
+                    rhythm,
+                    propagators: csp.propagators(),
+                },
                 &mut store,
                 &mut rng,
                 &mut failure_weights,
@@ -195,7 +197,6 @@ fn validate_plan(plan: &SearchPlan) -> Result<(), SearchError> {
         | VarOrder::InterlockPairsFirst => {}
     }
     match &plan.val_order {
-        ValOrder::Lex | ValOrder::NearestTo(_) => {}
         ValOrder::WeightedRandom if plan.seed.is_some() => {}
         ValOrder::WeightedRandom => return Err(SearchError::SeedRequired),
         ValOrder::HeuristicScore(id) if id.0.trim().is_empty() => {
@@ -203,7 +204,7 @@ fn validate_plan(plan: &SearchPlan) -> Result<(), SearchError> {
                 kind: "heuristic rule-set",
             });
         }
-        ValOrder::HeuristicScore(_) => {}
+        ValOrder::Lex | ValOrder::NearestTo(_) | ValOrder::HeuristicScore(_) => {}
     }
     Ok(())
 }
@@ -241,21 +242,31 @@ impl ObjectiveEvaluator for PlanObjective {
     }
 }
 
+struct DfsContext<'a> {
+    csp: &'a ScoreCsp,
+    plan: &'a SearchPlan,
+    rhythm: &'a dyn RhythmicContext,
+    propagators: &'a [Box<dyn Propagator>],
+}
+
 fn dfs(
-    csp: &ScoreCsp,
-    plan: &SearchPlan,
-    rhythm: &dyn RhythmicContext,
-    propagators: &[Box<dyn Propagator>],
+    context: &DfsContext<'_>,
     store: &mut DomStore,
     rng: &mut ChaCha8Rng,
     failure_weights: &mut [u64],
     solutions: &mut Vec<Assignment>,
 ) {
-    if let Err(error) = propagate_fixpoint(propagators, store) {
-        bump_failure_weight(propagators, failure_weights, &error.constraint);
+    if let Err(error) = propagate_fixpoint(context.propagators, store) {
+        bump_failure_weight(context.propagators, failure_weights, &error.constraint);
         return;
     }
-    let Some(var) = select_variable(csp, plan, rhythm, store, failure_weights) else {
+    let Some(var) = select_variable(
+        context.csp,
+        context.plan,
+        context.rhythm,
+        store,
+        failure_weights,
+    ) else {
         if store.domains().iter().any(Dom::is_empty) {
             return;
         }
@@ -271,7 +282,8 @@ fn dfs(
                 )
             })
             .collect::<Assignment>();
-        if propagators
+        if context
+            .propagators
             .iter()
             .all(|propagator| propagator.is_satisfied(&assignment))
         {
@@ -281,20 +293,11 @@ fn dfs(
     };
 
     let mut values = store.domain(var).iter().collect::<Vec<_>>();
-    order_values(csp, plan, store, var, &mut values, rng);
+    order_values(context.csp, context.plan, store, var, &mut values, rng);
     for value in values {
         let mark = store.mark();
         if store.assign(var, value) {
-            dfs(
-                csp,
-                plan,
-                rhythm,
-                propagators,
-                store,
-                rng,
-                failure_weights,
-                solutions,
-            );
+            dfs(context, store, rng, failure_weights, solutions);
         }
         store.undo_to(mark);
     }
@@ -404,10 +407,12 @@ fn restart_search(
         let mut store = root.clone();
         let mut completion = Vec::new();
         dfs(
-            csp,
-            plan,
-            rhythm,
-            csp.propagators(),
+            &DfsContext {
+                csp,
+                plan,
+                rhythm,
+                propagators: csp.propagators(),
+            },
             &mut store,
             rng,
             failure_weights,
@@ -545,8 +550,8 @@ fn select_variable(
         VarOrder::DomWdeg => candidates.min_by(|left, right| {
             let left_weight = weighted_degree(csp, *left, failure_weights);
             let right_weight = weighted_degree(csp, *right, failure_weights);
-            let left_ratio = store.domain(*left).len() as f64 / left_weight as f64;
-            let right_ratio = store.domain(*right).len() as f64 / right_weight as f64;
+            let left_ratio = f64::from(store.domain(*left).len()) / left_weight as f64;
+            let right_ratio = f64::from(store.domain(*right).len()) / right_weight as f64;
             left_ratio
                 .total_cmp(&right_ratio)
                 .then_with(|| left.cmp(right))
@@ -1067,7 +1072,8 @@ mod tests {
             .map(|assignment| evaluator.score(&csp, assignment).unwrap())
             .min_by(f64::total_cmp)
             .unwrap();
-        assert_eq!(evaluator.score(&csp, &optimized[0]).unwrap(), optimum);
+        let actual = evaluator.score(&csp, &optimized[0]).unwrap();
+        assert!((actual - optimum).abs() <= f64::EPSILON);
     }
 
     #[test]

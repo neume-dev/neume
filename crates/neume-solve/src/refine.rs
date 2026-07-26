@@ -610,6 +610,12 @@ struct MaterializedLevel {
     elaborations: BTreeMap<ParentSlotId, Tree>,
 }
 
+struct ElaboratedTemplate {
+    template: PatternTemplate,
+    child_to_parent: BTreeMap<VarId, ParentSlotId>,
+    parent_children: BTreeMap<ParentSlotId, Vec<ParentSlotId>>,
+}
+
 #[derive(Clone)]
 struct ParentFact {
     id: ParentSlotId,
@@ -917,7 +923,11 @@ fn materialize_elaboration(
     harmonic: Option<&dyn HarmonicContext>,
     rhythm: &dyn RhythmicContext,
 ) -> Result<MaterializedLevel, RefineError> {
-    let (template, groups, parent_children) = elaborated_template(facts, elaborations)?;
+    let ElaboratedTemplate {
+        template,
+        child_to_parent: groups,
+        parent_children,
+    } = elaborated_template(facts, elaborations)?;
     let mut csp =
         csp_from_template(&template, harmonic, rhythm).map_err(|source| RefineError::Post {
             level: level_index,
@@ -1001,14 +1011,7 @@ fn csp_from_template(
 fn elaborated_template(
     facts: &[ParentFact],
     elaborations: &BTreeMap<ParentSlotId, Tree>,
-) -> Result<
-    (
-        PatternTemplate,
-        BTreeMap<VarId, ParentSlotId>,
-        BTreeMap<ParentSlotId, Vec<ParentSlotId>>,
-    ),
-    RefineError,
-> {
+) -> Result<ElaboratedTemplate, RefineError> {
     let mut variables = Vec::new();
     let mut voices: BTreeMap<String, VoiceTemplate> = BTreeMap::new();
     let mut groups = BTreeMap::new();
@@ -1061,16 +1064,16 @@ fn elaborated_template(
         }
         parent_children.insert(fact.id.clone(), child_ids);
     }
-    Ok((
-        PatternTemplate::new(
+    Ok(ElaboratedTemplate {
+        template: PatternTemplate::new(
             "refined",
             voices.into_values().collect(),
             variables,
             duration_table,
         ),
-        groups,
+        child_to_parent: groups,
         parent_children,
-    ))
+    })
 }
 
 fn collect_shape_spans(shape: &Tree, span: TickRange, out: &mut Vec<TickRange>) {
