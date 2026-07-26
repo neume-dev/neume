@@ -29,7 +29,7 @@ use neume_dsl::ast::{
     BusBody, MidiClockBody, MidiClockRole, SectionUnit, SectionVoices, SendRouteMode,
 };
 use neume_dsl::schedule::{CueBody, SolverCueCommand};
-use neume_dsl::{Program, Schedule, ScheduleError, Stmt, schedule};
+use neume_dsl::{Program, Schedule, ScheduleError, Stmt};
 
 use crate::anytime_runtime::AnytimeVoice;
 use crate::clip::Clip;
@@ -178,10 +178,33 @@ impl BusRoute {
 
 /// Build a `Session` from a parsed `Program`.
 pub fn from_program(prog: &Program, name: &str) -> Result<Session, FromProgramError> {
+    from_program_with_scheduler(prog, name, neume_dsl::schedule)
+}
+
+/// Build a `Session` with scheduling supplied by the application composition
+/// root.
+///
+/// The live layer still owns DSL desugaring and session lowering, while the
+/// caller chooses which package registry and structural realization
+/// boundaries produce the schedule. This keeps package selection out of the
+/// runtime.
+///
+/// # Errors
+///
+/// Returns [`FromProgramError`] when validation, injected scheduling, routing,
+/// or session construction fails.
+pub fn from_program_with_scheduler<F>(
+    prog: &Program,
+    name: &str,
+    scheduler: F,
+) -> Result<Session, FromProgramError>
+where
+    F: FnOnce(&Program) -> Result<Schedule, ScheduleError>,
+{
     let expanded = neume_dsl::desugar_program(prog);
     let prog = &expanded;
     validate_synth_presets(prog)?;
-    let sched: Schedule = schedule(prog)?;
+    let sched = scheduler(prog)?;
     let mut session = Session::new(name);
     for (name, cue) in &sched.cues {
         lower_cue_body(name, cue, &mut session.cues, &mut session.solver_cues);
@@ -1154,6 +1177,23 @@ fn ceil_cycle(ticks: Ticks, cycle_ticks: Ticks) -> Ticks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn application_can_inject_its_package_aware_scheduler() {
+        let program =
+            neume_dsl::parse("bus synth : synth 'default'\nvoice lead on synth = \"60\"\n")
+                .expect("fixture parses");
+        let called = std::cell::Cell::new(false);
+        let session = from_program_with_scheduler(&program, "injected", |program| {
+            called.set(true);
+            neume_dsl::schedule(program)
+        })
+        .expect("injected scheduler builds a session");
+
+        assert!(called.get());
+        assert_eq!(session.name, "injected");
+        assert_eq!(session.tracks.len(), 1);
+    }
 
     #[test]
     fn osc_bus_honors_host_and_port_attributes() {

@@ -8,10 +8,8 @@
 
 use std::path::PathBuf;
 
-use clap::Args;
-use neume_live::from_program;
-
 use crate::CliError;
+use clap::Args;
 
 /// `neume meta FILE.neu` arguments.
 #[derive(Args, Debug)]
@@ -28,7 +26,7 @@ pub struct MetaArgs {
 pub fn run(args: &MetaArgs) -> Result<(), CliError> {
     let loaded = crate::source::load_program(&args.file)?;
     let prog = loaded.program;
-    let session = from_program(&prog, "meta").map_err(|e| match e {
+    let session = crate::source::session_from_program(&prog, "meta").map_err(|e| match e {
         neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
         other => CliError::FromProgram(other.to_string()),
     })?;

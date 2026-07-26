@@ -55,7 +55,7 @@ pub mod undo;
 pub use anytime_runtime::{AnytimeRuntimeError, AnytimeVoice};
 pub use clip::Clip;
 pub use effect::{EffectBuildError, EffectChain, EffectKind, EffectSlot, effect_kind_from_dsl};
-pub use from_program::{FromProgramError, from_program};
+pub use from_program::{FromProgramError, from_program, from_program_with_scheduler};
 pub use kernel_runtime::RuntimeKernel;
 pub use launcher::{AudioClipEvent, LaunchError, LaunchOutcome, Launcher};
 pub use live_plugins::{Diagnostic as PluginDiagnostic, LivePlugins};

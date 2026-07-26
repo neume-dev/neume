@@ -44,7 +44,7 @@ pub fn run(args: &ParseArgs) -> Result<(), CliError> {
     // so a program that parses but cannot be scheduled renders its
     // diagnostic to stderr and returns a non-zero error. The structural
     // counts (always available from the AST) print to stdout either way.
-    let sched = neume_dsl::schedule(&prog);
+    let sched = crate::composition::schedule(&prog);
     print!("{}", summary_to_string(&prog, sched.as_ref().ok()));
     if let Err(e) = sched {
         let diag = neume_dsl::diagnostic::Diagnostic::from_schedule_error(

@@ -23,7 +23,7 @@ use std::time::Duration;
 use clap::Args;
 use cpal::traits::{DeviceTrait, HostTrait};
 use neume_live::{
-    LaunchQuantize, LivePlugins, LiveRuntime, RuntimeOptions, Session, from_program,
+    LaunchQuantize, LivePlugins, LiveRuntime, RuntimeOptions, Session,
     live_plugins::from_program as live_plugins_from_program,
 };
 
@@ -171,10 +171,11 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
         .and_then(|s| s.to_str())
         .unwrap_or("session")
         .to_owned();
-    let mut session = from_program(&program, &session_name).map_err(|e| match e {
-        neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
-        other => CliError::Io(std::io::Error::other(other.to_string())),
-    })?;
+    let mut session =
+        crate::source::session_from_program(&program, &session_name).map_err(|e| match e {
+            neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
+            other => CliError::Io(std::io::Error::other(other.to_string())),
+        })?;
 
     let mode = resolve_mode(&session, args)?;
     // Apply --no-loop / --loop to the in-memory session before
@@ -255,7 +256,7 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
     // Schedule once before runtime start so we can surface metadata
     // and feature counts in the banner. The runtime re-schedules
     // internally; this is a cheap second pass over the same program.
-    let sched = neume_dsl::schedule(&program).ok();
+    let sched = crate::composition::schedule(&program).ok();
     let file_bpm = sched.as_ref().map_or(0.0, |s| s.bpm);
     // Parse `--midi-route` expressions by re-using the DSL parser on
     // a synthetic single-statement program.

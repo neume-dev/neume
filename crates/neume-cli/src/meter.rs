@@ -86,12 +86,12 @@ fn run_analyze(
     const FRAMES_PER_BLOCK: u32 = 512;
 
     let program = crate::source::load_program(path)?.program;
-    let mut session = neume_live::from_program(&program, "analyze")
+    let mut session = crate::source::session_from_program(&program, "analyze")
         .map_err(|err| CliError::Runtime(err.to_string()))?;
     let plugins = neume_live::live_plugins::from_program(&program, &mut session);
 
     // Compute render length from the arrangement or fall back to 32 s.
-    let bpm = neume_dsl::schedule(&program)
+    let bpm = crate::composition::schedule(&program)
         .map(|s| s.bpm)
         .unwrap_or(120.0);
     let seconds = if let Some(s) = user_seconds {
@@ -380,7 +380,7 @@ fn run_realtime(args: &MeterArgs) -> Result<(), CliError> {
         ));
     };
     let program = crate::source::load_program(path)?.program;
-    let mut session = neume_live::from_program(&program, "meter")
+    let mut session = crate::source::session_from_program(&program, "meter")
         .map_err(|err| CliError::Runtime(err.to_string()))?;
     let plugins = neume_live::live_plugins::from_program(&program, &mut session);
     let runtime = neume_live::LiveRuntime::start_with_plugins(

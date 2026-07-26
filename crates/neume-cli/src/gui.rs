@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use clap::Args;
 use neume_live::{
-    LaunchQuantize, LiveRuntime, RuntimeOptions, from_program,
+    LaunchQuantize, LiveRuntime, RuntimeOptions,
     live_plugins::from_program as live_plugins_from_program,
 };
 use neume_rt::{WindowManagerHandle, run_main_thread};
@@ -47,10 +47,11 @@ fn worker(handle: WindowManagerHandle, file: &PathBuf, track: &str) -> Result<()
         .and_then(|s| s.to_str())
         .unwrap_or("session")
         .to_owned();
-    let mut session = from_program(&program, &session_name).map_err(|e| match e {
-        neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
-        other => CliError::FromProgram(other.to_string()),
-    })?;
+    let mut session =
+        crate::source::session_from_program(&program, &session_name).map_err(|e| match e {
+            neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
+            other => CliError::FromProgram(other.to_string()),
+        })?;
     let track_idx = resolve_track(&session, track)?;
     let plugins = live_plugins_from_program(&program, &mut session);
     let options = RuntimeOptions {

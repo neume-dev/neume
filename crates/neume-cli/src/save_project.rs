@@ -40,10 +40,11 @@ pub fn run(args: &SaveProjectArgs) -> Result<(), CliError> {
         .and_then(|s| s.to_str())
         .unwrap_or("session")
         .to_owned();
-    let mut session = neume_live::from_program(&program, &session_name).map_err(|e| match e {
-        neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
-        other => CliError::FromProgram(other.to_string()),
-    })?;
+    let mut session =
+        crate::source::session_from_program(&program, &session_name).map_err(|e| match e {
+            neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
+            other => CliError::FromProgram(other.to_string()),
+        })?;
     let plugins = neume_live::live_plugins::from_program(&program, &mut session);
 
     let source_file = args.file.to_string_lossy().to_string();
