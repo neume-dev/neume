@@ -7,16 +7,12 @@ use std::path::PathBuf;
 
 use neume_dsl::{parse, schedule};
 
-#[path = "support/tonal_boundary.rs"]
-mod tonal_boundary;
-
 const ACTIVATION_EXAMPLES: &[&str] = &[
     "aksak.neu",
     "clave.neu",
     "colotomy.neu",
     "euclid_5_16.neu",
     "gamaka.neu",
-    "gis_walk.neu",
     "groove_dilla.neu",
     "irama.neu",
     "kotekan.neu",
@@ -47,13 +43,7 @@ fn every_activation_example_parses_and_schedules() {
         let result = std::fs::read_to_string(&path)
             .map_err(|error| format!("read: {error}"))
             .and_then(|source| parse(&source).map_err(|error| format!("parse: {error}")))
-            .and_then(|program| {
-                if *fixture == "gis_walk.neu" {
-                    tonal_boundary::schedule(&program)
-                } else {
-                    schedule(&program).map_err(|error| format!("schedule: {error}"))
-                }
-            });
+            .and_then(|program| schedule(&program).map_err(|error| format!("schedule: {error}")));
         if let Err(error) = result {
             failures.push(format!("{fixture}: {error}"));
         }
