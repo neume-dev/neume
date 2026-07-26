@@ -326,7 +326,7 @@ Acceptance:
 - Removing an analysis does not remove sounding entities.
 - Explicit realization from an analysis records a new derivation edge.
 
-### [-] STR-006 — Implement transformation, realization, and derivation schemas
+### [x] STR-006 — Implement transformation, realization, and derivation schemas
 
 Priority: P0.
 Depends on: STR-003, STR-005.
