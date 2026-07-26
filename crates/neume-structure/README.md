@@ -1,75 +1,40 @@
 # neume-structure
 
-`neume-structure` is Neume's theory-neutral structural music layer. It keeps
-universal carriers independent of chord notation, MIDI, synthesis, Panproto,
-and tradition-specific registries.
+`neume-structure` defines Neume's theory-neutral structural music model.
 
-The crate currently provides:
+> **Status:** Neume is prerelease. Public APIs may change without compatibility
+> layers.
 
-- domain-separated stable IDs for theories, models, contexts, diagrams,
-  entities, relations, regions, analyses, transformations, realizations,
-  correspondences, and derivations;
-- explicit `TheoryRef`, `ModelRef`, and `MusicalContext` values;
-- validated tuning references for arbitrary EDOs, exact ratios, exact
-  frequency tables, named tunings, and non-pitched models;
-- meter, cycle, free-time, and bounded/open live-horizon contexts;
-- ensemble capabilities with named instrument/role profiles, coordinate and
-  physical-position ranges, polyphony, tuning and bend control, divisi, and
-  backend-neutral output forms;
-- validated instrument demands which reject unsupported ranges, units,
-  tuning control, polyphony, divisi, bend, and output before rendering;
-- analysis-frame and package references and deterministic seed paths;
-- finite theory-indexed `MusicalDiagram` values with typed open extension
-  payloads, ordered hyper-relations, validation, traversal, restriction,
-  union, and substitution;
-- `MusicalRegion` values over points, finite `TickRange` intervals, reusable
-  `CycleForm` phases, hierarchy paths, bounded or open live horizons, and
-  canonical disjoint supports;
-- deterministic zero-or-more analysis overlays that reference regions without
-  owning their material, with exact confidence, authority, status, provenance,
-  and explicit deferred realization derivations.
+## Purpose
 
-Packages give entity kinds, relation kinds, and extension fields their musical
-meaning. The universal crate does not reserve variants for chords, scales,
-voices, or twelve-tone pitch classes. The same diagram carrier can therefore
-represent a tonal sonority, an ordered or unordered pitch collection, a ratio
-aggregate, a rhythmic cycle, or an unpitched ensemble role while retaining the
-selected theory, model, and context.
+Use this crate when musical intent must remain explicit before notation,
+instrument choice, tuning, or event materialization.
 
-Capability coordinates follow the same rule. The core stores a validated
-dimension name, unit name, and inclusive integer range; a package decides
-whether those mean frequency, a ratio-lattice exponent, a staff position, a
-string and fret, a keyboard key, a stroke class, or something else. This lets
-keyboard, fretted-string, vocal, divisi-string, microtonal-controller, and
-non-pitched profiles share validation machinery without making any one layout
-universal.
+## Highlights
 
-Stable identity is semantic rather than positional. Canonical content and a
-versioned domain derive each digest, with the stable parent included for
-derived objects. Formatting changes and unrelated collection insertion do not
-rename unaffected objects. Deserialization revalidates canonical identities
-instead of trusting stored digests.
+- Stable typed identities for contexts, entities, relations, analyses,
+  transforms, realizations, and packages.
+- `MusicalContext`, `MusicalDiagram`, region, analysis, correspondence, and
+  derivation carriers.
+- Ordered hyper-relations and open extension payloads for package-owned data.
+- Deterministic identities and validation suitable for provenance and merge.
 
-Regions wire the workspace's existing tick, cycle, and hierarchy abstractions.
-Their restriction and disjoint-composition operations preserve support and
-diagram closure. Analyses remain separate overlays: mutually incompatible
-readings may coexist, and removing a reading cannot remove an entity or
-relation from the source diagram.
+## Use
 
-Panproto schemas and codecs intentionally live in `neume-panproto`.
-Categorical laws live in `neume-cat`. Transform evaluation, realization, and
-materialization belong to their respective higher layers. These dependency
-directions are part of the prerelease clean-break architecture.
-
-Run the crate checks with:
+Construct native structural values directly or receive them from a package,
+the DSL, or an analysis:
 
 ```sh
 cargo test -p neume-structure
-cargo clippy -p neume-structure --all-targets --no-deps -- -D warnings
 ```
 
-See the workspace book's
-[theory-indexed musical structure explanation](../../book/src/explanation/generalized-musical-structure.md)
-and the
-[architecture backlog](../../plans/generalized-musical-architecture-backlog.md)
-for the full model and implementation sequence.
+## Boundaries
+
+The crate does not define chords, scales, serial rows, spectra, or cyclic
+roles. Those belong to opt-in packages. Panproto wire encoding lives in
+`neume-panproto`.
+
+## Documentation
+
+See [Generalized musical structure](../../book/src/explanation/generalized-musical-structure.md)
+and the [structural-system reference](../../book/src/reference/structural-system.md).
