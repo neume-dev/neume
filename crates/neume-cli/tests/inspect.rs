@@ -30,9 +30,11 @@ use serde::Serialize;
 struct Fixture {
     abstract_diagram: MusicalDiagram,
     analysis: Analysis,
+    request: RealizationRequest,
     candidate: GeneratedCandidate,
     search: neume_realize::RealizationSearchResult,
     result: RealizationResult,
+    abstract_entity: EntityId,
     concrete_entity: EntityId,
 }
 
@@ -306,6 +308,7 @@ fn fixture() -> Fixture {
     let abstract_context = context("fixture.theory", "fixture.abstract", 1);
     let target_context = context("fixture.theory", "fixture.concrete", 2);
     let (abstract_diagram, abstract_ids) = diagram(&abstract_context, "abstract", 1);
+    let abstract_entity = abstract_ids[0];
     let (analysis, request) = analysis_and_request(
         &abstract_context,
         &target_context,
@@ -415,9 +418,11 @@ fn fixture() -> Fixture {
     Fixture {
         abstract_diagram,
         analysis,
+        request,
         candidate: chosen,
         search,
         result,
+        abstract_entity,
         concrete_entity: chosen_ids[0],
     }
 }
@@ -604,4 +609,135 @@ fn provenance_rejects_an_unknown_concrete_entity() {
         .stderr(predicate::str::contains(format!(
             "no transform trace produces entity {unknown}"
         )));
+}
+
+#[test]
+fn olog_instance_queries_traverse_canonical_evidence() {
+    let fixture = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let request_path = dir.path().join("request.json");
+    let result_path = dir.path().join("result.json");
+    write_json(&request_path, &fixture.request);
+    write_json(&result_path, &fixture.result);
+    let source = fixture.abstract_entity.to_string();
+    let concrete = fixture.concrete_entity.to_string();
+
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "olog",
+            "query",
+            "realizes",
+            "--result",
+            result_path.to_str().unwrap(),
+            "--source",
+            &source,
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(&concrete));
+
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "olog",
+            "query",
+            "introduced-by",
+            "--result",
+            result_path.to_str().unwrap(),
+            "--entity",
+            &concrete,
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("package=fixture.inspect@1"));
+
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "olog",
+            "query",
+            "doubling",
+            "--request",
+            request_path.to_str().unwrap(),
+            "--result",
+            result_path.to_str().unwrap(),
+            "--source",
+            &source,
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("targets=["))
+        .stdout(predicate::str::contains("hard playable"))
+        .stdout(predicate::str::contains("soft spacing weight=1/2"))
+        .stdout(predicate::str::contains("operation=correspond"));
+
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "olog",
+            "query",
+            "package",
+            "--result",
+            result_path.to_str().unwrap(),
+            "--operation",
+            "alternate-derive",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("fixture.inspect@1"));
+}
+
+#[test]
+fn olog_query_reports_competing_analysis_packages() {
+    let fixture = fixture();
+    let region = MusicalRegion::new(
+        &fixture.abstract_diagram,
+        RegionSupport::Interval(FiniteInterval::new(0, 960).unwrap()),
+        [fixture.abstract_entity],
+        [],
+    )
+    .unwrap();
+    let mut overlay = AnalysisOverlay::new(&region);
+    overlay.add(fixture.analysis).unwrap();
+    overlay
+        .add(
+            Analysis::new(
+                &context("fixture.theory", "fixture.abstract", 1),
+                &region,
+                AnalysisSpec::new(
+                    AnalysisFrameRef::new("fixture.frame", "1").unwrap(),
+                    AnalysisKind::new("fixture.competing-analysis").unwrap(),
+                    ExtensionPayload::new(),
+                    AnalysisProvenance::new(
+                        AnalysisMethod::new("fixture.alternate-method").unwrap(),
+                        PackageRef::new("fixture.alternate-package", "1").unwrap(),
+                        [],
+                        ExtensionPayload::new(),
+                    )
+                    .unwrap(),
+                    AnalysisAuthority::Editorial,
+                    AnalysisStatus::Descriptive,
+                ),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let overlay_path = dir.path().join("overlay.json");
+    write_json(&overlay_path, &overlay);
+
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "olog",
+            "query",
+            "competing-analyses",
+            overlay_path.to_str().unwrap(),
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("fixture.high-level-structure"))
+        .stdout(predicate::str::contains("fixture.competing-analysis"))
+        .stdout(predicate::str::contains("fixture.alternate-package@1"));
 }

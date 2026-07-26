@@ -200,9 +200,15 @@ Per-instance olog of the workspace registry (not the history):
 
 | Sub-action | What it does |
 | --- | --- |
-| `dot [--theories] [--root ROOT]` | Emit Graphviz DOT for the workspace olog. `--theories` adds theory projections; `--root ROOT` restricts output to the sub-olog reachable from concept `ROOT`. |
-| `concepts [--theories]` | List concept names, lexicographically sorted. `--theories` adds theory projections. |
-| `path [--theories] --from FROM --to TO` | Shortest directed path between two concepts, one concept id per line (empty output if no path). `--theories` adds theory projections. |
+| `dot [--theories\|--architecture] [--root ROOT]` | Emit Graphviz DOT. `--theories` adds category-theory projections; `--architecture` selects the generalized identity/context/structure/analysis/transform/realization/package projection. `--root ROOT` restricts output to a reachable slice. |
+| `concepts [--theories\|--architecture]` | List concept names in the selected projection, lexicographically sorted. |
+| `path [--theories\|--architecture] --from FROM --to TO` | Shortest directed path between two concepts, one concept id per line (empty output if no path). |
+| `architecture-path QUERY` | Execute a named generalized path such as `realization-to-provenance` or `registry-to-package`. |
+| `query realizes --result RESULT.json --source ENTITY` | List concrete entities realizing an abstract entity by following correspondence branches. |
+| `query introduced-by --result RESULT.json --entity ENTITY` | Show the persisted transform trace that introduced a concrete entity. |
+| `query competing-analyses OVERLAY.json...` | List regions carrying multiple distinct stable analyses and their packages. |
+| `query doubling --request REQUEST.json --result RESULT.json --source ENTITY` | Show the complete policy, derivation, and provenance evidence for a one-to-many realization. |
+| `query package --result RESULT.json --operation NAME` | List exact package versions attributed to a structural operation. |
 
 The transform registry is a separate top-level command, `neume transforms list`, not an `olog` sub-action.
 

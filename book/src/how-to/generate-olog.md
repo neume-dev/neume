@@ -12,10 +12,43 @@ dot -Tsvg workspace.dot -o workspace.svg
 The DOT output renders to SVG / PNG / PDF through Graphviz.
 
 ```text
-neume olog concepts          # list every concept name (lexically sorted)
-neume olog slice voice_kick  # the olog rooted at "voice kick"
-neume olog path voice_kick send_room  # shortest path between two concepts
-neume transforms list        # list every registered pattern transform
+neume olog concepts
+neume olog dot --root voice_kick
+neume olog path --from voice_kick --to send_room
+neume transforms list
+```
+
+Select the generalized structural architecture and execute one of its named
+relationships:
+
+```text
+neume olog concepts --architecture
+neume olog architecture-path realization-to-provenance
+neume olog architecture-path registry-to-package
+```
+
+Concrete queries consume canonical JSON carriers; they never reconstruct
+structure from coincident MIDI notes or display strings:
+
+```text
+neume olog query realizes \
+  --result realization.json \
+  --source entity1:SOURCE_ID
+
+neume olog query introduced-by \
+  --result realization.json \
+  --entity entity1:CONCRETE_ID
+
+neume olog query competing-analyses tonal-overlay.json set-overlay.json
+
+neume olog query doubling \
+  --request request.json \
+  --result realization.json \
+  --source entity1:SOURCE_ID
+
+neume olog query package \
+  --result realization.json \
+  --operation neume.tonal.keyboard.realize
 ```
 
 ## Program olog (via history)

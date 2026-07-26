@@ -518,6 +518,27 @@ fn olog_dot_emits_valid_digraph_envelope() {
 }
 
 #[test]
+fn olog_architecture_projection_and_named_paths_are_executable() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["olog", "concepts", "--architecture"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("musical_context"))
+        .stdout(predicate::str::contains("analysis"))
+        .stdout(predicate::str::contains("realization_result"))
+        .stdout(predicate::str::contains("package_projection"));
+
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["olog", "architecture-path", "realization-to-provenance"])
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("realization_result\n"))
+        .stdout(predicate::str::contains("structural_provenance\n"));
+}
+
+#[test]
 fn history_log_emits_one_line_per_revision() {
     // Build a temp history with two commits using the library API,
     // then exercise the CLI against it.

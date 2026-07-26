@@ -125,7 +125,7 @@ pub fn run_into<W: std::io::Write>(args: &InspectArgs, out: &mut W) -> Result<()
     Ok(())
 }
 
-fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, CliError> {
+pub(crate) fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, CliError> {
     let mut source = String::new();
     if path == Path::new("-") {
         std::io::stdin().read_to_string(&mut source)?;

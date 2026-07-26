@@ -115,8 +115,10 @@ The transitive closure operation makes the derived arrows explicit; the implicit
 ```text
 neume olog                              # list every concept name in the workspace olog
 neume olog dot                          # emit Graphviz DOT for the workspace olog
-neume olog slice voice_kick             # the olog rooted at "voice kick"
-neume olog path voice_kick send_room    # shortest path between two concepts
+neume olog dot --root voice_kick        # the olog rooted at "voice kick"
+neume olog path --from voice_kick --to send_room
+neume olog concepts --architecture
+neume olog architecture-path realization-to-correspondence
 ```
 
 For per-revision olog (the program's olog at a specific history revision):

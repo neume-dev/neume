@@ -1239,7 +1239,9 @@ Progress:
 - Concrete score queries now execute over stable correspondence, analysis,
   derivation, policy, and provenance identities, with tests for every question
   in the architecture plan.
-- CLI/TUI surfaces remain.
+- The CLI exposes both generalized schema paths and every concrete instance
+  query over canonical JSON carriers.
+- The TUI surface remains.
 
 ## Epic UX — Composer-facing tools
 
