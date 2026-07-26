@@ -525,7 +525,7 @@ Acceptance:
 
 ## Epic TRN — Typed transformation calculus
 
-### [-] TRN-001 — Define sort references and transform signatures
+### [x] TRN-001 — Define sort references and transform signatures
 
 Priority: P0.
 Depends on: STR-002, CAT-007.
@@ -540,7 +540,7 @@ Acceptance:
 - Inapplicable transforms are rejected before evaluation.
 - Sort diagnostics use package vocabulary and expanded core names.
 
-### [-] TRN-002 — Implement the free typed transformation term
+### [x] TRN-002 — Implement the free typed transformation term
 
 Priority: P0.
 Depends on: TRN-001, CAT-001.
@@ -558,7 +558,7 @@ Acceptance:
   provenance.
 - Schema denotation is structural.
 
-### [-] TRN-003 — Implement evaluation classes and handlers
+### [x] TRN-003 — Implement evaluation classes and handlers
 
 Priority: P0.
 Depends on: TRN-002.
@@ -608,7 +608,7 @@ Acceptance:
 - `inspect` can explain an output entity back to source and transform steps.
 - Equivalent renderings with different derivations remain distinguishable.
 
-### [ ] TRN-006 — Register generic transformation families
+### [-] TRN-006 — Register generic transformation families
 
 Priority: P1.
 Depends on: TRN-003, TRN-004.

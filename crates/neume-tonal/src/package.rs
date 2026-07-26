@@ -233,7 +233,11 @@ fn contract_for(
     };
     contract.documentation = Documentation {
         overview: "Spelling-aware structural chords are authored first, then explicitly projected into 12-TET.".to_owned(),
-        tutorials: vec!["crates/neume-tonal/tests/tonal_package.rs".to_owned()],
+        tutorials: vec![
+            "crates/neume-tonal/tests/tonal_package.rs".to_owned(),
+            "crates/neume-tonal/tests/tonal_transform.rs".to_owned(),
+            "crates/neume-tonal/tests/tonal_registry.rs".to_owned(),
+        ],
         reference: vec![
             "crates/neume-tonal/src/chord.rs".to_owned(),
             "crates/neume-tonal/src/notation.rs".to_owned(),

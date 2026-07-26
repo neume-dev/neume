@@ -1,12 +1,10 @@
 # Transform classes and free typed terms
 
-`neume-transform` represents what a transformation is before any backend
-evaluates it. The representation is a validated free typed term: it records
-primitive operations and generic composition without baking every musical
-operation into a Rust enum.
-
-The crate currently owns declarations and traces. It deliberately does not
-evaluate terms.
+`neume-transform` represents what a transformation is before and while a
+registered backend evaluates it. Its source representation is a validated
+free typed term: it records primitive operations and generic composition
+without baking every musical operation into a Rust enum. Its runtime registry
+then supplies package- or host-owned meanings for the primitive leaves.
 
 ## In plain terms
 
@@ -67,9 +65,21 @@ A `TransformProfile` is a non-empty set of these requirements. Composition
 joins profiles conservatively. Once an effectful class appears, an outer pure
 wrapper cannot launder it back into `TotalDeterministicPure`.
 
-This is an implementation property of the term validator. It does not yet mean
-that every execution backend enforces every class, because generalized
-evaluation is pending.
+The runtime enforces the corresponding resources and cardinalities:
+
+- total deterministic, stochastic, interactive, and continuous primitives
+  return exactly one result;
+- partial primitives return zero or one result;
+- relational primitives return a deterministically ordered finite set;
+- optimizing primitives return scored alternatives and require an explicit
+  objective before the minimum is selected;
+- stochastic primitives carry their `SeedPath` binding into evaluation;
+- interactive primitives are rejected from offline-pure evaluation; and
+- continuous primitives require an exact reduced evaluation index.
+
+Every primitive also declares a finite result bound. The complete interpreter
+has separate step and retained-result budgets, including tensor products and
+iteration, so an open package cannot create unbounded work by accident.
 
 ## The free syntax
 
@@ -144,25 +154,36 @@ sort. It advertises:
 That contract is why an arbitrary selection callback is not a lens. A focus
 term is valid only when its outer signature preserves the declared complement.
 The registration key must resolve to actual law evidence before execution.
+`FocusRegistry` stores the executable optic, checks Get-Put, Put-Get, Put-Put,
+and complement preservation over a declared bounded carrier, and rejects
+stale registration metadata. `StructuralTransformHost` connects those
+registered optics to the generic evaluator.
 
-The term carrier stores the contract; it does not manufacture the proof.
+The bounded certificate is honest about its scope: it is evidence over the
+supplied carrier, not a manufactured universal proof. Concrete region, layer,
+analysis, role, and entity optics still belong to their structural/package
+owners.
 
 ## Terms and traces are different
 
-A `TransformTerm` is an intention. A `TransformTraceStep` is immutable evidence
-about one evaluated step. A trace links:
+A `TransformTerm` is an intention. Evaluation returns one
+`EvaluatedTransform` per admitted result, with an ordered
+`TransformExecutionStep` path that distinguishes primitive, focus,
+substitution, and iteration work and retains class profile, seed, score, and
+package evidence.
+
+A persisted `TransformTraceStep` is immutable identity evidence connecting
+that work to realization. It links:
 
 - the term;
 - input and output entity identities;
 - context and realization identities where applicable; and
 - package-defined evidence.
 
-The realization result requires traces for its concrete entities and checks
-that they agree with the derivation and correspondence. That validates
-evidence consistency after a backend supplies it.
-
-The generic evaluator that turns arbitrary `TransformTerm` values into such
-traces is still pending.
+The realization result requires persisted traces for its concrete entities
+and checks that they agree with the derivation and correspondence. Finalizing
+a selected realization performs that validation; a runtime evaluation path
+does not silently claim to be the final entity trace.
 
 ## Transform terms are not effect terms
 
@@ -170,15 +191,44 @@ traces is still pending.
 continuations. `neume-transform::TransformTerm` represents typed musical
 transformation syntax. They solve different problems.
 
-An interactive transform may eventually be interpreted through effect
-handlers, and a stochastic transform uses an explicit seed path, but a pure
-transform should not be routed through an effect handler merely because one
-exists. The transform profile determines which execution resources are
-required.
+`TransformRegistry::evaluate` is the direct interpreter. When evaluation is
+part of a larger effect program, `typed_transform_effect_term` serializes the
+typed request into the existing `EffectFamily::Transform` request and
+`TransformEffectHandler` resolves it through the same registry. Handler chains
+therefore do not introduce a second transform dispatch.
+
+A pure caller can use the direct interpreter; it need not route through an
+effect handler merely because one exists. The transform profile still
+determines which execution resources are required.
 
 The effect term's monad laws are tested observationally over bounded generated
 programs. Those tests do not prove laws for `TransformTerm`; the two carriers
 must not borrow one another's evidence.
+
+## Generic families do not impose a universal carrier
+
+`GenericTransformFamily` gives stable typed-registry keys to:
+
+- transpose;
+- invert;
+- restrict;
+- repeat;
+- map;
+- overlay;
+- temporal shift; and
+- hierarchical substitution.
+
+These are family names, not universal implementations. A package opts in with
+an exact source/target signature, evaluation class, context requirements,
+finite bound, and evaluator. For example, transpose can be a total group
+action in one model and a partial bounded-instrument operation in another.
+
+`neume-pattern-transform` demonstrates the adapter boundary. Its typed
+registry reuses the established implementations for transpose, repeat, delay,
+and channel mapping. It registers them respectively as generic transpose,
+repeat, temporal shift, and an explicitly named `midi-channel` pointwise map.
+It does not copy their algorithms or present MIDI channel mapping as a
+universal musical operation.
 
 ## Current and pending boundary
 
@@ -189,6 +239,13 @@ Implemented now:
 - generic transform expressions and validation;
 - canonical identities and Serde reconstruction;
 - explicit stochastic seed bindings;
+- a bounded typed runtime for sequential, parallel, choice, focus,
+  substitution, and iteration evaluation;
+- separate class-specific resource and cardinality enforcement;
+- deterministic relation and optimizing-result selection;
+- direct and free-effect-handler execution through one registry;
+- stable generic-family declarations; and
+- adapters reusing suitable existing pattern operations;
 - trace-step carriers; and
 - strict Panproto schemas and round-trip codecs for transform declarations,
   expressions, terms, and traces; and
@@ -196,10 +253,12 @@ Implemented now:
 
 Pending:
 
-- package primitive registration through the final package crate;
-- generalized term evaluation over musical diagrams;
-- handler wiring for interactive transforms;
+- concrete lawful optics for each structural focus family;
+- remaining carrier-specific generic-family adapters;
+- package primitive registration for every package slice;
 - source-language elaboration into these terms;
+- scheduler consumption of typed operations rather than legacy text dispatch;
+- concise/expanded user-facing derivation explanations; and
 - end-to-end execution from a term to realized and materialized output.
 
 ## See also

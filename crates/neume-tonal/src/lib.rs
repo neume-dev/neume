@@ -31,6 +31,7 @@ mod chord;
 mod notation;
 mod package;
 mod pitch;
+mod registry;
 mod transform;
 
 pub use analysis::{
@@ -50,6 +51,10 @@ pub use package::{
 };
 pub use pitch::{
     Accidental, AlteredDegree, DegreeAlteration, DegreeNumber, DiatonicLetter, SpelledPitchClass,
+};
+pub use registry::{
+    TonalRegistryError, register_tonal_transform_primitives, tonal_discovery_term,
+    tonal_transform_term,
 };
 pub use transform::{
     ChromaticInterval, Direction, DiscoveryCandidate, DiscoveryPolicy, EnharmonicPreference,
