@@ -15,6 +15,7 @@ pub mod export;
 pub mod genres;
 pub mod gui;
 pub mod history;
+pub mod inspect;
 pub mod load_project;
 pub mod man;
 pub mod meta;
@@ -163,6 +164,11 @@ pub enum Command {
         after_help = "EXAMPLES:\n  neume history log\n  neume history diff --from REV1 --to REV2"
     )]
     History(history::HistoryArgs),
+    /// Inspect validated structure, analysis, realization, and provenance artifacts.
+    #[command(
+        after_help = "EXAMPLES:\n  neume inspect abstract diagram.json\n  neume inspect selected-path search.json --detail expanded\n  neume inspect provenance result.json --entity entity1:..."
+    )]
+    Inspect(inspect::InspectArgs),
     /// Enumerate the typed pattern-transform registry.
     #[command(after_help = "EXAMPLES:\n  neume transforms list")]
     Transforms(transforms::TransformsArgs),
@@ -307,6 +313,7 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::Gui(args) => gui::run(args),
         Command::Olog(args) => olog::run(args),
         Command::History(args) => history::run(args),
+        Command::Inspect(args) => inspect::run(args),
         Command::Transforms(args) => transforms::run(args),
         Command::Replay(args) => replay::run(args),
         Command::Completions(args) => completions::run(args),

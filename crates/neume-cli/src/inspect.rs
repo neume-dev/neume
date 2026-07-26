@@ -1,0 +1,596 @@
+//! `neume inspect`: structure- and tradition-agnostic artifact inspection.
+//!
+//! Every view consumes a canonical library carrier rather than guessing at
+//! musical meaning from MIDI notes or package-specific strings. Persisted
+//! transform explanations are delegated to [`neume_transform`], keeping one
+//! source of truth for concise and expanded derivations.
+
+use std::fmt::Write as _;
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+
+use clap::{Args, Subcommand, ValueEnum};
+use neume_realize::{
+    ExactCost, ExactQuantity, GeneratedCandidate, NamedCost, RealizationResult,
+    RealizationSearchResult, StructuralProvenance,
+};
+use neume_structure::{Analysis, EntityId, ExtensionPayload, MusicalDiagram};
+use neume_transform::{TransformExplanationDetail, TransformExplanationError, TransformTraceIndex};
+use serde::de::DeserializeOwned;
+
+use crate::CliError;
+
+/// Arguments for structural artifact inspection.
+#[derive(Args, Debug)]
+pub struct InspectArgs {
+    /// Explanation density for every view.
+    #[arg(long, value_enum, default_value_t = InspectDetail::Concise, global = true)]
+    pub detail: InspectDetail,
+    /// Structural view and its canonical artifact.
+    #[command(subcommand)]
+    pub action: InspectAction,
+}
+
+/// Human-readable inspection density.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum InspectDetail {
+    /// Stable identities and the principal structural decisions.
+    #[default]
+    Concise,
+    /// Include open payloads, relations, requirements, and complete evidence.
+    Expanded,
+}
+
+impl From<InspectDetail> for TransformExplanationDetail {
+    fn from(value: InspectDetail) -> Self {
+        match value {
+            InspectDetail::Concise => Self::Concise,
+            InspectDetail::Expanded => Self::Expanded,
+        }
+    }
+}
+
+/// Canonical carrier views supported by `neume inspect`.
+#[derive(Subcommand, Debug)]
+pub enum InspectAction {
+    /// Inspect an abstract or concrete finite musical diagram.
+    #[command(after_help = "EXAMPLES:\n  neume inspect abstract diagram.json")]
+    Abstract(InspectFileArgs),
+    /// Inspect one context-bound analysis.
+    #[command(after_help = "EXAMPLES:\n  neume inspect analysis analysis.json --detail expanded")]
+    Analysis(InspectFileArgs),
+    /// Inspect one generated realization candidate.
+    #[command(after_help = "EXAMPLES:\n  neume inspect candidate candidate.json")]
+    Candidate(InspectFileArgs),
+    /// Inspect the globally selected realization path.
+    #[command(
+        name = "selected-path",
+        after_help = "EXAMPLES:\n  neume inspect selected-path search.json --detail expanded"
+    )]
+    SelectedPath(InspectFileArgs),
+    /// Inspect exact local and global realization costs.
+    #[command(after_help = "EXAMPLES:\n  neume inspect cost search.json --detail expanded")]
+    Cost(InspectFileArgs),
+    /// Inspect result provenance, optionally explaining one concrete entity.
+    #[command(
+        after_help = "EXAMPLES:\n  neume inspect provenance result.json\n  neume inspect provenance result.json --entity entity1:..."
+    )]
+    Provenance(InspectProvenanceArgs),
+}
+
+/// One canonical JSON artifact, or `-` for standard input.
+#[derive(Args, Debug)]
+pub struct InspectFileArgs {
+    /// Canonical JSON artifact path, or `-` for standard input.
+    pub file: PathBuf,
+}
+
+/// Provenance lookup arguments.
+#[derive(Args, Debug)]
+pub struct InspectProvenanceArgs {
+    /// Canonical realization-result JSON path, or `-` for standard input.
+    pub file: PathBuf,
+    /// Explain only this concrete entity.
+    #[arg(long)]
+    pub entity: Option<EntityId>,
+}
+
+/// Inspect a canonical artifact and write the human-readable view to stdout.
+pub fn run(args: &InspectArgs) -> Result<(), CliError> {
+    let stdout = std::io::stdout();
+    let mut lock = stdout.lock();
+    run_into(args, &mut lock)
+}
+
+/// Inspect a canonical artifact into a caller-selected output sink.
+pub fn run_into<W: std::io::Write>(args: &InspectArgs, out: &mut W) -> Result<(), CliError> {
+    let rendered = match &args.action {
+        InspectAction::Abstract(file) => {
+            render_diagram(&read_json(&file.file)?, args.detail, "abstract")
+        }
+        InspectAction::Analysis(file) => render_analysis(&read_json(&file.file)?, args.detail),
+        InspectAction::Candidate(file) => render_candidate(&read_json(&file.file)?, args.detail),
+        InspectAction::SelectedPath(file) => {
+            render_selected_path(&read_json(&file.file)?, args.detail)
+        }
+        InspectAction::Cost(file) => render_costs(&read_json(&file.file)?, args.detail),
+        InspectAction::Provenance(provenance) => render_provenance(
+            &read_json(&provenance.file)?,
+            provenance.entity,
+            args.detail,
+        )
+        .map_err(|error| CliError::Usage(error.to_string()))?,
+    };
+    write!(out, "{rendered}")?;
+    Ok(())
+}
+
+fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, CliError> {
+    let mut source = String::new();
+    if path == Path::new("-") {
+        std::io::stdin().read_to_string(&mut source)?;
+    } else {
+        source = std::fs::read_to_string(path)?;
+    }
+    Ok(serde_json::from_str(&source)?)
+}
+
+/// Render a finite musical diagram without assigning package-specific meaning.
+#[must_use]
+pub fn render_diagram(diagram: &MusicalDiagram, detail: InspectDetail, label: &str) -> String {
+    let mut out = String::new();
+    let scope = diagram.scope();
+    let _ = writeln!(out, "{label} diagram {}", diagram.id());
+    let _ = writeln!(
+        out,
+        "scope theory={} model={} context={}",
+        scope.theory_id(),
+        scope.model_id(),
+        scope.context_id()
+    );
+    let _ = writeln!(
+        out,
+        "entities={} relations={}",
+        diagram.entities().len(),
+        diagram.relations().len()
+    );
+    for entity in diagram.entities() {
+        let _ = writeln!(
+            out,
+            "entity {} key={} kind={}",
+            entity.id(),
+            entity.key().as_str(),
+            entity.kind().as_str()
+        );
+        if detail == InspectDetail::Expanded {
+            let _ = writeln!(out, "  payload {}", payload(entity.payload()));
+        }
+    }
+    if detail == InspectDetail::Expanded {
+        for relation in diagram.relations() {
+            let _ = writeln!(
+                out,
+                "relation {} key={} kind={}",
+                relation.id(),
+                relation.key().as_str(),
+                relation.kind().as_str()
+            );
+            for endpoint in relation.endpoints() {
+                let _ = writeln!(
+                    out,
+                    "  endpoint role={} entity={}",
+                    endpoint.role().as_str(),
+                    endpoint.entity_id()
+                );
+            }
+            let _ = writeln!(out, "  payload {}", payload(relation.payload()));
+        }
+    }
+    out
+}
+
+/// Render one context-bound analysis and its source/package provenance.
+#[must_use]
+pub fn render_analysis(analysis: &Analysis, detail: InspectDetail) -> String {
+    let mut out = String::new();
+    let scope = analysis.scope();
+    let _ = writeln!(out, "analysis {}", analysis.id());
+    let _ = writeln!(
+        out,
+        "scope theory={} model={} context={}",
+        scope.theory_id(),
+        scope.model_id(),
+        scope.context_id()
+    );
+    let _ = writeln!(
+        out,
+        "subject diagram={} region={}",
+        analysis.diagram_id(),
+        analysis.region_id()
+    );
+    let _ = writeln!(
+        out,
+        "frame={}@{} kind={} status={:?} authority={:?}",
+        analysis.frame().key(),
+        analysis.frame().revision(),
+        analysis.kind().as_str(),
+        analysis.status(),
+        analysis.authority()
+    );
+    if let Some(confidence) = analysis.confidence() {
+        let _ = writeln!(
+            out,
+            "confidence={}/{}",
+            confidence.numerator(),
+            confidence.denominator()
+        );
+    }
+    let provenance = analysis.provenance();
+    let _ = writeln!(
+        out,
+        "provenance method={} package={}@{} sources={}",
+        provenance.method().as_str(),
+        provenance.package().key(),
+        provenance.package().version(),
+        provenance.sources().len()
+    );
+    if detail == InspectDetail::Expanded {
+        let _ = writeln!(out, "payload {}", payload(analysis.payload()));
+        let _ = writeln!(
+            out,
+            "provenance parameters {}",
+            payload(provenance.parameters())
+        );
+        for source in provenance.sources() {
+            let _ = writeln!(
+                out,
+                "source {}{}",
+                source.reference().as_str(),
+                source.span().map_or_else(String::new, |span| format!(
+                    " bytes {}..{}",
+                    span.byte_start, span.byte_end
+                ))
+            );
+        }
+    }
+    out
+}
+
+/// Render one generated candidate and its structural correspondence.
+#[must_use]
+pub fn render_candidate(candidate: &GeneratedCandidate, detail: InspectDetail) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "candidate generator={}",
+        candidate.generator().as_str()
+    );
+    out.push_str(&render_diagram(candidate.concrete(), detail, "concrete"));
+    let correspondence = candidate.correspondence();
+    let _ = writeln!(
+        out,
+        "correspondence {} source={} target={} branches={}",
+        correspondence.id(),
+        correspondence.source_diagram_id(),
+        correspondence.target_diagram_id(),
+        correspondence.branches().len()
+    );
+    let _ = writeln!(
+        out,
+        "assignments={} demands={} cardinality-events={}",
+        candidate.assignments().len(),
+        candidate.instrument_demands().len(),
+        candidate.cardinality_events().len()
+    );
+    if detail == InspectDetail::Expanded {
+        for branch in correspondence.branches() {
+            let _ = writeln!(
+                out,
+                "branch {} -> {} evidence={}",
+                branch.source(),
+                branch.target(),
+                payload(branch.evidence())
+            );
+        }
+        for assignment in candidate.assignments() {
+            let _ = writeln!(
+                out,
+                "assignment entity={} role={} value={}",
+                assignment.entity_id(),
+                assignment.role().as_str(),
+                payload(assignment.value())
+            );
+        }
+        for demand in candidate.instrument_demands() {
+            let _ = writeln!(
+                out,
+                "demand profile={} entities={:?} value={:?}",
+                demand.profile().as_str(),
+                demand.entities(),
+                demand.demand()
+            );
+        }
+        for event in candidate.cardinality_events() {
+            let _ = writeln!(
+                out,
+                "cardinality {:?} sources={:?} targets={:?}",
+                event.operation(),
+                event.sources(),
+                event.targets()
+            );
+        }
+        let _ = writeln!(out, "description {}", payload(candidate.description()));
+        render_structural_provenance(&mut out, correspondence.provenance(), "correspondence");
+    }
+    out
+}
+
+/// Render the globally selected path and every registered candidate decision.
+#[must_use]
+pub fn render_selected_path(result: &RealizationSearchResult, detail: InspectDetail) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "selected path positions={} transitions={} total-cost={}",
+        result.selected().len(),
+        result.transitions().len(),
+        exact_cost(result.total_cost())
+    );
+    for (position, selected) in result.selected().iter().enumerate() {
+        let derivation = &result.derivation()[position];
+        let _ = writeln!(
+            out,
+            "position {} request={} generator={} candidate={} diagram={} correspondence={}",
+            derivation.position(),
+            derivation.request_id(),
+            derivation.generator().as_str(),
+            selected.id(),
+            derivation.concrete_diagram_id(),
+            derivation.abstract_correspondence_id()
+        );
+        if let Some(incoming) = derivation.incoming_correspondence_id() {
+            let _ = writeln!(out, "  incoming={incoming}");
+        }
+        if detail == InspectDetail::Expanded {
+            for cost in selected.local_costs() {
+                render_named_cost(&mut out, "  local-cost", cost);
+            }
+            let _ = writeln!(
+                out,
+                "  entities={} assignments={}",
+                selected.candidate().concrete().entities().len(),
+                selected.candidate().assignments().len()
+            );
+        }
+    }
+    if detail == InspectDetail::Expanded {
+        for (index, transition) in result.transitions().iter().enumerate() {
+            let _ = writeln!(
+                out,
+                "transition {} correspondence={} cardinality-events={}",
+                index,
+                transition.correspondence().id(),
+                transition.cardinality_events().len()
+            );
+        }
+    }
+    out
+}
+
+/// Render exact path, local, rejection, and tie-break costs.
+#[must_use]
+pub fn render_costs(result: &RealizationSearchResult, detail: InspectDetail) -> String {
+    let mut out = String::new();
+    let summary = result.summary();
+    let _ = writeln!(out, "total cost {}", exact_cost(result.total_cost()));
+    let _ = writeln!(
+        out,
+        "search generated={} feasible={} rejected={} transitions={} cache-hits={} dominated={}",
+        summary.generated_candidates,
+        summary.feasible_candidates,
+        summary.rejected_candidates,
+        summary.evaluated_transitions,
+        summary.transition_cost_cache_hits,
+        summary.dominated_paths
+    );
+    for cost in result.named_costs() {
+        render_named_cost(&mut out, "global-cost", cost);
+    }
+    for (position, selected) in result.selected().iter().enumerate() {
+        for cost in selected.local_costs() {
+            render_named_cost(&mut out, &format!("local-cost position={position}"), cost);
+        }
+    }
+    let _ = writeln!(
+        out,
+        "hard-rejections={} tie-breaks={}",
+        result.rejected_candidates().len(),
+        result.tie_break_diagnostics().len()
+    );
+    if detail == InspectDetail::Expanded {
+        for rejected in result.rejected_candidates() {
+            let _ = writeln!(
+                out,
+                "rejected request={} candidate={}",
+                rejected.request_id(),
+                payload(rejected.candidate())
+            );
+            for violation in rejected.violations() {
+                let _ = writeln!(
+                    out,
+                    "  violation={} entities={:?} evidence={}",
+                    violation.constraint().as_str(),
+                    violation.entities(),
+                    payload(violation.evidence())
+                );
+            }
+        }
+        for diagnostic in result.tie_break_diagnostics() {
+            let _ = writeln!(
+                out,
+                "tie-break rule={} candidate={} outcome={}",
+                diagnostic.rule().as_str(),
+                payload(diagnostic.compared_candidate()),
+                payload(diagnostic.outcome())
+            );
+        }
+    }
+    out
+}
+
+/// Render complete result provenance or explain one concrete entity.
+pub fn render_provenance(
+    result: &RealizationResult,
+    entity: Option<EntityId>,
+    detail: InspectDetail,
+) -> Result<String, TransformExplanationError> {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "realization {} request={} context={} concrete={} cost={}",
+        result.id(),
+        result.request_id(),
+        result.context_id(),
+        result.concrete().id(),
+        exact_cost(*result.cost())
+    );
+    render_structural_provenance(&mut out, result.provenance(), "result");
+    let transform_traces = result
+        .derivation()
+        .iter()
+        .map(|derivation| derivation.trace().clone())
+        .collect::<Vec<_>>();
+    let index = TransformTraceIndex::new(&transform_traces)?;
+    match entity {
+        Some(entity_id) => {
+            let concrete_trace = result
+                .traces()
+                .iter()
+                .find(|trace| trace.concrete_entity_id() == entity_id)
+                .ok_or(TransformExplanationError::UnknownOutputEntity { entity_id })?;
+            render_entity_origin(&mut out, result, concrete_trace);
+            render_transform_explanation(
+                &mut out,
+                &index.explain_entity(entity_id, detail.into())?,
+            );
+        }
+        None => {
+            let _ = writeln!(
+                out,
+                "derivation-nodes={} concrete-origins={} assignments={}",
+                result.derivation().len(),
+                result.traces().len(),
+                result.assignments().len()
+            );
+            for trace in result.traces() {
+                render_entity_origin(&mut out, result, trace);
+                if detail == InspectDetail::Expanded {
+                    render_transform_explanation(
+                        &mut out,
+                        &index.explain_entity(trace.concrete_entity_id(), detail.into())?,
+                    );
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn render_entity_origin(
+    out: &mut String,
+    result: &RealizationResult,
+    trace: &neume_realize::ConcreteEntityTrace,
+) {
+    let entity_id = trace.concrete_entity_id();
+    let _ = writeln!(out, "entity {entity_id}");
+    if let Some(entity) = result.concrete().entity(entity_id) {
+        let _ = writeln!(
+            out,
+            "  structure key={} kind={} payload={}",
+            entity.key().as_str(),
+            entity.kind().as_str(),
+            payload(entity.payload())
+        );
+    }
+    if trace.abstract_sources().is_empty() {
+        let _ = writeln!(out, "  abstract-sources=none (structurally derived)");
+    } else {
+        let _ = writeln!(out, "  abstract-sources={:?}", trace.abstract_sources());
+    }
+    let _ = writeln!(
+        out,
+        "  correspondence={} derivation={} transform-step={}",
+        trace.correspondence_id(),
+        trace.derivation_node_id(),
+        trace.transform_step_id()
+    );
+    for assignment in result
+        .assignments()
+        .iter()
+        .filter(|assignment| assignment.entity_id() == entity_id)
+    {
+        let _ = writeln!(
+            out,
+            "  assignment role={} value={}",
+            assignment.role().as_str(),
+            payload(assignment.value())
+        );
+    }
+}
+
+fn render_transform_explanation(
+    out: &mut String,
+    explanation: &neume_transform::EntityTransformExplanation,
+) {
+    for step in &explanation.steps {
+        let _ = writeln!(out, "  why {}", step.summary);
+        for line in &step.lines {
+            let _ = writeln!(out, "    {line}");
+        }
+    }
+}
+
+fn render_named_cost(out: &mut String, label: &str, cost: &NamedCost) {
+    let _ = writeln!(
+        out,
+        "{label} policy={} raw={} weight={} weighted={}",
+        cost.policy().as_str(),
+        exact_cost(cost.unweighted()),
+        exact_quantity(cost.weight()),
+        exact_cost(cost.weighted())
+    );
+}
+
+fn exact_cost(cost: ExactCost) -> String {
+    exact_quantity(cost.quantity())
+}
+
+fn exact_quantity(quantity: ExactQuantity) -> String {
+    format!("{}/{}", quantity.numerator(), quantity.denominator())
+}
+
+fn render_structural_provenance(out: &mut String, provenance: &StructuralProvenance, label: &str) {
+    let _ = writeln!(
+        out,
+        "{label} provenance package={}@{} operation={} details={}",
+        provenance.package().key(),
+        provenance.package().version(),
+        provenance.operation().as_str(),
+        payload(provenance.details())
+    );
+    for source in provenance.sources() {
+        let _ = writeln!(
+            out,
+            "{label} source {}{}",
+            source.reference().as_str(),
+            source.span().map_or_else(String::new, |span| format!(
+                " bytes {}..{}",
+                span.byte_start, span.byte_end
+            ))
+        );
+    }
+}
+
+fn payload(payload: &ExtensionPayload) -> String {
+    serde_json::to_string(payload).unwrap_or_else(|_| "<invalid payload>".to_owned())
+}
