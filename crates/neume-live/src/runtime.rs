@@ -164,6 +164,22 @@ pub enum DeliveryError {
 /// rather than silently dropping state.
 const MUST_DELIVER_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(250);
 
+/// Maximum number of pre-materialized schedule swaps waiting for musical
+/// boundaries.
+///
+/// The storage is reserved when an [`AudioWorld`] is built. Control-side
+/// preparation rejects a whole edit when its one or two (crossfade) steps
+/// would exceed this bound, so the callback never grows the queue.
+const MAX_PENDING_SCHEDULE_SWAPS: usize = 64;
+
+/// Callback-owned overflow storage for values awaiting the teardown worker.
+///
+/// The callback only appends after checking the reserved capacity. When the
+/// worker and this buffer are both saturated, due schedule swaps wait at
+/// their boundary and session-load commands are requeued instead of dropping
+/// an owning value on the audio thread.
+const MAX_DEFERRED_TEARDOWNS: usize = 128;
+
 /// Core must-deliver decision, factored out of [`LiveRuntime::deliver`]
 /// so the delivery contract is unit-testable without opening an audio
 /// device. Refuses immediately when the stream is dead, otherwise
@@ -319,13 +335,6 @@ pub enum Command {
     DisableLink,
     /// Set the phase / launch quantum in quarter-note beats.
     SetClockQuantum(f64),
-    /// Stage a sparse per-voice schedule edit under a musical swap policy.
-    ApplyDelta {
-        /// Sparse schedule change.
-        delta: Box<ScheduleDelta>,
-        /// Boundary / transition policy.
-        policy: SwapPolicy,
-    },
     /// Schedule a single clip launch.
     LaunchClip {
         /// Track row.
@@ -688,6 +697,9 @@ pub struct RuntimeSnapshot {
     pub peak_r: f32,
     /// Total audio blocks rendered since start.
     pub block_count: usize,
+    /// Prepared schedule-swap steps rejected because the bounded pending
+    /// queue was saturated.
+    pub schedule_swap_overflow_count: usize,
     /// Track count at session start.
     pub track_count: usize,
     /// Bit `i` set iff track `i` currently has a playing scene.
@@ -728,6 +740,7 @@ struct Metrics {
     peak_l_bits: AtomicU32,
     peak_r_bits: AtomicU32,
     block_count: AtomicUsize,
+    schedule_swap_overflow_count: AtomicUsize,
     track_count: AtomicUsize,
     tracks_playing: AtomicU64,
     /// Master EBU R128 loudness + true-peak (bits-encoded f32).
@@ -765,6 +778,7 @@ impl Metrics {
             peak_l_bits: AtomicU32::new(0),
             peak_r_bits: AtomicU32::new(0),
             block_count: AtomicUsize::new(0),
+            schedule_swap_overflow_count: AtomicUsize::new(0),
             track_count: AtomicUsize::new(0),
             tracks_playing: AtomicU64::new(0),
             master_lufs_momentary_bits: AtomicU32::new(floor),
@@ -805,6 +819,7 @@ impl Metrics {
             peak_l: f32::from_bits(self.peak_l_bits.load(Ordering::Relaxed)),
             peak_r: f32::from_bits(self.peak_r_bits.load(Ordering::Relaxed)),
             block_count: self.block_count.load(Ordering::Relaxed),
+            schedule_swap_overflow_count: self.schedule_swap_overflow_count.load(Ordering::Relaxed),
             track_count: self.track_count.load(Ordering::Relaxed),
             tracks_playing: self.tracks_playing.load(Ordering::Relaxed),
             master_lufs_momentary: f32::from_bits(
@@ -851,8 +866,18 @@ struct AudioWorld {
     mixdown: MixDown,
     mixdown_sample_rate: f32,
     launcher: Launcher,
-    /// Sparse edits waiting for their policy-resolved musical boundary.
-    pending_swaps: Vec<PendingScheduleSwap>,
+    /// Fully materialized clip-slot replacements waiting for their
+    /// policy-resolved musical boundary.
+    ///
+    /// Capacity is fixed at construction. The control thread performs every
+    /// clone, delta application, and ordering operation before inserting
+    /// here; the callback only swaps owned vectors already in this queue.
+    pending_swaps: Vec<PreparedScheduleSwap>,
+    /// A full-session command postponed because both teardown destinations
+    /// were saturated. At most one exists: command draining stops as soon as
+    /// this slot is populated, and retries it before receiving another
+    /// command on the next block.
+    deferred_session_command: Option<Command>,
     session: Session,
     audio_recorder: Option<LoopRecorder>,
     active_recording: Option<usize>,
@@ -921,7 +946,7 @@ struct AudioWorld {
     /// (rather than dropping it) guarantees plugin deactivate / terminate
     /// / COM release and large sample-buffer frees never run in the cpal
     /// callback.
-    deferred_teardown: Vec<SessionTeardown>,
+    deferred_teardown: Vec<TeardownItem>,
 }
 
 /// Single-owner audio state exchanged through a bounded non-blocking token.
@@ -1006,75 +1031,108 @@ impl Drop for AudioWorldGuard<'_> {
     }
 }
 
-struct PendingScheduleSwap {
-    delta: ScheduleDelta,
-    fire_at: Ticks,
-}
-
-/// Old session state handed from the audio thread to the dedicated
-/// teardown thread on a session swap. Moving these values through a
-/// bounded channel keeps plugin `deactivate` / `terminate` / COM
-/// `release` and the frees of the old session's sample buffers off the
-/// cpal callback.
-struct SessionTeardown {
-    /// The replaced session (tracks, scenes, arrangement, audio clip
-    /// sample buffers). Dropped on the teardown thread.
-    session: Session,
-    /// The replaced plugin sidecar. Each instrument host is deactivated
-    /// on the teardown thread before the whole sidecar is dropped.
-    plugins: LivePlugins,
-}
-
-/// Deactivate every plugin instrument in `item` and then drop the whole
-/// old session + sidecar. Runs on the dedicated teardown thread (or, in
-/// the offline render path, on the caller), never on the cpal callback.
-fn drain_session_teardown(mut item: SessionTeardown) {
-    for host in item.plugins.instruments.iter_mut().flatten() {
-        host.deactivate();
-    }
-    // Free the old session's sample buffers on this thread.
-    drop(item.session);
-    // The plugin boxes (whose `Drop` runs each host's `terminate` / COM
-    // `release`) drop with `item.plugins` as the function returns.
-}
-
-/// Hand the replaced session + plugin sidecar to the teardown thread
-/// without ever deactivating or dropping them on the cpal callback.
+/// One pre-materialized sparse session edit.
 ///
-/// Called from `audio_tick` on a session swap. Items already held in
-/// the deferred queue are flushed to the channel first, preserving
-/// order. If the
-/// bounded channel is momentarily full (or, on the offline path, has no
-/// receiver) the old state is held in `world.deferred_teardown` for a
-/// later flush rather than torn down inline. `deferred_teardown` is
-/// constructed with reserved capacity, so the common single-overflow
-/// case does not grow it.
-fn offload_session_teardown(
+/// Construction happens on the control thread. After the callback swaps each
+/// replacement into the live session, `track_swaps` owns the retired clip-slot
+/// vectors; the entire value is then moved to the teardown worker so neither
+/// `Pattern` nor `Vec` destructors run in the callback.
+#[derive(Debug)]
+struct PreparedScheduleSwap {
+    fire_at: Ticks,
+    track_swaps: Vec<PreparedTrackSwap>,
+    note_offs: Vec<PreparedNoteOff>,
+}
+
+#[derive(Debug)]
+struct PreparedTrackSwap {
+    track: usize,
+    clip_slots: Vec<Option<crate::Clip>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PreparedNoteOff {
+    channel: u8,
+    key: u8,
+    destination: neume_rt::Destination,
+}
+
+/// Owning values retired by the audio callback and dropped by the dedicated
+/// teardown worker.
+enum TeardownItem {
+    /// A full session and plugin-sidecar replacement. The boxes arrive in the
+    /// command and leave the callback still boxed, now containing the old
+    /// values, so even the box allocation is freed off-thread.
+    SessionWithPlugins {
+        session: Box<Session>,
+        plugins: Box<LivePlugins>,
+    },
+    /// A session-only replacement which preserves the active plugin sidecar.
+    Session(Box<Session>),
+    /// A schedule swap whose replacement vectors now contain the retired clip
+    /// slots after the callback's ownership exchange.
+    ScheduleSwap(PreparedScheduleSwap),
+}
+
+/// Deactivate plugin instruments when necessary and drop a retired owning
+/// value. Runs on the dedicated teardown thread, never on the cpal callback.
+fn drain_teardown_item(item: TeardownItem) {
+    match item {
+        TeardownItem::SessionWithPlugins {
+            session,
+            mut plugins,
+        } => {
+            for host in plugins.instruments.iter_mut().flatten() {
+                host.deactivate();
+            }
+            drop(session);
+            drop(plugins);
+        }
+        TeardownItem::Session(session) => drop(session),
+        TeardownItem::ScheduleSwap(swap) => drop(swap),
+    }
+    // Session sample buffers, Pattern event vectors, plugin boxes (including
+    // terminate / COM release), and container allocations have dropped here.
+}
+
+/// Flush retained owning values to the teardown worker without blocking.
+///
+/// Removal and reinsertion preserve the vector's reserved allocation. This is
+/// bounded O(n) movement over [`MAX_DEFERRED_TEARDOWNS`], with no collection or
+/// buffer replacement on the callback.
+fn flush_deferred_teardown(world: &mut AudioWorld, deps: &AudioDeps) {
+    while !world.deferred_teardown.is_empty() {
+        let item = world.deferred_teardown.remove(0);
+        if let Err(TrySendError::Full(back) | TrySendError::Disconnected(back)) =
+            deps.teardown_tx.try_send(item)
+        {
+            world.deferred_teardown.insert(0, back);
+            break;
+        }
+    }
+}
+
+/// Hand one owning value to the teardown worker or retain it in the
+/// callback's preallocated overflow buffer.
+///
+/// Returns the item only when neither destination has capacity. Callers must
+/// then postpone the state transition which would retire that value.
+fn try_offload_teardown(
     world: &mut AudioWorld,
     deps: &AudioDeps,
-    session: Session,
-    plugins: LivePlugins,
-) {
-    // These `try_send`s do not drop on a full channel: on Full (or a
-    // disconnected offline receiver) the item is retained in
-    // `world.deferred_teardown` and flushed on a later swap, so the
-    // audio callback never blocks and no session state is lost.
-    if !world.deferred_teardown.is_empty() {
-        let pending = std::mem::take(&mut world.deferred_teardown);
-        world.deferred_teardown = pending
-            .into_iter()
-            .filter_map(|item| match deps.teardown_tx.try_send(item) {
-                Ok(()) => None,
-                Err(TrySendError::Full(back) | TrySendError::Disconnected(back)) => Some(back),
-            })
-            .collect();
-    }
-    let item = SessionTeardown { session, plugins };
+    item: TeardownItem,
+) -> Result<(), TeardownItem> {
+    flush_deferred_teardown(world, deps);
     if let Err(TrySendError::Full(back) | TrySendError::Disconnected(back)) =
         deps.teardown_tx.try_send(item)
     {
-        world.deferred_teardown.push(back);
+        if world.deferred_teardown.len() < MAX_DEFERRED_TEARDOWNS {
+            world.deferred_teardown.push(back);
+        } else {
+            return Err(back);
+        }
     }
+    Ok(())
 }
 
 /// Master-side MIDI-clock state pulled from the session config.
@@ -1280,7 +1338,7 @@ struct AudioDeps {
     /// sidecar here so their deactivate / terminate / COM release and
     /// sample-buffer frees run off the cpal callback. The receiver is
     /// dropped in the offline render path (which never swaps sessions).
-    teardown_tx: Sender<SessionTeardown>,
+    teardown_tx: Sender<TeardownItem>,
 }
 
 /// Shared MIDI input bundle. Each named entry holds an open
@@ -1399,12 +1457,12 @@ struct ActivePerformanceRecorder {
 fn spawn_teardown_thread() -> (
     Arc<AtomicBool>,
     std::thread::JoinHandle<()>,
-    Sender<SessionTeardown>,
+    Sender<TeardownItem>,
 ) {
     // Sized for the realistic session-swap rate: reloads are driven by
     // the control thread at human pace and the thread drains promptly,
     // so this never fills in practice.
-    let (tx, rx) = bounded::<SessionTeardown>(64);
+    let (tx, rx) = bounded::<TeardownItem>(64);
     let shutdown = Arc::new(AtomicBool::new(false));
     let shutdown_thread = shutdown.clone();
     let handle = std::thread::Builder::new()
@@ -1412,7 +1470,7 @@ fn spawn_teardown_thread() -> (
         .spawn(move || {
             loop {
                 match rx.recv_timeout(std::time::Duration::from_millis(100)) {
-                    Ok(item) => drain_session_teardown(item),
+                    Ok(item) => drain_teardown_item(item),
                     Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
                         if shutdown_thread.load(Ordering::Acquire) {
                             break;
@@ -1424,7 +1482,7 @@ fn spawn_teardown_thread() -> (
             // Drain any stragglers queued right before shutdown so a
             // swap that raced the quit still tears down cleanly.
             while let Ok(item) = rx.try_recv() {
-                drain_session_teardown(item);
+                drain_teardown_item(item);
             }
         })
         .expect("spawn plugin-teardown thread");
@@ -1716,7 +1774,8 @@ impl LiveRuntime {
             mixdown,
             mixdown_sample_rate: 0.0,
             launcher,
-            pending_swaps: Vec::new(),
+            pending_swaps: Vec::with_capacity(MAX_PENDING_SCHEDULE_SWAPS),
+            deferred_session_command: None,
             session: session_for_audio,
             audio_recorder,
             active_recording,
@@ -1733,7 +1792,7 @@ impl LiveRuntime {
             plugin_gui_windows: std::collections::HashMap::new(),
             clock_out,
             plugins_generation: 0,
-            deferred_teardown: Vec::with_capacity(8),
+            deferred_teardown: Vec::with_capacity(MAX_DEFERRED_TEARDOWNS),
         }));
         // Publish an initial plugin snapshot before the cpal callback
         // starts so control-side readers see the loaded instruments
@@ -2178,10 +2237,32 @@ impl LiveRuntime {
         if delta.is_identity() {
             return;
         }
-        self.nudge(Command::ApplyDelta {
-            delta: Box::new(delta),
+
+        // This is intentionally control-thread work. Cloning the affected
+        // patterns, applying the structural delta, resolving crossfade
+        // endpoints, and ordering the boundary queue must all finish before
+        // the callback sees the edit. The callback uses `try_lock`; if it
+        // overlaps this bounded critical section it renders silence instead
+        // of waiting.
+        let mut world = match self.world.lock() {
+            Ok(guard) => guard,
+            Err(error) => error.into_inner(),
+        };
+        let now = self.transport.tick();
+        let prepared = prepare_schedule_swaps(
+            &world.session,
+            &world.launcher,
+            delta,
             policy,
-        });
+            self.transport.ppq(),
+            now,
+        );
+        let rejected = enqueue_prepared_schedule_swaps(&mut world, prepared);
+        if rejected > 0 {
+            self.metrics
+                .schedule_swap_overflow_count
+                .fetch_add(rejected, Ordering::Relaxed);
+        }
     }
 
     /// Toggle a track's mute flag.
@@ -3258,7 +3339,8 @@ fn render_offline_inner(
         mixdown,
         mixdown_sample_rate: 0.0,
         launcher,
-        pending_swaps: Vec::new(),
+        pending_swaps: Vec::with_capacity(MAX_PENDING_SCHEDULE_SWAPS),
+        deferred_session_command: None,
         session,
         audio_recorder: None,
         active_recording: None,
@@ -3275,11 +3357,11 @@ fn render_offline_inner(
         plugin_gui_windows: std::collections::HashMap::new(),
         clock_out: None,
         plugins_generation: 0,
-        deferred_teardown: Vec::with_capacity(8),
+        deferred_teardown: Vec::with_capacity(MAX_DEFERRED_TEARDOWNS),
     };
     // Offline rendering never swaps sessions, so no teardown thread runs
     // here; the receiver is dropped and the sender is never used.
-    let (offline_teardown_tx, _) = bounded::<SessionTeardown>(1);
+    let (offline_teardown_tx, _) = bounded::<TeardownItem>(1);
     let deps = AudioDeps {
         transport: transport.clone(),
         pulse,
@@ -3819,58 +3901,6 @@ fn make_block_fn(world: Arc<AudioWorldCell>, deps: AudioDeps) -> BlockFn {
     })
 }
 
-fn apply_due_schedule_swaps(world: &mut AudioWorld, engine: &Engine, now: Ticks) {
-    let first_future = world
-        .pending_swaps
-        .iter()
-        .position(|swap| swap.fire_at > now)
-        .unwrap_or(world.pending_swaps.len());
-    let due: Vec<PendingScheduleSwap> = world.pending_swaps.drain(..first_future).collect();
-    for swap in due {
-        let mut playing = Vec::new();
-        for (voice_name, voice_delta) in &swap.delta.per_voice {
-            let Some((track_index, track)) = world
-                .session
-                .tracks
-                .iter()
-                .enumerate()
-                .find(|(_, track)| track.name == *voice_name)
-            else {
-                continue;
-            };
-            if let Some(scene) = world.launcher.playing_scene(track_index) {
-                playing.push((track_index, scene));
-            }
-            let mut released = std::collections::HashSet::new();
-            for event in voice_delta.removed.events() {
-                if !released.insert((event.channel(), event.pitch())) {
-                    continue;
-                }
-                engine.schedule(
-                    now,
-                    SchedEvent::NoteOff {
-                        channel: event.channel(),
-                        key: event.pitch(),
-                        velocity: 0,
-                        destination: track.output,
-                    },
-                );
-            }
-        }
-
-        let changed_tracks = swap.delta.apply_to_session(&mut world.session);
-        for (track, scene) in playing {
-            if !changed_tracks.contains(&track) {
-                continue;
-            }
-            world.launcher.stop_track(track);
-            let _ = world
-                .launcher
-                .launch_clip_at(&world.session, track, scene, now);
-        }
-    }
-}
-
 fn schedule_swap_fire_tick(
     policy: SwapPolicy,
     launcher: &Launcher,
@@ -3882,6 +3912,187 @@ fn schedule_swap_fire_tick(
         SwapPolicy::Cut | SwapPolicy::Crossfade { .. } => now,
         SwapPolicy::Boundary(quantize) => launcher.next_boundary(quantize, session.meter, ppq, now),
     }
+}
+
+/// Prepare every ownership replacement for one sparse edit on the control
+/// thread.
+///
+/// A crossfade is two sequential materializations: its finish step is derived
+/// from the staged transition session, not independently from the live
+/// endpoint. That preserves the exact `transition.compose(finish)` semantics
+/// of [`ScheduleDelta::crossfade_steps`].
+fn prepare_schedule_swaps(
+    session: &Session,
+    launcher: &Launcher,
+    delta: ScheduleDelta,
+    policy: SwapPolicy,
+    ppq: u32,
+    now: Ticks,
+) -> Vec<PreparedScheduleSwap> {
+    let mut staged = session.clone();
+    let mut prepared = Vec::with_capacity(2);
+    if let SwapPolicy::Crossfade { over } = policy
+        && over > 0
+    {
+        let (transition, finish) = delta.crossfade_steps(over);
+        if let Some(step) = prepare_schedule_swap(&mut staged, transition, now) {
+            prepared.push(step);
+        }
+        if let Some(step) = prepare_schedule_swap(&mut staged, finish, now.saturating_add(over)) {
+            prepared.push(step);
+        }
+    } else {
+        let fire_at = schedule_swap_fire_tick(policy, launcher, &staged, ppq, now);
+        if let Some(step) = prepare_schedule_swap(&mut staged, delta, fire_at) {
+            prepared.push(step);
+        }
+    }
+    prepared
+}
+
+/// Materialize one delta against `staged`, retaining only changed clip-slot
+/// vectors and exact note-off dispatch data.
+fn prepare_schedule_swap(
+    staged: &mut Session,
+    delta: ScheduleDelta,
+    fire_at: Ticks,
+) -> Option<PreparedScheduleSwap> {
+    if delta.is_identity() {
+        return None;
+    }
+    let changed_tracks = delta.apply_to_session(staged);
+    if changed_tracks.is_empty() {
+        return None;
+    }
+
+    let mut note_keys = std::collections::BTreeSet::new();
+    for &track_index in &changed_tracks {
+        let track = &staged.tracks[track_index];
+        if let Some(voice_delta) = delta.per_voice.get(&track.name) {
+            for event in voice_delta.removed.events() {
+                note_keys.insert((event.channel(), event.pitch(), track.output));
+            }
+        }
+    }
+    let note_offs = note_keys
+        .into_iter()
+        .map(|(channel, key, destination)| PreparedNoteOff {
+            channel,
+            key,
+            destination,
+        })
+        .collect();
+    let track_swaps = changed_tracks
+        .into_iter()
+        .map(|track| PreparedTrackSwap {
+            track,
+            clip_slots: staged.tracks[track].clip_slots.clone(),
+        })
+        .collect();
+    Some(PreparedScheduleSwap {
+        fire_at,
+        track_swaps,
+        note_offs,
+    })
+}
+
+/// Insert a control-thread-prepared edit into the bounded queue.
+///
+/// Returns the number of rejected steps. The rejection is atomic for a
+/// crossfade: neither step is inserted unless both fit.
+fn enqueue_prepared_schedule_swaps(
+    world: &mut AudioWorld,
+    prepared: Vec<PreparedScheduleSwap>,
+) -> usize {
+    let count = prepared.len();
+    if world.pending_swaps.len().saturating_add(count) > MAX_PENDING_SCHEDULE_SWAPS {
+        return count;
+    }
+    for swap in prepared {
+        // Insert after existing swaps at the same tick so crossfade steps and
+        // successive edits preserve control-thread order. Capacity was
+        // reserved at world construction, so insertion only moves elements.
+        let index = world
+            .pending_swaps
+            .partition_point(|queued| queued.fire_at <= swap.fire_at);
+        world.pending_swaps.insert(index, swap);
+    }
+    0
+}
+
+/// Apply due ownership exchanges without allocating or dropping owning
+/// schedule values in the callback.
+fn apply_due_schedule_swaps(world: &mut AudioWorld, deps: &AudioDeps, engine: &Engine, now: Ticks) {
+    flush_deferred_teardown(world, deps);
+    while world
+        .pending_swaps
+        .first()
+        .is_some_and(|swap| swap.fire_at <= now)
+    {
+        // Applying a swap retires at least one clip-slot vector. If the
+        // worker and the preallocated overflow buffer are both saturated,
+        // leave the due swap queued rather than dropping its old ownership
+        // on this thread.
+        if world.deferred_teardown.len() >= MAX_DEFERRED_TEARDOWNS {
+            break;
+        }
+        let mut swap = world.pending_swaps.remove(0);
+        for note_off in &swap.note_offs {
+            engine.schedule(
+                now,
+                SchedEvent::NoteOff {
+                    channel: note_off.channel,
+                    key: note_off.key,
+                    velocity: 0,
+                    destination: note_off.destination,
+                },
+            );
+        }
+        for track_swap in &mut swap.track_swaps {
+            let Some(track) = world.session.tracks.get_mut(track_swap.track) else {
+                continue;
+            };
+            let playing_scene = world.launcher.playing_scene(track_swap.track);
+            std::mem::swap(&mut track.clip_slots, &mut track_swap.clip_slots);
+            if let Some(scene) = playing_scene {
+                world.launcher.stop_track(track_swap.track);
+                let _ = world
+                    .launcher
+                    .launch_clip_at(&world.session, track_swap.track, scene, now);
+            }
+        }
+        // Capacity was checked above; failure would indicate the teardown
+        // channel disconnected and the overflow bound changed underneath us.
+        if let Err(item) = try_offload_teardown(world, deps, TeardownItem::ScheduleSwap(swap)) {
+            world.deferred_teardown.push(item);
+        }
+    }
+}
+
+/// Move every not-yet-fired prepared swap to the teardown worker before a
+/// full session replacement invalidates its track indices.
+///
+/// Returns `false` only when both bounded retirement destinations are
+/// saturated; the caller then requeues the session command for a later block.
+fn retire_pending_schedule_swaps(world: &mut AudioWorld, deps: &AudioDeps) -> bool {
+    flush_deferred_teardown(world, deps);
+    while !world.pending_swaps.is_empty() {
+        if world.deferred_teardown.len() >= MAX_DEFERRED_TEARDOWNS {
+            return false;
+        }
+        let swap = world.pending_swaps.remove(0);
+        if let Err(item) = try_offload_teardown(world, deps, TeardownItem::ScheduleSwap(swap)) {
+            world.deferred_teardown.push(item);
+        }
+    }
+    true
+}
+
+/// Ensure one retired owner can be retained if the teardown channel rejects
+/// the next non-blocking send.
+fn teardown_slot_available(world: &mut AudioWorld, deps: &AudioDeps) -> bool {
+    flush_deferred_teardown(world, deps);
+    world.deferred_teardown.len() < MAX_DEFERRED_TEARDOWNS
 }
 
 /// One audio-block step. Drains the command channel, services
@@ -3941,7 +4152,16 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     // a fresh launcher, so the mix-down drops any audio-clip voices the
     // old session was playing (the new one relaunches its own).
     let mut session_swapped = false;
-    while let Ok(cmd) = cmd_rx.try_recv() {
+    let mut deferred_session_command = world.deferred_session_command.take();
+    loop {
+        let cmd = if let Some(cmd) = deferred_session_command.take() {
+            cmd
+        } else {
+            let Ok(cmd) = cmd_rx.try_recv() else {
+                break;
+            };
+            cmd
+        };
         // Keep the active external authority coherent with transport
         // controls before the command is consumed by the normal handler.
         match &cmd {
@@ -3957,16 +4177,6 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
             } => deps
                 .pulse
                 .set_quantum(f64::from(*beats_per_bar) * 4.0 / f64::from((*beat_unit).max(1))),
-            Command::LoadSession(session) | Command::LoadSessionWithPlugins { session, .. } => {
-                let meter = session.meter;
-                deps.transport
-                    .set_meter(meter.beats_per_bar, meter.beat_unit);
-                deps.transport
-                    .set_cycle_ticks(session.bar_ticks(deps.transport.ppq()));
-                deps.pulse.set_quantum(
-                    f64::from(meter.beats_per_bar) * 4.0 / f64::from(meter.beat_unit.max(1)),
-                );
-            }
             _ => {}
         }
         if matches!(
@@ -3978,48 +4188,12 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
         ) {
             effects_changed = true;
         }
-        if matches!(cmd, Command::LoadSession(_)) {
-            session_swapped = true;
-            world.pending_swaps.clear();
-        }
         // Plugin-host mutations need a mutable borrow into
         // `world.plugins`, which would clash with `apply_command`'s
         // mutable borrow of `world.synth_opt` / `world.session`.
         // Route the plugin variants directly here so each command
         // holds exactly one mutable borrow at a time.
         match cmd {
-            Command::ApplyDelta { delta, policy } => {
-                let delta = *delta;
-                if let SwapPolicy::Crossfade { over } = policy
-                    && over > 0
-                {
-                    let (transition, finish) = delta.crossfade_steps(over);
-                    if !transition.is_identity() {
-                        world.pending_swaps.push(PendingScheduleSwap {
-                            delta: transition,
-                            fire_at: window.start_tick,
-                        });
-                    }
-                    if !finish.is_identity() {
-                        world.pending_swaps.push(PendingScheduleSwap {
-                            delta: finish,
-                            fire_at: window.start_tick.saturating_add(over),
-                        });
-                    }
-                } else {
-                    let fire_at = schedule_swap_fire_tick(
-                        policy,
-                        &world.launcher,
-                        &world.session,
-                        transport_for_audio.ppq(),
-                        window.start_tick,
-                    );
-                    world
-                        .pending_swaps
-                        .push(PendingScheduleSwap { delta, fire_at });
-                }
-                world.pending_swaps.sort_by_key(|swap| swap.fire_at);
-            }
             Command::SetClockAuthority(authority) => deps.pulse.set_authority(authority),
             Command::EnableLink => deps.pulse.enable_link(),
             Command::DisableLink => deps.pulse.disable_link(),
@@ -4076,14 +4250,20 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 world.pending_plugin_silence = true;
             }
             Command::LoadSessionWithPlugins {
-                session: new_session,
-                plugins: new_plugins,
+                mut session,
+                mut plugins,
             } => {
+                if !retire_pending_schedule_swaps(world, deps)
+                    || !teardown_slot_available(world, deps)
+                {
+                    world.deferred_session_command =
+                        Some(Command::LoadSessionWithPlugins { session, plugins });
+                    break;
+                }
                 // Drop pending launches and silence every active note
                 // (synth + plugin instruments) before adopting the new
                 // session / plugin sidecar.
                 world.launcher.reset();
-                world.pending_swaps.clear();
                 // The fresh launcher discards any queued audio-clip stop
                 // events, so drop the mix-down's voices directly; the new
                 // session launches its own on the next flush.
@@ -4102,9 +4282,12 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 // dedicated teardown thread: plugin `deactivate` /
                 // `terminate` / COM `release` and the frees of the old
                 // session's sample buffers all run off the cpal callback.
-                let old_session = std::mem::replace(&mut world.session, *new_session);
-                let old_plugins = std::mem::replace(&mut world.plugins, *new_plugins);
-                offload_session_teardown(world, deps, old_session, old_plugins);
+                std::mem::swap(&mut world.session, session.as_mut());
+                std::mem::swap(&mut world.plugins, plugins.as_mut());
+                let retired = TeardownItem::SessionWithPlugins { session, plugins };
+                if let Err(item) = try_offload_teardown(world, deps, retired) {
+                    world.deferred_teardown.push(item);
+                }
 
                 // A session swap invalidates any host checked out for a
                 // GUI open in flight; bump the generation so its
@@ -4120,6 +4303,45 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 // old session's already-activated state.
                 world.plugins_activated = false;
                 plugin_state_changed = true;
+                metrics_for_audio
+                    .track_count
+                    .store(world.session.tracks.len(), Ordering::Relaxed);
+                let meter = world.session.meter;
+                deps.transport
+                    .set_meter(meter.beats_per_bar, meter.beat_unit);
+                deps.transport
+                    .set_cycle_ticks(world.session.bar_ticks(deps.transport.ppq()));
+                deps.pulse.set_quantum(
+                    f64::from(meter.beats_per_bar) * 4.0 / f64::from(meter.beat_unit.max(1)),
+                );
+            }
+            Command::LoadSession(mut session) => {
+                if !retire_pending_schedule_swaps(world, deps)
+                    || !teardown_slot_available(world, deps)
+                {
+                    world.deferred_session_command = Some(Command::LoadSession(session));
+                    break;
+                }
+                session_swapped = true;
+                world.launcher.reset();
+                if let Some(synth) = world.synth_opt.as_mut() {
+                    synth.all_notes_off();
+                }
+                std::mem::swap(&mut world.session, session.as_mut());
+                if let Err(item) = try_offload_teardown(world, deps, TeardownItem::Session(session))
+                {
+                    world.deferred_teardown.push(item);
+                }
+                transport_for_audio.set_meter(
+                    world.session.meter.beats_per_bar,
+                    world.session.meter.beat_unit,
+                );
+                transport_for_audio
+                    .set_cycle_ticks(world.session.bar_ticks(transport_for_audio.ppq()));
+                let meter = world.session.meter;
+                deps.pulse.set_quantum(
+                    f64::from(meter.beats_per_bar) * 4.0 / f64::from(meter.beat_unit.max(1)),
+                );
                 metrics_for_audio
                     .track_count
                     .store(world.session.tracks.len(), Ordering::Relaxed);
@@ -4149,7 +4371,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
         world.mixdown.rebuild(&world.session);
     }
 
-    apply_due_schedule_swaps(world, engine_for_audio, window.start_tick);
+    apply_due_schedule_swaps(world, deps, engine_for_audio, window.start_tick);
 
     // Drain every open MIDI input ring and dispatch matched routes.
     // We hold the lock only long enough to copy out the per-input
@@ -5628,8 +5850,7 @@ fn apply_command(
         | Command::SetClockAuthority(_)
         | Command::EnableLink
         | Command::DisableLink
-        | Command::SetClockQuantum(_)
-        | Command::ApplyDelta { .. } => {
+        | Command::SetClockQuantum(_) => {
             // Plugin and pulse mutations are routed through `audio_tick`,
             // which owns their shared sidecars. Direct calls are a no-op.
         }
@@ -6868,6 +7089,180 @@ mod tests {
         );
     }
 
+    fn replacement_delta(session: &Session, track: usize, pitch: u8) -> ScheduleDelta {
+        let program = neume_dsl::parse("").expect("empty program parses");
+        let mut before = neume_dsl::schedule(&program).expect("empty program schedules");
+        let mut after = before.clone();
+        let track = &session.tracks[track];
+        let Some(Clip::Midi { pattern, .. }) = track.clip_slots[0].as_ref() else {
+            panic!("fixture track must contain a MIDI clip");
+        };
+        before.voices.insert(track.name.clone(), pattern.clone());
+        after.voices.insert(
+            track.name.clone(),
+            Pattern::from_events(
+                [MidiEvent::new(0, 240, pitch, 77, track.midi_channel).unwrap()],
+                &track.name,
+            ),
+        );
+        crate::swap::diff(&before, &after)
+    }
+
+    #[test]
+    fn prepared_schedule_swap_materializes_before_the_callback_boundary() {
+        let session = two_track_session();
+        let delta = replacement_delta(&session, 1, 67);
+        let prepared =
+            prepare_schedule_swaps(&session, &Launcher::new(), delta, SwapPolicy::Cut, 480, 100);
+        assert_eq!(prepared.len(), 1);
+        assert_eq!(prepared[0].fire_at, 100);
+
+        let mut world = empty_world();
+        world.session = session;
+        assert_eq!(enqueue_prepared_schedule_swaps(&mut world, prepared), 0);
+        let deps = deps_with_window_handle(None, None);
+        apply_due_schedule_swaps(&mut world, &deps, &deps.engine, 99);
+        let Some(Clip::Midi { pattern, .. }) = world.session.tracks[1].clip_slots[0].as_ref()
+        else {
+            panic!("lead remains a MIDI clip");
+        };
+        assert_eq!(pattern.events()[0].pitch(), 60);
+
+        apply_due_schedule_swaps(&mut world, &deps, &deps.engine, 100);
+        let Some(Clip::Midi { pattern, .. }) = world.session.tracks[1].clip_slots[0].as_ref()
+        else {
+            panic!("lead remains a MIDI clip");
+        };
+        assert_eq!(pattern.events()[0].pitch(), 67);
+        assert!(world.pending_swaps.is_empty());
+        assert_eq!(
+            world.deferred_teardown.len(),
+            1,
+            "the retired Pattern must be retained for off-thread teardown"
+        );
+    }
+
+    #[test]
+    fn crossfade_preparation_is_ordered_and_reaches_the_exact_endpoint() {
+        let session = two_track_session();
+        let expected_delta = replacement_delta(&session, 1, 69);
+        let mut expected = session.clone();
+        expected_delta.apply_to_session(&mut expected);
+        let prepared = prepare_schedule_swaps(
+            &session,
+            &Launcher::new(),
+            expected_delta,
+            SwapPolicy::Crossfade { over: 480 },
+            480,
+            240,
+        );
+        assert_eq!(
+            prepared.iter().map(|swap| swap.fire_at).collect::<Vec<_>>(),
+            [240, 720]
+        );
+
+        let mut world = empty_world();
+        world.session = session;
+        assert_eq!(enqueue_prepared_schedule_swaps(&mut world, prepared), 0);
+        let deps = deps_with_window_handle(None, None);
+        apply_due_schedule_swaps(&mut world, &deps, &deps.engine, 240);
+        assert_eq!(world.pending_swaps.len(), 1);
+        apply_due_schedule_swaps(&mut world, &deps, &deps.engine, 720);
+        assert_eq!(
+            world.session.tracks[1].clip_slots,
+            expected.tracks[1].clip_slots
+        );
+    }
+
+    #[test]
+    fn pending_schedule_swap_capacity_rejects_a_crossfade_atomically() {
+        let mut world = empty_world();
+        for tick in 0..MAX_PENDING_SCHEDULE_SWAPS {
+            let swap = PreparedScheduleSwap {
+                fire_at: Ticks::try_from(tick).unwrap(),
+                track_swaps: Vec::new(),
+                note_offs: Vec::new(),
+            };
+            assert_eq!(enqueue_prepared_schedule_swaps(&mut world, vec![swap]), 0);
+        }
+        let capacity = world.pending_swaps.capacity();
+        let rejected = enqueue_prepared_schedule_swaps(
+            &mut world,
+            vec![
+                PreparedScheduleSwap {
+                    fire_at: 1,
+                    track_swaps: Vec::new(),
+                    note_offs: Vec::new(),
+                },
+                PreparedScheduleSwap {
+                    fire_at: 2,
+                    track_swaps: Vec::new(),
+                    note_offs: Vec::new(),
+                },
+            ],
+        );
+        assert_eq!(rejected, 2);
+        assert_eq!(world.pending_swaps.len(), MAX_PENDING_SCHEDULE_SWAPS);
+        assert_eq!(world.pending_swaps.capacity(), capacity);
+    }
+
+    #[test]
+    fn callback_schedule_swap_source_has_no_materialization_or_collection() {
+        let source = include_str!("runtime.rs");
+        let due = source
+            .split("fn apply_due_schedule_swaps(")
+            .nth(1)
+            .expect("due-swap function exists")
+            .split("fn retire_pending_schedule_swaps(")
+            .next()
+            .unwrap();
+        for forbidden in [
+            ".apply_to_session(",
+            ".crossfade_steps(",
+            ".collect(",
+            "Vec::new(",
+            "sort_by",
+            "mem::take(",
+        ] {
+            assert!(
+                !due.contains(forbidden),
+                "callback-side due-swap path contains `{forbidden}`"
+            );
+        }
+
+        let tick = source
+            .split("fn audio_tick(")
+            .nth(1)
+            .expect("audio_tick exists")
+            .split("fn build_runtime_tempo_map(")
+            .next()
+            .unwrap();
+        assert!(!tick.contains("ApplyDelta"));
+        assert!(!tick.contains(".apply_to_session("));
+        assert!(!tick.contains(".crossfade_steps("));
+    }
+
+    #[test]
+    fn deferred_teardown_flush_preserves_reserved_callback_capacity() {
+        let mut world = empty_world();
+        for tick in 0..8 {
+            world
+                .deferred_teardown
+                .push(TeardownItem::ScheduleSwap(PreparedScheduleSwap {
+                    fire_at: tick,
+                    track_swaps: Vec::new(),
+                    note_offs: Vec::new(),
+                }));
+        }
+        let capacity = world.deferred_teardown.capacity();
+        let (tx, rx) = bounded::<TeardownItem>(16);
+        let deps = teardown_deps(bounded::<Command>(1).1, tx);
+        flush_deferred_teardown(&mut world, &deps);
+        assert!(world.deferred_teardown.is_empty());
+        assert_eq!(world.deferred_teardown.capacity(), capacity);
+        assert_eq!(rx.len(), 8);
+    }
+
     #[test]
     fn performance_recorder_taps_successful_control_commands_in_order() {
         let Ok(runtime) = LiveRuntime::start(two_track_session(), &RuntimeOptions::default())
@@ -7961,7 +8356,7 @@ mod tests {
 
     /// Build an `AudioDeps` wired to a real teardown thread's sender and a
     /// caller-supplied command receiver, for driving `audio_tick` swaps.
-    fn teardown_deps(cmd_rx: Receiver<Command>, teardown_tx: Sender<SessionTeardown>) -> AudioDeps {
+    fn teardown_deps(cmd_rx: Receiver<Command>, teardown_tx: Sender<TeardownItem>) -> AudioDeps {
         let (cmd_tx_self, _cmd_rx_self) = bounded::<Command>(8);
         let (rec_tx, _rec_rx) = bounded::<FinishedRecording>(8);
         AudioDeps {
@@ -8837,7 +9232,7 @@ mod tests {
             // GUI / snapshot tests built through this helper never swap
             // sessions, so no teardown thread is needed; the receiver is
             // dropped and the sender is unused.
-            teardown_tx: bounded::<SessionTeardown>(1).0,
+            teardown_tx: bounded::<TeardownItem>(1).0,
         }
     }
 
@@ -8850,7 +9245,8 @@ mod tests {
             mixdown: MixDown::new(48_000.0, 256),
             mixdown_sample_rate: 48_000.0,
             launcher: Launcher::new(),
-            pending_swaps: Vec::new(),
+            pending_swaps: Vec::with_capacity(MAX_PENDING_SCHEDULE_SWAPS),
+            deferred_session_command: None,
             session: Session::new("t"),
             audio_recorder: None,
             active_recording: None,
@@ -8867,7 +9263,7 @@ mod tests {
             plugin_gui_windows: std::collections::HashMap::new(),
             clock_out: None,
             plugins_generation: 0,
-            deferred_teardown: Vec::with_capacity(8),
+            deferred_teardown: Vec::with_capacity(MAX_DEFERRED_TEARDOWNS),
         }
     }
 
@@ -9117,7 +9513,7 @@ mod tests {
             window_handle: None,
             world: None,
             world_snapshot: Arc::new(WorldSnapshotCell::from_pointee(WorldSnapshot::default())),
-            teardown_tx: bounded::<SessionTeardown>(1).0,
+            teardown_tx: bounded::<TeardownItem>(1).0,
         };
 
         let mut world = empty_world();

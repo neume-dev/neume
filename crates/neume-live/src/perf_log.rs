@@ -414,7 +414,6 @@ impl LoggedCommand {
             | Command::EnableLink
             | Command::DisableLink
             | Command::SetClockQuantum(_)
-            | Command::ApplyDelta { .. }
             | Command::AddEffect { .. }
             | Command::RemoveEffect { .. }
             | Command::SetEffectEnabled { .. }
