@@ -8,6 +8,8 @@ use neume_pattern_transform::{
 };
 
 /// Profile selected by the Returning Light teaching composition.
+pub const JAVANESE_RETURNING_LIGHT_PROFILE: &str = "returning_light_expansion";
+/// Stable transition identity carried by evidence.
 pub const JAVANESE_RETURNING_LIGHT_TRANSITION: &str =
     "central_javanese.returning_light.expansion.v1";
 /// Exact teaching corpus used by the transition profile.
@@ -23,7 +25,7 @@ pub const JAVANESE_RETURNING_LIGHT_PACKAGE: &str = "org.neume.teaching.central_j
 #[must_use]
 pub fn structural_transition_profile(name: &str) -> Option<StructuralTransition> {
     match name {
-        JAVANESE_RETURNING_LIGHT_TRANSITION => returning_light_expansion().ok(),
+        JAVANESE_RETURNING_LIGHT_PROFILE => returning_light_expansion().ok(),
         _ => None,
     }
 }
@@ -105,7 +107,7 @@ mod tests {
 
     #[test]
     fn profile_coordinates_every_required_dimension_under_one_identity() {
-        let profile = structural_transition_profile(JAVANESE_RETURNING_LIGHT_TRANSITION).unwrap();
+        let profile = structural_transition_profile(JAVANESE_RETURNING_LIGHT_PROFILE).unwrap();
         assert_eq!(profile.identity, JAVANESE_RETURNING_LIGHT_TRANSITION);
         assert_eq!(profile.tempo.target, ratio(3, 4).unwrap());
         assert_eq!(profile.roles.len(), 2);

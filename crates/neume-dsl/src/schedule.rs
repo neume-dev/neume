@@ -6372,18 +6372,18 @@ mod tests {
     fn one_transition_coordinates_tempo_density_roles_punctuation_and_leadership() {
         let source = concat!(
             "@bpm 120\n",
-            "let boundary_pattern = pattern [\n\"36\"\n\"36\"\n\"36\"\n\"36\"\n\"36\"\n\"36\"\n\"36\"\n\"36\"\n]\n",
-            "let upper_pattern = pattern [\n\"60\"\n\"61\"\n\"62\"\n\"63\"\n\"64\"\n\"65\"\n\"66\"\n\"67\"\n]\n",
-            "let direction_pattern = pattern [\n\"67\"\n\"66\"\n\"65\"\n\"64\"\n\"63\"\n\"62\"\n\"61\"\n\"60\"\n]\n",
-            "let drum_pattern = pattern [\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n]\n",
+            "let boundary_pattern = pattern [\n    \"36\"\n    \"36\"\n    \"36\"\n    \"36\"\n    \"36\"\n    \"36\"\n    \"36\"\n    \"36\"\n]\n",
+            "let upper_pattern = pattern [\n    \"60\"\n    \"61\"\n    \"62\"\n    \"63\"\n    \"64\"\n    \"65\"\n    \"66\"\n    \"67\"\n]\n",
+            "let direction_pattern = pattern [\n    \"67\"\n    \"66\"\n    \"65\"\n    \"64\"\n    \"63\"\n    \"62\"\n    \"61\"\n    \"60\"\n]\n",
+            "let drum_pattern = pattern [\n    \"38\"\n    \"38\"\n    \"38\"\n    \"38\"\n    \"38\"\n    \"38\"\n    \"38\"\n    \"38\"\n]\n",
             "voice boundary on drums = boundary_pattern ",
-            "|> transition(:central_javanese.returning_light.expansion.v1, :boundary)\n",
+            "|> transition(:returning_light_expansion, :boundary)\n",
             "voice upper on synth = upper_pattern ",
-            "|> transition(:central_javanese.returning_light.expansion.v1, :elaboration)\n",
+            "|> transition(:returning_light_expansion, :elaboration)\n",
             "voice direction on synth = direction_pattern ",
-            "|> transition(:central_javanese.returning_light.expansion.v1, :melodic_direction)\n",
+            "|> transition(:returning_light_expansion, :melodic_direction)\n",
             "voice drum on drums = drum_pattern ",
-            "|> transition(:central_javanese.returning_light.expansion.v1, :leader)\n",
+            "|> transition(:returning_light_expansion, :leader)\n",
         );
         let rendered = schedule(&parse(source).unwrap()).unwrap();
         assert_eq!(rendered.bpm, 120.0);
@@ -6422,7 +6422,7 @@ mod tests {
 
     #[test]
     fn incomplete_transition_bindings_are_rejected() {
-        let source = "let drum_pattern = pattern [\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n\"38\"\n]\nvoice drum on drums = drum_pattern |> transition(:central_javanese.returning_light.expansion.v1, :leader)\n";
+        let source = "let drum_pattern = pattern [\n    \"38\"\n    \"38\"\n    \"38\"\n    \"38\"\n    \"38\"\n    \"38\"\n]\nvoice drum on drums = drum_pattern |> transition(:returning_light_expansion, :leader)\n";
         assert!(matches!(
             schedule(&parse(source).unwrap()),
             Err(ScheduleError::StructuralTransition { profile, detail })

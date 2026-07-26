@@ -100,6 +100,7 @@ pub use crate::solver_plans::{SOLVER_PLANS, solver_plan};
 pub use crate::space_recipes::{SPACE_RECIPES, space_recipe};
 pub use crate::structural_transitions::{
     JAVANESE_RETURNING_LIGHT_CORPUS, JAVANESE_RETURNING_LIGHT_PACKAGE,
-    JAVANESE_RETURNING_LIGHT_TRANSITION, structural_transition_profile,
+    JAVANESE_RETURNING_LIGHT_PROFILE, JAVANESE_RETURNING_LIGHT_TRANSITION,
+    structural_transition_profile,
 };
 pub use crate::timbre_recipes::{TIMBRE_RECIPES, timbre_recipe};
