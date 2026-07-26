@@ -11,11 +11,16 @@
 #![warn(missing_docs)]
 
 mod model;
+mod structure;
 mod yaman;
 
 pub use model::{
     Cadence, CharacteristicGesture, DirectionalFramework, FrameworkError, MelodicDirection,
     MelodicPole, MelodicPosition, MelodicRoute, MovementKind, PoleFunction, RegisterBand,
     RouteDiagnostic, RouteMovement,
+};
+pub use structure::{
+    RouteProjection, RouteProjectionError, RouteStructuralAnalysis, analyze_route, decode_route,
+    project_route,
 };
 pub use yaman::{YAMAN_SOURCES, pedagogical_yaman, pedagogical_yaman_opening};

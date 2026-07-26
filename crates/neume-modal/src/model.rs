@@ -737,6 +737,48 @@ pub enum RouteDiagnostic {
     },
 }
 
+impl RouteDiagnostic {
+    /// Return the stable package diagnostic code.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::DegreeOutsideAmbientPeriod { .. } => "modal.degree.outside_period",
+            Self::DirectionalCarrierViolation { .. } => "modal.direction.carrier",
+            Self::DeclaredDirectionViolation { .. } => "modal.direction.contour",
+            Self::UnknownPole { .. } => "modal.pole.unknown",
+            Self::PoleNotReached { .. } => "modal.pole.not_reached",
+            Self::UnknownGesture { .. } => "modal.gesture.unknown",
+            Self::GestureMismatch { .. } => "modal.gesture.contour",
+            Self::GestureDirectionViolation { .. } => "modal.gesture.direction",
+            Self::UnknownRegisterBand { .. } => "modal.register.unknown",
+            Self::RegisterOutsideBand { .. } => "modal.register.outside_band",
+            Self::UnknownCadence { .. } => "modal.cadence.unknown",
+            Self::CadenceDoesNotResolve { .. } => "modal.cadence.unresolved",
+            Self::CadenceSuffixMismatch { .. } => "modal.cadence.suffix",
+        }
+    }
+
+    /// Return the zero-based movement index attached to this diagnostic.
+    #[must_use]
+    pub const fn movement(&self) -> usize {
+        match self {
+            Self::DegreeOutsideAmbientPeriod { movement, .. }
+            | Self::DirectionalCarrierViolation { movement, .. }
+            | Self::DeclaredDirectionViolation { movement, .. }
+            | Self::UnknownPole { movement, .. }
+            | Self::PoleNotReached { movement, .. }
+            | Self::UnknownGesture { movement, .. }
+            | Self::GestureMismatch { movement, .. }
+            | Self::GestureDirectionViolation { movement, .. }
+            | Self::UnknownRegisterBand { movement, .. }
+            | Self::RegisterOutsideBand { movement, .. }
+            | Self::UnknownCadence { movement, .. }
+            | Self::CadenceDoesNotResolve { movement, .. }
+            | Self::CadenceSuffixMismatch { movement, .. } => *movement,
+        }
+    }
+}
+
 /// Framework or route construction failure.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FrameworkError {
