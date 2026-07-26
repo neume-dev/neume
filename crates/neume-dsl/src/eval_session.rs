@@ -368,12 +368,35 @@ mod tests {
 
     proptest! {
         #[test]
-        fn seeded_sessions_produce_identical_draw_sequences(seed in any::<u64>(), draws in 1usize..24) {
+        fn seeded_sessions_produce_identical_draw_sequences(
+            seed in any::<u64>(),
+            draws in 1usize..24,
+        ) {
             let mut left = EvalSession::new(seed);
             let mut right = EvalSession::new(seed);
-            let source = "weighted_choice [(1, 'a'), (1, 'b'), (1, 'c')]";
+            let program = parse(
+                "let __draw__ = weighted_choice [(1, 'a'), (1, 'b'), (1, 'c')]\n",
+            )
+            .unwrap();
+            let Stmt::LetDecl { value, .. } = &program.statements[0] else {
+                unreachable!("the fixed property fixture is a let declaration");
+            };
             for _ in 0..draws {
-                prop_assert_eq!(left.eval_line(source).unwrap(), right.eval_line(source).unwrap());
+                let left_value = eval_with_handlers(
+                    &left.env,
+                    value,
+                    &mut left.rng,
+                    &mut left.handlers,
+                )
+                .unwrap();
+                let right_value = eval_with_handlers(
+                    &right.env,
+                    value,
+                    &mut right.rng,
+                    &mut right.handlers,
+                )
+                .unwrap();
+                prop_assert_eq!(left_value, right_value);
             }
         }
     }
