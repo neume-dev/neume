@@ -229,6 +229,23 @@ fn contract_for(
                 citation: "Julian Hook, “Uniform Triadic Transformations,” Journal of Music Theory 46/1–2 (2002), 57–126.".to_owned(),
                 locator: Some("https://doi.org/10.2307/4147678".to_owned()),
             },
+            SourceReference {
+                key: key("neume.tonal.source.levine_jazz_piano")?,
+                citation: "Mark Levine, The Jazz Piano Book (Sher Music, 1989).".to_owned(),
+                locator: Some(
+                    "https://www.shermusic.com/0961470151.php".to_owned(),
+                ),
+            },
+            SourceReference {
+                key: key("neume.tonal.source.degreg_keyboard_harmony")?,
+                citation:
+                    "Phil DeGreg, Jazz Keyboard Harmony: A Practical Voicing Method for All Musicians (Jamey Aebersold Jazz, 1994)."
+                        .to_owned(),
+                locator: Some(
+                    "https://www.jazzbooks.com/mm5/merchant.mvc?Screen=PROD&Product_code=JKH"
+                        .to_owned(),
+                ),
+            },
         ],
     };
     contract.documentation = Documentation {
@@ -237,11 +254,13 @@ fn contract_for(
             "crates/neume-tonal/tests/tonal_package.rs".to_owned(),
             "crates/neume-tonal/tests/tonal_transform.rs".to_owned(),
             "crates/neume-tonal/tests/tonal_registry.rs".to_owned(),
+            "crates/neume-tonal/tests/keyboard_voicing.rs".to_owned(),
         ],
         reference: vec![
             "crates/neume-tonal/src/chord.rs".to_owned(),
             "crates/neume-tonal/src/notation.rs".to_owned(),
             "crates/neume-tonal/src/transform.rs".to_owned(),
+            "crates/neume-tonal/src/voicing.rs".to_owned(),
         ],
     };
     contract.modeling_limits = vec![
@@ -279,6 +298,18 @@ fn contract_for(
             key: key("neume.tonal.limit.discovery_policy")?,
             description:
                 "Discovery ranks formal relations under a declared policy; it does not claim stylistic, historical, or aesthetic authority."
+                    .to_owned(),
+        },
+        ModelingLimit {
+            key: key("neume.tonal.limit.keyboard_candidate_bound")?,
+            description:
+                "Keyboard realization searches a caller-bounded finite candidate set; the selected path is globally optimized only within that declared set."
+                    .to_owned(),
+        },
+        ModelingLimit {
+            key: key("neume.tonal.limit.midi_materialization")?,
+            description:
+                "The bundled keyboard materializer emits 12-TET MIDI notes; the structural voicing plan and realization evidence remain backend-neutral."
                     .to_owned(),
         },
     ];

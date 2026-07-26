@@ -33,6 +33,7 @@ mod package;
 mod pitch;
 mod registry;
 mod transform;
+mod voicing;
 
 pub use analysis::{
     AnalysisSubject, AnalyzedSonority, ContextualAnalysis, HarmonicFunction, TonalContext,
@@ -62,4 +63,10 @@ pub use transform::{
     TonalTransformDescriptor, TonalTransformError, TonalTransformKind, TonalTransformPath,
     TonalTransformStep, apply_tonal_transform, discover_transformations,
     tonal_transform_descriptors,
+};
+pub use voicing::{
+    ArpeggioMotion, BassMotion, Doubling, KeyboardMaterializer, KeyboardVoicingCandidate,
+    KeyboardVoicingGenerator, KeyboardVoicingPlan, KeyboardVoicingSpec, MidiRange, PhraseMotion,
+    TonalVoicingError, TopLine, VoicingInversion, VoicingTexture, keyboard_candidate_notes,
+    register_keyboard_policy_evaluators,
 };
