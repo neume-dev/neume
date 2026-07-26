@@ -1,0 +1,14 @@
+@title 'Continuous Glide'
+@composer 'Neume Documentation'
+@bpm 72
+@bars 2
+@ppq 480
+@tuning '12tet'
+
+bus lead @ ch=1 : synth 'basic_neum'
+
+# One host note spans the two-bar voice. Meend contributes a smooth,
+# target-independent one-semitone curve over that complete span.
+voice continuous_glide on lead = "60" |> ornament(:meend, depth=1)
+
+section 'complete glide' bars 0..2 voices all
