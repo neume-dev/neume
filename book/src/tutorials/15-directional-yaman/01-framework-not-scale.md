@@ -4,11 +4,12 @@ Time budget: about twenty minutes.
 
 Start by asking what the package knows before composing with it.
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/directional_modal_tutorial.rs:yaman_framework}}
+```neume
+{{#include ../../../../examples/book/directional-yaman/pedagogical-opening.neu:modal_framework}}
 ```
 
-The first two assertions show the admitted equal-step degrees:
+`pedagogical_yaman()` constructs the checked framework through the installed
+modal package. Its admitted equal-step degrees are:
 
 ```text
 Sa  Re  Ga  Ma(tivra)  Pa  Dha  Ni
@@ -92,6 +93,12 @@ The route `[Pa, Ga, Re]` contains only admitted degrees, yet it is not this
 cadence. The framework reports both failure to resolve and suffix mismatch
 instead of blessing it because every pitch belongs to the carrier.
 
+The lower-level Rust contract makes these invariants directly inspectable:
+
+```rust,ignore
+{{#include ../../../../crates/neume-book-tests/tests/directional_modal_tutorial.rs:yaman_framework}}
+```
+
 ## Keep the tuning claim narrow
 
 At Sa = 146.83 Hz, this tutorial later maps step \\(d\\) and register \\(r\\)
@@ -107,4 +114,3 @@ frequencies should not require changing poles, movement functions, or
 structural projection.
 
 [Next: shape six phrase movements](./02-route-and-gesture.md)
-

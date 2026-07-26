@@ -5,11 +5,11 @@ Time budget: about twenty-five minutes.
 Now construct the package's researched opening route and validate it before
 choosing durations or a synthesizer.
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/directional_modal_tutorial.rs:yaman_route}}
+```neume
+{{#include ../../../../examples/book/directional-yaman/pedagogical-opening.neu:modal_route}}
 ```
 
-`pedagogical_yaman_opening()` returns sixteen positions grouped into six
+`yaman_opening(framework)` returns sixteen positions grouped into six
 movements:
 
 | Movement | Function | Positions |
@@ -110,6 +110,13 @@ Before moving on, try one structural change:
 
 Avoid sorting all positions by pitch. Sorting would erase exactly what this
 package adds: movement function, direction, register, approach, and return.
+
+If you are extending the package itself, the lower-level route check shows the
+same value before it crosses the package codec:
+
+```rust,ignore
+{{#include ../../../../crates/neume-book-tests/tests/directional_modal_tutorial.rs:yaman_route}}
+```
 
 [Previous: inspect the framework](./01-framework-not-scale.md) ·
 [Next: project and diagnose](./03-structure-and-diagnostics.md)

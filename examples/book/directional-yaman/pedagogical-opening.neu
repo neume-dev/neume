@@ -14,8 +14,11 @@ bus melody @ ch=1 : synth 'basic_neum'
 
 # ANCHOR: modal_framework
 framework = pedagogical_yaman()
-opening = yaman_opening(framework)
 # ANCHOR_END: modal_framework
+
+# ANCHOR: modal_route
+opening = yaman_opening(framework)
+# ANCHOR_END: modal_route
 
 # ANCHOR: modal_target
 plan = opening |> target_fixed_midi(framework=framework, base_midi=60, step_ticks=360, velocity=82, gesture_policy=:discrete_positions)

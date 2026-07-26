@@ -12,7 +12,8 @@ workspace's researched Hindustani tutorial. It does **not** claim that a Rust
 type, a short route, or a synthesized rendering can authenticate rāga
 performance.
 
-You will use four existing abstractions:
+You will use the concise package notation while retaining five existing
+abstractions:
 
 - `DirectionalFramework<22>` retains directional pitch carriers, named poles,
   characteristic gestures, register bands, and cadences;
@@ -21,7 +22,10 @@ You will use four existing abstractions:
 - `MelodicRoute` retains phrase movements and their boundaries;
 - `analyze_route` projects those movements into shared Neume entities,
   relations, hierarchical regions, and a prescriptive analysis without
-  flattening them to notes first.
+  flattening them to notes first;
+- the generic package realization boundary materializes fixed MIDI while
+  preserving framework, movement, register, cadence, and approximation
+  evidence.
 
 ## Why a scale is insufficient
 
@@ -69,12 +73,16 @@ translation of vādī, samvādī, nyās, or any musician's account.
 3. [Project and diagnose without flattening](./03-structure-and-diagnostics.md)
 4. [Render and hear the complete route](./04-render-and-listen.md)
 
-Every displayed Rust fragment is included from
-`crates/neume-book-tests/tests/directional_modal_tutorial.rs`. Compile it
-before starting:
+The main source fragments are included from
+`examples/book/directional-yaman/pedagogical-opening.neu`. The architecture
+sections also include lower-level Rust checks from
+`crates/neume-book-tests/tests/directional_modal_tutorial.rs`.
+
+Run both executable contracts before starting:
 
 ```text
-cargo test -p neume-book-tests --test directional_modal_tutorial --no-run
+cargo test -p neume-book-tests --test directional_modal_dsl_tutorial
+cargo test -p neume-book-tests --test directional_modal_tutorial
 ```
 
 ## Research and listening trail

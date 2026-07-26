@@ -21,6 +21,18 @@ The projection creates:
 `decode_route` then reconstructs the package value exactly. The executable
 assertion checks that projection has not erased or invented structure.
 
+Application code does not have to repeat this plumbing. The source selects a
+target through the package transform and then invokes the package realizer:
+
+```neume
+{{#include ../../../../examples/book/directional-yaman/pedagogical-opening.neu:modal_target}}
+```
+
+The generic application boundary creates the realization request,
+correspondence, derivation trace, output provenance, and scheduled events.
+Inspection can still recover the route identity and every retained movement
+field from the concrete result.
+
 ## See why movement entities matter
 
 Suppose a later transform asks to “extend the dwell without changing the
@@ -114,4 +126,3 @@ rewriting the structural route.
 
 [Previous: shape the route](./02-route-and-gesture.md) ·
 [Next: render and listen](./04-render-and-listen.md)
-
