@@ -33,6 +33,7 @@ use crate::commands::registry::{CommandContext, CommandRegistry};
 use crate::event::InputEvent;
 use crate::modes::composition::CompositionMode;
 use crate::modes::improv::ImprovMode;
+use crate::realization_editor::RealizationEditorState;
 use crate::structure_view::StructureViewState;
 use crate::theme::Theme;
 use crate::widgets::instrument_picker::{
@@ -147,6 +148,8 @@ pub struct App {
     pub composition: CompositionMode,
     /// Read-only structural/analysis/derivation/realization projection.
     pub structure_view: StructureViewState,
+    /// Ranked realization audition and provenance-bearing manual pins.
+    pub realization_editor: RealizationEditorState,
     /// Improv mode state.
     pub improv: ImprovMode,
     /// Current command-bar text.
@@ -353,6 +356,7 @@ impl App {
             snapshot: Snapshot::default(),
             composition: CompositionMode::new(),
             structure_view: StructureViewState::default(),
+            realization_editor: RealizationEditorState::default(),
             improv: ImprovMode::new(),
             command_text: String::new(),
             command_cursor: 0,
@@ -2282,6 +2286,35 @@ impl App {
             return;
         }
         if self.focus == Focus::Ast {
+            if self.structure_view.pane() == crate::structure_view::StructurePane::Realization {
+                match key.code {
+                    KeyCode::Up | KeyCode::Char('k')
+                        if !self.realization_editor.candidates().is_empty() =>
+                    {
+                        self.realization_editor.select_previous();
+                        return;
+                    }
+                    KeyCode::Down | KeyCode::Char('j')
+                        if !self.realization_editor.candidates().is_empty() =>
+                    {
+                        self.realization_editor.select_next();
+                        return;
+                    }
+                    KeyCode::Enter => {
+                        if let Some(audition) = self.realization_editor.request_audition() {
+                            self.snapshot.push_message(
+                                format!(
+                                    "audition candidate #{} ({})",
+                                    audition.rank, audition.result_id
+                                ),
+                                false,
+                            );
+                        }
+                        return;
+                    }
+                    _ => {}
+                }
+            }
             match key.code {
                 KeyCode::Left | KeyCode::Char('h') => {
                     self.structure_view.previous_pane();

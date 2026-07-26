@@ -118,35 +118,79 @@ fn lines(app: &App) -> Vec<Line<'static>> {
             "(no realization derivation)",
             dim,
         ),
-        StructurePane::Realization => app.structure_view.realization().map_or_else(
-            || vec![Line::from(Span::styled("(no concrete realization)", dim))],
-            |result| {
-                vec![
-                    Line::from(vec![
-                        Span::styled("result  ", dim),
-                        Span::styled(short_id(&result.id), normal),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("diagram ", dim),
-                        Span::styled(short_id(&result.diagram_id), normal),
-                    ]),
-                    Line::from(Span::styled(
-                        format!(
-                            "{} entities / {} assignments  ·  exact cost {}/{}",
-                            result.entity_count,
-                            result.assignment_count,
-                            result.cost.0,
-                            result.cost.1
-                        ),
-                        normal,
-                    )),
-                    Line::from(Span::styled(
-                        format!("{} · {}", result.package, result.operation),
-                        dim,
-                    )),
-                ]
-            },
-        ),
+        StructurePane::Realization => {
+            let candidates = app.realization_editor.candidates();
+            if !candidates.is_empty() {
+                let selected = app.realization_editor.selected();
+                let auditioning = app.realization_editor.auditioning();
+                let mut rows = candidates
+                    .iter()
+                    .enumerate()
+                    .map(|(index, candidate)| {
+                        let quantity = candidate.cost.quantity();
+                        let marker = if auditioning == Some(candidate.result_id) {
+                            "♪"
+                        } else if index == selected {
+                            "▶"
+                        } else {
+                            " "
+                        };
+                        Line::from(vec![
+                            Span::styled(format!("{marker} #{:<2} ", index + 1), active),
+                            Span::styled(short_id(&candidate.result_id), normal),
+                            Span::styled(
+                                format!(
+                                    "  cost {}/{}  {} · {}",
+                                    quantity.numerator(),
+                                    quantity.denominator(),
+                                    candidate.package,
+                                    candidate.operation
+                                ),
+                                dim,
+                            ),
+                        ])
+                    })
+                    .collect::<Vec<_>>();
+                rows.push(Line::from(Span::styled(
+                    format!(
+                        "{} provenance-bearing manual anchor(s)",
+                        app.realization_editor.manual_anchors().len()
+                    ),
+                    dim,
+                )));
+                rows
+            } else {
+                app.structure_view.realization().map_or_else(
+                    || vec![Line::from(Span::styled("(no concrete realization)", dim))],
+                    |result| {
+                        vec![
+                            Line::from(vec![
+                                Span::styled("result  ", dim),
+                                Span::styled(short_id(&result.id), normal),
+                            ]),
+                            Line::from(vec![
+                                Span::styled("diagram ", dim),
+                                Span::styled(short_id(&result.diagram_id), normal),
+                            ]),
+                            Line::from(Span::styled(
+                                format!(
+                                    "{} entities / {} assignments  ·  exact cost {}/{}",
+                                    result.entity_count,
+                                    result.assignment_count,
+                                    result.cost.0,
+                                    result.cost.1
+                                ),
+                                normal,
+                            )),
+                            Line::from(Span::styled(
+                                format!("{} · {}", result.package, result.operation),
+                                dim,
+                            )),
+                        ]
+                    },
+                )
+            }
+        }
     }
 }
 

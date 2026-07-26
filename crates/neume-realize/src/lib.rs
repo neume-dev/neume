@@ -1417,6 +1417,33 @@ impl RealizationRequest {
         &self.anchors
     }
 
+    /// Rebuild this immutable request with one additional structural anchor.
+    ///
+    /// Every other request field and its provenance are preserved exactly.
+    /// The regular constructor revalidates the new anchor against the
+    /// abstract material and derives a new request identity, so editor code
+    /// never needs to mutate or partially reconstruct a request.
+    pub fn with_additional_anchor(
+        &self,
+        anchor: RealizationAnchor,
+    ) -> Result<Self, RealizationError> {
+        let mut anchors = self.anchors.clone();
+        anchors.push(anchor);
+        Self::new(
+            self.analysis_request.clone(),
+            RealizationRequestSpec::new(
+                self.abstract_material.clone(),
+                self.target_model.clone(),
+                self.capabilities.clone(),
+                self.transform.clone(),
+                self.policy.clone(),
+                self.seed_path.clone(),
+                self.provenance.clone(),
+            )
+            .with_anchors(anchors),
+        )
+    }
+
     /// Return immutable request provenance.
     #[must_use]
     pub const fn provenance(&self) -> &StructuralProvenance {
