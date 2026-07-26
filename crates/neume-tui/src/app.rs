@@ -294,6 +294,10 @@ pub struct App {
     /// [`Self::reparse`]. Consumed by
     /// [`crate::playback_highlight::active_event_spans`].
     pub voice_event_spans: neume_dsl::voice_spans::VoiceEventSpans,
+    /// Retained grammar tree and schema-derived highlight projection for the
+    /// active foreign source buffer. Native Neume editing keeps using its
+    /// dedicated lightweight walker.
+    foreign_edit_state: Option<neume_foreign::IncrementalForeignDocument>,
     /// Last wall-clock instant at which [`Self::refresh_project_drift`]
     /// ran. The ticker fires at 33ms, but drift checks lock the
     /// audio-thread world so we throttle to one check per second.
@@ -416,6 +420,7 @@ impl App {
             project_drift: false,
             voice_spans: Vec::new(),
             voice_event_spans: neume_dsl::voice_spans::VoiceEventSpans::default(),
+            foreign_edit_state: None,
             last_drift_check: Instant::now(),
             scope: Scope::new(),
             show_scope: false,
@@ -1032,7 +1037,8 @@ impl App {
         self.ast_scroll = 0;
         self.path = path;
         self.modified = false;
-        self.refresh_source_spans(source);
+        let editor_source = self.current_source();
+        self.refresh_source_spans(&editor_source);
         self.checkpoint_source("load");
     }
 
@@ -1044,24 +1050,49 @@ impl App {
     }
 
     fn refresh_source_spans(&mut self, source: &str) {
-        self.voice_spans = if self.active_language_view == crate::language_view::LanguageView::Neume
+        if self.active_language_view == crate::language_view::LanguageView::Neume {
+            self.foreign_edit_state = None;
+            self.voice_spans = neume_dsl::voice_spans::voice_spans(source);
+            self.voice_event_spans = neume_dsl::voice_spans::voice_event_spans(source);
+            return;
+        }
+        if let Ok(state) =
+            neume_foreign::IncrementalForeignDocument::new(self.active_language_view, source)
         {
-            neume_dsl::voice_spans::voice_spans(source)
+            self.voice_spans = state.voice_spans().to_vec();
+            self.voice_event_spans = state.voice_event_spans().clone();
+            self.foreign_edit_state = Some(state);
         } else {
-            neume_foreign::views::voice_spans::extract_voice_spans_for_language(
+            self.foreign_edit_state = None;
+            self.voice_spans = neume_foreign::views::voice_spans::extract_voice_spans_for_language(
                 self.active_language_view,
                 source,
-            )
-        };
-        self.voice_event_spans =
-            if self.active_language_view == crate::language_view::LanguageView::Neume {
-                neume_dsl::voice_spans::voice_event_spans(source)
-            } else {
+            );
+            self.voice_event_spans =
                 neume_foreign::views::voice_spans::extract_voice_event_spans_for_language(
                     self.active_language_view,
                     source,
-                )
-            };
+                );
+        }
+    }
+
+    fn update_foreign_edit_projection(&mut self, source: &str) {
+        if self.active_language_view == crate::language_view::LanguageView::Neume {
+            return;
+        }
+        let updated = self
+            .foreign_edit_state
+            .as_mut()
+            .filter(|state| state.language() == self.active_language_view)
+            .and_then(|state| state.update(source).ok());
+        if updated.is_some() {
+            if let Some(state) = &self.foreign_edit_state {
+                self.voice_spans = state.voice_spans().to_vec();
+                self.voice_event_spans = state.voice_event_spans().clone();
+            }
+        } else {
+            self.refresh_source_spans(source);
+        }
     }
 
     fn set_loaded(&mut self, path: Option<PathBuf>, loaded: LoadedProgram) {
@@ -1164,6 +1195,7 @@ impl App {
         let lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
         self.source = TextArea::from(lines);
         self.modified = true;
+        self.refresh_source_spans(&text);
         self.snapshot
             .push_message(format!("reverted to checkpoint '{label}'"), false);
         Some(label)
@@ -2108,25 +2140,7 @@ impl App {
     /// the correct byte ranges in the new foreign-rendered text.
     pub fn refresh_voice_spans_for_active_view(&mut self) {
         let source = self.current_source();
-        if self.active_language_view == crate::language_view::LanguageView::Neume {
-            self.voice_spans = neume_dsl::voice_spans::voice_spans(&source);
-            self.voice_event_spans = neume_dsl::voice_spans::voice_event_spans(&source);
-        } else {
-            self.voice_spans = neume_foreign::views::voice_spans::extract_voice_spans_for_language(
-                self.active_language_view,
-                &source,
-            );
-            // Tidal mini-notation tokens get per-event spans (strudel
-            // parity); other foreign views fall back to voice-level
-            // highlight. The shared `VoiceEventSpans` BTreeMap shape
-            // is identical so the source-pane overlay path is
-            // language-agnostic.
-            self.voice_event_spans =
-                neume_foreign::views::voice_spans::extract_voice_event_spans_for_language(
-                    self.active_language_view,
-                    &source,
-                );
-        }
+        self.refresh_source_spans(&source);
     }
 
     /// Toggle the Ctrl-Shift-L language-view picker. Resets the
@@ -2405,6 +2419,7 @@ impl App {
             let after = self.source.lines().join("\n");
             if before != after {
                 self.modified = true;
+                self.update_foreign_edit_projection(&after);
             }
             return;
         }
@@ -3527,6 +3542,32 @@ mod tests {
             ),
             Some(ReparseRuntimeUpdate::Full { .. })
         ));
+    }
+
+    #[test]
+    fn foreign_editor_retains_local_projection_state_between_keystrokes() {
+        let source = "p \"kick\" $ s \"bd sd bd sd\"\np \"hat\" $ s \"hh ~ hh ~\"";
+        let edited = source.replacen("sd", "clap", 1);
+        let mut app = App::new();
+        app.active_language_view = crate::language_view::LanguageView::Tidal;
+        app.install_source_buffer(None, source);
+
+        app.update_foreign_edit_projection(&edited);
+
+        let state = app
+            .foreign_edit_state
+            .as_ref()
+            .expect("foreign editor retains grammar state");
+        assert_eq!(state.source(), edited);
+        assert_eq!(state.stats().local_projection_updates, 1);
+        assert_eq!(state.stats().full_projection_rebuilds, 0);
+        assert_eq!(
+            app.voice_spans,
+            neume_foreign::views::voice_spans::extract_voice_spans_for_language(
+                crate::language_view::LanguageView::Tidal,
+                &edited,
+            )
+        );
     }
 
     #[test]

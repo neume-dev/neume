@@ -290,12 +290,11 @@ fn common_suffix(left: &[u8], right: &[u8]) -> usize {
 }
 
 fn point_at(source: &str, byte: usize) -> Point {
-    let prefix = &source.as_bytes()[..byte];
-    let row = prefix.iter().filter(|byte| **byte == b'\n').count();
+    let prefix = &source[..byte];
+    let row = prefix.matches('\n').count();
     let column = prefix
-        .iter()
-        .rposition(|byte| *byte == b'\n')
-        .map_or(prefix.len(), |newline| prefix.len() - newline - 1);
+        .rsplit_once('\n')
+        .map_or(prefix.len(), |(_, tail)| tail.len());
     Point::new(row, column)
 }
 

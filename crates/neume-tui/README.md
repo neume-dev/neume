@@ -15,7 +15,8 @@ language views.
 ## Highlights
 
 - Composition and improvisation modes.
-- Source editor with live event highlighting and last-known-good recovery.
+- Source editor with live event highlighting, retained foreign parse state,
+  and last-known-good recovery.
 - Command bar, contextual completion, undo, and structural inspectors.
 - Instrument, effect, preset, plugin, language-view, scope, spectrum, LUFS,
   and MIDI-monitor panels.
