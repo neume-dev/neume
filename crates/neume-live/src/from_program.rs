@@ -859,10 +859,10 @@ fn collect_buses(prog: &Program) -> Result<HashMap<String, BusRoute>, FromProgra
                         if let Some(existing) = map.get(&target_name) {
                             existing.clone()
                         } else {
-                            BusRoute::sink(synth_output_default_for(name), PortKind::Synth)
+                            BusRoute::sink(synth_output_for(name, "default"), PortKind::Synth)
                         }
                     } else {
-                        BusRoute::sink(synth_output_default_for(name), PortKind::Synth)
+                        BusRoute::sink(synth_output_for(name, "default"), PortKind::Synth)
                     }
                 }
             };
@@ -1067,7 +1067,7 @@ fn resolve_route(bus_name: &str, registry: &HashMap<String, BusRoute>) -> BusRou
     // preset on distinct tracks. To opt in to GM drum dispatch,
     // declare the bus explicitly: `bus drums : synth 'default' @
     // ch=10`.
-    BusRoute::sink(synth_output_default_for(bus_name), PortKind::Synth)
+    BusRoute::sink(synth_output_for(bus_name, "default"), PortKind::Synth)
 }
 
 fn default_synth_route() -> BusRoute {
@@ -1156,16 +1156,6 @@ fn validate_synth_presets(prog: &Program) -> Result<(), FromProgramError> {
 fn synth_output_for(bus_name: &str, preset: &str) -> String {
     let resolved = if preset.is_empty() { "default" } else { preset };
     format!("synth:{resolved}#{bus_name}")
-}
-
-/// Backward-compatible build with no bus name; used by auto-created
-/// buses (a voice references an undeclared bus, so the only handle
-/// is the preset). Such routes will collide when two voices use
-/// undeclared buses with the same preset, which is the user-error
-/// path the new `synth_output_for` is designed to make impossible
-/// at declaration time.
-fn synth_output_default_for(bus_name: &str) -> String {
-    synth_output_for(bus_name, "default")
 }
 
 fn ceil_cycle(ticks: Ticks, cycle_ticks: Ticks) -> Ticks {

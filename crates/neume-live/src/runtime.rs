@@ -857,8 +857,8 @@ struct AudioWorld {
     out_buf: Vec<f32>,
     /// Caller-owned dispatch storage reused by the audio callback.
     ///
-    /// The scheduler's compatibility API returns a fresh `Vec`; the
-    /// callback uses the `_into` API with this preallocated buffer.
+    /// The callback fills this through the scheduler's allocation-free
+    /// dispatch API.
     dispatch_scratch: Vec<neume_rt::scheduler::DispatchedEvent>,
     /// Preallocated improv-kernel event storage reused by the callback.
     kernel_event_scratch: Vec<SchedEvent>,

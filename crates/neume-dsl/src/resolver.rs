@@ -15,8 +15,8 @@
 //! - `export name1, name2` in an imported file filters the merged
 //!   declarations: only declarations whose binding-name appears in
 //!   the imported file's export list are visible to the host
-//!   program. When an imported file declares no exports, everything
-//!   it declares is visible (backward-compatible behaviour).
+//!   program. A file without an export declaration is an open module:
+//!   all of its declarations are visible.
 //! - `import` cycles surface as `ResolverError::CircularImport`.
 
 use std::collections::HashSet;

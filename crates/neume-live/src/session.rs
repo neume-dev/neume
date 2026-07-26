@@ -143,9 +143,8 @@ pub struct ArrangementSection {
     /// verbatim for downstream interpretation.
     #[serde(default)]
     pub strategy: String,
-    /// `section ... scene <id>` value. Empty when omitted. Carries
-    /// the compatibility scene tag from the source so downstream tooling
-    /// can match against it.
+    /// `section ... scene <id>` value. Empty when omitted. Downstream
+    /// tooling can use this semantic tag to select the section.
     #[serde(default)]
     pub scene_tag: String,
     /// `section ... intensity <expr>` evaluated at schedule time.
