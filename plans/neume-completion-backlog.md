@@ -673,7 +673,7 @@ Acceptance:
 - Tonal, SATB, serial, spectral, modal, and cyclic artifacts use the same
   composer-facing commands.
 
-### [ ] UX-104: Publish editor support
+### [x] UX-104: Publish editor support
 
 Priority: P2.
 Depends on: UX-101.
@@ -683,6 +683,22 @@ Work:
 - Connect the language server to the existing VS Code extension.
 - Package and test the VSIX.
 - Publish installation and upgrade instructions.
+
+Completion:
+
+- The extension bundles one language client with the native `neume-lsp`
+  server for its editor platform. Diagnostics, completion, navigation,
+  formatting, semantic tokens, and package help remain owned by the compiler
+  and immutable application registry.
+- Composer-facing commands restart the server, expose its output, and render
+  registry-backed package help. Settings cover explicit development binaries,
+  arguments, environment, and protocol tracing.
+- Node tests cover runtime selection and permission repair. A locally packaged
+  Darwin ARM VSIX was extracted and its embedded `neume-lsp 0.1.0` binary ran
+  successfully.
+- The editor README and book document target selection, packaged and source
+  installation, feature verification, configuration, and coordinated
+  prerelease upgrades.
 
 ## Epic REL: Distribution and release engineering
 
@@ -771,7 +787,7 @@ Completion:
 - Project URLs, test and documentation dependency groups, and generated
   `pdoc` HTML are published with the wheel workflow artifacts.
 
-### [ ] REL-005: Ship the VS Code extension
+### [x] REL-005: Ship the VS Code extension
 
 Priority: P2.
 Depends on: UX-104.
@@ -779,6 +795,16 @@ Depends on: UX-104.
 Work:
 
 - Build, smoke-test, and publish the VSIX through a release workflow.
+
+Completion:
+
+- Pull requests and tags build targeted VSIX files for Linux x86-64, macOS
+  Intel, macOS Apple silicon, and Windows x86-64.
+- Every matrix job builds the matching `neume-lsp`, verifies its release
+  identity, runs the extension tests, packages the client and server, extracts
+  the VSIX, and runs the packaged server's version probe.
+- Tagged releases publish all four smoke-tested target packages to the VS Code
+  Marketplace and attach them to the checksummed GitHub prerelease.
 
 ### [x] REL-006: Add release automation
 
