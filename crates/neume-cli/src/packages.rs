@@ -344,7 +344,26 @@ fn write_contract<W: std::io::Write>(
     }
     writeln!(out, "sources:")?;
     for source in &contract.provenance.sources {
-        writeln!(out, "  {} — {}", source.key, source.citation)?;
+        writeln!(
+            out,
+            "  {} — {}{}",
+            source.key,
+            source.citation,
+            source
+                .locator
+                .as_ref()
+                .map_or_else(String::new, |locator| format!(" ({locator})"))
+        )?;
+    }
+    writeln!(out, "documentation:")?;
+    if !contract.documentation.overview.is_empty() {
+        writeln!(out, "  {}", contract.documentation.overview)?;
+    }
+    for tutorial in &contract.documentation.tutorials {
+        writeln!(out, "  tutorial — {tutorial}")?;
+    }
+    for reference in &contract.documentation.reference {
+        writeln!(out, "  reference — {reference}")?;
     }
     writeln!(out, "modeling limits:")?;
     for limit in &contract.modeling_limits {
@@ -386,6 +405,7 @@ mod tests {
         assert!(shown.contains("sorts:"), "{shown}");
         assert!(shown.contains("components:"), "{shown}");
         assert!(shown.contains("sources:"), "{shown}");
+        assert!(shown.contains("documentation:"), "{shown}");
         assert!(shown.contains("modeling limits:"), "{shown}");
     }
 
