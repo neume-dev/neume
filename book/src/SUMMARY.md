@@ -51,6 +51,11 @@
     - [Stagger a three-voice exposition](tutorials/12-fugue-midi-effects/02-three-voice-exposition.md)
     - [Hear four kinds of MIDI effect](tutorials/12-fugue-midi-effects/03-midi-effects.md)
     - [Play and inspect the complete fugue](tutorials/12-fugue-midi-effects/04-complete-fugue.md)
+- [Compose with ordered series and pitch-class sets](tutorials/13-serial/index.md)
+    - [Keep order distinct from membership](tutorials/13-serial/01-order-and-set.md)
+    - [Derive row forms through checked actions](tutorials/13-serial/02-row-forms.md)
+    - [Compose with partitions and relations](tutorials/13-serial/03-partitions-and-relations.md)
+    - [Realize a contrapuntal listening study](tutorials/13-serial/04-compose-and-verify.md)
 
 # How-to guides
 

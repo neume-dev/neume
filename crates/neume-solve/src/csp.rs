@@ -156,16 +156,15 @@ pub struct ScoreCsp {
 }
 
 impl ScoreCsp {
-    /// Validate a template, seed pitch variables from a harmonic context, and
-    /// retain rhythmic weights for later search-plan extensions.
+    /// Validate a template and retain its declared finite domains and rhythmic
+    /// metadata without adding a pitch-system interpretation.
     ///
     /// # Errors
     ///
     /// Reports malformed templates, the 256-value cap, invalid MIDI fields,
-    /// and harmonic domains with no admissible pitch.
-    pub fn from_template(
+    /// and empty declared domains.
+    pub fn from_template_domains(
         template: &PatternTemplate,
-        harmonic: &dyn HarmonicContext,
         rhythm: &dyn RhythmicContext,
     ) -> Result<Self, PostError> {
         validate_template(template)?;
@@ -207,12 +206,37 @@ impl ScoreCsp {
             .iter()
             .map(|spec| Dom::from_values(spec.domain.iter().copied()))
             .collect::<Vec<_>>();
-        let mut csp = Self {
+        let csp = Self {
             template: template.clone(),
             vars: metas,
             doms: DomStore::new(domains),
             props: Vec::new(),
         };
+        for meta in &csp.vars {
+            if csp.doms.domain(meta.id).is_empty() {
+                return Err(PostError::EmptyDomain { var: meta.id });
+            }
+        }
+        Ok(csp)
+    }
+
+    /// Validate a template, seed pitch variables from a harmonic context, and
+    /// retain rhythmic weights for later search-plan extensions.
+    ///
+    /// Use [`Self::from_template_domains`] when the caller has already
+    /// declared the complete admissible domains and no musical package owns a
+    /// harmonic interpretation.
+    ///
+    /// # Errors
+    ///
+    /// Reports malformed templates, the 256-value cap, invalid MIDI fields,
+    /// and harmonic domains with no admissible pitch.
+    pub fn from_template(
+        template: &PatternTemplate,
+        harmonic: &dyn HarmonicContext,
+        rhythm: &dyn RhythmicContext,
+    ) -> Result<Self, PostError> {
+        let mut csp = Self::from_template_domains(template, rhythm)?;
 
         // One pitch variable can occur at multiple ticks. Posting every unary
         // membership relation intersects those contexts rather than selecting
@@ -811,6 +835,17 @@ mod tests {
         assert_eq!(
             csp.domains().domain(VarId(0)).iter().collect::<Vec<_>>(),
             vec![60, 64, 67]
+        );
+    }
+
+    #[test]
+    fn declared_domain_construction_adds_no_pitch_system() {
+        let template = four_slot_template(&[60, 61, 64, 67]);
+        let csp = ScoreCsp::from_template_domains(&template, &FlatRhythm).unwrap();
+        assert_eq!(csp.propagator_count(), 0);
+        assert_eq!(
+            csp.domains().domain(VarId(0)).iter().collect::<Vec<_>>(),
+            vec![60, 61, 64, 67]
         );
     }
 
