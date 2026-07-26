@@ -22,7 +22,7 @@ jobs:
             executable_suffix: ""
             archive_suffix: tar.gz
             smoke: true
-          - os: macos-13
+          - os: macos-15-intel
             target: x86_64-apple-darwin
             executable_suffix: ""
             archive_suffix: tar.gz
