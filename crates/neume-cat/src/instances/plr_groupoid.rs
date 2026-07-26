@@ -71,7 +71,7 @@ impl Triad {
     #[must_use]
     pub fn new(root: i32, quality: Quality) -> Self {
         Self {
-            root: (((root % 12) + 12) % 12) as u8,
+            root: root.rem_euclid(12) as u8,
             quality,
         }
     }
@@ -221,7 +221,7 @@ impl Groupoid for PlrGroupoid {
 /// Encode `(root, quality)` as `Int(root * 2 + quality_tag)` where
 /// `quality_tag` is 0 for major and 1 for minor. This yields a unique integer
 /// in `0..24` per triad.
-fn triad_to_int(t: &Triad) -> i64 {
+fn triad_to_int(t: Triad) -> i64 {
     let q = match t.quality {
         Quality::Major => 0,
         Quality::Minor => 1,
@@ -244,7 +244,7 @@ fn triad_from_int(n: i64) -> Result<Triad, String> {
 
 impl GroupoidValueRoundTrip for PlrGroupoid {
     fn obj_to_value(o: &Self::Obj) -> panproto_gat::ModelValue {
-        panproto_gat::ModelValue::Int(triad_to_int(o))
+        panproto_gat::ModelValue::Int(triad_to_int(*o))
     }
 
     fn obj_from_value(v: &panproto_gat::ModelValue) -> Result<Self::Obj, String> {
@@ -256,8 +256,8 @@ impl GroupoidValueRoundTrip for PlrGroupoid {
 
     fn mor_to_value(m: &Self::Mor) -> panproto_gat::ModelValue {
         panproto_gat::ModelValue::List(vec![
-            panproto_gat::ModelValue::Int(triad_to_int(&m.src)),
-            panproto_gat::ModelValue::Int(triad_to_int(&m.tgt)),
+            panproto_gat::ModelValue::Int(triad_to_int(m.src)),
+            panproto_gat::ModelValue::Int(triad_to_int(m.tgt)),
         ])
     }
 

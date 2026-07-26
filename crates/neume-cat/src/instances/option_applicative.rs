@@ -66,7 +66,7 @@ impl AppArr {
     /// `apply(arr, x) = c` for every `x`.
     #[must_use]
     pub fn const_of(c: i64) -> Self {
-        let c = ((c % 3) + 3) % 3;
+        let c = c.rem_euclid(3);
         match c {
             0 => Self::Const0,
             1 => Self::Const1,

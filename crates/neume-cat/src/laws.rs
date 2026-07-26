@@ -2076,6 +2076,7 @@ pub fn _arc_str(s: &str) -> Arc<str> {
 /// and `binop_name` resolves to `index_of(a.combine(b))`. Closures
 /// that return values outside `carrier` produce a `ModelError` at
 /// check time.
+#[allow(clippy::needless_pass_by_value)]
 pub fn monoid_model<M, F>(
     name: impl Into<String>,
     sort_name: &str,
@@ -2106,8 +2107,7 @@ where
     let empty_idx = carrier_for_empty
         .iter()
         .position(|x| x == &empty_for_op)
-        .map(|i| i as i64)
-        .unwrap_or(0);
+        .map_or(0, |i| i as i64);
     model.add_op(empty_op, move |_args: &[ModelValue]| {
         Ok(ModelValue::Int(empty_idx))
     });
@@ -2154,7 +2154,7 @@ where
     model
 }
 
-/// Run [`check_model`] on a monoid-shape theory with a Rust carrier.
+/// Run [`panproto_gat::check_model`] on a monoid-shape theory with a Rust carrier.
 ///
 /// # Errors
 ///
@@ -2162,6 +2162,7 @@ where
 /// successful return with an empty `Vec` means every monoid axiom
 /// (left identity, right identity, associativity, plus commutativity
 /// if the theory declares it) holds on the supplied carrier.
+#[allow(clippy::too_many_arguments)]
 pub fn check_monoid_model<M, F>(
     name: impl Into<String>,
     theory: &panproto_gat::Theory,
@@ -2197,22 +2198,22 @@ mod structural_law_harness_tests {
     #[test]
     fn section_metadata_satisfies_monoid_axioms_on_finite_carrier() {
         // Carrier: empty, {title=A}, {title=B}, {composer=C}, {title=A composer=C}.
-        let m_empty = SectionMetadata::empty();
-        let m_a = SectionMetadata::empty().with_title("A");
-        let m_b = SectionMetadata::empty().with_title("B");
-        let m_c = SectionMetadata::empty().with_composer("C");
-        let m_ac = SectionMetadata::empty().with_title("A").with_composer("C");
+        let empty = SectionMetadata::empty();
+        let title_a = SectionMetadata::empty().with_title("A");
+        let title_b = SectionMetadata::empty().with_title("B");
+        let composer_c = SectionMetadata::empty().with_composer("C");
+        let first_complete = SectionMetadata::empty().with_title("A").with_composer("C");
 
         // Carrier closure under merge: include every binary merge result.
         // Right-biased on title, preserves composer.
-        let m_bc = SectionMetadata::empty().with_title("B").with_composer("C");
+        let second_complete = SectionMetadata::empty().with_title("B").with_composer("C");
         let carrier = vec![
-            m_empty.clone(),
-            m_a.clone(),
-            m_b.clone(),
-            m_c.clone(),
-            m_ac.clone(),
-            m_bc.clone(),
+            empty.clone(),
+            title_a,
+            title_b,
+            composer_c,
+            first_complete,
+            second_complete,
         ];
 
         let violations = check_monoid_model(
@@ -2222,7 +2223,7 @@ mod structural_law_harness_tests {
             section_metadata::EMPTY_OP,
             section_metadata::MERGE_OP,
             &carrier,
-            m_empty,
+            empty,
             |a, b| a.clone().merge(b.clone()),
         )
         .unwrap();

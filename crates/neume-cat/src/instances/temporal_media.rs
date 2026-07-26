@@ -34,7 +34,7 @@
 //!     `Seq(a, Seq(b, c))`.
 //!   - Right-associate every `Par` chain: same rewrite for `Par`.
 //!   - Within a right-associated `Par` chain, sort the operands by the total
-//!     order [`Tree::cmp_canonical`] so that `Par(b, a)` becomes `Par(a, b)`.
+//!     internal canonical order so that `Par(b, a)` becomes `Par(a, b)`.
 //!
 //! Two normalised trees are equal iff they represent the same temporal-media
 //! algebra element. This is the standard term-rewriting completion of the three

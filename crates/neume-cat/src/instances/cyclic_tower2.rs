@@ -43,9 +43,11 @@ impl<const M: u32, const N: u32> CyclicTower for CyclicTower2<M, N> {
     }
 }
 
-/// Top-level value (instance of `Zn<M>`) with [`ValueRoundTrip`] for the model.
+/// Top-level value (instance of `Zn<M>`) with
+/// [`ValueRoundTrip`](crate::laws::ValueRoundTrip) for the model.
 pub type Top<const M: u32> = Zn<M>;
-/// Bottom-level value (instance of `Zn<N>`) with [`ValueRoundTrip`] for the model.
+/// Bottom-level value (instance of `Zn<N>`) with
+/// [`ValueRoundTrip`](crate::laws::ValueRoundTrip) for the model.
 pub type Bot<const N: u32> = Zn<N>;
 
 #[cfg(test)]

@@ -64,12 +64,12 @@ impl<const RANK: usize> FreeAbelian<RANK> {
             }
             out.push(Self { coords });
             // Increment idx as a base-`size` counter.
-            for k in 0..RANK {
-                idx[k] += 1;
-                if idx[k] < size {
+            for digit in idx.iter_mut().take(RANK) {
+                *digit += 1;
+                if *digit < size {
                     break;
                 }
-                idx[k] = 0;
+                *digit = 0;
             }
         }
         out
@@ -87,8 +87,8 @@ impl<const RANK: usize> Group for FreeAbelian<RANK> {
     #[inline]
     fn op(&self, other: &Self) -> Self {
         let mut coords = [0_i64; RANK];
-        for i in 0..RANK {
-            coords[i] = self.coords[i].wrapping_add(other.coords[i]);
+        for (index, coordinate) in coords.iter_mut().enumerate() {
+            *coordinate = self.coords[index].wrapping_add(other.coords[index]);
         }
         Self { coords }
     }
@@ -96,8 +96,8 @@ impl<const RANK: usize> Group for FreeAbelian<RANK> {
     #[inline]
     fn inverse(&self) -> Self {
         let mut coords = [0_i64; RANK];
-        for i in 0..RANK {
-            coords[i] = self.coords[i].wrapping_neg();
+        for (coordinate, source) in coords.iter_mut().zip(&self.coords) {
+            *coordinate = source.wrapping_neg();
         }
         Self { coords }
     }

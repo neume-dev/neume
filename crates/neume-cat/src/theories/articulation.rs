@@ -131,8 +131,8 @@ mod tests {
         model.add_sort(GESTURE, carrier);
         model.add_op(EMPTY_OP, |_| Ok(ModelValue::Int(0)));
         model.add_op(GESTURE_EMPTY_OP, |_| Ok(ModelValue::Int(0)));
-        model.add_op(APPEND_OP, |args| parity_sum(args));
-        model.add_op(GESTURE_MERGE_OP, |args| parity_sum(args));
+        model.add_op(APPEND_OP, parity_sum);
+        model.add_op(GESTURE_MERGE_OP, parity_sum);
         model.add_op(REALIZE_OP, |args| {
             args.first().cloned().ok_or_else(|| {
                 panproto_gat::GatError::ModelError("realize needs one argument".to_owned())

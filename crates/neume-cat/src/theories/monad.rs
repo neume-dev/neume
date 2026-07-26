@@ -77,9 +77,9 @@ pub const COMPOSE_K_OP: &str = "compose_k";
 /// Build the canonical monad theory.
 #[must_use]
 pub fn theory() -> Theory {
-    let a = SortExpr::app(A_SORT, Vec::new());
-    let ta = SortExpr::app(TA_SORT, Vec::new());
-    let karr = SortExpr::app(KARR_SORT, Vec::new());
+    let base_sort = SortExpr::app(A_SORT, Vec::new());
+    let wrapped_sort = SortExpr::app(TA_SORT, Vec::new());
+    let kleisli_sort = SortExpr::app(KARR_SORT, Vec::new());
 
     let sorts = vec![
         Sort::simple(A_SORT),
@@ -88,22 +88,31 @@ pub fn theory() -> Theory {
     ];
 
     let ops = vec![
-        Operation::unary(PURE_OP, "x", a.clone(), ta.clone()),
+        Operation::unary(PURE_OP, "x", base_sort.clone(), wrapped_sort.clone()),
         Operation::new(
             APPLY_K_OP,
-            vec![("f".into(), karr.clone()), ("x".into(), a.clone())],
-            ta.clone(),
+            vec![
+                ("f".into(), kleisli_sort.clone()),
+                ("x".into(), base_sort.clone()),
+            ],
+            wrapped_sort.clone(),
         ),
         Operation::new(
             BIND_OP,
-            vec![("m".into(), ta.clone()), ("f".into(), karr.clone())],
-            ta,
+            vec![
+                ("m".into(), wrapped_sort.clone()),
+                ("f".into(), kleisli_sort.clone()),
+            ],
+            wrapped_sort,
         ),
-        Operation::nullary(PURE_K_OP, karr.clone()),
+        Operation::nullary(PURE_K_OP, kleisli_sort.clone()),
         Operation::new(
             COMPOSE_K_OP,
-            vec![("g".into(), karr.clone()), ("f".into(), karr.clone())],
-            karr,
+            vec![
+                ("g".into(), kleisli_sort.clone()),
+                ("f".into(), kleisli_sort.clone()),
+            ],
+            kleisli_sort,
         ),
     ];
 
@@ -113,24 +122,36 @@ pub fn theory() -> Theory {
     let pure_k = || Term::app(PURE_K_OP, vec![]);
     let compose_k = |g: Term, f: Term| Term::app(COMPOSE_K_OP, vec![g, f]);
 
-    let x = || Term::var("x");
-    let f = || Term::var("f");
-    let g = || Term::var("g");
-    let m = || Term::var("m");
+    let value_term = || Term::var("x");
+    let first_arrow = || Term::var("f");
+    let second_arrow = || Term::var("g");
+    let wrapped_value = || Term::var("m");
 
     let eqs = vec![
-        Equation::new("pure_k_def", apply_k(pure_k(), x()), pure(x())),
+        Equation::new(
+            "pure_k_def",
+            apply_k(pure_k(), value_term()),
+            pure(value_term()),
+        ),
         Equation::new(
             "compose_k_def",
-            apply_k(compose_k(g(), f()), x()),
-            bind(apply_k(f(), x()), g()),
+            apply_k(compose_k(second_arrow(), first_arrow()), value_term()),
+            bind(apply_k(first_arrow(), value_term()), second_arrow()),
         ),
-        Equation::new("left_identity", bind(pure(x()), f()), apply_k(f(), x())),
-        Equation::new("right_identity", bind(m(), pure_k()), m()),
+        Equation::new(
+            "left_identity",
+            bind(pure(value_term()), first_arrow()),
+            apply_k(first_arrow(), value_term()),
+        ),
+        Equation::new(
+            "right_identity",
+            bind(wrapped_value(), pure_k()),
+            wrapped_value(),
+        ),
         Equation::new(
             "associativity",
-            bind(bind(m(), f()), g()),
-            bind(m(), compose_k(g(), f())),
+            bind(bind(wrapped_value(), first_arrow()), second_arrow()),
+            bind(wrapped_value(), compose_k(second_arrow(), first_arrow())),
         ),
     ];
 
