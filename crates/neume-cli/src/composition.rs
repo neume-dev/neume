@@ -127,7 +127,7 @@ pub fn standard() -> Result<&'static ApplicationCompositionRoot, CompositionRoot
 /// failures as one [`ScheduleError`] boundary.
 pub fn schedule(program: &Program) -> Result<Schedule, ScheduleError> {
     standard()
-        .map_err(composition_schedule_error)?
+        .map_err(|error| composition_schedule_error(&error))?
         .schedule(program)
 }
 
@@ -139,11 +139,11 @@ pub fn schedule(program: &Program) -> Result<Schedule, ScheduleError> {
 /// failures as one [`ScheduleError`] boundary.
 pub fn schedule_traced(program: &Program) -> Result<TracedSchedule, ScheduleError> {
     standard()
-        .map_err(composition_schedule_error)?
+        .map_err(|error| composition_schedule_error(&error))?
         .schedule_traced(program)
 }
 
-fn composition_schedule_error(error: CompositionRootError) -> ScheduleError {
+fn composition_schedule_error(error: &CompositionRootError) -> ScheduleError {
     ScheduleError::Internal {
         detail: format!("application composition root: {error}"),
     }
