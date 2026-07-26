@@ -2233,7 +2233,7 @@ impl LiveRuntime {
     }
 
     /// Stage a sparse schedule edit without replacing the live session.
-    pub fn apply_delta(&self, delta: ScheduleDelta, policy: SwapPolicy) {
+    pub fn apply_delta(&self, delta: &ScheduleDelta, policy: SwapPolicy) {
         if delta.is_identity() {
             return;
         }
@@ -3924,7 +3924,7 @@ fn schedule_swap_fire_tick(
 fn prepare_schedule_swaps(
     session: &Session,
     launcher: &Launcher,
-    delta: ScheduleDelta,
+    delta: &ScheduleDelta,
     policy: SwapPolicy,
     ppq: u32,
     now: Ticks,
@@ -3935,10 +3935,10 @@ fn prepare_schedule_swaps(
         && over > 0
     {
         let (transition, finish) = delta.crossfade_steps(over);
-        if let Some(step) = prepare_schedule_swap(&mut staged, transition, now) {
+        if let Some(step) = prepare_schedule_swap(&mut staged, &transition, now) {
             prepared.push(step);
         }
-        if let Some(step) = prepare_schedule_swap(&mut staged, finish, now.saturating_add(over)) {
+        if let Some(step) = prepare_schedule_swap(&mut staged, &finish, now.saturating_add(over)) {
             prepared.push(step);
         }
     } else {
@@ -3954,7 +3954,7 @@ fn prepare_schedule_swaps(
 /// vectors and exact note-off dispatch data.
 fn prepare_schedule_swap(
     staged: &mut Session,
-    delta: ScheduleDelta,
+    delta: &ScheduleDelta,
     fire_at: Ticks,
 ) -> Option<PreparedScheduleSwap> {
     if delta.is_identity() {
@@ -7112,8 +7112,14 @@ mod tests {
     fn prepared_schedule_swap_materializes_before_the_callback_boundary() {
         let session = two_track_session();
         let delta = replacement_delta(&session, 1, 67);
-        let prepared =
-            prepare_schedule_swaps(&session, &Launcher::new(), delta, SwapPolicy::Cut, 480, 100);
+        let prepared = prepare_schedule_swaps(
+            &session,
+            &Launcher::new(),
+            &delta,
+            SwapPolicy::Cut,
+            480,
+            100,
+        );
         assert_eq!(prepared.len(), 1);
         assert_eq!(prepared[0].fire_at, 100);
 
@@ -7151,7 +7157,7 @@ mod tests {
         let prepared = prepare_schedule_swaps(
             &session,
             &Launcher::new(),
-            expected_delta,
+            &expected_delta,
             SwapPolicy::Crossfade { over: 480 },
             480,
             240,
@@ -7240,6 +7246,22 @@ mod tests {
         assert!(!tick.contains("ApplyDelta"));
         assert!(!tick.contains(".apply_to_session("));
         assert!(!tick.contains(".crossfade_steps("));
+        for forbidden in [
+            "neume_dsl",
+            "panproto",
+            "neume_package",
+            "neume_realize",
+            "RealizationEngine",
+            "Materialization",
+            "prepare_schedule_swaps(",
+            "ScheduleDelta",
+            "PerformanceLog",
+        ] {
+            assert!(
+                !tick.contains(forbidden),
+                "audio_tick crosses the control/audio boundary through `{forbidden}`"
+            );
+        }
     }
 
     #[test]

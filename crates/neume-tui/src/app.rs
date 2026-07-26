@@ -1349,7 +1349,7 @@ impl App {
             if let (Some(runtime), Some(update)) = (self.runtime.as_ref(), runtime_update) {
                 match update {
                     ReparseRuntimeUpdate::Delta { delta, policy } => {
-                        runtime.apply_delta(delta, policy);
+                        runtime.apply_delta(&delta, policy);
                     }
                     ReparseRuntimeUpdate::Full { program, name } => {
                         match session_and_plugins_from_program(program.as_ref(), &name) {

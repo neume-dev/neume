@@ -1384,7 +1384,7 @@ Acceptance:
 
 - No stage silently invents unrelated identity for preserved material.
 
-### [ ] TEST-006 — Add performance and real-time regression gates
+### [x] TEST-006 — Add performance and real-time regression gates
 
 Priority: P1.
 Depends on: ARC-006, RZN-008.
@@ -1399,6 +1399,28 @@ Acceptance:
 
 - Search and schema work are absent from the callback.
 - Performance budgets and fixture sizes are documented.
+
+Completion:
+
+- Deterministic operation budgets cover exact package lookup across 128
+  registered packages; a two-position, two-candidate exact realization
+  (4 generated candidates and 4 evaluated transitions); and the live
+  realization horizon's initial search, two slides, and one incremental edit
+  rebuild (4 worker searches total). Repeated audio observation is asserted
+  not to trigger evaluation.
+- The sparse schedule path prepares `ScheduleDelta` application, crossfade
+  steps, fire ticks, clip-slot clones, note-offs, and ordering on the control
+  thread. Its callback queue is pre-reserved for 64 steps and rejects an
+  over-capacity crossfade atomically.
+- Callback source-boundary tests reject DSL parsing, Panproto/schema,
+  package, realization/materialization, and performance-log dependencies, and
+  separately reject delta application, crossfade construction, collection,
+  allocation constructors, and sorting in the due-swap path.
+- The engine feed (16,384), dispatch scratch (32,768), runtime command
+  ingress (256), teardown channel (64), and deferred teardown storage (128)
+  are fixed and documented in
+  `book/src/explanation/scheduling-and-rt-safety.md`. Capacity tests prove
+  schedule and teardown buffers do not grow on their callback paths.
 
 ### [ ] TEST-007 — Add clean-break negative tests
 

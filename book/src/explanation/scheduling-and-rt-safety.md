@@ -4,19 +4,37 @@ The audio thread is a hard-real-time context. A glitch at 48 kHz is a deadline m
 
 ## In plain terms
 
-Three rules govern the audio thread:
+Three rules govern neume's host-side audio path:
 
-1. **Bounded work per callback.** The audio callback always returns in (small constant + linear-in-buffer-size) time. No parsing, no plugin loading, no file I/O runs on the audio thread.
+1. **Bounded host work per callback.** Queue sizes and scratch buffers are fixed before playback. No parsing, package resolution, Panproto checking, realization search, plugin loading, or file I/O runs on the audio thread.
 2. **The control side never stalls the audio thread.** Mutable [`AudioWorld`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/runtime.rs) state is a single-owner token in a capacity-one channel. The device callback only tries to acquire it: if control code briefly owns the token, that block is silence rather than a wait.
 3. **UI-polled state is read lock-free.** The read-mostly plugin state the UI polls every frame (parameters, GUI-open flags, MIDI mappings) is published through an [`arc_swap::ArcSwap`] `WorldSnapshot`, so those reads never contend for the world lock. Commands from the UI travel the other way through a non-blocking channel that the audio thread drains at the top of each block.
 
-Everything else (parsing, scheduling, plugin loading, file I/O, GUI updates) lives off the audio thread and feeds it through these seams.
+This is a boundary discipline, not a promise about arbitrary third-party code.
+CLAP and VST3 `process` implementations run in the callback and can still
+violate their own real-time contract. The host can bound its buffers and avoid
+doing control work there; it cannot repair a plugin that allocates or blocks
+inside `process`.
 
 ## The schedule
 
-The schedule produced by [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs) is a `HashMap<String, Pattern<MidiEvent>>`. Each `Pattern` holds a `Vec<MidiEvent>` sorted by start tick. The whole structure is owned, immutable, and `Send`.
+The schedule produced by [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs) contains named `Pattern<MidiEvent>` values. Each pattern owns a start-tick-sorted event vector. Session materialization turns those patterns into MIDI clip slots before playback.
 
-When the program changes (the source is reparsed), a new schedule is built off the audio thread, then atomically swapped into the runtime via `arc-swap`. The audio thread reads the schedule through an `Arc<Snapshot>`-style indirection: the read is a single atomic load, no lock contention.
+Sparse live edits use the same division of labor. `LiveRuntime::apply_delta`
+takes the `AudioWorld` ownership token on the control thread, clones the
+affected session state, applies `ScheduleDelta::apply_to_session`, resolves the
+cut, launch-grid, or crossfade ticks, and builds one or two
+`PreparedScheduleSwap` values. It inserts them into a 64-step queue whose
+capacity was reserved at runtime construction. If the entire edit does not
+fit, none of its steps are inserted and the overflow counter increases.
+
+At the boundary, the callback exchanges the prepared clip-slot vectors with
+the live track vectors. It does not apply a delta, clone a pattern, construct a
+crossfade, collect a due list, or sort the queue. The exchanged value now owns
+the old pattern vectors and moves to the teardown worker; their destructors do
+not run in the callback. A saturated teardown worker uses a pre-reserved
+128-item overflow buffer. If both retirement destinations are full, a due swap
+waits instead of allocating or destroying its payload on the audio thread.
 
 ## The audio callback
 
@@ -35,7 +53,7 @@ The driver advances the transport before the call, so `window.start_tick` / `win
 
 Inside `audio_tick`, the flow is:
 
-1. **Drain commands**: `cmd_rx.try_recv()` is polled non-blocking until empty, applying each UI command (fader moves, mutes, plugin-parameter sets) to `world` before rendering.
+1. **Drain commands**: `cmd_rx.try_recv()` is polled non-blocking until empty, applying each UI command (fader moves, mutes, plugin-parameter sets) to `world` before rendering. Prepared schedule swaps are not commands; the control side has already placed them in the audio-owned boundary queue.
 2. **Pump the schedule**: `Engine::pump_block_window_into(start, end, block_size, scratch)` ([`crates/neume-rt/src/engine.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/engine.rs)) drains a bounded channel into the audio-owned fixed-capacity scheduler and writes due events into caller-owned scratch. Overload increments a drop counter instead of growing storage.
 3. **Dispatch events**: each dispatched event is delivered to its bus's host. For built-in synth voices, the event becomes a note-on in the synth's per-channel queue. For plugins, the event becomes a `PluginEvent` in the plugin's `pre_block` queue. For external MIDI, the event becomes a MIDI byte in the midir output buffer.
 4. **Render audio**: each bus's host renders into its per-bus buffer. For the built-in synth this is a per-voice DSP pass (oscillator, envelope, filter, voice mix). For plugins, this is `process(in_buf, out_buf, n_frames)`. For external MIDI, no audio is produced; the events flow to the port.
@@ -43,7 +61,19 @@ Inside `audio_tick`, the flow is:
 6. **Process sends**: each FX send (reverb, delay, compressor) reads its source buffer, processes it through the effect's `process_block`, returns its wet output to the master at the route's `amount` dB.
 7. **Publish and output**: metrics are published back to the control thread through atomics, the read-mostly plugin snapshot is refreshed through the `ArcSwap` when a command changed it, and the final stereo buffer is written to `out`.
 
-The synth's voice pool, the mix-down's accumulator buffer, and every effect's delay line and biquad coefficients are preallocated. The per-block dispatch path still returns a `Vec<DispatchedEvent>`, so the callback is not yet fully allocation-free; the render steps above allocate nothing.
+The synth's voice pool, the mix-down accumulator, effect state, scheduler
+storage, dispatch scratch, schedule-swap queue, and teardown overflow storage
+are allocated before playback. `Engine::pump_block_window_into` writes into
+the callback-owned dispatch scratch; overload is counted rather than growing
+that vector.
+
+Not every older runtime branch has this shape yet. MIDI-input routing still
+copies drained input and route vectors per block, telemetry refresh can lock
+its meter buffer, and plugin implementations control what their own `process`
+methods do. The regression gate therefore makes a narrower, testable claim:
+the generalized architecture's parsing, package/schema, transform,
+realization, and schedule-materialization work cannot enter `audio_tick`, and
+the prepared-swap boundary itself neither materializes nor collects.
 
 ## How parameter changes reach the audio thread
 
@@ -90,12 +120,36 @@ The system targets sub-millisecond jitter. The dominant latencies are:
 
 ## Verification
 
-The audio thread's behaviour is verified by:
+The audio boundary is verified by:
 
 1. **Property tests** in [`crates/neume-live/tests/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-live/tests) that compare offline renders against expected event traces.
 2. **Golden WAVs** in [`crates/neume-live/tests/golden_wav.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/tests/golden_wav.rs) that bit-compare the render of a fixed `.neu` file against a checked-in reference.
 3. **Manual latency / jitter measurement** through the `meter --realtime` mode, which streams sub-100 ms meter reports to stderr; consistent timings indicate a stable audio thread.
-4. **Source-boundary regression tests** reject callback references to parsing, Panproto schema checking, realization search, materialization, blocking world acquisition, or performance logging.
+4. **Source-boundary regression tests** reject callback-side delta application, crossfade construction, due-list collection, and generalized parsing, Panproto, realization, or performance-log dependencies.
+5. **Capacity tests** fill the prepared-swap queue, prove a two-step crossfade is rejected atomically, and assert that both the pending queue and deferred-teardown buffer retain their reserved allocations.
+
+### Recorded deterministic budgets
+
+Wall-clock thresholds are too noisy for ordinary CI, so the required gates
+use operation and capacity budgets. A slower implementation cannot hide behind
+a generous timer, and results remain comparable across developer laptops and
+CI runners.
+
+| Boundary or fixture | Fixed size | Enforced behavior |
+|---|---:|---|
+| Runtime command ingress | 256 commands | Non-blocking callback drain; control-side must-deliver commands have a 250 ms deadline |
+| Scheduler feed | 16,384 events | Excess submissions increment `dropped_schedule_events` |
+| Callback dispatch scratch | 32,768 events | Full feed plus full deferred scheduler fits without growth |
+| Prepared schedule swaps | 64 steps | A cut/boundary uses one step; a crossfade uses two; an edit that does not wholly fit is rejected and counted |
+| Teardown handoff | 64 items | Callback uses `try_send`; it never waits for teardown |
+| Teardown overflow | 128 items | Capacity is retained across flushes; a due swap waits if retirement is saturated |
+| Package-resolution fixture | 128 packages | Every exact lookup succeeds; an absent ID does not trigger discovery |
+| Exact-realization fixture | 2 positions × 2 candidates | Exactly 4 candidates and 4 transitions are evaluated, matching the brute-force oracle |
+| Live-realization fixture | 3 requests, horizon 2, 1 edit, 2 slides | Exactly 4 worker searches; 128 audio observations cause no search evaluation |
+
+These are regression budgets, not advertised maximum project sizes. Raising
+one requires an explicit code-and-documentation change plus an explanation of
+the memory and deadline tradeoff.
 
 ## See also
 

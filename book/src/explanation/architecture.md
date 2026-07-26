@@ -120,7 +120,20 @@ This is what makes neume composition reproducible: the same `.neu` source produc
 
 ### Real-time safety
 
-The audio callback is lock-free, allocation-free, and bounded-time. The DSL's parsing and scheduling happen on the main thread; only the materialised `LiveRuntime` crosses the boundary to the audio thread. Parameter changes happen through `arc-swap`-protected pointers (atomic pointer swaps; the old state lives long enough for the audio thread to finish reading it).
+The generalized architecture stops at a tested control/audio boundary. DSL
+parsing, package and Panproto work, transform evaluation, realization search,
+and schedule materialization happen off the callback. The callback
+non-blockingly takes an ownership token for its `AudioWorld`; contention
+produces one silent block instead of priority inversion. Sparse schedule edits
+cross as pre-materialized, capacity-bounded clip-slot replacements, and
+retired patterns and sessions move to a teardown worker before they are
+dropped.
+
+This does not turn arbitrary plugin code into hard-real-time code, and several
+legacy routing and telemetry branches still have narrower follow-up audits.
+The precise guarantees, known limits, and fixed queue/fixture budgets are
+recorded in the linked explanation rather than summarized as a blanket
+"lock-free and allocation-free" claim.
 
 See [Explanation: scheduling and real-time safety](./scheduling-and-rt-safety.md) for the full discipline.
 
