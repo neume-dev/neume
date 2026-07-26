@@ -282,7 +282,7 @@ Acceptance:
 - Playback, export, highlighting, and history can share a reloaded plan.
 - Payload changes cannot collide merely because timing is equal.
 
-### [ ] WIRE-003: Implement lawful state-based recipe lenses
+### [x] WIRE-003: Implement lawful state-based recipe lenses
 
 Priority: P1.
 
@@ -298,6 +298,17 @@ Acceptance:
 - GetPut, PutGet, and PutPut are checked on declared finite carriers.
 - Existing recipe bridges migrate to the generalized abstraction.
 - Lossy bridges retain explicit complements rather than guessing data.
+
+Completion:
+
+- `RecipeBridge` now captures typed source state and complement values for
+  state-based `get` and `put` operations.
+- Identity and composition preserve complements, while unequal fibers record
+  their partial domain instead of manufacturing missing state.
+- Finite evidence checks GetPut, PutGet, and PutPut, including composed and
+  deliberately invalid bridges.
+- Existing axis and section-merge bridges, documentation, and book snippets
+  use the generalized contract.
 
 ### [x] WIRE-004: Add shared-subgraph analytical diagrams
 
