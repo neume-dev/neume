@@ -600,7 +600,7 @@ Completion:
 
 ## Epic UX: Composer-facing completion
 
-### [ ] UX-101: Build a Neume language server
+### [x] UX-101: Build a Neume language server
 
 Priority: P1.
 
@@ -615,6 +615,20 @@ Acceptance:
 
 - Editor features use compiler truth and do not duplicate package registries.
 - Integration tests exercise an out-of-process LSP session.
+
+Completion:
+
+- `neume-lsp` speaks framed JSON-RPC over standard input and output and
+  advertises diagnostics, hover, completion, definition, references, rename,
+  formatting, and semantic tokens.
+- Syntax, elaboration, stable core IDs, canonical formatting, and component
+  metadata come from the existing grammar, DSL, application composition root,
+  and immutable package registry.
+- `neume/packageHelp` exposes package documentation, components, provenance,
+  and modeling limits without an editor-only catalog.
+- The integration test launches the compiled server and exercises every
+  advertised feature, package help, shutdown, and exit in one out-of-process
+  session.
 
 ### [x] UX-102: Connect real-time telemetry
 
