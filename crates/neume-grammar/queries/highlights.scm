@@ -77,7 +77,6 @@
 ; ---------------------------------------------------------------------------
 
 (call_expr  func: (identifier) @function.call)
-(structural_call constructor: (identifier) @function.call)
 (field_expr field: (identifier) @property)
 (kwarg      key:   (identifier) @variable.parameter)
 (qualified_ident) @property

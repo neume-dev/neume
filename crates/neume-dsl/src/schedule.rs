@@ -4166,7 +4166,7 @@ fn prepare_materializations(
     let materializations = realization
         .realize(&expanded)
         .map_err(|detail| ScheduleError::StructuralRealization { detail })?;
-    PreparedMaterializations::prepare(prog, &expanded, materializations)
+    PreparedMaterializations::prepare(&expanded, materializations)
 }
 
 /// Direct interpreter for `schedule`. Called by
@@ -4410,11 +4410,6 @@ fn schedule_impl_traced_with_registry(
                 "@album" => album = expect_string(value).unwrap_or_default(),
                 _ => {}
             },
-            Stmt::HarmonyDecl { name, .. } if !scheduled_materializations.contains_key(name) => {
-                return Err(ScheduleError::MissingMaterialization {
-                    binding: name.clone(),
-                });
-            }
             Stmt::LetDecl { name, .. } if scheduled_materializations.contains_key(name) => {
                 // A validated structural plan is the executable meaning of this
                 // binding. Re-entering the generic pattern evaluator would both
@@ -5732,16 +5727,6 @@ mod tests {
         let pat = sched.voices.get("v").unwrap();
         let pitches: Vec<u8> = pat.events().iter().map(|e| e.pitch()).collect();
         assert_eq!(pitches, vec![67, 69, 71, 72]);
-    }
-
-    #[test]
-    fn structural_harmony_requires_package_materialization_before_schedule() {
-        let program = parse("harmony 'changes' = [60]\n").unwrap();
-        assert!(matches!(
-            schedule(&program),
-            Err(ScheduleError::MissingMaterialization { binding })
-                if binding == "changes"
-        ));
     }
 
     #[test]

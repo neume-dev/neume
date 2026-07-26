@@ -15,7 +15,6 @@ use std::sync::Arc;
 use neume_core::{MidiEvent, Pattern, Ticks};
 use neume_realize::MaterializationPlan;
 
-use crate::ast::{Program, Stmt};
 use crate::elaborate::{DslType, ExpandedProgram};
 use crate::schedule::ScheduleError;
 
@@ -258,7 +257,6 @@ impl PreparedMaterializations {
     }
 
     pub(crate) fn prepare(
-        source: &Program,
         expanded: &ExpandedProgram,
         materializations: Vec<NamedMaterialization>,
     ) -> Result<Self, ScheduleError> {
@@ -267,23 +265,13 @@ impl PreparedMaterializations {
             .iter()
             .map(|(name, _)| name.as_str())
             .collect::<BTreeSet<_>>();
-        let mut required = source
-            .statements
+        let required = expanded
+            .definitions
             .iter()
-            .filter_map(|statement| match statement {
-                Stmt::HarmonyDecl { name, .. } => Some(name.as_str()),
-                _ => None,
+            .filter_map(|(name, expression)| {
+                matches!(expression.ty, DslType::RealizationRequest { .. }).then_some(name.as_str())
             })
             .collect::<BTreeSet<_>>();
-        required.extend(
-            expanded
-                .definitions
-                .iter()
-                .filter_map(|(name, expression)| {
-                    matches!(expression.ty, DslType::RealizationRequest { .. })
-                        .then_some(name.as_str())
-                }),
-        );
 
         let mut bindings = BTreeMap::new();
         for materialization in materializations {

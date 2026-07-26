@@ -86,7 +86,6 @@ module.exports = grammar({
       seq($.click_decl,       $._newline),
       seq($.count_in_decl,    $._newline),
       seq($.theory_decl,      $._newline),
-      seq($.harmony_decl,     $._newline),
       seq($.markov_decl,      $._newline),
       seq($.bus_decl,         $._newline),
       seq($.instrument_decl,  $._newline),
@@ -225,57 +224,6 @@ module.exports = grammar({
       ':',
       field('value', $._expr),
     ),
-
-    harmony_decl: $ => seq(
-      'harmony',
-      field('name', $.string),
-      '=',
-      field('body', $._structural_expr),
-    ),
-
-    // Package-owned structural values.  This grammar is intentionally
-    // theory-neutral: strings are only strings, and musical vocabulary enters
-    // through qualified constructors or explicitly selected notation
-    // components.
-    _structural_expr: $ => choice(
-      $.structural_call,
-      $.structural_record,
-      $.structural_list,
-      $.integer,
-      $.string,
-      $.symbol,
-      $.qualified_ident,
-      $.identifier,
-    ),
-
-    structural_call: $ => prec(PREC.call, seq(
-      field('constructor', choice($.identifier, $.qualified_ident)),
-      '(',
-      optional(field('arguments', commaSep1(choice(
-        $.structural_field,
-        $._structural_expr,
-      )))),
-      ')',
-    )),
-
-    structural_field: $ => seq(
-      field('name', $.identifier),
-      '=',
-      field('value', $._structural_expr),
-    ),
-
-    structural_list: $ => seq(
-      '[',
-      optional(field('items', commaSep1($._structural_expr))),
-      ']',
-    ),
-
-    structural_record: $ => prec(PREC.call, seq(
-      optional(field('record', choice($.identifier, $.qualified_ident))),
-      '{',
-      optional(field('fields', commaSep1($.structural_field))),
-      '}',
-    )),
 
     markov_decl: $ => seq(
       'markov',

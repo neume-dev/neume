@@ -6568,60 +6568,6 @@
     }
   },
   {
-    "type": "harmony_decl",
-    "named": true,
-    "fields": {
-      "body": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "integer",
-            "named": true
-          },
-          {
-            "type": "qualified_ident",
-            "named": true
-          },
-          {
-            "type": "string",
-            "named": true
-          },
-          {
-            "type": "structural_call",
-            "named": true
-          },
-          {
-            "type": "structural_list",
-            "named": true
-          },
-          {
-            "type": "structural_record",
-            "named": true
-          },
-          {
-            "type": "symbol",
-            "named": true
-          }
-        ]
-      },
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "string",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
     "type": "hook_decl",
     "named": true,
     "fields": {
@@ -6671,10 +6617,6 @@
           },
           {
             "type": "group_decl",
-            "named": true
-          },
-          {
-            "type": "harmony_decl",
             "named": true
           },
           {
@@ -12532,10 +12474,6 @@
             "named": true
           },
           {
-            "type": "harmony_decl",
-            "named": true
-          },
-          {
             "type": "hook_decl",
             "named": true
           },
@@ -17471,10 +17409,6 @@
           "named": true
         },
         {
-          "type": "harmony_decl",
-          "named": true
-        },
-        {
           "type": "hook_decl",
           "named": true
         },
@@ -18115,208 +18049,6 @@
     "type": "string",
     "named": true,
     "fields": {}
-  },
-  {
-    "type": "structural_call",
-    "named": true,
-    "fields": {
-      "arguments": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": ",",
-            "named": false
-          },
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "integer",
-            "named": true
-          },
-          {
-            "type": "qualified_ident",
-            "named": true
-          },
-          {
-            "type": "string",
-            "named": true
-          },
-          {
-            "type": "structural_call",
-            "named": true
-          },
-          {
-            "type": "structural_field",
-            "named": true
-          },
-          {
-            "type": "structural_list",
-            "named": true
-          },
-          {
-            "type": "structural_record",
-            "named": true
-          },
-          {
-            "type": "symbol",
-            "named": true
-          }
-        ]
-      },
-      "constructor": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "qualified_ident",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "structural_field",
-    "named": true,
-    "fields": {
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "value": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "integer",
-            "named": true
-          },
-          {
-            "type": "qualified_ident",
-            "named": true
-          },
-          {
-            "type": "string",
-            "named": true
-          },
-          {
-            "type": "structural_call",
-            "named": true
-          },
-          {
-            "type": "structural_list",
-            "named": true
-          },
-          {
-            "type": "structural_record",
-            "named": true
-          },
-          {
-            "type": "symbol",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "structural_list",
-    "named": true,
-    "fields": {
-      "items": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": ",",
-            "named": false
-          },
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "integer",
-            "named": true
-          },
-          {
-            "type": "qualified_ident",
-            "named": true
-          },
-          {
-            "type": "string",
-            "named": true
-          },
-          {
-            "type": "structural_call",
-            "named": true
-          },
-          {
-            "type": "structural_list",
-            "named": true
-          },
-          {
-            "type": "structural_record",
-            "named": true
-          },
-          {
-            "type": "symbol",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "structural_record",
-    "named": true,
-    "fields": {
-      "fields": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": ",",
-            "named": false
-          },
-          {
-            "type": "structural_field",
-            "named": true
-          }
-        ]
-      },
-      "record": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "qualified_ident",
-            "named": true
-          }
-        ]
-      }
-    }
   },
   {
     "type": "surface_decl",
@@ -21350,10 +21082,6 @@
             "named": true
           },
           {
-            "type": "harmony_decl",
-            "named": true
-          },
-          {
             "type": "hook_decl",
             "named": true
           },
@@ -22044,10 +21772,6 @@
   },
   {
     "type": "handler",
-    "named": false
-  },
-  {
-    "type": "harmony",
     "named": false
   },
   {

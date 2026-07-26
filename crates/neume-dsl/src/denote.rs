@@ -18,10 +18,8 @@ use std::collections::BTreeSet;
 
 use panproto_schema::{EdgeRule, Protocol, Schema, SchemaBuilder, SchemaError};
 
-use crate::ast::{
-    AttrEntry, AttrValue, BusBody, Expr, Program, SortExpr, Stmt, StructuralExpr, StructuralForm,
-};
-use crate::unparse::{unparse_expr, unparse_sort_expr, unparse_structural_expr};
+use crate::ast::{AttrEntry, AttrValue, BusBody, Expr, Program, SortExpr, Stmt};
+use crate::unparse::{unparse_expr, unparse_sort_expr};
 use neume_bus::PortKind;
 use neume_core::{IdentityDomain, SemanticId};
 
@@ -40,15 +38,6 @@ pub const VERTEX_KINDS: &[&str] = &[
     "section",
     "loop",
     "theory",
-    "harmony",
-    "structural-integer",
-    "structural-string",
-    "structural-symbol",
-    "structural-reference",
-    "structural-constructor",
-    "structural-list",
-    "structural-record",
-    "structural-field",
     "expression",
     "expression-object",
     "expression-array",
@@ -116,7 +105,6 @@ pub const EDGE_KINDS: &[&str] = &[
     "host",
     "port",
     "source",
-    "structural-value",
     "expression-value",
     "argument",
     "item",
@@ -124,8 +112,6 @@ pub const EDGE_KINDS: &[&str] = &[
     "value",
 ];
 
-const STRUCTURAL_NODE_DOMAIN: IdentityDomain =
-    IdentityDomain::new("neume.dsl.structural-schema-node");
 const EXPRESSION_NODE_DOMAIN: IdentityDomain =
     IdentityDomain::new("neume.dsl.expression-schema-node");
 
@@ -421,20 +407,6 @@ fn denote_stmt(
             b = nb;
             b = b.edge(&tid, &cid, "code", Some("value"))?;
             Some(tid)
-        }
-        Stmt::HarmonyDecl { name, body, .. } => {
-            let hid = vertex_id("harmony", name, counter);
-            b = b.vertex(&hid, "harmony", None)?;
-            let (next, _) = structural_value_vertex_at(
-                b,
-                &hid,
-                "structural-value",
-                "value",
-                body,
-                Some(format!("{hid}.value")),
-            )?;
-            b = next;
-            Some(hid)
         }
         Stmt::DeviceDecl {
             name,
@@ -894,16 +866,6 @@ fn code_vertex(
     Ok((b, cid))
 }
 
-fn structural_value_vertex(
-    b: SchemaBuilder,
-    parent: &str,
-    edge_kind: &str,
-    edge_label: &str,
-    value: &StructuralExpr,
-) -> Result<(SchemaBuilder, String), DenoteError> {
-    structural_value_vertex_at(b, parent, edge_kind, edge_label, value, None)
-}
-
 fn expression_value_vertex_at(
     mut b: SchemaBuilder,
     parent: &str,
@@ -913,7 +875,13 @@ fn expression_value_vertex_at(
     fixed_id: Option<String>,
     is_root: bool,
 ) -> Result<(SchemaBuilder, String), DenoteError> {
-    let id = fixed_id.unwrap_or_else(|| unique_expression_id(&b, parent, edge_kind, value));
+    let id = fixed_id.unwrap_or_else(|| {
+        if matches!(value, serde_json::Value::Array(_)) && edge_kind == "value" {
+            unique_vertex_id(&b, &format!("{parent}.{}.array", schema_name(edge_kind)))
+        } else {
+            unique_expression_id(&b, parent, edge_kind, value)
+        }
+    });
     let kind = if is_root {
         "expression"
     } else {
@@ -988,99 +956,6 @@ fn unique_expression_id(
     let canonical = serde_json::to_vec(value)
         .expect("serializing an in-memory JSON value to bytes cannot fail");
     let digest = SemanticId::from_canonical_slice(EXPRESSION_NODE_DOMAIN, &canonical).to_string();
-    let digest = digest.strip_prefix("sid1:").unwrap_or(&digest);
-    unique_vertex_id(b, &format!("{parent}.{}.{}", schema_name(role), digest))
-}
-
-fn structural_value_vertex_at(
-    mut b: SchemaBuilder,
-    parent: &str,
-    edge_kind: &str,
-    edge_label: &str,
-    value: &StructuralExpr,
-    fixed_id: Option<String>,
-) -> Result<(SchemaBuilder, String), DenoteError> {
-    let id = fixed_id.unwrap_or_else(|| unique_structural_id(&b, parent, edge_kind, value));
-    let kind = match &value.form {
-        StructuralForm::Integer { .. } => "structural-integer",
-        StructuralForm::String { .. } => "structural-string",
-        StructuralForm::Symbol { .. } => "structural-symbol",
-        StructuralForm::Reference { .. } => "structural-reference",
-        StructuralForm::Constructor { .. } => "structural-constructor",
-        StructuralForm::List { .. } => "structural-list",
-        StructuralForm::Record { .. } => "structural-record",
-    };
-    b = b.vertex(&id, kind, None)?;
-    b = b.edge(parent, &id, edge_kind, Some(edge_label))?;
-
-    match &value.form {
-        StructuralForm::Integer { value } => {
-            b = b.constraint(&id, "integer", &value.to_string());
-        }
-        StructuralForm::String { value } => {
-            b = b.constraint(&id, "string", value);
-        }
-        StructuralForm::Symbol { name } => {
-            b = b.constraint(&id, "symbol", name);
-        }
-        StructuralForm::Reference { path } => {
-            b = b.constraint(&id, "qualified-name", &path.join("."));
-        }
-        StructuralForm::Constructor {
-            path,
-            arguments,
-            fields,
-        } => {
-            b = b.constraint(&id, "qualified-name", &path.join("."));
-            for (index, argument) in arguments.iter().enumerate() {
-                let (next, _) =
-                    structural_value_vertex(b, &id, "argument", &index.to_string(), argument)?;
-                b = next;
-            }
-            b = structural_fields(b, &id, fields)?;
-        }
-        StructuralForm::List { items } => {
-            for (index, item) in items.iter().enumerate() {
-                let (next, _) = structural_value_vertex(b, &id, "item", &index.to_string(), item)?;
-                b = next;
-            }
-        }
-        StructuralForm::Record { path, fields } => {
-            if !path.is_empty() {
-                b = b.constraint(&id, "qualified-name", &path.join("."));
-            }
-            b = structural_fields(b, &id, fields)?;
-        }
-    }
-    Ok((b, id))
-}
-
-fn structural_fields(
-    mut b: SchemaBuilder,
-    parent: &str,
-    fields: &[crate::ast::StructuralField],
-) -> Result<SchemaBuilder, DenoteError> {
-    for field in fields {
-        let base = format!("{parent}.field.{}", schema_name(&field.name));
-        let field_id = unique_vertex_id(&b, &base);
-        b = b.vertex(&field_id, "structural-field", None)?;
-        b = b.constraint(&field_id, "name", &field.name);
-        b = b.edge(parent, &field_id, "field", Some(field.name.as_str()))?;
-        let (next, _) = structural_value_vertex(b, &field_id, "value", "value", &field.value)?;
-        b = next;
-    }
-    Ok(b)
-}
-
-fn unique_structural_id(
-    b: &SchemaBuilder,
-    parent: &str,
-    role: &str,
-    value: &StructuralExpr,
-) -> String {
-    let canonical = unparse_structural_expr(value);
-    let digest =
-        SemanticId::from_canonical_slice(STRUCTURAL_NODE_DOMAIN, canonical.as_bytes()).to_string();
     let digest = digest.strip_prefix("sid1:").unwrap_or(&digest);
     unique_vertex_id(b, &format!("{parent}.{}.{}", schema_name(role), digest))
 }
@@ -1212,88 +1087,56 @@ mod tests {
     use crate::parse;
 
     #[test]
-    fn structural_harmony_is_an_addressable_graph_not_an_opaque_constraint() {
+    fn generic_package_value_is_an_addressable_expression_graph() {
         let program = parse(
-            "harmony 'changes' = [\
+            "changes = [\
                 tonal.chord(root=:c, quality=:major), \
                 tonal.chord(root=:d, quality=:minor)\
             ]\n",
         )
         .unwrap();
         let schema = denote(&program).unwrap();
-        let harmony = "harmony.changes";
-        assert_eq!(schema.vertex(harmony).unwrap().kind.as_ref(), "harmony");
-        assert!(
-            schema
-                .constraints
-                .get(&panproto_gat::Name::from(harmony))
-                .is_none_or(|constraints| constraints
-                    .iter()
-                    .all(|constraint| constraint.sort.as_str() != "structural-value")),
-            "the old whole-value text constraint must be absent"
-        );
-
+        let value = "value.changes";
+        assert_eq!(schema.vertex(value).unwrap().kind.as_ref(), "value");
         let root_edge = schema
-            .outgoing_edges(harmony)
+            .outgoing_edges(value)
             .iter()
-            .find(|edge| edge.kind.as_str() == "structural-value")
+            .find(|edge| edge.kind.as_str() == "expression-value")
             .unwrap();
-        assert_eq!(root_edge.tgt.as_str(), "harmony.changes.value");
+        assert_eq!(root_edge.tgt.as_str(), "value.changes.expression");
         assert_eq!(
             schema.vertex(root_edge.tgt.as_ref()).unwrap().kind.as_ref(),
-            "structural-list"
+            "expression"
         );
-
-        let constructors = schema
-            .outgoing_edges(root_edge.tgt.as_ref())
-            .iter()
-            .filter(|edge| edge.kind.as_str() == "item")
-            .map(|edge| edge.tgt.clone())
-            .collect::<Vec<_>>();
-        assert_eq!(constructors.len(), 2);
-        for constructor in constructors {
-            assert_eq!(
-                schema.vertex(constructor.as_ref()).unwrap().kind.as_ref(),
-                "structural-constructor"
-            );
-            let fields = schema
-                .outgoing_edges(constructor.as_ref())
-                .iter()
-                .filter(|edge| edge.kind.as_str() == "field")
-                .collect::<Vec<_>>();
-            assert_eq!(fields.len(), 2);
-            assert!(
-                fields
-                    .iter()
-                    .any(|edge| edge.name.as_deref() == Some("root"))
-            );
-            assert!(
-                fields
-                    .iter()
-                    .any(|edge| edge.name.as_deref() == Some("quality"))
-            );
-        }
+        assert!(
+            schema
+                .vertices
+                .values()
+                .filter(|vertex| vertex.kind.as_ref() == "expression-field")
+                .count()
+                >= 4
+        );
     }
 
     #[test]
-    fn formatting_and_unrelated_list_insertion_preserve_structural_node_ids() {
+    fn formatting_and_unrelated_list_insertion_preserve_expression_node_ids() {
         let first = denote(
             &parse(
-                "harmony 'changes' = [tonal.chord(root=:c, quality=:major), tonal.chord(root=:d, quality=:minor)]\n",
+                "changes = [tonal.chord(root=:c, quality=:major), tonal.chord(root=:d, quality=:minor)]\n",
             )
             .unwrap(),
         )
         .unwrap();
         let reformatted = denote(
             &parse(
-                "harmony 'changes' = [tonal.chord(root=:c,quality=:major),tonal.chord(root=:d,quality=:minor)]\n",
+                "changes = [tonal.chord(root=:c,quality=:major),tonal.chord(root=:d,quality=:minor)]\n",
             )
             .unwrap(),
         )
         .unwrap();
         let inserted = denote(
             &parse(
-                "harmony 'changes' = [tonal.chord(root=:a, quality=:minor), tonal.chord(root=:c, quality=:major), tonal.chord(root=:d, quality=:minor)]\n",
+                "changes = [tonal.chord(root=:a, quality=:minor), tonal.chord(root=:c, quality=:major), tonal.chord(root=:d, quality=:minor)]\n",
             )
             .unwrap(),
         )
@@ -1302,12 +1145,12 @@ mod tests {
         let first_ids = first
             .vertices
             .keys()
-            .filter(|id| id.as_str().starts_with("harmony.changes"))
+            .filter(|id| id.as_str().starts_with("value.changes"))
             .collect::<BTreeSet<_>>();
         let reformatted_ids = reformatted
             .vertices
             .keys()
-            .filter(|id| id.as_str().starts_with("harmony.changes"))
+            .filter(|id| id.as_str().starts_with("value.changes"))
             .collect::<BTreeSet<_>>();
         assert_eq!(first_ids, reformatted_ids);
         for id in first_ids {

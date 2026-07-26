@@ -12,9 +12,8 @@ use crate::ast::{
     MacroRange, MappingRule, MatchCase, MatchPattern, MidiClockBody, MidiClockRole, ModSource,
     ModuleParam, PackageUse, Program, RecordField, RoleVoiceBinding, RouteFilter, RouteTarget,
     SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices, SendRouteMode, SensorIndex,
-    SensorPat, SolveChainLevel, SolveChainTemplate, SolveHole, SortExpr, Span, Stmt,
-    StructuralExpr, StructuralField, StructuralForm, SurfaceClause, TempoCurve, TempoKind,
-    TransformBody, TransformRule, TypeExpr, ValueParam, ZoomSelector,
+    SensorPat, SolveChainLevel, SolveChainTemplate, SolveHole, SortExpr, Span, Stmt, SurfaceClause,
+    TempoCurve, TempoKind, TransformBody, TransformRule, TypeExpr, ValueParam, ZoomSelector,
 };
 use crate::objective_solve::{
     ObjectiveSolveSpec, ParsedObjective, ParsedObjectiveTerm, ParsedOptimizer,
@@ -1382,105 +1381,6 @@ fn walk_theory(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         axis: text(child_field(node, "axis")?, source)?.to_owned(),
         value: walk_expr(child_field(node, "value")?, source)?,
     })
-}
-
-fn walk_harmony(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
-    let name = strip_quotes(text(child_field(node, "name")?, source)?).to_owned();
-    let body = walk_structural(child_field(node, "body")?, source)?;
-    Ok(Stmt::HarmonyDecl {
-        span: source_span(node),
-        name,
-        body,
-    })
-}
-
-fn path(node: Node<'_>, source: &[u8]) -> Result<Vec<String>, WalkError> {
-    if node.kind() == "qualified_ident" {
-        qualified_path(node, source)
-    } else {
-        Ok(vec![text(node, source)?.to_owned()])
-    }
-}
-
-fn walk_structural_field(node: Node<'_>, source: &[u8]) -> Result<StructuralField, WalkError> {
-    Ok(StructuralField {
-        span: source_span(node),
-        name: text(child_field(node, "name")?, source)?.to_owned(),
-        value: walk_structural(child_field(node, "value")?, source)?,
-    })
-}
-
-fn walk_structural(node: Node<'_>, source: &[u8]) -> Result<StructuralExpr, WalkError> {
-    let span = source_span(node);
-    let form = match node.kind() {
-        "integer" => StructuralForm::Integer {
-            value: text(node, source)?
-                .parse()
-                .map_err(|_| WalkError::UnknownNode {
-                    position: "structural integer",
-                    kind: node.kind().to_owned(),
-                    byte: node.start_byte(),
-                })?,
-        },
-        "string" => StructuralForm::String {
-            value: strip_quotes(text(node, source)?).to_owned(),
-        },
-        "symbol" => StructuralForm::Symbol {
-            name: text(node, source)?.trim_start_matches(':').to_owned(),
-        },
-        "identifier" | "qualified_ident" => StructuralForm::Reference {
-            path: path(node, source)?,
-        },
-        "structural_call" => {
-            let constructor = child_field(node, "constructor")?;
-            let mut arguments = Vec::new();
-            let mut fields = Vec::new();
-            for child in named_children(node) {
-                if child.id() == constructor.id() {
-                    continue;
-                }
-                if child.kind() == "structural_field" {
-                    fields.push(walk_structural_field(child, source)?);
-                } else {
-                    arguments.push(walk_structural(child, source)?);
-                }
-            }
-            StructuralForm::Constructor {
-                path: path(constructor, source)?,
-                arguments,
-                fields,
-            }
-        }
-        "structural_list" => StructuralForm::List {
-            items: named_children(node)
-                .into_iter()
-                .map(|child| walk_structural(child, source))
-                .collect::<Result<Vec<_>, _>>()?,
-        },
-        "structural_record" => {
-            let record = child_field_optional(node, "record");
-            let fields = named_children(node)
-                .into_iter()
-                .filter(|child| child.kind() == "structural_field")
-                .map(|child| walk_structural_field(child, source))
-                .collect::<Result<Vec<_>, _>>()?;
-            StructuralForm::Record {
-                path: record
-                    .map(|record| path(record, source))
-                    .transpose()?
-                    .unwrap_or_default(),
-                fields,
-            }
-        }
-        other => {
-            return Err(WalkError::UnknownNode {
-                position: "structural expression",
-                kind: other.to_owned(),
-                byte: node.start_byte(),
-            });
-        }
-    };
-    Ok(StructuralExpr { span, form })
 }
 
 fn walk_attr(node: Node<'_>, source: &[u8]) -> Result<AttrEntry, WalkError> {
@@ -2916,7 +2816,6 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "click_decl" => walk_click_decl(node, source),
         "count_in_decl" => walk_count_in_decl(node, source),
         "theory_decl" => walk_theory(node, source),
-        "harmony_decl" => walk_harmony(node, source),
         "markov_decl" => walk_markov(node, source),
         "bus_decl" => walk_bus(node, source),
         "instrument_decl" => walk_instrument(node, source),
@@ -4269,33 +4168,13 @@ mod tests {
     }
 
     #[test]
-    fn structural_harmony_decl_preserves_subspans() {
-        let source =
-            "harmony 'changes' = [tonal.chord(root=:c, quality=:major), tonal.chord(:d, :minor)]\n";
-        let stmt = first_stmt(source);
-        let Stmt::HarmonyDecl { name, body, .. } = stmt else {
-            panic!("expected structural harmony");
-        };
-        assert_eq!(name, "changes");
-        let StructuralForm::List { items } = body.form else {
-            panic!("expected structural list");
-        };
-        assert_eq!(items.len(), 2);
-        assert_eq!(
-            &source[items[0].span.start as usize..items[0].span.end as usize],
-            "tonal.chord(root=:c, quality=:major)"
+    fn legacy_harmony_declarations_are_rejected() {
+        assert!(
+            parse(
+                "harmony 'changes' = [tonal.chord(root=:c, quality=:major), tonal.chord(:d, :minor)]\n"
+            )
+            .is_err()
         );
-        let StructuralForm::Constructor { fields, .. } = &items[0].form else {
-            panic!("expected constructor");
-        };
-        assert_eq!(
-            &source[fields[0].value.span.start as usize..fields[0].value.span.end as usize],
-            ":c"
-        );
-    }
-
-    #[test]
-    fn legacy_harmony_tokens_and_progression_forms_are_rejected() {
         assert!(parse("harmony 'changes' = Cmaj7 Am7\n").is_err());
         assert!(parse("harmony 'changes' : progression ii_v_i start Dm7 seed 42\n").is_err());
     }

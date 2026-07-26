@@ -57,81 +57,6 @@ pub struct KwArg {
     pub value: Expr,
 }
 
-/// One recursively spanned, theory-neutral value in package vocabulary.
-///
-/// This is the structural carrier used by domain declarations.  It deliberately
-/// contains no built-in chord, scale, stroke, mode, or cycle variant: packages
-/// introduce those values through qualified constructors and notation
-/// components.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct StructuralExpr {
-    /// Exact source range of this value or sub-value.
-    #[serde(skip)]
-    pub span: Span,
-    /// Structural expression form.
-    pub form: StructuralForm,
-}
-
-/// One named constructor or record field.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct StructuralField {
-    /// Exact source range of the complete `name=value` field.
-    #[serde(skip)]
-    pub span: Span,
-    /// Field/parameter name.
-    pub name: String,
-    /// Field value.
-    pub value: StructuralExpr,
-}
-
-/// Theory-neutral structural expression forms accepted in domain values.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "form", rename_all = "snake_case")]
-pub enum StructuralForm {
-    /// Signed integral literal.
-    Integer {
-        /// Literal value.
-        value: i64,
-    },
-    /// UTF-8 string literal. Strings remain strings until passed to an
-    /// explicitly selected notation component.
-    String {
-        /// Literal text with quotes removed.
-        value: String,
-    },
-    /// Enum-like `:name` symbol.
-    Symbol {
-        /// Symbol body without the leading colon.
-        name: String,
-    },
-    /// Local or package-qualified reference.
-    Reference {
-        /// Path components in source order.
-        path: Vec<String>,
-    },
-    /// Package constructor invocation.
-    Constructor {
-        /// Local or package-qualified constructor path.
-        path: Vec<String>,
-        /// Positional arguments in source order.
-        arguments: Vec<StructuralExpr>,
-        /// Named arguments in source order.
-        fields: Vec<StructuralField>,
-    },
-    /// Ordered heterogeneous sequence.
-    List {
-        /// Items in source order.
-        items: Vec<StructuralExpr>,
-    },
-    /// Canonically named record value.
-    Record {
-        /// Optional local or package-qualified record sort.
-        path: Vec<String>,
-        /// Fields in source order.
-        fields: Vec<StructuralField>,
-    },
-}
-
 /// Exact package import used by the generic compiler.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackageUse {
@@ -974,17 +899,6 @@ pub enum Stmt {
         /// Right-hand recipe expression.
         value: Expr,
     },
-    /// `harmony 'changes' = [tonal.chord(...), ...]`.
-    #[serde(rename = "harmony")]
-    HarmonyDecl {
-        /// Source range of this statement.
-        #[serde(skip)]
-        span: Span,
-        /// Field name referenced by `chord(:name)`.
-        name: String,
-        /// Recursively spanned package values.
-        body: StructuralExpr,
-    },
     /// `bus drums @ ch=10 : device 'Elektron/Digitakt'`.
     #[serde(rename = "bus")]
     BusDecl {
@@ -1563,7 +1477,6 @@ impl Stmt {
             | Self::ClickDecl { span, .. }
             | Self::CountInDecl { span, .. }
             | Self::TheoryDecl { span, .. }
-            | Self::HarmonyDecl { span, .. }
             | Self::BusDecl { span, .. }
             | Self::InstrumentDecl { span, .. }
             | Self::VoiceDecl { span, .. }

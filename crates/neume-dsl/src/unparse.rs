@@ -935,58 +935,6 @@ fn unparse_tempo_event(at_bar: f64, kind: &TempoKind) -> String {
     }
 }
 
-/// Canonically render one theory-neutral structural value.
-#[must_use]
-pub fn unparse_structural_expr(value: &crate::ast::StructuralExpr) -> String {
-    use crate::ast::StructuralForm;
-
-    match &value.form {
-        StructuralForm::Integer { value } => value.to_string(),
-        StructuralForm::String { value } => format!("'{}'", value.replace('\'', "\\'")),
-        StructuralForm::Symbol { name } => format!(":{name}"),
-        StructuralForm::Reference { path } => path.join("."),
-        StructuralForm::Constructor {
-            path,
-            arguments,
-            fields,
-        } => {
-            let mut rendered = arguments
-                .iter()
-                .map(unparse_structural_expr)
-                .collect::<Vec<_>>();
-            rendered.extend(
-                fields.iter().map(|field| {
-                    format!("{}={}", field.name, unparse_structural_expr(&field.value))
-                }),
-            );
-            format!("{}({})", path.join("."), rendered.join(", "))
-        }
-        StructuralForm::List { items } => format!(
-            "[{}]",
-            items
-                .iter()
-                .map(unparse_structural_expr)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        StructuralForm::Record { path, fields } => {
-            let prefix = path.join(".");
-            format!(
-                "{prefix}{{{}}}",
-                fields
-                    .iter()
-                    .map(|field| format!(
-                        "{}={}",
-                        field.name,
-                        unparse_structural_expr(&field.value)
-                    ))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        }
-    }
-}
-
 /// Canonically render a generic source type.
 #[must_use]
 pub fn unparse_type_expr(annotation: &crate::ast::TypeExpr) -> String {
@@ -1029,9 +977,6 @@ pub fn unparse_stmt(s: &Stmt) -> String {
         }
         Stmt::CountInDecl { bars, .. } => format!("@count-in {bars} bars"),
         Stmt::TheoryDecl { axis, value, .. } => format!("theory {axis} : {}", unparse_expr(value)),
-        Stmt::HarmonyDecl { name, body, .. } => {
-            format!("harmony '{name}' = {}", unparse_structural_expr(body))
-        }
         Stmt::BusDecl {
             name, body, attrs, ..
         } => match body {
@@ -1867,15 +1812,6 @@ mod tests {
             let prog2 = crate::parse(&rendered).expect("re-parse");
             assert_eq!(prog, prog2, "round-trip mismatch for {src:?}");
         }
-    }
-
-    #[test]
-    fn harmony_declarations_round_trip_through_parse_unparse() {
-        let source =
-            "harmony 'changes' = [tonal.chord(root=:c, quality=:major), tonal.chord(:d, :minor)]\n";
-        let program = crate::parse(source).expect("parse");
-        let rendered = unparse(&program);
-        assert_eq!(crate::parse(&rendered).expect("re-parse"), program);
     }
 
     #[test]

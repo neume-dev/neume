@@ -16,9 +16,7 @@ use neume_package::{
 };
 use neume_transform::FocusName;
 
-use crate::ast::{
-    Expr, PackageUse, Program, Span, Stmt, StructuralExpr, StructuralForm, TypeExpr, ValueParam,
-};
+use crate::ast::{Expr, PackageUse, Program, Span, Stmt, TypeExpr, ValueParam};
 
 /// A structurally inferred DSL type.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -491,11 +489,6 @@ impl<'registry> Compiler<'registry> {
         let mut definitions = Vec::new();
         for statement in &program.statements {
             let outcome = match statement {
-                Stmt::HarmonyDecl {
-                    span, name, body, ..
-                } => self
-                    .compile_structural(body)
-                    .and_then(|core| self.finish_binding(name, Vec::new(), core, *span)),
                 Stmt::ValueDecl {
                     span,
                     name,
@@ -847,67 +840,6 @@ impl<'registry> Compiler<'registry> {
             },
         );
         Ok((name.to_owned(), core))
-    }
-
-    fn compile_structural(
-        &mut self,
-        source: &StructuralExpr,
-    ) -> Result<CoreExpr, CompileDiagnostic> {
-        match &source.form {
-            StructuralForm::Integer { value } => {
-                Ok(self.literal(source.span, DslType::Integer, PackageValue::Integer(*value)))
-            }
-            StructuralForm::String { value } => Ok(self.literal(
-                source.span,
-                DslType::Text,
-                PackageValue::Text(value.clone()),
-            )),
-            StructuralForm::Symbol { name } => Ok(self.literal(
-                source.span,
-                DslType::Symbol,
-                PackageValue::Text(name.clone()),
-            )),
-            StructuralForm::Reference { path } => self.compile_reference(path, source.span),
-            StructuralForm::Constructor {
-                path,
-                arguments,
-                fields,
-            } => {
-                let arguments = arguments
-                    .iter()
-                    .map(|argument| self.compile_structural(argument))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let parameters = fields
-                    .iter()
-                    .map(|field| {
-                        self.compile_structural(&field.value)
-                            .map(|value| (field.name.clone(), value))
-                    })
-                    .collect::<Result<BTreeMap<_, _>, _>>()?;
-                self.compile_component(path, arguments, parameters, source.span)
-            }
-            StructuralForm::List { items } => {
-                let items = items
-                    .iter()
-                    .map(|item| self.compile_structural(item))
-                    .collect::<Result<Vec<_>, _>>()?;
-                self.compile_list(items, source.span)
-            }
-            StructuralForm::Record { path, fields } => {
-                let fields = fields
-                    .iter()
-                    .map(|field| {
-                        self.compile_structural(&field.value)
-                            .map(|value| (field.name.clone(), value))
-                    })
-                    .collect::<Result<BTreeMap<_, _>, _>>()?;
-                if path.is_empty() {
-                    Ok(self.compile_record(fields, source.span))
-                } else {
-                    self.compile_component(path, Vec::new(), fields, source.span)
-                }
-            }
-        }
     }
 
     fn compile_expr(

@@ -53,32 +53,3 @@ motion = tonal.invert() >> tonal.transpose(steps=2)
           key: (identifier)
           value: (number_atom
             value: (integer)))))))
-
-==================
-recursively spanned structural harmony
-==================
-
-harmony 'changes' = [tonal.chord(root=:c, quality=:major), tonal.chord(:d, :minor)]
-
----
-
-(source_file
-  (harmony_decl
-    name: (string)
-    body: (structural_list
-      items: (structural_call
-        constructor: (qualified_ident
-          (identifier)
-          (identifier))
-        arguments: (structural_field
-          name: (identifier)
-          value: (symbol))
-        arguments: (structural_field
-          name: (identifier)
-          value: (symbol)))
-      items: (structural_call
-        constructor: (qualified_ident
-          (identifier)
-          (identifier))
-        arguments: (symbol)
-        arguments: (symbol)))))

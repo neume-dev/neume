@@ -42,8 +42,7 @@ pub use crate::ast::{
     EventKind, Expr, HandlerClause, ImprovState, KwArg, MacroBody, MacroControl, MacroParam,
     MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, PackageUse, Program,
     RoleVoiceBinding, SceneAction, SectionTheoryOverride, SectionUnit, SensorIndex, SensorPat,
-    Span, Stmt, StructuralExpr, StructuralField, StructuralForm, SurfaceClause, TransformBody,
-    TransformRule, TypeExpr, ValueParam, ZoomSelector,
+    Span, Stmt, SurfaceClause, TransformBody, TransformRule, TypeExpr, ValueParam, ZoomSelector,
 };
 pub use crate::desugar::desugar_program;
 pub use crate::elaborate::{
