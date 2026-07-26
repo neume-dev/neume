@@ -22,10 +22,16 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod javanese_package;
 mod model;
 mod package;
 mod realize;
 
+pub use javanese_package::{
+    JAVANESE_PATHET_CORPUS_ID, JAVANESE_PATHET_ID, JAVANESE_PATHET_PACKAGE_ID,
+    JAVANESE_PATHET_PACKAGE_VERSION, JAVANESE_PATHET_TUNING_ID, JavanesePathetPackageError,
+    javanese_pathet_teaching_package_contract,
+};
 pub use model::{
     BoundaryStroke, ComplementaryRole, CycleHierarchy, CycleSection, CyclicEnsemblePlan,
     CyclicModelError, DensityLevel, EnsemblePlanBuilder,
