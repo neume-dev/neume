@@ -3,6 +3,7 @@
 //! schema_at projection.
 
 use neume_core::{midi_event_schema, pattern_schema, voice_schema};
+use neume_dsl::{denote::denote, parse};
 use neume_history::History;
 
 #[test]
@@ -40,4 +41,51 @@ fn olog_of_an_empty_history_is_empty() {
     let olog = h.olog_of_all_revisions().expect("olog_of_all");
     assert_eq!(olog.concept_count(), 0);
     assert_eq!(olog.relation_count(), 0);
+}
+
+#[test]
+fn committed_structural_harmony_remains_traversable_through_history_and_olog() {
+    let program = parse(
+        "harmony 'changes' = [\
+            tonal.chord(root=:c, quality=:major), \
+            tonal.chord(root=:d, quality=:minor)\
+        ]\n",
+    )
+    .expect("parse structural harmony");
+    let schema = denote(&program).expect("denote structural harmony");
+    let leaf = schema
+        .vertices
+        .values()
+        .find(|vertex| {
+            vertex.id.as_str().starts_with("harmony.changes")
+                && vertex.kind.as_str() == "structural-symbol"
+        })
+        .expect("symbol leaf")
+        .id
+        .to_string();
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut history = History::init(dir.path()).expect("init");
+    let revision = history
+        .commit_schema(&schema, "introduce changes", "composer")
+        .expect("commit");
+    let restored = history.schema_at(revision).expect("schema_at");
+    assert_eq!(
+        restored.vertex(&leaf).expect("restored leaf").kind.as_str(),
+        "structural-symbol"
+    );
+
+    let olog = history.olog_at(revision).expect("olog_at");
+    let path = olog
+        .shortest_directed_path("harmony.changes", &leaf)
+        .expect("harmony-to-leaf path");
+    assert_eq!(
+        path.first().map(|name| name.as_str()),
+        Some("harmony.changes")
+    );
+    assert_eq!(path.last().map(|name| name.as_str()), Some(leaf.as_str()));
+    assert!(
+        path.len() >= 5,
+        "expected harmony → list → constructor → field → typed leaf"
+    );
 }
