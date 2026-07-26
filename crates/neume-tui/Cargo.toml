@@ -29,6 +29,7 @@ neume-history = { path = "../neume-history" }
 neume-live   = { path = "../neume-live" }
 neume-olog   = { path = "../neume-olog" }
 neume-output  = { path = "../neume-output" }
+neume-package = { path = "../neume-package" }
 neume-realize = { path = "../neume-realize" }
 neume-recipe  = { path = "../neume-recipe" }
 neume-structure = { path = "../neume-structure" }

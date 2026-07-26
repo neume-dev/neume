@@ -20,6 +20,7 @@
 pub mod app;
 pub mod bridge;
 pub mod commands;
+pub mod completion;
 pub mod event;
 pub mod highlight;
 pub mod highlight_foreign;
