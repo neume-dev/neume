@@ -33,6 +33,7 @@ mod package;
 mod pitch;
 mod registry;
 mod transform;
+mod views;
 mod voicing;
 
 pub use analysis::{
@@ -66,6 +67,7 @@ pub use transform::{
     TonalTransformStep, apply_tonal_transform, discover_transformations,
     tonal_transform_descriptors,
 };
+pub use views::{ChordSymbolOptic, ChordSymbolProjection, TonalViewComplement, TonalViewDocument};
 pub use voicing::{
     ArpeggioMotion, BassMotion, Doubling, KeyboardMaterializationSpec, KeyboardMaterializer,
     KeyboardRuntimeRegistration, KeyboardVoicingCandidate, KeyboardVoicingGenerator,
