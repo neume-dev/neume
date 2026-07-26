@@ -299,7 +299,7 @@ Acceptance:
 - Existing recipe bridges migrate to the generalized abstraction.
 - Lossy bridges retain explicit complements rather than guessing data.
 
-### [ ] WIRE-004: Add shared-subgraph analytical diagrams
+### [x] WIRE-004: Add shared-subgraph analytical diagrams
 
 Priority: P2.
 
@@ -316,6 +316,17 @@ Acceptance:
   analytical paths.
 - Tree-only reductions continue to use the existing abstractions.
 - Panproto and olog projections preserve shared identity.
+
+Completion:
+
+- `SharedHierarchyDag` adds validated stable node identities, ordered roots,
+  shared child references, memoized folds, mapping, and explicit expansion to
+  the existing free-tree carrier.
+- Cycle, missing-node, unreachable-node, and duplicate-identity failures are
+  rejected at construction.
+- The Panproto schema represents roots and child links as identity references,
+  while the olog projection emits one vertex per shared node with multiple
+  incoming edges where appropriate.
 
 ## Epic GEST: Musical gesture and tradition packages
 
