@@ -924,7 +924,7 @@ Completion:
   remediation; polymorphic functions unify without acquiring package-specific
   assumptions.
 
-### [ ] DSL-006 — Implement `expand` for the new surface
+### [x] DSL-006 — Implement `expand` for the new surface
 
 Priority: P1.
 Depends on: DSL-005.
@@ -939,6 +939,14 @@ Acceptance:
 
 - Every package ergonomic example has a stable expansion snapshot.
 - Expansion uses only the new core; it never emits legacy harmony syntax.
+
+Completion:
+
+- Expansion reports qualified package/model identities, inferred context,
+  primitive transform terms, policies, constraints, seeds, and stable
+  source-to-core identity maps.
+- Exact tonal, modal, and cyclic snapshots pin the generalized core output;
+  removed harmony and dedicated PLR forms cannot appear in expansion.
 
 ### [x] DSL-007 — Update formatter, unparser, lint, and round-trip laws
 
@@ -965,7 +973,7 @@ Completion:
 - Low-level-construction lints are derived from the selected package's
   registered notation components and offer conservative replacements only.
 
-### [ ] DSL-008 — Add domain-aware diagnostics
+### [x] DSL-008 — Add domain-aware diagnostics
 
 Priority: P1.
 Depends on: DSL-004, DSL-005, PKG-001.
@@ -980,6 +988,15 @@ Acceptance:
 
 - Tonal, modal, and cyclic fixtures produce domain-appropriate errors without
   scheduler name checks.
+
+Completion:
+
+- Component contracts require package-authored summaries, applicability, and
+  remediation, and expose that guidance through registry, completion, CLI,
+  and Panproto projections.
+- Generic elaboration attaches the selected component's guidance to typed
+  diagnostics; tonal, modal, and cyclic fixtures verify domain-specific
+  errors without scheduler package-name branches.
 
 ### [x] DSL-009 — Replace the scheduling boundary
 
@@ -1006,7 +1023,7 @@ Completion:
 - The tonal package exercises this boundary with registered PLR transforms and
   keyboard voicing policies without package-name checks in the scheduler.
 
-### [ ] DSL-010 — Convert all repository sources and reject old syntax
+### [x] DSL-010 — Convert all repository sources and reject old syntax
 
 Priority: P1.
 Depends on: DSL-002 through DSL-009, first package slices.
@@ -1024,6 +1041,14 @@ Acceptance:
 - No compatibility parser or source-modernization path remains.
 - `rg` finds no obsolete AST/syntax names except historical design notes that
   are explicitly marked superseded.
+
+Completion:
+
+- Repository compositions, tutorials, fixtures, snapshots, TUI consumers, and
+  integrations use package values and the structural realization boundary.
+- The harmony declaration grammar/AST and dedicated PLR expression are
+  deleted. Clean-break tests reject their source forms and prevent their API,
+  crate, feature, or documentation surfaces from returning.
 
 ## Epic PKG — Model and tradition packages
 
@@ -1448,7 +1473,7 @@ Completion:
 - Unit tests cover complete contract output, public-taxonomy filtering, JSON,
   active-source inclusion, and exclusion of packages outside the composition.
 
-### [ ] UX-003 — Add TUI structure and analysis panes
+### [x] UX-003 — Add TUI structure and analysis panes
 
 Priority: P3.
 Depends on: STR-005, UX-001.
@@ -1463,7 +1488,13 @@ Acceptance:
 
 - Switching views does not change canonical structure or interrupt playback.
 
-### [ ] UX-004 — Add realization audition and manual anchoring
+Completion:
+
+- The TUI projects active regions, analyses, typed transform paths,
+  correspondences, and concrete realization through read-only structure
+  views while preserving the playback cursor and canonical source state.
+
+### [x] UX-004 — Add realization audition and manual anchoring
 
 Priority: P3.
 Depends on: RZN-004, RZN-007.
@@ -1479,7 +1510,14 @@ Acceptance:
 - Manual anchors are structural constraints with provenance, not anonymous
   MIDI edits.
 
-### [ ] UX-005 — Add context-aware completion metadata
+Completion:
+
+- Ranked realization candidates can be auditioned and selected without
+  mutating the request.
+- Voice/entity pins become provenance-bearing structural anchors; reoptimization
+  freezes the committed prefix and solves only the unfrozen region.
+
+### [x] UX-005 — Add context-aware completion metadata
 
 Priority: P3.
 Depends on: PKG-001, DSL-005.
@@ -1493,6 +1531,14 @@ Acceptance:
 
 - Completion never suggests an inapplicable transform for the inferred sort
   unless it is explicitly shown as requiring a bridge.
+
+Completion:
+
+- The editor protocol consumes package-owned constructors, typed parameters,
+  transforms, policies, realizers, applicability, remediation, and theory
+  requirements from the immutable registry.
+- The TUI filters against inferred sorts and labels bridge requirements
+  explicitly; package metadata is not duplicated in the UI.
 
 ## Epic TEST — Validation and executable documentation
 
@@ -1647,7 +1693,7 @@ Completion:
   `book/src/explanation/scheduling-and-rt-safety.md`. Capacity tests prove
   schedule and teardown buffers do not grow on their callback paths.
 
-### [ ] TEST-007 — Add clean-break negative tests
+### [x] TEST-007 — Add clean-break negative tests
 
 Priority: P1.
 Depends on: DSL-010, final deletion tasks.
@@ -1661,6 +1707,14 @@ Acceptance:
 
 - CI fails if a legacy parser branch or compatibility facade is reintroduced
   unintentionally.
+
+Completion:
+
+- Executable architecture tests reject removed harmony/PLR source, forbid the
+  deleted universal API and crate names in production sources, audit feature
+  flags, and scan current book/examples for superseded forms.
+- The tests intentionally permit historical design records while preventing
+  runnable or reference surfaces from becoming a compatibility facade.
 
 ## Epic DOC — Diátaxis documentation
 
