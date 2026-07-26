@@ -991,7 +991,7 @@ Acceptance:
 - Enharmonic spelling and pitch-class realization are separate.
 - Round-trip notation tests cover complex chord forms.
 
-### [ ] PKG-004 — Build Scaler-class tonal transformation and discovery
+### [x] PKG-004 — Build Scaler-class tonal transformation and discovery
 
 Priority: P1.
 Depends on: PKG-003, TRN-006.
