@@ -17,9 +17,9 @@ formal relationships inspectable:
    densities inside the registered 32-pulse punctuation.
 2. [`Lanterns Across a Fixed Cycle`](./02-density-within-the-cycle.md) derives
    a brighter part with the existing `laya` transform while the gongan stays fixed.
-3. [`Returning Light`](./03-tempo-density-and-irama.md) combines punctuation,
-   density, melodic direction, and Neume's deliberately limited `irama`
-   directive.
+3. [`Returning Light`](./03-tempo-density-and-irama.md) coordinates temporal
+   flow, density, role entry, punctuation, and leadership through one scoped
+   structural transition.
 
 ## Research basis
 

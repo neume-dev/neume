@@ -52,15 +52,18 @@ Schemes used by the book:
 Each output is a projection of the same input pattern. Combining all roles
 reconstructs the scheme's occupied phase set when the scheme is complete.
 
-## Density and irama
+## Density and structural transitions
 
 | Surface | Signature | Behavior |
 | --- | --- | --- |
 | laya | `laya(numerator=N, denominator=D)` | exact rational density action |
-| irama | `irama(level)` | registry-backed density level |
+| transition | `transition(:profile, :logical_role)` | bind a voice into one coordinated structural change |
 
-Both operate through the existing timing and pattern-transform machinery. The
-cycle anchor remains fixed while event density changes.
+`laya` is one local density action. A structural-transition profile can
+coordinate staged `laya` actions with shared tempo flow, role entry or
+withdrawal, punctuation behavior, leadership cues, and retained provenance.
+Both reuse the existing pointed cycle, and density changes keep its anchor
+fixed.
 
 ## Modal frames
 

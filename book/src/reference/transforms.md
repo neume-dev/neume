@@ -131,10 +131,19 @@ Apply a positive rational density level inside each active cycle while keeping
 the cycle duration fixed. The mechanism accepts non-integer ratios without
 rounding them to a repetition count.
 
-### `irama(level)`
+### `transition(profile, logical_role)`
 
-Preserve the elaborating event stream and ask the scheduler to record the
-paired tempo directive for a fixed-elaboration density change.
+Bind one composition voice to a logical role in a registered structural
+transition profile. Pattern evaluation preserves the voice until every role
+binding is known. The scheduler then applies the profile's coordinated tempo
+flow, staged density, role participation, punctuation behavior, and leadership
+cues and retains package provenance as evidence.
+
+The transform takes two symbols. For example,
+`transition(:returning_light_expansion, :elaboration)` binds the current voice
+to that profile's elaboration role. Missing, duplicate, or unknown roles are
+errors. Profiles resolve through the ordinary recipe registry, not a
+scheduler package-name branch.
 
 ### `ornament(family, [tuning], [parameters...])`
 
