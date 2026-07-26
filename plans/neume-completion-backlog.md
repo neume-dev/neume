@@ -475,7 +475,7 @@ Completion:
   Panproto kind and edge multisets.
 - Full Tidal now carries positive grammar evidence under evidence revision 3.
 
-### [ ] FGN-003: Preserve TidalMini complements symmetrically
+### [x] FGN-003: Preserve TidalMini complements symmetrically
 
 Priority: P1.
 Depends on: WIRE-003.
@@ -490,6 +490,16 @@ Acceptance:
 
 - Editing one voice through TidalMini and returning to Neume preserves all
   untouched program data.
+
+Completion:
+
+- The TidalMini projection carries a typed complement for tempo, selected
+  voice identity and quoting, buses, extra voices, package declarations, and
+  every other source-side program field.
+- Checked `get` and `put` use the existing state-based `RecipeBridge`, with
+  exact recovery and focused edit laws covered by executable tests.
+- Standalone TidalMini emission reports `UnencodableComplement` whenever its
+  text cannot represent retained source state.
 
 ### [ ] FGN-004: Add structural optics for MusicXML, SMF, and Scala tuning
 
