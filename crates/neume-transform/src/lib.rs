@@ -9,6 +9,7 @@
 
 mod explain;
 mod family;
+mod graph_optic;
 mod optic;
 mod runtime;
 
@@ -17,6 +18,7 @@ pub use explain::{
     TransformExplanationError, TransformTraceIndex, explain_evaluation_output,
 };
 pub use family::{GenericTransformFamily, generic_primitive_declaration};
+pub use graph_optic::StructuralGraphOptic;
 pub use optic::{
     FocusDeclaration, FocusLawViolation, FocusRegistry, FocusRegistryError, StructuralOptic,
 };
