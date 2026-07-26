@@ -281,7 +281,7 @@ mod tests {
         .unwrap();
         let auto_cloned = auto.clone();
         let term: Term<()> = Term::perform(Effect::param_constant("gain", 0.6), |_| ())
-            .bind(move |_| Term::perform(Effect::param_automation("lpf", &auto_cloned), |_| ()));
+            .bind(move |()| Term::perform(Effect::param_automation("lpf", &auto_cloned), |_| ()));
         let mut handler = ParamHandler::new();
         run(term, &mut handler).unwrap();
         assert_eq!(handler.value_at("gain", 0), Some(0.6));

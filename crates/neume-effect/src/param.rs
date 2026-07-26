@@ -256,7 +256,7 @@ impl ParamAutomation {
                 return Err(ParamError::Empty { at: s.range.start });
             }
         }
-        sorted.sort_by(|a, b| a.range.start.cmp(&b.range.start));
+        sorted.sort_by_key(|segment| segment.range.start);
         for win in sorted.windows(2) {
             if win[0].range.overlaps(win[1].range) {
                 return Err(ParamError::Overlap {
@@ -562,6 +562,7 @@ pub fn param_theory() -> Theory {
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
     const QUARTER: Ticks = 480;

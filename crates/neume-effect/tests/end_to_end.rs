@@ -30,9 +30,8 @@ impl Handler for SchedHandler {
         if effect.kind != "advance" {
             return Err(HandlerError::unhandled(effect));
         }
-        let n = match effect.args {
-            ModelValue::Int(n) => n,
-            _ => return Err(HandlerError::failed(effect, "expected Int argument")),
+        let ModelValue::Int(n) = effect.args else {
+            return Err(HandlerError::failed(effect, "expected Int argument"));
         };
         self.tick += n;
         Ok(ModelValue::Int(self.tick))
@@ -191,8 +190,8 @@ fn sample_term() -> Term<()> {
     let e2 = Effect::new(EffectFamily::Transform, "transpose", ModelValue::Int(5));
     let e3 = Effect::new(EffectFamily::Bus, "route", ModelValue::Null);
     Term::perform(e1, |_| ())
-        .bind(move |_| Term::perform(e2, |_| ()))
-        .bind(move |_| Term::perform(e3, |_| ()))
+        .bind(move |()| Term::perform(e2, |_| ()))
+        .bind(move |()| Term::perform(e3, |_| ()))
 }
 
 #[test]

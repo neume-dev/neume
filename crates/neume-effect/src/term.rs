@@ -105,7 +105,7 @@ mod tests {
         let term: Term<i32> = Term::pure_value(7).bind(|x| Term::pure_value(x + 1));
         match term {
             Term::Pure(v) => assert_eq!(v, 8),
-            _ => panic!("expected Pure after pure-bind"),
+            Term::Impure { .. } => panic!("expected Pure after pure-bind"),
         }
     }
 
@@ -115,7 +115,7 @@ mod tests {
         let term: Term<i32> = Term::pure_value(42).bind(Term::pure_value);
         match term {
             Term::Pure(v) => assert_eq!(v, 42),
-            _ => panic!("expected Pure"),
+            Term::Impure { .. } => panic!("expected Pure"),
         }
     }
 
@@ -128,7 +128,7 @@ mod tests {
         });
         match term {
             Term::Impure { effect, .. } => assert_eq!(effect, eff),
-            _ => panic!("expected Impure"),
+            Term::Pure(_) => panic!("expected Impure"),
         }
     }
 
@@ -145,7 +145,7 @@ mod tests {
         .bind(|x| Term::pure_value(x + 100));
         match term {
             Term::Impure { effect, .. } => assert_eq!(effect, eff),
-            _ => panic!("expected Impure"),
+            Term::Pure(_) => panic!("expected Impure"),
         }
     }
 

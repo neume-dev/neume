@@ -48,7 +48,7 @@ impl std::fmt::Debug for KernelHandler {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("KernelHandler")
             .field("seed", &self.seed)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -81,11 +81,8 @@ impl Handler for KernelHandler {
         }
         match effect.kind.as_str() {
             "seed" => {
-                let n = match effect.args {
-                    ModelValue::Int(n) => n,
-                    _ => {
-                        return Err(HandlerError::failed(effect, "expected Int argument"));
-                    }
+                let ModelValue::Int(n) = effect.args else {
+                    return Err(HandlerError::failed(effect, "expected Int argument"));
                 };
                 self.reseed(n as u64);
                 Ok(ModelValue::Int(n))

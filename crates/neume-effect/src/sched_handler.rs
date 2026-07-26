@@ -57,11 +57,8 @@ impl Handler for SchedHandler {
         }
         match effect.kind.as_str() {
             "advance" => {
-                let n = match effect.args {
-                    ModelValue::Int(n) => n,
-                    _ => {
-                        return Err(HandlerError::failed(effect, "expected Int argument"));
-                    }
+                let ModelValue::Int(n) = effect.args else {
+                    return Err(HandlerError::failed(effect, "expected Int argument"));
                 };
                 self.tick = self.tick.saturating_add(n);
                 Ok(ModelValue::Int(self.tick))
@@ -123,8 +120,7 @@ mod tests {
                 .unwrap();
             assert_eq!(
                 split.tick, combined.tick,
-                "advance({a}); advance({b}) must equal advance({}+{}) on tick",
-                a, b
+                "advance({a}); advance({b}) must equal advance({a}+{b}) on tick"
             );
         }
     }
