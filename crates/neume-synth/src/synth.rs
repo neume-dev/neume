@@ -444,13 +444,15 @@ impl DefaultSynth {
                 && (self.events[ev_idx].frame_offset as usize).min(frames) == boundary
             {
                 apply_event(
-                    &mut self.voices,
-                    &mut self.drums,
-                    &mut self.channels,
-                    &self.channel_tunings,
-                    &mut self.voice_clock,
-                    &self.wavetables,
-                    &self.samples,
+                    EventTargets {
+                        voices: &mut self.voices,
+                        drums: &mut self.drums,
+                        channels: &mut self.channels,
+                        channel_tunings: &self.channel_tunings,
+                        clock: &mut self.voice_clock,
+                        wavetables: &self.wavetables,
+                        samples: &self.samples,
+                    },
                     self.events[ev_idx],
                 );
                 ev_idx += 1;
@@ -565,13 +567,15 @@ impl DefaultSynth {
                 && (self.events[ev_idx].frame_offset as usize).min(frames) == boundary
             {
                 apply_event(
-                    &mut self.voices,
-                    &mut self.drums,
-                    &mut self.channels,
-                    &self.channel_tunings,
-                    &mut self.voice_clock,
-                    &self.wavetables,
-                    &self.samples,
+                    EventTargets {
+                        voices: &mut self.voices,
+                        drums: &mut self.drums,
+                        channels: &mut self.channels,
+                        channel_tunings: &self.channel_tunings,
+                        clock: &mut self.voice_clock,
+                        wavetables: &self.wavetables,
+                        samples: &self.samples,
+                    },
                     self.events[ev_idx],
                 );
                 ev_idx += 1;
@@ -745,16 +749,26 @@ impl DefaultSynth {
     }
 }
 
-fn apply_event(
-    voices: &mut [Voice],
-    drums: &mut [DrumVoice],
-    channels: &mut [ChannelState; 16],
-    channel_tunings: &[Option<Arc<TuningTable>>; 16],
-    clock: &mut u64,
-    wavetables: &WavetableRegistry,
-    samples: &SampleRegistry,
-    ev: PendingEvent,
-) {
+struct EventTargets<'a> {
+    voices: &'a mut [Voice],
+    drums: &'a mut [DrumVoice],
+    channels: &'a mut [ChannelState; 16],
+    channel_tunings: &'a [Option<Arc<TuningTable>>; 16],
+    clock: &'a mut u64,
+    wavetables: &'a WavetableRegistry,
+    samples: &'a SampleRegistry,
+}
+
+fn apply_event(targets: EventTargets<'_>, ev: PendingEvent) {
+    let EventTargets {
+        voices,
+        drums,
+        channels,
+        channel_tunings,
+        clock,
+        wavetables,
+        samples,
+    } = targets;
     *clock += 1;
     let age = *clock;
     match ev.kind {

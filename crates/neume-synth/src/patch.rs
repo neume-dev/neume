@@ -512,11 +512,16 @@ impl PatchField {
     pub fn range(self) -> (f32, f32) {
         match self {
             Self::Cutoff => (20.0, 20_000.0),
-            Self::Resonance => (0.0, 1.0),
-            Self::Gain => (0.0, 1.5),
-            Self::Pan => (-1.0, 1.0),
-            Self::ReverbSend => (0.0, 1.0),
-            Self::Osc1Level | Self::Osc2Level | Self::SubLevel | Self::NoiseLevel => (0.0, 1.5),
+            Self::Resonance
+            | Self::ReverbSend
+            | Self::AmpSustain
+            | Self::FiltSustain
+            | Self::KeyTrack
+            | Self::LfoToAmp => (0.0, 1.0),
+            Self::Gain | Self::Osc1Level | Self::Osc2Level | Self::SubLevel | Self::NoiseLevel => {
+                (0.0, 1.5)
+            }
+            Self::Pan | Self::DrumPan => (-1.0, 1.0),
             Self::Osc2Detune => (-100.0, 100.0),
             Self::AmpAttack
             | Self::AmpDecay
@@ -524,24 +529,15 @@ impl PatchField {
             | Self::FiltAttack
             | Self::FiltDecay
             | Self::FiltRelease => (0.0, 10.0),
-            Self::AmpSustain | Self::FiltSustain => (0.0, 1.0),
             Self::FiltEnvAmount => (-6.0, 6.0),
-            Self::KeyTrack => (0.0, 1.0),
             Self::LfoRate => (0.01, 50.0),
-            Self::LfoToPitch => (0.0, 24.0),
-            Self::LfoToCutoff => (0.0, 6.0),
-            Self::LfoToAmp => (0.0, 1.0),
-            Self::ModToPitch => (0.0, 24.0),
-            Self::ModToCutoff => (0.0, 6.0),
+            Self::LfoToPitch | Self::ModToPitch => (0.0, 24.0),
+            Self::LfoToCutoff | Self::ModToCutoff => (0.0, 6.0),
             Self::Portamento => (0.0, 5.0),
             Self::DrumTune => (-36.0, 36.0),
-            Self::DrumBrightness => (0.1, 4.0),
-            Self::DrumDecay => (0.1, 4.0),
+            Self::DrumBrightness | Self::DrumDecay => (0.1, 4.0),
             Self::DrumDrive => (0.0, 4.0),
-            Self::DrumClick => (0.0, 2.0),
-            Self::DrumNoise => (0.0, 2.0),
-            Self::DrumGain => (0.0, 2.0),
-            Self::DrumPan => (-1.0, 1.0),
+            Self::DrumClick | Self::DrumNoise | Self::DrumGain => (0.0, 2.0),
         }
     }
 }

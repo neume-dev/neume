@@ -699,11 +699,11 @@ impl SubtractiveVoice {
         let use_pink = p.noise_pink;
         let use_ladder = matches!(p.filter_topology, FilterTopology::Ladder);
         let pink_mode = use_pink;
-        let lfo_shape = p.lfo_shape;
-        let lfo_freq = p.lfo_freq_hz;
-        let lfo2_shape = p.lfo2_shape;
-        let lfo2_freq = p.lfo2_freq_hz;
-        let lfo2_active = lfo2_freq > 0.0
+        let primary_lfo_shape = p.lfo_shape;
+        let primary_lfo_freq = p.lfo_freq_hz;
+        let secondary_lfo_shape = p.lfo2_shape;
+        let secondary_lfo_freq = p.lfo2_freq_hz;
+        let secondary_lfo_active = secondary_lfo_freq > 0.0
             || p.lfo2_to_pitch != 0.0
             || p.lfo2_to_cutoff != 0.0
             || p.lfo2_to_amp != 0.0;
@@ -713,27 +713,28 @@ impl SubtractiveVoice {
             let bent = self.current_freq * 2.0_f32.powf(pitch_bend_semi / 12.0) * drift_pitch_ratio;
 
             // LFO1 with fade-in.
-            let lfo_raw = self.lfo.tick(lfo_freq, lfo_shape);
-            let lfo_fade = if fade_in_samples == 0 {
-                1.0
-            } else if self.samples_since_trigger >= fade_in_samples {
-                1.0
-            } else {
-                self.samples_since_trigger as f32 / fade_in_samples as f32
-            };
-            let lfo_val = lfo_raw * lfo_fade;
+            let primary_lfo_raw = self.lfo.tick(primary_lfo_freq, primary_lfo_shape);
+            let primary_lfo_fade =
+                if fade_in_samples == 0 || self.samples_since_trigger >= fade_in_samples {
+                    1.0
+                } else {
+                    self.samples_since_trigger as f32 / fade_in_samples as f32
+                };
+            let primary_lfo_value = primary_lfo_raw * primary_lfo_fade;
             self.samples_since_trigger = self.samples_since_trigger.saturating_add(1);
 
             // LFO2 (no fade-in by design - LFO2 is typically slow
             // pad-breath or chorus-rate, not vibrato).
-            let lfo2_val = if lfo2_active {
-                self.lfo2.tick(lfo2_freq, lfo2_shape)
+            let secondary_lfo_value = if secondary_lfo_active {
+                self.lfo2.tick(secondary_lfo_freq, secondary_lfo_shape)
             } else {
                 0.0
             };
 
-            let pitch_mod =
-                2.0_f32.powf((lfo_val * lfo_amount_pitch + lfo2_val * p.lfo2_to_pitch) / 12.0);
+            let pitch_mod = 2.0_f32.powf(
+                (primary_lfo_value * lfo_amount_pitch + secondary_lfo_value * p.lfo2_to_pitch)
+                    / 12.0,
+            );
             let freq1 = bent * pitch_mod;
             let freq2_base = freq1 * detune_ratio;
             let freq_sub = freq1 * sub_ratio;
@@ -778,8 +779,8 @@ impl SubtractiveVoice {
             let cutoff = (p.cutoff_hz
                 * 2.0_f32.powf(
                     env_f * p.filt_env_amount
-                        + lfo_val * lfo_amount_cut
-                        + lfo2_val * p.lfo2_to_cutoff,
+                        + primary_lfo_value * lfo_amount_cut
+                        + secondary_lfo_value * p.lfo2_to_cutoff,
                 )
                 * key_track_ratio(p.key_track, self.note)
                 * drift_cutoff_mult)
@@ -804,7 +805,8 @@ impl SubtractiveVoice {
             }
 
             let env_a = self.amp_env.tick();
-            let amp_lfo = 1.0 + lfo_val * p.lfo_to_amp + lfo2_val * p.lfo2_to_amp;
+            let amp_lfo =
+                1.0 + primary_lfo_value * p.lfo_to_amp + secondary_lfo_value * p.lfo2_to_amp;
             let amp = env_a * self.velocity * p.gain * channel_gain * amp_lfo;
             let voice_l = left * amp * self.pan_l;
             let voice_r = right * amp * self.pan_r;
@@ -965,9 +967,7 @@ mod tests {
         let frames = 512;
         let mut a = vec![0.0_f32; frames * 2];
         for _ in 0..8 {
-            for s in a.iter_mut() {
-                *s = 0.0;
-            }
+            a.fill(0.0);
             v.process_block(&mut a, frames, 0.0, 0.0, 1.0, 0.0);
         }
         // Confirm the pre-steal voice is genuinely producing signal, so

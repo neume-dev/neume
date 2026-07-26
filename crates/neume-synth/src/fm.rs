@@ -91,7 +91,7 @@ impl Default for FmOperator {
 ///
 /// Operator indices are `0..6` (we use 0-based; DX7 documentation
 /// calls these Op1..Op6 in 1-based numbering).
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FmAlgorithm {
     /// **Algorithm 1** (DX7): two parallel branches.
@@ -119,6 +119,7 @@ pub enum FmAlgorithm {
     BellPair,
     /// **Two-op stack**: Op2 modulates Op1. The simplest FM patch,
     /// excellent for FM bass and short bell plucks.
+    #[default]
     TwoOp,
 }
 
@@ -172,12 +173,6 @@ impl FmAlgorithm {
                 feedback_op: Some(1),
             },
         }
-    }
-}
-
-impl Default for FmAlgorithm {
-    fn default() -> Self {
-        Self::TwoOp
     }
 }
 
@@ -507,6 +502,7 @@ impl FmVoice {
 }
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
 
@@ -525,9 +521,9 @@ mod tests {
         }
     }
 
-    fn render(cfg: FmConfig, freq: f32, n: usize) -> Vec<f32> {
+    fn render(cfg: &FmConfig, freq: f32, n: usize) -> Vec<f32> {
         let mut v = FmVoice::new(48_000.0);
-        v.note_on(freq, 100, &cfg, 0.0, 1.0);
+        v.note_on(freq, 100, cfg, 0.0, 1.0);
         let mut buf = vec![0.0_f32; 2 * n];
         v.process_block(&mut buf, n, 0.0, 0.0, 1.0);
         buf
@@ -548,7 +544,7 @@ mod tests {
         cfg.operators[0] = op(1.0, 1.0, 1.5);
         cfg.operators[1] = op(3.5, 1.5, 0.4);
         cfg.master_gain = 0.6;
-        let buf = render(cfg, 440.0, 4_096);
+        let buf = render(&cfg, 440.0, 4_096);
         let peak = buf.iter().fold(0.0_f32, |a, &s| a.max(s.abs()));
         assert!(peak > 0.05, "FM bell should be audible: peak {peak}");
         assert!(peak < 4.0, "FM bell should not blow up: peak {peak}");
@@ -562,7 +558,7 @@ mod tests {
             cfg.operators[i] = op(if i % 2 == 0 { 1.0 } else { 2.0 }, 0.8, 0.5);
         }
         cfg.master_gain = 0.4;
-        let buf = render(cfg, 440.0, 4_096);
+        let buf = render(&cfg, 440.0, 4_096);
         let peak = buf.iter().fold(0.0_f32, |a, &s| a.max(s.abs()));
         assert!(peak > 0.05, "Algo5 should be audible: peak {peak}");
         assert!(peak < 4.0, "Algo5 should not blow up: peak {peak}");
@@ -577,7 +573,7 @@ mod tests {
             cfg.operators[i] = op((i + 1) as f32, 0.7, 1.0);
         }
         cfg.master_gain = 0.3;
-        let buf = render(cfg, 220.0, 4_096);
+        let buf = render(&cfg, 220.0, 4_096);
         let peak = buf.iter().fold(0.0_f32, |a, &s| a.max(s.abs()));
         assert!(peak > 0.05);
         assert!(peak < 4.0);

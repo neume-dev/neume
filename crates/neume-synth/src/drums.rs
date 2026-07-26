@@ -347,61 +347,42 @@ impl Default for DrumModifiers {
 pub fn gm_map(note: u8) -> DrumKind {
     match note {
         // Standard GM percussion (35..=81)
-        27 => DrumKind::Rimshot909,
+        27 | 37 => DrumKind::Rimshot909,
         28 => DrumKind::CajonSnare,
-        29 | 30 => DrumKind::Guiro,
-        31 => DrumKind::Claves808,
-        32 => DrumKind::Cowbell808,
-        33 => DrumKind::Claves808,
-        34 => DrumKind::AgogoHi,
+        29 | 30 | 73 | 74 => DrumKind::Guiro,
+        31 | 33 | 75 | 76 | 77 | 85 => DrumKind::Claves808,
+        32 | 56 => DrumKind::Cowbell808,
+        34 | 67 | 80 | 81 | 84 => DrumKind::AgogoHi,
         35 => DrumKind::KickAcoustic,
         36 => DrumKind::Kick909,
-        37 => DrumKind::Rimshot909,
         38 => DrumKind::SnareAcoustic,
         39 => DrumKind::Clap909,
         40 => DrumKind::Snare909,
         41 => DrumKind::TomFloor,
         42 => DrumKind::HatAcousticClosed,
-        43 => DrumKind::TomLowAc,
+        43 | 45 => DrumKind::TomLowAc,
         44 => DrumKind::HatAcousticPedal,
-        45 => DrumKind::TomLowAc,
         46 => DrumKind::HatAcousticOpen,
-        47 => DrumKind::TomMidAc,
-        48 => DrumKind::TomMidAc,
-        49 => DrumKind::Crash18,
+        47 | 48 => DrumKind::TomMidAc,
+        49 | 52 | 57 => DrumKind::Crash18,
         50 => DrumKind::TomHighAc,
         51 => DrumKind::Ride22Bow,
-        52 => DrumKind::Crash18,
         53 => DrumKind::Ride22Bell,
-        54 => DrumKind::Riq,
+        54 | 83 => DrumKind::Riq,
         55 => DrumKind::Splash10,
-        56 => DrumKind::Cowbell808,
-        57 => DrumKind::Crash18,
         58 => DrumKind::Quijada,
         59 => DrumKind::Ride22Edge,
         60 => DrumKind::BongoMacho,
         61 => DrumKind::BongoHembra,
         62 => DrumKind::CongaMute,
-        63 => DrumKind::CongaOpen,
-        64 => DrumKind::CongaOpen,
-        65 => DrumKind::Timbale,
-        66 => DrumKind::Timbale,
-        67 => DrumKind::AgogoHi,
+        63 | 64 => DrumKind::CongaOpen,
+        65 | 66 => DrumKind::Timbale,
         68 => DrumKind::AgogoLo,
-        69 => DrumKind::Cabasa,
+        69 | 82 => DrumKind::Cabasa,
         70 => DrumKind::Maracas808,
         71 | 72 => DrumKind::SteelPanHi,
-        73 | 74 => DrumKind::Guiro,
-        75 => DrumKind::Claves808,
-        76 | 77 => DrumKind::Claves808,
         78 | 79 => DrumKind::Cuica,
-        80 | 81 => DrumKind::AgogoHi,
-        82 => DrumKind::Cabasa,
-        83 => DrumKind::Riq,
-        84 => DrumKind::AgogoHi,
-        85 => DrumKind::Claves808,
-        86 => DrumKind::Surdo,
-        87 => DrumKind::Surdo,
+        86 | 87 => DrumKind::Surdo,
 
         // Extended catalogue (no GM slot): 88..=127
         88 => DrumKind::Kick808,
@@ -454,7 +435,7 @@ pub fn gm_map(note: u8) -> DrumKind {
 const TAU: f32 = std::f32::consts::TAU;
 // Raised from 0.99999 so long-T60 modes (timpani / ride / crash tails
 // 2-5 s) reach their target decay without being clamped short.
-const R_CLAMP: f32 = 0.999998;
+const R_CLAMP: f32 = 0.999_998;
 
 /// Impulse-invariant complex one-pole resonator (`z = R * exp(j*w)`).
 ///
@@ -521,7 +502,7 @@ impl ResZ {
         self.im = amp * c;
     }
 
-    #[inline(always)]
+    #[inline]
     fn tick(&mut self) -> f32 {
         let nre = self.r * (self.re * self.cos_w - self.im * self.sin_w);
         let nim = self.r * (self.re * self.sin_w + self.im * self.cos_w);
@@ -534,7 +515,7 @@ impl ResZ {
     /// this sample only (used for transient pitch envelopes). The
     /// resonator's base angle is unchanged; on the next call without
     /// `extra` it returns to its original frequency.
-    #[inline(always)]
+    #[inline]
     fn tick_with_extra(&mut self, extra: f32) -> f32 {
         if extra == 0.0 {
             return self.tick();
@@ -554,7 +535,7 @@ impl ResZ {
     /// Recomputes `cos/sin` from the updated angle (one pair of trig
     /// ops); cheaper and more stable than rotating the matrix
     /// in-place because there is no possibility of magnitude drift.
-    #[inline(always)]
+    #[inline]
     fn drift_angle(&mut self, dw: f32) {
         if dw == 0.0 {
             return;
@@ -589,7 +570,7 @@ impl PinkGen {
         self.running = 0.0;
     }
 
-    #[inline(always)]
+    #[inline]
     fn next_white(&mut self) -> f32 {
         let mut x = self.state;
         x ^= x << 13;
@@ -630,7 +611,7 @@ impl VelvetGen {
         self.threshold = (p * (u32::MAX as f32)) as u32;
     }
 
-    #[inline(always)]
+    #[inline]
     fn rand(&mut self) -> u32 {
         let mut x = self.state;
         x ^= x << 13;
@@ -660,7 +641,7 @@ struct DcBlocker {
 }
 
 impl DcBlocker {
-    #[inline(always)]
+    #[inline]
     fn process(&mut self, x: f32) -> f32 {
         let y = x - self.x1 + 0.9985 * self.y1;
         self.x1 = x;
@@ -721,7 +702,7 @@ impl ThiranAp {
         self.a = (1.0 - frac) / (1.0 + frac);
     }
 
-    #[inline(always)]
+    #[inline]
     fn process(&mut self, x: f32) -> f32 {
         let y = self.a * (x - self.y1) + self.x1;
         self.x1 = x;
@@ -1266,7 +1247,7 @@ impl ResBank {
         }
         let mut sum = 0.0;
         let bend = self.bend_per_sample;
-        for r in self.res.iter_mut() {
+        for r in &mut self.res {
             if r.r > 0.0 {
                 if bend != 0.0 {
                     r.drift_angle(bend);
@@ -1684,12 +1665,12 @@ fn fm_bank(
 
 // -- Recipe catalogue --------------------------------------------------
 
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::enum_glob_use, clippy::too_many_lines)]
 fn recipe_for(kind: DrumKind) -> DrumParams {
     use DrumKind::*;
     match kind {
-        // -- Generic aliases (back-compat); each points at the best
-        // -- in-class recipe.
+        // -- High-level family defaults; each delegates to the most
+        // -- representative in-class recipe.
         Kick => recipe_for(KickAcoustic),
         Snare => recipe_for(SnareAcoustic),
         Clap => recipe_for(Clap909),

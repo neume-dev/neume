@@ -2783,9 +2783,7 @@ mod tests {
         for name in names() {
             let p = unwrap_preset(name);
             match p.voice_kind {
-                VoiceKindTag::Subtractive => {
-                    // Subtractive presets ignore the ids; nothing to check.
-                }
+                VoiceKindTag::Subtractive | VoiceKindTag::Drum => {}
                 VoiceKindTag::Wavetable => {
                     assert!(
                         wt.get(p.wavetable_id).is_some(),
@@ -2813,12 +2811,6 @@ mod tests {
                         has_audible_carrier,
                         "{name}: FM patch has no audible carrier",
                     );
-                }
-                VoiceKindTag::Drum => {
-                    // Drum-on-tonal-channel presets carry a drum_kind
-                    // selecting which drum recipe to render. Nothing
-                    // to validate beyond it being a valid variant
-                    // (the type system already guarantees this).
                 }
             }
         }

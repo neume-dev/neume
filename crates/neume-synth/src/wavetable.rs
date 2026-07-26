@@ -42,9 +42,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::env::Adsr;
-use crate::filter::{FilterMode, Svf};
+use crate::filter::Svf;
 use crate::lfo::Lfo;
-use crate::osc::Waveform;
 use crate::patch::{Patch, PatchParams};
 use crate::voice::note_to_hz;
 
@@ -78,13 +77,13 @@ impl WavetableFrame {
     /// our purposes and zero-allocation at audio rate.
     pub fn from_samples(samples: Vec<f32>) -> Self {
         let mut mipmaps = Vec::with_capacity(N_MIPMAP_LEVELS);
+        let n = samples.len();
         // Level 0: the original.
-        mipmaps.push(samples.clone());
+        mipmaps.push(samples);
         // Subsequent levels: box-averaging pair-wise neighbours
         // halves the bandwidth and preserves the table length.
         // Equivalent to convolving with a 2-tap moving average,
         // then resampling at the original rate.
-        let n = samples.len();
         for _ in 1..N_MIPMAP_LEVELS {
             let prev = mipmaps.last().unwrap().clone();
             let mut next = vec![0.0_f32; n];
@@ -173,9 +172,6 @@ impl Wavetable {
     /// point of level 0. Higher rates require higher mipmap levels.
     #[inline]
     pub fn mipmap_for_phase_inc(&self, phase_inc: f32) -> usize {
-        let frame_len = self.frame_len as f32;
-        // Fraction of the table traversed per output sample.
-        let _cycles_per_sample = phase_inc / frame_len;
         // Highest harmonic of the source that survives Nyquist:
         // we need `harmonic * cycles_per_sample < 0.5`. With
         // up to (frame_len/2) harmonics at level 0, we require
@@ -212,23 +208,22 @@ impl Wavetable {
 /// 4-point cubic Hermite (Catmull-Rom) interpolation at fractional
 /// phase `p` (in samples) inside a `len`-sample wraparound table.
 #[inline]
-fn read_cubic(table: &[f32], p: f32, len: usize) -> f32 {
+fn read_cubic(table: &[f32], phase: f32, len: usize) -> f32 {
     let len = len.max(1);
-    let i = p.floor() as i64;
-    let frac = p - p.floor();
-    let idx = |k: i64| -> usize {
-        let m = ((i + k).rem_euclid(len as i64)) as usize;
-        m % len
+    let base_index = phase.floor() as i64;
+    let fraction = phase - phase.floor();
+    let wrap_index = |offset: i64| -> usize {
+        let wrapped = ((base_index + offset).rem_euclid(len as i64)) as usize;
+        wrapped % len
     };
-    let s0 = table[idx(-1)];
-    let s1 = table[idx(0)];
-    let s2 = table[idx(1)];
-    let s3 = table[idx(2)];
-    let a = (3.0 * (s1 - s2) - s0 + s3) * 0.5;
-    let b = 2.0 * s2 + s0 - (5.0 * s1 + s3) * 0.5;
-    let c = (s2 - s0) * 0.5;
-    let d = s1;
-    ((a * frac + b) * frac + c) * frac + d
+    let before = table[wrap_index(-1)];
+    let current = table[wrap_index(0)];
+    let after = table[wrap_index(1)];
+    let after_next = table[wrap_index(2)];
+    let cubic = (3.0 * (current - after) - before + after_next) * 0.5;
+    let quadratic = 2.0 * after + before - (5.0 * current + after_next) * 0.5;
+    let linear = (after - before) * 0.5;
+    ((cubic * fraction + quadratic) * fraction + linear) * fraction + current
 }
 
 /// Registry of named wavetables keyed by `u32` id.
@@ -346,14 +341,14 @@ impl WavetableRegistry {
             morph_table(8, |z| {
                 // Frame 0: sharp inharmonic bell. Frame n: warm sine
                 // with body.
-                let mut p = Vec::new();
-                p.push((1.0, 1.0));
-                p.push((2.0, 0.6 + 0.3 * (1.0 - z)));
-                p.push((3.0, 0.3 + 0.4 * (1.0 - z)));
-                p.push((4.2, 0.2 * (1.0 - z)));
-                p.push((5.4, 0.12 * (1.0 - z)));
-                p.push((6.8, 0.08 * (1.0 - z)));
-                p
+                vec![
+                    (1.0, 1.0),
+                    (2.0, 0.6 + 0.3 * (1.0 - z)),
+                    (3.0, 0.3 + 0.4 * (1.0 - z)),
+                    (4.2, 0.2 * (1.0 - z)),
+                    (5.4, 0.12 * (1.0 - z)),
+                    (6.8, 0.08 * (1.0 - z)),
+                ]
             }),
         );
         // 13: PWM morph (sine -> square, in Z direction equivalent
@@ -909,7 +904,3 @@ mod tests {
         );
     }
 }
-
-// Suppress unused-import warnings when no test code references them.
-#[allow(dead_code)]
-fn _ensure_used(_: Waveform, _: FilterMode) {}
