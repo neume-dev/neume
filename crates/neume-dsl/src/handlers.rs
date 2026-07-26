@@ -44,7 +44,11 @@ use crate::ast::{HandlerClause, ImprovState, Program, Stmt};
 use crate::bridge::{Bridge, BridgeError};
 use crate::denote::{DenoteError, denote_impl};
 use crate::kernel::{KernelError, Value as KernelValue, interpret_kernel_impl};
-use crate::schedule::{Schedule, ScheduleError, schedule_impl, schedule_impl_with_registry};
+use crate::schedule::{
+    Schedule, ScheduleError, schedule_impl, schedule_impl_with_registry,
+    schedule_impl_with_registry_and_materializations,
+};
+use crate::schedule_boundary::PreparedMaterializations;
 
 // ---------------------------------------------------------------------------
 // DslSchedHandler: drives `schedule::schedule(program)`.
@@ -64,6 +68,8 @@ pub struct DslSchedHandler<'a> {
     pub program: &'a Program,
     /// Optional caller-supplied registry used for extension-aware scheduling.
     pub registry: Option<&'a PatternTransformRegistry>,
+    /// Validated structural plans prepared before ordinary scheduling.
+    pub(crate) materializations: Option<&'a PreparedMaterializations>,
     /// Latest Schedule produced by a `schedule_program` dispatch.
     pub last_schedule: Option<Schedule>,
     /// Latest ScheduleError captured when an internal dispatch
@@ -79,6 +85,7 @@ impl<'a> DslSchedHandler<'a> {
         Self {
             program,
             registry: None,
+            materializations: None,
             last_schedule: None,
             last_error: None,
         }
@@ -90,6 +97,23 @@ impl<'a> DslSchedHandler<'a> {
         Self {
             program,
             registry: Some(registry),
+            materializations: None,
+            last_schedule: None,
+            last_error: None,
+        }
+    }
+
+    /// Construct a handler with both generic transforms and typed materializations.
+    #[must_use]
+    pub(crate) fn with_registry_and_materializations(
+        program: &'a Program,
+        registry: &'a PatternTransformRegistry,
+        materializations: &'a PreparedMaterializations,
+    ) -> Self {
+        Self {
+            program,
+            registry: Some(registry),
+            materializations: Some(materializations),
             last_schedule: None,
             last_error: None,
         }
@@ -102,20 +126,30 @@ impl<'a> Handler for DslSchedHandler<'a> {
             return Err(HandlerError::unhandled(effect));
         }
         match effect.kind.as_str() {
-            "schedule_program" => match self.registry.map_or_else(
-                || schedule_impl(self.program),
-                |registry| schedule_impl_with_registry(self.program, registry),
-            ) {
-                Ok(sched) => {
-                    self.last_schedule = Some(sched);
-                    Ok(ModelValue::Str("ok".into()))
+            "schedule_program" => {
+                let result = match (self.registry, self.materializations) {
+                    (Some(registry), Some(materializations)) => {
+                        schedule_impl_with_registry_and_materializations(
+                            self.program,
+                            registry,
+                            materializations,
+                        )
+                    }
+                    (Some(registry), None) => schedule_impl_with_registry(self.program, registry),
+                    (None, _) => schedule_impl(self.program),
+                };
+                match result {
+                    Ok(sched) => {
+                        self.last_schedule = Some(sched);
+                        Ok(ModelValue::Str("ok".into()))
+                    }
+                    Err(e) => {
+                        let msg = e.to_string();
+                        self.last_error = Some(e);
+                        Err(HandlerError::failed(effect, msg))
+                    }
                 }
-                Err(e) => {
-                    let msg = e.to_string();
-                    self.last_error = Some(e);
-                    Err(HandlerError::failed(effect, msg))
-                }
-            },
+            }
             _ => Err(HandlerError::unhandled(effect)),
         }
     }

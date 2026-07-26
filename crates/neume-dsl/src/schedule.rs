@@ -40,6 +40,9 @@ use crate::ast::{
     Stmt, TempoCurve, TempoKind,
 };
 use crate::mini::{MiniDegrees, MiniError, MiniOptions, parse_mini, parse_mini_with_degrees};
+use crate::schedule_boundary::{
+    PreparedMaterializations, ScheduledMaterialization, StructuralRealizationBoundary,
+};
 
 /// Translate a DSL [`Expr`] argument to a [`neume_pattern_transform::PatternTransformArg`] for the
 /// registry dispatcher. Returns `PatternTransformArg::Expr` (encoding the expression's
@@ -1163,6 +1166,11 @@ pub struct Schedule {
     pub ppq: u32,
     /// Voice name -> rendered `Pattern<MidiEvent>`.
     pub voices: BTreeMap<String, Pattern<MidiEvent>>,
+    /// Typed structural binding -> immutable validated materialization plan.
+    ///
+    /// The same plan supplies the pattern binding consumed above and remains
+    /// available to playback, export, offline render, and highlighting.
+    pub materializations: BTreeMap<String, ScheduledMaterialization>,
     /// Voice name -> tuning-aware ornament pitch-bend stream.
     ///
     /// Keeping the existing [`PitchBendEvent`] carrier separate from note
@@ -1276,6 +1284,36 @@ pub enum ScheduleError {
     Internal {
         /// Human-readable description of the broken invariant.
         detail: String,
+    },
+    /// Typed elaboration failed before any realization or pattern scheduling.
+    #[error("typed elaboration failed: {summary}")]
+    Elaboration {
+        /// Stable source-ordered diagnostic summary.
+        summary: String,
+    },
+    /// The injected realization boundary rejected the typed program.
+    #[error("structural realization failed: {detail}")]
+    StructuralRealization {
+        /// Domain-aware realizer/materializer diagnostic.
+        detail: Box<str>,
+    },
+    /// A required typed structural binding had no validated plan.
+    #[error("typed structural binding `{binding}` was not materialized")]
+    MissingMaterialization {
+        /// Source binding requiring realization.
+        binding: String,
+    },
+    /// The realization boundary returned the same binding more than once.
+    #[error("typed structural binding `{binding}` was materialized more than once")]
+    DuplicateMaterializedBinding {
+        /// Duplicate source binding.
+        binding: String,
+    },
+    /// The realization boundary returned a plan for no elaborated definition.
+    #[error("materialization references unknown typed binding `{binding}`")]
+    UnknownMaterializedBinding {
+        /// Unknown source binding.
+        binding: String,
     },
     /// A voice body is not a mini-notation literal.
     #[error("voice `{voice}` has an unschedulable body: {form}")]
@@ -1446,16 +1484,6 @@ pub enum ScheduleError {
         /// Recipe name as written in the source.
         recipe: String,
         /// Exact source range of the recipe expression, when available.
-        span: Option<Span>,
-    },
-    /// A harmonic declaration contained an invalid chord or timeline.
-    #[error("harmony `{name}`: {detail}")]
-    InvalidHarmony {
-        /// Field name.
-        name: String,
-        /// Validation detail.
-        detail: String,
-        /// Exact declaration source range.
         span: Option<Span>,
     },
     /// `panproto_gat::colimit_by_name` reported the module pushout
@@ -1969,119 +1997,6 @@ fn eval_gis_walk_expr(
     Ok((Pattern::from_events(events, name), span))
 }
 
-fn parse_plr_triad(spelling: &str) -> Result<neume_cat::instances::plr_groupoid::Triad, String> {
-    use neume_cat::instances::plr_groupoid::{Quality, Triad};
-
-    let mut chars = spelling.chars();
-    let letter = chars
-        .next()
-        .ok_or_else(|| "starting triad is empty".to_owned())?;
-    let mut root = match letter.to_ascii_uppercase() {
-        'C' => 0,
-        'D' => 2,
-        'E' => 4,
-        'F' => 5,
-        'G' => 7,
-        'A' => 9,
-        'B' => 11,
-        _ => return Err(format!("invalid starting triad `{spelling}`")),
-    };
-    let suffix = chars.collect::<String>();
-    let suffix = if let Some(rest) = suffix.strip_prefix('#') {
-        root += 1;
-        rest
-    } else if let Some(rest) = suffix.strip_prefix('b') {
-        root -= 1;
-        rest
-    } else {
-        suffix.as_str()
-    };
-    let quality = match suffix {
-        "" | "maj" => Quality::Major,
-        "m" | "min" => Quality::Minor,
-        _ => {
-            return Err(format!(
-                "PLR walks require a major or minor triad, got `{spelling}`"
-            ));
-        }
-    };
-    Ok(Triad::new(root, quality))
-}
-
-fn eval_plr_walk_expr(
-    name: &str,
-    start: &str,
-    steps: &[(String, u64)],
-    every_bars: u32,
-    env: &PatternEnv<'_>,
-) -> Result<(Pattern<MidiEvent>, Ticks), ScheduleError> {
-    use neume_cat::instances::plr_groupoid::Quality;
-
-    if every_bars == 0 {
-        return Err(ScheduleError::GisWalk {
-            walk: name.to_owned(),
-            detail: "PLR walk duration must be at least one bar".to_owned(),
-        });
-    }
-    let start = parse_plr_triad(start).map_err(|detail| ScheduleError::GisWalk {
-        walk: name.to_owned(),
-        detail,
-    })?;
-    let mut weights = [0_u64; 3];
-    for (operation, weight) in steps {
-        match operation.as_str() {
-            "P" => weights[0] = weights[0].saturating_add(*weight),
-            "L" => weights[1] = weights[1].saturating_add(*weight),
-            "R" => weights[2] = weights[2].saturating_add(*weight),
-            other => {
-                return Err(ScheduleError::GisWalk {
-                    walk: name.to_owned(),
-                    detail: format!("unknown PLR operation `{other}`"),
-                });
-            }
-        }
-    }
-    let walk = neume_recipe::plr_groupoid_walk(start, weights[0], weights[1], weights[2]).map_err(
-        |error| ScheduleError::GisWalk {
-            walk: name.to_owned(),
-            detail: error.to_string(),
-        },
-    )?;
-    let span = Ticks::from(env.bars) * env.bar_ticks();
-    let step_ticks = Ticks::from(every_bars) * env.bar_ticks();
-    let event_count = usize::try_from((span / step_ticks).max(1)).unwrap_or(usize::MAX);
-    let trajectory = walk
-        .trajectory(
-            event_count.saturating_sub(1),
-            &env.seed_path.child(SeedLabel::Name(name.to_owned())),
-        )
-        .map_err(|error| ScheduleError::GisWalk {
-            walk: name.to_owned(),
-            detail: error.to_string(),
-        })?;
-    let mut events = Vec::with_capacity(trajectory.len().saturating_mul(3));
-    for (index, triad) in trajectory.into_iter().enumerate() {
-        let third = match triad.quality {
-            Quality::Major => 4,
-            Quality::Minor => 3,
-        };
-        let root = 60_u8 + triad.root;
-        for interval in [0_u8, third, 7] {
-            events.push(
-                MidiEvent::new(
-                    Ticks::try_from(index).unwrap_or(Ticks::MAX) * step_ticks,
-                    step_ticks,
-                    root + interval,
-                    88,
-                    env.channel,
-                )
-                .expect("built-in consonant triads fit MIDI"),
-            );
-        }
-    }
-    Ok((Pattern::from_events(events, name), span))
-}
-
 /// Evaluate a voice / let body to a `(Pattern<MidiEvent>, span)` pair. `span` is
 /// the *declared* length in ticks, which matters for sequential
 /// composition: a four-bar `rest(4)` pattern carries no events but
@@ -2132,12 +2047,6 @@ fn eval_pattern_expr(
             boundary,
             every,
         } => eval_gis_walk_expr(name, space, start, steps, *boundary, *every, env),
-        Expr::PlrWalk {
-            name,
-            start,
-            steps,
-            every_bars,
-        } => eval_plr_walk_expr(name, start, steps, *every_bars, env),
         Expr::Identifier { name, span } => {
             env.bindings
                 .get(name)
@@ -4369,10 +4278,45 @@ pub fn schedule_with_registry(
     prog: &Program,
     registry: &neume_pattern_transform::registry::PatternTransformRegistry,
 ) -> Result<Schedule, ScheduleError> {
+    schedule_with_prepared(prog, registry, &PreparedMaterializations::empty())
+}
+
+/// Elaborate, realize, materialize, and then schedule one program.
+///
+/// This is the typed structural scheduling boundary. Package selection and
+/// type checking finish before the injected realizer runs; the ordinary
+/// scheduler then sees only validated generic event patterns.
+pub fn schedule_with_realization(
+    prog: &Program,
+    packages: &neume_package::RegistrySnapshot,
+    realization: &dyn StructuralRealizationBoundary,
+) -> Result<Schedule, ScheduleError> {
+    let registry = neume_pattern_transform::default_registry();
+    schedule_with_realization_and_registry(prog, packages, realization, &registry)
+}
+
+/// Typed structural scheduling with an explicit generic pattern registry.
+pub fn schedule_with_realization_and_registry(
+    prog: &Program,
+    packages: &neume_package::RegistrySnapshot,
+    realization: &dyn StructuralRealizationBoundary,
+    registry: &neume_pattern_transform::registry::PatternTransformRegistry,
+) -> Result<Schedule, ScheduleError> {
+    let prepared = prepare_materializations(prog, packages, realization)?;
+    schedule_with_prepared(prog, registry, &prepared)
+}
+
+fn schedule_with_prepared(
+    prog: &Program,
+    registry: &neume_pattern_transform::registry::PatternTransformRegistry,
+    prepared: &PreparedMaterializations,
+) -> Result<Schedule, ScheduleError> {
     use neume_effect::{Effect, EffectFamily, Term, run};
     use panproto_gat::ModelValue;
 
-    let mut handler = crate::handlers::DslSchedHandler::with_registry(prog, registry);
+    let mut handler = crate::handlers::DslSchedHandler::with_registry_and_materializations(
+        prog, registry, prepared,
+    );
     let term: Term<()> = Term::perform(
         Effect::new(EffectFamily::Sched, "schedule_program", ModelValue::Null),
         |_| (),
@@ -4406,7 +4350,48 @@ pub fn schedule_traced_with_registry(
     prog: &Program,
     registry: &neume_pattern_transform::registry::PatternTransformRegistry,
 ) -> Result<TracedSchedule, ScheduleError> {
-    schedule_impl_traced_with_registry(prog, registry)
+    schedule_impl_traced_with_registry(prog, registry, &PreparedMaterializations::empty())
+}
+
+/// Elaborate, realize, materialize, and schedule while retaining render traces.
+pub fn schedule_traced_with_realization(
+    prog: &Program,
+    packages: &neume_package::RegistrySnapshot,
+    realization: &dyn StructuralRealizationBoundary,
+) -> Result<TracedSchedule, ScheduleError> {
+    let registry = neume_pattern_transform::default_registry();
+    schedule_traced_with_realization_and_registry(prog, packages, realization, &registry)
+}
+
+/// Typed structural traced scheduling with an explicit pattern registry.
+pub fn schedule_traced_with_realization_and_registry(
+    prog: &Program,
+    packages: &neume_package::RegistrySnapshot,
+    realization: &dyn StructuralRealizationBoundary,
+    registry: &neume_pattern_transform::registry::PatternTransformRegistry,
+) -> Result<TracedSchedule, ScheduleError> {
+    let prepared = prepare_materializations(prog, packages, realization)?;
+    schedule_impl_traced_with_registry(prog, registry, &prepared)
+}
+
+fn prepare_materializations(
+    prog: &Program,
+    packages: &neume_package::RegistrySnapshot,
+    realization: &dyn StructuralRealizationBoundary,
+) -> Result<PreparedMaterializations, ScheduleError> {
+    let expanded = crate::elaborate::elaborate(prog, packages).map_err(|diagnostics| {
+        ScheduleError::Elaboration {
+            summary: diagnostics
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        }
+    })?;
+    let materializations = realization
+        .realize(&expanded)
+        .map_err(|detail| ScheduleError::StructuralRealization { detail })?;
+    PreparedMaterializations::prepare(prog, &expanded, materializations)
 }
 
 /// Direct interpreter for `schedule`. Called by
@@ -4422,12 +4407,26 @@ pub(crate) fn schedule_impl_with_registry(
     prog: &Program,
     registry: &neume_pattern_transform::registry::PatternTransformRegistry,
 ) -> Result<Schedule, ScheduleError> {
-    schedule_impl_traced_with_registry(prog, registry).map(|traced| traced.schedule)
+    schedule_impl_with_registry_and_materializations(
+        prog,
+        registry,
+        &PreparedMaterializations::empty(),
+    )
+}
+
+pub(crate) fn schedule_impl_with_registry_and_materializations(
+    prog: &Program,
+    registry: &neume_pattern_transform::registry::PatternTransformRegistry,
+    materializations: &PreparedMaterializations,
+) -> Result<Schedule, ScheduleError> {
+    schedule_impl_traced_with_registry(prog, registry, materializations)
+        .map(|traced| traced.schedule)
 }
 
 fn schedule_impl_traced_with_registry(
     prog: &Program,
     registry: &neume_pattern_transform::registry::PatternTransformRegistry,
+    materializations: &PreparedMaterializations,
 ) -> Result<TracedSchedule, ScheduleError> {
     let desugared = crate::desugar::desugar_program(prog);
     let prog = &desugared;
@@ -4483,7 +4482,15 @@ fn schedule_impl_traced_with_registry(
     // bodies look up these bindings, allowing the user to compose a
     // fugue (or any other multi-voice form) from named subjects and
     // countersubjects via `>>`, `||`, and `|>`.
-    let mut bindings: BTreeMap<String, (Pattern<MidiEvent>, Ticks)> = BTreeMap::new();
+    let scheduled_materializations = materializations.bindings().clone();
+    let mut bindings: BTreeMap<String, (Pattern<MidiEvent>, Ticks)> = scheduled_materializations
+        .iter()
+        .map(|(name, materialization)| {
+            let pattern = materialization.plan().pattern().clone();
+            let span = pattern.duration_ticks().max(1);
+            (name.clone(), (pattern, span))
+        })
+        .collect();
     // Exact finite-distribution bindings live beside, rather than inside, the
     // pattern map because `Mass<i64>` is a value-level abstraction. `draw`
     // bridges the two at a deterministic SeedPath site.
@@ -4629,12 +4636,12 @@ fn schedule_impl_traced_with_registry(
                 "@album" => album = expect_string(value).unwrap_or_default(),
                 _ => {}
             },
-            Stmt::HarmonyDecl { name, span, .. } => {
-                return Err(ScheduleError::InvalidHarmony {
-                    name: name.clone(),
-                    detail: "structural harmony must be elaborated and materialized by its selected package realizer before scheduling".to_owned(),
-                    span: Some(*span),
-                });
+            Stmt::HarmonyDecl { name, .. } => {
+                if !scheduled_materializations.contains_key(name) {
+                    return Err(ScheduleError::MissingMaterialization {
+                        binding: name.clone(),
+                    });
+                }
             }
             Stmt::LetDecl {
                 name, value, span, ..
@@ -5047,6 +5054,7 @@ fn schedule_impl_traced_with_registry(
         bpm: bpm * tempo_factor,
         ppq,
         voices,
+        materializations: scheduled_materializations,
         pitch_bends,
         harmonies,
         sections,
@@ -5958,11 +5966,8 @@ mod tests {
             parse("harmony 'changes' = [tonal.chord(root=:c, quality=:major)]\n").unwrap();
         assert!(matches!(
             schedule(&program),
-            Err(ScheduleError::InvalidHarmony {
-                name,
-                detail,
-                span: Some(_),
-            }) if name == "changes" && detail.contains("package realizer")
+            Err(ScheduleError::MissingMaterialization { binding })
+                if binding == "changes"
         ));
     }
 
@@ -6118,20 +6123,16 @@ mod tests {
     }
 
     #[test]
-    fn plr_groupoid_walk_is_compatible_and_seeded() {
+    fn legacy_plr_walk_is_not_materialized_by_the_pattern_scheduler() {
         let source = concat!(
             "@seed 23\n@bars 4\n",
             "voice pads on synth = walk pads over :plr from 'C' step { P:1, L:2, R:2 } every 1 bar\n",
         );
-        let first = schedule(&parse(source).unwrap()).unwrap();
-        let second = schedule(&parse(source).unwrap()).unwrap();
-        assert_eq!(first.voices["pads"], second.voices["pads"]);
-        let events = first.voices["pads"].events();
-        assert_eq!(events.len(), 12, "four compatible PLR triads, no dead end");
-        assert!(events.chunks_exact(3).all(|triad| {
-            triad[0].start_tick() == triad[1].start_tick()
-                && triad[1].start_tick() == triad[2].start_tick()
-        }));
+        assert!(matches!(
+            schedule(&parse(source).unwrap()),
+            Err(ScheduleError::UnschedulableVoiceBody { voice, form })
+                if voice == "pads" && form == "plr_walk"
+        ));
     }
 
     #[test]

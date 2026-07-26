@@ -28,6 +28,7 @@ pub mod module_merge;
 pub mod objective_solve;
 pub mod resolver;
 pub mod schedule;
+pub mod schedule_boundary;
 pub mod theory;
 pub mod theory_check;
 pub mod to_panproto;
@@ -58,8 +59,12 @@ pub use crate::schedule::{
     AutomationPlan, CueBody, DEFAULT_BPM, DEFAULT_PPQ, LiveSolverBuildError, LiveSolverDescriptor,
     ModulationPlan, RenderTrace, Schedule, ScheduleError, SchemaColimitTrace, SectionPlan,
     SolverCueCommand, TempoPoint, TempoRamp, TracedSchedule, TransformApplicationTrace,
-    meter_bar_ticks, schedule, schedule_meter, schedule_traced, schedule_traced_with_registry,
-    schedule_with_registry,
+    meter_bar_ticks, schedule, schedule_meter, schedule_traced, schedule_traced_with_realization,
+    schedule_traced_with_realization_and_registry, schedule_traced_with_registry,
+    schedule_with_realization, schedule_with_realization_and_registry, schedule_with_registry,
+};
+pub use crate::schedule_boundary::{
+    NamedMaterialization, ScheduledMaterialization, StructuralRealizationBoundary,
 };
 pub use crate::unparse::unparse;
 pub use crate::walk::{WalkError, errors, parse, walk};

@@ -137,6 +137,34 @@ impl Diagnostic {
         path: &str,
     ) -> Self {
         let mut d = match err {
+            ScheduleError::Elaboration { summary } => Self::scaffold_with_hint(
+                DiagnosticCode("E_ELABORATION"),
+                format!("typed elaboration failed: {summary}"),
+                path,
+                "resolve the reported package, sort, constructor, or type error before scheduling",
+            ),
+            ScheduleError::StructuralRealization { detail } => Self::scaffold_with_hint(
+                DiagnosticCode("E_REALIZATION"),
+                format!("structural realization failed: {detail}"),
+                path,
+                "inspect the selected realizer, constraints, policy, and materializer",
+            ),
+            ScheduleError::MissingMaterialization { binding } => Self::scaffold_with_hint(
+                DiagnosticCode("E_MISSING_MATERIALIZATION"),
+                format!("typed structural binding `{binding}` was not materialized"),
+                path,
+                "schedule typed structure through `schedule_with_realization` and return one validated plan for this binding",
+            ),
+            ScheduleError::DuplicateMaterializedBinding { binding } => Self::scaffold(
+                DiagnosticCode("E_DUPLICATE_MATERIALIZATION"),
+                format!("typed structural binding `{binding}` was materialized more than once"),
+                path,
+            ),
+            ScheduleError::UnknownMaterializedBinding { binding } => Self::scaffold(
+                DiagnosticCode("E_UNKNOWN_MATERIALIZATION"),
+                format!("materialization references unknown typed binding `{binding}`"),
+                path,
+            ),
             ScheduleError::UnschedulableVoiceBody { voice, form } => {
                 let mut d = Self::scaffold(
                     DiagnosticCode("E_VOICE_BODY"),
@@ -428,18 +456,6 @@ impl Diagnostic {
                 d.hints.push(format!(
                     "run `neume recipes -a {axis} list` to see every recipe registered for this axis",
                 ));
-                d
-            }
-            ScheduleError::InvalidHarmony { name, detail, span } => {
-                let mut d = Self::scaffold(
-                    DiagnosticCode("E_INVALID_HARMONY"),
-                    format!("harmony `{name}` is invalid: {detail}"),
-                    path,
-                );
-                d.set_byte(diagnostic_byte(*span, name, source), source);
-                d.hints.push(
-                    "use compact chord symbols such as `Cmaj7`, `Am7`, `Dm7`, or `G7`".to_owned(),
-                );
                 d
             }
             ScheduleError::ModulePushoutFailed { module, message } => Self::scaffold_with_hint(

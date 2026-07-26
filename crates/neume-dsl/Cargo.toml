@@ -26,6 +26,7 @@ neume-hierarchy = { path = "../neume-hierarchy" }
 neume-pattern-transform      = { path = "../neume-pattern-transform" }
 neume-package    = { path = "../neume-package" }
 neume-recipe    = { path = "../neume-recipe" }
+neume-realize   = { path = "../neume-realize" }
 neume-solve     = { path = "../neume-solve" }
 neume-synth     = { path = "../neume-synth" }
 neume-stoch     = { path = "../neume-stoch" }
@@ -45,3 +46,4 @@ tree-sitter     = { workspace = true }
 [dev-dependencies]
 tempfile = "3"
 proptest = { workspace = true }
+neume-structure = { path = "../neume-structure" }
