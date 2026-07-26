@@ -124,7 +124,7 @@ fn one_scheduled_identity_coordinates_every_change_and_preserves_provenance() {
         .and_then(|point| point.ramp.as_ref())
         .expect("transition contributes one shared tempo ramp");
     assert_eq!(ramp.target_tick, scheduled.end_tick);
-    assert_eq!(ramp.target_bpm, 69.0);
+    assert!((ramp.target_bpm - 69.0).abs() < f64::EPSILON);
 
     let package = javanese_pathet_teaching_package_contract().unwrap();
     for source in &scheduled.provenance.source_keys {

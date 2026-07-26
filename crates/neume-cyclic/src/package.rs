@@ -206,7 +206,7 @@ pub fn cyclic_package_contract() -> Result<PackageContract, CyclicPackageError> 
     contract.provenance = Provenance {
         authors: vec!["The neume contributors".to_owned()],
         attribution: vec![
-            "The package models reusable relational ideas—pointed cycles, hierarchical punctuation, density strata, and complementary role allocation. It does not identify those ideas with any one musical culture or claim that a phase partition constitutes a tradition's practice.".to_owned(),
+            "The package models reusable relational ideas: pointed cycles, hierarchical punctuation, density strata, and complementary role allocation. It does not identify those ideas with any one musical culture or claim that a phase partition constitutes a tradition's practice.".to_owned(),
         ],
         sources: vec![
             SourceReference {
