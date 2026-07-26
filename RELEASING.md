@@ -24,6 +24,7 @@ Configure these GitHub environments before the first tag:
 | Environment | Purpose | Required configuration |
 | --- | --- | --- |
 | `pypi` | Publish stable ABI wheels | PyPI trusted publisher for this repository and workflow |
+| `crates-io` | Publish foundational Rust crates | `CARGO_REGISTRY_TOKEN` environment secret |
 | `vscode-marketplace` | Publish the VSIX | `VSCE_PAT` environment secret |
 | `github-pages` | Publish the Rust book and Python API | GitHub Pages source set to GitHub Actions |
 
@@ -88,8 +89,9 @@ A successful tag run:
 5. builds the book and installed Python API documentation;
 6. creates a GitHub prerelease with every artifact and checksum;
 7. publishes wheels through the trusted PyPI environment;
-8. publishes the VSIX through the marketplace environment;
-9. deploys documentation through the GitHub Pages environment.
+8. publishes foundational Rust crates in dependency order;
+9. publishes the VSIX through the marketplace environment;
+10. deploys documentation through the GitHub Pages environment.
 
 GitHub Release archives are the canonical distribution for the CLI and TUI.
 PyPI is canonical for Python users. The VS Code Marketplace is canonical for
