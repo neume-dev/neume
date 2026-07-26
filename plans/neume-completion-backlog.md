@@ -364,7 +364,7 @@ Work:
 
 Acceptance:
 
-- The Telluric outro glide is continuous on capable targets.
+- A complete continuous-glide fixture remains continuous on capable targets.
 - Channel allocation and bend range are validated.
 - Ordinary MIDI fallback is explicit and inspectable.
 

@@ -185,7 +185,6 @@ voices the corresponding drum recipe exposes.
 - `microhouse_d_dorian.neu` - 128-bar microhouse piece in D Dorian, with
   package-owned structural harmony and independently realized pad, air, and
   stab roles
-- `telluric_01_axis.neu` (374 lines) - telluric-tradition piece, axis 01
 - `night_axis/` - the multi-movement Night Axis composition and exported MIDI
 
 ## `integrations/` - machine-specific hosts and devices

@@ -69,8 +69,3 @@ fn night_axis_iv_reflection_is_clean() {
 fn night_axis_v_inversion_is_clean() {
     assert_composition_clean("examples/compositions/night_axis/night_axis_v_inversion.neu");
 }
-
-#[test]
-fn telluric_01_axis_is_clean() {
-    assert_composition_clean("examples/compositions/telluric_01_axis.neu");
-}

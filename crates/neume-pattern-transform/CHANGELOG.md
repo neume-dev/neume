@@ -19,7 +19,7 @@
 
 ### Pending in subsequent slices (Phase 3 extension per R8)
 
-- 5 additional transforms to close the telluric-approximation gap: `density`, `color`, `random_walk`, `glide` (needs Phase 2 `PitchBend` extension first), `choice` (re-registers the existing `WeightedChoice` AST node). Roughly 600 LoC plus law harnesses.
+- 5 additional transforms to close the continuous-gesture approximation gap: `density`, `color`, `random_walk`, `glide` (needs Phase 2 `PitchBend` extension first), `choice` (re-registers the existing `WeightedChoice` AST node). Roughly 600 LoC plus law harnesses.
 - Motif group-action transforms (`retrograde`, `invert`, `augment`, `diminish`, `rotate`, `permute`) backed by `neume_cat::GroupAction` instances.
 - Operad op transforms (`seq`, `par`, `graft`) backed by `neume_cat::Operad`.
 - Alignment transforms (`inner`, `outer`, `squeeze`) backed by Pattern's Functor/Monad instances.
