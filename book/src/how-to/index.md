@@ -7,7 +7,7 @@ Each guide is a focused recipe for a specific task. They assume you have read [T
 - [Install and set up](./install.md)
 - [Upgrade a prerelease installation](./upgrade-prerelease.md)
 - [Rebuild the tree-sitter grammar](./rebuild-grammar.md)
-- [Install the VSCode extension](./install-vscode-extension.md)
+- [Install the VS Code extension](./install-vscode-extension.md)
 
 ## Working with `.neu` files
 

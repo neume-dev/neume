@@ -86,11 +86,18 @@ Install the VSIX attached to the same release, or update through the VS Code
 Marketplace when the release is available there:
 
 ```console
-code --install-extension neume-0.1.0.vsix --force
+code --install-extension neume-0.1.0-darwin-arm64.vsix --force
 ```
 
-Reload VS Code after installation. The extension and language server are
-versioned together and should not be mixed across releases.
+Choose `linux-x64`, `darwin-x64`, `darwin-arm64`, or `win32-x64` for the
+machine that runs VS Code. Each targeted VSIX contains the matching
+`neume-lsp` binary, so replacing the extension replaces its default language
+server as one unit.
+
+Reload VS Code after installation. Remove any `neume.server.path` override
+unless you deliberately built the exact target release from source. Run
+`Neume: Show Language Server Output` and confirm that the bundled server
+starts, then exercise diagnostics or package help in a `.neu` file.
 
 ## Rebuild external Rust packages
 

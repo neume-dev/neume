@@ -236,12 +236,38 @@ jobs:
         run: python -m pytest crates/neume-py/tests
 
   extension:
-    name: VS Code extension
+    name: VS Code extension ${{ matrix.vsce_target }}
     needs: validate
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rust_target: x86_64-unknown-linux-gnu
+            vsce_target: linux-x64
+            executable_suffix: ""
+          - os: macos-15-intel
+            rust_target: x86_64-apple-darwin
+            vsce_target: darwin-x64
+            executable_suffix: ""
+          - os: macos-14
+            rust_target: aarch64-apple-darwin
+            vsce_target: darwin-arm64
+            executable_suffix: ""
+          - os: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            vsce_target: win32-x64
+            executable_suffix: .exe
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.94.0
+        with:
+          targets: ${{ matrix.rust_target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-extension-${{ matrix.rust_target }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -260,18 +286,54 @@ jobs:
       - name: Install extension dependencies
         working-directory: editors/vscode
         run: npm ci
-      - name: Package VSIX
-        working-directory: editors/vscode
+      - name: Build and stage language server
+        shell: pwsh
         run: |
-          mkdir -p dist
-          npx vsce package \
-            --out "dist/neume-${{ needs.validate.outputs.version }}.vsix"
-      - name: Inspect VSIX
+          cargo build --release --locked --target "${{ matrix.rust_target }}" -p neume-lsp
+          New-Item -ItemType Directory -Force -Path "editors/vscode/server"
+          Copy-Item `
+            "target/${{ matrix.rust_target }}/release/neume-lsp${{ matrix.executable_suffix }}" `
+            "editors/vscode/server/neume-lsp${{ matrix.executable_suffix }}"
+      - name: Smoke-test staged language server
+        shell: pwsh
+        run: |
+          $actual = & "editors/vscode/server/neume-lsp${{ matrix.executable_suffix }}" --version
+          $expected = "neume-lsp ${{ needs.validate.outputs.version }}"
+          if ($actual -ne $expected) {
+            throw "language server identity '$actual' does not match '$expected'"
+          }
+      - name: Test and package VSIX
         working-directory: editors/vscode
-        run: unzip -t "dist/neume-${{ needs.validate.outputs.version }}.vsix"
+        shell: pwsh
+        run: |
+          npm test
+          npx vsce package --target "${{ matrix.vsce_target }}" --out "dist/neume-${{ needs.validate.outputs.version }}-${{ matrix.vsce_target }}.vsix"
+      - name: Smoke-test packaged VSIX
+        shell: pwsh
+        run: |
+          $vsix = "editors/vscode/dist/neume-${{ needs.validate.outputs.version }}-${{ matrix.vsce_target }}.vsix"
+          $zip = Join-Path $env:RUNNER_TEMP "neume-${{ matrix.vsce_target }}.zip"
+          $unpacked = Join-Path $env:RUNNER_TEMP "neume-${{ matrix.vsce_target }}"
+          Copy-Item $vsix $zip
+          Expand-Archive -Path $zip -DestinationPath $unpacked
+          $manifest = Get-Content (Join-Path $unpacked "extension/package.json") | ConvertFrom-Json
+          if ($manifest.main -ne "./dist/extension.js") {
+            throw "VSIX does not activate the bundled language client"
+          }
+          if (-not (Test-Path (Join-Path $unpacked "extension/dist/extension.js"))) {
+            throw "VSIX is missing its bundled language client"
+          }
+          $server = Join-Path $unpacked "extension/server/neume-lsp${{ matrix.executable_suffix }}"
+          if ("${{ matrix.executable_suffix }}" -eq "") {
+            chmod +x $server
+          }
+          $actual = & $server --version
+          if ($actual -ne "neume-lsp ${{ needs.validate.outputs.version }}") {
+            throw "packaged language server smoke test failed: $actual"
+          }
       - uses: actions/upload-artifact@v4
         with:
-          name: neume-vscode
+          name: neume-vscode-${{ matrix.vsce_target }}
           path: editors/vscode/dist/*.vsix
           if-no-files-found: error
           retention-days: 14
@@ -396,12 +458,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: neume-vscode
+          pattern: neume-vscode-*
           path: dist
+          merge-multiple: true
       - name: Publish VSIX
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: npx --yes @vscode/vsce@3.9.2 publish --packagePath dist/*.vsix
+        run: |
+          for vsix in dist/*.vsix; do
+            npx --yes @vscode/vsce@3.9.2 publish --packagePath "$vsix"
+          done
 
   publish-pages:
     name: Publish documentation

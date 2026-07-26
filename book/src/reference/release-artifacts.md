@@ -70,13 +70,18 @@ suite on Python 3.10 and Python 3.14 across all three operating systems.
 The VSIX is named:
 
 ```text
-neume-VERSION.vsix
+neume-VERSION-EDITOR-TARGET.vsix
 ```
 
 It contains the language declaration, language configuration, TextMate
-grammar, theme, license, language-server client, and any runtime files needed
-by the extension version. The release workflow inspects the ZIP structure
-before publication.
+grammar, theme, license, bundled language client, and native `neume-lsp`
+binary. The editor targets are `linux-x64`, `darwin-x64`, `darwin-arm64`, and
+`win32-x64`.
+
+The release workflow builds each native server on its target runner, checks
+its version, packages it into the matching VSIX, extracts that VSIX, and runs
+the packaged binary's version probe before publication. Marketplace
+publication uploads all four target packages for one extension version.
 
 ## Public Rust crates
 

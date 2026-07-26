@@ -129,6 +129,22 @@ Do not use a development install as evidence that a release wheel is complete.
 The release workflow tests imports and the Python suite against installed
 artifacts.
 
+## Install the VS Code extension
+
+Download the VSIX that matches the machine running VS Code. The available
+suffixes are `linux-x64`, `darwin-x64`, `darwin-arm64`, and `win32-x64`.
+Install the matching artifact with:
+
+```text
+code --install-extension neume-0.1.0-darwin-arm64.vsix
+```
+
+Each VSIX includes the native `neume-lsp` server for that target. Leave
+`neume.server.path` empty to use it. See
+[Install the VS Code extension](./install-vscode-extension.md) for checksum
+verification, source construction, settings, commands, and editor feature
+checks.
+
 ## Shell completions and manual pages
 
 After installing the `neume` binary, generate completions for your shell on

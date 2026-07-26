@@ -109,7 +109,7 @@
 - [Diff and merge composition history](how-to/composition-history.md)
 - [Generate an olog of a registry](how-to/generate-olog.md)
 - [Render to MIDI / MusicXML / Reaper RPP / Lilypond](how-to/render-to-files.md)
-- [Install the VSCode extension](how-to/install-vscode-extension.md)
+- [Install the VS Code extension](how-to/install-vscode-extension.md)
 - [Verify the book's executable examples](how-to/verify-book-examples.md)
 
 # Reference
