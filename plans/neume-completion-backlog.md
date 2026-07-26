@@ -724,7 +724,7 @@ Work:
 
 - Build, smoke-test, and publish the VSIX through a release workflow.
 
-### [ ] REL-006: Add release automation
+### [x] REL-006: Add release automation
 
 Priority: P2.
 
@@ -733,6 +733,18 @@ Work:
 - Add tag-driven changelog, artifact, checksum, wheel, VSIX, and documentation
   publication jobs.
 - Test release construction without publishing on pull requests.
+
+Completion:
+
+- A single version-checked workflow constructs native archives, public Rust
+  package archives, stable ABI wheels, an inspected VSIX, the Rust book, and
+  installed Python API documentation on pull requests and release tags.
+- Pull requests and manual runs have no publication jobs; matching tags
+  publish a checksummed GitHub prerelease, PyPI wheels, the marketplace VSIX,
+  and GitHub Pages documentation through protected environments.
+- Generated notes cover commits since the prior tag, and the maintainer guide
+  defines immutable prerelease tags, dry-run verification, and failure
+  handling.
 
 ## Epic HARD: Verification and operational hardening
 
