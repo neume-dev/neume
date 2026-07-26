@@ -256,7 +256,7 @@ impl PluginHost for BuiltinSynthHost {
         &self.preset_name
     }
 
-    fn plugin_vendor(&self) -> &str {
+    fn plugin_vendor(&self) -> &'static str {
         "neume-synth"
     }
 
@@ -286,10 +286,7 @@ mod tests {
         // GM drum dispatch is keyed on `channel == 9`, not on the
         // preset name. The blessed shape is `bus drums @ ch=10 :
         // synth 'default'`.
-        match BuiltinSynthHost::new("drums", 9) {
-            Ok(_) => panic!("expected `drums` preset to be rejected"),
-            Err(_) => {}
-        }
+        assert!(BuiltinSynthHost::new("drums", 9).is_err());
     }
 
     #[test]

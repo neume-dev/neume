@@ -222,7 +222,7 @@ where
     session.cycle = sched.cycle.clone();
     session.cycle_ppq = sched.ppq;
     session.default_loop_ticks = sched.cycle.cycle_ticks();
-    session.tuning = sched.tuning.clone();
+    session.tuning.clone_from(&sched.tuning);
 
     let buses = collect_buses(prog)?;
     let voice_buses = collect_voice_buses(prog);
@@ -643,9 +643,8 @@ fn apply_drum_param_overrides(
         let Some(&idx) = track_index_by_voice.get(host) else {
             continue;
         };
-        let track = match session.tracks.get(idx) {
-            Some(t) => t,
-            None => continue,
+        let Some(track) = session.tracks.get(idx) else {
+            continue;
         };
         if track.midi_channel != DRUM_CHANNEL {
             continue;
@@ -899,7 +898,7 @@ fn osc_endpoint(attrs: &[neume_dsl::ast::AttrEntry]) -> (String, u16) {
     let mut port: u16 = 57110;
     for entry in attrs {
         match (entry.key.as_str(), &entry.value) {
-            ("host", AttrValue::String(s) | AttrValue::Bare(s)) => host = s.clone(),
+            ("host", AttrValue::String(s) | AttrValue::Bare(s)) => host.clone_from(s),
             ("port", AttrValue::Integer(n)) if (1..=65535).contains(n) => port = *n as u16,
             _ => {}
         }
@@ -1132,7 +1131,7 @@ fn validate_synth_presets(prog: &Program) -> Result<(), FromProgramError> {
             continue;
         }
         if neume_synth::presets::lookup(&t.value).is_none() {
-            let mut available: Vec<&str> = neume_synth::presets::names().iter().copied().collect();
+            let mut available = neume_synth::presets::names().to_vec();
             available.sort_unstable();
             return Err(FromProgramError::UnknownPreset {
                 bus: name.clone(),

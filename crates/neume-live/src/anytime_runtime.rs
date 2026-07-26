@@ -200,7 +200,7 @@ mod tests {
     struct Chromatic;
 
     impl HarmonicContext for Chromatic {
-        fn name(&self) -> &str {
+        fn name(&self) -> &'static str {
             "chromatic"
         }
 
@@ -216,7 +216,7 @@ mod tests {
     struct Grid;
 
     impl RhythmicContext for Grid {
-        fn name(&self) -> &str {
+        fn name(&self) -> &'static str {
             "quarter-grid"
         }
 

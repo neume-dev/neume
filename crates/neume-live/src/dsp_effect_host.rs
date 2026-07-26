@@ -184,7 +184,7 @@ impl PluginHost for DspEffectHost {
         &self.kind
     }
 
-    fn plugin_vendor(&self) -> &str {
+    fn plugin_vendor(&self) -> &'static str {
         "neume-dsp"
     }
 

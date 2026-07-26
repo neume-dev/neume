@@ -133,6 +133,7 @@ impl std::fmt::Debug for LivePlugins {
                     .collect::<Vec<_>>(),
             )
             .field("param_mappings", &self.param_mappings.len())
+            .field("drum_mod_mappings", &self.drum_mod_mappings.len())
             .field("diagnostics", &self.diagnostics.len())
             .finish()
     }
@@ -212,11 +213,9 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
         .map(|(i, t)| (t.name.clone(), i))
         .collect();
 
-    // bus name -> resolved (format, path, selector, optional preset,
-    // optional explicit MIDI channel index 0..=15). Mirrors the
-    // encoding `from_program::collect_buses` bakes into `track.output`.
-    let mut bus_targets: HashMap<String, (PortKind, String, String, Option<String>, Option<u8>)> =
-        HashMap::new();
+    // bus name -> resolved target. Mirrors the encoding
+    // `from_program::collect_buses` bakes into `track.output`.
+    let mut bus_targets: HashMap<String, BusTarget> = HashMap::new();
     for stmt in &program.statements {
         if let Stmt::BusDecl {
             name,
@@ -238,13 +237,13 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
             }
             bus_targets.insert(
                 name.clone(),
-                (
-                    t.kind.clone(),
-                    t.value.clone(),
-                    t.plugin.clone().unwrap_or_default(),
-                    t.preset.clone(),
+                BusTarget {
+                    kind: t.kind.clone(),
+                    path: t.value.clone(),
+                    selector: t.plugin.clone().unwrap_or_default(),
+                    preset: t.preset.clone(),
                     channel,
-                ),
+                },
             );
         }
     }
@@ -269,16 +268,16 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
         .enumerate()
         .filter_map(|(idx, track)| {
             let bus_name = voice_bus.get(&track.name)?.clone();
-            let (kind, path, selector, preset, channel) = bus_targets.get(&bus_name)?.clone();
+            let target = bus_targets.get(&bus_name)?.clone();
             Some(WorkItem {
                 idx,
                 track_name: track.name.clone(),
                 bus_name,
-                kind,
-                path,
-                selector,
-                preset,
-                channel,
+                kind: target.kind,
+                path: target.path,
+                selector: target.selector,
+                preset: target.preset,
+                channel: target.channel,
             })
         })
         .collect();
@@ -311,7 +310,6 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
                         bus: bus_name,
                         format: match kind {
                             PortKind::Clap => PluginFormat::Clap,
-                            PortKind::Synth => PluginFormat::Vst3,
                             _ => PluginFormat::Vst3,
                         },
                         path,
@@ -468,14 +466,10 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
         plugins.instruments.get(idx).and_then(|opt| opt.as_deref())
     };
     let is_drum_track = |idx: usize| -> bool {
-        session
-            .tracks
-            .get(idx)
-            .map(|t| {
-                t.midi_channel == neume_synth::DRUM_CHANNEL
-                    && matches!(t.kind, crate::track::TrackKind::Midi)
-            })
-            .unwrap_or(false)
+        session.tracks.get(idx).is_some_and(|t| {
+            t.midi_channel == neume_synth::DRUM_CHANNEL
+                && matches!(t.kind, crate::track::TrackKind::Midi)
+        })
     };
     let (mappings, drum_mappings, errors) =
         compile_split(program, lookup_track, lookup_plugin, is_drum_track);
@@ -513,6 +507,16 @@ struct WorkItem {
     idx: usize,
     track_name: String,
     bus_name: String,
+    kind: PortKind,
+    path: String,
+    selector: String,
+    preset: Option<String>,
+    channel: Option<u8>,
+}
+
+/// Resolved plugin-bus target retained before it is paired with a track.
+#[derive(Clone)]
+struct BusTarget {
     kind: PortKind,
     path: String,
     selector: String,

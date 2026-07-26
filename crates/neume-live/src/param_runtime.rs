@@ -123,13 +123,9 @@ impl DrumModField {
     pub fn range(self) -> (f32, f32) {
         match self {
             Self::Tune => (-24.0, 24.0),
-            Self::Brightness => (0.1, 4.0),
-            Self::Resonance => (0.1, 4.0),
-            Self::DecayScale => (0.1, 4.0),
-            Self::ClickLevel => (0.0, 2.0),
-            Self::NoiseLevel => (0.0, 2.0),
+            Self::Brightness | Self::Resonance | Self::DecayScale => (0.1, 4.0),
+            Self::ClickLevel | Self::NoiseLevel | Self::GainScale => (0.0, 2.0),
             Self::DriveScale => (0.0, 4.0),
-            Self::GainScale => (0.0, 2.0),
             Self::PanOffset => (-1.0, 1.0),
         }
     }

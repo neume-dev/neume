@@ -3137,12 +3137,14 @@ pub fn render_offline_with_progress(
     render_offline_inner(
         session,
         plugins,
-        options,
-        sample_rate,
-        frames_per_block,
-        total_frames,
-        false,
-        progress,
+        OfflineRenderContext {
+            options,
+            sample_rate,
+            frames_per_block,
+            total_frames,
+            gather_stats: false,
+            progress,
+        },
     )
     .map(|(samples, _)| samples)
 }
@@ -3209,12 +3211,14 @@ pub fn render_offline_with_stats_and_progress(
     let (samples, stats) = render_offline_inner(
         session,
         plugins,
-        options,
-        sample_rate,
-        frames_per_block,
-        total_frames,
-        true,
-        progress,
+        OfflineRenderContext {
+            options,
+            sample_rate,
+            frames_per_block,
+            total_frames,
+            gather_stats: true,
+            progress,
+        },
     )?;
     Ok((samples, stats))
 }
@@ -3223,16 +3227,28 @@ pub fn render_offline_with_stats_and_progress(
 /// drives the audio loop block by block, and (when `gather_stats` is
 /// `true`) drains the mixdown's per-track loudness meters at the end.
 /// The two public entry points are thin wrappers over this.
-fn render_offline_inner(
-    session: Session,
-    plugins: LivePlugins,
-    options: &RuntimeOptions,
+struct OfflineRenderContext<'a> {
+    options: &'a RuntimeOptions,
     sample_rate: u32,
     frames_per_block: u32,
     total_frames: u64,
     gather_stats: bool,
-    progress: &mut dyn FnMut(u64, u64),
+    progress: &'a mut dyn FnMut(u64, u64),
+}
+
+fn render_offline_inner(
+    session: Session,
+    plugins: LivePlugins,
+    context: OfflineRenderContext<'_>,
 ) -> Result<(Vec<f32>, Vec<TrackStats>), RuntimeError> {
+    let OfflineRenderContext {
+        options,
+        sample_rate,
+        frames_per_block,
+        total_frames,
+        gather_stats,
+        progress,
+    } = context;
     if frames_per_block == 0 {
         return Err(RuntimeError::Audio(AudioError::Cpal(
             "frames_per_block must be > 0".to_owned(),
@@ -3416,19 +3432,18 @@ fn render_offline_inner(
         let mut s = Vec::with_capacity(world.session.tracks.len());
         for (idx, track) in world.session.tracks.iter().enumerate() {
             let kind = format!("{:?}", track.kind);
-            let (integrated, short_term, tp_l, tp_r) = world
-                .mixdown
-                .track_loudness
-                .get_mut(idx)
-                .map(|m| {
-                    (
-                        m.integrated_lufs(),
-                        m.short_term_lufs(),
-                        m.true_peak_l_db(),
-                        m.true_peak_r_db(),
-                    )
-                })
-                .unwrap_or((f32::NEG_INFINITY, f32::NEG_INFINITY, -120.0, -120.0));
+            let (integrated, short_term, tp_l, tp_r) =
+                world.mixdown.track_loudness.get_mut(idx).map_or(
+                    (f32::NEG_INFINITY, f32::NEG_INFINITY, -120.0, -120.0),
+                    |m| {
+                        (
+                            m.integrated_lufs(),
+                            m.short_term_lufs(),
+                            m.true_peak_l_db(),
+                            m.true_peak_r_db(),
+                        )
+                    },
+                );
             s.push(TrackStats {
                 name: track.name.clone(),
                 kind,
@@ -3714,7 +3729,7 @@ fn open_slave_clock(
             .is_ok_and(|n| n.to_lowercase().contains(&port_query.to_lowercase()))
     });
     let Some(port) = matched.cloned() else {
-        eprintln!("neume: midi-clock slave: no MIDI input port matched `{port_query}`",);
+        eprintln!("neume: midi-clock slave: no MIDI input port matched `{port_query}`");
         return (None, None);
     };
 
@@ -4908,8 +4923,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                     if *channel == neume_synth::DRUM_CHANNEL && *velocity > 0 {
                         let mods = find_track_for_output(&world.session, destination)
                             .and_then(|idx| world.session.tracks.get(idx))
-                            .map(|t| t.drum_modifiers)
-                            .unwrap_or(neume_synth::DrumModifiers::IDENTITY);
+                            .map_or(neume_synth::DrumModifiers::IDENTITY, |t| t.drum_modifiers);
                         synth.note_on_drum(*channel, *key, *velocity, mods, ev.frame_offset);
                     } else {
                         synth.note_on(*channel, *key, *velocity, ev.frame_offset);
@@ -5170,7 +5184,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     // field.
     let copy_len = stereo_len.min(out.len());
     out[..copy_len].copy_from_slice(&world.out_buf[..copy_len]);
-    for s in out[copy_len..].iter_mut() {
+    for s in &mut out[copy_len..] {
         *s = 0.0;
     }
     world.dispatch_scratch = batch;
@@ -5279,12 +5293,12 @@ fn resolve_session_devices(
         };
         let profile = resolve_device_profile(registry, profile_key)?;
         if source.port.is_empty() {
-            source.port = profile_port(&profile, true)
+            profile_port(&profile, true)
                 .ok_or_else(|| RuntimeError::DeviceRoute {
                     profile: profile.name.clone(),
                     direction: "input",
                 })?
-                .to_owned();
+                .clone_into(&mut source.port);
         }
         if source.channel.is_none() {
             source.channel = profile_channel(&profile).map(|channel| channel + 1);
@@ -6174,7 +6188,7 @@ fn dispatch_close_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Au
     if let Some(slot) = world.plugins.instruments.get_mut(track_idx) {
         if let Some(host) = slot.as_mut() {
             if let Err(err) = host.close_gui() {
-                eprintln!("neume: close_gui failed on track {track_idx}: {err}",);
+                eprintln!("neume: close_gui failed on track {track_idx}: {err}");
             }
         }
     }
@@ -6427,7 +6441,7 @@ mod tests {
             sched_event_to_plugin_event_on_channel(&ev, 0, Some(99)).expect("note_on translates");
         match pe {
             PluginEvent::NoteOn { channel, .. } => {
-                assert_eq!(channel, 99 & 0x0F);
+                assert_eq!(channel, 0x63 & 0x0F);
             }
             other => panic!("expected NoteOn, got {other:?}"),
         }
@@ -6732,21 +6746,21 @@ mod tests {
 
     #[test]
     fn collect_osc_buses_groups_by_remote() {
-        let mut s = Session::new("test");
-        let mut a = Track::midi("a", 0);
-        a.output = "osc:127.0.0.1:57110/one".into();
-        s.add_track(a);
-        let mut b = Track::midi("b", 0);
-        b.output = "osc:127.0.0.1:57110/two".into();
-        s.add_track(b);
-        let mut c = Track::midi("c", 0);
-        c.output = "osc:10.0.0.5:9001/three".into();
-        s.add_track(c);
-        let mut d = Track::midi("d", 0);
-        d.output = "synth:default".into();
-        s.add_track(d);
+        let mut session = Session::new("test");
+        let mut first = Track::midi("a", 0);
+        first.output = "osc:127.0.0.1:57110/one".into();
+        session.add_track(first);
+        let mut second = Track::midi("b", 0);
+        second.output = "osc:127.0.0.1:57110/two".into();
+        session.add_track(second);
+        let mut third = Track::midi("c", 0);
+        third.output = "osc:10.0.0.5:9001/three".into();
+        session.add_track(third);
+        let mut fourth = Track::midi("d", 0);
+        fourth.output = "synth:default".into();
+        session.add_track(fourth);
 
-        let grouped = collect_osc_buses(&s);
+        let grouped = collect_osc_buses(&session);
         assert_eq!(grouped.len(), 2);
         assert_eq!(grouped[0].0, "127.0.0.1:57110");
         assert_eq!(
