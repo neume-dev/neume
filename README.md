@@ -34,7 +34,7 @@ Neume currently targets Rust 1.94 or newer.
 ```sh
 git clone https://github.com/aaronstevenwhite/neume
 cd neume
-cargo build --release
+cargo build --release --locked -p neume-cli -p neume-tui
 ```
 
 Parse and schedule a complete example:
@@ -64,6 +64,11 @@ No Neume release has been published yet. Tagged prereleases will use GitHub
 Release archives for the CLI and TUI, PyPI for the stable ABI Python wheel, and
 the VS Code Marketplace for the editor extension. Every GitHub artifact will
 be covered by the release's `SHA256SUMS` file.
+
+The supported release hosts are Linux x86-64, macOS Intel, macOS Apple
+silicon, and Windows x86-64. Python wheels require Python 3.10 or newer. The
+extension requires VS Code 1.91 or newer. Other targets can be explored through
+source builds but are not part of the release matrix.
 
 Each platform-specific VSIX bundles the matching `neume-lsp` binary. The
 extension therefore installs compiler diagnostics, completion, navigation,

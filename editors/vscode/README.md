@@ -7,6 +7,8 @@ so the extension and compiler services are installed as one versioned unit.
 No Neume release has been published yet. The checked-in release workflow builds
 and tests the artifacts described here for the first tagged prerelease.
 
+The extension requires VS Code 1.91 or newer.
+
 ## Language features
 
 The extension starts one language client for Neume documents and delegates
@@ -44,8 +46,19 @@ Install an artifact from the matching prerelease:
 code --install-extension neume-0.1.0-darwin-arm64.vsix
 ```
 
+Download `SHA256SUMS` from the same GitHub Release and verify the exact VSIX
+before installation. Use `sha256sum` on Linux, `shasum -a 256` on macOS, or
+`Get-FileHash -Algorithm SHA256` on Windows.
+
 Alternatively, run `Extensions: Install from VSIX...` from the Command Palette.
 Reload VS Code, open a `.neu` file, and check for the `Neume` status item.
+
+After Marketplace publication begins, install the target-specific extension
+with:
+
+```console
+code --install-extension aaronstevenwhite.neume
+```
 
 ## Build and install from a checkout
 
@@ -70,6 +83,9 @@ shared with another machine.
 The package command refuses to construct a VSIX when the native server is
 missing or is not executable. Tests cover platform resolution and configured
 path expansion before packaging.
+
+Build and package only for the current operating system and architecture. The
+release workflow uses four native runners to produce all supported targets.
 
 ## Commands
 
@@ -117,6 +133,8 @@ code --install-extension neume-0.1.0-darwin-arm64.vsix --force
 
 Do not retain a custom `neume.server.path` that points to an older checkout.
 Remove the override to use the binary bundled with the upgraded extension.
+The client and server form one prerelease unit and carry no cross-version
+compatibility promise.
 
 ## Syntax and theme scopes
 

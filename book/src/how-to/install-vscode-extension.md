@@ -9,6 +9,9 @@ No Neume release has been published yet. Marketplace and GitHub Release
 installation become available with the first tagged prerelease. You can build
 and verify the same package from a checkout now.
 
+The extension requires VS Code 1.91 or newer. Source packaging requires Rust
+1.94 or newer, Node.js 22, and npm.
+
 ## Choose the artifact
 
 Match the VSIX suffix to the machine that runs VS Code:
@@ -24,9 +27,17 @@ The native server inside one target's VSIX cannot run on another target.
 
 ## Install a release artifact
 
-Download the matching VSIX and `SHA256SUMS` from one GitHub prerelease. Verify
-the checksum using the procedure in [Install and set up](./install.md), then
-install it from a terminal:
+Download the matching VSIX and `SHA256SUMS` from one GitHub prerelease. Filter
+the manifest to the exact VSIX you downloaded:
+
+```console
+grep '  neume-0.1.0-darwin-arm64.vsix$' SHA256SUMS |
+  shasum -a 256 -c -
+```
+
+Use `sha256sum --check -` on Linux. On Windows, run
+`Get-FileHash -Algorithm SHA256` and compare the digest with the matching
+manifest line. Then install the VSIX from a terminal:
 
 ```console
 code --install-extension neume-0.1.0-darwin-arm64.vsix
@@ -38,11 +49,16 @@ launches the server bundled in the extension.
 
 When marketplace publication begins, search for publisher
 `aaronstevenwhite` and extension `neume`. The marketplace package is still
-target-specific, so VS Code selects the matching server artifact.
+target-specific, so VS Code selects the matching server artifact. The command
+line equivalent is:
+
+```console
+code --install-extension aaronstevenwhite.neume
+```
 
 ## Build from a checkout
 
-Install Rust 1.94 or newer, Node.js 22, and npm. From the repository root:
+From the repository root:
 
 ```console
 cargo build --release --locked -p neume-lsp
@@ -63,6 +79,9 @@ install the resulting VSIX.
 The package command builds the JavaScript client, runs its tests, and refuses
 to continue if the native server is absent. This is the same construction path
 used by release automation.
+
+Package only for the current operating system and architecture. The release
+workflow uses native runners to construct all four targets.
 
 ## Verify editor intelligence
 
@@ -113,6 +132,9 @@ Reload VS Code after replacement. Confirm that `neume.server.path` is empty,
 then repeat the verification steps above. See
 [Upgrade a prerelease installation](./upgrade-prerelease.md) for the complete
 coordinated procedure.
+
+Do not depend on extension or language-server protocol compatibility between
+prereleases. The bundled client and server are one tested unit.
 
 ## Editors other than VS Code
 

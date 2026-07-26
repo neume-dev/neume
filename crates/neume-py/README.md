@@ -20,9 +20,23 @@ Neume's validated Rust implementations.
 
 ## Use
 
+No Neume release has been published yet. After the first tagged prerelease,
+install the exact Python package version into an isolated environment:
+
+```sh
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --pre "neume==0.1.0"
+python -c "from importlib.metadata import version; print(version('neume'))"
+```
+
+Replace `0.1.0` with the version you intend to use. Do not mix Python bindings
+from one prerelease with source, project files, or applications from another.
+
 Develop locally with Maturin:
 
 ```sh
+python -m pip install "maturin>=1.8,<2" "pytest>=8,<10"
 maturin develop -m crates/neume-py/Cargo.toml
 python -m pytest crates/neume-py/tests
 cargo check -p neume-py --features extension-module

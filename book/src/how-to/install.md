@@ -1,6 +1,8 @@
 # Install and set up
 
-Neume is a Cargo workspace. The minimum prerequisite is a Rust toolchain via `rustup`.
+Neume can be built from source today. Tagged prereleases will add native
+archives, Python wheels, and target-specific VS Code extensions. Pick one
+version and install every Neume surface from that version.
 
 No Neume release has been published yet. Build from source today. The archive,
 wheel, and extension procedures below define the installation path that the
@@ -8,19 +10,31 @@ checked-in release workflow will publish for the first tagged prerelease.
 
 ## Prerequisites
 
-- **Rust**: stable toolchain 1.94 or newer. Install via [rustup](https://rustup.rs):
+- **Rust**: stable toolchain 1.94 or newer. Install it through
+  [rustup](https://rustup.rs):
+
   ```text
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
   ```
-- **C toolchain**: needed by tree-sitter. On macOS, `xcode-select --install`. On Debian/Ubuntu, `apt install build-essential`.
-- **Audio output**: cpal will use the system's default audio backend (CoreAudio on macOS, ALSA / PipeWire on Linux, WASAPI on Windows).
 
-## Clone and build
+- **Git and a native compiler**: required for a source build. On macOS, run
+  `xcode-select --install`. On Debian or Ubuntu, install `git`,
+  `build-essential`, `pkg-config`, and `libasound2-dev`. On Windows, install
+  Git and the Visual Studio Build Tools with the Desktop development with C++
+  workload.
+- **Audio output**: the applications use the system audio backend. This is
+  CoreAudio on macOS, ALSA or PipeWire on Linux, and WASAPI on Windows.
+- **Python, optional**: Python 3.10 or newer is required only for the Python
+  package and binding development.
+- **Node.js, optional**: Node.js 22 and npm are required only when packaging
+  the VS Code extension from source.
+
+## Build applications from source
 
 ```text
 git clone https://github.com/aaronstevenwhite/neume
 cd neume
-cargo build --release
+cargo build --release --locked -p neume-cli -p neume-tui -p neume-lsp
 ```
 
 The first build compiles the Panproto crates selected by the workspace's
@@ -29,7 +43,26 @@ feature. The exact crate count can change when Panproto reorganizes packages,
 so the pinned tag in the root `Cargo.toml` is authoritative. Expect 5-10
 minutes on a recent workstation.
 
-Subsequent builds are incremental.
+Subsequent builds are incremental. The executables are:
+
+| Program | Unix path | Windows path |
+| --- | --- | --- |
+| CLI | `target/release/neume` | `target\release\neume.exe` |
+| Terminal interface | `target/release/neume-tui` | `target\release\neume-tui.exe` |
+| Language server | `target/release/neume-lsp` | `target\release\neume-lsp.exe` |
+
+Copy the CLI and terminal interface into one directory on `PATH`. Keep the
+language server in the checkout unless an editor client needs a custom path.
+The packaged VS Code extension contains its own server.
+
+Confirm that the two user-facing applications came from the same build:
+
+```text
+target/release/neume --version
+target/release/neume-tui --version
+```
+
+On Windows, use the corresponding `.exe` paths.
 
 ## Install a prerelease binary archive
 
@@ -47,7 +80,8 @@ Choose the archive whose target matches your machine:
 | Windows on x86-64 | `x86_64-pc-windows-msvc` |
 
 Download both the archive and its adjacent `.sha256` file from the GitHub
-Release. Verify it before extracting.
+Release. Replace `0.1.0` in the commands below with the version named by that
+release. Verify the archive before extracting it.
 
 On Linux:
 
@@ -84,6 +118,11 @@ neume --version
 neume-tui --version
 ```
 
+The release also provides `SHA256SUMS` for users who mirror every asset. An
+adjacent checksum is simpler when downloading one archive. Do not run
+`sha256sum --check SHA256SUMS` against a partial download directory because
+the command will correctly report every absent release asset as missing.
+
 ## Install the Python wheel
 
 Python wheels are the canonical distribution for notebooks and Python
@@ -115,12 +154,23 @@ python -c "from importlib.metadata import version; print(version('neume'))"
 
 Release construction builds and installs wheels on Linux x86-64, macOS
 universal2, and Windows x86-64. A macOS universal wheel supports both Intel and
-Apple silicon.
+Apple silicon. The release workflow tests every wheel with Python 3.10 and
+Python 3.14. The package metadata permits later Python 3 versions, but a
+runtime outside the tested pair is not part of the release evidence.
+
+For an offline installation, download the matching `.whl` from the GitHub
+Release, verify it against `SHA256SUMS`, then install that exact file:
+
+```text
+python -m pip install ./neume-0.1.0-cp310-abi3-PLATFORM.whl
+```
+
+Use the wheel's actual platform tag in place of `PLATFORM`.
 
 For binding development from a checkout, use Maturin instead:
 
 ```text
-python -m pip install "maturin>=1.8,<2"
+python -m pip install "maturin>=1.8,<2" "pytest>=8,<10"
 maturin develop -m crates/neume-py/Cargo.toml
 python -m pytest crates/neume-py/tests
 ```
@@ -133,6 +183,7 @@ artifacts.
 
 Download the VSIX that matches the machine running VS Code. The available
 suffixes are `linux-x64`, `darwin-x64`, `darwin-arm64`, and `win32-x64`.
+The extension requires VS Code 1.91 or newer.
 Install the matching artifact with:
 
 ```text
@@ -165,6 +216,8 @@ Install the resulting `.1` files in a directory on your system’s man path.
 
 ## Smoke test
 
+From a source checkout, parse a complete composition:
+
 ```text
 cargo run --release -p neume-cli -- parse examples/compositions/microhouse_d_dorian.neu
 ```
@@ -177,16 +230,27 @@ cargo run --release -p neume-cli -- play examples/compositions/microhouse_d_dori
 
 Plays the four-minute microhouse track through your default audio output. Press Ctrl-C to stop.
 
+For an archive installation, run the same commands without the Cargo prefix:
+
+```text
+neume parse /path/to/composition.neu
+neume play /path/to/composition.neu
+```
+
 ## Common installation issues
 
 - **`linker error: unable to find framework CoreAudio`** on macOS: install Xcode command-line tools via `xcode-select --install`.
 - **`alsa: cannot open default device`** on Linux: install `libasound2-dev` and ensure your user is in the `audio` group.
-- **Build fails inside a panproto crate**: typically a tree-sitter ABI mismatch. Clean and rebuild with `cargo clean && cargo build --release`.
+- **A source build needs an unavailable dependency**: update to the exact
+  Rust 1.94 toolchain, keep `Cargo.lock`, and rebuild with the `--locked`
+  commands above. Panproto is pinned by tag in the workspace.
 - **`pip` cannot find a matching wheel**: confirm that Python is at least 3.10
   and that the platform is Linux x86-64, macOS Intel or Apple silicon, or
   Windows x86-64.
 - **Python imports the checkout**: leave the repository directory and print
   `neume.__file__` again. Remove stale editable installs from the environment.
+- **The extension cannot start its server**: confirm that the VSIX target
+  matches the editor host and that `neume.server.path` is empty.
 
 ## See also
 

@@ -39,15 +39,15 @@ publishing. Confirm that it produces:
 
 - four CLI and TUI archives with adjacent SHA-256 files;
 - Linux, macOS universal, and Windows Python wheels;
-- one inspected VSIX;
+- four inspected, target-specific VSIX files;
 - the Rust book with Python API documentation;
 - generated release notes;
 - the public Rust package verification job.
 
-The release workflow also packages a documentation archive and creates one
-checksum manifest over every GitHub Release asset. Publication jobs are
-guarded by `github.ref_type == 'tag'`, so pull requests and manual runs cannot
-publish.
+The release workflow also packages a documentation archive. The tagged
+GitHub Release job collects every artifact and creates one checksum manifest
+over every release asset. Publication jobs are guarded by `github.ref_type ==
+'tag'`, so pull requests and branch-based manual runs cannot publish.
 
 ## Prepare a tag
 
@@ -93,6 +93,12 @@ A successful tag run:
 9. publishes the VSIX through the marketplace environment;
 10. deploys documentation through the GitHub Pages environment.
 
+The numbered list describes the complete result, not a global serialization
+order. PyPI, Crates.io, Marketplace, and Pages jobs wait for their own tested
+inputs and can run concurrently with GitHub Release publication. The Rust
+publisher alone is serialized internally so dependency crates become visible
+before their consumers are submitted.
+
 GitHub Release archives are the canonical distribution for the CLI and TUI.
 PyPI is canonical for Python users. The VS Code Marketplace is canonical for
 editor users. Crates.io packages expose the foundational Rust contracts, not
@@ -115,6 +121,10 @@ book and Python API both load without external file references.
 Compare every downloaded GitHub asset against `SHA256SUMS`. Individual native
 and documentation archives also retain adjacent checksum files for users who
 download only one artifact.
+
+Verify all four extension targets, not only the host used for the final manual
+check. The workflow has already extracted every VSIX and run its packaged
+server version probe on the matching native runner.
 
 ## Failure handling
 

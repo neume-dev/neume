@@ -4,6 +4,10 @@ Neume does not preserve compatibility between prerelease versions. Upgrade the
 applications, Python package, editor extension, source files, project files,
 and external packages as one coordinated change.
 
+No Neume release has been published yet. The `0.1.0` commands on this page
+show the contract for the first tagged prerelease. Substitute the exact target
+version after releases begin.
+
 ## Before upgrading
 
 Record the version of each installed surface:
@@ -27,16 +31,21 @@ project-format changes.
 ## Verify the downloaded artifacts
 
 Download `SHA256SUMS` from the target GitHub Release and place it beside the
-artifacts you intend to install. On Linux:
+artifacts you intend to install. The complete manifest covers every release
+asset, so verify only the lines for files you downloaded.
+
+On Linux, verify one file by filtering its exact name:
 
 ```console
-sha256sum --check SHA256SUMS
+grep '  neume-0.1.0-x86_64-unknown-linux-gnu.tar.gz$' SHA256SUMS |
+  sha256sum --check -
 ```
 
 On macOS:
 
 ```console
-shasum -a 256 -c SHA256SUMS
+grep '  neume-0.1.0-aarch64-apple-darwin.tar.gz$' SHA256SUMS |
+  shasum -a 256 -c -
 ```
 
 On Windows, calculate each digest and compare it with the matching line:
@@ -45,7 +54,9 @@ On Windows, calculate each digest and compare it with the matching line:
 Get-FileHash -Algorithm SHA256 .\neume-0.1.0-x86_64-pc-windows-msvc.zip
 ```
 
-Do not install an artifact whose digest differs.
+Native and documentation archives also have adjacent `.sha256` files. These
+are convenient when verifying one archive. Do not install an artifact whose
+digest differs.
 
 ## Replace the CLI and TUI together
 
@@ -69,7 +80,7 @@ Use the archive target appropriate for your machine. On Windows, replace both
 Install the exact target version into the environment that uses Neume:
 
 ```console
-python -m pip install --upgrade "neume==0.1.0"
+python -m pip install --pre --upgrade --no-cache-dir "neume==0.1.0"
 python -c "from importlib.metadata import version; print(version('neume'))"
 ```
 
@@ -99,6 +110,21 @@ unless you deliberately built the exact target release from source. Run
 `Neume: Show Language Server Output` and confirm that the bundled server
 starts, then exercise diagnostics or package help in a `.neu` file.
 
+## Upgrade a source checkout
+
+Fetch the target tag, inspect it, and build with its committed lock file:
+
+```console
+git fetch --tags
+git checkout v0.1.0
+cargo build --release --locked -p neume-cli -p neume-tui -p neume-lsp
+```
+
+Replace all locally installed executables from that build together. If you
+build the extension, package the target's language server and JavaScript
+client from the same checkout. Do not combine a new source tree with an old
+lock file or an old `neume-lsp`.
+
 ## Rebuild external Rust packages
 
 Update the Neume crate versions in every external package, regenerate its lock
@@ -108,6 +134,10 @@ workspace details.
 
 Do not add compatibility adapters merely to preserve a superseded prerelease
 surface. Update the external package to the new structural contract.
+
+The public foundational crates are `neume-core`, `neume-cat`,
+`neume-hierarchy`, `neume-bus`, and `neume-package`. Other workspace crates are
+not a registry integration surface.
 
 ## Validate owned sources
 
@@ -127,7 +157,10 @@ target, approximation policy, or capability selection.
 Project snapshots are strict prerelease snapshots. If a project file no longer
 loads, return to the old release, export the source and interchange artifacts
 you need, then reconstruct the project with the new release. Neume does not
-ship a source-modernization compatibility layer.
+ship a compatibility conversion tool for unreleased formats.
+
+The same policy applies to `.neu` source. Rewrite it for the target language.
+There is no promise that an old source file will parse or retain its meaning.
 
 ## Roll back
 

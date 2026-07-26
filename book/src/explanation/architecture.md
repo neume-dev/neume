@@ -1,6 +1,6 @@
 # Architecture
 
-Neume is a 42-crate prerelease workspace with two connected systems:
+Neume is a 43-crate prerelease workspace with two connected systems:
 
 1. a control-side compiler that turns `.neu` source into checked structure,
    realization evidence, immutable materialization plans, and generic event
@@ -12,10 +12,9 @@ Neume is a 42-crate prerelease workspace with two connected systems:
 The generalized structural architecture is implemented. Its universal
 carriers, package registry, typed transforms, realization engine,
 materialization plans, and scheduler boundary are real code, not a future
-migration. Package activation is not complete, however. The bundled tonal
-keyboard path and a test-only external package cross the whole application
-pipeline. SATB, serial, spectral, directional modal, and cyclic packages still
-have specific missing language or scheduling adapters.
+migration. Tonal keyboard, SATB counterpoint, serial, spectral, directional
+modal, cyclic interlocking, and a test-only external package cross every
+surface in the checked-in acceptance matrix.
 
 Neume is fully prerelease. The current crate boundaries and source forms are
 not compatibility promises.
@@ -132,25 +131,25 @@ Downstream applications can construct their own registry and boundary without
 editing the scheduler. The cross-theory external-package fixture proves that
 path across all ten acceptance surfaces.
 
-The bundled composition root is not complete. Its concrete playback boundary
-currently realizes tonal keyboard and tonal figuration plans. Other bundled
-packages contain substantial structural and realization code, but their
-missing adapters remain observable in the acceptance matrix.
+The bundled composition root installs and exercises each supported package
+without package-name dispatch in universal crates. The external-package
+fixture verifies that the same boundaries remain open to application-owned
+packages.
 
 ## Current package coverage
 
 The checked-in cross-theory acceptance matrix executes ten surfaces for seven
-fixtures. It currently records 43 supported cells and 27 unsupported cells
+fixtures. It currently records 70 supported cells and 0 unsupported cells
 out of 70.
 
 | Fixture | Supported cells | Missing public seams |
 | --- | ---: | --- |
 | Tonal keyboard | 10 of 10 | none in the tested pipeline |
-| SATB counterpoint | 4 of 10 | notation, elaboration, typed transform registration, scheduling, source round trip |
-| Pitch-class serial | 6 of 10 | target realization, scheduling, rendering, canonical diagram inspection |
-| Ratio spectral | 5 of 10 | notation, elaboration, scheduling, source round trip |
-| Directional modal | 3 of 10 | notation, elaboration, concrete realization, scheduling, rendering |
-| Cyclic interlocking | 5 of 10 | notation, component implementations, scheduling, source round trip |
+| SATB counterpoint | 10 of 10 | none in the tested pipeline |
+| Pitch-class serial | 10 of 10 | none in the tested pipeline |
+| Ratio spectral | 10 of 10 | none in the tested pipeline |
+| Directional modal | 10 of 10 | none in the tested pipeline |
+| Cyclic interlocking | 10 of 10 | none in the tested pipeline |
 | External echo | 10 of 10 | none in the tested pipeline |
 
 An unsupported cell is not an assertion that the package has no useful
@@ -178,16 +177,19 @@ contracts. Purpose-specific integrations also remain in their owning crates:
 
 - `neume-core` owns core event and composition schemas;
 - `neume-dsl` owns source-program denotation;
+- `neume-dsl` owns canonical package-resolved program persistence;
+- `neume-realize` owns canonical event-bearing plan persistence;
 - `neume-history` owns Panproto VCS composition history;
 - `neume-foreign` owns grammar-backed foreign views;
 - `neume-effect` owns effect-theory protocol values; and
 - `neume-olog` owns categorical presentation and query projections.
 
-Two important persistence seams remain. There is no canonical Panproto carrier
-for a complete elaborated program after package resolution, and event-bearing
-materialization plans cannot yet be reloaded without rerunning realization.
-Those gaps prevent complete structural state from serving as the sole shared
-artifact for playback, export, history, and editing.
+The two compilation-boundary carriers are now explicit.
+`ElaboratedProgramCodec` persists the complete package-resolved typed program
+without source text or an opaque AST. `MaterializationPlanCodec<E>` persists
+the selected realization, exact event payloads, controls, fingerprints, and
+output provenance. A decoded shared plan can serve playback, export,
+highlighting, and history without rerunning realization.
 
 ## Runtime and audio boundary
 
@@ -229,9 +231,9 @@ claiming that every source language is a lossless spelling of `.neu`.
 
 The denoted Panproto schema feeds `neume-history` for structural revisions,
 diffs, merges, and blame, and `neume-olog` for categorical presentation and
-queries. These paths complement the runtime schedule. They do not currently
-persist the complete elaborated program or the event-bearing materialization
-plan.
+queries. The canonical elaborated-program and materialization-plan carriers
+now let those paths retain compilation and event evidence instead of relying
+on source text or rerunning musical search.
 
 ## What is complete and what is not
 
@@ -242,6 +244,7 @@ The following architectural claims are implemented and executable:
 - qualified typed transforms and package-owned component invocation;
 - generic bounded realization with hard and soft separation;
 - global correspondence-aware selection and traced materialization;
+- verified persistence of elaborated programs and event-bearing plans;
 - an injected, package-neutral structural realization boundary;
 - retained materialization plans in traced schedules;
 - a complete external package path without central package-name dispatch; and

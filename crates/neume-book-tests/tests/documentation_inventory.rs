@@ -10,6 +10,12 @@ const WHY_PANPROTO: &str = include_str!("../../../book/src/explanation/why-panpr
 const STRUCTURAL_REFERENCE: &str = include_str!("../../../book/src/reference/structural-system.md");
 const CRATE_MAP: &str = include_str!("../../../book/src/reference/crate-map.md");
 const INSTALL_GUIDE: &str = include_str!("../../../book/src/how-to/install.md");
+const UPGRADE_GUIDE: &str = include_str!("../../../book/src/how-to/upgrade-prerelease.md");
+const RELEASE_ARTIFACTS: &str = include_str!("../../../book/src/reference/release-artifacts.md");
+const VSCODE_INSTALL_GUIDE: &str =
+    include_str!("../../../book/src/how-to/install-vscode-extension.md");
+const RELEASING_GUIDE: &str = include_str!("../../../RELEASING.md");
+const RELEASE_WORKFLOW: &str = include_str!("../../../.github/workflows/release.yml");
 const WORKSPACE_MANIFEST: &str = include_str!("../../../Cargo.toml");
 const PYTHON_METADATA: &str = include_str!("../../neume-py/pyproject.toml");
 const VSCODE_METADATA: &str = include_str!("../../../editors/vscode/package.json");
@@ -47,6 +53,9 @@ fn collect_authored_markdown(root: &Path, path: &Path, files: &mut Vec<PathBuf>)
         || path == root.join("target")
         || path == root.join("book/book")
         || path == root.join("notes")
+        || path
+            .file_name()
+            .is_some_and(|name| name == "node_modules" || name == ".venv")
     {
         return;
     }
@@ -133,10 +142,6 @@ fn root_readme_lists_every_workspace_crate() {
 #[test]
 fn architecture_inventory_matches_the_workspace_and_acceptance_matrix() {
     let crate_count = workspace_crates().len();
-    assert_eq!(
-        crate_count, 42,
-        "update the documented architecture inventory"
-    );
     assert!(
         ARCHITECTURE.contains(&format!("{crate_count}-crate prerelease workspace")),
         "architecture chapter must state the current workspace crate count"
@@ -481,5 +486,100 @@ fn install_guide_does_not_pin_a_transitive_crate_count() {
     assert!(
         INSTALL_GUIDE.contains("current feature graph"),
         "install guide should direct readers to the current feature graph"
+    );
+}
+
+#[test]
+fn release_documentation_matches_distribution_metadata_and_workflow() {
+    for target in [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
+        "aarch64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+    ] {
+        assert!(
+            RELEASE_WORKFLOW.contains(target),
+            "release workflow omits native target {target}"
+        );
+        assert!(
+            RELEASE_ARTIFACTS.contains(target),
+            "release artifact reference omits native target {target}"
+        );
+    }
+
+    for target in ["linux-x64", "darwin-x64", "darwin-arm64", "win32-x64"] {
+        assert!(
+            RELEASE_WORKFLOW.contains(&format!("vsce_target: {target}")),
+            "release workflow omits VS Code target {target}"
+        );
+        assert!(
+            VSCODE_INSTALL_GUIDE.contains(&format!("`{target}`")),
+            "VS Code installation guide omits target {target}"
+        );
+    }
+
+    let vscode: serde_json::Value =
+        serde_json::from_str(VSCODE_METADATA).expect("VS Code metadata remains valid JSON");
+    let vscode_engine = vscode["engines"]["vscode"]
+        .as_str()
+        .expect("VS Code engine remains a string");
+    assert_eq!(vscode_engine, "^1.91.0");
+    assert!(
+        VSCODE_INSTALL_GUIDE.contains("VS Code 1.91 or newer"),
+        "VS Code guide must state the metadata's minimum editor version"
+    );
+
+    assert!(
+        PYTHON_METADATA.contains("requires-python = \">=3.10\""),
+        "Python metadata must retain the documented minimum"
+    );
+    for version in ["3.10", "3.14"] {
+        assert!(
+            RELEASE_WORKFLOW.contains(&format!("python: \"{version}\"")),
+            "release workflow omits Python {version} installed-wheel tests"
+        );
+        assert!(
+            RELEASE_ARTIFACTS.contains(&format!("Python {version}")),
+            "release reference omits Python {version} test evidence"
+        );
+    }
+
+    for crate_name in [
+        "neume-core",
+        "neume-cat",
+        "neume-hierarchy",
+        "neume-bus",
+        "neume-package",
+    ] {
+        assert!(
+            RELEASE_ARTIFACTS.contains(&format!("`{crate_name}`")),
+            "release reference omits public crate {crate_name}"
+        );
+    }
+
+    for source in [
+        ROOT_README,
+        INSTALL_GUIDE,
+        RELEASE_ARTIFACTS,
+        VSCODE_INSTALL_GUIDE,
+    ] {
+        assert!(
+            source.contains("No Neume release has been published yet."),
+            "user-facing release documentation must not imply a published release"
+        );
+    }
+    assert!(
+        RELEASE_WORKFLOW.contains("sha256sum * > SHA256SUMS")
+            && INSTALL_GUIDE.contains("SHA256SUMS")
+            && UPGRADE_GUIDE.contains("SHA256SUMS"),
+        "release workflow and user guides must share the checksum contract"
+    );
+    assert!(
+        RELEASING_GUIDE.contains("four inspected, target-specific VSIX files"),
+        "maintainer guide must describe all four extension artifacts"
+    );
+    assert!(
+        UPGRADE_GUIDE.contains("does not preserve compatibility between prerelease versions"),
+        "upgrade guide must state the clean prerelease contract"
     );
 }
