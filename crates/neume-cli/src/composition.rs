@@ -12,8 +12,14 @@ use std::sync::{Arc, OnceLock};
 use neume_core::ticks::{Meter, PPQ};
 use neume_core::{HarmonicContext, MidiEvent, Pattern, Ticks};
 use neume_dsl::{
-    DslType, ExpandedProgram, NamedMaterialization, NamedMaterializationSegment, Program, Schedule,
-    ScheduleError, TracedSchedule, schedule_traced_with_realization, schedule_with_realization,
+    CoreForm, DslType, ExpandedProgram, NamedMaterialization, NamedMaterializationSegment, Program,
+    Schedule, ScheduleError, TracedSchedule, schedule_traced_with_realization,
+    schedule_with_realization,
+};
+use neume_genres::{
+    COUNTERPOINT_PACKAGE_ID, COUNTERPOINT_PACKAGE_VERSION, COUNTERPOINT_PLAN_SORT,
+    CounterpointHarmony, CounterpointMaterializer, CounterpointPackageError, CounterpointPlan,
+    counterpoint_package_definition, decode_counterpoint_plan,
 };
 use neume_package::{
     PackageDefinition, PackageId, PackageRegistry, PackageRegistryError, RegistryId,
@@ -22,9 +28,9 @@ use neume_package::{
 use neume_pattern_transform::{PatternTransformContext, realize_cell};
 use neume_realize::{
     CandidateGeneratorRegistry, HardConstraintRegistry, MaterializationDraft, MaterializationPlan,
-    MaterializationRegistry, OutputProvenance, OutputReference, RealizationEngine,
-    RealizationPolicy, RealizationRequest, RealizationRequestSpec, RealizationResult,
-    SoftPolicyRegistry, StructuralOperation, StructuralProvenance,
+    MaterializationRegistry, MaterializerName, OutputProvenance, OutputReference,
+    RealizationEngine, RealizationPolicy, RealizationRequest, RealizationRequestSpec,
+    RealizationResult, SoftPolicyRegistry, StructuralOperation, StructuralProvenance,
 };
 use neume_stoch::SeedPath;
 use neume_structure::{
@@ -60,6 +66,9 @@ pub enum CompositionRootError {
     /// A bundled tonal package could not be constructed.
     #[error("could not construct bundled tonal package: {0}")]
     TonalPackage(#[from] TonalPackageError),
+    /// The bundled counterpoint package could not be constructed.
+    #[error("could not construct bundled counterpoint package: {0}")]
+    CounterpointPackage(#[from] CounterpointPackageError),
     /// A bundled package could not be registered atomically.
     #[error("could not register bundled package: {0}")]
     PackageRegistry(#[from] PackageRegistryError),
@@ -171,8 +180,12 @@ impl ApplicationCompositionRoot {
         Self::assemble(
             RegistryId::new(REGISTRY_ID)
                 .map_err(|error| CompositionRootError::RegistryIdentity(error.to_string()))?,
-            [BundledPackage::new(tonal_package_definition()?)
-                .with_realization(TonalRealizationBoundary)],
+            [
+                BundledPackage::new(counterpoint_package_definition()?)
+                    .with_realization(CounterpointRealizationBoundary),
+                BundledPackage::new(tonal_package_definition()?)
+                    .with_realization(TonalRealizationBoundary),
+            ],
         )
     }
 
@@ -320,6 +333,253 @@ fn composition_schedule_error(error: &CompositionRootError) -> ScheduleError {
 
 #[derive(Clone, Copy, Debug)]
 struct TonalRealizationBoundary;
+
+#[derive(Clone, Copy, Debug)]
+struct CounterpointRealizationBoundary;
+
+impl neume_dsl::StructuralRealizationBoundary for CounterpointRealizationBoundary {
+    fn realize(&self, program: &ExpandedProgram) -> Result<Vec<NamedMaterialization>, Box<str>> {
+        let package = format!("{COUNTERPOINT_PACKAGE_ID}@{COUNTERPOINT_PACKAGE_VERSION}");
+        let mut materializations = Vec::new();
+        for (binding, expression) in &program.definitions {
+            let DslType::RealizationRequest { source, .. } = &expression.ty else {
+                continue;
+            };
+            let DslType::Domain {
+                package: source_package,
+                sort,
+            } = source.as_ref()
+            else {
+                continue;
+            };
+            if source_package != &package || sort != COUNTERPOINT_PLAN_SORT {
+                continue;
+            }
+            let CoreForm::Realize { value, .. } = &expression.form else {
+                return Err(counterpoint_boundary_error(
+                    binding,
+                    "counterpoint realization request lost its source plan",
+                ));
+            };
+            let encoded = value.value.as_ref().ok_or_else(|| {
+                counterpoint_boundary_error(binding, "counterpoint plan is not structural")
+            })?;
+            let plan = decode_counterpoint_plan(encoded)
+                .map_err(|error| counterpoint_boundary_error(binding, error))?;
+            materializations.push(materialize_counterpoint_plan(binding, &plan)?);
+        }
+        Ok(materializations)
+    }
+}
+
+fn materialize_counterpoint_plan(
+    binding: &str,
+    plan: &CounterpointPlan,
+) -> Result<NamedMaterialization, Box<str>> {
+    const FRAME_TICKS: i64 = 960;
+    const VELOCITY: u8 = 76;
+    let context = counterpoint_context(binding)
+        .map_err(|error| counterpoint_boundary_error(binding, error))?;
+    let policy = plan
+        .realization_policy()
+        .map_err(|error| counterpoint_boundary_error(binding, error))?;
+    let requests = plan
+        .frames()
+        .iter()
+        .enumerate()
+        .map(|(position, frame)| {
+            counterpoint_request(binding, &context, plan, frame, position, policy.clone())
+                .map_err(|error| counterpoint_boundary_error(binding, error))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut generators = CandidateGeneratorRegistry::new();
+    let mut hard = HardConstraintRegistry::new();
+    let mut soft = SoftPolicyRegistry::new();
+    plan.register_with(context, &mut generators, &mut hard, &mut soft)
+        .map_err(|error| counterpoint_boundary_error(binding, error))?;
+    let search = RealizationEngine::new(generators, hard, soft)
+        .realize(&requests)
+        .map_err(|error| counterpoint_boundary_error(binding, error))?;
+    let mut materializers = MaterializationRegistry::new();
+    materializers
+        .register(
+            CounterpointMaterializer::new(FRAME_TICKS, VELOCITY)
+                .map_err(|error| counterpoint_boundary_error(binding, error))?,
+        )
+        .map_err(|error| counterpoint_boundary_error(binding, error))?;
+    let materializer = MaterializerName::new("neume.genres.counterpoint.materializer.midi")
+        .map_err(|error| counterpoint_boundary_error(binding, error))?;
+    let segments = requests
+        .iter()
+        .enumerate()
+        .map(|(position, request)| {
+            let result = search
+                .finalize(position, request)
+                .map_err(|error| counterpoint_boundary_error(binding, error))?;
+            let plan = materializers
+                .materialize(&materializer, &result)
+                .map_err(|error| counterpoint_boundary_error(binding, error))?;
+            let offset = i64::try_from(position)
+                .ok()
+                .and_then(|position| FRAME_TICKS.checked_mul(position))
+                .ok_or_else(|| {
+                    counterpoint_boundary_error(binding, "counterpoint offset overflow")
+                })?;
+            NamedMaterializationSegment::new(offset, plan)
+                .map_err(|error| counterpoint_boundary_error(binding, error))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    NamedMaterialization::sequence(binding, segments)
+        .map_err(|error| counterpoint_boundary_error(binding, error))
+}
+
+fn counterpoint_context(binding: &str) -> Result<MusicalContext, Box<dyn std::error::Error>> {
+    let theory = TheoryRef::new("neume.counterpoint.theory", "1")?;
+    let model = ModelRef::new(
+        &theory,
+        "neume.counterpoint.model.satb",
+        "1",
+        ModelContextRequirements::new(),
+    )?;
+    Ok(MusicalContext::builder(
+        theory,
+        model,
+        TemporalContext::Free,
+        DeterministicSeedPath::root(stable_binding_seed(binding)),
+    )
+    .with_ensemble(EnsembleCapabilities::new().with_max_simultaneous_entities(4)?)
+    .build()?)
+}
+
+fn counterpoint_request(
+    binding: &str,
+    context: &MusicalContext,
+    plan: &CounterpointPlan,
+    frame: &CounterpointHarmony,
+    position: usize,
+    policy: RealizationPolicy,
+) -> Result<RealizationRequest, Box<dyn std::error::Error>> {
+    let frame_description = match frame {
+        CounterpointHarmony::Prescribed(pitches) => format!(
+            "prescribed:{}",
+            pitches
+                .iter()
+                .map(u8::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        CounterpointHarmony::Inferable => "inferable".to_owned(),
+    };
+    let entity = Entity::new(
+        context,
+        EntityKey::new(format!("{binding}.{position}.harmony"))?,
+        EntityKind::new("neume.genres.counterpoint.harmony")?,
+        ExtensionPayload::from_fields([ExtensionField::new(
+            ExtensionKey::new("frame")?,
+            ExtensionValue::Text(ExtensionText::new(frame_description)?),
+        )])?,
+    );
+    let entity_id = entity.id();
+    let mut builder = MusicalDiagram::builder(context);
+    builder.add_entity(entity)?;
+    let diagram = builder.build()?;
+    let region = MusicalRegion::new(
+        &diagram,
+        RegionSupport::Interval(FiniteInterval::new(0, 960)?),
+        [entity_id],
+        [],
+    )?;
+    let package = PackageRef::new(
+        COUNTERPOINT_PACKAGE_ID,
+        COUNTERPOINT_PACKAGE_VERSION.to_string(),
+    )?;
+    let analysis = Analysis::new(
+        context,
+        &region,
+        AnalysisSpec::new(
+            AnalysisFrameRef::new("neume.counterpoint.frame", "1")?,
+            AnalysisKind::new("neume.counterpoint.realization")?,
+            ExtensionPayload::new(),
+            AnalysisProvenance::new(
+                AnalysisMethod::new("neume.counterpoint.authored")?,
+                package.clone(),
+                [],
+                ExtensionPayload::new(),
+            )?,
+            AnalysisAuthority::Authored,
+            AnalysisStatus::Prescriptive,
+        ),
+    )?;
+    let analysis_id = analysis.id();
+    let mut overlay = AnalysisOverlay::new(&region);
+    overlay.add(analysis)?;
+    let selected = overlay.select_for_realization(
+        analysis_id,
+        RealizationKind::new("neume.counterpoint.satb")?,
+        ExtensionPayload::new(),
+    )?;
+    let sort = TransformSort::atom(TransformSortRef::new(
+        package,
+        context.model(),
+        TransformSortName::new("harmony")?,
+    ));
+    let transform = TransformTerm::primitive(
+        TransformSignature::new(sort.clone(), sort, TransformClass::TotalDeterministicPure),
+        TransformName::new("neume.counterpoint.realize.satb")?,
+        ExtensionPayload::new(),
+        None,
+    )?;
+    let anchors = plan
+        .spec()
+        .anchors
+        .iter()
+        .filter(|anchor| anchor.position == position)
+        .map(|anchor| anchor.realization_anchor(context, entity_id))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(RealizationRequest::new(
+        selected,
+        RealizationRequestSpec::new(
+            diagram,
+            context.model().clone(),
+            context.ensemble().clone(),
+            transform,
+            policy,
+            DeterministicSeedPath::root(
+                stable_binding_seed(binding)
+                    .wrapping_add(u64::try_from(position)?)
+                    .wrapping_add(9_001),
+            ),
+            StructuralProvenance::new(
+                PackageRef::new(
+                    COUNTERPOINT_PACKAGE_ID,
+                    COUNTERPOINT_PACKAGE_VERSION.to_string(),
+                )?,
+                StructuralOperation::new("counterpoint.request")?,
+                [ProvenanceSource::whole(SourceReference::new(format!(
+                    "dsl.definition.{binding}"
+                ))?)],
+                ExtensionPayload::from_fields([
+                    ExtensionField::new(
+                        ExtensionKey::new("rule_family")?,
+                        ExtensionValue::Text(ExtensionText::new(format!(
+                            "{:?}",
+                            plan.spec().tradition
+                        ))?),
+                    ),
+                    ExtensionField::new(
+                        ExtensionKey::new("position")?,
+                        ExtensionValue::Count(u64::try_from(position)?),
+                    ),
+                ])?,
+            )?,
+        )
+        .with_anchors(anchors),
+    )?)
+}
+
+fn counterpoint_boundary_error(binding: &str, error: impl std::fmt::Display) -> Box<str> {
+    format!("counterpoint plan `{binding}`: {error}").into_boxed_str()
+}
 
 impl neume_dsl::StructuralRealizationBoundary for TonalRealizationBoundary {
     fn realize(&self, program: &ExpandedProgram) -> Result<Vec<NamedMaterialization>, Box<str>> {
