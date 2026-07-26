@@ -24,10 +24,12 @@ neume-grammar   = { path = "../neume-grammar" }
 neume-harmony   = { path = "../neume-harmony" }
 neume-hierarchy = { path = "../neume-hierarchy" }
 neume-pattern-transform      = { path = "../neume-pattern-transform" }
+neume-package    = { path = "../neume-package" }
 neume-recipe    = { path = "../neume-recipe" }
 neume-solve     = { path = "../neume-solve" }
 neume-synth     = { path = "../neume-synth" }
 neume-stoch     = { path = "../neume-stoch" }
+neume-transform = { path = "../neume-transform" }
 num-rational    = { workspace = true }
 panproto-expr   = { workspace = true }
 panproto-gat    = { workspace = true }

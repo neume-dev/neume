@@ -1441,10 +1441,7 @@ fn path(node: Node<'_>, source: &[u8]) -> Result<Vec<String>, WalkError> {
     }
 }
 
-fn walk_structural_field(
-    node: Node<'_>,
-    source: &[u8],
-) -> Result<StructuralField, WalkError> {
+fn walk_structural_field(node: Node<'_>, source: &[u8]) -> Result<StructuralField, WalkError> {
     Ok(StructuralField {
         span: source_span(node),
         name: text(child_field(node, "name")?, source)?.to_owned(),
@@ -1507,7 +1504,10 @@ fn walk_structural(node: Node<'_>, source: &[u8]) -> Result<StructuralExpr, Walk
                 .map(|child| walk_structural_field(child, source))
                 .collect::<Result<Vec<_>, _>>()?;
             StructuralForm::Record {
-                path: record.map(|record| path(record, source)).transpose()?.unwrap_or_default(),
+                path: record
+                    .map(|record| path(record, source))
+                    .transpose()?
+                    .unwrap_or_default(),
                 fields,
             }
         }
@@ -4077,7 +4077,7 @@ mod tests {
     fn old_lens_keyword_is_rejected_without_a_compatibility_alias() {
         let error = parse("lens old_name = expr\n").unwrap_err();
         assert!(
-            error.to_string().contains("parse"),
+            error.to_string().contains("syntax"),
             "unexpected diagnostic: {error}"
         );
     }
@@ -4140,6 +4140,31 @@ mod tests {
             panic!("expected ExportDecl");
         };
         assert_eq!(names, vec!["a", "b", "c"]);
+    }
+
+    #[test]
+    fn package_use_signature_and_generic_value_parse() {
+        let program = parse(
+            "use org.example.tonal as tonal exposing [chord, invert]\nchanges : List[tonal.Chord]\nchanges = [tonal.chord(root=:c)]\n",
+        )
+        .unwrap();
+        assert!(matches!(
+            &program.statements[0],
+            Stmt::UseDecl(PackageUse {
+                alias,
+                exposing,
+                ..
+            }) if alias == "tonal"
+                && exposing.iter().map(String::as_str).eq(["chord", "invert"])
+        ));
+        assert!(matches!(
+            &program.statements[1],
+            Stmt::TypeSignatureDecl { name, .. } if name == "changes"
+        ));
+        assert!(matches!(
+            &program.statements[2],
+            Stmt::ValueDecl { name, .. } if name == "changes"
+        ));
     }
 
     // ===== Stmt::CueDecl =====
@@ -4306,6 +4331,12 @@ mod tests {
             &source[fields[0].value.span.start as usize..fields[0].value.span.end as usize],
             ":c"
         );
+    }
+
+    #[test]
+    fn legacy_harmony_tokens_and_progression_forms_are_rejected() {
+        assert!(parse("harmony 'changes' = Cmaj7 Am7\n").is_err());
+        assert!(parse("harmony 'changes' : progression ii_v_i start Dm7 seed 42\n").is_err());
     }
 
     #[test]

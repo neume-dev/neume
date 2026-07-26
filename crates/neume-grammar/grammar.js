@@ -1548,8 +1548,6 @@ module.exports = grammar({
 
     pitch_atom: _ => /[A-G][#b]?-?[0-9]+/,
 
-    chord_symbol: _ => token(prec(1, /[A-G][#b]?(?:maj7|min7|m7|M7|maj|min|dim|aug|sus2|sus4|sus|[mo+]?|7)/)),
-
     symbol: _ => /:[A-Za-z_][A-Za-z0-9_]*/,
 
     identifier: _ => /[A-Za-z_][A-Za-z0-9_]*/,

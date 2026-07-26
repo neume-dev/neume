@@ -29,7 +29,7 @@
   "slave" "solo" "state" "strategy" "submix" "surface" "synth"
   "tempo" "then" "theory" "tick" "to" "track" "trigger" "unmute"
   "voice" "voices" "volume" "weighted_choice" "where" "with"
-  "yield" "zoom"
+  "yield" "zoom" "use" "exposing"
 ] @keyword
 
 ; Directive heads (`@bpm`, `@key`, `@click`, ...).
@@ -67,6 +67,8 @@
 (transform_decl    name: (identifier) @function)
 (theory_decl  axis: (identifier) @type.builtin)
 (let_decl     name: (identifier) @function)
+(value_decl   name: (identifier) @function)
+(type_signature_decl name: (identifier) @function)
 (macro_decl   name: (identifier) @function)
 (cue_decl     name: (string)     @function)
 
@@ -75,6 +77,7 @@
 ; ---------------------------------------------------------------------------
 
 (call_expr  func: (identifier) @function.call)
+(structural_call constructor: (identifier) @function.call)
 (field_expr field: (identifier) @property)
 (kwarg      key:   (identifier) @variable.parameter)
 (qualified_ident) @property

@@ -3,9 +3,7 @@
 @key 'C major'
 @scale 'ionian'
 
-harmony 'changes' = Cmaj7
-
 voice counterpoint on synth = solve chain {
-  level skeleton: slots 4 of '?d' where [all_different], plan lex;
+  level skeleton: slots 4 of '?' where [all_different], plan lex;
   level surface: elaborate each 1..4 where [neighbor_within(2)], plan lex;
 }

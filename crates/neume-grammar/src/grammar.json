@@ -10498,17 +10498,6 @@
       "type": "PATTERN",
       "value": "[A-G][#b]?-?[0-9]+"
     },
-    "chord_symbol": {
-      "type": "TOKEN",
-      "content": {
-        "type": "PREC",
-        "value": 1,
-        "content": {
-          "type": "PATTERN",
-          "value": "[A-G][#b]?(?:maj7|min7|m7|M7|maj|min|dim|aug|sus2|sus4|sus|[mo+]?|7)"
-        }
-      }
-    },
     "symbol": {
       "type": "PATTERN",
       "value": ":[A-Za-z_][A-Za-z0-9_]*"

@@ -970,11 +970,9 @@ pub fn unparse_structural_expr(value: &crate::ast::StructuralExpr) -> String {
                 .map(unparse_structural_expr)
                 .collect::<Vec<_>>();
             rendered.extend(
-                fields
-                    .iter()
-                    .map(|field| {
-                        format!("{}={}", field.name, unparse_structural_expr(&field.value))
-                    }),
+                fields.iter().map(|field| {
+                    format!("{}={}", field.name, unparse_structural_expr(&field.value))
+                }),
             );
             format!("{}({})", path.join("."), rendered.join(", "))
         }

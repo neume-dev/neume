@@ -1,0 +1,84 @@
+==================
+package imports and typed values
+==================
+
+use org.example.tonal as tonal exposing [chord, invert]
+changes : List[tonal.Chord]
+changes = [tonal.chord(root=:c, quality=:major)]
+motion = tonal.invert() >> tonal.transpose(steps=2)
+
+---
+
+(source_file
+  (use_decl
+    package: (qualified_ident
+      (identifier)
+      (identifier)
+      (identifier))
+    alias: (identifier)
+    exposing: (identifier)
+    exposing: (identifier))
+  (type_signature_decl
+    name: (identifier)
+    annotation: (type_application
+      constructor: (identifier)
+      arguments: (qualified_ident
+        (identifier)
+        (identifier))))
+  (value_decl
+    name: (identifier)
+    value: (list_expr
+      (call_expr
+        func: (qualified_ident
+          (identifier)
+          (identifier))
+        args: (kwarg
+          key: (identifier)
+          value: (symbol))
+        args: (kwarg
+          key: (identifier)
+          value: (symbol)))))
+  (value_decl
+    name: (identifier)
+    value: (compose_expr
+      left: (call_expr
+        func: (qualified_ident
+          (identifier)
+          (identifier)))
+      right: (call_expr
+        func: (qualified_ident
+          (identifier)
+          (identifier))
+        args: (kwarg
+          key: (identifier)
+          value: (number_atom
+            value: (integer)))))))
+
+==================
+recursively spanned structural harmony
+==================
+
+harmony 'changes' = [tonal.chord(root=:c, quality=:major), tonal.chord(:d, :minor)]
+
+---
+
+(source_file
+  (harmony_decl
+    name: (string)
+    body: (structural_list
+      items: (structural_call
+        constructor: (qualified_ident
+          (identifier)
+          (identifier))
+        arguments: (structural_field
+          name: (identifier)
+          value: (symbol))
+        arguments: (structural_field
+          name: (identifier)
+          value: (symbol)))
+      items: (structural_call
+        constructor: (qualified_ident
+          (identifier)
+          (identifier))
+        arguments: (symbol)
+        arguments: (symbol)))))

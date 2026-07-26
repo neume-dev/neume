@@ -4629,9 +4629,7 @@ fn schedule_impl_traced_with_registry(
                 "@album" => album = expect_string(value).unwrap_or_default(),
                 _ => {}
             },
-            Stmt::HarmonyDecl {
-                name, span, ..
-            } => {
+            Stmt::HarmonyDecl { name, span, .. } => {
                 return Err(ScheduleError::InvalidHarmony {
                     name: name.clone(),
                     detail: "structural harmony must be elaborated and materialized by its selected package realizer before scheduling".to_owned(),
@@ -5587,7 +5585,6 @@ fn expr_form_tag(e: &Expr) -> &'static str {
 mod tests {
     use super::*;
     use crate::parse;
-    use neume_core::HarmonicContext;
     use neume_pattern_transform::registry::{
         PatternTransform, PatternTransformArg, PatternTransformContext, PatternTransformError,
         PatternTransformRegistry,
@@ -5956,68 +5953,16 @@ mod tests {
     }
 
     #[test]
-    fn explicit_harmony_field_quantizes_each_event_at_its_onset() {
-        let program = parse(concat!(
-            "@bars 4\n",
-            "harmony 'changes' = Cmaj7 Dbmaj7 Dm7 G7\n",
-            "voice v on keys = pattern [\n",
-            "  \"61\"\n",
-            "  \"61\"\n",
-            "  \"61\"\n",
-            "  \"61\"\n",
-            "] |> chord(:changes)\n",
-        ))
-        .unwrap();
-        let rendered = schedule(&program).unwrap();
-        assert_eq!(rendered.harmonies["changes"].name(), "changes");
-        assert_eq!(
-            rendered.voices["v"]
-                .events()
-                .iter()
-                .map(MidiEvent::pitch)
-                .collect::<Vec<_>>(),
-            vec![60, 61, 60, 62]
-        );
-    }
-
-    #[test]
-    fn progression_harmony_materializes_seeded_recipe_timeline() {
-        let source = concat!(
-            "@bars 4\n",
-            "harmony 'changes' : progression ii_v_i start Dm7 seed 42\n",
-            "voice v on keys = \"61 61 61 61\" |> chord(:changes)\n",
-        );
-        let first = schedule(&parse(source).unwrap()).unwrap();
-        let second = schedule(&parse(source).unwrap()).unwrap();
-        assert_eq!(first.harmonies, second.harmonies);
-        let roots = first.harmonies["changes"]
-            .spans()
-            .iter()
-            .map(|(_, chord)| chord.root.value() as u8)
-            .collect::<Vec<_>>();
-        assert_eq!(roots.len(), 4);
-        assert_eq!(roots[0], 2);
-        for event in first.voices["v"].events() {
-            assert!(
-                first.harmonies["changes"].is_chord_tone(event.pitch(), event.start_tick()),
-                "pitch {} is outside the active chord at tick {}",
-                event.pitch(),
-                event.start_tick()
-            );
-        }
-    }
-
-    #[test]
-    fn unknown_harmony_recipe_is_source_located() {
+    fn structural_harmony_requires_package_materialization_before_schedule() {
         let program =
-            parse("harmony 'changes' : progression missing start Cmaj7 seed 1\n").unwrap();
+            parse("harmony 'changes' = [tonal.chord(root=:c, quality=:major)]\n").unwrap();
         assert!(matches!(
             schedule(&program),
-            Err(ScheduleError::UnknownRecipe {
-                axis,
-                recipe,
+            Err(ScheduleError::InvalidHarmony {
+                name,
+                detail,
                 span: Some(_),
-            }) if axis == "harmony" && recipe == "missing"
+            }) if name == "changes" && detail.contains("package realizer")
         ));
     }
 
@@ -6329,59 +6274,10 @@ mod tests {
     }
 
     #[test]
-    fn distribution_binding_draws_reproducibly_through_mass() {
-        let source = concat!(
-            "@seed 42\n",
-            "harmony 'changes' = Cmaj7\n",
-            "let raw = dist { 60: 3, 61: 100, 64: 1 }\n",
-            "let consonant = condition raw by :in_field\n",
-            "voice v on synth = draw consonant >> draw consonant\n",
-        );
-        let program = parse(source).unwrap();
-        let first = schedule(&program).unwrap();
-        let second = schedule(&program).unwrap();
-        assert_eq!(first.voices["v"], second.voices["v"]);
-        assert_eq!(first.voices["v"].events().len(), 2);
-        assert!(
-            first.voices["v"]
-                .events()
-                .iter()
-                .all(|event| matches!(event.pitch(), 60 | 64))
-        );
-    }
-
-    #[test]
-    fn solve_expression_realizes_distinct_pitches_in_the_active_field() {
-        let source = concat!(
-            "harmony 'changes' = Cmaj7\n",
-            "voice lead on synth = solve { slots 4 of '?d'; where [all_different]; plan lex; seed 7 }\n",
-        );
-        let rendered = schedule(&parse(source).unwrap()).unwrap();
-        let events = rendered.voices["lead"].events();
-        assert_eq!(events.len(), 4);
-        let pitch_classes = events
-            .iter()
-            .map(|event| event.pitch() % 12)
-            .collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(pitch_classes.len(), 4);
-        assert!(pitch_classes.iter().all(|pitch_class| {
-            parse_chord_symbol("Cmaj7")
-                .unwrap()
-                .pitch_classes()
-                .contains(pitch_class)
-        }));
-        assert_eq!(
-            events.iter().map(MidiEvent::start_tick).collect::<Vec<_>>(),
-            [0, 480, 960, 1440]
-        );
-    }
-
-    #[test]
     fn declared_solver_plan_drives_solve_expression() {
         let source = concat!(
             "solver s = strategy(var: metric_weight_first, val: weighted_random, explore: dfs(backjump: true), seed: 42)\n",
-            "harmony 'changes' = Cmaj7\n",
-            "voice lead on synth = solve { slots 4 of '?d'; where [all_different]; plan s; seed 7 }\n",
+            "voice lead on synth = solve { slots 4 of '?'; where [all_different]; plan s; seed 7 }\n",
         );
         let first = schedule(&parse(source).unwrap()).unwrap();
         let second = schedule(&parse(source).unwrap()).unwrap();
@@ -6392,9 +6288,8 @@ mod tests {
     #[test]
     fn solve_chain_refines_a_skeleton_into_a_surface_pattern() {
         let source = concat!(
-            "harmony 'changes' = Cmaj7\n",
             "voice lead on synth = solve chain { ",
-            "level skeleton: slots 1 of '?d' where [], plan lex; ",
+            "level skeleton: slots 1 of '?' where [], plan lex; ",
             "level surface: elaborate each 1..2 where [neighbor_within(2)], plan lex; }\n",
         );
         let rendered = schedule(&parse(source).unwrap()).unwrap();
@@ -6598,23 +6493,6 @@ mod tests {
     }
 
     #[test]
-    fn figure_can_select_one_of_multiple_harmonic_fields() {
-        let source = concat!(
-            "harmony 'c' = Cmaj7\n",
-            "harmony 'db' = Dbmaj7\n",
-            "voice bass on synth = \"\" |> figure(:walking_4, :db)\n",
-        );
-        let rendered = schedule(&parse(source).unwrap()).unwrap();
-        let db = parse_chord_symbol("Dbmaj7").unwrap();
-        assert!(
-            rendered.voices["bass"]
-                .events()
-                .iter()
-                .all(|event| db.pitch_classes().contains(&(event.pitch() % 12)))
-        );
-    }
-
-    #[test]
     fn series_infers_edo_from_the_active_tuning() {
         let inferred = schedule(
             &parse("@tuning '24edo'\nvoice row on synth = \"48 53 49\" |> series(:t, 1)\n")
@@ -6763,7 +6641,7 @@ mod tests {
     }
 
     #[test]
-    fn in_field_requires_a_unique_harmonic_context() {
+    fn in_field_requires_a_harmonic_context() {
         let missing = parse(concat!(
             "let raw = dist { 60: 1 }\n",
             "let consonant = condition raw by :in_field\n",
@@ -6774,20 +6652,6 @@ mod tests {
             schedule(&missing),
             Err(ScheduleError::Distribution { detail, .. })
                 if detail.contains("none is active")
-        ));
-
-        let ambiguous = parse(concat!(
-            "harmony 'a' = Cmaj7\n",
-            "harmony 'b' = Dm7\n",
-            "let raw = dist { 60: 1, 62: 1 }\n",
-            "let consonant = condition raw by :in_field\n",
-            "voice v on synth = draw consonant\n",
-        ))
-        .unwrap();
-        assert!(matches!(
-            schedule(&ambiguous),
-            Err(ScheduleError::Distribution { detail, .. })
-                if detail.contains("ambiguous")
         ));
     }
 

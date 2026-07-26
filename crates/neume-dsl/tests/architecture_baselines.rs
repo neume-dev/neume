@@ -8,7 +8,6 @@
 
 use std::collections::BTreeSet;
 
-use neume_core::HarmonicContext;
 use neume_dsl::{CueBody, Schedule, parse, schedule, unparse};
 
 fn compile_canonical(source: &str) -> Schedule {
@@ -23,40 +22,6 @@ fn compile_canonical(source: &str) -> Schedule {
         "canonical formatting must not alter scheduled behavior"
     );
     first
-}
-
-#[test]
-fn tonal_field_keeps_every_realized_pitch_in_the_active_chord() {
-    let rendered = compile_canonical(concat!(
-        "@bars 4\n",
-        "harmony 'changes' = Cmaj7 Dbmaj7 Dm7 G7\n",
-        "instrument keys = synth :epiano\n",
-        "voice guide on keys = pattern [\n",
-        "    \"61\"\n",
-        "    \"61\"\n",
-        "    \"61\"\n",
-        "    \"61\"\n",
-        "] |> chord(:changes)\n",
-    ));
-
-    let field = &rendered.harmonies["changes"];
-    let events = rendered.voices["guide"].events();
-    assert_eq!(events.len(), 4, "one realized tone per harmonic region");
-    assert!(
-        events
-            .iter()
-            .all(|event| field.is_chord_tone(event.pitch(), event.start_tick())),
-        "realization must respect the active harmonic field at every onset"
-    );
-    assert!(
-        events
-            .iter()
-            .map(|event| event.pitch())
-            .collect::<BTreeSet<_>>()
-            .len()
-            >= 3,
-        "changing harmonic context must affect a repeated source pitch"
-    );
 }
 
 #[test]
