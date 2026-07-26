@@ -1,0 +1,39 @@
+# neume-rt
+
+`neume-rt` is Neume's sample-accurate real-time transport, scheduler, I/O, and
+plugin-hosting foundation.
+
+> **Status:** Neume is prerelease. Public APIs may change without compatibility
+> layers.
+
+## Purpose
+
+Use this crate to move already prepared events and control messages through
+audio blocks with bounded callback work.
+
+## Highlights
+
+- Atomic transport with tempo, meter, tick, and frame clocks.
+- Tick-sorted scheduling with sub-block frame offsets.
+- Audio, MIDI, OSC, Link, click-track, and clip-player support.
+- CLAP and VST3 discovery, hosting, parameters, MIDI input, and native windows.
+- Fixed-capacity callback data paths and source-boundary safety tests.
+
+## Use
+
+Applications normally use `neume-live` rather than assembling the low-level
+runtime directly:
+
+```sh
+cargo test -p neume-rt
+```
+
+## Boundaries
+
+Parsing, package resolution, realization search, schema work, plugin loading,
+and file I/O stay off the audio callback.
+
+## Documentation
+
+See [Scheduling and real-time safety](../../book/src/explanation/scheduling-and-rt-safety.md)
+and the [crate map](../../book/src/reference/crate-map.md).
