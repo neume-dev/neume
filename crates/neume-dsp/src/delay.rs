@@ -197,6 +197,7 @@ fn hermite4(y_prev: f32, y0: f32, y1: f32, y2: f32, frac: f32) -> f32 {
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
 

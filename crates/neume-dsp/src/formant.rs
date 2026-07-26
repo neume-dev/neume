@@ -40,9 +40,9 @@ pub enum Vowel {
 
 impl Vowel {
     /// Parse a Tidal vowel literal (`"a"`, `"e"`, ...) or a numeric
-    /// index. Returns `Vowel::A` for unrecognised input.
+    /// index, returning [`Self::A`] for unrecognised input.
     #[must_use]
-    pub fn from_str(s: &str) -> Self {
+    pub fn parse_or_default(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
             "a" => Self::A,
             "e" => Self::E,
@@ -61,7 +61,6 @@ impl Vowel {
     pub const fn from_index(i: i64) -> Self {
         let n = i.rem_euclid(5);
         match n {
-            0 => Self::A,
             1 => Self::E,
             2 => Self::I,
             3 => Self::O,
@@ -238,23 +237,24 @@ impl FormantFilter {
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
 
     #[test]
-    fn vowel_from_str_parses_letters() {
-        assert_eq!(Vowel::from_str("a"), Vowel::A);
-        assert_eq!(Vowel::from_str("E"), Vowel::E);
-        assert_eq!(Vowel::from_str(" i "), Vowel::I);
+    fn vowel_parser_accepts_letters() {
+        assert_eq!(Vowel::parse_or_default("a"), Vowel::A);
+        assert_eq!(Vowel::parse_or_default("E"), Vowel::E);
+        assert_eq!(Vowel::parse_or_default(" i "), Vowel::I);
     }
 
     #[test]
-    fn vowel_from_str_parses_indices() {
-        assert_eq!(Vowel::from_str("0"), Vowel::A);
-        assert_eq!(Vowel::from_str("4"), Vowel::U);
+    fn vowel_parser_accepts_indices() {
+        assert_eq!(Vowel::parse_or_default("0"), Vowel::A);
+        assert_eq!(Vowel::parse_or_default("4"), Vowel::U);
         // Out of range wraps mod 5.
-        assert_eq!(Vowel::from_str("5"), Vowel::A);
-        assert_eq!(Vowel::from_str("11"), Vowel::E);
+        assert_eq!(Vowel::parse_or_default("5"), Vowel::A);
+        assert_eq!(Vowel::parse_or_default("11"), Vowel::E);
     }
 
     #[test]

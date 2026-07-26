@@ -172,7 +172,7 @@ impl std::fmt::Debug for EffectChain {
             .field("hpf_cutoff", &self.hpf_cutoff)
             .field("bpf_cutoff", &self.bpf_cutoff)
             .field("filter_q", &self.filter_q)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -219,18 +219,18 @@ impl EffectChain {
             }
             ChainTarget::SaturatorDrive => {
                 let v = (value as f32).clamp(0.0, 1.0);
-                let mut p = self.saturator.params().clone();
+                let mut p = *self.saturator.params();
                 p.drive_db = v * 24.0;
                 self.saturator.set_params(p);
             }
             ChainTarget::BitCrushBits => {
                 let v = (value as f32).clamp(1.0, 24.0).round() as u8;
-                let mut p = self.bit_crush.params().clone();
+                let mut p = *self.bit_crush.params();
                 p.bits = v;
                 self.bit_crush.set_params(p);
             }
             ChainTarget::BitCrushRate => {
-                let mut p = self.bit_crush.params().clone();
+                let mut p = *self.bit_crush.params();
                 p.decim_rate = (value as f32).max(1.0);
                 self.bit_crush.set_params(p);
             }
@@ -253,7 +253,7 @@ impl EffectChain {
                 });
             }
             ChainTarget::DelayTime => {
-                let mut p = self.delay.params().clone();
+                let mut p = *self.delay.params();
                 let t = (value as f32).max(0.0);
                 // Apply same time to both channels for SuperDirt parity.
                 p.time_l_s = t;
@@ -261,22 +261,22 @@ impl EffectChain {
                 self.delay.set_params(p);
             }
             ChainTarget::DelayFeedback => {
-                let mut p = self.delay.params().clone();
+                let mut p = *self.delay.params();
                 p.feedback = (value as f32).clamp(0.0, 0.95);
                 self.delay.set_params(p);
             }
             ChainTarget::DelayMix => {
-                let mut p = self.delay.params().clone();
+                let mut p = *self.delay.params();
                 p.mix = (value as f32).clamp(0.0, 1.0);
                 self.delay.set_params(p);
             }
             ChainTarget::ReverbRoom => {
-                let mut p = self.reverb.params().clone();
+                let mut p = *self.reverb.params();
                 p.size = (value as f32).clamp(0.0, 1.0);
                 self.reverb.set_params(p);
             }
             ChainTarget::ReverbWet => {
-                let mut p = self.reverb.params().clone();
+                let mut p = *self.reverb.params();
                 p.mix = (value as f32).clamp(0.0, 1.0);
                 self.reverb.set_params(p);
             }
@@ -329,6 +329,7 @@ impl EffectChain {
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
 
@@ -384,7 +385,7 @@ mod tests {
     fn vowel_index_routes_to_formant() {
         let mut chain = EffectChain::new(48_000.0);
         for v in 0..5 {
-            chain.set_param(ChainTarget::FormantVowel, v as f64);
+            chain.set_param(ChainTarget::FormantVowel, f64::from(v));
             let _ = chain.process_stereo(0.3, 0.3);
         }
     }

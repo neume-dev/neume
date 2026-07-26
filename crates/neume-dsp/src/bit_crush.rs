@@ -132,6 +132,7 @@ fn quantise(x: f32, bits: u8) -> f32 {
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
 

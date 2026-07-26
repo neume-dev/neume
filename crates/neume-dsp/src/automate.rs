@@ -227,8 +227,7 @@ const DELAY_FIELDS: &[AutomatableField] = &[
 
 fn delay_canonical(name: &str) -> Option<&'static str> {
     match normalise(name).as_str() {
-        "time" | "time_s" | "delay_time" => Some("time_l_s"),
-        "time_l" | "time_left" | "time_l_s" => Some("time_l_s"),
+        "time" | "time_s" | "delay_time" | "time_l" | "time_left" | "time_l_s" => Some("time_l_s"),
         "time_r" | "time_right" | "time_r_s" => Some("time_r_s"),
         "feedback" | "fb" => Some("feedback"),
         "cross_feed" | "crossfeed" | "ping_pong" => Some("cross_feed"),

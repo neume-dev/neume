@@ -813,7 +813,7 @@ pub type AppliedTidalControls = (
 /// `"i"`/`"o"`/`"u"` for `vowel`) per the target's semantics.
 ///
 /// For `vowel`, identifier tokens are mapped to the vowel index
-/// 0..=4 by [`neume_dsp::Vowel::from_str`]. Numeric values pass
+/// 0..=4 by [`neume_dsp::Vowel::parse_or_default`]. Numeric values pass
 /// through as-is.
 ///
 /// For every other DSP target, values are numeric (Hz, seconds,

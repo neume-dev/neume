@@ -87,7 +87,7 @@ impl CoarsePitch {
 
     /// Reset the buffer state.
     pub fn reset(&mut self) {
-        for x in self.buffer.iter_mut() {
+        for x in &mut self.buffer {
             *x = 0.0;
         }
         self.write_idx = 0;
@@ -171,6 +171,7 @@ fn hann(t: f32) -> f32 {
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
 
