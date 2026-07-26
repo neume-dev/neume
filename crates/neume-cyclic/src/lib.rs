@@ -38,7 +38,9 @@ pub use model::{
     CyclicModelError, DensityLevel, EnsemblePlanBuilder,
 };
 pub use package::{
-    CYCLIC_PACKAGE_ID, CYCLIC_PACKAGE_VERSION, CyclicPackageError, cyclic_package_contract,
+    CYCLIC_PACKAGE_ID, CYCLIC_PACKAGE_VERSION, CYCLIC_PLAN_SORT, CyclicPackageError,
+    CyclicPackagePlan, cyclic_package_contract, cyclic_package_definition,
+    decode_cyclic_package_plan, encode_cyclic_package_plan,
 };
 pub use realize::{
     CyclicRealization, CyclicRealizationError, ENSEMBLE_PROFILE, cyclic_context,

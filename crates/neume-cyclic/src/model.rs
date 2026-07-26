@@ -131,6 +131,22 @@ pub struct CycleHierarchy {
 }
 
 impl CycleHierarchy {
+    /// Wrap an already closed free hierarchy.
+    ///
+    /// This preserves nested package values during exact codec round trips.
+    pub fn from_hierarchy(
+        hierarchy: FreeHierarchy<CycleSection>,
+    ) -> Result<Self, CyclicModelError> {
+        let value = Self { hierarchy };
+        if value.ordered_sections().is_empty() {
+            return Err(CyclicModelError::EmptyHierarchy {
+                label: "decoded hierarchy".to_owned(),
+            });
+        }
+        value.total_cycles()?;
+        Ok(value)
+    }
+
     /// Fill an operadic form template with section leaves.
     ///
     /// The generated [`HierarchyOperation`] has one explicit hole per
@@ -286,6 +302,18 @@ impl ComplementaryRole {
         self.channel
     }
 
+    /// Exact numerator applied to source velocity.
+    #[must_use]
+    pub const fn velocity_numerator(&self) -> u16 {
+        self.velocity_numerator
+    }
+
+    /// Exact denominator applied to source velocity.
+    #[must_use]
+    pub const fn velocity_denominator(&self) -> u16 {
+        self.velocity_denominator
+    }
+
     pub(crate) fn role_spec(&self) -> RoleSpec {
         RoleSpec {
             name: self.name.clone(),
@@ -353,6 +381,24 @@ impl BoundaryStroke {
     #[must_use]
     pub const fn level(&self) -> u8 {
         self.level
+    }
+
+    /// Concrete target velocity.
+    #[must_use]
+    pub const fn velocity(&self) -> u8 {
+        self.velocity
+    }
+
+    /// Concrete target pitch.
+    #[must_use]
+    pub const fn pitch(&self) -> u8 {
+        self.pitch
+    }
+
+    /// Concrete target channel.
+    #[must_use]
+    pub const fn channel(&self) -> u8 {
+        self.channel
     }
 
     pub(crate) fn hit(&self) -> StrokeHit {
