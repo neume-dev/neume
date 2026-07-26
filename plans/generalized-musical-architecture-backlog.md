@@ -1242,7 +1242,7 @@ Acceptance:
 - Current sources and fixtures use only the new schema.
 - There is no runtime compatibility branch for old schema data.
 
-### [ ] VIEW-002 — Add chord-symbol and functional-analysis lenses
+### [x] VIEW-002 — Add chord-symbol and functional-analysis lenses
 
 Priority: P2.
 Depends on: PKG-003, STR-005.
@@ -1257,6 +1257,18 @@ Acceptance:
 - GetPut/PutGet/PutPut tests cover lossless supported edits.
 - Explicitly lossy views are labeled and cannot silently overwrite
   complements.
+
+Completion:
+
+- Chord-symbol, Roman-numeral, and Nashville-number focuses are registered
+  lawful structural optics over typed tonal documents, never reparsed display
+  strings.
+- Complements preserve tonal context, enharmonic policy, keyboard realization
+  policy, derivation path, slash-bass spelling, and every unselected chord
+  field.
+- Bounded GetPut, PutGet, and PutPut certification covers each editable
+  projection; compact lossy summaries are typed read-only and reject
+  write-back explicitly.
 
 ### [ ] VIEW-003 — Add set, ratio, and graph views
 
