@@ -79,3 +79,9 @@ and runs the Wasm extension and plugin-host smoke suites under Address
 Sanitizer. These jobs use the nightly toolchain pinned in
 `.github/workflows/hardening.yml`; the normal workspace contract remains Rust
 1.94.
+
+The coverage workflow runs the behavioral suite with branch instrumentation
+and publishes machine-readable JSON, a browsable HTML report, and a text
+summary as one workflow artifact. Coverage is diagnostic evidence. It does not
+replace law checks, round trips, executable examples, or musical acceptance
+tests, and the workflow deliberately has no percentage gate.

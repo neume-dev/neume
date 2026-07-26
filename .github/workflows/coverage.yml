@@ -1,0 +1,58 @@
+name: coverage
+
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 11 * * 3"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  LLVM_COV_VERSION: 0.8.6
+  NIGHTLY_TOOLCHAIN: nightly-2026-07-20
+
+permissions:
+  contents: read
+
+jobs:
+  workspace:
+    name: Line and branch coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-07-20
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+      - name: Install the pinned coverage driver
+        run: >-
+          cargo install --locked cargo-llvm-cov
+          --version "${LLVM_COV_VERSION}"
+      - name: Run the behavioral suite with branch instrumentation
+        run: >-
+          cargo +${NIGHTLY_TOOLCHAIN} llvm-cov
+          --workspace --all-features --exclude neume-py
+          --branch --no-report
+      - name: Write machine-readable line and branch results
+        run: >-
+          cargo +${NIGHTLY_TOOLCHAIN} llvm-cov report
+          --branch --json
+          --output-path target/llvm-cov/coverage.json
+      - name: Write the browsable report
+        run: cargo +${NIGHTLY_TOOLCHAIN} llvm-cov report --branch --html
+      - name: Write the human-readable summary
+        run: >-
+          cargo +${NIGHTLY_TOOLCHAIN} llvm-cov report --branch
+          > target/llvm-cov/summary.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neume-line-and-branch-coverage
+          path: |
+            target/llvm-cov/coverage.json
+            target/llvm-cov/html
+            target/llvm-cov/summary.txt
+          if-no-files-found: error
+          retention-days: 30
