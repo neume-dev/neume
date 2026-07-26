@@ -205,7 +205,7 @@ fn parse_voice_name(body: &str) -> Option<String> {
 /// tokenise it with [`neume_dsl::mini::linear_event_token_offsets`],
 /// and shift the relative offsets to absolute byte positions in the
 /// displayed source. Voices whose body is not a quoted mini literal
-/// (let-references, lens chains) populate no per-event spans; the
+/// (let-references, transform chains) populate no per-event spans; the
 /// overlay falls back to the voice-level coarse highlight.
 fn marker_comment_event_spans(
     language: Language,

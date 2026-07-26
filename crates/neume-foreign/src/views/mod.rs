@@ -84,7 +84,7 @@ pub struct ProgramView {
 ///
 /// `body` is the entire right-hand side verbatim, exactly as the user
 /// typed it. It may be a mini-notation literal (`"bd ~ bd ~"`), a let
-/// reference (`kick_4ofloor`), or a full lens-chain expression
+/// reference (`kick_4ofloor`), or a full transform-chain expression
 /// (`(kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0))`). Storing the
 /// body as opaque text keeps the round-trip exact for every voice
 /// the user authors, regardless of complexity.

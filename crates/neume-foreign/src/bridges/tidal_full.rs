@@ -171,7 +171,7 @@ pub struct TidalConnection {
 ///
 /// `neume` is a workspace-local extension: when the neume-foreign
 /// language view round-trips a voice body that is *not* a mini-notation
-/// literal (e.g. a lens-chain expression like `(kick |> repeat(80))`),
+/// literal (e.g. a transform-chain expression like `(kick |> repeat(80))`),
 /// it carries the body verbatim under the sentinel `neume "<body>"`.
 /// The forward bridge needs to recognise this sentinel as a
 /// pattern-source slot so the body's string literal is captured and
@@ -707,7 +707,7 @@ fn locate_base_pattern(
     }
     let (_, source_fn, body) = best?;
     // The `neume` source-fn is a workspace-local sentinel for voice
-    // bodies that aren't mini-notation (e.g. lens-chain expressions).
+    // bodies that aren't mini-notation (e.g. transform-chain expressions).
     // Skip the mini-notation parse for those: the caller only needs
     // `source_fn` and `body` round-tripped verbatim; the parsed
     // pattern field is conventionally empty for non-mini sources.
