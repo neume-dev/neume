@@ -28,6 +28,7 @@ This section is the canonical specification of every public surface neume expose
 | [Foreign-language bridges](./foreign-languages.md) | Lilypond, ABC, SuperCollider, Csound, Tidal, TidalMini view + bridge specs |
 | [File formats](./file-formats.md) | MIDI, MusicXML, Lilypond, Reaper RPP, WAV output formats |
 | [Project file (`.neume-project`)](./project-format.md) | The runtime-state serialisation format |
+| [Release artifacts](./release-artifacts.md) | Canonical channels, platform matrices, names, checksums, and prerelease status |
 | [Device profiles](./device-profiles.md) | TOML profile schema for external MIDI / CV / DSP devices |
 | [Crate map](./crate-map.md) | The current 42 workspace crates, target boundaries, and where to find each implementation |
 | [Generative music surfaces](./generative-surfaces.md) | Cycle punctuation, onset sets, roles, density, modal frames, ornament, walks, and search |

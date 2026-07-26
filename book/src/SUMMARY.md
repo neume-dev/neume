@@ -133,6 +133,7 @@
 - [Foreign-language bridges](reference/foreign-languages.md)
 - [File formats](reference/file-formats.md)
 - [Project file (`.neume-project`)](reference/project-format.md)
+- [Release artifacts](reference/release-artifacts.md)
 - [Device profiles](reference/device-profiles.md)
 - [Crate map](reference/crate-map.md)
 - [Generative music surfaces](reference/generative-surfaces.md)
