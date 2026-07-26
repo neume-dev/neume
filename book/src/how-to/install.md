@@ -27,6 +27,59 @@ minutes on a recent workstation.
 
 Subsequent builds are incremental.
 
+## Install a prerelease binary archive
+
+GitHub Release archives are the canonical binary distribution for the `neume`
+CLI and `neume-tui`. Crates.io packages are library artifacts, not the
+canonical application installer.
+
+Choose the archive whose target matches your machine:
+
+| Platform | Archive target |
+| --- | --- |
+| Linux on x86-64 | `x86_64-unknown-linux-gnu` |
+| macOS on Intel | `x86_64-apple-darwin` |
+| macOS on Apple silicon | `aarch64-apple-darwin` |
+| Windows on x86-64 | `x86_64-pc-windows-msvc` |
+
+Download both the archive and its adjacent `.sha256` file from the GitHub
+Release. Verify it before extracting.
+
+On Linux:
+
+```text
+sha256sum --check neume-0.1.0-x86_64-unknown-linux-gnu.tar.gz.sha256
+tar -xzf neume-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+install neume-0.1.0-x86_64-unknown-linux-gnu/bin/neume ~/.local/bin/
+install neume-0.1.0-x86_64-unknown-linux-gnu/bin/neume-tui ~/.local/bin/
+```
+
+On macOS:
+
+```text
+shasum -a 256 -c neume-0.1.0-aarch64-apple-darwin.tar.gz.sha256
+tar -xzf neume-0.1.0-aarch64-apple-darwin.tar.gz
+install neume-0.1.0-aarch64-apple-darwin/bin/neume ~/.local/bin/
+install neume-0.1.0-aarch64-apple-darwin/bin/neume-tui ~/.local/bin/
+```
+
+Use the Intel target name instead on an Intel Mac.
+
+On Windows, compare the displayed digest with the contents of the downloaded
+`.sha256` file, then expand the archive:
+
+```powershell
+Get-FileHash -Algorithm SHA256 neume-0.1.0-x86_64-pc-windows-msvc.zip
+Expand-Archive neume-0.1.0-x86_64-pc-windows-msvc.zip
+```
+
+Add the extracted `bin` directory to `PATH`. Finally, verify both applications:
+
+```text
+neume --version
+neume-tui --version
+```
+
 ## Shell completions and manual pages
 
 After installing the `neume` binary, generate completions for your shell on
