@@ -1,7 +1,7 @@
 # Why Panproto?
 
 Neume needs structural interchange for schema validation, history, views,
-migration during prerelease development, model checking, and graph queries.
+schema evolution of internal data, model checking, and graph queries.
 Panproto supplies that machinery. It is an interchange boundary, not Neume's
 in-process musical carrier and never an audio-thread representation.
 
@@ -76,8 +76,9 @@ families for:
 - diagrams, entities, relations, and typed extension payloads;
 - regions and every implemented support form; and
 - analyses, overlays, provenance, status, and analysis realization requests;
-- package contracts, registry/model/component projections, parameters, and
-  evidence;
+- package and registry projections, including component signatures,
+  requirements, diagnostic guidance, model dependencies, evidence
+  fingerprints, sources, and modeling limits;
 - typed transform sorts, signatures, expressions, terms, and traces; and
 - realization policy, rejection, correspondence, request, derivation, trace,
   assignment, and result carriers.
@@ -182,15 +183,15 @@ The conclusion depends on the carrier:
 
 The model report and scope must travel with any registration claim.
 
-### Migration during prerelease development
+### Schema evolution before release
 
-Panproto migration tools may support a one-time repository rewrite when a
-schema changes. Neume has not been released, so this does not justify shipping
-permanent old-schema readers, compatibility schemas, or source-modernization
-commands.
+Panproto migration tools can rewrite internal structural fixtures or history
+when a schema changes. Neume has not been released, so a superseded schema is
+replaced outright. The workspace does not ship permanent old-schema readers,
+compatibility schemas, or source-modernization commands.
 
-The rewrite is complete only when repository data uses the new schema and the
-old path is deleted.
+An internal rewrite is complete only when repository data uses the new schema
+and the old path is deleted.
 
 ### Olog and graph queries
 
@@ -275,7 +276,8 @@ They do not show that:
 - every Panproto consumer has moved behind `neume-panproto`;
 - every alternate language view is a lawful lens;
 - every history merge is musically desirable;
-- transform or realization evaluation is implemented; or
+- transform or realization evaluation obeys laws merely because its carriers
+  round-trip; or
 - protocol validation proves cultural claims.
 
 ## See also
