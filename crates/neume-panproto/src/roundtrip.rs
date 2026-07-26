@@ -4,14 +4,16 @@
 //! canonical schema bundle and a machine-readable coverage inventory so
 //! workspace-level conformance tests do not invent a second representation.
 
-use neume_structure::{MusicalContext, MusicalDiagram, MusicalRegion};
+use neume_structure::{AnalysisOverlay, ModelRef, MusicalContext, MusicalDiagram, MusicalRegion};
 use panproto_schema::Schema;
 
 use crate::{
     AnalysisCodec, ContextBridgeError, DiagramCodec, IdentityBridgeError, PanprotoIdentity,
-    RegionCodec, analysis_schema, context_schema, decode_identity, diagram_schema, encode_identity,
-    identity_schema, region_schema, validate_analysis_schema, validate_context_schema,
-    validate_diagram_schema, validate_identity_schema, validate_region_schema,
+    RealizationCodec, RealizeBridgeError, RegionCodec, TransformBridgeError, TransformCodec,
+    analysis_schema, context_schema, decode_identity, diagram_schema, encode_identity,
+    identity_schema, realization_schema, region_schema, transform_schema, validate_analysis_schema,
+    validate_context_schema, validate_diagram_schema, validate_identity_schema,
+    validate_realization_schema, validate_region_schema, validate_transform_schema,
 };
 
 /// How a public structural carrier participates in canonical conformance.
@@ -71,7 +73,8 @@ const fn leaf(carrier: &'static str, family: &'static str) -> StructuralCoverage
 }
 
 /// Canonical coverage inventory for every structural carrier currently owned
-/// by the identity, context, diagram, region, and analysis bridges.
+/// by the identity, context, diagram, region, analysis, transform, and
+/// realization bridges.
 ///
 /// This list is deliberately data rather than prose. Conformance tooling can
 /// require each newly exported semantic carrier to be added as round-tripped,
@@ -401,6 +404,188 @@ pub const STRUCTURAL_COVERAGE: &[StructuralCoverage] = &[
         "analysis",
         UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
     ),
+    covered(
+        "TransformSortName",
+        "transform",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "TransformName",
+        "transform",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "FocusName",
+        "transform",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "IterationLawName",
+        "transform",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "TransformSortRef",
+        "transform",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "TransformSort",
+        "transform",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "TransformClass",
+        "transform",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "TransformProfile",
+        "transform",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "CategoryArrowDeclaration",
+        "transform",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "FocusRegistration",
+        "transform",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    leaf("FocusLaw", "transform"),
+    covered(
+        "IterationDeclaration",
+        "transform",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "TransformSignature",
+        "transform",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "StochasticBinding",
+        "transform",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "TransformExpression",
+        "transform",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    covered(
+        "TransformTerm",
+        "transform",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    covered(
+        "TransformTraceStep",
+        "transform",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    covered(
+        "HardConstraintKind",
+        "realize",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "SoftPolicyKind",
+        "realize",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "AssignmentRole",
+        "realize",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "StructuralOperation",
+        "realize",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "ExactQuantity",
+        "realize",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "ExactCost",
+        "realize",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "ConstraintViolation",
+        "realize",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    covered(
+        "TieBreakDiagnostic",
+        "realize",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    covered(
+        "RejectedCandidate",
+        "realize",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    covered(
+        "HardConstraint",
+        "realize",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    covered(
+        "SoftPolicyTerm",
+        "realize",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    covered(
+        "RealizationPolicy",
+        "realize",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    covered(
+        "StructuralProvenance",
+        "realize",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    covered(
+        "CorrespondenceBranch",
+        "realize",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    covered(
+        "CorrespondenceRecord",
+        "realize",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    covered(
+        "RealizationRequest",
+        "realize",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    covered(
+        "DerivationStep",
+        "realize",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    covered(
+        "ConcreteEntityTrace",
+        "realize",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "EntityAssignment",
+        "realize",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    covered(
+        "RealizationResult",
+        "realize",
+        UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
+    ),
+    leaf("StructuralChange", "realize"),
 ];
 
 /// Return the canonical machine-readable coverage inventory.
@@ -417,6 +602,8 @@ pub struct StructuralRoundTripHarness {
     diagram: Schema,
     region: Schema,
     analysis: Schema,
+    transform: Schema,
+    realization: Schema,
 }
 
 /// Failure to build or validate the canonical schema bundle.
@@ -441,17 +628,25 @@ impl StructuralRoundTripHarness {
         let diagram = diagram_schema().map_err(|error| harness_error("diagram", error))?;
         let region = region_schema().map_err(|error| harness_error("region", error))?;
         let analysis = analysis_schema().map_err(|error| harness_error("analysis", error))?;
+        let transform = transform_schema().map_err(|error| harness_error("transform", error))?;
+        let realization =
+            realization_schema().map_err(|error| harness_error("realization", error))?;
         validate_identity_schema(&identity).map_err(|error| harness_error("identity", error))?;
         validate_context_schema(&context).map_err(|error| harness_error("context", error))?;
         validate_diagram_schema(&diagram).map_err(|error| harness_error("diagram", error))?;
         validate_region_schema(&region).map_err(|error| harness_error("region", error))?;
         validate_analysis_schema(&analysis).map_err(|error| harness_error("analysis", error))?;
+        validate_transform_schema(&transform).map_err(|error| harness_error("transform", error))?;
+        validate_realization_schema(&realization)
+            .map_err(|error| harness_error("realization", error))?;
         Ok(Self {
             identity,
             context,
             diagram,
             region,
             analysis,
+            transform,
+            realization,
         })
     }
 
@@ -483,6 +678,50 @@ impl StructuralRoundTripHarness {
     #[must_use]
     pub const fn analysis_schema(&self) -> &Schema {
         &self.analysis
+    }
+
+    /// Canonical transform schema.
+    #[must_use]
+    pub const fn transform_schema(&self) -> &Schema {
+        &self.transform
+    }
+
+    /// Canonical realization schema.
+    #[must_use]
+    pub const fn realization_schema(&self) -> &Schema {
+        &self.realization
+    }
+
+    /// Bind qualified model references to the canonical transform schema.
+    pub fn transforms<'a>(
+        &'a self,
+        models: &'a [ModelRef],
+    ) -> Result<TransformCodec<'a>, TransformBridgeError> {
+        TransformCodec::new(&self.transform, models)
+    }
+
+    /// Bind realization decoding to its existing analysis, transform, and
+    /// diagram subjects.
+    #[allow(clippy::too_many_arguments)]
+    pub fn realizations<'a>(
+        &'a self,
+        context: &'a MusicalContext,
+        abstract_diagram: &'a MusicalDiagram,
+        region: &'a MusicalRegion,
+        overlay: &'a AnalysisOverlay,
+        models: &'a [ModelRef],
+    ) -> Result<RealizationCodec<'a>, RealizeBridgeError> {
+        RealizationCodec::new(
+            &self.realization,
+            &self.analysis,
+            &self.transform,
+            &self.diagram,
+            context,
+            abstract_diagram,
+            region,
+            overlay,
+            models,
+        )
     }
 
     /// Round-trip one typed identity without erasing its wrapper.

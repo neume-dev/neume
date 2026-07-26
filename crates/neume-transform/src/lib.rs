@@ -119,6 +119,24 @@ impl IterationDeclaration {
     pub const fn name(&self) -> &IterationLawName {
         &self.name
     }
+
+    /// Return the stored registry model key.
+    #[must_use]
+    pub const fn registry_model_key(&self) -> &StableKey {
+        &self.certified_model
+    }
+
+    /// Return the declared identity operation.
+    #[must_use]
+    pub const fn identity(&self) -> &TransformName {
+        &self.identity
+    }
+
+    /// Return the declared associative combination operation.
+    #[must_use]
+    pub const fn combine(&self) -> &TransformName {
+        &self.combine
+    }
 }
 
 impl Serialize for IterationDeclaration {
@@ -302,6 +320,12 @@ impl FocusRegistration {
         &self.complement
     }
 
+    /// Return the stored registry model key.
+    #[must_use]
+    pub const fn registry_model_key(&self) -> &StableKey {
+        &self.certified_model
+    }
+
     /// Return the complete law contract.
     #[must_use]
     pub const fn laws(&self) -> [FocusLaw; 4] {
@@ -467,7 +491,12 @@ impl CategoryArrowDeclaration {
         }
     }
 
-    const fn from_stored_key(certified_model: StableKey) -> Self {
+    /// Reconstruct a structural registry reference from its stable key.
+    ///
+    /// A host must resolve the key to a current [`RegistryReadyModel`] before
+    /// evaluating the transform.
+    #[must_use]
+    pub const fn from_registry_key(certified_model: StableKey) -> Self {
         Self { certified_model }
     }
 
@@ -494,7 +523,7 @@ impl<'de> Deserialize<'de> for CategoryArrowDeclaration {
     {
         let value = String::deserialize(deserializer)?;
         StableKey::new(value)
-            .map(Self::from_stored_key)
+            .map(Self::from_registry_key)
             .map_err(serde::de::Error::custom)
     }
 }

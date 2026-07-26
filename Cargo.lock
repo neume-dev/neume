@@ -2090,8 +2090,12 @@ dependencies = [
 name = "neume-panproto"
 version = "0.1.0"
 dependencies = [
+ "neume-cat",
  "neume-core",
+ "neume-realize",
+ "neume-stoch",
  "neume-structure",
+ "neume-transform",
  "panproto-gat",
  "panproto-schema",
  "serde_json",

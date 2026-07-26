@@ -185,6 +185,10 @@ fn coverage_inventory_is_unique_explicit_and_machine_readable() {
             | CoverageClass::IntentionallyLeafOnly
             | CoverageClass::NotYetBridged
     )));
+    assert!(inventory.iter().all(|entry| {
+        !matches!(entry.family, "transform" | "realize")
+            || entry.class != CoverageClass::NotYetBridged
+    }));
     let names = inventory
         .iter()
         .map(|entry| entry.carrier)
@@ -200,6 +204,10 @@ fn coverage_inventory_is_unique_explicit_and_machine_readable() {
         "AnalysisSpec",
         "AnalysisOverlay",
         "AnalysisRealizationRequest",
+        "TransformTerm",
+        "TransformTraceStep",
+        "RealizationRequest",
+        "RealizationResult",
     ] {
         assert!(names.contains(required), "missing coverage for {required}");
     }

@@ -833,7 +833,7 @@ pub fn decode_model_requirements(
     checked(schema, || decode_requirements_value(value))
 }
 
-fn decode_requirements_value(
+pub(crate) fn decode_requirements_value(
     value: &ModelValue,
 ) -> Result<ModelContextRequirements, ContextBridgeError> {
     require_record(
@@ -1271,7 +1271,9 @@ pub fn decode_seed_path(
     checked(schema, || decode_seed_value(value))
 }
 
-fn decode_seed_value(value: &ModelValue) -> Result<DeterministicSeedPath, ContextBridgeError> {
+pub(crate) fn decode_seed_value(
+    value: &ModelValue,
+) -> Result<DeterministicSeedPath, ContextBridgeError> {
     require_record(value, &["root", "segments"], "seed_path")?;
     let mut path = DeterministicSeedPath::root(u64_value(field(value, "root")?, "seed root")?);
     for segment in list(field(value, "segments")?, "seed segments")? {

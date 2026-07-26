@@ -11,8 +11,10 @@ mod analysis;
 mod context;
 mod diagram;
 mod identity;
+mod realize;
 mod region;
 mod roundtrip;
+mod transform;
 
 pub use analysis::{
     AnalysisBridgeError, AnalysisCodec, analysis_protocol, analysis_schema, decode_analysis,
@@ -49,6 +51,21 @@ pub use identity::{
     IdentityBridgeError, IdentityKind, PanprotoIdentity, decode_identity, encode_identity,
     identity_protocol, identity_schema, validate_identity_schema,
 };
+pub use realize::{
+    CorrespondenceCodec, RealizationCodec, RealizeBridgeError, decode_assignment_role,
+    decode_concrete_entity_trace, decode_constraint_violation, decode_correspondence_branch,
+    decode_derivation_step, decode_entity_assignment, decode_exact_cost, decode_exact_quantity,
+    decode_hard_constraint, decode_hard_constraint_kind, decode_realization_policy,
+    decode_rejected_candidate, decode_soft_policy_kind, decode_soft_policy_term,
+    decode_structural_operation, decode_structural_provenance, decode_tie_break_diagnostic,
+    encode_assignment_role, encode_concrete_entity_trace, encode_constraint_violation,
+    encode_correspondence_branch, encode_derivation_step, encode_entity_assignment,
+    encode_exact_cost, encode_exact_quantity, encode_hard_constraint, encode_hard_constraint_kind,
+    encode_realization_policy, encode_rejected_candidate, encode_soft_policy_kind,
+    encode_soft_policy_term, encode_structural_operation, encode_structural_provenance,
+    encode_tie_break_diagnostic, realization_protocol, realization_schema,
+    validate_realization_schema,
+};
 pub use region::{
     RegionBridgeError, RegionCodec, decode_cycle_form, decode_cyclic_support,
     decode_disjoint_support, decode_finite_interval, decode_hierarchy_node, decode_live_horizon,
@@ -61,4 +78,9 @@ pub use roundtrip::{
     CoverageClass, STRUCTURAL_COVERAGE, StructuralCoverage, StructuralHarnessError,
     StructuralRoundTripHarness, UnknownExtensionBehavior, round_trip_context,
     structural_coverage_inventory,
+};
+pub use transform::{
+    TransformBridgeError, TransformCodec, decode_transform_sort, decode_transform_term,
+    encode_transform_signature, encode_transform_sort, encode_transform_term,
+    encode_transform_trace_step, transform_protocol, transform_schema, validate_transform_schema,
 };

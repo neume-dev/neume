@@ -905,7 +905,9 @@ pub fn decode_provenance_source(
     checked(schema, || provenance_source_value(value))
 }
 
-fn provenance_source_value(value: &ModelValue) -> Result<ProvenanceSource, AnalysisBridgeError> {
+pub(crate) fn provenance_source_value(
+    value: &ModelValue,
+) -> Result<ProvenanceSource, AnalysisBridgeError> {
     require_record(value, &["reference", "span"], "provenance source")?;
     let reference = source_reference_value(field(value, "reference")?)?;
     match field(value, "span")? {

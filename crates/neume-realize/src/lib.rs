@@ -239,6 +239,24 @@ impl TieBreakDiagnostic {
             outcome,
         }
     }
+
+    /// Return the deterministic policy rule that broke the tie.
+    #[must_use]
+    pub const fn rule(&self) -> &SoftPolicyKind {
+        &self.rule
+    }
+
+    /// Return the structurally described candidate used for comparison.
+    #[must_use]
+    pub const fn compared_candidate(&self) -> &ExtensionPayload {
+        &self.compared_candidate
+    }
+
+    /// Return the typed comparison outcome.
+    #[must_use]
+    pub const fn outcome(&self) -> &ExtensionPayload {
+        &self.outcome
+    }
 }
 
 /// Evidence for a candidate excluded by hard constraints.
@@ -1045,6 +1063,12 @@ impl RealizationRequest {
         &self.seed_path
     }
 
+    /// Return immutable request provenance.
+    #[must_use]
+    pub const fn provenance(&self) -> &StructuralProvenance {
+        &self.provenance
+    }
+
     /// Report semantic edits between requests.
     #[must_use]
     pub fn structural_diff(&self, other: &Self) -> Vec<StructuralChange> {
@@ -1189,6 +1213,24 @@ impl DerivationStep {
     pub fn inputs(&self) -> &[DerivationNodeId] {
         &self.inputs
     }
+
+    /// Return the realization request this node derives.
+    #[must_use]
+    pub const fn request_id(&self) -> RealizationId {
+        self.request_id
+    }
+
+    /// Return typed decisions made at this derivation node.
+    #[must_use]
+    pub const fn decisions(&self) -> &ExtensionPayload {
+        &self.decisions
+    }
+
+    /// Return immutable derivation provenance.
+    #[must_use]
+    pub const fn provenance(&self) -> &StructuralProvenance {
+        &self.provenance
+    }
 }
 
 impl From<DerivationStep> for DerivationWire {
@@ -1292,6 +1334,24 @@ impl ConcreteEntityTrace {
     #[must_use]
     pub fn abstract_sources(&self) -> &[EntityId] {
         &self.abstract_sources
+    }
+
+    /// Return the correspondence that relates this entity to its origins.
+    #[must_use]
+    pub const fn correspondence_id(&self) -> CorrespondenceId {
+        self.correspondence_id
+    }
+
+    /// Return the derivation node that introduced this entity.
+    #[must_use]
+    pub const fn derivation_node_id(&self) -> DerivationNodeId {
+        self.derivation_node_id
+    }
+
+    /// Return the transform trace step that produced this entity.
+    #[must_use]
+    pub const fn transform_step_id(&self) -> TransformStepId {
+        self.transform_step_id
     }
 }
 
@@ -1447,10 +1507,78 @@ impl RealizationResult {
         })
     }
 
+    /// Reconstruct a serialized result and validate its complete evidence graph.
+    ///
+    /// This is the structural-boundary counterpart to [`Self::new`]: callers
+    /// provide the stored request identity directly when decoding immutable
+    /// evidence, while all canonical ordering, referential-integrity, and
+    /// content-derived identity checks remain enforced.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_stored_parts(
+        stored_id: RealizationId,
+        request_id: RealizationId,
+        concrete: MusicalDiagram,
+        correspondence: CorrespondenceRecord,
+        derivation: impl Into<Vec<DerivationStep>>,
+        traces: impl Into<Vec<ConcreteEntityTrace>>,
+        assignments: impl Into<Vec<EntityAssignment>>,
+        cost: ExactCost,
+        tie_break_diagnostics: impl Into<Vec<TieBreakDiagnostic>>,
+        provenance: StructuralProvenance,
+    ) -> Result<Self, RealizationError> {
+        if correspondence.target_diagram_id != concrete.id() {
+            return Err(RealizationError::CorrespondenceDiagramMismatch);
+        }
+        let derivation = canonical_derivation(derivation.into())?;
+        let traces = canonical_traces(traces.into())?;
+        let assignments = canonical_assignments(assignments.into())?;
+        let tie_break_diagnostics = tie_break_diagnostics.into();
+        validate_serialized_result(
+            request_id,
+            &concrete,
+            &correspondence,
+            &derivation,
+            &traces,
+            &assignments,
+        )?;
+        let id = derive_result_id(
+            request_id,
+            concrete.id(),
+            correspondence.id,
+            &derivation,
+            &traces,
+            &assignments,
+            &cost,
+            &tie_break_diagnostics,
+            &provenance,
+        );
+        if id != stored_id {
+            return Err(RealizationError::StoredIdentityMismatch { kind: "result" });
+        }
+        Ok(Self {
+            id,
+            request_id,
+            concrete,
+            correspondence,
+            derivation,
+            traces,
+            assignments,
+            cost,
+            tie_break_diagnostics,
+            provenance,
+        })
+    }
+
     /// Return result identity.
     #[must_use]
     pub const fn id(&self) -> RealizationId {
         self.id
+    }
+
+    /// Return the realization request this result satisfies.
+    #[must_use]
+    pub const fn request_id(&self) -> RealizationId {
+        self.request_id
     }
 
     /// Return concrete diagram.
