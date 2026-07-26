@@ -98,9 +98,19 @@ impl std::fmt::Display for LoadDiagnostic {
 
 impl std::error::Error for LoadDiagnostic {}
 
+/// Read the source text of a `.neu` file from disk.
+///
+/// Keeping file I/O separate from semantic loading lets editor hosts
+/// install a malformed, mid-edit document in their text buffer before
+/// reporting its parse diagnostic. The last valid program can then keep
+/// running while the author repairs the source.
+pub fn read_source_file(path: &Path) -> Result<String, anyhow::Error> {
+    Ok(std::fs::read_to_string(path)?)
+}
+
 /// Read a `.neu` file from disk and run [`load_source`] on it.
 pub fn load_file(path: &Path) -> Result<LoadedProgram, anyhow::Error> {
-    let source = std::fs::read_to_string(path)?;
+    let source = read_source_file(path)?;
     load_source(&path.to_string_lossy(), &source)
 }
 

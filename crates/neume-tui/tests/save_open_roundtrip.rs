@@ -44,6 +44,27 @@ fn open_nonexistent_path_surfaces_error_no_panic() {
 }
 
 #[test]
+fn open_malformed_file_keeps_source_editable_and_last_good_program_active() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("partial.neu");
+    let partial = "voice kick on drums = \"bd ~\"\nvoice snare on drums = \"";
+    std::fs::write(&path, partial).unwrap();
+
+    let mut h = E2eApp::new(120, 40);
+    h.load_source(SAMPLE_SRC);
+    let last_good_program = h.app_mut().loaded.as_ref().unwrap().program.clone();
+
+    assert!(h.app_mut().open(&path).is_err());
+    assert_eq!(h.app_mut().current_source(), partial);
+    assert_eq!(h.app_mut().path.as_deref(), Some(path.as_path()));
+    assert!(h.app_mut().source_diagnostic.is_some());
+    assert!(std::sync::Arc::ptr_eq(
+        &h.app_mut().loaded.as_ref().unwrap().program,
+        &last_good_program,
+    ));
+}
+
+#[test]
 fn save_without_path_uses_loaded_buffer_path() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("p.neu");

@@ -250,17 +250,7 @@ fn app_reparse_populates_voice_spans_and_voice_event_spans() {
     assert_eq!(kick_event_spans.len(), 2);
 }
 
-// Tree-sitter recovery for the unterminated-string input below is
-// observed to trigger pathological memory growth somewhere on the
-// `load_source` -> `neume_dsl::parse` -> `neume_dsl::schedule`
-// path; the same input is fast through the standalone
-// `neume_dsl::voice_spans::voice_spans` walker (covered by
-// `voice_spans::tests::partial_input_during_editing_still_returns_completed_voices`).
-// The two `App`-level reparse scenarios are otherwise covered by
-// `app_reparse_populates_voice_spans_and_voice_event_spans` and
-// `app_reparse_clears_spans_when_source_replaced_with_a_non_voice_program`.
 #[test]
-#[ignore = "neume_dsl pipeline allocates pathologically on the unterminated-string recovery; separate bug, unrelated to panproto"]
 fn app_reparse_handles_mid_edit_partial_syntax() {
     // User opened a buffer with one complete voice and is mid-typing
     // a second. `reparse()` should not panic, should populate spans
@@ -268,13 +258,21 @@ fn app_reparse_handles_mid_edit_partial_syntax() {
     // tree-sitter walker), and may error from the schedule step.
     // Both `load_buffer` and `reparse` return errors on partial
     // syntax; both must be tolerated.
+    let complete = "voice kick on drums = \"bd ~\"\n";
     let src = "voice kick on drums = \"bd ~\"\nvoice snare on drums = \"";
     let mut app = App::new();
-    // `load_buffer` may reject partial syntax; that's expected. The
-    // span tables are populated by `reparse`, which we call below
-    // regardless.
-    let _ = app.load_buffer("partial.neu", src);
-    let _ = app.reparse();
+    app.load_buffer("partial.neu", complete).unwrap();
+    let last_good_program = app.loaded.as_ref().unwrap().program.clone();
+    // Semantic loading rejects partial syntax, but the editor still
+    // installs the document and its recovery spans. The last valid
+    // program (if any) remains independent of this source state.
+    assert!(app.load_buffer("partial.neu", src).is_err());
+    assert_eq!(app.current_source(), src);
+    assert!(std::sync::Arc::ptr_eq(
+        &app.loaded.as_ref().unwrap().program,
+        &last_good_program,
+    ));
+    assert!(app.reparse().is_err());
     // Tree-sitter's error-recovery walker still surfaces the kick
     // voice declaration even when subsequent input is malformed.
     assert!(
@@ -282,6 +280,14 @@ fn app_reparse_handles_mid_edit_partial_syntax() {
         "kick voice should survive partial-syntax recovery; got {:?}",
         app.voice_spans,
     );
+    assert!(
+        app.source_diagnostic.is_some(),
+        "the malformed current source should retain a structured diagnostic",
+    );
+    assert!(std::sync::Arc::ptr_eq(
+        &app.loaded.as_ref().unwrap().program,
+        &last_good_program,
+    ));
 }
 
 #[test]

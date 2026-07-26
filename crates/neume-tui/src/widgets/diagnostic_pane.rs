@@ -27,8 +27,12 @@ use neume_dsl::diagnostic::{Diagnostic, Severity};
 use crate::app::App;
 use crate::theme::Role;
 
-/// Render the diagnostic overlay if the loaded program has one.
+/// Render the diagnostic overlay for the current source or loaded program.
 pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
+    if let Some(diag) = app.source_diagnostic.as_ref() {
+        draw_source_diagnostic(frame, area, app, diag);
+        return;
+    }
     let Some(loaded) = app.loaded.as_ref() else {
         return;
     };
@@ -261,6 +265,26 @@ mod tests {
         let s = rendered(&app, 120, 40);
         assert!(s.contains("error["));
         assert!(s.contains("scratch.neu"));
+    }
+
+    #[test]
+    fn renders_parse_diagnostic_while_last_good_program_remains_loaded() {
+        let mut app = App::new();
+        app.load_buffer("scratch.neu", "voice kick on drums = \"bd\"\n")
+            .unwrap();
+        let last_good_program = app.loaded.as_ref().unwrap().program.clone();
+
+        let malformed = "voice kick on drums = \"bd\"\nvoice snare on drums = \"";
+        assert!(app.load_buffer("scratch.neu", malformed).is_err());
+        assert!(app.source_diagnostic.is_some());
+        assert!(std::sync::Arc::ptr_eq(
+            &app.loaded.as_ref().unwrap().program,
+            &last_good_program,
+        ));
+
+        let rendered = rendered(&app, 120, 40);
+        assert!(rendered.contains("error[E_PARSE]"));
+        assert!(rendered.contains("scratch.neu"));
     }
 
     #[test]

@@ -23,7 +23,7 @@ use ratatui::Terminal;
 use ratatui::backend::Backend;
 use tui_textarea::{Input, TextArea};
 
-use crate::bridge::dsl::{LoadedProgram, load_file, load_source, reload};
+use crate::bridge::dsl::{LoadDiagnostic, LoadedProgram, load_source, read_source_file};
 use crate::bridge::live::{
     Command, CommandClass, CommandRx, CommandTx, channel, classify_command, command_label,
     session_and_plugins_from_program, session_from_program, try_send,
@@ -143,6 +143,12 @@ pub struct App {
     pub path: Option<PathBuf>,
     /// Loaded program (parsed + scheduled) the snapshot mirrors.
     pub loaded: Option<LoadedProgram>,
+    /// Parse diagnostic for the current editor source when it could not
+    /// produce a [`LoadedProgram`]. This is separate from
+    /// [`Self::loaded`] so a last-known-good program and runtime can
+    /// remain active while the author repairs a temporarily malformed
+    /// buffer.
+    pub source_diagnostic: Option<neume_dsl::diagnostic::Diagnostic>,
     /// Snapshot rendered each frame.
     pub snapshot: Snapshot,
     /// Composition mode state.
@@ -358,6 +364,7 @@ impl App {
             source,
             path: None,
             loaded: None,
+            source_diagnostic: None,
             snapshot: Snapshot::default(),
             composition: CompositionMode::new(),
             structure_view: StructureViewState::default(),
@@ -984,22 +991,77 @@ impl App {
     /// status line rather than panicking.
     pub fn open(&mut self, path: impl AsRef<Path>) -> Result<(), AppError> {
         let path = path.as_ref().to_path_buf();
-        let loaded = load_file(&path)?;
+        let source = read_source_file(&path)?;
+        self.install_source_buffer(Some(path.clone()), &source);
+        let loaded = match load_source(&path.to_string_lossy(), &source) {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                self.capture_source_diagnostic(&error);
+                return Err(AppError::Bridge(error));
+            }
+        };
         self.set_loaded(Some(path), loaded);
         Ok(())
     }
 
     /// Replace the in-memory program with the one loaded from `source`.
     pub fn load_buffer(&mut self, label: &str, source: &str) -> Result<(), AppError> {
-        let loaded = load_source(label, source)?;
+        self.install_source_buffer(None, source);
+        let loaded = match load_source(label, source) {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                self.capture_source_diagnostic(&error);
+                return Err(AppError::Bridge(error));
+            }
+        };
         self.set_loaded(None, loaded);
         Ok(())
     }
 
-    fn set_loaded(&mut self, path: Option<PathBuf>, loaded: LoadedProgram) {
-        self.source = TextArea::from(loaded.source.lines().map(str::to_owned).collect::<Vec<_>>());
+    /// Install source text as the active editable document without
+    /// requiring it to parse. This is the editor/semantic boundary:
+    /// source state advances immediately, while [`Self::loaded`] keeps
+    /// representing the last program that compiled successfully.
+    fn install_source_buffer(&mut self, path: Option<PathBuf>, source: &str) {
+        self.source = TextArea::from(source.lines().map(str::to_owned).collect::<Vec<_>>());
         self.ast_scroll = 0;
         self.path = path;
+        self.modified = false;
+        self.refresh_source_spans(source);
+        self.checkpoint_source("load");
+    }
+
+    fn capture_source_diagnostic(&mut self, error: &anyhow::Error) {
+        self.source_diagnostic = error
+            .downcast_ref::<LoadDiagnostic>()
+            .map(|load| load.0.clone());
+        self.show_diagnostic = self.source_diagnostic.is_some();
+    }
+
+    fn refresh_source_spans(&mut self, source: &str) {
+        self.voice_spans = if self.active_language_view == crate::language_view::LanguageView::Neume
+        {
+            neume_dsl::voice_spans::voice_spans(source)
+        } else {
+            neume_foreign::views::voice_spans::extract_voice_spans_for_language(
+                self.active_language_view,
+                source,
+            )
+        };
+        self.voice_event_spans =
+            if self.active_language_view == crate::language_view::LanguageView::Neume {
+                neume_dsl::voice_spans::voice_event_spans(source)
+            } else {
+                neume_foreign::views::voice_spans::extract_voice_event_spans_for_language(
+                    self.active_language_view,
+                    source,
+                )
+            };
+    }
+
+    fn set_loaded(&mut self, path: Option<PathBuf>, loaded: LoadedProgram) {
+        self.install_source_buffer(path, &loaded.source);
+        self.source_diagnostic = None;
         if let Err(error) = self.eval_session.load_program((*loaded.program).clone()) {
             self.snapshot
                 .push_message(format!("eval context: {error}"), true);
@@ -1060,7 +1122,6 @@ impl App {
         self.loaded = Some(loaded);
         // Initial buffer state is itself a checkpoint so the user can
         // `:undo-buffer` all the way back to the as-loaded contents.
-        self.checkpoint_source("load");
         self.start_runtime();
     }
 
@@ -1307,35 +1368,27 @@ impl App {
         // rendering, so we dispatch on `active_language_view`. Native
         // neume uses the tree-sitter `voice_decl`-walker; SC, Csound,
         // and ABC walk their respective marker-carrier vertices.
-        // Views without voice markers return an empty set.
-        self.voice_spans = if self.active_language_view == crate::language_view::LanguageView::Neume
-        {
-            neume_dsl::voice_spans::voice_spans(&source)
-        } else {
-            neume_foreign::views::voice_spans::extract_voice_spans_for_language(
-                self.active_language_view,
-                &source,
-            )
-        };
         // Per-event fine-grained spans: Neume + Tidal both produce
         // them (Tidal via the mini-notation tokens inside
         // each binding's `s "..."` argument). Other foreign views
         // return an empty map and the overlay falls back to the
         // voice-level coarse highlight.
-        self.voice_event_spans =
-            if self.active_language_view == crate::language_view::LanguageView::Neume {
-                neume_dsl::voice_spans::voice_event_spans(&source)
-            } else {
-                neume_foreign::views::voice_spans::extract_voice_event_spans_for_language(
-                    self.active_language_view,
-                    &source,
-                )
-            };
-        let loaded = load_source(&label, &source)?;
+        // Views without voice markers return empty span tables.
+        self.refresh_source_spans(&source);
+        let loaded = match load_source(&label, &source) {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                self.capture_source_diagnostic(&error);
+                return Err(AppError::Bridge(error));
+            }
+        };
+        self.source_diagnostic = None;
         self.loaded = Some(loaded.clone());
         self.snapshot.program = Some(Arc::clone(&loaded.program));
         self.snapshot.schedule = loaded.schedule.as_ref().map(Arc::clone);
         self.snapshot.loaded = Some(loaded.clone());
+        self.show_diagnostic =
+            loaded.diagnostic.is_some() || !loaded.constraint_violations.is_empty();
         let mut runtime_update = None;
         match session_from_program(loaded.program.as_ref(), &label) {
             Ok(session) => {
@@ -1387,14 +1440,11 @@ impl App {
     /// Reload from disk (discarding buffer changes); returns an error
     /// when no file is bound.
     pub fn reload(&mut self) -> Result<(), AppError> {
-        if let Some(loaded) = &self.loaded {
-            let next = reload(loaded)?;
-            let path = self.path.clone();
-            self.set_loaded(path, next);
-            Ok(())
-        } else {
-            Err(AppError::Bridge(anyhow!("no buffer loaded")))
-        }
+        let path = self
+            .path
+            .clone()
+            .ok_or_else(|| AppError::Bridge(anyhow!("no file-bound buffer loaded")))?;
+        self.open(path)
     }
 
     /// Toggle composition / improv.
