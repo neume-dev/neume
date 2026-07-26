@@ -440,7 +440,7 @@ Acceptance:
 
 ## Epic FGN: Foreign-language fidelity
 
-### [ ] FGN-001: Resolve ABC grammar round-trip counterexample
+### [x] FGN-001: Resolve ABC grammar round-trip counterexample
 
 Priority: P1.
 
@@ -451,7 +451,14 @@ Work:
 - Update the evidence corpus and remove the counterexample only after the
   structural round trip passes.
 
-### [ ] FGN-002: Resolve full Tidal grammar round-trip counterexample
+Completion:
+
+- Schema-driven canonical repair preserves ABC beam boundaries.
+- The focused law regression reparses output and compares exact Panproto kind
+  and edge multisets.
+- ABC now carries positive grammar evidence under evidence revision 2.
+
+### [x] FGN-002: Resolve full Tidal grammar round-trip counterexample
 
 Priority: P1.
 
@@ -459,6 +466,14 @@ Work:
 
 - Preserve Haskell apply vertices through parse and pretty emission.
 - Retain exact bounded evidence for the repaired corpus.
+
+Completion:
+
+- Schema-driven canonical repair retains omitted Haskell application
+  functions.
+- The focused law regression reparses full Tidal output and compares exact
+  Panproto kind and edge multisets.
+- Full Tidal now carries positive grammar evidence under evidence revision 3.
 
 ### [ ] FGN-003: Preserve TidalMini complements symmetrically
 
