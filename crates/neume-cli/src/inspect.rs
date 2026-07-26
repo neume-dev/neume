@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand, ValueEnum};
 use neume_realize::{
-    ExactCost, ExactQuantity, GeneratedCandidate, NamedCost, RealizationResult,
-    RealizationSearchResult, StructuralProvenance,
+    ExactCost, ExactQuantity, GeneratedCandidate, NamedCost, RealizationInspection,
+    RealizationResult, RealizationSearchResult, StructuralProvenance,
 };
 use neume_structure::{Analysis, EntityId, ExtensionPayload, MusicalDiagram};
 use neume_transform::{TransformExplanationDetail, TransformExplanationError, TransformTraceIndex};
@@ -76,6 +76,11 @@ pub enum InspectAction {
         after_help = "EXAMPLES:\n  neume inspect provenance result.json\n  neume inspect provenance result.json --entity entity1:..."
     )]
     Provenance(InspectProvenanceArgs),
+    /// Inspect one complete cross-package audition session.
+    #[command(
+        after_help = "EXAMPLES:\n  neume inspect audition realization-inspection.json --detail expanded"
+    )]
+    Audition(InspectFileArgs),
     /// Realize a Neume source file and inspect its retained selected result.
     #[command(
         name = "source-provenance",
@@ -142,12 +147,103 @@ pub fn run_into<W: std::io::Write>(args: &InspectArgs, out: &mut W) -> Result<()
             args.detail,
         )
         .map_err(|error| CliError::Usage(error.to_string()))?,
+        InspectAction::Audition(file) => {
+            render_realization_inspection(&read_json(&file.file)?, args.detail)
+        }
         InspectAction::SourceProvenance(provenance) => {
             render_source_provenance(provenance, args.detail)?
         }
     };
     write!(out, "{rendered}")?;
     Ok(())
+}
+
+/// Render ranked auditions, rejections, edits, freeze state, and provenance.
+#[must_use]
+pub fn render_realization_inspection(
+    inspection: &RealizationInspection,
+    detail: InspectDetail,
+) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "audition positions={} frozen-prefix={} manual-anchors={} plans={}",
+        inspection.requests().len(),
+        inspection.frozen_prefix(),
+        inspection.manual_anchors().len(),
+        inspection.plans().len()
+    );
+    for (position, result) in inspection.finalized().iter().enumerate() {
+        let plan = inspection
+            .plans()
+            .iter()
+            .find(|binding| binding.position() == position)
+            .expect("validated inspection has one plan per position");
+        let _ = writeln!(
+            out,
+            "selected position={} result={} diagram={} plan={} cost={}",
+            position,
+            result.id(),
+            result.concrete().id(),
+            plan.plan_id(),
+            exact_cost(*result.cost())
+        );
+        render_structural_provenance(&mut out, result.provenance(), "selected");
+        for ranked in inspection
+            .ranked_candidates()
+            .iter()
+            .filter(|candidate| candidate.position() == position)
+        {
+            let _ = writeln!(
+                out,
+                "candidate position={} rank={} diagram={} generator={} local-cost={}",
+                position,
+                ranked.rank(),
+                ranked.candidate().concrete().id(),
+                ranked.candidate().generator().as_str(),
+                exact_cost(ranked.local_total())
+            );
+            if detail == InspectDetail::Expanded {
+                for cost in ranked.local_costs() {
+                    render_named_cost(&mut out, "  candidate-cost", cost);
+                }
+            }
+        }
+    }
+    for anchor in inspection.manual_anchors() {
+        let _ = writeln!(
+            out,
+            "manual-anchor position={} abstract={} concrete={}",
+            anchor.position(),
+            anchor.constraint().abstract_entity(),
+            anchor.constraint().concrete_entity()
+        );
+        if detail == InspectDetail::Expanded {
+            render_structural_provenance(&mut out, anchor.provenance(), "  anchor");
+        }
+    }
+    for rejected in inspection.rejected_candidates() {
+        let _ = writeln!(
+            out,
+            "rejected request={} candidate={}",
+            rejected.request_id(),
+            payload(rejected.candidate())
+        );
+        for violation in rejected.violations() {
+            let _ = writeln!(
+                out,
+                "  violation={} entities={:?}{}",
+                violation.constraint().as_str(),
+                violation.entities(),
+                if detail == InspectDetail::Expanded {
+                    format!(" evidence={}", payload(violation.evidence()))
+                } else {
+                    String::new()
+                }
+            );
+        }
+    }
+    out
 }
 
 fn render_source_provenance(

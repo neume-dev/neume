@@ -11,12 +11,13 @@ use neume_realize::{
     CandidateGeneratorRegistry, CandidateTransition, CardinalityEvent, CardinalityOperation,
     ConstraintPatternProjection, ConstraintViolation, CorrespondenceBranch, CorrespondenceRecord,
     ExactCost, ExactQuantity, GeneratedCandidate, GeneratedLayer, HardConstraint,
-    HardConstraintEvaluator, HardConstraintKind, HardConstraintRegistry, LiveRealizationError,
-    LiveRealizer, MaterializationDraft, MaterializationError, MaterializationRegistry,
-    Materializer, MaterializerName, OutputProvenance, OutputReference, ProjectedConstraintPatterns,
-    RealizationAnchor, RealizationEngine, RealizationPolicy, RealizationRequest,
-    RealizationRequestSpec, RealizationResult, RuleSetConstraintAdapter, SoftPolicyEvaluator,
-    SoftPolicyKind, SoftPolicyRegistry, SoftPolicyTerm, StructuralOperation, StructuralProvenance,
+    HardConstraintEvaluator, HardConstraintKind, HardConstraintRegistry, InspectionPlanBinding,
+    LiveRealizationError, LiveRealizer, MaterializationDraft, MaterializationError,
+    MaterializationRegistry, Materializer, MaterializerName, OutputProvenance, OutputReference,
+    ProjectedConstraintPatterns, RealizationAnchor, RealizationEngine, RealizationError,
+    RealizationInspection, RealizationPolicy, RealizationRequest, RealizationRequestSpec,
+    RealizationResult, RuleSetConstraintAdapter, SoftPolicyEvaluator, SoftPolicyKind,
+    SoftPolicyRegistry, SoftPolicyTerm, StructuralOperation, StructuralProvenance,
 };
 use neume_structure::{
     Analysis, AnalysisAuthority, AnalysisFrameRef, AnalysisKind, AnalysisMethod, AnalysisOverlay,
@@ -641,6 +642,16 @@ fn exact_dp_matches_brute_force_and_beats_greedy() {
         candidate_a.concrete().id(),
         "a greedy first-layer choice would choose A and pay 100"
     );
+    let audition = result.finalize_ranked(0, 1, &request_0).unwrap();
+    assert_eq!(audition.concrete().id(), candidate_a.concrete().id());
+    assert_eq!(audition.cost(), &ExactCost::zero());
+    assert!(matches!(
+        result.finalize_ranked(0, 3, &request_0),
+        Err(RealizationError::MissingRankedCandidate {
+            position: 0,
+            rank: 3
+        })
+    ));
     let finalized = result.finalize(0, &request_0).unwrap();
     let finalized_again = result.finalize(0, &request_0).unwrap();
     assert_eq!(finalized.id(), finalized_again.id());
@@ -668,6 +679,34 @@ fn exact_dp_matches_brute_force_and_beats_greedy() {
             .id(),
         plan.id()
     );
+    let finalized_second = result.finalize(1, &request_1).unwrap();
+    let second_plan = materializers
+        .materialize(&materializer_name, &finalized_second)
+        .unwrap();
+    let inspection = RealizationInspection::new(
+        vec![request_0.clone(), request_1.clone()],
+        result.clone(),
+        1,
+        Vec::new(),
+        vec![
+            InspectionPlanBinding::from_plan(0, &plan),
+            InspectionPlanBinding::from_plan(1, &second_plan),
+        ],
+    )
+    .unwrap();
+    assert_eq!(inspection.frozen_prefix(), 1);
+    assert_eq!(inspection.ranked_candidates().len(), 4);
+    assert_eq!(
+        inspection.audition(0, 1).unwrap().concrete().id(),
+        candidate_a.concrete().id()
+    );
+    assert_eq!(
+        inspection.selected_provenance(0),
+        Some(finalized.provenance())
+    );
+    let inspection_json = serde_json::to_vec(&inspection).unwrap();
+    let decoded: RealizationInspection = serde_json::from_slice(&inspection_json).unwrap();
+    assert_eq!(decoded, inspection);
     assert_eq!(
         result,
         realization.realize(&[request_0, request_1]).unwrap(),

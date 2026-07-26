@@ -153,34 +153,37 @@ fn lines(app: &App) -> Vec<Line<'static>> {
             } else {
                 let selected = app.realization_editor.selected();
                 let auditioning = app.realization_editor.auditioning();
-                let mut rows = candidates
-                    .iter()
-                    .enumerate()
-                    .map(|(index, candidate)| {
-                        let quantity = candidate.cost.quantity();
-                        let marker = if auditioning == Some(candidate.result_id) {
-                            "♪"
-                        } else if index == selected {
-                            "▶"
-                        } else {
-                            " "
-                        };
-                        Line::from(vec![
-                            Span::styled(format!("{marker} #{:<2} ", index + 1), active),
-                            Span::styled(short_id(&candidate.result_id), normal),
-                            Span::styled(
-                                format!(
-                                    "  cost {}/{}  {} · {}",
-                                    quantity.numerator(),
-                                    quantity.denominator(),
-                                    candidate.package,
-                                    candidate.operation
-                                ),
-                                dim,
+                let mut rows = Vec::new();
+                if let Some(frozen_prefix) = app.realization_editor.frozen_prefix() {
+                    rows.push(Line::from(Span::styled(
+                        format!("committed prefix: {frozen_prefix} position(s)"),
+                        dim,
+                    )));
+                }
+                rows.extend(candidates.iter().enumerate().map(|(index, candidate)| {
+                    let quantity = candidate.cost.quantity();
+                    let marker = if auditioning == Some(candidate.result_id) {
+                        "♪"
+                    } else if index == selected {
+                        "▶"
+                    } else {
+                        " "
+                    };
+                    Line::from(vec![
+                        Span::styled(format!("{marker} #{:<2} ", index + 1), active),
+                        Span::styled(short_id(&candidate.result_id), normal),
+                        Span::styled(
+                            format!(
+                                "  cost {}/{}  {} · {}",
+                                quantity.numerator(),
+                                quantity.denominator(),
+                                candidate.package,
+                                candidate.operation
                             ),
-                        ])
-                    })
-                    .collect::<Vec<_>>();
+                            dim,
+                        ),
+                    ])
+                }));
                 rows.push(Line::from(Span::styled(
                     format!(
                         "{} provenance-bearing manual anchor(s)",
@@ -188,6 +191,35 @@ fn lines(app: &App) -> Vec<Line<'static>> {
                     ),
                     dim,
                 )));
+                for anchor in app.realization_editor.manual_anchors() {
+                    rows.push(Line::from(Span::styled(
+                        format!(
+                            "  anchor position={} {} -> {} via {}@{}",
+                            anchor.position,
+                            short_id(&anchor.constraint.abstract_entity()),
+                            short_id(&anchor.constraint.concrete_entity()),
+                            anchor.provenance.package().key(),
+                            anchor.provenance.package().version()
+                        ),
+                        dim,
+                    )));
+                }
+                for rejected in app.realization_editor.rejected_candidates() {
+                    let reasons = rejected
+                        .violations()
+                        .iter()
+                        .map(|violation| violation.constraint().as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    rows.push(Line::from(Span::styled(
+                        format!(
+                            "  rejected request={} reasons={}",
+                            short_id(&rejected.request_id()),
+                            reasons
+                        ),
+                        dim,
+                    )));
+                }
                 rows
             }
         }

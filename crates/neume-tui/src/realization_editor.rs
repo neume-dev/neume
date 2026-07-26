@@ -8,7 +8,8 @@
 
 use neume_realize::{
     ExactCost, LiveRealizationError, LiveRealizationHandle, RealizationAnchor, RealizationError,
-    RealizationRequest, RealizationResult, StructuralProvenance,
+    RealizationInspection, RealizationRequest, RealizationResult, RejectedCandidate,
+    StructuralProvenance,
 };
 use neume_structure::{DiagramId, RealizationId};
 
@@ -48,6 +49,8 @@ impl RankedCandidate {
 /// Typed request emitted for a host/materializer to audition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AuditionRequest {
+    /// Zero-based progression position.
+    pub position: usize,
     /// One-based rank shown to the composer.
     pub rank: usize,
     /// Canonical result to materialize.
@@ -132,12 +135,70 @@ pub struct RealizationEditorState {
     auditioning: Option<RealizationId>,
     pending_audition: Option<AuditionRequest>,
     manual_anchors: Vec<ManualAnchor>,
+    inspection: Option<RealizationInspection>,
+    inspection_position: usize,
+    rejected_candidates: Vec<RejectedCandidate>,
 }
 
 impl RealizationEditorState {
     /// Install feasible candidates in deterministic exact-cost order.
     pub fn set_candidates(&mut self, candidates: impl IntoIterator<Item = RankedCandidate>) {
+        self.inspection = None;
+        self.inspection_position = 0;
+        self.rejected_candidates.clear();
         self.candidates = candidates.into_iter().collect();
+        self.sort_candidates();
+    }
+
+    /// Install one complete cross-package inspection at an active position.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if retained ranked evidence cannot be finalized.
+    pub fn install_inspection(
+        &mut self,
+        inspection: RealizationInspection,
+        position: usize,
+    ) -> Result<(), RealizationError> {
+        let request_id = inspection
+            .requests()
+            .get(position)
+            .ok_or(RealizationError::MissingSelectedPosition { position })?
+            .id();
+        self.candidates = inspection
+            .ranked_candidates()
+            .iter()
+            .filter(|candidate| candidate.position() == position)
+            .map(|candidate| {
+                inspection
+                    .audition(position, candidate.rank())
+                    .map(|result| RankedCandidate::from_result(&result))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.rejected_candidates = inspection
+            .rejected_candidates()
+            .iter()
+            .filter(|candidate| candidate.request_id() == request_id)
+            .cloned()
+            .collect();
+        self.manual_anchors = inspection
+            .manual_anchors()
+            .iter()
+            .map(|anchor| {
+                ManualAnchor::new(
+                    anchor.position(),
+                    anchor.constraint().clone(),
+                    anchor.provenance().clone(),
+                )
+            })
+            .collect();
+        self.inspection_position = position;
+        self.inspection = Some(inspection);
+        self.sort_candidates();
+        Ok(())
+    }
+
+    fn sort_candidates(&mut self) {
         self.candidates
             .sort_by_key(|candidate| (candidate.cost, candidate.result_id));
         self.candidates
@@ -185,6 +246,7 @@ impl RealizationEditorState {
     pub fn request_audition(&mut self) -> Option<AuditionRequest> {
         let candidate = self.candidates.get(self.selected)?;
         let request = AuditionRequest {
+            position: self.inspection_position,
             rank: self.selected + 1,
             result_id: candidate.result_id,
             diagram_id: candidate.diagram_id,
@@ -209,6 +271,46 @@ impl RealizationEditorState {
     #[must_use]
     pub fn manual_anchors(&self) -> &[ManualAnchor] {
         &self.manual_anchors
+    }
+
+    /// Hard-rejected candidates for the active inspected position.
+    #[must_use]
+    pub fn rejected_candidates(&self) -> &[RejectedCandidate] {
+        &self.rejected_candidates
+    }
+
+    /// Monotone committed-prefix boundary from the active inspection.
+    #[must_use]
+    pub fn frozen_prefix(&self) -> Option<usize> {
+        self.inspection
+            .as_ref()
+            .map(RealizationInspection::frozen_prefix)
+    }
+
+    /// Resolve an emitted identity request to its complete audition result.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no inspection is installed or the request is stale.
+    pub fn audition_result(
+        &self,
+        request: AuditionRequest,
+    ) -> Result<RealizationResult, RealizationError> {
+        let inspection =
+            self.inspection
+                .as_ref()
+                .ok_or(RealizationError::MissingRankedCandidate {
+                    position: request.position,
+                    rank: request.rank,
+                })?;
+        let result = inspection.audition(request.position, request.rank)?;
+        if result.id() != request.result_id || result.concrete().id() != request.diagram_id {
+            return Err(RealizationError::MissingRankedCandidate {
+                position: request.position,
+                rank: request.rank,
+            });
+        }
+        Ok(result)
     }
 
     /// Add one structural pin and reoptimize only its unfrozen suffix.

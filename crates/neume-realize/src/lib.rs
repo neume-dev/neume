@@ -26,6 +26,7 @@ use neume_transform::{TransformExpression, TransformTerm, TransformTraceStep};
 use serde::{Deserialize, Serialize};
 
 mod engine;
+mod inspection;
 mod live;
 mod materialization_persistence;
 mod materialize;
@@ -35,9 +36,12 @@ pub use engine::{
     CandidateGeneratorRegistry, CandidateInstrumentDemand, CandidateLiftProjection,
     CandidateTransition, ConstraintPatternProjection, ExactPathAlgebra, ExactPathWeight,
     GeneratedCandidate, GeneratedLayer, HardConstraintEvaluator, HardConstraintRegistry, NamedCost,
-    ProjectedConstraintPatterns, ProjectedLift, RealizationEngine, RealizationSearchResult,
-    RuleSetConstraintAdapter, SearchSummary, SelectedCandidate, SelectionDerivation,
-    SoftPolicyEvaluator, SoftPolicyRegistry,
+    ProjectedConstraintPatterns, ProjectedLift, RankedCandidateEvidence, RealizationEngine,
+    RealizationSearchResult, RuleSetConstraintAdapter, SearchSummary, SelectedCandidate,
+    SelectionDerivation, SoftPolicyEvaluator, SoftPolicyRegistry,
+};
+pub use inspection::{
+    InspectionPlanBinding, ManualAnchorEvidence, RealizationInspection, RealizationInspectionError,
 };
 pub use live::{
     CommittedSelection, LiveRealizationError, LiveRealizationHandle, LiveRealizationSnapshot,
@@ -2993,6 +2997,14 @@ pub enum RealizationError {
     MissingSelectedPosition {
         /// Missing zero-based position.
         position: usize,
+    },
+    /// A requested position-local audition rank does not exist.
+    #[error("realization search has no candidate at position {position} with rank {rank}")]
+    MissingRankedCandidate {
+        /// Missing zero-based position.
+        position: usize,
+        /// Missing one-based rank.
+        rank: usize,
     },
     /// A selected candidate was finalized with a different request.
     #[error("selected request {selected} does not match supplied request {supplied}")]

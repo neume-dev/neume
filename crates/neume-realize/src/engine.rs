@@ -1235,7 +1235,46 @@ impl RealizationSearchResult {
                 supplied: request.id(),
             });
         }
-        let candidate = &selected.candidate;
+        self.finalize_candidate(request, &selected.candidate, &selected.local_costs)
+    }
+
+    /// Finalize one locally ranked feasible candidate for audition.
+    ///
+    /// This does not replace the globally selected path. It creates a complete
+    /// provenance-bearing result for a temporary audition through the same
+    /// registered materializer used by the selected result.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the position or one-based rank is absent, the
+    /// request identity differs, or the retained evidence cannot satisfy the
+    /// complete result invariants.
+    pub fn finalize_ranked(
+        &self,
+        position: usize,
+        rank: usize,
+        request: &RealizationRequest,
+    ) -> Result<RealizationResult, RealizationError> {
+        let ranked = self
+            .ranked_candidates
+            .iter()
+            .find(|candidate| candidate.position == position && candidate.rank == rank)
+            .ok_or(RealizationError::MissingRankedCandidate { position, rank })?;
+        if ranked.request_id != request.id() {
+            return Err(RealizationError::SelectedRequestMismatch {
+                selected: ranked.request_id,
+                supplied: request.id(),
+            });
+        }
+        self.finalize_candidate(request, &ranked.candidate, &ranked.local_costs)
+    }
+
+    fn finalize_candidate(
+        &self,
+        request: &RealizationRequest,
+        candidate: &GeneratedCandidate,
+        local_costs: &[NamedCost],
+    ) -> Result<RealizationResult, RealizationError> {
         let trace_step = TransformTraceStep::new(
             request.id(),
             request.abstract_material().scope().context_id(),
@@ -1278,8 +1317,7 @@ impl RealizationSearchResult {
                 )
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let cost = selected
-            .local_costs
+        let cost = local_costs
             .iter()
             .try_fold(ExactCost::zero(), |total, named| {
                 total.checked_add(named.weighted())
