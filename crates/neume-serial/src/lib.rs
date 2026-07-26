@@ -26,6 +26,7 @@ mod analysis;
 mod model;
 mod package;
 mod registry;
+mod views;
 
 pub use analysis::{
     CombinatorialPartner, CombinatorialRelation, SetClassRelation, SetClassRelations,
@@ -39,4 +40,10 @@ pub use package::{
 pub use registry::{
     SerialRegistryError, SerialValue, SeriesTransform, SetTransform,
     register_serial_transform_primitives, series_transform_term, set_transform_term,
+};
+pub use views::{
+    IntervalVectorSummary, SerialProjectionFidelity, SerialSourceIdentities, SerialViewError,
+    SeriesAggregateSummary, SeriesOptic, SeriesProjection, SeriesViewComplement,
+    SeriesViewDocument, SetClassEmbedding, SetClassOptic, SetClassProjection,
+    SetClassViewComplement, SetClassViewDocument,
 };
