@@ -8,11 +8,12 @@ use neume_structure::{AnalysisOverlay, ModelRef, MusicalContext, MusicalDiagram,
 use panproto_schema::Schema;
 
 use crate::{
-    AnalysisCodec, ContextBridgeError, DiagramCodec, IdentityBridgeError, PanprotoIdentity,
-    RealizationCodec, RealizeBridgeError, RegionCodec, TransformBridgeError, TransformCodec,
-    analysis_schema, context_schema, decode_identity, diagram_schema, encode_identity,
-    identity_schema, realization_schema, region_schema, transform_schema, validate_analysis_schema,
-    validate_context_schema, validate_diagram_schema, validate_identity_schema,
+    AnalysisCodec, ContextBridgeError, DiagramCodec, IdentityBridgeError, PackageBridgeError,
+    PackageProjectionCodec, PanprotoIdentity, RealizationCodec, RealizeBridgeError, RegionCodec,
+    TransformBridgeError, TransformCodec, analysis_schema, context_schema, decode_identity,
+    diagram_schema, encode_identity, identity_schema, package_schema, realization_schema,
+    region_schema, transform_schema, validate_analysis_schema, validate_context_schema,
+    validate_diagram_schema, validate_identity_schema, validate_package_schema,
     validate_realization_schema, validate_region_schema, validate_transform_schema,
 };
 
@@ -73,8 +74,8 @@ const fn leaf(carrier: &'static str, family: &'static str) -> StructuralCoverage
 }
 
 /// Canonical coverage inventory for every structural carrier currently owned
-/// by the identity, context, diagram, region, analysis, transform, and
-/// realization bridges.
+/// by the identity, context, diagram, region, analysis, package, transform,
+/// and realization bridges.
 ///
 /// This list is deliberately data rather than prose. Conformance tooling can
 /// require each newly exported semantic carrier to be added as round-tripped,
@@ -427,6 +428,36 @@ pub const STRUCTURAL_COVERAGE: &[StructuralCoverage] = &[
         UnknownExtensionBehavior::PreserveTypedFieldsRejectUnknownVariants,
     ),
     covered(
+        "ModelEvidenceFingerprint",
+        "package",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "ComponentProjection",
+        "package",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "ModelDependencyProjection",
+        "package",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "ModelProjection",
+        "package",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "PackageProjection",
+        "package",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "RegistryProjection",
+        "package",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
         "TransformSortName",
         "transform",
         UnknownExtensionBehavior::NotApplicable,
@@ -624,6 +655,7 @@ pub struct StructuralRoundTripHarness {
     diagram: Schema,
     region: Schema,
     analysis: Schema,
+    package: Schema,
     transform: Schema,
     realization: Schema,
 }
@@ -650,6 +682,7 @@ impl StructuralRoundTripHarness {
         let diagram = diagram_schema().map_err(|error| harness_error("diagram", error))?;
         let region = region_schema().map_err(|error| harness_error("region", error))?;
         let analysis = analysis_schema().map_err(|error| harness_error("analysis", error))?;
+        let package = package_schema().map_err(|error| harness_error("package", error))?;
         let transform = transform_schema().map_err(|error| harness_error("transform", error))?;
         let realization =
             realization_schema().map_err(|error| harness_error("realization", error))?;
@@ -658,6 +691,7 @@ impl StructuralRoundTripHarness {
         validate_diagram_schema(&diagram).map_err(|error| harness_error("diagram", error))?;
         validate_region_schema(&region).map_err(|error| harness_error("region", error))?;
         validate_analysis_schema(&analysis).map_err(|error| harness_error("analysis", error))?;
+        validate_package_schema(&package).map_err(|error| harness_error("package", error))?;
         validate_transform_schema(&transform).map_err(|error| harness_error("transform", error))?;
         validate_realization_schema(&realization)
             .map_err(|error| harness_error("realization", error))?;
@@ -667,6 +701,7 @@ impl StructuralRoundTripHarness {
             diagram,
             region,
             analysis,
+            package,
             transform,
             realization,
         })
@@ -702,6 +737,12 @@ impl StructuralRoundTripHarness {
         &self.analysis
     }
 
+    /// Canonical package/registry projection schema.
+    #[must_use]
+    pub const fn package_schema(&self) -> &Schema {
+        &self.package
+    }
+
     /// Canonical transform schema.
     #[must_use]
     pub const fn transform_schema(&self) -> &Schema {
@@ -720,6 +761,11 @@ impl StructuralRoundTripHarness {
         models: &'a [ModelRef],
     ) -> Result<TransformCodec<'a>, TransformBridgeError> {
         TransformCodec::new(&self.transform, models)
+    }
+
+    /// Bind the canonical package/registry projection schema.
+    pub fn packages(&self) -> Result<PackageProjectionCodec<'_>, PackageBridgeError> {
+        PackageProjectionCodec::new(&self.package)
     }
 
     /// Bind realization decoding to its existing analysis, transform, and

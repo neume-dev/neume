@@ -11,6 +11,7 @@ mod analysis;
 mod context;
 mod diagram;
 mod identity;
+mod package;
 mod realize;
 mod region;
 mod roundtrip;
@@ -52,6 +53,14 @@ pub use diagram::{
 pub use identity::{
     IdentityBridgeError, IdentityKind, PanprotoIdentity, decode_identity, encode_identity,
     identity_protocol, identity_schema, validate_identity_schema,
+};
+pub use package::{
+    PackageBridgeError, PackageProjectionCodec, decode_component_projection,
+    decode_model_dependency_projection, decode_model_evidence_fingerprint, decode_model_projection,
+    decode_package_projection, decode_registry_projection, encode_component_projection,
+    encode_model_dependency_projection, encode_model_evidence_fingerprint, encode_model_projection,
+    encode_package_projection, encode_registry_projection, package_protocol, package_schema,
+    validate_package_schema,
 };
 pub use realize::{
     CorrespondenceCodec, RealizationCodec, RealizeBridgeError, decode_assignment_role,
