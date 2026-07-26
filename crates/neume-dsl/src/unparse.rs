@@ -1317,10 +1317,7 @@ pub fn unparse_stmt(s: &Stmt) -> String {
                 }
                 MacroBody::Controls { rows } => {
                     head.push_str(" controls");
-                    for r in rows {
-                        head.push('\n');
-                        head.push_str(&unparse_macro_control(r));
-                    }
+                    head.push_str(&indent_block(rows.iter().map(unparse_macro_control)));
                     head
                 }
             }
@@ -1830,6 +1827,33 @@ mod tests {
             unparse_stmt(&s),
             "voice kick on drums = \"bd ~\" |> humanize"
         );
+    }
+
+    #[test]
+    fn macro_controls_round_trip_with_canonical_indentation() {
+        let source = "\
+macro brightness 0..1 controls
+    pad.cutoff 0.1..0.9
+    pad.resonance 0.0..0.5
+";
+        let first = crate::parse(source).expect("macro controls fixture parses");
+        let formatted = unparse(&first);
+        assert_eq!(formatted, source);
+
+        let reparsed = crate::parse(&formatted).expect("formatted macro controls reparse");
+        assert_eq!(
+            unparse(&reparsed),
+            formatted,
+            "macro controls formatting must be idempotent"
+        );
+        let Stmt::MacroDecl {
+            body: MacroBody::Controls { rows },
+            ..
+        } = &reparsed.statements[0]
+        else {
+            panic!("formatted fixture must remain a controls macro");
+        };
+        assert_eq!(rows.len(), 2);
     }
 
     #[test]
