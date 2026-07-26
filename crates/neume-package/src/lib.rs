@@ -34,15 +34,18 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod completion;
 mod contract;
 mod evidence;
 mod identity;
 mod registry;
 mod runtime;
 
+pub use completion::{CompletionApplicability, CompletionItem, CompletionQuery, completion_items};
 pub use contract::{
-    ComponentContract, ComponentKind, Documentation, ModelDependency, ModelingLimit, ObjectSort,
-    PackageContract, PackageDependency, Provenance, SourceReference, TheoryDependency, Vocabulary,
+    ComponentContract, ComponentKind, ComponentParameter, Documentation, ModelDependency,
+    ModelingLimit, ObjectSort, PackageContract, PackageDependency, ParameterValueKind, Provenance,
+    SourceReference, TheoryDependency, Vocabulary,
 };
 pub use evidence::{
     FailedModelEvidence, ModelEvidenceFingerprint, ModelEvidenceRequirement,

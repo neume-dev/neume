@@ -73,6 +73,64 @@ impl ComponentKind {
     }
 }
 
+/// Value shape accepted by a public component parameter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParameterValueKind {
+    /// Boolean flag.
+    Boolean,
+    /// Signed integral value.
+    Integer,
+    /// UTF-8 text value.
+    Text,
+    /// Value inhabiting a package-declared sort.
+    Sort(StableKey),
+}
+
+/// Composer-facing metadata for one named component parameter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComponentParameter {
+    /// Stable parameter key as written in structured requests.
+    pub key: StableKey,
+    /// Accepted value shape.
+    pub value_kind: ParameterValueKind,
+    /// Whether the caller must supply the parameter.
+    pub required: bool,
+    /// Human-readable purpose and constraints.
+    pub summary: String,
+}
+
+impl ComponentParameter {
+    /// Construct required parameter metadata.
+    #[must_use]
+    pub fn required(
+        key: StableKey,
+        value_kind: ParameterValueKind,
+        summary: impl Into<String>,
+    ) -> Self {
+        Self {
+            key,
+            value_kind,
+            required: true,
+            summary: summary.into(),
+        }
+    }
+
+    /// Construct optional parameter metadata.
+    #[must_use]
+    pub fn optional(
+        key: StableKey,
+        value_kind: ParameterValueKind,
+        summary: impl Into<String>,
+    ) -> Self {
+        Self {
+            key,
+            value_kind,
+            required: false,
+            summary: summary.into(),
+        }
+    }
+}
+
 /// One object sort introduced by a package vocabulary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObjectSort {
@@ -104,6 +162,8 @@ pub struct ComponentContract {
     pub requires: Vec<StableKey>,
     /// Capabilities supplied by this component.
     pub provides: Vec<StableKey>,
+    /// Typed named parameters exposed to composers and tooling.
+    pub parameters: Vec<ComponentParameter>,
     /// Human-readable contract summary.
     pub summary: String,
 }
@@ -119,6 +179,7 @@ impl ComponentContract {
             output_sort: None,
             requires: Vec::new(),
             provides: Vec::new(),
+            parameters: Vec::new(),
             summary: summary.into(),
         }
     }
@@ -148,6 +209,13 @@ impl ComponentContract {
     #[must_use]
     pub fn providing(mut self, capabilities: impl Into<Vec<StableKey>>) -> Self {
         self.provides = capabilities.into();
+        self
+    }
+
+    /// Declare composer-facing named parameters.
+    #[must_use]
+    pub fn with_parameters(mut self, parameters: impl Into<Vec<ComponentParameter>>) -> Self {
+        self.parameters = parameters.into();
         self
     }
 }

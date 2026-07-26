@@ -12,7 +12,8 @@ use neume_cat::registration::{DeclaredAvailability, RegistryReadyModel};
 use crate::{
     ComponentContract, ComponentError, ComponentImplementation, ComponentKind, ComponentRequest,
     FailedModelEvidence, ModelEvidenceFingerprint, PackageContract, PackageDependency, PackageId,
-    PackageValue, PackageVersion, RegistryId, StableKey, ready_model_fingerprint,
+    PackageValue, PackageVersion, ParameterValueKind, RegistryId, StableKey,
+    ready_model_fingerprint,
 };
 
 /// Complete package implementation submitted to a registry.
@@ -215,6 +216,11 @@ impl RegistrySnapshot {
     #[must_use]
     pub fn package(&self, id: &PackageId) -> Option<&PackageContract> {
         self.packages.get(id).map(|package| &package.contract)
+    }
+
+    /// Iterate installed package contracts in canonical package-id order.
+    pub fn packages(&self) -> impl ExactSizeIterator<Item = &PackageContract> {
+        self.packages.values().map(|package| &package.contract)
     }
 
     /// Find a public component by its open stable key.
@@ -547,6 +553,16 @@ fn validate_component_shape(contract: &PackageContract) -> Result<(), PackageReg
     for (expected, components) in groups {
         for component in components {
             validate_text("component summary", &component.summary)?;
+            let mut parameter_keys = BTreeSet::new();
+            for parameter in &component.parameters {
+                validate_text("component parameter summary", &parameter.summary)?;
+                if !parameter_keys.insert(parameter.key.clone()) {
+                    return Err(PackageRegistryError::DuplicateComponentParameter {
+                        component: component.key.clone(),
+                        parameter: parameter.key.clone(),
+                    });
+                }
+            }
             if component.kind != expected {
                 return Err(PackageRegistryError::ComponentKindMismatch {
                     key: component.key.clone(),
@@ -735,9 +751,17 @@ fn validate_sorts(
         })
         .collect();
     for component in contract.components() {
+        let parameter_sorts = component.parameters.iter().filter_map(|parameter| {
+            if let ParameterValueKind::Sort(sort) = &parameter.value_kind {
+                Some(sort)
+            } else {
+                None
+            }
+        });
         for sort in [&component.input_sort, &component.output_sort]
             .into_iter()
             .flatten()
+            .chain(parameter_sorts)
         {
             if !local.contains(sort) && !dependencies.contains(sort) {
                 return Err(PackageRegistryError::UnknownObjectSort {
@@ -970,6 +994,13 @@ pub enum PackageRegistryError {
     DuplicateComponent {
         /// Repeated key.
         key: StableKey,
+    },
+    /// A component repeated one named parameter.
+    DuplicateComponentParameter {
+        /// Component declaring the parameter.
+        component: StableKey,
+        /// Repeated parameter key.
+        parameter: StableKey,
     },
     /// A component capability list repeated a key.
     DuplicateComponentCapability {
