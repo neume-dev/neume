@@ -57,6 +57,120 @@ pub struct KwArg {
     pub value: Expr,
 }
 
+/// One recursively spanned, theory-neutral value in package vocabulary.
+///
+/// This is the structural carrier used by domain declarations.  It deliberately
+/// contains no built-in chord, scale, stroke, mode, or cycle variant: packages
+/// introduce those values through qualified constructors and notation
+/// components.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StructuralExpr {
+    /// Exact source range of this value or sub-value.
+    #[serde(skip)]
+    pub span: Span,
+    /// Structural expression form.
+    pub form: StructuralForm,
+}
+
+/// One named constructor or record field.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StructuralField {
+    /// Exact source range of the complete `name=value` field.
+    #[serde(skip)]
+    pub span: Span,
+    /// Field/parameter name.
+    pub name: String,
+    /// Field value.
+    pub value: StructuralExpr,
+}
+
+/// Theory-neutral structural expression forms accepted in domain values.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "form", rename_all = "snake_case")]
+pub enum StructuralForm {
+    /// Signed integral literal.
+    Integer {
+        /// Literal value.
+        value: i64,
+    },
+    /// UTF-8 string literal. Strings remain strings until passed to an
+    /// explicitly selected notation component.
+    String {
+        /// Literal text with quotes removed.
+        value: String,
+    },
+    /// Enum-like `:name` symbol.
+    Symbol {
+        /// Symbol body without the leading colon.
+        name: String,
+    },
+    /// Local or package-qualified reference.
+    Reference {
+        /// Path components in source order.
+        path: Vec<String>,
+    },
+    /// Package constructor invocation.
+    Constructor {
+        /// Local or package-qualified constructor path.
+        path: Vec<String>,
+        /// Positional arguments in source order.
+        arguments: Vec<StructuralExpr>,
+        /// Named arguments in source order.
+        fields: Vec<StructuralField>,
+    },
+    /// Ordered heterogeneous sequence.
+    List {
+        /// Items in source order.
+        items: Vec<StructuralExpr>,
+    },
+    /// Canonically named record value.
+    Record {
+        /// Optional local or package-qualified record sort.
+        path: Vec<String>,
+        /// Fields in source order.
+        fields: Vec<StructuralField>,
+    },
+}
+
+/// Exact package import used by the generic compiler.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackageUse {
+    /// Exact source range of the declaration.
+    #[serde(skip)]
+    pub span: Span,
+    /// Reverse-domain package id components.
+    pub package: Vec<String>,
+    /// Local qualifier. Empty means the final package-id component.
+    #[serde(default)]
+    pub alias: String,
+    /// Explicitly unqualified component names.
+    #[serde(default)]
+    pub exposing: Vec<String>,
+}
+
+/// Generic source type used by signatures.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypeExpr {
+    /// Exact source range of the type.
+    #[serde(skip)]
+    pub span: Span,
+    /// Local or package-qualified type constructor.
+    pub path: Vec<String>,
+    /// Type parameters in source order.
+    #[serde(default)]
+    pub arguments: Vec<TypeExpr>,
+}
+
+/// One parameter of a generic top-level value definition.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValueParam {
+    /// Parameter name.
+    pub name: String,
+    /// Optional declared type.
+    #[serde(default)]
+    pub annotation: Option<TypeExpr>,
+}
+
 /// One output binding in a registry-driven role expansion.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoleVoiceBinding {
@@ -815,26 +929,6 @@ pub enum DoStmt {
     },
 }
 
-/// Right-hand side of a top-level harmonic-field declaration.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum HarmonyBody {
-    /// An explicit sequence with one chord per cycle.
-    Explicit {
-        /// Compact chord symbols in source order.
-        chords: Vec<String>,
-    },
-    /// A seeded walk through a named progression grammar.
-    Progression {
-        /// Genre registry key.
-        recipe: String,
-        /// Initial compact chord symbol.
-        start: String,
-        /// Deterministic random seed.
-        seed: u64,
-    },
-}
-
 /// The top-level statement union.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "stmt")]
@@ -892,7 +986,7 @@ pub enum Stmt {
         /// Right-hand recipe expression.
         value: Expr,
     },
-    /// `harmony 'changes' = Cmaj7 Am7 Dm7 G7` or a progression recipe.
+    /// `harmony 'changes' = [tonal.chord(...), ...]`.
     #[serde(rename = "harmony")]
     HarmonyDecl {
         /// Source range of this statement.
@@ -900,8 +994,8 @@ pub enum Stmt {
         span: Span,
         /// Field name referenced by `chord(:name)`.
         name: String,
-        /// Explicit sequence or progression recipe.
-        body: HarmonyBody,
+        /// Recursively spanned package values.
+        body: StructuralExpr,
     },
     /// `bus drums @ ch=10 : device 'Elektron/Digitakt'`.
     #[serde(rename = "bus")]
@@ -1066,6 +1160,34 @@ pub enum Stmt {
         span: Span,
         /// Bound name.
         name: String,
+        /// Right-hand expression.
+        value: Expr,
+    },
+    /// `use org.example.package as local exposing [constructor, invert]`.
+    #[serde(rename = "use")]
+    UseDecl(PackageUse),
+    /// `name : Package.Type[Argument]`.
+    #[serde(rename = "type_signature")]
+    TypeSignatureDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
+        /// Declared local name.
+        name: String,
+        /// Declared type.
+        annotation: TypeExpr,
+    },
+    /// `name(parameters) = expression` or `name = expression`.
+    #[serde(rename = "value")]
+    ValueDecl {
+        /// Source range of this statement.
+        #[serde(skip)]
+        span: Span,
+        /// Bound local name.
+        name: String,
+        /// Function parameters, empty for an ordinary value.
+        #[serde(default)]
+        params: Vec<ValueParam>,
         /// Right-hand expression.
         value: Expr,
     },
@@ -1464,6 +1586,8 @@ impl Stmt {
             | Self::ImprovDecl { span, .. }
             | Self::TransformDecl { span, .. }
             | Self::LetDecl { span, .. }
+            | Self::TypeSignatureDecl { span, .. }
+            | Self::ValueDecl { span, .. }
             | Self::ImportDecl { span, .. }
             | Self::ExportDecl { span, .. }
             | Self::ModuleDecl { span, .. }
@@ -1490,6 +1614,7 @@ impl Stmt {
             | Self::InputDecl { span, .. }
             | Self::RouteDecl { span, .. }
             | Self::MidiClockDecl { span, .. } => *span,
+            Self::UseDecl(package_use) => package_use.span,
         }
     }
 }

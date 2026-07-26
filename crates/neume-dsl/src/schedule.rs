@@ -4464,7 +4464,7 @@ fn schedule_impl_traced_with_registry(
     let mut bars_per_voice: u32 = 1;
     let mut voices: BTreeMap<String, Pattern<MidiEvent>> = BTreeMap::new();
     let mut pitched_voices = BTreeSet::<String>::new();
-    let mut harmonies: BTreeMap<String, HarmonicTimeline> = BTreeMap::new();
+    let harmonies: BTreeMap<String, HarmonicTimeline> = BTreeMap::new();
     let mut solver_plans: BTreeMap<String, neume_solve::SearchPlan> = BTreeMap::new();
     let mut sections: Vec<SectionPlan> = Vec::new();
     let mut key = String::new();
@@ -4630,59 +4630,13 @@ fn schedule_impl_traced_with_registry(
                 _ => {}
             },
             Stmt::HarmonyDecl {
-                name, body, span, ..
+                name, span, ..
             } => {
-                let timeline = match body {
-                    crate::ast::HarmonyBody::Explicit { chords } => {
-                        let parsed = chords
-                            .iter()
-                            .map(|symbol| {
-                                parse_chord_symbol(symbol).map_err(|error| {
-                                    ScheduleError::InvalidHarmony {
-                                        name: name.clone(),
-                                        detail: error.to_string(),
-                                        span: Some(*span),
-                                    }
-                                })
-                            })
-                            .collect::<Result<Vec<_>, _>>()?;
-                        HarmonicTimeline::from_chords(name.clone(), parsed, cycle.cycle_ticks())
-                            .map_err(|error| ScheduleError::InvalidHarmony {
-                                name: name.clone(),
-                                detail: error.to_string(),
-                                span: Some(*span),
-                            })?
-                    }
-                    crate::ast::HarmonyBody::Progression {
-                        recipe,
-                        start,
-                        seed,
-                    } => {
-                        let grammar = neume_genres::harmony_recipe(recipe).ok_or_else(|| {
-                            ScheduleError::UnknownRecipe {
-                                axis: "harmony".to_owned(),
-                                recipe: recipe.clone(),
-                                span: Some(*span),
-                            }
-                        })?;
-                        let chord = parse_chord_symbol(start).map_err(|error| {
-                            ScheduleError::InvalidHarmony {
-                                name: name.clone(),
-                                detail: error.to_string(),
-                                span: Some(*span),
-                            }
-                        })?;
-                        grammar
-                            .walk_with_span(
-                                chord,
-                                bars_per_voice.max(1),
-                                *seed,
-                                cycle.cycle_ticks(),
-                            )
-                            .renamed(name.clone())
-                    }
-                };
-                harmonies.insert(name.clone(), timeline);
+                return Err(ScheduleError::InvalidHarmony {
+                    name: name.clone(),
+                    detail: "structural harmony must be elaborated and materialized by its selected package realizer before scheduling".to_owned(),
+                    span: Some(*span),
+                });
             }
             Stmt::LetDecl {
                 name, value, span, ..

@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 use panproto_schema::{EdgeRule, Protocol, Schema, SchemaBuilder, SchemaError};
 
 use crate::ast::{AttrEntry, AttrValue, BusBody, Expr, Program, SortExpr, Stmt};
-use crate::unparse::{unparse_expr, unparse_sort_expr};
+use crate::unparse::{unparse_expr, unparse_sort_expr, unparse_structural_expr};
 use neume_bus::PortKind;
 
 /// Protocol identifier used for all neume schemas.
@@ -56,8 +56,11 @@ pub const VERTEX_KINDS: &[&str] = &[
     "album",
     "zoom",
     "import",
+    "package-use",
     "export",
     "let",
+    "value",
+    "type-signature",
     "directive",
     "tempo",
     "midi-clock",
@@ -392,23 +395,8 @@ fn denote_stmt(
         Stmt::HarmonyDecl { name, body, .. } => {
             let hid = vertex_id("harmony", name, counter);
             b = b.vertex(&hid, "harmony", None)?;
-            match body {
-                crate::ast::HarmonyBody::Explicit { chords } => {
-                    for chord in chords {
-                        b = b.constraint(&hid, "chord", chord.as_str());
-                    }
-                }
-                crate::ast::HarmonyBody::Progression {
-                    recipe,
-                    start,
-                    seed,
-                } => {
-                    b = b.constraint(&hid, "recipe", recipe.as_str());
-                    b = b.constraint(&hid, "start", start.as_str());
-                    let seed_text = seed.to_string();
-                    b = b.constraint(&hid, "seed", &seed_text);
-                }
-            }
+            let structural = unparse_structural_expr(body);
+            b = b.constraint(&hid, "structural-value", &structural);
             Some(hid)
         }
         Stmt::DeviceDecl {
@@ -615,6 +603,44 @@ fn denote_stmt(
             b = nb;
             b = b.edge(&lid, &cid, "code", Some("value"))?;
             Some(lid)
+        }
+        Stmt::UseDecl(package_use) => {
+            let package = package_use.package.join(".");
+            let uid = format!("package-use.{package}");
+            if !b.has_vertex(&uid) {
+                b = b.vertex(&uid, "package-use", None)?;
+            }
+            if !package_use.alias.is_empty() {
+                b = b.constraint(&uid, "alias", &package_use.alias);
+            }
+            for exposed in &package_use.exposing {
+                b = b.constraint(&uid, "exposing", exposed);
+            }
+            Some(uid)
+        }
+        Stmt::TypeSignatureDecl {
+            name, annotation, ..
+        } => {
+            let sid = vertex_id("type-signature", name, counter);
+            b = b.vertex(&sid, "type-signature", None)?;
+            b = b.constraint(&sid, "type", &crate::unparse::unparse_type_expr(annotation));
+            Some(sid)
+        }
+        Stmt::ValueDecl {
+            name,
+            params,
+            value,
+            ..
+        } => {
+            let vid = vertex_id("value", name, counter);
+            b = b.vertex(&vid, "value", None)?;
+            for param in params {
+                b = b.constraint(&vid, "param", &param.name);
+            }
+            let (nb, cid) = code_vertex(b, vid.as_str(), "value", value, counter)?;
+            b = nb;
+            b = b.edge(&vid, &cid, "code", Some("value"))?;
+            Some(vid)
         }
         Stmt::Directive { name, value, .. } => {
             let did = vertex_id("directive", name.trim_start_matches('@'), counter);

@@ -94,6 +94,9 @@ module.exports = grammar({
       seq($.section_decl,     $._newline),
       seq($.loop_decl,        $._newline),
       seq($.let_decl,         $._newline),
+      seq($.use_decl,         $._newline),
+      seq($.type_signature_decl, $._newline),
+      seq($.value_decl,       $._newline),
       seq($.import_decl,      $._newline),
       seq($.export_decl,      $._newline),
       seq($.mod_decl,         $._newline),
@@ -226,19 +229,53 @@ module.exports = grammar({
     harmony_decl: $ => seq(
       'harmony',
       field('name', $.string),
-      choice(
-        seq(
-          '=',
-          repeat1(field('chord', $.chord_symbol)),
-        ),
-        seq(
-          ':', 'progression',
-          field('recipe', $.identifier),
-          'start', field('start', $.chord_symbol),
-          optional(seq('seed', field('seed', $.integer))),
-        ),
-      ),
+      '=',
+      field('body', $._structural_expr),
     ),
+
+    // Package-owned structural values.  This grammar is intentionally
+    // theory-neutral: strings are only strings, and musical vocabulary enters
+    // through qualified constructors or explicitly selected notation
+    // components.
+    _structural_expr: $ => choice(
+      $.structural_call,
+      $.structural_record,
+      $.structural_list,
+      $.integer,
+      $.string,
+      $.symbol,
+      $.qualified_ident,
+      $.identifier,
+    ),
+
+    structural_call: $ => prec(PREC.call, seq(
+      field('constructor', choice($.identifier, $.qualified_ident)),
+      '(',
+      optional(field('arguments', commaSep1(choice(
+        $.structural_field,
+        $._structural_expr,
+      )))),
+      ')',
+    )),
+
+    structural_field: $ => seq(
+      field('name', $.identifier),
+      '=',
+      field('value', $._structural_expr),
+    ),
+
+    structural_list: $ => seq(
+      '[',
+      optional(field('items', commaSep1($._structural_expr))),
+      ']',
+    ),
+
+    structural_record: $ => prec(PREC.call, seq(
+      optional(field('record', choice($.identifier, $.qualified_ident))),
+      '{',
+      optional(field('fields', commaSep1($.structural_field))),
+      '}',
+    )),
 
     markov_decl: $ => seq(
       'markov',
@@ -450,6 +487,49 @@ module.exports = grammar({
     let_decl: $ => seq(
       'let', field('name', $.identifier),
       '=', field('value', $._expr),
+    ),
+
+    use_decl: $ => seq(
+      'use',
+      field('package', $.qualified_ident),
+      optional(seq('as', field('alias', $.identifier))),
+      optional(seq(
+        'exposing',
+        '[',
+        optional(field('exposing', commaSep1($.identifier))),
+        ']',
+      )),
+    ),
+
+    type_signature_decl: $ => seq(
+      field('name', $.identifier),
+      ':',
+      field('annotation', $._type_expr),
+    ),
+
+    value_decl: $ => seq(
+      field('name', $.identifier),
+      optional(seq(
+        '(',
+        optional(field('params', commaSep1($.value_param))),
+        ')',
+      )),
+      '=',
+      field('value', $._expr),
+    ),
+
+    value_param: $ => seq(
+      field('name', $.identifier),
+      optional(seq(':', field('annotation', $._type_expr))),
+    ),
+
+    _type_expr: $ => choice($.type_application, $.qualified_ident, $.identifier),
+
+    type_application: $ => seq(
+      field('constructor', choice($.identifier, $.qualified_ident)),
+      '[',
+      field('arguments', commaSep1($._type_expr)),
+      ']',
     ),
 
     // ─────────────────────────────────────────────────────────────────

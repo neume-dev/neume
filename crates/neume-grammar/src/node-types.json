@@ -6663,12 +6663,40 @@
     "type": "harmony_decl",
     "named": true,
     "fields": {
-      "chord": {
-        "multiple": true,
-        "required": false,
+      "body": {
+        "multiple": false,
+        "required": true,
         "types": [
           {
-            "type": "chord_symbol",
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "structural_call",
+            "named": true
+          },
+          {
+            "type": "structural_list",
+            "named": true
+          },
+          {
+            "type": "structural_record",
+            "named": true
+          },
+          {
+            "type": "symbol",
             "named": true
           }
         ]
@@ -6679,36 +6707,6 @@
         "types": [
           {
             "type": "string",
-            "named": true
-          }
-        ]
-      },
-      "recipe": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "seed": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "integer",
-            "named": true
-          }
-        ]
-      },
-      "start": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "chord_symbol",
             "named": true
           }
         ]
@@ -6881,6 +6879,18 @@
           },
           {
             "type": "transform_decl",
+            "named": true
+          },
+          {
+            "type": "type_signature_decl",
+            "named": true
+          },
+          {
+            "type": "use_decl",
+            "named": true
+          },
+          {
+            "type": "value_decl",
             "named": true
           },
           {
@@ -12818,6 +12828,18 @@
             "named": true
           },
           {
+            "type": "type_signature_decl",
+            "named": true
+          },
+          {
+            "type": "use_decl",
+            "named": true
+          },
+          {
+            "type": "value_decl",
+            "named": true
+          },
+          {
             "type": "voice_decl",
             "named": true
           },
@@ -17897,6 +17919,18 @@
           "named": true
         },
         {
+          "type": "type_signature_decl",
+          "named": true
+        },
+        {
+          "type": "use_decl",
+          "named": true
+        },
+        {
+          "type": "value_decl",
+          "named": true
+        },
+        {
           "type": "voice_decl",
           "named": true
         },
@@ -18421,6 +18455,208 @@
     "type": "string",
     "named": true,
     "fields": {}
+  },
+  {
+    "type": "structural_call",
+    "named": true,
+    "fields": {
+      "arguments": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "structural_call",
+            "named": true
+          },
+          {
+            "type": "structural_field",
+            "named": true
+          },
+          {
+            "type": "structural_list",
+            "named": true
+          },
+          {
+            "type": "structural_record",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          }
+        ]
+      },
+      "constructor": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "structural_field",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "structural_call",
+            "named": true
+          },
+          {
+            "type": "structural_list",
+            "named": true
+          },
+          {
+            "type": "structural_record",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "structural_list",
+    "named": true,
+    "fields": {
+      "items": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "structural_call",
+            "named": true
+          },
+          {
+            "type": "structural_list",
+            "named": true
+          },
+          {
+            "type": "structural_record",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "structural_record",
+    "named": true,
+    "fields": {
+      "fields": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "structural_field",
+            "named": true
+          }
+        ]
+      },
+      "record": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          }
+        ]
+      }
+    }
   },
   {
     "type": "surface_decl",
@@ -20454,6 +20690,82 @@
     }
   },
   {
+    "type": "type_application",
+    "named": true,
+    "fields": {
+      "arguments": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          },
+          {
+            "type": "type_application",
+            "named": true
+          }
+        ]
+      },
+      "constructor": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "type_signature_decl",
+    "named": true,
+    "fields": {
+      "annotation": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          },
+          {
+            "type": "type_application",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "unary_expr",
     "named": true,
     "fields": {
@@ -20721,6 +21033,328 @@
         "types": [
           {
             "type": "integer",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "use_decl",
+    "named": true,
+    "fields": {
+      "alias": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "exposing": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "package": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "qualified_ident",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "value_decl",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "params": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "value_param",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "arc_expr",
+            "named": true
+          },
+          {
+            "type": "at_expr",
+            "named": true
+          },
+          {
+            "type": "automate_expr",
+            "named": true
+          },
+          {
+            "type": "binop_expr",
+            "named": true
+          },
+          {
+            "type": "branch_expr",
+            "named": true
+          },
+          {
+            "type": "call_expr",
+            "named": true
+          },
+          {
+            "type": "commit_expr",
+            "named": true
+          },
+          {
+            "type": "compose_expr",
+            "named": true
+          },
+          {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
+            "type": "cycle_expr",
+            "named": true
+          },
+          {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
+            "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
+            "named": true
+          },
+          {
+            "type": "field_expr",
+            "named": true
+          },
+          {
+            "type": "fraction",
+            "named": true
+          },
+          {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "if_expr",
+            "named": true
+          },
+          {
+            "type": "index_expr",
+            "named": true
+          },
+          {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
+            "type": "let_expr",
+            "named": true
+          },
+          {
+            "type": "list_expr",
+            "named": true
+          },
+          {
+            "type": "loop_expr",
+            "named": true
+          },
+          {
+            "type": "match_expr",
+            "named": true
+          },
+          {
+            "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
+            "named": true
+          },
+          {
+            "type": "number_atom",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
+            "type": "perform_expr",
+            "named": true
+          },
+          {
+            "type": "pipe_expr",
+            "named": true
+          },
+          {
+            "type": "pitch_atom",
+            "named": true
+          },
+          {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          },
+          {
+            "type": "quote_expr",
+            "named": true
+          },
+          {
+            "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
+            "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
+            "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
+            "named": true
+          },
+          {
+            "type": "weighted_choice_expr",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "value_param",
+    "named": true,
+    "fields": {
+      "annotation": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          },
+          {
+            "type": "type_application",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
             "named": true
           }
         ]
@@ -21216,6 +21850,18 @@
             "named": true
           },
           {
+            "type": "type_signature_decl",
+            "named": true
+          },
+          {
+            "type": "use_decl",
+            "named": true
+          },
+          {
+            "type": "value_decl",
+            "named": true
+          },
+          {
             "type": "voice_decl",
             "named": true
           },
@@ -21629,10 +22275,6 @@
     "named": false
   },
   {
-    "type": "chord_symbol",
-    "named": true
-  },
-  {
     "type": "clamp",
     "named": false
   },
@@ -21742,6 +22384,10 @@
   },
   {
     "type": "exports",
+    "named": false
+  },
+  {
+    "type": "exposing",
     "named": false
   },
   {
@@ -22042,10 +22688,6 @@
     "named": false
   },
   {
-    "type": "progression",
-    "named": false
-  },
-  {
     "type": "quote",
     "named": false
   },
@@ -22142,10 +22784,6 @@
     "named": false
   },
   {
-    "type": "start",
-    "named": false
-  },
-  {
     "type": "state",
     "named": false
   },
@@ -22239,6 +22877,10 @@
   },
   {
     "type": "unmute",
+    "named": false
+  },
+  {
+    "type": "use",
     "named": false
   },
   {

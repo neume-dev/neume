@@ -950,6 +950,79 @@ fn unparse_tempo_event(at_bar: f64, kind: &TempoKind) -> String {
     }
 }
 
+/// Canonically render one theory-neutral structural value.
+#[must_use]
+pub fn unparse_structural_expr(value: &crate::ast::StructuralExpr) -> String {
+    use crate::ast::StructuralForm;
+
+    match &value.form {
+        StructuralForm::Integer { value } => value.to_string(),
+        StructuralForm::String { value } => format!("'{}'", value.replace('\'', "\\'")),
+        StructuralForm::Symbol { name } => format!(":{name}"),
+        StructuralForm::Reference { path } => path.join("."),
+        StructuralForm::Constructor {
+            path,
+            arguments,
+            fields,
+        } => {
+            let mut rendered = arguments
+                .iter()
+                .map(unparse_structural_expr)
+                .collect::<Vec<_>>();
+            rendered.extend(
+                fields
+                    .iter()
+                    .map(|field| {
+                        format!("{}={}", field.name, unparse_structural_expr(&field.value))
+                    }),
+            );
+            format!("{}({})", path.join("."), rendered.join(", "))
+        }
+        StructuralForm::List { items } => format!(
+            "[{}]",
+            items
+                .iter()
+                .map(unparse_structural_expr)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        StructuralForm::Record { path, fields } => {
+            let prefix = path.join(".");
+            format!(
+                "{prefix}{{{}}}",
+                fields
+                    .iter()
+                    .map(|field| format!(
+                        "{}={}",
+                        field.name,
+                        unparse_structural_expr(&field.value)
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        }
+    }
+}
+
+/// Canonically render a generic source type.
+#[must_use]
+pub fn unparse_type_expr(annotation: &crate::ast::TypeExpr) -> String {
+    let head = annotation.path.join(".");
+    if annotation.arguments.is_empty() {
+        head
+    } else {
+        format!(
+            "{head}[{}]",
+            annotation
+                .arguments
+                .iter()
+                .map(unparse_type_expr)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    }
+}
+
 /// Unparse a single statement.
 pub fn unparse_stmt(s: &Stmt) -> String {
     match s {
@@ -973,16 +1046,9 @@ pub fn unparse_stmt(s: &Stmt) -> String {
         }
         Stmt::CountInDecl { bars, .. } => format!("@count-in {bars} bars"),
         Stmt::TheoryDecl { axis, value, .. } => format!("theory {axis} : {}", unparse_expr(value)),
-        Stmt::HarmonyDecl { name, body, .. } => match body {
-            crate::ast::HarmonyBody::Explicit { chords } => {
-                format!("harmony '{name}' = {}", chords.join(" "))
-            }
-            crate::ast::HarmonyBody::Progression {
-                recipe,
-                start,
-                seed,
-            } => format!("harmony '{name}' : progression {recipe} start {start} seed {seed}"),
-        },
+        Stmt::HarmonyDecl { name, body, .. } => {
+            format!("harmony '{name}' = {}", unparse_structural_expr(body))
+        }
         Stmt::BusDecl {
             name, body, attrs, ..
         } => match body {
@@ -1162,6 +1228,47 @@ pub fn unparse_stmt(s: &Stmt) -> String {
         },
         Stmt::LetDecl { name, value, .. } => unparse_markov_decl(name, value)
             .unwrap_or_else(|| format!("let {name} = {}", unparse_expr(value))),
+        Stmt::UseDecl(package_use) => {
+            let alias = if package_use.alias.is_empty() {
+                String::new()
+            } else {
+                format!(" as {}", package_use.alias)
+            };
+            let exposing = if package_use.exposing.is_empty() {
+                String::new()
+            } else {
+                format!(" exposing [{}]", package_use.exposing.join(", "))
+            };
+            format!("use {}{alias}{exposing}", package_use.package.join("."))
+        }
+        Stmt::TypeSignatureDecl {
+            name, annotation, ..
+        } => format!("{name} : {}", unparse_type_expr(annotation)),
+        Stmt::ValueDecl {
+            name,
+            params,
+            value,
+            ..
+        } => {
+            let params = if params.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "({})",
+                    params
+                        .iter()
+                        .map(|param| match &param.annotation {
+                            Some(annotation) => {
+                                format!("{}: {}", param.name, unparse_type_expr(annotation))
+                            }
+                            None => param.name.clone(),
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
+            format!("{name}{params} = {}", unparse_expr(value))
+        }
         Stmt::ImportDecl { source, alias, .. } => {
             if alias.is_empty() {
                 format!("import '{source}'")
@@ -1781,14 +1888,11 @@ mod tests {
 
     #[test]
     fn harmony_declarations_round_trip_through_parse_unparse() {
-        for source in [
-            "harmony 'changes' = Cmaj7 Am7 Dm7 G7\n",
-            "harmony 'changes' : progression ii_v_i start Dm7 seed 42\n",
-        ] {
-            let program = crate::parse(source).expect("parse");
-            let rendered = unparse(&program);
-            assert_eq!(crate::parse(&rendered).expect("re-parse"), program);
-        }
+        let source =
+            "harmony 'changes' = [tonal.chord(root=:c, quality=:major), tonal.chord(:d, :minor)]\n";
+        let program = crate::parse(source).expect("parse");
+        let rendered = unparse(&program);
+        assert_eq!(crate::parse(&rendered).expect("re-parse"), program);
     }
 
     #[test]

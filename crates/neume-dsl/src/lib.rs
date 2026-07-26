@@ -37,10 +37,11 @@ pub mod walk;
 
 pub use crate::ast::{
     AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, DoStmt, EffectChain,
-    EventKind, Expr, HandlerClause, HarmonyBody, ImprovState, KwArg, MacroBody, MacroControl,
-    MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program,
-    RoleVoiceBinding, SceneAction, SectionTheoryOverride, SectionUnit, SensorIndex, SensorPat,
-    Span, Stmt, SurfaceClause, TransformBody, TransformRule, ZoomSelector,
+    EventKind, Expr, HandlerClause, ImprovState, KwArg, MacroBody, MacroControl, MacroParam,
+    MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, PackageUse, Program,
+    RoleVoiceBinding, SceneAction, SectionTheoryOverride, SectionUnit, SensorIndex, SensorPat, Span,
+    Stmt, StructuralExpr, StructuralField, StructuralForm, SurfaceClause, TransformBody,
+    TransformRule, TypeExpr, ValueParam, ZoomSelector,
 };
 pub use crate::desugar::desugar_program;
 pub use crate::eval_session::{EvalMusic, EvalOutcome, EvalSession, SessionError, render_value};
