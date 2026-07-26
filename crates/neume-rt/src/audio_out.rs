@@ -711,6 +711,45 @@ mod tests {
     }
 
     #[test]
+    fn sustained_mixed_callback_telemetry_remains_bounded_and_monotonic() {
+        let flag = AtomicBool::new(false);
+        let telemetry = AudioTelemetry::default();
+        let mut expected_dropouts = 0_u64;
+        let mut previous_dropouts = 0_u64;
+
+        for block in 0..4_096_u32 {
+            let callback_time = if block.is_multiple_of(257) {
+                expected_dropouts += 1;
+                note_stream_error(&cpal::StreamError::BufferUnderrun, &flag, &telemetry);
+                Duration::from_millis(8)
+            } else if block.is_multiple_of(17) {
+                Duration::from_micros(900)
+            } else {
+                Duration::from_micros(240)
+            };
+            telemetry.publish_callback_time(callback_time, 256, 48_000);
+            let snapshot = telemetry.snapshot();
+            assert!(
+                snapshot.dropout_count >= previous_dropouts,
+                "dropout telemetry must never move backward"
+            );
+            assert!(
+                snapshot.cpu_load.is_finite() && (0.0..=1.0).contains(&snapshot.cpu_load),
+                "callback CPU telemetry must stay finite and bounded"
+            );
+            previous_dropouts = snapshot.dropout_count;
+        }
+
+        let snapshot = telemetry.snapshot();
+        assert_eq!(snapshot.dropout_count, expected_dropouts);
+        assert!(snapshot.cpu_load > 0.0);
+        assert!(
+            !flag.load(Ordering::SeqCst),
+            "recoverable mixed-workload underruns must not kill the stream"
+        );
+    }
+
+    #[test]
     fn audio_error_variants_construct_and_display() {
         let e = AudioError::NoDevice;
         assert!(e.to_string().contains("no default output"));

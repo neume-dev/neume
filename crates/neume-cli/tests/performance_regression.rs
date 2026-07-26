@@ -1,0 +1,342 @@
+//! Release-mode wall-clock regression classes for the main composition path.
+//!
+//! Run with:
+//! `cargo test --release -p neume-cli --test performance_regression -- --ignored --nocapture`
+//!
+//! Deterministic allocation and capacity contracts live in
+//! `performance_invariants.rs`. Keeping them separate prevents machine load
+//! from obscuring real-time safety regressions.
+
+use std::fmt::Write as _;
+use std::hint::black_box;
+use std::time::{Duration, Instant};
+
+use neume_cat::Operad;
+use neume_cat::instances::ensemble_operad::{EnsembleOp, EnsembleOperad};
+use neume_core::{CycleForm, MidiEvent, Pattern, StrokeClass};
+use neume_cyclic::{
+    BoundaryStroke, ComplementaryRole, CycleHierarchy, CycleSection, CyclicEnsemblePlan,
+    DensityLevel,
+};
+use neume_foreign::{IncrementalForeignDocument, Language};
+use neume_live::runtime::render_offline;
+use neume_live::{
+    ArrangementSection, Clip, LaunchQuantize, LivePlugins, RuntimeOptions, Session, Track,
+};
+use neume_package::{
+    PackageContract, PackageDefinition, PackageId, PackageRegistry, PackageVersion, RegistryId,
+};
+use neume_rt::{Destination, DispatchedEvent, Engine, SchedEvent, Transport};
+use neume_synth::DefaultSynth;
+
+const SAMPLE_RATE: u32 = 48_000;
+const BLOCK_FRAMES: u32 = 256;
+const SAMPLES: usize = 31;
+const WARMUPS: usize = 5;
+
+#[derive(Clone, Copy, Debug)]
+struct Timing {
+    median: Duration,
+    p95: Duration,
+    max: Duration,
+}
+
+fn measure(mut workload: impl FnMut()) -> Timing {
+    for _ in 0..WARMUPS {
+        workload();
+    }
+    let mut samples = Vec::with_capacity(SAMPLES);
+    for _ in 0..SAMPLES {
+        let started = Instant::now();
+        workload();
+        samples.push(started.elapsed());
+    }
+    samples.sort_unstable();
+    Timing {
+        median: samples[SAMPLES / 2],
+        p95: samples[(SAMPLES * 95).div_ceil(100) - 1],
+        max: samples[SAMPLES - 1],
+    }
+}
+
+fn assert_budget(class: &str, timing: Timing, p95_budget: Duration) {
+    eprintln!(
+        "{class}: median {:?}, p95 {:?}, max {:?}, p95 budget {:?}",
+        timing.median, timing.p95, timing.max, p95_budget
+    );
+    assert!(
+        timing.p95 <= p95_budget,
+        "{class} p95 {:?} exceeded explicit budget {:?}",
+        timing.p95,
+        p95_budget
+    );
+}
+
+fn schedule_fixture() -> neume_dsl::Program {
+    let mut voices = String::new();
+    for index in 0..24 {
+        writeln!(
+            voices,
+            "voice v{index} on ensemble = \"60 62 64 67 69 67 64 62\""
+        )
+        .unwrap();
+    }
+    let voice_names = (0..24)
+        .map(|index| format!("v{index}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let source = format!(
+        "@bpm 120\n@meter 4/4\nbus ensemble : synth 'default'\n\
+         {voices}\nsection 'form' bars 0..32 voices [{voice_names}]\n"
+    );
+    neume_dsl::parse(&source).expect("performance schedule fixture parses")
+}
+
+fn package_fixture() -> (neume_package::RegistrySnapshot, Vec<PackageId>) {
+    let mut registry =
+        PackageRegistry::new(RegistryId::new("performance.registry").expect("valid registry id"));
+    let mut ids = Vec::with_capacity(128);
+    for index in 0..128 {
+        let id =
+            PackageId::new(format!("org.neume.performance-{index}")).expect("valid package id");
+        registry
+            .register(PackageDefinition::new(PackageContract::new(
+                id.clone(),
+                PackageVersion::new(1, 0, 0),
+                "bounded package-resolution fixture",
+            )))
+            .expect("independent package registers");
+        ids.push(id);
+    }
+    (registry.snapshot(), ids)
+}
+
+fn cyclic_fixture() -> CyclicEnsemblePlan {
+    let cycle = CycleForm::new(
+        120,
+        vec![4, 4],
+        0,
+        vec![StrokeClass::Anchor, StrokeClass::Stressed],
+    )
+    .expect("valid cycle");
+    let source = Pattern::from_events(
+        [60, 64, 62, 67, 65, 69, 67, 62]
+            .into_iter()
+            .enumerate()
+            .map(|(phase, pitch)| {
+                MidiEvent::new(i64::try_from(phase).unwrap() * 120, 90, pitch, 92, 0).unwrap()
+            }),
+        "performance-cycle",
+    );
+    let pair = EnsembleOp::scheme("register_pair", ["low", "high"]).unwrap();
+    let hands = EnsembleOp::scheme("interlock_pair", ["first", "second"]).unwrap();
+    let role_tree = EnsembleOperad::compose(&pair, &[hands.clone(), hands]);
+    let roles = vec![
+        ComplementaryRole::with_velocity_ratio("low.first", [0, 4], 0, 4, 5).unwrap(),
+        ComplementaryRole::with_velocity_ratio("low.second", [1, 5], 1, 4, 5).unwrap(),
+        ComplementaryRole::new("high.first", [2, 6], 2).unwrap(),
+        ComplementaryRole::new("high.second", [3, 7], 3).unwrap(),
+    ];
+    let boundary = vec![
+        BoundaryStroke::new("cycle_anchor", 0, 2, 108, 36, 9).unwrap(),
+        BoundaryStroke::new("half_cycle", 4, 1, 82, 39, 9).unwrap(),
+    ];
+    let form = CycleHierarchy::branch(
+        "five-cycle arc",
+        vec![
+            CycleHierarchy::sections(
+                "opening",
+                vec![
+                    CycleSection::new("space", 2, DensityLevel::new("half", 1, 2).unwrap())
+                        .unwrap(),
+                ],
+            )
+            .unwrap(),
+            CycleHierarchy::sections(
+                "center",
+                vec![CycleSection::new("flower", 2, DensityLevel::one()).unwrap()],
+            )
+            .unwrap(),
+            CycleHierarchy::sections(
+                "return",
+                vec![
+                    CycleSection::new("release", 1, DensityLevel::new("half", 1, 2).unwrap())
+                        .unwrap(),
+                ],
+            )
+            .unwrap(),
+        ],
+    )
+    .unwrap();
+    CyclicEnsemblePlan::builder(cycle, source)
+        .form(form)
+        .roles(role_tree, roles)
+        .boundary(boundary)
+        .build()
+        .expect("valid cyclic plan")
+}
+
+const TIDAL_A: &str = concat!(
+    "p \"kick\" $ s \"bd sd bd sd\"\n",
+    "p \"hat\" $ s \"hh ~ hh ~\"\n",
+    "p \"perc\" $ s \"cp ~ rs ~\"\n",
+    "p \"bass\" $ n \"c2 e2 g2 e2\"\n",
+);
+const TIDAL_B: &str = concat!(
+    "p \"kick\" $ s \"bd hh bd sd\"\n",
+    "p \"hat\" $ s \"hh ~ hh ~\"\n",
+    "p \"perc\" $ s \"cp ~ rs ~\"\n",
+    "p \"bass\" $ n \"c2 e2 g2 e2\"\n",
+);
+
+fn audio_session() -> Session {
+    let samples = (0..12_000)
+        .map(|frame| {
+            ((frame as f32 / SAMPLE_RATE as f32) * 220.0 * std::f32::consts::TAU).sin() * 0.4
+        })
+        .collect();
+    let mut session = Session::new("performance-render");
+    session.launch_quantize = LaunchQuantize::None;
+    session.add_scene("A");
+    let mut track = Track::audio("take", 0);
+    track.clip_slots = vec![Some(Clip::Audio {
+        name: "take".into(),
+        samples,
+        channels: 1,
+        sample_rate: SAMPLE_RATE,
+        warp: false,
+        looping: true,
+        path: None,
+    })];
+    session.add_track(track);
+    session.arrangement.push(ArrangementSection {
+        name: "render".into(),
+        start_bar: 0,
+        end_bar: 8,
+        scene_index: 0,
+        strategy: String::new(),
+        scene_tag: String::new(),
+        intensity: None,
+        click: None,
+    });
+    session
+}
+
+#[test]
+#[ignore = "release-mode wall-clock thresholds; run explicitly in performance CI"]
+fn stable_performance_classes_stay_within_explicit_budgets() {
+    let program = schedule_fixture();
+    let schedule = measure(|| {
+        black_box(neume_dsl::schedule(black_box(&program)).expect("fixture schedules"));
+    });
+    assert_budget(
+        "schedule.medium-24-voice",
+        schedule,
+        Duration::from_millis(50),
+    );
+
+    let (registry, package_ids) = package_fixture();
+    let resolution = measure(|| {
+        for id in &package_ids {
+            black_box(registry.package(black_box(id)).expect("registered package"));
+        }
+    });
+    assert_budget(
+        "package-resolution.exact-128",
+        resolution,
+        Duration::from_millis(2),
+    );
+
+    let cyclic = cyclic_fixture();
+    let mut seed = 1_u64;
+    let realization = measure(|| {
+        black_box(neume_cyclic::realize(black_box(&cyclic), seed).expect("fixture realizes"));
+        seed = seed.wrapping_add(1);
+    });
+    assert_budget(
+        "realization.cyclic-five-cycle",
+        realization,
+        Duration::from_millis(50),
+    );
+
+    let mut incremental =
+        IncrementalForeignDocument::new(Language::Tidal, TIDAL_A).expect("Tidal fixture parses");
+    let mut edit = 0_usize;
+    let incremental_edit = measure(|| {
+        let source = if edit.is_multiple_of(2) {
+            TIDAL_B
+        } else {
+            TIDAL_A
+        };
+        black_box(
+            incremental
+                .update(source)
+                .expect("incremental edit applies"),
+        );
+        edit += 1;
+    });
+    assert_budget(
+        "incremental-edit.tidal-local-token",
+        incremental_edit,
+        Duration::from_millis(2),
+    );
+    assert_eq!(incremental.stats().full_projection_rebuilds, 0);
+
+    let transport = Transport::new();
+    transport.set_sample_rate(SAMPLE_RATE);
+    transport.play();
+    let engine = Engine::new(transport.clone());
+    let mut dispatch = Vec::<DispatchedEvent>::with_capacity(engine.dispatch_buffer_capacity());
+    let mut synth = DefaultSynth::new(SAMPLE_RATE as f32);
+    let mut output = vec![0.0_f32; BLOCK_FRAMES as usize * 2];
+    for key in 48..60 {
+        synth.note_on(0, key, 70, 0);
+    }
+    synth.render_block(&mut output, BLOCK_FRAMES);
+    engine.schedule(
+        0,
+        SchedEvent::NoteOn {
+            channel: 0,
+            key: 72,
+            velocity: 80,
+            destination: Destination::EMPTY,
+        },
+    );
+    let callback = measure(|| {
+        let (start, end) = transport.advance(BLOCK_FRAMES);
+        engine.pump_block_window_into(start, end, BLOCK_FRAMES, &mut dispatch);
+        synth.render_block(&mut output, BLOCK_FRAMES);
+        black_box(&output);
+    });
+    let callback_deadline =
+        Duration::from_secs_f64(f64::from(BLOCK_FRAMES) / f64::from(SAMPLE_RATE));
+    assert_budget("audio-callback.synth-12-voice", callback, callback_deadline);
+
+    let render_session = audio_session();
+    let render_options = RuntimeOptions {
+        auto_start_arrangement: true,
+        enable_builtin_synth: false,
+        ..RuntimeOptions::default()
+    };
+    let rendered_frames = SAMPLE_RATE / 4;
+    let render = measure(|| {
+        black_box(
+            render_offline(
+                render_session.clone(),
+                LivePlugins::empty(),
+                &render_options,
+                SAMPLE_RATE,
+                BLOCK_FRAMES,
+                u64::from(rendered_frames),
+            )
+            .expect("offline render completes"),
+        );
+    });
+    let realtime = Duration::from_secs_f64(f64::from(rendered_frames) / f64::from(SAMPLE_RATE));
+    let render_budget = realtime / 2;
+    assert_budget("render.audio-loop-quarter-second", render, render_budget);
+    eprintln!(
+        "render throughput: {:.2}x realtime at p95",
+        realtime.as_secs_f64() / render.p95.as_secs_f64()
+    );
+}
