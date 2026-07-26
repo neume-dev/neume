@@ -10,10 +10,19 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod javanese;
 mod model;
 mod structure;
 mod yaman;
 
+pub use javanese::{
+    CentralJavaneseTeachingContext, JAVANESE_PATHET_LIMITS, JAVANESE_PATHET_SOURCES,
+    JAVANESE_TEACHING_CORPUS_ID, JAVANESE_TEACHING_PATHET_ID, JAVANESE_TEACHING_ROUTE_ID,
+    JAVANESE_TEACHING_TUNING_ID, PathetClaim, PathetClaimEvidence, PathetClaimRequest,
+    PathetModelingLimit, PathetScopeError, PathetSource, TeachingPathetProfile,
+    TeachingRegisterFunction, TeachingTuningIdentity, central_javanese_slendro_sanga_route,
+    central_javanese_slendro_sanga_teaching,
+};
 pub use model::{
     Cadence, CharacteristicGesture, DirectionalFramework, FrameworkError, MelodicDirection,
     MelodicPole, MelodicPosition, MelodicRoute, MovementKind, PoleFunction, RegisterBand,
