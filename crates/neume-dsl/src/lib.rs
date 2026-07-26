@@ -18,6 +18,7 @@ pub mod denote;
 pub mod desugar;
 pub mod diagnostic;
 pub mod elaborate;
+pub mod elaborated_program;
 pub mod eval;
 pub mod eval_session;
 pub mod handlers;
@@ -48,6 +49,9 @@ pub use crate::desugar::desugar_program;
 pub use crate::elaborate::{
     CompileDiagnostic, CompileLint, Compiler, CoreExpr, CoreForm, DslType, EffectClass,
     ExpandedProgram, QualifiedComponent, SourceCoreIdentity, compile, elaborate, expand,
+};
+pub use crate::elaborated_program::{
+    ElaboratedProgramCodec, ElaboratedProgramCodecError, elaborated_program_schema,
 };
 pub use crate::eval_session::{EvalMusic, EvalOutcome, EvalSession, SessionError, render_value};
 pub use crate::mini::{

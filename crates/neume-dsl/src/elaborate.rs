@@ -15,11 +15,13 @@ use neume_package::{
     PackageVersion, RegistrySnapshot, StableKey,
 };
 use neume_transform::FocusName;
+use serde::{Deserialize, Serialize};
 
 use crate::ast::{Expr, PackageUse, Program, Span, Stmt, TypeExpr, ValueParam};
 
 /// A structurally inferred DSL type.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum DslType {
     /// Type could not yet be refined.
     Unknown,
@@ -137,7 +139,8 @@ impl fmt::Display for DslType {
 }
 
 /// Coarse effect class visible in diagnostics and expansion.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum EffectClass {
     /// Total, deterministic, pure operation.
     Pure,
@@ -174,7 +177,7 @@ impl fmt::Display for EffectClass {
 }
 
 /// Fully qualified, reproducible package component identity.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QualifiedComponent {
     /// Canonical package id.
     pub package: String,
@@ -203,7 +206,7 @@ impl fmt::Display for QualifiedComponent {
 }
 
 /// One elaborated expression.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoreExpr {
     /// Stable identity derived from canonical core content.
     pub id: String,
@@ -220,7 +223,8 @@ pub struct CoreExpr {
 }
 
 /// Elaborated core forms.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum CoreForm {
     /// Portable literal.
     Literal(PackageValue),
@@ -308,7 +312,7 @@ pub enum CoreForm {
 }
 
 /// Mapping from source ranges to stable core identities.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceCoreIdentity {
     /// Source range.
     pub source: Span,
@@ -350,7 +354,7 @@ impl fmt::Display for CompileDiagnostic {
 }
 
 /// Conservative source lint.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompileLint {
     /// Stable lint key.
     pub code: String,
@@ -363,7 +367,7 @@ pub struct CompileLint {
 }
 
 /// A fully elaborated program.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExpandedProgram {
     /// Exact imported packages.
     pub packages: Vec<(String, PackageVersion, String)>,
@@ -2426,7 +2430,7 @@ fn canonical_value(value: &PackageValue) -> String {
     }
 }
 
-fn stable_core_id(canonical: &str) -> String {
+pub(crate) fn stable_core_id(canonical: &str) -> String {
     // FNV-1a is intentionally specified here rather than delegated to
     // `DefaultHasher`, whose output is not a stable interoperability contract.
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
