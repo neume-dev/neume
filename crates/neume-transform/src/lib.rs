@@ -7,9 +7,11 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod family;
 mod optic;
 mod runtime;
 
+pub use family::{GenericTransformFamily, generic_primitive_declaration};
 pub use optic::{
     FocusDeclaration, FocusLawViolation, FocusRegistry, FocusRegistryError, StructuralOptic,
 };
