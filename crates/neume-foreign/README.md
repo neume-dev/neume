@@ -21,6 +21,8 @@ MIDI Files, and Scala tunings through registered structural protocols.
   standalone-loss warnings.
 - Typed structural lenses for MusicXML, SMF, and Scala, with notation limits
   reported separately from implementation losses.
+- Retained tree-sitter state for foreign editor buffers, with bounded local
+  span projection updates and a complete schema-walker fallback.
 - Source-span extraction for live playback highlighting.
 
 ## Use

@@ -129,7 +129,11 @@ The cross-language test set at [`crates/neume-foreign/tests/e2e_translation.rs`]
 
 ## What is intentionally not modelled
 
-- **Performance discipline at the optic level**: each bridge re-parses the foreign source on each update. This is wasteful when many small edits happen in sequence; a future optimisation would carry incremental parse state. Re-parsing does not enlarge the registered law scope.
+- **Incremental editing as an optic claim**: the TUI retains a tree-sitter
+  tree and schema-derived span projection across foreign edits. Stable local
+  token edits reuse unaffected projections, while structural edits fall back
+  to the complete schema walkers. This changes editor work, not the registered
+  optic corpus or equivalence relation.
 - **Symmetric-lens framing**: bridges are asymmetric; the complement lives on the destination side. Symmetric lenses (where both source and destination have complements) would handle bridges where neither language can fully represent the other.
 - **Layer-specific representation**: TidalMini source displays one pattern,
   while its state-based complement preserves additional voices and program

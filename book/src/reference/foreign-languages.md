@@ -148,6 +148,27 @@ For every pair `(A, B)` of lossless languages, `parse_A(emit_A(parse_B(emit_B(pv
 
 Cross-language editing (edit in foreign view, switch back to native) works because the foreign view re-parses your edit through the foreign grammar into a foreign AST; the inverse lens then projects the AST back into the neume schema; that schema is the canonical store.
 
+## Incremental editor state
+
+The TUI retains an `IncrementalForeignDocument` while a grammar-backed foreign
+view is active. Each keystroke updates the existing tree-sitter tree with an
+`InputEdit` and reparses against that tree. When an edit remains inside one
+event token and the grammar topology stays stable, Neume adjusts only that
+voice and event projection, shifts later byte ranges, and reuses every
+unaffected schema-derived span. Structural edits use the existing complete
+schema walkers.
+
+This is an editor optimization, not a new semantic equivalence. Explicit
+compilation and view translation still parse through `Registry`, and the
+registered optic evidence retains exactly the same corpus and law scope.
+Deterministic reuse counters are available through `IncrementalEditStats`.
+The ignored benchmark can be run explicitly:
+
+```sh
+cargo test -p neume-foreign \
+  --test incremental_foreign_benchmark -- --ignored --nocapture
+```
+
 ## Playback highlighting in foreign views
 
 When playback is active and the displayed view is non-native, the TUI's playback-highlight overlay paints the foreign tokens that correspond to each firing event. Each foreign view provides a `voice_spans` and `voice_event_spans` extractor (per-view byte-range computations) and the overlay reads them from [`crates/neume-foreign/src/views/voice_spans.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/voice_spans.rs).

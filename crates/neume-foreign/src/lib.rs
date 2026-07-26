@@ -67,6 +67,7 @@ pub mod bridge;
 pub mod bridges;
 pub mod evidence;
 pub mod importers;
+pub mod incremental;
 pub mod registry;
 pub mod structural_lenses;
 pub mod target_schemas;
@@ -89,6 +90,10 @@ pub use evidence::{
 pub use importers::{
     ImportError, ScalaIntervalView, ScalaScaleView, parse_musicxml, parse_scl, parse_smf,
     scl_to_tuning, scl_view,
+};
+pub use incremental::{
+    ChangedByteRange, IncrementalEditStats, IncrementalForeignDocument,
+    IncrementalProjectionUpdate, affected_voice_names,
 };
 pub use registry::{GrammarBridge, Language, LanguageError, Registry};
 pub use structural_lenses::{StructuralBridge, StructuralFormatView, StructuralRoundTrip};

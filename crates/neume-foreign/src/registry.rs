@@ -605,6 +605,10 @@ impl Registry {
         &self.inner
     }
 
+    pub(crate) fn grammar_language(&self, language: Language) -> Option<tree_sitter::Language> {
+        self.grammars.get(language.protocol_name()).cloned()
+    }
+
     /// The validated evidence governing every runtime bridge.
     #[must_use]
     pub const fn evidence(&self) -> &EvidenceManifest {
