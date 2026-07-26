@@ -27,10 +27,15 @@ use neume_package::{
 };
 use neume_pattern_transform::{PatternTransformContext, realize_cell};
 use neume_realize::{
-    CandidateGeneratorRegistry, HardConstraintRegistry, MaterializationDraft, MaterializationPlan,
+    CandidateGeneratorRegistry, ConcreteEntityTrace, CorrespondenceBranch, CorrespondenceRecord,
+    DerivationStep, ExactCost, HardConstraintRegistry, MaterializationDraft, MaterializationPlan,
     MaterializationRegistry, MaterializerName, OutputProvenance, OutputReference,
     RealizationEngine, RealizationPolicy, RealizationRequest, RealizationRequestSpec,
     RealizationResult, SoftPolicyRegistry, StructuralOperation, StructuralProvenance,
+};
+use neume_serial::{
+    SERIAL_PACKAGE_ID, SERIAL_PACKAGE_VERSION, SERIAL_REALIZATION_PLAN_SORT, SerialPackageError,
+    SerialRealizationPlan, decode_serial_realization_plan, serial_package_definition,
 };
 use neume_stoch::SeedPath;
 use neume_structure::{
@@ -49,7 +54,7 @@ use neume_tonal::{
 };
 use neume_transform::{
     TransformClass, TransformName, TransformSignature, TransformSort, TransformSortName,
-    TransformSortRef, TransformTerm,
+    TransformSortRef, TransformTerm, TransformTraceStep,
 };
 
 const REGISTRY_ID: &str = "org.neume.application.cli";
@@ -69,6 +74,9 @@ pub enum CompositionRootError {
     /// The bundled counterpoint package could not be constructed.
     #[error("could not construct bundled counterpoint package: {0}")]
     CounterpointPackage(#[from] CounterpointPackageError),
+    /// The bundled serial package could not be constructed.
+    #[error("could not construct bundled serial package: {0}")]
+    SerialPackage(#[from] SerialPackageError),
     /// A bundled package could not be registered atomically.
     #[error("could not register bundled package: {0}")]
     PackageRegistry(#[from] PackageRegistryError),
@@ -183,6 +191,8 @@ impl ApplicationCompositionRoot {
             [
                 BundledPackage::new(counterpoint_package_definition()?)
                     .with_realization(CounterpointRealizationBoundary),
+                BundledPackage::new(serial_package_definition()?)
+                    .with_realization(SerialRealizationBoundary),
                 BundledPackage::new(tonal_package_definition()?)
                     .with_realization(TonalRealizationBoundary),
             ],
@@ -336,6 +346,9 @@ struct TonalRealizationBoundary;
 
 #[derive(Clone, Copy, Debug)]
 struct CounterpointRealizationBoundary;
+
+#[derive(Clone, Copy, Debug)]
+struct SerialRealizationBoundary;
 
 impl neume_dsl::StructuralRealizationBoundary for CounterpointRealizationBoundary {
     fn realize(&self, program: &ExpandedProgram) -> Result<Vec<NamedMaterialization>, Box<str>> {
@@ -579,6 +592,442 @@ fn counterpoint_request(
 
 fn counterpoint_boundary_error(binding: &str, error: impl std::fmt::Display) -> Box<str> {
     format!("counterpoint plan `{binding}`: {error}").into_boxed_str()
+}
+
+impl neume_dsl::StructuralRealizationBoundary for SerialRealizationBoundary {
+    fn realize(&self, program: &ExpandedProgram) -> Result<Vec<NamedMaterialization>, Box<str>> {
+        let package = format!("{SERIAL_PACKAGE_ID}@{SERIAL_PACKAGE_VERSION}");
+        let mut materializations = Vec::new();
+        for (binding, expression) in &program.definitions {
+            let DslType::RealizationRequest { source, .. } = &expression.ty else {
+                continue;
+            };
+            let DslType::Domain {
+                package: source_package,
+                sort,
+            } = source.as_ref()
+            else {
+                continue;
+            };
+            if source_package != &package || sort != SERIAL_REALIZATION_PLAN_SORT {
+                continue;
+            }
+            let CoreForm::Realize { value, .. } = &expression.form else {
+                return Err(serial_boundary_error(
+                    binding,
+                    "serial realization request lost its source plan",
+                ));
+            };
+            let encoded = value.value.as_ref().ok_or_else(|| {
+                serial_boundary_error(binding, "serial realization plan is not structural")
+            })?;
+            let plan = decode_serial_realization_plan(encoded)
+                .map_err(|error| serial_boundary_error(binding, error))?;
+            materializations.push(materialize_serial_plan(binding, &plan)?);
+        }
+        Ok(materializations)
+    }
+}
+
+fn materialize_serial_plan(
+    binding: &str,
+    plan: &SerialRealizationPlan,
+) -> Result<NamedMaterialization, Box<str>> {
+    let context = serial_context(binding).map_err(|error| serial_boundary_error(binding, error))?;
+    let request = serial_request(binding, &context, plan)
+        .map_err(|error| serial_boundary_error(binding, error))?;
+    let result = serial_result(binding, &context, plan, &request)
+        .map_err(|error| serial_boundary_error(binding, error))?;
+    let events = plan
+        .series()
+        .pitch_classes()
+        .into_iter()
+        .enumerate()
+        .map(|(position, pitch_class)| {
+            let pitch = plan
+                .pitch_target()
+                .realize_pitch(position, pitch_class)
+                .ok_or("serial pitch target omitted an ordered position")?;
+            MidiEvent::new(
+                plan.rhythm_target().onsets()[position],
+                plan.rhythm_target().durations()[position],
+                pitch,
+                plan.rhythm_target().velocities()[position],
+                0,
+            )
+            .map_err(|error| error.to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| serial_boundary_error(binding, error))?;
+    let pattern = Pattern::from_events(events, format!("{binding}-serial"));
+    let traces = result
+        .traces()
+        .iter()
+        .map(ConcreteEntityTrace::concrete_entity_id)
+        .collect::<Vec<_>>();
+    let provenance = pattern
+        .events()
+        .iter()
+        .enumerate()
+        .map(|(position, event)| {
+            let entity = traces[position];
+            OutputProvenance::from_result(
+                &result,
+                OutputReference::Event(position),
+                entity,
+                ExtensionPayload::from_fields([
+                    ExtensionField::new(
+                        ExtensionKey::new("start")?,
+                        ExtensionValue::Integer(event.start_tick()),
+                    ),
+                    ExtensionField::new(
+                        ExtensionKey::new("duration")?,
+                        ExtensionValue::Integer(event.duration_ticks()),
+                    ),
+                    ExtensionField::new(
+                        ExtensionKey::new("pitch")?,
+                        ExtensionValue::Integer(i64::from(event.pitch())),
+                    ),
+                    ExtensionField::new(
+                        ExtensionKey::new("velocity")?,
+                        ExtensionValue::Integer(i64::from(event.velocity())),
+                    ),
+                ])?,
+                ExtensionPayload::from_fields([
+                    ExtensionField::new(
+                        ExtensionKey::new("ordered_position")?,
+                        ExtensionValue::Count(u64::try_from(position)?),
+                    ),
+                    ExtensionField::new(
+                        ExtensionKey::new("partition")?,
+                        ExtensionValue::Count(u64::try_from(serial_partition(position, plan))?),
+                    ),
+                    ExtensionField::new(
+                        ExtensionKey::new("row_form")?,
+                        ExtensionValue::Text(ExtensionText::new(plan.form().label())?),
+                    ),
+                ])?,
+            )
+            .map_err(Into::into)
+        })
+        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()
+        .map_err(|error| serial_boundary_error(binding, error))?;
+    let materialization = MaterializationPlan::new(
+        &result,
+        MaterializationDraft {
+            pattern,
+            controls: Vec::new(),
+            provenance,
+        },
+    )
+    .map_err(|error| serial_boundary_error(binding, error))?;
+    Ok(NamedMaterialization::new(binding, materialization))
+}
+
+fn serial_context(binding: &str) -> Result<MusicalContext, Box<dyn std::error::Error>> {
+    let theory = TheoryRef::new("neume.serial.theory", "1")?;
+    let model = ModelRef::new(
+        &theory,
+        "neume.serial.model.ordered_midi",
+        "1",
+        ModelContextRequirements::new(),
+    )?;
+    Ok(MusicalContext::builder(
+        theory,
+        model,
+        TemporalContext::Free,
+        DeterministicSeedPath::root(stable_binding_seed(binding)),
+    )
+    .with_ensemble(EnsembleCapabilities::new().with_max_simultaneous_entities(16)?)
+    .build()?)
+}
+
+fn serial_request(
+    binding: &str,
+    context: &MusicalContext,
+    plan: &SerialRealizationPlan,
+) -> Result<RealizationRequest, Box<dyn std::error::Error>> {
+    let entity = Entity::new(
+        context,
+        EntityKey::new(format!("{binding}.ordered_series"))?,
+        EntityKind::new("neume.serial.ordered_series")?,
+        serial_plan_evidence(plan)?,
+    );
+    let entity_id = entity.id();
+    let mut builder = MusicalDiagram::builder(context);
+    builder.add_entity(entity)?;
+    let diagram = builder.build()?;
+    let end = plan
+        .rhythm_target()
+        .onsets()
+        .iter()
+        .zip(plan.rhythm_target().durations())
+        .map(|(onset, duration)| onset.saturating_add(*duration))
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let region = MusicalRegion::new(
+        &diagram,
+        RegionSupport::Interval(FiniteInterval::new(0, end)?),
+        [entity_id],
+        [],
+    )?;
+    let package = PackageRef::new(SERIAL_PACKAGE_ID, SERIAL_PACKAGE_VERSION.to_string())?;
+    let analysis = Analysis::new(
+        context,
+        &region,
+        AnalysisSpec::new(
+            AnalysisFrameRef::new("neume.serial.frame.ordered_series", "1")?,
+            AnalysisKind::new("neume.serial.explicit_realization")?,
+            serial_plan_evidence(plan)?,
+            AnalysisProvenance::new(
+                AnalysisMethod::new("neume.serial.authored_targets")?,
+                package.clone(),
+                [],
+                ExtensionPayload::new(),
+            )?,
+            AnalysisAuthority::Authored,
+            AnalysisStatus::Prescriptive,
+        ),
+    )?;
+    let analysis_id = analysis.id();
+    let mut overlay = AnalysisOverlay::new(&region);
+    overlay.add(analysis)?;
+    let selected = overlay.select_for_realization(
+        analysis_id,
+        RealizationKind::new("neume.serial.ordered_midi")?,
+        serial_plan_evidence(plan)?,
+    )?;
+    let source_sort = TransformSort::atom(TransformSortRef::new(
+        package.clone(),
+        context.model(),
+        TransformSortName::new("ordered_series")?,
+    ));
+    let target_sort = TransformSort::atom(TransformSortRef::new(
+        package.clone(),
+        context.model(),
+        TransformSortName::new("ordered_midi")?,
+    ));
+    let transform = TransformTerm::primitive(
+        TransformSignature::new(
+            source_sort,
+            target_sort,
+            TransformClass::TotalDeterministicPure,
+        ),
+        TransformName::new("neume.serial.realize.ordered_midi")?,
+        serial_plan_evidence(plan)?,
+        None,
+    )?;
+    Ok(RealizationRequest::new(
+        selected,
+        RealizationRequestSpec::new(
+            diagram,
+            context.model().clone(),
+            context.ensemble().clone(),
+            transform,
+            RealizationPolicy::new([], [])?,
+            DeterministicSeedPath::root(stable_binding_seed(binding).wrapping_add(4_004)),
+            serial_provenance(binding, "serial.request", plan)?,
+        ),
+    )?)
+}
+
+fn serial_result(
+    binding: &str,
+    context: &MusicalContext,
+    plan: &SerialRealizationPlan,
+    request: &RealizationRequest,
+) -> Result<RealizationResult, Box<dyn std::error::Error>> {
+    let abstract_diagram = request.abstract_material();
+    let abstract_id = abstract_diagram
+        .entities()
+        .next()
+        .map(Entity::id)
+        .ok_or("serial request has no abstract entity")?;
+    let mut concrete_builder = MusicalDiagram::builder(context);
+    let mut concrete_ids = Vec::with_capacity(plan.series().len());
+    for (position, pitch_class) in plan.series().pitch_classes().into_iter().enumerate() {
+        let pitch = plan
+            .pitch_target()
+            .realize_pitch(position, pitch_class)
+            .ok_or("serial pitch target omitted an ordered position")?;
+        let entity = Entity::new(
+            context,
+            EntityKey::new(format!("{binding}.event.{position}"))?,
+            EntityKind::new("neume.serial.ordered_midi_event")?,
+            ExtensionPayload::from_fields([
+                ExtensionField::new(
+                    ExtensionKey::new("ordered_position")?,
+                    ExtensionValue::Count(u64::try_from(position)?),
+                ),
+                ExtensionField::new(
+                    ExtensionKey::new("partition")?,
+                    ExtensionValue::Count(u64::try_from(serial_partition(position, plan))?),
+                ),
+                ExtensionField::new(
+                    ExtensionKey::new("pitch_class")?,
+                    ExtensionValue::Count(u64::from(pitch_class)),
+                ),
+                ExtensionField::new(
+                    ExtensionKey::new("midi_note")?,
+                    ExtensionValue::Integer(i64::from(pitch)),
+                ),
+                ExtensionField::new(
+                    ExtensionKey::new("row_form")?,
+                    ExtensionValue::Text(ExtensionText::new(plan.form().label())?),
+                ),
+            ])?,
+        );
+        concrete_ids.push(entity.id());
+        concrete_builder.add_entity(entity)?;
+    }
+    let concrete = concrete_builder.build()?;
+    let branches = concrete_ids
+        .iter()
+        .copied()
+        .enumerate()
+        .map(|(position, concrete)| {
+            Ok(CorrespondenceBranch::new(
+                abstract_id,
+                concrete,
+                ExtensionPayload::from_fields([
+                    ExtensionField::new(
+                        ExtensionKey::new("ordered_position")?,
+                        ExtensionValue::Count(u64::try_from(position)?),
+                    ),
+                    ExtensionField::new(
+                        ExtensionKey::new("partition")?,
+                        ExtensionValue::Count(u64::try_from(serial_partition(position, plan))?),
+                    ),
+                ])?,
+            ))
+        })
+        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+    let correspondence = CorrespondenceRecord::new(
+        abstract_diagram,
+        &concrete,
+        branches,
+        serial_provenance(binding, "serial.correspondence", plan)?,
+    )?;
+    let trace_step = TransformTraceStep::new(
+        request.id(),
+        context.id(),
+        request.transform().clone(),
+        [abstract_id],
+        concrete_ids.clone(),
+        PackageRef::new(SERIAL_PACKAGE_ID, SERIAL_PACKAGE_VERSION.to_string())?,
+        serial_plan_evidence(plan)?,
+    )?;
+    let derivation = DerivationStep::new(
+        request.id(),
+        [],
+        trace_step.clone(),
+        serial_plan_evidence(plan)?,
+        serial_provenance(binding, "serial.derivation", plan)?,
+    )?;
+    let traces = concrete_ids
+        .iter()
+        .copied()
+        .map(|concrete| {
+            ConcreteEntityTrace::new(
+                concrete,
+                [abstract_id],
+                correspondence.id(),
+                derivation.id(),
+                trace_step.id(),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(RealizationResult::new(
+        request,
+        abstract_diagram,
+        concrete,
+        correspondence,
+        [derivation],
+        traces,
+        [],
+        ExactCost::zero(),
+        [],
+        serial_provenance(binding, "serial.result", plan)?,
+    )?)
+}
+
+fn serial_partition(position: usize, plan: &SerialRealizationPlan) -> usize {
+    let mut boundary = 0;
+    for (partition, size) in plan.partitions().iter().copied().enumerate() {
+        boundary += size;
+        if position < boundary {
+            return partition;
+        }
+    }
+    plan.partitions().len().saturating_sub(1)
+}
+
+fn serial_plan_evidence(
+    plan: &SerialRealizationPlan,
+) -> Result<ExtensionPayload, Box<dyn std::error::Error>> {
+    let counts = |values: Vec<u8>| {
+        ExtensionValue::Sequence(
+            values
+                .into_iter()
+                .map(|value| ExtensionValue::Count(u64::from(value)))
+                .collect(),
+        )
+    };
+    Ok(ExtensionPayload::from_fields([
+        ExtensionField::new(
+            ExtensionKey::new("source_row")?,
+            counts(plan.source().pitch_classes()),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("realized_row")?,
+            counts(plan.series().pitch_classes()),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("row_form")?,
+            ExtensionValue::Text(ExtensionText::new(plan.form().label())?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("row_operation")?,
+            ExtensionValue::Symbol(ExtensionKey::new(plan.form().operation())?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("partitions")?,
+            ExtensionValue::Sequence(
+                plan.partitions()
+                    .iter()
+                    .map(|size| Ok(ExtensionValue::Count(u64::try_from(*size)?)))
+                    .collect::<Result<Vec<_>, std::num::TryFromIntError>>()?,
+            ),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("pitch_target")?,
+            ExtensionValue::Symbol(ExtensionKey::new("register_path")?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("rhythm_target")?,
+            ExtensionValue::Symbol(ExtensionKey::new("event_rhythm")?),
+        ),
+    ])?)
+}
+
+fn serial_provenance(
+    binding: &str,
+    operation: &str,
+    plan: &SerialRealizationPlan,
+) -> Result<StructuralProvenance, Box<dyn std::error::Error>> {
+    Ok(StructuralProvenance::new(
+        PackageRef::new(SERIAL_PACKAGE_ID, SERIAL_PACKAGE_VERSION.to_string())?,
+        StructuralOperation::new(operation)?,
+        [ProvenanceSource::whole(SourceReference::new(format!(
+            "dsl.definition.{binding}"
+        ))?)],
+        serial_plan_evidence(plan)?,
+    )?)
+}
+
+fn serial_boundary_error(binding: &str, error: impl std::fmt::Display) -> Box<str> {
+    format!("serial realization plan `{binding}`: {error}").into_boxed_str()
 }
 
 impl neume_dsl::StructuralRealizationBoundary for TonalRealizationBoundary {
@@ -1261,5 +1710,51 @@ mod tests {
                 COUNTERPOINT_PACKAGE_ID
             );
         }
+    }
+
+    #[test]
+    fn serial_plan_requires_explicit_targets_and_retains_order_evidence() {
+        let program = neume_dsl::parse(
+            "@bars 2\n\
+             use org.neume.theory.pitch_class_set_serial exposing [ordered_series, retrograde, register_path, event_rhythm, realization_plan, ordered_midi]\n\
+             bus keys : synth 'fm_epiano'\n\
+             source = ordered_series([0, 1, 4, 2])\n\
+             row = source |> retrograde()\n\
+             register_target = register_path([60, 64, 67, 72])\n\
+             timing_target = event_rhythm([0, 240, 600, 960], durations=[180, 300, 180, 420], velocities=[84, 70, 90, 76])\n\
+             plan = realization_plan(row, source=source, form=:retrograde, parameter=0, partitions=[2, 2], registers=register_target, timing=timing_target)\n\
+             realized = realize(plan, with=ordered_midi(), seed=23)\n\
+             voice line on keys = realized\n",
+        )
+        .expect("serial realization source parses");
+        let root = ApplicationCompositionRoot::new().expect("bundled packages assemble");
+        let expanded = neume_dsl::elaborate(&program, root.packages())
+            .expect("serial target components elaborate");
+        assert!(
+            expanded
+                .canonical()
+                .contains("neume.serial.series.retrograde")
+        );
+        let schedule = root
+            .schedule(&program)
+            .expect("explicit serial realization schedules");
+        assert_eq!(schedule.voices["line"].len(), 4);
+        assert_eq!(
+            schedule.voices["line"]
+                .events()
+                .iter()
+                .map(|event| event.pitch() % 12)
+                .collect::<Vec<_>>(),
+            [2, 4, 1, 0]
+        );
+        let result = schedule.materializations["realized"].segments()[0]
+            .plan()
+            .realization();
+        assert_eq!(result.traces().len(), 4);
+        assert_eq!(result.correspondence().branches().len(), 4);
+        assert_eq!(
+            result.provenance().package().key(),
+            "org.neume.theory.pitch_class_set_serial"
+        );
     }
 }

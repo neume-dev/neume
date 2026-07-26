@@ -72,7 +72,7 @@ const RHYTHM_TARGET_TAG: &str = "neume.serial.value.rhythm_target";
 const REALIZATION_PLAN_TAG: &str = "neume.serial.value.realization_plan";
 
 /// Package construction, certification, or value-adapter failure.
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum SerialPackageError {
     /// A built-in stable identity was invalid.
     #[error("invalid built-in serial package identity: {0}")]
@@ -687,10 +687,10 @@ impl ComponentImplementation for SerialComponent {
                 let form = decode_row_form(&form_name, parameter_value).map_err(component_error)?;
                 let partitions =
                     usize_list_component(parameter(request, "partitions")?, "partitions")?;
-                let pitch =
-                    decode_pitch_target(parameter(request, "pitch")?).map_err(component_error)?;
+                let pitch = decode_pitch_target(parameter(request, "registers")?)
+                    .map_err(component_error)?;
                 let rhythm =
-                    decode_rhythm_target(parameter(request, "rhythm")?).map_err(component_error)?;
+                    decode_rhythm_target(parameter(request, "timing")?).map_err(component_error)?;
                 SerialRealizationPlan::new(source, form, series, partitions, pitch, rhythm)
                     .map(|plan| encode_serial_realization_plan(&plan))
                     .map_err(component_error)
@@ -856,12 +856,12 @@ fn component_parameters(component: &str) -> Result<Vec<ComponentParameter>, Seri
                 "Positive consecutive partition sizes covering the series.",
             )?,
             required(
-                "pitch",
+                "registers",
                 ParameterValueKind::Sort(key(SORT_PITCH_TARGET)?),
                 "Explicit register path.",
             )?,
             required(
-                "rhythm",
+                "timing",
                 ParameterValueKind::Sort(key(SORT_RHYTHM_TARGET)?),
                 "Explicit event rhythm.",
             )?,
@@ -985,9 +985,9 @@ fn validate_parameters(
             "form",
             "parameter",
             "partitions",
-            "pitch",
-            "rhythm",
+            "registers",
             "source",
+            "timing",
         ],
         SerialComponent::ConstructSet
         | SerialComponent::ConstructSeries

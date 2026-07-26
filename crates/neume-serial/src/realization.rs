@@ -153,6 +153,9 @@ impl SerialRhythmTarget {
         if onsets.iter().any(|onset| *onset < 0) {
             return Err(SerialRealizationError::NegativeOnset);
         }
+        if onsets.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(SerialRealizationError::UnorderedOnsets);
+        }
         if durations.iter().any(|duration| *duration <= 0) {
             return Err(SerialRealizationError::NonPositiveDuration);
         }
@@ -318,6 +321,9 @@ pub enum SerialRealizationError {
     /// At least one onset was negative.
     #[error("serial rhythm onsets must be nonnegative")]
     NegativeOnset,
+    /// Ordered positions did not have strictly increasing onsets.
+    #[error("serial rhythm onsets must increase strictly with ordered position")]
+    UnorderedOnsets,
     /// At least one duration was zero or negative.
     #[error("serial rhythm durations must be positive")]
     NonPositiveDuration,

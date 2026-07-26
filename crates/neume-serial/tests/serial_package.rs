@@ -192,9 +192,9 @@ fn package_builds_an_explicit_checked_realization_plan() {
                 (key("form"), PackageValue::Text("retrograde".to_owned())),
                 (key("parameter"), PackageValue::Integer(0)),
                 (key("partitions"), raw([2, 2])),
-                (key("pitch"), pitch),
-                (key("rhythm"), rhythm),
+                (key("registers"), pitch),
                 (key("source"), source),
+                (key("timing"), rhythm),
             ])),
         )
         .expect("realization plan constructs");
