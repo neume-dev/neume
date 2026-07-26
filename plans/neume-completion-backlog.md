@@ -524,7 +524,7 @@ Completion:
 - Standalone TidalMini emission reports `UnencodableComplement` whenever its
   text cannot represent retained source state.
 
-### [ ] FGN-004: Add structural optics for MusicXML, SMF, and Scala tuning
+### [x] FGN-004: Add structural optics for MusicXML, SMF, and Scala tuning
 
 Priority: P1.
 
@@ -533,6 +533,14 @@ Work:
 - Add dedicated parse/emit lens evidence where the format permits it.
 - Expose canonical `ProgramView` or a more appropriate typed score/tuning view.
 - Keep notation limits distinct from implementation loss.
+
+Completion:
+
+- MusicXML, SMF, and Scala expose typed structural views and complements
+  through revision 5 foreign evidence.
+- Evidence distinguishes notation limits from implementation losses.
+- Focused optic and score I/O tests cover typed-view equivalence and
+  round-trip behavior.
 
 ### [ ] FGN-005: Add incremental foreign editing
 
