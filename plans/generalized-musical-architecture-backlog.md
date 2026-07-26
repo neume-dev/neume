@@ -375,7 +375,7 @@ Completion:
   identities, and a committed history revision remains traversable from the
   harmony root to typed leaves through its olog.
 
-### [-] STR-008 — Add canonical schema/Rust round-trip harnesses
+### [x] STR-008 — Add canonical schema/Rust round-trip harnesses
 
 Priority: P1.
 Depends on: STR-002 through STR-007.
@@ -391,6 +391,17 @@ Acceptance:
 - Every public structural carrier participates in the harness.
 - Unknown theory-specific extensions are preserved or rejected according to
   declared protocol behavior, never silently dropped.
+
+Completion:
+
+- One machine-readable inventory covers every public identity, context,
+  diagram, region, analysis, package, transform, and realization carrier with
+  no pending bridge entries.
+- The canonical harness validates every family schema and round-trips composed
+  subjects without erasing typed identities.
+- A cross-family malformed matrix rejects schema tampering, kind confusion,
+  noncanonical collections, stale identities, and unknown open-value variants;
+  recursively typed extension payloads round-trip exactly.
 
 ## Epic CAT — Algebraic theories and law checking
 
