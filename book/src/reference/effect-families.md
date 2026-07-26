@@ -1,6 +1,6 @@
 # Effect families
 
-The legacy evaluator uses a nine-family effect signature and a
+The handler-based evaluator uses a nine-family effect signature and a
 free-monad-shaped term. The `Effect` theory and `Term` live in
 [`crates/neume-effect/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-effect);
 each family is interpreted by one or more `Handler` implementations, and

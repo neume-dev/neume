@@ -96,13 +96,13 @@ pushout universal property. See [History](./10-history.md).
 `Genre` values are records over an axis set. The runtime composition is a
 default-mediated, right-biased monoid on a checked fixed-shape carrier.
 
-Refinement arrows and their category laws are part of the intended generalized
-model, not the legacy recipe check. See
+Refinement arrows and their category laws belong to the generalized model,
+not the finite recipe section check. See
 [Genre merge algebra](../genre-merge.md).
 
 ## Recipe bundles
 
-Bundles map axes to resolved recipes. The legacy checker proves
+Bundles map axes to resolved recipes. The recipe checker proves
 `project(lift(g)) = g` and preservation of a declared merge on supplied
 carriers.
 

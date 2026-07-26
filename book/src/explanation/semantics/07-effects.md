@@ -1,6 +1,6 @@
 # Effect terms and handlers
 
-The legacy evaluator represents sequential effectful programs with a
+The handler-based evaluator represents sequential effectful programs with a
 free-monad-shaped term type and interprets them through composable handlers.
 The data structure is useful, but the current workspace does not yet certify
 that concrete `Term` implementation against the generic monad checker in

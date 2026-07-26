@@ -286,13 +286,15 @@ Implemented now:
   expressions, terms, and traces; and
 - structural diffs through realization requests.
 
-Pending:
+Integrated:
 
-- concrete lawful optics for each structural focus family;
-- remaining carrier-specific generic-family adapters;
-- package primitive registration for every package slice;
-- scheduler consumption of typed operations rather than legacy text dispatch;
-- end-to-end execution from a term to realized and materialized output.
+- lawful generic graph and tradition-specific structural optics with explicit
+  complements;
+- carrier-specific evaluators for the generic transform-family keys;
+- package primitive registration across the shipped package slices;
+- scheduler consumption through typed registries and structural realization
+  boundaries; and
+- end-to-end term evaluation into provenance-bearing materialization plans.
 
 ## See also
 

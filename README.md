@@ -16,7 +16,7 @@ or crate boundaries.
 - `crates/neume-dsl` abstract syntax tree, tree-sitter walker, and canonical unparser for `.neu`.
 - `crates/neume-foreign` foreign-DSL AST-to-AST bridges: Lilypond, ABC, SuperCollider, Csound, and Tidal-mini parsers, plus Panproto protolens descriptions and round-trip fixtures.
 - `crates/neume-pattern-transform` pattern transforms (humanize, swing, fade, ghost, approach, accent, grace, phrase, groove, vinyl drift, dynamic shapes) over `neume-core`.
-- `crates/neume-effect` Effect Theory, a free-monad-shaped `Term`, and handler composition for the legacy unified DSL evaluator.
+- `crates/neume-effect` Effect Theory, a free-monad-shaped `Term`, and handler composition for effectful evaluation.
 - `crates/neume-rt` sample-accurate real-time runtime: transport, scheduler, audio / MIDI / OSC I/O.
 - `crates/neume-synth` built-in polyphonic multi-timbral instrument: subtractive voices, FM ops, GM-style drum kit, and a preset library.
 - `crates/neume-dsp` built-in audio effects: EQ, compressor, reverb, delay, saturator, limiter.
@@ -35,7 +35,10 @@ or crate boundaries.
 
 ## Status
 
-Active development across 34 workspace crates spanning the algebraic core, structural and categorical layers, foreign bridges, real-time engine, and interfaces.
+Active development across 42 workspace crates spanning the algebraic core,
+structural and categorical layers, tradition packages, foreign bridges,
+real-time engine, and interfaces. Neume is prerelease: APIs, schemas, and
+source syntax may change cleanly without compatibility layers.
 
 Current architectural planning:
 

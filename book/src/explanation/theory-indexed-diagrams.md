@@ -175,16 +175,18 @@ Implemented now:
   validation; and
 - strict Serde identity reconstruction.
 
-Still pending:
+Now integrated:
 
-- the final generalized `.neu` AST and elaboration into these carriers;
-- package-owned high-level constructors for all target domains;
-- deletion of the legacy chord-centred source AST;
-- generalized transform evaluation over diagrams; and
-- the final materialization path from realized diagrams to scheduled events.
+- generalized `.neu` package imports, typed values, and elaboration into these
+  carriers;
+- package-owned high-level constructors across the shipped target domains;
+- deletion of the prerelease chord-centred source AST;
+- typed transform evaluation and lawful focus over diagrams; and
+- provenance-bearing materialization from realized diagrams into scheduled
+  events.
 
-The distinction matters: the structural substrate is real, but the complete
-source-to-sound integration is not yet complete.
+The distinction still matters: the structural substrate is universal, while
+each package declares which source-to-sound targets it actually supports.
 
 ## Claim boundaries
 

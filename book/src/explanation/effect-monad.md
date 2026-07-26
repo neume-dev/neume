@@ -1,6 +1,6 @@
 # Effect terms and handlers
 
-Neume's legacy evaluator separates effect syntax from effect interpretation.
+Neume's handler-based evaluator separates effect syntax from effect interpretation.
 `Term<R>` records a sequential computation, while `Handler` implementations
 interpret individual effects. This keeps scheduling, transforms, bridges,
 schema work, kernels, parameters, and random draws from becoming one monolithic
@@ -18,7 +18,7 @@ laws for arbitrary observable terms.
 | Family | Responsibility |
 | --- | --- |
 | `sched` | Scheduling operations |
-| `transform` | Legacy transform-registry dispatch |
+| `transform` | Typed transform-registry dispatch |
 | `bridge` | Recipe translation |
 | `schema` | Schema production |
 | `kernel` | Improv-kernel state and control |
@@ -93,11 +93,10 @@ for a pure-only term. Impure bind behavior is tested structurally. Missing
 evidence includes associativity over impure terms and a declared observational
 equality for continuations.
 
-`neume-cat` already contains a bounded Kleisli-model checker. The intended
-migration is to preserve the current effect abstraction and register a
-concrete, observable `Term` model—or replace it with the typed effect
-representation in the generalized architecture—not to infer a proof from the
-data type's shape.
+`neume-cat` already contains a bounded Kleisli-model checker. The next
+evidence step is to register a concrete, observable `Term` model with that
+checker. Until then, Neume deliberately claims the tested handler laws rather
+than inferring a proof from the data type's shape.
 
 ## Trade-offs
 

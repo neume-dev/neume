@@ -46,7 +46,7 @@ neume recipes rhythm four_on_floor
 
 ## Recipe resolution and merge
 
-The legacy recipe layer resolves a genre key into a bundle and projects a
+The generic recipe registry resolves a genre key into a bundle and projects a
 bundle back to its key. Its finite checker verifies
 `project(lift(g)) = g` and that resolution commutes with the declared
 default-mediated merge. These are section and merge-homomorphism laws, not by

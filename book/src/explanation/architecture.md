@@ -129,11 +129,10 @@ cross as pre-materialized, capacity-bounded clip-slot replacements, and
 retired patterns and sessions move to a teardown worker before they are
 dropped.
 
-This does not turn arbitrary plugin code into hard-real-time code, and several
-legacy routing and telemetry branches still have narrower follow-up audits.
-The precise guarantees, known limits, and fixed queue/fixture budgets are
-recorded in the linked explanation rather than summarized as a blanket
-"lock-free and allocation-free" claim.
+This does not turn arbitrary plugin code into hard-real-time code. The precise
+guarantees, known limits, and fixed queue/fixture budgets are recorded in the
+linked explanation rather than summarized as a blanket "lock-free and
+allocation-free" claim.
 
 See [Explanation: scheduling and real-time safety](./scheduling-and-rt-safety.md) for the full discipline.
 

@@ -6,9 +6,9 @@ Panproto supplies that machinery. It is an interchange boundary, not Neume's
 in-process musical carrier and never an audio-thread representation.
 
 The workspace currently pins Panproto v0.65.0 from one upstream source.
-`neume-panproto` owns the new generalized structural bridges. Older crates
-still have direct Panproto dependencies during the prerelease consolidation;
-the one-boundary dependency rule is the target and is not yet fully achieved.
+`neume-panproto` owns the generalized structural bridges. Some subsystems
+still use Panproto directly for their own protocol-facing work; the
+one-boundary dependency rule remains a consolidation target.
 
 ## In plain terms
 
@@ -61,8 +61,8 @@ The semantic crates own the meanings:
 Runtime crates consume compiled native values. They do not evaluate arbitrary
 Panproto graphs in the audio callback.
 
-Today this ownership rule is complete across the current new generalized
-bridge families. Several legacy crates still depend directly on Panproto, so
+Today this ownership rule is complete across the generalized bridge families.
+Several protocol-facing crates still depend directly on Panproto, so
 workspace-wide dependency consolidation remains pending.
 
 ## Current bridge coverage
@@ -76,6 +76,8 @@ families for:
 - diagrams, entities, relations, and typed extension payloads;
 - regions and every implemented support form; and
 - analyses, overlays, provenance, status, and analysis realization requests;
+- package contracts, registry/model/component projections, parameters, and
+  evidence;
 - typed transform sorts, signatures, expressions, terms, and traces; and
 - realization policy, rejection, correspondence, request, derivation, trace,
   assignment, and result carriers.
@@ -93,9 +95,8 @@ represented as a checked leaf of an enclosing codec.
 
 Not currently covered by the generalized harness:
 
-- the future package contract;
-- the future compact generalized DSL semantic program; and
-- materialized runtime plans.
+- the complete elaborated DSL program as one monolithic wire carrier; and
+- event-bearing materialization plans.
 
 Those are pending rather than implicitly encoded as strings.
 
@@ -147,9 +148,9 @@ decoding semantic values.
 ### Structural history
 
 A canonical structural projection gives history tooling identities and
-relationships rather than only source lines. The existing `neume-history`
-facade uses Panproto version-control facilities for the legacy semantic
-program. Extending this to the generalized program graph is pending.
+relationships rather than only source lines. The `neume-history` facade
+records generalized abstract structures, analyses, policies, realizations,
+and manual overrides with stable semantic identities.
 
 A schema makes structural history possible; it does not guarantee that every
 merge policy is musically correct. Conflict policy and semantic validation
@@ -185,7 +186,7 @@ The model report and scope must travel with any registration claim.
 
 Panproto migration tools may support a one-time repository rewrite when a
 schema changes. Neume has not been released, so this does not justify shipping
-permanent legacy readers, compatibility schemas, or source-modernization
+permanent old-schema readers, compatibility schemas, or source-modernization
 commands.
 
 The rewrite is complete only when repository data uses the new schema and the
@@ -250,11 +251,12 @@ This is intentional duplication of representation, not duplication of
 semantics. The native type remains authoritative for in-process behavior; the
 wire form remains authoritative for interchange fidelity.
 
-### Partial migration
+### Dependency consolidation
 
-The workspace currently contains both the new centralized generalized bridge
-and older direct integrations. Documentation must say which path a claim
-describes. Calling the target consolidation complete today would be false.
+The generalized structural carriers use the centralized bridge. A smaller set
+of subsystem-owned direct Panproto integrations remains and must be evaluated
+individually before moving; this is dependency cleanup, not a compatibility
+surface for released schemas.
 
 ## Evidence and non-claims
 
@@ -268,8 +270,8 @@ Current tests show that the covered structural carriers:
 
 They do not show that:
 
-- future package, DSL-program, or materialized-plan carriers are already
-  bridged;
+- a complete elaborated DSL program or event-bearing materialized plan is
+  already bridged as one carrier;
 - every Panproto consumer has moved behind `neume-panproto`;
 - every alternate language view is a lawful lens;
 - every history merge is musically desirable;

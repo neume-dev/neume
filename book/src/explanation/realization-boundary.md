@@ -182,7 +182,7 @@ tie evidence, and re-runs the result's referential-integrity checks.
 
 `neume-solve` owns the generic `AnytimeControl`/`AnytimeWorker` publication
 substrate: immutable `ArcSwap` state, monotone freeze and observation atomics,
-and a worker command channel. Both the legacy finite-domain anytime solver and
+and a worker command channel. Both the finite-domain anytime solver and
 generalized realization use this same abstraction.
 
 `LiveRealizer` runs exact bounded realization only on its worker. The audio
@@ -244,18 +244,18 @@ Implemented and tested:
 - strict Panproto schemas and round trips for requests, policies,
   correspondences, derivations, traces, rejections, and finalized results.
 
-Still package/language integration work:
+The package/language integration is now concrete:
 
-- tradition packages must register real musical constructors, transforms,
-  generators, constraints, policies, and materializers;
-- the replacement DSL must elaborate its high-level source into these generic
-  requests;
-- the scheduler must consume only finalized materialization plans; and
-- repository examples must be converted away from legacy direct scheduling.
+- tonal, serial, spectral, modal, cyclic, SATB, and counterpoint slices
+  register typed constructors, transforms, constraints, policies, or
+  materializers according to their declared scope;
+- DSL elaboration resolves package-qualified structure and immutable
+  realization plans;
+- the generic scheduler consumes finalized materialization plans; and
+- repository compositions use package-owned structural construction.
 
-The generic boundary is complete enough to support those integrations. It is
-not yet a claim that the new `.neu` source-to-sound path is fully wired for
-every package.
+This does not claim that every package supports every target. Applicability
+and missing-realizer diagnostics remain part of the package contract.
 
 ## See also
 
