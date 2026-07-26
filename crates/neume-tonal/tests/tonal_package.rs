@@ -190,8 +190,8 @@ fn package_registers_and_dispatches_without_a_central_match() {
     let contract = snapshot
         .package(&package_id)
         .expect("contract is installed");
-    assert_eq!(contract.provenance.sources.len(), 3);
-    assert_eq!(contract.modeling_limits.len(), 4);
+    assert_eq!(contract.provenance.sources.len(), 6);
+    assert_eq!(contract.modeling_limits.len(), 6);
 
     let parsed = snapshot
         .invoke(

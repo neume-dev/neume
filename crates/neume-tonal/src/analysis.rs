@@ -70,6 +70,15 @@ impl TonalContext {
             + i16::from(degree.alteration().semitones()))
         .rem_euclid(12) as u8)
     }
+
+    /// Pitch classes in this mode, in scale-degree order.
+    #[must_use]
+    pub fn pitch_classes(self) -> [u8; 7] {
+        let tonic = self.tonic.pitch_class().value() as u8;
+        self.mode
+            .scale_steps()
+            .map(|step| tonic.wrapping_add(step) % 12)
+    }
 }
 
 /// Broad harmonic-function interpretation.

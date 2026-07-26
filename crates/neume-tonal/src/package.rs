@@ -211,6 +211,24 @@ fn contract_for(
                     "https://musictheory.pugetsound.edu/mt21c/polychords.html".to_owned(),
                 ),
             },
+            SourceReference {
+                key: key("neume.tonal.source.lewin_1987")?,
+                citation: "David Lewin, Generalized Musical Intervals and Transformations (Yale University Press, 1987).".to_owned(),
+                locator: Some(
+                    "https://yalebooks.yale.edu/book/9780199759945/generalized-musical-intervals-and-transformations/"
+                        .to_owned(),
+                ),
+            },
+            SourceReference {
+                key: key("neume.tonal.source.cohn_1997")?,
+                citation: "Richard Cohn, “Neo-Riemannian Operations, Parsimonious Trichords, and Their Tonnetz Representations,” Journal of Music Theory 41/1 (1997), 1–66.".to_owned(),
+                locator: Some("https://doi.org/10.2307/843761".to_owned()),
+            },
+            SourceReference {
+                key: key("neume.tonal.source.hook_2002")?,
+                citation: "Julian Hook, “Uniform Triadic Transformations,” Journal of Music Theory 46/1–2 (2002), 57–126.".to_owned(),
+                locator: Some("https://doi.org/10.2307/4147678".to_owned()),
+            },
         ],
     };
     contract.documentation = Documentation {
@@ -219,6 +237,7 @@ fn contract_for(
         reference: vec![
             "crates/neume-tonal/src/chord.rs".to_owned(),
             "crates/neume-tonal/src/notation.rs".to_owned(),
+            "crates/neume-tonal/src/transform.rs".to_owned(),
         ],
     };
     contract.modeling_limits = vec![
@@ -244,6 +263,18 @@ fn contract_for(
             key: key("neume.tonal.limit.no_function_inference")?,
             description:
                 "Contextual analyses are explicit and plural; the package does not infer a single true harmonic function."
+                    .to_owned(),
+        },
+        ModelingLimit {
+            key: key("neume.tonal.limit.triadic_transforms")?,
+            description:
+                "PLR and pitch-class axis reflection are restricted to undecorated major/minor triads; extensions are never silently discarded."
+                    .to_owned(),
+        },
+        ModelingLimit {
+            key: key("neume.tonal.limit.discovery_policy")?,
+            description:
+                "Discovery ranks formal relations under a declared policy; it does not claim stylistic, historical, or aesthetic authority."
                     .to_owned(),
         },
     ];
