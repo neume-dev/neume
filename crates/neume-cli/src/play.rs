@@ -954,32 +954,6 @@ mod tests {
     }
 
     #[test]
-    fn save_project_output_flag_keeps_out_alias() {
-        let canonical = Cli::try_parse_from([
-            "neume",
-            "save-project",
-            "song.neu",
-            "--output",
-            "song.neume-project",
-        ])
-        .unwrap();
-        let legacy = Cli::try_parse_from([
-            "neume",
-            "save-project",
-            "song.neu",
-            "--out",
-            "song.neume-project",
-        ])
-        .unwrap();
-        let (Some(Command::SaveProject(canonical)), Some(Command::SaveProject(legacy))) =
-            (canonical.command, legacy.command)
-        else {
-            panic!("expected save-project commands");
-        };
-        assert_eq!(canonical.out, legacy.out);
-    }
-
-    #[test]
     fn midi_input_channel_is_checked_against_one_based_midi_range() {
         for channel in [1, 16] {
             let parsed = parse_midi_input_spec(&format!("keys=Port@{channel}")).unwrap();

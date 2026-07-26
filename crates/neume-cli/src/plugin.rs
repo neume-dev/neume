@@ -1,4 +1,4 @@
-//! `neume plugin-list` and `neume plugin-params` subcommands.
+//! `neume plugin list` and `neume plugin params` subcommands.
 //!
 //! This module is `unsafe_code`-allowed because both subcommands wrap
 //! `neume_rt::vst3_load_entry` / `neume_rt::clap_load_entry`, which are
@@ -12,7 +12,7 @@
 //! classes live in this bundle?" and "what parameters does this
 //! plugin expose?" without booting the live audio runtime.
 //!
-//! ## `neume plugin-list <PATH>`
+//! ## `neume plugin list <PATH>`
 //!
 //! Opens the plugin bundle at `<PATH>` and prints one line per plugin
 //! class. For `.vst3` bundles each line is
@@ -21,7 +21,7 @@
 //! tab-separated so downstream tooling (shells, IDE pickers) can
 //! split on `\t`.
 //!
-//! ## `neume plugin-params <PATH> <CLASS_OR_ID>`
+//! ## `neume plugin params <PATH> <CLASS_OR_ID>`
 //!
 //! Opens the plugin host, activates it at a fixed sample rate / block
 //! size, lists every parameter, then deactivates and drops the host.
@@ -62,7 +62,7 @@ pub enum PluginCommand {
     Params(PluginParamsArgs),
 }
 
-/// Arguments for `neume plugin-list`.
+/// Arguments for `neume plugin list`.
 #[derive(Args, Debug)]
 pub struct PluginListArgs {
     /// Path to a `.vst3` bundle or `.clap` dylib.
@@ -72,7 +72,7 @@ pub struct PluginListArgs {
     pub json: bool,
 }
 
-/// Arguments for `neume plugin-params`.
+/// Arguments for `neume plugin params`.
 #[derive(Args, Debug)]
 pub struct PluginParamsArgs {
     /// Path to a `.vst3` bundle or `.clap` dylib.
@@ -92,7 +92,7 @@ pub struct PluginParamsArgs {
     pub json: bool,
 }
 
-/// Dispatch a grouped plugin action to the shared flat-command handlers.
+/// Dispatch a grouped plugin action.
 pub fn run(args: &PluginArgs) -> Result<(), CliError> {
     match &args.action {
         PluginCommand::List(args) => run_list(args),
@@ -113,7 +113,7 @@ fn format_from_path(path: &std::path::Path) -> Result<PluginFormat, CliError> {
     }
 }
 
-/// Run `neume plugin-list <PATH>`.
+/// Run `neume plugin list <PATH>`.
 pub fn run_list(args: &PluginListArgs) -> Result<(), CliError> {
     let fmt = format_from_path(&args.path)?;
     match fmt {
@@ -139,7 +139,7 @@ pub fn run_list(args: &PluginListArgs) -> Result<(), CliError> {
                 println!("{}", serde_json::to_string_pretty(&values)?);
             } else {
                 println!(
-                    "neume plugin-list: {} (VST3, {} class{})",
+                    "neume plugin list: {} (VST3, {} class{})",
                     args.path.display(),
                     descs.len(),
                     if descs.len() == 1 { "" } else { "es" },
@@ -168,7 +168,7 @@ pub fn run_list(args: &PluginListArgs) -> Result<(), CliError> {
                 println!("{}", serde_json::to_string_pretty(&values)?);
             } else {
                 println!(
-                    "neume plugin-list: {} (CLAP, {} plugin{})",
+                    "neume plugin list: {} (CLAP, {} plugin{})",
                     args.path.display(),
                     descs.len(),
                     if descs.len() == 1 { "" } else { "s" },
@@ -182,7 +182,7 @@ pub fn run_list(args: &PluginListArgs) -> Result<(), CliError> {
     Ok(())
 }
 
-/// Run `neume plugin-params <PATH> <SELECTOR>`.
+/// Run `neume plugin params <PATH> <SELECTOR>`.
 pub fn run_params(args: &PluginParamsArgs) -> Result<(), CliError> {
     let fmt = format_from_path(&args.path)?;
     let path_str = args.path.display().to_string();
@@ -229,7 +229,7 @@ pub fn run_params(args: &PluginParamsArgs) -> Result<(), CliError> {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         println!(
-            "neume plugin-params: {} `{}` (vendor `{}`) at {} Hz / block {} -> {} parameter{}",
+            "neume plugin params: {} `{}` (vendor `{}`) at {} Hz / block {} -> {} parameter{}",
             path_str,
             host.plugin_name(),
             host.plugin_vendor(),

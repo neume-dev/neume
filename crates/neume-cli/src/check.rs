@@ -14,7 +14,7 @@ pub struct CheckArgs {
     /// Path to a `.neu` source file.
     pub file: PathBuf,
     /// Named rule set from the neume-genres registry.
-    #[arg(long, alias = "rule-set", default_value = "fux_species")]
+    #[arg(long, default_value = "fux_species")]
     pub rules: String,
 }
 

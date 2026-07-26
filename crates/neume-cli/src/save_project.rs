@@ -1,4 +1,4 @@
-//! `neume save-project <file.neu> [--output path]`: capture the
+//! `neume project save <file.neu> [--output path]`: capture the
 //! default-state project for a `.neu` source.
 //!
 //! The capture starts a fresh in-process [`LiveRuntime`] just long
@@ -18,14 +18,14 @@ use clap::Args;
 
 use crate::CliError;
 
-/// Arguments for `neume save-project`.
+/// Arguments for `neume project save`.
 #[derive(Args, Debug)]
 pub struct SaveProjectArgs {
     /// Path to a `.neu` source file.
     pub file: PathBuf,
     /// Output path. Defaults to `<source>.neume-project` next to the
     /// source file.
-    #[arg(short = 'o', long = "output", alias = "out", value_name = "PATH")]
+    #[arg(short = 'o', long = "output", value_name = "PATH")]
     pub out: Option<PathBuf>,
 }
 
@@ -62,7 +62,7 @@ pub fn run(args: &SaveProjectArgs) -> Result<(), CliError> {
     });
     project.save(&out_path).map_err(map_project_err)?;
     println!(
-        "neume save-project: wrote {} ({} track state(s))",
+        "neume project save: wrote {} ({} track state(s))",
         out_path.display(),
         project.tracks.len()
     );

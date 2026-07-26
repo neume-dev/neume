@@ -59,7 +59,7 @@ use crate::track::SendMode;
 /// project capture and apply.
 ///
 /// Implemented both by the live [`LivePlugins`] sidecar (which reads the
-/// hosts directly, used by the offline `neume save-project` / diff paths
+/// hosts directly, used by the offline `neume project save` / diff paths
 /// that own the plugins) and by the runtime's lock-free
 /// `WorldSnapshot` (used by [`LiveRuntime::with_world`], so capture never
 /// takes the audio-thread mutex across an introspection call).

@@ -126,12 +126,6 @@ pub enum Command {
         after_help = "EXAMPLES:\n  neume project save song.neu -o song.neume-project\n  neume project diff before.neume-project after.neume-project"
     )]
     Project(project::ProjectArgs),
-    /// List plugin classes inside a VST3 bundle or CLAP entry.
-    #[command(hide = true)]
-    PluginList(plugin::PluginListArgs),
-    /// List parameters exposed by a plugin class.
-    #[command(hide = true)]
-    PluginParams(plugin::PluginParamsArgs),
     /// Analyze loudness or stream live meter readouts.
     ///
     /// Supports offline LUFS / true-peak analysis of a WAV file and
@@ -140,20 +134,6 @@ pub enum Command {
         after_help = "EXAMPLES:\n  neume meter --master mix.wav\n  neume meter --analyze song.neu"
     )]
     Meter(meter::MeterArgs),
-    /// Capture a `.neu` file's default project state.
-    ///
-    /// Writes the captured state to a `.neume-project` JSON file.
-    #[command(hide = true)]
-    SaveProject(save_project::SaveProjectArgs),
-    /// Load and apply a `.neume-project` file.
-    ///
-    /// Locates its `.neu` source and applies the saved overrides
-    /// through a fresh runtime.
-    #[command(hide = true)]
-    LoadProject(load_project::LoadProjectArgs),
-    /// Print a human-readable diff between two `.neume-project` files.
-    #[command(hide = true)]
-    DiffProject(diff_project::DiffProjectArgs),
     /// MIDI port helpers (list-inputs / list-outputs).
     #[command(after_help = "EXAMPLES:\n  neume midi list-inputs\n  neume midi list-outputs")]
     Midi(midi::MidiArgs),
@@ -311,12 +291,7 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::Meta(args) => meta::run(args),
         Command::Plugin(args) => plugin::run(args),
         Command::Project(args) => project::run(args),
-        Command::PluginList(args) => plugin::run_list(args),
-        Command::PluginParams(args) => plugin::run_params(args),
         Command::Meter(args) => meter::run_with_output(args, cli.quiet, cli.verbose),
-        Command::SaveProject(args) => save_project::run(args),
-        Command::LoadProject(args) => load_project::run(args),
-        Command::DiffProject(args) => diff_project::run(args),
         Command::Midi(args) => midi::run(args),
         Command::Gui(args) => gui::run(args),
         Command::Olog(args) => olog::run(args),
@@ -341,23 +316,14 @@ mod command_structure_tests {
     }
 
     #[test]
-    fn root_help_exposes_groups_and_hides_legacy_flat_commands() {
+    fn root_help_exposes_command_groups() {
         let help = root_help();
         assert!(help.contains("plugin"));
         assert!(help.contains("project"));
-        for hidden in [
-            "plugin-list",
-            "plugin-params",
-            "save-project",
-            "load-project",
-            "diff-project",
-        ] {
-            assert!(!help.contains(hidden), "{hidden} leaked into root help");
-        }
     }
 
     #[test]
-    fn grouped_and_legacy_forms_parse_to_the_same_argument_types() {
+    fn removed_flat_commands_are_rejected() {
         let grouped = Cli::try_parse_from(["neume", "plugin", "list", "example.vst3"]).unwrap();
         assert!(matches!(
             grouped.command,
@@ -365,8 +331,6 @@ mod command_structure_tests {
                 action: plugin::PluginCommand::List(_)
             }))
         ));
-        let legacy = Cli::try_parse_from(["neume", "plugin-list", "example.vst3"]).unwrap();
-        assert!(matches!(legacy.command, Some(Command::PluginList(_))));
 
         let grouped = Cli::try_parse_from([
             "neume",
@@ -382,14 +346,31 @@ mod command_structure_tests {
                 action: project::ProjectCommand::Diff(_)
             }))
         ));
-        let legacy = Cli::try_parse_from([
-            "neume",
+        for removed in [
+            "plugin-list",
+            "plugin-params",
+            "save-project",
+            "load-project",
             "diff-project",
-            "before.neume-project",
-            "after.neume-project",
-        ])
-        .unwrap();
-        assert!(matches!(legacy.command, Some(Command::DiffProject(_))));
+        ] {
+            let error = Cli::try_parse_from(["neume", removed]).unwrap_err();
+            assert_eq!(error.kind(), clap::error::ErrorKind::InvalidSubcommand);
+        }
+
+        for removed_args in [
+            &[
+                "neume",
+                "project",
+                "save",
+                "song.neu",
+                "--out",
+                "song.neume-project",
+            ][..],
+            &["neume", "check", "song.neu", "--rule-set", "fux_species"][..],
+        ] {
+            let error = Cli::try_parse_from(removed_args).unwrap_err();
+            assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
+        }
     }
 
     #[test]

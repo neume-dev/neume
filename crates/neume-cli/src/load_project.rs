@@ -1,4 +1,4 @@
-//! `neume load-project <path.neume-project>`: read a project, locate
+//! `neume project load <path.neume-project>`: read a project, locate
 //! its `.neu` source, and start a runtime with the project's overrides
 //! applied.
 //!
@@ -14,7 +14,7 @@ use clap::Args;
 
 use crate::CliError;
 
-/// Arguments for `neume load-project`.
+/// Arguments for `neume project load`.
 #[derive(Args, Debug)]
 pub struct LoadProjectArgs {
     /// Path to a `.neume-project` JSON file.
@@ -25,7 +25,7 @@ pub struct LoadProjectArgs {
 pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
     let project = neume_live::Project::load(&args.project).map_err(map_project_err)?;
     println!(
-        "neume load-project: {} (source `{}`)",
+        "neume project load: {} (source `{}`)",
         args.project.display(),
         project.source_file
     );
@@ -36,7 +36,7 @@ pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
     let actual_sha = neume_live::sha256_hex(&loaded.bytes);
     if actual_sha != project.source_sha256 {
         eprintln!(
-            "neume load-project: source SHA mismatch (expected {}, got {})",
+            "neume project load: source SHA mismatch (expected {}, got {})",
             project.source_sha256, actual_sha
         );
     }
@@ -59,7 +59,7 @@ pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
         .parent()
         .unwrap_or_else(|| std::path::Path::new("."));
     for d in project.inject_takes(&mut session, base_dir) {
-        eprintln!("neume load-project: {}", d.summary());
+        eprintln!("neume project load: {}", d.summary());
     }
     let plugins = neume_live::live_plugins::from_program(&program, &mut session);
 
@@ -72,10 +72,10 @@ pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
         .map_err(|e| CliError::Runtime(e.to_string()))?;
     let diagnostics = project.apply_with_source(&runtime, &actual_sha);
     if diagnostics.is_empty() {
-        println!("neume load-project: applied cleanly");
+        println!("neume project load: applied cleanly");
     } else {
         for d in &diagnostics {
-            eprintln!("neume load-project: {}", d.summary());
+            eprintln!("neume project load: {}", d.summary());
         }
     }
     runtime.shutdown();

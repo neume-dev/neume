@@ -1,4 +1,4 @@
-//! `neume diff-project <a> <b>`: print a human-readable diff of two
+//! `neume project diff <a> <b>`: print a human-readable diff of two
 //! project files.
 //!
 //! Useful for git workflows: a project file is JSON, so `git diff`
@@ -12,7 +12,7 @@ use clap::Args;
 
 use crate::CliError;
 
-/// Arguments for `neume diff-project`.
+/// Arguments for `neume project diff`.
 #[derive(Args, Debug)]
 pub struct DiffProjectArgs {
     /// Earlier `.neume-project` file.
